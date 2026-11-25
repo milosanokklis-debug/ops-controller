@@ -32,10 +32,12 @@ def update(state_dir, **fields):
     return d
 
 
-def status_text(state_dir):
+def status_text(state_dir, lane=None):
     d = load(state_dir)
     run = d.get("run") if isinstance(d.get("run"), dict) else None
-    lines = []
+    lines = ["lane: %s" % (lane or "not set")]
+    if d.get("claims_paused"):
+        lines.append("claims paused: %s" % d["claims_paused"])
     if run and isinstance(run.get("job"), dict):
         j = run["job"]
         lines.append("job: %s \"%s\" %s%s" % (j.get("id"), j.get("title") or "", j.get("repo") or "",

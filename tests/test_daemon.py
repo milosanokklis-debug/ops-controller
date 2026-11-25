@@ -213,7 +213,10 @@ class JobTest(DaemonCase):
         self.la.add(FakeHandle("OPSCTL FAILED no such file", SIDS[0]))
         d = self.daemon()
         self.run_for(d, 0, 5)
-        self.assertEqual(self.hub.names("complete"), [("complete", "j9", "failed", None, "no such file")])
+        # step 1 of opsctl-safeguards (AC-1.1): the note names the attempt and the device
+        done = self.hub.names("complete")
+        self.assertEqual([c[:4] for c in done], [("complete", "j9", "failed", None)])
+        self.assertRegex(done[0][4], r"^attempt 1 failed on [^:]+: no such file")
 
 
 class LockTest(DaemonCase):
@@ -297,7 +300,9 @@ class LeftoverTest(DaemonCase):
         self.assertEqual(list(self.sh.calls[0][0]), stop)
         self.assertIn(999, [c[0] for c in self.killpg.calls])
         self.assertEqual(self.hub.names("renew"), [])
-        self.assertEqual(self.hub.calls[0][0] if self.hub.calls else None, "heartbeat")
+        # step 1 of opsctl-safeguards (AC-1.4): the only call before the first heartbeat is the leftover's note
+        before = [c for c in self.hub.calls[:self.hub.calls.index(("heartbeat", 0, 42.5))]]
+        self.assertEqual([(c[0], c[1]) for c in before], [("report", "old1")])
         self.assertIsNone(state.load(self.state_dir).get("run"))
         self.assertEqual(len(self.hub.names("claim")), 1)
 

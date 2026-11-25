@@ -1,0 +1,88 @@
+"""Which GitHub account a job uses, from the settings' github map (account names only), and its credential.
+
+The token comes from `gh auth token --user <login>` (gh's own keyring) at job start, is checked with
+`gh api user`, and goes only into that job's child env as GH_TOKEN, with git config env that makes git use
+`gh auth git-credential` for github.com (gh's helper prefers GH_TOKEN). It is never in argv, state.json or a note.
+A mapped account that is not logged in fails the job; there is no fallback to another account.
+"""
+import subprocess
+
+from opsctl import kit
+
+TIMEOUT = 20
+HELPER_KEY = "credential.https://github.com.helper"
+
+
+class AccountError(Exception):
+    pass
+
+
+def _norm(repo):
+    try:
+        return kit.parse_repo(repo).lower()
+    except kit.KitError:
+        return str(repo or "").strip().lower()
+
+
+def account_for(github, repo):
+    """The login for repo: an exact owner/repo entry, else owner/*, else the default, else None."""
+    if not isinstance(github, dict):
+        return None
+    amap = {str(k).lower(): v for k, v in (github.get("accounts") or {}).items()}
+    r = _norm(repo)
+    if r in amap:
+        return amap[r]
+    owner = r.split("/", 1)[0]
+    if owner + "/*" in amap:
+        return amap[owner + "/*"]
+    return github.get("default") or None
+
+
+def git_helper_env(env):
+    """GIT_CONFIG_* entries (appended to any already set) that reset the github.com credential helper to gh's."""
+    out = {}
+    try:
+        n = int(env.get("GIT_CONFIG_COUNT") or 0)
+    except ValueError:
+        n = 0
+    for i, value in enumerate(("", "!gh auth git-credential")):
+        out["GIT_CONFIG_KEY_%d" % (n + i)] = HELPER_KEY
+        out["GIT_CONFIG_VALUE_%d" % (n + i)] = value
+    out["GIT_CONFIG_COUNT"] = str(n + 2)
+    return out
+
+
+class GitHub:
+    def __init__(self, github, env, run=subprocess.run):
+        self.github, self.env, self.run = github, dict(env), run
+
+    def _gh(self, args, env):
+        try:
+            p = self.run(["gh"] + args, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                         timeout=TIMEOUT)
+        except (OSError, subprocess.SubprocessError) as e:
+            return 1, "", str(e)
+        return p.returncode, (p.stdout or "").strip(), " ".join((p.stderr or "").split())[:200]
+
+    def env_for(self, repo, base=None):
+        """(login, env overlay) for repo; (None, {}) when nothing maps it. Raises AccountError."""
+        login = account_for(self.github, repo)
+        if not login:
+            return None, {}
+        lookup = {k: v for k, v in (base if base is not None else self.env).items()
+                  if k not in ("GH_TOKEN", "GITHUB_TOKEN")}  # an inherited token would answer for any --user
+        rc, tok, err = self._gh(["auth", "token", "--hostname", "github.com", "--user", login], lookup)
+        if rc != 0 or not tok or "\n" in tok:
+            raise AccountError("GitHub account %s (mapped for %s) is not logged in on this device: run "
+                               "`gh auth login` as %s (%s)" % (login, _norm(repo), login, err or "no token"))
+        rc, who, err = self._gh(["api", "user", "--jq", ".login"], dict(lookup, GH_TOKEN=tok))
+        if rc != 0 or who.lower() != login.lower():
+            raise AccountError("the gh token for %s (mapped for %s) belongs to %s, not %s" % (
+                login, _norm(repo), who or "nobody (%s)" % (err or "gh api user failed"), login))
+        overlay = {"GH_TOKEN": tok}
+        overlay.update(git_helper_env(lookup))
+        return login, overlay
+
+    def pr_author(self, url, env):
+        rc, who, _ = self._gh(["pr", "view", url, "--json", "author", "--jq", ".author.login"], env)
+        return who if rc == 0 and who else None

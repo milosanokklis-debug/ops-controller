@@ -119,6 +119,14 @@ class CliHub:
     def ask(self, job_id, text):
         return self._deliver("POST", "/queue/%s/ask" % _jid(job_id), {"text": _cap(text)})
 
+    def set_usage(self, state, ttl_min=None):
+        """PUT /usage (contract v2.6). True when the hub took it; False for any other status (a v1 hub has no
+        such route). Latest state wins, so it never goes through the ordered outbox."""
+        body = {"state": state}
+        if ttl_min is not None:
+            body["ttl_min"] = int(ttl_min)
+        return 200 <= self.call("PUT", "/usage", body)[0] < 300
+
     def complete(self, job_id, result, pr_url=None, note=None):
         body = {"result": result}
         if pr_url:

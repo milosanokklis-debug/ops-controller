@@ -168,7 +168,8 @@ def queue_rules(controller_name, project, subpath):
         "  opsctl resumes you when a part asks a question or changes state; answer with agent-kit.sh send as usual.",
         "- You still answer your builders yourself. Only when the idea, the code and sensible defaults cannot settle a",
         "  question, end your reply with one last line: OPSCTL ASK <the question, one line>. opsctl brings the owner's answer.",
-        "- When every part is merged, end your reply with: OPSCTL DONE <PR url>. If the job cannot be done, end with:",
+        "- When the work is in its PR (merged, or open and ready when the job says not to merge), end your reply with:",
+        "  OPSCTL DONE <PR url>. If the job cannot be done, end with:",
         "  OPSCTL FAILED <one-line reason>. Otherwise end your turn with no OPSCTL line and wait to be resumed.",
     ])
 

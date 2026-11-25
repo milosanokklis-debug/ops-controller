@@ -105,7 +105,7 @@ class SafetyTest(Case):
     def test_AC_7_3_dot_dot_inside_ids_and_repos_refused(self):
         for j in (self.job(id="a..b"), self.job(repo="me/a..b"), self.job(repo="a..b/app")):
             with self.assertRaises(workspace.WorkspaceError, msg=repr(j)):
-                self.P(j, "builder")
+                self.P._names(j)  # refused by the name check itself, before any git runs
 
 
 class AccountTest(Case):

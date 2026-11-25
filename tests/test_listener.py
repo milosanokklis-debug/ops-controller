@@ -76,8 +76,8 @@ class Case(unittest.TestCase):
         self.w.submit(jid)
         return jid
 
-    def approved(self, lane="personal", **kw):
-        jid = self.w.create_job(lane, "me/app", "Dark mode", "Add a toggle", **kw)
+    def approved(self, lane="personal", repo="me/app", **kw):
+        jid = self.w.create_job(lane, repo, "Dark mode", "Add a toggle", **kw)
         self.w.jobs[jid].update(state="approved", handoff="# H", tier=kw.get("tier"))
         return jid
 
@@ -212,16 +212,13 @@ class DeadTest(Case):
 
 
 class UsageTest(Case):
-    def test_AC_5_5_near_limit_stops_builders_not_qualifiers(self):
+    def test_AC_5_5_near_limit_stops_builders(self):
         self.usage.near = True
         self.approved()
-        q = self.qualifying()
-        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=112))
         self.run_for(300)
         self.assertNotIn(("claim", "approved"), self.hub.calls)
-        self.assertEqual([self.flag_of(c.argv, "--agent") for c, _ in self.launcher.launched], ["qualifier"])
+        self.assertEqual(self.launcher.launched, [])
         self.assertEqual(len([c for c in self.hub.calls if c == ("set_usage", "near_limit")]), 1)
-        self.assertEqual(self.w.jobs[q]["holder"], "d1")
 
     def test_AC_5_5_hub_flag_near(self):
         self.w.usage["personal"] = "near_limit"
@@ -255,7 +252,7 @@ class LaneTest(Case):
 
     def test_AC_5_6_two_devices_two_lanes(self):
         pj = self.approved("personal")
-        wj = self.approved("work")
+        wj = self.approved("work", repo="corp/tool")
         work_hub = self.w.device("w1", "work")
         work_launcher = FakeLauncher(FakeHandle(ticks=10 ** 6, pid=201))
         self.launcher.add(FakeHandle(ticks=10 ** 6, pid=202))

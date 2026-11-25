@@ -36,7 +36,7 @@ class Step6(Case):
 
 class StevenTest(Step6):
     def test_AC_6_1_steven_then_builder_resumes(self):
-        jid = self.builder_waiting(extra=(FakeHandle(ticks=10, rc=0, pid=402), FakeHandle(ticks=10 ** 6, pid=403)))
+        jid = self.builder_waiting(extra=(FakeHandle(ticks=10 ** 6, pid=402), FakeHandle(ticks=10 ** 6, pid=403)))
         self.run_for(60)
         names = [agent_of(c) for c, _ in self.launcher.launched]
         self.assertEqual(names, ["ops-builder", "bigbosssteven"])

@@ -102,6 +102,11 @@ class SafetyTest(Case):
                 self.P(j, "builder")
         self.assertFalse(os.path.exists(os.path.join(self.root, "..", "x")))
 
+    def test_AC_7_3_dot_dot_inside_ids_and_repos_refused(self):
+        for j in (self.job(id="a..b"), self.job(repo="me/a..b"), self.job(repo="a..b/app")):
+            with self.assertRaises(workspace.WorkspaceError, msg=repr(j)):
+                self.P(j, "builder")
+
 
 class AccountTest(Case):
     def test_AC_7_4_mapped_token_used_and_given(self):

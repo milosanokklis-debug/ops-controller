@@ -78,6 +78,13 @@ class CliHub:
     def _deliver(self, method, path, body):
         """Queue behind anything already waiting, then flush. True when this call landed, None while it waits in
         the outbox, False when the hub refused it with a 4xx (logged in dropped.log)."""
+        if self.outbox is None:  # an agent's `opsctl job`: send now and say what happened
+            status = self.call(method, path, body)[0]
+            if 200 <= status < 300:
+                return True
+            if 400 <= status < 500:
+                return False
+            raise HubError("%s %s: %d" % (method, path, status), status)
         f = self.outbox.put(method, path, body)
         self.flush()
         if f in self.outbox.dropped:

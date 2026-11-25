@@ -35,7 +35,10 @@ class _Parser(argparse.ArgumentParser):
 
 def parser():
     p = _Parser(prog="opsctl job", description="hub calls for the agent's own job")
-    sub = p.add_subparsers(dest="action")
+    job = _Parser(add_help=False)
+    job.add_argument("--job", help="the job id (must be $OPSCTL_JOB_ID)")
+    p.set_defaults(job=None)
+    sub = p.add_subparsers(dest="action", parser_class=lambda **kw: _Parser(parents=[job], **kw))
     sub.add_parser("show", help="the job as JSON: state, handoff, questions, flags, progress")
     g = sub.add_parser("progress", help="add a progress entry")
     g.add_argument("--text", required=True)
@@ -64,21 +67,6 @@ def parser():
     return p
 
 
-def _take_job(argv):
-    """--job <id> anywhere in argv (it must be $OPSCTL_JOB_ID): (id or None, the rest)."""
-    named = None
-    while "--job" in argv:
-        i = argv.index("--job")
-        if i + 1 >= len(argv):
-            raise Refused("--job needs an id")
-        named = argv[i + 1]
-        del argv[i:i + 2]
-    for a in argv:
-        if a.startswith("--job="):
-            named = a.split("=", 1)[1]
-    return named, [a for a in argv if not a.startswith("--job=")]
-
-
 def _find(hub, jid):
     for j in hub.jobs() or []:
         if isinstance(j, dict) and str(j.get("id")) == jid:
@@ -105,11 +93,10 @@ def _run(argv, env, hub, out):
         raise Refused("only for agents the listener started (OPSCTL_JOB_ID and OPSCTL_ROLE unset)")
     if not _ID.match(jid):
         raise Refused("bad job id in OPSCTL_JOB_ID")
-    named, rest = _take_job(list(argv))
-    args = parser().parse_args(rest)
+    args = parser().parse_args(list(argv))
     if not args.action:
         raise Refused("no command")
-    if named is not None and named != jid:
+    if args.job is not None and args.job != jid:
         raise Refused("this session works on job %s only" % jid)
     key = args.action + (" %s %s" % (args.op, args.kind) if args.action == "flag" else "")
     if key not in ROLE_CMDS[role]:
@@ -208,12 +195,12 @@ def _restart(hub, jid, role, args, env, out):
     os.makedirs(d, mode=0o700, exist_ok=True)
     tmp = os.path.join(d, ".%s.json" % jid)
     with open(tmp, "w") as f:
-        json.dump({"job_id": jid, "note": args.note, "at": time.time(), "by": role}, f)
+        json.dump({"job_id": jid, "note": args.note[:2000], "at": time.time(), "by": role}, f)
     os.replace(tmp, os.path.join(d, "%s.json" % jid))
     try:
         hub.progress(jid, "devops: restart requested%s" % (": " + args.note if args.note else ""))
-    except HubError:
-        pass  # the request file is what the listener acts on
+    except HubError as e:  # the request file is what the listener acts on
+        out.write("opsctl job: restart logged locally only (hub said: %s)\n" % e)
     out.write("restart requested; the listener relaunches the Builder\n")
     return 0
 

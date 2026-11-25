@@ -1,11 +1,19 @@
 """Regression tests added after the end review. They pin fixes that landed after each step's red commit, so they
 live outside the steps' Tests files."""
+import contextlib
+import io
+import os
+import subprocess
+import sys
 import unittest
 from unittest import mock
 
+from opsctl import kit
 from opsctl import run as runmod
-from tests.fakes import FakeHandle, FakeLauncher
+from tests.fakes import FakeHandle, FakeHubCli, FakeLauncher, make_kit, tmpdir
 from tests.test_run import SID1, RunCase
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 class QueuedAskTest(RunCase):
@@ -54,6 +62,45 @@ class IsOursTest(unittest.TestCase):
         cl = "claude -p /kit-core:build p1 "
         self.assertFalse(self.check(cl, "p1", kill=ProcessLookupError()))
         self.assertFalse(self.check(cl, "p1", kill=PermissionError()))
+
+
+
+class TokenTimeoutTest(unittest.TestCase):
+    def test_AC_11_2_hang_is_cut_with_a_timeout_and_a_notice_without_the_token(self):
+        seen = {}
+
+        def hang(argv, **kw):
+            seen.update(kw)
+            raise subprocess.TimeoutExpired(argv, kw.get("timeout"))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            env = kit.with_oauth_token({"PATH": "/bin", "CLAUDE_CODE_OAUTH_TOKEN": ""}, run=hang)
+        self.assertIn("timeout", seen)
+        self.assertLessEqual(seen["timeout"], 5)
+        lines = err.getvalue().splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertIn("keychain", lines[0])
+        self.assertFalse(env.get("CLAUDE_CODE_OAUTH_TOKEN"))
+
+
+class DryRunBusyTest(unittest.TestCase):
+    def test_AC_7_1_claimed_and_questions_jobs_also_block_their_repo_path(self):
+        with tmpdir() as t:
+            kit_dir, _ = make_kit(t)
+            fake = FakeHubCli(t)
+            fake.respond("GET", "/jobs", [200, [
+                {"id": "c1", "repo": "me/app", "path": "a", "state": "claimed", "title": "claimed one"},
+                {"id": "q1", "repo": "me/app", "path": "b", "state": "questions", "title": "asking one"},
+                {"id": "r1", "repo": "me/app", "path": "a", "state": "ready", "title": "behind claimed"},
+                {"id": "r2", "repo": "me/app", "path": "b", "state": "ready", "title": "behind questions"},
+                {"id": "r3", "repo": "me/app", "path": "c", "state": "ready", "title": "free one"},
+            ]])
+            env = dict(fake.env, OPSCTL_KIT=kit_dir, OPSCTL_STATE_DIR=os.path.join(t, "st"))
+            p = subprocess.run([sys.executable, "-m", "opsctl", "run", "--dry-run"], cwd=ROOT, env=env,
+                               capture_output=True, text=True, timeout=60)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertIn("free one", p.stdout)
+            self.assertNotIn("behind", p.stdout)
 
 
 if __name__ == "__main__":

@@ -55,12 +55,32 @@ Only the desktop app has `start_session`, `SendMessage`, `ListAgents` and `CronC
 4. `OPSCTL ASK` → `POST /queue/:id/ask`. opsctl keeps renewing, reads the answer from the renew response, and
    resumes the controller with it.
 5. `OPSCTL DONE <pr>` → complete done + pr_url. `OPSCTL FAILED` → complete failed + note.
-6. Run alive = the controller process runs, or a builder process of the run runs, or an owner answer is awaited, or
-   a resume is due. When none of these holds, opsctl resumes the controller once as the watchdog. Still not alive
+6. Run alive = the controller process runs, or a builder process of the run runs, or a part waits for a builder slot
+   (`queued`/`offered`), or an owner answer is awaited, or a resume is due. When none of these holds, opsctl resumes the controller once as the watchdog. Still not alive
    after that → complete failed "run stalled".
 7. Controller killed (exit by signal), or renew 409: stop the run. That means `agent-kit.sh stop` for each part and
    kill the process groups. Send no more renews and go back to polling. The hub's lease timer then returns the job
    to ready within 11 minutes (10-minute lease plus a 1-minute timer).
+
+## Unattended sign-in
+
+The owner runs `claude setup-token` and stores the token with
+`secret-tool store --label=claude service claude-code account oauth-token`. opsctl reads it once at start and passes
+it as `CLAUDE_CODE_OAUTH_TOKEN` to claude children only. The ops-hub CLI, gh, git and agent-kit.sh stop do not get it.
+Without secret-tool (as on this machine today), children use the normal login.
+
+## Live checks so far (2026-11-25)
+
+- `opsctl run --job-file` with real claude, no hub (OPS_HUB_URL pointed at a dead port, the hub CLI never ran):
+  - the headless controller started with the job prompt as its base query;
+  - it wrote a brief and ran `agent-kit.sh spawn` for projects/osint-search-party, which opened issue
+    milosanokklis-debug/homeward#65;
+  - the part went to `queued`, because all 4 builder slots were taken by other parts (one of them this builder);
+  - opsctl resumed the controller once as the watchdog and then failed the job "run stalled", stopping the part.
+  That run used the code from before AC-4.6. Now a queued part keeps the run alive, and the job waits for a slot.
+  A full run to a PR needs a free builder slot.
+- Not run yet, because the hub is not deployed: claim within a minute, heartbeat on the website, a question round
+  trip, done with a PR link, and the kill test (job back to ready within 11 minutes).
 
 ## Where the contract does not fit the controller
 
@@ -77,5 +97,13 @@ Only the desktop app has `start_session`, `SendMessage`, `ListAgents` and `CronC
   is not in v1.
 - **Done.** The architecture says a merged PR closes the job. In v1 the device calls `complete`. opsctl completes when
   the controller reports DONE: in PR mode that is after the builder merged on green.
+- **Renamed repos.** The job names milosanokklis-debug/osint-search-party. GitHub renamed that repo to `homeward`,
+  and the kit checkout's origin says homeward. opsctl asks `gh api repos/<repo>` for the current name, and only
+  when the names differ.
+- **Capacity.** The kit runs at most 4 builders at once, across every controller. A claimed job can wait on a slot
+  while its lease is renewed. The contract has no "waiting" state, so the hub shows it as running.
+- **Order of GET /jobs.** v1 has no `created_at`. `--dry-run` takes the hub's list order as "oldest".
+- **Outbox and 4xx.** A 401 (signature off by clock skew), 408 or 429 stays in the outbox and is retried. Other 4xx
+  replies are dropped and logged in `outbox/dropped.log`.
 - **Builders wake nobody headless.** The contract assumes the controller "carries on". Headless, every turn end needs
   an outside resume, and opsctl is that outside.

@@ -94,7 +94,12 @@ class MapProjectTest(TmpKit):
         make_repo(os.path.join(self.kit, "projects", "homeward"), "https://github.com/me/homeward.git")
         proj, sub = kit.map_project(self.kit, "me/osint-search-party", "projects/homeward", canon=canon)
         self.assertEqual(proj, os.path.join(self.kit, "projects", "homeward"))
+        # an exact-name checkout wins over a renamed one
         proj, _ = kit.map_project(self.kit, "me/osint-search-party", "", canon=canon)
+        self.assertEqual(proj, os.path.join(self.kit, "projects", "osint"))
+        # with no exact-name checkout, the renamed one is found
+        proj, _ = kit.map_project(self.kit, "me/homeward-old", "",
+                                  canon={"me/homeward-old": "me/homeward", "me/homeward": "me/homeward"}.get)
         self.assertEqual(proj, os.path.join(self.kit, "projects", "homeward"))
         with self.assertRaises(kit.KitError):
             kit.map_project(self.kit, "me/osint-search-party", "projects/other", canon=canon)

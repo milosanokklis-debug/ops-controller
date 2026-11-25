@@ -166,9 +166,14 @@ def map_project(kit_root, repo, path, canon=None):
     raise KitError("repo %s is not checked out in the kit (%s or %s/projects/<name>)" % (want, kit_root, kit_root))
 
 
-def queue_rules(controller_name, project, subpath):
+def _flat(s, n=500):
+    return " ".join(str(s or "").split())[:n]
+
+
+def queue_rules(controller_name, project, subpath, answered=()):
+    """answered: (question, answer) pairs the owner gave this job, also in earlier runs of it."""
     where = project + ("/" + subpath if subpath else "")
-    return "\n".join([
+    lines = [
         "This controller run comes from the ops-hub job queue, run headless by opsctl. These rules add to controller.md:",
         "- Your session name is %s: pass --controller %s to every agent-kit.sh spawn." % (controller_name, controller_name),
         "- The project is %s; the work is in %s. Use that project in every agent-kit.sh command." % (project, where),
@@ -180,25 +185,32 @@ def queue_rules(controller_name, project, subpath):
         "- When the work is in its PR (merged, or open and ready when the job says not to merge), end your reply with:",
         "  OPSCTL DONE <PR url>. If the job cannot be done, end with:",
         "  OPSCTL FAILED <one-line reason>. Otherwise end your turn with no OPSCTL line and wait to be resumed.",
-    ])
+        "- A job can be claimed again after an earlier run stopped. First check agent-kit.sh status for this project:",
+        "  if a part of this job already has an open PR, finish in that PR instead of opening a second one.",
+    ]
+    answered = [(q, a) for q, a in answered if a is not None]
+    if answered:
+        lines.append("- The owner already answered these questions for this job; use the answers and do not ask again:")
+        lines += ["  Q: %s / A: %s" % (_flat(q), _flat(a)) for q, a in answered]
+    return "\n".join(lines)
 
 
-def controller_command(kit_root, prompt, session_id, controller_name, project, subpath):
+def controller_command(kit_root, prompt, session_id, controller_name, project, subpath, answered=()):
     if not isinstance(controller_name, str) or not _NAME_RE.match(controller_name):
         raise KitError("bad controller name: %r" % (controller_name,))
     argv = ["claude", "-p", "--session-id", _check_sid(session_id), "--output-format", "json",
             "--permission-mode", "bypassPermissions",
-            "--append-system-prompt", queue_rules(controller_name, project, subpath)]
+            "--append-system-prompt", queue_rules(controller_name, project, subpath, answered)]
     return Command(argv=argv, cwd=kit_root, stdin=prompt)
 
 
-def controller_resume_command(kit_root, session_id, text, controller_name, project, subpath):
+def controller_resume_command(kit_root, session_id, text, controller_name, project, subpath, answered=()):
     """claude builds the system prompt per call, so a resumed turn gets the queue rules again."""
     if not isinstance(controller_name, str) or not _NAME_RE.match(controller_name):
         raise KitError("bad controller name: %r" % (controller_name,))
     argv = ["claude", "-p", "--resume", _check_sid(session_id), "--output-format", "json",
             "--permission-mode", "bypassPermissions",
-            "--append-system-prompt", queue_rules(controller_name, project, subpath)]
+            "--append-system-prompt", queue_rules(controller_name, project, subpath, answered)]
     return Command(argv=argv, cwd=kit_root, stdin=text)
 
 

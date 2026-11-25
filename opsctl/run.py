@@ -112,6 +112,8 @@ class Run:
         self.inbox_seen = {}       # slug -> inbox lines the builder has had
         self.part_state = {}       # slug -> [state, pr, blocker]
         self.pr_repos = set()      # the job repo's names: the checkout's origin after a rename
+        self.answered = [(q.get("text"), q.get("answer")) for q in job.get("questions") or []
+                         if isinstance(q, dict) and q.get("answer") is not None]  # also from earlier runs
         self.builders = {}         # slug -> resumed builder handle
         self.builder_resumed = {}  # slug -> session id that handle resumed (its argv names it)
         self.leftover_builders = []  # (pid, sid) of builders an earlier opsctl resumed
@@ -140,7 +142,7 @@ class Run:
         self.controller_name = "%s-%s" % (controller_name_for(self.job_id), self.sid[-8:])
         try:
             cmd = kit.controller_command(self.kit_root, str(self.job.get("prompt") or ""), self.sid,
-                                         self.controller_name, self.project, self.subpath)
+                                         self.controller_name, self.project, self.subpath, self.answered)
             self.ctl = self.launcher.launch(cmd, self.env)
         except (kit.KitError, OSError) as e:
             self.outcome = ("failed", None, _one_line("could not start the controller: %s" % e))
@@ -260,6 +262,7 @@ class Run:
             self.fed.add(qid)
             self.asked.remove(text)
             self.pending.append("The owner answered your question.\nQuestion: %s\nAnswer: %s" % (text, answer))
+            self.answered.append((text, answer))
 
     def state(self):
         return {
@@ -287,7 +290,8 @@ class Run:
     def _resume(self, text):
         try:
             self.ctl = self.launcher.launch(kit.controller_resume_command(self.kit_root, self.sid, text, self.controller_name,
-                                                                         self.project, self.subpath), self.env)
+                                                                         self.project, self.subpath, self.answered),
+                                            self.env)
         except (kit.KitError, OSError) as e:
             self.fail("could not resume the controller: %s" % e)
 

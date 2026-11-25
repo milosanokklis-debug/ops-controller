@@ -251,7 +251,8 @@ def run(hub, state_dir, work_root, now, out=None, claude_projects=None, run=subp
             except Exception as e:
                 c.failed.append("%s: GitHub account: %s" % (clone, e))
                 continue
-        c.clone_pass(clone, jobs, os.path.join(work_root, owner, ".wt", repo))
+        mine = [j for j in jobs if str(j.get("repo") or "").lower() == ("%s/%s" % (owner, repo)).lower()]
+        c.clone_pass(clone, mine, os.path.join(work_root, owner, ".wt", repo))  # another repo's branches mean nothing here
     c.board(li.get("lane"))
     return 1 if c.failed else 0
 

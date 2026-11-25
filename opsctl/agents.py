@@ -94,6 +94,17 @@ def _one(v, n=300):
     return " ".join(str(v if v is not None else "").split())[:n]
 
 
+PR_URL = re.compile(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/\d+$")
+_BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$")
+_CHECK = {"branch": _BRANCH.match, "session_ref": _UUID.match, "pr_url": PR_URL.match}
+
+
+def _fact(k, v):
+    """An agent-written field is shown only when it has the expected shape; anything else could carry instructions."""
+    v = str(v)
+    return v if _CHECK[k](v) else "(withheld: not a valid %s)" % k
+
+
 def _facts(job):
     j = job or {}
     lines = ["Hub job: %s" % _one(j.get("id")),
@@ -101,7 +112,7 @@ def _facts(job):
              "State: %s" % _one(j.get("state"))]
     for k in ("branch", "session_ref", "pr_url"):
         if j.get(k):
-            lines.append("%s: %s" % (k, _one(j[k])))
+            lines.append("%s: %s" % (k, _fact(k, j[k])))
     return "\n".join(lines)
 
 

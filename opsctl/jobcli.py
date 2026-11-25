@@ -120,6 +120,8 @@ def _show(hub, jid, role, args, env, out):
 
 
 def _progress(hub, jid, role, args, env, out):
+    for kind, v in (("pr_url", args.pr_url), ("branch", args.branch), ("session_ref", args.session_ref)):
+        _valid(kind, v)
     hub.progress(jid, args.text, issue_url=args.issue_url, pr_url=args.pr_url, branch=args.branch,
                  session_ref=args.session_ref, step=args.step, of=args.of)
     out.write("progress posted\n")
@@ -166,7 +168,15 @@ def _qualify(hub, jid, role, args, env, out):
     return 0
 
 
+def _valid(kind, v):
+    from opsctl.agents import _CHECK
+    if v is not None and not _CHECK[kind](v):
+        raise Refused("not a valid %s: %r" % (kind, v[:80]))
+    return v
+
+
 def _review(hub, jid, role, args, env, out):
+    _valid("pr_url", args.pr)
     if hub.report(jid, "PR open: %s" % args.pr, state="review", pr_url=args.pr) is False:
         out.write("opsctl job: the hub refused the review state\n")
         return 1
@@ -175,6 +185,7 @@ def _review(hub, jid, role, args, env, out):
 
 
 def _done(hub, jid, role, args, env, out):
+    _valid("pr_url", args.pr)
     if hub.complete(jid, "done", pr_url=args.pr) is False:
         out.write("opsctl job: the hub refused done; the job is not finished\n")
         return 1

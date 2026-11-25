@@ -260,6 +260,29 @@ class LeftoverTest(DaemonCase):
         d2.tick(100)
         self.assertIn(4747, [c[0] for c in self.killpg.calls])
 
+    def test_AC_8_7_corrupt_leftover_pids_do_not_crash_the_stop(self):
+        name = runmod.controller_name_for("old2")
+        state.save(self.state_dir, {"run": {"job": {"id": "old2", "repo": "me/app", "path": "", "title": "t"},
+                                            "controller_name": name, "project": self.project, "subpath": "",
+                                            "session_id": SIDS[6], "outcome": None, "controller_pid": 10 ** 10,
+                                            "builder_pids": {"a": [10 ** 12, SIDS[8]], "b": "junk", "c": [7]}}})
+        write_record(self.runs, "p8", controller=name, state="executing", autostart_claude_pid="998",
+                     autostart_worktree=self.project)
+        self.alive.add(998)
+        d = daemonmod.Daemon(self.hub, lambda job: runmod.Run(job, kit_root=self.kit, runs_dir=self.runs,
+                                                               launcher=self.la, hub=self.hub, env={}, sh=self.sh,
+                                                               killpg=self.killpg, grace=600,
+                                                               new_sid=lambda: next(self.sids)),
+                             self.state_dir, disk_free=lambda: 42.5)
+        d.tick(0)  # real pid checks: the huge pids must be refused, not crash the stop
+        stop = [os.path.join(self.kit, "agent-kit.sh"), "stop", self.project, "p8"]
+        self.assertIn(stop, [list(c[0]) for c in self.sh.calls])
+        killed = [c[0] for c in self.killpg.calls]
+        self.assertNotIn(10 ** 10, killed)
+        self.assertNotIn(10 ** 12, killed)
+        self.assertIsNone(state.load(self.state_dir).get("run"))
+        self.assertEqual(len(self.hub.names("claim")), 1)
+
     def test_AC_8_7_leftover_run_is_stopped_before_first_claim(self):
         name = runmod.controller_name_for("old1")
         state.save(self.state_dir, {"run": {"job": {"id": "old1", "repo": "me/app", "path": "", "title": "t"},

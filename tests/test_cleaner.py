@@ -201,6 +201,19 @@ class LogsTest(Case):
         self.assertTrue(self.remote_has("refs/heads/ops/keep"))
 
 
+class OtherRepoTest(Case):
+    def test_AC_9_5_another_repos_job_branch_is_not_a_job_branch_here(self):
+        git(self.clone, "checkout", "-q", "-b", "staging")
+        self.commit(self.clone, "staging work")
+        git(self.clone, "push", "-q", "origin", "staging")
+        git(self.clone, "checkout", "-q", "main")
+        jid = self.w.create_job("personal", "other/lib", "t", "p")
+        self.w.jobs[jid].update(state="done", branch="staging")
+        self.clean()
+        self.assertTrue(self.remote_has("refs/heads/staging"))
+        self.assertTrue(out(self.clone, "branch", "--list", "staging"))
+
+
 class ReviewFixTest(Case):
     """Review fixes for step 9: each side by its own tip, only ops/ and job branches, worktrees inside the root."""
 

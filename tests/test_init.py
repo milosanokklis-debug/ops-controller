@@ -76,10 +76,60 @@ class InitTest(unittest.TestCase):
             p = self.init(**env)
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertNotIn("SECRET-PRIVATE-KEY-MATERIAL", p.stdout + p.stderr)
+        # weak backstop only: the in-process open tracking below is the real check
         for src in glob.glob(os.path.join(ROOT, "opsctl", "*.py")):
             with open(src) as f:
                 text = f.read()
             self.assertNotIn("device-key", text, "%s refers to the key file" % src)
+
+
+class InitInProcessTest(InitTest):
+    def track_opens(self, fn):
+        import builtins
+        import io
+        from unittest import mock
+        seen = []
+        real_open, real_os_open = builtins.open, os.open
+
+        def o(f, *a, **k):
+            seen.append(os.fspath(f) if not isinstance(f, int) else f)
+            return real_open(f, *a, **k)
+
+        def oo(f, *a, **k):
+            seen.append(os.fspath(f))
+            return real_os_open(f, *a, **k)
+        with mock.patch("builtins.open", o), mock.patch("os.open", oo), mock.patch.dict(os.environ, self.env, clear=True):
+            out = io.StringIO()
+            rc = fn(out)
+        return rc, out.getvalue(), seen
+
+    def test_AC_9_3_in_process_no_open_under_home(self):
+        from opsctl import device
+        for extra in ({}, {"FAKE_KEY_EXISTS": "1"}):
+            self.env.update(extra)
+            rc, out, seen = self.track_opens(lambda o: device.init("ops-hub", dict(self.env), o))
+            self.assertEqual(rc, 0, out)
+            self.assertFalse([f for f in seen if isinstance(f, str) and f.startswith(self.home)],
+                             "opsctl opened files under HOME: %r" % seen)
+            self.assertNotIn("private key", out.lower())
+
+    def test_AC_9_1_missing_cli_is_a_clean_error(self):
+        from opsctl import device
+        import io
+        out = io.StringIO()
+        rc = device.init(os.path.join(self.tmp.name, "no-such-ops-hub"), dict(self.env), out)
+        self.assertEqual(rc, 1)
+        self.assertIn("keygen failed", out.getvalue())
+
+    def test_AC_9_2_other_keygen_errors_are_not_success(self):
+        from opsctl import device
+        import io
+        bad = os.path.join(self.tmp.name, "bad-ops-hub")
+        with open(bad, "w") as f:
+            f.write("#!/bin/sh\necho 'keychain item already exists but is locked' >&2\nexit 1\n")
+        os.chmod(bad, 0o755)
+        out = io.StringIO()
+        self.assertEqual(device.init(bad, dict(self.env), out), 1)
 
 
 if __name__ == "__main__":

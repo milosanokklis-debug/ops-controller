@@ -130,7 +130,7 @@ class ControllerCmdTest(TmpKit):
         self.assertEqual(c.cwd, self.kit)
         a = c.argv
         self.assertEqual(a[a.index("--session-id") + 1], SID1)
-        self.assertEqual(a[a.index("--output-format") + 1], "json")
+        self.assertEqual(a[a.index("--output-format") + 1], "stream-json")  # opsctl-safeguards AC-3.6
         self.assertEqual(a[a.index("--permission-mode") + 1], "bypassPermissions")
         rules = a[a.index("--append-system-prompt") + 1]
         for want in ("opsctl-j1", os.path.join(self.kit, "projects", "osint"), "sub/dir", "--pr",

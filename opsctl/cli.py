@@ -28,6 +28,9 @@ def main(argv):
     if not args.cmd:
         parser().print_help()
         return 0
+    if args.cmd == "init":
+        from opsctl import device
+        return device.init(config.hub_cli(), dict(os.environ), sys.stdout)
     if args.cmd == "status":
         print(state.status_text(config.state_dir()))
         return 0

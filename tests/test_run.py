@@ -49,6 +49,24 @@ class RunCase(unittest.TestCase):
 
 
 class StartTest(RunCase):
+    def test_AC_4_1_rerun_job_gives_the_controller_earlier_answers(self):
+        job = dict(JOB, questions=[{"id": "q1", "text": "Which sentence?", "answer": "Hello."},
+                                   {"id": "q2", "text": "Open one?", "answer": None}])
+        la = FakeLauncher(FakeHandle("OPSCTL ASK Anything else?", SID1), FakeHandle("ok", SID1, ticks=50))
+        r = self.make(la, job=job)
+        r.start(0)
+        self.ticks(r, 1, 3)
+        r.feed_answers([{"id": "q3", "text": "Anything else?", "answer": "No."}])
+        self.ticks(r, 4, 3)
+        first, resumed = la.launched[0][0], la.launched[1][0]
+        self.assertEqual(first.stdin, JOB["prompt"])
+        rules = first.argv[first.argv.index("--append-system-prompt") + 1]
+        self.assertIn("Hello.", rules)
+        self.assertNotIn("Open one?", rules)
+        rules = resumed.argv[resumed.argv.index("--append-system-prompt") + 1]
+        self.assertIn("Hello.", rules)
+        self.assertIn("No.", rules)
+
     def test_AC_4_1_done_with_a_pr_of_the_renamed_repo_completes(self):
         # live 2026-11-25: the job names me/oldapp, GitHub renamed it to me/app, the builder's PR is in me/app
         job = dict(JOB, repo="me/oldapp")

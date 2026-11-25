@@ -49,7 +49,11 @@ class ProcLauncher:
             err.close()
         try:
             p.stdin.write(cmd.stdin)
-            p.stdin.close()
         except BrokenPipeError:
             pass
+        finally:
+            try:
+                p.stdin.close()
+            except BrokenPipeError:
+                pass
         return ProcHandle(p, base + ".json")

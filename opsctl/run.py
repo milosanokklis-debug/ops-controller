@@ -19,6 +19,8 @@ from opsctl import kit
 
 PR_RE = re.compile(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/\d+$")
 TERMINAL = {"done", "landed", "stopped"}
+SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")  # the kit's slug rule; other records are ignored
+KILLED_RC = {128 + signal.SIGKILL, 128 + signal.SIGTERM, 128 + signal.SIGINT}  # claude traps a signal and exits
 NOTIFY = {"blocked", "done", "landed", "stopped", "handoff"}  # part states the controller hears about
 WATCHDOG = ("opsctl watchdog: no part of this run is running and nothing waits on an answer. Run agent-kit.sh "
             "checkin, then carry on, or end with OPSCTL DONE <PR url> or OPSCTL FAILED <reason>.")
@@ -132,6 +134,7 @@ class Run:
             return
         if self.alive(now):
             self.idle_since = None
+            self.watchdog_used = False
             return
         if self.idle_since is None:
             self.idle_since = now
@@ -221,9 +224,10 @@ class Run:
         text, sid = handle.result()
         if isinstance(sid, str) and kit._UUID_RE.match(sid):
             self.sid = sid
-        if rc < 0:
+        if rc < 0 or rc in KILLED_RC:
+            sig = -rc if rc < 0 else rc - 128
             self.stop("controller killed")
-            self.outcome = ("dead", None, "controller killed by signal %d" % -rc)
+            self.outcome = ("dead", None, "controller killed by signal %d" % sig)
             return
         marker = kit.parse_marker(text)
         if rc != 0 and marker is None:
@@ -242,16 +246,26 @@ class Run:
         elif kind == "FAILED":
             self.fail(arg)
         else:
-            prs = [p.pr for p in self._parts() if isinstance(p.pr, str) and PR_RE.match(p.pr)]
-            pr = arg if PR_RE.match(arg) else (prs[0] if prs else None)
+            prs = [p.pr for p in self._parts() if self._our_pr(p.pr)]
+            pr = arg if self._our_pr(arg) else (prs[0] if prs else None)
             if not pr:
-                self.fail("controller said DONE without a PR link")
+                self.fail("controller said DONE without a PR link of %s" % self.job.get("repo"))
                 return
             others = [p for p in prs if p != pr]
+            self.stop("done")
             self.outcome = ("done", pr, _one_line("also: " + " ".join(others)) if others else None)
 
+    def _our_pr(self, url):
+        """A PR url of the job's own repo."""
+        if not isinstance(url, str) or not PR_RE.match(url):
+            return False
+        try:
+            return kit.parse_repo(url.rsplit("/pull/", 1)[0]) == kit.parse_repo(self.job.get("repo"))
+        except kit.KitError:
+            return False
+
     def _parts(self):
-        return kit.list_parts(self.runs_dir, self.controller_name)
+        return [p for p in kit.list_parts(self.runs_dir, self.controller_name) if SLUG_RE.match(str(p.slug))]
 
     def _builder_alive(self, p):
         h = self.builders.get(p.slug)
@@ -287,8 +301,8 @@ class Run:
                 self.inbox_seen[p.slug] = len(lines)
                 continue
             seen = self.inbox_seen.get(p.slug, 0)
-            if len(lines) <= seen:
-                continue
+            if len(lines) <= seen or p.state in ("offered", "queued"):
+                continue  # nothing new, or the builder has not started yet (it reads its inbox when it does)
             sid = self.builder_sids.get(p.slug) or p.session_id
             try:
                 cmd = kit.builder_resume_command(p, self.runs_dir, sid, "\n".join(lines[seen:]) + "\n")

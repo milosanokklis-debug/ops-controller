@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 
@@ -45,7 +46,11 @@ def run_job_file(path, kit_root, state_dir, launcher, stdin, out, sleep=time.sle
     if not isinstance(job, dict) or not job.get("prompt") or not job.get("repo"):
         out.write("job file needs at least repo and prompt\n")
         return 2
-    job.setdefault("id", "local-" + hashlib.sha1(job["prompt"].encode()).hexdigest()[:8])
+    job.setdefault("id", "local-" + hashlib.sha256(job["prompt"].encode()).hexdigest()[:8])
+    job["id"] = str(job["id"])
+    if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", job["id"]):
+        out.write("job id must be letters, digits, '.', '_' or '-'\n")
+        return 2
     job.setdefault("path", "")
     hub = LocalHub(state_dir, stdin, out)
     r = Run(job, kit_root=kit_root, runs_dir=kit.runs_dir(kit_root), launcher=launcher, hub=hub, env=env)

@@ -158,7 +158,7 @@ class JobFileEndToEndTest(RunCase):
             json.dump(JOB, f)
         state_dir = os.path.join(self.tmp.name, "state")
         env = dict(os.environ, PATH=bindir + os.pathsep + "/usr/bin:/bin", OPSCTL_KIT=self.kit,
-                   OPSCTL_STATE_DIR=state_dir, ANTHROPIC_API_KEY="must-not-reach-claude")
+                   OPSCTL_STATE_DIR=state_dir, ANTHROPIC_API_KEY="must-not-reach-claude", OPSCTL_KEYCHAIN="off")
         p = subprocess.run([sys.executable, "-m", "opsctl", "run", "--job-file", job_path], cwd=root, env=env,
                            capture_output=True, text=True, timeout=60)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)

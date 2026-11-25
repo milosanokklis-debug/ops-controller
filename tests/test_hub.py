@@ -95,6 +95,63 @@ class OutboxTest(HubCase):
         self.assertEqual(self.box.count(), 0)
 
 
+    def test_AC_6_3_network_failure_mid_flush_keeps_order(self):
+        self.fake.down()
+        for n in ("a", "b", "c"):
+            self.hub.report("j1", n)
+        self.fake.down(False)
+        # first entry lands, then the hub goes away: the fake takes itself down after one call
+        self.fake.respond("POST", "/queue/j1/report", [200, {}])
+        orig = self.hub._send_status
+        sent = []
+
+        def send_then_down(m, p, b):
+            if sent:
+                self.fake.down()
+            sent.append(b["note"])
+            return orig(m, p, b)
+        self.hub._send_status = send_then_down
+        self.assertEqual(self.hub.flush(), 1)
+        self.assertEqual(self.box.count(), 2)
+        self.assertEqual([e["body"]["note"] for e in self.box.entries()], ["b", "c"])
+        self.assertEqual(sent, ["a", "b"], "flush went on after a network failure")
+
+    def test_AC_6_3_auth_timeout_and_rate_limit_are_kept(self):
+        self.fake.down()
+        self.hub.complete("j1", "done", pr_url="https://github.com/o/r/pull/1")
+        self.fake.down(False)
+        for code in (401, 408, 429):
+            self.fake.respond("POST", "/queue/j1/complete", [code, {"error": "x"}])
+            self.assertEqual(self.hub.flush(), 0)
+            self.assertEqual(self.box.count(), 1, "a %d must not drop the result" % code)
+
+    def test_AC_6_3_refused_call_reports_not_delivered(self):
+        self.fake.respond("POST", "/queue/j1/complete", [422, {"error": "bad body"}])
+        self.assertFalse(self.hub.complete("j1", "done", pr_url="https://github.com/o/r/pull/1"))
+        self.assertEqual(self.box.count(), 0)
+
+    def test_AC_6_2_huge_text_is_capped(self):
+        self.assertTrue(self.hub.report("j1", "x" * 500000))
+        note = json.loads(self.fake.calls()[-1][3])["note"]
+        self.assertLessEqual(len(note), 4000)
+
+
+class CallTest(HubCase):
+    def test_AC_6_1_call_parses_status_and_body(self):
+        self.fake.respond("GET", "/jobs", [200, [{"id": "a"}]])
+        self.assertEqual(self.hub.call("GET", "/jobs"), (200, [{"id": "a"}]))
+        self.fake.respond("POST", "/queue/claim", [204, None])
+        self.assertEqual(self.hub.call("POST", "/queue/claim"), (204, None))
+        self.fake.respond("POST", "/heartbeat", [500, {"error": "db"}])
+        self.assertEqual(self.hub.call("POST", "/heartbeat", {}), (500, {"error": "db"}))
+
+    def test_AC_6_1_dot_job_ids_refused(self):
+        for bad in (".", ".."):
+            with self.assertRaises(hubmod.HubError):
+                self.hub.renew(bad)
+        self.assertEqual(self.fake.calls(), [])
+
+
 class RenewTest(HubCase):
     def test_AC_6_4_renew_409_is_lease_lost(self):
         self.fake.respond("POST", "/queue/j1/renew", [409, {"error": "lease lost", "detail": "expired"}])

@@ -58,7 +58,7 @@ _REPO_RE = re.compile(r"^(?:https?://github\.com/|ssh://git@github\.com/|git@git
 def parse_repo(s):
     """owner/name (lowercase) from owner/name or a github https/ssh URL."""
     m = _REPO_RE.match((s or "").strip())
-    if not m:
+    if not m or any(set(g) <= {"."} for g in m.groups()):
         raise KitError("not a GitHub repo: %r" % s)
     return ("%s/%s" % m.groups()).lower()
 
@@ -142,18 +142,24 @@ def map_project(kit_root, repo, path, canon=None):
     if sub:
         cand = os.path.join(kit_root, sub)
         if _is_repo_root(cand) and os.path.realpath(cand) != kit_root:
+            _inside(kit_root, sub)
             got = _origin(cand)
             if same(got):
                 return cand, ""
             raise KitError("%s is checked out from %s, not %s" % (sub, got, want))
-    if same(_origin(kit_root)):
+    cands = [c for c in sorted(glob.glob(os.path.join(kit_root, "projects", "*")))
+             if _is_repo_root(c) and os.path.realpath(c).startswith(kit_root + os.sep)]  # no symlinks out of the kit
+    kit_origin = _origin(kit_root)
+    if kit_origin == want:
         return kit_root, _inside(kit_root, sub)
-    for cand in sorted(glob.glob(os.path.join(kit_root, "projects", "*"))):
-        if _is_repo_root(cand) and _origin(cand) == want:
+    for cand in cands:
+        if _origin(cand) == want:
             return cand, _inside(cand, sub)
-    if canon is not None:
-        for cand in sorted(glob.glob(os.path.join(kit_root, "projects", "*"))):
-            if _is_repo_root(cand) and same(_origin(cand)):
+    if canon is not None:  # only now ask GitHub, for renamed repos
+        if same(kit_origin):
+            return kit_root, _inside(kit_root, sub)
+        for cand in cands:
+            if same(_origin(cand)):
                 return cand, _inside(cand, sub)
     raise KitError("repo %s is not checked out in the kit (%s or %s/projects/<name>)" % (want, kit_root, kit_root))
 

@@ -27,14 +27,32 @@ WATCHDOG = ("opsctl watchdog: no part of this run is running and nothing waits o
             "checkin, then carry on, or end with OPSCTL DONE <PR url> or OPSCTL FAILED <reason>.")
 
 
-def _pid_alive(pid):
+def _cmdline(pid):
+    try:
+        with open("/proc/%d/cmdline" % pid, "rb") as f:
+            return f.read().replace(b"\0", b" ").decode(errors="replace")
+    except OSError:
+        pass
+    try:  # no /proc (macOS)
+        return subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True,
+                              timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _is_ours(pid, needle):
+    """pid is a live claude process whose command line names needle (a slug or session id). A recorded pid can be
+    stale or reused after a reboot, so a bare kill(pid, 0) is not enough."""
+    if not isinstance(pid, int) or pid <= 1 or pid == os.getpid() or pid == os.getpgrp():
+        return False
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
-        return True
-    return True
+        return False
+    cl = _cmdline(pid)
+    return "claude" in cl and bool(needle) and str(needle) in cl
 
 
 def _sh(argv):
@@ -73,10 +91,10 @@ class Run:
         self.env = kit.child_env(dict(os.environ if env is None else env))
         self.sh = sh or _sh
         self.killpg = killpg or os.killpg
-        self.pid_alive = pid_alive or _pid_alive
+        self._pid_alive = pid_alive  # tests inject this; real runs check the process's command line
         self.grace = grace
         self.new_sid = new_sid or (lambda: str(uuid.uuid4()))
-        self.controller_name = controller_name_for(self.job_id)
+        self.controller_name = controller_name_for(self.job_id)  # gets a per-run suffix in start()
         self.project = None
         self.subpath = ""
         self.sid = None
@@ -107,6 +125,8 @@ class Run:
             self.outcome = ("failed", None, _one_line(e))
             return
         self.sid = self.new_sid()
+        # a job that comes back after a lost lease must not adopt the dead run's part records
+        self.controller_name = "%s-%s" % (controller_name_for(self.job_id), self.sid[-8:])
         try:
             cmd = kit.controller_command(self.kit_root, str(self.job.get("prompt") or ""), self.sid,
                                          self.controller_name, self.project, self.subpath)
@@ -169,6 +189,9 @@ class Run:
         proj = saved.get("project")
         if isinstance(proj, str) and os.path.isdir(proj):
             self.project = proj
+        sid = saved.get("session_id")
+        if isinstance(sid, str) and kit._UUID_RE.match(sid):
+            self.sid = sid
         pid = saved.get("controller_pid")
         if isinstance(pid, int) and pid > 1:
             self.leftover_pid = pid
@@ -186,14 +209,19 @@ class Run:
                     self.sh([stop_cmd, "stop", self.project, p.slug])
                 except (OSError, subprocess.SubprocessError):
                     pass
-            if p.pid and self.pid_alive(p.pid):
+            if p.pid and self.pid_alive(p.pid, p.slug):
                 self._killpg(p.pid)
-        if self.leftover_pid and self.pid_alive(self.leftover_pid):
+        if self.leftover_pid and self.pid_alive(self.leftover_pid, self.sid):
             self._killpg(self.leftover_pid)  # the controller of a run left by an earlier opsctl
         for h in list(self.builders.values()) + ([self.ctl] if self.ctl is not None else []):
             if h.poll() is None:
                 h.kill()
         self.ctl = None
+
+    def pid_alive(self, pid, needle):
+        if self._pid_alive is not None:
+            return self._pid_alive(pid)
+        return _is_ours(pid, needle)
 
     def _killpg(self, pid):
         try:
@@ -205,7 +233,7 @@ class Run:
         for q in questions or []:
             if not isinstance(q, dict):
                 continue
-            qid, text, answer = q.get("id"), str(q.get("text") or "").strip(), q.get("answer")
+            qid, text, answer = q.get("id"), _one_line(q.get("text"), 1000), q.get("answer")
             if answer is None or qid is None or qid in self.fed or text not in self.asked:
                 continue
             self.fed.add(qid)
@@ -261,7 +289,10 @@ class Run:
         if kind == "ASK":
             q = _one_line(arg, 1000)
             self.asked.append(q)
-            self.hub.ask(self.job_id, q)
+            if self.hub.ask(self.job_id, q) is False:
+                self.asked.remove(q)
+                self.pending.append("opsctl: the hub refused your question (%s), so no owner answer will come. "
+                                    "Decide it yourself, or end with OPSCTL FAILED <reason>." % q)
         elif kind == "FAILED":
             self.fail(arg)
         else:
@@ -290,7 +321,7 @@ class Run:
         h = self.builders.get(p.slug)
         if h is not None and h.poll() is None:
             return True
-        return bool(p.pid) and self.pid_alive(p.pid)
+        return p.state not in TERMINAL and bool(p.pid) and self.pid_alive(p.pid, p.slug)
 
     def _events(self):
         out = []

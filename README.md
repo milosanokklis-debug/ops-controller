@@ -12,7 +12,7 @@ gh release download client-v0.1.0 -R milosanokklis-debug/ops-hub -p 'ops-hub-cli
 npm install --no-save ./ops-hub-client-0.1.0.tgz   # puts ops-hub in node_modules/.bin, which opsctl finds
 ```
 Settings: `OPSCTL_KIT` (the kit main checkout; default: the kit this repo sits in), `OPSCTL_STATE_DIR`
-(default `~/.local/state/opsctl`), `OPS_HUB_CLI`, and the CLI's own `OPS_HUB_URL` / `ops-hub set-device`.
+(default `~/.local/state/opsctl`), `OPS_HUB_CLI`, `OPSCTL_KEYCHAIN=off` (skip the token lookup), and the CLI's own `OPS_HUB_URL` / `ops-hub set-device`.
 For unattended runs the owner stores a `claude setup-token` token with
 `secret-tool store --label=claude service claude-code account oauth-token`; opsctl passes it to claude only.
 

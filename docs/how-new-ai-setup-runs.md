@@ -67,7 +67,9 @@ Only the desktop app has `start_session`, `SendMessage`, `ListAgents` and `CronC
 The owner runs `claude setup-token` and stores the token with
 `secret-tool store --label=claude service claude-code account oauth-token`. opsctl reads it once at start and passes
 it as `CLAUDE_CODE_OAUTH_TOKEN` to claude children only. The ops-hub CLI, gh, git and agent-kit.sh stop do not get it.
-Without secret-tool (as on this machine today), children use the normal login.
+Without a token (secret-tool missing, or the lookup fails), children use the normal login. On this machine
+secret-tool hangs: the session bus is up but no secret service answers. opsctl cuts the lookup after 5 s and prints one
+line without the token. `OPSCTL_KEYCHAIN=off` skips the lookup.
 
 ## Live checks so far (2026-11-25)
 

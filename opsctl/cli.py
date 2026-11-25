@@ -50,7 +50,7 @@ def main(argv):
                             env=kit.with_oauth_token(os.environ), canon=kit.gh_canonical)
     if args.cmd == "run":
         return run_daemon()
-    raise SystemExit("opsctl %s: not built yet" % args.cmd)
+    return 2
 
 
 def run_daemon():

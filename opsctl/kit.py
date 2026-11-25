@@ -142,9 +142,10 @@ def map_project(kit_root, repo, path, canon=None):
     if sub:
         cand = os.path.join(kit_root, sub)
         if _is_repo_root(cand) and os.path.realpath(cand) != kit_root:
-            if same(_origin(cand)):
+            got = _origin(cand)
+            if same(got):
                 return cand, ""
-            raise KitError("%s is checked out from %s, not %s" % (sub, _origin(cand), want))
+            raise KitError("%s is checked out from %s, not %s" % (sub, got, want))
     if same(_origin(kit_root)):
         return kit_root, _inside(kit_root, sub)
     for cand in sorted(glob.glob(os.path.join(kit_root, "projects", "*"))):

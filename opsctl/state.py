@@ -1,8 +1,9 @@
 """The local state file (state.json) and the status view. Nothing here talks to the hub."""
-import glob
 import json
 import os
 import tempfile
+
+from opsctl.outbox import Outbox
 
 FILE = "state.json"
 
@@ -31,10 +32,6 @@ def update(state_dir, **fields):
     return d
 
 
-def outbox_count(state_dir):
-    return len(glob.glob(os.path.join(state_dir, "outbox", "*.json")))
-
-
 def status_text(state_dir):
     d = load(state_dir)
     run = d.get("run") if isinstance(d.get("run"), dict) else None
@@ -56,5 +53,5 @@ def status_text(state_dir):
     hb = d.get("last_heartbeat_at")
     lines.append("last heartbeat: %s%s" % (hb or "never", "" if not hb else (" (ok)" if d.get("last_heartbeat_ok")
                                                                             else " (not delivered)")))
-    lines.append("outbox: %d pending" % outbox_count(state_dir))
+    lines.append("outbox: %d pending" % Outbox(os.path.join(state_dir, "outbox")).count())
     return "\n".join(lines)

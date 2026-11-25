@@ -19,3 +19,7 @@ def main(argv):
         parser().print_help()
         return 0
     raise SystemExit("opsctl %s: not built yet" % args.cmd)
+
+
+def run_job_file(path, kit_root, state_dir, launcher, stdin, out, sleep, env):
+    raise NotImplementedError

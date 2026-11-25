@@ -173,7 +173,10 @@ class LogsTest(Case):
             os.utime(p, (self.now - 8 * DAY, self.now - 8 * DAY))
         state.update(self.sd, listener={"slots": {"j5": {"role": "builder", "state": "waiting", "log": held}}})
         self.w.create_job("personal", "me/app", "t", "p")  # not building
-        self.clean()  # a waiting slot holds a job, so branches stay, but logs are still tidied
+        self.clean()  # a waiting slot holds a job: nothing changes, logs included
+        self.assertTrue(os.path.exists(old))
+        state.update(self.sd, listener={"slots": {}, "aux": {"j5:steven": {"log": held}}})
+        self.clean()
         self.assertFalse(os.path.exists(old))
         self.assertTrue(os.path.exists(held))
         self.assertTrue(os.path.exists(new))
@@ -186,6 +189,67 @@ class LogsTest(Case):
         self.assertTrue(self.remote_has("refs/heads/ops/keep"))
         self.assertTrue(self.remote_has("refs/heads/main"))
         self.assertTrue(out(self.clone, "branch", "--list", "main"))
+
+
+class ReviewFixTest(Case):
+    """Review fixes for step 9: each side by its own tip, only ops/ and job branches, worktrees inside the root."""
+
+    def test_AC_9_3_remote_tip_with_more_work_is_kept(self):
+        wt = self.worktree("j1")
+        self.merge("ops/j1")
+        other = os.path.join(self.tmp.name, "other")
+        git(self.tmp.name, "clone", "-q", "-b", "ops/j1", self.origin, other)
+        self.commit(other, "pushed from another device")
+        git(other, "push", "-q", "origin", "ops/j1")
+        b = out(other, "rev-parse", "HEAD")
+        self.clean()
+        self.assertEqual(out(self.origin, "rev-parse", "refs/heads/ops/j1"), b)
+
+    def test_AC_9_5_non_job_branches_untouched(self):
+        git(self.clone, "branch", "develop", "origin/main")
+        git(self.clone, "push", "-q", "origin", "develop")
+        self.clean()
+        self.assertTrue(self.remote_has("refs/heads/develop"))
+        self.assertTrue(out(self.clone, "branch", "--list", "develop"))
+
+    def test_AC_9_5_any_open_state_protects(self):
+        jid = self.w.create_job("personal", "me/app", "t", "p", flow="v1")
+        self.w.jobs[jid]["state"] = "claimed"
+        wt = self.worktree(jid)
+        self.merge("ops/%s" % jid)
+        self.clean()
+        self.assertTrue(os.path.exists(wt))
+
+    def test_AC_9_5_worktree_outside_the_root_untouched(self):
+        outside = os.path.join(self.tmp.name, "hand-made")
+        git(self.clone, "worktree", "add", "-q", "-b", "ops/hand", outside, "origin/main")
+        git(outside, "push", "-q", "origin", "ops/hand")
+        self.clean()
+        self.assertTrue(os.path.exists(outside))
+
+    def test_AC_9_2_failed_tag_push_keeps_the_branch(self):
+        wt = self.worktree("old", age_days=15)
+        real = subprocess.run
+
+        def no_tags(argv, **kw):
+            if argv[:2] == ["git", "push"] and any("refs/tags/" in a for a in argv):
+                return subprocess.CompletedProcess(argv, 1, "", "denied")
+            return real(argv, **kw)
+        o = io.StringIO()
+        cleaner.run(self.hub, self.sd, self.root, self.now, out=o, claude_projects=self.projects, run=no_tags)
+        self.assertTrue(self.remote_has("refs/heads/ops/old"))
+        self.assertTrue(os.path.exists(wt))
+
+    def test_AC_9_2_dirty_stale_worktree_kept(self):
+        wt = self.worktree("old", age_days=15)
+        with open(os.path.join(wt, "wip.txt"), "w") as f:
+            f.write("uncommitted")
+        self.clean()
+        self.assertTrue(os.path.exists(os.path.join(wt, "wip.txt")))
+
+    def test_AC_9_3_skip_reasons_printed(self):
+        state.update(self.sd, listener={"slots": {"j9": {"role": "builder", "state": "running"}}})
+        self.assertIn("j9", self.clean()[1])
 
 
 if __name__ == "__main__":

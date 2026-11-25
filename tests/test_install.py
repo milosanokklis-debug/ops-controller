@@ -10,9 +10,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 class InstallTest(unittest.TestCase):
     def test_AC_10_1_dry_run_changes_nothing(self):
-        with tempfile.TemporaryDirectory() as home:
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as kit:
+            os.makedirs(os.path.join(kit, ".claude-plugin"))
+            open(os.path.join(kit, ".claude-plugin", "marketplace.json"), "w").close()  # a kit checkout, as on a PC
             env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=os.path.join(home, ".config"))
-            p = subprocess.run(["bash", os.path.join(ROOT, "install.sh"), "--lane", "work", "--dry-run"],
+            p = subprocess.run(["bash", os.path.join(ROOT, "install.sh"), "--lane", "work", "--kit", kit, "--dry-run"],
                                env=env, capture_output=True, text=True, timeout=60)
             self.assertEqual(p.returncode, 0, p.stderr)
             for want in ("agents", "ops-builder.md", "plugin install kit-code@agent-kit --scope user",

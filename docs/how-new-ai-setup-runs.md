@@ -41,15 +41,17 @@ Only the desktop app has `start_session`, `SendMessage`, `ListAgents` and `CronC
 
 1. Claim a job (every 30 s while idle). Map `repo`/`path` to the kit's `<project>`: the kit root when the repo is the
    kit's own origin, `projects/<name>` when that checkout's origin matches. Anything else fails the job.
-2. Start the controller: `claude -p <job prompt> --session-id <uuid> --output-format json --append-system-prompt <queue
-   rules>`, with cwd = the kit main checkout. The child gets no `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`, so no
+2. Start the controller: `claude -p --session-id <uuid> --output-format json --append-system-prompt <queue rules>`,
+   with the job prompt on stdin (never in argv) and cwd = the kit main checkout. Every resume
+   (`claude -p --resume <id>`) passes the queue rules again, because claude builds the system prompt per call. The child gets no `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`, so no
    API billing. It runs in its own process group. The queue rules say:
-   - use `--pr` and `--controller opsctl-<job id>`;
+   - use `--pr` and `--controller opsctl-<job id>-<last 8 of the session id>` (one name per run, so a re-claimed job
+     never picks up the records of an earlier run);
    - work in `<project>`;
    - end a turn with `OPSCTL ASK <question>` only when it cannot answer from the idea, code and defaults;
    - end with `OPSCTL DONE <pr url>` or `OPSCTL FAILED <reason>`.
    The job prompt stays the base query, unchanged.
-3. While the run lives, every 60 s: renew, heartbeat. Watch the run's records (`controller == opsctl-<job id>`). On
+3. While the run lives, every 60 s: renew, heartbeat. Watch the run's records (`controller ==` the run's name). On
    new question lines or a state change, resume the controller with those lines. On new inbox lines for a part
    whose builder process is gone, resume that builder.
 4. `OPSCTL ASK` → `POST /queue/:id/ask`. opsctl keeps renewing, reads the answer from the renew response, and

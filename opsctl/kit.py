@@ -220,10 +220,20 @@ TOKEN_LOOKUP = ["secret-tool", "lookup", "service", "claude-code", "account", "o
 TOKEN_TIMEOUT = 5  # a locked keyring with nobody to unlock it makes secret-tool hang
 
 
-def with_oauth_token(base, run=subprocess.run):
-    """A copy of base with CLAUDE_CODE_OAUTH_TOKEN from the keychain (the owner's `claude setup-token`), for claude
-    children only. Unchanged when the variable is already set or there is no token. The token is never printed."""
+def take_token(environ):
+    """Remove CLAUDE_CODE_OAUTH_TOKEN from environ (opsctl's own env, which the hub CLI, gh, git and agent-kit.sh
+    inherit) and return it, or None when it was unset or empty. Only claude children get it back."""
+    return environ.pop("CLAUDE_CODE_OAUTH_TOKEN", None) or None
+
+
+def with_oauth_token(base, run=subprocess.run, token=None):
+    """A copy of base with CLAUDE_CODE_OAUTH_TOKEN, for claude children only: token when given (one opsctl took
+    from its own env), else the keychain's (the owner's `claude setup-token`). Unchanged when the variable is
+    already set or there is no token. The token is never printed."""
     env = dict(base)
+    if token:
+        env["CLAUDE_CODE_OAUTH_TOKEN"] = token
+        return env
     if env.get("CLAUDE_CODE_OAUTH_TOKEN") or env.get("OPSCTL_KEYCHAIN") == "off":
         return env
     try:

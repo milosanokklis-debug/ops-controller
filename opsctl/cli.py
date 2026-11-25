@@ -24,6 +24,7 @@ def parser():
 
 
 def main(argv):
+    token = kit.take_token(os.environ)  # from here on only claude children see it
     args = parser().parse_args(argv)
     if not args.cmd:
         parser().print_help()
@@ -47,13 +48,13 @@ def main(argv):
         sd = config.state_dir()
         return run_job_file(args.job_file, kit_root=config.kit_root(), state_dir=sd,
                             launcher=ProcLauncher(os.path.join(sd, "logs")), stdin=sys.stdin, out=sys.stdout,
-                            env=kit.with_oauth_token(os.environ), canon=kit.gh_canonical)
+                            env=kit.with_oauth_token(os.environ, token=token), canon=kit.gh_canonical)
     if args.cmd == "run":
-        return run_daemon()
+        return run_daemon(token)
     return 2
 
 
-def run_daemon():
+def run_daemon(token=None):
     """The queue loop until SIGTERM or Ctrl-C; then the current run is stopped and its lease left to expire."""
     import signal
     from opsctl.daemon import Daemon
@@ -68,7 +69,7 @@ def run_daemon():
         return 1
     hub = CliHub(cli=config.hub_cli(), env=dict(os.environ), outbox=Outbox(os.path.join(sd, "outbox")))
     rd, launcher = kit.runs_dir(kit_root), ProcLauncher(os.path.join(sd, "logs"))
-    child = kit.with_oauth_token(os.environ)
+    child = kit.with_oauth_token(os.environ, token=token)
     d = Daemon(hub, lambda job: Run(job, kit_root=kit_root, runs_dir=rd, launcher=launcher, hub=hub, env=child,
                                     canon=kit.gh_canonical), sd)
     stop = []

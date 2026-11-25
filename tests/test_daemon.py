@@ -146,13 +146,38 @@ class JobTest(DaemonCase):
         self.assertGreater(len(self.hub.names("claim")), claims_before)
         self.assertEqual(self.hub.names("complete"), [])
 
+    def test_AC_8_3_job_gone_404_stops_run(self):
+        from opsctl.hub import HubError
+        self.hub.jobs.append(dict(JOB))
+        self.la.add(FakeHandle("working", SIDS[0], ticks=10000))
+        d = self.daemon()
+        self.run_for(d, 0, 5)
+
+        def gone(job_id):
+            self.hub.calls.append(("renew", job_id))
+            raise HubError("not found", 404, {"error": "not found"})
+        self.hub.renew = gone
+        self.run_for(d, 6, 61)
+        self.assertIsNone(d.run)
+        self.assertTrue(self.la.launched and True)
+
     def test_AC_8_4_killed_controller_means_no_more_renews(self):
         self.hub.jobs.append(dict(JOB))
-        self.la.add(FakeHandle("", None, rc=-9, ticks=70))
+        self.la.add(FakeHandle("spawned", SIDS[0]))
         d = self.daemon()
-        self.run_for(d, 0, 200)
+        self.run_for(d, 0, 2)
+        write_record(self.runs, "p1", controller=d.run.controller_name, state="executing",
+                     autostart_claude_pid="556", autostart_worktree=self.project)
+        self.alive.add(556)
+        with open(os.path.join(self.runs, "p1.questions.md"), "w") as f:
+            f.write("- 2026-11-25T00:00:00Z sup p1 Q 1 x? => y\n")
+        self.la.add(FakeHandle("", None, rc=-9, ticks=67))
+        self.run_for(d, 3, 200)
+        stop = [os.path.join(self.kit, "agent-kit.sh"), "stop", self.project, "p1"]
+        self.assertIn(stop, [list(c[0]) for c in self.sh.calls])
+        self.assertIn(556, [c[0] for c in self.killpg.calls])
         renew_times = [c for c in self.hub.names("renew")]
-        self.assertEqual(len(renew_times), 2)  # at 0 and 60; the kill is seen at ~71, then none
+        self.assertEqual(len(renew_times), 2)  # at 0 and 60; the kill is seen at ~70, then none
         self.assertIsNone(d.run)
         self.assertEqual(self.hub.names("complete"), [])
         self.assertGreaterEqual(len(self.hub.names("claim")), 2)
@@ -191,7 +216,32 @@ class JobTest(DaemonCase):
         self.assertEqual(self.hub.names("complete"), [("complete", "j9", "failed", None, "no such file")])
 
 
+class LockTest(DaemonCase):
+    def test_AC_8_7_one_daemon_per_state_dir(self):
+        a = daemonmod.acquire_lock(self.state_dir)
+        self.assertIsNotNone(a)
+        import subprocess
+        import sys
+        code = "from opsctl import daemon; import sys; sys.exit(0 if daemon.acquire_lock(sys.argv[1]) is None else 1)"
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        p = subprocess.run([sys.executable, "-c", code, self.state_dir], cwd=root)
+        self.assertEqual(p.returncode, 0, "a second daemon got the lock")
+        a.close()
+
+
 class LeftoverTest(DaemonCase):
+    def test_AC_8_7_leftover_controller_process_is_killed(self):
+        self.hub.jobs.append(dict(JOB))
+        self.la.add(FakeHandle("working", SIDS[0], ticks=10000, pid=31337))
+        d = self.daemon()
+        self.run_for(d, 0, 2)
+        self.assertEqual(state.load(self.state_dir)["run"]["controller_pid"], 31337)
+        # opsctl dies here (SIGKILL): a new daemon starts from the same state file
+        self.alive.add(31337)
+        d2 = self.daemon()
+        d2.tick(100)
+        self.assertIn(31337, [c[0] for c in self.killpg.calls])
+
     def test_AC_8_7_leftover_run_is_stopped_before_first_claim(self):
         name = runmod.controller_name_for("old1")
         state.save(self.state_dir, {"run": {"job": {"id": "old1", "repo": "me/app", "path": "", "title": "t"},

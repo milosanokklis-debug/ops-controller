@@ -104,6 +104,7 @@ class Run:
         self.subpath = ""
         self.sid = None
         self.ctl = None            # running controller handle
+        self.log_path = None       # the controller's latest output file on this device
         self.outcome = None        # ("done", pr, note) | ("failed", None, reason) | ("dead", None, reason)
         self.asked = []            # questions sent to the owner, not answered yet
         self.fed = set()           # ids of answers already fed to the controller
@@ -147,6 +148,7 @@ class Run:
         except (kit.KitError, OSError, ValueError) as e:
             self.outcome = ("failed", None, _one_line("could not start the controller: %s" % e))
             return
+        self.log_path = getattr(self.ctl, "out_path", None)
         self.hub.report(self.job_id, "controller started", "running")
 
     def tick(self, now):
@@ -292,6 +294,7 @@ class Run:
             self.ctl = self.launcher.launch(kit.controller_resume_command(self.kit_root, self.sid, text, self.controller_name,
                                                                          self.project, self.subpath, self.answered),
                                             self.env)
+            self.log_path = getattr(self.ctl, "out_path", None) or self.log_path
         except (kit.KitError, OSError, ValueError) as e:
             self.fail("could not resume the controller: %s" % e)
 

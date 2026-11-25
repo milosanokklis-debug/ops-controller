@@ -111,6 +111,7 @@ class Run:
         self.q_seen = {}           # slug -> question lines already passed on
         self.inbox_seen = {}       # slug -> inbox lines the builder has had
         self.part_state = {}       # slug -> [state, pr, blocker]
+        self.pr_repos = set()      # the job repo's names: the checkout's origin after a rename
         self.builders = {}         # slug -> resumed builder handle
         self.builder_resumed = {}  # slug -> session id that handle resumed (its argv names it)
         self.leftover_builders = []  # (pid, sid) of builders an earlier opsctl resumed
@@ -131,6 +132,9 @@ class Run:
         except kit.KitError as e:
             self.outcome = ("failed", None, _one_line(e))
             return
+        origin = kit._origin(self.project)  # map_project checked it is the job's repo, maybe under a new name
+        if origin:
+            self.pr_repos.add(origin)
         self.sid = self.new_sid()
         # a job that comes back after a lost lease must not adopt the dead run's part records
         self.controller_name = "%s-%s" % (controller_name_for(self.job_id), self.sid[-8:])
@@ -326,11 +330,12 @@ class Run:
             self.outcome = ("done", pr, _one_line("also: " + " ".join(others)) if others else None)
 
     def _our_pr(self, url):
-        """A PR url of the job's own repo."""
+        """A PR url of the job's own repo, by the job's name or the checkout's (GitHub renames)."""
         if not isinstance(url, str) or not PR_RE.match(url):
             return False
         try:
-            return kit.parse_repo(url.rsplit("/pull/", 1)[0]) == kit.parse_repo(self.job.get("repo"))
+            repos = set(self.pr_repos) | {kit.parse_repo(self.job.get("repo"))}
+            return kit.parse_repo(url.rsplit("/pull/", 1)[0]) in repos
         except kit.KitError:
             return False
 

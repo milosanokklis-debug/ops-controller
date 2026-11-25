@@ -184,3 +184,81 @@ class RestartTest(Step6):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReviewFixTest(Step6):
+    """Review fixes for step 6."""
+
+    def test_AC_6_2_rules_catch_word_forms(self):
+        for text in ("Am I paying for the API?", "Is deleting the users table ok?", "I deleted the prod db, fine?",
+                     "Can I change the job's goal?", "Changing the goal to Y?", "Sending an email to customers?",
+                     "Should I be tweeting it?", "Use the token from the vault?", "Buying a domain ok?"):
+            self.assertTrue(rules.needs_owner(text), text)
+
+    def test_AC_6_2_escalation_is_not_repeated_when_the_answer_fails(self):
+        jid = self.builder_waiting(question="Should I pay for the $20/month API plan?")
+        real = self.hub.answer
+        fails = [1, 1]
+
+        def flaky(qid, text):
+            if fails:
+                fails.pop()
+                from opsctl.hub import HubError
+                raise HubError("503", 503)
+            return real(qid, text)
+        self.hub.answer = flaky
+        self.run_for(300)
+        owner = [q for q in self.w.questions if q["job_id"] == jid and q["audience"] == "owner"]
+        self.assertEqual(len(owner), 1)
+        steven_q = [q for q in self.w.questions if q["job_id"] == jid and q["audience"] == "steven"][0]
+        self.assertIn("escalated to the owner", (steven_q["answer"] or "").lower())
+
+    def test_AC_6_3_escalated_answer_after_two_tries(self):
+        jid = self.builder_waiting(extra=(FakeHandle(ticks=5, rc=0, pid=410), FakeHandle(ticks=5, rc=0, pid=411)))
+        self.run_for(600)
+        steven_q = [q for q in self.w.questions if q["job_id"] == jid and q["audience"] == "steven"][0]
+        self.assertIn("escalated to the owner", (steven_q["answer"] or "").lower())
+
+    def test_AC_6_4_failed_devops_launches_count(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=510))
+        self.run_for(10)
+        self.hub.set_flag(jid, "devops", "gh auth fails")
+        calls = []
+
+        def prep(job, role):
+            if role == "devops":
+                calls.append(1)
+                raise RuntimeError("gh not logged in")
+            return self.prepare(job, role)
+        self.L.prepare = prep
+        self.run_for(900)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(self.w.active_flag(jid, "helpmee"))
+
+    def test_AC_6_1_hung_steven_is_killed_and_counted(self):
+        jid = self.builder_waiting(extra=(FakeHandle(ticks=10 ** 7, pid=412), FakeHandle(ticks=10 ** 7, pid=413)))
+        hung = None
+        self.run_for(60)
+        hung = [h for h in [self.L.aux_handles.get("%s:steven" % jid)] if h][0]
+        self.run_for(2 * 3600 + 120)
+        self.assertTrue(hung.killed)
+        self.assertTrue(self.w.active_flag(jid, "helpmee"))
+
+    def test_AC_6_4_steven_only_where_the_builder_slot_is(self):
+        jid = self.builder_waiting(extra=(FakeHandle(ticks=10 ** 6, pid=414),))
+        other = FakeLauncher()
+        L2 = self.make(launcher=other, state_dir=self.sd + "-2", hub=self.w.device("d2", "personal"))
+        for t in range(int(self.w.now), int(self.w.now) + 120):
+            self.w.tick(t)
+            L2.tick(t)
+        self.assertEqual(other.launched, [])
+
+    def test_AC_6_5_restart_waits_for_open_questions(self):
+        jid = self.builder_waiting(extra=(FakeHandle(ticks=10 ** 6, pid=415),))
+        d = os.path.join(self.sd, "requests")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "%s.json" % jid), "w") as f:
+            json.dump({"job_id": jid, "note": "x"}, f)
+        self.run_for(120)
+        self.assertEqual([agent_of(c) for c, _ in self.launcher.launched], ["ops-builder", "bigbosssteven"])

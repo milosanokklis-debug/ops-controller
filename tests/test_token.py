@@ -41,6 +41,18 @@ class TokenTest(unittest.TestCase):
         env = kit.with_oauth_token({"CLAUDE_CODE_OAUTH_TOKEN": "already"}, run=Lookup())
         self.assertEqual(env["CLAUDE_CODE_OAUTH_TOKEN"], "already")
 
+    def test_AC_11_2_keychain_off_skips_lookup(self):
+        look = Lookup()
+        env = kit.with_oauth_token({"PATH": "/bin", "OPSCTL_KEYCHAIN": "off"}, run=look)
+        self.assertIsNone(look.argv)
+        self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", env)
+
+    def test_AC_11_2_hanging_keychain_times_out_quickly(self):
+        look = Lookup(exc=subprocess.TimeoutExpired(["secret-tool"], 5))
+        env = kit.with_oauth_token({"PATH": "/bin"}, run=look)
+        self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", env)
+        self.assertLessEqual(kit.TOKEN_TIMEOUT, 5)
+
     def test_AC_11_3_token_reaches_claude_but_no_output_or_file(self):
         with tmpdir() as t:
             k, _ = make_kit(t)

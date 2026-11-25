@@ -18,3 +18,14 @@ def state_dir(env=os.environ):
         env.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "opsctl")
     os.makedirs(d, mode=0o700, exist_ok=True)
     return d
+
+
+def hub_cli(env=os.environ):
+    """The ops-hub CLI: OPS_HUB_CLI, else ops-hub on PATH, else this repo's node_modules/.bin/ops-hub."""
+    if env.get("OPS_HUB_CLI"):
+        return env["OPS_HUB_CLI"]
+    import shutil
+    if shutil.which("ops-hub", path=env.get("PATH")):
+        return "ops-hub"
+    local = os.path.join(HERE, "node_modules", ".bin", "ops-hub")
+    return local if os.path.exists(local) else "ops-hub"

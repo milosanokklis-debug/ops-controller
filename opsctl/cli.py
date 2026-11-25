@@ -31,12 +31,42 @@ def main(argv):
     if args.cmd == "status":
         print(state.status_text(config.state_dir()))
         return 0
+    if args.cmd == "run" and args.dry_run:
+        from opsctl.hub import CliHub, HubError
+        try:
+            print(dry_run(CliHub(cli=config.hub_cli(), env=dict(os.environ)), config.kit_root()))
+        except HubError as e:
+            print("dry run: %s" % e)
+            return 1
+        return 0
     if args.cmd == "run" and args.job_file:
         from opsctl.proc import ProcLauncher
         sd = config.state_dir()
         return run_job_file(args.job_file, kit_root=config.kit_root(), state_dir=sd,
                             launcher=ProcLauncher(os.path.join(sd, "logs")), stdin=sys.stdin, out=sys.stdout)
     raise SystemExit("opsctl %s: not built yet" % args.cmd)
+
+
+BUSY = {"claimed", "questions", "running"}  # these block claim for the same repo+path; review does not
+
+
+def dry_run(hub, kit_root):
+    """What claim would take, from GET /jobs only. The hub's order is used (contract v1 has no created_at)."""
+    jobs = [j for j in (hub.list_jobs() or []) if isinstance(j, dict)]
+    busy = {(j.get("repo"), j.get("path")) for j in jobs if j.get("state") in BUSY}
+    ready = [j for j in jobs if j.get("state") == "ready" and (j.get("repo"), j.get("path")) not in busy]
+    if any("created_at" in j for j in ready):
+        ready.sort(key=lambda j: str(j.get("created_at") or ""))
+    if not ready:
+        return "nothing to claim"
+    j = ready[0]
+    try:
+        proj, sub = kit.map_project(kit_root, j.get("repo"), j.get("path"))
+        where = "project %s%s" % (proj, " (in %s)" % sub if sub else "")
+    except kit.KitError as e:
+        where = "cannot run here: %s" % e
+    return "would claim: %s \"%s\" %s path=%s\n  -> %s" % (j.get("id"), j.get("title") or "", j.get("repo"),
+                                                         j.get("path") or "", where)
 
 
 def run_job_file(path, kit_root, state_dir, launcher, stdin, out, sleep=time.sleep, env=None, clock=time.time):

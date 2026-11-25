@@ -1,5 +1,14 @@
 """Command line: opsctl run | status | init."""
 import argparse
+import hashlib
+import json
+import os
+import sys
+import time
+
+from opsctl import config, kit
+from opsctl.localhub import LocalHub
+from opsctl.run import Run
 
 
 def parser():
@@ -18,8 +27,36 @@ def main(argv):
     if not args.cmd:
         parser().print_help()
         return 0
+    if args.cmd == "run" and args.job_file:
+        from opsctl.proc import ProcLauncher
+        sd = config.state_dir()
+        return run_job_file(args.job_file, kit_root=config.kit_root(), state_dir=sd,
+                            launcher=ProcLauncher(os.path.join(sd, "logs")), stdin=sys.stdin, out=sys.stdout)
     raise SystemExit("opsctl %s: not built yet" % args.cmd)
 
 
-def run_job_file(path, kit_root, state_dir, launcher, stdin, out, sleep, env):
-    raise NotImplementedError
+def run_job_file(path, kit_root, state_dir, launcher, stdin, out, sleep=time.sleep, env=None, clock=time.time):
+    """Run one job from a local JSON file with no hub. Exit 0 when it ends done, 1 otherwise."""
+    with open(path) as f:
+        job = json.load(f)
+    if not isinstance(job, dict) or not job.get("prompt") or not job.get("repo"):
+        out.write("job file needs at least repo and prompt\n")
+        return 2
+    job.setdefault("id", "local-" + hashlib.sha1(job["prompt"].encode()).hexdigest()[:8])
+    job.setdefault("path", "")
+    hub = LocalHub(state_dir, stdin, out)
+    r = Run(job, kit_root=kit_root, runs_dir=kit.runs_dir(kit_root), launcher=launcher, hub=hub, env=env)
+    r.start(clock())
+    while r.outcome is None:
+        r.tick(clock())
+        if r.outcome is None and r.waiting_answer:
+            if hub.unanswered:
+                r.fail("no answer on stdin to: %s" % hub.unanswered[0])
+            else:
+                r.feed_answers(hub.renew(job["id"])["questions"])
+        if r.outcome is None:
+            sleep(1)
+    kind, pr, note = r.outcome
+    result = "done" if kind == "done" else "failed"
+    hub.complete(job["id"], result, pr, note)
+    return 0 if result == "done" else 1

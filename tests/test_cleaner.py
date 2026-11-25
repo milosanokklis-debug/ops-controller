@@ -213,6 +213,13 @@ class OtherRepoTest(Case):
         self.assertTrue(self.remote_has("refs/heads/staging"))
         self.assertTrue(out(self.clone, "branch", "--list", "staging"))
 
+    def test_AC_9_5_live_job_named_by_url_keeps_its_branch(self):
+        jid = self.w.create_job("personal", "https://github.com/Me/App.git", "t", "p")
+        self.w.jobs[jid].update(state="approved", branch="ops/keep")
+        self.worktree("keep", age_days=30)
+        self.clean()
+        self.assertTrue(self.remote_has("refs/heads/ops/keep"))
+
 
 class ReviewFixTest(Case):
     """Review fixes for step 9: each side by its own tip, only ops/ and job branches, worktrees inside the root."""

@@ -211,7 +211,35 @@ class DeadTest(Case):
         self.assertIn(("complete", jid, "failed"), self.hub.calls)
 
 
+    def test_AC_5_4_exit_in_review_is_dead_not_dropped(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=40, rc=0, pid=115))
+        self.run_for(10)
+        self.hub.report(jid, "PR open", state="review", pr_url="https://github.com/me/app/pull/2")
+        self.run_for(300)
+        self.assertIn(jid, self.L.slots)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        self.assertEqual(len(self.launcher.launched), 1)
+
+    def test_AC_5_3_reclaimed_job_kills_the_old_agent(self):
+        jid = self.approved()
+        old, new = FakeHandle(ticks=10 ** 6, pid=116), FakeHandle(ticks=10 ** 6, pid=117)
+        self.launcher.add(old, new)
+        self.run_for(5)
+        self.w.jobs[jid].update(state="approved", holder=None, lease_expires_at=None)  # lease lapsed, back in the queue
+        self.L._poll(self.w.now)
+        self.assertTrue(old.killed)
+        self.assertIs(self.L.handles.get(jid), new)
+
+
 class UsageTest(Case):
+    def test_AC_5_5_failed_usage_put_is_retried(self):
+        sent = []
+        self.hub.set_usage = lambda st, ttl=None: sent.append(st) or False
+        self.usage.near = True
+        self.run_for(120)
+        self.assertGreaterEqual(len(sent), 2)
+
     def test_AC_5_5_near_limit_stops_builders(self):
         self.usage.near = True
         self.approved()

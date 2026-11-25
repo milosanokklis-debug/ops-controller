@@ -166,8 +166,13 @@ def map_project(kit_root, repo, path, canon=None):
     raise KitError("repo %s is not checked out in the kit (%s or %s/projects/<name>)" % (want, kit_root, kit_root))
 
 
+MAX_ANSWERS = 20  # the latest ones; 20 x ~1 KB keeps the rules far below the 128 KB argv limit
+
+
 def _flat(s, n=500):
-    return " ".join(str(s or "").split())[:n]
+    """One printable line: no newline, NUL or escape can reach argv or start a marker line."""
+    s = "".join(c for c in str(s or "") if c.isprintable() or c.isspace())
+    return " ".join(s.split())[:n]
 
 
 def queue_rules(controller_name, project, subpath, answered=()):
@@ -188,7 +193,7 @@ def queue_rules(controller_name, project, subpath, answered=()):
         "- A job can be claimed again after an earlier run stopped. First check agent-kit.sh status for this project:",
         "  if a part of this job already has an open PR, finish in that PR instead of opening a second one.",
     ]
-    answered = [(q, a) for q, a in answered if a is not None]
+    answered = [(q, a) for q, a in answered if a is not None][-MAX_ANSWERS:]
     if answered:
         lines.append("- The owner already answered these questions for this job; use the answers and do not ask again:")
         lines += ["  Q: %s / A: %s" % (_flat(q), _flat(a)) for q, a in answered]

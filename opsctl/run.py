@@ -144,7 +144,7 @@ class Run:
             cmd = kit.controller_command(self.kit_root, str(self.job.get("prompt") or ""), self.sid,
                                          self.controller_name, self.project, self.subpath, self.answered)
             self.ctl = self.launcher.launch(cmd, self.env)
-        except (kit.KitError, OSError) as e:
+        except (kit.KitError, OSError, ValueError) as e:
             self.outcome = ("failed", None, _one_line("could not start the controller: %s" % e))
             return
         self.hub.report(self.job_id, "controller started", "running")
@@ -292,7 +292,7 @@ class Run:
             self.ctl = self.launcher.launch(kit.controller_resume_command(self.kit_root, self.sid, text, self.controller_name,
                                                                          self.project, self.subpath, self.answered),
                                             self.env)
-        except (kit.KitError, OSError) as e:
+        except (kit.KitError, OSError, ValueError) as e:
             self.fail("could not resume the controller: %s" % e)
 
     def _turn_ended(self, handle, rc):

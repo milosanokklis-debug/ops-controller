@@ -11,6 +11,8 @@ from unittest import mock
 from opsctl import kit
 from opsctl import run as runmod
 from tests.fakes import FakeHandle, FakeHubCli, FakeLauncher, make_kit, tmpdir
+from tests.test_daemon import JOB as DJOB
+from tests.test_daemon import SIDS, DaemonCase
 from tests.test_run import SID1, RunCase
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -109,6 +111,55 @@ class DryRunBusyTest(unittest.TestCase):
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertIn("free one", p.stdout)
             self.assertNotIn("behind", p.stdout)
+
+
+
+class InheritedTokenTest(unittest.TestCase):
+    def test_AC_11_2_hub_cli_never_sees_an_inherited_token(self):
+        with tmpdir() as t:
+            kit_dir, _ = make_kit(t)
+            seen = os.path.join(t, "seen")
+            cli = os.path.join(t, "ops-hub")
+            with open(cli, "w") as f:
+                f.write("#!/bin/sh\nenv | grep -c '^CLAUDE_CODE_OAUTH_TOKEN=' >> %s\n"
+                        "echo '200 OK' >&2\necho '[]'\n" % seen)
+            os.chmod(cli, 0o755)
+            env = dict(os.environ, OPS_HUB_CLI=cli, OPSCTL_KIT=kit_dir, OPSCTL_STATE_DIR=os.path.join(t, "st"),
+                       CLAUDE_CODE_OAUTH_TOKEN="inherited-secret", OPSCTL_KEYCHAIN="off")
+            p = subprocess.run([sys.executable, "-m", "opsctl", "run", "--dry-run"], cwd=ROOT, env=env,
+                               capture_output=True, text=True, timeout=60)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertIn("nothing to claim", p.stdout)
+            self.assertNotIn("inherited-secret", p.stdout + p.stderr)
+            with open(seen) as f:
+                counts = [l.strip() for l in f if l.strip()]
+            self.assertTrue(counts, "the hub CLI never ran: " + p.stdout + p.stderr)
+            self.assertEqual(set(counts), {"0"})
+
+
+
+class JobGoneTest(DaemonCase):
+    def test_AC_8_3_job_gone_404_stops_parts_and_kills_groups(self):
+        from opsctl.hub import HubError
+        from tests.fakes import write_record
+        self.hub.jobs.append(dict(DJOB))
+        self.la.add(FakeHandle("working", SIDS[0], ticks=10000))
+        d = self.daemon()
+        self.run_for(d, 0, 5)
+        write_record(self.runs, "p1", controller=d.run.controller_name, state="executing",
+                     autostart_claude_pid="557", autostart_worktree=self.project)
+        self.alive.add(557)
+
+        def gone(job_id):
+            self.hub.calls.append(("renew", job_id))
+            raise HubError("not found", 404, {"error": "not found"})
+        self.hub.renew = gone
+        self.run_for(d, 6, 61)
+        self.assertIsNone(d.run)
+        stop = [os.path.join(self.kit, "agent-kit.sh"), "stop", self.project, "p1"]
+        self.assertIn(stop, [list(c[0]) for c in self.sh.calls])
+        self.assertIn(557, [c[0] for c in self.killpg.calls])
+        self.assertEqual(self.hub.names("complete"), [])
 
 
 if __name__ == "__main__":

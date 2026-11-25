@@ -58,6 +58,14 @@ class IsOursTest(unittest.TestCase):
         self.assertFalse(self.check("claude -p /kit-core:build p10 ", "p1"))
         self.assertFalse(self.check("python3 worker.py p1", "p1"))
 
+    def test_AC_8_7_resumed_builder_without_its_sid_is_spared(self):
+        self.assertFalse(self.check("claude -p --resume 123e4567-e89b-12d3-a456-426614174099 ", SID1))
+
+    def test_AC_8_7_out_of_range_pid_is_never_ours(self):
+        with mock.patch.object(runmod.os, "kill", side_effect=OverflowError()):
+            self.assertFalse(runmod._is_ours(10 ** 10, SID1))
+            self.assertFalse(runmod._is_ours(True, SID1))
+
     def test_AC_4_5_dead_or_foreign_pid_does_not_match(self):
         cl = "claude -p /kit-core:build p1 "
         self.assertFalse(self.check(cl, "p1", kill=ProcessLookupError()))

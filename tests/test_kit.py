@@ -40,7 +40,7 @@ class ParseRepoTest(unittest.TestCase):
             self.assertEqual(kit.parse_repo(s), "me/repo", s)
 
     def test_AC_3_1_bad_repo(self):
-        for s in ("", "nope", "a/b/c/d", "https://evil.example/me/x"):
+        for s in ("", "nope", "a/b/c/d", "https://evil.example/me/x", "../..", "me/..", "./x"):
             with self.assertRaises(kit.KitError, msg=s):
                 kit.parse_repo(s)
 
@@ -82,6 +82,15 @@ class MapProjectTest(TmpKit):
         os.symlink(self.tmp.name, os.path.join(self.kit, "out"))
         with self.assertRaises(kit.KitError):
             kit.map_project(self.kit, "me/new_ai_setup", "out")
+
+    def test_AC_3_1_symlinked_project_out_of_kit_refused(self):
+        outside = os.path.join(self.tmp.name, "outside")
+        make_repo(outside, "https://github.com/me/elsewhere.git")
+        os.symlink(outside, os.path.join(self.kit, "projects", "elsewhere"))
+        with self.assertRaises(kit.KitError):
+            kit.map_project(self.kit, "me/elsewhere", "")
+        with self.assertRaises(kit.KitError):
+            kit.map_project(self.kit, "me/elsewhere", "projects/elsewhere")
 
     def test_AC_3_1_subpath_inside_nested_project(self):
         os.makedirs(os.path.join(self.kit, "projects", "osint", "src"))

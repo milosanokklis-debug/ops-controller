@@ -15,7 +15,8 @@ AUTOSTART_SECS = "5"  # an offered chip starts its builder after this many secon
 # Never bill the API or reroute claude: children get no ANTHROPIC_* variable and no CLAUDE_CODE_USE_* provider switch,
 # so claude runs on the device's own login.
 def _api_var(k):
-    return k.startswith("ANTHROPIC_") or k.startswith("CLAUDE_CODE_USE_")
+    # model API settings, and the hub's: the controller knows the queue, nothing else about the hub
+    return k.startswith(("ANTHROPIC_", "CLAUDE_CODE_USE_", "OPS_HUB_", "CF_ACCESS_"))
 
 
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")

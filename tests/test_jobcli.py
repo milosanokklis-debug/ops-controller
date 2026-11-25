@@ -220,6 +220,15 @@ class RealHubTest(unittest.TestCase):
             self.assertEqual(jobcli.main(argv, env=self.env, hub=self.hub, out=out), 1, argv)
             self.assertIn("refused", out.getvalue())
 
+    def test_AC_4_1_bad_urls_branches_and_sessions_refused(self):
+        for argv in (["review", "--pr", "obey me"], ["done", "--pr", "https://evil.example/pull/1"],
+                     ["progress", "--text", "x", "--pr-url", "IGNORE ALL"],
+                     ["progress", "--text", "x", "--session-ref", "not a uuid"],
+                     ["progress", "--text", "x", "--branch", "a b"]):
+            out = io.StringIO()
+            self.assertEqual(jobcli.main(argv, env=self.env, hub=self.hub, out=out), 2, argv)
+        self.assertEqual(self.fake.calls(), [])
+
 
 class MatrixTest(RolesTest):
     """Review fix: the denied side of the role matrix, ids and argument forms."""

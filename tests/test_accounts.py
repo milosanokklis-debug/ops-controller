@@ -83,7 +83,7 @@ class AccountRunCase(DaemonCase):
     def make_run(self, job):
         def canon(repo, env=None):
             self.canon_env.append((env or {}).get("GH_TOKEN"))
-            return repo
+            return "me/app" if repo in ("me/app", "me/app-old") else repo  # me/app-old was renamed to me/app
         r = runmod.Run(job, kit_root=self.kit, runs_dir=self.runs, launcher=self.la, hub=self.hub,
                        env=dict(self.gh.env), sh=self.sh, killpg=self.killpg, pid_alive=lambda p: p in self.alive,
                        grace=600, new_sid=lambda: next(self.sids), canon=canon)
@@ -158,11 +158,14 @@ class FailClosedTest(AccountRunCase):
 
 class CanonTest(AccountRunCase):
     def test_AC_4_4_canonical_name_lookup_uses_the_mapped_token(self):
-        self.res = self.resolver()
+        # gh is asked only when the job's name differs from the checkout's (a rename)
+        self.res = self.resolver({"default": None, "accounts": {"me/app-old": "me-work"}})
         self.la.add(FakeHandle("working", SIDS[0], ticks=10000))
-        r = self.make_run(dict(JOB))
+        r = self.make_run(dict(JOB, repo="me/app-old"))
         r.start(0)
-        self.assertIn(WORK_TOKEN, self.canon_env)
+        self.assertIsNone(r.outcome)
+        self.assertTrue(self.canon_env)
+        self.assertEqual(set(self.canon_env), {WORK_TOKEN})
 
     def test_AC_4_4_gh_canonical_passes_env(self):
         from opsctl import kit

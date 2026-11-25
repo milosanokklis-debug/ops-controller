@@ -16,13 +16,17 @@ class InstallTest(unittest.TestCase):
                                env=env, capture_output=True, text=True, timeout=60)
             self.assertEqual(p.returncode, 0, p.stderr)
             for want in ("agents", "ops-builder.md", "plugin install kit-code@agent-kit --scope user",
+                         "plugin install kit-core@agent-kit --scope user", "client-v0.4.0",
+                         "settings.save(lane=", "daemon-reload",
                          "opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer", "lane"):
                 self.assertIn(want, p.stdout)
             self.assertEqual(os.listdir(home), [])
 
     def test_AC_10_1_lane_required(self):
-        p = subprocess.run(["bash", os.path.join(ROOT, "install.sh"), "--dry-run"], capture_output=True, text=True)
-        self.assertEqual(p.returncode, 2)
+        for args in ([], ["--lane", "bogus"]):
+            p = subprocess.run(["bash", os.path.join(ROOT, "install.sh"), "--dry-run"] + args,
+                               capture_output=True, text=True)
+            self.assertEqual(p.returncode, 2, args)
 
     def test_AC_10_2_units(self):
         d = os.path.join(ROOT, "systemd")
@@ -37,17 +41,20 @@ class InstallTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             for n in os.listdir(d):
                 with open(os.path.join(d, n)) as f, open(os.path.join(t, n), "w") as g:
-                    g.write(f.read().replace("@OPSCTL@", os.path.join(ROOT, "bin", "opsctl")))
+                    s = f.read().replace("@OPSCTL@", os.path.join(ROOT, "bin", "opsctl"))
+                    g.write(s.replace("@PATH@", os.environ.get("PATH", "/usr/bin:/bin")))
             p = subprocess.run(["systemd-analyze", "--user", "verify"] + sorted(
                 os.path.join(t, n) for n in os.listdir(t)), capture_output=True, text=True, timeout=60)
-            bad = [l for l in p.stderr.splitlines() if "opsctl" in l and "Failed to" not in l
-                   and "bus" not in l.lower()]
-            self.assertEqual(bad, [], p.stderr)
+            if p.returncode != 0 and "bus" in p.stderr.lower() and "opsctl-" not in p.stderr:
+                self.skipTest("no user systemd bus: " + p.stderr.strip())
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertNotIn("opsctl-", p.stderr)
 
     def test_AC_10_3_owner_steps(self):
         with open(os.path.join(ROOT, "docs", "owner-steps.md")) as f:
             t = f.read().lower()
-        for want in ("secrets.env", "work pc", "gh auth login", "opsctl init", "lane", "live checks"):
+        for want in ("secrets.env", "work pc", "gh auth login", "opsctl init", "lane", "live checks",
+                     "v3 migrations", "empty queue", "shows no agent"):
             self.assertIn(want, t)
 
 

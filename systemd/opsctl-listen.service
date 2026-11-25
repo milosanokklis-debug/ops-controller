@@ -5,6 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+Environment="PATH=@PATH@"
 ExecStart=@OPSCTL@ listen
 Restart=always
 RestartSec=30

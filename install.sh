@@ -58,9 +58,10 @@ done
 
 # 4. the kit's plugins at user scope, so the agents get its skills and its guard in any repo
 if [ -f "$kit/.claude-plugin/marketplace.json" ]; then
-  run claude plugin marketplace add "$kit" --scope user
-  run claude plugin install kit-core@agent-kit --scope user
-  run claude plugin install kit-code@agent-kit --scope user
+  # a re-run finds them already there; that is fine, so a failure here only warns
+  run claude plugin marketplace add "$kit" --scope user || say "marketplace add failed (already added?)"
+  run claude plugin install kit-core@agent-kit --scope user || say "kit-core install failed (already installed?)"
+  run claude plugin install kit-code@agent-kit --scope user || say "kit-code install failed (already installed?)"
 else
   say "no kit at $kit: install kit-core and kit-code by hand (docs/owner-steps.md)"
 fi
@@ -68,13 +69,16 @@ fi
 # 5. the device's lane (settings.json holds account names only, never tokens)
 run env PYTHONPATH="$here" python3 -c 'import sys; from opsctl import settings; settings.save(lane=sys.argv[1])' "$lane"
 
-# 6. systemd user units
+# 6. systemd user units (the units get this shell's PATH, so the listener finds claude, gh and ops-hub)
+case "$opsctl" in *[[:space:]%\"\\]*) echo "install.sh: move the checkout to a path without spaces, %, quotes or backslashes" >&2; exit 2 ;; esac
+case "$PATH" in *[%\"\\]*) echo "install.sh: PATH holds %, a quote or a backslash; fix it first" >&2; exit 2 ;; esac
 run mkdir -p "$units"
 for u in "$here"/systemd/*.service "$here"/systemd/*.timer; do
   if [ "$dry" = 1 ]; then
     printf 'would write: %s/%s\n' "$units" "$(basename "$u")"
   else
-    sed "s#@OPSCTL@#$opsctl#g" "$u" > "$units/$(basename "$u")"
+    python3 -c 'import sys; s = open(sys.argv[1]).read(); s = s.replace("@OPSCTL@", sys.argv[2]).replace("@PATH@", sys.argv[3]); open(sys.argv[4], "w").write(s)' \
+      "$u" "$opsctl" "$PATH" "$units/$(basename "$u")"
   fi
 done
 run systemctl --user daemon-reload

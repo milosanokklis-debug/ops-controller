@@ -11,7 +11,20 @@ import subprocess
 from dataclasses import dataclass
 
 AUTOSTART_SECS = "5"  # an offered chip starts its builder after this many seconds; nobody clicks in a queue run
-API_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")  # never bill the API: claude uses the device's login
+# Never bill the API or reroute claude: children get no ANTHROPIC_* variable and no CLAUDE_CODE_USE_* provider switch,
+# so claude runs on the device's own login.
+def _api_var(k):
+    return k.startswith("ANTHROPIC_") or k.startswith("CLAUDE_CODE_USE_")
+
+
+_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+
+def _check_sid(sid):
+    if not isinstance(sid, str) or not _UUID_RE.match(sid):
+        raise KitError("bad session id: %r" % (sid,))
+    return sid
 
 
 class KitError(Exception):
@@ -68,14 +81,27 @@ def _clean_path(path):
     p = (path or "").strip()
     if p in ("", ".", "/", "./"):
         return ""
+    if any(ord(c) < 32 or ord(c) == 127 for c in p):
+        raise KitError("job path has control characters: %r" % path)
     if os.path.isabs(p):
         raise KitError("job path must be relative to the repo: %r" % path)
+    if any(seg.startswith("-") for seg in p.split("/")):
+        raise KitError("job path segment starts with '-': %r" % path)
     norm = os.path.normpath(p)
     if norm == ".":
         return ""
     if norm == ".." or norm.startswith("../"):
         raise KitError("job path escapes the repo: %r" % path)
     return norm
+
+
+def _inside(root, sub):
+    """sub, after checking that it resolves (symlinks too) to a place inside root."""
+    if sub:
+        real, top = os.path.realpath(os.path.join(root, sub)), os.path.realpath(root)
+        if real != top and not real.startswith(top + os.sep):
+            raise KitError("job path leaves the repo: %r" % sub)
+    return sub
 
 
 def map_project(kit_root, repo, path):
@@ -94,10 +120,10 @@ def map_project(kit_root, repo, path):
                 return cand, ""
             raise KitError("%s is checked out from %s, not %s" % (sub, _origin(cand), want))
     if _origin(kit_root) == want:
-        return kit_root, sub
+        return kit_root, _inside(kit_root, sub)
     for cand in sorted(glob.glob(os.path.join(kit_root, "projects", "*"))):
         if _is_repo_root(cand) and _origin(cand) == want:
-            return cand, sub
+            return cand, _inside(cand, sub)
     raise KitError("repo %s is not checked out in the kit (%s or %s/projects/<name>)" % (want, kit_root, kit_root))
 
 
@@ -118,26 +144,31 @@ def queue_rules(controller_name, project, subpath):
 
 
 def controller_command(kit_root, prompt, session_id, controller_name, project, subpath):
-    argv = ["claude", "-p", "--session-id", session_id, "--output-format", "json",
+    if not isinstance(controller_name, str) or not _NAME_RE.match(controller_name):
+        raise KitError("bad controller name: %r" % (controller_name,))
+    argv = ["claude", "-p", "--session-id", _check_sid(session_id), "--output-format", "json",
             "--permission-mode", "bypassPermissions",
             "--append-system-prompt", queue_rules(controller_name, project, subpath)]
     return Command(argv=argv, cwd=kit_root, stdin=prompt)
 
 
 def controller_resume_command(kit_root, session_id, text):
-    argv = ["claude", "-p", "--resume", session_id, "--output-format", "json", "--permission-mode", "bypassPermissions"]
+    argv = ["claude", "-p", "--resume", _check_sid(session_id), "--output-format", "json",
+            "--permission-mode", "bypassPermissions"]
     return Command(argv=argv, cwd=kit_root, stdin=text)
 
 
 def builder_resume_command(part, runs_dir, session_id, text):
+    if not part.worktree or not os.path.isdir(part.worktree):
+        raise KitError("part %s has no worktree to resume in: %r" % (part.slug, part.worktree))
     tier = part.tier if part.tier in ("opus", "sonnet") else "opus"
-    argv = ["claude", "-p", "--resume", session_id, "--output-format", "json", "--model", tier,
+    argv = ["claude", "-p", "--resume", _check_sid(session_id), "--output-format", "json", "--model", tier,
             "--permission-mode", "bypassPermissions", "--add-dir", runs_dir]
     return Command(argv=argv, cwd=part.worktree, stdin=text)
 
 
 def child_env(base):
-    env = {k: v for k, v in base.items() if k not in API_ENV}
+    env = {k: v for k, v in base.items() if not _api_var(k)}
     env["KIT_AUTOSTART_SECS"] = AUTOSTART_SECS
     return env
 

@@ -196,8 +196,8 @@ class Listener:
 
     def _renew_all(self, now):
         for jid in list(self.slots):
-            try:
-                job = self.hub.renew(jid)
+            try:  # a job in review has no lease (the PR is open); its slot stays for the watchdog
+                job = self.jobs.get(jid) if (self.jobs.get(jid) or {}).get("state") == "review" else self.hub.renew(jid)
             except LeaseLost:
                 self._drop(jid, "lease lost")
                 continue
@@ -289,7 +289,7 @@ class Listener:
         if job is False:
             job = dict(self.jobs.get(jid) or {}, state="building")
         st = (job or {}).get("state")
-        if job is None or st in ("done", "dead", "review", "needs_answers", "awaiting_approval", "approved", "draft"):
+        if job is None or st in ("done", "dead", "needs_answers", "awaiting_approval", "approved", "draft"):
             self.slots.pop(jid, None)
             self.log("job %s: %s ended, job %s" % (jid, s["role"], st or "gone"))
             return
@@ -310,7 +310,12 @@ class Listener:
         sid = resume or self.new_sid()
         if text is None:
             text = agents.prompt(role, job)
-        cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text)
+        try:
+            cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text)
+        except ValueError as e:  # a bad session id or tier from the hub
+            self.log("job %s: cannot build the %s command: %s" % (jid, role, e))
+            self._note_failure(jid, "bad %s command: %s" % (role, e))
+            return None
         env = agents.env(self.env, role, jid, self.state_dir, gh_token=(overlay or {}).get("GH_TOKEN"))
         env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"})
         try:
@@ -357,8 +362,8 @@ class Listener:
                 else:
                     ttl = max(1, min(1440, int(((cur.get("until") or now + 3600) - now) // 60))) if near_local else None
                     try:
-                        self.hub.set_usage(want, ttl)
-                        self.near_sent = want
+                        if self.hub.set_usage(want, ttl):
+                            self.near_sent = want  # else try again next poll
                     except HubError as e:
                         self.log("usage flag not sent: %s" % e)
         near_hub = False
@@ -401,6 +406,8 @@ class Listener:
             if not job:
                 continue
             jid = str(job.get("id"))
+            if jid in self.slots:  # our lease lapsed and the hub handed the job out again: one agent per job
+                self._drop(jid, "claimed again after the lease lapsed")
             if job.get("lane") not in (None, self.lane):
                 self.paused = "the hub gave job %s of lane %s to this %s device" % (jid, job.get("lane"), self.lane)
                 self.log("lane mismatch: %s; claims stopped, check the device registration" % self.paused)
@@ -588,7 +595,7 @@ def main(env=None, out=None, dry=False):
     from opsctl.accounts import GitHub
     child = kit.with_oauth_token(env, token=token)
     prep = workspace.Preparer(work_root=env.get("OPSCTL_WORK_ROOT") or workspace.default_root(env), state_dir=sd,
-                              env=child, github=GitHub(conf["github"], child))
+                              env=env, github=GitHub(conf["github"], env))  # git and gh never see the oauth token
     L = Listener(hub, ProcLauncher(os.path.join(sd, "logs")), sd, conf["lane"], child, prep,
                  usage=Usage(sd, logs_dir=os.path.join(sd, "logs")), threshold=conf["usage_threshold_pct"],
                  device=device_name())

@@ -16,7 +16,7 @@ from opsctl.hub import HubError
 DEAD_SECS = 300
 IDLE_SECS = 1800
 UNHELD_SECS = 1800
-OWNER_WAIT = {"draft", "needs_answers", "awaiting_approval", "done", "dead", "failed", "review"}
+OWNER_WAIT = {"draft", "needs_answers", "awaiting_approval", "done", "dead", "failed"}
 
 
 def _t(v):

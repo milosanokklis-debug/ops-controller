@@ -143,7 +143,8 @@ class Cleaner:
             self.failed.append("%s: no default branch on origin" % clone)
             return
         state_of = {(j.get("branch") or "ops/%s" % j.get("id")): j.get("state") for j in jobs}
-        keep = {base, "main", "master"} | {b for b, st in state_of.items() if st not in FINAL}
+        keep = {base, "main", "master"} | {(j.get("branch") or "ops/%s" % j.get("id")) for j in jobs
+                                           if j.get("state") not in FINAL}  # any live job on a branch keeps it
         keep.add(self.git(clone, "rev-parse", "--abbrev-ref", "HEAD")[1])
         wts = self.worktrees(clone, wt_root)
         sides = {}

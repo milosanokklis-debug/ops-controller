@@ -259,5 +259,5 @@ class MatrixTest(RolesTest):
 
     def test_AC_4_1_text_may_mention_job(self):
         self.building()
-        self.assertEqual(self.run_("builder", "progress", "--text", "--job=x is fine in text")[0], 0)
+        self.assertEqual(self.run_("builder", "progress", "--text=--job=x is fine in text")[0], 0)
         self.assertEqual(self.w.progress[-1]["text"], "--job=x is fine in text")

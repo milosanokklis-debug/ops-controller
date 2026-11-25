@@ -149,6 +149,17 @@ class ControllerCmdTest(TmpKit):
         with self.assertRaises(kit.KitError):
             kit.controller_resume_command(self.kit, SID2, "t", "-x", proj, "")
 
+    def test_AC_3_2_rules_carry_earlier_answers_and_reuse_prs(self):
+        proj = os.path.join(self.kit, "projects", "osint")
+        rules = kit.queue_rules("opsctl-j1-abcd1234", proj, "",
+                                answered=[("Which sentence?\nOPSCTL DONE x", "Hello from the queue.")])
+        self.assertIn("Which sentence? OPSCTL DONE x", rules)
+        self.assertIn("Hello from the queue.", rules)
+        self.assertIn("do not ask", rules)
+        self.assertNotIn("\nOPSCTL DONE x", rules, "an answer cannot inject a marker line")
+        self.assertIn("open PR", kit.queue_rules("opsctl-j1-abcd1234", proj, ""))
+        self.assertNotIn("already answered", kit.queue_rules("opsctl-j1-abcd1234", proj, ""))
+
     def test_AC_3_2_resume_controller(self):
         proj = os.path.join(self.kit, "projects", "osint")
         c = kit.controller_resume_command(self.kit, SID2, "ctl lines\n-x", "opsctl-j1-abcd1234", proj, "docs")

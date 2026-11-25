@@ -1,0 +1,165 @@
+"""Step 8: the watchdog (one shot, no model) marks stuck jobs stalled; Devops then restarts the Builder."""
+import io
+import os
+import unittest
+
+from tests.agentsim import ScriptLauncher
+from tests.fakes import FakeHandle
+from tests.test_listener import SIDS, Case
+
+try:
+    from opsctl import watchdog
+except ImportError:  # red: the module does not exist yet
+    watchdog = None
+
+
+class WCase(Case):
+    def setUp(self):
+        super().setUp()
+        self.assertIsNotNone(watchdog, "opsctl.watchdog is missing")
+        self.mtimes = {}
+
+    def wd(self, at=None):
+        out = io.StringIO()
+        n = watchdog.run(self.hub, self.sd, self.w.now if at is None else at, out=out,
+                         mtime=lambda p: self.mtimes.get(p, self.w.now), pid_alive=lambda pid, sid: True)
+        return n, out.getvalue()
+
+    def stalled(self, jid):
+        return self.w.active_flag(jid, "stalled")
+
+
+class HeldTest(WCase):
+    def test_AC_8_1_dead_slot_5_min(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=5, rc=0, pid=701))
+        self.run_for(120)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        self.assertEqual(self.wd()[0], 0)  # dead for under 5 minutes
+        self.run_for(300)
+        n, out = self.wd()
+        self.assertEqual(n, 1)
+        f = self.stalled(jid)
+        self.assertIn("dead", f["reason"])
+        self.assertIn(jid, out)
+
+    def test_AC_8_1_idle_log_30_min(self):
+        jid = self.approved()
+        h = FakeHandle(ticks=10 ** 6, pid=702)
+        h.out_path = os.path.join(self.tmp.name, "agent.json")
+        self.launcher.add(h)
+        self.run_for(10)
+        self.mtimes[h.out_path] = self.w.now
+        self.run_for(1700)
+        self.assertEqual(self.wd()[0], 0)
+        self.run_for(200)
+        self.assertEqual(self.wd()[0], 1)
+        self.assertIn("idle", self.stalled(jid)["reason"])
+
+    def test_AC_8_1_live_agent_left_alone(self):
+        jid = self.approved()
+        h = FakeHandle(ticks=10 ** 6, pid=703)
+        h.out_path = os.path.join(self.tmp.name, "agent.json")
+        self.launcher.add(h)
+        self.run_for(3600)
+        self.mtimes[h.out_path] = self.w.now - 60
+        self.assertEqual(self.wd()[0], 0)
+        self.assertIsNone(self.stalled(jid))
+
+    def test_AC_8_1_devops_already_on_it(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=5, rc=0, pid=704), FakeHandle(ticks=10 ** 6, pid=705))
+        self.run_for(60)
+        self.hub.set_flag(jid, "devops", "builder asked for help")
+        self.run_for(600)
+        self.assertEqual(self.wd()[0], 0)
+
+
+class OwnerWaitTest(WCase):
+    def test_AC_8_2_owner_waits_are_never_stalled(self):
+        a = self.qualifying()
+        self.launcher.add(FakeHandle(ticks=5, rc=0, pid=706))
+        self.run_for(10)
+        self.hub.ask(a, "Which page?")  # needs_answers
+        b = self.w.create_job("personal", "me/b", "B", "b")
+        self.w.jobs[b].update(state="awaiting_approval", last_activity_at=self.w.now)
+        c = self.approved(repo="me/c")
+        self.w.jobs[c].update(state="building", holder="d1", lease_expires_at=self.w.now + 10 ** 6)
+        self.L.slots[c] = {"job_id": c, "role": "builder", "state": "waiting", "dead_at": None, "session_id": SIDS[9]}
+        self.hub.ask(c, "Pay for it?", audience="owner")
+        self.w.now += 3 * 3600
+        for j in (a, b, c):
+            self.w.jobs[j]["last_activity_at"] = self.w.now - 3 * 3600
+        self.L._save(self.w.now)
+        self.assertEqual(self.wd()[0], 0)
+
+
+class UnheldTest(WCase):
+    def test_AC_8_3_approved_nobody_took(self):
+        jid = self.approved()
+        self.w.jobs[jid]["last_activity_at"] = self.w.now - 1900
+        n, _ = self.wd()
+        self.assertEqual(n, 1)
+        self.assertIn("nobody", self.stalled(jid)["reason"])
+        self.assertEqual(self.wd()[0], 0)  # already stalled: not flagged again
+
+    def test_AC_8_3_fresh_approved_left_alone(self):
+        jid = self.approved()
+        self.w.jobs[jid]["last_activity_at"] = self.w.now - 60
+        self.assertEqual(self.wd()[0], 0)
+
+    def test_AC_8_3_question_with_no_steven(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=5, rc=0, pid=707))
+        self.run_for(10)
+        self.hub.ask(jid, "stdlib?")
+        self.run_for(10)
+        self.L.aux.clear()  # no Steven running (e.g. the launch keeps failing)
+        self.L._save(self.w.now)
+        self.w.now += 1900
+        n, _ = self.wd()
+        self.assertEqual(n, 1)
+        self.assertIn("question", self.stalled(jid)["reason"])
+
+
+class KillTest(WCase):
+    def test_AC_8_4_killed_builder_is_resumed_and_finishes(self):
+        pr = "https://github.com/me/app/pull/12"
+
+        def builder_works(a):
+            a.job("progress", "--text", "step 1 of 2 done", "--step", "1", "--of", "2")
+
+        def devops_restarts(a):
+            assert "stalled" in a.cmd.stdin
+            a.job("restart", "--note", "builder was killed; resume it")
+            a.job("flag", "clear", "--kind", "stalled")
+
+        def builder_finishes(a):
+            assert "builder was killed" in a.cmd.stdin
+            a.job("progress", "--text", "step 2 of 2 done", "--step", "2", "--of", "2")
+            a.job("review", "--pr", pr)
+            a.job("done", "--pr", pr)
+
+        jid = self.approved()
+        sl = ScriptLauncher(self.hub, [("ops-builder", builder_works, 10 ** 6), ("devops", devops_restarts, 3),
+                                       ("ops-builder", builder_finishes, 3)])
+        L = self.make(launcher=sl)
+        self.run_for(30, L=L)
+        L.handles[jid].killed = True  # kill the Builder mid-job
+        for _ in range(6):  # the watchdog timer: every 30 minutes, here every 5
+            self.run_for(300, L=L)
+            self.wd()
+        self.assertEqual(self.w.jobs[jid]["state"], "done")
+        self.assertEqual(sl.scripts, [])
+        resumed = sl.launched[2][0].argv
+        self.assertEqual(resumed[resumed.index("--resume") + 1], SIDS[0])
+        self.assertIsNone(self.stalled(jid))
+
+
+class CliTest(WCase):
+    def test_AC_8_1_watchdog_with_no_listener_state(self):
+        self.assertEqual(self.wd()[0], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

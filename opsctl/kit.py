@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from dataclasses import dataclass
 
 AUTOSTART_SECS = "5"  # an offered chip starts its builder after this many seconds; nobody clicks in a queue run
@@ -212,16 +213,20 @@ def child_env(base):
 
 
 TOKEN_LOOKUP = ["secret-tool", "lookup", "service", "claude-code", "account", "oauth-token"]
+TOKEN_TIMEOUT = 5  # a locked keyring with nobody to unlock it makes secret-tool hang
 
 
 def with_oauth_token(base, run=subprocess.run):
     """A copy of base with CLAUDE_CODE_OAUTH_TOKEN from the keychain (the owner's `claude setup-token`), for claude
     children only. Unchanged when the variable is already set or there is no token. The token is never printed."""
     env = dict(base)
-    if env.get("CLAUDE_CODE_OAUTH_TOKEN"):
+    if env.get("CLAUDE_CODE_OAUTH_TOKEN") or env.get("OPSCTL_KEYCHAIN") == "off":
         return env
     try:
-        p = run(TOKEN_LOOKUP, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+        p = run(TOKEN_LOOKUP, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TOKEN_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        sys.stderr.write("opsctl: keychain lookup timed out (locked keyring?); claude uses its normal login\n")
+        return env
     except (OSError, subprocess.SubprocessError):
         return env
     tok = (p.stdout or "").strip()

@@ -14,12 +14,13 @@ from opsctl.run import Run
 
 def parser():
     p = argparse.ArgumentParser(prog="opsctl", description="ops-hub queue daemon for the new_ai_setup controller")
-    sub = p.add_subparsers(dest="cmd", metavar="{listen,run,status,init,usage,job}")
+    sub = p.add_subparsers(dest="cmd", metavar="{listen,watchdog,run,status,init,usage,job}")
     r = sub.add_parser("run", help="poll the queue and run jobs (or one --job-file, or --dry-run)")
     r.add_argument("--job-file", help="run one job from a local JSON file, with no hub")
     r.add_argument("--dry-run", action="store_true", help="show what claim would take, then exit")
     li = sub.add_parser("listen", help="the event-driven listener: start per-event agents for this lane's jobs")
     li.add_argument("--dry-run", action="store_true", help="print what it would start for each job, then exit")
+    sub.add_parser("watchdog", help="one pass: mark this lane's stuck jobs stalled (no model)")
     sub.add_parser("status", help="current job and last heartbeat, without the hub")
     sub.add_parser("init", help="make the device key (via ops-hub keygen) and print what to register")
     u = sub.add_parser("usage", help="Claude usage as opsctl sees it; near/ok force it by hand; record reads a "
@@ -46,6 +47,9 @@ def main(argv):
         if token:
             os.environ["CLAUDE_CODE_OAUTH_TOKEN"] = token  # the listener takes it back for claude children only
         return listener.main(dry=args.dry_run)
+    if args.cmd == "watchdog":
+        from opsctl import watchdog
+        return watchdog.main()
     if args.cmd == "usage":
         return usage_cmd(args, sys.stdin, sys.stdout)
     if args.cmd == "status":

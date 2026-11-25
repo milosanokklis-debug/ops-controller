@@ -1,0 +1,121 @@
+"""`opsctl watchdog`: one pass, no model (a systemd timer runs it every 30 minutes). It sets the hub's stalled flag
+on this lane's stuck jobs; the listener then starts Devops for them.
+
+Renew counts as hub activity, so for jobs this device holds the watchdog reads local liveness from the listener's
+state file: a dead slot, an agent whose log has not changed, a question with no Steven. For jobs nobody holds it
+reads last_activity_at. A job waiting on the owner (needs_answers, awaiting_approval, an open owner question) is
+never stalled, nor one that already has an active stalled or devops flag.
+"""
+import calendar
+import os
+import sys
+import time
+
+from opsctl import state
+from opsctl.hub import HubError
+
+DEAD_SECS = 300
+IDLE_SECS = 1800
+UNHELD_SECS = 1800
+OWNER_WAIT = {"draft", "needs_answers", "awaiting_approval", "done", "dead", "failed", "review"}
+
+
+def _t(v):
+    """Hub times are ISO 8601 UTC strings; the test hub uses numbers."""
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return float(v)
+    if isinstance(v, str) and v:
+        for fmt in ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S.%fZ", "%Y-%m-%d %H:%M:%S"):
+            try:
+                return float(calendar.timegm(time.strptime(v, fmt)))
+            except ValueError:
+                pass
+    return None
+
+
+def _active(job, kind):
+    for f in job.get("flags") or []:
+        if f.get("kind") == kind and f.get("cleared_at") is None:
+            return f
+    return None
+
+
+def _open(job, audience=None):
+    return [q for q in job.get("questions") or [] if q.get("answer") is None
+            and (audience is None or q.get("audience") == audience)]
+
+
+def verdict(job, slot, aux, now, mtime, gone=None):
+    """Why the job is stuck, or None."""
+    st = job.get("state")
+    if st in OWNER_WAIT or _open(job, "owner") or _active(job, "stalled") or _active(job, "devops") \
+            or _active(job, "helpmee"):
+        return None
+    q = _active(job, "question")
+    if q and not any(a.get("job_id") == job.get("id") and a.get("role") == "steven" for a in aux.values()):
+        age = now - (_t(q.get("set_at")) or now)
+        if age >= IDLE_SECS:
+            return "question open %d min with no BigBossSteven running" % (age // 60)
+    if slot:
+        if slot.get("state") == "dead" and slot.get("dead_at") is not None and now - slot["dead_at"] >= DEAD_SECS:
+            return "%s dead for %d min (%s)" % (slot.get("role"), (now - slot["dead_at"]) // 60,
+                                                slot.get("why") or "exited")
+        if slot.get("state") == "running" and gone and gone(slot):
+            return "%s process %s is gone and the listener has not seen it (listener down?)" % (
+                slot.get("role"), slot.get("pid"))
+        if slot.get("state") == "running" and slot.get("log"):
+            try:
+                idle = now - mtime(slot["log"])
+            except OSError:
+                return None
+            if idle >= IDLE_SECS:
+                return "%s log idle %d min (session %s)" % (slot.get("role"), idle // 60, slot.get("session_id"))
+        return None
+    unheld = st == "approved" or (st == "qualifying" and not job.get("lease_expires_at"))
+    last = _t(job.get("last_activity_at"))
+    if unheld and last is not None and now - last >= UNHELD_SECS:
+        return "%s for %d min and nobody picked it up (is the listener running?)" % (st, (now - last) // 60)
+    return None
+
+
+def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None):
+    """One pass. Returns how many jobs it flagged."""
+    out = out or sys.stdout
+    li = state.load(state_dir).get("listener") or {}
+    slots, aux = li.get("slots") or {}, li.get("aux") or {}
+    try:
+        jobs = hub.jobs()
+    except HubError as e:
+        out.write("watchdog: cannot list jobs: %s\n" % e)
+        return 0
+    stale = now - (_t(li.get("saved_at")) or now) >= DEAD_SECS  # the listener saves at least once a minute
+    if pid_alive is None:
+        from opsctl.listener import _pid_alive as pid_alive
+    gone = (lambda s: not (isinstance(s.get("pid"), int) and pid_alive(s["pid"], s.get("session_id")))) \
+        if stale else None
+    n = 0
+    for j in jobs or []:
+        if not isinstance(j, dict) or j.get("flow") != "v3":
+            continue
+        jid = str(j.get("id"))
+        why = verdict(j, slots.get(jid), aux, now, mtime, gone)
+        if not why:
+            continue
+        try:
+            hub.set_flag(jid, "stalled", "watchdog: " + why)
+            n += 1
+            out.write("watchdog: job %s stalled: %s\n" % (jid, why))
+        except HubError as e:
+            out.write("watchdog: job %s: stalled flag not set: %s\n" % (jid, e))
+    if n == 0:
+        out.write("watchdog: nothing stalled\n")
+    return n
+
+
+def main(env=None, out=None):
+    from opsctl import config
+    from opsctl.hub import CliHub
+    env = dict(os.environ if env is None else env)
+    env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
+    run(CliHub(cli=config.hub_cli(env), env=env), config.state_dir(env), time.time(), out=out)
+    return 0

@@ -163,3 +163,32 @@ class CliTest(WCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReviewFixTest(WCase):
+    """Review fixes for step 8."""
+
+    def test_AC_8_3_usage_pause_is_not_a_stall(self):
+        jid = self.approved()
+        self.usage.near = True
+        self.run_for(60)
+        self.w.jobs[jid]["last_activity_at"] = self.w.now - 3600
+        self.assertEqual(self.wd()[0], 0)
+
+    def test_AC_8_3_other_lane_is_not_ours(self):
+        self.run_for(5)  # the listener saved its lane
+        jid = self.w.create_job("work", "corp/x", "W", "w")
+        self.w.jobs[jid].update(state="approved", last_activity_at=self.w.now - 3600)
+        self.hub.lane = "work"  # a hub that leaks another lane's job must not get a flag from us
+        self.hub.lane = "personal"
+        self.assertEqual(self.wd()[0], 0)
+        jobs = [dict(self.w.view(self.w.jobs[jid]))]
+        n = watchdog.run(type("H", (), {"jobs": lambda s: jobs, "set_flag": lambda s, *a: None})(), self.sd,
+                         self.w.now, out=__import__("io").StringIO())
+        self.assertEqual(n, 0)
+
+    def test_AC_8_3_iso_offset_times(self):
+        jid = self.approved()
+        self.w.jobs[jid]["last_activity_at"] = __import__("time").strftime(
+            "%Y-%m-%dT%H:%M:%S+00:00", __import__("time").gmtime(self.w.now - 1900))
+        self.assertEqual(self.wd()[0], 1)

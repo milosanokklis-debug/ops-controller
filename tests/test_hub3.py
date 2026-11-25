@@ -28,6 +28,13 @@ class Cli3Case(unittest.TestCase):
 
 
 class CallsTest(Cli3Case):
+    def test_AC_2_1_usage_put(self):
+        self.fake.respond("PUT", "/usage", [200, {}])
+        self.assertTrue(self.hub.set_usage("near_limit", 90))
+        self.assertTrue(self.hub.set_usage("ok"))
+        self.assertEqual(self.sent(), [("PUT", "/usage", {"state": "near_limit", "ttl_min": 90}),
+                                       ("PUT", "/usage", {"state": "ok"})])
+
     def test_AC_2_1_v3_calls(self):
         job = {"id": "j1", "state": "building"}
         self.fake.respond("POST", "/queue/claim", [200, job])

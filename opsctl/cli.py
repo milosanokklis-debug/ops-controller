@@ -14,12 +14,16 @@ from opsctl.run import Run
 
 def parser():
     p = argparse.ArgumentParser(prog="opsctl", description="ops-hub queue daemon for the new_ai_setup controller")
-    sub = p.add_subparsers(dest="cmd", metavar="{run,status,init}")
+    sub = p.add_subparsers(dest="cmd", metavar="{run,status,init,usage}")
     r = sub.add_parser("run", help="poll the queue and run jobs (or one --job-file, or --dry-run)")
     r.add_argument("--job-file", help="run one job from a local JSON file, with no hub")
     r.add_argument("--dry-run", action="store_true", help="show what claim would take, then exit")
     sub.add_parser("status", help="current job and last heartbeat, without the hub")
     sub.add_parser("init", help="make the device key (via ops-hub keygen) and print what to register")
+    u = sub.add_parser("usage", help="Claude usage as opsctl sees it; near/ok force it by hand; record reads a "
+                                     "statusLine JSON on stdin")
+    u.add_argument("action", nargs="?", choices=["show", "near", "ok", "record"], default="show")
+    u.add_argument("--minutes", type=int, default=60, help="how long `usage near` lasts (default 60)")
     return p
 
 
@@ -32,13 +36,18 @@ def main(argv):
     if args.cmd == "init":
         from opsctl import device
         return device.init(config.hub_cli(), dict(os.environ), sys.stdout)
+    if args.cmd == "usage":
+        return usage_cmd(args, sys.stdin, sys.stdout)
     if args.cmd == "status":
         try:
-            lane = settings.load()["lane"]
+            conf = settings.load()
         except settings.SettingsError as e:
             print("opsctl: %s" % e)
-            lane = None
-        print(state.status_text(config.state_dir(), lane=lane))
+            conf = settings.DEFAULTS
+        from opsctl.usage import Usage
+        sd = config.state_dir()
+        print(state.status_text(sd, lane=conf["lane"]))
+        print(usage_line(Usage(sd).current(time.time(), conf["usage_threshold_pct"])))
         return 0
     if args.cmd == "run" and args.dry_run:
         from opsctl.hub import CliHub, HubError
@@ -57,6 +66,43 @@ def main(argv):
     if args.cmd == "run":
         return run_daemon(token)
     return 2
+
+
+def usage_cmd(args, stdin, out, now=None):
+    """Local only: the daemon reads the same file and sends the hub's usage flag on its next check."""
+    from opsctl import usage
+    now = time.time() if now is None else now
+    u = usage.Usage(config.state_dir())
+    if args.action == "record":
+        try:
+            data = json.loads(stdin.read() or "null")
+        except ValueError:
+            data = None
+        out.write(usage.summary(u.record_statusline(data, now) if isinstance(data, dict) else {}) + "\n")
+        return 0
+    if args.action == "near":
+        if not 1 <= args.minutes <= 1440:
+            out.write("--minutes must be 1-1440\n")
+            return 2
+        u.force_near(now, args.minutes)
+    elif args.action == "ok":
+        u.clear(now)
+    try:
+        threshold = settings.load()["usage_threshold_pct"]
+    except settings.SettingsError as e:
+        out.write("opsctl: %s\n" % e)
+        threshold = settings.DEFAULTS["usage_threshold_pct"]
+    out.write(usage_line(u.current(now, threshold)) + "\n")
+    return 0
+
+
+def usage_line(cur):
+    if cur is None:
+        return "usage: unreadable usage file"
+    if cur["state"] == "near_limit":
+        from opsctl.usage import utc
+        return "usage: near_limit until %s (%s); claims pause" % (utc(cur["until"]), cur["why"])
+    return "usage: ok"
 
 
 def run_daemon(token=None):
@@ -83,6 +129,8 @@ def run_daemon(token=None):
     d = Daemon(hub, lambda job: Run(job, kit_root=kit_root, runs_dir=rd, launcher=launcher, hub=hub, env=child,
                                     canon=kit.gh_canonical), sd)
     d.lane = conf["lane"]
+    from opsctl.usage import Usage
+    d.usage, d.usage_threshold = Usage(sd, logs_dir=os.path.join(sd, "logs")), conf["usage_threshold_pct"]
     stop = []
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.append(1))

@@ -7,6 +7,7 @@ file by an earlier opsctl process is stopped the same way and never renewed.
 """
 import fcntl
 import json
+import math
 import os
 import shutil
 import sys
@@ -49,6 +50,13 @@ class Daemon:
         self.device = device_name()
         self.lane = None           # the lane from the device's settings; None runs any job (old behaviour)
         self.paused = None         # why claims stopped; None while they run
+        self.usage = None          # usage.Usage; None turns usage checks off
+        self.usage_threshold = 90
+        self.usage_ttl_cap = 1440  # contract v2.6: ttl_min is 1-1440
+        self.usage_state = None    # the last reading: {state, until, why}
+        self.flag = None           # the usage flag the hub last took: {state, expires}
+        self._flag_refused = None  # the flag state the hub last refused, so the log says it once
+        self.next_usage = None
         self.next_poll = self.next_beat = self.next_renew = None
         self.started = False
 
@@ -56,14 +64,21 @@ class Daemon:
     def tick(self, now):
         if not self.started:
             self.started = True
+            saved = state.load(self.state_dir)
+            self.flag = saved.get("usage_flag") if isinstance(saved.get("usage_flag"), dict) else None
+            u = saved.get("usage")
+            if isinstance(u, dict) and u.get("state") == "near_limit" and isinstance(u.get("until"), int):
+                self.usage_state = u  # an earlier run's near reading holds until its reset
             state.update(self.state_dir, claims_paused=None)
             self._stop_leftover()
             self.next_poll = self.next_beat = now
         self.hub.flush()
+        if self.usage is not None and (self.next_usage is None or now >= self.next_usage):
+            self._check_usage(now)
         if now >= self.next_beat:
             self._heartbeat(now)
         if self.run is None:
-            if now >= self.next_poll and self.paused is None:
+            if now >= self.next_poll and self.paused is None and not self.near_limit():
                 self.next_poll = now + self.poll
                 self._claim(now)
             return
@@ -96,6 +111,63 @@ class Daemon:
             self.run.stop(reason)
             self.run = None
         state.update(self.state_dir, run=None)
+
+    def near_limit(self):
+        return bool(self.usage_state) and self.usage_state.get("state") == "near_limit"
+
+    def _check_usage(self, now):
+        """Read the usage, pause or resume claims, and keep the hub's usage flag in step (contract v2.6)."""
+        self.next_usage = now + self.poll
+        try:
+            self.usage.scan(now)
+            cur = self.usage.current(now, self.usage_threshold)
+        except Exception as e:  # usage is a safeguard; it must never stop the loop
+            self.log("usage check failed: %s" % e)
+            cur = None
+        prev = self.usage_state
+        if cur is None:  # unreadable: keep a near reading until its reset, never guess ok
+            keep = prev and prev.get("state") == "near_limit" and (prev.get("until") or 0) > now
+            cur = prev if keep else {"state": "ok", "until": None, "why": None}
+        if cur != prev:
+            self.usage_state = cur
+            if cur["state"] == "near_limit":
+                self.log("usage near the limit until %s (%s): claims paused" % (_utc(cur["until"]), cur["why"]))
+            elif prev:
+                self.log("usage ok: claims resume")
+            state.update(self.state_dir, usage=cur)
+        self._send_flag(now)
+
+    def _send_flag(self, now):
+        cur, f = self.usage_state, self.flag
+        if cur["state"] == "near_limit":
+            fresh = f and f.get("state") == "near_limit" and (
+                (f.get("expires") or 0) >= cur["until"] or (f.get("expires") or 0) - now > 600)
+            if fresh:
+                return
+            ttl = max(1, min(self.usage_ttl_cap, int(math.ceil((cur["until"] - now) / 60.0))))
+            if self._put_usage("near_limit", ttl):
+                self._set_flag({"state": "near_limit", "expires": now + ttl * 60})
+        elif f and f.get("state") == "near_limit":
+            if self._put_usage("ok", None):
+                self._set_flag(None)
+
+    def _put_usage(self, st, ttl):
+        put = getattr(self.hub, "set_usage", None)
+        if put is None:
+            return False
+        try:
+            ok = put(st, ttl)
+        except Exception as e:
+            self.log("usage flag %s not sent: %s" % (st, e))
+            return False
+        if not ok and self._flag_refused != st:
+            self.log("usage flag %s not taken by the hub; claims stay paused here, trying again" % st)
+        self._flag_refused = None if ok else st
+        return bool(ok)
+
+    def _set_flag(self, f):
+        self.flag = f
+        state.update(self.state_dir, usage_flag=f)
 
     def _pause(self, why):
         """Stop claiming until opsctl restarts. The job's lease is left to expire, never renewed."""
@@ -181,6 +253,13 @@ class Daemon:
             if result == "failed":
                 note = notes.failure(self.attempt, self.device, note, log)
             self.hub.complete(jid, result, pr_url=pr, note=note)
+        hit = getattr(self.run, "limit_hit", None)
+        if hit and self.usage is not None:
+            try:
+                self.usage.record_hit(hit if hit is not True else None, now)
+            except Exception as e:
+                self.log("could not record the usage limit: %s" % e)
+            self.next_usage = now
         self.run = None
         state.update(self.state_dir, run=None, last_result={"job_id": jid, "result": kind, "pr_url": pr, "note": note})
         self.next_poll = now + self.poll

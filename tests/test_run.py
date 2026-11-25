@@ -1,0 +1,265 @@
+import io
+import json
+import os
+import stat
+import unittest
+
+from opsctl import run as runmod
+from opsctl.cli import run_job_file
+from tests.fakes import FakeHandle, FakeLauncher, MemHub, Recorder, append, make_kit, tmpdir, write_record
+
+PR = "https://github.com/me/app/pull/1"
+SID1 = "123e4567-e89b-12d3-a456-426614174001"
+SID2 = "123e4567-e89b-12d3-a456-426614174002"
+SID3 = "123e4567-e89b-12d3-a456-426614174003"
+JOB = {"id": "j1", "repo": "me/app", "path": "", "title": "Smoke", "prompt": "-do the thing; echo $HOME"}
+
+
+def sids(*ids):
+    it = iter(ids)
+    return lambda: next(it)
+
+
+class RunCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tmpdir()
+        self.kit, self.runs = make_kit(self.tmp.name)
+        self.project = os.path.join(self.kit, "projects", "app")
+        self.hub = MemHub()
+        self.sh = Recorder()
+        self.killpg = Recorder()
+        self.alive = set()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def make(self, launcher, job=JOB, grace=120):
+        return runmod.Run(dict(job), kit_root=self.kit, runs_dir=self.runs, launcher=launcher, hub=self.hub,
+                          env={"PATH": "/bin", "ANTHROPIC_API_KEY": "k"}, sh=self.sh, killpg=self.killpg,
+                          pid_alive=lambda pid: pid in self.alive, grace=grace, new_sid=sids(SID1, SID2, SID3))
+
+    def ticks(self, r, start, n, step=1):
+        t = start
+        for _ in range(n):
+            r.tick(t)
+            t += step
+            if r.outcome:
+                break
+        return t
+
+
+class StartTest(RunCase):
+    def test_AC_4_1_controller_starts_once_with_prompt_as_base_query(self):
+        la = FakeLauncher(FakeHandle("work\nOPSCTL DONE " + PR, SID1))
+        r = self.make(la)
+        r.start(0)
+        self.ticks(r, 1, 5)
+        self.assertEqual(len(la.launched), 1)
+        cmd, env = la.launched[0]
+        self.assertEqual(cmd.stdin, JOB["prompt"])
+        self.assertEqual(cmd.cwd, self.kit)
+        self.assertIn("--session-id", cmd.argv)
+        self.assertNotIn("ANTHROPIC_API_KEY", env)
+        self.assertEqual(r.outcome, ("done", PR, r.outcome[2]))
+        self.assertIn(("report", "j1", "controller started", "running"), self.hub.calls)
+
+    def test_AC_4_1_unknown_repo_fails_without_launch(self):
+        la = FakeLauncher()
+        r = self.make(la, job=dict(JOB, repo="me/nowhere"))
+        r.start(0)
+        self.assertEqual(r.outcome[0], "failed")
+        self.assertIn("me/nowhere", r.outcome[2])
+        self.assertEqual(la.launched, [])
+
+
+class AskTest(RunCase):
+    def test_AC_4_2_ask_then_answer_resumes_latest_session(self):
+        la = FakeLauncher(FakeHandle("hm\nOPSCTL ASK Which sentence?", SID2))
+        r = self.make(la)
+        r.start(0)
+        self.ticks(r, 1, 3)
+        self.assertEqual(self.hub.calls[-1], ("ask", "j1", "Which sentence?"))
+        self.assertTrue(r.waiting_answer)
+        self.assertTrue(r.alive(10))
+        la.add(FakeHandle("OPSCTL DONE " + PR, SID2))
+        r.feed_answers([{"id": "q1", "text": "Which sentence?", "answer": "Hello queue."}])
+        r.feed_answers([{"id": "q1", "text": "Which sentence?", "answer": "Hello queue."}])  # fed once only
+        self.ticks(r, 10, 5)
+        self.assertEqual(len(la.launched), 2)
+        cmd, _ = la.launched[1]
+        self.assertEqual(cmd.argv[:4], ["claude", "-p", "--resume", SID2])
+        self.assertIn("Hello queue.", cmd.stdin)
+        self.assertEqual(r.outcome[0], "done")
+        self.assertIn("q1", r.state()["fed_answers"])
+
+    def test_AC_4_2_job_file_answers_from_stdin_and_never_runs_hub_cli(self):
+        bindir = os.path.join(self.tmp.name, "bin")
+        os.makedirs(bindir)
+        marker = os.path.join(self.tmp.name, "hub-cli-ran")
+        fake = os.path.join(bindir, "ops-hub")
+        with open(fake, "w") as f:
+            f.write("#!/bin/sh\ntouch %s\n" % marker)
+        os.chmod(fake, os.stat(fake).st_mode | stat.S_IEXEC)
+        job_path = os.path.join(self.tmp.name, "job.json")
+        with open(job_path, "w") as f:
+            json.dump(JOB, f)
+        la = FakeLauncher(FakeHandle("OPSCTL ASK Which sentence?", SID1), FakeHandle("OPSCTL DONE " + PR, SID1))
+        out = io.StringIO()
+        state_dir = os.path.join(self.tmp.name, "state")
+        rc = run_job_file(job_path, kit_root=self.kit, state_dir=state_dir, launcher=la,
+                          stdin=io.StringIO("Hello queue.\n"), out=out, sleep=lambda s: None,
+                          env={"PATH": bindir + os.pathsep + os.environ.get("PATH", "")})
+        self.assertEqual(rc, 0, out.getvalue())
+        self.assertIn("Which sentence?", out.getvalue())
+        self.assertIn("Hello queue.", la.launched[1][0].stdin)
+        with open(os.path.join(state_dir, "results", "j1.json")) as f:
+            res = json.load(f)
+        self.assertEqual((res["result"], res["pr_url"]), ("done", PR))
+        self.assertIn(PR, out.getvalue())
+        self.assertFalse(os.path.exists(marker), "the hub CLI ran in --job-file mode")
+
+    def test_AC_4_2_job_file_without_answer_fails(self):
+        job_path = os.path.join(self.tmp.name, "job.json")
+        with open(job_path, "w") as f:
+            json.dump(JOB, f)
+        la = FakeLauncher(FakeHandle("OPSCTL ASK Which sentence?", SID1))
+        state_dir = os.path.join(self.tmp.name, "state")
+        rc = run_job_file(job_path, kit_root=self.kit, state_dir=state_dir, launcher=la, stdin=io.StringIO(""),
+                          out=io.StringIO(), sleep=lambda s: None, env={"PATH": "/usr/bin:/bin"})
+        self.assertEqual(rc, 1)
+        with open(os.path.join(state_dir, "results", "j1.json")) as f:
+            res = json.load(f)
+        self.assertEqual(res["result"], "failed")
+        self.assertIn("Which sentence?", res["note"])
+
+
+class EventsTest(RunCase):
+    def test_AC_4_3_part_question_and_state_resume_controller_once(self):
+        la = FakeLauncher(FakeHandle("spawned a part", SID1))
+        r = self.make(la)
+        r.start(0)
+        self.ticks(r, 1, 2)
+        name = r.controller_name
+        write_record(self.runs, "p1", controller=name, state="asking", autostart_session_id=SID3,
+                     autostart_worktree=self.project, autostart_claude_pid="777", tier="sonnet")
+        write_record(self.runs, "x", controller="someone-else", state="blocked")
+        append(self.runs, "p1.questions.md", "- 2026-11-25T00:00:00Z sup p1 Q 1 Which file? => README")
+        la.add(FakeHandle("answered p1", SID1))
+        self.ticks(r, 3, 3)
+        self.assertEqual(len(la.launched), 2)
+        cmd, _ = la.launched[1]
+        self.assertEqual(cmd.argv[:4], ["claude", "-p", "--resume", SID1])
+        self.assertIn("sup p1 Q 1 Which file?", cmd.stdin)
+        self.assertNotIn("someone-else", cmd.stdin)
+        self.ticks(r, 6, 3)
+        self.assertEqual(len(la.launched), 2, "the same lines resumed the controller twice")
+        # a state change reaches the controller too
+        write_record(self.runs, "p1", controller=name, state="blocked", blocker="CI: verify failing",
+                     autostart_session_id=SID3, autostart_worktree=self.project, tier="sonnet")
+        la.add(FakeHandle("ok", SID1))
+        self.ticks(r, 9, 3)
+        self.assertEqual(len(la.launched), 3)
+        self.assertIn("p1", la.launched[2][0].stdin)
+        self.assertIn("blocked", la.launched[2][0].stdin)
+
+    def test_AC_4_3_inbox_answer_resumes_dead_builder_once(self):
+        la = FakeLauncher(FakeHandle("spawned", SID1))
+        r = self.make(la)
+        r.start(0)
+        self.ticks(r, 1, 2)
+        write_record(self.runs, "p1", controller=r.controller_name, state="asking", autostart_session_id=SID3,
+                     autostart_worktree=self.project, autostart_claude_pid="777", tier="sonnet")
+        self.alive.add(777)
+        self.ticks(r, 3, 2)
+        launched_before = len(la.launched)
+        append(self.runs, "p1.inbox.md", "- 2026-11-25T00:00:01Z ctl p1 A 1 README")
+        self.alive.discard(777)  # the builder's claude -p ended after asking
+        la.add(FakeHandle("builder carried on", SID3, ticks=50))
+        self.ticks(r, 5, 3)
+        builder = [c for c, _ in la.launched[launched_before:] if c.cwd == self.project]
+        self.assertEqual(len(builder), 1)
+        self.assertEqual(builder[0].argv[:4], ["claude", "-p", "--resume", SID3])
+        self.assertIn("ctl p1 A 1 README", builder[0].stdin)
+        a = builder[0].argv
+        self.assertEqual(a[a.index("--model") + 1], "sonnet")
+        self.assertTrue(r.alive(8))
+
+    def test_AC_4_3_inbox_while_builder_alive_is_not_resent(self):
+        la = FakeLauncher(FakeHandle("spawned", SID1))
+        r = self.make(la)
+        r.start(0)
+        self.ticks(r, 1, 2)
+        write_record(self.runs, "p1", controller=r.controller_name, state="executing", autostart_session_id=SID3,
+                     autostart_worktree=self.project, autostart_claude_pid="777", tier="opus")
+        self.alive.add(777)
+        append(self.runs, "p1.inbox.md", "- 2026-11-25T00:00:01Z ctl p1 A 1 README")
+        self.ticks(r, 3, 2)  # alive builder reads its inbox itself
+        self.alive.discard(777)
+        self.ticks(r, 5, 2)
+        self.assertFalse([c for c, _ in la.launched if c.cwd == self.project])
+
+
+class FailTest(RunCase):
+    def test_AC_4_4_failed_marker(self):
+        la = FakeLauncher(FakeHandle("nope\nOPSCTL FAILED repo has no tests", SID1))
+        r = self.make(la)
+        r.start(0)
+        self.ticks(r, 1, 3)
+        self.assertEqual(r.outcome, ("failed", None, "repo has no tests"))
+
+    def test_AC_4_4_done_without_valid_pr_fails(self):
+        la = FakeLauncher(FakeHandle("OPSCTL DONE not-a-url", SID1))
+        r = self.make(la)
+        r.start(0)
+        self.ticks(r, 1, 3)
+        self.assertEqual(r.outcome[0], "failed")
+
+    def test_AC_4_4_done_uses_part_pr_when_marker_has_none_valid(self):
+        la = FakeLauncher(FakeHandle("spawned", SID1))
+        r = self.make(la)
+        r.start(0)
+        self.ticks(r, 1, 2)
+        write_record(self.runs, "p1", controller=r.controller_name, state="done", pr=PR, worktree=self.project)
+        la.add(FakeHandle("landed\nOPSCTL DONE see the part PR", SID1))
+        self.ticks(r, 3, 4)
+        self.assertEqual(r.outcome[:2], ("done", PR))
+
+    def test_AC_4_4_stall_watchdog_once_then_failed(self):
+        la = FakeLauncher(FakeHandle("waiting", SID1), FakeHandle("still nothing", SID1))
+        r = self.make(la, grace=10)
+        r.start(0)
+        t = self.ticks(r, 1, 30)
+        self.assertEqual(len(la.launched), 2, "watchdog resume should run exactly once")
+        self.assertIn("watchdog", la.launched[1][0].stdin)
+        self.assertEqual(r.outcome[0], "failed")
+        self.assertIn("stalled", r.outcome[2])
+        self.assertLess(t, 40)
+
+
+class KilledTest(RunCase):
+    def test_AC_4_5_controller_killed_stops_the_run(self):
+        la = FakeLauncher(FakeHandle("spawned", SID1))
+        r = self.make(la)
+        r.start(0)
+        self.ticks(r, 1, 2)
+        write_record(self.runs, "p1", controller=r.controller_name, state="executing", autostart_session_id=SID3,
+                     autostart_worktree=self.project, autostart_claude_pid="777")
+        write_record(self.runs, "p2", controller=r.controller_name, state="done", pr=PR, worktree=self.project)
+        self.alive.add(777)
+        la.add(FakeHandle("", None, rc=-9, ticks=1))
+        append(self.runs, "p1.questions.md", "- 2026-11-25T00:00:00Z sup p1 Q 1 x? => y")
+        self.ticks(r, 3, 6)
+        self.assertEqual(r.outcome[0], "dead")
+        self.assertIn("signal", r.outcome[2])
+        kit_sh = os.path.join(self.kit, "agent-kit.sh")
+        self.assertIn([kit_sh, "stop", self.project, "p1"], [list(c[0]) for c in self.sh.calls])
+        self.assertNotIn([kit_sh, "stop", self.project, "p2"], [list(c[0]) for c in self.sh.calls])
+        self.assertIn((777,), [c[:1] for c in self.killpg.calls])
+        n = len(la.launched)
+        append(self.runs, "p1.questions.md", "- 2026-11-25T00:00:09Z sup p1 Q 2 more? => y")
+        r.tick(20)
+        self.assertEqual(len(la.launched), n, "a dead run must not resume anything")
+
+
+if __name__ == "__main__":
+    unittest.main()

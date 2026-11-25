@@ -584,8 +584,10 @@ def main(env=None, out=None, dry=False):
         return 1
     hub = CliHub(cli=config.hub_cli(env), env=env, outbox=Outbox(os.path.join(sd, "outbox")))
     from opsctl import workspace
+    from opsctl.accounts import GitHub
     child = kit.with_oauth_token(env, token=token)
-    prep = workspace.Preparer(conf, child, state_dir=sd)
+    prep = workspace.Preparer(work_root=env.get("OPSCTL_WORK_ROOT") or workspace.default_root(env), state_dir=sd,
+                              env=child, github=GitHub(conf["github"], child))
     L = Listener(hub, ProcLauncher(os.path.join(sd, "logs")), sd, conf["lane"], child, prep,
                  usage=Usage(sd, logs_dir=os.path.join(sd, "logs")), threshold=conf["usage_threshold_pct"],
                  device=device_name())

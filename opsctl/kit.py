@@ -106,10 +106,11 @@ def _inside(root, sub):
     return sub
 
 
-def gh_canonical(repo):
-    """The repo's current owner/name on GitHub (follows renames), or None. Used only when names differ."""
+def gh_canonical(repo, env=None):
+    """The repo's current owner/name on GitHub (follows renames), or None. Used only when names differ.
+    env carries the job's GH_TOKEN when its repo maps to an account (a private work repo)."""
     try:
-        p = subprocess.run(["gh", "api", "repos/" + parse_repo(repo), "--jq", ".full_name"],
+        p = subprocess.run(["gh", "api", "repos/" + parse_repo(repo), "--jq", ".full_name"], env=env,
                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.SubprocessError, KitError):
         return None

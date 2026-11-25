@@ -245,6 +245,42 @@ class DaemonFlagTest(DaemonCase):
         self.assertEqual(self.hub.names("claim"), [])
         self.assertNotIn(("usage", "ok", None), self.flags())
 
+    def test_AC_3_7_unreadable_file_with_logs_present_keeps_near(self):
+        self.u.force_near(NOW, minutes=30)
+        d = self.daemon()
+        self.run_for(d, NOW, NOW + 60, step=30)
+        with open(self.u.path, "w") as f:
+            f.write("{broken")
+        write_log(os.path.join(self.state_dir, "logs", "1-1.json"), event(u5=0.1), RESULT)
+        self.run_for(d, NOW + 90, NOW + 600, step=30)
+        self.assertEqual(self.hub.names("claim"), [])
+        with open(self.u.path) as f:
+            self.assertEqual(f.read(), "{broken", "a scan must not replace an unreadable usage file")
+
+    def test_AC_3_3_logs_from_before_usage_ok_are_not_read_again(self):
+        p = os.path.join(self.state_dir, "logs", "1-1.json")
+        write_log(p, event(u5=0.99), RESULT)
+        os.utime(p, (NOW - 50, NOW - 50))
+        self.u.clear(NOW)
+        with open(self.u.path) as f:
+            data = json.load(f)
+        data.pop("scanned_mtime", None)  # as if the scan raced the clear and never saw it
+        with open(self.u.path, "w") as f:
+            json.dump(data, f)
+        self.u.scan(NOW + 5)
+        self.assertEqual(self.u.current(NOW + 10, threshold=90)["state"], "ok")
+
+    def test_AC_3_7_restart_while_near_with_unreadable_file_stays_paused(self):
+        self.u.force_near(NOW, minutes=30)
+        d = self.daemon()
+        self.run_for(d, NOW, NOW + 60, step=30)
+        with open(self.u.path, "w") as f:
+            f.write("{broken")
+        d2 = self.daemon()
+        self.hub.calls.clear()
+        self.run_for(d2, NOW + 90, NOW + 300, step=30)
+        self.assertEqual(self.hub.names("claim"), [])
+
     def test_AC_3_7_log_without_events_keeps_near(self):
         self.log = os.path.join(self.state_dir, "logs", "1-1.json")
         write_log(self.log, event(u5=0.95), RESULT)

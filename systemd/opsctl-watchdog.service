@@ -1,0 +1,6 @@
+[Unit]
+Description=opsctl watchdog: mark stuck coding jobs stalled (no model)
+
+[Service]
+Type=oneshot
+ExecStart=@OPSCTL@ watchdog

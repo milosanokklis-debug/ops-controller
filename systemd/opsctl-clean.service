@@ -1,0 +1,6 @@
+[Unit]
+Description=opsctl cleaner: merged branches, landed worktrees, old logs (no model)
+
+[Service]
+Type=oneshot
+ExecStart=@OPSCTL@ clean

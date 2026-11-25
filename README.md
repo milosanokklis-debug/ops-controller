@@ -1,27 +1,35 @@
 # ops-controller
 
-`opsctl` takes jobs from the ops-hub queue and runs the new_ai_setup controller on them, headless. It renews the
-job's lease and sends heartbeats every 60 s, relays questions the controller cannot answer, and completes the job
-with the PR link. Python 3 standard library only; hub calls go through the `ops-hub` CLI (client-v0.1.0).
+The PC side of the event-driven coding setup. A listener with no model polls the ops-hub for its lane's coding jobs
+and starts one headless Claude Code agent per event, on the owner's subscription:
 
-How the kit runs, and how opsctl drives it: [docs/how-new-ai-setup-runs.md](docs/how-new-ai-setup-runs.md).
+| Event on the hub | Agent (agents/) | What it does |
+|---|---|---|
+| job qualifying, nobody holds it | `qualifier` (Opus) | reads the repos, asks the owner, stores handoff + spoken brief + tier |
+| job approved | `ops-builder` "Builder" (job's tier, Sonnet default) | issue, test-first build, progress to hub + issue, PR, done |
+| question flag (Builder asked) | `bigbosssteven` (Opus) | answers or finds an alternative; must-ask questions become HELPMEE |
+| stalled or devops flag | `devops` (Sonnet) | fixes sessions, auth, tooling, kits (through PRs); restarts the Builder |
+
+A waiting agent exits; the listener resumes its session when the answers arrive. Nothing runs a model while the
+queue is empty. Design and rules: [docs/design.md](docs/design.md). Owner steps: [docs/owner-steps.md](docs/owner-steps.md).
+The older v1 controller loop (`opsctl run`, [docs/how-new-ai-setup-runs.md](docs/how-new-ai-setup-runs.md)) still
+serves v1 jobs and run-by-hand (`opsctl run --job-file`).
+
+Python 3 standard library only; hub calls go through the `ops-hub` CLI (client 0.4.0, contract v3).
 
 ## Install
-```bash
-gh release download client-v0.1.0 -R milosanokklis-debug/ops-hub -p 'ops-hub-client-*.tgz' --clobber
-npm install --no-save ./ops-hub-client-0.1.0.tgz   # puts ops-hub in node_modules/.bin, which opsctl finds
-```
-Settings: `OPSCTL_KIT` (the kit main checkout; default: the kit this repo sits in), `OPSCTL_STATE_DIR`
-(default `~/.local/state/opsctl`), `OPS_HUB_CLI`, `OPSCTL_KEYCHAIN=off` (skip the token lookup), `OPS_HUB_KEY_STORE=file` (where the keyring hangs), and the CLI's own `OPS_HUB_URL` / `ops-hub set-device`.
-For unattended runs the owner stores a `claude setup-token` token with
-`secret-tool store --label=claude service claude-code account oauth-token`; opsctl passes it to claude only.
+`./install.sh --lane personal` (this PC) or `./install.sh --lane work` (the work PC); `--dry-run` prints the steps.
 
 ## Commands
-- `bin/opsctl init`: make the device key with `ops-hub keygen` (first run only) and print the public key and device name to register on the website.
-- `bin/opsctl run`: poll the queue (claim every 30 s while idle) and run each job.
-- `bin/opsctl run --job-file job.json`: run one job from a local file, with no hub.
-- `bin/opsctl run --dry-run`: show the job claim would take, then exit.
-- `bin/opsctl status`: current job, run phase and last heartbeat, from the local state file only.
+- `opsctl listen` (`--dry-run` prints what it would start): the listener; a systemd user service.
+- `opsctl watchdog`: one pass that marks stuck jobs stalled (timer, every 30 min).
+- `opsctl clean`: one pass that removes merged branches, landed worktrees and old logs (timer, 04:00).
+- `opsctl job ...`: the hub calls an agent may make, scoped to its job and role (`opsctl job --help`).
+- `opsctl status`, `opsctl usage [near|ok]`, `opsctl init`, `opsctl run` (v1).
+
+Settings: `~/.config/opsctl/settings.json` (`lane`, `usage_threshold_pct`, `github` account map). Env:
+`OPSCTL_STATE_DIR` (default `~/.local/state/opsctl`), `OPSCTL_WORK_ROOT` (default `~/.local/share/opsctl/work`),
+`OPS_HUB_CLI`, `OPS_HUB_URL`.
 
 ## Checks
 `bash scripts/verify.sh` (stdlib unittest; CI runs the same).

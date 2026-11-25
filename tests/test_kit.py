@@ -160,6 +160,19 @@ class ControllerCmdTest(TmpKit):
         self.assertIn("open PR", kit.queue_rules("opsctl-j1-abcd1234", proj, ""))
         self.assertNotIn("already answered", kit.queue_rules("opsctl-j1-abcd1234", proj, ""))
 
+    def test_AC_3_2_answers_with_control_chars_or_many_answers_stay_a_valid_argv(self):
+        proj = os.path.join(self.kit, "projects", "osint")
+        rules = kit.queue_rules("opsctl-j1-abcd1234", proj, "", answered=[("Which\x00 one?", "the\x00 first\x1b[0m")])
+        self.assertNotIn("\x00", rules)
+        self.assertNotIn("\x1b", rules)
+        self.assertIn("Which one?", rules)
+        many = [("q%d %s" % (i, "x" * 600), "a%d %s" % (i, "y" * 600)) for i in range(300)]
+        rules = kit.queue_rules("opsctl-j1-abcd1234", proj, "", answered=many)
+        self.assertLess(len(rules.encode()), 64 * 1024)
+        self.assertIn("a299 ", rules, "the latest answers are kept")
+        c = kit.controller_command(self.kit, "p", SID2, "opsctl-j1-abcd1234", proj, "", answered=many)
+        self.assertLess(max(len(a.encode()) for a in c.argv), 128 * 1024)
+
     def test_AC_3_2_resume_controller(self):
         proj = os.path.join(self.kit, "projects", "osint")
         c = kit.controller_resume_command(self.kit, SID2, "ctl lines\n-x", "opsctl-j1-abcd1234", proj, "docs")

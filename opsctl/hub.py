@@ -27,8 +27,19 @@ class LeaseLost(HubError):
     pass
 
 
+MAX_TEXT = 4000  # notes and questions are capped, so argv never gets near the OS limit
+
+
 def _jid(job_id):
-    return quote(str(job_id), safe="")
+    s = str(job_id)
+    if s in ("", ".", ".."):
+        raise HubError("bad job id: %r" % s)
+    return quote(s, safe="")
+
+
+def _cap(s):
+    s = str(s if s is not None else "")
+    return s if len(s) <= MAX_TEXT else s[:MAX_TEXT - 3] + "..."
 
 
 class CliHub:
@@ -64,11 +75,11 @@ class CliHub:
         return self.call(method, path, body)[0]
 
     def _deliver(self, method, path, body):
-        """Queue behind anything already waiting, then flush. True when this call left the outbox (sent, or
-        refused with a 4xx and logged in dropped.log)."""
+        """Queue behind anything already waiting, then flush. True when this call landed. A call the hub
+        refused with a 4xx is logged in dropped.log and returns False."""
         f = self.outbox.put(method, path, body)
         self.flush()
-        return not os.path.exists(f)
+        return not os.path.exists(f) and f not in self.outbox.dropped
 
     def flush(self):
         return self.outbox.flush(self._send_status) if self.outbox else 0
@@ -98,18 +109,18 @@ class CliHub:
         return self._ok("GET", "/jobs")[1] or []
 
     def report(self, job_id, note, state=None):
-        body = {"note": note}
+        body = {"note": _cap(note)}
         if state:
             body["state"] = state
         return self._deliver("POST", "/queue/%s/report" % _jid(job_id), body)
 
     def ask(self, job_id, text):
-        return self._deliver("POST", "/queue/%s/ask" % _jid(job_id), {"text": text})
+        return self._deliver("POST", "/queue/%s/ask" % _jid(job_id), {"text": _cap(text)})
 
     def complete(self, job_id, result, pr_url=None, note=None):
         body = {"result": result}
         if pr_url:
             body["pr_url"] = pr_url
         if note:
-            body["note"] = note
+            body["note"] = _cap(note)
         return self._deliver("POST", "/queue/%s/complete" % _jid(job_id), body)

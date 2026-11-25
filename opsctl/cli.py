@@ -105,6 +105,17 @@ def usage_line(cur):
     return "usage: ok"
 
 
+def run_factory(conf, kit_root, rd, launcher, hub, child):
+    """Makes each job's Run, with the settings' GitHub account map (no fallback to another account)."""
+    from opsctl.accounts import GitHub
+
+    def make(job):
+        r = Run(job, kit_root=kit_root, runs_dir=rd, launcher=launcher, hub=hub, env=child, canon=kit.gh_canonical)
+        r.github = GitHub(conf["github"], child)
+        return r
+    return make
+
+
 def run_daemon(token=None):
     """The queue loop until SIGTERM or Ctrl-C; then the current run is stopped and its lease left to expire."""
     import signal
@@ -126,8 +137,7 @@ def run_daemon(token=None):
     hub = CliHub(cli=config.hub_cli(), env=dict(os.environ), outbox=Outbox(os.path.join(sd, "outbox")))
     rd, launcher = kit.runs_dir(kit_root), ProcLauncher(os.path.join(sd, "logs"))
     child = kit.with_oauth_token(os.environ, token=token)
-    d = Daemon(hub, lambda job: Run(job, kit_root=kit_root, runs_dir=rd, launcher=launcher, hub=hub, env=child,
-                                    canon=kit.gh_canonical), sd)
+    d = Daemon(hub, run_factory(conf, kit_root, rd, launcher, hub, child), sd)
     d.lane = conf["lane"]
     from opsctl.usage import Usage
     d.usage, d.usage_threshold = Usage(sd, logs_dir=os.path.join(sd, "logs")), conf["usage_threshold_pct"]

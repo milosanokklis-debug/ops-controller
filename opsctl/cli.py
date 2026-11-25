@@ -7,7 +7,7 @@ import re
 import sys
 import time
 
-from opsctl import config, kit, state
+from opsctl import config, kit, settings, state
 from opsctl.localhub import LocalHub
 from opsctl.run import Run
 
@@ -33,7 +33,12 @@ def main(argv):
         from opsctl import device
         return device.init(config.hub_cli(), dict(os.environ), sys.stdout)
     if args.cmd == "status":
-        print(state.status_text(config.state_dir()))
+        try:
+            lane = settings.load()["lane"]
+        except settings.SettingsError as e:
+            print("opsctl: %s" % e)
+            lane = None
+        print(state.status_text(config.state_dir(), lane=lane))
         return 0
     if args.cmd == "run" and args.dry_run:
         from opsctl.hub import CliHub, HubError
@@ -62,6 +67,11 @@ def run_daemon(token=None):
     from opsctl.outbox import Outbox
     from opsctl.proc import ProcLauncher
     from opsctl.daemon import acquire_lock
+    try:
+        conf = settings.load()
+    except settings.SettingsError as e:
+        print("opsctl: %s" % e)
+        return 1
     sd, kit_root = config.state_dir(), config.kit_root()
     lock = acquire_lock(sd)
     if lock is None:
@@ -72,10 +82,11 @@ def run_daemon(token=None):
     child = kit.with_oauth_token(os.environ, token=token)
     d = Daemon(hub, lambda job: Run(job, kit_root=kit_root, runs_dir=rd, launcher=launcher, hub=hub, env=child,
                                     canon=kit.gh_canonical), sd)
+    d.lane = conf["lane"]
     stop = []
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.append(1))
-    print("opsctl: polling the queue (kit %s, state %s)" % (kit_root, sd), flush=True)
+    print("opsctl: polling the queue (lane %s, kit %s, state %s)" % (conf["lane"] or "any", kit_root, sd), flush=True)
     try:
         while not stop:
             d.tick(time.time())

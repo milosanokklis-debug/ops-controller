@@ -1,0 +1,105 @@
+"""Per-device settings: $XDG_CONFIG_HOME/opsctl/settings.json (default ~/.config), or the file OPSCTL_SETTINGS names.
+
+One XDG_CONFIG_HOME is one device profile: the ops-hub CLI keeps its device id and key under it too.
+
+    {"lane": "personal" | "work",            the lane this device is registered to; null = any (old behaviour)
+     "usage_threshold_pct": 90,              claims pause when a Claude usage window is this full (1-100)
+     "github": {"default": "<login>" | null, the account for repos with no entry below
+                "accounts": {"owner/repo": "<login>", "owner/*": "<login>"}}}
+
+Only account names live here, never tokens. A missing file means all defaults.
+"""
+import copy
+import json
+import os
+import re
+import tempfile
+
+LANES = ("personal", "work")
+DEFAULTS = {"lane": None, "usage_threshold_pct": 90, "github": {"default": None, "accounts": {}}}
+_LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+_REPO_KEY = re.compile(r"^[A-Za-z0-9_.-]+/(?:\*|[A-Za-z0-9_.-]+)$")
+
+
+class SettingsError(Exception):
+    pass
+
+
+def path(env=os.environ):
+    if env.get("OPSCTL_SETTINGS"):
+        return env["OPSCTL_SETTINGS"]
+    base = env.get("XDG_CONFIG_HOME") or os.path.join(env.get("HOME") or os.path.expanduser("~"), ".config")
+    return os.path.join(base, "opsctl", "settings.json")
+
+
+def _read(p):
+    try:
+        with open(p) as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as e:
+        raise SettingsError("%s: cannot read settings: %s" % (p, e))
+    if not isinstance(data, dict):
+        raise SettingsError("%s: settings must be a JSON object" % p)
+    return data
+
+
+def _check(p, s):
+    if s["lane"] is not None and s["lane"] not in LANES:
+        raise SettingsError("%s: lane must be personal or work, not %r" % (p, s["lane"]))
+    t = s["usage_threshold_pct"]
+    if isinstance(t, bool) or not isinstance(t, int) or not 1 <= t <= 100:
+        raise SettingsError("%s: usage_threshold_pct must be an integer 1-100, not %r" % (p, t))
+    gh = s["github"]
+    if not isinstance(gh, dict) or not isinstance(gh.get("accounts", {}), dict):
+        raise SettingsError("%s: github must be {default, accounts}" % p)
+    d = gh.get("default")
+    if d is not None and not (isinstance(d, str) and _LOGIN.match(d)):
+        raise SettingsError("%s: github.default must be a GitHub login, not %r" % (p, d))
+    for k, v in gh.get("accounts", {}).items():
+        if not _REPO_KEY.match(str(k)):
+            raise SettingsError("%s: github.accounts key %r must be owner/repo or owner/*" % (p, k))
+        if not (isinstance(v, str) and _LOGIN.match(v)):
+            raise SettingsError("%s: github.accounts[%s] must be a GitHub login, not %r" % (p, k, v))
+
+
+def load(env=os.environ):
+    p = path(env)
+    data = _read(p)
+    s = copy.deepcopy(DEFAULTS)
+    for k in ("lane", "usage_threshold_pct"):
+        if k in data:
+            s[k] = data[k]
+    if "github" in data:
+        gh = data["github"]
+        if not isinstance(gh, dict):
+            raise SettingsError("%s: github must be {default, accounts}" % p)
+        s["github"] = {"default": gh.get("default"), "accounts": gh.get("accounts") or {}}
+    _check(p, s)
+    return s
+
+
+def save(env=os.environ, **updates):
+    """Merge updates into the settings file (written 0600, atomically) and return the loaded result."""
+    p = path(env)
+    bad = sorted(set(updates) - set(DEFAULTS))
+    if bad:
+        raise SettingsError("%s: unknown settings %s" % (p, ", ".join(bad)))
+    data = _read(p)
+    data.update(updates)
+    merged = copy.deepcopy(DEFAULTS)
+    merged.update({k: v for k, v in data.items() if k in DEFAULTS})
+    _check(p, merged)
+    d = os.path.dirname(p) or "."
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".settings-")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f, indent=1, sort_keys=True)
+            f.write("\n")
+        os.replace(tmp, p)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    return load(env)

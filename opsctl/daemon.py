@@ -47,6 +47,8 @@ class Daemon:
         self.run = None
         self.attempt = 1
         self.device = device_name()
+        self.lane = None           # the lane from the device's settings; None runs any job (old behaviour)
+        self.paused = None         # why claims stopped; None while they run
         self.next_poll = self.next_beat = self.next_renew = None
         self.started = False
 
@@ -54,13 +56,14 @@ class Daemon:
     def tick(self, now):
         if not self.started:
             self.started = True
+            state.update(self.state_dir, claims_paused=None)
             self._stop_leftover()
             self.next_poll = self.next_beat = now
         self.hub.flush()
         if now >= self.next_beat:
             self._heartbeat(now)
         if self.run is None:
-            if now >= self.next_poll:
+            if now >= self.next_poll and self.paused is None:
                 self.next_poll = now + self.poll
                 self._claim(now)
             return
@@ -94,6 +97,12 @@ class Daemon:
             self.run = None
         state.update(self.state_dir, run=None)
 
+    def _pause(self, why):
+        """Stop claiming until opsctl restarts. The job's lease is left to expire, never renewed."""
+        self.paused = why
+        self.log(why)
+        state.update(self.state_dir, claims_paused=why)
+
     def _note(self, job_id, text):
         """A report the attempt leaves behind. The hub may refuse it (lease gone); that is fine."""
         try:
@@ -117,6 +126,11 @@ class Daemon:
         if not job:
             return
         self.log("claimed job %s: %s" % (job.get("id"), job.get("title")))
+        if self.lane is not None and job.get("lane") != self.lane:
+            self._pause("lane mismatch: the hub gave job %s of lane %s to this %s device; claims stopped, check "
+                        "the device registration and the lane in the settings" % (job.get("id"), job.get("lane"),
+                                                                                    self.lane))
+            return
         self.attempt = notes.attempt_of(job)
         self.run = self.make_run(job)
         self.run.start(now)

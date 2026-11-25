@@ -145,11 +145,17 @@ class ControllerCmdTest(TmpKit):
         with self.assertRaises(kit.KitError):
             kit.controller_command(self.kit, "p", "--dangerous", "opsctl-j1", proj, "")
         with self.assertRaises(kit.KitError):
-            kit.controller_resume_command(self.kit, "-x", "t")
+            kit.controller_resume_command(self.kit, "-x", "t", "opsctl-j1", proj, "")
+        with self.assertRaises(kit.KitError):
+            kit.controller_resume_command(self.kit, SID2, "t", "-x", proj, "")
 
     def test_AC_3_2_resume_controller(self):
-        c = kit.controller_resume_command(self.kit, SID2, "ctl lines\n-x")
+        proj = os.path.join(self.kit, "projects", "osint")
+        c = kit.controller_resume_command(self.kit, SID2, "ctl lines\n-x", "opsctl-j1-abcd1234", proj, "docs")
         self.assertEqual(c.argv[:4], ["claude", "-p", "--resume", SID2])
+        # claude builds the system prompt per call, so every resumed turn carries the queue rules again
+        a = c.argv
+        self.assertEqual(a[a.index("--append-system-prompt") + 1], kit.queue_rules("opsctl-j1-abcd1234", proj, "docs"))
         self.assertEqual(c.stdin, "ctl lines\n-x")
         self.assertEqual(c.cwd, self.kit)
         self.assertNotIn("ctl lines\n-x", c.argv)

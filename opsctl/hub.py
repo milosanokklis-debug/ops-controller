@@ -1,0 +1,128 @@
+"""Hub client over the ops-hub CLI (client-v0.1.0): `ops-hub call METHOD PATH [JSON]`.
+
+The CLI signs each device call (paths go under /d/v1) and prints "<status> <text>" on stderr and the body on
+stdout. It exits 1 on a non-2xx status and on a network failure; only the status line tells them apart.
+opsctl never touches the device key: the CLI loads it from the keychain or its own 0600 file.
+"""
+import json
+import os
+import re
+import subprocess
+from urllib.parse import quote
+
+_STATUS = re.compile(r"^(\d{3})\b", re.M)
+
+
+class HubError(Exception):
+    def __init__(self, msg, status=None, body=None):
+        super().__init__(msg)
+        self.status, self.body = status, body
+
+
+class Unreachable(HubError):
+    pass
+
+
+class LeaseLost(HubError):
+    pass
+
+
+MAX_TEXT = 4000  # notes and questions are capped, so argv never gets near the OS limit
+
+
+def _jid(job_id):
+    s = str(job_id)
+    if s in ("", ".", ".."):
+        raise HubError("bad job id: %r" % s)
+    return quote(s, safe="")
+
+
+def _cap(s):
+    s = str(s if s is not None else "")
+    return s if len(s) <= MAX_TEXT else s[:MAX_TEXT - 3] + "..."
+
+
+class CliHub:
+    def __init__(self, cli="ops-hub", env=None, outbox=None, timeout=30):
+        self.cli, self.env, self.outbox, self.timeout = cli, env, outbox, timeout
+
+    def call(self, method, path, body=None):
+        """(status, parsed body or None). Raises Unreachable when no status came back."""
+        argv = [self.cli, "call", method, path] + ([json.dumps(body)] if body is not None else [])
+        try:
+            p = subprocess.run(argv, env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                               timeout=self.timeout)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise Unreachable("ops-hub call failed: %s" % e)
+        m = _STATUS.search(p.stderr or "")
+        if not m:
+            raise Unreachable("hub unreachable: %s" % " ".join((p.stderr or "").split())[:200])
+        status = int(m.group(1))
+        out = (p.stdout or "").strip()
+        try:
+            data = json.loads(out) if out else None
+        except ValueError:
+            data = out
+        return status, data
+
+    def _ok(self, method, path, body=None):
+        status, data = self.call(method, path, body)
+        if not 200 <= status < 300:
+            raise HubError("%s %s: %d %s" % (method, path, status, data), status, data)
+        return status, data
+
+    def _send_status(self, method, path, body):
+        return self.call(method, path, body)[0]
+
+    def _deliver(self, method, path, body):
+        """Queue behind anything already waiting, then flush. True when this call landed, None while it waits in
+        the outbox, False when the hub refused it with a 4xx (logged in dropped.log)."""
+        f = self.outbox.put(method, path, body)
+        self.flush()
+        if f in self.outbox.dropped:
+            return False
+        return None if os.path.exists(f) else True
+
+    def flush(self):
+        return self.outbox.flush(self._send_status) if self.outbox else 0
+
+    # ---- contract v1, device routes
+    def claim(self):
+        status, data = self._ok("POST", "/queue/claim")
+        return None if status == 204 or not data else data
+
+    def renew(self, job_id):
+        path = "/queue/%s/renew" % _jid(job_id)
+        status, data = self.call("POST", path)
+        if status == 409:
+            raise LeaseLost("lease lost for job %s" % job_id, status, data)
+        if not 200 <= status < 300:
+            raise HubError("POST %s: %d %s" % (path, status, data), status, data)
+        return data
+
+    def heartbeat(self, running_jobs, disk_free_gb):
+        try:
+            self._ok("POST", "/heartbeat", {"running_jobs": running_jobs, "disk_free_gb": disk_free_gb})
+            return True
+        except HubError:
+            return False
+
+    def list_jobs(self):
+        return self._ok("GET", "/jobs")[1] or []
+
+    def report(self, job_id, note, state=None):
+        body = {"note": _cap(note)}
+        if state:
+            body["state"] = state
+        return self._deliver("POST", "/queue/%s/report" % _jid(job_id), body)
+
+    def ask(self, job_id, text):
+        return self._deliver("POST", "/queue/%s/ask" % _jid(job_id), {"text": _cap(text)})
+
+    def complete(self, job_id, result, pr_url=None, note=None):
+        body = {"result": result}
+        if pr_url:
+            body["pr_url"] = pr_url
+        if note:
+            body["note"] = _cap(note)
+        return self._deliver("POST", "/queue/%s/complete" % _jid(job_id), body)

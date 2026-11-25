@@ -420,5 +420,28 @@ class KilledTest(RunCase):
         self.assertEqual(len(la.launched), n, "a dead run must not resume anything")
 
 
+class IsOursTest(unittest.TestCase):
+    """_is_ours matches the slug or session id as a whole word of a claude command line."""
+
+    def check(self, cmdline, needle):
+        from unittest import mock
+        with mock.patch.object(runmod, "_cmdline", return_value=cmdline), mock.patch.object(runmod.os, "kill"):
+            return runmod._is_ours(99999, needle)
+
+    def test_AC_4_5_kit_autostart_builder_matches_its_slug(self):
+        cl = "claude -p --model opus /kit-core:build p1 --session-id 123e4567-e89b-12d3-a456-426614174000 "
+        self.assertTrue(self.check(cl, "p1"))
+        self.assertTrue(self.check(cl, "123e4567-e89b-12d3-a456-426614174000"))
+
+    def test_AC_4_5_opsctl_resume_matches_its_session_id(self):
+        sid = "123e4567-e89b-12d3-a456-426614174001"
+        self.assertTrue(self.check("node /usr/lib/claude/cli.js -p --resume %s " % sid, sid))
+
+    def test_AC_4_5_prefix_or_non_claude_does_not_match(self):
+        self.assertFalse(self.check("claude -p /kit-core:build p10 ", "p1"))
+        self.assertFalse(self.check("python3 worker.py p1", "p1"))
+        self.assertFalse(self.check("claude -p /kit-core:build p1 ", ""))
+
+
 if __name__ == "__main__":
     unittest.main()

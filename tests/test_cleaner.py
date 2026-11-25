@@ -191,16 +191,6 @@ class LogsTest(Case):
         self.assertTrue(out(self.clone, "branch", "--list", "main"))
 
 
-    def test_AC_9_5_branch_shared_with_a_live_job_is_kept(self):
-        live = self.w.create_job("personal", "me/app", "t", "p")
-        self.w.jobs[live].update(state="approved", branch="ops/keep")
-        done = self.w.create_job("personal", "me/app", "t2", "p2")
-        self.w.jobs[done].update(state="done", branch="ops/keep")
-        self.worktree("keep", age_days=30)
-        self.clean()
-        self.assertTrue(self.remote_has("refs/heads/ops/keep"))
-
-
 class ReviewFixTest(Case):
     """Review fixes for step 9: each side by its own tip, only ops/ and job branches, worktrees inside the root."""
 

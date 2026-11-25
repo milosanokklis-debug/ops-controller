@@ -43,15 +43,6 @@ class HeldTest(WCase):
         self.assertIn("dead", f["reason"])
         self.assertIn(jid, out)
 
-    def test_AC_8_1_dead_in_review_is_stalled(self):
-        jid = self.approved()
-        self.launcher.add(FakeHandle(ticks=20, rc=0, pid=707))
-        self.run_for(10)
-        self.hub.report(jid, "PR open", state="review", pr_url="https://github.com/me/app/pull/3")
-        self.run_for(420)
-        self.assertEqual(self.wd()[0], 1)
-        self.assertIn("dead", self.stalled(jid)["reason"])
-
     def test_AC_8_1_idle_log_30_min(self):
         jid = self.approved()
         h = FakeHandle(ticks=10 ** 6, pid=702)

@@ -294,7 +294,7 @@ class KilledTest(RunCase):
         r = self.make(la)
         r.start(0)
         self.ticks(r, 1, 2)
-        write_record(self.runs, "-x", slug="-x", controller=r.controller_name, state="executing")
+        write_record(self.runs, "-x", controller=r.controller_name, state="executing")
         r.stop("test")
         self.assertEqual(self.sh.calls, [])
 

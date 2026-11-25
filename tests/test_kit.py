@@ -89,6 +89,16 @@ class MapProjectTest(TmpKit):
         self.assertEqual(proj, os.path.join(self.kit, "projects", "osint"))
         self.assertEqual(sub, "src")
 
+    def test_AC_3_7_renamed_repo_matches_through_canonical_name(self):
+        canon = {"me/osint-search-party": "me/homeward", "me/homeward": "me/homeward"}.get
+        make_repo(os.path.join(self.kit, "projects", "homeward"), "https://github.com/me/homeward.git")
+        proj, sub = kit.map_project(self.kit, "me/osint-search-party", "projects/homeward", canon=canon)
+        self.assertEqual(proj, os.path.join(self.kit, "projects", "homeward"))
+        proj, _ = kit.map_project(self.kit, "me/osint-search-party", "", canon=canon)
+        self.assertEqual(proj, os.path.join(self.kit, "projects", "homeward"))
+        with self.assertRaises(kit.KitError):
+            kit.map_project(self.kit, "me/osint-search-party", "projects/other", canon=canon)
+
     def test_AC_3_1_path_to_other_repo_mismatch(self):
         with self.assertRaises(kit.KitError):
             kit.map_project(self.kit, "me/osint-search-party", "projects/other")

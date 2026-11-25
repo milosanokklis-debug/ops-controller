@@ -17,7 +17,7 @@ if [ -f package.json ]; then
 fi
 
 # Python: stdlib unittest only (no pytest needed here or in CI).
-if [ -d tests ] && compgen -G "tests/test_*.py" >/dev/null; then
+if [ -d tests ]; then
   python3 -m unittest discover -s tests -t . -q
   ran=1
 fi

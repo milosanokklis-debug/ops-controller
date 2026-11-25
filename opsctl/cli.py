@@ -44,7 +44,33 @@ def main(argv):
         sd = config.state_dir()
         return run_job_file(args.job_file, kit_root=config.kit_root(), state_dir=sd,
                             launcher=ProcLauncher(os.path.join(sd, "logs")), stdin=sys.stdin, out=sys.stdout)
+    if args.cmd == "run":
+        return run_daemon()
     raise SystemExit("opsctl %s: not built yet" % args.cmd)
+
+
+def run_daemon():
+    """The queue loop until SIGTERM or Ctrl-C; then the current run is stopped and its lease left to expire."""
+    import signal
+    from opsctl.daemon import Daemon
+    from opsctl.hub import CliHub
+    from opsctl.outbox import Outbox
+    from opsctl.proc import ProcLauncher
+    sd, kit_root = config.state_dir(), config.kit_root()
+    hub = CliHub(cli=config.hub_cli(), env=dict(os.environ), outbox=Outbox(os.path.join(sd, "outbox")))
+    rd, launcher = kit.runs_dir(kit_root), ProcLauncher(os.path.join(sd, "logs"))
+    d = Daemon(hub, lambda job: Run(job, kit_root=kit_root, runs_dir=rd, launcher=launcher, hub=hub), sd)
+    stop = []
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stop.append(1))
+    print("opsctl: polling the queue (kit %s, state %s)" % (kit_root, sd), flush=True)
+    try:
+        while not stop:
+            d.tick(time.time())
+            time.sleep(1)
+    finally:
+        d.shutdown("opsctl stopped")
+    return 0
 
 
 BUSY = {"claimed", "questions", "running"}  # these block claim for the same repo+path; review does not

@@ -157,6 +157,15 @@ class Run:
             return True
         return any(self._builder_alive(p) for p in self._parts())
 
+    def adopt(self, saved):
+        """Take over a run saved in the state file by an earlier process, only to stop it."""
+        name = saved.get("controller_name")
+        if isinstance(name, str) and kit._NAME_RE.match(name):
+            self.controller_name = name
+        proj = saved.get("project")
+        if isinstance(proj, str) and os.path.isdir(proj):
+            self.project = proj
+
     def fail(self, reason):
         self.stop(reason)
         self.outcome = ("failed", None, _one_line(reason))

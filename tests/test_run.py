@@ -56,7 +56,7 @@ class StartTest(RunCase):
         la = FakeLauncher(FakeHandle("OPSCTL DONE " + pr, SID1))
         r = runmod.Run(job, kit_root=self.kit, runs_dir=self.runs, launcher=la, hub=self.hub, env={},
                        sh=self.sh, killpg=self.killpg, pid_alive=lambda pid: False, new_sid=sids(SID1),
-                       canon=lambda repo: "me/app")
+                       canon=lambda repo: "me/app" if repo in ("me/oldapp", "me/app") else repo)
         r.start(0)
         self.ticks(r, 1, 5)
         self.assertEqual(r.project, self.project)

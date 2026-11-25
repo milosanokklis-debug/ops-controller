@@ -27,6 +27,7 @@ class LeaseLost(HubError):
     pass
 
 
+FLAGS = ("stalled", "question", "helpmee", "devops")
 MAX_TEXT = 4000  # notes and questions are capped, so argv never gets near the OS limit
 
 
@@ -110,14 +111,19 @@ class CliHub:
     def list_jobs(self):
         return self._ok("GET", "/jobs")[1] or []
 
-    def report(self, job_id, note, state=None):
+    def report(self, job_id, note, state=None, pr_url=None):
         body = {"note": _cap(note)}
         if state:
             body["state"] = state
+        if pr_url:
+            body["pr_url"] = pr_url
         return self._deliver("POST", "/queue/%s/report" % _jid(job_id), body)
 
-    def ask(self, job_id, text):
-        return self._deliver("POST", "/queue/%s/ask" % _jid(job_id), {"text": _cap(text)})
+    def ask(self, job_id, text, audience=None):
+        body = {"text": _cap(text)}
+        if audience:
+            body["audience"] = audience
+        return self._deliver("POST", "/queue/%s/ask" % _jid(job_id), body)
 
     def set_usage(self, state, ttl_min=None):
         """PUT /usage (contract v2.6). True when the hub took it; False for any other status (a v1 hub has no
@@ -134,3 +140,50 @@ class CliHub:
         if note:
             body["note"] = _cap(note)
         return self._deliver("POST", "/queue/%s/complete" % _jid(job_id), body)
+
+    # ---- contract v3, device routes (docs/contract.md "Contract v3: coding jobs"). These answer at once, never
+    # through the outbox: the caller (listener or an agent's `opsctl job`) needs the result or the refusal.
+    def claim_stage(self, stage):
+        """Claim the oldest qualifying (held, state unchanged) or approved (moves to building) job, or None."""
+        status, data = self._ok("POST", "/queue/claim", {"stage": stage})
+        return None if status == 204 or not data else data
+
+    def _held(self, path, body):
+        status, data = self.call("POST", path, body)
+        if status == 409 and isinstance(data, dict) and data.get("error") == "lease_lost":
+            raise LeaseLost("lease lost: %s" % path, status, data)
+        if not 200 <= status < 300:
+            raise HubError("POST %s: %d %s" % (path, status, data), status, data)
+        return data
+
+    def qualify(self, job_id, handoff, brief, agent, tier, reasoning):
+        return self._held("/queue/%s/qualify" % _jid(job_id), {"handoff": handoff, "brief": brief, "agent": agent,
+                                                              "tier": tier, "reasoning": reasoning})
+
+    def progress(self, job_id, text, **fields):
+        body = {"text": _cap(text)}
+        body.update({k: v for k, v in fields.items() if v is not None})
+        return self._held("/queue/%s/progress" % _jid(job_id), body)
+
+    def set_flag(self, job_id, kind, reason):
+        if kind not in FLAGS:
+            raise HubError("unknown flag kind: %r" % kind)
+        return self._ok("POST", "/jobs/%s/flags" % _jid(job_id), {"kind": kind, "reason": _cap(reason)[:2000]})[1]
+
+    def clear_flag(self, job_id, kind):
+        if kind not in FLAGS:
+            raise HubError("unknown flag kind: %r" % kind)
+        return self._ok("POST", "/jobs/%s/flags/%s/clear" % (_jid(job_id), kind))[1]
+
+    def answer(self, question_id, text):
+        return self._ok("POST", "/questions/%s/answer" % _jid(question_id), {"answer": _cap(text)})[1]
+
+    def jobs(self, flag=None, state=None):
+        q = "&".join("%s=%s" % (k, quote(v, safe="")) for k, v in (("flag", flag), ("state", state)) if v)
+        return self._ok("GET", "/jobs" + ("?" + q if q else ""))[1] or []
+
+    def usage_get(self):
+        return self._ok("GET", "/usage")[1] or []
+
+    def create_job(self, body):
+        return self._ok("POST", "/jobs", body)[1]

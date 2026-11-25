@@ -10,13 +10,24 @@ def device_name():
     return "opsctl-" + (re.sub(r"[^a-z0-9-]+", "-", host).strip("-") or "device")
 
 
+EXISTS = "a device key already exists"
+
+
+def _clean(s, n=300):
+    return "".join(c if c.isprintable() else " " for c in (s or "")).strip()[:n]
+
+
 def init(cli, env, out):
-    p = subprocess.run([cli, "keygen"], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                       timeout=60)
+    try:
+        p = subprocess.run([cli, "keygen"], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        out.write("ops-hub keygen failed: %s\n" % _clean(str(e)))
+        return 1
     name = device_name()
     if p.returncode != 0:
-        err = (p.stderr or "").strip()
-        if "already exists" in err:
+        err = _clean(p.stderr)
+        if err.startswith("ops-hub: " + EXISTS):
             out.write("device key: already made on this device (not replaced).\n")
             out.write("device name: %s\n" % name)
             return 0

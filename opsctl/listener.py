@@ -78,7 +78,7 @@ def _unheld_qualifying(j):
     return j.get("state") == "qualifying" and not j.get("lease_expires_at") and not j.get("holder")
 
 
-def plan(jobs, lane, near=False):
+def plan(jobs, lane):
     """What the listener would start for each job: [(job id, action)]. Used by tick and by --dry-run."""
     out = []
     for j in jobs or []:
@@ -87,7 +87,7 @@ def plan(jobs, lane, near=False):
         if _unheld_qualifying(j):
             out.append((j["id"], "qualifier"))
         elif j.get("state") == "approved":
-            out.append((j["id"], "wait (usage near the limit)" if near else "builder"))
+            out.append((j["id"], "builder"))
     return out
 
 
@@ -97,7 +97,7 @@ def dry_run(hub, lane, out):
     if not acts:
         out.write("nothing to start\n")
     for jid, act in acts:
-        out.write("%s: would %s\n" % (jid, act if act.startswith("wait") else "start " + act))
+        out.write("%s: would start %s\n" % (jid, act))
     return 0
 
 
@@ -391,7 +391,7 @@ class Listener:
         self.on_poll(jobs or [], now)
         if self.paused:
             return
-        acts = dict(plan(jobs, self.lane, self.near))
+        acts = dict(plan(jobs, self.lane))
         busy = len([s for s in self.slots.values() if s.get("role") in MAIN and s.get("state") == "running"])
         for stage, role in (("qualifying", "qualifier"), ("approved", "builder")):
             if busy >= self.max_jobs or role not in acts.values():

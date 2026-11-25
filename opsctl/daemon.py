@@ -5,6 +5,9 @@ has no outcome. A run that ends "dead" (controller killed) or loses its lease (4
 completed: the hub's lease timer returns the job to ready within 11 minutes. At start, a run left in the state
 file by an earlier opsctl process is stopped the same way and never renewed.
 """
+import fcntl
+import json
+import os
 import shutil
 import sys
 import time
@@ -13,13 +16,30 @@ from opsctl import state
 from opsctl.hub import HubError, LeaseLost
 
 
+GONE = {403, 404}  # the job is not ours any more (cancelled, other lane): same as a lost lease
+
+
 def _utc(t):
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+
+def acquire_lock(state_dir):
+    """One daemon per state dir: the open lock file, or None when another daemon holds it."""
+    os.makedirs(state_dir, mode=0o700, exist_ok=True)
+    h = open(os.path.join(state_dir, "daemon.lock"), "w")
+    try:
+        fcntl.flock(h, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        h.close()
+        return None
+    return h
 
 
 class Daemon:
     def __init__(self, hub, make_run, state_dir, disk_free=None, poll=30, beat=60, log=None):
         self.hub, self.make_run, self.state_dir = hub, make_run, state_dir
+        os.makedirs(state_dir, mode=0o700, exist_ok=True)
+        self._saved = None
         self.disk_free = disk_free or (lambda: round(shutil.disk_usage(state_dir).free / 1e9, 1))
         self.poll, self.beat = poll, beat
         self.log = log or (lambda m: sys.stderr.write("opsctl: %s\n" % m))
@@ -48,8 +68,16 @@ class Daemon:
         if now >= self.next_renew:
             self.next_renew = now + self.beat
             self._renew(now)
-        if self.run is not None:
-            state.update(self.state_dir, run=self.run.state())
+        self._save_run()
+
+    def _save_run(self):
+        if self.run is None:
+            return
+        snap = self.run.state()
+        key = json.dumps(snap, sort_keys=True)
+        if key != self._saved:
+            self._saved = key
+            state.update(self.state_dir, run=snap)
 
     def shutdown(self, reason="opsctl stopped"):
         """Stop the current run (its lease then expires) and forget it."""
@@ -63,7 +91,7 @@ class Daemon:
         self.next_beat = now + self.beat
         running = 1 if self.run is not None else 0
         ok = self.hub.heartbeat(running, self.disk_free())
-        state.update(self.state_dir, last_heartbeat_at=_utc(now) if now > 1e9 else str(now), last_heartbeat_ok=ok)
+        state.update(self.state_dir, last_heartbeat_at=_utc(now), last_heartbeat_ok=ok)
 
     def _claim(self, now):
         try:
@@ -86,8 +114,7 @@ class Daemon:
             return
         self.next_renew = now + self.beat
         self._renew(now)
-        if self.run is not None:
-            state.update(self.state_dir, run=self.run.state())
+        self._save_run()
 
     def _renew(self, now):
         try:
@@ -98,6 +125,11 @@ class Daemon:
             self.next_poll = now + self.poll
             return
         except HubError as e:
+            if e.status in GONE:
+                self.log("job %s is gone (%d): stopping the run" % (self.run.job_id, e.status))
+                self.shutdown("job gone")
+                self.next_poll = now + self.poll
+                return
             self.log("renew failed: %s" % e)
             return
         if isinstance(job, dict):

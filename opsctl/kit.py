@@ -104,7 +104,18 @@ def _inside(root, sub):
     return sub
 
 
-def map_project(kit_root, repo, path):
+def gh_canonical(repo):
+    """The repo's current owner/name on GitHub (follows renames), or None. Used only when names differ."""
+    try:
+        p = subprocess.run(["gh", "api", "repos/" + parse_repo(repo), "--jq", ".full_name"],
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError, KitError):
+        return None
+    name = p.stdout.strip().lower()
+    return name if p.returncode == 0 and _REPO_RE.match(name) else None
+
+
+def map_project(kit_root, repo, path, canon=None):
     """The kit <project> for a job's repo and path, and the sub path inside it ("" for the root).
 
     Contract mismatch (logged in docs/how-new-ai-setup-runs.md): the kit takes a project directory, not a repo slug.
@@ -113,17 +124,36 @@ def map_project(kit_root, repo, path):
     want = parse_repo(repo)
     sub = _clean_path(path)
     kit_root = os.path.realpath(kit_root)
+    memo = {}
+
+    def same(origin):
+        """origin is the job's repo: same name, or (when canon is given) the same repo after a rename."""
+        if origin is None:
+            return False
+        if origin == want:
+            return True
+        if canon is None:
+            return False
+        for r in (want, origin):
+            if r not in memo:
+                memo[r] = canon(r)
+        return memo[want] is not None and memo[want] == memo[origin]
+
     if sub:
         cand = os.path.join(kit_root, sub)
         if _is_repo_root(cand) and os.path.realpath(cand) != kit_root:
-            if _origin(cand) == want:
+            if same(_origin(cand)):
                 return cand, ""
             raise KitError("%s is checked out from %s, not %s" % (sub, _origin(cand), want))
-    if _origin(kit_root) == want:
+    if same(_origin(kit_root)):
         return kit_root, _inside(kit_root, sub)
     for cand in sorted(glob.glob(os.path.join(kit_root, "projects", "*"))):
         if _is_repo_root(cand) and _origin(cand) == want:
             return cand, _inside(cand, sub)
+    if canon is not None:
+        for cand in sorted(glob.glob(os.path.join(kit_root, "projects", "*"))):
+            if _is_repo_root(cand) and same(_origin(cand)):
+                return cand, _inside(cand, sub)
     raise KitError("repo %s is not checked out in the kit (%s or %s/projects/<name>)" % (want, kit_root, kit_root))
 
 

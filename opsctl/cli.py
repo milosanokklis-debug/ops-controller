@@ -46,7 +46,8 @@ def main(argv):
         from opsctl.proc import ProcLauncher
         sd = config.state_dir()
         return run_job_file(args.job_file, kit_root=config.kit_root(), state_dir=sd,
-                            launcher=ProcLauncher(os.path.join(sd, "logs")), stdin=sys.stdin, out=sys.stdout)
+                            launcher=ProcLauncher(os.path.join(sd, "logs")), stdin=sys.stdin, out=sys.stdout,
+                            canon=kit.gh_canonical)
     if args.cmd == "run":
         return run_daemon()
     raise SystemExit("opsctl %s: not built yet" % args.cmd)
@@ -59,10 +60,16 @@ def run_daemon():
     from opsctl.hub import CliHub
     from opsctl.outbox import Outbox
     from opsctl.proc import ProcLauncher
+    from opsctl.daemon import acquire_lock
     sd, kit_root = config.state_dir(), config.kit_root()
+    lock = acquire_lock(sd)
+    if lock is None:
+        print("opsctl: another opsctl run is using %s" % sd)
+        return 1
     hub = CliHub(cli=config.hub_cli(), env=dict(os.environ), outbox=Outbox(os.path.join(sd, "outbox")))
     rd, launcher = kit.runs_dir(kit_root), ProcLauncher(os.path.join(sd, "logs"))
-    d = Daemon(hub, lambda job: Run(job, kit_root=kit_root, runs_dir=rd, launcher=launcher, hub=hub), sd)
+    d = Daemon(hub, lambda job: Run(job, kit_root=kit_root, runs_dir=rd, launcher=launcher, hub=hub,
+                                    canon=kit.gh_canonical), sd)
     stop = []
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.append(1))
@@ -90,7 +97,7 @@ def dry_run(hub, kit_root):
         return "nothing to claim"
     j = ready[0]
     try:
-        proj, sub = kit.map_project(kit_root, j.get("repo"), j.get("path"))
+        proj, sub = kit.map_project(kit_root, j.get("repo"), j.get("path"), canon=kit.gh_canonical)
         where = "project %s%s" % (proj, " (in %s)" % sub if sub else "")
     except kit.KitError as e:
         where = "cannot run here: %s" % e
@@ -98,7 +105,8 @@ def dry_run(hub, kit_root):
                                                          j.get("path") or "", where)
 
 
-def run_job_file(path, kit_root, state_dir, launcher, stdin, out, sleep=time.sleep, env=None, clock=time.time):
+def run_job_file(path, kit_root, state_dir, launcher, stdin, out, sleep=time.sleep, env=None, clock=time.time,
+                 canon=None):
     """Run one job from a local JSON file with no hub. Exit 0 when it ends done, 1 otherwise."""
     with open(path) as f:
         job = json.load(f)
@@ -112,7 +120,8 @@ def run_job_file(path, kit_root, state_dir, launcher, stdin, out, sleep=time.sle
         return 2
     job.setdefault("path", "")
     hub = LocalHub(state_dir, stdin, out)
-    r = Run(job, kit_root=kit_root, runs_dir=kit.runs_dir(kit_root), launcher=launcher, hub=hub, env=env)
+    r = Run(job, kit_root=kit_root, runs_dir=kit.runs_dir(kit_root), launcher=launcher, hub=hub, env=env,
+            canon=canon)
     r.start(clock())
     while r.outcome is None:
         r.tick(clock())

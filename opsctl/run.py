@@ -60,8 +60,10 @@ def _one_line(s, n=200):
 
 class Run:
     def __init__(self, job, kit_root, runs_dir, launcher, hub, env=None, sh=None, killpg=None, pid_alive=None,
-                 grace=120, new_sid=None):
+                 grace=120, new_sid=None, canon=None):
         self.job = job
+        self.canon = canon
+        self.leftover_pid = None
         self.job_id = str(job.get("id"))
         self.kit_root = kit_root
         self.runs_dir = runs_dir
@@ -98,7 +100,8 @@ class Run:
     # ---- lifecycle
     def start(self, now):
         try:
-            self.project, self.subpath = kit.map_project(self.kit_root, self.job.get("repo"), self.job.get("path"))
+            self.project, self.subpath = kit.map_project(self.kit_root, self.job.get("repo"), self.job.get("path"),
+                                                         canon=self.canon)
         except kit.KitError as e:
             self.outcome = ("failed", None, _one_line(e))
             return
@@ -165,6 +168,9 @@ class Run:
         proj = saved.get("project")
         if isinstance(proj, str) and os.path.isdir(proj):
             self.project = proj
+        pid = saved.get("controller_pid")
+        if isinstance(pid, int) and pid > 1:
+            self.leftover_pid = pid
 
     def fail(self, reason):
         self.stop(reason)
@@ -181,6 +187,8 @@ class Run:
                     pass
             if p.pid and self.pid_alive(p.pid):
                 self._killpg(p.pid)
+        if self.leftover_pid and self.pid_alive(self.leftover_pid):
+            self._killpg(self.leftover_pid)  # the controller of a run left by an earlier opsctl
         for h in list(self.builders.values()) + ([self.ctl] if self.ctl is not None else []):
             if h.poll() is None:
                 h.kill()
@@ -211,6 +219,7 @@ class Run:
             "q_seen": dict(self.q_seen), "inbox_seen": dict(self.inbox_seen), "part_state": dict(self.part_state),
             "builder_sids": dict(self.builder_sids), "outcome": list(self.outcome) if self.outcome else None,
             "phase": self.phase(),
+            "controller_pid": getattr(self.ctl, "pid", None) if self.ctl is not None else None,
         }
 
     def phase(self):

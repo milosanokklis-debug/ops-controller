@@ -436,6 +436,7 @@ class Listener:
         sid = self.new_sid()
         cmd = agents.command(role, job, cwd=cwd, session_id=sid, text=text)
         env = agents.env(self.env, role, jid, self.state_dir, gh_token=(overlay or {}).get("GH_TOKEN"))
+        env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"})
         try:
             h = self.launcher.launch(cmd, env)
         except Exception as e:

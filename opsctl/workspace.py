@@ -1,5 +1,6 @@
 """Where each agent works. A job's repo is cloned once to <work_root>/<owner>/<repo>; each Builder gets its own
-git worktree <work_root>/<owner>/<repo>-wt/<job id> on the job's branch (job.branch when origin has it, else
+git worktree <work_root>/<owner>/.wt/<repo>/<job id> (a repo name cannot start with a dot, so no repo collides
+with it) on the job's branch (job.branch when origin has it, else
 ops/<job id> from origin's default branch). BigBossSteven and Devops use that worktree; the Qualifier gets a scratch
 dir under the state dir and clones nothing itself.
 
@@ -82,24 +83,29 @@ class Preparer:
         env.update(overlay)
         env["GIT_TERMINAL_PROMPT"] = "0"
         clone = os.path.join(self.root, owner, name)
-        wt = os.path.join(self.root, owner, name + "-wt", jid)
+        wt = os.path.join(self.root, owner, ".wt", name, jid)
+        branch = job.get("branch") or "ops/%s" % jid
         if role in ("steven", "devops") and os.path.isdir(wt):
+            overlay["OPSCTL_BRANCH"] = branch
             return wt, overlay
         if not os.path.isdir(os.path.join(clone, ".git")):
             os.makedirs(os.path.dirname(clone), mode=0o700, exist_ok=True)
             self._git(env, "clone", "-q", "--", self.url_for("%s/%s" % (owner, name)), clone)
         else:
             self._git(env, "fetch", "-q", "--prune", "origin", cwd=clone)
-        branch = job.get("branch") or "ops/%s" % jid
         if not os.path.isdir(wt):
+            base = self._default(env, clone)
+            if branch == base:
+                raise WorkspaceError("job branch %r is origin's default branch; a Builder never works on it" % branch)
             os.makedirs(os.path.dirname(wt), mode=0o700, exist_ok=True)
-            on_origin = self._git(env, "rev-parse", "--verify", "-q", "refs/remotes/origin/%s" % branch, cwd=clone,
-                                  check=False).returncode == 0
-            if on_origin:
-                self._git(env, "worktree", "add", "-q", "-B", branch, wt, "origin/%s" % branch, cwd=clone)
+            self._git(env, "worktree", "prune", cwd=clone)
+            has = lambda ref: self._git(env, "rev-parse", "--verify", "-q", ref, cwd=clone, check=False).returncode == 0
+            if has("refs/heads/%s" % branch):  # keep local work, even unpushed commits
+                self._git(env, "worktree", "add", "-q", wt, branch, cwd=clone)
+            elif has("refs/remotes/origin/%s" % branch):
+                self._git(env, "worktree", "add", "-q", "-b", branch, wt, "origin/%s" % branch, cwd=clone)
             else:
-                base = self._default(env, clone)
-                self._git(env, "worktree", "add", "-q", "-B", branch, wt, "origin/%s" % base, cwd=clone)
+                self._git(env, "worktree", "add", "-q", "-b", branch, wt, "origin/%s" % base, cwd=clone)
         overlay["OPSCTL_BRANCH"] = branch
         return wt, overlay
 

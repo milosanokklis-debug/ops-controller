@@ -47,7 +47,7 @@ def main(argv):
         sd = config.state_dir()
         return run_job_file(args.job_file, kit_root=config.kit_root(), state_dir=sd,
                             launcher=ProcLauncher(os.path.join(sd, "logs")), stdin=sys.stdin, out=sys.stdout,
-                            canon=kit.gh_canonical)
+                            env=kit.with_oauth_token(os.environ), canon=kit.gh_canonical)
     if args.cmd == "run":
         return run_daemon()
     raise SystemExit("opsctl %s: not built yet" % args.cmd)
@@ -68,7 +68,8 @@ def run_daemon():
         return 1
     hub = CliHub(cli=config.hub_cli(), env=dict(os.environ), outbox=Outbox(os.path.join(sd, "outbox")))
     rd, launcher = kit.runs_dir(kit_root), ProcLauncher(os.path.join(sd, "logs"))
-    d = Daemon(hub, lambda job: Run(job, kit_root=kit_root, runs_dir=rd, launcher=launcher, hub=hub,
+    child = kit.with_oauth_token(os.environ)
+    d = Daemon(hub, lambda job: Run(job, kit_root=kit_root, runs_dir=rd, launcher=launcher, hub=hub, env=child,
                                     canon=kit.gh_canonical), sd)
     stop = []
     for sig in (signal.SIGTERM, signal.SIGINT):

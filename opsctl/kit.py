@@ -204,6 +204,25 @@ def child_env(base):
     return env
 
 
+TOKEN_LOOKUP = ["secret-tool", "lookup", "service", "claude-code", "account", "oauth-token"]
+
+
+def with_oauth_token(base, run=subprocess.run):
+    """A copy of base with CLAUDE_CODE_OAUTH_TOKEN from the keychain (the owner's `claude setup-token`), for claude
+    children only. Unchanged when the variable is already set or there is no token. The token is never printed."""
+    env = dict(base)
+    if env.get("CLAUDE_CODE_OAUTH_TOKEN"):
+        return env
+    try:
+        p = run(TOKEN_LOOKUP, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return env
+    tok = (p.stdout or "").strip()
+    if p.returncode == 0 and tok and "\n" not in tok:
+        env["CLAUDE_CODE_OAUTH_TOKEN"] = tok
+    return env
+
+
 def runs_dir(kit_root):
     p = subprocess.run(["git", "-C", kit_root, "rev-parse", "--path-format=absolute", "--git-common-dir"],
                        capture_output=True, text=True)

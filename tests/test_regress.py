@@ -162,5 +162,16 @@ class JobGoneTest(DaemonCase):
         self.assertEqual(self.hub.names("complete"), [])
 
 
+
+class UnrelatedPrTest(RunCase):
+    def test_AC_4_1_done_with_a_pr_of_another_repo_is_not_taken(self):
+        la = FakeLauncher(FakeHandle("OPSCTL DONE https://github.com/someone/else/pull/9", SID1))
+        r = self.make(la)
+        r.start(0)
+        self.ticks(r, 1, 5)
+        self.assertEqual(r.outcome[0], "failed")
+        self.assertIsNone(r.outcome[1])
+
+
 if __name__ == "__main__":
     unittest.main()

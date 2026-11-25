@@ -26,7 +26,10 @@ def frontmatter(path):
         elif ":" in line:
             key, v = line.split(":", 1)
             key, v = key.strip(), v.strip()
-            fm[key] = [x.strip() for x in v.split(",")] if key in ("tools", "skills") and v else v
+            if key in ("tools", "skills"):
+                fm[key] = [x.strip() for x in v.split(",")] if v else []
+            else:
+                fm[key] = v
     return fm, m.group(2)
 
 

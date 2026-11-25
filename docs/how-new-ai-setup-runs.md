@@ -83,8 +83,19 @@ line without the token. `OPSCTL_KEYCHAIN=off` skips the lookup.
   - opsctl resumed the controller once as the watchdog and then failed the job "run stalled", stopping the part.
   That run used the code from before AC-4.6. Now a queued part keeps the run alive, and the job waits for a slot.
   A full run to a PR needs a free builder slot.
-- Not run yet, because the hub is not deployed: claim within a minute, heartbeat on the website, a question round
-  trip, done with a PR link, and the kill test (job back to ready within 11 minutes).
+- Against the deployed hub (https://hub.milovonklis.cc), device `opsctl-zeepo`, job `7ed23c1c` "Queue smoke test"
+  for osint-search-party (now homeward), PR only:
+  - claimed within a minute of being created; heartbeats answered `200` every 60 s;
+  - question round trip: the controller asked for the sentence at 06:00:43, the owner answered on the website at
+    06:01:24, opsctl read it from the next renew at 06:02:11 and resumed the controller with it;
+  - the controller spawned `queue-smoke`; its builder autostarted after 5 s and opened homeward#67 about 2 minutes
+    later (open, not merged);
+  - the first run then failed the job: the PR was in `homeward` and the job named `osint-search-party`. Fixed (a PR of
+    the mapped checkout's origin counts). The hub put the failed job back to `ready`, so it was claimed again once:
+    the new controller got the earlier answer in its rules, reused homeward#67, asked nothing, and the job ended
+    `done` with that pr_url, 85 s after the claim.
+- Not run yet: the kill test (stop the controller, the job must be back to ready within 11 minutes). It is a
+  follow-up after the merge.
 
 ## Where the contract does not fit the controller
 
@@ -107,6 +118,11 @@ line without the token. `OPSCTL_KEYCHAIN=off` skips the lookup.
 - **Capacity.** The kit runs at most 4 builders at once, across every controller. A claimed job can wait on a slot
   while its lease is renewed. The contract has no "waiting" state, so the hub shows it as running.
 - **Order of GET /jobs.** v1 has no `created_at`. `--dry-run` takes the hub's list order as "oldest".
+- **A failed job goes back to ready.** After `complete` with `result: failed` the hub showed the job as `ready`
+  again, so the next claim runs it again. opsctl therefore gives a new run the job's answered questions and tells the
+  controller to finish in an open PR of an earlier run. The contract does not say failed means retry.
+- **The hub CLI's keychain.** Where the Secret Service hangs (this machine), every `ops-hub` call waits about 25 s
+  before the CLI falls back to its key file. Run opsctl with `OPS_HUB_KEY_STORE=file` there (0.4 s a call).
 - **Outbox and 4xx.** A 401 (signature off by clock skew), 408 or 429 stays in the outbox and is retried. Other 4xx
   replies are dropped and logged in `outbox/dropped.log`.
 - **Builders wake nobody headless.** The contract assumes the controller "carries on". Headless, every turn end needs

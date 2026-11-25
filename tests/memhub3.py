@@ -1,0 +1,362 @@
+"""In-memory hub for contract v3 (ops-hub docs/contract.md, "Contract v3: coding jobs").
+
+World holds the data and the person routes; World.device(id, lane) gives a hub object with the same methods as
+opsctl.hub.CliHub. The rules the listener depends on are enforced: lane 403, holder checks, 409 lease_lost and
+bad_state, lease expiry (building back to approved, attempts + 1, dead at 3), question audiences and the flags
+they set and clear, helpmee cleared only by a person, last_activity_at on device writes except flags.
+"""
+import copy
+import itertools
+
+from opsctl.hub import HubError, LeaseLost
+
+LEASE = 600
+KINDS = ("stalled", "question", "helpmee", "devops")
+
+
+def _err(status, code):
+    if status == 409 and code == "lease_lost":
+        raise LeaseLost(code, status, {"error": code})
+    raise HubError(code, status, {"error": code})
+
+
+class World:
+    def __init__(self, now=1795640000):
+        self.now = now
+        self.jobs = {}
+        self.questions = []
+        self.flags = []
+        self.progress = []
+        self.events = []
+        self.usage = {}
+        self.heartbeats = []
+        self.seq = itertools.count(1)
+
+    # ---- helpers
+    def _id(self, p):
+        return "%s%d" % (p, next(self.seq))
+
+    def event(self, actor, type, subject):
+        self.events.append({"at": self.now, "actor": actor, "type": type, "subject_id": subject})
+
+    def device(self, device_id, lane):
+        return DeviceHub(self, device_id, lane)
+
+    def view(self, j):
+        out = copy.deepcopy(j)
+        out["questions"] = [copy.deepcopy(q) for q in self.questions if q["job_id"] == j["id"]]
+        out["flags"] = [copy.deepcopy(f) for f in self.flags if f["job_id"] == j["id"]]
+        out["progress"] = [copy.deepcopy(p) for p in self.progress if p["job_id"] == j["id"]]
+        return out
+
+    def active_flag(self, jid, kind):
+        for f in self.flags:
+            if f["job_id"] == jid and f["kind"] == kind and f["cleared_at"] is None:
+                return f
+        return None
+
+    def _set_flag(self, jid, kind, reason, actor):
+        if kind not in KINDS:
+            _err(422, "bad_kind")
+        if not self.active_flag(jid, kind):
+            self.flags.append({"id": self._id("f"), "job_id": jid, "kind": kind, "reason": reason, "set_by": actor,
+                               "set_at": self.now, "cleared_at": None, "cleared_by": None})
+            self.event(actor, "flag.set", jid)
+
+    def _clear_flag(self, jid, kind, actor):
+        f = self.active_flag(jid, kind)
+        if f:
+            f["cleared_at"], f["cleared_by"] = self.now, actor
+            self.event(actor, "flag.cleared", jid)
+
+    def open_questions(self, jid, audience=None):
+        return [q for q in self.questions if q["job_id"] == jid and q["answer"] is None
+                and (audience is None or q["audience"] == audience)]
+
+    # ---- person routes
+    def create_job(self, lane, repo, title, prompt, flow="v3", path="", **extra):
+        jid = self._id("j")
+        j = {"id": jid, "lane": lane, "repo": repo, "path": path, "title": title, "prompt": prompt,
+             "flow": flow, "state": "draft" if flow == "v3" else "ready", "lease_expires_at": None, "holder": None,
+             "attempts": 0, "pr_url": None, "note": None, "handoff": None, "brief": None, "agent": None,
+             "tier": None, "reasoning": None, "decision_note": None, "session_ref": None, "branch": None,
+             "last_activity_at": None}
+        j.update(extra)
+        self.jobs[jid] = j
+        self.event("person", "job.created", jid)
+        return jid
+
+    def submit(self, jid):
+        j = self.jobs[jid]
+        if j["state"] != "draft":
+            _err(409, "bad_state")
+        j["state"] = "qualifying"
+        self.event("person", "job.submitted", jid)
+
+    def approve(self, jid, note=None):
+        j = self.jobs[jid]
+        if j["state"] != "awaiting_approval":
+            _err(409, "bad_state")
+        j.update(state="approved", attempts=0, decision_note=note)
+        self.event("person", "job.approved", jid)
+
+    def reject(self, jid, note):
+        j = self.jobs[jid]
+        if j["state"] != "awaiting_approval":
+            _err(409, "bad_state")
+        j.update(state="qualifying", holder=None, lease_expires_at=None, decision_note=note)
+        self.event("person", "job.rejected", jid)
+
+    def person_answer(self, qid, text):
+        self._answer(qid, text, "person:owner")
+
+    def person_clear_flag(self, jid, kind):
+        self._clear_flag(jid, kind, "person:owner")
+
+    def _answer(self, qid, text, actor):
+        q = next(q for q in self.questions if q["id"] == qid)
+        q.update(answer=text, answered_at=self.now, answered_by=actor)
+        self.event(actor, "question.answered", qid)
+        j = self.jobs[q["job_id"]]
+        if q["audience"] == "owner" and j["state"] == "needs_answers" and not self.open_questions(j["id"], "owner"):
+            j.update(state="qualifying", holder=None, lease_expires_at=None)
+            self.event("hub", "job.qualifying", j["id"])
+        if q["audience"] == "steven" and not self.open_questions(j["id"], "steven"):
+            self._clear_flag(j["id"], "question", actor)
+        if q["audience"] == "owner" and j["state"] in ("building", "review") and not self.open_questions(j["id"], "owner"):
+            self._clear_flag(j["id"], "helpmee", actor)
+
+    # ---- the minute timer
+    def tick(self, now):
+        self.now = now
+        for j in self.jobs.values():
+            if j["lease_expires_at"] is not None and j["lease_expires_at"] <= now:
+                self._retry(j, "job.lease_expired")
+
+    def _retry(self, j, event):
+        j["holder"], j["lease_expires_at"] = None, None
+        j["attempts"] += 1
+        if j["attempts"] >= 3:
+            j["state"] = "dead"
+            for q in self.open_questions(j["id"]):
+                q.update(answer="", answered_by="hub", answered_at=self.now)
+        elif j["state"] == "building":
+            j["state"] = "approved"
+        elif j["state"] in ("claimed", "running"):
+            j["state"] = "ready"
+        self.event("hub", event, j["id"])
+
+
+class DeviceHub:
+    """One device: the CliHub method surface, lane-scoped like /d/v1."""
+
+    def __init__(self, world, device_id, lane):
+        self.w, self.id, self.lane = world, device_id, lane
+        self.actor = "device:%s" % device_id
+        self.calls = []
+
+    def _job(self, jid):
+        j = self.w.jobs.get(str(jid))
+        if j is None:
+            _err(404, "not_found")
+        if j["lane"] != self.lane:
+            _err(403, "wrong_lane")
+        return j
+
+    def _held(self, j):
+        return j["holder"] == self.id and j["lease_expires_at"] is not None and j["lease_expires_at"] > self.w.now
+
+    def _touch(self, j):
+        j["last_activity_at"] = self.w.now
+
+    def _log(self, *a):
+        self.calls.append(a)
+
+    def flush(self):
+        return 0
+
+    def heartbeat(self, running_jobs, disk_free_gb):
+        self._log("heartbeat", running_jobs)
+        self.w.heartbeats.append((self.id, self.w.now, running_jobs))
+        return True
+
+    def jobs(self, flag=None, state=None):
+        self._log("jobs", flag, state)
+        out = []
+        for j in self.w.jobs.values():
+            if j["lane"] != self.lane:
+                continue
+            if state and j["state"] != state:
+                continue
+            if flag and not self.w.active_flag(j["id"], flag):
+                continue
+            out.append(self.w.view(j))
+        return out
+
+    list_jobs = jobs
+
+    def claim(self):
+        return self.claim_stage(None)
+
+    def claim_stage(self, stage):
+        self._log("claim", stage)
+        u = self.w.usage.get(self.lane)
+        if u == "near_limit":
+            return None
+        busy = {(j["repo"], j["path"]) for j in self.w.jobs.values() if j["state"] in ("building", "claimed", "running")}
+        want = {"qualifying": "qualifying", "approved": "approved", None: "ready"}[stage]
+        for j in self.w.jobs.values():
+            if j["lane"] != self.lane or j["state"] != want:
+                continue
+            if stage == "qualifying" and j["holder"]:
+                continue
+            if stage != "qualifying" and (j["repo"], j["path"]) in busy:
+                continue
+            j["holder"], j["lease_expires_at"] = self.id, self.w.now + LEASE
+            j["state"] = {"approved": "building", None: "claimed"}.get(stage, j["state"])
+            self._touch(j)
+            self.w.event(self.actor, "job.claimed", j["id"])
+            return self.w.view(j)
+        return None
+
+    def renew(self, jid):
+        self._log("renew", jid)
+        j = self._job(jid)
+        if not self._held(j):
+            _err(409, "lease_lost")
+        j["lease_expires_at"] = self.w.now + LEASE
+        self._touch(j)
+        return self.w.view(j)
+
+    def ask(self, jid, text, audience=None):
+        self._log("ask", jid, audience)
+        j = self._job(jid)
+        if not self._held(j) and j["state"] != "review":
+            _err(409, "lease_lost")
+        if j["state"] == "qualifying":
+            audience = audience or "owner"
+            if audience != "owner":
+                _err(422, "bad_audience")
+            j.update(state="needs_answers", holder=None, lease_expires_at=None)
+        elif j["state"] in ("building", "review"):
+            audience = audience or "steven"
+            self.w._set_flag(jid, "question" if audience == "steven" else "helpmee", text[:2000], self.actor)
+            if j["state"] == "building":
+                j["lease_expires_at"] = self.w.now + LEASE
+        else:
+            _err(409, "bad_state")
+        q = {"id": self.w._id("q"), "job_id": jid, "text": text, "answer": None, "asked_at": self.w.now,
+             "answered_at": None, "audience": audience, "answered_by": None}
+        self.w.questions.append(q)
+        self._touch(j)
+        return True
+
+    def answer(self, qid, text):
+        self._log("answer", qid)
+        q = next((q for q in self.w.questions if q["id"] == qid), None)
+        if q is None:
+            _err(404, "not_found")
+        self._job(q["job_id"])
+        if q["audience"] != "steven":
+            _err(403, "forbidden")
+        self.w._answer(qid, text, self.actor)
+        self._touch(self.w.jobs[q["job_id"]])
+        return True
+
+    def qualify(self, jid, handoff, brief, agent, tier, reasoning):
+        self._log("qualify", jid)
+        j = self._job(jid)
+        if j["state"] != "qualifying" or self.w.open_questions(jid, "owner"):
+            _err(409, "bad_state")
+        if not self._held(j):
+            _err(409, "lease_lost")
+        if tier not in ("opus", "sonnet"):
+            _err(422, "bad_tier")
+        j.update(state="awaiting_approval", holder=None, lease_expires_at=None, handoff=handoff, brief=brief,
+                 agent=agent, tier=tier, reasoning=reasoning)
+        self._touch(j)
+        self.w.event(self.actor, "job.qualified", jid)
+        return self.w.view(j)
+
+    def progress(self, jid, text, **kw):
+        self._log("progress", jid, text)
+        j = self._job(jid)
+        if not (self._held(j) or j["state"] == "review"):
+            _err(409, "lease_lost")
+        bad = set(kw) - {"issue_url", "pr_url", "step", "of", "session_ref", "branch"}
+        if bad or not text:
+            _err(422, "bad_body")
+        self.w.progress.append({"id": self.w._id("p"), "job_id": jid, "at": self.w.now, "actor": self.actor,
+                                "text": text, "issue_url": kw.get("issue_url"), "pr_url": kw.get("pr_url"),
+                                "step": kw.get("step"), "of": kw.get("of")})
+        for k in ("pr_url", "session_ref", "branch"):
+            if kw.get(k):
+                j[k] = kw[k]
+        self._touch(j)
+        return self.w.view(j)
+
+    def report(self, jid, note, state=None, pr_url=None):
+        self._log("report", jid, state)
+        j = self._job(jid)
+        if not (self._held(j) or j["state"] == "review"):
+            _err(409, "lease_lost")
+        if pr_url:
+            j["pr_url"] = pr_url
+        if state == "review" and j["state"] == "building":
+            j.update(state="review", holder=self.id, lease_expires_at=None)
+        j["note"] = note
+        self._touch(j)
+        return True
+
+    def complete(self, jid, result, pr_url=None, note=None):
+        self._log("complete", jid, result)
+        j = self._job(jid)
+        if not (self._held(j) or j["state"] == "review"):
+            _err(409, "lease_lost")
+        if result == "done":
+            if j["state"] not in ("building", "review", "claimed", "running"):
+                _err(409, "bad_state")
+            j.update(state="done", holder=None, lease_expires_at=None, pr_url=pr_url or j["pr_url"], note=note)
+            for q in self.w.open_questions(jid):
+                q.update(answer="", answered_by="hub", answered_at=self.w.now)
+            self.w.event(self.actor, "job.done", jid)
+        else:
+            j["note"] = note
+            self.w._retry(j, "job.failed")
+        self._touch(j)
+        return True
+
+    def set_flag(self, jid, kind, reason):
+        self._log("set_flag", jid, kind)
+        self._job(jid)
+        self.w._set_flag(jid, kind, reason, self.actor)
+        return self.w.view(self.w.jobs[jid])
+
+    def clear_flag(self, jid, kind):
+        self._log("clear_flag", jid, kind)
+        self._job(jid)
+        if kind == "helpmee":
+            _err(403, "forbidden")
+        self.w._clear_flag(jid, kind, self.actor)
+        return self.w.view(self.w.jobs[jid])
+
+    def create_job(self, body):
+        self._log("create_job", body.get("title"))
+        if body.get("flow") != "v3":
+            _err(404, "not_found")
+        if body.get("lane", self.lane) != self.lane:
+            _err(403, "wrong_lane")
+        for j in self.w.jobs.values():
+            if body.get("idempotency_key") and j.get("idempotency_key") == body["idempotency_key"]:
+                return self.w.view(j)
+        jid = self.w.create_job(self.lane, body["repo"], body["title"], body["prompt"], flow="v3",
+                                idempotency_key=body.get("idempotency_key"))
+        return self.w.view(self.w.jobs[jid])
+
+    def set_usage(self, state, ttl_min=None):
+        self._log("set_usage", state)
+        self.w.usage[self.lane] = state
+        return True
+
+    def usage_get(self):
+        return [{"lane": self.lane, "state": self.w.usage.get(self.lane, "ok")}]

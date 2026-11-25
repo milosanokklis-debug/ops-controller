@@ -162,6 +162,15 @@ class ControllerCmdTest(TmpKit):
 
 
 class ChildEnvTest(unittest.TestCase):
+    def test_AC_3_3_no_hub_settings_reach_claude(self):
+        # the controller knows the queue, nothing else about the hub
+        hub = {"OPS_HUB_URL": "https://hub", "OPS_HUB_CLI": "/x/ops-hub", "OPS_HUB_DEVICE_ID": "d",
+               "OPS_HUB_KEY_STORE": "file", "CF_ACCESS_CLIENT_ID": "id", "CF_ACCESS_CLIENT_SECRET": "s"}
+        env = kit.child_env(dict(hub, PATH="/bin"))
+        for k in hub:
+            self.assertNotIn(k, env)
+        self.assertEqual(env["PATH"], "/bin")
+
     def test_AC_3_3_no_api_keys(self):
         env = kit.child_env({"PATH": "/bin", "ANTHROPIC_API_KEY": "k", "ANTHROPIC_AUTH_TOKEN": "t", "HOME": "/h",
                              "ANTHROPIC_BASE_URL": "http://x", "CLAUDE_CODE_USE_BEDROCK": "1",

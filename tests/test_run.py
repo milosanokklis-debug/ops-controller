@@ -321,6 +321,23 @@ class EndReviewTest(RunCase):
         self.assertNotEqual(a.controller_name, b.controller_name)
         self.assertTrue(a.controller_name.startswith("opsctl-j1"))
 
+    def test_AC_8_5_queued_question_keeps_waiting_for_the_answer(self):
+        class Queued(type(self.hub)):
+            def ask(self, job_id, text):
+                super().ask(job_id, text)
+                return None
+        self.hub = Queued()
+        la = FakeLauncher(FakeHandle("OPSCTL ASK Which sentence?", SID1), FakeHandle("ok", SID1, ticks=50))
+        r = self.make(la)
+        r.start(0)
+        self.ticks(r, 1, 4)
+        self.assertTrue(r.waiting_answer)
+        self.assertEqual(len(la.launched), 1)
+        r.feed_answers([{"id": "q1", "text": "Which sentence?", "answer": "Hello."}])
+        self.ticks(r, 5, 8)
+        self.assertEqual(len(la.launched), 2)
+        self.assertIn("Hello.", la.launched[1][0].stdin)
+
     def test_AC_4_2_refused_question_goes_back_to_the_controller(self):
         class Refusing(type(self.hub)):
             def ask(self, job_id, text):

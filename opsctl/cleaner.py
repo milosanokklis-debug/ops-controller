@@ -1,18 +1,22 @@
 """`opsctl clean`: one pass, no model (a systemd timer runs it daily at 04:00).
 
-Under <work_root>/<owner>/<repo> it removes landed job worktrees (<owner>/.wt/<repo>/<job id>) and their Claude
-session folders, branches merged into origin's default branch (local and remote), and the branches of jobs that
-are done or dead. Unmerged ops/ branches with no commit for 14 days are removed too. Any branch that is not an
-ancestor of the default is first tagged deleted/<branch>/<YYYY-MM-DD> on origin, and removed only once that tag is
-there. The default branch and the branches of open jobs are never touched.
+Under <work_root>/<owner>/<repo> it looks only at ops/ branches and job branches. Each side (local, origin) is
+judged by its own tip: it goes when that tip is merged into origin's default branch, when its job is done or dead,
+or (ops/ only) when it has had no commit for 14 days. A tip that is not an ancestor of the default is first tagged
+deleted/<branch>/<YYYY-MM-DD> on origin and goes only once origin has that tag. A local branch's job worktree
+(<owner>/.wt/<repo>/<job id>) and its Claude session folder go with it; git refuses a dirty worktree, so no
+uncommitted work is lost. The default branch, other branches, branches of jobs in any non-final state and worktrees
+outside .wt are never touched. Git runs with the repo's mapped GitHub account.
 
-It changes no branch or worktree while any job of the lane is building or this device holds a job, or when the hub
-cannot say. Agent logs of finished runs older than 7 days are removed either way. What it cannot remove goes to the
-board: one v3 draft job "cleaner: could not clean" per day with the devops flag set.
+Nothing changes (logs included) while any job of the lane is building, this device holds a job, or the hub cannot
+say; the check is repeated before every clone. Agent logs older than 7 days go, except those of running Steven or
+Devops agents. What it cannot remove goes to the board: one v3 draft job "cleaner: could not clean" per day with
+the devops flag set.
 """
 import glob
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -22,7 +26,6 @@ from opsctl.hub import HubError
 
 STALE_DAYS = 14
 LOG_DAYS = 7
-OPEN = {"draft", "qualifying", "needs_answers", "awaiting_approval", "approved", "building", "review"}
 FINAL = {"done", "dead"}
 
 
@@ -32,9 +35,11 @@ def session_dir_name(path):
 
 
 class Cleaner:
-    def __init__(self, hub, state_dir, work_root, now, out, claude_projects, run=subprocess.run):
+    def __init__(self, hub, state_dir, work_root, now, out, claude_projects, run=subprocess.run, env=None):
         self.hub, self.sd, self.root, self.now, self.out = hub, state_dir, work_root, now, out
         self.projects, self.run = claude_projects, run
+        self.base_env = dict(os.environ if env is None else env, GIT_TERMINAL_PROMPT="0")
+        self.env = self.base_env
         self.failed = []
         self.today = time.strftime("%Y-%m-%d", time.gmtime(now))
 
@@ -44,7 +49,7 @@ class Cleaner:
     def git(self, cwd, *args):
         try:
             p = self.run(["git", *args], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                         timeout=300, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+                         timeout=300, env=self.env)
         except (OSError, subprocess.SubprocessError) as e:
             return 1, "", str(e)
         return p.returncode, (p.stdout or "").strip(), " ".join((p.stderr or "").split())[:300]
@@ -55,64 +60,81 @@ class Cleaner:
     # ---- one clone
     def default_branch(self, clone):
         rc, ref, _ = self.git(clone, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD")
-        if rc == 0 and ref.startswith("origin/"):
-            return ref[len("origin/"):]
-        for b in ("main", "master"):
+        cands = [ref[len("origin/"):]] if rc == 0 and ref.startswith("origin/") else []
+        for b in cands + ["main", "master"]:
             if self.ok(clone, "rev-parse", "--verify", "-q", "refs/remotes/origin/" + b):
                 return b
         return None
 
-    def worktrees(self, clone):
-        """{branch: path} of the clone's job worktrees."""
+    def worktrees(self, clone, wt_root):
+        """{branch: path or None}: the path when the worktree lies under wt_root, None when it lies elsewhere."""
         rc, text, _ = self.git(clone, "worktree", "list", "--porcelain")
         out, path = {}, None
+        top = os.path.realpath(wt_root) + os.sep
         for line in text.splitlines():
             if line.startswith("worktree "):
                 path = line[len("worktree "):]
-            elif line.startswith("branch refs/heads/") and path and os.path.abspath(path) != os.path.abspath(clone):
-                out[line[len("branch refs/heads/"):]] = path
+            elif line.startswith("branch refs/heads/") and path:
+                out[line[len("branch refs/heads/"):]] = path if os.path.realpath(path).startswith(top) else None
         return out
 
     def tag_tip(self, clone, branch, tip):
-        """Tag the tip on origin; True once origin has the tag at that commit."""
+        """True once origin has a deleted/<branch>/<date> tag at tip (an earlier day's tag counts)."""
+        rc, text, _ = self.git(clone, "ls-remote", "origin", "refs/tags/deleted/%s/*" % branch)
+        if rc == 0 and any(line.split()[:1] == [tip] for line in text.splitlines()):
+            return True
         tag = "deleted/%s/%s" % (branch, self.today)
         if not self.ok(clone, "rev-parse", "--verify", "-q", "refs/tags/" + tag):
             if not self.ok(clone, "tag", tag, tip):
                 return False
-        self.git(clone, "push", "-q", "origin", "refs/tags/%s" % tag)
+        if not self.ok(clone, "push", "-q", "origin", "refs/tags/%s" % tag):
+            return False
         rc, remote, _ = self.git(clone, "ls-remote", "origin", "refs/tags/%s" % tag)
         return rc == 0 and remote.split()[:1] == [tip]
 
-    def remove(self, clone, branch, wt, remote, merged):
-        tip = None
-        for ref in ("refs/heads/" + branch, "refs/remotes/origin/" + branch):
-            rc, sha, _ = self.git(clone, "rev-parse", "--verify", "-q", ref)
-            if rc == 0:
-                tip = sha
-                break
-        if tip and not merged and not self.tag_tip(clone, branch, tip):
-            self.failed.append("%s: could not push tag deleted/%s/%s; branch kept" % (clone, branch, self.today))
+    def judge(self, clone, base, sha, done, ops):
+        """(remove?, merged?) for one side's tip."""
+        merged = self.ok(clone, "merge-base", "--is-ancestor", sha, "refs/remotes/origin/" + base)
+        if merged or done:
+            return True, merged
+        if not ops:
+            return False, False
+        rc, ts, _ = self.git(clone, "log", "-1", "--format=%ct", sha)
+        return rc == 0 and ts.isdigit() and self.now - int(ts) >= STALE_DAYS * 86400, False
+
+    def remove_local(self, clone, b, sha, merged, wt):
+        if not merged and not self.tag_tip(clone, b, sha):
+            self.failed.append("%s: could not push tag deleted/%s/%s; branch %s kept" % (clone, b, self.today, b))
             return
         if wt:
-            rc, _, err = self.git(clone, "worktree", "remove", wt)
+            rc, _, err = self.git(clone, "worktree", "remove", wt)  # git refuses a dirty worktree
             if rc != 0:
                 self.failed.append("%s: worktree not removed (%s)" % (wt, err))
                 return
             sess = os.path.join(self.projects, session_dir_name(wt))
             if os.path.isdir(sess):
-                import shutil
                 shutil.rmtree(sess, ignore_errors=True)
-        if self.ok(clone, "rev-parse", "--verify", "-q", "refs/heads/" + branch):
-            rc, _, err = self.git(clone, "branch", "-D", branch)
-            if rc != 0:
-                self.failed.append("%s: branch %s not removed (%s)" % (clone, branch, err))
-        if remote:
-            rc, _, err = self.git(clone, "push", "-q", "origin", "--delete", branch)
-            if rc != 0:
-                self.failed.append("%s: remote branch %s not removed (%s)" % (clone, branch, err))
-        self.say("removed %s%s in %s" % (branch, " and its worktree" if wt else "", clone))
+        rc, _, err = self.git(clone, "branch", "-D", b)
+        if rc != 0:
+            self.failed.append("%s: branch %s not removed (%s)" % (clone, b, err))
+            return
+        self.say("removed local %s%s in %s" % (b, " and its worktree" if wt else "", clone))
 
-    def clone_pass(self, clone, jobs):
+    def remove_remote(self, clone, b, sha, merged):
+        if not merged and not self.tag_tip(clone, b, sha):
+            self.failed.append("%s: could not push tag deleted/%s/%s; origin/%s kept" % (clone, b, self.today, b))
+            return
+        rc, tip_now, _ = self.git(clone, "ls-remote", "origin", "refs/heads/" + b)
+        if rc != 0 or tip_now.split()[:1] != [sha]:
+            return  # it moved since the fetch: judged again tomorrow
+        rc, _, err = self.git(clone, "push", "-q", "origin", ":refs/heads/" + b)
+        if rc != 0:
+            self.failed.append("%s: origin/%s not removed (%s)" % (clone, b, err))
+            return
+        self.say("removed origin/%s of %s" % (b, clone))
+
+    def clone_pass(self, clone, jobs, wt_root):
+        from opsctl.workspace import WorkspaceError, check_branch
         if not self.ok(clone, "fetch", "-q", "--prune", "origin"):
             self.failed.append("%s: git fetch failed" % clone)
             return
@@ -120,43 +142,43 @@ class Cleaner:
         if not base:
             self.failed.append("%s: no default branch on origin" % clone)
             return
-        keep = {base, "main", "master"}
-        state_of = {}
-        for j in jobs:
-            b = j.get("branch") or "ops/%s" % j.get("id")
-            state_of[b] = j.get("state")
-            if j.get("state") in OPEN:
-                keep.add(b)
-        wts = self.worktrees(clone)
-        rc, text, _ = self.git(clone, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin")
-        branches = {}
-        for ref in text.splitlines():
-            if ref.startswith("refs/heads/"):
-                branches.setdefault(ref[len("refs/heads/"):], set()).add("local")
-            elif ref.startswith("refs/remotes/origin/") and ref != "refs/remotes/origin/HEAD":
-                branches.setdefault(ref[len("refs/remotes/origin/"):], set()).add("remote")
-        rc, cur, _ = self.git(clone, "rev-parse", "--abbrev-ref", "HEAD")
-        keep.add(cur)
-        for b, where in sorted(branches.items()):
-            if b in keep:
+        state_of = {(j.get("branch") or "ops/%s" % j.get("id")): j.get("state") for j in jobs}
+        keep = {base, "main", "master"} | {b for b, st in state_of.items() if st not in FINAL}
+        keep.add(self.git(clone, "rev-parse", "--abbrev-ref", "HEAD")[1])
+        wts = self.worktrees(clone, wt_root)
+        sides = {}
+        text = self.git(clone, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads",
+                        "refs/remotes/origin")[1]
+        for line in text.splitlines():
+            ref, _, sha = line.partition(" ")
+            for prefix, side in (("refs/heads/", "local"), ("refs/remotes/origin/", "remote")):
+                if ref.startswith(prefix) and ref != "refs/remotes/origin/HEAD":
+                    sides.setdefault(ref[len(prefix):], {})[side] = sha
+        for b, tips in sorted(sides.items()):
+            ops = b.startswith("ops/")
+            if b in keep or not (ops or b in state_of):
                 continue
-            ref = ("refs/heads/" if "local" in where else "refs/remotes/origin/") + b
-            merged = self.ok(clone, "merge-base", "--is-ancestor", ref, "refs/remotes/origin/" + base)
+            try:
+                check_branch(b)
+            except WorkspaceError:
+                continue
             done = state_of.get(b) in FINAL
-            stale = False
-            if not merged and not done and b.startswith("ops/"):
-                rc, ts, _ = self.git(clone, "log", "-1", "--format=%ct", ref)
-                stale = rc == 0 and ts.isdigit() and self.now - int(ts) >= STALE_DAYS * 86400
-            if merged or done or stale:
-                self.remove(clone, b, wts.get(b), "remote" in where, merged)
+            if "local" in tips and not (b in wts and wts[b] is None):  # skip a worktree outside the root
+                go, merged = self.judge(clone, base, tips["local"], done, ops)
+                if go:
+                    self.remove_local(clone, b, tips["local"], merged, wts.get(b))
+            if "remote" in tips:
+                go, merged = self.judge(clone, base, tips["remote"], done, ops)
+                if go:
+                    self.remove_remote(clone, b, tips["remote"], merged)
         self.git(clone, "worktree", "prune")
 
     # ---- logs
     def logs_pass(self, held_logs):
         cut = self.now - LOG_DAYS * 86400
+        held = {os.path.splitext(h)[0] for h in held_logs if h}
         for p in glob.glob(os.path.join(self.sd, "logs", "*")):
-            base = os.path.splitext(p)[0]
-            if any(os.path.splitext(h)[0] == base for h in held_logs if h):
+            if os.path.splitext(p)[0] in held:
                 continue
             try:
                 if os.path.getmtime(p) < cut:
@@ -173,7 +195,7 @@ class Cleaner:
         for f in self.failed:
             rel = os.path.relpath(f.split(":", 1)[0], self.root).split(os.sep)
             if len(rel) >= 2 and not rel[0].startswith("."):
-                repo = "%s/%s" % (rel[0], rel[1] if rel[1] != ".wt" else rel[2])
+                repo = "%s/%s" % (rel[0], rel[2] if rel[1] == ".wt" and len(rel) > 2 else rel[1])
                 break
         try:
             j = self.hub.create_job({"flow": "v3", "repo": repo or "ops/cleaner", "path": "",
@@ -187,38 +209,63 @@ class Cleaner:
             self.say("left: " + f)
 
 
-def run(hub, state_dir, work_root, now, out=None, claude_projects=None, run=subprocess.run):
+def run(hub, state_dir, work_root, now, out=None, claude_projects=None, run=subprocess.run, github=None, env=None):
     out = out or sys.stdout
-    li = state.load(state_dir).get("listener") or {}
-    slots, aux = li.get("slots") or {}, li.get("aux") or {}
-    c = Cleaner(hub, state_dir, work_root, now, out,
-                claude_projects or os.path.expanduser("~/.claude/projects"), run=run)
-    c.logs_pass([s.get("log") for s in list(slots.values()) + list(aux.values())])
-    try:
-        jobs = [j for j in hub.jobs() or [] if isinstance(j, dict)]
-    except HubError as e:
-        c.say("skipped: the hub cannot say whether a job is building (%s)" % e)
+    c = Cleaner(hub, state_dir, work_root, now, out, claude_projects or os.path.expanduser("~/.claude/projects"),
+                run=run, env=env)
+
+    def blocked():
+        li = state.load(state_dir).get("listener") or {}
+        if li.get("slots"):
+            return "this device holds job(s) %s" % ", ".join(sorted(li["slots"])), None, li
+        try:
+            jobs = [j for j in hub.jobs() or [] if isinstance(j, dict)]
+        except HubError as e:
+            return "the hub cannot say whether a job is building (%s)" % e, None, li
+        building = [str(j["id"]) for j in jobs if j.get("state") == "building"]
+        if building:
+            return "job(s) building: %s" % ", ".join(building), None, li
+        return None, jobs, li
+
+    why, jobs, li = blocked()
+    if why:
+        c.say("skipped: " + why)
         return 0
-    building = [j["id"] for j in jobs if j.get("state") == "building"]
-    if building:
-        c.say("skipped: job(s) building: %s" % ", ".join(map(str, building)))
-        return 0
-    if slots:
-        c.say("skipped: this device holds job(s) %s" % ", ".join(sorted(slots)))
-        return 0
+    c.logs_pass([a.get("log") for a in (li.get("aux") or {}).values()])
     for git_dir in sorted(glob.glob(os.path.join(work_root, "*", "*", ".git"))):
         clone = os.path.dirname(git_dir)
-        if os.path.basename(os.path.dirname(clone)).startswith("."):
+        owner, repo = os.path.basename(os.path.dirname(clone)), os.path.basename(clone)
+        if owner.startswith(".") or repo.startswith("."):
             continue
-        c.clone_pass(clone, jobs)
+        why, jobs, li = blocked()  # a job may have started since the last clone
+        if why:
+            c.say("stopped: " + why)
+            break
+        c.env = c.base_env
+        if github is not None:
+            try:
+                _, overlay = github.env_for("%s/%s" % (owner, repo), c.base_env)
+                c.env = dict({k: v for k, v in c.base_env.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")},
+                             **overlay)
+            except Exception as e:
+                c.failed.append("%s: GitHub account: %s" % (clone, e))
+                continue
+        c.clone_pass(clone, jobs, os.path.join(work_root, owner, ".wt", repo))
     c.board(li.get("lane"))
     return 1 if c.failed else 0
 
 
 def main(env=None, out=None):
-    from opsctl import config, workspace
+    from opsctl import config, settings, workspace
+    from opsctl.accounts import GitHub
     from opsctl.hub import CliHub
     env = dict(os.environ if env is None else env)
     env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
     root = env.get("OPSCTL_WORK_ROOT") or workspace.default_root(env)
-    return run(CliHub(cli=config.hub_cli(env), env=env), config.state_dir(env), root, time.time(), out=out)
+    try:
+        gh = GitHub(settings.load(env)["github"], env)
+    except settings.SettingsError as e:
+        (out or sys.stdout).write("clean: %s\n" % e)
+        return 1
+    return run(CliHub(cli=config.hub_cli(env), env=env), config.state_dir(env), root, time.time(), out=out,
+               github=gh, env=env)

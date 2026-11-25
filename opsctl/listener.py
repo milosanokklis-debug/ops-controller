@@ -17,10 +17,12 @@ import sys
 import time
 import uuid
 
-from opsctl import agents, state
+from opsctl import agents, rules, state
 from opsctl.hub import HubError, LeaseLost
 
 GONE = {403, 404}
+AUX_TRIES = 2  # Steven per question, Devops per flag; then HELPMEE
+ESCALATED = "Escalated to the owner as HELPMEE (%s). Wait for the owner's answer."
 MAIN = ("qualifier", "builder")  # roles that hold a job's lease, one slot per job
 
 
@@ -62,6 +64,13 @@ class PidHandle:
 
 def _open_questions(job):
     return [q for q in (job or {}).get("questions") or [] if q.get("answer") is None]
+
+
+def _active(job, kind):
+    for f in job.get("flags") or []:
+        if f.get("kind") == kind and f.get("cleared_at") is None:
+            return f
+    return None
 
 
 def _unheld_qualifying(j):
@@ -116,6 +125,9 @@ class Listener:
         self.started = False
         self.next_poll = self.next_beat = 0
         self._saved, self._saved_at = None, 0
+        self.aux = {}          # "job:role" -> {job_id, role, pid, key, started_at} for Steven and Devops (saved)
+        self.aux_handles = {}  # "job:role" -> handle
+        self.tries = {}        # "steven:<question id>" or "devops:<flag id>" -> launches so far (saved)
 
     # ---- loop
     def tick(self, now):
@@ -137,14 +149,21 @@ class Listener:
     # ---- state
     def _save(self, now):
         """On every change, and once a minute anyway: saved_at tells the watchdog the listener is alive."""
-        snap = {"slots": self.slots, "lane": self.lane, "near": self.near, "paused": self.paused}
+        snap = {"slots": self.slots, "aux": self.aux, "tries": self.tries, "lane": self.lane, "near": self.near,
+                "paused": self.paused}
         key = repr(snap)
         if key != self._saved or now - self._saved_at >= 60:
             self._saved, self._saved_at = key, now
             state.update(self.state_dir, listener=dict(snap, saved_at=now))
 
     def _adopt(self, now):
-        saved = (state.load(self.state_dir).get("listener") or {}).get("slots") or {}
+        d = state.load(self.state_dir).get("listener") or {}
+        self.tries = dict(d.get("tries") or {})
+        for k, a in (d.get("aux") or {}).items():
+            if isinstance(a, dict) and isinstance(a.get("pid"), int) and self.pid_alive(a["pid"], a.get("session_id")):
+                self.aux[k] = a
+                self.aux_handles[k] = PidHandle(a["pid"], a.get("session_id"), self.pid_alive)
+        saved = d.get("slots") or {}
         for jid, s in saved.items():
             if not isinstance(s, dict) or s.get("role") not in MAIN:
                 continue
@@ -198,10 +217,47 @@ class Listener:
                 self.after_renew(jid, job if isinstance(job, dict) else self.jobs.get(jid), now)
 
     def after_renew(self, jid, job, now):
-        """Hook for answers and resumes (questions, Steven)."""
+        """A waiting agent is resumed once every open question of its job is answered."""
+        s = self.slots.get(jid)
+        if not s or s.get("state") != "waiting" or not isinstance(job, dict) or _open_questions(job):
+            return
+        if s["role"] == "builder" and self._near_now(now):
+            return
+        seen = set(s.get("seen_q") or [])
+        answered = [q for q in job.get("questions") or [] if q.get("answer") is not None and q.get("id") not in seen]
+        self._relaunch(jid, s, job, now, answered=answered)
+
+    def _near_now(self, now):
+        """The last poll's reading, or the local usage reading right now (it can trip between polls)."""
+        if self.near or self.usage is None:
+            return self.near
+        try:
+            return (self.usage.current(now, self.threshold) or {}).get("state") == "near_limit"
+        except Exception:
+            return False
+
+    def _relaunch(self, jid, s, job, now, answered=(), note=None):
+        """Resume the slot's session when it exists here, else start a fresh one from the progress log and branch."""
+        role, sid = s["role"], s.get("session_id")
+        extra = ("## Why you are running again (from the listener)\n%s" % note) if note else None
+        seen = list(s.get("seen_q") or []) + [q.get("id") for q in answered]
+        if sid and self.session_exists(s.get("cwd"), sid):
+            text = agents.resume_prompt(role, job, answered=answered, extra=extra)
+            h = self.launch(jid, role, job, now, resume=sid, text=text)
+        else:
+            more = agents.resume_prompt(role, job, answered=[q for q in job.get("questions") or []
+                                                             if q.get("answer") is not None], extra=extra)
+            h = self.launch(jid, role, job, now, text=agents.prompt(role, job, extra=more))
+        if h is not None:
+            self.slots[jid]["seen_q"] = sorted(set(seen) | set(self.slots[jid].get("seen_q") or []))
 
     # ---- agents
     def _reap(self, now):
+        for k, h in list(self.aux_handles.items()):
+            if h.poll() is not None:
+                del self.aux_handles[k]
+                a = self.aux.pop(k, {})
+                self.log("job %s: %s ended" % (a.get("job_id"), a.get("role")))
         for jid, h in list(self.handles.items()):
             rc = h.poll()
             if rc is None:
@@ -349,7 +405,128 @@ class Listener:
             busy += 1
 
     def on_poll(self, jobs, now):
-        """Hook for flags (Steven, Devops) and restart requests."""
+        self._restarts(now)
+        for j in jobs:
+            if not isinstance(j, dict) or j.get("lane") not in (None, self.lane) or j.get("flow") != "v3":
+                continue
+            jid = str(j.get("id"))
+            if _active(j, "question"):
+                self._steven(jid, j, now)
+            for kind in ("stalled", "devops"):
+                f = _active(j, kind)
+                if f:
+                    self._devops(jid, j, f, now)
+                    break
+
+    def _aux_running(self, jid, role):
+        return "%s:%s" % (jid, role) in self.aux
+
+    def _launch_aux(self, jid, role, job, now, key, text):
+        try:
+            cwd, overlay = self.prepare(job, role)
+        except Exception as e:
+            self.log("job %s: cannot prepare for %s: %s" % (jid, role, e))
+            return None
+        sid = self.new_sid()
+        cmd = agents.command(role, job, cwd=cwd, session_id=sid, text=text)
+        env = agents.env(self.env, role, jid, self.state_dir, gh_token=(overlay or {}).get("GH_TOKEN"))
+        try:
+            h = self.launcher.launch(cmd, env)
+        except Exception as e:
+            self.log("job %s: launch of %s failed: %s" % (jid, role, e))
+            return None
+        k = "%s:%s" % (jid, role)
+        self.aux[k] = {"job_id": jid, "role": role, "pid": getattr(h, "pid", None), "session_id": sid, "key": key,
+                       "started_at": now, "cwd": cwd, "log": getattr(h, "out_path", None)}
+        self.aux_handles[k] = h
+        self.tries[key] = self.tries.get(key, 0) + 1
+        self.log("job %s: %s started (%s, try %d)" % (jid, role, key, self.tries[key]))
+        return h
+
+    def _escalate(self, jid, q, why):
+        """HELPMEE with no model: the owner gets the question; the steven question is answered as escalated."""
+        try:
+            if self.hub.ask(jid, "HELPMEE (%s): %s" % (why, q.get("text")), audience="owner") is False:
+                raise HubError("ask refused")
+            self.hub.answer(q["id"], ESCALATED % why)
+            self.log("job %s: question %s escalated as HELPMEE (%s)" % (jid, q["id"], why))
+        except HubError as e:
+            self.log("job %s: HELPMEE for %s not raised: %s" % (jid, q.get("id"), e))
+
+    def _steven(self, jid, job, now):
+        if job.get("state") not in ("building", "review") or self._aux_running(jid, "steven"):
+            return
+        open_q = [q for q in job.get("questions") or [] if q.get("audience") == "steven" and q.get("answer") is None]
+        if not open_q:
+            return
+        q = open_q[0]
+        why = rules.needs_owner(q.get("text"))
+        key = "steven:%s" % q["id"]
+        if why is None and self.tries.get(key, 0) >= AUX_TRIES:
+            why = "BigBossSteven could not answer it in %d tries" % AUX_TRIES
+        if why:
+            self._escalate(jid, q, why)
+            return
+        self._launch_aux(jid, "steven", job, now, key, agents.prompt("steven", job, question=q))
+
+    def _devops(self, jid, job, f, now):
+        if self._aux_running(jid, "devops"):
+            return
+        key = "devops:%s" % (f.get("id") or "%s-%s" % (f.get("kind"), f.get("set_at")))
+        if self.tries.get(key, 0) >= AUX_TRIES:
+            if not self.tries.get(key + ":helpmee"):
+                try:
+                    self.hub.set_flag(jid, "helpmee", "devops could not clear %s in %d tries: %s"
+                                      % (f.get("kind"), AUX_TRIES, " ".join(str(f.get("reason") or "").split())[:300]))
+                    self.tries[key + ":helpmee"] = 1
+                except HubError as e:
+                    self.log("job %s: helpmee not set: %s" % (jid, e))
+            return
+        self._launch_aux(jid, "devops", job, now, key, agents.prompt("devops", job, flag=f,
+                                                                    extra=self._slot_facts(jid)))
+
+    def _slot_facts(self, jid):
+        s = self.slots.get(jid)
+        if not s:
+            return "## This device\nNo agent of this job runs here."
+        return ("## This device\nslot: role %s, state %s, pid %s, session %s, log %s%s"
+                % (s.get("role"), s.get("state"), s.get("pid"), s.get("session_id"), s.get("log"),
+                   ", why: %s" % s["why"] if s.get("why") else ""))
+
+    def _restarts(self, now):
+        d = os.path.join(self.state_dir, "requests")
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            return
+        import json
+        for n in names:
+            if not n.endswith(".json") or n.startswith("."):
+                continue
+            p = os.path.join(d, n)
+            try:
+                with open(p) as f:
+                    rq = json.load(f)
+            except (OSError, ValueError):
+                rq = {}
+            jid = str(rq.get("job_id") or "")
+            s = self.slots.get(jid)
+            if s is None or n != "%s.json" % jid:
+                self.log("restart request %s: no job of this device; dropped" % n)
+                os.remove(p)
+                continue
+            if s["role"] == "builder" and self._near_now(now):
+                continue  # kept until usage is ok again
+            job = self._fresh(jid)
+            if not job:
+                continue
+            h = self.handles.pop(jid, None)
+            if h is not None and h.poll() is None:
+                h.kill()
+            os.remove(p)
+            note = " ".join(str(rq.get("note") or "").split())[:500]
+            self._relaunch(jid, s, job, now, note="Devops restarted you. Its note:\n%s"
+                           % agents.data_block("devops-note", note))
 
     def start_stage(self, jid, role, job, now):
         sid = job.get("session_ref")

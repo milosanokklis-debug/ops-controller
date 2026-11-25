@@ -281,6 +281,22 @@ class FailTest(RunCase):
         self.assertLess(t, 40)
 
 
+class QueuedTest(RunCase):
+    def test_AC_4_6_queued_or_offered_part_keeps_run_alive(self):
+        la = FakeLauncher(FakeHandle("spawned, queued", SID1))
+        r = self.make(la, grace=10)
+        r.start(0)
+        self.ticks(r, 1, 2)
+        write_record(self.runs, "p1", controller=r.controller_name, state="queued")
+        self.ticks(r, 3, 100)
+        self.assertIsNone(r.outcome)
+        self.assertEqual(len(la.launched), 1, "no watchdog while a part waits for a builder slot")
+        self.assertTrue(r.alive(200))
+        write_record(self.runs, "p1", controller=r.controller_name, state="offered")
+        self.ticks(r, 103, 50)
+        self.assertIsNone(r.outcome)
+
+
 class KilledTest(RunCase):
     def test_AC_4_5_sigterm_exit_143_counts_as_killed(self):
         la = FakeLauncher(FakeHandle("", None, rc=143))

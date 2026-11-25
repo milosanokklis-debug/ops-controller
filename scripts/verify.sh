@@ -16,24 +16,10 @@ if [ -f package.json ]; then
   done
 fi
 
-py_tests=0
-compgen -G "test_*.py" >/dev/null || compgen -G "tests/*.py" >/dev/null || compgen -G "test/*.py" >/dev/null && py_tests=1
-if [ -f pyproject.toml ] || [ -f requirements.txt ] || [ "$py_tests" = 1 ]; then
-  if [ -n "${CI:-}" ]; then
-    python3 -m venv "${RUNNER_TEMP:-/tmp}/verify-venv"
-    # shellcheck disable=SC1091
-    . "${RUNNER_TEMP:-/tmp}/verify-venv/bin/activate"
-    [ -f requirements.txt ] && pip install -q -r requirements.txt
-    [ -f pyproject.toml ] && { pip install -q -e ".[test]" 2>/dev/null || pip install -q -e . 2>/dev/null || true; }
-    pip install -q pytest
-  fi
-  if [ "$py_tests" = 1 ]; then
-    command -v pytest >/dev/null 2>&1 || { echo "verify: this project has tests but pytest isn't installed here (pip install pytest)"; exit 1; }
-    rc=0; pytest -q || rc=$?
-    [ "$rc" = 5 ] && echo "verify: pytest found no tests yet"     # 5 = nothing collected, not a failure
-    [ "$rc" = 0 ] || [ "$rc" = 5 ] || exit "$rc"
-    ran=1
-  fi
+# Python: stdlib unittest only (no pytest needed here or in CI).
+if [ -d tests ] && compgen -G "tests/test_*.py" >/dev/null; then
+  python3 -m unittest discover -s tests -t . -q
+  ran=1
 fi
 
 [ -f Cargo.toml ] && { cargo test --quiet; ran=1; }

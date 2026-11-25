@@ -6,7 +6,6 @@ state file: a dead slot, an agent whose log has not changed, a question with no 
 reads last_activity_at. A job waiting on the owner (needs_answers, awaiting_approval, an open owner question) is
 never stalled, nor one that already has an active stalled or devops flag.
 """
-import calendar
 import os
 import sys
 import time
@@ -25,11 +24,12 @@ def _t(v):
     if isinstance(v, (int, float)) and not isinstance(v, bool):
         return float(v)
     if isinstance(v, str) and v:
-        for fmt in ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S.%fZ", "%Y-%m-%d %H:%M:%S"):
-            try:
-                return float(calendar.timegm(time.strptime(v, fmt)))
-            except ValueError:
-                pass
+        from datetime import datetime, timezone
+        try:
+            d = datetime.fromisoformat(v.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).timestamp()
     return None
 
 
@@ -45,7 +45,7 @@ def _open(job, audience=None):
             and (audience is None or q.get("audience") == audience)]
 
 
-def verdict(job, slot, aux, now, mtime, gone=None):
+def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False):
     """Why the job is stuck, or None."""
     st = job.get("state")
     if st in OWNER_WAIT or _open(job, "owner") or _active(job, "stalled") or _active(job, "devops") \
@@ -71,7 +71,9 @@ def verdict(job, slot, aux, now, mtime, gone=None):
             if idle >= IDLE_SECS:
                 return "%s log idle %d min (session %s)" % (slot.get("role"), idle // 60, slot.get("session_id"))
         return None
-    unheld = st == "approved" or (st == "qualifying" and not job.get("lease_expires_at"))
+    if waiting_on_purpose:  # usage near the limit or claims paused: the listener holds back on purpose
+        return None
+    unheld = st == "approved" or (st == "qualifying" and not job.get("lease_expires_at") and not job.get("holder"))
     last = _t(job.get("last_activity_at"))
     if unheld and last is not None and now - last >= UNHELD_SECS:
         return "%s for %d min and nobody picked it up (is the listener running?)" % (st, (now - last) // 60)
@@ -83,6 +85,12 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None):
     out = out or sys.stdout
     li = state.load(state_dir).get("listener") or {}
     slots, aux = li.get("slots") or {}, li.get("aux") or {}
+    if not li.get("lane"):
+        try:
+            from opsctl import settings
+            li = dict(li, lane=settings.load().get("lane"))
+        except Exception:
+            pass
     try:
         jobs = hub.jobs()
     except HubError as e:
@@ -97,8 +105,10 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None):
     for j in jobs or []:
         if not isinstance(j, dict) or j.get("flow") != "v3":
             continue
+        if li.get("lane") and j.get("lane") not in (None, li["lane"]):
+            continue
         jid = str(j.get("id"))
-        why = verdict(j, slots.get(jid), aux, now, mtime, gone)
+        why = verdict(j, slots.get(jid), aux, now, mtime, gone, bool(li.get("near") or li.get("paused")))
         if not why:
             continue
         try:

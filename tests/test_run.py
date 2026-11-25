@@ -281,6 +281,71 @@ class FailTest(RunCase):
         self.assertLess(t, 40)
 
 
+class EndReviewTest(RunCase):
+    def test_AC_4_5_unrelated_process_with_a_recorded_pid_is_never_killed_or_alive(self):
+        import subprocess as sp
+        import sys
+        sleeper = sp.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+        try:
+            la = FakeLauncher(FakeHandle("spawned", SID1))
+            r = runmod.Run(dict(JOB), kit_root=self.kit, runs_dir=self.runs, launcher=la, hub=self.hub, env={},
+                           sh=self.sh, grace=10, new_sid=sids(SID1, SID2))  # real pid checks
+            r.start(0)
+            self.ticks(r, 1, 2)
+            write_record(self.runs, "p1", controller=r.controller_name, state="executing",
+                         autostart_claude_pid=str(sleeper.pid), autostart_worktree=self.project)
+            self.assertFalse(r.alive(5), "a non-claude process counted as the builder")
+            r.stop("test")
+            self.assertIsNone(sleeper.poll(), "stop killed an unrelated process")
+        finally:
+            sleeper.kill()
+            sleeper.wait()
+
+    def test_AC_4_3_done_part_pid_does_not_keep_run_alive(self):
+        la = FakeLauncher(FakeHandle("spawned", SID1))
+        r = self.make(la)
+        r.start(0)
+        self.ticks(r, 1, 2)
+        write_record(self.runs, "p1", controller=r.controller_name, state="done", pr=PR,
+                     autostart_claude_pid="778", autostart_worktree=self.project)
+        self.alive.add(778)
+        self.assertFalse(r.alive(5))
+
+    def test_AC_4_1_each_run_of_a_job_gets_its_own_controller_name(self):
+        a = self.make(FakeLauncher(FakeHandle("x", SID1, ticks=5)))
+        a.start(0)
+        b = runmod.Run(dict(JOB), kit_root=self.kit, runs_dir=self.runs, launcher=FakeLauncher(FakeHandle("x", SID2)),
+                       hub=self.hub, env={}, sh=self.sh, killpg=self.killpg, pid_alive=lambda p: False,
+                       new_sid=sids(SID2))
+        b.start(0)
+        self.assertNotEqual(a.controller_name, b.controller_name)
+        self.assertTrue(a.controller_name.startswith("opsctl-j1"))
+
+    def test_AC_4_2_refused_question_goes_back_to_the_controller(self):
+        class Refusing(type(self.hub)):
+            def ask(self, job_id, text):
+                super().ask(job_id, text)
+                return False
+        self.hub = Refusing()
+        la = FakeLauncher(FakeHandle("OPSCTL ASK Which sentence?", SID1), FakeHandle("ok", SID1, ticks=50))
+        r = self.make(la)
+        r.start(0)
+        self.ticks(r, 1, 4)
+        self.assertFalse(r.waiting_answer)
+        self.assertEqual(len(la.launched), 2)
+        self.assertIn("refused", la.launched[1][0].stdin)
+
+    def test_AC_4_2_answer_matches_after_whitespace_changes(self):
+        la = FakeLauncher(FakeHandle("OPSCTL ASK Which  sentence?", SID1))
+        r = self.make(la)
+        r.start(0)
+        self.ticks(r, 1, 3)
+        la.add(FakeHandle("ok", SID1, ticks=50))
+        r.feed_answers([{"id": "q1", "text": " Which sentence? ", "answer": "This one."}])
+        self.ticks(r, 5, 3)
+        self.assertEqual(len(la.launched), 2)
+
+
 class QueuedTest(RunCase):
     def test_AC_4_6_queued_or_offered_part_keeps_run_alive(self):
         la = FakeLauncher(FakeHandle("spawned, queued", SID1))

@@ -313,3 +313,42 @@ class DryRunTest(Case):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BrokenLauncher:
+    def __init__(self):
+        self.launched = []
+
+    def launch(self, cmd, env):
+        raise FileNotFoundError("claude not found")
+
+
+class RobustTest(Case):
+    """Review fixes for step 5."""
+
+    def test_AC_5_2_launch_failure_is_noted_not_fatal(self):
+        jid = self.approved()
+        L = self.make(launcher=BrokenLauncher())
+        self.run_for(120, L=L)  # must not raise
+        self.assertNotIn(jid, L.slots)
+        self.assertIn(("complete", jid, "failed"), self.hub.calls)
+        self.assertIn("claude not found", self.w.jobs[jid]["note"] or "")
+
+    def test_AC_5_7_restart_finds_agent_that_asked_while_down(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=304))
+        self.run_for(10)
+        self.hub.ask(jid, "q?")  # the agent asked, then exited while the listener was down
+        L2 = self.make()
+        self.run_for(30, L=L2)
+        self.assertEqual(L2.slots[jid]["state"], "waiting")
+
+    def test_AC_5_7_gone_pid_slot_is_renewed_past_the_lease(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=305))
+        self.run_for(10)
+        L2 = self.make()
+        self.run_for(1300, L=L2)
+        self.assertEqual(self.w.jobs[jid]["holder"], "d1")
+        self.assertEqual(self.w.jobs[jid]["attempts"], 0)
+        self.assertGreaterEqual(len([c for c in self.hub.calls if c == ("renew", jid)]), 20)

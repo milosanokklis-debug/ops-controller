@@ -49,6 +49,19 @@ class RunCase(unittest.TestCase):
 
 
 class StartTest(RunCase):
+    def test_AC_4_1_done_with_a_pr_of_the_renamed_repo_completes(self):
+        # live 2026-11-25: the job names me/oldapp, GitHub renamed it to me/app, the builder's PR is in me/app
+        job = dict(JOB, repo="me/oldapp")
+        pr = "https://github.com/me/app/pull/67"
+        la = FakeLauncher(FakeHandle("OPSCTL DONE " + pr, SID1))
+        r = runmod.Run(job, kit_root=self.kit, runs_dir=self.runs, launcher=la, hub=self.hub, env={},
+                       sh=self.sh, killpg=self.killpg, pid_alive=lambda pid: False, new_sid=sids(SID1),
+                       canon=lambda repo: "me/app")
+        r.start(0)
+        self.ticks(r, 1, 5)
+        self.assertEqual(r.project, self.project)
+        self.assertEqual(r.outcome[:2], ("done", pr))
+
     def test_AC_4_1_controller_starts_once_with_prompt_as_base_query(self):
         la = FakeLauncher(FakeHandle("work\nOPSCTL DONE " + PR, SID1))
         r = self.make(la)

@@ -22,6 +22,7 @@ from opsctl.hub import HubError, LeaseLost
 
 GONE = {403, 404}
 AUX_TRIES = 2  # Steven per question, Devops per flag; then HELPMEE
+AUX_MAX = 3600  # a Steven or Devops run longer than this is killed (it counts as a try)
 ESCALATED = "Escalated to the owner as HELPMEE (%s). Wait for the owner's answer."
 MAIN = ("qualifier", "builder")  # roles that hold a job's lease, one slot per job
 
@@ -254,6 +255,10 @@ class Listener:
     # ---- agents
     def _reap(self, now):
         for k, h in list(self.aux_handles.items()):
+            a = self.aux.get(k) or {}
+            if h.poll() is None and now - (a.get("started_at") or now) > AUX_MAX:
+                self.log("job %s: %s ran over %d min; killed" % (a.get("job_id"), a.get("role"), AUX_MAX // 60))
+                h.kill()
             if h.poll() is not None:
                 del self.aux_handles[k]
                 a = self.aux.pop(k, {})
@@ -410,11 +415,11 @@ class Listener:
             if not isinstance(j, dict) or j.get("lane") not in (None, self.lane) or j.get("flow") != "v3":
                 continue
             jid = str(j.get("id"))
-            if _active(j, "question"):
+            if _active(j, "question") and jid in self.slots:  # Steven runs where the Builder's slot is
                 self._steven(jid, j, now)
             for kind in ("stalled", "devops"):
                 f = _active(j, kind)
-                if f:
+                if f and (jid in self.slots or not j.get("lease_expires_at")):
                     self._devops(jid, j, f, now)
                     break
 
@@ -422,6 +427,7 @@ class Listener:
         return "%s:%s" % (jid, role) in self.aux
 
     def _launch_aux(self, jid, role, job, now, key, text):
+        self.tries[key] = self.tries.get(key, 0) + 1  # a failed prepare or launch counts too, so it ends
         try:
             cwd, overlay = self.prepare(job, role)
         except Exception as e:
@@ -439,15 +445,17 @@ class Listener:
         self.aux[k] = {"job_id": jid, "role": role, "pid": getattr(h, "pid", None), "session_id": sid, "key": key,
                        "started_at": now, "cwd": cwd, "log": getattr(h, "out_path", None)}
         self.aux_handles[k] = h
-        self.tries[key] = self.tries.get(key, 0) + 1
         self.log("job %s: %s started (%s, try %d)" % (jid, role, key, self.tries[key]))
         return h
 
     def _escalate(self, jid, q, why):
         """HELPMEE with no model: the owner gets the question; the steven question is answered as escalated."""
+        asked = "esc:%s" % q["id"]
         try:
-            if self.hub.ask(jid, "HELPMEE (%s): %s" % (why, q.get("text")), audience="owner") is False:
-                raise HubError("ask refused")
+            if not self.tries.get(asked):  # ask the owner once, even when the answer below has to be retried
+                if self.hub.ask(jid, "HELPMEE (%s): %s" % (why, q.get("text")), audience="owner") is False:
+                    raise HubError("ask refused")
+                self.tries[asked] = 1
             self.hub.answer(q["id"], ESCALATED % why)
             self.log("job %s: question %s escalated as HELPMEE (%s)" % (jid, q["id"], why))
         except HubError as e:
@@ -518,8 +526,8 @@ class Listener:
             if s["role"] == "builder" and self._near_now(now):
                 continue  # kept until usage is ok again
             job = self._fresh(jid)
-            if not job:
-                continue
+            if not job or _open_questions(job):
+                continue  # kept: a waiting agent is resumed by its answers, not restarted without them
             h = self.handles.pop(jid, None)
             if h is not None and h.poll() is None:
                 h.kill()

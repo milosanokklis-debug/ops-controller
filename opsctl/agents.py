@@ -154,7 +154,7 @@ def prompt(role, job, question=None, flag=None, extra=None):
         return _join(head, _facts(j), _task(j),
                      "## The owner's reject note (instructions)\n%s" % dn if dn else "",
                      "## Owner answers so far\n" + _answers(j.get("questions")) if _answers(j.get("questions")) else "",
-                     _progress(j), _note(j),
+                     _progress(j), _note(j), extra or "",
                      "Qualify this job now (see your system prompt), ending with `opsctl job qualify`, or ask the "
                      "owner what only they can settle and end your turn.")
     if role == "builder":

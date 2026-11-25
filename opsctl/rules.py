@@ -3,20 +3,25 @@ before any model sees it; a match goes to the owner as a HELPMEE. BigBossSteven'
 a question these patterns miss is still escalated by Steven. Matching errs on the side of asking the owner."""
 import re
 
+W = r"(?:\w+[\s'-]+){0,3}"  # up to three words between a verb and its object
+
 RULES = (
-    ("spending money", r"\b(pay|paid|payments?|purchases?|buy(ing)?|billing|invoices?|credit card|subscri(be|ption)s?"
-                       r"|pricing plan|paid (plan|tier|api|version)|upgrade to (the )?(pro|paid|premium|team)|spend)\b"
+    ("spending money", r"\b(pay(s|ing|ment|ments)?|paid|purchas(e|es|ed|ing)|buy(s|ing)?|bought|billing|invoices?"
+                       r"|credit cards?|subscri(be|bes|bed|bing|ption|ptions)|pricing plans?|spend(s|ing)?|spent"
+                       r"|upgrad(e|es|ed|ing) to " + W + r"(pro|paid|premium|team|plan|tier))\b"
                        r"|\$\s?\d|\d\s?(usd|eur|dollars?)\b"),
-    ("publishing or messaging anyone", r"\b(publish(ing)?|tweet|announce|press release|make (the )?repo public"
-                                       r"|(send|post) (an? )?(email|message|sms|newsletter|announcement)"
-                                       r"|email (the |a |our )?(users?|customers?|team|someone|people)"
-                                       r"|message (the |a )?(users?|customers?|someone|people)|post (it )?(to|on) "
-                                       r"(twitter|x|reddit|slack|discord|linkedin|social))\b"),
-    ("secrets or accounts", r"\b(secrets?(\.env)?|api[ _-]?keys?|passwords?|credentials?|private keys?"
-                            r"|(delete|remove|close|create|share) (an? |the |my |user |their )?accounts?)\b"),
-    ("deleting data", r"\b(delete|drop|wipe|erase|purge|truncate)\b.{0,40}\b(data|database|db|tables?|records"
-                      r"|bucket|backups?|production|prod|users?)\b"),
-    ("changing what the job is for", r"\b(change|drop|abandon|re-?scope|redefine) (the )?(goal|scope|purpose)\b"
+    ("publishing or messaging anyone", r"\b(publish(es|ed|ing)?|tweet(s|ed|ing)?|announc(e|es|ed|ing)|press release"
+                                       r"|make " + W + r"public|(send|sends|sending|sent|post|posting) " + W
+                                       + r"(emails?|messages?|sms|newsletters?|announcements?)"
+                                       r"|(email|emailing|message|messaging|contact|contacting|dm) " + W
+                                       + r"(users?|customers?|team|someone|people|clients?))\b"),
+    ("secrets or accounts", r"\b(secrets?(\.env)?|api[ _-]?keys?|passwords?|credentials?|private keys?|tokens?"
+                            r"|(delet|remov|clos|creat|shar)(e|es|ed|ing) " + W + r"accounts?)\b"),
+    ("deleting data", r"\b(delet(e|es|ed|ing)|drop(s|ped|ping)?|wip(e|es|ed|ing)|eras(e|es|ed|ing)|purg(e|es|ed|ing)"
+                      r"|truncat(e|es|ed|ing))\b.{0,40}\b(data|database|db|tables?|records|buckets?|backups?"
+                      r"|production|prod|users?)\b"),
+    ("changing what the job is for", r"\b(chang(e|es|ed|ing)|drop(s|ped|ping)?|abandon(s|ed|ing)?|re-?scop(e|es|ed|ing)"
+                                     r"|redefin(e|es|ed|ing)) " + W + r"(goal|scope|purpose)\b"
                                      r"|\binstead of (building|doing) (it|this|the job)\b"),
 )
 _COMPILED = tuple((why, re.compile(rx, re.I)) for why, rx in RULES)

@@ -59,7 +59,7 @@ class CloneTest(Case):
     def test_AC_7_1_clone_and_worktree(self):
         cwd, overlay = self.P(self.job(), "builder")
         clone = os.path.join(self.root, "me", "app")
-        self.assertEqual(cwd, os.path.join(self.root, "me", "app-wt", "j1"))
+        self.assertEqual(cwd, os.path.join(self.root, "me", ".wt", "app", "j1"))
         self.assertTrue(os.path.isdir(os.path.join(clone, ".git")))
         self.assertEqual(out(cwd, "rev-parse", "--abbrev-ref", "HEAD"), "ops/j1")
         self.assertEqual(out(cwd, "rev-parse", "HEAD"), out(clone, "rev-parse", "origin/main"))
@@ -115,6 +115,70 @@ class AccountTest(Case):
             self.P(self.job(), "builder")
         self.assertIn("not logged in", str(c.exception))
         self.assertFalse(os.path.exists(os.path.join(self.root, "me", "app")))
+
+
+class ReviewFixTest(Case):
+    """Review fixes for step 7."""
+
+    def commit(self, cwd, msg):
+        git(cwd, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", msg)
+
+    def test_AC_7_2_unpushed_commits_survive_a_lost_worktree(self):
+        import shutil
+        cwd, _ = self.P(self.job(), "builder")
+        self.commit(cwd, "unpushed work")
+        shutil.rmtree(cwd)
+        cwd2, _ = self.P(self.job(), "builder")
+        self.assertEqual(out(cwd2, "log", "-1", "--format=%s"), "unpushed work")
+
+    def test_AC_7_2_default_branch_refused(self):
+        with self.assertRaises(workspace.WorkspaceError):
+            self.P(self.job(branch="main"), "builder")
+
+    def test_AC_7_2_branch_not_on_origin_starts_from_default(self):
+        cwd, overlay = self.P(self.job(branch="ops/new"), "builder")
+        self.assertEqual(out(cwd, "rev-parse", "--abbrev-ref", "HEAD"), "ops/new")
+
+    def test_AC_7_1_repo_named_like_a_worktree_dir_does_not_collide(self):
+        x = os.path.join(self.tmp.name, "origin", "me", "app-wt.git")
+        git(self.tmp.name, "clone", "-q", "--bare", self.seed, x)
+        a, _ = self.P(self.job(), "builder")
+        b, _ = self.P(self.job(id="j2", repo="me/app-wt"), "builder")
+        self.assertFalse(a.startswith(os.path.join(self.root, "me", "app-wt") + os.sep))
+        self.assertTrue(os.path.isdir(os.path.join(self.root, "me", "app-wt", ".git")))
+
+    def test_AC_7_1_existing_clone_is_fetched_not_recloned(self):
+        calls = []
+        real = subprocess.run
+
+        def rec(argv, **kw):
+            calls.append((argv, kw.get("env") or {}))
+            return real(argv, **kw)
+        self.P(self.job(), "builder")
+        self.P.run = rec
+        self.P(self.job(id="j2"), "builder")
+        verbs = [a[1] for a, _ in calls]
+        self.assertNotIn("clone", verbs)
+        self.assertIn("fetch", verbs)
+
+    def test_AC_7_4_token_only_in_env(self):
+        calls = []
+        real = subprocess.run
+
+        def rec(argv, **kw):
+            calls.append((argv, kw.get("env") or {}))
+            return real(argv, **kw)
+        self.P.run = rec
+        self.P(self.job(), "builder")
+        self.assertTrue(calls)
+        for argv, env in calls:
+            self.assertNotIn("ghp_mapped", " ".join(argv))
+            self.assertEqual(env.get("GH_TOKEN"), "ghp_mapped")
+
+    def test_AC_7_1_aux_gets_the_branch(self):
+        self.P(self.job(), "builder")
+        _, overlay = self.P(self.job(), "devops")
+        self.assertEqual(overlay["OPSCTL_BRANCH"], "ops/j1")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,186 @@
+"""Step 6: answers resume waiting agents; Steven on question flags; must-ask questions become HELPMEE with no
+model; Devops on stalled and devops flags; restart requests."""
+import json
+import os
+import unittest
+
+from tests.agentsim import ScriptLauncher
+from tests.fakes import FakeHandle, FakeLauncher
+from tests.test_listener import SIDS, Case
+
+try:
+    from opsctl import rules
+except ImportError:  # red: the module does not exist yet
+    rules = None
+
+
+def agent_of(cmd):
+    return cmd.argv[cmd.argv.index("--agent") + 1]
+
+
+class Step6(Case):
+    def setUp(self):
+        super().setUp()
+        self.assertIsNotNone(rules, "opsctl.rules is missing")
+
+    def builder_waiting(self, question="stdlib json or a new dep?", extra=()):
+        """An approved job whose builder asks a steven question and exits."""
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=20, rc=0, pid=401), *extra)
+        self.run_for(10)
+        self.hub.ask(jid, question)
+        self.run_for(30)
+        self.assertEqual(self.L.slots[jid]["state"], "waiting")
+        return jid
+
+
+class StevenTest(Step6):
+    def test_AC_6_1_steven_then_builder_resumes(self):
+        jid = self.builder_waiting(extra=(FakeHandle(ticks=10, rc=0, pid=402), FakeHandle(ticks=10 ** 6, pid=403)))
+        self.run_for(60)
+        names = [agent_of(c) for c, _ in self.launcher.launched]
+        self.assertEqual(names, ["ops-builder", "bigbosssteven"])
+        st = self.launcher.launched[1]
+        self.assertEqual(st[1]["OPSCTL_ROLE"], "steven")
+        self.assertIn("stdlib json or a new dep?", st[0].stdin)
+        self.run_for(120)  # steven still has not answered: no second steven while it runs, no resume
+        q = self.w.open_questions(jid)[0]
+        self.hub.answer(q["id"], "stdlib json")  # what steven's opsctl job answer does
+        self.run_for(120)
+        names = [agent_of(c) for c, _ in self.launcher.launched]
+        self.assertEqual(names, ["ops-builder", "bigbosssteven", "ops-builder"])
+        b = self.launcher.launched[2][0]
+        self.assertEqual(b.argv[b.argv.index("--resume") + 1], SIDS[0])
+        self.assertIn("stdlib json", b.stdin)
+        self.assertEqual(self.L.slots[jid]["state"], "running")
+
+    def test_AC_6_1_no_resume_while_a_question_is_open(self):
+        jid = self.builder_waiting(extra=(FakeHandle(ticks=10 ** 6, pid=404),))
+        self.run_for(600)
+        self.assertEqual([agent_of(c) for c, _ in self.launcher.launched], ["ops-builder", "bigbosssteven"])
+        self.assertEqual(self.L.slots[jid]["state"], "waiting")
+
+    def test_AC_6_1_no_builder_resume_near_the_limit(self):
+        jid = self.builder_waiting(extra=(FakeHandle(ticks=10 ** 6, pid=405),))
+        self.usage.near = True
+        self.hub.answer(self.w.open_questions(jid)[0]["id"], "stdlib")
+        self.run_for(300)
+        self.assertEqual([agent_of(c) for c, _ in self.launcher.launched], ["ops-builder", "bigbosssteven"])
+
+
+class HelpmeeTest(Step6):
+    def test_AC_6_2_rules(self):
+        for text in ("Should I buy the $20/month Pro plan?", "Can I publish the package to npm?",
+                     "Email the users about the change?", "Should I read the API key from secrets.env?",
+                     "Delete the production database table?", "Can we change the goal of the job to X?",
+                     "Should I upgrade to the paid tier?"):
+            self.assertTrue(rules.needs_owner(text), text)
+        for text in ("Use stdlib json or add a dependency?", "Which test runner does the repo use?",
+                     "Rename the helper to parse_args?"):
+            self.assertIsNone(rules.needs_owner(text), text)
+
+    def test_AC_6_2_spend_money_question_becomes_helpmee_without_a_model(self):
+        jid = self.builder_waiting(question="Should I pay for the $20/month API plan?")
+        self.run_for(120)
+        self.assertEqual([agent_of(c) for c, _ in self.launcher.launched], ["ops-builder"])
+        owner = [q for q in self.w.questions if q["job_id"] == jid and q["audience"] == "owner"]
+        self.assertEqual(len(owner), 1)
+        self.assertIn("$20/month", owner[0]["text"])
+        self.assertTrue(self.w.active_flag(jid, "helpmee"))
+        steven_q = [q for q in self.w.questions if q["job_id"] == jid and q["audience"] == "steven"][0]
+        self.assertIn("escalated to the owner", steven_q["answer"].lower())
+        self.assertIsNone(self.w.active_flag(jid, "question"))
+        self.assertEqual(self.L.slots[jid]["state"], "waiting")
+
+    def test_AC_6_3_steven_twice_then_helpmee(self):
+        jid = self.builder_waiting(extra=(FakeHandle(ticks=5, rc=0, pid=406), FakeHandle(ticks=5, rc=0, pid=407)))
+        self.run_for(600)
+        names = [agent_of(c) for c, _ in self.launcher.launched]
+        self.assertEqual(names, ["ops-builder", "bigbosssteven", "bigbosssteven"])
+        self.assertTrue(self.w.active_flag(jid, "helpmee"))
+        self.assertEqual(len([q for q in self.w.questions if q["audience"] == "owner"]), 1)
+
+
+class DevopsTest(Step6):
+    def test_AC_6_4_devops_on_stalled(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=501), FakeHandle(ticks=10 ** 6, pid=502))
+        self.run_for(10)
+        self.hub.set_flag(jid, "stalled", "slot dead for 5 min")
+        self.run_for(300)
+        names = [agent_of(c) for c, _ in self.launcher.launched]
+        self.assertEqual(names, ["ops-builder", "devops"])
+        d = self.launcher.launched[1]
+        self.assertEqual(d[1]["OPSCTL_ROLE"], "devops")
+        self.assertIn("slot dead for 5 min", d[0].stdin)
+        self.assertIn("stalled", d[0].stdin)
+
+    def test_AC_6_4_devops_on_devops_flag_twice_then_helpmee(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=503), FakeHandle(ticks=5, rc=0, pid=504),
+                          FakeHandle(ticks=5, rc=0, pid=505))
+        self.run_for(10)
+        self.hub.set_flag(jid, "devops", "gh auth fails")
+        self.run_for(900)
+        self.assertEqual([agent_of(c) for c, _ in self.launcher.launched], ["ops-builder", "devops", "devops"])
+        f = self.w.active_flag(jid, "helpmee")
+        self.assertTrue(f)
+        self.assertIn("devops could not clear devops", f["reason"])
+
+
+class RestartTest(Step6):
+    def request(self, jid, note="builder died"):
+        d = os.path.join(self.sd, "requests")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "%s.json" % jid), "w") as f:
+            json.dump({"job_id": jid, "note": note}, f)
+        return os.path.join(d, "%s.json" % jid)
+
+    def test_AC_6_5_restart_resumes_dead_builder(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=5, rc=0, pid=601), FakeHandle(ticks=10 ** 6, pid=602))
+        self.run_for(60)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        rq = self.request(jid)
+        self.run_for(60)
+        b = self.launcher.launched[1][0]
+        self.assertEqual(b.argv[b.argv.index("--resume") + 1], SIDS[0])
+        self.assertIn("builder died", b.stdin)
+        self.assertFalse(os.path.exists(rq))
+        self.assertEqual(self.L.slots[jid]["state"], "running")
+
+    def test_AC_6_5_restart_without_session_starts_fresh_with_the_log(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=5, rc=0, pid=603), FakeHandle(ticks=10 ** 6, pid=604))
+        L = self.make(session_exists=lambda cwd, sid: False)
+        self.run_for(60, L=L)
+        self.hub.progress(jid, "step 2 of 4 done", step=2, of=4, branch="ops/%s" % jid)
+        self.request(jid)
+        self.run_for(60, L=L)
+        b = self.launcher.launched[1][0]
+        self.assertNotIn("--resume", b.argv)
+        self.assertIn("--session-id", b.argv)
+        self.assertIn("step 2 of 4 done", b.stdin)
+
+    def test_AC_6_5_restart_for_unheld_job_dropped(self):
+        jid = self.approved()
+        rq = self.request("j999")
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=605))
+        self.run_for(60)
+        self.assertFalse(os.path.exists(rq))
+        self.assertEqual(len(self.launcher.launched), 1)
+        self.assertIn(jid, self.L.slots)
+
+    def test_AC_6_5_restart_kills_a_hung_agent(self):
+        jid = self.approved()
+        hung = FakeHandle(ticks=10 ** 6, pid=606)
+        self.launcher.add(hung, FakeHandle(ticks=10 ** 6, pid=607))
+        self.run_for(30)
+        self.request(jid, "log idle 40 min")
+        self.run_for(30)
+        self.assertTrue(hung.killed)
+        self.assertEqual(len(self.launcher.launched), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

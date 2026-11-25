@@ -40,16 +40,21 @@ def _cmdline(pid):
         return ""
 
 
+PID_MAX = 2 ** 22  # Linux's highest pid_max
+
+
+def _pid_ok(pid):
+    return isinstance(pid, int) and not isinstance(pid, bool) and 1 < pid < PID_MAX
+
+
 def _is_ours(pid, needle):
     """pid is a live claude process whose command line names needle (a slug or session id). A recorded pid can be
     stale or reused after a reboot, so a bare kill(pid, 0) is not enough."""
-    if not isinstance(pid, int) or pid <= 1 or pid == os.getpid() or pid == os.getpgrp():
+    if not _pid_ok(pid) or pid == os.getpid() or pid == os.getpgrp():
         return False
     try:
         os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
+    except (OSError, OverflowError):  # gone, not ours, or out of range
         return False
     words = _cmdline(pid).split()
     return any("claude" in w for w in words) and bool(needle) and str(needle) in words
@@ -195,11 +200,14 @@ class Run:
         if isinstance(sid, str) and kit._UUID_RE.match(sid):
             self.sid = sid
         pid = saved.get("controller_pid")
-        if isinstance(pid, int) and pid > 1:
+        if _pid_ok(pid):
             self.leftover_pid = pid
-        for v in (saved.get("builder_pids") or {}).values() if isinstance(saved.get("builder_pids"), dict) else []:
-            if isinstance(v, list) and len(v) == 2 and isinstance(v[0], int) and v[0] > 1 \
-                    and isinstance(v[1], str) and kit._UUID_RE.match(v[1]):
+        saved_builders = saved.get("builder_pids")
+        if not isinstance(saved_builders, dict):
+            saved_builders = {}
+        for v in saved_builders.values():
+            if isinstance(v, list) and len(v) == 2 and _pid_ok(v[0]) and isinstance(v[1], str) \
+                    and kit._UUID_RE.match(v[1]):
                 self.leftover_builders.append((v[0], v[1]))
 
     def fail(self, reason):
@@ -235,7 +243,7 @@ class Run:
     def _killpg(self, pid):
         try:
             self.killpg(pid, signal.SIGTERM)
-        except (OSError, ValueError):
+        except (OSError, ValueError, OverflowError):
             pass
 
     def feed_answers(self, questions):

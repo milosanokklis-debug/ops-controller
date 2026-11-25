@@ -4,8 +4,8 @@ The run is driven by tick(now). It never talks to the hub about leases: the call
 and stops renewing when it is not. Questions the controller cannot answer go out through hub.ask; answers come
 back through feed_answers() (from the renew response, or from stdin in --job-file mode).
 
-Run alive = the controller process runs, or a builder process of the run runs, or an owner answer is awaited,
-or input for the controller is queued. A run that is not alive for `grace` seconds gets one watchdog resume of
+Run alive = the controller process runs, or a builder process of the run runs, or a part waits for a builder
+slot (queued or offered), or an owner answer is awaited, or input for the controller is queued. A run that is not alive for `grace` seconds gets one watchdog resume of
 the controller; still not alive `grace` seconds after that, it fails as stalled. A controller killed by a signal
 ends the run at once (outcome "dead"): its parts are stopped and its processes killed.
 """
@@ -21,6 +21,7 @@ PR_RE = re.compile(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/\
 TERMINAL = {"done", "landed", "stopped"}
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")  # the kit's slug rule; other records are ignored
 KILLED_RC = {128 + signal.SIGKILL, 128 + signal.SIGTERM, 128 + signal.SIGINT}  # claude traps a signal and exits
+WAITING = {"queued", "offered"}  # the kit starts these parts by itself when a builder slot is free
 NOTIFY = {"blocked", "done", "landed", "stopped", "handoff"}  # part states the controller hears about
 WATCHDOG = ("opsctl watchdog: no part of this run is running and nothing waits on an answer. Run agent-kit.sh "
             "checkin, then carry on, or end with OPSCTL DONE <PR url> or OPSCTL FAILED <reason>.")
@@ -158,7 +159,7 @@ class Run:
             return True
         if self.asked or self.pending:
             return True
-        return any(self._builder_alive(p) for p in self._parts())
+        return any(p.state in WAITING or self._builder_alive(p) for p in self._parts())
 
     def adopt(self, saved):
         """Take over a run saved in the state file by an earlier process, only to stop it."""

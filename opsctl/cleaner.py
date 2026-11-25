@@ -21,7 +21,7 @@ import subprocess
 import sys
 import time
 
-from opsctl import state
+from opsctl import kit, state
 from opsctl.hub import HubError
 
 STALE_DAYS = 14
@@ -210,6 +210,14 @@ class Cleaner:
             self.say("left: " + f)
 
 
+def _repo_of(job):
+    """owner/repo of a job; an unparseable live job counts for every clone (it keeps branches, never frees one)."""
+    try:
+        return kit.parse_repo(job.get("repo"))
+    except kit.KitError:
+        return "*" if job.get("state") not in FINAL else None
+
+
 def run(hub, state_dir, work_root, now, out=None, claude_projects=None, run=subprocess.run, github=None, env=None):
     out = out or sys.stdout
     c = Cleaner(hub, state_dir, work_root, now, out, claude_projects or os.path.expanduser("~/.claude/projects"),
@@ -251,7 +259,8 @@ def run(hub, state_dir, work_root, now, out=None, claude_projects=None, run=subp
             except Exception as e:
                 c.failed.append("%s: GitHub account: %s" % (clone, e))
                 continue
-        mine = [j for j in jobs if str(j.get("repo") or "").lower() == ("%s/%s" % (owner, repo)).lower()]
+        here = ("%s/%s" % (owner, repo)).lower()
+        mine = [j for j in jobs if _repo_of(j) in (here, "*")]
         c.clone_pass(clone, mine, os.path.join(work_root, owner, ".wt", repo))  # another repo's branches mean nothing here
     c.board(li.get("lane"))
     return 1 if c.failed else 0

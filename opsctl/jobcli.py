@@ -169,8 +169,8 @@ def _qualify(hub, jid, role, args, env, out):
 
 
 def _valid(kind, v):
-    from opsctl.agents import _CHECK
-    if v is not None and not _CHECK[kind](v):
+    from opsctl.agents import CHECK
+    if v is not None and not CHECK[kind](v):
         raise Refused("not a valid %s: %r" % (kind, v[:80]))
     return v
 

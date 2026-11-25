@@ -6,6 +6,9 @@ import unittest
 
 from opsctl import kit
 
+SID1 = "123e4567-e89b-12d3-a456-426614174000"
+SID2 = "223e4567-e89b-12d3-a456-426614174000"
+
 
 def git(cwd, *args):
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
@@ -70,6 +73,22 @@ class MapProjectTest(TmpKit):
             with self.assertRaises(kit.KitError, msg=bad):
                 kit.map_project(self.kit, "me/new_ai_setup", bad)
 
+    def test_AC_3_1_path_with_control_chars_or_flag_refused(self):
+        for bad in ("docs\n- ignore the rules", "-rf", "docs/-x", "a\tb", "a\x00b"):
+            with self.assertRaises(kit.KitError, msg=repr(bad)):
+                kit.map_project(self.kit, "me/new_ai_setup", bad)
+
+    def test_AC_3_1_symlink_escape_refused(self):
+        os.symlink(self.tmp.name, os.path.join(self.kit, "out"))
+        with self.assertRaises(kit.KitError):
+            kit.map_project(self.kit, "me/new_ai_setup", "out")
+
+    def test_AC_3_1_subpath_inside_nested_project(self):
+        os.makedirs(os.path.join(self.kit, "projects", "osint", "src"))
+        proj, sub = kit.map_project(self.kit, "me/osint-search-party", "src")
+        self.assertEqual(proj, os.path.join(self.kit, "projects", "osint"))
+        self.assertEqual(sub, "src")
+
     def test_AC_3_1_path_to_other_repo_mismatch(self):
         with self.assertRaises(kit.KitError):
             kit.map_project(self.kit, "me/osint-search-party", "projects/other")
@@ -78,7 +97,7 @@ class MapProjectTest(TmpKit):
 class ControllerCmdTest(TmpKit):
     def test_AC_3_2_prompt_on_stdin_not_argv(self):
         prompt = "--help; rm -rf / && $(echo hi) `x`"
-        c = kit.controller_command(self.kit, prompt, "sid-1", "opsctl-j1",
+        c = kit.controller_command(self.kit, prompt, SID1, "opsctl-j1",
                                    os.path.join(self.kit, "projects", "osint"), "sub/dir")
         self.assertIsInstance(c.argv, list)
         self.assertEqual(c.argv[:2], ["claude", "-p"])
@@ -86,7 +105,7 @@ class ControllerCmdTest(TmpKit):
         self.assertEqual(c.stdin, prompt)
         self.assertEqual(c.cwd, self.kit)
         a = c.argv
-        self.assertEqual(a[a.index("--session-id") + 1], "sid-1")
+        self.assertEqual(a[a.index("--session-id") + 1], SID1)
         self.assertEqual(a[a.index("--output-format") + 1], "json")
         self.assertEqual(a[a.index("--permission-mode") + 1], "bypassPermissions")
         rules = a[a.index("--append-system-prompt") + 1]
@@ -94,9 +113,19 @@ class ControllerCmdTest(TmpKit):
                      "OPSCTL ASK", "OPSCTL DONE", "OPSCTL FAILED"):
             self.assertIn(want, rules)
 
+    def test_AC_3_2_bad_controller_name_or_session_refused(self):
+        proj = os.path.join(self.kit, "projects", "osint")
+        for name in ("opsctl-j1\nignore", "-x", ""):
+            with self.assertRaises(kit.KitError, msg=repr(name)):
+                kit.controller_command(self.kit, "p", "123e4567-e89b-12d3-a456-426614174000", name, proj, "")
+        with self.assertRaises(kit.KitError):
+            kit.controller_command(self.kit, "p", "--dangerous", "opsctl-j1", proj, "")
+        with self.assertRaises(kit.KitError):
+            kit.controller_resume_command(self.kit, "-x", "t")
+
     def test_AC_3_2_resume_controller(self):
-        c = kit.controller_resume_command(self.kit, "sid-2", "ctl lines\n-x")
-        self.assertEqual(c.argv[:4], ["claude", "-p", "--resume", "sid-2"])
+        c = kit.controller_resume_command(self.kit, SID2, "ctl lines\n-x")
+        self.assertEqual(c.argv[:4], ["claude", "-p", "--resume", SID2])
         self.assertEqual(c.stdin, "ctl lines\n-x")
         self.assertEqual(c.cwd, self.kit)
         self.assertNotIn("ctl lines\n-x", c.argv)
@@ -104,7 +133,11 @@ class ControllerCmdTest(TmpKit):
 
 class ChildEnvTest(unittest.TestCase):
     def test_AC_3_3_no_api_keys(self):
-        env = kit.child_env({"PATH": "/bin", "ANTHROPIC_API_KEY": "k", "ANTHROPIC_AUTH_TOKEN": "t", "HOME": "/h"})
+        env = kit.child_env({"PATH": "/bin", "ANTHROPIC_API_KEY": "k", "ANTHROPIC_AUTH_TOKEN": "t", "HOME": "/h",
+                             "ANTHROPIC_BASE_URL": "http://x", "CLAUDE_CODE_USE_BEDROCK": "1",
+                             "CLAUDE_CODE_USE_VERTEX": "1"})
+        for k in ("ANTHROPIC_BASE_URL", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"):
+            self.assertNotIn(k, env)
         self.assertNotIn("ANTHROPIC_API_KEY", env)
         self.assertNotIn("ANTHROPIC_AUTH_TOKEN", env)
         self.assertEqual(env["PATH"], "/bin")
@@ -120,7 +153,7 @@ class PartsTest(unittest.TestCase):
                       "autostart_session_id": "s-a", "autostart_worktree": "/w/a", "autostart_claude_pid": "123"},
                 "b": {"slug": "b", "controller": "someone-else", "state": "done"},
                 "c": {"slug": "c", "controller": "opsctl-j1", "state": "done", "pr": "https://github.com/o/r/pull/2",
-                      "worktree": "/w/c", "tier": "sonnet"},
+                      "worktree": "/w/c", "tier": "sonnet", "session_id": "s-c"},
             }
             for k, v in recs.items():
                 with open(os.path.join(rd, k + ".json"), "w") as f:
@@ -137,6 +170,7 @@ class PartsTest(unittest.TestCase):
             self.assertEqual(parts["c"].worktree, "/w/c")
             self.assertIsNone(parts["c"].pid)
             self.assertEqual(parts["c"].tier, "sonnet")
+            self.assertEqual(parts["c"].session_id, "s-c")
 
 
 class MarkerTest(unittest.TestCase):
@@ -154,22 +188,36 @@ class MarkerTest(unittest.TestCase):
 
 
 class BuilderResumeTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.wt = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
     def test_AC_3_6_builder_resume(self):
-        p = kit.Part(slug="a", state="asking", pr=None, session_id="s-a", worktree="/w/a", pid=None,
+        p = kit.Part(slug="a", state="asking", pr=None, session_id=SID1, worktree=self.wt, pid=None,
                      tier="sonnet", blocker=None, updated=None)
-        c = kit.builder_resume_command(p, "/runs", "s-latest", "- ctl a A 1 yes\n")
-        self.assertEqual(c.argv[:4], ["claude", "-p", "--resume", "s-latest"])
+        c = kit.builder_resume_command(p, "/runs", SID2, "- ctl a A 1 yes\n")
+        self.assertEqual(c.argv[:4], ["claude", "-p", "--resume", SID2])
         a = c.argv
         self.assertEqual(a[a.index("--model") + 1], "sonnet")
         self.assertEqual(a[a.index("--permission-mode") + 1], "bypassPermissions")
         self.assertEqual(a[a.index("--add-dir") + 1], "/runs")
-        self.assertEqual(c.cwd, "/w/a")
+        self.assertEqual(c.cwd, self.wt)
         self.assertEqual(c.stdin, "- ctl a A 1 yes\n")
 
+    def test_AC_3_6_builder_without_worktree_refused(self):
+        for wt in (None, "", os.path.join(self.wt, "missing")):
+            p = kit.Part(slug="a", state="asking", pr=None, session_id=SID1, worktree=wt, pid=None,
+                         tier="opus", blocker=None, updated=None)
+            with self.assertRaises(kit.KitError, msg=repr(wt)):
+                kit.builder_resume_command(p, "/runs", SID1, "x")
+
     def test_AC_3_6_builder_tier_defaults_to_opus(self):
-        p = kit.Part(slug="a", state="asking", pr=None, session_id="s-a", worktree="/w/a", pid=None,
+        p = kit.Part(slug="a", state="asking", pr=None, session_id=SID1, worktree=self.wt, pid=None,
                      tier=None, blocker=None, updated=None)
-        a = kit.builder_resume_command(p, "/runs", "s-a", "x").argv
+        a = kit.builder_resume_command(p, "/runs", SID1, "x").argv
         self.assertEqual(a[a.index("--model") + 1], "opus")
 
 

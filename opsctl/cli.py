@@ -6,7 +6,7 @@ import os
 import sys
 import time
 
-from opsctl import config, kit
+from opsctl import config, kit, state
 from opsctl.localhub import LocalHub
 from opsctl.run import Run
 
@@ -26,6 +26,9 @@ def main(argv):
     args = parser().parse_args(argv)
     if not args.cmd:
         parser().print_help()
+        return 0
+    if args.cmd == "status":
+        print(state.status_text(config.state_dir()))
         return 0
     if args.cmd == "run" and args.job_file:
         from opsctl.proc import ProcLauncher
@@ -49,6 +52,7 @@ def run_job_file(path, kit_root, state_dir, launcher, stdin, out, sleep=time.sle
     r.start(clock())
     while r.outcome is None:
         r.tick(clock())
+        state.update(state_dir, run=r.state())
         if r.outcome is None and r.waiting_answer:
             if hub.unanswered:
                 r.fail("no answer on stdin to: %s" % hub.unanswered[0])
@@ -59,4 +63,5 @@ def run_job_file(path, kit_root, state_dir, launcher, stdin, out, sleep=time.sle
     kind, pr, note = r.outcome
     result = "done" if kind == "done" else "failed"
     hub.complete(job["id"], result, pr, note)
+    state.update(state_dir, run=None, last_result={"job_id": job["id"], "result": result, "pr_url": pr, "note": note})
     return 0 if result == "done" else 1

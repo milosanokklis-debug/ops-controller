@@ -178,3 +178,86 @@ class RestartTest(Case):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RealHubTest(unittest.TestCase):
+    """Review fix: the agents' CliHub has no outbox; ask, review and done must still reach the hub."""
+
+    def setUp(self):
+        self.assertIsNotNone(jobcli, "opsctl.jobcli is missing")
+        from opsctl.hub import CliHub
+        from tests.fakes import FakeHubCli
+        self.tmp = tmpdir()
+        self.fake = FakeHubCli(self.tmp.name)
+        self.hub = CliHub(cli="ops-hub", env=self.fake.env)
+        self.env = {"OPSCTL_JOB_ID": "j1", "OPSCTL_ROLE": "builder", "OPSCTL_STATE_DIR": self.tmp.name}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_AC_4_1_ask_review_done_on_a_real_cli_hub(self):
+        pr = "https://github.com/me/app/pull/4"
+        for argv in (["ask", "--text", "q?"], ["review", "--pr", pr], ["done", "--pr", pr]):
+            out = io.StringIO()
+            self.assertEqual(jobcli.main(argv, env=self.env, hub=self.hub, out=out), 0, out.getvalue())
+        paths = [(c[1], c[2], json.loads(c[3])) for c in self.fake.calls()]
+        self.assertEqual(paths, [("POST", "/queue/j1/ask", {"text": "q?", "audience": "steven"}),
+                                 ("POST", "/queue/j1/report", {"note": "PR open: %s" % pr, "state": "review",
+                                                               "pr_url": pr}),
+                                 ("POST", "/queue/j1/complete", {"result": "done", "pr_url": pr})])
+
+    def test_AC_4_1_refused_ask_exits_1(self):
+        self.fake.respond("POST", "/queue/j1/ask", [409, {"error": "bad_state"}])
+        out = io.StringIO()
+        self.assertEqual(jobcli.main(["ask", "--text", "q?"], env=self.env, hub=self.hub, out=out), 1)
+
+
+class MatrixTest(RolesTest):
+    """Review fix: the denied side of the role matrix, ids and argument forms."""
+
+    def test_AC_4_3_denied_matrix(self):
+        self.building()
+        pr = "https://github.com/o/r/pull/1"
+        denied = {
+            "qualifier": [["flag", "set", "--kind", "devops", "--reason", "x"], ["restart"], ["helpmee", "--text", "x"],
+                          ["answer", "--question", "q1", "--text", "x"], ["review", "--pr", pr]],
+            "steven": [["qualify", "--handoff-file", "/dev/null", "--brief", "b", "--tier", "opus", "--reasoning", "r"],
+                       ["review", "--pr", pr], ["ask", "--text", "x"], ["restart"],
+                       ["flag", "set", "--kind", "devops", "--reason", "x"]],
+            "devops": [["qualify", "--handoff-file", "/dev/null", "--brief", "b", "--tier", "opus", "--reasoning", "r"],
+                       ["flag", "clear", "--kind", "question"], ["flag", "set", "--kind", "stalled", "--reason", "x"],
+                       ["answer", "--question", "q1", "--text", "x"]],
+            "builder": [["flag", "clear", "--kind", "devops"]],
+        }
+        for role, cmds in denied.items():
+            for argv in cmds:
+                self.refused(role, *argv)
+
+    def test_AC_4_3_show_for_every_role(self):
+        for role in ("qualifier", "steven", "devops"):
+            rc, out = self.run_(role, "show")
+            self.assertEqual((rc, json.loads(out)["id"]), (0, self.jid))
+
+    def test_AC_4_3_qualify_needs_a_handoff(self):
+        self.qualifying()
+        empty = os.path.join(self.sd, "e.md")
+        open(empty, "w").close()
+        for f in (empty, os.path.join(self.sd, "missing.md")):
+            self.refused("qualifier", "qualify", "--handoff-file", f, "--brief", "b", "--tier", "opus",
+                         "--reasoning", "r")
+
+    def test_AC_4_2_bad_ids_and_roles(self):
+        for jid in ("../x", "a/b", "x" * 65):
+            self.assertEqual(self.run_("builder", "show", job=jid)[0], 2)
+        self.assertEqual(self.run_("janitor", "show")[0], 2)
+        self.assertEqual(self.hub.calls, [])
+
+    def test_AC_4_2_job_equals_form(self):
+        self.assertEqual(self.run_("builder", "show", "--job=%s" % self.other)[0], 2)
+        rc, out = self.run_("builder", "show", "--job=%s" % self.jid)
+        self.assertEqual((rc, json.loads(out)["id"]), (0, self.jid))
+
+    def test_AC_4_1_text_may_mention_job(self):
+        self.building()
+        self.assertEqual(self.run_("builder", "progress", "--text", "--job=x is fine in text")[0], 0)
+        self.assertEqual(self.w.progress[-1]["text"], "--job=x is fine in text")

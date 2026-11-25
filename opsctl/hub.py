@@ -75,11 +75,13 @@ class CliHub:
         return self.call(method, path, body)[0]
 
     def _deliver(self, method, path, body):
-        """Queue behind anything already waiting, then flush. True when this call landed. A call the hub
-        refused with a 4xx is logged in dropped.log and returns False."""
+        """Queue behind anything already waiting, then flush. True when this call landed, None while it waits in
+        the outbox, False when the hub refused it with a 4xx (logged in dropped.log)."""
         f = self.outbox.put(method, path, body)
         self.flush()
-        return not os.path.exists(f) and f not in self.outbox.dropped
+        if f in self.outbox.dropped:
+            return False
+        return None if os.path.exists(f) else True
 
     def flush(self):
         return self.outbox.flush(self._send_status) if self.outbox else 0

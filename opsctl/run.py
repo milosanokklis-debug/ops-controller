@@ -51,8 +51,8 @@ def _is_ours(pid, needle):
         return False
     except PermissionError:
         return False
-    cl = _cmdline(pid)
-    return "claude" in cl and bool(needle) and str(needle) in cl
+    words = _cmdline(pid).split()
+    return any("claude" in w for w in words) and bool(needle) and str(needle) in words
 
 
 def _sh(argv):

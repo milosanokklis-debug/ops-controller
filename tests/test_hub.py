@@ -54,9 +54,10 @@ class CallsTest(HubCase):
 class OutboxTest(HubCase):
     def test_AC_6_2_unreachable_calls_wait_in_fifo_order(self):
         self.fake.down()
-        self.assertFalse(self.hub.report("j1", "a"))
-        self.assertFalse(self.hub.ask("j1", "q?"))
-        self.assertFalse(self.hub.complete("j1", "failed", note="boom"))
+        # queued, not refused: None, so a run keeps waiting for the answer
+        self.assertIsNone(self.hub.report("j1", "a"))
+        self.assertIsNone(self.hub.ask("j1", "q?"))
+        self.assertIsNone(self.hub.complete("j1", "failed", note="boom"))
         self.assertEqual(self.box.count(), 3)
         stored = [(e["method"], e["path"], e["body"]) for e in self.box.entries()]
         self.assertEqual(stored, [("POST", "/queue/j1/report", {"note": "a"}),
@@ -127,7 +128,7 @@ class OutboxTest(HubCase):
 
     def test_AC_6_3_refused_call_reports_not_delivered(self):
         self.fake.respond("POST", "/queue/j1/complete", [422, {"error": "bad body"}])
-        self.assertFalse(self.hub.complete("j1", "done", pr_url="https://github.com/o/r/pull/1"))
+        self.assertIs(self.hub.complete("j1", "done", pr_url="https://github.com/o/r/pull/1"), False)
         self.assertEqual(self.box.count(), 0)
 
     def test_AC_6_2_huge_text_is_capped(self):

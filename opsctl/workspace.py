@@ -55,7 +55,7 @@ class Preparer:
 
     def _names(self, job):
         jid = str(job.get("id") or "")
-        if not _ID.match(jid):
+        if not _ID.match(jid) or ".." in jid:
             raise WorkspaceError("bad job id: %r" % jid)
         try:
             repo = kit.parse_repo(job.get("repo"))
@@ -63,7 +63,7 @@ class Preparer:
             raise WorkspaceError(str(e))
         owner, name = repo.split("/", 1)
         for part in (owner, name):
-            if not _PART.match(part) or part in (".", ".."):
+            if not _PART.match(part) or part in (".", "..") or ".." in part:
                 raise WorkspaceError("bad repo: %r" % job.get("repo"))
         if job.get("branch"):
             check_branch(job["branch"])

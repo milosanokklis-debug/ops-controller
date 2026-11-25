@@ -167,13 +167,17 @@ def _qualify(hub, jid, role, args, env, out):
 
 
 def _review(hub, jid, role, args, env, out):
-    hub.report(jid, "PR open: %s" % args.pr, state="review", pr_url=args.pr)
+    if hub.report(jid, "PR open: %s" % args.pr, state="review", pr_url=args.pr) is False:
+        out.write("opsctl job: the hub refused the review state\n")
+        return 1
     out.write("job in review\n")
     return 0
 
 
 def _done(hub, jid, role, args, env, out):
-    hub.complete(jid, "done", pr_url=args.pr)
+    if hub.complete(jid, "done", pr_url=args.pr) is False:
+        out.write("opsctl job: the hub refused done; the job is not finished\n")
+        return 1
     out.write("job done\n")
     return 0
 

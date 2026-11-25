@@ -1,5 +1,17 @@
-"""Adapter to the new_ai_setup kit (stub: built in step 3)."""
+"""Adapter to the new_ai_setup kit: project mapping, claude commands, run records, controller markers.
+
+opsctl reads the kit and runs it; it never edits it. Prompts always go to claude on stdin, never in argv, so a
+prompt that starts with "-" can't be read as a flag and no text ever passes through a shell.
+"""
+import glob
+import json
+import os
+import re
+import subprocess
 from dataclasses import dataclass
+
+AUTOSTART_SECS = "5"  # an offered chip starts its builder after this many seconds; nobody clicks in a queue run
+API_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")  # never bill the API: claude uses the device's login
 
 
 class KitError(Exception):
@@ -26,11 +38,158 @@ class Part:
     updated: object
 
 
-def parse_repo(s): raise NotImplementedError
-def map_project(kit_root, repo, path): raise NotImplementedError
-def controller_command(kit_root, prompt, session_id, controller_name, project, subpath): raise NotImplementedError
-def controller_resume_command(kit_root, session_id, text): raise NotImplementedError
-def child_env(base): raise NotImplementedError
-def list_parts(runs_dir, controller_name): raise NotImplementedError
-def parse_marker(text): raise NotImplementedError
-def builder_resume_command(part, runs_dir, session_id, text): raise NotImplementedError
+_REPO_RE = re.compile(r"^(?:https?://github\.com/|ssh://git@github\.com/|git@github\.com:)?"
+                      r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$")
+
+
+def parse_repo(s):
+    """owner/name (lowercase) from owner/name or a github https/ssh URL."""
+    m = _REPO_RE.match((s or "").strip())
+    if not m:
+        raise KitError("not a GitHub repo: %r" % s)
+    return ("%s/%s" % m.groups()).lower()
+
+
+def _origin(path):
+    p = subprocess.run(["git", "-C", path, "remote", "get-url", "origin"], capture_output=True, text=True)
+    if p.returncode != 0:
+        return None
+    try:
+        return parse_repo(p.stdout.strip())
+    except KitError:
+        return None
+
+
+def _is_repo_root(path):
+    return os.path.isdir(os.path.join(path, ".git")) or os.path.isfile(os.path.join(path, ".git"))
+
+
+def _clean_path(path):
+    p = (path or "").strip()
+    if p in ("", ".", "/", "./"):
+        return ""
+    if os.path.isabs(p):
+        raise KitError("job path must be relative to the repo: %r" % path)
+    norm = os.path.normpath(p)
+    if norm == ".":
+        return ""
+    if norm == ".." or norm.startswith("../"):
+        raise KitError("job path escapes the repo: %r" % path)
+    return norm
+
+
+def map_project(kit_root, repo, path):
+    """The kit <project> for a job's repo and path, and the sub path inside it ("" for the root).
+
+    Contract mismatch (logged in docs/how-new-ai-setup-runs.md): the kit takes a project directory, not a repo slug.
+    path may name the project inside the kit (projects/<name>), or a folder inside the repo.
+    """
+    want = parse_repo(repo)
+    sub = _clean_path(path)
+    kit_root = os.path.realpath(kit_root)
+    if sub:
+        cand = os.path.join(kit_root, sub)
+        if _is_repo_root(cand) and os.path.realpath(cand) != kit_root:
+            if _origin(cand) == want:
+                return cand, ""
+            raise KitError("%s is checked out from %s, not %s" % (sub, _origin(cand), want))
+    if _origin(kit_root) == want:
+        return kit_root, sub
+    for cand in sorted(glob.glob(os.path.join(kit_root, "projects", "*"))):
+        if _is_repo_root(cand) and _origin(cand) == want:
+            return cand, sub
+    raise KitError("repo %s is not checked out in the kit (%s or %s/projects/<name>)" % (want, kit_root, kit_root))
+
+
+def queue_rules(controller_name, project, subpath):
+    where = project + ("/" + subpath if subpath else "")
+    return "\n".join([
+        "This controller run comes from the ops-hub job queue, run headless by opsctl. These rules add to controller.md:",
+        "- Your session name is %s: pass --controller %s to every agent-kit.sh spawn." % (controller_name, controller_name),
+        "- The project is %s; the work is in %s. Use that project in every agent-kit.sh command." % (project, where),
+        "- Queue jobs use PR mode: always pass --pr to spawn. Never push to the default branch.",
+        "- There is no app here: no start_session, SendMessage or CronCreate. Chips start their builders by themselves.",
+        "  opsctl resumes you when a part asks a question or changes state; answer with agent-kit.sh send as usual.",
+        "- You still answer your builders yourself. Only when the idea, the code and sensible defaults cannot settle a",
+        "  question, end your reply with one last line: OPSCTL ASK <the question, one line>. opsctl brings the owner's answer.",
+        "- When every part is merged, end your reply with: OPSCTL DONE <PR url>. If the job cannot be done, end with:",
+        "  OPSCTL FAILED <one-line reason>. Otherwise end your turn with no OPSCTL line and wait to be resumed.",
+    ])
+
+
+def controller_command(kit_root, prompt, session_id, controller_name, project, subpath):
+    argv = ["claude", "-p", "--session-id", session_id, "--output-format", "json",
+            "--permission-mode", "bypassPermissions",
+            "--append-system-prompt", queue_rules(controller_name, project, subpath)]
+    return Command(argv=argv, cwd=kit_root, stdin=prompt)
+
+
+def controller_resume_command(kit_root, session_id, text):
+    argv = ["claude", "-p", "--resume", session_id, "--output-format", "json", "--permission-mode", "bypassPermissions"]
+    return Command(argv=argv, cwd=kit_root, stdin=text)
+
+
+def builder_resume_command(part, runs_dir, session_id, text):
+    tier = part.tier if part.tier in ("opus", "sonnet") else "opus"
+    argv = ["claude", "-p", "--resume", session_id, "--output-format", "json", "--model", tier,
+            "--permission-mode", "bypassPermissions", "--add-dir", runs_dir]
+    return Command(argv=argv, cwd=part.worktree, stdin=text)
+
+
+def child_env(base):
+    env = {k: v for k, v in base.items() if k not in API_ENV}
+    env["KIT_AUTOSTART_SECS"] = AUTOSTART_SECS
+    return env
+
+
+def runs_dir(kit_root):
+    p = subprocess.run(["git", "-C", kit_root, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                       capture_output=True, text=True)
+    if p.returncode != 0:
+        raise KitError("not a git checkout: %s" % kit_root)
+    return os.path.join(p.stdout.strip(), "agent-kit", "runs")
+
+
+def _pid(v):
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
+def list_parts(runs_dir, controller_name):
+    parts = []
+    for f in sorted(glob.glob(os.path.join(runs_dir, "*.json"))):
+        try:
+            with open(f) as h:
+                r = json.load(h)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(r, dict) or r.get("controller") != controller_name:
+            continue
+        parts.append(Part(
+            slug=r.get("slug") or os.path.basename(f)[:-5],
+            state=r.get("state"),
+            pr=r.get("pr"),
+            session_id=r.get("autostart_session_id") or r.get("session_id"),
+            worktree=r.get("autostart_worktree") or r.get("worktree"),
+            pid=_pid(r.get("autostart_claude_pid")),
+            tier=r.get("tier"),
+            blocker=r.get("blocker"),
+            updated=r.get("updated"),
+        ))
+    return parts
+
+
+_MARK = re.compile(r"^[`*\s]*OPSCTL (ASK|DONE|FAILED)\s+(.+?)[`*\s]*$")
+
+
+def parse_marker(text):
+    """The last OPSCTL ASK|DONE|FAILED line of a controller reply, as (kind, argument), or None."""
+    found = None
+    for line in (text or "").splitlines():
+        m = _MARK.match(line)
+        if m:
+            found = (m.group(1), m.group(2).strip())
+    return found

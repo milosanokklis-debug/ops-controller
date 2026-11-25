@@ -106,3 +106,45 @@ class MemHub:
 
 def tmpdir():
     return tempfile.TemporaryDirectory()
+
+
+class FakeHubCli:
+    """Installs tests/fake_ops_hub.py as an `ops-hub` executable; read calls, set responses, take the hub down."""
+
+    def __init__(self, root):
+        import stat
+        import sys
+        self.dir = os.path.join(root, "fakehub")
+        os.makedirs(self.dir, exist_ok=True)
+        self.bin = os.path.join(root, "fakebin")
+        os.makedirs(self.bin, exist_ok=True)
+        self.path = os.path.join(self.bin, "ops-hub")
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_ops_hub.py")
+        with open(self.path, "w") as f:
+            f.write("#!/bin/sh\nexec %s %s \"$@\"\n" % (sys.executable, script))
+        os.chmod(self.path, os.stat(self.path).st_mode | stat.S_IEXEC)
+        self.env = dict(os.environ, FAKE_HUB_DIR=self.dir, PATH=self.bin + os.pathsep + os.environ.get("PATH", ""))
+
+    def respond(self, method, path, *replies):
+        rp = os.path.join(self.dir, "responses.json")
+        resp = {}
+        if os.path.exists(rp):
+            with open(rp) as f:
+                resp = json.load(f)
+        resp["%s %s" % (method, path)] = [list(r) for r in replies]
+        with open(rp, "w") as f:
+            json.dump(resp, f)
+
+    def down(self, is_down=True):
+        p = os.path.join(self.dir, "down")
+        if is_down:
+            open(p, "w").close()
+        elif os.path.exists(p):
+            os.remove(p)
+
+    def calls(self):
+        p = os.path.join(self.dir, "calls.jsonl")
+        if not os.path.exists(p):
+            return []
+        with open(p) as f:
+            return [json.loads(l) for l in f if l.strip()]

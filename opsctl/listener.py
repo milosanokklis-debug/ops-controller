@@ -153,10 +153,12 @@ class Listener:
                 if isinstance(s.get("pid"), int) and self.pid_alive(s["pid"], s.get("session_id")):
                     self.handles[jid] = PidHandle(s["pid"], s.get("session_id"), self.pid_alive, s.get("log"))
                     self.log("job %s: adopted the %s (pid %s)" % (jid, s["role"], s["pid"]))
+                    self.slots[jid] = s
                 else:
-                    s.update(state="dead", dead_at=now if s.get("dead_at") is None else s["dead_at"],
-                             why="gone after a listener restart")
-                    self.log("job %s: its %s is gone after a restart; slot dead" % (jid, s["role"]))
+                    self.slots[jid] = s
+                    self.log("job %s: its %s ended while the listener was down" % (jid, s["role"]))
+                    self._ended(jid, s, -1, now)
+                continue
             self.slots[jid] = s
 
     # ---- hub
@@ -218,11 +220,13 @@ class Listener:
                     return j
         except HubError as e:
             self.log("cannot read job %s: %s" % (jid, e))
-            return self.jobs.get(jid)
+            return False  # unknown: never drop a slot on a hub hiccup
         return None
 
     def _ended(self, jid, s, rc, now):
         job = self._fresh(jid)
+        if job is False:
+            job = dict(self.jobs.get(jid) or {}, state="building")
         st = (job or {}).get("state")
         if job is None or st in ("done", "dead", "review", "needs_answers", "awaiting_approval", "approved", "draft"):
             self.slots.pop(jid, None)
@@ -248,7 +252,12 @@ class Listener:
         cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text)
         env = agents.env(self.env, role, jid, self.state_dir, gh_token=(overlay or {}).get("GH_TOKEN"))
         env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"})
-        h = self.launcher.launch(cmd, env)
+        try:
+            h = self.launcher.launch(cmd, env)
+        except Exception as e:  # claude missing, bad cwd: say so on the job; the hub retries it
+            self.log("job %s: launch of the %s failed: %s" % (jid, role, e))
+            self._note_failure(jid, "launch of the %s failed: %s" % (role, e))
+            return None
         self.handles[jid] = h
         self.slots[jid] = {"job_id": jid, "role": role, "pid": getattr(h, "pid", None), "session_id": sid,
                            "cwd": cwd, "state": "running", "started_at": now, "dead_at": None,
@@ -311,8 +320,8 @@ class Listener:
             self.log("cannot list jobs: %s" % e)
             return
         for j in jobs or []:
-            if isinstance(j, dict) and j.get("id") in self.slots:
-                self.jobs[j["id"]] = j
+            if isinstance(j, dict) and str(j.get("id")) in self.slots:
+                self.jobs[str(j["id"])] = j
         self.on_poll(jobs or [], now)
         if self.paused:
             return
@@ -381,6 +390,7 @@ def main(env=None, out=None, dry=False):
         out.write("opsctl listen: set the device's lane first (settings.json \"lane\": personal or work)\n")
         return 1
     sd = config.state_dir(env)
+    token = kit.take_token(env)  # from here on only claude children see it
     if dry:
         return dry_run(CliHub(cli=config.hub_cli(env), env=env), conf["lane"], out)
     lock = acquire_lock(sd)
@@ -389,7 +399,7 @@ def main(env=None, out=None, dry=False):
         return 1
     hub = CliHub(cli=config.hub_cli(env), env=env, outbox=Outbox(os.path.join(sd, "outbox")))
     from opsctl import workspace
-    child = kit.with_oauth_token(env, token=kit.take_token(env))
+    child = kit.with_oauth_token(env, token=token)
     prep = workspace.Preparer(conf, child, state_dir=sd)
     L = Listener(hub, ProcLauncher(os.path.join(sd, "logs")), sd, conf["lane"], child, prep,
                  usage=Usage(sd, logs_dir=os.path.join(sd, "logs")), threshold=conf["usage_threshold_pct"],
@@ -400,6 +410,10 @@ def main(env=None, out=None, dry=False):
     out.write("opsctl listen: lane %s, state %s\n" % (conf["lane"], sd))
     out.flush()
     while not stop:
-        L.tick(time.time())
+        try:
+            L.tick(time.time())
+        except Exception as e:  # one bad tick must not stop the queue; the state file keeps the slots
+            out.write("opsctl listen: tick failed: %r\n" % e)
+            out.flush()
         time.sleep(1)
     return 0

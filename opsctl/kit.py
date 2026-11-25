@@ -191,9 +191,13 @@ def controller_command(kit_root, prompt, session_id, controller_name, project, s
     return Command(argv=argv, cwd=kit_root, stdin=prompt)
 
 
-def controller_resume_command(kit_root, session_id, text):
+def controller_resume_command(kit_root, session_id, text, controller_name, project, subpath):
+    """claude builds the system prompt per call, so a resumed turn gets the queue rules again."""
+    if not isinstance(controller_name, str) or not _NAME_RE.match(controller_name):
+        raise KitError("bad controller name: %r" % (controller_name,))
     argv = ["claude", "-p", "--resume", _check_sid(session_id), "--output-format", "json",
-            "--permission-mode", "bypassPermissions"]
+            "--permission-mode", "bypassPermissions",
+            "--append-system-prompt", queue_rules(controller_name, project, subpath)]
     return Command(argv=argv, cwd=kit_root, stdin=text)
 
 

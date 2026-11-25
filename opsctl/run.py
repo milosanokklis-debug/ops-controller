@@ -107,6 +107,8 @@ class Run:
         self.inbox_seen = {}       # slug -> inbox lines the builder has had
         self.part_state = {}       # slug -> [state, pr, blocker]
         self.builders = {}         # slug -> resumed builder handle
+        self.builder_resumed = {}  # slug -> session id that handle resumed (its argv names it)
+        self.leftover_builders = []  # (pid, sid) of builders an earlier opsctl resumed
         self.builder_sids = {}     # slug -> latest builder session id
         self.watchdog_used = False
         self.idle_since = None
@@ -195,6 +197,10 @@ class Run:
         pid = saved.get("controller_pid")
         if isinstance(pid, int) and pid > 1:
             self.leftover_pid = pid
+        for v in (saved.get("builder_pids") or {}).values() if isinstance(saved.get("builder_pids"), dict) else []:
+            if isinstance(v, list) and len(v) == 2 and isinstance(v[0], int) and v[0] > 1 \
+                    and isinstance(v[1], str) and kit._UUID_RE.match(v[1]):
+                self.leftover_builders.append((v[0], v[1]))
 
     def fail(self, reason):
         self.stop(reason)
@@ -213,6 +219,9 @@ class Run:
                 self._killpg(p.pid)
         if self.leftover_pid and self.pid_alive(self.leftover_pid, self.sid):
             self._killpg(self.leftover_pid)  # the controller of a run left by an earlier opsctl
+        for pid, sid in self.leftover_builders:
+            if self.pid_alive(pid, sid):
+                self._killpg(pid)  # a builder that opsctl resumed before it died
         for h in list(self.builders.values()) + ([self.ctl] if self.ctl is not None else []):
             if h.poll() is None:
                 h.kill()
@@ -249,6 +258,8 @@ class Run:
             "builder_sids": dict(self.builder_sids), "outcome": list(self.outcome) if self.outcome else None,
             "phase": self.phase(),
             "controller_pid": getattr(self.ctl, "pid", None) if self.ctl is not None else None,
+            "builder_pids": {slug: [h.pid, self.builder_resumed[slug]] for slug, h in self.builders.items()
+                             if isinstance(getattr(h, "pid", None), int) and slug in self.builder_resumed},
         }
 
     def phase(self):
@@ -263,7 +274,8 @@ class Run:
     # ---- internals
     def _resume(self, text):
         try:
-            self.ctl = self.launcher.launch(kit.controller_resume_command(self.kit_root, self.sid, text), self.env)
+            self.ctl = self.launcher.launch(kit.controller_resume_command(self.kit_root, self.sid, text, self.controller_name,
+                                                                         self.project, self.subpath), self.env)
         except (kit.KitError, OSError) as e:
             self.fail("could not resume the controller: %s" % e)
 
@@ -357,6 +369,7 @@ class Run:
             try:
                 cmd = kit.builder_resume_command(p, self.runs_dir, sid, "\n".join(lines[seen:]) + "\n")
                 self.builders[p.slug] = self.launcher.launch(cmd, self.env)
+                self.builder_resumed[p.slug] = sid
             except (kit.KitError, OSError):
                 pass  # no session or worktree to resume: the controller hears about the part's state instead
             self.inbox_seen[p.slug] = len(lines)

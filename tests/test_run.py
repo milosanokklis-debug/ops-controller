@@ -133,6 +133,44 @@ class AskTest(RunCase):
         self.assertIn("Which sentence?", res["note"])
 
 
+class JobFileEndToEndTest(RunCase):
+    """python3 -m opsctl run --job-file with a fake claude and a fake ops-hub on PATH: the real code path."""
+
+    def test_AC_4_1_job_file_cli_end_to_end_without_hub(self):
+        import subprocess
+        import sys
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        bindir = os.path.join(self.tmp.name, "bin")
+        os.makedirs(bindir)
+        marker = os.path.join(self.tmp.name, "hub-cli-ran")
+        seen = os.path.join(self.tmp.name, "claude-stdin")
+        with open(os.path.join(bindir, "ops-hub"), "w") as f:
+            f.write("#!/bin/sh\ntouch %s\nexit 1\n" % marker)
+        with open(os.path.join(bindir, "claude"), "w") as f:
+            f.write("#!%s\nimport json, sys, os\nopen(%r, 'w').write(sys.stdin.read())\n"
+                    "assert 'ANTHROPIC_API_KEY' not in os.environ\n"
+                    "print(json.dumps({'result': 'all merged\\nOPSCTL DONE %s', 'session_id': %r}))\n"
+                    % (sys.executable, seen, PR, SID1))
+        for n in ("ops-hub", "claude"):
+            os.chmod(os.path.join(bindir, n), 0o755)
+        job_path = os.path.join(self.tmp.name, "job.json")
+        with open(job_path, "w") as f:
+            json.dump(JOB, f)
+        state_dir = os.path.join(self.tmp.name, "state")
+        env = dict(os.environ, PATH=bindir + os.pathsep + "/usr/bin:/bin", OPSCTL_KIT=self.kit,
+                   OPSCTL_STATE_DIR=state_dir, ANTHROPIC_API_KEY="must-not-reach-claude")
+        p = subprocess.run([sys.executable, "-m", "opsctl", "run", "--job-file", job_path], cwd=root, env=env,
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn(PR, p.stdout)
+        with open(seen) as f:
+            self.assertEqual(f.read(), JOB["prompt"])
+        with open(os.path.join(state_dir, "results", "j1.json")) as f:
+            res = json.load(f)
+        self.assertEqual((res["result"], res["pr_url"]), ("done", PR))
+        self.assertFalse(os.path.exists(marker), "the hub CLI ran in --job-file mode")
+
+
 class EventsTest(RunCase):
     def test_AC_4_3_part_question_and_state_resume_controller_once(self):
         la = FakeLauncher(FakeHandle("spawned a part", SID1))
@@ -224,6 +262,13 @@ class FailTest(RunCase):
         self.ticks(r, 3, 4)
         self.assertEqual(r.outcome[:2], ("done", PR))
 
+    def test_AC_4_4_done_with_pr_of_another_repo_fails(self):
+        la = FakeLauncher(FakeHandle("OPSCTL DONE https://github.com/evil/other/pull/9", SID1))
+        r = self.make(la)
+        r.start(0)
+        self.ticks(r, 1, 3)
+        self.assertEqual(r.outcome[0], "failed")
+
     def test_AC_4_4_stall_watchdog_once_then_failed(self):
         la = FakeLauncher(FakeHandle("waiting", SID1), FakeHandle("still nothing", SID1))
         r = self.make(la, grace=10)
@@ -237,6 +282,22 @@ class FailTest(RunCase):
 
 
 class KilledTest(RunCase):
+    def test_AC_4_5_sigterm_exit_143_counts_as_killed(self):
+        la = FakeLauncher(FakeHandle("", None, rc=143))
+        r = self.make(la)
+        r.start(0)
+        self.ticks(r, 1, 3)
+        self.assertEqual(r.outcome[0], "dead")
+
+    def test_AC_4_5_bad_slug_records_are_ignored(self):
+        la = FakeLauncher(FakeHandle("spawned", SID1))
+        r = self.make(la)
+        r.start(0)
+        self.ticks(r, 1, 2)
+        write_record(self.runs, "-x", slug="-x", controller=r.controller_name, state="executing")
+        r.stop("test")
+        self.assertEqual(self.sh.calls, [])
+
     def test_AC_4_5_controller_killed_stops_the_run(self):
         la = FakeLauncher(FakeHandle("spawned", SID1))
         r = self.make(la)

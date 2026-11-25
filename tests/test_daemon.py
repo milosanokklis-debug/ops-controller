@@ -242,6 +242,24 @@ class LeftoverTest(DaemonCase):
         d2.tick(100)
         self.assertIn(31337, [c[0] for c in self.killpg.calls])
 
+    def test_AC_8_7_leftover_resumed_builder_is_killed(self):
+        self.hub.jobs.append(dict(JOB))
+        self.la.add(FakeHandle("working", SIDS[0], ticks=10000, pid=31337))
+        d = self.daemon()
+        self.run_for(d, 0, 2)
+        write_record(self.runs, "p1", controller=d.run.controller_name, state="asking", autostart_session_id=SIDS[7],
+                     autostart_worktree=self.project, tier="opus")
+        with open(os.path.join(self.runs, "p1.inbox.md"), "a") as f:
+            f.write("- 2026-11-25T00:00:01Z ctl p1 A 1 README\n")
+        self.la.add(FakeHandle("builder carried on", SIDS[7], ticks=10000, pid=4747))
+        self.run_for(d, 3, 6)
+        self.assertEqual(self.la.launched[-1][0].argv[:4], ["claude", "-p", "--resume", SIDS[7]])
+        # opsctl dies here (SIGKILL): a new daemon starts from the same state file
+        self.alive.update({31337, 4747})
+        d2 = self.daemon()
+        d2.tick(100)
+        self.assertIn(4747, [c[0] for c in self.killpg.calls])
+
     def test_AC_8_7_leftover_run_is_stopped_before_first_claim(self):
         name = runmod.controller_name_for("old1")
         state.save(self.state_dir, {"run": {"job": {"id": "old1", "repo": "me/app", "path": "", "title": "t"},

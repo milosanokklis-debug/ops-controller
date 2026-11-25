@@ -211,6 +211,15 @@ class RealHubTest(unittest.TestCase):
         out = io.StringIO()
         self.assertEqual(jobcli.main(["ask", "--text", "q?"], env=self.env, hub=self.hub, out=out), 1)
 
+    def test_AC_4_1_refused_review_or_done_exits_1(self):
+        pr = "https://github.com/me/app/pull/5"
+        self.fake.respond("POST", "/queue/j1/report", [409, {"error": "lease_lost"}])
+        self.fake.respond("POST", "/queue/j1/complete", [403, {"error": "forbidden"}])
+        for argv in (["review", "--pr", pr], ["done", "--pr", pr]):
+            out = io.StringIO()
+            self.assertEqual(jobcli.main(argv, env=self.env, hub=self.hub, out=out), 1, argv)
+            self.assertIn("refused", out.getvalue())
+
 
 class MatrixTest(RolesTest):
     """Review fix: the denied side of the role matrix, ids and argument forms."""

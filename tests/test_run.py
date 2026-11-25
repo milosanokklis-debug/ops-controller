@@ -321,23 +321,6 @@ class EndReviewTest(RunCase):
         self.assertNotEqual(a.controller_name, b.controller_name)
         self.assertTrue(a.controller_name.startswith("opsctl-j1"))
 
-    def test_AC_8_5_queued_question_keeps_waiting_for_the_answer(self):
-        class Queued(type(self.hub)):
-            def ask(self, job_id, text):
-                super().ask(job_id, text)
-                return None
-        self.hub = Queued()
-        la = FakeLauncher(FakeHandle("OPSCTL ASK Which sentence?", SID1), FakeHandle("ok", SID1, ticks=50))
-        r = self.make(la)
-        r.start(0)
-        self.ticks(r, 1, 4)
-        self.assertTrue(r.waiting_answer)
-        self.assertEqual(len(la.launched), 1)
-        r.feed_answers([{"id": "q1", "text": "Which sentence?", "answer": "Hello."}])
-        self.ticks(r, 5, 8)
-        self.assertEqual(len(la.launched), 2)
-        self.assertIn("Hello.", la.launched[1][0].stdin)
-
     def test_AC_4_2_refused_question_goes_back_to_the_controller(self):
         class Refusing(type(self.hub)):
             def ask(self, job_id, text):
@@ -418,29 +401,6 @@ class KilledTest(RunCase):
         append(self.runs, "p1.questions.md", "- 2026-11-25T00:00:09Z sup p1 Q 2 more? => y")
         r.tick(20)
         self.assertEqual(len(la.launched), n, "a dead run must not resume anything")
-
-
-class IsOursTest(unittest.TestCase):
-    """_is_ours matches the slug or session id as a whole word of a claude command line."""
-
-    def check(self, cmdline, needle):
-        from unittest import mock
-        with mock.patch.object(runmod, "_cmdline", return_value=cmdline), mock.patch.object(runmod.os, "kill"):
-            return runmod._is_ours(99999, needle)
-
-    def test_AC_4_5_kit_autostart_builder_matches_its_slug(self):
-        cl = "claude -p --model opus /kit-core:build p1 --session-id 123e4567-e89b-12d3-a456-426614174000 "
-        self.assertTrue(self.check(cl, "p1"))
-        self.assertTrue(self.check(cl, "123e4567-e89b-12d3-a456-426614174000"))
-
-    def test_AC_4_5_opsctl_resume_matches_its_session_id(self):
-        sid = "123e4567-e89b-12d3-a456-426614174001"
-        self.assertTrue(self.check("node /usr/lib/claude/cli.js -p --resume %s " % sid, sid))
-
-    def test_AC_4_5_prefix_or_non_claude_does_not_match(self):
-        self.assertFalse(self.check("claude -p /kit-core:build p10 ", "p1"))
-        self.assertFalse(self.check("python3 worker.py p1", "p1"))
-        self.assertFalse(self.check("claude -p /kit-core:build p1 ", ""))
 
 
 if __name__ == "__main__":

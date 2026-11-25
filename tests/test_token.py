@@ -41,6 +41,18 @@ class TokenTest(unittest.TestCase):
         env = kit.with_oauth_token({"CLAUDE_CODE_OAUTH_TOKEN": "already"}, run=Lookup())
         self.assertEqual(env["CLAUDE_CODE_OAUTH_TOKEN"], "already")
 
+    def test_AC_11_2_inherited_token_is_moved_to_claude_children_only(self):
+        environ = {"PATH": "/bin", "CLAUDE_CODE_OAUTH_TOKEN": "inherited"}
+        tok = kit.take_token(environ)
+        self.assertEqual(tok, "inherited")
+        self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", environ, "opsctl's own env (hub CLI, gh, git, agent-kit.sh) keeps it")
+        look = Lookup()
+        env = kit.with_oauth_token(environ, run=look, token=tok)
+        self.assertEqual(env["CLAUDE_CODE_OAUTH_TOKEN"], "inherited")
+        self.assertIsNone(look.argv, "an inherited token needs no keychain lookup")
+        self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", environ)
+        self.assertIsNone(kit.take_token({"PATH": "/bin", "CLAUDE_CODE_OAUTH_TOKEN": ""}))
+
     def test_AC_11_2_keychain_off_skips_lookup(self):
         look = Lookup()
         env = kit.with_oauth_token({"PATH": "/bin", "OPSCTL_KEYCHAIN": "off"}, run=look)

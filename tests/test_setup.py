@@ -269,6 +269,29 @@ class SetupTest(Case):
             self.assertEqual(fake_tools.changing(self.calls()), [], bad)
             self.assertEqual(os.listdir(b.home), [], bad)
 
+    def test_AC_4_1_documented_layout_kit_cloned_first(self):
+        """owner-steps.md: clone the kit, then ops-controller into its projects/, then install (no --kit)."""
+        b = self.box()
+        kit = fake_tools.make_kit(os.path.join(b.home, "code", "new_ai_setup"))
+        os.makedirs(os.path.join(kit, "projects", "ops-controller"))
+        out = self.ok(b.run("--user-only", "--lane", "work", "--dry-run", script="install"))
+        self.assertIn("[kit] ok: %s" % kit, out)
+        with open(os.path.join(ROOT, "docs", "owner-steps.md")) as f:
+            doc = f.read()
+        for want in ("gh repo clone milosanokklis-debug/new_ai_setup ~/code/new_ai_setup",
+                     "gh repo clone milosanokklis-debug/ops-controller ~/code/new_ai_setup/projects/ops-controller",
+                     "./install.sh --lane work", "./install.sh --user-only --lane work", "concierge", "8788"):
+            self.assertIn(want, doc)
+
+    def test_AC_4_1_kit_dir_without_a_kit_says_how_to_clone(self):
+        """Only projects/ in ~/code/new_ai_setup (ops-controller cloned before the kit): stop with the exact fix."""
+        b = self.box()
+        os.makedirs(os.path.join(b.home, "code", "new_ai_setup", "projects", "ops-controller"))
+        p = b.run("--lane", "work", "--dry-run", script="install")
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertIn("gh repo clone milosanokklis-debug/new_ai_setup", p.stdout)
+        self.assertNotIn("Traceback", p.stderr)
+
     def test_AC_2_8_existing_secrets_file_is_left_alone(self):
         b = self.box()
         d = os.path.join(b.home, ".config", "ops")

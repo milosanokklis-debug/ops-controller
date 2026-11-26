@@ -558,7 +558,10 @@ class Listener:
         for p in reversed(job.get("progress") or []):
             t = p.get("text") or ""
             if sid in t:
-                return t.startswith(role + " ") and self.device in t and self.session_exists(None, sid)
+                # launch() writes "<role> started|resumed on <device> (session <sid>)"; match the device exactly,
+                # so bob@pc1 never takes alice@pc1's (or "lice@pc1"'s) session
+                return (t.startswith(role + " ") and (" on %s (" % self.device) in t
+                        and self.session_exists(None, sid))
         return False
 
 
@@ -598,7 +601,7 @@ def main(env=None, out=None, dry=False):
                               env=env, github=GitHub(conf["github"], env))  # git and gh never see the oauth token
     L = Listener(hub, ProcLauncher(os.path.join(sd, "logs")), sd, conf["lane"], child, prep,
                  usage=Usage(sd, logs_dir=os.path.join(sd, "logs")), threshold=conf["usage_threshold_pct"],
-                 device=device_name())
+                 device=device_name(env))
     stop = []
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.append(1))

@@ -61,6 +61,13 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         out = p.stdout + p.stderr
         self.assertRegex(out, r"(?m)^fix: .*docker")
+        try:
+            with open("/etc/os-release") as f:
+                rel = f.read()
+        except FileNotFoundError:
+            rel = ""
+        if any(d in rel for d in ("ID=debian", "ID=ubuntu", "ID_LIKE=debian", "ID_LIKE=ubuntu")):
+            self.assertIn("fix: sudo apt install -y docker.io", out)
         self.assertEqual(headers(p.stdout), ["tools"], p.stdout)
         self.assertEqual(state(self.env).get("tools"), "failed")
         self.assertEqual(fake_boot.changing(fake_boot.calls(self.env)), [])
@@ -75,13 +82,16 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(state(self.env).get("repos"), "failed")
         os.remove(os.path.join(self.env["FAKE_DIR"], "fail.json"))
         n = len(fake_boot.calls(self.env))
-        q = fake_boot.run(self.env, "--lane", "personal", "--only", "repos")
-        self.assertEqual(q.returncode, 0, q.stdout + q.stderr)
-        r = fake_boot.run(self.env, "--lane", "personal")
-        for step in ("tools", "github", "repos"):
-            self.assertIn("%s: done" % step, r.stdout)
+        r = fake_boot.run(self.env, "--lane", "personal")  # the same command again, nothing else
+        self.assertEqual(headers(r.stdout)[:3], ["tools", "github", "repos"], r.stdout)
+        self.assertIn("tools: done", r.stdout.splitlines()[1])
+        self.assertIn("github: done", r.stdout.splitlines()[2])
+        self.assertIn("repos: clone", r.stdout)  # repos runs again, then reports done
+        self.assertIn("repos: done", r.stdout)
         self.assertEqual(state(self.env).get("repos"), "done")
         self.assertIn("kit", headers(r.stdout))
+        self.assertTrue(any(fake_boot.argv(c)[:2] == ["gh", "repo"] and "clone" in c
+                            for c in fake_boot.calls(self.env)[n:]))
         self.assertFalse(any(fake_boot.argv(c)[:2] == ["gh", "auth"] and "login" in c for c in
                              fake_boot.calls(self.env)[n:]))
 

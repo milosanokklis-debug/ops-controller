@@ -66,7 +66,9 @@ def main(argv):
         except settings.SettingsError as e:
             print("opsctl: %s" % e)
             conf = settings.DEFAULTS
+        from opsctl.setup import user_status
         from opsctl.usage import Usage
+        print(user_status())
         sd = config.state_dir()
         print(state.status_text(sd, lane=conf["lane"]))
         print(usage_line(Usage(sd).current(time.time(), conf["usage_threshold_pct"])))

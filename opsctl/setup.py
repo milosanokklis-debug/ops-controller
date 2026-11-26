@@ -18,7 +18,7 @@ import stat
 import subprocess
 import tempfile
 
-from opsctl import config, device, settings
+from opsctl import config, device, kit, settings
 
 KIT_REPO = "milosanokklis-debug/new_ai_setup"
 CLIENT_TAG, CLIENT_TGZ = "client-v0.4.0", "ops-hub-client-0.4.0.tgz"
@@ -107,6 +107,8 @@ class Setup:
         try:
             p = subprocess.run(argv, cwd=cwd, env=self.env, stdin=subprocess.DEVNULL, stdout=out,
                                stderr=subprocess.DEVNULL, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return 124, ""
         except (OSError, subprocess.SubprocessError):
             return 127, ""
         return p.returncode, (p.stdout or "").strip()
@@ -321,11 +323,22 @@ class Setup:
             self.owner("claude", "run `claude`, then type /login and sign in with this user's Claude account")
 
     def has_token(self):
-        return self.probe(["secret-tool", "lookup"] + TOKEN_ATTRS, quiet=True)[0] == 0  # exit 1: nothing stored
+        """True: stored; False: none (exit 1); None: the keychain did not answer (a locked keyring hangs)."""
+        rc = self.probe(["secret-tool", "lookup"] + TOKEN_ATTRS, quiet=True, timeout=kit.TOKEN_TIMEOUT)[0]
+        return None if rc == 124 else rc == 0
+
+    def token_text(self):
+        t = self.has_token()
+        if t is None:
+            return "keychain did not answer (locked? unlock it, or log in once)"
+        return "token in keychain" if t else "no token in keychain"
 
     def claude_token(self):
-        if self.has_token():
+        t = self.has_token()
+        if t:
             self.say("claude-token", "ok: a Claude token is in this user's keychain")
+        elif t is None:
+            self.owner("claude-token", "unlock this user's keychain (log in to the desktop once), then run setup again")
         else:
             self.owner("claude-token", "run `claude setup-token`, then `secret-tool store --label=claude %s` and "
                                       "paste the token at its prompt (this user's keychain)" % " ".join(TOKEN_ATTRS))
@@ -480,3 +493,32 @@ def main(argv, env=os.environ, out=None):
     import sys
     args = parser().parse_args(argv)
     return Setup(args, env, out or sys.stdout).main()
+
+
+def user_status(env=os.environ):
+    """This OS user's setup, from local files and read-only checks only (no hub call; no token value)."""
+    s = Setup(argparse.Namespace(lane=None, user_only=False, kit=None, github=[], dry_run=True), env, None)
+    try:
+        conf = settings.load(env)
+        lane = conf["lane"] or "not set"
+    except settings.SettingsError as e:
+        conf, lane = settings.DEFAULTS, "unreadable (%s)" % e
+    name, reg = device.device_name(env), s.hub_config().get("device_id")
+    gh = conf["github"]
+    maps = ", ".join("%s=%s" % kv for kv in sorted(gh["accounts"].items()))
+    units = []
+    for u in ENABLE:
+        rc, state = s.probe(["systemctl", "--user", "is-active", u])
+        units.append("%s %s" % (u, state or ("active" if rc == 0 else "unknown")))
+    rc, linger = s.probe(["loginctl", "show-user", s.user, "--property=Linger", "--value"])
+    return "\n".join([
+        "user: %s" % s.user,
+        "lane: %s" % lane,
+        "device: %s" % ("%s registered as %s" % (name, reg) if reg else "not registered (%s; run opsctl setup)" % name),
+        "claude: %s, %s" % (s.claude_account() or "not signed in",
+                            s.token_text()),
+        "github: %s (default for unmapped repos: %s%s)" % (s.gh_user() or "not signed in", gh["default"] or "none",
+                                                          "; " + maps if maps else ""),
+        "units: %s" % ", ".join(units),
+        "linger: %s" % ("on" if rc == 0 and linger == "yes" else "off"),
+    ])

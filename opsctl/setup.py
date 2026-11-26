@@ -247,7 +247,10 @@ class Setup:
         if any(os.path.isfile(os.path.join(self.kit, f)) for f in ("agent-kit.sh", ".claude-plugin/marketplace.json")):
             self._update("kit", self.kit)
         elif os.path.exists(self.kit) and os.listdir(self.kit):
-            raise Stop(2, "%s exists but is not a new_ai_setup checkout; pass --kit" % self.kit)
+            # e.g. ops-controller was cloned into <kit>/projects before the kit: a clone cannot go there now
+            raise Stop(2, "%s exists but is not a new_ai_setup checkout. Clone the kit first: move %s aside, run "
+                          "`gh repo clone %s %s`, put projects/ back into it, then run setup again (or pass --kit)"
+                       % (self.kit, self.kit, KIT_REPO, self.kit))
         else:
             self.run("kit", ["gh", "repo", "clone", KIT_REPO, self.kit])
         if not under(self.kit, self.home):

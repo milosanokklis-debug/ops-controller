@@ -64,10 +64,13 @@ instead of resuming.
 
 ### The work PC, or another user on a PC
 
-On a new work PC, the first user runs the full setup (it clones the kit itself):
+On a new work PC, the first user signs in to gh, clones the kit and then ops-controller into its `projects/` (the
+same layout as this PC), and runs the full setup:
 
 ```bash
-git clone https://github.com/milosanokklis-debug/ops-controller ~/code/new_ai_setup/projects/ops-controller
+gh auth login --hostname github.com --git-protocol https --web
+gh repo clone milosanokklis-debug/new_ai_setup ~/code/new_ai_setup
+gh repo clone milosanokklis-debug/ops-controller ~/code/new_ai_setup/projects/ops-controller
 cd ~/code/new_ai_setup/projects/ops-controller
 ./install.sh --lane work --dry-run
 ./install.sh --lane work
@@ -79,7 +82,9 @@ units, device) and only checks the machine-wide prerequisites (packages, docker,
 anything:
 
 ```bash
-git clone https://github.com/milosanokklis-debug/ops-controller ~/code/new_ai_setup/projects/ops-controller
+gh auth login --hostname github.com --git-protocol https --web
+gh repo clone milosanokklis-debug/new_ai_setup ~/code/new_ai_setup
+gh repo clone milosanokklis-debug/ops-controller ~/code/new_ai_setup/projects/ops-controller
 cd ~/code/new_ai_setup/projects/ops-controller
 ./install.sh --user-only --lane work --dry-run
 ./install.sh --user-only --lane work

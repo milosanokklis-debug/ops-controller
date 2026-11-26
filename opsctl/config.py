@@ -14,8 +14,9 @@ def kit_root(env=os.environ):
 
 
 def state_dir(env=os.environ):
+    home = env.get("HOME") or os.path.expanduser("~")
     d = env.get("OPSCTL_STATE_DIR") or os.path.join(
-        env.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "opsctl")
+        env.get("XDG_STATE_HOME") or os.path.join(home, ".local", "state"), "opsctl")
     os.makedirs(d, mode=0o700, exist_ok=True)
     return d
 

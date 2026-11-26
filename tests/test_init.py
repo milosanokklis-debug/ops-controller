@@ -41,7 +41,7 @@ class InitTest(unittest.TestCase):
             f.write(FAKE)
         os.chmod(os.path.join(bindir, "ops-hub"), 0o755)
         self.log = os.path.join(self.tmp.name, "calls")
-        self.env = dict(os.environ, HOME=self.home, PATH=bindir + os.pathsep + "/usr/bin:/bin", FAKE_LOG=self.log,
+        self.env = dict(os.environ, HOME=self.home, PATH=bindir + os.pathsep + "/usr/bin:/bin", FAKE_LOG=self.log, USER="tester",
                         OPSCTL_STATE_DIR=os.path.join(self.tmp.name, "st"))
 
     def tearDown(self):
@@ -61,8 +61,8 @@ class InitTest(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual(self.calls(), ["keygen"])
         self.assertIn(PUB, p.stdout)
-        name = "opsctl-" + re.sub(r"[^a-z0-9-]+", "-", socket.gethostname().split(".")[0].lower()).strip("-")
-        self.assertIn(name, p.stdout)
+        host = re.sub(r"[^a-z0-9-]+", "-", socket.gethostname().split(".")[0].lower()).strip("-")
+        self.assertIn("device name: %s@%s" % (self.env["USER"], host), p.stdout)
 
     def test_AC_9_2_existing_key_not_forced(self):
         p = self.init(FAKE_KEY_EXISTS="1")

@@ -91,15 +91,20 @@ def save(env=os.environ, **updates):
     merged = copy.deepcopy(DEFAULTS)
     merged.update({k: v for k, v in data.items() if k in DEFAULTS})
     _check(p, merged)
+    write_atomic(p, json.dumps(data, indent=1, sort_keys=True) + "\n")
+    return load(env)
+
+
+def write_atomic(p, text, mode=0o600):
+    """Write text to p through a temp file in the same dir (made 0700 when missing), with this mode."""
     d = os.path.dirname(p) or "."
     os.makedirs(d, mode=0o700, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=d, prefix=".settings-")
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".opsctl-")
     try:
         with os.fdopen(fd, "w") as f:
-            json.dump(data, f, indent=1, sort_keys=True)
-            f.write("\n")
+            f.write(text)
+        os.chmod(tmp, mode)
         os.replace(tmp, p)
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
-    return load(env)

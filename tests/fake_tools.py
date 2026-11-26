@@ -1,0 +1,163 @@
+"""Fake PC tools for the per-user setup tests: git, gh, claude, npm, secret-tool, systemctl, loginctl, ops-hub.
+
+make_bin(dir) writes one script per tool (this file, run by name). Every call is logged to $FAKE_LOG as a JSON line
+[tool, user, args...]. State lives in $HOME/.fake (so two temp HOMEs are two users):
+  gh_user       the gh active login (absent: not logged in)
+  claude_token  the keychain's Claude token (absent: none stored)
+  enabled       systemd --user units enabled, one per line
+  linger        "yes" once enable-linger ran
+Hub jobs for `ops-hub call GET ...` come from $FAKE_JOBS (a JSON file), default [].
+"""
+import hashlib
+import json
+import os
+import sys
+
+TOOLS = ("git", "gh", "claude", "npm", "secret-tool", "systemctl", "loginctl", "ops-hub")
+SHA = "1" * 40
+CHANGING = (("git", "clone"), ("gh", "repo"), ("gh", "release"), ("npm",), ("claude", "plugin"),
+            ("setup.sh",), ("ops-hub", "keygen"), ("ops-hub", "set-device"), ("systemctl", "daemon-reload"),
+            ("systemctl", "enable"), ("systemctl", "try-restart"), ("loginctl", "enable-linger"))
+
+
+def make_bin(d):
+    os.makedirs(d, exist_ok=True)
+    for t in TOOLS:
+        p = os.path.join(d, t)
+        with open(p, "w") as f:
+            f.write("#!%s\nimport sys\nsys.path.insert(0, %r)\nimport fake_tools\nfake_tools.main(%r)\n"
+                    % (sys.executable, os.path.dirname(os.path.abspath(__file__)), t))
+        os.chmod(p, 0o755)
+    return d
+
+
+def make_kit(d):
+    """A kit checkout as the clone gives it: agent-kit.sh, setup.sh (logs its run) and the plugin marketplace."""
+    os.makedirs(os.path.join(d, ".claude-plugin"), exist_ok=True)
+    open(os.path.join(d, ".claude-plugin", "marketplace.json"), "w").close()
+    open(os.path.join(d, "agent-kit.sh"), "w").close()
+    with open(os.path.join(d, "setup.sh"), "w") as f:
+        f.write("#!/bin/sh\nprintf '[\"setup.sh\", \"%s\"]\\n' \"$USER\" >> \"$FAKE_LOG\"\n")
+    os.chmod(os.path.join(d, "setup.sh"), 0o755)
+    return d
+
+
+def calls(log):
+    if not os.path.exists(log):
+        return []
+    with open(log) as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def changing(cs):
+    """The calls that would change something (the rest only read)."""
+    out = []
+    for c in cs:
+        argv = [c[0]] + [a for a in c[2:] if a not in ("--user", "-C") and not a.startswith("/")]
+        if any(argv[:len(k)] == list(k) for k in CHANGING):
+            out.append(c)
+    return out
+
+
+def _state(name):
+    return os.path.join(os.environ["HOME"], ".fake", name)
+
+
+def _read(name):
+    try:
+        with open(_state(name)) as f:
+            return f.read().strip()
+    except FileNotFoundError:
+        return None
+
+
+def _write(name, text):
+    os.makedirs(os.path.dirname(_state(name)), exist_ok=True)
+    with open(_state(name), "w") as f:
+        f.write(text)
+
+
+def main(tool):
+    args = sys.argv[1:]
+    with open(os.environ["FAKE_LOG"], "a") as f:
+        f.write(json.dumps([tool, os.environ.get("USER")] + args) + "\n")
+    sys.exit(globals()["_" + tool.replace("-", "_")](args) or 0)
+
+
+def _git(a):
+    if a[:1] == ["clone"]:
+        make_kit(a[-1])
+    elif "rev-parse" in a:
+        print(SHA)
+
+
+def _gh(a):
+    if a[:2] == ["repo", "clone"]:
+        make_kit(a[3])
+    elif a[:2] == ["config", "get"]:
+        print(_read("gh_user") or "")
+    elif a[:2] == ["auth", "token"]:
+        if not _read("gh_user"):
+            return 1
+        print("gho_FAKE")
+
+
+def _claude(a):
+    pass
+
+
+def _npm(a):
+    pass
+
+
+def _secret_tool(a):
+    tok = _read("claude_token")
+    if a[:1] == ["lookup"] and tok:
+        print(tok)
+        return 0
+    return 1
+
+
+def _systemctl(a):
+    a = [x for x in a if x != "--user"]
+    on = (_read("enabled") or "").split()
+    if a[:1] == ["is-enabled"]:
+        print("enabled" if a[1] in on else "disabled")
+        return 0 if a[1] in on else 1
+    if a[:1] == ["is-active"]:
+        print("active" if a[1] in on else "inactive")
+        return 0 if a[1] in on else 3
+    if a[:1] == ["enable"]:
+        _write("enabled", " ".join(sorted(set(on) | {x for x in a[1:] if not x.startswith("-")})))
+
+
+def _loginctl(a):
+    if a[:1] == ["show-user"]:
+        print(_read("linger") or "no")
+    elif a[:1] == ["enable-linger"]:
+        _write("linger", "yes")
+
+
+def _ops_hub(a):
+    cfg = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.environ["HOME"], ".config"), "ops-hub")
+    if a[:1] == ["keygen"]:
+        key = os.path.join(cfg, "device-key")
+        if os.path.exists(key):
+            sys.stderr.write("ops-hub: a device key already exists; pass --force to replace it\n")
+            return 1
+        os.makedirs(cfg, exist_ok=True)
+        fd = os.open(key, os.O_WRONLY | os.O_CREAT, 0o600)
+        os.write(fd, b"FAKE-PRIVATE-KEY")
+        os.close(fd)
+        print("public key: PUB" + hashlib.sha256(os.environ["HOME"].encode()).hexdigest()[:16])
+        print("private key stored in: " + key)
+        return 0
+    if a[:1] == ["call"]:
+        jobs = []
+        if os.environ.get("FAKE_JOBS"):
+            with open(os.environ["FAKE_JOBS"]) as f:
+                jobs = json.load(f)
+        sys.stderr.write("200 OK\n")
+        sys.stdout.write(json.dumps(jobs))
+        return 0
+    return 2

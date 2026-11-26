@@ -13,13 +13,19 @@ class InstallTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as kit:
             os.makedirs(os.path.join(kit, ".claude-plugin"))
             open(os.path.join(kit, ".claude-plugin", "marketplace.json"), "w").close()  # a kit checkout, as on a PC
-            env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=os.path.join(home, ".config"))
+            from tests import fake_tools
+            bindir = fake_tools.make_bin(os.path.join(kit, "fake-bin"))
+            os.remove(os.path.join(bindir, "ops-hub"))  # no client yet: the plan downloads it
+            env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=os.path.join(home, ".config"), USER="tester",
+                       PATH=bindir + os.pathsep + "/usr/bin:/bin", FAKE_LOG=os.path.join(kit, "calls.jsonl"))
+            for k in ("XDG_STATE_HOME", "XDG_DATA_HOME", "OPSCTL_SETTINGS", "OPSCTL_STATE_DIR", "OPS_HUB_CLI"):
+                env.pop(k, None)
             p = subprocess.run(["bash", os.path.join(ROOT, "install.sh"), "--lane", "work", "--kit", kit, "--dry-run"],
                                env=env, capture_output=True, text=True, timeout=60)
             self.assertEqual(p.returncode, 0, p.stderr)
             for want in ("agents", "ops-builder.md", "plugin install kit-code@agent-kit --scope user",
                          "plugin install kit-core@agent-kit --scope user", "client-v0.4.0",
-                         "settings.save(lane=", "daemon-reload",
+                         "settings.json", "daemon-reload",
                          "opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer", "lane"):
                 self.assertIn(want, p.stdout)
             self.assertEqual(os.listdir(home), [])

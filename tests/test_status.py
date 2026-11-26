@@ -56,5 +56,63 @@ class StatusTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.marker))
 
 
+class UserStatusTest(unittest.TestCase):
+    """user-setup step 3: status shows this OS user's lane, device, accounts and units (fake tools, temp HOME)."""
+
+    def setUp(self):
+        from tests import fake_tools
+        self.fake_tools = fake_tools
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = os.path.join(self.tmp.name, "alice")
+        os.makedirs(self.home)
+        self.log = os.path.join(self.tmp.name, "calls.jsonl")
+        bindir = fake_tools.make_bin(os.path.join(self.tmp.name, "bin"))
+        self.env = {"HOME": self.home, "USER": "alice", "PATH": bindir + os.pathsep + "/usr/bin:/bin",
+                    "FAKE_LOG": self.log, "LANG": "C.UTF-8"}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def put(self, rel, text):
+        p = os.path.join(self.home, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w") as f:
+            f.write(text)
+
+    def status(self):
+        p = subprocess.run([sys.executable, "-m", "opsctl", "status"], cwd=ROOT, env=self.env, capture_output=True,
+                           text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertFalse([c for c in self.fake_tools.calls(self.log) if c[0] == "ops-hub"], "status called the hub")
+        return p.stdout
+
+    def test_AC_3_1_status_shows_this_users_accounts(self):
+        import re
+        import socket
+        host = re.sub(r"[^a-z0-9-]+", "-", socket.gethostname().split(".")[0].lower()).strip("-")
+        self.put(".config/opsctl/settings.json", json.dumps({"lane": "work", "github": {
+            "default": "alice-gh", "accounts": {"acme/*": "alice-work"}}}))
+        self.put(".config/ops-hub/config.json", json.dumps({"device_id": "dev-alice-1", "url": "https://hub.x"}))
+        self.put(".claude.json", json.dumps({"oauthAccount": {"emailAddress": "alice@example.com"}}))
+        self.put(".fake/claude_token", "sk-ant-oat01-FAKE-alice")
+        self.put(".fake/gh_user", "alice-gh")
+        self.put(".fake/enabled", "opsctl-listen.service opsctl-watchdog.timer")
+        self.put(".fake/linger", "yes")
+        out = self.status()
+        for want in ("user: alice", "lane: work", "alice@" + host, "dev-alice-1", "claude: alice@example.com",
+                     "token in keychain", "github: alice-gh", "acme/*", "alice-work",
+                     "opsctl-listen.service active", "opsctl-watchdog.timer active",
+                     "opsctl-clean.timer inactive", "linger: on"):
+            self.assertIn(want, out)
+        self.assertNotIn("sk-ant-oat01-FAKE", out)
+        self.assertNotIn("gho_FAKE", out)
+
+    def test_AC_3_2_empty_home(self):
+        out = self.status()
+        for want in ("user: alice", "lane: not set", "device: not registered", "claude: not signed in",
+                     "no token in keychain", "github: not signed in", "linger: off"):
+            self.assertIn(want, out)
+
+
 if __name__ == "__main__":
     unittest.main()

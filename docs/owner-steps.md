@@ -4,6 +4,9 @@ Everything here needs you: a login, a secret, a physical PC or a live check. The
 
 ## Set up a user
 
+The easiest way is the guided `bootstrap.sh`, one command per user that runs everything below and the other
+repos' sign-ins in order: [setup-user.md](setup-user.md). This section is what its `coding` step runs.
+
 The unit is an OS user, not a PC. Each user on a PC has its own Claude Code login, GitHub account, lane and device
 key, and is its own device on the hub (`<user>@<host>`). A new PC is just its first user. Two users never share a
 session store, worktree root, settings or secrets file: all of it lives under that user's home.

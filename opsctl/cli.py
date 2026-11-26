@@ -14,7 +14,8 @@ from opsctl.run import Run
 
 def parser():
     p = argparse.ArgumentParser(prog="opsctl", description="ops-hub queue daemon for the new_ai_setup controller")
-    sub = p.add_subparsers(dest="cmd", metavar="{listen,watchdog,clean,run,status,init,usage,job}")
+    sub = p.add_subparsers(dest="cmd", metavar="{setup,listen,watchdog,clean,run,status,init,usage,job}")
+    sub.add_parser("setup", help="set up this OS user: lane, logins, units, device (opsctl setup --help)")
     r = sub.add_parser("run", help="poll the queue and run jobs (or one --job-file, or --dry-run)")
     r.add_argument("--job-file", help="run one job from a local JSON file, with no hub")
     r.add_argument("--dry-run", action="store_true", help="show what claim would take, then exit")
@@ -33,6 +34,9 @@ def parser():
 
 def main(argv):
     token = kit.take_token(os.environ)  # from here on only claude children see it
+    if argv and argv[0] == "setup":  # set up this OS user (opsctl/setup.py); install.sh runs the same
+        from opsctl import setup
+        return setup.main(argv[1:])
     if argv and argv[0] == "job":  # the per-event agents' hub calls (opsctl/jobcli.py)
         from opsctl import jobcli
         return jobcli.main(argv[1:])

@@ -228,7 +228,49 @@ check_claude() {
     grep -qF "$MARK" "$PROFILE" 2>/dev/null
 }
 plan_claude() { echo "sign in to Claude Code in the browser, make its long-lived token (claude setup-token) and keep it in your keychain"; }
+do_claude() {
+  if ! grep -q '"oauthAccount"' "$HOME/.claude.json" 2>/dev/null; then
+    echo "  A browser window opens: sign in with this user's Claude account."
+    claude auth login || { FIX="run: claude auth login"; return 1; }
+  fi
+  if ! in_keychain claude-code oauth-token; then
+    echo "  Next, Claude makes a long-lived token for the agents and opens the browser once more."
+    echo "  Copy the token it prints (it starts with sk-ant-)."
+    claude setup-token || { FIX="run: claude setup-token"; return 1; }
+    echo "  Now paste that token at the Password prompt and press Enter. It is not shown, and this script never sees it:"
+    secret-tool store --label=claude service claude-code account oauth-token ||
+      { FIX="run: secret-tool store --label=claude service claude-code account oauth-token, and paste the token"; return 1; }
+  fi
+  if ! grep -qF "$MARK" "$PROFILE" 2>/dev/null; then   # the export reads the keychain at login; no value here
+    cat >> "$PROFILE" <<EOF
 
+$MARK
+if command -v secret-tool >/dev/null 2>&1; then
+  CLAUDE_CODE_OAUTH_TOKEN="\$(timeout 5 secret-tool lookup service claude-code account oauth-token 2>/dev/null)" &&
+    export CLAUDE_CODE_OAUTH_TOKEN || unset CLAUDE_CODE_OAUTH_TOKEN
+fi
+# <<< ops bootstrap <<<
+EOF
+    echo "  ~/.profile now exports CLAUDE_CODE_OAUTH_TOKEN from the keychain at login (log out and in once)."
+  fi
+}
+
+do_secrets() {
+  mkdir -p "$OPSDIR" && chmod 700 "$OPSDIR" || { FIX="run: mkdir -p $OPSDIR"; return 1; }
+  if [ ! -s "$SECRETS" ]; then
+    (umask 077 && {
+      echo "# Secrets for this OS user: one NAME=value per line. Only names come from bootstrap.sh; fill in the"
+      echo "# values you have and leave the rest empty. Mode 0600; never commit or share this file. The Devops agent"
+      echo "# and bootstrap.sh's hub step send these to each service's own secret store; nothing prints them."
+      echo "# ops-hub (Cloudflare Worker): sent with wrangler secret put <NAME>"
+      printf '%s=\n' "${HUB_SECRETS[@]}"
+    } > "$SECRETS") || { FIX="could not write $SECRETS"; return 1; }
+    chmod 600 "$SECRETS"
+    echo "  Your editor opens $SECRETS: fill in the values you have, save, and close it to go on."
+    ${EDITOR:-nano} "$SECRETS" || { FIX="open $SECRETS in an editor, save it, then run again"; return 1; }
+  fi
+  chmod 600 "$SECRETS"
+}
 check_secrets() { [ -s "$SECRETS" ] && [ "$(stat -c %a "$SECRETS" 2>/dev/null)" = 600 ]; }
 plan_secrets() { echo "make your secrets file ~/.config/ops/secrets.env from a names-only template (mode 0600) and open it in your editor"; }
 
@@ -265,6 +307,56 @@ check_pc_agents() {
   [ -d "$PCA/.git" ] || return 1
   local p; for p in "${PC_PIECES[@]}"; do "pc_$p" || return 1; done
 }
+do_pc_agents() {
+  local v
+  if ! pc_installed; then
+    if [ -x "$PCA/install.sh" ]; then   # the per-user install from part pc-agents-user
+      local args=(--lane personal); [ "$user_only" = 1 ] && args+=(--user-only)
+      (cd "$PCA" && ./install.sh "${args[@]}") || { FIX="cd $PCA && ./install.sh ${args[*]}, read its error"; return 1; }
+      state_set pc_install yes
+    else
+      [ -d "$PCA/node_modules" ] || (cd "$PCA" && npm install) || { FIX="cd $PCA && npm install"; return 1; }
+      if ! ops_pc device show >/dev/null 2>&1; then
+        ops_pc device init || { FIX="cd $PCA && bin/ops-pc device init"; return 1; }
+        echo "  Register that public key on the website (Devices, lane personal), opening it now: $WEB_URL"
+        xdg-open "$WEB_URL" >/dev/null 2>&1 || true
+        ask v "  Paste the device id the website gives the PC agents: "
+        [ -n "$v" ] || { FIX="register the PC agents' key on $WEB_URL, then run again"; return 1; }
+        ops_pc device set "$v" --url "$HUB_URL" || { FIX="cd $PCA && bin/ops-pc device set <id> --url $HUB_URL"; return 1; }
+      fi
+    fi
+  fi
+  if ! pc_canvas; then
+    echo "  A Chrome window opens on Canvas: sign in, then close the window."
+    ops_pc canvas login || { FIX="cd $PCA && bin/ops-pc canvas login"; return 1; }
+  fi
+  if ! pc_gclient; then
+    echo "  Paste the planner's Google client id and press Enter, then its client secret and Enter (not shown)."
+    ops_pc email setup-client || { FIX="cd $PCA && bin/ops-pc email setup-client"; return 1; }
+  fi
+  if ! pc_mail; then
+    while :; do
+      ask v "  Mailbox to sign in, as a short label such as school or personal (empty when done): "
+      [ -n "$v" ] || break
+      [[ "$v" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "  use letters, digits, - or _"; continue; }
+      echo "  Open the link it prints and sign in with that mailbox."
+      ops_pc email login "$v" || { FIX="cd $PCA && bin/ops-pc email login $v"; return 1; }
+    done
+    pc_mail || { FIX="sign in at least one mailbox: cd $PCA && bin/ops-pc email login school"; return 1; }
+  fi
+  if ! pc_kokoro; then
+    echo "  Starting the Kokoro voice container (loopback only)."
+    docker run -d --name kokoro --restart unless-stopped -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest >/dev/null ||
+      { FIX="run: docker run -d --name kokoro --restart unless-stopped -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest (not in the docker group? sudo usermod -aG docker $ME, then log out and in)"; return 1; }
+  fi
+  if ! pc_concierge; then
+    echo "  Paste the concierge's Access service token: client id, Enter, then client secret, Enter (not shown)."
+    ops_pc concierge setup-token || { FIX="cd $PCA && bin/ops-pc concierge setup-token"; return 1; }
+  fi
+  if ! pc_timers; then
+    ops_pc timers install || { FIX="cd $PCA && bin/ops-pc timers install"; return 1; }
+  fi
+}
 plan_pc_agents() { echo "set up the PC agents: install, Canvas sign-in, Google client, mailboxes, Kokoro voice, concierge token, feed timers"; }
 
 skip_hub() {
@@ -282,6 +374,36 @@ pre_hub() {  # ask once, outside the skip check's subshell
   state_set hub_owner "$o"
 }
 check_hub() { [ "$(state_get hub_deployed)" = yes ]; }
+do_hub() {
+  local n missing=()
+  [ -d "$HUBREPO/node_modules" ] || (cd "$HUBREPO" && npm install) || { FIX="cd $HUBREPO && npm install"; return 1; }
+  if ! (cd "$HUBREPO" && npx wrangler whoami >/dev/null 2>&1); then
+    echo "  A browser window opens: sign in to Cloudflare and allow wrangler."
+    (cd "$HUBREPO" && npx wrangler login) || { FIX="cd $HUBREPO && npx wrangler login"; return 1; }
+  fi
+  for n in "${HUB_SECRETS[@]}"; do   # the value goes file -> wrangler's stdin; never into a variable or argv
+    if env_has "$SECRETS" "$n"; then
+      sed -n "s/^$n=//p" "$SECRETS" | head -n 1 | tr -d '\r\n' | (cd "$HUBREPO" && npx wrangler secret put "$n" >/dev/null) ||
+        { FIX="cd $HUBREPO && npx wrangler secret put $n (paste the value at its prompt)"; return 1; }
+      echo "  sent $n"
+    else
+      missing+=("$n")
+    fi
+  done
+  state_set hub_needs "${missing[*]}"
+  [ "${#missing[@]}" = 0 ] || echo "  ${Y}needs you${N}: no value yet for ${missing[*]} (add it to your secrets file, then: npx wrangler secret put <NAME>)"
+  mkdir -p "$HOME/.local/state/ops"
+  local backup; backup="$HOME/.local/state/ops/ops-hub-$(date +%Y%m%d-%H%M%S).sql"
+  echo "  backing up the hub database to $backup"
+  (cd "$HUBREPO" && npx wrangler d1 export ops-hub --remote --output "$backup") ||
+    { FIX="cd $HUBREPO && npx wrangler d1 export ops-hub --remote --output $backup"; return 1; }
+  (cd "$HUBREPO" && npx wrangler d1 migrations apply ops-hub --remote) ||
+    { FIX="cd $HUBREPO && npx wrangler d1 migrations apply ops-hub --remote (undo: npx wrangler d1 time-travel restore ops-hub)"; return 1; }
+  (cd "$HUBREPO" && npx wrangler deploy) || { FIX="cd $HUBREPO && npx wrangler deploy"; return 1; }
+  curl -fsS "$HUB_URL/health" 2>/dev/null | grep -q '"ok":true' ||
+    { FIX="the deploy finished but $HUB_URL/health did not answer ok: check it with curl -s $HUB_URL/health"; return 1; }
+  state_set hub_deployed yes
+}
 plan_hub() {
   local a=""; [ -z "$(state_get hub_owner)" ] && a="ask whether you own the hub; if so, "
   echo "${a}sign in to Cloudflare (wrangler login), send the hub secrets from secrets.env, back up the database, apply migrations, deploy and check /health"
@@ -295,9 +417,38 @@ skip_website() {
 }
 web_missing() { local n; for n in "${WEB_NAMES[@]}"; do env_has "$PLANNER/.env" "$n" || printf '%s\n' "$n"; done; }
 check_website() { [ -z "$(web_missing)" ] && [ "$(state_get website_built)" = yes ]; }
+do_website() {
+  local miss; miss=$(web_missing | paste -sd' ')
+  if [ -n "$miss" ]; then
+    FIX="add these names with their values to $PLANNER/.env: $miss"$'\n'"(APP_URL=https://golem.milovonklis.cc, ACCESS_TEAM_DOMAIN=little-heart-1c6e.cloudflareaccess.com; the rest from Cloudflare Access)"
+    return 1
+  fi
+  echo "  rebuilding the website container (a few minutes)"
+  (cd "$PLANNER" && docker compose up -d --build) ||
+    { FIX="cd $PLANNER && docker compose up -d --build (not in the docker group? sg docker -c \"docker compose up -d --build\")"; return 1; }
+  state_set website_built yes
+}
 plan_website() { echo "check the website's .env has ${WEB_NAMES[*]} (names only) and rebuild its container"; }
 
 check_device() { [ -x "$OPSC/bin/opsctl" ] && "$OPSC/bin/opsctl" status 2>/dev/null | grep -q "registered as"; }
+hub_cli() {
+  if [ -n "${OPS_HUB_CLI:-}" ]; then echo "$OPS_HUB_CLI"
+  elif have ops-hub; then echo ops-hub
+  else echo "$OPSC/node_modules/.bin/ops-hub"; fi
+}
+do_device() {
+  local pub v
+  pub=$(sed -n 's/.*"public_key": *"\([^"]*\)".*/\1/p' "$HOME/.config/opsctl/device.json" 2>/dev/null | head -n 1)
+  [ -n "$pub" ] || { FIX="no device key yet: run this script with --only coding (ops-controller's install.sh makes it)"; return 1; }
+  echo "  device id:  $(dev_name)"
+  echo "  lane:       $lane"
+  echo "  public key: $pub"
+  echo "  On the website's Devices page (opening it now: $WEB_URL), add a device with this id, lane and public key."
+  xdg-open "$WEB_URL" >/dev/null 2>&1 || true
+  ask v "  When it is added, paste the device id the website shows: "
+  [ -n "$v" ] || { FIX="register the device on $WEB_URL, then run again"; return 1; }
+  "$(hub_cli)" set-device "$v" --url "$HUB_URL" || { FIX="run: ops-hub set-device $v --url $HUB_URL"; return 1; }
+}
 plan_device() { echo "show this user's device id $(dev_name), lane $lane and public key, open the website's Devices page, and link the device once you register it"; }
 
 plan_finish() { echo "print a summary of every step and opsctl status"; }
@@ -307,7 +458,11 @@ finish_report() {
   for s in "${STEPS[@]}"; do
     [ "$s" = finish ] && continue
     st=$(state_get "$s")
-    case "$st" in done|skipped) ;; *) st="needs you" ;; esac
+    case "$st" in
+      done|skipped) ;;
+      *) if declare -F "skip_${s//-/_}" >/dev/null && "skip_${s//-/_}" >/dev/null; then st=skipped
+         elif "check_${s//-/_}"; then st="done"; else st="needs you"; fi ;;
+    esac
     [ -n "$(state_get "${s}_needs")" ] && st="needs you: $(state_get "${s}_needs")"
     printf '  %-10s %s\n' "$s" "$st"
   done

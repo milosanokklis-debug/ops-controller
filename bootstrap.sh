@@ -233,6 +233,13 @@ do_claude() {
     echo "  A browser window opens: sign in with this user's Claude account."
     claude auth login || { FIX="run: claude auth login"; return 1; }
   fi
+  timeout 10 secret-tool lookup service claude-code account oauth-token >/dev/null 2>&1
+  case $? in
+    0) ;;
+    1) ;;   # not stored yet
+    *) FIX="the keychain did not answer (locked, or no desktop session): unlock it or log in to the desktop once, then run again"
+       return 1 ;;   # never mint a new token over one we could not read
+  esac
   if ! in_keychain claude-code oauth-token; then
     echo "  Next, Claude makes a long-lived token for the agents and opens the browser once more."
     echo "  Copy the token it prints (it starts with sk-ant-)."
@@ -246,12 +253,16 @@ do_claude() {
 
 $MARK
 if command -v secret-tool >/dev/null 2>&1; then
-  CLAUDE_CODE_OAUTH_TOKEN="\$(timeout 5 secret-tool lookup service claude-code account oauth-token 2>/dev/null)" &&
-    export CLAUDE_CODE_OAUTH_TOKEN || unset CLAUDE_CODE_OAUTH_TOKEN
+  _ops_t="\$(timeout 5 secret-tool lookup service claude-code account oauth-token 2>/dev/null)"
+  [ -n "\$_ops_t" ] && export CLAUDE_CODE_OAUTH_TOKEN="\$_ops_t"
+  unset _ops_t
 fi
 # <<< ops bootstrap <<<
 EOF
     echo "  ~/.profile now exports CLAUDE_CODE_OAUTH_TOKEN from the keychain at login (log out and in once)."
+    if [ -f "$HOME/.bash_profile" ]; then
+      echo "  note: you have ~/.bash_profile, so bash skips ~/.profile at login; add the line  . ~/.profile  to it."
+    fi
   fi
 }
 
@@ -321,7 +332,7 @@ do_pc_agents() {
         echo "  Register that public key on the website (Devices, lane personal), opening it now: $WEB_URL"
         xdg-open "$WEB_URL" >/dev/null 2>&1 || true
         ask v "  Paste the device id the website gives the PC agents: "
-        [ -n "$v" ] || { FIX="register the PC agents' key on $WEB_URL, then run again"; return 1; }
+        [[ "$v" =~ ^[A-Za-z0-9][A-Za-z0-9._@:-]*$ ]] || { FIX="register the PC agents' key on $WEB_URL, then run again with the id it shows"; return 1; }
         ops_pc device set "$v" --url "$HUB_URL" || { FIX="cd $PCA && bin/ops-pc device set <id> --url $HUB_URL"; return 1; }
       fi
     fi
@@ -383,7 +394,7 @@ do_hub() {
   fi
   for n in "${HUB_SECRETS[@]}"; do   # the value goes file -> wrangler's stdin; never into a variable or argv
     if env_has "$SECRETS" "$n"; then
-      sed -n "s/^$n=//p" "$SECRETS" | head -n 1 | tr -d '\r\n' | (cd "$HUBREPO" && npx wrangler secret put "$n" >/dev/null) ||
+      grep -m 1 "^$n=." "$SECRETS" | cut -d= -f2- | tr -d '\r\n' | (cd "$HUBREPO" && npx wrangler secret put "$n" >/dev/null) ||
         { FIX="cd $HUBREPO && npx wrangler secret put $n (paste the value at its prompt)"; return 1; }
       echo "  sent $n"
     else
@@ -392,10 +403,10 @@ do_hub() {
   done
   state_set hub_needs "${missing[*]}"
   [ "${#missing[@]}" = 0 ] || echo "  ${Y}needs you${N}: no value yet for ${missing[*]} (add it to your secrets file, then: npx wrangler secret put <NAME>)"
-  mkdir -p "$HOME/.local/state/ops"
+  mkdir -p "$HOME/.local/state/ops" && chmod 700 "$HOME/.local/state/ops"   # the dump holds the hub's data
   local backup; backup="$HOME/.local/state/ops/ops-hub-$(date +%Y%m%d-%H%M%S).sql"
   echo "  backing up the hub database to $backup"
-  (cd "$HUBREPO" && npx wrangler d1 export ops-hub --remote --output "$backup") ||
+  (umask 077 && cd "$HUBREPO" && npx wrangler d1 export ops-hub --remote --output "$backup") ||
     { FIX="cd $HUBREPO && npx wrangler d1 export ops-hub --remote --output $backup"; return 1; }
   (cd "$HUBREPO" && npx wrangler d1 migrations apply ops-hub --remote) ||
     { FIX="cd $HUBREPO && npx wrangler d1 migrations apply ops-hub --remote (undo: npx wrangler d1 time-travel restore ops-hub)"; return 1; }
@@ -447,6 +458,7 @@ do_device() {
   xdg-open "$WEB_URL" >/dev/null 2>&1 || true
   ask v "  When it is added, paste the device id the website shows: "
   [ -n "$v" ] || { FIX="register the device on $WEB_URL, then run again"; return 1; }
+  [[ "$v" =~ ^[A-Za-z0-9][A-Za-z0-9._@-]*$ ]] || { FIX="that does not look like a device id; copy it from $WEB_URL and run again"; return 1; }
   "$(hub_cli)" set-device "$v" --url "$HUB_URL" || { FIX="run: ops-hub set-device $v --url $HUB_URL"; return 1; }
 }
 plan_device() { echo "show this user's device id $(dev_name), lane $lane and public key, open the website's Devices page, and link the device once you register it"; }

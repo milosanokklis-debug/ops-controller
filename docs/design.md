@@ -39,6 +39,11 @@ claims in the lane until it resets.
 Each device has one lane in its settings and is registered to that lane on the hub. The listener refuses to start
 without a lane, never launches for another lane's job, and stops claiming on a mismatch.
 
+A device is one OS user on one PC, named `<user>@<host>`: two users on one PC are two devices, each with its own
+lane, device key (that user's keychain), Claude and GitHub logins, settings, secrets file, state, worktrees, Claude
+session store and systemd --user units. Nothing is shared between users and nothing is system-wide except linger.
+`opsctl setup` (install.sh) sets up one user; the hub needs no change.
+
 ## Cleaner
 Daily, only when no job builds and the device holds none: ops/ and job branches merged, done or stale (14 days)
 go, each side judged by its own tip; a tip that is not merged is tagged `deleted/<branch>/<date>` on origin first.

@@ -18,14 +18,18 @@ serves v1 jobs and run-by-hand (`opsctl run --job-file`).
 Python 3 standard library only; hub calls go through the `ops-hub` CLI (client 0.4.0, contract v3).
 
 ## Install
-`./install.sh --lane personal` (this PC) or `./install.sh --lane work` (the work PC); `--dry-run` prints the steps.
+Setup is per OS user: each user on a PC is its own device (`<user>@<host>`) with its own lane, key, Claude and
+GitHub logins. `./install.sh --lane personal` (this PC's first user) or `./install.sh --lane work` (the work PC);
+`./install.sh --user-only --lane work` adds another user to a PC that is already set up. `--dry-run` prints the plan.
+Re-running changes nothing; sign-ins are printed as next commands. Details: [docs/owner-steps.md](docs/owner-steps.md).
 
 ## Commands
 - `opsctl listen` (`--dry-run` prints what it would start): the listener; a systemd user service.
 - `opsctl watchdog`: one pass that marks stuck jobs stalled (timer, every 30 min).
 - `opsctl clean`: one pass that removes merged branches, landed worktrees and old logs (timer, 04:00).
 - `opsctl job ...`: the hub calls an agent may make, scoped to its job and role (`opsctl job --help`).
-- `opsctl status`, `opsctl usage [near|ok]`, `opsctl init`, `opsctl run` (v1).
+- `opsctl setup` (install.sh): set up this OS user. `opsctl status`: this user's lane, device, accounts, units, job.
+- `opsctl usage [near|ok]`, `opsctl init`, `opsctl run` (v1).
 
 Settings: `~/.config/opsctl/settings.json` (`lane`, `usage_threshold_pct`, `github` account map). Env:
 `OPSCTL_STATE_DIR` (default `~/.local/state/opsctl`), `OPSCTL_WORK_ROOT` (default `~/.local/share/opsctl/work`),

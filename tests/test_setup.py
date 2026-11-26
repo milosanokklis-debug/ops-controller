@@ -3,6 +3,7 @@ that user's home except linger. Fake tools (tests/fake_tools.py) and temp HOMEs;
 import json
 import os
 import re
+import shutil
 import socket
 import stat
 import subprocess
@@ -38,15 +39,21 @@ def snapshot(home):
 class Box:
     """One OS user: a temp HOME, the fake tools first on PATH, a shared call log."""
 
-    def __init__(self, root, user, log, hub_on_path=True):
+    def __init__(self, root, user, log, hub_on_path=True, isolated=False):
         self.home = os.path.join(root, user)
         os.makedirs(self.home)
         self.bin = fake_tools.make_bin(os.path.join(root, "bin-" + user))
         if not hub_on_path:
             os.remove(os.path.join(self.bin, "ops-hub"))
         self.user, self.log = user, log
-        self.env = {"HOME": self.home, "USER": user, "PATH": self.bin + os.pathsep + "/usr/bin:/bin",
-                    "FAKE_LOG": log, "LANG": "C.UTF-8"}
+        path = self.bin + os.pathsep + "/usr/bin:/bin"
+        if isolated:  # only the fakes and what bin/opsctl needs: no host docker or cloudflared
+            for t in ("python3", "bash", "sh", "dirname"):
+                os.symlink(shutil.which(t), os.path.join(self.bin, t))
+            path = self.bin
+        self.env = {"HOME": self.home, "USER": user, "PATH": path, "FAKE_LOG": log, "LANG": "C.UTF-8"}
+        if not hub_on_path:
+            self.env["OPS_HUB_CLI"] = os.path.join(root, "no-such-ops-hub")
 
     def fake(self, name, text):
         os.makedirs(os.path.join(self.home, ".fake"), exist_ok=True)
@@ -115,6 +122,12 @@ class DryRunTest(Case):
         self.assertTrue(writes)
         for w in writes:
             self.assertTrue(w.startswith(b.home + os.sep), w)
+        for line in out.splitlines():  # every path a planned command names is this user's: home or own checkout
+            if "would run:" in line and "[linger]" not in line:
+                for path in re.findall(r"(?<![\w.-])/[^\s'\"]+", line):
+                    self.assertTrue(path.startswith(b.home + os.sep) or path.startswith(ROOT), line)
+                    if path.startswith(ROOT):
+                        self.assertEqual(os.stat(ROOT).st_uid, os.getuid())
         for line in out.splitlines():  # nothing system-wide but linger
             if re.search(r"\bsudo\b|/etc/|/usr/|/opt/|/var/", line):
                 self.assertIn("[linger]", line)
@@ -122,11 +135,11 @@ class DryRunTest(Case):
         self.assertEqual(fake_tools.changing(self.calls()), [])
 
     def test_AC_2_2_user_only_dry_run_checks_machine_prereqs_only(self):
-        b = self.box()
+        b = self.box(isolated=True)
         out = self.ok(b.run("--user-only", "--lane", "work", "--dry-run", "--kit", self.kit(b), script="install"))
         self.assertIn("mode user-only", out)
         self.assertIn("lane work", out)
-        self.assertRegex(out, r"\[prereqs\].*(docker|cloudflared)")
+        self.assertRegex(out, r"\[prereqs\] check: docker cloudflared not found")
         prereqs = [line for line in out.splitlines() if line.startswith("[prereqs]")]
         for line in prereqs:
             self.assertNotRegex(line, r"\bsudo\b|apt|install ")
@@ -191,7 +204,7 @@ class SetupTest(Case):
         self.assertEqual(snapshot(b.home), before)
         for step in STEPS:
             lines = [line for line in out.splitlines() if line.startswith(step + " ")]
-            self.assertTrue(lines, step)
+            self.assertTrue(any(" ok: " in line for line in lines), step)
             for line in lines:
                 self.assertNotRegex(line, r"\b(run|wrote|next):", line)
         self.assertNotIn("next:", out)
@@ -225,7 +238,7 @@ class SetupTest(Case):
                                env=dict(x.env, FAKE_JOBS=jobs), capture_output=True, text=True, timeout=60)
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertIn("%s: would start builder" % mine, p.stdout)
-            self.assertNotIn(other, p.stdout)
+            self.assertNotIn("%s: would start" % other, p.stdout)
 
     def test_AC_2_6_registered_lane_is_not_changed(self):
         b = self.box()
@@ -245,6 +258,16 @@ class SetupTest(Case):
             self.assertEqual(p.returncode, 2, args)
             p = b.run("--dry-run", *args)
             self.assertEqual(p.returncode, 2, args)
+
+    def test_AC_2_7_bad_github_map_is_refused_before_any_change(self):
+        b = self.box()
+        kit = self.kit(b)
+        for bad in ("me/*=not a login!", "no-slash=alice", "me/*="):
+            p = b.run("--lane", "personal", "--kit", kit, "--github", bad)
+            self.assertEqual(p.returncode, 2, bad + p.stdout + p.stderr)
+            self.assertNotIn("Traceback", p.stderr)
+            self.assertEqual(fake_tools.changing(self.calls()), [], bad)
+            self.assertEqual(os.listdir(b.home), [], bad)
 
     def test_AC_2_8_existing_secrets_file_is_left_alone(self):
         b = self.box()

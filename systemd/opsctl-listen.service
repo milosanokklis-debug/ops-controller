@@ -1,0 +1,16 @@
+[Unit]
+Description=opsctl listener: starts per-event coding agents for this device's lane
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment="PATH=@PATH@"
+ExecStart=@OPSCTL@ listen
+Restart=always
+RestartSec=30
+# Stopping the listener leaves running agents alone; a restarted listener adopts them.
+KillMode=process
+
+[Install]
+WantedBy=default.target

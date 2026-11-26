@@ -1,0 +1,382 @@
+"""Step 5: the listener. Polls the hub, claims qualifying and approved jobs, launches the stage agent, holds the
+lease of every job it claimed, adopts its agents after a restart, keeps to its lane and pauses Builders near the
+usage limit."""
+import io
+import json
+import os
+import unittest
+
+from opsctl import state
+from tests.fakes import FakeHandle, FakeLauncher, tmpdir
+from tests.memhub3 import World
+
+try:
+    from opsctl import listener
+except ImportError:  # red: the module does not exist yet
+    listener = None
+
+T0 = 1795640000
+SIDS = ["11111111-1111-4111-8111-%012d" % i for i in range(1, 50)]
+
+
+class StubUsage:
+    def __init__(self, near=False):
+        self.near = near
+
+    def scan(self, now):
+        pass
+
+    def current(self, now, threshold=90):
+        if self.near:
+            return {"state": "near_limit", "until": now + 3600, "why": "test"}
+        return {"state": "ok"}
+
+
+class Case(unittest.TestCase):
+    lane = "personal"
+
+    def setUp(self):
+        self.assertIsNotNone(listener, "opsctl.listener is missing")
+        self.tmp = tmpdir()
+        self.sd = os.path.join(self.tmp.name, "state")
+        self.w = World(now=T0)
+        self.hub = self.w.device("d1", "personal")
+        self.launcher = FakeLauncher()
+        self.sids = iter(SIDS)
+        self.prepared = []
+        self.alive = {}
+        self.usage = StubUsage()
+        self.L = self.make()
+
+    def make(self, **kw):
+        args = dict(hub=self.hub, launcher=self.launcher, state_dir=self.sd, lane=self.lane, env={"PATH": "/bin"},
+                    prepare=self.prepare, usage=self.usage, new_sid=lambda: next(self.sids),
+                    pid_alive=lambda pid, sid: self.alive.get(pid, False), log=lambda m: None,
+                    disk_free=lambda: 50.0, session_exists=lambda cwd, sid: True)
+        args.update(kw)
+        return listener.Listener(**args)
+
+    def prepare(self, job, role):
+        self.prepared.append((job["id"], role))
+        return os.path.join(self.tmp.name, "work", job["id"]), {}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_for(self, secs, start=None, L=None):
+        L = L or self.L
+        t0 = self.w.now if start is None else start
+        for t in range(int(t0), int(t0) + secs):
+            self.w.tick(t)
+            L.tick(t)
+        self.w.tick(int(t0) + secs)
+
+    def qualifying(self, **kw):
+        jid = self.w.create_job("personal", "me/app", "Dark mode", "Add a toggle", **kw)
+        self.w.submit(jid)
+        return jid
+
+    def approved(self, lane="personal", repo="me/app", **kw):
+        jid = self.w.create_job(lane, repo, "Dark mode", "Add a toggle", **kw)
+        self.w.jobs[jid].update(state="approved", handoff="# H", tier=kw.get("tier"))
+        return jid
+
+    def argv(self, i=0):
+        return self.launcher.launched[i][0].argv
+
+    def flag_of(self, argv, name):
+        return argv[argv.index(name) + 1]
+
+    def kinds(self):
+        return {c[0] for c in self.hub.calls}
+
+
+class IdleTest(Case):
+    def test_AC_5_1_empty_queue_runs_nothing(self):
+        self.run_for(3600)
+        self.assertEqual(self.launcher.launched, [])
+        self.assertLessEqual(self.kinds(), {"jobs", "claim", "heartbeat"})
+        self.assertGreater(len([c for c in self.hub.calls if c[0] == "heartbeat"]), 50)
+
+
+class LaunchTest(Case):
+    def test_AC_5_2_qualifier(self):
+        jid = self.qualifying()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=101))
+        self.run_for(5)
+        self.assertIn(("claim", "qualifying"), self.hub.calls)
+        argv = self.argv()
+        self.assertEqual(self.flag_of(argv, "--agent"), "qualifier")
+        self.assertEqual(self.flag_of(argv, "--session-id"), SIDS[0])
+        self.assertEqual(self.w.jobs[jid]["session_ref"], SIDS[0])
+        self.assertEqual(self.w.jobs[jid]["holder"], "d1")
+        env = self.launcher.launched[0][1]
+        self.assertEqual((env["OPSCTL_JOB_ID"], env["OPSCTL_ROLE"]), (jid, "qualifier"))
+
+    def test_AC_5_2_builder(self):
+        jid = self.approved(tier="opus")
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=102))
+        self.run_for(5)
+        self.assertIn(("claim", "approved"), self.hub.calls)
+        cmd = self.launcher.launched[0][0]
+        self.assertEqual((self.flag_of(cmd.argv, "--agent"), self.flag_of(cmd.argv, "--model")), ("ops-builder", "opus"))
+        self.assertEqual(cmd.cwd, os.path.join(self.tmp.name, "work", jid))
+        self.assertEqual(self.prepared, [(jid, "builder")])
+        self.assertEqual(self.w.jobs[jid]["state"], "building")
+        self.assertIn("Add a toggle", cmd.stdin)
+
+    def test_AC_5_2_one_launch_per_job(self):
+        self.approved()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=103))
+        self.run_for(300)
+        self.assertEqual(len(self.launcher.launched), 1)
+
+
+class LeaseTest(Case):
+    def renews(self, jid):
+        return len([c for c in self.hub.calls if c == ("renew", jid)])
+
+    def test_AC_5_3_renews_running_waiting_and_dead(self):
+        jid = self.approved()
+        h = FakeHandle(ticks=100, pid=104)
+        self.launcher.add(h)
+        self.run_for(30)
+        self.hub.ask(jid, "q?")  # the agent asked, then ends its turn
+        self.run_for(300)
+        self.assertEqual(self.L.slots[jid]["state"], "waiting")
+        self.w.person_answer(self.w.questions[-1]["id"], "x")
+        self.L.slots[jid]["state"] = "dead"
+        self.L.slots[jid]["dead_at"] = self.w.now
+        before = self.renews(jid)
+        self.run_for(1200)
+        self.assertGreaterEqual(self.renews(jid) - before, 18)
+        self.assertEqual(self.w.jobs[jid]["state"], "building")
+        self.assertEqual(self.w.jobs[jid]["attempts"], 0)
+
+    def test_AC_5_3_lease_lost_drops_and_kills(self):
+        jid = self.approved()
+        h = FakeHandle(ticks=10 ** 6, pid=105)
+        self.launcher.add(h)
+        self.run_for(5)
+        self.w.jobs[jid]["holder"] = "someone-else"
+        self.run_for(120)
+        self.assertNotIn(jid, self.L.slots)
+        self.assertTrue(h.killed)
+
+    def test_AC_5_3_wrong_lane_or_gone_drops(self):
+        jid = self.approved()
+        h = FakeHandle(ticks=10 ** 6, pid=106)
+        self.launcher.add(h)
+        self.run_for(5)
+        del self.w.jobs[jid]
+        self.run_for(120)
+        self.assertNotIn(jid, self.L.slots)
+        self.assertTrue(h.killed)
+
+
+class DeadTest(Case):
+    def test_AC_5_4_exit_without_finishing_is_dead_and_not_relaunched(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=30, rc=0, pid=107))
+        self.run_for(600)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        self.assertEqual(len(self.launcher.launched), 1)
+        self.assertEqual(self.w.jobs[jid]["state"], "building")
+
+    def test_AC_5_4_killed_is_dead(self):
+        jid = self.approved()
+        h = FakeHandle(ticks=10 ** 6, pid=108)
+        self.launcher.add(h)
+        self.run_for(10)
+        h.killed = True
+        self.run_for(10)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+
+    def test_AC_5_4_finished_job_drops_slot(self):
+        jid = self.approved()
+        h = FakeHandle(ticks=20, rc=0, pid=109)
+        self.launcher.add(h)
+        self.run_for(10)
+        self.hub.report(jid, "PR", state="review", pr_url="https://github.com/me/app/pull/1")
+        self.hub.complete(jid, "done", pr_url="https://github.com/me/app/pull/1")
+        self.run_for(60)
+        self.assertNotIn(jid, self.L.slots)
+
+    def test_AC_5_4_dead_too_long_is_completed_failed(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=5, rc=0, pid=110), FakeHandle(ticks=10 ** 6, pid=111))
+        L = self.make(hold_dead=1800)
+        self.run_for(1800 + 200, L=L)
+        self.assertEqual(self.w.jobs[jid]["attempts"], 1)
+        self.assertIn(("complete", jid, "failed"), self.hub.calls)
+
+
+    def test_AC_5_4_exit_in_review_is_dead_not_dropped(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=40, rc=0, pid=115))
+        self.run_for(10)
+        self.hub.report(jid, "PR open", state="review", pr_url="https://github.com/me/app/pull/2")
+        self.run_for(300)
+        self.assertIn(jid, self.L.slots)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        self.assertEqual(len(self.launcher.launched), 1)
+
+    def test_AC_5_3_reclaimed_job_kills_the_old_agent(self):
+        jid = self.approved()
+        old, new = FakeHandle(ticks=10 ** 6, pid=116), FakeHandle(ticks=10 ** 6, pid=117)
+        self.launcher.add(old, new)
+        self.run_for(5)
+        self.w.jobs[jid].update(state="approved", holder=None, lease_expires_at=None)  # lease lapsed, back in the queue
+        self.L._poll(self.w.now)
+        self.assertTrue(old.killed)
+        self.assertIs(self.L.handles.get(jid), new)
+
+
+class UsageTest(Case):
+    def test_AC_5_5_failed_usage_put_is_retried(self):
+        sent = []
+        self.hub.set_usage = lambda st, ttl=None: sent.append(st) or False
+        self.usage.near = True
+        self.run_for(120)
+        self.assertGreaterEqual(len(sent), 2)
+
+    def test_AC_5_5_near_limit_stops_builders(self):
+        self.usage.near = True
+        self.approved()
+        self.run_for(300)
+        self.assertNotIn(("claim", "approved"), self.hub.calls)
+        self.assertEqual(self.launcher.launched, [])
+        self.assertEqual(len([c for c in self.hub.calls if c == ("set_usage", "near_limit")]), 1)
+
+    def test_AC_5_5_hub_flag_near(self):
+        self.w.usage["personal"] = "near_limit"
+        self.approved()
+        self.run_for(120)
+        self.assertNotIn(("claim", "approved"), self.hub.calls)
+        self.assertEqual(self.launcher.launched, [])
+
+    def test_AC_5_5_back_to_ok(self):
+        self.usage.near = True
+        self.approved()
+        self.run_for(60)
+        self.usage.near = False
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=113))
+        self.run_for(120)
+        self.assertIn(("set_usage", "ok"), self.hub.calls)
+        self.assertIn(("claim", "approved"), self.hub.calls)
+
+
+class LaneTest(Case):
+    def test_AC_5_6_listener_needs_a_lane(self):
+        with self.assertRaises(ValueError):
+            self.make(lane=None)
+
+    def test_AC_5_6_misregistered_device_launches_nothing(self):
+        L = self.make(lane="work")  # the hub thinks d1 is personal
+        self.approved("personal")
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=114))
+        self.run_for(120, L=L)
+        self.assertEqual(self.launcher.launched, [])
+
+    def test_AC_5_6_two_devices_two_lanes(self):
+        pj = self.approved("personal")
+        wj = self.approved("work", repo="corp/tool")
+        work_hub = self.w.device("w1", "work")
+        work_launcher = FakeLauncher(FakeHandle(ticks=10 ** 6, pid=201))
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=202))
+        LW = self.make(hub=work_hub, launcher=work_launcher, lane="work", state_dir=self.sd + "-work")
+        for t in range(T0, T0 + 120):
+            self.w.tick(t)
+            self.L.tick(t)
+            LW.tick(t)
+        self.assertEqual((self.w.jobs[pj]["holder"], self.w.jobs[wj]["holder"]), ("d1", "w1"))
+        self.assertEqual(len(self.launcher.launched), 1)
+        self.assertEqual(len(work_launcher.launched), 1)
+        self.assertEqual(work_launcher.launched[0][1]["OPSCTL_JOB_ID"], wj)
+
+
+class AdoptTest(Case):
+    def test_AC_5_7_restart_adopts_live_agent(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=301))
+        self.run_for(10)
+        self.alive[301] = True
+        L2 = self.make()  # a new listener process: same state dir
+        self.run_for(120, L=L2)
+        self.assertEqual(len(self.launcher.launched), 1)
+        self.assertEqual(L2.slots[jid]["state"], "running")
+        self.assertEqual(self.w.jobs[jid]["attempts"], 0)
+        self.assertIn(("renew", jid), self.hub.calls)
+
+    def test_AC_5_7_restart_with_gone_pid_marks_dead(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=302))
+        self.run_for(10)
+        L2 = self.make()
+        self.run_for(120, L=L2)
+        self.assertEqual(L2.slots[jid]["state"], "dead")
+        self.assertEqual(self.w.jobs[jid]["state"], "building")
+        self.assertEqual(len(self.launcher.launched), 1)
+
+    def test_AC_5_7_state_file_has_slots(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=303))
+        self.run_for(10)
+        s = state.load(self.sd)["listener"]["slots"][jid]
+        self.assertEqual((s["role"], s["pid"], s["session_id"], s["state"]), ("builder", 303, SIDS[0], "running"))
+
+
+class DryRunTest(Case):
+    def test_AC_5_8_dry_run_prints_and_launches_nothing(self):
+        q = self.qualifying()
+        a = self.approved()
+        out = io.StringIO()
+        listener.dry_run(self.hub, "personal", out)
+        text = out.getvalue()
+        self.assertIn("%s: would start qualifier" % q, text)
+        self.assertIn("%s: would start builder" % a, text)
+        self.assertEqual(self.launcher.launched, [])
+        self.assertLessEqual(self.kinds(), {"jobs"})
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class BrokenLauncher:
+    def __init__(self):
+        self.launched = []
+
+    def launch(self, cmd, env):
+        raise FileNotFoundError("claude not found")
+
+
+class RobustTest(Case):
+    """Review fixes for step 5."""
+
+    def test_AC_5_2_launch_failure_is_noted_not_fatal(self):
+        jid = self.approved()
+        L = self.make(launcher=BrokenLauncher())
+        self.run_for(120, L=L)  # must not raise
+        self.assertNotIn(jid, L.slots)
+        self.assertIn(("complete", jid, "failed"), self.hub.calls)
+        self.assertIn("claude not found", self.w.jobs[jid]["note"] or "")
+
+    def test_AC_5_7_restart_finds_agent_that_asked_while_down(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=304))
+        self.run_for(10)
+        self.hub.ask(jid, "q?")  # the agent asked, then exited while the listener was down
+        L2 = self.make()
+        self.run_for(30, L=L2)
+        self.assertEqual(L2.slots[jid]["state"], "waiting")
+
+    def test_AC_5_7_gone_pid_slot_is_renewed_past_the_lease(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=305))
+        self.run_for(10)
+        L2 = self.make()
+        self.run_for(1300, L=L2)
+        self.assertEqual(self.w.jobs[jid]["holder"], "d1")
+        self.assertEqual(self.w.jobs[jid]["attempts"], 0)
+        self.assertGreaterEqual(len([c for c in self.hub.calls if c == ("renew", jid)]), 20)

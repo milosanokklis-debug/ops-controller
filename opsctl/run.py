@@ -15,7 +15,7 @@ import signal
 import subprocess
 import uuid
 
-from opsctl import kit
+from opsctl import accounts, kit, usage
 
 PR_RE = re.compile(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/\d+$")
 TERMINAL = {"done", "landed", "stopped"}
@@ -104,6 +104,10 @@ class Run:
         self.subpath = ""
         self.sid = None
         self.ctl = None            # running controller handle
+        self.log_path = None       # the controller's latest output file on this device
+        self.limit_hit = None      # reset time (or True) when a turn stopped on the Claude usage limit
+        self.github = None         # accounts.GitHub: picks the job's GitHub account; None keeps the env as is
+        self.gh_login = None       # the account this job runs as
         self.outcome = None        # ("done", pr, note) | ("failed", None, reason) | ("dead", None, reason)
         self.asked = []            # questions sent to the owner, not answered yet
         self.fed = set()           # ids of answers already fed to the controller
@@ -128,9 +132,22 @@ class Run:
 
     # ---- lifecycle
     def start(self, now):
+        canon = self.canon
+        if self.github is not None:
+            try:
+                login, overlay = self.github.env_for(self.job.get("repo"), self.env)
+            except accounts.AccountError as e:
+                self.outcome = ("failed", None, _one_line(e, 400))
+                return
+            if login:
+                self.gh_login = login
+                self.env.update(overlay)
+                if canon is not None:
+                    env, base = self.env, canon
+                    canon = lambda r: base(r, env=env)  # a private work repo is visible to its own account only
         try:
             self.project, self.subpath = kit.map_project(self.kit_root, self.job.get("repo"), self.job.get("path"),
-                                                         canon=self.canon)
+                                                         canon=canon)
         except kit.KitError as e:
             self.outcome = ("failed", None, _one_line(e))
             return
@@ -147,6 +164,7 @@ class Run:
         except (kit.KitError, OSError, ValueError) as e:
             self.outcome = ("failed", None, _one_line("could not start the controller: %s" % e))
             return
+        self.log_path = getattr(self.ctl, "out_path", None)
         self.hub.report(self.job_id, "controller started", "running")
 
     def tick(self, now):
@@ -271,7 +289,7 @@ class Run:
             "session_id": self.sid, "asked": list(self.asked), "fed_answers": sorted(self.fed),
             "q_seen": dict(self.q_seen), "inbox_seen": dict(self.inbox_seen), "part_state": dict(self.part_state),
             "builder_sids": dict(self.builder_sids), "outcome": list(self.outcome) if self.outcome else None,
-            "phase": self.phase(),
+            "phase": self.phase(), "github_account": self.gh_login,
             "controller_pid": getattr(self.ctl, "pid", None) if self.ctl is not None else None,
             "builder_pids": {slug: [h.pid, self.builder_resumed[slug]] for slug, h in self.builders.items()
                              if isinstance(getattr(h, "pid", None), int) and slug in self.builder_resumed},
@@ -292,6 +310,7 @@ class Run:
             self.ctl = self.launcher.launch(kit.controller_resume_command(self.kit_root, self.sid, text, self.controller_name,
                                                                          self.project, self.subpath, self.answered),
                                             self.env)
+            self.log_path = getattr(self.ctl, "out_path", None) or self.log_path
         except (kit.KitError, OSError, ValueError) as e:
             self.fail("could not resume the controller: %s" % e)
 
@@ -305,6 +324,8 @@ class Run:
             self.outcome = ("dead", None, "controller killed by signal %d" % sig)
             return
         marker = kit.parse_marker(text)
+        if rc != 0 and marker is None and self._usage_stop(handle, text):
+            return
         if rc != 0 and marker is None:
             self.errors += 1
             if self.errors >= 2:
@@ -331,7 +352,24 @@ class Run:
                 return
             others = [p for p in prs if p != pr]
             self.stop("done")
-            self.outcome = ("done", pr, _one_line("also: " + " ".join(others)) if others else None)
+            notes = ["also: " + " ".join(others)] if others else []
+            if self.gh_login and self.github is not None:
+                author = self.github.pr_author(pr, self.env)
+                if author and author.lower() != self.gh_login.lower():
+                    notes.append("PR opened by GitHub account %s, expected %s" % (author, self.gh_login))
+            self.outcome = ("done", pr, _one_line("; ".join(notes), 400) if notes else None)
+
+    def _usage_stop(self, handle, text):
+        """A turn that ended on the usage limit fails the run at once, with when the limit resets."""
+        rl = getattr(handle, "rate_limit", None)
+        info = rl() if callable(rl) else None
+        if not (usage.is_limit_text(text) or (isinstance(info, dict) and info.get("status") == "rejected")):
+            return False
+        reset = usage.limit_reset(info, text)
+        self.limit_hit = reset or True
+        self.fail("Claude usage limit reached%s: %s" % (" (resets %s)" % usage.utc(reset) if reset else "",
+                                                       _one_line(text, 120)))
+        return True
 
     def _our_pr(self, url):
         """A PR url of the job's own repo, by the job's name or the checkout's (GitHub renames)."""

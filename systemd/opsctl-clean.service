@@ -1,0 +1,7 @@
+[Unit]
+Description=opsctl cleaner: merged branches, landed worktrees, old logs (no model)
+
+[Service]
+Type=oneshot
+Environment="PATH=@PATH@"
+ExecStart=@OPSCTL@ clean

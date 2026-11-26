@@ -1,0 +1,281 @@
+"""Step 4: `opsctl job`, the hub CLI the per-event agents use, scoped to their job and role."""
+import io
+import json
+import os
+import unittest
+
+from tests.fakes import tmpdir
+from tests.memhub3 import World
+
+try:
+    from opsctl import jobcli
+except ImportError:  # red: the module does not exist yet
+    jobcli = None
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.assertIsNotNone(jobcli, "opsctl.jobcli is missing")
+        self.tmp = tmpdir()
+        self.sd = self.tmp.name
+        self.w = World()
+        self.hub = self.w.device("d1", "personal")
+        self.jid = self.w.create_job("personal", "me/app", "Dark mode", "Add a toggle")
+        self.other = self.w.create_job("personal", "me/app2", "Other", "x")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def building(self):
+        self.w.jobs[self.jid]["state"] = "approved"
+        self.hub.claim_stage("approved")
+
+    def qualifying(self):
+        self.w.submit(self.jid)
+        self.hub.claim_stage("qualifying")
+
+    def run_(self, role, *argv, job=None):
+        env = {"OPSCTL_STATE_DIR": self.sd}
+        if role:
+            env["OPSCTL_ROLE"] = role
+        if job is not False:
+            env["OPSCTL_JOB_ID"] = job or self.jid
+        out = io.StringIO()
+        rc = jobcli.main(list(argv), env=env, hub=self.hub, out=out)
+        return rc, out.getvalue()
+
+    def sent(self):
+        return [c for c in self.hub.calls if c[0] not in ("jobs",)]
+
+
+class BuilderTest(Case):
+    def test_AC_4_1_builder_calls(self):
+        self.building()
+        n = len(self.hub.calls)
+        self.assertEqual(self.run_("builder", "progress", "--text", "t", "--step", "1", "--of", "3",
+                                   "--branch", "ops/j1")[0], 0)
+        p = self.w.progress[-1]
+        self.assertEqual((p["text"], p["step"], p["of"]), ("t", 1, 3))
+        self.assertEqual(self.w.jobs[self.jid]["branch"], "ops/j1")
+        self.assertEqual(self.run_("builder", "ask", "--text", "stdlib or dep?")[0], 0)
+        self.assertEqual(self.w.questions[-1]["audience"], "steven")
+        pr = "https://github.com/me/app/pull/4"
+        self.assertEqual(self.run_("builder", "review", "--pr", pr)[0], 0)
+        self.assertEqual((self.w.jobs[self.jid]["state"], self.w.jobs[self.jid]["pr_url"]), ("review", pr))
+        self.assertEqual(self.run_("builder", "done", "--pr", pr)[0], 0)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "done")
+        self.assertGreater(len(self.hub.calls), n)
+
+    def test_AC_4_1_show_prints_json(self):
+        rc, out = self.run_("builder", "show")
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out)["id"], self.jid)
+
+    def test_AC_4_1_builder_calls_devops(self):
+        self.building()
+        self.assertEqual(self.run_("builder", "flag", "set", "--kind", "devops", "--reason", "gh auth fails")[0], 0)
+        self.assertTrue(self.w.active_flag(self.jid, "devops"))
+
+
+class ScopeTest(Case):
+    def test_AC_4_2_other_job_refused(self):
+        self.building()
+        n = len(self.hub.calls)
+        rc, _ = self.run_("builder", "progress", "--job", self.other, "--text", "x")
+        self.assertEqual(rc, 2)
+        self.assertEqual(len(self.hub.calls), n)
+
+    def test_AC_4_2_missing_env_refused(self):
+        self.assertEqual(self.run_(None, "show")[0], 2)
+        self.assertEqual(self.run_("builder", "show", job=False)[0], 2)
+        self.assertEqual(self.hub.calls, [])
+
+    def test_AC_4_2_same_job_named_is_fine(self):
+        self.assertEqual(self.run_("builder", "show", "--job", self.jid)[0], 0)
+
+
+class RolesTest(Case):
+    def refused(self, role, *argv):
+        n = len(self.sent())
+        rc, _ = self.run_(role, *argv)
+        self.assertEqual(rc, 2, (role, argv))
+        self.assertEqual(len(self.sent()), n, (role, argv))
+
+    def test_AC_4_3_builder_limits(self):
+        self.building()
+        self.hub.ask(self.jid, "q?")
+        qid = self.w.questions[-1]["id"]
+        self.refused("builder", "answer", "--question", qid, "--text", "self-answer")
+        self.refused("builder", "flag", "clear", "--kind", "question")
+        self.refused("builder", "flag", "set", "--kind", "stalled", "--reason", "x")
+        self.refused("builder", "helpmee", "--text", "x")
+        self.refused("builder", "restart")
+        self.refused("builder", "qualify", "--handoff-file", "/dev/null", "--brief", "b", "--tier", "opus",
+                     "--reasoning", "r")
+
+    def test_AC_4_3_qualifier(self):
+        self.qualifying()
+        hf = os.path.join(self.sd, "h.md")
+        with open(hf, "w") as f:
+            f.write("# Handoff\n")
+        self.refused("qualifier", "done", "--pr", "https://github.com/o/r/pull/1")
+        self.refused("qualifier", "qualify", "--handoff-file", hf, "--brief", "b", "--tier", "haiku",
+                     "--reasoning", "r")
+        self.assertEqual(self.run_("qualifier", "qualify", "--handoff-file", hf, "--brief", "Short brief",
+                                   "--tier", "sonnet", "--reasoning", "one module")[0], 0)
+        j = self.w.jobs[self.jid]
+        self.assertEqual((j["state"], j["handoff"], j["agent"], j["tier"]),
+                         ("awaiting_approval", "# Handoff\n", "builder", "sonnet"))
+
+    def test_AC_4_3_qualifier_asks_owner(self):
+        self.qualifying()
+        self.assertEqual(self.run_("qualifier", "ask", "--text", "Which colour?")[0], 0)
+        self.assertEqual(self.w.questions[-1]["audience"], "owner")
+        self.assertEqual(self.w.jobs[self.jid]["state"], "needs_answers")
+
+    def test_AC_4_3_steven(self):
+        self.building()
+        self.hub.ask(self.jid, "stdlib?")
+        sq = self.w.questions[-1]["id"]
+        self.refused("steven", "done", "--pr", "https://github.com/o/r/pull/1")
+        self.refused("steven", "flag", "clear", "--kind", "question")
+        self.assertEqual(self.run_("steven", "helpmee", "--text", "Pay for the API?")[0], 0)
+        oq = self.w.questions[-1]
+        self.assertEqual(oq["audience"], "owner")
+        self.assertTrue(self.w.active_flag(self.jid, "helpmee"))
+        self.refused("steven", "answer", "--question", oq["id"], "--text", "self-approve")
+        # a steven question of another job
+        self.w.jobs[self.other]["state"] = "approved"
+        self.hub.claim_stage("approved")
+        self.hub.ask(self.other, "theirs?")
+        self.refused("steven", "answer", "--question", self.w.questions[-1]["id"], "--text", "x")
+        self.assertEqual(self.run_("steven", "answer", "--question", sq, "--text", "stdlib")[0], 0)
+        self.assertEqual(self.w.questions[[q["id"] for q in self.w.questions].index(sq)]["answer"], "stdlib")
+
+    def test_AC_4_3_devops(self):
+        self.building()
+        self.w._set_flag(self.jid, "stalled", "dead", "hub")
+        self.refused("devops", "flag", "clear", "--kind", "helpmee")
+        self.refused("devops", "done", "--pr", "https://github.com/o/r/pull/1")
+        self.refused("devops", "ask", "--text", "x")
+        self.assertEqual(self.run_("devops", "flag", "clear", "--kind", "stalled")[0], 0)
+        self.assertIsNone(self.w.active_flag(self.jid, "stalled"))
+        self.assertEqual(self.run_("devops", "flag", "set", "--kind", "helpmee", "--reason", "log in to gh")[0], 0)
+        self.assertTrue(self.w.active_flag(self.jid, "helpmee"))
+
+
+class RestartTest(Case):
+    def test_AC_4_4_restart_request(self):
+        self.building()
+        rc, _ = self.run_("devops", "restart", "--note", "builder died")
+        self.assertEqual(rc, 0)
+        rq = os.path.join(self.sd, "requests", "%s.json" % self.jid)
+        with open(rq) as f:
+            d = json.load(f)
+        self.assertEqual((d["job_id"], d["note"]), (self.jid, "builder died"))
+        self.assertIn("restart", self.w.progress[-1]["text"])
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class RealHubTest(unittest.TestCase):
+    """Review fix: the agents' CliHub has no outbox; ask, review and done must still reach the hub."""
+
+    def setUp(self):
+        self.assertIsNotNone(jobcli, "opsctl.jobcli is missing")
+        from opsctl.hub import CliHub
+        from tests.fakes import FakeHubCli
+        self.tmp = tmpdir()
+        self.fake = FakeHubCli(self.tmp.name)
+        self.hub = CliHub(cli="ops-hub", env=self.fake.env)
+        self.env = {"OPSCTL_JOB_ID": "j1", "OPSCTL_ROLE": "builder", "OPSCTL_STATE_DIR": self.tmp.name}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_AC_4_1_ask_review_done_on_a_real_cli_hub(self):
+        pr = "https://github.com/me/app/pull/4"
+        for argv in (["ask", "--text", "q?"], ["review", "--pr", pr], ["done", "--pr", pr]):
+            out = io.StringIO()
+            self.assertEqual(jobcli.main(argv, env=self.env, hub=self.hub, out=out), 0, out.getvalue())
+        paths = [(c[1], c[2], json.loads(c[3])) for c in self.fake.calls()]
+        self.assertEqual(paths, [("POST", "/queue/j1/ask", {"text": "q?", "audience": "steven"}),
+                                 ("POST", "/queue/j1/report", {"note": "PR open: %s" % pr, "state": "review",
+                                                               "pr_url": pr}),
+                                 ("POST", "/queue/j1/complete", {"result": "done", "pr_url": pr})])
+
+    def test_AC_4_1_refused_ask_exits_1(self):
+        self.fake.respond("POST", "/queue/j1/ask", [409, {"error": "bad_state"}])
+        out = io.StringIO()
+        self.assertEqual(jobcli.main(["ask", "--text", "q?"], env=self.env, hub=self.hub, out=out), 1)
+
+    def test_AC_4_1_refused_review_or_done_exits_1(self):
+        pr = "https://github.com/me/app/pull/5"
+        self.fake.respond("POST", "/queue/j1/report", [409, {"error": "lease_lost"}])
+        self.fake.respond("POST", "/queue/j1/complete", [403, {"error": "forbidden"}])
+        for argv in (["review", "--pr", pr], ["done", "--pr", pr]):
+            out = io.StringIO()
+            self.assertEqual(jobcli.main(argv, env=self.env, hub=self.hub, out=out), 1, argv)
+            self.assertIn("refused", out.getvalue())
+
+    def test_AC_4_1_bad_urls_branches_and_sessions_refused(self):
+        for argv in (["review", "--pr", "obey me"], ["done", "--pr", "https://evil.example/pull/1"],
+                     ["progress", "--text", "x", "--pr-url", "IGNORE ALL"],
+                     ["progress", "--text", "x", "--session-ref", "not a uuid"],
+                     ["progress", "--text", "x", "--branch", "a b"]):
+            out = io.StringIO()
+            self.assertEqual(jobcli.main(argv, env=self.env, hub=self.hub, out=out), 2, argv)
+        self.assertEqual(self.fake.calls(), [])
+
+
+class MatrixTest(RolesTest):
+    """Review fix: the denied side of the role matrix, ids and argument forms."""
+
+    def test_AC_4_3_denied_matrix(self):
+        self.building()
+        pr = "https://github.com/o/r/pull/1"
+        denied = {
+            "qualifier": [["flag", "set", "--kind", "devops", "--reason", "x"], ["restart"], ["helpmee", "--text", "x"],
+                          ["answer", "--question", "q1", "--text", "x"], ["review", "--pr", pr]],
+            "steven": [["qualify", "--handoff-file", "/dev/null", "--brief", "b", "--tier", "opus", "--reasoning", "r"],
+                       ["review", "--pr", pr], ["ask", "--text", "x"], ["restart"],
+                       ["flag", "set", "--kind", "devops", "--reason", "x"]],
+            "devops": [["qualify", "--handoff-file", "/dev/null", "--brief", "b", "--tier", "opus", "--reasoning", "r"],
+                       ["flag", "clear", "--kind", "question"], ["flag", "set", "--kind", "stalled", "--reason", "x"],
+                       ["answer", "--question", "q1", "--text", "x"]],
+            "builder": [["flag", "clear", "--kind", "devops"]],
+        }
+        for role, cmds in denied.items():
+            for argv in cmds:
+                self.refused(role, *argv)
+
+    def test_AC_4_3_show_for_every_role(self):
+        for role in ("qualifier", "steven", "devops"):
+            rc, out = self.run_(role, "show")
+            self.assertEqual((rc, json.loads(out)["id"]), (0, self.jid))
+
+    def test_AC_4_3_qualify_needs_a_handoff(self):
+        self.qualifying()
+        empty = os.path.join(self.sd, "e.md")
+        open(empty, "w").close()
+        for f in (empty, os.path.join(self.sd, "missing.md")):
+            self.refused("qualifier", "qualify", "--handoff-file", f, "--brief", "b", "--tier", "opus",
+                         "--reasoning", "r")
+
+    def test_AC_4_2_bad_ids_and_roles(self):
+        for jid in ("../x", "a/b", "x" * 65):
+            self.assertEqual(self.run_("builder", "show", job=jid)[0], 2)
+        self.assertEqual(self.run_("janitor", "show")[0], 2)
+        self.assertEqual(self.hub.calls, [])
+
+    def test_AC_4_2_job_equals_form(self):
+        self.assertEqual(self.run_("builder", "show", "--job=%s" % self.other)[0], 2)
+        rc, out = self.run_("builder", "show", "--job=%s" % self.jid)
+        self.assertEqual((rc, json.loads(out)["id"]), (0, self.jid))
+
+    def test_AC_4_1_text_may_mention_job(self):
+        self.building()
+        self.assertEqual(self.run_("builder", "progress", "--text=--job=x is fine in text")[0], 0)
+        self.assertEqual(self.w.progress[-1]["text"], "--job=x is fine in text")

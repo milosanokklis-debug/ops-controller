@@ -106,10 +106,11 @@ def _inside(root, sub):
     return sub
 
 
-def gh_canonical(repo):
-    """The repo's current owner/name on GitHub (follows renames), or None. Used only when names differ."""
+def gh_canonical(repo, env=None):
+    """The repo's current owner/name on GitHub (follows renames), or None. Used only when names differ.
+    env carries the job's GH_TOKEN when its repo maps to an account (a private work repo)."""
     try:
-        p = subprocess.run(["gh", "api", "repos/" + parse_repo(repo), "--jq", ".full_name"],
+        p = subprocess.run(["gh", "api", "repos/" + parse_repo(repo), "--jq", ".full_name"], env=env,
                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.SubprocessError, KitError):
         return None
@@ -203,7 +204,7 @@ def queue_rules(controller_name, project, subpath, answered=()):
 def controller_command(kit_root, prompt, session_id, controller_name, project, subpath, answered=()):
     if not isinstance(controller_name, str) or not _NAME_RE.match(controller_name):
         raise KitError("bad controller name: %r" % (controller_name,))
-    argv = ["claude", "-p", "--session-id", _check_sid(session_id), "--output-format", "json",
+    argv = ["claude", "-p", "--session-id", _check_sid(session_id), "--output-format", "stream-json", "--verbose",
             "--permission-mode", "bypassPermissions",
             "--append-system-prompt", queue_rules(controller_name, project, subpath, answered)]
     return Command(argv=argv, cwd=kit_root, stdin=prompt)
@@ -213,7 +214,7 @@ def controller_resume_command(kit_root, session_id, text, controller_name, proje
     """claude builds the system prompt per call, so a resumed turn gets the queue rules again."""
     if not isinstance(controller_name, str) or not _NAME_RE.match(controller_name):
         raise KitError("bad controller name: %r" % (controller_name,))
-    argv = ["claude", "-p", "--resume", _check_sid(session_id), "--output-format", "json",
+    argv = ["claude", "-p", "--resume", _check_sid(session_id), "--output-format", "stream-json", "--verbose",
             "--permission-mode", "bypassPermissions",
             "--append-system-prompt", queue_rules(controller_name, project, subpath, answered)]
     return Command(argv=argv, cwd=kit_root, stdin=text)
@@ -223,7 +224,8 @@ def builder_resume_command(part, runs_dir, session_id, text):
     if not part.worktree or not os.path.isdir(part.worktree):
         raise KitError("part %s has no worktree to resume in: %r" % (part.slug, part.worktree))
     tier = part.tier if part.tier in ("opus", "sonnet") else "opus"
-    argv = ["claude", "-p", "--resume", _check_sid(session_id), "--output-format", "json", "--model", tier,
+    argv = ["claude", "-p", "--resume", _check_sid(session_id), "--output-format", "stream-json", "--verbose",
+            "--model", tier,
             "--permission-mode", "bypassPermissions", "--add-dir", runs_dir]
     return Command(argv=argv, cwd=part.worktree, stdin=text)
 

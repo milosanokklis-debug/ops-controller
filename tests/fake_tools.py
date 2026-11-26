@@ -37,7 +37,7 @@ def make_kit(d):
     open(os.path.join(d, ".claude-plugin", "marketplace.json"), "w").close()
     open(os.path.join(d, "agent-kit.sh"), "w").close()
     with open(os.path.join(d, "setup.sh"), "w") as f:
-        f.write("#!/bin/sh\nprintf '[\"setup.sh\", \"%%s\"]\\n' \"$USER\" >> \"$FAKE_LOG\"\n")
+        f.write("#!/bin/sh\nprintf '[\"setup.sh\", \"%s\"]\\n' \"$USER\" >> \"$FAKE_LOG\"\n")
     os.chmod(os.path.join(d, "setup.sh"), 0o755)
     return d
 

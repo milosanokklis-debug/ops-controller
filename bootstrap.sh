@@ -176,7 +176,7 @@ check_repos() {
   while read -r name dir; do
     [ -d "$dir/.git" ] && continue
     [[ "$hidden" == *" ${name##*/} "* ]] || return 1
-    gh repo view "$(full_name "$name")" --json name >/dev/null 2>&1 && return 1   # visible now: clone it
+    gh repo view "$(full_name "$name")" --json name </dev/null >/dev/null 2>&1 && return 1   # visible now: clone it
   done < <(repo_list)
   [ -d "$KIT/.git" ] && [ -d "$OPSC/.git" ]
 }
@@ -192,7 +192,8 @@ do_repos() {
   local v name dir full hidden=""
   if [ "$lane" = work ] && [ -z "$(state_get work_repos_asked)" ]; then
     ask v "  Work repos to clone too, as owner/name separated by spaces (empty for none): "
-    for full in $v; do
+    local list; read -ra list <<< "$v"
+    for full in "${list[@]}"; do
       [[ "$full" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && ! "${full##*/}" =~ ^\.+$ ]] || { FIX="type each work repo as owner/name, then run again"; return 1; }
     done
     state_set work_repos "$v"; state_set work_repos_asked yes
@@ -201,10 +202,10 @@ do_repos() {
   while read -r name dir; do
     full=$(full_name "$name"); name=${name##*/}
     if [ -d "$dir/.git" ]; then
-      git -C "$dir" pull --ff-only -q || echo "  note: $name could not be fast-forwarded; left as it is"
-    elif gh repo view "$full" --json name >/dev/null 2>&1; then
+      git -C "$dir" pull --ff-only -q </dev/null || echo "  note: $name could not be fast-forwarded; left as it is"
+    elif gh repo view "$full" --json name </dev/null >/dev/null 2>&1; then
       echo "  cloning $full"
-      gh repo clone "$full" "$dir" || { FIX="run: gh repo clone $full $dir (and read the error above)"; return 1; }
+      gh repo clone "$full" "$dir" </dev/null || { FIX="run: gh repo clone $full $dir (and read the error above)"; return 1; }
     elif [ "$name" = new_ai_setup ] || [ "$name" = ops-controller ]; then
       FIX="this GitHub account can't see $full: gh auth status shows who you are signed in as; sign in with the right one (gh auth login) or ask for access"
       return 1
@@ -271,7 +272,7 @@ do_secrets() {
   if [ ! -s "$SECRETS" ]; then
     (umask 077 && {
       echo "# Secrets for this OS user: one NAME=value per line. Only names come from bootstrap.sh; fill in the"
-      echo "# values you have and leave the rest empty. Mode 0600; never commit or share this file. The Devops agent"
+      echo "# values you have (no quotes) and leave the rest empty. Mode 0600; never commit or share this file. The Devops agent"
       echo "# and bootstrap.sh's hub step send these to each service's own secret store; nothing prints them."
       echo "# ops-hub (Cloudflare Worker): sent with wrangler secret put <NAME>"
       printf '%s=\n' "${HUB_SECRETS[@]}"
@@ -449,7 +450,7 @@ hub_cli() {
 }
 do_device() {
   local pub v
-  pub=$(sed -n 's/.*"public_key": *"\([^"]*\)".*/\1/p' "$HOME/.config/opsctl/device.json" 2>/dev/null | head -n 1)
+  pub=$(sed -n 's/.*"public_key": *"\([^"]*\)".*/\1/p' "$(dirname "${OPSCTL_SETTINGS:-${XDG_CONFIG_HOME:-$HOME/.config}/opsctl/settings.json}")/device.json" 2>/dev/null | head -n 1)
   [ -n "$pub" ] || { FIX="no device key yet: run this script with --only coding (ops-controller's install.sh makes it)"; return 1; }
   echo "  device id:  $(dev_name)"
   echo "  lane:       $lane"
@@ -469,12 +470,8 @@ finish_report() {
   local s st
   for s in "${STEPS[@]}"; do
     [ "$s" = finish ] && continue
-    st=$(state_get "$s")
-    case "$st" in
-      done|skipped) ;;
-      *) if declare -F "skip_${s//-/_}" >/dev/null && "skip_${s//-/_}" >/dev/null; then st=skipped
-         elif "check_${s//-/_}"; then st="done"; else st="needs you"; fi ;;
-    esac
+    if declare -F "skip_${s//-/_}" >/dev/null && "skip_${s//-/_}" >/dev/null; then st=skipped   # live, not the old state
+    elif "check_${s//-/_}"; then st="done"; else st="needs you"; fi
     [ -n "$(state_get "${s}_needs")" ] && st="needs you: $(state_get "${s}_needs")"
     printf '  %-10s %s\n' "$s" "$st"
   done

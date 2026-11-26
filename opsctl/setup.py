@@ -248,9 +248,10 @@ class Setup:
             self._update("kit", self.kit)
         elif os.path.exists(self.kit) and os.listdir(self.kit):
             # e.g. ops-controller was cloned into <kit>/projects before the kit: a clone cannot go there now
-            raise Stop(2, "%s exists but is not a new_ai_setup checkout. Clone the kit first: move %s aside, run "
-                          "`gh repo clone %s %s`, put projects/ back into it, then run setup again (or pass --kit)"
-                       % (self.kit, self.kit, KIT_REPO, self.kit))
+            raise Stop(2, "%s exists but is not a new_ai_setup checkout. Clone the kit first: `mv %s %s.old`, "
+                          "`gh repo clone %s %s`, then move each repo in %s.old/projects/ into %s/projects/ and run "
+                          "setup again from its new path (or pass --kit)"
+                       % (self.kit, self.kit, self.kit, KIT_REPO, self.kit, self.kit, self.kit))
         else:
             self.run("kit", ["gh", "repo", "clone", KIT_REPO, self.kit])
         if not under(self.kit, self.home):

@@ -64,8 +64,9 @@ instead of resuming.
 
 ### The work PC, or another user on a PC
 
-On a new work PC, the first user signs in to gh, clones the kit and then ops-controller into its `projects/` (the
-same layout as this PC), and runs the full setup:
+On a new work PC, install the machine tools first (git, gh, python3, node/npm, Claude Code, secret-tool; the
+setup's first step lists what is missing). Then the first user signs in to gh, clones the kit and then
+ops-controller into its `projects/` (the same layout as this PC), and runs the full setup:
 
 ```bash
 gh auth login --hostname github.com --git-protocol https --web

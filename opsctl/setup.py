@@ -16,7 +16,6 @@ import re
 import shutil
 import stat
 import subprocess
-import tempfile
 
 from opsctl import config, device, kit, settings
 
@@ -25,7 +24,6 @@ CLIENT_TAG, CLIENT_TGZ = "client-v0.4.0", "ops-hub-client-0.4.0.tgz"
 REQUIRED = ("python3", "git", "gh", "claude", "npm", "secret-tool", "systemctl", "loginctl")
 OTHER = ("docker", "cloudflared")  # the other PC pieces (ops-pc-agents: Kokoro, the tunnel)
 ENABLE = ("opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer")
-TOKEN_ATTRS = ["service", "claude-code", "account", "oauth-token"]
 PROBE_TIMEOUT = 20
 
 
@@ -124,17 +122,7 @@ class Setup:
         if self.dry:
             self.say(step, "would write: " + path)
             return True
-        d = os.path.dirname(path)
-        os.makedirs(d, mode=0o700, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=d, prefix=".opsctl-")
-        try:
-            with os.fdopen(fd, "w") as f:
-                f.write(text)
-            os.chmod(tmp, mode)
-            os.replace(tmp, path)
-        finally:
-            if os.path.exists(tmp):
-                os.remove(tmp)
+        settings.write_atomic(path, text, mode)
         self.say(step, "wrote: " + path)
         self.changes += 1
         return True
@@ -324,7 +312,7 @@ class Setup:
 
     def has_token(self):
         """True: stored; False: none (exit 1); None: the keychain did not answer (a locked keyring hangs)."""
-        rc = self.probe(["secret-tool", "lookup"] + TOKEN_ATTRS, quiet=True, timeout=kit.TOKEN_TIMEOUT)[0]
+        rc = self.probe(kit.TOKEN_LOOKUP, quiet=True, timeout=kit.TOKEN_TIMEOUT)[0]
         return None if rc == 124 else rc == 0
 
     def token_text(self):
@@ -341,7 +329,7 @@ class Setup:
             self.owner("claude-token", "unlock this user's keychain (log in to the desktop once), then run setup again")
         else:
             self.owner("claude-token", "run `claude setup-token`, then `secret-tool store --label=claude %s` and "
-                                      "paste the token at its prompt (this user's keychain)" % " ".join(TOKEN_ATTRS))
+                                      "paste the token at its prompt (this user's keychain)" % " ".join(kit.TOKEN_LOOKUP[2:]))
 
     def gh_user(self):
         rc, who = self.probe(["gh", "config", "get", "-h", "github.com", "user"])

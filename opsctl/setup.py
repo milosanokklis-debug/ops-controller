@@ -56,6 +56,8 @@ def under(path, home):
 class Setup:
     def __init__(self, args, env, out, here=config.HERE):
         self.a, self.env, self.out, self.here = args, dict(env), out, here
+        # git and gh must never ask for a password: sign-ins are the user's own next commands
+        self.env.update(GIT_TERMINAL_PROMPT="0", GH_PROMPT_DISABLED="1")
         self.dry = args.dry_run
         self.home = env.get("HOME") or os.path.expanduser("~")
         self.user = device.user_name(env)
@@ -98,11 +100,13 @@ class Setup:
             self.failed.append(step)
         return p.returncode == 0
 
-    def probe(self, argv, cwd=None, timeout=PROBE_TIMEOUT):
-        """A read-only check, also under --dry-run: (rc, stdout). Its output is never printed."""
+    def probe(self, argv, cwd=None, timeout=PROBE_TIMEOUT, quiet=False):
+        """A read-only check, also under --dry-run: (rc, stdout). Its output is never printed; quiet drops it
+        unread (for commands that print a secret, where the exit code is the answer)."""
+        out = subprocess.DEVNULL if quiet else subprocess.PIPE
         try:
-            p = subprocess.run(argv, cwd=cwd, env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                               timeout=timeout)
+            p = subprocess.run(argv, cwd=cwd, env=self.env, stdin=subprocess.DEVNULL, stdout=out,
+                               stderr=subprocess.DEVNULL, text=True, timeout=timeout)
         except (OSError, subprocess.SubprocessError):
             return 127, ""
         return p.returncode, (p.stdout or "").strip()
@@ -175,6 +179,9 @@ class Setup:
         except Stop as e:
             self.out.write("setup: %s\n" % e)
             return e.code
+        except settings.SettingsError as e:
+            self.out.write("setup: %s\n" % e)
+            return 1
         self.out.write("setup: %s: %d change%s, %d step%s for you (listed above)%s\n" % (
             "dry run" if self.dry else "done", self.changes, "" if self.changes == 1 else "s", self.todo,
             "" if self.todo == 1 else "s", "; failed: " + ", ".join(self.failed) if self.failed else ""))
@@ -191,9 +198,10 @@ class Setup:
             raise Stop(2, "this user is registered as lane %s (device %s); a new lane needs a new device: "
                           "`ops-hub keygen --force`, register it, then run setup with --lane %s"
                        % (lane, self.hub_config()["device_id"], self.a.lane))
-        bad = [m for m in self.a.github if not re.match(r"^[^=]+=[^=]+$", m)]
-        if bad:
-            raise Stop(2, "--github takes OWNER/REPO=LOGIN or OWNER/*=LOGIN, not %s" % bad[0])
+        for m in self.a.github:
+            k, _, v = m.partition("=")
+            if not (settings._REPO_KEY.match(k.strip()) and settings._LOGIN.match(v.strip())):
+                raise Stop(2, "--github takes OWNER/REPO=LOGIN or OWNER/*=LOGIN, not %r" % m)
 
     def check_checkout(self):
         if os.stat(self.here).st_uid != os.getuid():
@@ -258,6 +266,8 @@ class Setup:
 
     def kit_setup(self):
         sha = self.kit_sha()
+        if not sha and not self.dry:
+            self.say("kit-setup", "warn: %s is not a git checkout; ./setup.sh runs on every setup" % self.kit)
         if sha and self.stamp("kit_setup") == sha:
             self.say("kit-setup", "ok: ./setup.sh already ran for kit %s" % sha[:12])
             return
@@ -311,8 +321,7 @@ class Setup:
             self.owner("claude", "run `claude`, then type /login and sign in with this user's Claude account")
 
     def has_token(self):
-        rc, tok = self.probe(["secret-tool", "lookup"] + TOKEN_ATTRS)
-        return rc == 0 and bool(tok)
+        return self.probe(["secret-tool", "lookup"] + TOKEN_ATTRS, quiet=True)[0] == 0  # exit 1: nothing stored
 
     def claude_token(self):
         if self.has_token():
@@ -323,7 +332,7 @@ class Setup:
 
     def gh_user(self):
         rc, who = self.probe(["gh", "config", "get", "-h", "github.com", "user"])
-        return who if rc == 0 and who else None
+        return who if rc == 0 and settings._LOGIN.match(who) else None
 
     def github(self):
         for k in ("GH_TOKEN", "GITHUB_TOKEN"):
@@ -337,7 +346,7 @@ class Setup:
                                 "user's GitHub account")
         for m in self.a.github:
             login = m.split("=", 1)[1]
-            if self.probe(["gh", "auth", "token", "--hostname", "github.com", "--user", login])[0] != 0:
+            if self.probe(["gh", "auth", "token", "--hostname", "github.com", "--user", login], quiet=True)[0] != 0:
                 self.owner("github", "run `gh auth login --hostname github.com --git-protocol https --web` as %s"
                           % login)
 

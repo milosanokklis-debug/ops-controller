@@ -118,11 +118,14 @@ class SecretsTest(unittest.TestCase):
         with open(f, "w") as g:
             g.write("LINK_SECRET=SENTINEL_LINK_VALUE_1\n")
         os.chmod(f, 0o600)
-        before = fake_boot.tree(self.home)
+        st = os.stat(f)
         p = fake_boot.run(self.env, "--lane", "personal", "--only", "secrets")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn("secrets: done", p.stdout)
-        self.assertEqual(fake_boot.tree(self.home), before)
+        after = os.stat(f)  # the file itself is untouched (the state file next to it may record "done")
+        self.assertEqual((after.st_size, after.st_mtime_ns, after.st_mode), (st.st_size, st.st_mtime_ns, st.st_mode))
+        self.assertEqual(self.read(".config", "ops", "secrets.env"), "LINK_SECRET=SENTINEL_LINK_VALUE_1\n")
+        self.assertNotIn("SENTINEL", self.read(".config", "ops", "bootstrap.state"))
         self.assertFalse(any(fake_boot.argv(c)[0] == "fake-editor" for c in fake_boot.calls(self.env)))
 
     def test_AC_3_4_hub_secrets_on_stdin_then_migrate_deploy_health(self):

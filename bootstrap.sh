@@ -155,11 +155,12 @@ do_github() {
   for k in user.name user.email; do
     [ -n "$(git config --global --get "$k" 2>/dev/null)" ] && continue
     if [ "$k" = user.name ]; then ask v "  Your name for git commits: "; else ask v "  Your email for git commits: "; fi
-    [ -n "$v" ] || { FIX="run: git config --global $k \"<your $k#user.>\""; return 1; }
-    git config --global "$k" "$v" || { FIX="run: git config --global $k \"<value>\""; return 1; }
+    [ -n "$v" ] || { FIX="run: git config --global $k \"<your ${k#user.}>\""; return 1; }
+    git config --global "$k" "$v" || { FIX="run: git config --global $k \"<your ${k#user.}>\""; return 1; }
   done
 }
 
+full_name() { case "$1" in */*) echo "$1" ;; *) echo "$OWNER/$1" ;; esac; }
 repo_list() {  # name dir, one per line
   echo "new_ai_setup $KIT"
   echo "ops-controller $OPSC"
@@ -173,7 +174,9 @@ check_repos() {
   [ "$lane" = work ] && [ -z "$(state_get work_repos_asked)" ] && return 1
   local name dir hidden; hidden=" $(state_get repos_hidden) "
   while read -r name dir; do
-    [ -d "$dir/.git" ] || [[ "$hidden" == *" $name "* ]] || return 1
+    [ -d "$dir/.git" ] && continue
+    [[ "$hidden" == *" ${name##*/} "* ]] || return 1
+    gh repo view "$(full_name "$name")" --json name >/dev/null 2>&1 && return 1   # visible now: clone it
   done < <(repo_list)
   [ -d "$KIT/.git" ] && [ -d "$OPSC/.git" ]
 }
@@ -190,13 +193,13 @@ do_repos() {
   if [ "$lane" = work ] && [ -z "$(state_get work_repos_asked)" ]; then
     ask v "  Work repos to clone too, as owner/name separated by spaces (empty for none): "
     for full in $v; do
-      [[ "$full" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { FIX="type each work repo as owner/name, then run again"; return 1; }
+      [[ "$full" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && ! "${full##*/}" =~ ^\.+$ ]] || { FIX="type each work repo as owner/name, then run again"; return 1; }
     done
     state_set work_repos "$v"; state_set work_repos_asked yes
   fi
   mkdir -p "$CODE"
   while read -r name dir; do
-    case "$name" in */*) full=$name; name=${name##*/} ;; *) full=$OWNER/$name ;; esac
+    full=$(full_name "$name"); name=${name##*/}
     if [ -d "$dir/.git" ]; then
       git -C "$dir" pull --ff-only -q || echo "  note: $name could not be fast-forwarded; left as it is"
     elif gh repo view "$full" --json name >/dev/null 2>&1; then

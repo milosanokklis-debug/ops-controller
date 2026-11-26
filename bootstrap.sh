@@ -17,6 +17,7 @@ STEPS=(tools github repos kit claude secrets coding pc-agents hub website device
 OWNER=milosanokklis-debug
 HUB_URL=https://hub.milovonklis.cc
 WEB_URL=https://golem.milovonklis.cc/ops
+ME=${USER:-$(id -un)}
 CODE=${OPS_CODE_DIR:-$HOME/code}
 KIT=$CODE/new_ai_setup
 PROJ=$KIT/projects
@@ -46,8 +47,10 @@ while [ $# -gt 0 ]; do
     --lane=*) lane=${1#--lane=} ;;
     --user-only) user_only=1 ;;
     --dry-run) dry=1 ;;
-    --only) only=${2:-}; shift ;;
-    --from) from=${2:-}; shift ;;
+    --only|--from)
+      [ -n "${2:-}" ] || { echo "bootstrap: $1 needs a step name; the steps are: ${STEPS[*]}" >&2; exit 2; }
+      if [ "$1" = --only ]; then only=$2; else from=$2; fi
+      shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "bootstrap: unknown flag $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -78,6 +81,7 @@ echo "lane: $lane${uo:+ (user-only)}$([ "$dry" = 1 ] && echo ', dry run: nothing
 state_get() { [ -f "$STATE" ] && sed -n "s/^$1=//p" "$STATE" | tail -n 1; }
 state_set() {
   [ "$dry" = 1 ] && return 0
+  [ -f "$STATE" ] && grep -qxF "$1=$2" "$STATE" && return 0   # unchanged: leave the file alone
   mkdir -p "$OPSDIR" && chmod 700 "$OPSDIR"
   local tmp; tmp=$(mktemp "$OPSDIR/.state.XXXXXX") || return 1
   { [ -f "$STATE" ] && grep -v "^$1=" "$STATE"; printf '%s=%s\n' "$1" "$2"; } > "$tmp"
@@ -87,10 +91,10 @@ state_set() {
 # ---- small read-only checks -----------------------------------------------------------------------------------
 have() { command -v "$1" >/dev/null 2>&1; }
 in_keychain() { timeout 10 secret-tool lookup service "$1" account "$2" >/dev/null 2>&1; }
-linger_on() { [ "$(loginctl show-user "$USER" --property=Linger --value 2>/dev/null)" = yes ]; }
+linger_on() { [ "$(loginctl show-user "$ME" --property=Linger --value 2>/dev/null)" = yes ]; }
 dev_name() {
   local u h
-  u=$(printf '%s' "${USER:-user}" | tr 'A-Z' 'a-z' | sed 's/[^a-z0-9._-]\{1,\}/-/g; s/^-*//; s/-*$//')
+  u=$(printf '%s' "$ME" | tr 'A-Z' 'a-z' | sed 's/[^a-z0-9._-]\{1,\}/-/g; s/^-*//; s/-*$//')
   h=$(uname -n | cut -d. -f1 | tr 'A-Z' 'a-z' | sed 's/[^a-z0-9-]\{1,\}/-/g; s/^-*//; s/-*$//')
   printf '%s@%s' "${u:-user}" "${h:-device}"
 }
@@ -100,13 +104,38 @@ ops_pc() { (cd "$PCA" && ./bin/ops-pc "$@"); }
 # ---- the steps: skip_X (prints why, when it does not apply), check_X (0 = done), plan_X (what happens next) ------
 
 tools_needed() {
-  local t=(git gh python3 node npm secret-tool claude)
+  local t=(git gh node npm secret-tool claude)   # python3 and the rest: install.sh checks them
   if [ "$user_only" = 0 ]; then t+=(docker sqlite3); [ "$lane" = personal ] && t+=(cloudflared); fi
   printf '%s\n' "${t[@]}"
 }
 tools_missing() { local t; for t in $(tools_needed); do have "$t" || printf '%s\n' "$t"; done; }
 check_tools() { [ -z "$(tools_missing)" ]; }
 plan_tools() { echo "check that these are installed: $(tools_needed | paste -sd' ')"; }
+install_hint() {  # the install command for one missing tool on this distro; never run by this script
+  local id="" like="" pm=apt pkg=$1
+  [ -r /etc/os-release ] && { id=$(sed -n 's/^ID=//p' /etc/os-release | tr -d '"'); like=$(sed -n 's/^ID_LIKE=//p' /etc/os-release | tr -d '"'); }
+  case " $id $like " in *" fedora "*|*" rhel "*|*" centos "*) pm=dnf ;; *" arch "*) pm=pacman ;; esac
+  case "$1" in
+    claude) echo "curl -fsSL https://claude.ai/install.sh | bash"; return ;;
+    cloudflared) echo "install cloudflared: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/"; return ;;
+    gh) [ "$pm" = apt ] && { echo "install gh (GitHub's apt repo): https://github.com/cli/cli/blob/trunk/docs/install_linux.md"; return; } ;;
+    node|npm) pkg="nodejs npm" ;;
+    secret-tool) pkg=libsecret; [ "$pm" = apt ] && pkg+=-tools ;;
+    docker) [ "$pm" = apt ] && pkg=docker.io || pkg=docker ;;
+    sqlite3) [ "$pm" = apt ] || pkg=sqlite ;;
+  esac
+  case "$pm" in
+    apt) echo "sudo apt install -y $pkg" ;;
+    dnf) echo "sudo dnf install -y $pkg" ;;
+    pacman) echo "sudo pacman -S --needed $pkg" ;;
+  esac
+}
+do_tools() {
+  local t; FIX=""
+  for t in $(tools_missing); do echo "  missing: $t"; FIX+="$(install_hint "$t")"$'\n'; done
+  FIX=$(printf '%s' "$FIX" | sort -u)
+  return 1   # this script never installs packages: you run the commands above once per PC
+}
 
 check_github() {
   gh auth status >/dev/null 2>&1 &&
@@ -115,6 +144,21 @@ check_github() {
     [ -n "$(git config --global --get user.email 2>/dev/null)" ]
 }
 plan_github() { echo "sign in to GitHub in the browser (gh auth login), let git use it, and set your git name and email"; }
+do_github() {
+  if ! gh auth status >/dev/null 2>&1; then
+    echo "  A browser window opens: sign in to GitHub with this user's account and enter the code gh shows."
+    gh auth login --hostname github.com --git-protocol https --web ||
+      { FIX="run: gh auth login --hostname github.com --git-protocol https --web"; return 1; }
+  fi
+  gh auth setup-git || { FIX="run: gh auth setup-git"; return 1; }
+  local v k
+  for k in user.name user.email; do
+    [ -n "$(git config --global --get "$k" 2>/dev/null)" ] && continue
+    if [ "$k" = user.name ]; then ask v "  Your name for git commits: "; else ask v "  Your email for git commits: "; fi
+    [ -n "$v" ] || { FIX="run: git config --global $k \"<your $k#user.>\""; return 1; }
+    git config --global "$k" "$v" || { FIX="run: git config --global $k \"<value>\""; return 1; }
+  done
+}
 
 repo_list() {  # name dir, one per line
   echo "new_ai_setup $KIT"
@@ -141,8 +185,40 @@ plan_repos() {
   fi
 }
 
+do_repos() {
+  local v name dir full hidden=""
+  if [ "$lane" = work ] && [ -z "$(state_get work_repos_asked)" ]; then
+    ask v "  Work repos to clone too, as owner/name separated by spaces (empty for none): "
+    for full in $v; do
+      [[ "$full" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { FIX="type each work repo as owner/name, then run again"; return 1; }
+    done
+    state_set work_repos "$v"; state_set work_repos_asked yes
+  fi
+  mkdir -p "$CODE"
+  while read -r name dir; do
+    case "$name" in */*) full=$name; name=${name##*/} ;; *) full=$OWNER/$name ;; esac
+    if [ -d "$dir/.git" ]; then
+      git -C "$dir" pull --ff-only -q || echo "  note: $name could not be fast-forwarded; left as it is"
+    elif gh repo view "$full" --json name >/dev/null 2>&1; then
+      echo "  cloning $full"
+      gh repo clone "$full" "$dir" || { FIX="run: gh repo clone $full $dir (and read the error above)"; return 1; }
+    elif [ "$name" = new_ai_setup ] || [ "$name" = ops-controller ]; then
+      FIX="this GitHub account can't see $full: gh auth status shows who you are signed in as; sign in with the right one (gh auth login) or ask for access"
+      return 1
+    else
+      echo "  ${Y}skipped${N}: $full (this GitHub account can't see it)"; hidden+="$name "
+    fi
+  done < <(repo_list)
+  state_set repos_hidden "${hidden% }"
+}
+
 check_kit() { [ -d "$KIT/.git" ] && [ -n "$(state_get kit_sha)" ] && [ "$(state_get kit_sha)" = "$(git -C "$KIT" rev-parse HEAD 2>/dev/null)" ]; }
 plan_kit() { echo "run the kit's ./setup.sh in ~/code/new_ai_setup (plugins and MCP servers)"; }
+do_kit() {
+  [ -x "$KIT/setup.sh" ] || { FIX="the kit is not cloned yet: run this script with --only repos"; return 1; }
+  (cd "$KIT" && ./setup.sh) || { FIX="cd $KIT && ./setup.sh, read its error, fix it, then run again"; return 1; }
+  state_set kit_sha "$(git -C "$KIT" rev-parse HEAD)"
+}
 
 check_claude() {
   grep -q '"oauthAccount"' "$HOME/.claude.json" 2>/dev/null && in_keychain claude-code oauth-token &&
@@ -155,6 +231,16 @@ plan_secrets() { echo "make your secrets file ~/.config/ops/secrets.env from a n
 
 check_coding() { [ "$(state_get coding_install)" = "$lane$uo" ] && linger_on; }
 plan_coding() { echo "run ops-controller's ./install.sh --lane $lane$uo (agents, units, device key), then turn on linger"; }
+do_coding() {
+  local args=(--lane "$lane" --kit "$KIT"); [ "$user_only" = 1 ] && args+=(--user-only)
+  [ -x "$OPSC/install.sh" ] || { FIX="ops-controller is not cloned yet: run this script with --only repos"; return 1; }
+  (cd "$OPSC" && ./install.sh "${args[@]}") ||
+    { FIX="cd $OPSC && ./install.sh ${args[*]}, read its failed: lines, fix them, then run again"; return 1; }
+  state_set coding_install "$lane$uo"
+  if ! linger_on; then
+    loginctl enable-linger "$ME" || { FIX="run: sudo loginctl enable-linger $ME"; return 1; }
+  fi
+}
 
 skip_pc_agents() {
   if [ "$lane" = work ]; then echo "work lane"
@@ -212,6 +298,18 @@ check_device() { [ -x "$OPSC/bin/opsctl" ] && "$OPSC/bin/opsctl" status 2>/dev/n
 plan_device() { echo "show this user's device id $(dev_name), lane $lane and public key, open the website's Devices page, and link the device once you register it"; }
 
 plan_finish() { echo "print a summary of every step and opsctl status"; }
+finish_report() {
+  line finish "summary"
+  local s st
+  for s in "${STEPS[@]}"; do
+    [ "$s" = finish ] && continue
+    st=$(state_get "$s")
+    case "$st" in done|skipped) ;; *) st="needs you" ;; esac
+    [ -n "$(state_get "${s}_needs")" ] && st="needs you: $(state_get "${s}_needs")"
+    printf '  %-10s %s\n' "$s" "$st"
+  done
+  if [ -x "$OPSC/bin/opsctl" ]; then echo "opsctl status:"; "$OPSC/bin/opsctl" status | sed 's/^/  /'; fi
+}
 
 # ---- the run --------------------------------------------------------------------------------------------------
 selected() {
@@ -227,11 +325,25 @@ line() { printf '[%2d/%d] %s: %s\n' "$(step_no "$1")" "${#STEPS[@]}" "$1" "$2"; 
 run_step() {
   local s=$1 f=${1//-/_} why
   if declare -F "pre_$f" >/dev/null; then "pre_$f"; fi
-  if declare -F "skip_$f" >/dev/null && why=$("skip_$f"); then line "$s" "${Y}skipped${N} ($why)"; return 0; fi
-  if [ "$s" = finish ]; then line "$s" "would $(plan_finish)"; return 0; fi
-  if "check_$f"; then line "$s" "${G}done${N}"; return 0; fi
-  line "$s" "would $("plan_$f")"
+  if declare -F "skip_$f" >/dev/null && why=$("skip_$f"); then
+    line "$s" "${Y}skipped${N} ($why)"; state_set "$s" skipped; return 0
+  fi
+  if [ "$s" = finish ]; then
+    if [ "$dry" = 1 ]; then line "$s" "would $(plan_finish)"; else finish_report; fi
+    return 0
+  fi
+  if "check_$f"; then line "$s" "${G}done${N}"; state_set "$s" "done"; return 0; fi
+  if [ "$dry" = 1 ]; then line "$s" "would $("plan_$f")"; return 0; fi
+  line "$s" "$("plan_$f")"
+  FIX=""
+  if declare -F "do_$f" >/dev/null && "do_$f" && "check_$f"; then
+    line "$s" "${G}done${N}"; state_set "$s" "done"; return 0
+  fi
+  state_set "$s" failed
+  echo "${R}failed${N}: $s"
+  printf '%s\n' "${FIX:-read the error above, fix it}" | sed '/^$/d; s/^/fix: /'
+  echo "Then run the same command again: it continues from $s."
+  return 1
 }
 
-if [ "$dry" = 0 ]; then echo "bootstrap: only --dry-run is built so far" >&2; exit 1; fi
 for s in $(selected); do run_step "$s" || exit 1; done

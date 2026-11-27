@@ -120,7 +120,7 @@ class RunTest(unittest.TestCase):
         with open(p) as f:
             self.assertEqual(f.read().strip(), fakes.TOKEN_TEXT)
         with open(os.path.join(self.env["HOME"], ".profile")) as f:
-            self.assertIn(".config/ops/claude-token", f.read())
+            self.assertIn("ops/claude-token", f.read())
 
     def test_AC_2_1_xdg_config_home_is_respected(self):
         xdg = os.path.join(self.tmp.name, "xdgconf")

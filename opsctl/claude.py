@@ -47,7 +47,7 @@ def read_token_file(env):
     try:
         with open(token_file(env)) as f:
             tok = f.read().strip()
-    except OSError:
+    except (OSError, ValueError):
         return None
     return tok if tok and "\n" not in tok else None
 

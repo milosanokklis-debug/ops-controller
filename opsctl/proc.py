@@ -24,9 +24,6 @@ def _cmdline(pid):
         return ""
 
 
-PID_MAX = 2 ** 22  # Linux's highest pid_max
-
-
 def _pid_ok(pid):
     return isinstance(pid, int) and not isinstance(pid, bool) and 1 < pid < PID_MAX
 

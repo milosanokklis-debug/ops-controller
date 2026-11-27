@@ -82,7 +82,3 @@ class GitHub:
         overlay = {"GH_TOKEN": tok}
         overlay.update(git_helper_env(lookup))
         return login, overlay
-
-    def pr_author(self, url, env):
-        rc, who, _ = self._gh(["pr", "view", url, "--json", "author", "--jq", ".author.login"], env)
-        return who if rc == 0 and who else None

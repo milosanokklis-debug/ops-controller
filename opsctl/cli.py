@@ -76,7 +76,7 @@ def main(argv):
 
 
 def usage_cmd(args, stdin, out, now=None):
-    """Local only: the daemon reads the same file and sends the hub's usage flag on its next check."""
+    """Local only: the listener reads the same file and sends the hub's usage flag on its next check."""
     from opsctl import usage
     now = time.time() if now is None else now
     u = usage.Usage(config.state_dir())

@@ -78,5 +78,46 @@ class LookupTest(unittest.TestCase):
 
 
 
+class EnvForTest(unittest.TestCase):
+    """GitHub.env_for, used by the workspace and the cleaner: the mapped token only, fail closed."""
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.gh = FakeGh(self.tmp.name, {"me-work": WORK_TOKEN, "me-home": HOME_TOKEN})
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def res(self, github=GH, **extra):
+        return accounts.GitHub(github, env=dict(os.environ, **dict(self.gh.env, **extra)))
+
+    def test_AC_4_2_mapped_repo_gets_its_token_and_git_helper(self):
+        login, env = self.res().env_for("me/app")
+        self.assertEqual((login, env.get("GH_TOKEN")), ("me-work", WORK_TOKEN))
+        keys = {env["GIT_CONFIG_KEY_%d" % i]: env["GIT_CONFIG_VALUE_%d" % i]
+                for i in range(int(env["GIT_CONFIG_COUNT"]))}
+        self.assertEqual(keys.get("credential.https://github.com.helper"), "!gh auth git-credential")
+
+    def test_AC_4_2_inherited_gh_token_is_ignored(self):
+        self.assertEqual(self.res(GH_TOKEN=HOME_TOKEN).env_for("me/app")[1].get("GH_TOKEN"), WORK_TOKEN)
+
+    def test_AC_4_2_no_map_leaves_env_alone(self):
+        self.assertEqual(self.res({"default": None, "accounts": {}}).env_for("me/app"), (None, {}))
+        self.assertEqual([c for c in self.gh.calls() if c["argv"][:2] == ["auth", "token"]], [])
+
+    def test_AC_4_3_login_missing_fails_naming_account_and_repo(self):
+        with self.assertRaises(accounts.AccountError) as e:
+            self.res({"default": "me-home", "accounts": {"me/app": "me-gone"}}).env_for("me/app")
+        self.assertIn("me-gone", str(e.exception))
+        self.assertIn("me/app", str(e.exception))
+
+    def test_AC_4_3_token_of_another_login_fails(self):
+        self.gh.set("api_user", "someone-else")
+        with self.assertRaises(accounts.AccountError) as e:
+            self.res().env_for("me/app")
+        self.assertIn("someone-else", str(e.exception))
+        self.assertNotIn(WORK_TOKEN, str(e.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

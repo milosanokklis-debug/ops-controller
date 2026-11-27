@@ -15,7 +15,7 @@
 # Step by step: docs/setup-user.md.
 set -uo pipefail
 
-STEPS=(tools github repos store claude secrets coding cloudflare pc-agents website hub webhook google email device finish)
+STEPS=(tools github repos store claude secrets coding cloudflare pc-agents website hub webhook google device email finish)
 OWNER=milosanokklis-debug
 DOMAIN=milovonklis.cc
 HUB_URL=https://hub.$DOMAIN
@@ -261,7 +261,12 @@ do_store() {
 
 MARK="# >>> ops setup: Claude Code token >>>"
 claude_signed_in() { grep -q '"oauthAccount"' "$HOME/.claude.json" 2>/dev/null; }
-check_claude() { check_store && claude_signed_in && store_has claude-code oauth-token && grep -qF "$MARK" "$PROFILE" 2>/dev/null; }
+# The login snippet names the token file's resolved path (an unexported XDG_CONFIG_HOME is not there at login); a
+# snippet from an older run counts when the path is the default one.
+profile_loads() {
+  grep -qF "$MARK" "$PROFILE" 2>/dev/null && { [ "$OPSDIR" = "$HOME/.config/ops" ] || grep -qF "$OPSDIR/claude-token" "$PROFILE"; }
+}
+check_claude() { check_store && claude_signed_in && store_has claude-code oauth-token && profile_loads; }
 plan_claude() { echo "sign in to Claude Code in the browser, make its long-lived token (claude setup-token), paste it at a hidden prompt and keep it in the secret store; ~/.profile loads it"; }
 do_claude() {
   check_store || { FIX="run this script with --only store first"; return 1; }
@@ -286,13 +291,13 @@ do_claude() {
     printf '%s' "$tok" | store_put claude-code oauth-token || { FIX="the token could not be stored: run again"; return 1; }
     tok=""
   fi
-  if ! grep -qF "$MARK" "$PROFILE" 2>/dev/null; then   # loads the token at login; no value in this file
-    cat >> "$PROFILE" <<'EOF'
+  if ! profile_loads; then   # loads the token at login; no value in this file
+    sed "s|@TOKFILE@|$OPSDIR/claude-token|g" >> "$PROFILE" <<'EOF'
 
 # >>> ops setup: Claude Code token >>>
 if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
-  if [ -r "${XDG_CONFIG_HOME:-$HOME/.config}/ops/claude-token" ]; then
-    CLAUDE_CODE_OAUTH_TOKEN="$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/ops/claude-token")"
+  if [ -r "@TOKFILE@" ]; then
+    CLAUDE_CODE_OAUTH_TOKEN="$(cat "@TOKFILE@")"
   elif command -v secret-tool >/dev/null 2>&1; then
     CLAUDE_CODE_OAUTH_TOKEN="$(timeout 5 secret-tool lookup service claude-code account oauth-token 2>/dev/null)"
   fi
@@ -601,7 +606,7 @@ check_email() {
 plan_email() { echo "add your address as an Email Routing destination for $DOMAIN and wait until you click the verification link; then ask once (y/N) about the hub's morning summary email: on yes, uncomment [[send_email]] in $HUBREPO/wrangler.toml (a local edit, no commit), deploy and set the hub's email_to"; }
 # Uncomment the commented [[send_email]] block (a '#' run that starts at its header); a no-op when it is already live.
 uncomment_send_email() {
-  local tmp; tmp=$(mktemp "$1.XXXXXX") || return 1
+  local tmp; tmp=$(mktemp "$OPSDIR/.toml.XXXXXX") || return 1
   awk 'b && /^#/ { sub(/^# ?/, ""); print; next } { b = 0 } /^#[ \t]*\[\[send_email\]\]/ { b = 1; sub(/^# ?/, "") } { print }' "$1" > "$tmp" &&
     cat "$tmp" > "$1"
   local rc=$?; rm -f "$tmp"; return $rc

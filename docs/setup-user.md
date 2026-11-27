@@ -84,12 +84,12 @@ The first user on this PC (zeepo), or on a new personal PC.
        Services → Credentials → the client → Authorized redirect URIs), opens the console and waits for `done`:
        `https://golem.milovonklis.cc/api/auth/google/callback`, `https://golem.milovonklis.cc/api/integrations/google/callback`,
        `https://golem.milovonklis.cc/api/documents/google/callback`, `http://localhost:8740/oauth2callback`.
-   14. `email`: asks your address for the morning summary, adds it as an Email Routing destination, and waits until
+   14. `device`: shows this user's device id (`<user>@<host>`), lane and public key, opens
+       https://golem.milovonklis.cc/ops (Devices), and asks for the id the website gives it.
+   15. `email`: asks your address for the morning summary, adds it as an Email Routing destination, and waits until
        you click the link in Cloudflare's verification email (type `done`). Then it asks once **Turn on the hub's morning
        summary email? [y/N]**. On yes it uncomments `[[send_email]]` in `~/code/ops-hub/wrangler.toml` (a local edit,
        never committed), deploys, and sets the hub's `email_to` to the verified address.
-   15. `device`: shows this user's device id (`<user>@<host>`), lane and public key, opens
-       https://golem.milovonklis.cc/ops (Devices), and asks for the id the website gives it.
    16. `finish`: a table of every step: **done**, **skipped** or **needs you**.
 
 ## Work PC (work lane)

@@ -68,5 +68,39 @@ class AgentsTest(unittest.TestCase):
         self.assertIn("short progress notes", builder)
 
 
+# owned by the parallel part ops-setup-one (bootstrap.sh is deleted there); kept out of this part's grep
+NOT_OURS = {"bootstrap.sh", "docs/setup-user.md", "tests/fake_boot.py", "tests/test_setup_user_doc.py"}
+KIT_NAMES = ["new" + "_ai_setup", "agent" + "-kit", "kit" + "-core", "kit" + "-code", "kit" + "-design"]
+
+
+class DocsGrepTest(unittest.TestCase):
+    def test_AC_7_1_no_kit_names_left(self):
+        import re
+        files = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True,
+                               check=True).stdout.split("\0")
+        pat = re.compile("|".join(KIT_NAMES))
+        hits = {}
+        for rel in filter(None, files):
+            if rel in NOT_OURS or re.match(r"tests/test_bootstrap_.*\.py$", rel):
+                continue
+            path = os.path.join(ROOT, rel)
+            if not os.path.isfile(path):
+                continue
+            with open(path, "rb") as f:
+                data = f.read()
+            if b"\0" in data:  # binary, as grep -I
+                continue
+            n = sum(1 for line in data.decode("utf-8", "replace").splitlines() if pat.search(line))
+            if n:
+                hits[rel] = n
+        self.assertEqual(hits, {"CHANGELOG.md": 1, "docs/owner-steps.md": 1})
+
+    def test_AC_7_2_owner_steps_this_pc(self):
+        with open(os.path.join(ROOT, "docs", "owner-steps.md")) as f:
+            t = f.read()
+        self.assertIn("git pull", t)
+        self.assertIn("./install.sh --lane personal", t)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -289,11 +289,12 @@ class SetupTest(Case):
         self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o640)
 
 
-def tree_hash(d):
-    """Every path, mode and byte under d (.git included)."""
+def tree_hash(d, skip=None):
+    """Every path, mode and byte under d (.git included), but the subtree skip."""
     import hashlib
     h = hashlib.sha256()
     for root, dirs, files in sorted(os.walk(d)):
+        dirs[:] = sorted(x for x in dirs if os.path.join(root, x) != skip)
         dirs.sort()
         for n in sorted(dirs + files):
             p = os.path.join(root, n)
@@ -335,10 +336,10 @@ class MigrateTest(Case):
 
     def test_AC_4_3_old_setup_is_migrated_and_the_kit_folder_left_alone(self):
         b, kit, co, st = self.old_home()
-        before = tree_hash(kit)
+        before = tree_hash(kit, skip=co)  # the checkout in it is ops-controller's own (pulled, run)
         n = len(self.calls())
         out = self.ok(self.run_in(b, co, "--lane", "personal"))
-        self.assertEqual(tree_hash(kit), before, "the old folder is byte-identical")
+        self.assertEqual(tree_hash(kit, skip=co), before, "the old folder is byte-identical")
         with open(os.path.join(st, "setup.json")) as f:
             stamps = json.load(f)
         self.assertNotIn("kit_setup", stamps)

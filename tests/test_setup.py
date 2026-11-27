@@ -293,9 +293,8 @@ def tree_hash(d, skip=None):
     """Every path, mode and byte under d (.git included), but the subtree skip."""
     import hashlib
     h = hashlib.sha256()
-    for root, dirs, files in sorted(os.walk(d)):
+    for root, dirs, files in os.walk(d):  # top-down, so the skip prunes the walk
         dirs[:] = sorted(x for x in dirs if os.path.join(root, x) != skip)
-        dirs.sort()
         for n in sorted(dirs + files):
             p = os.path.join(root, n)
             st = os.lstat(p)

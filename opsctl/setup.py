@@ -165,6 +165,9 @@ class Setup:
         except settings.SettingsError as e:
             self.out.write("setup: %s\n" % e)
             return 1
+        finally:
+            if self.stopped:  # a step after migrate failed: never leave the listener stopped
+                self.start_listener()
         self.out.write("setup: %s: %d change%s, %d step%s for you (listed above)%s\n" % (
             "dry run" if self.dry else "done", self.changes, "" if self.changes == 1 else "s", self.todo,
             "" if self.todo == 1 else "s", "; failed: " + ", ".join(self.failed) if self.failed else ""))
@@ -377,8 +380,11 @@ class Setup:
             self.say("migrate", "would stop opsctl-listen.service, drop the old setup stamps%s, then start it again"
                      % (" and park the v1 run of job %s" % (v1.get("job") or {}).get("id") if v1 else ""))
             return
-        if self.probe(["systemctl", "--user", "is-active", ENABLE[0]])[0] == 0:
-            self.stopped = self.run("migrate", ["systemctl", "--user", "stop", ENABLE[0]])
+        if self.probe(["systemctl", "--user", "is-active", ENABLE[0]])[1] in ("active", "activating", "reloading"):
+            if not self.run("migrate", ["systemctl", "--user", "stop", ENABLE[0]]):
+                raise Stop(1, "could not stop %s, so nothing was migrated (it writes state.json too); stop it "
+                              "with `systemctl --user stop %s`, then run setup again" % (ENABLE[0], ENABLE[0]))
+            self.stopped = True
         if old_stamps:
             for k in old_stamps:
                 del stamps[k]
@@ -404,26 +410,27 @@ class Setup:
             written |= self.write("units", os.path.join(d, n), text)
         sha = self.checkout_sha()
         new_code = bool(sha) and self.stamp("checkout") != sha
+        was_on = self.probe(["systemctl", "--user", "is-active", ENABLE[0]])[0] == 0
+        ok = True
         if written:
-            was_on = self.probe(["systemctl", "--user", "is-active", ENABLE[0]])[0] == 0
             self.run("units", ["systemctl", "--user", "daemon-reload"])
-            self.run("units", ["systemctl", "--user", "enable", "--now"] + list(ENABLE))
-            if was_on:
-                self.run("units", ["systemctl", "--user", "try-restart", ENABLE[0]])
-        else:
-            off = [u for u in ENABLE if self.probe(["systemctl", "--user", "is-enabled", u])[0] != 0]
-            if off:
-                self.run("units", ["systemctl", "--user", "enable", "--now"] + off)
-            elif self.stopped:
-                self.run("units", ["systemctl", "--user", "start", ENABLE[0]])
-            elif new_code and self.probe(["systemctl", "--user", "is-active", ENABLE[0]])[0] == 0:
-                self.run("units", ["systemctl", "--user", "try-restart", ENABLE[0]])  # agents keep running
-            else:
-                self.say("units", "ok: %s enabled in %s" % (" ".join(ENABLE), d))
-        if self.stopped and self.probe(["systemctl", "--user", "is-active", ENABLE[0]])[0] != 0:
-            self.run("units", ["systemctl", "--user", "start", ENABLE[0]])
-        if new_code and not self.dry:
+        off = list(ENABLE) if written else [
+            u for u in ENABLE if self.probe(["systemctl", "--user", "is-enabled", u])[0] != 0]
+        if off:
+            ok = self.run("units", ["systemctl", "--user", "enable", "--now"] + off)
+        if self.stopped:
+            ok = self.start_listener() and ok
+        elif was_on and (written or new_code):
+            ok = self.run("units", ["systemctl", "--user", "try-restart", ENABLE[0]]) and ok  # agents keep running
+        elif not off:
+            self.say("units", "ok: %s enabled in %s" % (" ".join(ENABLE), d))
+        if new_code and ok and not self.dry:
             self.stamp("checkout", sha)
+
+    def start_listener(self):
+        """Start the listener the migrate step stopped (also when a later step failed)."""
+        self.stopped = False
+        return self.run("units", ["systemctl", "--user", "start", ENABLE[0]])
 
     def linger(self):
         rc, v = self.probe(["loginctl", "show-user", self.user, "--property=Linger", "--value"])

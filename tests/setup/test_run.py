@@ -188,7 +188,7 @@ class RunTest(unittest.TestCase):
         self.prep("store")
         self.only("cloudflare", cfstub.TOKEN + "\nn\nn\n", rc=1)
         self.assertFalse([r for r in self.stub.requests if r[1].endswith("/rotate")])
-        self.only("cloudflare", cfstub.TOKEN + "\ny\ny\n")
+        self.only("cloudflare", "y\ny\n")   # the API token is stored now: only the two rotate answers
         self.assertEqual(len([r for r in self.stub.requests if r[1].endswith("/rotate")]), 2)
         self.assertEqual(len(self.stub.tokens), 2)
         self.assertEqual(self.planner_env()["CONCIERGE_ACCESS_CLIENT_SECRET"],
@@ -311,7 +311,7 @@ class RunTest(unittest.TestCase):
     # ---- AC-2.8 ----
     def test_AC_2_8_full_run_then_rerun_changes_nothing_and_leaks_nothing(self):
         self.stub.addresses.append({"id": "addr0", "email": "me@example.com", "verified": "2026-11-26T00:00:00Z"})
-        stdin = (NAME_EMAIL + fakes.TOKEN_TEXT + "\n" + cfstub.TOKEN + "\n" + PC_STDIN + WEB_STDIN
+        stdin = (NAME_EMAIL + fakes.TOKEN_TEXT + "\n" + cfstub.TOKEN + "\n" + PC_STDIN + "gid-1\n" + WEB_STDIN
                  + "y\n" + "done\n" + "tester-dev\n")   # hub owner, Google URIs done, device id
         p = self.run_setup(stdin=stdin)
         self.assertIn("summary", p.stdout)

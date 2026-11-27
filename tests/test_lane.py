@@ -8,7 +8,6 @@ from unittest import mock
 
 from opsctl import cli, state
 from tests.fakes import FakeHandle, tmpdir
-from tests.test_daemon import JOB, SIDS, DaemonCase
 
 try:
     from opsctl import settings
@@ -68,44 +67,6 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual((s["lane"], s["usage_threshold_pct"]), ("work", 80))
 
 
-class GuardTest(DaemonCase):
-    def daemon(self, lane):
-        d = super().daemon()
-        d.lane = lane
-        return d
-
-    def test_AC_2_2_work_device_never_runs_a_personal_job(self):
-        self.hub.jobs.append(dict(JOB, lane="personal"))
-        self.hub.jobs.append(dict(JOB, id="j10", lane="work"))
-        d = self.daemon("work")
-        self.run_for(d, 0, 200)
-        self.assertEqual(self.la.launched, [], "no controller may start for another lane's job")
-        self.assertEqual(self.hub.names("renew"), [])
-        self.assertEqual(len(self.hub.names("claim")), 1, "claims stop after a lane mismatch")
-        self.assertIsNone(d.run)
-        st = state.load(self.state_dir)
-        self.assertIn("lane mismatch", str(st.get("claims_paused")))
-
-    def test_AC_2_2_job_without_lane_on_a_lane_device_is_a_mismatch(self):
-        self.hub.jobs.append(dict(JOB))
-        d = self.daemon("personal")
-        self.run_for(d, 0, 5)
-        self.assertEqual(self.la.launched, [])
-        self.assertIn("lane mismatch", str(state.load(self.state_dir).get("claims_paused")))
-
-    def test_AC_2_2_same_lane_runs(self):
-        self.hub.jobs.append(dict(JOB, lane="work"))
-        self.la.add(FakeHandle("working", SIDS[0], ticks=10000))
-        d = self.daemon("work")
-        self.run_for(d, 0, 5)
-        self.assertEqual(len(self.la.launched), 1)
-
-    def test_AC_2_3_no_lane_setting_runs_any_job(self):
-        self.hub.jobs.append(dict(JOB, lane="personal"))
-        self.la.add(FakeHandle("working", SIDS[0], ticks=10000))
-        d = self.daemon(None)
-        self.run_for(d, 0, 5)
-        self.assertEqual(len(self.la.launched), 1)
 
 
 class StatusTest(unittest.TestCase):

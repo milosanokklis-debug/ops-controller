@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# agent-kit:project-ci — installed by `agent-kit.sh ci`; edit templates/project-ci/ in the kit, not this copy.
 # Independent pre-push reviewer with no buy-in:
 #   - runs in a fresh process with no session history, so it never saw the plan or the author's reasoning
 #   - gets the diff only, never the commit messages (the author's framing)

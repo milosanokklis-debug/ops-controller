@@ -1,4 +1,4 @@
-"""Test doubles shared by the run, daemon and job-file tests."""
+"""Test doubles shared by the listener, hub and job tests."""
 import json
 import os
 import subprocess
@@ -7,33 +7,6 @@ import tempfile
 
 def git(cwd, *args):
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
-
-
-def make_kit(root):
-    """A kit checkout with projects/app (origin me/app) and a runs dir; returns (kit, runs_dir)."""
-    kit = os.path.join(root, "kit")
-    os.makedirs(kit)
-    git(kit, "init", "-q")
-    git(kit, "remote", "add", "origin", "https://github.com/me/new_ai_setup.git")
-    app = os.path.join(kit, "projects", "app")
-    os.makedirs(app)
-    git(app, "init", "-q")
-    git(app, "remote", "add", "origin", "https://github.com/me/app.git")
-    runs = os.path.join(kit, ".git", "agent-kit", "runs")
-    os.makedirs(runs)
-    return kit, runs
-
-
-def write_record(runs, slug, **fields):
-    rec = {"slug": slug}
-    rec.update(fields)
-    with open(os.path.join(runs, slug + ".json"), "w") as f:
-        json.dump(rec, f)
-
-
-def append(runs, name, line):
-    with open(os.path.join(runs, name), "a") as f:
-        f.write(line + "\n")
 
 
 class FakeHandle:
@@ -89,7 +62,7 @@ class Recorder:
 
 
 class MemHub:
-    """In-process hub double for Run/daemon tests (records calls; no network)."""
+    """In-process hub double for the listener and job tests (records calls; no network)."""
 
     def __init__(self):
         self.calls = []

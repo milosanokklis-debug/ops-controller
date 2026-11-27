@@ -5,10 +5,8 @@ import stat
 import sys
 import unittest
 
-from opsctl import run as runmod
 from opsctl import state
 from tests.fakes import FakeHandle, tmpdir
-from tests.test_daemon import JOB, SIDS, DaemonCase
 
 try:
     from opsctl import accounts
@@ -70,135 +68,55 @@ class LookupTest(unittest.TestCase):
         self.assertIsNone(accounts.account_for(None, "acme/billing"))
 
 
-class AccountRunCase(DaemonCase):
+
+
+
+
+
+
+
+
+
+
+class EnvForTest(unittest.TestCase):
+    """GitHub.env_for, used by the workspace and the cleaner: the mapped token only, fail closed."""
     def setUp(self):
-        super().setUp()
-        self.assertIsNotNone(accounts, "opsctl.accounts is missing")
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
         self.gh = FakeGh(self.tmp.name, {"me-work": WORK_TOKEN, "me-home": HOME_TOKEN})
-        self.canon_env = []
 
-    def resolver(self, gh=GH):
-        return accounts.GitHub(gh, env=dict(os.environ, **self.gh.env))
+    def tearDown(self):
+        self.tmp.cleanup()
 
-    def make_run(self, job):
-        def canon(repo, env=None):
-            self.canon_env.append((env or {}).get("GH_TOKEN"))
-            return "me/app" if repo in ("me/app", "me/app-old") else repo  # me/app-old was renamed to me/app
-        r = runmod.Run(job, kit_root=self.kit, runs_dir=self.runs, launcher=self.la, hub=self.hub,
-                       env=dict(self.gh.env), sh=self.sh, killpg=self.killpg, pid_alive=lambda p: p in self.alive,
-                       grace=600, new_sid=lambda: next(self.sids), canon=canon)
-        r.github = self.res
-        return r
+    def res(self, github=GH, **extra):
+        return accounts.GitHub(github, env=dict(os.environ, **dict(self.gh.env, **extra)))
 
-
-class EnvTest(AccountRunCase):
-    def test_AC_4_2_mapped_job_gets_its_token_and_git_helper_only_in_env(self):
-        self.res = self.resolver()
-        self.la.add(FakeHandle("working", SIDS[0], ticks=10000))
-        r = self.make_run(dict(JOB))
-        r.start(0)
-        self.assertIsNone(r.outcome)
-        cmd, env = self.la.launched[0]
-        self.assertEqual(env.get("GH_TOKEN"), WORK_TOKEN)
+    def test_AC_4_2_mapped_repo_gets_its_token_and_git_helper(self):
+        login, env = self.res().env_for("me/app")
+        self.assertEqual((login, env.get("GH_TOKEN")), ("me-work", WORK_TOKEN))
         keys = {env["GIT_CONFIG_KEY_%d" % i]: env["GIT_CONFIG_VALUE_%d" % i]
                 for i in range(int(env["GIT_CONFIG_COUNT"]))}
         self.assertEqual(keys.get("credential.https://github.com.helper"), "!gh auth git-credential")
-        self.assertNotIn(WORK_TOKEN, " ".join(cmd.argv) + cmd.stdin)
-        self.assertNotIn(WORK_TOKEN, json.dumps(r.state()))
-        self.assertEqual(r.state().get("github_account"), "me-work")
 
-    def test_AC_4_2_daemon_state_file_never_holds_the_token(self):
-        self.res = self.resolver()
-        self.hub.jobs.append(dict(JOB))
-        self.la.add(FakeHandle("working", SIDS[0], ticks=10000))
-        d = self.daemon()
-        self.run_for(d, 0, 5)
-        with open(os.path.join(self.state_dir, state.FILE)) as f:
-            self.assertNotIn(WORK_TOKEN, f.read())
-
-    def test_AC_4_2_token_lookup_ignores_an_inherited_gh_token(self):
-        self.res = accounts.GitHub(GH, env=dict(os.environ, GH_TOKEN=HOME_TOKEN, **self.gh.env))
-        self.la.add(FakeHandle("working", SIDS[0], ticks=10000))
-        r = self.make_run(dict(JOB))
-        r.start(0)
-        self.assertEqual(self.la.launched[0][1].get("GH_TOKEN"), WORK_TOKEN)
+    def test_AC_4_2_inherited_gh_token_is_ignored(self):
+        self.assertEqual(self.res(GH_TOKEN=HOME_TOKEN).env_for("me/app")[1].get("GH_TOKEN"), WORK_TOKEN)
 
     def test_AC_4_2_no_map_leaves_env_alone(self):
-        self.res = self.resolver({"default": None, "accounts": {}})
-        self.la.add(FakeHandle("working", SIDS[0], ticks=10000))
-        r = self.make_run(dict(JOB))
-        r.start(0)
-        self.assertNotIn("GH_TOKEN", self.la.launched[0][1])
+        self.assertEqual(self.res({"default": None, "accounts": {}}).env_for("me/app"), (None, {}))
         self.assertEqual([c for c in self.gh.calls() if c["argv"][:2] == ["auth", "token"]], [])
 
-
-class FailClosedTest(AccountRunCase):
-    def test_AC_4_3_account_not_logged_in_fails_naming_account_and_repo(self):
-        self.res = self.resolver({"default": "me-home", "accounts": {"me/app": "me-gone"}})
-        r = self.make_run(dict(JOB))
-        r.start(0)
-        self.assertIsNotNone(r.outcome)
-        kind, _, note = r.outcome
-        self.assertEqual(kind, "failed")
-        self.assertIn("me-gone", note)
-        self.assertIn("me/app", note)
-        self.assertEqual(self.la.launched, [], "never falls back to another account")
+    def test_AC_4_3_login_missing_fails_naming_account_and_repo(self):
+        with self.assertRaises(accounts.AccountError) as e:
+            self.res({"default": "me-home", "accounts": {"me/app": "me-gone"}}).env_for("me/app")
+        self.assertIn("me-gone", str(e.exception))
+        self.assertIn("me/app", str(e.exception))
 
     def test_AC_4_3_token_of_another_login_fails(self):
-        self.res = self.resolver()
         self.gh.set("api_user", "someone-else")
-        r = self.make_run(dict(JOB))
-        r.start(0)
-        self.assertEqual(r.outcome[0], "failed")
-        self.assertIn("someone-else", r.outcome[2])
-        self.assertIn("me-work", r.outcome[2])
-        self.assertNotIn(WORK_TOKEN, r.outcome[2])
-        self.assertEqual(self.la.launched, [])
-
-
-class CanonTest(AccountRunCase):
-    def test_AC_4_4_canonical_name_lookup_uses_the_mapped_token(self):
-        # gh is asked only when the job's name differs from the checkout's (a rename)
-        self.res = self.resolver({"default": None, "accounts": {"me/app-old": "me-work"}})
-        self.la.add(FakeHandle("working", SIDS[0], ticks=10000))
-        r = self.make_run(dict(JOB, repo="me/app-old"))
-        r.start(0)
-        self.assertIsNone(r.outcome)
-        self.assertTrue(self.canon_env)
-        self.assertEqual(set(self.canon_env), {WORK_TOKEN})
-
-    def test_AC_4_4_gh_canonical_passes_env(self):
-        from opsctl import kit
-        env = dict(os.environ, GH_TOKEN=WORK_TOKEN, **self.gh.env)
-        self.assertEqual(kit.gh_canonical("acme/private", env=env), "acme/private")
-        last = self.gh.calls()[-1]
-        self.assertEqual((last["argv"][:2], last["gh_token"]), (["api", "repos/acme/private"], WORK_TOKEN))
-
-
-class AuthorTest(AccountRunCase):
-    def test_AC_4_5_pr_from_another_account_is_named_in_the_note(self):
-        self.res = self.resolver()
-        self.gh.set("pr_author", "me-home")
-        self.la.add(FakeHandle("OPSCTL DONE %s" % PR, SIDS[0]))
-        r = self.make_run(dict(JOB))
-        r.start(0)
-        r.tick(1)
-        kind, pr, note = r.outcome
-        self.assertEqual((kind, pr), ("done", PR))
-        self.assertIn("me-home", note or "")
-        self.assertIn("me-work", note or "")
-
-    def test_AC_4_5_pr_from_the_mapped_account_adds_nothing(self):
-        self.res = self.resolver()
-        self.gh.set("pr_author", "me-work")
-        self.la.add(FakeHandle("OPSCTL DONE %s" % PR, SIDS[0]))
-        r = self.make_run(dict(JOB))
-        r.start(0)
-        r.tick(1)
-        self.assertEqual(r.outcome, ("done", PR, None))
-        view = [c for c in self.gh.calls() if c["argv"][:2] == ["pr", "view"]]
-        self.assertEqual(len(view), 1)
-        self.assertEqual(view[0]["gh_token"], WORK_TOKEN)
+        with self.assertRaises(accounts.AccountError) as e:
+            self.res().env_for("me/app")
+        self.assertIn("someone-else", str(e.exception))
+        self.assertNotIn(WORK_TOKEN, str(e.exception))
 
 
 if __name__ == "__main__":

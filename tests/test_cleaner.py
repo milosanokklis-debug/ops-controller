@@ -70,7 +70,9 @@ class Case(unittest.TestCase):
 
     def clean(self):
         o = io.StringIO()
-        r = cleaner.run(self.hub, self.sd, self.root, self.now, out=o, claude_projects=self.projects)
+        # these cases use the old <owner>/<repo> layout: the legacy root an upgraded device still cleans
+        r = cleaner.run(self.hub, self.sd, os.path.join(self.tmp.name, "code"), self.now, out=o,
+                        claude_projects=self.projects, legacy_root=self.root)
         return r, o.getvalue()
 
     def remote_has(self, ref):
@@ -266,7 +268,8 @@ class ReviewFixTest(Case):
                 return subprocess.CompletedProcess(argv, 1, "", "denied")
             return real(argv, **kw)
         o = io.StringIO()
-        cleaner.run(self.hub, self.sd, self.root, self.now, out=o, claude_projects=self.projects, run=no_tags)
+        cleaner.run(self.hub, self.sd, os.path.join(self.tmp.name, "code"), self.now, out=o,
+                    claude_projects=self.projects, run=no_tags, legacy_root=self.root)
         self.assertTrue(self.remote_has("refs/heads/ops/old"))
         self.assertTrue(os.path.exists(wt))
 

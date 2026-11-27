@@ -8,12 +8,12 @@ and starts one headless Claude Code agent per event, on the owner's subscription
 | job qualifying, nobody holds it | `qualifier` (Opus) | reads the repos, asks the owner, stores handoff + spoken brief + tier |
 | job approved | `ops-builder` "Builder" (job's tier, Sonnet default) | issue, test-first build, progress to hub + issue, PR, done |
 | question flag (Builder asked) | `bigbosssteven` (Opus) | answers or finds an alternative; must-ask questions become HELPMEE |
-| stalled or devops flag | `devops` (Sonnet) | fixes sessions, auth, tooling, kits (through PRs); restarts the Builder |
+| stalled or devops flag | `devops` (Sonnet) | fixes sessions, auth, tooling and ops-controller (through PRs); restarts the Builder |
 
 A waiting agent exits; the listener resumes its session when the answers arrive. Nothing runs a model while the
 queue is empty. Design and rules: [docs/design.md](docs/design.md). Owner steps: [docs/owner-steps.md](docs/owner-steps.md).
-The older v1 controller loop (`opsctl run`, [docs/how-new-ai-setup-runs.md](docs/how-new-ai-setup-runs.md)) still
-serves v1 jobs and run-by-hand (`opsctl run --job-file`).
+ops-controller needs nothing else installed or cloned: it clones each job's repo itself into `~/code/<repo>`, with
+one worktree per job under `~/code/.wt/<repo>/<job id>`. Changes: [CHANGELOG.md](CHANGELOG.md).
 
 Python 3 standard library only; hub calls go through the `ops-hub` CLI (client 0.4.0, contract v3).
 
@@ -32,11 +32,11 @@ Re-running changes nothing; sign-ins are printed as next commands. Details: [doc
 - `opsctl clean`: one pass that removes merged branches, landed worktrees and old logs (timer, 04:00).
 - `opsctl job ...`: the hub calls an agent may make, scoped to its job and role (`opsctl job --help`).
 - `opsctl setup` (install.sh): set up this OS user. `opsctl status`: this user's lane, device, accounts, units, job.
-- `opsctl usage [near|ok]`, `opsctl init`, `opsctl run` (v1).
+- `opsctl usage [near|ok]`, `opsctl init`.
 
-Settings: `~/.config/opsctl/settings.json` (`lane`, `usage_threshold_pct`, `github` account map). Env:
-`OPSCTL_STATE_DIR` (default `~/.local/state/opsctl`), `OPSCTL_WORK_ROOT` (default `~/.local/share/opsctl/work`),
-`OPS_HUB_CLI`, `OPS_HUB_URL`.
+Settings: `~/.config/opsctl/settings.json` (`lane`, `usage_threshold_pct`, `github` account map, `work_root` where job
+repos are cloned, default `~/code`). Env: `OPSCTL_STATE_DIR` (default `~/.local/state/opsctl`), `OPSCTL_WORK_ROOT`
+(overrides `work_root`), `OPS_HUB_CLI`, `OPS_HUB_URL`.
 
 ## Checks
 `bash scripts/verify.sh` (stdlib unittest; CI runs the same).

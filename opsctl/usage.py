@@ -17,7 +17,6 @@ import fcntl
 import glob
 import json
 import os
-import re
 import tempfile
 import time
 
@@ -26,8 +25,6 @@ WINDOWS = ("five_hour", "seven_day")
 LABEL = {"five_hour": "5-hour", "seven_day": "weekly"}
 HIT_TTL = 3600  # a limit message with no reset time pauses claims this long
 TAIL = 2 * 1024 * 1024  # only the end of a log is read: the latest event and the result are there
-_LIMIT_RE = re.compile(r"You've hit your|You've reached your|You're out of usage credits|usage limit reached", re.I)
-_OLD_RE = re.compile(r"usage limit reached\|(\d{9,11})\b", re.I)
 
 
 def _num(x):
@@ -63,23 +60,6 @@ def windows_from_statusline(data):
         if isinstance(x, dict) and _num(x.get("resets_at")) and _num(x.get("used_percentage")):
             out[w] = {"pct": float(x["used_percentage"]), "resets_at": int(x["resets_at"]), "status": None}
     return out
-
-
-def is_limit_text(text):
-    return bool(_LIMIT_RE.search(str(text or "")))
-
-
-def limit_reset(info, text):
-    """The reset time of a usage-limit stop: the rejected window's, else the event's, else the old
-    "usage limit reached|<epoch>" message's. None when nothing says."""
-    ws = windows_from_event(info)
-    rejected = [v["resets_at"] for v in ws.values() if v.get("status") == "rejected"]
-    if rejected:
-        return max(rejected)
-    if isinstance(info, dict) and _num(info.get("resetsAt")):
-        return int(info["resetsAt"])
-    m = _OLD_RE.search(str(text or ""))
-    return int(m.group(1)) if m else None
 
 
 def read_stream(path):

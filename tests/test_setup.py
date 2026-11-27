@@ -15,8 +15,9 @@ from tests import fake_tools
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UNITS = ("opsctl-listen.service", "opsctl-watchdog.service", "opsctl-watchdog.timer", "opsctl-clean.service",
          "opsctl-clean.timer")
-STEPS = ("[prereqs]", "[kit]", "[kit-setup]", "[client]", "[agents]", "[plugins]", "[claude]", "[claude-token]",
-         "[github]", "[settings]", "[secrets]", "[units]", "[linger]", "[device]")
+STEPS = ("[prereqs]", "[checkout]", "[client]", "[agents]", "[claude]", "[claude-token]",
+         "[github]", "[settings]", "[secrets]", "[migrate]", "[units]", "[linger]", "[device]")
+OLD_STEPS = ("[kit]", "[kit-setup]", "[plugins]")
 
 
 def host():
@@ -99,8 +100,12 @@ class Case(unittest.TestCase):
     def calls(self):
         return fake_tools.calls(self.log)
 
-    def kit(self, b):
-        return fake_tools.make_kit(os.path.join(self.root, "kit-" + b.user))
+    def assert_no_kit(self, out):
+        """AC-4.1: the plan clones nothing, runs no other repo's setup.sh and installs no plugin."""
+        for step in OLD_STEPS:
+            self.assertNotIn(step, out)
+        for bad in ("plugin install", "plugin marketplace", "setup.sh", "repo clone", "git clone"):
+            self.assertNotIn(bad, out)
 
     def ok(self, p):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -118,6 +123,7 @@ class DryRunTest(Case):
         self.assertIn("client-v0.4.0", out)
         for want in ("/login", "claude setup-token", "gh auth login", "ops-hub keygen", "loginctl enable-linger alice"):
             self.assertIn(want, out)
+        self.assert_no_kit(out)
         writes = re.findall(r"would write: (\S+)", out)
         self.assertTrue(writes)
         for w in writes:
@@ -136,7 +142,7 @@ class DryRunTest(Case):
 
     def test_AC_2_2_user_only_dry_run_checks_machine_prereqs_only(self):
         b = self.box(isolated=True)
-        out = self.ok(b.run("--user-only", "--lane", "work", "--dry-run", "--kit", self.kit(b), script="install"))
+        out = self.ok(b.run("--user-only", "--lane", "work", "--dry-run", script="install"))
         self.assertIn("mode user-only", out)
         self.assertIn("lane work", out)
         self.assertRegex(out, r"\[prereqs\] check: docker cloudflared not found")
@@ -146,6 +152,7 @@ class DryRunTest(Case):
         for step in ("[claude]", "[github]", "[settings]", "[units]", "[device]"):
             self.assertIn(step, out)
         self.assertIn("ops-hub keygen", out)
+        self.assert_no_kit(out)
         self.assertEqual(os.listdir(b.home), [])
         self.assertEqual(fake_tools.changing(self.calls()), [])
 
@@ -173,12 +180,12 @@ class SetupTest(Case):
         self.assertEqual(stat.S_IMODE(os.stat(ops).st_mode), 0o700)
         self.assertEqual(stat.S_IMODE(os.stat(os.path.join(ops, "secrets.env")).st_mode), 0o600)
         self.assertEqual(b.read(".config", "ops", "secrets.env"), "")
-        self.assertTrue(os.path.isdir(os.path.join(b.home, "code", "new_ai_setup")), "kit cloned under home")
+        self.assertFalse(os.path.exists(os.path.join(b.home, "code")), "setup clones nothing")
         for want in ("/login", "claude setup-token", "secret-tool store --label=claude service claude-code account "
                      "oauth-token", "gh auth login", "ops-hub set-device", dev["public_key"], "alice@" + host()):
             self.assertIn(want, out)
         cs = self.calls()
-        self.assertIn(["setup.sh", "alice"], cs)
+        self.assertFalse([c for c in cs if c[0] == "setup.sh" or c[:3] == ["claude", "alice", "plugin"]], cs)
         self.assertTrue(any(c[0] == "systemctl" and "enable" in c for c in cs))
         self.assertTrue(any(c[0] == "loginctl" and "enable-linger" in c for c in cs))
 
@@ -194,12 +201,11 @@ class SetupTest(Case):
     def test_AC_2_4_rerun_changes_nothing(self):
         b = self.box()
         b.sign_in("alice@example.com")
-        kit = self.kit(b)
-        self.ok(b.run("--lane", "personal", "--kit", kit))
+        self.ok(b.run("--lane", "personal"))
         b.register("dev-alice")
         before = snapshot(b.home)
         n = len(self.calls())
-        out = self.ok(b.run("--lane", "personal", "--kit", kit))
+        out = self.ok(b.run("--lane", "personal"))
         self.assertEqual(fake_tools.changing(self.calls()[n:]), [])
         self.assertEqual(snapshot(b.home), before)
         for step in STEPS:
@@ -213,8 +219,8 @@ class SetupTest(Case):
         a, b = self.box("alice"), self.box("bob")
         a.sign_in("alice@example.com")
         b.sign_in("bob@example.com")
-        self.ok(a.run("--lane", "personal", "--kit", self.kit(a)))
-        out = self.ok(b.run("--user-only", "--lane", "work", "--kit", self.kit(b)))
+        self.ok(a.run("--lane", "personal"))
+        out = self.ok(b.run("--user-only", "--lane", "work"))
         self.assertIn("mode user-only", out)
         self.assertEqual(json.loads(a.read(".config", "opsctl", "settings.json"))["lane"], "personal")
         self.assertEqual(json.loads(b.read(".config", "opsctl", "settings.json"))["lane"], "work")
@@ -242,11 +248,10 @@ class SetupTest(Case):
 
     def test_AC_2_6_registered_lane_is_not_changed(self):
         b = self.box()
-        kit = self.kit(b)
-        self.ok(b.run("--lane", "personal", "--kit", kit))
+        self.ok(b.run("--lane", "personal"))
         b.register("dev-alice")
         before = b.read(".config", "opsctl", "settings.json")
-        p = b.run("--lane", "work", "--kit", kit)
+        p = b.run("--lane", "work")
         self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
         self.assertIn("personal", p.stdout + p.stderr)
         self.assertEqual(b.read(".config", "opsctl", "settings.json"), before)
@@ -261,36 +266,12 @@ class SetupTest(Case):
 
     def test_AC_2_7_bad_github_map_is_refused_before_any_change(self):
         b = self.box()
-        kit = self.kit(b)
         for bad in ("me/*=not a login!", "no-slash=alice", "me/*="):
-            p = b.run("--lane", "personal", "--kit", kit, "--github", bad)
+            p = b.run("--lane", "personal", "--github", bad)
             self.assertEqual(p.returncode, 2, bad + p.stdout + p.stderr)
             self.assertNotIn("Traceback", p.stderr)
             self.assertEqual(fake_tools.changing(self.calls()), [], bad)
             self.assertEqual(os.listdir(b.home), [], bad)
-
-    def test_AC_4_1_documented_layout_kit_cloned_first(self):
-        """owner-steps.md: clone the kit, then ops-controller into its projects/, then install (no --kit)."""
-        b = self.box()
-        kit = fake_tools.make_kit(os.path.join(b.home, "code", "new_ai_setup"))
-        os.makedirs(os.path.join(kit, "projects", "ops-controller"))
-        out = self.ok(b.run("--user-only", "--lane", "work", "--dry-run", script="install"))
-        self.assertIn("[kit] ok: %s" % kit, out)
-        with open(os.path.join(ROOT, "docs", "owner-steps.md")) as f:
-            doc = f.read()
-        for want in ("gh repo clone milosanokklis-debug/new_ai_setup ~/code/new_ai_setup",
-                     "gh repo clone milosanokklis-debug/ops-controller ~/code/new_ai_setup/projects/ops-controller",
-                     "./install.sh --lane work", "./install.sh --user-only --lane work", "concierge", "8788"):
-            self.assertIn(want, doc)
-
-    def test_AC_4_1_kit_dir_without_a_kit_says_how_to_clone(self):
-        """Only projects/ in ~/code/new_ai_setup (ops-controller cloned before the kit): stop with the exact fix."""
-        b = self.box()
-        os.makedirs(os.path.join(b.home, "code", "new_ai_setup", "projects", "ops-controller"))
-        p = b.run("--lane", "work", "--dry-run", script="install")
-        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
-        self.assertIn("gh repo clone milosanokklis-debug/new_ai_setup", p.stdout)
-        self.assertNotIn("Traceback", p.stderr)
 
     def test_AC_2_8_existing_secrets_file_is_left_alone(self):
         b = self.box()
@@ -301,11 +282,179 @@ class SetupTest(Case):
             f.write("X=1\n")
         os.chmod(p, 0o640)
         st = os.stat(p)
-        self.ok(b.run("--lane", "personal", "--kit", self.kit(b)))
+        self.ok(b.run("--lane", "personal"))
         with open(p) as f:
             self.assertEqual(f.read(), "X=1\n")
         self.assertEqual(os.stat(p).st_mtime_ns, st.st_mtime_ns)
         self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o640)
+
+
+def tree_hash(d, skip=None):
+    """Every path, mode and byte under d (.git included), but the subtree skip."""
+    import hashlib
+    h = hashlib.sha256()
+    for root, dirs, files in os.walk(d):  # top-down, so the skip prunes the walk
+        dirs[:] = sorted(x for x in dirs if os.path.join(root, x) != skip)
+        for n in sorted(dirs + files):
+            p = os.path.join(root, n)
+            st = os.lstat(p)
+            h.update(("%s %o %d\n" % (os.path.relpath(p, d), st.st_mode, st.st_mtime_ns)).encode())
+            if stat.S_ISREG(st.st_mode):
+                with open(p, "rb") as f:
+                    h.update(f.read())
+    return h.hexdigest()
+
+
+class MigrateTest(Case):
+    """AC-4.3: a home with the old setup (checkout inside the old kit folder, its stamps, a v1 run in state.json)."""
+
+    def old_home(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        kit = fake_tools.make_old_kit(os.path.join(b.home, "code", "old-kit"))
+        co = os.path.join(kit, "projects", "ops-controller")
+        files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+        for rel in files.split():
+            src, dst = os.path.join(ROOT, rel), os.path.join(co, rel)
+            if os.path.isfile(src):
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copy2(src, dst)
+        st = os.path.join(b.home, ".local", "state", "opsctl")
+        os.makedirs(st)
+        with open(os.path.join(st, "setup.json"), "w") as f:
+            json.dump({"kit_setup": fake_tools.SHA, "plugins": fake_tools.SHA}, f)
+        with open(os.path.join(st, "state.json"), "w") as f:
+            json.dump({"run": {"job": {"id": "v1-7", "title": "old job"}, "phase": "waiting on parts"},
+                       "last_heartbeat_at": "2026-11-25T05:00:00Z"}, f)
+        b.fake("enabled", "opsctl-listen.service opsctl-watchdog.timer opsctl-clean.timer")
+        return b, kit, co, st
+
+    def run_in(self, b, co, *args):
+        return subprocess.run(["bash", os.path.join(co, "install.sh")] + list(args), cwd=b.home, env=b.env,
+                              capture_output=True, text=True, timeout=120)
+
+    def test_AC_4_3_old_setup_is_migrated_and_the_kit_folder_left_alone(self):
+        b, kit, co, st = self.old_home()
+        before = tree_hash(kit, skip=co)  # the checkout in it is ops-controller's own (pulled, run)
+        n = len(self.calls())
+        out = self.ok(self.run_in(b, co, "--lane", "personal"))
+        self.assertEqual(tree_hash(kit, skip=co), before, "the old folder is byte-identical")
+        with open(os.path.join(st, "setup.json")) as f:
+            stamps = json.load(f)
+        self.assertNotIn("kit_setup", stamps)
+        self.assertNotIn("plugins", stamps)
+        with open(os.path.join(st, "state.json")) as f:
+            sj = json.load(f)
+        self.assertNotIn("run", sj)
+        self.assertEqual(sj.get("v1_run", {}).get("job", {}).get("id"), "v1-7")
+        self.assertEqual(sj.get("last_heartbeat_at"), "2026-11-25T05:00:00Z")
+        migrate = [line for line in out.splitlines() if line.startswith("[migrate]")]
+        self.assertEqual(len([line for line in migrate if kit in line and "no longer needed" in line]), 1, out)
+        self.assertTrue(any("v1-7" in line for line in migrate), out)
+        sc = [c[2:] for c in self.calls()[n:] if c[0] == "systemctl"]
+        stop = sc.index(["--user", "stop", "opsctl-listen.service"])
+        start = max(i for i, c in enumerate(sc) if "opsctl-listen.service" in c and
+                    ("start" in c or "try-restart" in c or "restart" in c))
+        self.assertLess(stop, start, sc)
+        self.assertIn("active", subprocess.run(["systemctl", "--user", "is-active", "opsctl-listen.service"],
+                                               env=b.env, capture_output=True, text=True).stdout)
+        self.assertFalse([c for c in self.calls()[n:] if c[0] == "setup.sh" or c[2:4] == ["plugin", "install"]])
+
+    def test_AC_4_3_migration_rerun_changes_nothing(self):
+        b, kit, co, st = self.old_home()
+        self.ok(self.run_in(b, co, "--lane", "personal"))
+        b.register("dev-alice")
+        self.ok(self.run_in(b, co, "--lane", "personal"))
+        before = snapshot(b.home)
+        n = len(self.calls())
+        out = self.ok(self.run_in(b, co, "--lane", "personal"))
+        self.assertEqual(snapshot(b.home), before)
+        self.assertEqual(fake_tools.changing(self.calls()[n:]), [])
+        self.assertNotIn(["--user", "stop", "opsctl-listen.service"],
+                         [c[2:] for c in self.calls()[n:] if c[0] == "systemctl"])
+        self.assertIn("setup: done: 0 changes", out)
+
+
+class RestartTest(Case):
+    def test_AC_4_4_new_checkout_sha_restarts_a_running_listener(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        self.ok(b.run("--lane", "personal"))
+        b.register("dev-alice")
+        self.ok(b.run("--lane", "personal"))
+        n = len(self.calls())
+        b.fake("head", "2" * 40)  # git pull brought new code
+        self.ok(b.run("--lane", "personal"))
+        sc = [c[2:] for c in self.calls()[n:] if c[0] == "systemctl"]
+        self.assertIn(["--user", "try-restart", "opsctl-listen.service"], sc)
+        n = len(self.calls())
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertNotIn("try-restart", " ".join(" ".join(c) for c in self.calls()[n:]))
+        self.assertIn("setup: done: 0 changes", out)
+
+
+class AcIdTest(Case):
+    def test_AC_4_1_dry_runs_plan_no_kit(self):
+        b = self.box(isolated=True)
+        for args in (("--lane", "personal"), ("--lane", "work", "--user-only")):
+            self.assert_no_kit(self.ok(b.run(*args, "--dry-run", script="install")))
+        self.assertEqual(os.listdir(b.home), [])
+
+    def test_AC_4_2_second_install_reports_zero_changes(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        b.register("dev-alice")
+        self.ok(b.run("--lane", "personal", script="install"))
+        self.assertIn("setup: done: 0 changes", self.ok(b.run("--lane", "personal", script="install")))
+
+
+class MigrateSafetyTest(MigrateTest):
+    def test_AC_4_3_listener_that_will_not_stop_blocks_the_migration(self):
+        b, kit, co, st = self.old_home()
+        b.fake("stop_fails", "1")
+        with open(os.path.join(st, "state.json")) as f:
+            before = f.read()
+        p = self.run_in(b, co, "--lane", "personal")
+        self.assertNotEqual(p.returncode, 0, p.stdout)
+        with open(os.path.join(st, "state.json")) as f:
+            self.assertEqual(f.read(), before, "nothing migrated while the listener runs")
+        self.assertIn("stop", p.stdout)
+
+    def test_AC_4_3_dry_run_on_an_old_home_changes_nothing(self):
+        b, kit, co, st = self.old_home()
+        before = snapshot(b.home)
+        n = len(self.calls())
+        out = self.ok(self.run_in(b, co, "--lane", "personal", "--dry-run"))
+        self.assertIn("[migrate] would stop", out)
+        sc = [c[2:] for c in self.calls()[n:] if c[0] == "systemctl"]
+        self.assertNotIn(["--user", "stop", "opsctl-listen.service"], sc)
+        after = snapshot(b.home)
+        self.assertEqual({k: v for k, v in after.items() if not k.startswith(co)},
+                         {k: v for k, v in before.items() if not k.startswith(co)})
+
+    def test_AC_4_3_listener_is_started_again_after_migration(self):
+        b, kit, co, st = self.old_home()
+        n = len(self.calls())
+        self.ok(self.run_in(b, co, "--lane", "personal"))
+        sc = [c[2:] for c in self.calls()[n:] if c[0] == "systemctl"]
+        stop = sc.index(["--user", "stop", "opsctl-listen.service"])
+        self.assertIn(["--user", "start", "opsctl-listen.service"], sc[stop + 1:])
+
+
+class RestartFailTest(Case):
+    def test_AC_4_4_failed_restart_is_retried_next_time(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        b.register("dev-alice")
+        self.ok(b.run("--lane", "personal"))
+        b.fake("head", "2" * 40)
+        b.fake("restart_fails", "1")
+        b.run("--lane", "personal")
+        os.remove(os.path.join(b.home, ".fake", "restart_fails"))
+        n = len(self.calls())
+        self.ok(b.run("--lane", "personal"))
+        sc = [c[2:] for c in self.calls()[n:] if c[0] == "systemctl"]
+        self.assertIn(["--user", "try-restart", "opsctl-listen.service"], sc)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 """The local state file (state.json) and the status view. Nothing here talks to the hub."""
+import fcntl
 import json
 import os
 import tempfile
@@ -34,22 +35,15 @@ def update(state_dir, **fields):
 
 def status_text(state_dir, lane=None):
     d = load(state_dir)
-    run = d.get("run") if isinstance(d.get("run"), dict) else None
+    slots = (d.get("listener") or {}).get("slots") if isinstance(d.get("listener"), dict) else None
     lines = ["lane: %s" % (lane or "not set")]
     if d.get("claims_paused"):
         lines.append("claims paused: %s" % d["claims_paused"])
-    if run and isinstance(run.get("job"), dict):
-        j = run["job"]
-        lines.append("job: %s \"%s\" %s%s" % (j.get("id"), j.get("title") or "", j.get("repo") or "",
-                                             " path=%s" % j["path"] if j.get("path") else ""))
-        lines.append("phase: %s" % (run.get("phase") or "?"))
-        if run.get("session_id"):
-            lines.append("controller session: %s" % run["session_id"])
-        parts = run.get("part_state") or {}
-        if parts:
-            lines.append("parts: " + ", ".join("%s=%s" % (k, (v or [None])[0]) for k, v in sorted(parts.items())))
-        if run.get("asked"):
-            lines.append("waiting on the owner: " + " | ".join(run["asked"]))
+    if isinstance(slots, dict) and slots:
+        for jid, s in sorted(slots.items()):
+            s = s if isinstance(s, dict) else {}
+            lines.append("job %s: %s %s%s" % (jid, s.get("role") or "?", s.get("state") or "?",
+                                              " in %s" % s["cwd"] if s.get("cwd") else ""))
     else:
         lines.append("idle: no job running")
     hb = d.get("last_heartbeat_at")
@@ -57,3 +51,15 @@ def status_text(state_dir, lane=None):
                                                                             else " (not delivered)")))
     lines.append("outbox: %d pending" % Outbox(os.path.join(state_dir, "outbox")).count())
     return "\n".join(lines)
+
+
+def acquire_lock(state_dir):
+    """One listener per state dir: the open lock file, or None when another listener holds it."""
+    os.makedirs(state_dir, mode=0o700, exist_ok=True)
+    h = open(os.path.join(state_dir, "daemon.lock"), "w")
+    try:
+        fcntl.flock(h, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        h.close()
+        return None
+    return h

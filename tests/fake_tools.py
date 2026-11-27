@@ -134,6 +134,10 @@ def _systemctl(a):
         up = a[1] in on and a[1] not in stopped
         print("active" if up else "inactive")
         return 0 if up else 3
+    if a[:1] == ["stop"] and _read("stop_fails"):
+        return 1
+    if a[:1] == ["try-restart"] and _read("restart_fails"):
+        return 1
     if a[:1] == ["stop"]:
         _write("stopped", " ".join(sorted(set(stopped) | set(a[1:]))))
     if a[:1] in (["start"], ["try-restart"], ["restart"]):

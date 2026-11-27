@@ -393,5 +393,69 @@ class RestartTest(Case):
         self.assertIn("setup: done: 0 changes", out)
 
 
+class AcIdTest(Case):
+    def test_AC_4_1_dry_runs_plan_no_kit(self):
+        b = self.box(isolated=True)
+        for args in (("--lane", "personal"), ("--lane", "work", "--user-only")):
+            self.assert_no_kit(self.ok(b.run(*args, "--dry-run", script="install")))
+        self.assertEqual(os.listdir(b.home), [])
+
+    def test_AC_4_2_second_install_reports_zero_changes(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        b.register("dev-alice")
+        self.ok(b.run("--lane", "personal", script="install"))
+        self.assertIn("setup: done: 0 changes", self.ok(b.run("--lane", "personal", script="install")))
+
+
+class MigrateSafetyTest(MigrateTest):
+    def test_AC_4_3_listener_that_will_not_stop_blocks_the_migration(self):
+        b, kit, co, st = self.old_home()
+        b.fake("stop_fails", "1")
+        with open(os.path.join(st, "state.json")) as f:
+            before = f.read()
+        p = self.run_in(b, co, "--lane", "personal")
+        self.assertNotEqual(p.returncode, 0, p.stdout)
+        with open(os.path.join(st, "state.json")) as f:
+            self.assertEqual(f.read(), before, "nothing migrated while the listener runs")
+        self.assertIn("stop", p.stdout)
+
+    def test_AC_4_3_dry_run_on_an_old_home_changes_nothing(self):
+        b, kit, co, st = self.old_home()
+        before = snapshot(b.home)
+        n = len(self.calls())
+        out = self.ok(self.run_in(b, co, "--lane", "personal", "--dry-run"))
+        self.assertIn("[migrate] would stop", out)
+        sc = [c[2:] for c in self.calls()[n:] if c[0] == "systemctl"]
+        self.assertNotIn(["--user", "stop", "opsctl-listen.service"], sc)
+        after = snapshot(b.home)
+        self.assertEqual({k: v for k, v in after.items() if not k.startswith(co)},
+                         {k: v for k, v in before.items() if not k.startswith(co)})
+
+    def test_AC_4_3_listener_is_started_again_after_migration(self):
+        b, kit, co, st = self.old_home()
+        n = len(self.calls())
+        self.ok(self.run_in(b, co, "--lane", "personal"))
+        sc = [c[2:] for c in self.calls()[n:] if c[0] == "systemctl"]
+        stop = sc.index(["--user", "stop", "opsctl-listen.service"])
+        self.assertIn(["--user", "start", "opsctl-listen.service"], sc[stop + 1:])
+
+
+class RestartFailTest(Case):
+    def test_AC_4_4_failed_restart_is_retried_next_time(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        b.register("dev-alice")
+        self.ok(b.run("--lane", "personal"))
+        b.fake("head", "2" * 40)
+        b.fake("restart_fails", "1")
+        b.run("--lane", "personal")
+        os.remove(os.path.join(b.home, ".fake", "restart_fails"))
+        n = len(self.calls())
+        self.ok(b.run("--lane", "personal"))
+        sc = [c[2:] for c in self.calls()[n:] if c[0] == "systemctl"]
+        self.assertIn(["--user", "try-restart", "opsctl-listen.service"], sc)
+
+
 if __name__ == "__main__":
     unittest.main()

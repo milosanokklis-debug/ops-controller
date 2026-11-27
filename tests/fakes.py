@@ -62,7 +62,7 @@ class Recorder:
 
 
 class MemHub:
-    """In-process hub double for Run/daemon tests (records calls; no network)."""
+    """In-process hub double for the listener and job tests (records calls; no network)."""
 
     def __init__(self):
         self.calls = []

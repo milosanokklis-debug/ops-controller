@@ -370,8 +370,10 @@ class Setup:
         folder = self.old_folder()
         if folder:
             self.say("migrate", "ok: %s (the old setup's folder) is no longer needed by opsctl and is left as it "
-                                "is; its Claude plugins, if any, can go with `claude plugin list` and `claude plugin "
-                                "uninstall`" % folder)
+                                "is, but this checkout inside it is what the units run: to free the folder, clone "
+                                "ops-controller to ~/code/ops-controller and run ./install.sh there; its Claude "
+                                "plugins, if any, can go with `claude plugin list` and `claude plugin uninstall`"
+                     % folder)
         if not old_stamps and not v1:
             if not folder:
                 self.say("migrate", "ok: nothing from an earlier version")

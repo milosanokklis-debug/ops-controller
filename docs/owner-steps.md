@@ -5,7 +5,7 @@ Everything here needs you: a login, a secret, a physical PC or a live check. The
 ## Set up a user
 
 The easiest way is the guided `bootstrap.sh`, one command per user that runs everything below and the other
-repos' sign-ins in order: [docs/setup-user.md](setup-user.md). This section is what its `coding` step runs.
+repos' sign-ins in order: [setup-user.md](setup-user.md). This section is what its `coding` step runs.
 
 The unit is an OS user, not a PC. Each user on a PC has its own Claude Code login, GitHub account, lane and device
 key, and is its own device on the hub (`<user>@<host>`). A new PC is just its first user. Two users never share a
@@ -51,12 +51,20 @@ git pull
 ./install.sh --lane personal
 ```
 
-Migration note: the old folder `~/code/new_ai_setup` is no longer needed; setup leaves it as it is and says so once.
+Migration note: the old folder `~/code/new_ai_setup` is no longer needed; setup leaves it as it is and says so.
 Setup stops the listener, migrates its state and starts it again, so a running job is not broken: an agent that is
 running keeps running and the listener adopts it again. A run of the removed `opsctl run` loop is parked: its hub
 lease runs out; to finish that work, create it again as a coding job on the website. Jobs already in progress keep
-their worktrees; new jobs clone into `~/code/<repo>`. You can delete the old folder yourself later; nothing here
-does.
+their worktrees; new jobs clone into `~/code/<repo>`. The units still run this checkout, which sits inside the old
+folder. To free it, move to a checkout of its own (the units switch to it and the listener restarts):
+
+```bash
+gh repo clone milosanokklis-debug/ops-controller ~/code/ops-controller
+cd ~/code/ops-controller
+./install.sh --lane personal
+```
+
+Then you can delete the old folder yourself; nothing here does.
 
 Then run each `next:` line it printed, and run `./install.sh --lane personal` again until it prints no `next:`:
 1. Claude Code: `claude`, then type `/login` and sign in with this user's Claude account.
@@ -144,3 +152,5 @@ it needs, in its own repo (a separate part changes it; not this one):
 ## Useful
 - `opsctl status`, `opsctl listen --dry-run`, `journalctl --user -u opsctl-listen -f`.
 - Pause Builders by hand: `opsctl usage near --minutes 120`; lift it: `opsctl usage ok`.
+- A repo you already had at `~/code/<repo>` is used for its jobs but never cleaned: remove its `ops/` branches and
+  `~/code/.wt/<repo>/` worktrees yourself when you like.

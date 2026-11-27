@@ -49,5 +49,24 @@ class IsOursTest(unittest.TestCase):
         self.assertFalse(proc.is_ours(p.pid, sid))
 
 
+class AgentsTest(unittest.TestCase):
+    def test_AC_3_1_agents_need_no_plugin(self):
+        import re
+        for n in sorted(os.listdir(os.path.join(ROOT, "agents"))):
+            with open(os.path.join(ROOT, "agents", n)) as f:
+                text = f.read()
+            fm = text.split("---", 2)[1]
+            self.assertNotIn("skills:", fm, n)  # a plugin skill (name:skill) would need a plugin installed
+            self.assertIsNone(re.search(r"[a-z-]+:[a-z-]+-?[a-z]*\b(?=\s*$)", fm.split("description:")[0]), n)
+        with open(os.path.join(ROOT, "agents", "devops.md")) as f:
+            devops = f.read()
+        self.assertNotIn(" vet ", devops)
+        self.assertIn("ops-controller", devops)
+        with open(os.path.join(ROOT, "agents", "builder.md")) as f:
+            builder = f.read().lower()
+        self.assertIn("smallest change", builder)
+        self.assertIn("short progress notes", builder)
+
+
 if __name__ == "__main__":
     unittest.main()

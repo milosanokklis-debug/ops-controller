@@ -48,7 +48,8 @@ class EngineTest(unittest.TestCase):
         self.assertGreaterEqual(len(steps), 12)
         for s in steps:
             self.assertIn(s, lines, p.stdout)
-            self.assertTrue(lines[s].startswith("would "), "%s: %s" % (s, lines[s]))
+            ok = lines[s].startswith("would ") or (s == "tools" and lines[s] == "done")  # tools: a read-only check
+            self.assertTrue(ok, "%s: %s" % (s, lines[s]))
         for words in ("cloudflare", "service token", "planner-concierge", "ops-pc-concierge", ".env",
                       "wrangler secret put", "install.sh --lane personal"):
             self.assertIn(words, p.stdout, words)

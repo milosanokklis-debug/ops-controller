@@ -26,6 +26,8 @@ sys.path.insert(0, HERE)
 import envfill  # noqa: E402
 
 API = os.environ.get("OPS_SETUP_CF_API", "https://api.cloudflare.com/client/v4").rstrip("/")
+if not (API.startswith("https://") or API.startswith("http://127.0.0.1:")):
+    sys.exit("cf.py: OPS_SETUP_CF_API must be https:// (or http://127.0.0.1 for tests)")
 DOMAIN = "milovonklis.cc"
 APPS = ("golem", "ops-hub", "ops-pc concierge", "ops-pc tts")
 ROUTES = {"golem": "http://localhost:3000", "concierge": "http://localhost:8788", "tts": "http://localhost:8880"}
@@ -176,7 +178,9 @@ def deliver(name, client_id, secret, a):
     if not os.path.exists(os.path.join(pca, "bin", "ops-pc")):
         raise CFError("ops-pc-agents is not cloned at %s, so %s has nowhere to go; run setup with --only repos" % (pca, name))
     if os.path.exists(os.path.join(pca, "package.json")) and not os.path.isdir(os.path.join(pca, "node_modules")):
-        subprocess.run(["npm", "ci"], cwd=pca, stdin=subprocess.DEVNULL, stdout=sys.stderr, check=True)
+        if subprocess.run(["npm", "ci"], cwd=pca, stdin=subprocess.DEVNULL, stdout=sys.stderr).returncode != 0:
+            raise CFError("npm ci failed in %s, so %s was not stored; run cd %s && npm ci, then run setup again"
+                          " and answer y to rotate it" % (pca, name, pca))
     r = subprocess.run([os.path.join(pca, "bin", "ops-pc"), "concierge", "setup-token"], cwd=pca, env=pc_env(a["store"]),
                        input="%s\n%s\n" % (client_id, secret), text=True, stdout=subprocess.DEVNULL)
     if r.returncode != 0:

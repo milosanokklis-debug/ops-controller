@@ -2,6 +2,7 @@
 get. Prompts always go to claude on stdin, never in argv, so a prompt that starts with "-" can't be read as a flag
 and no text ever passes through a shell.
 """
+import os
 import re
 import subprocess
 import sys
@@ -35,6 +36,22 @@ TOKEN_LOOKUP = ["secret-tool", "lookup", "service", "claude-code", "account", "o
 TOKEN_TIMEOUT = 5  # a locked keyring with nobody to unlock it makes secret-tool hang
 
 
+def token_file(env):
+    """Where setup.sh keeps the token when the user has no keyring: $XDG_CONFIG_HOME/ops/claude-token (0600)."""
+    home = env.get("HOME") or os.path.expanduser("~")
+    return os.path.join(env.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"), "ops", "claude-token")
+
+
+def read_token_file(env):
+    """The token in the file, or None (missing, unreadable, empty or more than one line). Never printed."""
+    try:
+        with open(token_file(env)) as f:
+            tok = f.read().strip()
+    except OSError:
+        return None
+    return tok if tok and "\n" not in tok else None
+
+
 def take_token(environ):
     """Remove CLAUDE_CODE_OAUTH_TOKEN from environ (opsctl's own env, which the hub CLI, gh and git
     inherit) and return it, or None when it was unset or empty. Only claude children get it back."""
@@ -43,22 +60,26 @@ def take_token(environ):
 
 def with_oauth_token(base, run=subprocess.run, token=None):
     """A copy of base with CLAUDE_CODE_OAUTH_TOKEN, for claude children only: token when given (one opsctl took
-    from its own env), else the keychain's (the owner's `claude setup-token`). Unchanged when the variable is
+    from its own env), else the keychain's (the owner's `claude setup-token`), else the token file. Unchanged when the variable is
     already set or there is no token. The token is never printed."""
     env = dict(base)
     if token:
         env["CLAUDE_CODE_OAUTH_TOKEN"] = token
         return env
-    if env.get("CLAUDE_CODE_OAUTH_TOKEN") or env.get("OPSCTL_KEYCHAIN") == "off":
+    if env.get("CLAUDE_CODE_OAUTH_TOKEN"):
         return env
-    try:
-        p = run(TOKEN_LOOKUP, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TOKEN_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        sys.stderr.write("opsctl: keychain lookup timed out (locked keyring?); claude uses its normal login\n")
-        return env
-    except (OSError, subprocess.SubprocessError):
-        return env
-    tok = (p.stdout or "").strip()
-    if p.returncode == 0 and tok and "\n" not in tok:
+    tok = None
+    if env.get("OPSCTL_KEYCHAIN") != "off":
+        try:
+            p = run(TOKEN_LOOKUP, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TOKEN_TIMEOUT)
+            out = (p.stdout or "").strip()
+            if p.returncode == 0 and out and "\n" not in out:
+                tok = out
+        except subprocess.TimeoutExpired:
+            sys.stderr.write("opsctl: keychain lookup timed out (locked keyring?); trying the token file\n")
+        except (OSError, subprocess.SubprocessError):
+            pass
+    tok = tok or read_token_file(env)
+    if tok:
         env["CLAUDE_CODE_OAUTH_TOKEN"] = tok
     return env

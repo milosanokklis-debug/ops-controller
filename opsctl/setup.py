@@ -282,14 +282,20 @@ class Setup:
 
     def token_text(self):
         t = self.has_token()
+        if t:
+            return "token in keychain"
+        if claude.read_token_file(self.env):
+            return "token found (file)"
         if t is None:
             return "keychain did not answer (locked? unlock it, or log in once)"
-        return "token in keychain" if t else "no token in keychain"
+        return "no token in keychain"
 
     def claude_token(self):
         t = self.has_token()
         if t:
             self.say("claude-token", "ok: a Claude token is in this user's keychain")
+        elif claude.read_token_file(self.env):
+            self.say("claude-token", "ok: a Claude token is in %s" % claude.token_file(self.env))
         elif t is None:
             self.owner("claude-token", "unlock this user's keychain (log in to the desktop once), then run setup again")
         else:

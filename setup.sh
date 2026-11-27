@@ -27,7 +27,7 @@ OPSC=$CODE/ops-controller
 PCA=$CODE/ops-pc-agents
 PLANNER=$CODE/personal-planner
 HUBREPO=$CODE/ops-hub
-OPSDIR=$HOME/.config/ops
+OPSDIR=${XDG_CONFIG_HOME:-$HOME/.config}/ops   # the same base opsctl reads
 STATE=$OPSDIR/setup.state
 SECRETS=$OPSDIR/secrets.env
 CACHE=$OPSDIR/cloudflare.json
@@ -291,8 +291,8 @@ do_claude() {
 
 # >>> ops setup: Claude Code token >>>
 if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
-  if [ -r "$HOME/.config/ops/claude-token" ]; then
-    CLAUDE_CODE_OAUTH_TOKEN="$(cat "$HOME/.config/ops/claude-token")"
+  if [ -r "${XDG_CONFIG_HOME:-$HOME/.config}/ops/claude-token" ]; then
+    CLAUDE_CODE_OAUTH_TOKEN="$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/ops/claude-token")"
   elif command -v secret-tool >/dev/null 2>&1; then
     CLAUDE_CODE_OAUTH_TOKEN="$(timeout 5 secret-tool lookup service claude-code account oauth-token 2>/dev/null)"
   fi
@@ -594,8 +594,18 @@ do_google() {
 }
 
 skip_email() { not_owner_pc || hub_owner_no; }
-check_email() { [ "$(state_get email_dest)" = yes ]; }
-plan_email() { echo "add your address as an Email Routing destination for $DOMAIN and wait until you click the verification link"; }
+check_email() {
+  [ "$(state_get email_dest)" = yes ] || return 1
+  case "$(state_get hub_email)" in no) return 0 ;; yes) [ "$(state_get email_to_set)" = yes ] ;; *) return 1 ;; esac
+}
+plan_email() { echo "add your address as an Email Routing destination for $DOMAIN and wait until you click the verification link; then ask once (y/N) about the hub's morning summary email: on yes, uncomment [[send_email]] in $HUBREPO/wrangler.toml (a local edit, no commit), deploy and set the hub's email_to"; }
+# Uncomment the commented [[send_email]] block (a '#' run that starts at its header); a no-op when it is already live.
+uncomment_send_email() {
+  local tmp; tmp=$(mktemp "$1.XXXXXX") || return 1
+  awk 'b && /^#/ { sub(/^# ?/, ""); print; next } { b = 0 } /^#[ \t]*\[\[send_email\]\]/ { b = 1; sub(/^# ?/, "") } { print }' "$1" > "$tmp" &&
+    cat "$tmp" > "$1"
+  local rc=$?; rm -f "$tmp"; return $rc
+}
 do_email() {
   local v
   helper cf.py cached --cache "$CACHE" </dev/null || { FIX="run this script with --only cloudflare first"; return 1; }
@@ -611,7 +621,21 @@ do_email() {
     cf email --cache "$CACHE" >/dev/null || { FIX="Cloudflare does not show $v as verified yet: click the link in its email, then run again"; return 1; }
   fi
   state_set email_dest yes
-  echo "  the summary email also needs the [[send_email]] block in ops-hub's wrangler.toml (its docs/owner-steps.md)"
+  if [ -z "$(state_get hub_email)" ]; then
+    ask v "  Turn on the hub's morning summary email? [y/N] "
+    case "$v" in [yY]*) state_set hub_email yes ;; *) state_set hub_email no ;; esac
+  fi
+  [ "$(state_get hub_email)" = yes ] && [ "$(state_get email_to_set)" != yes ] || return 0
+  local addr toml=$HUBREPO/wrangler.toml
+  addr=$(cf email --cache "$CACHE" | sed -n 's/^  verified //p' | head -n 1)
+  [ -n "$addr" ] || { FIX="no verified Email Routing destination: click the link in Cloudflare's email, then run again"; return 1; }
+  [ -f "$toml" ] || { FIX="$toml is missing: clone ops-hub (run --only repos)"; return 1; }
+  uncomment_send_email "$toml" || { FIX="uncomment the [[send_email]] block in $toml by hand"; return 1; }
+  (cd "$HUBREPO" && npx wrangler deploy </dev/null) || { FIX="cd $HUBREPO && npx wrangler deploy"; return 1; }
+  "$(hub_cli)" set-setting email_to "$addr" --url "$HUB_URL" </dev/null ||
+    { FIX="set email_to to $addr on the website's Settings page"; return 1; }
+  state_set email_to_set yes
+  echo "  the summary email is on: send_email is live in the hub and email_to is $addr"
 }
 
 opsctl_status() { [ -x "$OPSC/bin/opsctl" ] && "$OPSC/bin/opsctl" status </dev/null 2>/dev/null; }

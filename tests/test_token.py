@@ -115,6 +115,14 @@ class TokenFileTest(unittest.TestCase):
             env = claude.with_oauth_token({"HOME": self.home}, run=Lookup(rc=1, out=""))
             self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", env, repr(bad))
 
+    def test_AC_1_4_binary_file_is_ignored(self):
+        p = os.path.join(self.home, ".config/ops/claude-token")
+        os.makedirs(os.path.dirname(p))
+        with open(p, "wb") as f:
+            f.write(b"\xff\xfe\x00bad")
+        env = claude.with_oauth_token({"HOME": self.home}, run=Lookup(rc=1, out=""))
+        self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", env)
+
     def test_AC_1_3_status_reports_the_file_store_without_the_value(self):
         from tests import fake_tools
         log = os.path.join(self.tmp.name, "calls.jsonl")

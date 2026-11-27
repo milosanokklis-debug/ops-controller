@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# agent-kit:project-ci — installed by `agent-kit.sh ci`; edit templates/project-ci/ in the kit, not this copy.
-# agent-kit green-light gate, run on every push:
+# Green-light gate, run on every push:
 #   1. gitleaks over the commits being pushed
 #   2. scripts/verify.sh                (skip once: SKIP_VERIFY=1 git push)
 #   3. scripts/independent-review.sh   (skip once: SKIP_REVIEW=1 git push)
-#      not for a supervisor's draft branch (sup-*): its pushes are checkpoints, and the kit's verifier
-#      (kit-code:verifier) is the gate before that PR is marked ready and merged.
-# Agents may not use any of the skips; the kit-core guard blocks them.
+#      not for a builder's draft branch (sup-*): its pushes are checkpoints, and an independent verifier
+#      is the gate before that PR is marked ready and merged.
+# Agents may not use any of the skips.
 # Bypass everything once (not recommended): git push --no-verify
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -45,7 +44,7 @@ for line in "${refs[@]+"${refs[@]}"}"; do   # the +-guard keeps bash 3.2 happy w
   fi
 
   if [ "${SKIP_REVIEW:-}" = 1 ]; then echo "[3/3] review: skipped"
-  elif [[ "$_rref" == refs/heads/sup-* ]]; then echo "[3/3] review: draft branch ${_rref#refs/heads/}, the kit's verifier gates its merge"
+  elif [[ "$_rref" == refs/heads/sup-* ]]; then echo "[3/3] review: draft branch ${_rref#refs/heads/}, an independent verifier gates its merge"
   else
     echo "[3/3] review: independent reviewer"
     bash scripts/independent-review.sh "$base" "$lsha" </dev/null || exit 1

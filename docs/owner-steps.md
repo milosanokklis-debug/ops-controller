@@ -25,9 +25,9 @@ bin/opsctl status                        # this user: lane, device, Claude and G
 What a full setup does, in order:
 1. checks the PC's tools: python3, git, gh, claude, npm, secret-tool, systemctl, loginctl (and docker, cloudflared
    for the other PC pieces). A missing one is a `next:` line: install it once per PC, then run setup again.
-2. clones the kit to `~/code/new_ai_setup` (or pulls it, fast-forward only), pulls this checkout, and runs the kit's
-   `./setup.sh` once per kit version
-3. the ops-hub client, the four agents (`~/.claude/agents`), the kit's plugins at user scope
+2. pulls this checkout (fast-forward only); nothing else is cloned: opsctl clones each job's repo itself into
+   `~/code/<repo>` (settings `work_root`) when the job starts
+3. the ops-hub client and the four agents (`~/.claude/agents`); no Claude plugins are needed
 4. Claude Code: checks you are signed in (`~/.claude.json`) and that a token is in your keychain
 5. GitHub: checks `gh` is signed in; with no map yet, your gh login becomes the default account
 6. settings `~/.config/opsctl/settings.json` (lane, the repo-to-account map), and `~/.config/ops/secrets.env`
@@ -35,16 +35,36 @@ What a full setup does, in order:
 7. the systemd --user units (listener, watchdog, cleaner), enabled and started; linger so they run after logout
 8. the device key (`ops-hub keygen`; the private key goes to your keychain) and the registration you do on the website
 
-Flags: `--lane personal|work` (required), `--user-only`, `--kit <dir>`, `--github OWNER/*=LOGIN` (repeatable),
-`--dry-run`.
+Before the units step, a `migrate` step cleans up what an earlier version left: it stops the listener, drops the old
+setup stamps, parks a run of the removed `opsctl run` loop, and the units step starts the listener again.
+
+Flags: `--lane personal|work` (required), `--user-only`, `--github OWNER/*=LOGIN` (repeatable), `--dry-run`.
 
 ### This PC (personal, the first user)
 
+This PC already runs an older setup. Upgrade it in place, from the ops-controller checkout you have now:
+
 ```bash
-cd ~/code/new_ai_setup/projects/ops-controller
+cd <your ops-controller checkout>
+git pull
 ./install.sh --lane personal --dry-run
 ./install.sh --lane personal
 ```
+
+Migration note: the old folder `~/code/new_ai_setup` is no longer needed; setup leaves it as it is and says so.
+Setup stops the listener, migrates its state and starts it again, so a running job is not broken: an agent that is
+running keeps running and the listener adopts it again. A run of the removed `opsctl run` loop is parked: its hub
+lease runs out; to finish that work, create it again as a coding job on the website. Jobs already in progress keep
+their worktrees; new jobs clone into `~/code/<repo>`. The units still run this checkout, which sits inside the old
+folder. To free it, move to a checkout of its own (the units switch to it and the listener restarts):
+
+```bash
+gh repo clone milosanokklis-debug/ops-controller ~/code/ops-controller
+cd ~/code/ops-controller
+./install.sh --lane personal
+```
+
+Then you can delete the old folder yourself; nothing here does.
 
 Then run each `next:` line it printed, and run `./install.sh --lane personal` again until it prints no `next:`:
 1. Claude Code: `claude`, then type `/login` and sign in with this user's Claude account.
@@ -68,14 +88,13 @@ instead of resuming.
 ### The work PC, or another user on a PC
 
 On a new work PC, install the machine tools first (git, gh, python3, node/npm, Claude Code, secret-tool; the
-setup's first step lists what is missing). Then the first user signs in to gh, clones the kit and then
-ops-controller into its `projects/` (the same layout as this PC), and runs the full setup:
+setup's first step lists what is missing). Then the first user signs in to gh, clones ops-controller and runs the
+full setup:
 
 ```bash
 gh auth login --hostname github.com --git-protocol https --web
-gh repo clone milosanokklis-debug/new_ai_setup ~/code/new_ai_setup
-gh repo clone milosanokklis-debug/ops-controller ~/code/new_ai_setup/projects/ops-controller
-cd ~/code/new_ai_setup/projects/ops-controller
+gh repo clone milosanokklis-debug/ops-controller ~/code/ops-controller
+cd ~/code/ops-controller
 ./install.sh --lane work --dry-run
 ./install.sh --lane work
 ```
@@ -87,9 +106,8 @@ anything:
 
 ```bash
 gh auth login --hostname github.com --git-protocol https --web
-gh repo clone milosanokklis-debug/new_ai_setup ~/code/new_ai_setup
-gh repo clone milosanokklis-debug/ops-controller ~/code/new_ai_setup/projects/ops-controller
-cd ~/code/new_ai_setup/projects/ops-controller
+gh repo clone milosanokklis-debug/ops-controller ~/code/ops-controller
+cd ~/code/ops-controller
 ./install.sh --user-only --lane work --dry-run
 ./install.sh --user-only --lane work
 ```
@@ -99,7 +117,7 @@ user's own device registration with lane **work**.
 
 ### Secrets
 Put this user's secrets in `~/.config/ops/secrets.env` (setup made it empty, `chmod 600`). Only the Devops agent may
-use it (the kit guard blocks every other agent); it copies values into each project's own secret store. Each user
+use it (every other agent is started with the tools that read it denied); it copies values into each project's own secret store. Each user
 has their own file.
 
 ## The other PC pieces (ops-pc-agents) per user
@@ -134,3 +152,5 @@ it needs, in its own repo (a separate part changes it; not this one):
 ## Useful
 - `opsctl status`, `opsctl listen --dry-run`, `journalctl --user -u opsctl-listen -f`.
 - Pause Builders by hand: `opsctl usage near --minutes 120`; lift it: `opsctl usage ok`.
+- A repo you already had at `~/code/<repo>` is used for its jobs but never cleaned: remove its `ops/` branches and
+  `~/code/.wt/<repo>/` worktrees yourself when you like.

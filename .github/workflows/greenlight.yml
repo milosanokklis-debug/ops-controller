@@ -1,5 +1,4 @@
-# agent-kit:project-ci — installed by `agent-kit.sh ci`; edit templates/project-ci/ in the kit, not this copy.
-# Green light: `agent-kit.sh automerge <project>` makes both jobs (gitleaks, verify) required checks, so nothing
+# Green light: both jobs (gitleaks, verify) are required checks on main (branch protection), so nothing
 # merges into main until they pass. Keep the job names: required checks match them exactly.
 name: greenlight
 on:

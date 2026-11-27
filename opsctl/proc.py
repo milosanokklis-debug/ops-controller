@@ -8,6 +8,38 @@ import time
 
 from opsctl import usage
 
+PID_MAX = 2 ** 22  # Linux's highest pid_max
+
+
+def _cmdline(pid):
+    try:
+        with open("/proc/%d/cmdline" % pid, "rb") as f:
+            return f.read().replace(b"\0", b" ").decode(errors="replace")
+    except OSError:
+        pass
+    try:  # no /proc (macOS)
+        return subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True,
+                              timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _pid_ok(pid):
+    return isinstance(pid, int) and not isinstance(pid, bool) and 1 < pid < PID_MAX
+
+
+def is_ours(pid, needle):
+    """pid is a live claude process whose command line names needle (a slug or session id). A recorded pid can be
+    stale or reused after a reboot, so a bare kill(pid, 0) is not enough."""
+    if not _pid_ok(pid) or pid == os.getpid() or pid == os.getpgrp():
+        return False
+    try:
+        os.kill(pid, 0)
+    except (OSError, OverflowError):  # gone, not ours, or out of range
+        return False
+    words = _cmdline(pid).split()
+    return any("claude" in w for w in words) and bool(needle) and str(needle) in words
+
 
 class ProcHandle:
     def __init__(self, popen, out_path):

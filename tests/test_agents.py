@@ -63,9 +63,6 @@ class DefinitionsTest(unittest.TestCase):
             if name in ("qualifier", "bigbosssteven"):
                 self.assertTrue(fm.get("tools"), fname)
                 self.assertFalse({"Edit", "Write", "NotebookEdit"} & set(fm["tools"]), fname)
-        fm, _ = frontmatter(os.path.join(ROOT, "agents", "builder.md"))
-        for s in ("kit-code:ponytail", "kit-code:code-graph", "kit-code:caveman-report"):
-            self.assertIn(s, fm.get("skills") or [])
 
     def test_AC_3_1_steven_escalation_rules_written(self):
         _, body = frontmatter(os.path.join(ROOT, "agents", "bigbosssteven.md"))

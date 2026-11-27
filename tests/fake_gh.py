@@ -1,5 +1,5 @@
 """A stand-in `gh` for the account tests. State lives in $FAKE_GH_DIR:
-tokens.json {login: token} (the logged-in accounts), pr_author (login), calls.jsonl (argv and whether GH_TOKEN was set).
+tokens.json {login: token} (the logged-in accounts), calls.jsonl (argv and whether GH_TOKEN was set).
 """
 import json
 import os
@@ -38,10 +38,6 @@ if args[:2] == ["api", "user"]:
     sys.exit(0)
 if args[:2] == ["api"] + [a for a in args[1:2] if a.startswith("repos/")]:
     print(args[1][len("repos/"):])
-    sys.exit(0)
-if args[:2] == ["pr", "view"]:
-    with open(os.path.join(d, "pr_author")) as f:
-        print(f.read().strip())
     sys.exit(0)
 sys.stderr.write("fake gh: unexpected %r\n" % args)
 sys.exit(2)

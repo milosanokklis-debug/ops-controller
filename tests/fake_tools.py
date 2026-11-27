@@ -31,14 +31,19 @@ def make_bin(d):
     return d
 
 
-def make_kit(d):
-    """A kit checkout as the clone gives it: agent-kit.sh, setup.sh (logs its run) and the plugin marketplace."""
+def make_old_kit(d):
+    """The folder of the old setup: a plugin marketplace and a setup.sh (logs its run if anything calls it)."""
     os.makedirs(os.path.join(d, ".claude-plugin"), exist_ok=True)
-    open(os.path.join(d, ".claude-plugin", "marketplace.json"), "w").close()
-    open(os.path.join(d, "agent-kit.sh"), "w").close()
+    with open(os.path.join(d, ".claude-plugin", "marketplace.json"), "w") as f:
+        f.write("{}\n")
     with open(os.path.join(d, "setup.sh"), "w") as f:
         f.write("#!/bin/sh\nprintf '[\"setup.sh\", \"%s\"]\\n' \"$USER\" >> \"$FAKE_LOG\"\n")
     os.chmod(os.path.join(d, "setup.sh"), 0o755)
+    return d
+
+
+def make_clone(d):
+    os.makedirs(os.path.join(d, ".git"), exist_ok=True)
     return d
 
 
@@ -86,14 +91,14 @@ def main(tool):
 
 def _git(a):
     if a[:1] == ["clone"]:
-        make_kit(a[-1])
+        make_clone(a[-1])
     elif "rev-parse" in a:
-        print(SHA)
+        print(_read("head") or SHA)
 
 
 def _gh(a):
     if a[:2] == ["repo", "clone"]:
-        make_kit(a[3])
+        make_clone(a[3])
     elif a[:2] == ["config", "get"]:
         print(_read("gh_user") or "")
     elif a[:2] == ["auth", "token"]:
@@ -124,9 +129,19 @@ def _systemctl(a):
     if a[:1] == ["is-enabled"]:
         print("enabled" if a[1] in on else "disabled")
         return 0 if a[1] in on else 1
+    stopped = (_read("stopped") or "").split()
     if a[:1] == ["is-active"]:
-        print("active" if a[1] in on else "inactive")
-        return 0 if a[1] in on else 3
+        up = a[1] in on and a[1] not in stopped
+        print("active" if up else "inactive")
+        return 0 if up else 3
+    if a[:1] == ["stop"] and _read("stop_fails"):
+        return 1
+    if a[:1] == ["try-restart"] and _read("restart_fails"):
+        return 1
+    if a[:1] == ["stop"]:
+        _write("stopped", " ".join(sorted(set(stopped) | set(a[1:]))))
+    if a[:1] in (["start"], ["try-restart"], ["restart"]):
+        _write("stopped", " ".join(sorted(set(stopped) - set(a[1:]))))
     if a[:1] == ["enable"]:
         _write("enabled", " ".join(sorted(set(on) | {x for x in a[1:] if not x.startswith("-")})))
 

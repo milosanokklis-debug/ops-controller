@@ -1,13 +1,16 @@
 """`opsctl setup` (and install.sh): set up this OS user for the coding setup. The unit is a user, not a PC: one PC
 can hold several users, each with its own Claude and GitHub logins, lane and device key. A new PC is its first user.
 
-    opsctl setup --lane personal|work [--user-only] [--kit <dir>] [--github owner/*=login ...] [--dry-run]
+    opsctl setup --lane personal|work [--user-only] [--github owner/*=login ...] [--dry-run]
 
 Each step checks first and is skipped when already done, so a re-run changes nothing. Everything is written under
 this user's home (config, keychain, systemd --user units, checkouts); the one system-wide change is
 `loginctl enable-linger <user>`. Interactive sign-ins (Claude, GitHub) and the device registration are printed as
 the exact next command for the user to run: setup never handles a password or a token.
 --user-only adds a user to a PC that is already set up: machine prerequisites are only checked.
+Nothing else needs to be installed or cloned: opsctl clones each job's repo itself when the job starts. A home set
+up by an earlier version is migrated (the `migrate` step): the listener is stopped, the old state is moved, and the
+units step starts it again; the old setup's folder is left as it is.
 """
 import argparse
 import json
@@ -17,9 +20,8 @@ import shutil
 import stat
 import subprocess
 
-from opsctl import config, device, kit, settings
+from opsctl import claude, config, device, settings, state
 
-KIT_REPO = "milosanokklis-debug/new_ai_setup"
 CLIENT_TAG, CLIENT_TGZ = "client-v0.4.0", "ops-hub-client-0.4.0.tgz"
 REQUIRED = ("python3", "git", "gh", "claude", "npm", "secret-tool", "systemctl", "loginctl")
 OTHER = ("docker", "cloudflared")  # the other PC pieces (ops-pc-agents: Kokoro, the tunnel)
@@ -38,8 +40,6 @@ def parser():
     p.add_argument("--lane", required=True, choices=settings.LANES, help="this user's lane")
     p.add_argument("--user-only", action="store_true",
                    help="add this user to a PC that is already set up (machine prerequisites only checked)")
-    p.add_argument("--kit", help="the new_ai_setup checkout (default: the kit this checkout sits in, if under your "
-                                 "home, else ~/code/new_ai_setup)")
     p.add_argument("--github", action="append", default=[], metavar="OWNER/REPO=LOGIN",
                    help="map repos to a GitHub login (owner/* for an owner); repeatable")
     p.add_argument("--dry-run", action="store_true", help="print the plan and change nothing")
@@ -62,14 +62,8 @@ class Setup:
         self.cfg = env.get("XDG_CONFIG_HOME") or os.path.join(self.home, ".config")
         self.state = env.get("OPSCTL_STATE_DIR") or os.path.join(
             env.get("XDG_STATE_HOME") or os.path.join(self.home, ".local", "state"), "opsctl")
-        self.kit = os.path.abspath(args.kit or env.get("OPSCTL_KIT") or self._default_kit())
         self.changes, self.todo, self.failed = 0, 0, []
-
-    def _default_kit(self):
-        cand = os.path.dirname(os.path.dirname(self.here))
-        if os.path.isfile(os.path.join(cand, "agent-kit.sh")) and under(cand, self.home):
-            return cand
-        return os.path.join(self.home, "code", "new_ai_setup")
+        self.stopped = False  # the migrate step stopped the listener; the units step starts it again
 
     # output -------------------------------------------------------------------------------------------------------
     def say(self, step, msg):
@@ -150,8 +144,8 @@ class Setup:
         d[key] = value
         self.write("stamp", p, json.dumps(d, indent=1, sort_keys=True) + "\n", 0o600)
 
-    def kit_sha(self):
-        rc, sha = self.probe(["git", "-C", self.kit, "rev-parse", "HEAD"])
+    def checkout_sha(self):
+        rc, sha = self.probe(["git", "-C", self.here, "rev-parse", "HEAD"])
         return sha if rc == 0 and sha else None
 
     # steps --------------------------------------------------------------------------------------------------------
@@ -162,9 +156,8 @@ class Setup:
         try:
             self.check_lane()
             self.check_checkout()
-            for step in (self.prereqs, self.kit_checkout, self.kit_setup, self.client, self.agents, self.plugins,
-                         self.claude, self.claude_token, self.github, self.config, self.secrets, self.units,
-                         self.linger, self.device):
+            for step in (self.prereqs, self.checkout, self.client, self.agents, self.claude, self.claude_token,
+                         self.github, self.config, self.secrets, self.migrate, self.units, self.linger, self.device):
                 step()
         except Stop as e:
             self.out.write("setup: %s\n" % e)
@@ -172,6 +165,9 @@ class Setup:
         except settings.SettingsError as e:
             self.out.write("setup: %s\n" % e)
             return 1
+        finally:
+            if self.stopped:  # a step after migrate failed: never leave the listener stopped
+                self.start_listener()
         self.out.write("setup: %s: %d change%s, %d step%s for you (listed above)%s\n" % (
             "dry run" if self.dry else "done", self.changes, "" if self.changes == 1 else "s", self.todo,
             "" if self.todo == 1 else "s", "; failed: " + ", ".join(self.failed) if self.failed else ""))
@@ -243,30 +239,8 @@ class Setup:
         else:
             self.say(step, "ok: %s up to date" % d)
 
-    def kit_checkout(self):
-        if any(os.path.isfile(os.path.join(self.kit, f)) for f in ("agent-kit.sh", ".claude-plugin/marketplace.json")):
-            self._update("kit", self.kit)
-        elif os.path.exists(self.kit) and os.listdir(self.kit):
-            # e.g. ops-controller was cloned into <kit>/projects before the kit: a clone cannot go there now
-            raise Stop(2, "%s exists but is not a new_ai_setup checkout. Clone the kit first: `mv %s %s.old`, "
-                          "`gh repo clone %s %s`, then move each repo in %s.old/projects/ into %s/projects/ and run "
-                          "setup again from its new path (or pass --kit)"
-                       % (self.kit, self.kit, self.kit, KIT_REPO, self.kit, self.kit, self.kit))
-        else:
-            self.run("kit", ["gh", "repo", "clone", KIT_REPO, self.kit])
-        if not under(self.kit, self.home):
-            self.say("kit", "warn: the kit %s is outside your home" % self.kit)
+    def checkout(self):
         self._update("checkout", self.here)
-
-    def kit_setup(self):
-        sha = self.kit_sha()
-        if not sha and not self.dry:
-            self.say("kit-setup", "warn: %s is not a git checkout; ./setup.sh runs on every setup" % self.kit)
-        if sha and self.stamp("kit_setup") == sha:
-            self.say("kit-setup", "ok: ./setup.sh already ran for kit %s" % sha[:12])
-            return
-        if self.run("kit-setup", ["bash", os.path.join(self.kit, "setup.sh")], cwd=self.kit) and not self.dry:
-            self.stamp("kit_setup", self.kit_sha() or "")
 
     def client(self):
         cli = config.hub_cli(self.env)
@@ -289,19 +263,6 @@ class Setup:
         if not changed:
             self.say("agents", "ok: %s" % d)
 
-    def plugins(self):
-        sha = self.kit_sha()
-        if sha and self.stamp("plugins") == sha:
-            self.say("plugins", "ok: kit-core and kit-code installed at user scope (kit %s)" % sha[:12])
-            return
-        ok = True
-        for argv in (["claude", "plugin", "marketplace", "add", self.kit, "--scope", "user"],
-                     ["claude", "plugin", "install", "kit-core@agent-kit", "--scope", "user"],
-                     ["claude", "plugin", "install", "kit-code@agent-kit", "--scope", "user"]):
-            ok = self.run("plugins", argv) and ok
-        if ok and not self.dry:
-            self.stamp("plugins", self.kit_sha() or "")
-
     def claude_account(self):
         d = self.env.get("CLAUDE_CONFIG_DIR") or self.home
         acct = self._json(os.path.join(d, ".claude.json")).get("oauthAccount")
@@ -316,7 +277,7 @@ class Setup:
 
     def has_token(self):
         """True: stored; False: none (exit 1); None: the keychain did not answer (a locked keyring hangs)."""
-        rc = self.probe(kit.TOKEN_LOOKUP, quiet=True, timeout=kit.TOKEN_TIMEOUT)[0]
+        rc = self.probe(claude.TOKEN_LOOKUP, quiet=True, timeout=claude.TOKEN_TIMEOUT)[0]
         return None if rc == 124 else rc == 0
 
     def token_text(self):
@@ -333,7 +294,7 @@ class Setup:
             self.owner("claude-token", "unlock this user's keychain (log in to the desktop once), then run setup again")
         else:
             self.owner("claude-token", "run `claude setup-token`, then `secret-tool store --label=claude %s` and "
-                                      "paste the token at its prompt (this user's keychain)" % " ".join(kit.TOKEN_LOOKUP[2:]))
+                                      "paste the token at its prompt (this user's keychain)" % " ".join(claude.TOKEN_LOOKUP[2:]))
 
     def gh_user(self):
         rc, who = self.probe(["gh", "config", "get", "-h", "github.com", "user"])
@@ -390,6 +351,56 @@ class Setup:
         self.changes += 1
         self.say("secrets", "wrote: %s (empty, 0600; put this user's secrets in it)" % p)
 
+    def old_folder(self):
+        """The folder of the old setup this checkout sits in (<folder>/projects/ops-controller, with a plugin
+        marketplace), when it is under this home; else None."""
+        cand = os.path.dirname(os.path.dirname(self.here))
+        if os.path.isfile(os.path.join(cand, ".claude-plugin", "marketplace.json")) and under(cand, self.home):
+            return cand
+        return None
+
+    def migrate(self):
+        """An earlier version's leftovers: its setup stamps and a run of the removed v1 loop in state.json. The
+        listener is stopped first (it writes state.json too) and started again by the units step."""
+        stamps_p = os.path.join(self.state, "setup.json")
+        stamps = self._json(stamps_p)
+        old_stamps = [k for k in ("kit_setup", "plugins") if k in stamps]
+        st = self._json(os.path.join(self.state, state.FILE))
+        v1 = st.get("run") if isinstance(st.get("run"), dict) else None
+        folder = self.old_folder()
+        if folder:
+            self.say("migrate", "ok: %s (the old setup's folder) is no longer needed by opsctl and is left as it "
+                                "is, but this checkout inside it is what the units run: to free the folder, clone "
+                                "ops-controller to ~/code/ops-controller and run ./install.sh there; its Claude "
+                                "plugins, if any, can go with `claude plugin list` and `claude plugin uninstall`"
+                     % folder)
+        if not old_stamps and not v1:
+            if not folder:
+                self.say("migrate", "ok: nothing from an earlier version")
+            return
+        if self.dry:
+            self.say("migrate", "would stop opsctl-listen.service, drop the old setup stamps%s, then start it again"
+                     % (" and park the v1 run of job %s" % (v1.get("job") or {}).get("id") if v1 else ""))
+            return
+        if self.probe(["systemctl", "--user", "is-active", ENABLE[0]])[1] in ("active", "activating", "reloading"):
+            if not self.run("migrate", ["systemctl", "--user", "stop", ENABLE[0]]):
+                raise Stop(1, "could not stop %s, so nothing was migrated (it writes state.json too); stop it "
+                              "with `systemctl --user stop %s`, then run setup again" % (ENABLE[0], ENABLE[0]))
+            self.stopped = True
+        if old_stamps:
+            for k in old_stamps:
+                del stamps[k]
+            self.write("migrate", stamps_p, json.dumps(stamps, indent=1, sort_keys=True) + "\n", 0o600)
+        if v1:
+            jid = (v1.get("job") or {}).get("id")
+            cur = state.load(self.state)
+            cur["v1_run"] = cur.pop("run", None) or v1
+            state.save(self.state, cur)
+            self.changes += 1
+            self.say("migrate", "moved: the v1 run of job %s (opsctl run is gone). Its hub lease expires and the "
+                                "hub retries or fails it; to finish the work, create it again as a coding job on "
+                                "the website" % jid)
+
     def units(self):
         d = os.path.join(self.cfg, "systemd", "user")
         opsctl = os.path.join(self.here, "bin", "opsctl")
@@ -399,18 +410,29 @@ class Setup:
             with open(os.path.join(src, n)) as f:
                 text = f.read().replace("@OPSCTL@", opsctl).replace("@PATH@", self.env.get("PATH", ""))
             written |= self.write("units", os.path.join(d, n), text)
+        sha = self.checkout_sha()
+        new_code = bool(sha) and self.stamp("checkout") != sha
+        was_on = self.probe(["systemctl", "--user", "is-active", ENABLE[0]])[0] == 0
+        ok = True
         if written:
-            was_on = self.probe(["systemctl", "--user", "is-active", ENABLE[0]])[0] == 0
             self.run("units", ["systemctl", "--user", "daemon-reload"])
-            self.run("units", ["systemctl", "--user", "enable", "--now"] + list(ENABLE))
-            if was_on:
-                self.run("units", ["systemctl", "--user", "try-restart", ENABLE[0]])
-            return
-        off = [u for u in ENABLE if self.probe(["systemctl", "--user", "is-enabled", u])[0] != 0]
+        off = list(ENABLE) if written else [
+            u for u in ENABLE if self.probe(["systemctl", "--user", "is-enabled", u])[0] != 0]
         if off:
-            self.run("units", ["systemctl", "--user", "enable", "--now"] + off)
-        else:
+            ok = self.run("units", ["systemctl", "--user", "enable", "--now"] + off)
+        if self.stopped:
+            ok = self.start_listener() and ok
+        elif was_on and (written or new_code):
+            ok = self.run("units", ["systemctl", "--user", "try-restart", ENABLE[0]]) and ok  # agents keep running
+        elif not off:
             self.say("units", "ok: %s enabled in %s" % (" ".join(ENABLE), d))
+        if new_code and ok and not self.dry:
+            self.stamp("checkout", sha)
+
+    def start_listener(self):
+        """Start the listener the migrate step stopped (also when a later step failed)."""
+        self.stopped = False
+        return self.run("units", ["systemctl", "--user", "start", ENABLE[0]])
 
     def linger(self):
         rc, v = self.probe(["loginctl", "show-user", self.user, "--property=Linger", "--value"])
@@ -489,7 +511,7 @@ def main(argv, env=os.environ, out=None):
 
 def user_status(env=os.environ):
     """This OS user's setup, from local files and read-only checks only (no hub call; no token value)."""
-    s = Setup(argparse.Namespace(lane=None, user_only=False, kit=None, github=[], dry_run=True), env, None)
+    s = Setup(argparse.Namespace(lane=None, user_only=False, github=[], dry_run=True), env, None)
     try:
         conf = settings.load(env)
         lane = conf["lane"] or "not set"

@@ -42,8 +42,8 @@ def session_exists(cwd, sid):
 
 
 def _pid_alive(pid, sid):
-    from opsctl.run import _is_ours
-    return _is_ours(pid, sid)
+    from opsctl.proc import is_ours
+    return is_ours(pid, sid)
 
 
 class PidHandle:
@@ -568,8 +568,8 @@ class Listener:
 def main(env=None, out=None, dry=False):
     """`opsctl listen`: the loop until SIGTERM or Ctrl-C. Agents keep running when it stops."""
     import signal
-    from opsctl import config, kit, settings
-    from opsctl.daemon import acquire_lock
+    from opsctl import claude, config, settings
+    from opsctl.state import acquire_lock
     from opsctl.device import device_name
     from opsctl.hub import CliHub
     from opsctl.outbox import Outbox
@@ -586,7 +586,7 @@ def main(env=None, out=None, dry=False):
         out.write("opsctl listen: set the device's lane first (settings.json \"lane\": personal or work)\n")
         return 1
     sd = config.state_dir(env)
-    token = kit.take_token(env)  # from here on only claude children see it
+    token = claude.take_token(env)  # from here on only claude children see it
     if dry:
         return dry_run(CliHub(cli=config.hub_cli(env), env=env), conf["lane"], out)
     lock = acquire_lock(sd)
@@ -596,8 +596,8 @@ def main(env=None, out=None, dry=False):
     hub = CliHub(cli=config.hub_cli(env), env=env, outbox=Outbox(os.path.join(sd, "outbox")))
     from opsctl import workspace
     from opsctl.accounts import GitHub
-    child = kit.with_oauth_token(env, token=token)
-    prep = workspace.Preparer(work_root=env.get("OPSCTL_WORK_ROOT") or workspace.default_root(env), state_dir=sd,
+    child = claude.with_oauth_token(env, token=token)
+    prep = workspace.Preparer(work_root=workspace.work_root(env, conf), legacy_root=workspace.legacy_root(env), state_dir=sd,
                               env=env, github=GitHub(conf["github"], env))  # git and gh never see the oauth token
     L = Listener(hub, ProcLauncher(os.path.join(sd, "logs")), sd, conf["lane"], child, prep,
                  usage=Usage(sd, logs_dir=os.path.join(sd, "logs")), threshold=conf["usage_threshold_pct"],

@@ -11,7 +11,7 @@ import hashlib
 import os
 import re
 
-from opsctl.kit import Command
+from opsctl.claude import Command
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(HERE, "bin")
@@ -51,7 +51,7 @@ def command(role, job, cwd, session_id=None, resume=None, text=""):
     argv = ["claude", "-p", "--agent", ROLES[role][0], "--model", model_for(role, job),
             "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose"]
     argv += ["--resume", sid] if resume else ["--session-id", sid]
-    if role != "devops":  # deny rules hold under bypassPermissions too; the kit's guard is the second line
+    if role != "devops":  # deny rules hold under bypassPermissions too; a deny rule is the only line here
         argv += ["--disallowedTools"] + SECRET_DENY
     return Command(argv=argv, cwd=cwd, stdin=text)
 
@@ -59,7 +59,7 @@ def command(role, job, cwd, session_id=None, resume=None, text=""):
 # ---- env: an allowlist, so no credential in the listener's env reaches an agent by accident
 KEEP = {"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "TZ", "TMPDIR", "DISPLAY", "WAYLAND_DISPLAY",
         "DBUS_SESSION_BUS_ADDRESS", "SSH_AUTH_SOCK", "CLAUDE_CODE_OAUTH_TOKEN", "OPS_HUB_URL", "OPS_HUB_CLI",
-        "OPS_HUB_KEY_STORE", "OPSCTL_KIT", "OPSCTL_SETTINGS", "OPSCTL_KEYCHAIN"}
+        "OPS_HUB_KEY_STORE", "OPSCTL_SETTINGS", "OPSCTL_KEYCHAIN"}
 KEEP_PREFIX = ("LC_", "XDG_", "GIT_CONFIG_")
 
 

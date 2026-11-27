@@ -10,25 +10,24 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 class InstallTest(unittest.TestCase):
     def test_AC_10_1_dry_run_changes_nothing(self):
-        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as kit:
-            os.makedirs(os.path.join(kit, ".claude-plugin"))
-            open(os.path.join(kit, ".claude-plugin", "marketplace.json"), "w").close()  # a kit checkout, as on a PC
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as tools:
             from tests import fake_tools
-            bindir = fake_tools.make_bin(os.path.join(kit, "fake-bin"))
+            bindir = fake_tools.make_bin(os.path.join(tools, "fake-bin"))
             os.remove(os.path.join(bindir, "ops-hub"))  # no client yet: the plan downloads it
             env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=os.path.join(home, ".config"), USER="tester",
-                       PATH=bindir + os.pathsep + "/usr/bin:/bin", FAKE_LOG=os.path.join(kit, "calls.jsonl"))
+                       PATH=bindir + os.pathsep + "/usr/bin:/bin", FAKE_LOG=os.path.join(tools, "calls.jsonl"))
             for k in ("XDG_STATE_HOME", "XDG_DATA_HOME", "OPSCTL_SETTINGS", "OPSCTL_STATE_DIR", "OPS_HUB_CLI"):
                 env.pop(k, None)
-            p = subprocess.run(["bash", os.path.join(ROOT, "install.sh"), "--lane", "work", "--kit", kit, "--dry-run"],
-                               env=env, capture_output=True, text=True, timeout=60)
-            self.assertEqual(p.returncode, 0, p.stderr)
-            for want in ("agents", "ops-builder.md", "plugin install kit-code@agent-kit --scope user",
-                         "plugin install kit-core@agent-kit --scope user", "client-v0.4.0",
-                         "settings.json", "daemon-reload",
-                         "opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer", "lane"):
-                self.assertIn(want, p.stdout)
-            self.assertEqual(os.listdir(home), [])
+            for args in (["--lane", "personal"], ["--lane", "work", "--user-only"]):
+                p = subprocess.run(["bash", os.path.join(ROOT, "install.sh")] + args + ["--dry-run"],
+                                   env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                for want in ("agents", "ops-builder.md", "client-v0.4.0", "settings.json", "daemon-reload",
+                             "opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer", "lane"):
+                    self.assertIn(want, p.stdout)
+                for bad in ("plugin install", "plugin marketplace", "setup.sh", "repo clone"):
+                    self.assertNotIn(bad, p.stdout)
+                self.assertEqual(os.listdir(home), [])
 
     def test_AC_10_1_lane_required(self):
         for args in ([], ["--lane", "bogus"]):

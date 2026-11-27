@@ -44,7 +44,7 @@ for line in "${refs[@]+"${refs[@]}"}"; do   # the +-guard keeps bash 3.2 happy w
   fi
 
   if [ "${SKIP_REVIEW:-}" = 1 ]; then echo "[3/3] review: skipped"
-  elif [[ "$_rref" == refs/heads/sup-* ]]; then echo "[3/3] review: draft branch ${_rref#refs/heads/}, the kit's verifier gates its merge"
+  elif [[ "$_rref" == refs/heads/sup-* ]]; then echo "[3/3] review: draft branch ${_rref#refs/heads/}, an independent verifier gates its merge"
   else
     echo "[3/3] review: independent reviewer"
     bash scripts/independent-review.sh "$base" "$lsha" </dev/null || exit 1

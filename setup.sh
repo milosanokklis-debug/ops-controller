@@ -632,7 +632,14 @@ do_email() {
   fi
   [ "$(state_get hub_email)" = yes ] && [ "$(state_get email_to_set)" != yes ] || return 0
   local addr toml=$HUBREPO/wrangler.toml
-  addr=$(cf email --cache "$CACHE" | sed -n 's/^  verified //p' | head -n 1)
+  local all; all=$(cf email --cache "$CACHE" | sed -n 's/^  verified //p')
+  addr=$(printf '%s\n' "$all" | head -n 1)
+  if [ "$(printf '%s\n' "$all" | grep -c .)" -gt 1 ]; then   # several verified destinations: the owner picks one
+    echo "  verified destinations:"; printf '    %s\n' $all
+    ask v "  Which address gets the summary? [$addr] "
+    [ -z "$v" ] || printf '%s\n' "$all" | grep -qxF "$v" || { FIX="$v is not one of the verified destinations: run again"; return 1; }
+    [ -z "$v" ] || addr=$v
+  fi
   [ -n "$addr" ] || { FIX="no verified Email Routing destination: click the link in Cloudflare's email, then run again"; return 1; }
   [ -f "$toml" ] || { FIX="$toml is missing: clone ops-hub (run --only repos)"; return 1; }
   uncomment_send_email "$toml" || { FIX="uncomment the [[send_email]] block in $toml by hand"; return 1; }

@@ -150,7 +150,7 @@ class ReviewFixTest(Case):
         a, _ = self.P(self.job(), "builder")
         b, _ = self.P(self.job(id="j2", repo="me/app-wt"), "builder")
         self.assertFalse(a.startswith(os.path.join(self.root, "app-wt") + os.sep))
-        self.assertTrue(os.path.isdir(os.path.join(self.root, "me", "app-wt", ".git")))
+        self.assertTrue(os.path.isdir(os.path.join(self.root, "app-wt", ".git")))
 
     def test_AC_7_1_existing_clone_is_fetched_not_recloned(self):
         calls = []

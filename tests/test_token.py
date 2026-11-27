@@ -5,7 +5,7 @@ import subprocess
 import sys
 import unittest
 
-from opsctl import claude as kit
+from opsctl import claude
 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -28,41 +28,41 @@ class TokenTest(unittest.TestCase):
     def test_AC_11_1_token_goes_to_child_env_only(self):
         base = {"PATH": "/bin"}
         look = Lookup()
-        env = kit.with_oauth_token(base, run=look)
+        env = claude.with_oauth_token(base, run=look)
         self.assertEqual(look.argv, ["secret-tool", "lookup", "service", "claude-code", "account", "oauth-token"])
         self.assertEqual(env["CLAUDE_CODE_OAUTH_TOKEN"], TOKEN)
         self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", base)
 
     def test_AC_11_2_no_token_no_change(self):
         for look in (Lookup(rc=1, out=""), Lookup(out="\n"), Lookup(exc=FileNotFoundError("secret-tool"))):
-            env = kit.with_oauth_token({"PATH": "/bin"}, run=look)
+            env = claude.with_oauth_token({"PATH": "/bin"}, run=look)
             self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", env)
-        env = kit.with_oauth_token({"CLAUDE_CODE_OAUTH_TOKEN": "already"}, run=Lookup())
+        env = claude.with_oauth_token({"CLAUDE_CODE_OAUTH_TOKEN": "already"}, run=Lookup())
         self.assertEqual(env["CLAUDE_CODE_OAUTH_TOKEN"], "already")
 
     def test_AC_11_2_inherited_token_is_moved_to_claude_children_only(self):
         environ = {"PATH": "/bin", "CLAUDE_CODE_OAUTH_TOKEN": "inherited"}
-        tok = kit.take_token(environ)
+        tok = claude.take_token(environ)
         self.assertEqual(tok, "inherited")
         self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", environ, "opsctl's own env (hub CLI, gh, git) keeps it")
         look = Lookup()
-        env = kit.with_oauth_token(environ, run=look, token=tok)
+        env = claude.with_oauth_token(environ, run=look, token=tok)
         self.assertEqual(env["CLAUDE_CODE_OAUTH_TOKEN"], "inherited")
         self.assertIsNone(look.argv, "an inherited token needs no keychain lookup")
         self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", environ)
-        self.assertIsNone(kit.take_token({"PATH": "/bin", "CLAUDE_CODE_OAUTH_TOKEN": ""}))
+        self.assertIsNone(claude.take_token({"PATH": "/bin", "CLAUDE_CODE_OAUTH_TOKEN": ""}))
 
     def test_AC_11_2_keychain_off_skips_lookup(self):
         look = Lookup()
-        env = kit.with_oauth_token({"PATH": "/bin", "OPSCTL_KEYCHAIN": "off"}, run=look)
+        env = claude.with_oauth_token({"PATH": "/bin", "OPSCTL_KEYCHAIN": "off"}, run=look)
         self.assertIsNone(look.argv)
         self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", env)
 
     def test_AC_11_2_hanging_keychain_times_out_quickly(self):
         look = Lookup(exc=subprocess.TimeoutExpired(["secret-tool"], 5))
-        env = kit.with_oauth_token({"PATH": "/bin"}, run=look)
+        env = claude.with_oauth_token({"PATH": "/bin"}, run=look)
         self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", env)
-        self.assertLessEqual(kit.TOKEN_TIMEOUT, 5)
+        self.assertLessEqual(claude.TOKEN_TIMEOUT, 5)
 
 
 

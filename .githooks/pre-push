@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# agent-kit:project-ci — installed by `agent-kit.sh ci`; edit templates/project-ci/ in the kit, not this copy.
-# agent-kit green-light gate, run on every push:
+# Green-light gate, run on every push:
 #   1. gitleaks over the commits being pushed
 #   2. scripts/verify.sh                (skip once: SKIP_VERIFY=1 git push)
 #   3. scripts/independent-review.sh   (skip once: SKIP_REVIEW=1 git push)
-#      not for a supervisor's draft branch (sup-*): its pushes are checkpoints, and the kit's verifier
-#      (kit-code:verifier) is the gate before that PR is marked ready and merged.
-# Agents may not use any of the skips; the kit-core guard blocks them.
+#      not for a builder's draft branch (sup-*): its pushes are checkpoints, and an independent verifier
+#      is the gate before that PR is marked ready and merged.
+# Agents may not use any of the skips.
 # Bypass everything once (not recommended): git push --no-verify
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"

@@ -133,7 +133,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(fakes.mode(p), 0o600)
         self.assertFalse(os.path.exists(os.path.join(self.env["HOME"], ".config", "ops")))
         with open(os.path.join(self.env["HOME"], ".profile")) as f:
-            self.assertIn("XDG_CONFIG_HOME", f.read())
+            self.assertIn(p, f.read())   # the resolved path, not an unexported variable
 
     # ---- AC-2.3 ----
     def test_AC_2_3_generated_secrets_keep_existing_values(self):
@@ -378,7 +378,7 @@ class RunTest(unittest.TestCase):
     def test_AC_2_8_full_run_then_rerun_changes_nothing_and_leaks_nothing(self):
         self.stub.addresses.append({"id": "addr0", "email": "me@example.com", "verified": "2026-11-26T00:00:00Z"})
         stdin = (NAME_EMAIL + fakes.TOKEN_TEXT + "\n" + cfstub.TOKEN + "\n" + PC_STDIN + "gid-1\n" + WEB_STDIN
-                 + "y\n" + "done\n" + "n\n" + "tester-dev\n")   # hub owner, Google URIs done, no summary email, device id
+                 + "y\n" + "done\n" + "tester-dev\n" + "n\n")   # hub owner, Google URIs done, device id, no summary email
         p = self.run_setup(stdin=stdin)
         self.assertIn("summary", p.stdout)
         rows = re.findall(r"(?m)^  ([a-z-]+) +(done|skipped|needs you.*)$", p.stdout)

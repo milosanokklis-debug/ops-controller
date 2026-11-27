@@ -1,0 +1,332 @@
+"""setup.sh personal lane against stubs: secrets, Cloudflare, the services, a full run (run file step 2)."""
+import json
+import os
+import re
+import tempfile
+import time
+import unittest
+
+from tests.setup import cfstub, fakes
+
+NAME_EMAIL = "Tester\ntester@example.com\n"
+CLAUDE_KEY = "service/claude-code/account/oauth-token"
+APPS = ("golem", "ops-hub", "ops-pc concierge", "ops-pc tts")
+GEN = ("LINK_SECRET", "GITHUB_WEBHOOK_SECRET", "MCP_TOKEN_PERSONAL", "MCP_TOKEN_WORK", "REPLAN_SECRET")
+WEB_STDIN = "gsecret-SENTINEL\n\nme@example.com\n\n"   # GOOGLE_CLIENT_SECRET, picker (optional), ALLOWED_EMAILS, anthropic
+PC_STDIN = "cid-1\ncsecret-SENTINEL\nschool\n\n"         # Google client id + secret, one mailbox, then done
+
+
+def read_env(path):
+    out = {}
+    with open(path) as f:
+        for ln in f.read().splitlines():
+            if "=" in ln and not ln.lstrip().startswith("#"):
+                k, v = ln.split("=", 1)
+                out[k.strip()] = v
+    return out
+
+
+class RunTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.env = fakes.make(self.tmp.name)
+        self.stub = cfstub.CFStub().start()
+        self.env["OPS_SETUP_CF_API"] = self.stub.base
+        self.outs = []
+
+    def tearDown(self):
+        self.stub.stop()
+        self.tmp.cleanup()
+
+    def run_setup(self, *args, stdin="", rc=0):
+        if "--lane" not in args:
+            args = ("--lane", "personal") + args
+        p = fakes.run(self.env, *args, stdin=stdin)
+        self.outs += [p.stdout, p.stderr]
+        if rc is not None:
+            self.assertEqual(p.returncode, rc, p.stdout + p.stderr)
+        return p
+
+    def only(self, step, stdin="", rc=0):
+        return self.run_setup("--only", step, stdin=stdin, rc=rc)
+
+    def prep(self, *steps):
+        feeds = {"github": NAME_EMAIL, "claude": fakes.TOKEN_TEXT + "\n", "cloudflare": cfstub.TOKEN + "\n",
+                 "pc-agents": PC_STDIN}
+        for s in ("github", "repos") + steps:
+            self.only(s, feeds.get(s, ""))
+
+    def assert_rerun_changes_nothing(self, *args, stdin=""):
+        before, n, w = fakes.tree(self.env["HOME"]), len(fakes.calls(self.env)), len(self.stub.writes())
+        p = self.run_setup(*args, stdin=stdin)
+        self.assertEqual(fakes.changing(fakes.calls(self.env)[n:]), [])
+        self.assertEqual(fakes.tree(self.env["HOME"]), before)
+        self.assertEqual(self.stub.writes()[w:], [])
+        return p
+
+    def secrets_env(self):
+        return read_env(os.path.join(self.env["HOME"], ".config", "ops", "secrets.env"))
+
+    def cache(self):
+        with open(os.path.join(self.env["HOME"], ".config", "ops", "cloudflare.json")) as f:
+            return json.load(f)
+
+    def planner_env(self):
+        return read_env(fakes.code(self.env, "personal-planner", ".env"))
+
+    def argvs(self):
+        return [fakes.argv(c) for c in fakes.calls(self.env)]
+
+    # ---- AC-2.1 ----
+    def test_AC_2_1_no_keyring_falls_back_to_files_in_time(self):
+        for knob in ("hang", "fail"):
+            with self.subTest(knob=knob):
+                env = fakes.make(os.path.join(self.tmp.name, knob))
+                fakes.set_knob(env, "keyring", knob)
+                t = time.time()
+                p = fakes.run(env, "--lane", "personal", "--only", "store", stdin="f\n")
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                self.assertLess(time.time() - t, 20)
+                self.assertEqual(fakes.state(env).get("secret_store"), "file")
+                self.assertIn("sudo apt install gnome-keyring libsecret-tools", p.stdout)
+
+    def test_AC_2_1_working_keyring_is_used_without_a_prompt(self):
+        p = self.only("store")
+        self.assertEqual(fakes.state(self.env).get("secret_store"), "keyring")
+        self.assertNotIn("gnome-keyring", p.stdout)
+
+    # ---- AC-2.2 ----
+    def test_AC_2_2_claude_token_checked_and_stored_in_keyring(self):
+        self.prep("store")
+        self.only("claude", "not-a-token\n", rc=1)
+        self.assertNotIn(CLAUDE_KEY, fakes.keychain(self.env))
+        self.only("claude", fakes.TOKEN_TEXT + "\n")
+        self.assertEqual(fakes.keychain(self.env)[CLAUDE_KEY], fakes.TOKEN_TEXT)
+        self.only("claude")
+        with open(os.path.join(self.env["HOME"], ".profile")) as f:
+            self.assertEqual(f.read().count(">>> ops setup: Claude Code token"), 1)
+        for t in fakes.leak_texts(self.env, self.outs):
+            self.assertNotIn(fakes.TOKEN_TEXT, t)
+
+    def test_AC_2_2_claude_token_goes_to_a_0600_file_without_keyring(self):
+        fakes.set_knob(self.env, "keyring", "fail")
+        self.prep()
+        self.only("store", "f\n")
+        self.only("claude", "sk-ant-oat01-short\n", rc=1)
+        self.only("claude", fakes.TOKEN_TEXT + "\n")
+        p = os.path.join(self.env["HOME"], ".config", "ops", "claude-token")
+        self.assertEqual(fakes.mode(p), 0o600)
+        with open(p) as f:
+            self.assertEqual(f.read().strip(), fakes.TOKEN_TEXT)
+        with open(os.path.join(self.env["HOME"], ".profile")) as f:
+            self.assertIn(".config/ops/claude-token", f.read())
+
+    # ---- AC-2.3 ----
+    def test_AC_2_3_generated_secrets_keep_existing_values(self):
+        d = os.path.join(self.env["HOME"], ".config", "ops")
+        os.makedirs(d)
+        with open(os.path.join(d, "secrets.env"), "w") as f:
+            f.write("# mine\nLINK_SECRET=keepme\nOTHER=x\n")
+        self.only("secrets")
+        s = self.secrets_env()
+        self.assertEqual(s["LINK_SECRET"], "keepme")
+        self.assertEqual(s["OTHER"], "x")
+        for n in GEN[1:]:
+            self.assertRegex(s[n], r"^[0-9a-f]{64}$", n)
+        self.assertEqual(fakes.mode(os.path.join(d, "secrets.env")), 0o600)
+        self.assert_rerun_changes_nothing("--only", "secrets")
+
+    # ---- AC-2.4 ----
+    def test_AC_2_4_cloudflare_reads_creates_once_and_keeps_policies(self):
+        self.prep("store")
+        self.only("cloudflare", cfstub.TOKEN + "\n")
+        c = self.cache()
+        self.assertEqual(c["account_id"], cfstub.ACCOUNT)
+        self.assertEqual(c["zone_id"], cfstub.ZONE)
+        self.assertEqual(c["team_domain"], cfstub.TEAM)
+        for a in APPS:
+            self.assertEqual(c["auds"][a], cfstub.aud(a), a)
+        for name in ("planner-concierge", "ops-pc-concierge"):
+            self.assertIsNotNone(self.stub.token_by_name(name), name)
+            pol = self.stub.policy_by_name(name)
+            self.assertEqual(pol["decision"], "non_identity")
+            self.assertEqual(pol["include"], [{"service_token": {"token_id": self.stub.token_by_name(name)["id"]}}])
+        attached = {a: [p["name"] for p in self.stub.app_by_name(a)["policies"]] for a in APPS}
+        self.assertEqual(attached["ops-pc concierge"], ["ops-hub owner", "planner-concierge"])
+        self.assertEqual(attached["ops-pc tts"], ["ops-hub owner", "planner-concierge"])
+        self.assertEqual(attached["ops-hub"], ["ops-hub owner", "ops-pc-concierge"])
+        self.assertEqual(attached["golem"], ["ops-hub owner"])
+        tok = self.stub.token_by_name("planner-concierge")
+        self.assertEqual(self.planner_env()["CONCIERGE_ACCESS_CLIENT_ID"], tok["client_id"])
+        self.assertEqual(self.planner_env()["CONCIERGE_ACCESS_CLIENT_SECRET"], tok["secret"])
+        pc = fakes.keychain(self.env)
+        self.assertEqual(pc["service/ops-pc-agents/account/access-client-secret"],
+                         self.stub.token_by_name("ops-pc-concierge")["secret"])
+        self.assertEqual(len(self.stub.tokens), 2)
+        self.assert_rerun_changes_nothing("--only", "cloudflare")
+        self.assertEqual(len(self.stub.tokens), 2)
+        for t in fakes.leak_texts(self.env, self.outs):
+            for s in [cfstub.TOKEN] + self.stub.issued:
+                self.assertNotIn(s, t)
+
+    def test_AC_2_4_tunnel_mismatch_is_reported_not_changed(self):
+        self.stub.dns["tts.milovonklis.cc"] = "17056587-0000-4000-8000-000000000002.cfargotunnel.com"
+        self.stub.ingress[cfstub.TUNNEL][0]["service"] = "http://localhost:3999"
+        self.prep("store")
+        p = self.only("cloudflare", cfstub.TOKEN + "\n")
+        self.assertRegex(p.stdout, r"(?m)mismatch.*tts")
+        self.assertRegex(p.stdout, r"(?m)mismatch.*golem")
+        for m, path, _ in self.stub.requests:
+            self.assertNotEqual(m, "DELETE")
+            if m != "GET":
+                self.assertNotRegex(path, r"cfd_tunnel|dns_records")
+
+    # ---- AC-2.5 ----
+    def test_AC_2_5_existing_token_without_local_secret_rotates_only_on_yes(self):
+        for n in ("planner-concierge", "ops-pc-concierge"):
+            self.stub.add_token(n)
+        self.prep("store")
+        self.only("cloudflare", cfstub.TOKEN + "\nn\nn\n", rc=1)
+        self.assertFalse([r for r in self.stub.requests if r[1].endswith("/rotate")])
+        self.only("cloudflare", cfstub.TOKEN + "\ny\ny\n")
+        self.assertEqual(len([r for r in self.stub.requests if r[1].endswith("/rotate")]), 2)
+        self.assertEqual(len(self.stub.tokens), 2)
+        self.assertEqual(self.planner_env()["CONCIERGE_ACCESS_CLIENT_SECRET"],
+                         self.stub.token_by_name("planner-concierge")["secret"])
+
+    # ---- AC-2.6 ----
+    def test_AC_2_6_website_env_filled_from_names_keeping_values(self):
+        self.prep("store")
+        envp = fakes.code(self.env, "personal-planner", ".env")
+        original = "APP_URL=https://old.example\nGOOGLE_CLIENT_ID=keepid\nEXTRA=x\n"
+        with open(envp, "w") as f:
+            f.write(original)
+        fakes.set_knob(self.env, "containers.json", ["personal-planner-planner-1"])
+        self.only("secrets")
+        self.only("cloudflare", cfstub.TOKEN + "\n")
+        self.only("website", WEB_STDIN)
+        e = self.planner_env()
+        self.assertEqual(e["APP_URL"], "https://old.example")
+        self.assertEqual(e["GOOGLE_CLIENT_ID"], "keepid")
+        self.assertEqual(e["EXTRA"], "x")
+        self.assertEqual(e["ACCESS_TEAM_DOMAIN"], cfstub.TEAM)
+        self.assertEqual(e["ACCESS_AUD"], cfstub.aud("golem"))
+        self.assertEqual(e["CONCIERGE_URL"], "https://concierge.milovonklis.cc")
+        self.assertEqual(e["REPLAN_SECRET"], self.secrets_env()["REPLAN_SECRET"])
+        self.assertEqual(e["GOOGLE_CLIENT_SECRET"], "gsecret-SENTINEL")
+        self.assertEqual(e["ALLOWED_EMAILS"], "me@example.com")
+        self.assertTrue(e["TOKEN_ENCRYPTION_KEY"])
+        self.assertFalse(e.get("GOOGLE_PICKER_API_KEY"))
+        self.assertEqual(fakes.mode(envp), 0o600)
+        d = os.path.dirname(envp)
+        baks = [n for n in os.listdir(d) if re.match(r"^\.env\.bak-\d{8}", n)]
+        self.assertTrue(baks)
+        contents = []
+        for n in baks:
+            self.assertEqual(fakes.mode(os.path.join(d, n)), 0o600)
+            with open(os.path.join(d, n)) as f:
+                contents.append(f.read())
+        self.assertIn(original, contents)
+        cs = self.argvs()
+        tag = [i for i, c in enumerate(cs) if c[:2] == ["docker", "tag"] and c[-1] == "planner-rollback"]
+        up = [i for i, c in enumerate(cs) if c[:2] == ["docker", "compose"] and "--build" in c]
+        self.assertTrue(tag and up and tag[0] < up[0], cs)
+        self.assert_rerun_changes_nothing("--only", "website")
+        for t in fakes.leak_texts(self.env, self.outs):
+            self.assertNotIn("gsecret-SENTINEL", t)
+
+    # ---- AC-2.7 ----
+    def test_AC_2_7_hub_secrets_backup_deploy_once(self):
+        self.prep("store", "secrets", "cloudflare")
+        self.only("hub", "y\n")
+        w = fakes.wrangler_secrets(self.env)
+        s = self.secrets_env()
+        for n in GEN:
+            self.assertEqual(w[n], s[n], n)
+        self.assertEqual(w["ACCESS_AUD"], cfstub.aud("ops-hub"))
+        cs = self.argvs()
+        idx = lambda pre: next(i for i, c in enumerate(cs) if c[:len(pre)] == pre)
+        self.assertLess(idx(["npx", "wrangler", "d1", "export"]), idx(["npx", "wrangler", "d1", "migrations", "apply"]))
+        self.assertLess(idx(["npx", "wrangler", "d1", "migrations", "apply"]), idx(["npx", "wrangler", "deploy"]))
+        self.assertTrue(any(c[0] == "curl" and any("/health" in x for x in c) for c in cs))
+        for c in cs:
+            if c[:3] == ["npx", "wrangler", "secret"]:
+                self.assertEqual(len(c), 5, c)   # npx wrangler secret put NAME: the value only on stdin
+        self.assert_rerun_changes_nothing("--only", "hub")
+
+    def test_AC_2_7_pc_agents_install_aud_and_signins(self):
+        self.prep("store", "cloudflare")
+        self.only("pc-agents", PC_STDIN)
+        ce = read_env(os.path.join(self.env["HOME"], ".config", "ops-pc-agents", "concierge.env"))
+        self.assertEqual(ce["OPS_PC_CONCIERGE_AUD"], cfstub.aud("ops-pc concierge"))
+        self.assertEqual(ce["OPS_PC_ACCESS_TEAM"], "little-heart-1c6e")
+        installs = [c for c in self.argvs() if c[0] == "ops-pc-agents-install"]
+        self.assertEqual(len(installs), 2, installs)
+        self.assertEqual(installs[0][1:3], ["--lane", "personal"])
+        self.assert_rerun_changes_nothing("--only", "pc-agents")
+
+    def test_AC_2_7_coding_runs_install_without_kit_and_linger(self):
+        self.prep()
+        self.only("coding")
+        ins = [c for c in self.argvs() if c[0] == "ops-controller-install"]
+        self.assertEqual(ins, [["ops-controller-install", "--lane", "personal"]])
+        self.assertIn(["loginctl", "enable-linger", "tester"], self.argvs())
+        self.assert_rerun_changes_nothing("--only", "coding")
+
+    # ---- AC-2.9 ----
+    def test_AC_2_9_webhook_created_once_per_repo_secret_on_stdin(self):
+        self.prep("store", "secrets")
+        with open(os.path.join(self.env["HOME"], ".config", "ops", "setup.state"), "a") as f:
+            f.write("hub_owner=yes\n")
+        self.only("webhook")
+        hs = fakes.hooks(self.env)
+        secret = self.secrets_env()["GITHUB_WEBHOOK_SECRET"]
+        for r in ("ops-controller", "ops-hub", "ops-pc-agents", "personal-planner"):
+            got = hs.get(fakes.OWNER + "/" + r, [])
+            self.assertEqual(len(got), 1, r)
+            self.assertEqual(got[0]["config"]["url"], "https://hub.milovonklis.cc/p/github")
+            self.assertEqual(got[0]["config"]["secret"], secret)
+            self.assertEqual(got[0]["config"]["content_type"], "json")
+            self.assertEqual(got[0]["events"], ["pull_request"])
+        self.assert_rerun_changes_nothing("--only", "webhook")
+        for t in fakes.leak_texts(self.env, self.outs):
+            self.assertNotIn(secret, t)
+
+    # ---- AC-2.10 ----
+    def test_AC_2_10_work_lane_user_only_full_run(self):
+        p = fakes.run(self.env, "--lane", "work", "--user-only",
+                      stdin=NAME_EMAIL + "acme/app\n" + fakes.TOKEN_TEXT + "\n" + "tester-dev\n")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        cs = self.argvs()
+        self.assertIn(["ops-controller-install", "--lane", "work", "--user-only"], cs)
+        self.assertIn(["gh", "repo", "clone", "acme/app", fakes.code(self.env, "app")], cs)
+        self.assertFalse(os.path.exists(fakes.code(self.env, "ops-hub")))
+        self.assertFalse([r for r in self.stub.requests])
+        self.assertEqual(fakes.keychain(self.env)[CLAUDE_KEY], fakes.TOKEN_TEXT)
+        for s in ("cloudflare", "pc-agents", "website", "hub", "webhook", "google", "email", "secrets"):
+            self.assertRegex(p.stdout, r"(?m)^\[\s*\d+/\d+\] %s: skipped" % s)
+        self.outs += [p.stdout, p.stderr]
+        self.assert_rerun_changes_nothing("--lane", "work", "--user-only")
+
+    # ---- AC-2.8 ----
+    def test_AC_2_8_full_run_then_rerun_changes_nothing_and_leaks_nothing(self):
+        self.stub.addresses.append({"id": "addr0", "email": "me@example.com", "verified": "2026-11-26T00:00:00Z"})
+        stdin = (NAME_EMAIL + fakes.TOKEN_TEXT + "\n" + cfstub.TOKEN + "\n" + PC_STDIN + WEB_STDIN
+                 + "y\n" + "done\n" + "tester-dev\n")   # hub owner, Google URIs done, device id
+        p = self.run_setup(stdin=stdin)
+        self.assertIn("summary", p.stdout)
+        rows = re.findall(r"(?m)^  ([a-z-]+) +(done|skipped|needs you.*)$", p.stdout)
+        self.assertGreaterEqual(len(rows), 15, p.stdout)
+        for step, st in rows:
+            self.assertIn(st.split(":")[0], ("done", "skipped"), "%s %s\n%s" % (step, st, p.stdout))
+        self.assert_rerun_changes_nothing()
+        values = [fakes.TOKEN_TEXT, cfstub.TOKEN, "gsecret-SENTINEL", "csecret-SENTINEL"] + self.stub.issued
+        values += [self.secrets_env()[n] for n in GEN]
+        values.append(self.planner_env()["TOKEN_ENCRYPTION_KEY"])
+        for t in fakes.leak_texts(self.env, self.outs):
+            for v in values:
+                self.assertNotIn(v, t)
+
+
+if __name__ == "__main__":
+    unittest.main()

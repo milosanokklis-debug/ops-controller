@@ -115,7 +115,7 @@ class CFStub:
             return 200, [{"id": ACCOUNT, "name": "Owner's account"}]
         if p == ["zones"]:
             return 200, [{"id": ZONE, "name": "milovonklis.cc"}] if q.get("name", [""])[0] in ("", "milovonklis.cc") else []
-        if len(p) == 4 and p[0] == "zones" and p[2:] == ["dns_records"]:
+        if len(p) == 3 and p[0] == "zones" and p[2:] == ["dns_records"]:
             name = q.get("name", [""])[0]
             if name in self.dns:
                 return 200, [{"id": "dns-" + name, "type": "CNAME", "name": name, "content": self.dns[name]}]

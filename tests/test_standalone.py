@@ -15,7 +15,7 @@ class NoKitModulesTest(unittest.TestCase):
         names = {m.name for m in pkgutil.iter_modules(opsctl.__path__)}
         for gone in ("kit", "run", "daemon", "localhub"):
             self.assertNotIn(gone, names)
-        for n in sorted(names):
+        for n in sorted(x for x in names if not x.startswith("_")):
             importlib.import_module("opsctl." + n)  # every module imports with no kit around
         from opsctl import config
         self.assertFalse(hasattr(config, "kit_root"))

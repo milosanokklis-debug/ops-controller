@@ -10,7 +10,7 @@ class HelpTest(unittest.TestCase):
     def test_help_lists_subcommands(self):
         p = subprocess.run([sys.executable, "-m", "opsctl", "--help"], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)
-        for cmd in ("run", "status", "init"):
+        for cmd in ("listen", "status", "init"):
             self.assertIn(cmd, p.stdout)
 
 

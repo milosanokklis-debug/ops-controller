@@ -21,7 +21,7 @@ import subprocess
 import sys
 import time
 
-from opsctl import kit, state
+from opsctl import claude, state
 from opsctl.hub import HubError
 
 STALE_DAYS = 14
@@ -213,8 +213,8 @@ class Cleaner:
 def _repo_of(job):
     """owner/repo of a job; an unparseable live job counts for every clone (it keeps branches, never frees one)."""
     try:
-        return kit.parse_repo(job.get("repo"))
-    except kit.KitError:
+        return claude.parse_repo(job.get("repo"))
+    except claude.RepoError:
         return "*" if job.get("state") not in FINAL else None
 
 

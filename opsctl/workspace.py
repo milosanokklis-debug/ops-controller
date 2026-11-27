@@ -11,7 +11,7 @@ import os
 import re
 import subprocess
 
-from opsctl import kit
+from opsctl import claude
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _PART = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$")
@@ -58,8 +58,8 @@ class Preparer:
         if not _ID.match(jid) or ".." in jid:
             raise WorkspaceError("bad job id: %r" % jid)
         try:
-            repo = kit.parse_repo(job.get("repo"))
-        except kit.KitError as e:
+            repo = claude.parse_repo(job.get("repo"))
+        except claude.RepoError as e:
             raise WorkspaceError(str(e))
         owner, name = repo.split("/", 1)
         for part in (owner, name):

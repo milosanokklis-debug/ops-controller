@@ -7,7 +7,7 @@ A mapped account that is not logged in fails the job; there is no fallback to an
 """
 import subprocess
 
-from opsctl import kit
+from opsctl import claude
 
 TIMEOUT = 20
 HELPER_KEY = "credential.https://github.com.helper"
@@ -19,8 +19,8 @@ class AccountError(Exception):
 
 def _norm(repo):
     try:
-        return kit.parse_repo(repo).lower()
-    except kit.KitError:
+        return claude.parse_repo(repo).lower()
+    except claude.RepoError:
         return str(repo or "").strip().lower()
 
 

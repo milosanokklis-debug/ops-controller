@@ -17,7 +17,7 @@ import shutil
 import stat
 import subprocess
 
-from opsctl import config, device, kit, settings
+from opsctl import claude, config, device, settings
 
 KIT_REPO = "milosanokklis-debug/new_ai_setup"
 CLIENT_TAG, CLIENT_TGZ = "client-v0.4.0", "ops-hub-client-0.4.0.tgz"
@@ -316,7 +316,7 @@ class Setup:
 
     def has_token(self):
         """True: stored; False: none (exit 1); None: the keychain did not answer (a locked keyring hangs)."""
-        rc = self.probe(kit.TOKEN_LOOKUP, quiet=True, timeout=kit.TOKEN_TIMEOUT)[0]
+        rc = self.probe(claude.TOKEN_LOOKUP, quiet=True, timeout=claude.TOKEN_TIMEOUT)[0]
         return None if rc == 124 else rc == 0
 
     def token_text(self):
@@ -333,7 +333,7 @@ class Setup:
             self.owner("claude-token", "unlock this user's keychain (log in to the desktop once), then run setup again")
         else:
             self.owner("claude-token", "run `claude setup-token`, then `secret-tool store --label=claude %s` and "
-                                      "paste the token at its prompt (this user's keychain)" % " ".join(kit.TOKEN_LOOKUP[2:]))
+                                      "paste the token at its prompt (this user's keychain)" % " ".join(claude.TOKEN_LOOKUP[2:]))
 
     def gh_user(self):
         rc, who = self.probe(["gh", "config", "get", "-h", "github.com", "user"])

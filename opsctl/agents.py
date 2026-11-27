@@ -11,7 +11,7 @@ import hashlib
 import os
 import re
 
-from opsctl.kit import Command
+from opsctl.claude import Command
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(HERE, "bin")
@@ -51,7 +51,7 @@ def command(role, job, cwd, session_id=None, resume=None, text=""):
     argv = ["claude", "-p", "--agent", ROLES[role][0], "--model", model_for(role, job),
             "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose"]
     argv += ["--resume", sid] if resume else ["--session-id", sid]
-    if role != "devops":  # deny rules hold under bypassPermissions too; the kit's guard is the second line
+    if role != "devops":  # deny rules hold under bypassPermissions too; a deny rule is the only line here
         argv += ["--disallowedTools"] + SECRET_DENY
     return Command(argv=argv, cwd=cwd, stdin=text)
 

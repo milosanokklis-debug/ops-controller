@@ -1,38 +1,61 @@
-"""Stubs for the bootstrap.sh tests: every outside tool the script calls, on a PATH with no real tool on it.
+"""Stubs for the setup.sh tests: every outside tool the script calls, on a PATH with no real tool on it.
 
-make(tmp) builds tmp/bin (one stub per tool, this file run by name), tmp/sys (symlinks to plain coreutils only) and
-returns an env with a temp HOME. Every stub call is logged to $FAKE_LOG as a JSON line [tool, cwd, args...]. Stub
-state lives in $FAKE_DIR (outside HOME), except what the real tool writes under HOME (~/.claude.json, clones, the
-Canvas session, mailboxes.json). Knobs, as files in $FAKE_DIR:
+make(tmp) builds tmp/bin (one stub per tool, this file run by name), tmp/sys (symlinks to plain system tools only)
+and returns an env with a temp HOME. Every stub call is logged to $FAKE_LOG as a JSON line [tool, cwd, args...]
+(argv only: what a tool reads on stdin is never logged). Stub state lives in $FAKE_DIR (outside HOME), except what
+the real tool writes under HOME (~/.claude.json, clones, the Canvas session, mailboxes, ops-pc-agents files).
+Knobs, as files in $FAKE_DIR:
+  keyring       "hang" (secret-tool sleeps), "fail" (no Secret Service, exits 1 at once); absent: a working keyring
   fail.json     list of argv prefixes that exit 1, e.g. [["gh", "repo", "clone"]]
   hidden.json   repos (OWNER/NAME) the gh account can't see
-  pc_install    present: the ops-pc-agents clone has an install.sh (the pc-agents-user layout)
-  editor.json   {NAME: value} the fake $EDITOR writes into NAME= lines
   token         what `claude setup-token` prints (default TOKEN_TEXT)
-Lines read from stdin are read one byte at a time, so each stub takes only its own line.
+  env_example   the personal-planner .env.example a clone gets (default ENV_EXAMPLE)
+Stubs read stdin one byte at a time, so each one takes only its own line.
+The Cloudflare API is not a PATH tool: tests/setup/cfstub.py serves it, and make() points the script at a dead
+local port so nothing can reach the live API.
 """
 import json
 import os
 import shutil
 import socket
+import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TOOLS = ("git", "gh", "node", "npm", "npx", "docker", "sqlite3", "secret-tool", "claude", "cloudflared", "loginctl",
-         "systemctl", "curl", "xdg-open", "ops-hub", "fake-editor")
+ROOT = os.path.dirname(os.path.dirname(HERE))
+SCRIPT = os.path.join(ROOT, "setup.sh")
+TOOLS = ("git", "gh", "node", "npm", "npx", "docker", "secret-tool", "claude", "loginctl", "systemctl", "curl",
+         "xdg-open", "ops-hub")
 SYS = ("bash", "sh", "env", "cat", "grep", "sed", "mkdir", "chmod", "stat", "date", "head", "tail", "cut", "tr",
        "uname", "mktemp", "mv", "rm", "cp", "touch", "timeout", "dirname", "basename", "ls", "wc", "sort", "id",
-       "printf", "awk", "sleep", "true", "false", "test", "[", "tee", "column", "paste", "seq", "readlink", "realpath")
-TOKEN_TEXT = "sk-ant-oat01-SENTINEL-not-a-real-token"
+       "printf", "awk", "sleep", "true", "false", "test", "[", "tee", "paste", "readlink", "realpath", "sha256sum",
+       "od", "openssl", "xargs", "cmp", "base64", "kill", "uniq", "comm", "find", "ln")
+TOKEN_TEXT = "sk-ant-oat01-SENTINELclaude" + "x" * 80
 PUBKEY = "PUBKEY-FAKE-0001"
 SHA = "1" * 40
 OWNER = "milosanokklis-debug"
+ENV_EXAMPLE = """# Copy to .env and fill in. Never commit .env.
+# DATABASE_PATH=
+APP_URL=
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+# Optional: Google Docs import only.
+GOOGLE_PICKER_API_KEY=
+# Generate with: openssl rand -base64 32.
+TOKEN_ENCRYPTION_KEY=
+ALLOWED_EMAILS=
+# Optional: planner assistant only
+ANTHROPIC_API_KEY=
+"""
 # Read-only calls; every other logged call changes something.
 READONLY = (("git", "config", "--global", "--get"), ("git", "config", "--global", "--get-all"), ("git", "rev-parse"),
             ("gh", "auth", "status"), ("gh", "repo", "view"), ("secret-tool", "lookup"), ("systemctl", "is-enabled"),
-            ("systemctl", "is-active"), ("loginctl", "show-user"), ("docker", "ps"), ("npx", "wrangler", "whoami"),
-            ("curl",), ("opsctl", "status"), ("ops-pc", "device", "show"), ("node", "--version"),
-            ("claude", "--version"))
+            ("systemctl", "is-active"), ("loginctl", "show-user"), ("docker", "ps"), ("docker", "inspect"),
+            ("npx", "wrangler", "whoami"), ("opsctl", "status"), ("ops-pc", "device", "show"),
+            ("ops-pc", "concierge", "status"), ("node", "--version"), ("claude", "--version"), ("xdg-open",))
+WRITE_FLAGS = ("--method", "-X", "--request", "-f", "-F", "--field", "--raw-field", "--input", "-d", "--data",
+               "--data-binary", "-T", "--upload-file")
 
 
 def make(tmp, user="tester"):
@@ -45,25 +68,23 @@ def make(tmp, user="tester"):
         p = shutil.which(t)
         if p and not os.path.exists(os.path.join(sysdir, t)):
             os.symlink(p, os.path.join(sysdir, t))
-    env = {"HOME": home, "USER": user, "LOGNAME": user, "PATH": bindir + os.pathsep + sysdir, "LANG": "C.UTF-8",
-           "FAKE_DIR": fake, "FAKE_LOG": os.path.join(tmp, "calls.jsonl"), "EDITOR": os.path.join(bindir, "fake-editor"),
-           "TERM": "dumb"}
-    return env
+    if not os.path.exists(os.path.join(sysdir, "python3")):
+        os.symlink(sys.executable, os.path.join(sysdir, "python3"))
+    return {"HOME": home, "USER": user, "LOGNAME": user, "PATH": bindir + os.pathsep + sysdir, "LANG": "C.UTF-8",
+            "FAKE_DIR": fake, "FAKE_LOG": os.path.join(tmp, "calls.jsonl"), "TERM": "dumb",
+            "OPS_SETUP_CF_API": "http://127.0.0.1:9/client/v4", "OPS_SETUP_KEYRING_TIMEOUT": "2"}
 
 
-def run(env, *args, stdin=None, timeout=60):
-    """Run bootstrap.sh from the repo root under env; stdin is the text the user would type (None: no terminal)."""
-    import subprocess
-    script = os.path.join(os.path.dirname(HERE), "bootstrap.sh")
+def run(env, *args, stdin="", script=SCRIPT, timeout=120, cwd=None):
+    """Run setup.sh under env with no terminal; stdin is what the owner would type."""
     return subprocess.run(["bash", script] + list(args), env=env, capture_output=True, text=True, timeout=timeout,
-                          input=stdin if stdin is not None else "", cwd=env["HOME"])
+                          input=stdin, cwd=cwd or env["HOME"], start_new_session=True)
 
 
 def _shim(path, tool):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
-        f.write("#!%s\nimport sys\nsys.path.insert(0, %r)\nimport fake_boot\nfake_boot.main(%r)\n"
-                % (sys.executable, HERE, tool))
+        f.write("#!%s\nimport sys\nsys.path.insert(0, %r)\nimport fakes\nfakes.main(%r)\n" % (sys.executable, HERE, tool))
     os.chmod(path, 0o755)
 
 
@@ -78,7 +99,7 @@ def calls(env):
 def argv(c):
     """A logged call as [tool, args...] without -C <dir> and --user."""
     out, a, skip = [c[0]], c[2:], False
-    for i, x in enumerate(a):
+    for x in a:
         if skip:
             skip = False
             continue
@@ -91,7 +112,16 @@ def argv(c):
 
 
 def changing(cs):
-    return [c for c in cs if not any(argv(c)[:len(k)] == list(k) for k in READONLY)]
+    out = []
+    for c in cs:
+        a = argv(c)
+        if any(a[:len(k)] == list(k) for k in READONLY):
+            continue
+        if (a[:2] == ["gh", "api"] or a[:1] == ["curl"]) and not any(
+                x in WRITE_FLAGS or x.split("=", 1)[0] in WRITE_FLAGS for x in a):
+            continue  # a plain GET
+        out.append(c)
+    return out
 
 
 def tree(home):
@@ -118,9 +148,43 @@ def wrangler_secrets(env):
     return _load(env["FAKE_DIR"], "wrangler_secrets.json", {})
 
 
+def hooks(env):
+    return _load(env["FAKE_DIR"], "hooks.json", {})
+
+
+def state_text(env):
+    try:
+        with open(os.path.join(env["HOME"], ".config", "ops", "setup.state")) as f:
+            return f.read()
+    except FileNotFoundError:
+        return ""
+
+
+def state(env):
+    return dict(ln.split("=", 1) for ln in state_text(env).splitlines() if "=" in ln)
+
+
+def leak_texts(env, proc_outputs):
+    """Everything that must never hold a secret: the outputs given, the call log and the state file."""
+    texts = list(proc_outputs)
+    if os.path.exists(env["FAKE_LOG"]):
+        with open(env["FAKE_LOG"]) as f:
+            texts.append(f.read())
+    texts.append(state_text(env))
+    return texts
+
+
 def host():
     import re
     return re.sub(r"[^a-z0-9-]+", "-", socket.gethostname().split(".")[0].lower()).strip("-") or "device"
+
+
+def code(env, *p):
+    return os.path.join(env["HOME"], "code", *p)
+
+
+def mode(path):
+    return os.stat(path).st_mode & 0o777
 
 
 # ---- the stubs ----------------------------------------------------------------------------------------------------
@@ -138,11 +202,28 @@ def _save(d, name, value):
         json.dump(value, f)
 
 
+def _knob(d, name):
+    try:
+        with open(os.path.join(d, name)) as f:
+            return f.read().strip()
+    except FileNotFoundError:
+        return ""
+
+
 def _line():
     b = b""
     while True:
         c = os.read(0, 1)
         if not c or c == b"\n":
+            return b.decode()
+        b += c
+
+
+def _all_stdin():
+    b = b""
+    while True:
+        c = os.read(0, 65536)
+        if not c:
             return b.decode()
         b += c
 
@@ -181,14 +262,14 @@ def _git(a, d):
 
 def _make_repo(name, dest):
     os.makedirs(os.path.join(dest, ".git"), exist_ok=True)
-    scripts = {"new_ai_setup": ["setup.sh"], "ops-controller": ["install.sh", "bin/opsctl"],
-               "ops-pc-agents": ["bin/ops-pc"] + (["install.sh"] if os.path.exists(
-                   os.path.join(os.environ["FAKE_DIR"], "pc_install")) else [])}.get(name, [])
+    scripts = {"ops-controller": ["install.sh", "bin/opsctl"],
+               "ops-pc-agents": ["install.sh", "bin/ops-pc"]}.get(name, [])
     for s in scripts:
-        tool = {"setup.sh": "kit-setup", "install.sh": name + "-install"}.get(s, os.path.basename(s))
-        _shim(os.path.join(dest, s), tool)
-    if name == "new_ai_setup":
-        os.makedirs(os.path.join(dest, "projects"), exist_ok=True)
+        _shim(os.path.join(dest, s), name + "-install" if s == "install.sh" else os.path.basename(s))
+    if name == "personal-planner":
+        ex = _knob(os.environ["FAKE_DIR"], "env_example") or ENV_EXAMPLE
+        with open(os.path.join(dest, ".env.example"), "w") as f:
+            f.write(ex if ex.endswith("\n") else ex + "\n")
 
 
 def _gh(a, d):
@@ -206,6 +287,19 @@ def _gh(a, d):
         if a[2] in _load(d, "hidden.json", []):
             return 1
         _make_repo(a[2].split("/")[-1], a[3])
+    elif a[:1] == ["api"]:
+        path = a[1]
+        hs = _load(d, "hooks.json", {})
+        if path.startswith("repos/") and path.endswith("/hooks"):
+            repo = path[len("repos/"):-len("/hooks")]
+            if "--method" in a and a[a.index("--method") + 1] == "POST":
+                body = json.loads(_all_stdin())
+                body["id"] = len(hs.get(repo, [])) + 1
+                hs.setdefault(repo, []).append(body)
+                _save(d, "hooks.json", hs)
+                print(json.dumps({"id": body["id"]}))
+            else:
+                print(json.dumps([{"id": h["id"], "config": {"url": h["config"]["url"]}} for h in hs.get(repo, [])]))
 
 
 def _claude(a, d):
@@ -213,19 +307,31 @@ def _claude(a, d):
         with open(_home(".claude.json"), "w") as f:
             json.dump({"oauthAccount": {"emailAddress": "tester@example.com"}}, f)
     elif a[:1] == ["setup-token"]:
-        try:
-            with open(os.path.join(d, "token")) as f:
-                tok = f.read().strip()
-        except FileNotFoundError:
-            tok = TOKEN_TEXT
-        print("Your OAuth token (valid for 1 year):\n\n%s\n" % tok)
+        print("Your OAuth token (valid for 1 year):\n\n%s\n" % (_knob(d, "token") or TOKEN_TEXT))
     elif a[:1] == ["--version"]:
         print("2.0.0 (Claude Code)")
 
 
 def _secret_tool(a, d):
+    k = _knob(d, "keyring")
+    if k == "hang":
+        time.sleep(60)
+        return 1
+    if k == "fail":
+        sys.stderr.write("secret-tool: Failed to activate service 'org.freedesktop.secrets': timed out\n")
+        return 1
     kc = _load(d, "keychain.json", {})
-    attrs = [x for x in a[1:] if not x.startswith("--label")]
+    attrs = []
+    skip = False
+    for x in a[1:]:
+        if skip:
+            skip = False
+            continue
+        if x == "--label":
+            skip = True
+            continue
+        if not x.startswith("--label="):
+            attrs.append(x)
     key = "/".join(attrs)
     if a[:1] == ["lookup"]:
         if key in kc:
@@ -233,7 +339,10 @@ def _secret_tool(a, d):
             return 0
         return 1
     if a[:1] == ["store"]:
-        kc[key] = _line()
+        kc[key] = _all_stdin().rstrip("\n")
+        _save(d, "keychain.json", kc)
+    elif a[:1] == ["clear"]:
+        kc.pop(key, None)
         _save(d, "keychain.json", kc)
 
 
@@ -252,29 +361,36 @@ def _npx(a, d):
         open(os.path.join(d, "wrangler_user"), "w").close()
     elif a[:2] == ["secret", "put"]:
         s = _load(d, "wrangler_secrets.json", {})
-        s[a[2]] = sys.stdin.read().strip()
+        s[a[2]] = _all_stdin().strip()
         _save(d, "wrangler_secrets.json", s)
+    elif a[:2] == ["d1", "export"] and "--output" in a:
+        with open(a[a.index("--output") + 1], "w") as f:
+            f.write("-- fake dump\n")
 
 
 def _docker(a, d):
     names = _load(d, "containers.json", [])
     if a[:1] == ["ps"]:
         print("\n".join(names))
+    elif a[:1] == ["inspect"]:
+        if a[-1] not in names:
+            return 1
+        print("sha256:" + "a" * 64)
     elif a[:1] == ["run"] and "--name" in a:
         names.append(a[a.index("--name") + 1])
         _save(d, "containers.json", names)
+    elif a[:2] == ["compose", "up"]:
+        if "personal-planner-planner-1" not in names:
+            names.append("personal-planner-planner-1")
+            _save(d, "containers.json", names)
 
 
 def _curl(a, d):
     print('{"ok":true}')
 
 
-def _units(d):
-    return _load(d, "units.json", [])
-
-
 def _systemctl(a, d):
-    on = _units(d)
+    on = _load(d, "units.json", [])
     if a[:1] in (["is-enabled"], ["is-active"]):
         return 0 if a[1] in on else 1
     if a[:1] == ["enable"]:
@@ -317,47 +433,63 @@ def _opsctl(a, d):
             print("device: not registered (%s@%s; run opsctl setup)" % (os.environ["USER"], host()))
 
 
+def _pc_file(acct):
+    return _home(".config", "ops-pc-agents", "secrets", acct)
+
+
+def _pc_get(d, acct):
+    if os.environ.get("OPS_PC_SECRET_STORE") != "file" and not _knob(d, "keyring"):
+        v = _load(d, "keychain.json", {}).get("service/ops-pc-agents/account/" + acct)
+        if v:
+            return v
+    try:
+        with open(_pc_file(acct)) as f:
+            return f.read().strip() or None
+    except FileNotFoundError:
+        return None
+
+
+def _pc_set(d, acct, value):
+    if os.environ.get("OPS_PC_SECRET_STORE") != "file" and not _knob(d, "keyring"):
+        kc = _load(d, "keychain.json", {})
+        kc["service/ops-pc-agents/account/" + acct] = value
+        _save(d, "keychain.json", kc)
+        return
+    os.makedirs(os.path.dirname(_pc_file(acct)), exist_ok=True)
+    with open(_pc_file(acct), "w") as f:
+        f.write(value + "\n")
+    os.chmod(_pc_file(acct), 0o600)
+
+
 def _ops_pc(a, d):
-    kc = _load(d, "keychain.json", {})
     if a[:2] == ["device", "show"]:
         return 0 if os.path.exists(os.path.join(d, "pc_device")) else 1
-    if a[:2] == ["device", "init"]:
-        print("public key: PC-PUBKEY\ndevice name: ops-pc-agents@%s" % host())
-    elif a[:2] == ["device", "set"]:
-        open(os.path.join(d, "pc_device"), "w").close()
+    if a[:2] == ["concierge", "status"]:
+        ok = _pc_get(d, "access-client-id") and _pc_get(d, "access-client-secret")
+        print("access token: %s" % ("set" if ok else "not set (`ops-pc concierge setup-token`)"))
+    elif a[:2] == ["concierge", "setup-token"]:
+        _pc_set(d, "access-client-id", _line())
+        _pc_set(d, "access-client-secret", _line())
     elif a[:2] == ["canvas", "login"]:
         p = _home(".local", "share", "ops-pc-agents", "canvas-session.json")
         os.makedirs(os.path.dirname(p), exist_ok=True)
         open(p, "w").close()
     elif a[:2] == ["email", "setup-client"]:
-        kc["service/ops-pc-agents/account/google-client"] = _line() + "\n" + _line()
+        _pc_set(d, "google-client", _line() + "/" + _line())
     elif a[:2] == ["email", "login"]:
         p = _home(".config", "ops-pc-agents", "mailboxes.json")
         os.makedirs(os.path.dirname(p), exist_ok=True)
         boxes = _load(os.path.dirname(p), "mailboxes.json", [])
         boxes.append(a[2])
         _save(os.path.dirname(p), "mailboxes.json", boxes)
-    elif a[:2] == ["concierge", "setup-token"]:
-        kc["service/ops-pc-agents/account/access-client-id"] = _line()
-        kc["service/ops-pc-agents/account/access-client-secret"] = _line()
-    elif a[:2] == ["timers", "install"]:
-        _systemctl(["enable", "ops-pc-canvas.timer", "ops-pc-email.timer"], d)
-    _save(d, "keychain.json", kc)
 
 
 def _ops_pc_agents_install(a, d):
     os.makedirs("node_modules", exist_ok=True)
     open(os.path.join(d, "pc_device"), "w").close()
-
-
-def _fake_editor(a, d):
-    fill = _load(d, "editor.json", {})
-    with open(a[-1]) as f:
-        lines = f.read().splitlines()
-    out = []
-    for ln in lines:
-        name = ln.split("=", 1)[0]
-        out.append("%s=%s" % (name, fill[name]) if ln.endswith("=") and name in fill else ln)
-    with open(a[-1], "w") as f:
-        f.write("\n".join(out) + "\n")
-
+    p = _home(".config", "ops-pc-agents", "concierge.env")
+    if not os.path.exists(p):
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w") as f:
+            f.write("OPS_PC_ACCESS_TEAM=little-heart-1c6e\nOPS_PC_CONCIERGE_AUD=\n")
+    _systemctl(["enable", "ops-pc-canvas.timer"], d)

@@ -122,6 +122,19 @@ class RunTest(unittest.TestCase):
         with open(os.path.join(self.env["HOME"], ".profile")) as f:
             self.assertIn(".config/ops/claude-token", f.read())
 
+    def test_AC_2_1_xdg_config_home_is_respected(self):
+        xdg = os.path.join(self.tmp.name, "xdgconf")
+        self.env["XDG_CONFIG_HOME"] = xdg
+        fakes.set_knob(self.env, "keyring", "fail")
+        self.prep()
+        self.only("store", "f\n")
+        self.only("claude", fakes.TOKEN_TEXT + "\n")
+        p = os.path.join(xdg, "ops", "claude-token")
+        self.assertEqual(fakes.mode(p), 0o600)
+        self.assertFalse(os.path.exists(os.path.join(self.env["HOME"], ".config", "ops")))
+        with open(os.path.join(self.env["HOME"], ".profile")) as f:
+            self.assertIn("XDG_CONFIG_HOME", f.read())
+
     # ---- AC-2.3 ----
     def test_AC_2_3_generated_secrets_keep_existing_values(self):
         d = os.path.join(self.env["HOME"], ".config", "ops")
@@ -269,6 +282,44 @@ class RunTest(unittest.TestCase):
                 self.assertEqual(len(c), 5, c)   # npx wrangler secret put NAME: the value only on stdin
         self.assert_rerun_changes_nothing("--only", "hub")
 
+    TOML = ('name = "ops-hub"\n\n# Morning summary email: uncomment, then deploy.\n# [[send_email]]\n'
+            '# name = "SUMMARY"\n# destination_address = "me@example.com"\n\n[vars]\nA = "1"\n')
+
+    def email_setup(self):
+        self.stub.addresses.append({"id": "addr0", "email": "me@example.com", "verified": "2026-11-26T00:00:00Z"})
+        self.prep("store", "secrets", "cloudflare")
+        self.only("hub", "y\n")
+        self.toml = fakes.code(self.env, "ops-hub", "wrangler.toml")
+        with open(self.toml, "w") as f:
+            f.write(self.TOML)
+
+    def test_AC_2_2_email_yes_uncomments_deploys_and_sets_email_to(self):
+        self.email_setup()
+        n = len(self.argvs())
+        self.only("email", "y\n")
+        with open(self.toml) as f:
+            t = f.read()
+        self.assertIn("\n[[send_email]]\nname = \"SUMMARY\"\n", t)
+        self.assertIn("# Morning summary email", t)
+        cs = self.argvs()[n:]
+        self.assertIn(["npx", "wrangler", "deploy"], cs)
+        sets = [c for c in cs if c[:3] == ["ops-hub", "set-setting", "email_to"]]
+        self.assertEqual(len(sets), 1, cs)
+        self.assertEqual(sets[0][3], "me@example.com")
+        self.assertFalse([c for c in self.argvs() if c[:2] == ["git", "commit"]])
+        self.assert_rerun_changes_nothing("--only", "email")
+
+    def test_AC_2_3_email_no_leaves_the_hub_alone(self):
+        self.email_setup()
+        n = len(self.argvs())
+        self.only("email", "n\n")
+        with open(self.toml) as f:
+            self.assertEqual(f.read(), self.TOML)
+        cs = self.argvs()[n:]
+        self.assertNotIn(["npx", "wrangler", "deploy"], cs)
+        self.assertFalse([c for c in cs if c[:2] == ["ops-hub", "set-setting"]])
+        self.assert_rerun_changes_nothing("--only", "email")
+
     def test_AC_2_7_pc_agents_install_aud_and_signins(self):
         self.prep("store", "cloudflare")
         self.only("pc-agents", PC_STDIN)
@@ -327,7 +378,7 @@ class RunTest(unittest.TestCase):
     def test_AC_2_8_full_run_then_rerun_changes_nothing_and_leaks_nothing(self):
         self.stub.addresses.append({"id": "addr0", "email": "me@example.com", "verified": "2026-11-26T00:00:00Z"})
         stdin = (NAME_EMAIL + fakes.TOKEN_TEXT + "\n" + cfstub.TOKEN + "\n" + PC_STDIN + "gid-1\n" + WEB_STDIN
-                 + "y\n" + "done\n" + "tester-dev\n")   # hub owner, Google URIs done, device id
+                 + "y\n" + "done\n" + "n\n" + "tester-dev\n")   # hub owner, Google URIs done, no summary email, device id
         p = self.run_setup(stdin=stdin)
         self.assertIn("summary", p.stdout)
         rows = re.findall(r"(?m)^  ([a-z-]+) +(done|skipped|needs you.*)$", p.stdout)

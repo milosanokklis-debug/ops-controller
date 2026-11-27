@@ -113,8 +113,9 @@ class RunTest(unittest.TestCase):
         self.prep()
         self.only("store", "f\n")
         self.only("claude", "sk-ant-oat01-short\n", rc=1)
-        self.only("claude", fakes.TOKEN_TEXT + "\n")
         p = os.path.join(self.env["HOME"], ".config", "ops", "claude-token")
+        self.assertFalse(os.path.exists(p))
+        self.only("claude", fakes.TOKEN_TEXT + "\n")
         self.assertEqual(fakes.mode(p), 0o600)
         with open(p) as f:
             self.assertEqual(f.read().strip(), fakes.TOKEN_TEXT)
@@ -156,6 +157,10 @@ class RunTest(unittest.TestCase):
         self.assertEqual(attached["ops-pc tts"], ["ops-hub owner", "planner-concierge"])
         self.assertEqual(attached["ops-hub"], ["ops-hub owner", "ops-pc-concierge"])
         self.assertEqual(attached["golem"], ["ops-hub owner"])
+        for a in ("ops-pc concierge", "ops-pc tts", "ops-hub"):
+            app = self.stub.app_by_name(a)
+            self.assertEqual(app["session_duration"], "24h", a)
+            self.assertEqual(app["domain"], a.replace(" ", "-") + ".milovonklis.cc", a)
         tok = self.stub.token_by_name("planner-concierge")
         self.assertEqual(self.planner_env()["CONCIERGE_ACCESS_CLIENT_ID"], tok["client_id"])
         self.assertEqual(self.planner_env()["CONCIERGE_ACCESS_CLIENT_SECRET"], tok["secret"])
@@ -168,6 +173,16 @@ class RunTest(unittest.TestCase):
         for t in fakes.leak_texts(self.env, self.outs):
             for s in [cfstub.TOKEN] + self.stub.issued:
                 self.assertNotIn(s, t)
+
+    def test_AC_2_4_app_with_a_legacy_policy_is_not_rewritten(self):
+        app = self.stub.app_by_name("ops-pc tts")
+        app["policies"].append({"id": "pol-legacy", "name": "old app policy", "decision": "allow", "precedence": 2,
+                                "reusable": False})
+        self.prep("store")
+        p = self.only("cloudflare", cfstub.TOKEN + "\n", rc=1)
+        self.assertIn("ops-pc tts", p.stdout)
+        self.assertFalse([r for r in self.stub.requests if r[0] == "PUT" and r[1].endswith("/" + app["id"])])
+        self.assertEqual([x["name"] for x in app["policies"]], ["ops-hub owner", "old app policy"])
 
     def test_AC_2_4_tunnel_mismatch_is_reported_not_changed(self):
         self.stub.dns["tts.milovonklis.cc"] = "17056587-0000-4000-8000-000000000002.cfargotunnel.com"

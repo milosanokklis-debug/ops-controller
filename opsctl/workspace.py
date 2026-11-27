@@ -4,7 +4,8 @@ an existing clone there is reused only when its origin is the job's repo); each 
 branch (job.branch when origin has it, else ops/<job id> from origin's default branch). A worktree that an
 earlier version made under the legacy root (<legacy_root>/<owner>/.wt/<repo>/<job id>) is used as it is, so an
 in-flight job's Claude session (tied to its cwd) can still be resumed. Clones opsctl uses get the local git
-config opsctl.managed=true; the cleaner looks only at those. BigBossSteven and Devops use that worktree; the Qualifier gets a scratch
+config opsctl.managed=true when opsctl cloned them itself; the cleaner looks only at those, so the owner's own
+checkout at <work_root>/<repo> is used for jobs but never cleaned. BigBossSteven and Devops use that worktree; the Qualifier gets a scratch
 dir under the state dir and clones nothing itself.
 
 Git runs with the GitHub account the settings map for the repo (accounts.GitHub): its GH_TOKEN and gh's credential
@@ -43,6 +44,11 @@ def work_root(env=os.environ, conf=None):
     if w:
         return os.path.join(_home(env), w[2:]) if w.startswith("~/") else w
     return os.path.join(_home(env), "code")
+
+
+def _redact(url):
+    """A remote URL without any user:password@ part."""
+    return re.sub(r"//[^/@\s]*@", "//", url or "")
 
 
 def same_repo(url, repo):
@@ -119,15 +125,17 @@ class Preparer:
         if os.path.isdir(os.path.join(clone, ".git")):
             got = self._git(env, "remote", "get-url", "origin", cwd=clone, check=False).stdout.strip()
             if got != url and not same_repo(got, "%s/%s" % (owner, name)):
-                raise WorkspaceError("%s is a clone of %s, not %s/%s: move it, or set work_root in the settings"
-                                     % (clone, got or "nothing", owner, name))
+                raise WorkspaceError("%s is a clone of %s, not %s/%s (same repo name): jobs for %s/%s can't run "
+                                     "here until it moves, or set work_root in the settings to another folder"
+                                     % (clone, _redact(got) or "nothing", owner, name, owner, name))
             self._git(env, "fetch", "-q", "--prune", "origin", cwd=clone)
         elif os.path.lexists(clone) and (not os.path.isdir(clone) or os.listdir(clone)):
             raise WorkspaceError("%s exists and is not a git clone of %s/%s" % (clone, owner, name))
         else:
             os.makedirs(os.path.dirname(clone), mode=0o700, exist_ok=True)
             self._git(env, "clone", "-q", "--", url, clone)
-        self._git(env, "config", "opsctl.managed", "true", cwd=clone)
+            # only a clone opsctl made itself is the cleaner's; the owner's own checkout is used, never cleaned
+            self._git(env, "config", "opsctl.managed", "true", cwd=clone)
         if not os.path.isdir(wt):
             base = self._default(env, clone)
             if branch == base:

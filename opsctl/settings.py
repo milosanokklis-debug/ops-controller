@@ -53,7 +53,9 @@ def _check(p, s):
     if isinstance(t, bool) or not isinstance(t, int) or not 1 <= t <= 100:
         raise SettingsError("%s: usage_threshold_pct must be an integer 1-100, not %r" % (p, t))
     w = s["work_root"]
-    if w is not None and not (isinstance(w, str) and (w.startswith("/") or w.startswith("~/")) and "\n" not in w):
+    if w is not None and not (isinstance(w, str) and (w.startswith("/") or w.startswith("~/")) and len(w) > 2
+                              and not any(ord(c) < 32 for c in w) and ".." not in w.split("/")
+                              and os.path.normpath(w) != "/"):
         raise SettingsError("%s: work_root must be an absolute path or ~/path, not %r" % (p, w))
     gh = s["github"]
     if not isinstance(gh, dict) or not isinstance(gh.get("accounts", {}), dict):

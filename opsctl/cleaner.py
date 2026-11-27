@@ -227,16 +227,19 @@ def _clones(work_root, legacy_root, env, run):
         g = lambda *a: run(["git", "-C", clone, *a], env=env, stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=60)
         try:
-            if g("config", "--get", "opsctl.managed").stdout.strip() != "true":
+            if os.path.islink(clone) or g("config", "--get", "opsctl.managed").stdout.strip() != "true":
                 continue  # the owner's own checkout: never touched
             repo = claude.parse_repo(g("remote", "get-url", "origin").stdout.strip())
-        except (OSError, subprocess.SubprocessError, claude.RepoError):
-            repo = name  # a managed clone with a local origin (tests) still gets cleaned
+        except (OSError, subprocess.SubprocessError):
+            continue
+        except claude.RepoError:
+            repo = None  # not a GitHub origin: every job's branches are kept, no account is used
         found.append((clone, repo, os.path.join(work_root, ".wt", name)))
     for git_dir in sorted(glob.glob(os.path.join(legacy_root, "*", "*", ".git"))) if legacy_root else []:
         clone = os.path.dirname(git_dir)
         owner, repo = os.path.basename(os.path.dirname(clone)), os.path.basename(clone)
-        if owner.startswith(".") or repo.startswith("."):
+        if owner.startswith(".") or repo.startswith(".") or os.path.islink(clone) or os.path.islink(
+                os.path.dirname(clone)):
             continue
         found.append((clone, ("%s/%s" % (owner, repo)).lower(), os.path.join(legacy_root, owner, ".wt", repo)))
     return found
@@ -273,7 +276,7 @@ def run(hub, state_dir, work_root, now, out=None, claude_projects=None, run=subp
             break
         c.env = c.base_env
         n = len(c.failed)
-        if github is not None:
+        if github is not None and here:
             try:
                 _, overlay = github.env_for(here, c.base_env)
                 c.env = dict({k: v for k, v in c.base_env.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")},
@@ -282,7 +285,7 @@ def run(hub, state_dir, work_root, now, out=None, claude_projects=None, run=subp
                 c.failed.append("%s: GitHub account: %s" % (clone, e))
                 c.repo = c.repo or here
                 continue
-        mine = [j for j in jobs if _repo_of(j) in (here, "*")]
+        mine = jobs if here is None else [j for j in jobs if _repo_of(j) in (here, "*")]
         c.clone_pass(clone, mine, wts)  # another repo's branches mean nothing here
         if len(c.failed) > n:
             c.repo = c.repo or here

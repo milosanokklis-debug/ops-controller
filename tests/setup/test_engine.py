@@ -83,6 +83,10 @@ class EngineTest(unittest.TestCase):
     def test_AC_1_4_bad_flags_steps_and_missing_lane_exit_2(self):
         p = fakes.run(self.env, "--lane", "personal", "--bogus")
         self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        for s in script_steps():
+            self.assertIn(s, p.stderr)
+        p = fakes.run(self.env, "--lane", "personal", "--only", "tools", "--from", "repos")
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
         for flag in ("--only", "--from"):
             p = fakes.run(self.env, "--lane", "personal", flag, "nope")
             self.assertEqual(p.returncode, 2, p.stdout + p.stderr)

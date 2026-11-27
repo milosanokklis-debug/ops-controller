@@ -52,8 +52,10 @@ ANTHROPIC_API_KEY=
 READONLY = (("git", "config", "--global", "--get"), ("git", "config", "--global", "--get-all"), ("git", "rev-parse"),
             ("gh", "auth", "status"), ("gh", "repo", "view"), ("secret-tool", "lookup"), ("systemctl", "is-enabled"),
             ("systemctl", "is-active"), ("loginctl", "show-user"), ("docker", "ps"), ("docker", "inspect"),
-            ("npx", "wrangler", "whoami"), ("curl",), ("opsctl", "status"), ("ops-pc", "device", "show"),
+            ("npx", "wrangler", "whoami"), ("opsctl", "status"), ("ops-pc", "device", "show"),
             ("ops-pc", "concierge", "status"), ("node", "--version"), ("claude", "--version"), ("xdg-open",))
+WRITE_FLAGS = ("--method", "-X", "--request", "-f", "-F", "--field", "--raw-field", "--input", "-d", "--data",
+               "--data-binary", "-T", "--upload-file")
 
 
 def make(tmp, user="tester"):
@@ -115,8 +117,9 @@ def changing(cs):
         a = argv(c)
         if any(a[:len(k)] == list(k) for k in READONLY):
             continue
-        if a[:2] == ["gh", "api"] and "--method" not in a:
-            continue
+        if (a[:2] == ["gh", "api"] or a[:1] == ["curl"]) and not any(
+                x in WRITE_FLAGS or x.split("=", 1)[0] in WRITE_FLAGS for x in a):
+            continue  # a plain GET
         out.append(c)
     return out
 

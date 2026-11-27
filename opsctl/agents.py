@@ -42,7 +42,16 @@ def model_for(role, job):
     return t if t in TIERS else DEFAULT_TIER
 
 
-def command(role, job, cwd, session_id=None, resume=None, text=""):
+def secret_deny(env=None):
+    """SECRET_DENY, plus the same rules for $XDG_CONFIG_HOME/ops when the user's config dir is not ~/.config."""
+    xdg = (env or {}).get("XDG_CONFIG_HOME")
+    if not xdg:
+        return list(SECRET_DENY)
+    d = xdg.rstrip("/") + "/ops"
+    return SECRET_DENY + ["Read(%s/**)" % d, "Edit(%s/**)" % d, "Bash(*%s*)" % d]
+
+
+def command(role, job, cwd, session_id=None, resume=None, text="", env=None):
     if role not in ROLES:
         raise ValueError("unknown role: %r" % (role,))
     sid = resume or session_id
@@ -52,7 +61,7 @@ def command(role, job, cwd, session_id=None, resume=None, text=""):
             "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose"]
     argv += ["--resume", sid] if resume else ["--session-id", sid]
     if role != "devops":  # deny rules hold under bypassPermissions too; a deny rule is the only line here
-        argv += ["--disallowedTools"] + SECRET_DENY
+        argv += ["--disallowedTools"] + secret_deny(env)
     return Command(argv=argv, cwd=cwd, stdin=text)
 
 

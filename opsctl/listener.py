@@ -311,7 +311,7 @@ class Listener:
         if text is None:
             text = agents.prompt(role, job)
         try:
-            cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text)
+            cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text, env=self.env)
         except ValueError as e:  # a bad session id or tier from the hub
             self.log("job %s: cannot build the %s command: %s" % (jid, role, e))
             self._note_failure(jid, "bad %s command: %s" % (role, e))
@@ -441,7 +441,7 @@ class Listener:
             self.log("job %s: cannot prepare for %s: %s" % (jid, role, e))
             return None
         sid = self.new_sid()
-        cmd = agents.command(role, job, cwd=cwd, session_id=sid, text=text)
+        cmd = agents.command(role, job, cwd=cwd, session_id=sid, text=text, env=self.env)
         env = agents.env(self.env, role, jid, self.state_dir, gh_token=(overlay or {}).get("GH_TOKEN"))
         env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"})
         try:

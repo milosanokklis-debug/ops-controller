@@ -19,7 +19,7 @@ Python 3 standard library only; hub calls go through the `ops-hub` CLI (client 0
 
 ## Install
 Easiest: one guided command per OS user, step by step for a non-expert: [docs/setup-user.md](docs/setup-user.md)
-(`bootstrap.sh`: sign-ins, clones, this setup, the PC agents, the hub, the website and the device).
+(`setup.sh`: sign-ins, clones, this setup, the PC agents, the hub, the website and the device).
 
 Setup is per OS user: each user on a PC is its own device (`<user>@<host>`) with its own lane, key, Claude and
 GitHub logins. `./install.sh --lane personal` (this PC's first user) or `./install.sh --lane work` (the work PC);

@@ -4,8 +4,8 @@ Everything here needs you: a login, a secret, a physical PC or a live check. The
 
 ## Set up a user
 
-The easiest way is the guided `bootstrap.sh`, one command per user that runs everything below and the other
-repos' sign-ins in order: [setup-user.md](setup-user.md). This section is what its `coding` step runs.
+The easiest way is the guided `setup.sh`, one command per user that runs everything below and the other
+repos' sign-ins in order (`bash <(gh api repos/milosanokklis-debug/ops-controller/contents/setup.sh -H 'Accept: application/vnd.github.raw')`): [setup-user.md](setup-user.md). This section is what its `coding` step runs.
 
 The unit is an OS user, not a PC. Each user on a PC has its own Claude Code login, GitHub account, lane and device
 key, and is its own device on the hub (`<user>@<host>`). A new PC is just its first user. Two users never share a
@@ -28,7 +28,7 @@ What a full setup does, in order:
 2. pulls this checkout (fast-forward only); nothing else is cloned: opsctl clones each job's repo itself into
    `~/code/<repo>` (settings `work_root`) when the job starts
 3. the ops-hub client and the four agents (`~/.claude/agents`); no Claude plugins are needed
-4. Claude Code: checks you are signed in (`~/.claude.json`) and that a token is in your keychain
+4. Claude Code: checks you are signed in (`~/.claude.json`) and that a token is in your keychain (or, with no keyring, in `~/.config/ops/claude-token`, 0600; opsctl and the listener read it, and `opsctl status` says which store it used)
 5. GitHub: checks `gh` is signed in; with no map yet, your gh login becomes the default account
 6. settings `~/.config/opsctl/settings.json` (lane, the repo-to-account map), and `~/.config/ops/secrets.env`
    (created empty, 0600, never read)

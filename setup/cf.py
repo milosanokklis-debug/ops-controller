@@ -202,7 +202,7 @@ def apply(cf, a, rotate):
     c = load(a["cache"])
     base = "/accounts/%s" % c["account_id"]
     toks = tokens_by_name(cf, base)
-    unstored = []
+    unstored, manual = [], []
     for n in TOKENS:
         t = toks.get(n)
         if t is None:
@@ -224,7 +224,13 @@ def apply(cf, a, rotate):
                 "name": n, "decision": "non_identity", "include": [{"service_token": {"token_id": toks[n]["id"]}}]})
             print("  created Service Auth policy %s" % n)
         for app_name in apps:
-            attach(cf, base, c["app_ids"][app_name], app_name, p)
+            if not attach(cf, base, c["app_ids"][app_name], app_name, p):
+                manual.append((app_name, n))
+    for app_name, n in manual:
+        print("  needs you: %s has an app-only (legacy) policy, so this script does not rewrite its policy list; in"
+              " Zero Trust -> Access -> Applications -> %s -> Policies, add the existing policy %s" % (app_name, app_name, n))
+    if manual:
+        return 5
     if unstored:
         print("  needs you: %s exists but its secret is not on this PC; run again and answer y to rotate it"
               % ", ".join(unstored))
@@ -236,12 +242,15 @@ def attach(cf, base, app_id, app_name, policy):
     app = cf.get(base + "/access/apps/%s" % app_id)
     have = sorted(app.get("policies") or [], key=lambda p: p.get("precedence") or 0)
     if any(p.get("id") == policy["id"] for p in have):
-        return
+        return True
+    if any(p.get("reusable") is False for p in have):
+        return False   # a legacy app-owned policy left out of a PUT would be deleted: leave the app to the owner
     body = {k: v for k, v in app.items() if k not in ("id", "aud", "created_at", "updated_at", "policies")}
     body["policies"] = [{"id": p["id"], "precedence": i + 1} for i, p in enumerate(have)]
     body["policies"].append({"id": policy["id"], "precedence": len(have) + 1})
     cf.call("PUT", base + "/access/apps/%s" % app_id, body)
     print("  attached policy %s to %s (its other policies kept)" % (policy["name"], app_name))
+    return True
 
 
 def email(cf, a, add):

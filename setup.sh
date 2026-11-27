@@ -227,20 +227,20 @@ skind() { state_get secret_store; }
 sfile() { case "$1/$2" in claude-code/oauth-token) echo "$OPSDIR/claude-token" ;; *) echo "$OPSDIR/$2" ;; esac; }
 store_get() {  # the value on stdout, for a pipe only
   if [ "$(skind)" = file ]; then cat "$(sfile "$1" "$2")" 2>/dev/null
-  else timeout "$KEYRING_TIMEOUT" secret-tool lookup service "$1" account "$2" </dev/null 2>/dev/null; fi
+  else timeout -k 1 "$KEYRING_TIMEOUT" secret-tool lookup service "$1" account "$2" </dev/null 2>/dev/null; fi
 }
-store_has() { store_get "$1" "$2" | grep -q .; }
+store_has() { local v; v=$(store_get "$1" "$2"); [ -n "$v" ]; }
 store_put() {  # the value on stdin
   if [ "$(skind)" = file ]; then
     local f; f=$(sfile "$1" "$2")
     mkdir -p "$OPSDIR" && chmod 700 "$OPSDIR" && (umask 077 && cat > "$f") && chmod 600 "$f"
   else
-    timeout "$KEYRING_TIMEOUT" secret-tool store --label="$1 $2" service "$1" account "$2"
+    timeout -k 1 "$KEYRING_TIMEOUT" secret-tool store --label="$1 $2" service "$1" account "$2"
   fi
 }
 keyring_answers() {
-  printf probe | timeout "$KEYRING_TIMEOUT" secret-tool store --label="ops setup probe" service ops-setup account probe >/dev/null 2>&1 &&
-    [ "$(timeout "$KEYRING_TIMEOUT" secret-tool lookup service ops-setup account probe </dev/null 2>/dev/null)" = probe ]
+  printf probe | timeout -k 1 "$KEYRING_TIMEOUT" secret-tool store --label="ops setup probe" service ops-setup account probe >/dev/null 2>&1 &&
+    [ "$(timeout -k 1 "$KEYRING_TIMEOUT" secret-tool lookup service ops-setup account probe </dev/null 2>/dev/null)" = probe ]
 }
 
 check_store() { case "$(skind)" in keyring|file) return 0 ;; esac; return 1; }
@@ -373,6 +373,7 @@ do_cloudflare() {
   # shellcheck disable=SC2046
   cf apply $(cf_args) --rotate "${rotate%,}"; rc=$?
   [ "$rc" = 4 ] && { FIX="run again and answer y to rotate the token named above"; return 1; }
+  [ "$rc" = 5 ] && { FIX="add the policy named above to that app in the dashboard, then run again"; return 1; }
   [ "$rc" = 0 ] || { FIX="read the cloudflare: line above, then run again"; return 1; }
   state_set cf_applied yes
 }
@@ -380,7 +381,7 @@ do_cloudflare() {
 CENV=$HOME/.config/ops-pc-agents/concierge.env
 pc_run() { if [ "$(skind)" = file ]; then (cd "$PCA" && OPS_PC_SECRET_STORE="file" ./bin/ops-pc "$@"); else (cd "$PCA" && ./bin/ops-pc "$@"); fi; }
 pc_secret() {
-  if [ "$(skind)" != file ] && timeout "$KEYRING_TIMEOUT" secret-tool lookup service ops-pc-agents account "$1" </dev/null 2>/dev/null | grep -q .; then return 0; fi
+  if [ "$(skind)" != file ] && timeout -k 1 "$KEYRING_TIMEOUT" secret-tool lookup service ops-pc-agents account "$1" </dev/null 2>/dev/null | grep -q .; then return 0; fi
   [ -s "$HOME/.config/ops-pc-agents/secrets/$1" ]
 }
 pc_installed() { [ "$(state_get pc_install)" = "personal$uo" ]; }
@@ -464,6 +465,7 @@ do_website() {
   local n kind v vals="" skip need="" img
   [ -f "$PLANNER/.env.example" ] || { FIX="$PLANNER/.env.example is missing: run this script with --only repos"; return 1; }
   helper cf.py cached --cache "$CACHE" </dev/null || { FIX="run this script with --only cloudflare first"; return 1; }
+  check_secrets || { FIX="run this script with --only secrets first (REPLAN_SECRET)"; return 1; }
   helper envfill.py has --file "$PLANNER/.env" CONCIERGE_ACCESS_CLIENT_ID CONCIERGE_ACCESS_CLIENT_SECRET </dev/null ||
     { FIX="the concierge token is not in the website's .env yet: run this script with --only cloudflare"; return 1; }
   skip=$(state_get website_skip)
@@ -482,13 +484,17 @@ do_website() {
   state_set website_skip "${skip# }"
   [ -z "$need" ] || { FIX="the website still needs a value for:${need} (run again and type them, or put them in $PLANNER/.env)"; return 1; }
   if [ "$(web_sha)" != "$(cat "$WEB_APPLIED" 2>/dev/null)" ]; then
-    if img=$(docker inspect --format '{{.Image}}' personal-planner-planner-1 </dev/null 2>/dev/null) && [ -n "$img" ]; then
+    # keep the running image as the rollback, unless the last build failed (then it may be the broken one)
+    if [ "$(state_get website_build)" != failed ] &&
+      img=$(docker inspect --format '{{.Image}}' personal-planner-planner-1 </dev/null 2>/dev/null) && [ -n "$img" ]; then
       docker tag "$img" planner-rollback </dev/null || { FIX="run: docker tag $img planner-rollback"; return 1; }
       echo "  kept the running image as planner-rollback"
     fi
     echo "  rebuilding the website container (a few minutes)"
+    state_set website_build failed
     (cd "$PLANNER" && docker compose up -d --build </dev/null) ||
       { FIX="cd $PLANNER && docker compose up -d --build (not in the docker group? sg docker -c \"docker compose up -d --build\")"; return 1; }
+    state_set website_build ok
     mkdir -p "$OPSDIR" && web_sha > "$WEB_APPLIED"
   fi
 }
@@ -549,7 +555,10 @@ do_hub() {
 
 HOOK_URL=$HUB_URL/p/github
 hook_repos() { local name dir; while read -r name dir; do [ -d "$dir/.git" ] && full_name "$name"; done < <(repo_list); }
-has_hook() { gh api "repos/$1/hooks" </dev/null 2>/dev/null | grep -qF "\"$HOOK_URL\""; }
+has_hook() {  # 0 there, 1 not there, 2 gh could not list the hooks
+  local out; out=$(gh api "repos/$1/hooks" </dev/null 2>/dev/null) || return 2
+  grep -qF "\"$HOOK_URL\"" <<< "$out"
+}
 skip_webhook() { not_owner_pc || hub_owner_no; }
 check_webhook() {
   local r n=0
@@ -561,7 +570,7 @@ do_webhook() {
   local r
   check_secrets || { FIX="run this script with --only secrets first"; return 1; }
   for r in $(hook_repos); do
-    has_hook "$r" && continue
+    has_hook "$r"; case $? in 0) continue ;; 2) FIX="gh could not list the webhooks of $r (this account needs admin on it): gh api repos/$r/hooks shows the error"; return 1 ;; esac
     helper envfill.py webhook-json --file "$SECRETS" --url "$HOOK_URL" </dev/null |
       gh api "repos/$r/hooks" --method POST --input - >/dev/null ||
       { FIX="this GitHub account could not add a webhook to $r (it needs admin on the repo); docs/setup-user.md says how to add it by hand"; return 1; }
@@ -590,10 +599,14 @@ plan_email() { echo "add your address as an Email Routing destination for $DOMAI
 do_email() {
   local v
   helper cf.py cached --cache "$CACHE" </dev/null || { FIX="run this script with --only cloudflare first"; return 1; }
-  if ! cf email --cache "$CACHE" >/dev/null; then
+  local rc out
+  out=$(cf email --cache "$CACHE"); rc=$?
+  [ "$rc" -le 1 ] || { printf '%s\n' "$out"; FIX="read the cloudflare: line above (the API token needs Email Routing Addresses: Edit), then run again"; return 1; }
+  if [ "$rc" = 1 ]; then
     ask v "  Your email address for the hub's morning summary (an Email Routing destination): "
     [[ "$v" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || { FIX="run again and type your email address"; return 1; }
-    cf email --cache "$CACHE" --add "$v" >/dev/null
+    cf email --cache "$CACHE" --add "$v" >/dev/null; rc=$?
+    [ "$rc" -le 1 ] || { FIX="Cloudflare did not take $v as a destination address: run again"; return 1; }
     wait_done "Click the verification link Cloudflare just sent to $v." || { FIX="click the link in Cloudflare's email, then run again"; return 1; }
     cf email --cache "$CACHE" >/dev/null || { FIX="Cloudflare does not show $v as verified yet: click the link in its email, then run again"; return 1; }
   fi

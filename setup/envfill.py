@@ -188,6 +188,9 @@ def main(argv):
         env = opt(args, "--env")
         vals = known_values(env, opt(args, "--cache"), opt(args, "--secrets"))
         vals.update(stdin_values())
+        if read(env).get("TOKEN_ENCRYPTION_KEY") == "changeme":   # the .env.example placeholder is not a key
+            set_values(env, {"TOKEN_ENCRYPTION_KEY": vals.pop("TOKEN_ENCRYPTION_KEY")}, overwrite=True, make_backup=True)
+            print("  set TOKEN_ENCRYPTION_KEY")
         for n in set_values(env, vals, make_backup=True):
             print("  set " + n)
     elif cmd == "set":

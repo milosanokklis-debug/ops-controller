@@ -62,6 +62,7 @@ while [ $# -gt 0 ]; do
 done
 
 is_step() { local s; for s in "${STEPS[@]}"; do [ "$s" = "$1" ] && return 0; done; return 1; }
+if [ -n "$only" ] && [ -n "$from" ]; then echo "setup: use --only or --from, not both; the steps are: ${STEPS[*]}" >&2; exit 2; fi
 for v in "$only" "$from"; do
   if [ -n "$v" ] && ! is_step "$v"; then
     echo "setup: unknown step '$v'; the steps are: ${STEPS[*]}" >&2; exit 2
@@ -199,6 +200,7 @@ do_repos() {
     local list; read -ra list <<< "$v"
     for full in "${list[@]}"; do
       [[ "$full" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && ! "${full##*/}" =~ ^\.+$ ]] || { FIX="type each work repo as owner/name, then run again"; return 1; }
+      [ "${full##*/}" != ops-controller ] || { FIX="ops-controller is cloned already; leave it out of the work repos"; return 1; }
     done
     state_set work_repos "$v"; state_set work_repos_asked yes
   fi
@@ -220,7 +222,7 @@ do_repos() {
   state_set repos_hidden "${hidden% }"
 }
 
-check_store() { case "$(state_get store)" in keyring|file) return 0 ;; esac; return 1; }
+check_store() { case "$(state_get secret_store)" in keyring|file) return 0 ;; esac; return 1; }
 plan_store() { echo "find out in ${KEYRING_TIMEOUT}s whether this user's keyring answers; if not, offer to install one or keep secrets in 0600 files under ~/.config/ops"; }
 do_store() { FIX="not built yet"; return 1; }
 

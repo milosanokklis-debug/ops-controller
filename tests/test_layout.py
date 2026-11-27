@@ -77,23 +77,36 @@ class RootTest(Case):
         env = dict(self.env, XDG_CONFIG_HOME=os.path.join(self.home, "cfg"))
         with self.assertRaises(settings.SettingsError):
             settings.save(env, work_root="relative/path")
+        for bad in ("/", "/x/../y", "/x\x00y"):
+            with self.assertRaises(settings.SettingsError):
+                settings.save(env, work_root=bad)
 
     def test_AC_2_3_clone_of_another_repo_is_refused(self):
         root = os.path.join(self.home, "code")
         os.makedirs(root)
         git(root, "clone", "-q", self.url("other/app"), os.path.join(root, "app"))
         before = out(os.path.join(root, "app"), "for-each-ref")
+        newer = os.path.join(self.r, "newer")  # origin moves on: a fetch would show up in the clone's refs
+        git(self.r, "clone", "-q", self.url("other/app"), newer)
+        commit(newer, "more")
+        git(newer, "push", "-q", "origin", "main")
         with self.assertRaises(workspace.WorkspaceError) as e:
             self.prep(root)(self.job(repo="me/app"), "builder")
         self.assertIn("me/app", str(e.exception))
         self.assertFalse(os.path.exists(os.path.join(root, ".wt", "app", "j1")))
         self.assertEqual(out(os.path.join(root, "app"), "for-each-ref"), before, "nothing fetched there")
+        self.assertEqual(out(os.path.join(root, "app"), "config", "--get", "opsctl.managed"), "")
 
     def test_AC_2_3_same_repo_clone_is_reused(self):
         root = os.path.join(self.home, "code")
         os.makedirs(root)
         git(root, "clone", "-q", self.url("me/app"), os.path.join(root, "app"))
         self.assertEqual(self.prep(root)(self.job(), "builder")[0], os.path.join(root, ".wt", "app", "j1"))
+        # the owner's own clone is used but never marked: the cleaner leaves it alone
+        self.assertEqual(out(os.path.join(root, "app"), "config", "--get", "opsctl.managed"), "")
+        fresh = os.path.join(self.r, "fresh")
+        self.prep(fresh)(self.job(), "builder")
+        self.assertEqual(out(os.path.join(fresh, "app"), "config", "--get", "opsctl.managed"), "true")
         self.assertTrue(workspace.same_repo("https://github.com/Me/App.git", "me/app"))
         self.assertFalse(workspace.same_repo("https://github.com/other/app.git", "me/app"))
 

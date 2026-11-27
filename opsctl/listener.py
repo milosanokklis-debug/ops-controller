@@ -597,7 +597,7 @@ def main(env=None, out=None, dry=False):
     from opsctl import workspace
     from opsctl.accounts import GitHub
     child = claude.with_oauth_token(env, token=token)
-    prep = workspace.Preparer(work_root=env.get("OPSCTL_WORK_ROOT") or workspace.default_root(env), state_dir=sd,
+    prep = workspace.Preparer(work_root=workspace.work_root(env, conf), legacy_root=workspace.legacy_root(env), state_dir=sd,
                               env=env, github=GitHub(conf["github"], env))  # git and gh never see the oauth token
     L = Listener(hub, ProcLauncher(os.path.join(sd, "logs")), sd, conf["lane"], child, prep,
                  usage=Usage(sd, logs_dir=os.path.join(sd, "logs")), threshold=conf["usage_threshold_pct"],

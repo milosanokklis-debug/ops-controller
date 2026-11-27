@@ -1,10 +1,11 @@
 """`opsctl clean`: one pass, no model (a systemd timer runs it daily at 04:00).
 
-Under <work_root>/<owner>/<repo> it looks only at ops/ branches and job branches. Each side (local, origin) is
+In the clones opsctl uses (<work_root>/<repo> marked opsctl.managed, and <legacy_root>/<owner>/<repo> from earlier
+versions; the owner's own checkouts are never looked at) it looks only at ops/ branches and job branches. Each side (local, origin) is
 judged by its own tip: it goes when that tip is merged into origin's default branch, when its job is done or dead,
 or (ops/ only) when it has had no commit for 14 days. A tip that is not an ancestor of the default is first tagged
 deleted/<branch>/<YYYY-MM-DD> on origin and goes only once origin has that tag. A local branch's job worktree
-(<owner>/.wt/<repo>/<job id>) and its Claude session folder go with it; git refuses a dirty worktree, so no
+(.wt/<repo>/<job id>) and its Claude session folder go with it; git refuses a dirty worktree, so no
 uncommitted work is lost. The default branch, other branches, branches of jobs in any non-final state and worktrees
 outside .wt are never touched. Git runs with the repo's mapped GitHub account.
 
@@ -37,6 +38,7 @@ def session_dir_name(path):
 class Cleaner:
     def __init__(self, hub, state_dir, work_root, now, out, claude_projects, run=subprocess.run, env=None):
         self.hub, self.sd, self.root, self.now, self.out = hub, state_dir, work_root, now, out
+        self.repo = None  # the repo of the first item left, for the board job
         self.projects, self.run = claude_projects, run
         self.base_env = dict(os.environ if env is None else env, GIT_TERMINAL_PROMPT="0")
         self.env = self.base_env
@@ -192,12 +194,7 @@ class Cleaner:
             return
         text = "The nightly cleaner could not clean these (%s):\n" % self.today + "\n".join(
             "- " + f for f in self.failed)
-        repo = None
-        for f in self.failed:
-            rel = os.path.relpath(f.split(":", 1)[0], self.root).split(os.sep)
-            if len(rel) >= 2 and not rel[0].startswith("."):
-                repo = "%s/%s" % (rel[0], rel[2] if rel[1] == ".wt" and len(rel) > 2 else rel[1])
-                break
+        repo = self.repo
         try:
             j = self.hub.create_job({"flow": "v3", "repo": repo or "ops/cleaner", "path": "",
                                      "title": "cleaner: could not clean", "prompt": text,
@@ -218,7 +215,35 @@ def _repo_of(job):
         return "*" if job.get("state") not in FINAL else None
 
 
-def run(hub, state_dir, work_root, now, out=None, claude_projects=None, run=subprocess.run, github=None, env=None):
+def _clones(work_root, legacy_root, env, run):
+    """(clone, owner/repo, worktrees dir) for each clone opsctl uses: <work_root>/<repo> marked opsctl.managed,
+    and every <legacy_root>/<owner>/<repo> (the layout of earlier versions, all opsctl's own)."""
+    found = []
+    for git_dir in sorted(glob.glob(os.path.join(work_root or "", "*", ".git"))) if work_root else []:
+        clone = os.path.dirname(git_dir)
+        name = os.path.basename(clone)
+        if name.startswith("."):
+            continue
+        g = lambda *a: run(["git", "-C", clone, *a], env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                           text=True, timeout=60)
+        try:
+            if g("config", "--get", "opsctl.managed").stdout.strip() != "true":
+                continue  # the owner's own checkout: never touched
+            repo = claude.parse_repo(g("remote", "get-url", "origin").stdout.strip())
+        except (OSError, subprocess.SubprocessError, claude.RepoError):
+            repo = name  # a managed clone with a local origin (tests) still gets cleaned
+        found.append((clone, repo, os.path.join(work_root, ".wt", name)))
+    for git_dir in sorted(glob.glob(os.path.join(legacy_root, "*", "*", ".git"))) if legacy_root else []:
+        clone = os.path.dirname(git_dir)
+        owner, repo = os.path.basename(os.path.dirname(clone)), os.path.basename(clone)
+        if owner.startswith(".") or repo.startswith("."):
+            continue
+        found.append((clone, ("%s/%s" % (owner, repo)).lower(), os.path.join(legacy_root, owner, ".wt", repo)))
+    return found
+
+
+def run(hub, state_dir, work_root, now, out=None, claude_projects=None, run=subprocess.run, github=None, env=None,
+        legacy_root=None):
     out = out or sys.stdout
     c = Cleaner(hub, state_dir, work_root, now, out, claude_projects or os.path.expanduser("~/.claude/projects"),
                 run=run, env=env)
@@ -241,27 +266,26 @@ def run(hub, state_dir, work_root, now, out=None, claude_projects=None, run=subp
         c.say("skipped: " + why)
         return 0
     c.logs_pass([a.get("log") for a in (li.get("aux") or {}).values()])
-    for git_dir in sorted(glob.glob(os.path.join(work_root, "*", "*", ".git"))):
-        clone = os.path.dirname(git_dir)
-        owner, repo = os.path.basename(os.path.dirname(clone)), os.path.basename(clone)
-        if owner.startswith(".") or repo.startswith("."):
-            continue
+    for clone, here, wts in _clones(work_root, legacy_root, c.base_env, run):
         why, jobs, li = blocked()  # a job may have started since the last clone
         if why:
             c.say("stopped: " + why)
             break
         c.env = c.base_env
+        n = len(c.failed)
         if github is not None:
             try:
-                _, overlay = github.env_for("%s/%s" % (owner, repo), c.base_env)
+                _, overlay = github.env_for(here, c.base_env)
                 c.env = dict({k: v for k, v in c.base_env.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")},
                              **overlay)
             except Exception as e:
                 c.failed.append("%s: GitHub account: %s" % (clone, e))
+                c.repo = c.repo or here
                 continue
-        here = ("%s/%s" % (owner, repo)).lower()
         mine = [j for j in jobs if _repo_of(j) in (here, "*")]
-        c.clone_pass(clone, mine, os.path.join(work_root, owner, ".wt", repo))  # another repo's branches mean nothing here
+        c.clone_pass(clone, mine, wts)  # another repo's branches mean nothing here
+        if len(c.failed) > n:
+            c.repo = c.repo or here
     c.board(li.get("lane"))
     return 1 if c.failed else 0
 
@@ -272,11 +296,11 @@ def main(env=None, out=None):
     from opsctl.hub import CliHub
     env = dict(os.environ if env is None else env)
     env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
-    root = env.get("OPSCTL_WORK_ROOT") or workspace.default_root(env)
     try:
-        gh = GitHub(settings.load(env)["github"], env)
+        conf = settings.load(env)
     except settings.SettingsError as e:
         (out or sys.stdout).write("clean: %s\n" % e)
         return 1
-    return run(CliHub(cli=config.hub_cli(env), env=env), config.state_dir(env), root, time.time(), out=out,
-               github=gh, env=env)
+    return run(CliHub(cli=config.hub_cli(env), env=env), config.state_dir(env), workspace.work_root(env, conf),
+               time.time(), out=out, github=GitHub(conf["github"], env), env=env,
+               legacy_root=workspace.legacy_root(env))

@@ -222,45 +222,281 @@ do_repos() {
   state_set repos_hidden "${hidden% }"
 }
 
-check_store() { case "$(state_get secret_store)" in keyring|file) return 0 ;; esac; return 1; }
-plan_store() { echo "find out in ${KEYRING_TIMEOUT}s whether this user's keyring answers; if not, offer to install one or keep secrets in 0600 files under ~/.config/ops"; }
-do_store() { FIX="not built yet"; return 1; }
+# ---- secret store: the keyring when it answers, else 0600 files under ~/.config/ops ------------------------------
+skind() { state_get secret_store; }
+sfile() { case "$1/$2" in claude-code/oauth-token) echo "$OPSDIR/claude-token" ;; *) echo "$OPSDIR/$2" ;; esac; }
+store_get() {  # the value on stdout, for a pipe only
+  if [ "$(skind)" = file ]; then cat "$(sfile "$1" "$2")" 2>/dev/null
+  else timeout "$KEYRING_TIMEOUT" secret-tool lookup service "$1" account "$2" </dev/null 2>/dev/null; fi
+}
+store_has() { store_get "$1" "$2" | grep -q .; }
+store_put() {  # the value on stdin
+  if [ "$(skind)" = file ]; then
+    local f; f=$(sfile "$1" "$2")
+    mkdir -p "$OPSDIR" && chmod 700 "$OPSDIR" && (umask 077 && cat > "$f") && chmod 600 "$f"
+  else
+    timeout "$KEYRING_TIMEOUT" secret-tool store --label="$1 $2" service "$1" account "$2"
+  fi
+}
+keyring_answers() {
+  printf probe | timeout "$KEYRING_TIMEOUT" secret-tool store --label="ops setup probe" service ops-setup account probe >/dev/null 2>&1 &&
+    [ "$(timeout "$KEYRING_TIMEOUT" secret-tool lookup service ops-setup account probe </dev/null 2>/dev/null)" = probe ]
+}
 
-check_claude() { return 1; }
+check_store() { case "$(skind)" in keyring|file) return 0 ;; esac; return 1; }
+plan_store() { echo "find out in ${KEYRING_TIMEOUT}s whether this user's keyring answers; if not, offer to install one or keep secrets in 0600 files under ~/.config/ops"; }
+do_store() {
+  local v
+  if have secret-tool && keyring_answers; then
+    echo "  the keyring answers: secrets go there"; state_set secret_store keyring; return 0
+  fi
+  echo "  No keyring answered within ${KEYRING_TIMEOUT}s (secret-tool is missing, or this session has no Secret Service)."
+  echo "  To use a keyring, install one, log out and in, then run this again:"
+  echo "    sudo apt install gnome-keyring libsecret-tools"
+  ask v "  Keep this user's secrets in 0600 files under ~/.config/ops instead? [Y/n] "
+  case "$v" in [nN]*) FIX="run: sudo apt install gnome-keyring libsecret-tools, log out and in, then run again"; return 1 ;; esac
+  state_set secret_store file
+  echo "  secrets go to 0600 files under ~/.config/ops"
+}
+
+MARK="# >>> ops setup: Claude Code token >>>"
+claude_signed_in() { grep -q '"oauthAccount"' "$HOME/.claude.json" 2>/dev/null; }
+check_claude() { check_store && claude_signed_in && store_has claude-code oauth-token && grep -qF "$MARK" "$PROFILE" 2>/dev/null; }
 plan_claude() { echo "sign in to Claude Code in the browser, make its long-lived token (claude setup-token), paste it at a hidden prompt and keep it in the secret store; ~/.profile loads it"; }
-do_claude() { FIX="not built yet"; return 1; }
+do_claude() {
+  check_store || { FIX="run this script with --only store first"; return 1; }
+  if ! claude_signed_in; then
+    echo "  A browser window opens: sign in with this user's Claude account."
+    claude auth login </dev/null || { FIX="run: claude auth login"; return 1; }
+  fi
+  if ! store_has claude-code oauth-token; then
+    if { : >/dev/tty; } 2>/dev/null; then
+      echo "  Claude now makes a long-lived token for the agents (the browser opens once more). Copy the token it prints."
+      claude setup-token </dev/tty >/dev/tty 2>&1 || { FIX="run: claude setup-token"; return 1; }
+    else
+      echo "  Run claude setup-token in a terminal and copy the token it prints."
+    fi
+    local tok
+    ask_secret tok "  Paste the token (it starts with sk-ant-oat01-; not shown): "
+    if [[ "$tok" != sk-ant-oat01-* ]] || [ "${#tok}" -lt 80 ]; then
+      FIX="that is not a setup-token (it starts with sk-ant-oat01- and is about 100 characters): run again and paste the whole token"
+      return 1
+    fi
+    echo "  got sk-ant-oat01-... (${#tok} characters)"
+    printf '%s' "$tok" | store_put claude-code oauth-token || { FIX="the token could not be stored: run again"; return 1; }
+    tok=""
+  fi
+  if ! grep -qF "$MARK" "$PROFILE" 2>/dev/null; then   # loads the token at login; no value in this file
+    cat >> "$PROFILE" <<'EOF'
+
+# >>> ops setup: Claude Code token >>>
+if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+  if [ -r "$HOME/.config/ops/claude-token" ]; then
+    CLAUDE_CODE_OAUTH_TOKEN="$(cat "$HOME/.config/ops/claude-token")"
+  elif command -v secret-tool >/dev/null 2>&1; then
+    CLAUDE_CODE_OAUTH_TOKEN="$(timeout 5 secret-tool lookup service claude-code account oauth-token 2>/dev/null)"
+  fi
+  if [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then export CLAUDE_CODE_OAUTH_TOKEN; else unset CLAUDE_CODE_OAUTH_TOKEN; fi
+fi
+# <<< ops setup <<<
+EOF
+    echo "  ~/.profile now loads CLAUDE_CODE_OAUTH_TOKEN at login (log out and in once)."
+    [ -f "$HOME/.bash_profile" ] && echo "  note: you have ~/.bash_profile, so bash skips ~/.profile at login; add the line  . ~/.profile  to it."
+  fi
+  return 0
+}
 
 skip_secrets() { not_owner_pc; }
-check_secrets() { return 1; }
+check_secrets() {
+  [ -f "$SECRETS" ] && [ "$(stat -c %a "$SECRETS" 2>/dev/null)" = 600 ] && [ -f "$HELP/envfill.py" ] &&
+    helper envfill.py has --file "$SECRETS" "${GEN_SECRETS[@]}" </dev/null
+}
 plan_secrets() { echo "make the missing ones of ${GEN_SECRETS[*]} with openssl rand -hex 32 in ~/.config/ops/secrets.env (0600, existing values kept)"; }
-do_secrets() { FIX="not built yet"; return 1; }
+do_secrets() {
+  mkdir -p "$OPSDIR" && chmod 700 "$OPSDIR" || { FIX="run: mkdir -p $OPSDIR"; return 1; }
+  helper envfill.py gen --file "$SECRETS" "${GEN_SECRETS[@]}" </dev/null || { FIX="could not write $SECRETS"; return 1; }
+  chmod 600 "$SECRETS"
+}
 
 check_coding() { [ "$(state_get coding_install)" = "$lane$uo" ] && linger_on; }
 plan_coding() { echo "run ops-controller's ./install.sh --lane $lane$uo (agents, units, device key), then turn on linger; this user's device is $(dev_name)"; }
-do_coding() { FIX="not built yet"; return 1; }
+do_coding() {
+  local args=(--lane "$lane"); [ "$user_only" = 1 ] && args+=(--user-only)
+  [ -x "$OPSC/install.sh" ] || { FIX="ops-controller is not cloned yet: run this script with --only repos"; return 1; }
+  (cd "$OPSC" && ./install.sh "${args[@]}" </dev/null) ||
+    { FIX="cd $OPSC && ./install.sh ${args[*]}, read its failed: lines, fix them, then run again"; return 1; }
+  state_set coding_install "$lane$uo"
+  if ! linger_on; then
+    loginctl enable-linger "$ME" </dev/null || { FIX="run: sudo loginctl enable-linger $ME"; return 1; }
+  fi
+}
 
+cf() { store_get ops-setup cloudflare-api-token | helper cf.py "$@"; }   # the API token is the helper's first stdin line
+cf_args() { echo --cache "$CACHE" --planner-env "$PLANNER/.env" --pca "$PCA" --store "$(skind)"; }
+pc_token_set() { [ -x "$PCA/bin/ops-pc" ] && pc_run concierge status </dev/null 2>/dev/null | grep -q "access token: set"; }
 skip_cloudflare() { not_owner_pc; }
-check_cloudflare() { return 1; }
+check_cloudflare() {
+  check_store && store_has ops-setup cloudflare-api-token && [ "$(state_get cf_applied)" = yes ] &&
+    [ -f "$HELP/cf.py" ] && helper cf.py cached --cache "$CACHE" </dev/null &&
+    helper envfill.py has --file "$PLANNER/.env" CONCIERGE_ACCESS_CLIENT_ID CONCIERGE_ACCESS_CLIENT_SECRET </dev/null &&
+    pc_token_set
+}
 plan_cloudflare() { echo "sign in to the cloudflare API once (a token you make in the dashboard, pasted hidden), read the account, zone, Access team and the AUD of golem, ops-hub, ops-pc concierge and ops-pc tts, check the tunnel routes, and create the service token and Service Auth policy planner-concierge and ops-pc-concierge if missing"; }
-do_cloudflare() { FIX="not built yet"; return 1; }
+do_cloudflare() {
+  local t st n s ans rotate="" rc
+  check_store || { FIX="run this script with --only store first"; return 1; }
+  if ! store_has ops-setup cloudflare-api-token; then
+    echo "  Make a Cloudflare API token once (opening https://dash.cloudflare.com/profile/api-tokens):"
+    echo "    Create Token -> Create Custom Token, permissions:"
+    echo "      Account | Access: Apps and Policies | Edit"
+    echo "      Account | Access: Service Tokens | Edit"
+    echo "      Account | Zero Trust | Read"
+    echo "      Account | Email Routing Addresses | Edit"
+    echo "      Zone | DNS | Read                  (zone $DOMAIN)"
+    echo "      Zone | Email Routing Rules | Edit  (zone $DOMAIN)"
+    xdg-open https://dash.cloudflare.com/profile/api-tokens </dev/null >/dev/null 2>&1 || true
+    ask_secret t "  Paste the API token (not shown): "
+    [ -n "$t" ] || { FIX="make the API token above, then run again and paste it"; return 1; }
+    printf '%s\n' "$t" | helper cf.py verify || { FIX="Cloudflare refused that token: make it again with the permissions above"; return 1; }
+    printf '%s' "$t" | store_put ops-setup cloudflare-api-token || { FIX="the token could not be stored: run again"; return 1; }
+    t=""
+  fi
+  # shellcheck disable=SC2046
+  cf read $(cf_args) || { FIX="read the cloudflare: line above, fix the token's permissions or the dashboard, then run again"; return 1; }
+  # shellcheck disable=SC2046
+  st=$(cf tokens $(cf_args)) || { FIX="read the cloudflare: line above, then run again"; return 1; }
+  while read -r n s <&3; do
+    [ "$s" = unstored ] || continue
+    ask ans "  Service token $n exists but its secret is not on this PC. Rotate it (the old secret stops working)? [y/N] "
+    case "$ans" in [yY]*) rotate+="$n," ;; esac
+  done 3<<< "$st"
+  # shellcheck disable=SC2046
+  cf apply $(cf_args) --rotate "${rotate%,}"; rc=$?
+  [ "$rc" = 4 ] && { FIX="run again and answer y to rotate the token named above"; return 1; }
+  [ "$rc" = 0 ] || { FIX="read the cloudflare: line above, then run again"; return 1; }
+  state_set cf_applied yes
+}
 
+CENV=$HOME/.config/ops-pc-agents/concierge.env
+pc_run() { if [ "$(skind)" = file ]; then (cd "$PCA" && OPS_PC_SECRET_STORE="file" ./bin/ops-pc "$@"); else (cd "$PCA" && ./bin/ops-pc "$@"); fi; }
+pc_secret() {
+  if [ "$(skind)" != file ] && timeout "$KEYRING_TIMEOUT" secret-tool lookup service ops-pc-agents account "$1" </dev/null 2>/dev/null | grep -q .; then return 0; fi
+  [ -s "$HOME/.config/ops-pc-agents/secrets/$1" ]
+}
+pc_installed() { [ "$(state_get pc_install)" = "personal$uo" ]; }
+pc_aud() { ! owner_pc || helper envfill.py has --file "$CENV" OPS_PC_CONCIERGE_AUD </dev/null; }
+pc_token() { ! owner_pc || pc_token_set; }
+pc_canvas() { [ -f "$HOME/.local/share/ops-pc-agents/canvas-session.json" ]; }
+pc_gclient() { pc_secret google-client; }
+pc_mail() { [ -s "$HOME/.config/ops-pc-agents/mailboxes.json" ]; }
+pc_kokoro() { [ "$user_only" = 1 ] || docker ps -a --format '{{.Names}}' </dev/null 2>/dev/null | grep -qx kokoro; }
+PC_PIECES=(installed aud token canvas gclient mail kokoro)
 skip_pc_agents() {
   if [ "$lane" = work ]; then echo "work lane"
   elif [ ! -d "$PCA/.git" ] && [ "$dry" = 0 ]; then echo "ops-pc-agents is not cloned"
   else return 1; fi
 }
-check_pc_agents() { return 1; }
+check_pc_agents() {
+  [ -d "$PCA/.git" ] && [ -f "$HELP/envfill.py" ] && check_store || return 1
+  local p; for p in "${PC_PIECES[@]}"; do "pc_$p" || return 1; done
+}
 plan_pc_agents() { echo "run ops-pc-agents' ./install.sh --lane personal$uo, put the concierge's AUD into its concierge.env, then the Canvas, Google client and mailbox sign-ins and the Kokoro voice"; }
-do_pc_agents() { FIX="not built yet"; return 1; }
+pc_install() {
+  local args=(--lane personal); [ "$user_only" = 1 ] && args+=(--user-only)
+  if [ "$(skind)" = file ]; then (cd "$PCA" && OPS_PC_SECRET_STORE="file" ./install.sh "${args[@]}" </dev/null)
+  else (cd "$PCA" && ./install.sh "${args[@]}" </dev/null); fi ||
+    { FIX="cd $PCA && ./install.sh ${args[*]}, read its error, then run again"; return 1; }
+}
+do_pc_agents() {
+  local v aud
+  check_store || { FIX="run this script with --only store first"; return 1; }
+  if ! pc_installed; then pc_install || return 1; state_set pc_install "personal$uo"; fi
+  if ! pc_aud; then
+    aud=$(helper cf.py cached --cache "$CACHE" --aud "ops-pc concierge" </dev/null) || { FIX="run this script with --only cloudflare first (it reads the concierge's AUD)"; return 1; }
+    printf 'OPS_PC_CONCIERGE_AUD=%s\n' "$aud" | helper envfill.py set --file "$CENV" || { FIX="could not write $CENV"; return 1; }
+    echo "  put the concierge's AUD into $CENV"
+    pc_install || return 1   # the service starts once the AUD is set
+  fi
+  if [ "$user_only" = 1 ]; then echo "  note: this user's concierge needs an Access AUD in $CENV and a service token (ops-pc-agents README)"; fi
+  pc_token || { FIX="the concierge's service token is not stored yet: run this script with --only cloudflare"; return 1; }
+  if ! pc_canvas; then
+    echo "  A Chrome window opens on Canvas: sign in, then close the window."
+    pc_run canvas login </dev/null || { FIX="cd $PCA && bin/ops-pc canvas login"; return 1; }
+  fi
+  if ! pc_gclient; then
+    echo "  Paste the planner's Google client id and press Enter, then its client secret and Enter."
+    pc_run email setup-client || { FIX="cd $PCA && bin/ops-pc email setup-client"; return 1; }
+  fi
+  if ! pc_mail; then
+    while :; do
+      ask v "  Mailbox to sign in, as a short label such as school or personal (empty when done): "
+      [ -n "$v" ] || break
+      [[ "$v" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "  use letters, digits, - or _"; continue; }
+      echo "  Open the link it prints and sign in with that mailbox (Google or Microsoft)."
+      pc_run email login "$v" </dev/null || { FIX="cd $PCA && bin/ops-pc email login $v"; return 1; }
+    done
+    pc_mail || { FIX="sign in at least one mailbox: cd $PCA && bin/ops-pc email login school"; return 1; }
+  fi
+  if ! pc_kokoro; then
+    echo "  Starting the Kokoro voice container (loopback only)."
+    docker run -d --name kokoro --restart unless-stopped -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest </dev/null >/dev/null ||
+      { FIX="run: docker run -d --name kokoro --restart unless-stopped -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest (not in the docker group? sudo usermod -aG docker $ME, then log out and in)"; return 1; }
+  fi
+}
 
+WEB_APPLIED=$OPSDIR/website.applied
+web_env() { echo --example "$PLANNER/.env.example" --env "$PLANNER/.env"; }
+web_missing() {  # $1: --all for the known names too
+  # shellcheck disable=SC2046
+  helper envfill.py missing $(web_env) ${1:-} --skip "$(state_get website_skip | tr ' ' ',')" </dev/null
+}
+web_sha() { helper envfill.py sha --file "$PLANNER/.env" </dev/null; }
 skip_website() {
   not_owner_pc && return 0
   if [ ! -d "$PLANNER/.git" ] && [ "$dry" = 0 ]; then echo "personal-planner is not cloned"; else return 1; fi
 }
-check_website() { return 1; }
+check_website() {
+  [ -f "$PLANNER/.env.example" ] && [ -f "$HELP/envfill.py" ] && [ -z "$(web_missing --all 2>/dev/null)" ] &&
+    [ "$(web_sha)" = "$(cat "$WEB_APPLIED" 2>/dev/null)" ]
+}
 plan_website() { echo "fill the website's .env from the names in its .env.example (existing values kept, Cloudflare values read, the rest asked hidden), back it up first, keep the rollback image and rebuild it"; }
-do_website() { FIX="not built yet"; return 1; }
+do_website() {
+  local n kind v vals="" skip need="" img
+  [ -f "$PLANNER/.env.example" ] || { FIX="$PLANNER/.env.example is missing: run this script with --only repos"; return 1; }
+  helper cf.py cached --cache "$CACHE" </dev/null || { FIX="run this script with --only cloudflare first"; return 1; }
+  helper envfill.py has --file "$PLANNER/.env" CONCIERGE_ACCESS_CLIENT_ID CONCIERGE_ACCESS_CLIENT_SECRET </dev/null ||
+    { FIX="the concierge token is not in the website's .env yet: run this script with --only cloudflare"; return 1; }
+  skip=$(state_get website_skip)
+  while read -r n kind <&3; do
+    if [ "$kind" = optional ]; then ask_secret v "  $n for the website (optional, not shown; Enter to leave it out): "
+    else ask_secret v "  $n for the website (not shown): "; fi
+    if [ -n "$v" ]; then vals+="$n=$v"$'\n'
+    elif [ "$kind" = optional ]; then skip+=" $n"
+    else need+=" $n"; fi
+  done 3< <(web_missing)
+  v=""
+  # shellcheck disable=SC2046
+  printf '%s' "$vals" | helper envfill.py fill $(web_env) --cache "$CACHE" --secrets "$SECRETS" ||
+    { FIX="could not write $PLANNER/.env"; return 1; }
+  vals=""
+  state_set website_skip "${skip# }"
+  [ -z "$need" ] || { FIX="the website still needs a value for:${need} (run again and type them, or put them in $PLANNER/.env)"; return 1; }
+  if [ "$(web_sha)" != "$(cat "$WEB_APPLIED" 2>/dev/null)" ]; then
+    if img=$(docker inspect --format '{{.Image}}' personal-planner-planner-1 </dev/null 2>/dev/null) && [ -n "$img" ]; then
+      docker tag "$img" planner-rollback </dev/null || { FIX="run: docker tag $img planner-rollback"; return 1; }
+      echo "  kept the running image as planner-rollback"
+    fi
+    echo "  rebuilding the website container (a few minutes)"
+    (cd "$PLANNER" && docker compose up -d --build </dev/null) ||
+      { FIX="cd $PLANNER && docker compose up -d --build (not in the docker group? sg docker -c \"docker compose up -d --build\")"; return 1; }
+    mkdir -p "$OPSDIR" && web_sha > "$WEB_APPLIED"
+  fi
+}
 
+HUB_NAMES=(LINK_SECRET GITHUB_WEBHOOK_SECRET MCP_TOKEN_PERSONAL MCP_TOKEN_WORK REPLAN_SECRET ACCESS_AUD)
+SENT=$OPSDIR/hub-sent
+hub_pending() { helper envfill.py pending --file "$SECRETS" --cache "$CACHE" --sent "$SENT" "${HUB_NAMES[@]}" </dev/null; }
+hub_head() { git -C "$HUBREPO" rev-parse HEAD </dev/null 2>/dev/null; }
 hub_owner_no() { [ "$(state_get hub_owner)" = no ] && echo "this user does not own the hub"; }
 skip_hub() {
   not_owner_pc && return 0
@@ -273,31 +509,133 @@ pre_hub() {  # ask once, outside the skip check's subshell
   case "$o" in [nN]*) o=no ;; *) o=yes ;; esac
   state_set hub_owner "$o"
 }
-check_hub() { return 1; }
+check_hub() {
+  [ -f "$HELP/envfill.py" ] && [ -f "$CACHE" ] && [ -z "$(hub_pending 2>/dev/null)" ] &&
+    [ -n "$(state_get hub_deployed)" ] && [ "$(state_get hub_deployed)" = "$(hub_head)" ]
+}
 plan_hub() { echo "sign in to Cloudflare for wrangler, wrangler secret put each hub secret from secrets.env and ACCESS_AUD, back up the database, apply migrations, deploy and check /health"; }
-do_hub() { FIX="not built yet"; return 1; }
+do_hub() {
+  local n st backup
+  helper cf.py cached --cache "$CACHE" </dev/null || { FIX="run this script with --only cloudflare first"; return 1; }
+  check_secrets || { FIX="run this script with --only secrets first"; return 1; }
+  if [ ! -d "$HUBREPO/node_modules" ]; then
+    (cd "$HUBREPO" && npm ci </dev/null) || { FIX="cd $HUBREPO && npm ci"; return 1; }
+  fi
+  if ! (cd "$HUBREPO" && npx wrangler whoami </dev/null >/dev/null 2>&1); then
+    echo "  A browser window opens: sign in to Cloudflare and allow wrangler."
+    (cd "$HUBREPO" && npx wrangler login </dev/null) || { FIX="cd $HUBREPO && npx wrangler login"; return 1; }
+  fi
+  while read -r n st <&3; do   # each value goes file -> wrangler's stdin; never into argv or the screen
+    [ "$st" = missing ] && { FIX="$n has no value (secrets.env, or the ops-hub AUD in $CACHE): run --only secrets / --only cloudflare"; return 1; }
+    helper envfill.py value --file "$SECRETS" --cache "$CACHE" "$n" </dev/null | (cd "$HUBREPO" && npx wrangler secret put "$n" >/dev/null) ||
+      { FIX="cd $HUBREPO && npx wrangler secret put $n (paste the value from $SECRETS at its prompt)"; return 1; }
+    helper envfill.py mark --file "$SECRETS" --cache "$CACHE" --sent "$SENT" "$n" </dev/null
+    echo "  sent $n"
+  done 3< <(hub_pending)
+  if [ -z "$(hub_head)" ] || [ "$(state_get hub_deployed)" != "$(hub_head)" ]; then
+    mkdir -p "$HOME/.local/state/ops" && chmod 700 "$HOME/.local/state/ops"   # the dump holds the hub's data
+    backup="$HOME/.local/state/ops/ops-hub-$(date +%Y%m%d-%H%M%S).sql"
+    echo "  backing up the hub database to $backup"
+    (umask 077 && cd "$HUBREPO" && npx wrangler d1 export ops-hub --remote --output "$backup" </dev/null) ||
+      { FIX="cd $HUBREPO && npx wrangler d1 export ops-hub --remote --output $backup"; return 1; }
+    (cd "$HUBREPO" && npx wrangler d1 migrations apply ops-hub --remote </dev/null) ||
+      { FIX="cd $HUBREPO && npx wrangler d1 migrations apply ops-hub --remote (undo: npx wrangler d1 time-travel restore ops-hub)"; return 1; }
+    (cd "$HUBREPO" && npx wrangler deploy </dev/null) || { FIX="cd $HUBREPO && npx wrangler deploy"; return 1; }
+    curl -fsS "$HUB_URL/health" </dev/null 2>/dev/null | grep -q '"ok":true' ||
+      { FIX="the deploy finished but $HUB_URL/health did not answer ok: check it with curl -s $HUB_URL/health"; return 1; }
+    state_set hub_deployed "$(hub_head)"
+  fi
+}
 
+HOOK_URL=$HUB_URL/p/github
+hook_repos() { local name dir; while read -r name dir; do [ -d "$dir/.git" ] && full_name "$name"; done < <(repo_list); }
+has_hook() { gh api "repos/$1/hooks" </dev/null 2>/dev/null | grep -qF "\"$HOOK_URL\""; }
 skip_webhook() { not_owner_pc || hub_owner_no; }
-check_webhook() { return 1; }
-plan_webhook() { echo "add the GitHub webhook $HUB_URL/p/github (pull requests, the generated secret) to each cloned repo with gh api"; }
-do_webhook() { FIX="not built yet"; return 1; }
+check_webhook() {
+  local r n=0
+  for r in $(hook_repos); do has_hook "$r" || return 1; n=$((n + 1)); done
+  [ "$n" -gt 0 ]
+}
+plan_webhook() { echo "add the GitHub webhook $HOOK_URL (pull requests, the generated secret) to each cloned repo with gh api"; }
+do_webhook() {
+  local r
+  check_secrets || { FIX="run this script with --only secrets first"; return 1; }
+  for r in $(hook_repos); do
+    has_hook "$r" && continue
+    helper envfill.py webhook-json --file "$SECRETS" --url "$HOOK_URL" </dev/null |
+      gh api "repos/$r/hooks" --method POST --input - >/dev/null ||
+      { FIX="this GitHub account could not add a webhook to $r (it needs admin on the repo); docs/setup-user.md says how to add it by hand"; return 1; }
+    echo "  added the webhook to $r"
+  done
+}
 
+GOOGLE_URIS=("$WEB_URL/api/auth/google/callback" "$WEB_URL/api/integrations/google/callback"
+             "$WEB_URL/api/documents/google/callback" "http://localhost:8740/oauth2callback")
 skip_google() { not_owner_pc; }
 check_google() { [ "$(state_get google_uris)" = yes ]; }
 plan_google() { echo "show the four Google OAuth redirect URIs to add to the planner's OAuth client, open the console and wait for done"; }
-do_google() { FIX="not built yet"; return 1; }
+do_google() {
+  local u
+  echo "  In the Google Cloud console (opening it now): APIs & Services -> Credentials -> the planner's OAuth client ->"
+  echo "  Authorized redirect URIs. Make sure all four are there, then Save:"
+  for u in "${GOOGLE_URIS[@]}"; do echo "    $u"; done
+  xdg-open https://console.cloud.google.com/apis/credentials </dev/null >/dev/null 2>&1 || true
+  wait_done "Add the URIs." || { FIX="add the four redirect URIs above, then run again and type done"; return 1; }
+  state_set google_uris yes
+}
 
 skip_email() { not_owner_pc || hub_owner_no; }
-check_email() { return 1; }
+check_email() { [ "$(state_get email_dest)" = yes ]; }
 plan_email() { echo "add your address as an Email Routing destination for $DOMAIN and wait until you click the verification link"; }
-do_email() { FIX="not built yet"; return 1; }
+do_email() {
+  local v
+  helper cf.py cached --cache "$CACHE" </dev/null || { FIX="run this script with --only cloudflare first"; return 1; }
+  if ! cf email --cache "$CACHE" >/dev/null; then
+    ask v "  Your email address for the hub's morning summary (an Email Routing destination): "
+    [[ "$v" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || { FIX="run again and type your email address"; return 1; }
+    cf email --cache "$CACHE" --add "$v" >/dev/null
+    wait_done "Click the verification link Cloudflare just sent to $v." || { FIX="click the link in Cloudflare's email, then run again"; return 1; }
+    cf email --cache "$CACHE" >/dev/null || { FIX="Cloudflare does not show $v as verified yet: click the link in its email, then run again"; return 1; }
+  fi
+  state_set email_dest yes
+  echo "  the summary email also needs the [[send_email]] block in ops-hub's wrangler.toml (its docs/owner-steps.md)"
+}
 
-check_device() { return 1; }
+opsctl_status() { [ -x "$OPSC/bin/opsctl" ] && "$OPSC/bin/opsctl" status </dev/null 2>/dev/null; }
+check_device() { opsctl_status | grep -q "registered as"; }
+hub_cli() {
+  if [ -n "${OPS_HUB_CLI:-}" ]; then echo "$OPS_HUB_CLI"
+  elif have ops-hub; then echo ops-hub
+  else echo "$OPSC/node_modules/.bin/ops-hub"; fi
+}
 plan_device() { echo "show this user's device id $(dev_name), lane $lane and public key, open the website's Devices page, and link the device once you register it"; }
-do_device() { FIX="not built yet"; return 1; }
+do_device() {
+  local pub v
+  pub=$(sed -n 's/.*"public_key": *"\([^"]*\)".*/\1/p' "${XDG_CONFIG_HOME:-$HOME/.config}/opsctl/device.json" 2>/dev/null | head -n 1)
+  [ -n "$pub" ] || { FIX="no device key yet: run this script with --only coding (ops-controller's install.sh makes it)"; return 1; }
+  echo "  device id:  $(dev_name)"
+  echo "  lane:       $lane"
+  echo "  public key: $pub"
+  echo "  On the website's Devices page (opening it now: $WEB_OPS), add a device with this id, lane and public key."
+  xdg-open "$WEB_OPS" </dev/null >/dev/null 2>&1 || true
+  ask v "  When it is added, paste the device id the website shows: "
+  [ -n "$v" ] || { FIX="register the device on $WEB_OPS, then run again"; return 1; }
+  [[ "$v" =~ ^[A-Za-z0-9][A-Za-z0-9._@-]*$ ]] || { FIX="that does not look like a device id; copy it from $WEB_OPS and run again"; return 1; }
+  "$(hub_cli)" set-device "$v" --url "$HUB_URL" </dev/null || { FIX="run: ops-hub set-device $v --url $HUB_URL"; return 1; }
+}
 
 plan_finish() { echo "print a summary of every step: done, skipped or needs you"; }
-finish_report() { :; }
+finish_report() {
+  line finish "summary"
+  local s st
+  for s in "${STEPS[@]}"; do
+    [ "$s" = finish ] && continue
+    if declare -F "skip_${s//-/_}" >/dev/null && "skip_${s//-/_}" >/dev/null; then st=skipped
+    elif "check_${s//-/_}"; then st="done"; else st="needs you"; fi
+    printf '  %-10s %s\n' "$s" "$st"
+  done
+  if opsctl_status >/dev/null; then echo "opsctl status:"; opsctl_status | sed 's/^/    /'; fi
+}
 
 # ---- the run --------------------------------------------------------------------------------------------------
 selected() {

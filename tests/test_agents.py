@@ -216,6 +216,12 @@ class HardeningTest(Need):
         argv = agents.command("devops", job(), cwd="/w", session_id=SID).argv
         self.assertNotIn("secrets.env", " ".join(argv))
 
+    def test_AC_2_1_xdg_config_dir_is_denied_too(self):
+        argv = agents.command("builder", job(), cwd="/w", session_id=SID, env={"XDG_CONFIG_HOME": "/x/conf"}).argv
+        for rule in ("Read(/x/conf/ops/**)", "Edit(/x/conf/ops/**)", "Bash(*/x/conf/ops*)"):
+            self.assertIn(rule, argv)
+        self.assertIn("Read(~/.config/ops/**)", argv)
+
     def test_AC_3_4_bash_on_the_ops_config_dir_is_denied(self):
         for role in ("qualifier", "builder", "steven"):
             argv = agents.command(role, job(), cwd="/w", session_id=SID).argv

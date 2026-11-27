@@ -309,6 +309,14 @@ class RunTest(unittest.TestCase):
         self.assertFalse([c for c in self.argvs() if c[:2] == ["git", "commit"]])
         self.assert_rerun_changes_nothing("--only", "email")
 
+    def test_AC_2_2_email_to_is_the_chosen_verified_address(self):
+        self.email_setup()
+        self.stub.addresses.append({"id": "addr1", "email": "second@example.com", "verified": "2026-11-26T00:00:00Z"})
+        n = len(self.argvs())
+        self.only("email", "y\nsecond@example.com\n")
+        sets = [c for c in self.argvs()[n:] if c[:3] == ["ops-hub", "set-setting", "email_to"]]
+        self.assertEqual([c[3] for c in sets], ["second@example.com"])
+
     def test_AC_2_3_email_no_leaves_the_hub_alone(self):
         self.email_setup()
         n = len(self.argvs())

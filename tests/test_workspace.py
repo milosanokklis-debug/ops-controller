@@ -58,8 +58,8 @@ class Case(unittest.TestCase):
 class CloneTest(Case):
     def test_AC_7_1_clone_and_worktree(self):
         cwd, overlay = self.P(self.job(), "builder")
-        clone = os.path.join(self.root, "me", "app")
-        self.assertEqual(cwd, os.path.join(self.root, "me", ".wt", "app", "j1"))
+        clone = os.path.join(self.root, "app")
+        self.assertEqual(cwd, os.path.join(self.root, ".wt", "app", "j1"))
         self.assertTrue(os.path.isdir(os.path.join(clone, ".git")))
         self.assertEqual(out(cwd, "rev-parse", "--abbrev-ref", "HEAD"), "ops/j1")
         self.assertEqual(out(cwd, "rev-parse", "HEAD"), out(clone, "rev-parse", "origin/main"))
@@ -74,7 +74,7 @@ class CloneTest(Case):
         cwd, overlay = self.P(self.job(), "qualifier")
         self.assertTrue(cwd.startswith(self.sd))
         self.assertTrue(os.path.isdir(cwd))
-        self.assertFalse(os.path.exists(os.path.join(self.root, "me", "app")))
+        self.assertFalse(os.path.exists(os.path.join(self.root, "app")))
         self.assertEqual(overlay.get("GH_TOKEN"), "ghp_mapped")
 
     def test_AC_7_1_steven_uses_the_builder_worktree(self):
@@ -119,7 +119,7 @@ class AccountTest(Case):
         with self.assertRaises(Exception) as c:
             self.P(self.job(), "builder")
         self.assertIn("not logged in", str(c.exception))
-        self.assertFalse(os.path.exists(os.path.join(self.root, "me", "app")))
+        self.assertFalse(os.path.exists(os.path.join(self.root, "app")))
 
 
 class ReviewFixTest(Case):
@@ -149,7 +149,7 @@ class ReviewFixTest(Case):
         git(self.tmp.name, "clone", "-q", "--bare", self.seed, x)
         a, _ = self.P(self.job(), "builder")
         b, _ = self.P(self.job(id="j2", repo="me/app-wt"), "builder")
-        self.assertFalse(a.startswith(os.path.join(self.root, "me", "app-wt") + os.sep))
+        self.assertFalse(a.startswith(os.path.join(self.root, "app-wt") + os.sep))
         self.assertTrue(os.path.isdir(os.path.join(self.root, "me", "app-wt", ".git")))
 
     def test_AC_7_1_existing_clone_is_fetched_not_recloned(self):

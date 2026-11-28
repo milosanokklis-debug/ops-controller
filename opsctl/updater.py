@@ -366,14 +366,14 @@ class Updater:
         self.say("ops-controller moved: the rest of the pass runs from the new code")
         try:
             p = self.run(argv, cwd=self.here, env=self.env, stdin=subprocess.DEVNULL, timeout=4 * 3600)
-            rc = p.returncode
+            rc, err = p.returncode, "exit %d" % p.returncode
         except (OSError, subprocess.SubprocessError) as e:
             rc, err = 127, str(e)
-        else:
-            err = "exit %d" % rc
-        if rc in (0, 1):
-            return rc
-        self.step("post phase", False, "the new code's pass did not finish: %s" % err)
+        if _read_json(last_file(self.sd)).get("started_at") == self.st["started_at"]:
+            return rc  # the new code's pass reported
+        # the new code crashed (or never ran): back to the old ops-controller, and report from here
+        self.step("post phase", False, "the new code's pass did not report: %s" % err)
+        self.rollback(CONTROLLER, self.check_listener)
         return self.report()
 
     def post(self):
@@ -449,10 +449,12 @@ class Updater:
                                     False: "refused by the hub (dropped.log)"}.get(sent, "sent"))
         except HubError as e:
             self.say("result not sent: %s" % e)
-        try:
-            os.remove(pending_file(self.sd))
-        except OSError:
-            pass
+        pend = _read_json(pending_file(self.sd))
+        if pend and str(pend.get("command_id")) == str(res["command_id"]):
+            try:
+                os.remove(pending_file(self.sd))  # only the command this pass answered
+            except OSError:
+                pass
         self.board(res)
         return 1 if res["status"] == "failed" else 0
 

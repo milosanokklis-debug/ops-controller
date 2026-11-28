@@ -349,10 +349,10 @@ class FakeSystemctl:
     def __call__(self, argv):
         self.calls.append(list(argv))
         if "is-active" in argv:
-            return 0 if self.active else 3
+            return (3, "activating") if self.active else (3, "inactive")  # a running oneshot is "activating"
         if "start" in argv:
             self.active = True  # until the test says the pass ended
-        return 0
+        return 0, ""
 
     def starts(self):
         return [c for c in self.calls if "start" in c]
@@ -410,6 +410,17 @@ class UpdateCommandTest(Case):
         self.run_for(5)
         self.assertEqual(len(self.sc.starts()), 1)
         self.assertIn("--no-block", self.sc.starts()[0])
+
+    def test_pending_left_by_a_dead_pass_is_run_again_hourly(self):
+        self.w.create_commands(["d1"])
+        self.run_for(40)
+        self.sc.active = False  # the pass died before it reported
+        self.run_for(3500)
+        self.assertEqual(len(self.sc.starts()), 2)
+        self.sc.active = False
+        self.run_for(3700)
+        self.assertEqual(len(self.sc.starts()), 3)
+        self.assertEqual(len([c for c in self.hub.calls if c[0] == "claim_command"]), 1)
 
     def test_without_systemctl_nothing_is_claimed(self):
         L = self.make()

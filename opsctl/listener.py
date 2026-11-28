@@ -32,7 +32,8 @@ AUX_MAX = 3600  # a Steven or Devops run longer than this is killed (it counts a
 ESCALATED = "Escalated to the owner as HELPMEE (%s). Wait for the owner's answer."
 MAIN = ("qualifier", "builder")  # roles that hold a job's lease, one slot per job
 UPDATE_UNIT = "opsctl-update.service"
-CMD_BACKOFF = 3600  # a hub without the command routes is asked again after this long
+CMD_BACKOFF = 3600  # a hub without the command routes is asked again after this long; also a stuck pending command
+RUNNING = ("active", "activating", "deactivating", "reloading")  # a running oneshot is "activating" (exit 3)
 
 
 def _utc(t):
@@ -133,7 +134,7 @@ class Listener:
         self.disk_free = disk_free or (lambda: round(shutil.disk_usage(state_dir).free / 1e9, 1))
         self.session_exists = session_exists
         self.device = device
-        self.systemctl = systemctl  # argv -> rc; None: no update commands (tests that do not need them)
+        self.systemctl = systemctl  # argv -> (rc, stdout); None: no update commands (tests that do not need them)
         self.next_cmd, self.cmd_off = 0, False
         os.makedirs(state_dir, mode=0o700, exist_ok=True)
         self.slots = {}        # job id -> slot dict (saved)
@@ -443,11 +444,11 @@ class Listener:
         return pending_file(self.state_dir)
 
     def _update_active(self):
-        return self.systemctl(["systemctl", "--user", "is-active", "--quiet", UPDATE_UNIT]) == 0
+        return self.systemctl(["systemctl", "--user", "is-active", UPDATE_UNIT])[1] in RUNNING
 
     def _start_update(self, why):
         # --no-block: a oneshot start would wait for the whole pass (up to hours)
-        rc = self.systemctl(["systemctl", "--user", "start", "--no-block", UPDATE_UNIT])
+        rc = self.systemctl(["systemctl", "--user", "start", "--no-block", UPDATE_UNIT])[0]
         self.log("update: %s; %s %s" % (why, UPDATE_UNIT, "started" if rc == 0 else "did not start (rc %s)" % rc))
 
     def _leftover_update(self):
@@ -458,8 +459,12 @@ class Listener:
     def _commands(self, now):
         if self.systemctl is None or now < self.next_cmd:
             return
-        if os.path.exists(self._pending()) or self._update_active():
+        if self._update_active():
             return  # one pass at a time; a command claimed now would get no result from a timer pass
+        if os.path.exists(self._pending()):  # its pass ended without a result: run it again, at most hourly
+            self.next_cmd = now + CMD_BACKOFF
+            self._start_update("a claimed command has no result yet")
+            return
         c = self.hub.claim_command()
         if c is False:
             self.next_cmd = now + CMD_BACKOFF
@@ -631,9 +636,10 @@ class Listener:
 def _systemctl(argv):
     import subprocess
     try:
-        return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=30).returncode
+        p = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
-        return 127
+        return 127, ""
+    return p.returncode, (p.stdout or "").strip()
 
 
 def main(env=None, out=None, dry=False):

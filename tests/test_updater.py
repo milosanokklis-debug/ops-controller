@@ -340,6 +340,14 @@ class GateTest(Case):
         self.assertEqual(self.hub.sent[0][2]["trigger"], "command")
         self.assertFalse(os.path.exists(updater.pending_file(self.sd)))
 
+    def test_other_commands_pending_file_is_kept(self):
+        os.makedirs(updater.update_dir(self.sd))
+        with open(updater.pending_file(self.sd), "w") as f:
+            json.dump({"command_id": "c8"}, f)
+        self.go(command_id="c1")
+        self.assertEqual(self.hub.sent[0][:2], ("command", "c1"))
+        self.assertTrue(os.path.exists(updater.pending_file(self.sd)))
+
     def test_second_pass_is_locked_out(self):
         h = updater.lock(self.sd)
         try:
@@ -419,34 +427,59 @@ class RollbackTest(Case):
 class ReexecTest(Case):
     def test_controller_moved_reexecs_new_code(self):
         new = self.advance("ops-controller")
-        self.assertEqual(self.go(), 0)
         opsctl = os.path.join(self.repos["ops-controller"], "bin", "opsctl")
         f = os.path.join(updater.update_dir(self.sd), "post.json")
+        seen = {}
+
+        def child(argv):  # the new code's process: it runs the post phase from the state file
+            if argv[:4] == [opsctl, "update", "--phase", "post"]:
+                with open(argv[-1]) as h:
+                    seen["st"] = json.load(h)
+                seen["sent_before"] = list(self.hub.sent)
+                seen["rc"] = updater.run(self.make(), phase="post", state_file=argv[-1])
+        self.run.hook = child
+        self.assertEqual(self.go(), 0, self.out.getvalue())
         self.assertIn(([opsctl, "update", "--phase", "post", "--state-file", f], self.repos["ops-controller"]),
                       self.run.log)
-        self.assertEqual(self.hub.sent, [])  # the post phase reports
-        with open(f) as h:
-            st = json.load(h)
-        self.assertEqual({r["name"]: r["result"] for r in st["repos"]}["ops-controller"], "updated")
-        self.assertNotIn("_env", json.dumps(st))
-        # the post phase (the new code) runs setup without a pull, checks and reports
-        self.run.log.clear()
-        self.assertEqual(updater.run(self.make(), phase="post", state_file=f), 0, self.out.getvalue())
+        self.assertEqual(seen["sent_before"], [])  # the first process did not report
+        self.assertEqual({r["name"]: r["result"] for r in seen["st"]["repos"]}["ops-controller"], "updated")
+        self.assertNotIn("_env", json.dumps(seen["st"]))
+        self.assertEqual(seen["rc"], 0)
+        # the post phase (the new code) ran setup without a pull, checked and reported once
         self.assertIn([opsctl, "setup", "--lane", "personal", "--no-pull"], self.run.cmds())
         self.assertIn([opsctl, "status"], self.run.cmds())
         self.assertEqual(self.head("ops-controller"), new)
         self.assertEqual(self.result()["status"], "ok")
+        self.assertEqual([x[0] for x in self.hub.sent], ["update"])
+
+    def test_crashed_post_phase_rolls_back_and_reports(self):
+        before = self.head("ops-controller")
+        self.advance("ops-controller")
+        self.run.rc[(os.path.join(self.repos["ops-controller"], "bin", "opsctl"), "update")] = 1  # a traceback
+        self.assertEqual(self.go(), 1)
+        self.assertEqual(self.head("ops-controller"), before)
+        res = self.result()
+        self.assertEqual(self.by_name(res)["ops-controller"]["result"], "rolled_back")
+        self.assertIn("post phase", [s["name"] for s in res["steps"]])
         self.assertEqual(self.hub.sent[0][0], "update")
+        self.assertEqual(len(self.hub.board), 1)
 
     def test_post_phase_listener_down_rolls_controller_back(self):
         before = self.head("ops-controller")
         self.advance("ops-controller")
-        self.go()
-        f = os.path.join(updater.update_dir(self.sd), "post.json")
-        self.run.active["opsctl-listen.service"] = False
-        self.assertEqual(updater.run(self.make(), phase="post", state_file=f), 1)
+        opsctl = os.path.join(self.repos["ops-controller"], "bin", "opsctl")
+
+        def child(argv):
+            if argv[:4] == [opsctl, "update", "--phase", "post"]:
+                self.run.active["opsctl-listen.service"] = False  # the new code's listener does not come up
+                updater.run(self.make(), phase="post", state_file=argv[-1])
+        self.run.hook = child
+        self.assertEqual(self.go(), 0)  # the child's rc (the fake run returns 0)
         self.assertEqual(self.head("ops-controller"), before)
-        self.assertEqual(self.by_name(self.result())["ops-controller"]["result"], "failed")  # still down
+        r = self.by_name(self.result())["ops-controller"]
+        self.assertEqual(r["result"], "failed")  # still down after the rollback
+        self.assertIn("rolled back to", r["detail"])
+        self.assertEqual(len(self.hub.board), 1)
 
 
 if __name__ == "__main__":

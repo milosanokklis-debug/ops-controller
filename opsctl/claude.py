@@ -24,9 +24,23 @@ _REPO_RE = re.compile(r"^(?:https?://github\.com/|ssh://git@github\.com/|git@git
                       r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$")
 
 
-def parse_repo(s):
-    """owner/name (lowercase) from owner/name or a github https/ssh URL."""
-    m = _REPO_RE.match((s or "").strip())
+_BARE_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$")
+_OWNER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+
+
+def bare_name(s):
+    return bool(_BARE_RE.match(s or "")) and not set(s) <= {"."}
+
+
+def parse_repo(s, owner=None):
+    """owner/name (lowercase) from owner/name or a github https/ssh URL. A bare name ('personal-planner') is
+    resolved to <owner>/<name> when owner (the lane's GitHub login) is given, and refused otherwise."""
+    s = (s or "").strip() if isinstance(s, str) or s is None else ""
+    if owner is not None and _BARE_RE.match(s) and not set(s) <= {"."}:
+        if not _OWNER_RE.match(owner):
+            raise RepoError("not a GitHub login: %r" % owner)
+        return ("%s/%s" % (owner, s)).lower()
+    m = _REPO_RE.match(s)
     if not m or any(set(g) <= {"."} for g in m.groups()):
         raise RepoError("not a GitHub repo: %r" % s)
     return ("%s/%s" % m.groups()).lower()

@@ -56,6 +56,12 @@ class GitHub:
     def __init__(self, github, env, run=subprocess.run):
         self.github, self.env, self.run = github, dict(env), run
 
+    @property
+    def default_login(self):
+        """The lane's GitHub login (settings github.default): the owner of a job repo given as a bare name."""
+        d = self.github.get("default") if isinstance(self.github, dict) else None
+        return d if isinstance(d, str) and d else None
+
     def _gh(self, args, env):
         try:
             p = self.run(["gh"] + args, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,

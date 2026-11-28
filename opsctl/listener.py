@@ -330,8 +330,10 @@ class Listener:
                            "log": getattr(h, "out_path", None), "seen_q": [q.get("id") for q in job.get("questions") or []
                                                                          if q.get("answer") is not None]}
         try:
-            self.hub.progress(jid, "%s %s on %s (session %s)" % (role, "resumed" if resume else "started",
-                                                                 self.device, sid),
+            repo = (overlay or {}).get("OPSCTL_REPO")
+            self.hub.progress(jid, "%s %s on %s (session %s)%s" % (role, "resumed" if resume else "started",
+                                                                   self.device, sid,
+                                                                   ", repo %s" % repo if repo else ""),
                               session_ref=sid, branch=(overlay or {}).get("OPSCTL_BRANCH"))
         except HubError as e:
             self.log("job %s: progress not posted: %s" % (jid, e))

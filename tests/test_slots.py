@@ -1,0 +1,176 @@
+"""Build slots: one build per repo (related repos included), several repos in parallel up to settings max_builds,
+qualifiers outside the build cap, and the usage pause still holding back new starts."""
+import json
+import os
+import unittest
+
+from opsctl import settings, state
+from tests.fakes import FakeHandle, tmpdir
+from tests.test_listener import SIDS, Case
+
+LONG = 10 ** 6
+
+
+def builders(L, st="running"):
+    return sorted(j for j, s in L.slots.items() if s.get("role") == "builder" and s.get("state") == st)
+
+
+class SettingsTest(unittest.TestCase):
+    def load(self, data):
+        with tmpdir() as d:
+            p = os.path.join(d, "settings.json")
+            with open(p, "w") as f:
+                json.dump(data, f)
+            return settings.load({"OPSCTL_SETTINGS": p})
+
+    def test_AC_1_1_max_builds_default_and_value(self):
+        self.assertEqual(self.load({})["max_builds"], 2)
+        self.assertEqual(self.load({"max_builds": 3})["max_builds"], 3)
+
+    def test_AC_1_1_bad_max_builds_is_refused(self):
+        for bad in (0, 11, "2", True, None):
+            with self.assertRaises(settings.SettingsError, msg=repr(bad)):
+                self.load({"max_builds": bad})
+
+
+class SlotCase(Case):
+    def finish(self, jid):
+        """The job's builder ends with the job done: its slot goes."""
+        self.w.jobs[jid]["state"] = "done"
+        for h in [h for j, h in self.L.handles.items() if j == jid]:
+            h.ticks = 0
+
+
+class CapTest(SlotCase):
+    def test_AC_1_2_qualifiers_do_not_count_toward_the_build_cap(self):
+        self.L = self.make(max_builds=1)
+        q1, q2 = self.qualifying(), self.qualifying()
+        b = self.approved(repo="me/site")
+        self.launcher.add(*[FakeHandle(ticks=LONG, pid=100 + i) for i in range(3)])
+        self.run_for(95)
+        agents = sorted(self.flag_of(c.argv, "--agent") for c, _ in self.launcher.launched)
+        self.assertEqual(agents, ["ops-builder", "qualifier", "qualifier"])
+        self.assertEqual(builders(self.L), [b])
+        self.assertEqual({q1, q2} & set(self.L.slots), {q1, q2})
+
+    def test_AC_1_3_two_repos_build_in_parallel(self):
+        self.L = self.make(max_builds=2)
+        a, b = self.approved(repo="me/app"), self.approved(repo="me/site")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101), FakeHandle(ticks=LONG, pid=102))
+        self.run_for(65)
+        self.assertEqual(builders(self.L), sorted([a, b]))
+        self.assertEqual(len(self.launcher.launched), 2)
+
+    def test_AC_1_4_cap_respected_third_starts_after_one_ends(self):
+        self.L = self.make(max_builds=2)
+        a, b, c = self.approved(repo="me/a"), self.approved(repo="me/b"), self.approved(repo="me/c")
+        self.launcher.add(*[FakeHandle(ticks=LONG, pid=101 + i) for i in range(3)])
+        peak = 0
+        for t in range(self.w.now, self.w.now + 200):
+            self.w.tick(t)
+            self.L.tick(t)
+            peak = max(peak, len(builders(self.L)))
+        self.assertEqual(len(self.launcher.launched), 2)
+        self.assertEqual(self.w.jobs[c]["state"], "approved")  # never claimed while the cap is full
+        self.finish(a)
+        for t in range(self.w.now + 200, self.w.now + 400):
+            self.w.tick(t)
+            self.L.tick(t)
+            peak = max(peak, len(builders(self.L)))
+        self.assertEqual(peak, 2)
+        self.assertEqual(builders(self.L), sorted([b, c]))
+
+    def test_AC_1_4_default_cap_is_two(self):
+        for r in ("me/a", "me/b", "me/c"):
+            self.approved(repo=r)
+        self.launcher.add(*[FakeHandle(ticks=LONG, pid=101 + i) for i in range(3)])
+        self.run_for(200)
+        self.assertEqual(len(builders(self.L)), 2)
+
+
+class RepoLockTest(SlotCase):
+    def test_AC_1_5_same_repo_other_path_is_held_then_started(self):
+        self.L = self.make(max_builds=2)
+        a = self.approved(repo="me/app")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101))
+        self.run_for(35)
+        b = self.approved(repo="me/app", path="web")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=102))
+        self.run_for(1300)  # past two 10-minute leases
+        self.assertEqual(len(self.launcher.launched), 1)
+        self.assertEqual(builders(self.L), [a])
+        self.assertEqual(builders(self.L, "queued"), [b])
+        self.assertEqual((self.w.jobs[b]["state"], self.w.jobs[b]["holder"]), ("building", "d1"))
+        self.finish(a)
+        self.run_for(65)
+        self.assertEqual(len(self.launcher.launched), 2)
+        self.assertEqual(self.launcher.launched[1][0].cwd, os.path.join(self.tmp.name, "work", b))
+        self.assertEqual(builders(self.L), [b])
+
+    def test_AC_1_6_related_repos_are_locked_too_normalised(self):
+        self.L = self.make(max_builds=3, owner="me")
+        a = self.approved(repo="Me/App", related_repos=["https://github.com/me/site.git"])
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101))
+        self.run_for(35)
+        b = self.approved(repo="site")  # bare name: the default owner's me/site
+        c = self.approved(repo="me/other")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=102), FakeHandle(ticks=LONG, pid=103))
+        self.run_for(200)
+        self.assertEqual(builders(self.L), sorted([a, c]))
+        self.assertEqual(builders(self.L, "queued"), [b])
+        self.finish(a)
+        self.run_for(65)
+        self.assertEqual(builders(self.L), sorted([b, c]))
+
+    def test_AC_1_6_primary_busy_blocks_a_job_that_lists_it_as_related(self):
+        self.L = self.make(max_builds=3)
+        a = self.approved(repo="me/site")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101))
+        self.run_for(35)
+        b = self.approved(repo="me/app", related_repos=["ME/SITE"])
+        self.launcher.add(FakeHandle(ticks=LONG, pid=102))
+        self.run_for(100)
+        self.assertEqual(builders(self.L), [a])
+        self.assertEqual(builders(self.L, "queued"), [b])
+
+    def test_AC_1_7_usage_near_holds_a_queued_start(self):
+        self.L = self.make(max_builds=2)
+        a = self.approved(repo="me/app")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101))
+        self.run_for(35)
+        b = self.approved(repo="me/app", path="web")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=102))
+        self.run_for(65)
+        self.assertEqual(builders(self.L, "queued"), [b])
+        self.usage.near = True
+        self.finish(a)
+        self.run_for(200)
+        self.assertEqual(len(self.launcher.launched), 1)
+        self.assertEqual(builders(self.L, "queued"), [b])
+        self.usage.near = False
+        self.w.usage.pop("personal", None)
+        self.run_for(100)
+        self.assertEqual(builders(self.L), [b])
+
+
+class OldStateTest(SlotCase):
+    def test_AC_1_8_old_state_slots_are_adopted_and_lock_their_repo(self):
+        a = self.approved(repo="me/app")
+        self.w.jobs[a].update(state="building", holder="d1", lease_expires_at=self.w.now + 600)
+        cwd = os.path.join(self.tmp.name, "work", a)
+        old = {a: {"job_id": a, "role": "builder", "pid": 101, "session_id": SIDS[40], "cwd": cwd,
+                   "state": "running", "started_at": self.w.now - 100, "dead_at": None, "log": None, "seen_q": []}}
+        state.update(self.sd, listener={"slots": old, "aux": {}, "tries": {}, "lane": "personal", "near": False,
+                                        "paused": None, "saved_at": self.w.now - 5})
+        self.alive[101] = True
+        b = self.approved(repo="me/app", path="web")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=102))
+        self.L = self.make(max_builds=2)
+        self.run_for(100)
+        self.assertEqual(self.launcher.launched, [])
+        self.assertEqual(builders(self.L), [a])
+        self.assertEqual(builders(self.L, "queued"), [b])
+
+
+if __name__ == "__main__":
+    unittest.main()

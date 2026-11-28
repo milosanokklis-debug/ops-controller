@@ -96,6 +96,64 @@ class ErrorsTest(Cli3Case):
         self.assertEqual(c.exception.status, 403)
 
 
+class CommandsTest(Cli3Case):
+    """v3.11 device commands (docs/update.md): 404 means an older hub; results go through the outbox."""
+
+    def test_claim_on_a_hub_without_the_route(self):
+        self.fake.respond("POST", "/commands/claim", [404, {"error": "no_route"}])
+        self.assertIs(self.hub.claim_command(), False)  # no route: falsy, never raises
+
+    def test_claim_none_pending_and_hub_down(self):
+        self.fake.respond("POST", "/commands/claim", [204, None])
+        self.assertIsNone(self.hub.claim_command())
+        self.fake.down()
+        self.assertIsNone(self.hub.claim_command())
+
+    def test_claim_returns_the_command(self):
+        c = {"id": "c1", "kind": "update", "device_id": "d1", "state": "running"}
+        self.fake.respond("POST", "/commands/claim", [200, c])
+        self.assertEqual(self.hub.claim_command(), c)
+
+    def test_result_is_queued_then_delivered(self):
+        res = {"command_id": "c1", "status": "ok"}
+        self.fake.down()
+        self.assertIsNone(self.hub.command_result("c1", res))
+        self.assertEqual(self.hub.outbox.count(), 1)
+        self.fake.down(False)
+        self.assertEqual(self.hub.flush(), 1)
+        self.assertEqual(self.sent()[-1], ("POST", "/commands/c1/result", res))
+        self.assertEqual(self.hub.outbox.count(), 0)
+
+    def test_repeat_409_counts_as_delivered(self):
+        self.fake.respond("POST", "/commands/c1/result", [409, {"error": "done"}])
+        self.assertIs(self.hub.command_result("c1", {"status": "ok"}), True)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp.name, "ob", "dropped.log")))
+
+    def test_other_409_still_drops(self):
+        self.fake.respond("POST", "/updates", [409, {"error": "x"}])
+        self.assertIs(self.hub.post_update({"status": "ok"}), False)
+
+    def test_post_update_without_the_route_is_dropped_quietly(self):
+        self.fake.respond("POST", "/updates", [404, {"error": "no_route"}])
+        self.assertIs(self.hub.post_update({"status": "ok"}), False)
+        self.assertEqual(self.hub.outbox.count(), 0)
+
+    def test_memhub_commands(self):
+        w = World()
+        d1, d2 = w.device("d1", "personal"), w.device("d2", "personal")
+        cs = w.create_commands(["d1", "d2"])
+        self.assertEqual(w.create_commands(["d1"])[0]["id"], cs[0]["id"])  # idempotent while pending
+        c = d1.claim_command()
+        self.assertEqual((c["id"], c["state"]), (cs[0]["id"], "running"))
+        self.assertIsNone(d1.claim_command())
+        self.assertIs(d2.command_result(c["id"], {}), False)
+        self.assertTrue(d1.command_result(c["id"], {"status": "ok"}))
+        self.assertTrue(d1.command_result(c["id"], {"status": "ok"}))
+        self.assertEqual(w.commands[0]["state"], "done")
+        w.command_routes = False
+        self.assertIs(d2.claim_command(), False)
+
+
 class MemHub3Test(unittest.TestCase):
     """The fake must hold the rules, or the listener tests prove nothing."""
 

@@ -348,6 +348,118 @@ class DryRunTest(Case):
         self.assertLessEqual(self.kinds(), {"jobs"})
 
 
+
+class FakeSystemctl:
+    """systemctl --user for opsctl-update.service: records argv; `active` says whether the unit runs."""
+
+    def __init__(self):
+        self.calls, self.active = [], False
+
+    def __call__(self, argv):
+        self.calls.append(list(argv))
+        if "is-active" in argv:
+            return (3, "activating") if self.active else (3, "inactive")  # a running oneshot is "activating"
+        if "start" in argv:
+            self.active = True  # until the test says the pass ended
+        return 0, ""
+
+    def starts(self):
+        return [c for c in self.calls if "start" in c]
+
+
+class UpdateCommandTest(Case):
+    def setUp(self):
+        super().setUp()
+        self.sc = FakeSystemctl()
+        self.L = self.make(systemctl=self.sc, device="me@pc")
+        self.pending = os.path.join(self.sd, "update", "pending.json")
+
+    def test_pending_command_starts_the_unit_once(self):
+        c = self.w.create_commands(["d1"])[0]
+        self.run_for(120)
+        self.assertEqual(self.sc.starts(), [["systemctl", "--user", "start", "--no-block", "opsctl-update.service"]])
+        with open(self.pending) as f:
+            self.assertEqual(json.load(f)["command_id"], c["id"])
+        self.assertEqual(self.w.commands[0]["state"], "running")
+
+    def test_no_second_start_while_the_unit_runs(self):
+        self.w.create_commands(["d1"])
+        self.run_for(40)
+        self.w.commands[0]["state"] = "done"
+        os.remove(self.pending)  # the pass reported
+        self.w.create_commands(["d1"])
+        n = len([c for c in self.hub.calls if c[0] == "claim_command"])
+        self.run_for(300)  # the unit is still active: no claim, no start
+        self.assertEqual(len(self.sc.starts()), 1)
+        self.assertEqual(len([c for c in self.hub.calls if c[0] == "claim_command"]), n)
+        self.sc.active = False
+        self.run_for(40)
+        self.assertEqual(len(self.sc.starts()), 2)
+
+    def test_no_claim_while_a_timer_pass_runs(self):
+        self.sc.active = True
+        self.w.create_commands(["d1"])
+        self.run_for(300)
+        self.assertNotIn(("claim_command",), self.hub.calls)
+        self.assertEqual(self.w.commands[0]["state"], "pending")
+
+    def test_hub_without_the_route_is_asked_again_after_an_hour(self):
+        self.w.command_routes = False
+        self.run_for(3500)
+        self.assertEqual(len([c for c in self.hub.calls if c[0] == "claim_command"]), 1)
+        self.run_for(200)
+        self.assertEqual(len([c for c in self.hub.calls if c[0] == "claim_command"]), 2)
+        self.assertEqual(self.sc.starts(), [])
+        self.assertFalse(os.path.exists(self.pending))
+
+    def test_leftover_pending_restarts_the_unit_on_start(self):
+        os.makedirs(os.path.dirname(self.pending))
+        with open(self.pending, "w") as f:
+            json.dump({"command_id": "c9"}, f)
+        self.run_for(5)
+        self.assertEqual(len(self.sc.starts()), 1)
+        self.assertIn("--no-block", self.sc.starts()[0])
+
+    def test_pending_left_by_a_dead_pass_is_run_again_hourly(self):
+        self.w.create_commands(["d1"])
+        self.run_for(40)
+        self.sc.active = False  # the pass died before it reported
+        self.run_for(3500)
+        self.assertEqual(len(self.sc.starts()), 2)
+        self.sc.active = False
+        self.run_for(3700)
+        self.assertEqual(len(self.sc.starts()), 3)
+        self.assertEqual(len([c for c in self.hub.calls if c[0] == "claim_command"]), 1)
+
+    def test_without_systemctl_nothing_is_claimed(self):
+        L = self.make()
+        self.w.create_commands(["d1"])
+        self.run_for(100, L=L)
+        self.assertNotIn(("claim_command",), self.hub.calls)
+
+    def board_job(self, device):
+        jid = self.w.create_job("personal", "milosanokklis-debug/ops-controller", "update: %s needs attention" % device,
+                                "repo tool: skipped_dirty", idempotency_key="update-%s-2026-11-25" % device)
+        self.hub.set_flag(jid, "devops", "update needs attention")
+        return jid
+
+    def test_update_board_job_runs_devops_only_on_its_device(self):
+        self.board_job("me@pc10")
+        self.board_job("other@pc")
+        self.run_for(100)
+        self.assertEqual(self.launcher.launched, [])
+        mine = self.board_job("me@pc")
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=777))
+        self.run_for(100)
+        self.assertEqual(len(self.launcher.launched), 1)
+        self.assertEqual(self.launcher.launched[0][1]["OPSCTL_JOB_ID"], mine)
+
+    def test_update_job_device_parse(self):
+        self.assertEqual(listener.update_job_device({"title": "update: a@b needs attention"}), "a@b")
+        self.assertEqual(listener.update_job_device({"idempotency_key": "update-a-b@c-d-2026-11-25"}), "a-b@c-d")
+        self.assertIsNone(listener.update_job_device({"title": "Dark mode"}))
+
+
 if __name__ == "__main__":
     unittest.main()
 

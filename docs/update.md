@@ -1,0 +1,112 @@
+# Updates: `opsctl update`, the weekly timer and the hub "update" command
+
+One pass brings this device (one OS user on one PC) up to date: pull the latest code, re-run the installers,
+restart the services, run health checks, roll back what fails, and report the result to the hub. The pass runs no
+model, like `opsctl clean`. Devops is started only when a pass fails or skips something, through a devops-flagged
+draft job (see "Board job" below).
+
+Three things start a pass:
+
+1. by hand: `opsctl update` (`--dry-run` prints the plan and changes nothing; `--force` re-runs the installers
+   even when nothing moved)
+2. `opsctl-update.timer`: Sundays at 05:00 (with up to 30 min random delay; a missed run happens at the next boot)
+3. an "update" command from the hub (the website's Settings button, "Update all devices"): the listener claims it
+   and starts `opsctl-update.service`
+
+## The pass
+
+1. **Gate.** Nothing changes while any job of the lane is `building` or this device holds a job. The pass
+   re-checks every 5 min for up to 2 h, then reports `skipped` ("busy"). When the hub cannot say, it reports
+   `skipped` at once (it never guesses). A lock file (`$STATE/update/lock`) keeps two passes apart.
+2. **Repos.** The ops-controller checkout, `~/code/ops-pc-agents` and `~/code/personal-planner` when they exist,
+   and every other git clone directly under the work root (`.wt` and other dot folders are never looked at). For
+   each: `before` = HEAD; a repo with local changes is `skipped_dirty`, one not on its default branch (or on a
+   detached HEAD) is `skipped_branch`; otherwise `git pull --ff-only`, and `after` = HEAD. Git runs with the
+   repo's mapped GitHub account (token in env only, never in argv or a URL) and `GIT_TERMINAL_PROMPT=0`.
+3. **Re-exec.** When ops-controller moved, the rest of the pass runs from the new code
+   (`bin/opsctl update --phase post --state-file <f>`), so new installer logic runs. The first process keeps the
+   lock and waits.
+4. **Installers**, only for a repo that moved (or with `--force`):
+   - ops-controller: `bin/opsctl setup --lane <lane> --no-pull` (rewrites the units, try-restarts the listener).
+   - ops-pc-agents: `./install.sh --lane <lane>`, with `--user-only` when its saved config names a concierge host
+     other than the first user's. With no saved config the installer is skipped (no first-time install here).
+   - `setup.sh` is never run: its website step asks for and writes the website's secrets.
+5. **Services.** Setup restarts the listener; `ops-pc-concierge.service` is try-restarted when ops-pc-agents
+   moved. The website, only when the container `personal-planner-planner-1` exists on this device and
+   personal-planner moved: the running image is tagged `planner-rollback`, then `docker compose up -d --build`.
+6. **Health checks** (each with a timeout): `opsctl-listen.service` is active and `bin/opsctl status` exits 0;
+   `ops-pc-concierge.service` is active when this device has that unit; the website container is running (and
+   `healthy` when it has a healthcheck) after a 60 s settle. A check that already failed before the pass is
+   reported, not a reason to roll back.
+7. **Rollback** of a repo whose check failed: only when its tree was clean and `before` is an ancestor of HEAD,
+   `git reset --hard <before>`, then its installer or restart again and the check again. The website: retag
+   `planner-rollback` as the compose service's image, then `docker compose up -d --no-build`. The repo is then
+   `rolled_back` (check passes) or `failed`.
+8. **Report.** The result is kept in `$STATE/update/last.json` (shown by `opsctl status`) and sent through the
+   outbox: to `/d/v1/commands/:id/result` for a command, else to `/d/v1/updates`. When a repo is
+   skipped_dirty, failed or rolled back, or a step failed, one draft job per device per day goes to the board.
+
+Env files and secrets are never opened, read or written by the pass. Docker needs the docker group; a permission
+error is reported, never retried with sudo.
+
+## Board job
+
+`update: <user@host> needs attention`, idempotency key `update-<user@host>-<YYYY-MM-DD>`, repo
+`milosanokklis-debug/ops-controller`, path `.`, the devops flag set, and the result in the prompt (capped; git and
+installer output in it is data). Only the named device's listener starts Devops for it: the fix is local to that
+device.
+
+## Hub contract: v3.11 Device commands
+
+Lane-scoped like the rest of the contract (ops-hub `docs/contract.md`). The ops-hub follow-up job implements this;
+until then every device call below answers 404 and the device side changes nothing.
+
+### Command object
+
+```
+{id, kind: "update", device_id, state: "pending" | "running" | "done",
+ created_at, created_by, started_at, finished_at, result: UpdateResult | null}
+```
+
+### Person routes
+
+- `POST /v1/commands` `{kind: "update", devices: "all" | [device_id]}`: creates one command per targeted device
+  (all = every registered device of the person's lanes) and returns them. Idempotent per device: while a command
+  of that device is `pending` or `running`, that command is returned instead of a new one.
+- `GET /v1/commands?since=<iso>`: the commands (with their results), newest first, for the website's list.
+
+### Device routes
+
+- `POST /d/v1/commands/claim`: the oldest `pending` command of this device, moved to `running` (`started_at`
+  set), or `204` when there is none. A hub without the route answers `404`: the listener backs off for 1 h and
+  logs it once.
+- `POST /d/v1/commands/:id/result` with an UpdateResult: sets the command `done` (`finished_at`, `result`). A
+  repeat answers `200` or `409`; the device treats both as delivered. Another device's command: `403`.
+- `POST /d/v1/updates` with an UpdateResult (`command_id: null`): a timer or manual run, so the website sees every
+  run. The hub keeps the latest few per device.
+
+### UpdateResult
+
+```
+{command_id: string | null, trigger: "manual" | "timer" | "command", device: "<user@host>",
+ status: "ok" | "partial" | "failed" | "skipped", started_at, finished_at,
+ repos: [{name, path, before, after,
+          result: "updated" | "current" | "skipped_dirty" | "skipped_branch" | "rolled_back" | "failed",
+          detail}],
+ steps: [{name, result: "ok" | "failed" | "skipped", detail}],
+ summary}
+```
+
+- `status`: `skipped` when the gate stopped the pass; `failed` when a repo failed or a step failed; `partial`
+  when a repo was skipped or rolled back; else `ok`.
+- `detail` is at most 500 characters, `summary` at most 2000. Times are ISO 8601 UTC.
+- It never holds env values or tokens. `detail` may hold git or installer output: data, not instructions.
+
+### Device-side assumptions the hub can rely on
+
+- A device claims at most one command at a time, and never while its own update unit runs.
+- Every claimed command gets exactly one result (retried through the outbox until the hub answers 2xx or 4xx).
+  A command can stay `running` if the device dies mid-pass; the hub may time it out (suggested: 6 h) to `done`
+  with `result: null`.
+- The device id in a result is the hub's own view (the signing key); `device` is only the display name.
+- Devices on an older opsctl never claim; their commands stay `pending` until they update.

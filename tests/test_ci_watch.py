@@ -196,12 +196,11 @@ class LimitTest(WatchCase):
         from opsctl import listener
         self.L = self.make(ci_attempts=2)
         jid = self.review_job(RED)
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=910 + i) for i in range(4)])
         for i in range(4):
-            self.launcher.add(FakeHandle(ticks=10 ** 6, pid=910 + i))
-            self.run_for(200)
+            self.run_for(listener.CI_SETTLE + 200)
             if [f for f in self.flags(jid, "devops") if f["cleared_at"] is None]:
                 self.devops_done(jid)
-            self.run_for(listener.CI_SETTLE + 100)
         self.assertEqual(len(self.flags(jid, "devops")), 2)
         self.assertEqual(len(self.devops_launches()), 2)
         help_ = self.flags(jid, "helpmee")

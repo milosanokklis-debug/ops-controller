@@ -397,7 +397,15 @@ pc_canvas() { [ -f "$HOME/.local/share/ops-pc-agents/canvas-session.json" ]; }
 pc_gclient() { pc_secret google-client; }
 pc_mail() { [ -s "$HOME/.config/ops-pc-agents/mailboxes.json" ]; }
 pc_kokoro() { [ "$user_only" = 1 ] || docker ps -a --format '{{.Names}}' </dev/null 2>/dev/null | grep -qx kokoro; }
-PC_PIECES=(installed aud token canvas gclient mail kokoro)
+CONCIERGE_URL=http://127.0.0.1:8788/
+SYSD=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
+STALE_TOKEN_FILES=("$SYSD/ops-pc-concierge.service.d/token.conf" "$OPSDIR/claude-token.env")   # an earlier hand-made workaround
+stale_dropin() { local f; for f in "${STALE_TOKEN_FILES[@]}"; do [ -e "$f" ] && return 0; done; return 1; }
+# The concierge answers a request without an Access JWT with 401 when it is up (it reads ~/.config/ops/claude-token itself).
+concierge_code() { curl -s -o /dev/null -m 5 -w '%{http_code}' "$CONCIERGE_URL" </dev/null 2>/dev/null; }
+pc_concierge() { ! owner_pc || [ "$(concierge_code)" = 401 ]; }
+pc_dropin() { ! owner_pc || ! stale_dropin || [ "$(state_get dropin_offer)" = asked ]; }
+PC_PIECES=(installed aud concierge dropin token canvas gclient mail kokoro)
 skip_pc_agents() {
   if [ "$lane" = work ]; then echo "work lane"
   elif [ ! -d "$PCA/.git" ] && [ "$dry" = 0 ]; then echo "ops-pc-agents is not cloned"
@@ -415,14 +423,30 @@ pc_install() {
     { FIX="cd $PCA && ./install.sh ${args[*]}, read its error, then run again"; return 1; }
 }
 do_pc_agents() {
-  local v aud
+  local v aud restart=0
   check_store || { FIX="run this script with --only store first"; return 1; }
-  if ! pc_installed; then pc_install || return 1; state_set pc_install "personal$uo"; fi
+  if ! pc_installed; then pc_install || return 1; state_set pc_install "personal$uo"; restart=1; fi
   if ! pc_aud; then
     aud=$(helper cf.py cached --cache "$CACHE" --aud "ops-pc concierge" </dev/null) || { FIX="run this script with --only cloudflare first (it reads the concierge's AUD)"; return 1; }
     printf 'OPS_PC_CONCIERGE_AUD=%s\n' "$aud" | helper envfill.py set --file "$CENV" || { FIX="could not write $CENV"; return 1; }
     echo "  put the concierge's AUD into $CENV"
     pc_install || return 1   # the service starts once the AUD is set
+    restart=1
+  fi
+  if owner_pc && stale_dropin && [ "$(state_get dropin_offer)" != asked ]; then
+    ask v "  An earlier workaround left a Claude token drop-in for the concierge (${STALE_TOKEN_FILES[*]}); it reads its own token file now. Remove them? [y/N] "
+    case "$v" in [yY]*)
+      rm -f "${STALE_TOKEN_FILES[@]}"; rmdir "$(dirname "${STALE_TOKEN_FILES[0]}")" 2>/dev/null
+      systemctl --user daemon-reload </dev/null || { FIX="run: systemctl --user daemon-reload"; return 1; }
+      echo "  removed the old drop-in"; restart=1 ;;
+    esac
+    state_set dropin_offer asked
+  fi
+  if owner_pc && { [ "$restart" = 1 ] || ! pc_concierge; }; then
+    echo "  restarting ops-pc-concierge"
+    systemctl --user restart ops-pc-concierge </dev/null || { FIX="run: systemctl --user restart ops-pc-concierge, then journalctl --user -u ops-pc-concierge"; return 1; }
+    for _ in 1 2 3 4 5 6 7 8 9 10; do pc_concierge && break; sleep 1; done
+    pc_concierge || { FIX="the concierge does not answer 401 on 127.0.0.1:8788 (last answer: $(concierge_code)): read journalctl --user -u ops-pc-concierge"; return 1; }
   fi
   if [ "$user_only" = 1 ]; then echo "  note: this user's concierge needs an Access AUD in $CENV and a service token (ops-pc-agents README)"; fi
   pc_token || { FIX="the concierge's service token is not stored yet: run this script with --only cloudflare"; return 1; }

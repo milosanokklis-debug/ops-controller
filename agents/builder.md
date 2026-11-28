@@ -17,6 +17,8 @@ something outside the handoff, leave it and mention it in your progress.
 ## How you work
 - Make the smallest change that fully solves the handoff: no extra abstractions, options or dependencies. Write
   short progress notes: what is done and what is next, in a line or two.
+- Run `opsctl job attachments` first, then open the files listed under Attachments in the handoff
+  (`$OPSCTL_ATTACHMENTS/<name>`). Never commit them.
 - First run: create one GitHub issue for the job (`gh issue create`, body = the handoff's goal and Done-when list).
   `opsctl job progress --text "issue opened" --issue-url <url> --branch <branch>`.
 - Plan the handoff's steps. For each: write the failing test, make it pass, run the repo's checks, commit, push the

@@ -8,6 +8,7 @@ One XDG_CONFIG_HOME is one device profile: the ops-hub CLI keeps its device id a
                 "accounts": {"owner/repo": "<login>", "owner/*": "<login>"}},
      "work_root": "/abs/path" | "~/path" | null,  where job repos are cloned (<work_root>/<repo>); null = ~/code
      "max_builds": 2,                        Builders at once on this device (1-10), one per repo; Qualifiers not counted
+     "planner_url": "https://..." | null,    the website, for job attachments (env OPS_PLANNER_URL wins); null = off
      "ci_fix_attempts": 3}                   fixes the listener tries on a job PR's red CI (1-10), then HELPMEE
 
 Only account names live here, never tokens. A missing file means all defaults.
@@ -20,7 +21,7 @@ import tempfile
 
 LANES = ("personal", "work")
 DEFAULTS = {"lane": None, "usage_threshold_pct": 90, "github": {"default": None, "accounts": {}}, "work_root": None, "max_builds": 2,
-            "ci_fix_attempts": 3}
+            "ci_fix_attempts": 3, "planner_url": None}
 _LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 _REPO_KEY = re.compile(r"^[A-Za-z0-9_.-]+/(?:\*|[A-Za-z0-9_.-]+)$")
 
@@ -59,6 +60,9 @@ def _check(p, s):
         m = s[k]
         if isinstance(m, bool) or not isinstance(m, int) or not 1 <= m <= 10:
             raise SettingsError("%s: %s must be an integer 1-10, not %r" % (p, k, m))
+    u = s["planner_url"]
+    if u is not None and not (isinstance(u, str) and re.match(r"^(https://|http://127\.0\.0\.1)[^\s]+$", u)):
+        raise SettingsError("%s: planner_url must be an https:// URL, not %r" % (p, u))
     w = s["work_root"]
     if w is not None and not (isinstance(w, str) and (w.startswith("/") or w.startswith("~/")) and len(w) > 2
                               and not any(ord(c) < 32 for c in w) and ".." not in w.split("/")
@@ -81,7 +85,7 @@ def load(env=os.environ):
     p = path(env)
     data = _read(p)
     s = copy.deepcopy(DEFAULTS)
-    for k in ("lane", "usage_threshold_pct", "work_root", "max_builds", "ci_fix_attempts"):
+    for k in ("lane", "usage_threshold_pct", "work_root", "max_builds", "ci_fix_attempts", "planner_url"):
         if k in data:
             s[k] = data[k]
     if "github" in data:

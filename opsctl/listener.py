@@ -109,12 +109,14 @@ def _unheld_qualifying(j):
 
 
 def _add_dirs(cwd, overlay):
-    """The related repos' worktrees the Preparer named in OPSCTL_WORKTREES, besides cwd."""
+    """The related repos' worktrees the Preparer named in OPSCTL_WORKTREES, besides cwd, and the attachments folder."""
     try:
         paths = json.loads((overlay or {}).get("OPSCTL_WORKTREES") or "{}")
     except ValueError:
         return []
-    return sorted(p for p in paths.values() if isinstance(p, str) and p != cwd) if isinstance(paths, dict) else []
+    out = sorted(p for p in paths.values() if isinstance(p, str) and p != cwd) if isinstance(paths, dict) else []
+    a = (overlay or {}).get("OPSCTL_ATTACHMENTS")
+    return out + [a] if a else out
 
 
 def update_job_device(job):
@@ -912,11 +914,12 @@ def main(env=None, out=None, dry=False):
         out.write("opsctl listen: another opsctl is using %s\n" % sd)
         return 1
     hub = CliHub(cli=config.hub_cli(env), env=env, outbox=Outbox(os.path.join(sd, "outbox")))
-    from opsctl import workspace
+    from opsctl import attachments, workspace
     from opsctl.accounts import GitHub
     child = claude.with_oauth_token(env, token=token)
     prep = workspace.Preparer(work_root=workspace.work_root(env, conf), legacy_root=workspace.legacy_root(env), state_dir=sd,
-                              env=env, github=GitHub(conf["github"], env))  # git and gh never see the oauth token
+                              env=env, github=GitHub(conf["github"], env),  # git and gh never see the oauth token
+                              attach=attachments.Fetcher(env, conf, hub=hub, log=lambda m: out.write("opsctl listen: %s\n" % m)))
     L = Listener(hub, ProcLauncher(os.path.join(sd, "logs")), sd, conf["lane"], child, prep,
                  usage=Usage(sd, logs_dir=os.path.join(sd, "logs")), threshold=conf["usage_threshold_pct"],
                  device=device_name(env), systemctl=_systemctl, max_builds=conf["max_builds"],

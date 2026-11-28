@@ -180,6 +180,22 @@ The first time, on each device and user: `git -C ~/code/ops-controller pull --ff
   fixes (a service restart, re-running an installer) it does directly and logs. A fix that changes CI or the
   checks themselves (`.github/`, `scripts/verify.sh`) is opened without auto-merge: you review and merge it.
 
+## Job attachments (screenshots from the website chat)
+After merging, in this order:
+1. Re-run setup's cloudflare step (`./setup.sh --only cloudflare`): it creates the `opsctl-planner` service token on
+   the website's Access app and adds its client id to `ACCESS_SERVICE_CLIENT_IDS` in the website's `.env`.
+2. As each listener user run `opsctl planner-token set` (client id, then secret, two lines on stdin or hidden
+   prompts); it stores them in that user's keyring. Setup does it for the user it runs as; otherwise it prints a
+   `next:` line. The secret is never printed, and an agent of that user can read the token from the keyring (it only
+   opens the two job-attachment routes).
+3. Restart the concierge (`systemctl --user restart ops-pc-concierge`) BEFORE rebuilding the website: an old concierge
+   refuses image bodies over 64 KB and the website's outbox would stall.
+4. Rebuild the website.
+5. Update the listener (`opsctl update`, or the timer) and set `planner_url` in `~/.config/opsctl/settings.json` (or
+   `OPS_PLANNER_URL` in the listener's environment) to the website's URL, e.g. `https://golem.<your domain>`.
+Files land in `~/.local/state/opsctl/attachments/<job id>/` (never in a repo) and go when the job is done. A failed
+fetch never stops a job: the agent gets a progress note and runs `opsctl job attachments` to retry.
+
 ## Upgrade to this version (per device and user)
 1. Stop the listener: `systemctl --user stop opsctl-listen` (running agents keep running).
 2. `git -C ~/code/ops-controller pull --ff-only`, then `./install.sh --lane <lane>`.

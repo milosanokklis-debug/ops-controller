@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Job attachments: a screenshot the owner attaches in the website chat is fetched by the listener into
+  `$STATE/attachments/<job id>/` before the Qualifier or Builder starts (`OPSCTL_ATTACHMENTS`, also `--add-dir`);
+  `opsctl job attachments` re-fetches. One 5 s attempt, never a retry loop; a failure only posts a progress note.
+  The website is `planner_url` (settings) or `OPS_PLANNER_URL`; its Access service token `opsctl-planner` lives in the
+  keyring (`opsctl planner-token set`). Setup creates the token and adds its id to `ACCESS_SERVICE_CLIENT_IDS`.
+  The cleaner removes a final job's folder.
 - Client 0.4.1 (the ops-hub CLI no longer cuts piped output at 64 KiB, which blinded the listener once `GET /jobs`
   passed that size). `opsctl setup`/`update` now reinstalls this checkout's own node_modules client when its version
   differs from the pinned one (before, an existing client was never upgraded).

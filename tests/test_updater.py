@@ -1,0 +1,453 @@
+"""opsctl/updater.py: the update pass on real temp git repos (bare origins), with fake systemctl, docker, installers
+and hub. Every non-git command goes through FakeRun and is logged; git runs for real."""
+import builtins
+import io
+import json
+import os
+import subprocess
+import unittest
+from unittest import mock
+
+from opsctl import state, updater
+from opsctl.hub import HubError
+from tests.fakes import tmpdir
+
+GIT_ENV = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
+               GIT_COMMITTER_EMAIL="t@t", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
+T0 = 1795640000
+
+
+def git(cwd, *a):
+    return subprocess.run(["git", *a], cwd=cwd, env=GIT_ENV, check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+class FakeRun:
+    """systemctl, docker, the installers and bin/opsctl; git is run for real."""
+
+    def __init__(self):
+        self.log = []
+        self.active = {"opsctl-listen.service": True, "ops-pc-concierge.service": True}
+        self.units = {"opsctl-listen.service", "ops-pc-concierge.service"}
+        self.container = None  # {"image": id, "name": ref, "status": "running", "health": ""}
+        self.rc = {}  # argv prefix (tuple) -> rc
+        self.after_build = None  # called after docker compose up --build
+        self.hook = None  # called with argv before each non-git command
+
+    def __call__(self, argv, cwd=None, env=None, **kw):
+        argv = list(argv)
+        if argv[0] == "git":
+            return subprocess.run(argv, cwd=cwd, env=dict(env or {}, **{k: GIT_ENV[k] for k in GIT_ENV
+                                                                       if k.startswith("GIT_")}), **kw)
+        self.log.append((argv, cwd))
+        if self.hook:
+            self.hook(argv)
+        out, rc = "", 0
+        for k, v in self.rc.items():
+            if tuple(argv[:len(k)]) == k:
+                rc = v
+        if argv[0] == "systemctl":
+            a = argv[2:]
+            if a[0] == "is-active":
+                up = self.active.get(a[1], False)
+                out, rc = ("active", 0) if up else ("inactive", 3)
+            elif a[0] == "cat":
+                rc = 0 if a[1] in self.units else 1
+        elif argv[0] == "docker":
+            c = self.container
+            if argv[1] == "inspect":
+                if not c:
+                    return subprocess.CompletedProcess(argv, 1, "", "No such object")
+                fmt = argv[3]
+                out = {"{{.Image}}": c["image"], "{{.Config.Image}}": c["name"]}.get(
+                    fmt, "%s|%s" % (c["status"], c["health"]))
+            elif argv[1:3] == ["compose", "up"] and "--build" in argv and self.after_build:
+                self.after_build()
+        return subprocess.CompletedProcess(argv, rc, out, "")
+
+    def cmds(self):
+        return [a for a, _ in self.log]
+
+
+class FakeHub:
+    def __init__(self):
+        self.jobs_list, self.sent, self.board, self.flags = [], [], [], []
+        self.down = False
+
+    def jobs(self):
+        if self.down:
+            raise HubError("hub unreachable")
+        return self.jobs_list
+
+    def command_result(self, cid, res):
+        self.sent.append(("command", cid, res))
+        return None
+
+    def post_update(self, res):
+        self.sent.append(("update", None, res))
+        return True
+
+    def create_job(self, body):
+        self.board.append(body)
+        return {"id": "b%d" % len(self.board)}
+
+    def set_flag(self, jid, kind, reason):
+        self.flags.append((jid, kind, reason))
+
+
+class Clock:
+    def __init__(self):
+        self.t = T0
+
+    def now(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += s
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tmpdir()
+        t = self.tmp.name
+        self.home = os.path.join(t, "home")
+        self.code = os.path.join(self.home, "code")
+        self.origins = os.path.join(t, "origins")
+        self.sd = os.path.join(t, "state")
+        os.makedirs(self.code)
+        os.makedirs(self.sd)
+        self.repos = {}
+        for name in ("ops-controller", "ops-pc-agents", "personal-planner", "tool"):
+            self.repos[name] = self.make_repo(name, os.path.join(self.code, name))
+        self.wt = self.make_repo("wtrepo", os.path.join(self.code, ".wt", "ops-controller", "job1"))
+        cfg = os.path.join(self.home, ".config", "ops-pc-agents")
+        os.makedirs(cfg)
+        with open(os.path.join(cfg, "config.json"), "w") as f:
+            json.dump({"lane": "personal", "concierge_host": "concierge.milovonklis.cc"}, f)
+        self.run = FakeRun()
+        self.hub = FakeHub()
+        self.clock = Clock()
+        self.out = io.StringIO()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def make_repo(self, name, path):
+        bare = os.path.join(self.origins, name + ".git")
+        os.makedirs(bare, exist_ok=True)
+        git(bare, "init", "-q", "--bare", "-b", "main")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        git(self.origins, "clone", "-q", bare, path)
+        with open(os.path.join(path, "README"), "w") as f:
+            f.write(name + "\n")
+        git(path, "add", "README")
+        git(path, "commit", "-qm", "init")
+        git(path, "push", "-q", "origin", "main")
+        git(path, "remote", "set-head", "origin", "main")
+        return path
+
+    def advance(self, name, n=1):
+        """A new commit on origin's main (made from a scratch clone)."""
+        scratch = os.path.join(self.tmp.name, "scratch-" + name)
+        if not os.path.isdir(scratch):
+            git(self.origins, "clone", "-q", os.path.join(self.origins, name + ".git"), scratch)
+        git(scratch, "pull", "-q", "--ff-only")
+        for i in range(n):
+            with open(os.path.join(scratch, "f%d" % i), "a") as f:
+                f.write("x\n")
+            git(scratch, "add", "-A")
+            git(scratch, "commit", "-qm", "change")
+        git(scratch, "push", "-q", "origin", "main")
+        return git(scratch, "rev-parse", "HEAD")
+
+    def head(self, name):
+        return git(self.repos[name], "rev-parse", "HEAD")
+
+    def make(self, **kw):
+        args = dict(hub=self.hub, state_dir=self.sd, here=self.repos["ops-controller"], work_root=self.code,
+                    lane="personal", device="me@pc", home=self.home, run=self.run, now=self.clock.now,
+                    sleep=self.clock.sleep, env={"PATH": os.environ["PATH"], "HOME": self.home}, out=self.out)
+        args.update(kw)
+        return updater.Updater(**args)
+
+    def go(self, **kw):
+        return updater.run(self.make(**kw))
+
+    def result(self):
+        with open(updater.last_file(self.sd)) as f:
+            return json.load(f)
+
+    def by_name(self, res):
+        return {r["name"]: r for r in res["repos"]}
+
+
+class PullTest(Case):
+    def test_clean_repo_fast_forwards(self):
+        new = self.advance("tool")
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual(self.head("tool"), new)
+        r = self.by_name(self.result())
+        self.assertEqual(r["tool"]["result"], "updated")
+        self.assertEqual(r["tool"]["after"], new)
+        self.assertEqual(r["ops-pc-agents"]["result"], "current")
+        self.assertEqual(self.result()["status"], "ok")
+        self.assertEqual([s[0] for s in self.hub.sent], ["update"])
+        self.assertEqual(self.hub.board, [])
+        # nothing moved that has an installer
+        self.assertFalse([c for c in self.run.cmds() if "setup" in c or "./install.sh" in c])
+
+    def test_dirty_repo_is_skipped_and_reported(self):
+        self.advance("tool")
+        with open(os.path.join(self.repos["tool"], "README"), "a") as f:
+            f.write("local edit\n")
+        before = self.head("tool")
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(self.head("tool"), before)
+        res = self.result()
+        self.assertEqual(self.by_name(res)["tool"]["result"], "skipped_dirty")
+        self.assertEqual(res["status"], "partial")
+        self.assertEqual(len(self.hub.board), 1)
+        b = self.hub.board[0]
+        self.assertEqual((b["title"], b["idempotency_key"], b["repo"], b["path"]),
+                         ("update: me@pc needs attention", "update-me@pc-2026-11-25",
+                          "milosanokklis-debug/ops-controller", "."))
+        self.assertIn("skipped_dirty", b["prompt"])
+        self.assertEqual(self.hub.flags[0][:2], ("b1", "devops"))
+
+    def test_off_branch_repo_is_skipped(self):
+        git(self.repos["tool"], "checkout", "-qb", "feature")
+        self.advance("tool")
+        self.go()
+        self.assertEqual(self.by_name(self.result())["tool"]["result"], "skipped_branch")
+        self.assertEqual(self.hub.board, [])  # skipped_branch alone does not need Devops
+
+    def test_wt_is_never_touched(self):
+        before = git(self.wt, "rev-parse", "HEAD")
+        self.advance("wtrepo")
+        self.go()
+        self.assertEqual(git(self.wt, "rev-parse", "HEAD"), before)
+        self.assertNotIn(".wt", json.dumps(self.result()))
+
+    def test_ops_pc_agents_moved_runs_installer_and_restart(self):
+        self.advance("ops-pc-agents")
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        cmds = self.run.log
+        self.assertIn((["./install.sh", "--lane", "personal"], self.repos["ops-pc-agents"]), cmds)
+        self.assertIn(["systemctl", "--user", "try-restart", "ops-pc-concierge.service"], self.run.cmds())
+
+    def test_second_user_gets_user_only(self):
+        with open(os.path.join(self.home, ".config", "ops-pc-agents", "config.json"), "w") as f:
+            json.dump({"concierge_host": "concierge-bob.milovonklis.cc"}, f)
+        self.advance("ops-pc-agents")
+        self.go()
+        self.assertIn(["./install.sh", "--lane", "personal", "--user-only"], self.run.cmds())
+
+
+class SafetyTest(Case):
+    def test_setup_sh_never_runs_and_no_env_file_is_opened(self):
+        for n in ("ops-pc-agents", "personal-planner", "tool"):  # ops-controller runs its installer by --force
+            self.advance(n)
+        for n in ("ops-pc-agents", "personal-planner"):
+            with open(os.path.join(self.repos[n], ".env"), "w") as f:
+                f.write("SECRET=x\n")
+        git(self.repos["personal-planner"], "rm", "-q", "--cached", "--ignore-unmatch", ".env")
+        for n in ("ops-pc-agents", "personal-planner"):
+            with open(os.path.join(self.repos[n], ".git", "info", "exclude"), "a") as f:
+                f.write(".env\n")
+        self.run.container = {"image": "sha256:" + "a" * 64, "name": "personal-planner-planner",
+                              "status": "running", "health": ""}
+        opened = []
+        real_open = builtins.open
+
+        def spy(f, *a, **kw):
+            opened.append(str(f))
+            return real_open(f, *a, **kw)
+
+        with mock.patch("builtins.open", spy):
+            self.go(force=True)
+        for argv, _ in self.run.log:
+            self.assertFalse(any("setup.sh" in x for x in argv), argv)
+            self.assertFalse(any(x.endswith(".env") or "/.env" in x for x in argv), argv)
+        self.assertFalse([p for p in opened if os.path.basename(p).startswith(".env") or p.endswith(".env")],
+                         opened)
+        self.assertNotIn("SECRET", json.dumps(self.result()))
+
+    def test_dry_run_changes_nothing(self):
+        for n in self.repos:
+            self.advance(n)
+        heads = {n: self.head(n) for n in self.repos}
+        u = self.make(dry=True)
+        self.assertEqual(updater.run(u), 0)
+        self.assertEqual({n: self.head(n) for n in self.repos}, heads)
+        self.assertEqual(os.listdir(self.sd), [])
+        self.assertEqual(self.hub.sent, [])
+        self.assertEqual(self.hub.board, [])
+        changing = [c for c in self.run.cmds() if c[0] != "systemctl" or c[2] not in ("is-active", "cat")]
+        changing = [c for c in changing if not (c[0] == "docker" and c[1] == "inspect")]
+        self.assertEqual(changing, [])
+        out = self.out.getvalue()
+        for want in ("would run: git pull --ff-only", "setup --lane personal --no-pull", "./install.sh",
+                     "docker compose up -d --build", "would check", "would roll back", "/d/v1/updates",
+                     "nothing changed"):
+            self.assertIn(want, out)
+
+
+class GateTest(Case):
+    def test_busy_gate_gives_skipped_after_two_hours(self):
+        self.hub.jobs_list = [{"id": "j9", "state": "building"}]
+        self.advance("tool")
+        before = self.head("tool")
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(self.head("tool"), before)
+        res = self.result()
+        self.assertEqual(res["status"], "skipped")
+        self.assertIn("busy", res["summary"])
+        self.assertGreaterEqual(self.clock.t - T0, 2 * 3600)
+        self.assertEqual(self.hub.sent[0][0], "update")
+
+    def test_held_slot_waits(self):
+        state.update(self.sd, listener={"slots": {"j1": {"role": "builder"}}})
+        self.go()
+        self.assertEqual(self.result()["status"], "skipped")
+
+    def test_hub_cannot_say_skips_at_once(self):
+        self.hub.down = True
+        self.go()
+        self.assertEqual(self.result()["status"], "skipped")
+        self.assertEqual(self.clock.t, T0)
+
+    def test_gate_clears_then_runs(self):
+        self.hub.jobs_list = [{"id": "j9", "state": "building"}]
+        calls = []
+        real = self.hub.jobs
+
+        def jobs():
+            calls.append(1)
+            if len(calls) > 2:
+                self.hub.jobs_list = []
+            return real()
+        self.hub.jobs = jobs
+        new = self.advance("tool")
+        self.go()
+        self.assertEqual(self.head("tool"), new)
+
+    def test_command_id_from_pending_file(self):
+        os.makedirs(updater.update_dir(self.sd))
+        with open(updater.pending_file(self.sd), "w") as f:
+            json.dump({"command_id": "c7"}, f)
+        self.go(trigger="timer")
+        self.assertEqual(self.hub.sent[0][:2], ("command", "c7"))
+        self.assertEqual(self.hub.sent[0][2]["trigger"], "command")
+        self.assertFalse(os.path.exists(updater.pending_file(self.sd)))
+
+    def test_second_pass_is_locked_out(self):
+        h = updater.lock(self.sd)
+        try:
+            self.assertEqual(self.go(), 1)
+        finally:
+            h.close()
+        self.assertEqual(self.hub.sent, [])
+
+
+class RollbackTest(Case):
+    def test_failed_concierge_check_resets_to_before(self):
+        before = self.head("ops-pc-agents")
+        self.advance("ops-pc-agents")
+        n = []
+
+        def hook(argv):
+            if argv[:3] == ["systemctl", "--user", "is-active"] and argv[3] == "ops-pc-concierge.service":
+                n.append(1)
+                if len(n) == 2:  # the baseline check passed; the checks after the install fail (3 tries)
+                    self.run.active["ops-pc-concierge.service"] = False
+                elif len(n) > 4:  # after the rollback it is up again
+                    self.run.active["ops-pc-concierge.service"] = True
+        self.run.hook = hook
+        self.assertEqual(self.go(), 1, self.out.getvalue())
+        self.assertEqual(self.head("ops-pc-agents"), before)
+        r = self.by_name(self.result())["ops-pc-agents"]
+        self.assertEqual(r["result"], "rolled_back")
+        self.assertEqual(r["after"], before)
+        installs = [c for c in self.run.cmds() if c[0] == "./install.sh"]
+        self.assertEqual(len(installs), 2)  # once for the new code, once after the reset
+        self.assertEqual(len(self.hub.board), 1)
+
+    def test_already_failing_check_is_not_rolled_back(self):
+        self.run.active["ops-pc-concierge.service"] = False
+        new = self.advance("ops-pc-agents")
+        self.go()
+        self.assertEqual(self.head("ops-pc-agents"), new)
+        self.assertEqual(self.by_name(self.result())["ops-pc-agents"]["result"], "updated")
+        step = [s for s in self.result()["steps"] if s["name"] == "check concierge"][0]
+        self.assertIn("already failed", step["detail"])
+
+    def test_website_rebuild_and_restore(self):
+        before = self.head("personal-planner")
+        self.advance("personal-planner")
+        self.run.container = {"image": "sha256:" + "a" * 64, "name": "personal-planner-planner",
+                              "status": "running", "health": "healthy"}
+
+        def broken():
+            self.run.container["health"] = "unhealthy"
+        self.run.after_build = broken
+        def hook(argv):
+            if argv[:3] == ["docker", "compose", "up"] and "--no-build" in argv:
+                self.run.container["health"] = "healthy"
+        self.run.hook = hook
+        self.go()
+        cmds = self.run.cmds()
+        tag = cmds.index(["docker", "tag", "sha256:" + "a" * 64, "planner-rollback"])
+        build = cmds.index(["docker", "compose", "up", "-d", "--build"])
+        restore = cmds.index(["docker", "tag", "planner-rollback", "personal-planner-planner"])
+        self.assertLess(tag, build)
+        self.assertLess(build, restore)
+        self.assertEqual(cmds[restore + 1], ["docker", "compose", "up", "-d", "--no-build"])
+        self.assertEqual(self.head("personal-planner"), before)
+        self.assertEqual(self.by_name(self.result())["personal-planner"]["result"], "rolled_back")
+
+    def test_docker_permission_error_is_reported(self):
+        self.advance("personal-planner")
+        self.run.container = {"image": "sha256:" + "b" * 64, "name": "personal-planner-planner",
+                              "status": "running", "health": ""}
+        self.run.rc[("docker", "compose")] = 1
+        self.assertEqual(self.go(), 1)
+        steps = {s["name"]: s["result"] for s in self.result()["steps"]}
+        self.assertEqual(steps["website build"], "failed")
+        self.assertFalse([c for c in self.run.cmds() if c[0] == "sudo"])
+
+
+class ReexecTest(Case):
+    def test_controller_moved_reexecs_new_code(self):
+        new = self.advance("ops-controller")
+        self.assertEqual(self.go(), 0)
+        opsctl = os.path.join(self.repos["ops-controller"], "bin", "opsctl")
+        f = os.path.join(updater.update_dir(self.sd), "post.json")
+        self.assertIn(([opsctl, "update", "--phase", "post", "--state-file", f], self.repos["ops-controller"]),
+                      self.run.log)
+        self.assertEqual(self.hub.sent, [])  # the post phase reports
+        with open(f) as h:
+            st = json.load(h)
+        self.assertEqual({r["name"]: r["result"] for r in st["repos"]}["ops-controller"], "updated")
+        self.assertNotIn("_env", json.dumps(st))
+        # the post phase (the new code) runs setup without a pull, checks and reports
+        self.run.log.clear()
+        self.assertEqual(updater.run(self.make(), phase="post", state_file=f), 0, self.out.getvalue())
+        self.assertIn([opsctl, "setup", "--lane", "personal", "--no-pull"], self.run.cmds())
+        self.assertIn([opsctl, "status"], self.run.cmds())
+        self.assertEqual(self.head("ops-controller"), new)
+        self.assertEqual(self.result()["status"], "ok")
+        self.assertEqual(self.hub.sent[0][0], "update")
+
+    def test_post_phase_listener_down_rolls_controller_back(self):
+        before = self.head("ops-controller")
+        self.advance("ops-controller")
+        self.go()
+        f = os.path.join(updater.update_dir(self.sd), "post.json")
+        self.run.active["opsctl-listen.service"] = False
+        self.assertEqual(updater.run(self.make(), phase="post", state_file=f), 1)
+        self.assertEqual(self.head("ops-controller"), before)
+        self.assertEqual(self.by_name(self.result())["ops-controller"]["result"], "failed")  # still down
+
+
+if __name__ == "__main__":
+    unittest.main()

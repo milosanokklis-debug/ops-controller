@@ -43,6 +43,8 @@ def parser():
     p.add_argument("--github", action="append", default=[], metavar="OWNER/REPO=LOGIN",
                    help="map repos to a GitHub login (owner/* for an owner); repeatable")
     p.add_argument("--dry-run", action="store_true", help="print the plan and change nothing")
+    p.add_argument("--no-pull", action="store_true",
+                   help="leave this checkout as it is (opsctl update pulls, and rolls back, by itself)")
     return p
 
 
@@ -240,6 +242,9 @@ class Setup:
             self.say(step, "ok: %s up to date" % d)
 
     def checkout(self):
+        if getattr(self.a, "no_pull", False):
+            self.say("checkout", "ok: %s left as it is (--no-pull)" % self.here)
+            return
         self._update("checkout", self.here)
 
     def client(self):

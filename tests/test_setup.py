@@ -215,6 +215,14 @@ class SetupTest(Case):
                 self.assertNotRegex(line, r"\b(run|wrote|next):", line)
         self.assertNotIn("next:", out)
 
+    def test_no_pull_leaves_the_checkout(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        n = len(self.calls())
+        out = self.ok(b.run("--lane", "personal", "--no-pull"))
+        self.assertIn("--no-pull", out)
+        self.assertFalse([c for c in self.calls()[n:] if c[0] == "git" and "pull" in c], self.calls()[n:])
+
     def test_AC_2_5_two_users_on_one_host_are_two_devices(self):
         a, b = self.box("alice"), self.box("bob")
         a.sign_in("alice@example.com")

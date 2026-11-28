@@ -32,7 +32,11 @@ DOMAIN = "milovonklis.cc"
 APPS = ("golem", "ops-hub", "ops-pc concierge", "ops-pc tts")
 ROUTES = {"golem": "http://localhost:3000", "concierge": "http://localhost:8788", "tts": "http://localhost:8880"}
 # token name -> the Access apps its Service Auth policy (same name) is attached to
-TOKENS = {"planner-concierge": ("ops-pc concierge", "ops-pc tts"), "ops-pc-concierge": ("ops-hub",)}
+TOKENS = {"planner-concierge": ("ops-pc concierge", "ops-pc tts"), "ops-pc-concierge": ("ops-hub",),
+          "planner-hub": ("ops-hub",)}
+# the tokens the website uses: name -> its client id and secret names in the planner's .env
+WEB_ENV = {"planner-concierge": ("CONCIERGE_ACCESS_CLIENT_ID", "CONCIERGE_ACCESS_CLIENT_SECRET"),
+           "planner-hub": ("OPS_HUB_ACCESS_CLIENT_ID", "OPS_HUB_ACCESS_CLIENT_SECRET")}
 
 
 class CFError(Exception):
@@ -157,9 +161,10 @@ def pc_env(store):
 
 def stored(name, tok, a):
     """Whether the token's secret is already at its target on this PC."""
-    if name == "planner-concierge":
+    if name in WEB_ENV:
         e = envfill.read(a["planner_env"])
-        return e.get("CONCIERGE_ACCESS_CLIENT_ID") == tok.get("client_id") and bool(e.get("CONCIERGE_ACCESS_CLIENT_SECRET"))
+        id_name, secret_name = WEB_ENV[name]
+        return e.get(id_name) == tok.get("client_id") and bool(e.get(secret_name))
     ops_pc = os.path.join(a["pca"], "bin", "ops-pc")
     if not os.path.exists(ops_pc):
         return False
@@ -169,9 +174,9 @@ def stored(name, tok, a):
 
 
 def deliver(name, client_id, secret, a):
-    if name == "planner-concierge":
-        envfill.set_values(a["planner_env"], {"CONCIERGE_ACCESS_CLIENT_ID": client_id,
-                                              "CONCIERGE_ACCESS_CLIENT_SECRET": secret}, overwrite=True, make_backup=True)
+    if name in WEB_ENV:
+        id_name, secret_name = WEB_ENV[name]
+        envfill.set_values(a["planner_env"], {id_name: client_id, secret_name: secret}, overwrite=True, make_backup=True)
         print("  stored %s in %s" % (name, a["planner_env"]))
         return
     pca = a["pca"]

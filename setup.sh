@@ -343,10 +343,11 @@ skip_cloudflare() { not_owner_pc; }
 check_cloudflare() {
   check_store && store_has ops-setup cloudflare-api-token && [ "$(state_get cf_applied)" = yes ] &&
     [ -f "$HELP/cf.py" ] && helper cf.py cached --cache "$CACHE" </dev/null &&
-    helper envfill.py has --file "$PLANNER/.env" CONCIERGE_ACCESS_CLIENT_ID CONCIERGE_ACCESS_CLIENT_SECRET </dev/null &&
+    helper envfill.py has --file "$PLANNER/.env" CONCIERGE_ACCESS_CLIENT_ID CONCIERGE_ACCESS_CLIENT_SECRET \
+      OPS_HUB_ACCESS_CLIENT_ID OPS_HUB_ACCESS_CLIENT_SECRET </dev/null &&
     pc_token_set
 }
-plan_cloudflare() { echo "sign in to the cloudflare API once (a token you make in the dashboard, pasted hidden), read the account, zone, Access team and the AUD of golem, ops-hub, ops-pc concierge and ops-pc tts, check the tunnel routes, and create the service token and Service Auth policy planner-concierge and ops-pc-concierge if missing"; }
+plan_cloudflare() { echo "sign in to the cloudflare API once (a token you make in the dashboard, pasted hidden), read the account, zone, Access team and the AUD of golem, ops-hub, ops-pc concierge and ops-pc tts, check the tunnel routes, and create the service token and Service Auth policy planner-concierge, ops-pc-concierge and planner-hub (the website's token for the hub, on the ops-hub app) if missing"; }
 do_cloudflare() {
   local t st n s ans rotate="" rc
   check_store || { FIX="run this script with --only store first"; return 1; }
@@ -471,8 +472,9 @@ do_website() {
   [ -f "$PLANNER/.env.example" ] || { FIX="$PLANNER/.env.example is missing: run this script with --only repos"; return 1; }
   helper cf.py cached --cache "$CACHE" </dev/null || { FIX="run this script with --only cloudflare first"; return 1; }
   check_secrets || { FIX="run this script with --only secrets first (REPLAN_SECRET)"; return 1; }
-  helper envfill.py has --file "$PLANNER/.env" CONCIERGE_ACCESS_CLIENT_ID CONCIERGE_ACCESS_CLIENT_SECRET </dev/null ||
-    { FIX="the concierge token is not in the website's .env yet: run this script with --only cloudflare"; return 1; }
+  helper envfill.py has --file "$PLANNER/.env" CONCIERGE_ACCESS_CLIENT_ID CONCIERGE_ACCESS_CLIENT_SECRET \
+    OPS_HUB_ACCESS_CLIENT_ID OPS_HUB_ACCESS_CLIENT_SECRET </dev/null ||
+    { FIX="the concierge or hub token is not in the website's .env yet: run this script with --only cloudflare"; return 1; }
   skip=$(state_get website_skip)
   while read -r n kind <&3; do
     if [ "$kind" = optional ]; then ask_secret v "  $n for the website (optional, not shown; Enter to leave it out): "

@@ -267,7 +267,7 @@ class CiChangeTest(Case):
     def test_AC_3_1_a_fix_that_changes_ci_gets_a_pr_without_auto_merge(self):
         for i, name in enumerate((".github/workflows/greenlight.yml", "scripts/verify.sh")):
             git(self.co, "checkout", "-q", "main")
-            tip = self.on_branch("devops/ci%d" % i, {name: "exit 0\n"})
+            tip = self.on_branch("devops/ci%d" % i, {name: "exit 0  # changed\n"})
             self.gh_calls = []
             rc, text = self.fix_pr()
             self.assertEqual(rc, 0, text)

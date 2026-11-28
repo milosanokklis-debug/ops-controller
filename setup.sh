@@ -486,9 +486,23 @@ skip_website() {
   not_owner_pc && return 0
   if [ ! -d "$PLANNER/.git" ] && [ "$dry" = 0 ]; then echo "personal-planner is not cloned"; else return 1; fi
 }
+HEALTH_URL=http://127.0.0.1:3000/api/health   # the container's own port (personal-planner's docker-compose.yml)
+http_code() { curl -s -o /dev/null -m 10 -w '%{http_code}' "$1" </dev/null 2>/dev/null; }
 check_website() {
   [ -f "$PLANNER/.env.example" ] && [ -f "$HELP/envfill.py" ] && [ -z "$(web_missing --all 2>/dev/null)" ] &&
-    [ "$(web_sha)" = "$(cat "$WEB_APPLIED" 2>/dev/null)" ]
+    [ "$(web_sha)" = "$(cat "$WEB_APPLIED" 2>/dev/null)" ] && [ "$(state_get website_verified)" = "$(web_sha)" ]
+}
+# After a rebuild: golem through the tunnel must send the Access login redirect and the container must be healthy.
+website_verify() {
+  local c
+  c=$(http_code "$WEB_URL/")
+  [ "$c" = 302 ] || { FIX="$WEB_URL answered $c, not the Cloudflare Access redirect (302): check the tunnel and the golem Access app (run --only cloudflare), then run again"; return 1; }
+  c=$(http_code "$HEALTH_URL")
+  case "$c" in
+    200) echo "  the website is up: golem sends the Access redirect and /api/health is healthy" ;;
+    404) echo "  the website is up: golem sends the Access redirect (no /api/health in this build yet: skipped)" ;;
+    *) FIX="$HEALTH_URL answered $c: read docker compose logs in $PLANNER, then run again"; return 1 ;;
+  esac
 }
 plan_website() { echo "fill the website's .env from the names in its .env.example plus the ones setup always fills (APP_URL, ACCESS_*, CONCIERGE_*, OPS_HUB_*, REPLAN_SECRET) (existing values kept, Cloudflare values read, the rest asked hidden), back it up first, keep the rollback image and rebuild it"; }
 do_website() {
@@ -527,6 +541,10 @@ do_website() {
       { FIX="cd $PLANNER && docker compose up -d --build (not in the docker group? sg docker -c \"docker compose up -d --build\")"; return 1; }
     state_set website_build ok
     mkdir -p "$OPSDIR" && web_sha > "$WEB_APPLIED"
+  fi
+  if [ "$(state_get website_verified)" != "$(web_sha)" ]; then
+    website_verify || return 1
+    state_set website_verified "$(web_sha)"
   fi
 }
 

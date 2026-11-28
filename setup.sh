@@ -17,7 +17,8 @@ set -uo pipefail
 
 STEPS=(tools github repos store claude secrets coding cloudflare pc-agents website hub webhook google device email finish)
 OWNER=milosanokklis-debug
-DOMAIN=milovonklis.cc
+DOMAIN=${OPS_DOMAIN:-example.com}   # your Cloudflare zone: export OPS_DOMAIN=<your domain> before running
+export OPS_DOMAIN=$DOMAIN
 HUB_URL=https://hub.$DOMAIN
 WEB_URL=https://golem.$DOMAIN
 WEB_OPS=$WEB_URL/ops

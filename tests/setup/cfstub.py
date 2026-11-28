@@ -32,15 +32,15 @@ class CFStub:
         self.apps = {}
         for i, n in enumerate(APP_NAMES):
             self.apps["app%d" % i] = {"id": "app%d" % i, "name": n, "aud": aud(n), "type": "self_hosted",
-                                      "domain": n.replace(" ", "-") + ".milovonklis.cc", "session_duration": "24h",
+                                      "domain": n.replace(" ", "-") + ".example.com", "session_duration": "24h",
                                       "policies": [{"id": "pol-owner", "name": "ops-hub owner", "decision": "allow",
                                                     "precedence": 1}]}
         self.policies = {"pol-owner": {"id": "pol-owner", "name": "ops-hub owner", "decision": "allow",
                                        "include": [{"email": {"email": "owner@example.com"}}]}}
         self.tokens = {}
-        self.dns = {h + ".milovonklis.cc": TUNNEL + ".cfargotunnel.com" for h in HOSTS}
+        self.dns = {h + ".example.com": TUNNEL + ".cfargotunnel.com" for h in HOSTS}
         self.tunnels = {TUNNEL: {"id": TUNNEL, "name": "ssh connectoion"}}
-        self.ingress = {TUNNEL: [{"hostname": h + ".milovonklis.cc", "service": s} for h, s in HOSTS.items()]
+        self.ingress = {TUNNEL: [{"hostname": h + ".example.com", "service": s} for h, s in HOSTS.items()]
                         + [{"service": "http_status:404"}]}
         self.addresses = []
         self.server = None
@@ -114,7 +114,7 @@ class CFStub:
         if p == ["accounts"]:
             return 200, [{"id": ACCOUNT, "name": "Owner's account"}]
         if p == ["zones"]:
-            return 200, [{"id": ZONE, "name": "milovonklis.cc"}] if q.get("name", [""])[0] in ("", "milovonklis.cc") else []
+            return 200, [{"id": ZONE, "name": "example.com"}] if q.get("name", [""])[0] in ("", "example.com") else []
         if len(p) == 3 and p[0] == "zones" and p[2:] == ["dns_records"]:
             name = q.get("name", [""])[0]
             if name in self.dns:

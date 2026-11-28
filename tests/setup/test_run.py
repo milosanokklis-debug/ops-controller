@@ -173,7 +173,7 @@ class RunTest(unittest.TestCase):
         for a in ("ops-pc concierge", "ops-pc tts", "ops-hub"):
             app = self.stub.app_by_name(a)
             self.assertEqual(app["session_duration"], "24h", a)
-            self.assertEqual(app["domain"], a.replace(" ", "-") + ".milovonklis.cc", a)
+            self.assertEqual(app["domain"], a.replace(" ", "-") + ".example.com", a)
         tok = self.stub.token_by_name("planner-concierge")
         self.assertEqual(self.planner_env()["CONCIERGE_ACCESS_CLIENT_ID"], tok["client_id"])
         self.assertEqual(self.planner_env()["CONCIERGE_ACCESS_CLIENT_SECRET"], tok["secret"])
@@ -202,7 +202,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual([x["name"] for x in app["policies"]], ["ops-hub owner", "old app policy"])
 
     def test_AC_2_4_tunnel_mismatch_is_reported_not_changed(self):
-        self.stub.dns["tts.milovonklis.cc"] = "17056587-0000-4000-8000-000000000002.cfargotunnel.com"
+        self.stub.dns["tts.example.com"] = "17056587-0000-4000-8000-000000000002.cfargotunnel.com"
         self.stub.ingress[cfstub.TUNNEL][0]["service"] = "http://localhost:3999"
         self.prep("store")
         p = self.only("cloudflare", cfstub.TOKEN + "\n")
@@ -259,13 +259,13 @@ class RunTest(unittest.TestCase):
         self.only("website")
         e = self.planner_env()
         hub = self.stub.token_by_name("planner-hub")
-        self.assertEqual(e.get("OPS_HUB_URL"), "https://hub.milovonklis.cc")
+        self.assertEqual(e.get("OPS_HUB_URL"), "https://hub.example.com")
         self.assertEqual(e.get("OPS_HUB_ACCESS_CLIENT_ID"), hub["client_id"])
         self.assertEqual(e.get("OPS_HUB_ACCESS_CLIENT_SECRET"), hub["secret"])
-        self.assertEqual(e.get("APP_URL"), "https://golem.milovonklis.cc")
+        self.assertEqual(e.get("APP_URL"), "https://golem.example.com")
         self.assertEqual(e.get("ACCESS_AUD"), cfstub.aud("golem"))
         self.assertEqual(e.get("ACCESS_TEAM_DOMAIN"), cfstub.TEAM)
-        self.assertEqual(e.get("CONCIERGE_URL"), "https://concierge.milovonklis.cc")
+        self.assertEqual(e.get("CONCIERGE_URL"), "https://concierge.example.com")
         self.assertTrue(e.get("CONCIERGE_ACCESS_CLIENT_SECRET"))
         self.assertEqual(e.get("REPLAN_SECRET"), self.secrets_env()["REPLAN_SECRET"])
         self.assertEqual(e.get("GOOGLE_CLIENT_ID"), "keepid")
@@ -299,7 +299,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(e["EXTRA"], "x")
         self.assertEqual(e["ACCESS_TEAM_DOMAIN"], cfstub.TEAM)
         self.assertEqual(e["ACCESS_AUD"], cfstub.aud("golem"))
-        self.assertEqual(e["CONCIERGE_URL"], "https://concierge.milovonklis.cc")
+        self.assertEqual(e["CONCIERGE_URL"], "https://concierge.example.com")
         self.assertEqual(e["REPLAN_SECRET"], self.secrets_env()["REPLAN_SECRET"])
         self.assertEqual(e["GOOGLE_CLIENT_SECRET"], "gsecret-SENTINEL")
         self.assertEqual(e["ALLOWED_EMAILS"], "me@example.com")
@@ -339,7 +339,7 @@ class RunTest(unittest.TestCase):
         self.only("website", WEB_STDIN)
         cs = self.argvs()
         up = [i for i, c in enumerate(cs) if c[:2] == ["docker", "compose"] and "--build" in c]
-        golem = [i for i, c in enumerate(cs) if c[0] == "curl" and any("golem.milovonklis.cc" in x for x in c)]
+        golem = [i for i, c in enumerate(cs) if c[0] == "curl" and any("golem.example.com" in x for x in c)]
         health = [i for i, c in enumerate(cs) if c[0] == "curl" and any("/api/health" in x for x in c)]
         self.assertEqual(len(up), 1, cs)
         self.assertTrue(golem and health, cs)
@@ -354,7 +354,7 @@ class RunTest(unittest.TestCase):
 
     def test_AC_4_3_golem_without_the_access_redirect_fails(self):
         self.website_ready()
-        fakes.set_knob(self.env, "http.json", {"golem.milovonklis.cc": 200})
+        fakes.set_knob(self.env, "http.json", {"golem.example.com": 200})
         p = self.only("website", WEB_STDIN, rc=1)
         self.assertIn("Access", p.stdout + p.stderr)
 
@@ -373,7 +373,7 @@ class RunTest(unittest.TestCase):
 
     def test_AC_4_3_failed_check_is_retried_without_a_rebuild(self):
         self.website_ready()
-        fakes.set_knob(self.env, "http.json", {"golem.milovonklis.cc": 200})
+        fakes.set_knob(self.env, "http.json", {"golem.example.com": 200})
         self.only("website", WEB_STDIN, rc=1)
         fakes.set_knob(self.env, "http.json", {})
         n = len(self.argvs())
@@ -580,7 +580,7 @@ class RunTest(unittest.TestCase):
         for r in ("ops-controller", "ops-hub", "ops-pc-agents", "personal-planner"):
             got = hs.get(fakes.OWNER + "/" + r, [])
             self.assertEqual(len(got), 1, r)
-            self.assertEqual(got[0]["config"]["url"], "https://hub.milovonklis.cc/p/github")
+            self.assertEqual(got[0]["config"]["url"], "https://hub.example.com/p/github")
             self.assertEqual(got[0]["config"]["secret"], secret)
             self.assertEqual(got[0]["config"]["content_type"], "json")
             self.assertEqual(got[0]["events"], ["pull_request"])

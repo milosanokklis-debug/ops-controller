@@ -426,7 +426,7 @@ def _curl(a, d):
         return
     url = a[-1]
     table = {"127.0.0.1:8788": 401 if os.path.exists(os.path.join(d, "concierge-restarted")) else 0,
-             "golem.milovonklis.cc": 302, "/api/health": 200}
+             "golem.example.com": 302, "/api/health": 200}
     table.update(_load(d, "http.json", {}))
     for part, code in table.items():
         if part in url:

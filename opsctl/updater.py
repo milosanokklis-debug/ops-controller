@@ -26,7 +26,7 @@ SETTLE = 60                      # the website container settles this long befor
 DETAIL, SUMMARY = 500, 2000
 LISTENER, CONCIERGE = "opsctl-listen.service", "ops-pc-concierge.service"
 CONTAINER, ROLLBACK_TAG = "personal-planner-planner-1", "planner-rollback"
-OWNER_HOST = "concierge.milovonklis.cc"  # the first user's concierge (ops-pc-agents setup.ts)
+OWNER_LABEL = "concierge"  # the first user's concierge host is concierge.<domain>; later users get concierge-<user>.<domain> (ops-pc-agents setup.ts)
 CONTROLLER, AGENTS, PLANNER = "controller", "agents", "planner"
 ATTENTION = ("skipped_dirty", "failed", "rolled_back")
 
@@ -271,7 +271,8 @@ class Updater:
                                       "ops-pc-agents", "config.json"))
         if not cfg:
             return None  # never set up here: no first-time install from an update
-        return cfg.get("concierge_host") not in (None, OWNER_HOST)
+        host = cfg.get("concierge_host")
+        return host is not None and host.split(".")[0] != OWNER_LABEL
 
     def install(self, kind):
         """Run kind's installer and restart; True when it worked (nothing to do counts as worked)."""

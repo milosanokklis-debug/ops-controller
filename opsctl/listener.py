@@ -10,8 +10,14 @@ hub retries the job.
 State: state.json key "listener" holds the slots (job id -> role, pid, session id, cwd, state ...). A restarted
 listener adopts them: a live agent is kept, a gone one is dead. Stopping the listener leaves agents running.
 Driven by tick(now), once a second in production and with a fake clock in tests.
+
+Hub "update" commands (docs/update.md): each poll claims one (never while opsctl-update.service is active or an
+earlier one is pending), writes $STATE/update/pending.json and starts the unit with --no-block; the pass runs in
+its own unit, so a listener restart mid-pass does not stop it. A hub without the route (404): retried after 1 h.
 """
+import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -25,6 +31,8 @@ AUX_TRIES = 2  # Steven per question, Devops per flag; then HELPMEE
 AUX_MAX = 3600  # a Steven or Devops run longer than this is killed (it counts as a try)
 ESCALATED = "Escalated to the owner as HELPMEE (%s). Wait for the owner's answer."
 MAIN = ("qualifier", "builder")  # roles that hold a job's lease, one slot per job
+UPDATE_UNIT = "opsctl-update.service"
+CMD_BACKOFF = 3600  # a hub without the command routes is asked again after this long
 
 
 def _utc(t):
@@ -78,6 +86,15 @@ def _unheld_qualifying(j):
     return j.get("state") == "qualifying" and not j.get("lease_expires_at") and not j.get("holder")
 
 
+def update_job_device(job):
+    """The device an update board job names ("update: <device> needs attention"), or None for any other job."""
+    m = re.match(r"^update: (\S+) needs attention", str(job.get("title") or ""))
+    if m:
+        return m.group(1)
+    m = re.match(r"^update-(.+)-\d{4}-\d{2}-\d{2}$", str(job.get("idempotency_key") or ""))
+    return m.group(1) if m else None
+
+
 def plan(jobs, lane):
     """What the listener would start for each job: [(job id, action)]. Used by tick and by --dry-run."""
     out = []
@@ -104,7 +121,7 @@ def dry_run(hub, lane, out):
 class Listener:
     def __init__(self, hub, launcher, state_dir, lane, env, prepare, usage=None, threshold=90, poll=30, beat=60,
                  max_jobs=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
-                 session_exists=session_exists, device="this device"):
+                 session_exists=session_exists, device="this device", systemctl=None):
         if lane not in ("personal", "work"):
             raise ValueError("the listener needs the device's lane (personal or work) in the settings")
         self.hub, self.launcher, self.state_dir, self.lane = hub, launcher, state_dir, lane
@@ -116,6 +133,8 @@ class Listener:
         self.disk_free = disk_free or (lambda: round(shutil.disk_usage(state_dir).free / 1e9, 1))
         self.session_exists = session_exists
         self.device = device
+        self.systemctl = systemctl  # argv -> rc; None: no update commands (tests that do not need them)
+        self.next_cmd, self.cmd_off = 0, False
         os.makedirs(state_dir, mode=0o700, exist_ok=True)
         self.slots = {}        # job id -> slot dict (saved)
         self.handles = {}      # job id -> process handle (memory only)
@@ -135,6 +154,7 @@ class Listener:
         if not self.started:
             self.started = True
             self._adopt(now)
+            self._leftover_update()
             self.next_poll = self.next_beat = now
         self.hub.flush()
         self._reap(now)
@@ -380,6 +400,7 @@ class Listener:
 
     def _poll(self, now):
         self._check_usage(now)
+        self._commands(now)
         try:
             jobs = self.hub.jobs()
         except HubError as e:
@@ -416,6 +437,46 @@ class Listener:
             self.start_stage(jid, role, job, now)
             busy += 1
 
+    # ---- update commands
+    def _pending(self):
+        from opsctl.updater import pending_file
+        return pending_file(self.state_dir)
+
+    def _update_active(self):
+        return self.systemctl(["systemctl", "--user", "is-active", "--quiet", UPDATE_UNIT]) == 0
+
+    def _start_update(self, why):
+        # --no-block: a oneshot start would wait for the whole pass (up to hours)
+        rc = self.systemctl(["systemctl", "--user", "start", "--no-block", UPDATE_UNIT])
+        self.log("update: %s; %s %s" % (why, UPDATE_UNIT, "started" if rc == 0 else "did not start (rc %s)" % rc))
+
+    def _leftover_update(self):
+        """A command claimed before a restart whose pass never reported: run it again."""
+        if self.systemctl is not None and os.path.exists(self._pending()) and not self._update_active():
+            self._start_update("a claimed command has no result yet")
+
+    def _commands(self, now):
+        if self.systemctl is None or now < self.next_cmd:
+            return
+        if os.path.exists(self._pending()) or self._update_active():
+            return  # one pass at a time; a command claimed now would get no result from a timer pass
+        c = self.hub.claim_command()
+        if c is False:
+            self.next_cmd = now + CMD_BACKOFF
+            if not self.cmd_off:
+                self.cmd_off = True
+                self.log("update: the hub has no command routes yet; asking again hourly")
+            return
+        self.cmd_off = False
+        if not isinstance(c, dict) or not c.get("id"):
+            return
+        if c.get("kind") != "update":
+            self.log("update: command %s of unknown kind %r ignored" % (c.get("id"), c.get("kind")))
+            return
+        from opsctl.settings import write_atomic
+        write_atomic(self._pending(), json.dumps({"command_id": str(c["id"]), "claimed_at": _utc(now)}) + "\n")
+        self._start_update("command %s" % c["id"])
+
     def on_poll(self, jobs, now):
         self._restarts(now)
         for j in jobs:
@@ -427,6 +488,8 @@ class Listener:
             for kind in ("stalled", "devops"):
                 f = _active(j, kind)
                 if f and (jid in self.slots or not j.get("lease_expires_at")):
+                    if update_job_device(j) not in (None, self.device):
+                        break  # another device's update failure: only that device can repair it
                     self._devops(jid, j, f, now)
                     break
 
@@ -565,6 +628,14 @@ class Listener:
         return False
 
 
+def _systemctl(argv):
+    import subprocess
+    try:
+        return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=30).returncode
+    except (OSError, subprocess.SubprocessError):
+        return 127
+
+
 def main(env=None, out=None, dry=False):
     """`opsctl listen`: the loop until SIGTERM or Ctrl-C. Agents keep running when it stops."""
     import signal
@@ -601,7 +672,7 @@ def main(env=None, out=None, dry=False):
                               env=env, github=GitHub(conf["github"], env))  # git and gh never see the oauth token
     L = Listener(hub, ProcLauncher(os.path.join(sd, "logs")), sd, conf["lane"], child, prep,
                  usage=Usage(sd, logs_dir=os.path.join(sd, "logs")), threshold=conf["usage_threshold_pct"],
-                 device=device_name(env))
+                 device=device_name(env), systemctl=_systemctl)
     stop = []
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.append(1))

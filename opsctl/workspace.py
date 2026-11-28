@@ -8,9 +8,15 @@ config opsctl.managed=true when opsctl cloned them itself; the cleaner looks onl
 checkout at <work_root>/<repo> is used for jobs but never cleaned. BigBossSteven and Devops use that worktree; the Qualifier gets a scratch
 dir under the state dir and clones nothing itself.
 
+A job with `related_repos` (at most 5) gets a worktree in each of them too, on the same branch and in the same
+layout; cwd stays the primary repo's worktree and OPSCTL_WORKTREES (JSON, repo -> path) names them all. Every
+related repo must map to the primary's GitHub account; a bad name, too many repos or another account refuses the
+job before anything is cloned.
+
 Git runs with the GitHub account the settings map for the repo (accounts.GitHub): its GH_TOKEN and gh's credential
 helper, never another account. The token stays in env, never in argv or a remote URL.
 """
+import json
 import os
 import re
 import subprocess
@@ -104,13 +110,32 @@ class Preparer:
             check_branch(job["branch"])
         return jid, owner, name
 
+    def _related(self, job, primary):
+        """The job's related repos as owner/name, the primary and duplicates dropped."""
+        try:
+            repos = claude.job_repos(job, owner=getattr(self.github, "default_login", None))
+        except claude.RepoError as e:
+            raise WorkspaceError("related_repos: %s" % e)
+        for r in repos:
+            for part in r.split("/", 1):
+                if not _PART.match(part) or ".." in part:
+                    raise WorkspaceError("bad related repo: %r" % r)
+        return [r for r in repos if r != primary]
+
     def __call__(self, job, role):
         jid, owner, name = self._names(job)
+        primary = "%s/%s" % (owner, name)
+        related = self._related(job, primary)
         overlay = {}
         if self.github is not None:
-            _, overlay = self.github.env_for("%s/%s" % (owner, name), self.env)  # AccountError: no fallback
+            login, overlay = self.github.env_for(primary, self.env)  # AccountError: no fallback
             overlay = dict(overlay)
-        overlay["OPSCTL_REPO"] = "%s/%s" % (owner, name)  # the repo the job resolved to (a bare name gets the lane's login)
+            for r in related:  # one GH_TOKEN serves the whole job
+                other, _ = self.github.env_for(r, self.env)
+                if other != login:
+                    raise WorkspaceError("related repo %s uses GitHub account %s and %s uses %s: a job works with "
+                                         "one account" % (r, other, primary, login))
+        overlay["OPSCTL_REPO"] = primary  # the repo the job resolved to (a bare name gets the lane's login)
         if role == "qualifier":
             d = os.path.join(self.state_dir, "qualify", jid)
             os.makedirs(d, mode=0o700, exist_ok=True)
@@ -118,15 +143,26 @@ class Preparer:
         env = {k: v for k, v in self.env.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
         env.update(overlay)
         env["GIT_TERMINAL_PROMPT"] = "0"
+        branch = job.get("branch") or "ops/%s" % jid
+        wt = self._worktree(env, owner, name, jid, branch, role)
+        if related:
+            paths = {primary: wt}
+            for r in related:
+                o, n = r.split("/", 1)
+                paths[r] = self._worktree(env, o, n, jid, branch, role)
+            overlay["OPSCTL_WORKTREES"] = json.dumps(paths, sort_keys=True)
+        overlay["OPSCTL_BRANCH"] = branch
+        return wt, overlay
+
+    def _worktree(self, env, owner, name, jid, branch, role):
+        """The job's worktree in owner/name, cloned and added when missing; Steven and Devops use an existing one."""
         clone = os.path.join(self.root, name)
         wt = os.path.join(self.root, ".wt", name, jid)
         if self.legacy and os.path.isdir(os.path.join(self.legacy, owner, ".wt", name, jid)):
             clone = os.path.join(self.legacy, owner, name)
             wt = os.path.join(self.legacy, owner, ".wt", name, jid)
-        branch = job.get("branch") or "ops/%s" % jid
         if role in ("steven", "devops") and os.path.isdir(wt):
-            overlay["OPSCTL_BRANCH"] = branch
-            return wt, overlay
+            return wt
         url = self.url_for("%s/%s" % (owner, name))
         if os.path.isdir(os.path.join(clone, ".git")):
             got = self._git(env, "remote", "get-url", "origin", cwd=clone, check=False).stdout.strip()
@@ -155,8 +191,7 @@ class Preparer:
                 self._git(env, "worktree", "add", "-q", "-b", branch, wt, "origin/%s" % branch, cwd=clone)
             else:
                 self._git(env, "worktree", "add", "-q", "-b", branch, wt, "origin/%s" % base, cwd=clone)
-        overlay["OPSCTL_BRANCH"] = branch
-        return wt, overlay
+        return wt
 
     def _default(self, env, clone):
         p = self._git(env, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD", cwd=clone, check=False)

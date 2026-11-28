@@ -8,9 +8,11 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 
+from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
 
 ROLE_CMDS = {
@@ -18,7 +20,7 @@ ROLE_CMDS = {
     "qualifier": {"show", "progress", "ask", "qualify"},
     "steven": {"show", "progress", "helpmee", "answer"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
-               "flag clear devops"},
+               "flag clear devops", "fix-pr"},
 }
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 ASK_AUDIENCE = {"builder": "steven", "qualifier": "owner"}
@@ -57,13 +59,21 @@ def parser():
     q.add_argument("--brief", required=True)
     q.add_argument("--tier", required=True, choices=["opus", "sonnet"])
     q.add_argument("--reasoning", required=True)
-    sub.add_parser("review", help="builder: the PR is open").add_argument("--pr", required=True)
-    sub.add_parser("done", help="builder: the PR is merged; the job is done").add_argument("--pr", required=True)
+    q.add_argument("--related-repo", action="append", default=[], dest="related",
+                   help="owner/name of another repo the job changes (repeat, at most %d)" % MAX_RELATED)
+    sub.add_parser("review", help="builder: the PR is open (one --pr per repo changed)").add_argument(
+        "--pr", required=True, action="append")
+    sub.add_parser("done", help="builder: every PR is merged; the job is done").add_argument(
+        "--pr", required=True, action="append")
     f = sub.add_parser("flag", help="set or clear a flag on this job")
     f.add_argument("op", choices=["set", "clear"])
     f.add_argument("--kind", required=True, choices=["stalled", "question", "helpmee", "devops"])
     f.add_argument("--reason")
     sub.add_parser("restart", help="devops: ask the listener to restart the Builder").add_argument("--note", default="")
+    x = sub.add_parser("fix-pr", help="devops: push a repo fix from its devops/<topic> branch as a PR with auto-merge")
+    x.add_argument("--dir", required=True, help="the checkout, on branch devops/<topic> with the fix committed")
+    x.add_argument("--title", required=True)
+    x.add_argument("--body", default="")
     return p
 
 
@@ -74,11 +84,20 @@ def _find(hub, jid):
     return None
 
 
-def main(argv, env=None, hub=None, out=None):
+def _gh(argv):
+    try:
+        p = subprocess.run(["gh"] + list(argv), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as e:
+        return 127, str(e)
+    return p.returncode, p.stdout
+
+
+def main(argv, env=None, hub=None, out=None, gh=None):
+    """gh: argv -> (rc, stdout), for the PR checks (default: the gh CLI)."""
     env = os.environ if env is None else env
     out = out or sys.stdout
     try:
-        return _run(argv, env, hub, out)
+        return _run(argv, env, hub, out, gh or _gh)
     except Refused as e:
         out.write("opsctl job: refused: %s\n" % e)
         return 2
@@ -87,7 +106,7 @@ def main(argv, env=None, hub=None, out=None):
         return 1
 
 
-def _run(argv, env, hub, out):
+def _run(argv, env, hub, out, gh):
     jid, role = env.get("OPSCTL_JOB_ID"), env.get("OPSCTL_ROLE")
     if not jid or role not in ROLE_CMDS:
         raise Refused("only for agents the listener started (OPSCTL_JOB_ID and OPSCTL_ROLE unset)")
@@ -107,6 +126,7 @@ def _run(argv, env, hub, out):
         from opsctl import config
         from opsctl.hub import CliHub
         hub = CliHub(cli=config.hub_cli(), env=dict(env))
+    args.gh = gh
     return ACTIONS[args.action](hub, jid, role, args, env, out)
 
 
@@ -162,10 +182,81 @@ def _qualify(hub, jid, role, args, env, out):
         raise Refused("cannot read the handoff file: %s" % e)
     if not handoff.strip():
         raise Refused("the handoff file is empty")
-    hub.qualify(jid, handoff=handoff, brief=args.brief, agent="builder", tier=args.tier,
-                reasoning=" ".join(args.reasoning.split()))
+    related = _related(args.related, env)
+    kw = dict(handoff=handoff, brief=args.brief, agent="builder", tier=args.tier,
+              reasoning=" ".join(args.reasoning.split()))
+    try:
+        hub.qualify(jid, related_repos=related or None, **kw)
+    except HubError as e:
+        if not related or e.status != 422:
+            raise
+        hub.qualify(jid, **kw)  # a hub before multi-repo jobs: the handoff still names them
+        out.write("opsctl job: this hub does not take related_repos yet; the job is single-repo (name the related "
+                  "repos in the handoff)\n")
     out.write("qualified; the job waits for the owner's approval\n")
     return 0
+
+
+def _owner(env):
+    try:
+        from opsctl import settings
+        return settings.load(env)["github"]["default"]
+    except Exception:  # no settings: bare names stay refused
+        return None
+
+
+def _related(names, env):
+    from opsctl import claude
+    if len(names) > MAX_RELATED:
+        raise Refused("at most %d related repos" % MAX_RELATED)
+    out = []
+    for n in names:
+        try:
+            r = claude.parse_repo(n, owner=_owner(env))
+        except claude.RepoError as e:
+            raise Refused(str(e))
+        if r not in out:
+            out.append(r)
+    return out
+
+
+def _pr_repo(url):
+    return "/".join(url.split("/")[3:5]).lower()
+
+
+def _prs(hub, jid, args, env):
+    """The --pr urls, checked; with two or more, each must be on one of the job's repos."""
+    prs = []
+    for p in args.pr:
+        if _valid("pr_url", p) not in prs:
+            prs.append(p)
+    if len(prs) > 1:
+        from opsctl import claude
+        j = _find(hub, jid)
+        if j is None:
+            raise Refused("job %s not found in this device's lane" % jid)
+        try:
+            repos = claude.job_repos(j, owner=_owner(env))
+        except claude.RepoError as e:
+            raise Refused("the job's repos: %s" % e)
+        bad = [p for p in prs if _pr_repo(p) not in repos]
+        if bad:
+            raise Refused("PR(s) not on the job's repos (%s): %s" % (", ".join(repos), " ".join(bad)))
+    return prs
+
+
+def _all_prs(hub, jid, prs, text, out):
+    """A progress entry naming every PR (pr_urls); a hub without the field (422) gets them in the text. Best effort:
+    the report or complete that follows or came first is what moves the job."""
+    try:
+        try:
+            hub.progress(jid, text, pr_urls=prs)
+        except HubError as e:
+            if e.status != 422:
+                raise
+            hub.progress(jid, "%s: %s" % (text, " ".join(prs)))
+    except HubError as e:
+        out.write("opsctl job: the PR list was not posted (hub said: %s)\n" % e)
 
 
 def _valid(kind, v):
@@ -176,17 +267,33 @@ def _valid(kind, v):
 
 
 def _review(hub, jid, role, args, env, out):
-    _valid("pr_url", args.pr)
-    if hub.report(jid, "PR open: %s" % args.pr, state="review", pr_url=args.pr) is False:
+    prs = _prs(hub, jid, args, env)
+    if hub.report(jid, "PR open: %s" % " ".join(prs), state="review", pr_url=prs[0]) is False:
         out.write("opsctl job: the hub refused the review state\n")
         return 1
+    if len(prs) > 1:
+        _all_prs(hub, jid, prs, "PRs open", out)
     out.write("job in review\n")
     return 0
 
 
 def _done(hub, jid, role, args, env, out):
-    _valid("pr_url", args.pr)
-    if hub.complete(jid, "done", pr_url=args.pr) is False:
+    prs = _prs(hub, jid, args, env)
+    if len(prs) > 1:  # one PR: the builder merged it itself; several: every one must be merged
+        open_ = []
+        for p in prs:
+            rc, st = args.gh(["pr", "view", p, "--json", "state", "-q", ".state"])
+            if rc != 0 or st.strip() != "MERGED":
+                open_.append("%s (%s)" % (p, st.strip()[:40] if rc == 0 else "gh failed"))
+        if open_:
+            out.write("opsctl job: not done; not merged: %s\n" % ", ".join(open_))
+            try:
+                hub.progress(jid, "not merged yet: %s" % ", ".join(open_))
+            except HubError:
+                pass
+            return 1
+        _all_prs(hub, jid, prs, "all PRs merged", out)
+    if hub.complete(jid, "done", pr_url=prs[0]) is False:
         out.write("opsctl job: the hub refused done; the job is not finished\n")
         return 1
     out.write("job done\n")
@@ -220,5 +327,201 @@ def _restart(hub, jid, role, args, env, out):
     return 0
 
 
+DEVOPS_BRANCH = re.compile(r"^devops/[a-z0-9][a-z0-9._-]{0,59}$")
+FIX_CHECK_TIMEOUT = 1800
+
+
+def _protected(path):
+    """A file Devops may never change in a fix: env files, keys and certificates, Claude permission settings."""
+    parts = path.lower().split("/")
+    base = parts[-1]
+    claude_dir = parts[parts.index(".claude") + 1:] if ".claude" in parts[:-1] else None
+    return (base.startswith(".env") or base.endswith((".pem", ".key", ".p12", ".pfx"))
+            or base.startswith(("id_rsa", "id_ed25519", "id_ecdsa")) or "secret" in base
+            or (claude_dir is not None and (claude_dir[0].startswith("settings") or claude_dir[0] == "hooks")))
+
+
+def _git(cwd, *args, timeout=300):
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    try:
+        p = subprocess.run(["git", "-C", cwd, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           env=env, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as e:
+        return 127, "", str(e)
+    return p.returncode, (p.stdout or "").strip(), " ".join((p.stderr or "").split())[:300]
+
+
+def _owners(env, hub, jid):
+    """GitHub owners Devops may push to: the settings' logins and mapped owners, and the job's repos' owners."""
+    from opsctl import claude
+    out = set()
+    try:
+        from opsctl import settings
+        gh = settings.load(env)["github"]
+        out |= {gh["default"].lower()} if gh.get("default") else set()
+        out |= {k.split("/", 1)[0].lower() for k in gh.get("accounts") or {}}
+        out |= {v.lower() for v in (gh.get("accounts") or {}).values()}
+    except Exception:
+        pass
+    j = _find(hub, jid) or {}
+    try:
+        out |= {r.split("/", 1)[0] for r in claude.job_repos(j, owner=_owner(env))}
+    except claude.RepoError:
+        pass
+    return out
+
+
+def _fix_remote(top, env, hub, jid):
+    """origin's one GitHub repo (fetch, push and insteadOf rewrites agree), owned by the owner."""
+    from opsctl import claude
+    urls = (_git(top, "config", "--get-all", "remote.origin.url")[1] + "\n" +
+            _git(top, "config", "--get-all", "remote.origin.pushurl")[1]).split()
+    try:
+        repos = {claude.parse_repo(u) for u in urls}
+    except claude.RepoError:
+        raise Refused("origin is not a GitHub repo")
+    if len(repos) != 1:
+        raise Refused("origin's fetch and push urls name different repos: %s" % ", ".join(sorted(repos)) or "none")
+    if _git(top, "config", "--get-regexp", r"^url\..*\.pushinsteadof$")[0] == 0:
+        raise Refused("a url.*.pushInsteadOf rewrite is set; the push target cannot be checked")
+    repo = repos.pop()
+    for line in _git(top, "config", "--get-regexp", r"^url\..*\.insteadof$")[1].splitlines():
+        key, _, prefix = line.partition(" ")
+        target = key[len("url."):-len(".insteadof")]
+        for u in urls:
+            if not u.startswith(prefix):
+                continue
+            try:
+                if claude.parse_repo(target + u[len(prefix):]) != repo:
+                    raise Refused("a url insteadOf rewrite sends %s elsewhere" % repo)
+            except claude.RepoError:  # a local mirror path, not another GitHub repo
+                if "://" in target or ":" in target.split("/", 1)[0]:
+                    raise Refused("a url insteadOf rewrite sends %s to %s" % (repo, target))
+    if repo.split("/", 1)[0] not in _owners(env, hub, jid):
+        raise Refused("%s is not one of the owner's repos (accounts in the settings or this job)" % repo)
+    return repo
+
+
+def _fix_base(top):
+    rc, ref, _ = _git(top, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD")
+    if rc == 0 and ref.startswith("origin/"):
+        return ref[len("origin/"):]
+    for b in ("main", "master"):
+        if _git(top, "rev-parse", "--verify", "-q", "refs/remotes/origin/" + b)[0] == 0:
+            return b
+    raise Refused("cannot find origin's default branch")
+
+
+def _fix_scan(top, branch, base, sha):
+    """Check every commit that would be pushed; returns the CI files it changes."""
+    span = "origin/%s..%s" % (base, sha)
+    rc, n, err = _git(top, "rev-list", "--count", span)
+    if rc != 0:
+        raise Refused("cannot compare with origin/%s: %s" % (base, err))
+    if n == "0":
+        raise Refused("%s has no commits beyond origin/%s" % (branch, base))
+    if _git(top, "rev-list", "--count", "--merges", span)[1] != "0":
+        raise Refused("%s has merge commits: rebase the fix onto origin/%s first" % (branch, base))
+    # every commit that would be pushed, renames split into delete + add, so a protected file cannot hide in the
+    # history (added then removed), behind a rename, or as a symlink
+    rc, raw, err = _git(top, "-c", "core.quotepath=false", "log", "--no-renames", "--raw", "--format=", span)
+    if rc != 0:
+        raise Refused("cannot read the commits: %s" % err)
+    bad, links, ci = [], [], []
+    for line in raw.splitlines():
+        meta, _, path = line.partition("\t")
+        if not path:
+            continue
+        if _protected(path) or path.startswith('"'):  # git still quotes names with tabs, newlines or quotes
+            bad.append(path)
+        if path.lower().startswith(".github/") or path == "scripts/verify.sh":
+            ci.append(path)  # a fix may repair CI, but never merges a change to its own checks by itself
+        if meta.split()[1:2] == ["120000"]:
+            links.append(path)
+    if bad:
+        raise Refused("a devops fix never changes env, key, secret or permission files: %s"
+                      % ", ".join(sorted(set(bad))))
+    if links:
+        raise Refused("a devops fix adds no symlinks: %s" % ", ".join(sorted(set(links))))
+    return sorted(set(ci))
+
+
+def _fix_checks(top, base, out):
+    """The default branch's scripts/verify.sh on the fix, so the fix cannot loosen its own checks."""
+    rc, script, _ = _git(top, "show", "origin/%s:scripts/verify.sh" % base)
+    if rc != 0:
+        out.write("opsctl job: origin/%s has no scripts/verify.sh; CI is the only check\n" % base)
+        return
+    try:
+        p = subprocess.run(["bash", "-c", script, "scripts/verify.sh"], cwd=top, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           timeout=FIX_CHECK_TIMEOUT)
+        ok, tail = p.returncode == 0, " ".join(((p.stdout or "") + (p.stderr or "")).split())[-300:]
+    except (OSError, subprocess.SubprocessError) as e:
+        ok, tail = False, str(e)
+    if not ok:
+        raise Refused("scripts/verify.sh (from origin/%s) failed, nothing pushed: %s" % (base, tail))
+
+
+def _fix_pr(hub, jid, role, args, env, out):
+    """Devops' only way to change one of the owner's repos: from devops/<topic>, checks green, a plain push (never
+    force, never main), a PR and auto-merge (squash) so it lands once CI and the required checks pass. A fix that
+    changes CI or the checks gets its PR without auto-merge: the owner merges it."""
+    d = os.path.abspath(args.dir)
+    rc, top, err = _git(d, "rev-parse", "--show-toplevel")
+    if rc != 0:
+        raise Refused("%s is not a git checkout (%s)" % (d, err))
+    rc, branch, _ = _git(top, "symbolic-ref", "-q", "--short", "HEAD")
+    if rc != 0 or not DEVOPS_BRANCH.match(branch):
+        raise Refused("the checkout is on %r: a fix is pushed only from a branch devops/<short-topic>, never main"
+                      % (branch or "a detached HEAD"))
+    repo = _fix_remote(top, env, hub, jid)
+    rc, _, err = _git(top, "fetch", "-q", "origin")
+    if rc != 0:
+        raise Refused("git fetch origin failed, nothing pushed: %s" % err)
+    base = _fix_base(top)
+    if _git(top, "status", "--porcelain")[1]:
+        raise Refused("the checkout has uncommitted changes: commit the fix on %s first" % branch)
+    sha = _git(top, "rev-parse", "HEAD")[1]  # what is checked is what is pushed
+    ci = _fix_scan(top, branch, base, sha)
+    _fix_checks(top, base, out)
+    if _git(top, "rev-parse", "HEAD")[1] != sha or _git(top, "status", "--porcelain")[1]:
+        raise Refused("the checks changed the checkout (new commits or files); nothing pushed")
+    rc, _, err = _git(top, "push", "-q", "-u", "origin", "%s:refs/heads/%s" % (sha, branch))
+    if rc != 0:
+        out.write("opsctl job: push of %s failed (never forced): %s\n" % (branch, err))
+        return 1
+    return _fix_open(hub, jid, args, repo, base, branch, ci, out)
+
+
+def _fix_open(hub, jid, args, repo, base, branch, ci, out):
+    """The fix's PR (an open one is reused), auto-merge unless it changes CI, and a progress entry."""
+    from opsctl.agents import PR_URL
+    rc, pr = args.gh(["pr", "list", "-R", repo, "--head", branch, "--state", "open", "--json", "url", "-q",
+                      ".[0].url"])
+    pr = pr.strip()
+    if rc != 0 or not PR_URL.fullmatch(pr):
+        body = (args.body + "\n\n" if args.body else "") + "Opened by Devops (opsctl) for hub job %s." % jid
+        rc, said = args.gh(["pr", "create", "-R", repo, "--base", base, "--head", branch, "--title", args.title,
+                            "--body", body])
+        pr = said.strip().splitlines()[-1] if said.strip() else ""
+        if rc != 0 or not PR_URL.fullmatch(pr):
+            out.write("opsctl job: the PR was not opened: %s\n" % " ".join(said.split())[:300])
+            return 1
+    if ci:
+        rc, state = 0, "it changes CI or the checks (%s): auto-merge left off, the owner reviews and merges it" % (
+            ", ".join(ci))
+    else:
+        rc, _ = args.gh(["pr", "merge", "-R", repo, pr, "--auto", "--squash"])
+        state = "auto-merge on" if rc == 0 else "auto-merge NOT on"
+    note = "devops: fix PR %s for %s (%s)" % (pr, repo, state)
+    try:
+        hub.progress(jid, note)
+    except HubError as e:
+        out.write("opsctl job: progress not posted (hub said: %s)\n" % e)
+    out.write(note + "\n")
+    return 0 if rc == 0 else 1
+
+
 ACTIONS = {"show": _show, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "answer": _answer,
-           "qualify": _qualify, "review": _review, "done": _done, "flag": _flag, "restart": _restart}
+           "qualify": _qualify, "review": _review, "done": _done, "flag": _flag, "restart": _restart,
+           "fix-pr": _fix_pr}

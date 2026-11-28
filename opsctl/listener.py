@@ -9,6 +9,12 @@ hub retries the job.
 
 State: state.json key "listener" holds the slots (job id -> role, pid, session id, cwd, state ...). A restarted
 listener adopts them: a live agent is kept, a gone one is dead. Stopping the listener leaves agents running.
+
+Build slots: at most `max_builds` Builders (settings, default 2) and one Builder per repo. A job locks its repo and
+every repo in its `related_repos`, while its slot is running, waiting or dead. The hub picks the approved job a claim
+returns, so a job whose repo is busy here is held as a "queued" slot: its lease is renewed, nothing runs, and it starts
+(oldest first) once its repos are free, a build slot is open and usage is not near the limit. Qualifiers have their
+own limit (QUALIFIERS) and never count toward max_builds.
 Driven by tick(now), once a second in production and with a fake clock in tests.
 
 Hub "update" commands (docs/update.md): each poll claims one (never while opsctl-update.service is active or an
@@ -23,7 +29,7 @@ import sys
 import time
 import uuid
 
-from opsctl import agents, rules, state
+from opsctl import agents, claude, rules, state
 from opsctl.hub import HubError, LeaseLost
 
 GONE = {403, 404}
@@ -31,6 +37,7 @@ AUX_TRIES = 2  # Steven per question, Devops per flag; then HELPMEE
 AUX_MAX = 3600  # a Steven or Devops run longer than this is killed (it counts as a try)
 ESCALATED = "Escalated to the owner as HELPMEE (%s). Wait for the owner's answer."
 MAIN = ("qualifier", "builder")  # roles that hold a job's lease, one slot per job
+QUALIFIERS = 2  # Qualifiers at once; they never count toward max_builds
 UPDATE_UNIT = "opsctl-update.service"
 CMD_BACKOFF = 3600  # a hub without the command routes is asked again after this long; also a stuck pending command
 RUNNING = ("active", "activating", "deactivating", "reloading")  # a running oneshot is "activating" (exit 3)
@@ -87,6 +94,15 @@ def _unheld_qualifying(j):
     return j.get("state") == "qualifying" and not j.get("lease_expires_at") and not j.get("holder")
 
 
+def _add_dirs(cwd, overlay):
+    """The related repos' worktrees the Preparer named in OPSCTL_WORKTREES, besides cwd."""
+    try:
+        paths = json.loads((overlay or {}).get("OPSCTL_WORKTREES") or "{}")
+    except ValueError:
+        return []
+    return sorted(p for p in paths.values() if isinstance(p, str) and p != cwd) if isinstance(paths, dict) else []
+
+
 def update_job_device(job):
     """The device an update board job names ("update: <device> needs attention"), or None for any other job."""
     m = re.match(r"^update: (\S+) needs attention", str(job.get("title") or ""))
@@ -121,13 +137,14 @@ def dry_run(hub, lane, out):
 
 class Listener:
     def __init__(self, hub, launcher, state_dir, lane, env, prepare, usage=None, threshold=90, poll=30, beat=60,
-                 max_jobs=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
-                 session_exists=session_exists, device="this device", systemctl=None):
+                 max_builds=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
+                 session_exists=session_exists, device="this device", systemctl=None, owner=None):
         if lane not in ("personal", "work"):
             raise ValueError("the listener needs the device's lane (personal or work) in the settings")
         self.hub, self.launcher, self.state_dir, self.lane = hub, launcher, state_dir, lane
         self.env, self.prepare, self.usage, self.threshold = dict(env), prepare, usage, threshold
-        self.poll, self.beat, self.max_jobs, self.hold_dead = poll, beat, max_jobs, hold_dead
+        self.poll, self.beat, self.max_builds, self.hold_dead = poll, beat, max_builds, hold_dead
+        self.owner = owner  # github.default: the owner a bare repo name resolves to
         self.log = log or (lambda m: sys.stderr.write("opsctl listen: %s\n" % m))
         self.new_sid = new_sid or _sid
         self.pid_alive = pid_alive or _pid_alive
@@ -243,7 +260,7 @@ class Listener:
         s = self.slots.get(jid)
         if not s or s.get("state") != "waiting" or not isinstance(job, dict) or _open_questions(job):
             return
-        if s["role"] == "builder" and self._near_now(now):
+        if s["role"] == "builder" and (self._near_now(now) or not self._build_room(jid)):
             return
         seen = set(s.get("seen_q") or [])
         answered = [q for q in job.get("questions") or [] if q.get("answer") is not None and q.get("id") not in seen]
@@ -332,7 +349,8 @@ class Listener:
         if text is None:
             text = agents.prompt(role, job)
         try:
-            cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text, env=self.env)
+            cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text,
+                                 env=self.env, add_dirs=_add_dirs(cwd, overlay))
         except ValueError as e:  # a bad session id or tier from the hub
             self.log("job %s: cannot build the %s command: %s" % (jid, role, e))
             self._note_failure(jid, "bad %s command: %s" % (role, e))
@@ -348,6 +366,7 @@ class Listener:
         self.handles[jid] = h
         self.slots[jid] = {"job_id": jid, "role": role, "pid": getattr(h, "pid", None), "session_id": sid,
                            "cwd": cwd, "state": "running", "started_at": now, "dead_at": None,
+                           "repos": self._repos(job),
                            "log": getattr(h, "out_path", None), "seen_q": [q.get("id") for q in job.get("questions") or []
                                                                          if q.get("answer") is not None]}
         try:
@@ -415,12 +434,14 @@ class Listener:
         self.on_poll(jobs or [], now)
         if self.paused:
             return
+        self._start_queued(now)
         acts = dict(plan(jobs, self.lane))
-        busy = len([s for s in self.slots.values() if s.get("role") in MAIN and s.get("state") == "running"])
         for stage, role in (("qualifying", "qualifier"), ("approved", "builder")):
-            if busy >= self.max_jobs or role not in acts.values():
+            if role not in acts.values():
                 continue
-            if role == "builder" and self.near:
+            if role == "qualifier" and len(self._of("qualifier", "running")) >= QUALIFIERS:
+                continue
+            if role == "builder" and (self.near or len(self._of("builder", "running", "queued")) >= self.max_builds):
                 continue
             try:
                 job = self.hub.claim_stage(stage)
@@ -437,8 +458,66 @@ class Listener:
                 self.log("lane mismatch: %s; claims stopped, check the device registration" % self.paused)
                 return
             self.jobs[jid] = job
-            self.start_stage(jid, role, job, now)
-            busy += 1
+            if role == "builder" and set(self._repos(job)) & self._busy_repos():
+                self._queue(jid, job, now)
+            else:
+                self.start_stage(jid, role, job, now)
+
+    # ---- build slots
+    def _of(self, role, *states):
+        return [j for j, s in self.slots.items() if s.get("role") == role and s.get("state") in states]
+
+    def _build_room(self, jid=None):
+        """A Builder may run (start, resume or restart) without going over max_builds."""
+        return len([j for j in self._of("builder", "running") if j != jid]) < self.max_builds
+
+    def _repos(self, job):
+        """The repos a job locks: its repo and related_repos, normalised; raw names when they do not parse."""
+        try:
+            return claude.job_repos(job, owner=self.owner)
+        except claude.RepoError:  # lock what can be read: each name normalised on its own, else as written
+            rel = (job or {}).get("related_repos")
+            out = []
+            for r in [(job or {}).get("repo")] + (rel if isinstance(rel, list) else []):
+                try:
+                    r = claude.parse_repo(r if isinstance(r, str) else "", owner=self.owner)
+                except claude.RepoError:
+                    r = str(r or "").strip().lower()
+                if r and r not in out:
+                    out.append(r)
+            return out
+
+    def _busy_repos(self):
+        """Repos locked by a Builder slot that started (running, waiting or dead). A slot saved before slots kept
+        their repos takes them from its job once the hub has shown it."""
+        out = set()
+        for jid, s in self.slots.items():
+            if s.get("role") == "builder" and s.get("state") != "queued":
+                out |= set(s.get("repos") or (self._repos(self.jobs[jid]) if jid in self.jobs else []))
+        return out
+
+    def _queue(self, jid, job, now):
+        self.slots[jid] = {"job_id": jid, "role": "builder", "state": "queued", "queued_at": now, "pid": None,
+                           "session_id": None, "cwd": None, "started_at": None, "dead_at": None, "log": None,
+                           "repos": self._repos(job), "seen_q": []}
+        self.log("job %s: held until a build slot and its repos (%s) are free" % (jid, ", ".join(self._repos(job))))
+
+    def _start_queued(self, now):
+        """Start held jobs, oldest first, whose repos are free, while a build slot is open and usage is ok."""
+        for jid in sorted(self._of("builder", "queued"), key=lambda j: self.slots[j].get("queued_at") or 0):
+            if self._near_now(now) or not self._build_room():
+                return
+            s = self.slots[jid]
+            if set(s.get("repos") or []) & self._busy_repos():
+                continue
+            job = self._fresh(jid)
+            if job is False:
+                continue  # the hub did not answer: try again next poll
+            if not job or job.get("state") != "building":
+                self._drop(jid, "held job is %s now" % ((job or {}).get("state") or "gone"))
+                continue
+            del self.slots[jid]
+            self.start_stage(jid, "builder", job, now)
 
     # ---- update commands
     def _pending(self):
@@ -511,7 +590,7 @@ class Listener:
             self.log("job %s: cannot prepare for %s: %s" % (jid, role, e))
             return None
         sid = self.new_sid()
-        cmd = agents.command(role, job, cwd=cwd, session_id=sid, text=text, env=self.env)
+        cmd = agents.command(role, job, cwd=cwd, session_id=sid, text=text, env=self.env, add_dirs=_add_dirs(cwd, overlay))
         env = agents.env(self.env, role, jid, self.state_dir, gh_token=(overlay or {}).get("GH_TOKEN"))
         env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"})
         try:
@@ -601,8 +680,12 @@ class Listener:
                 self.log("restart request %s: no job of this device; dropped" % n)
                 os.remove(p)
                 continue
-            if s["role"] == "builder" and self._near_now(now):
-                continue  # kept until usage is ok again
+            if s.get("state") == "queued":
+                self.log("restart request %s: the job is held and nothing runs yet; dropped" % n)
+                os.remove(p)
+                continue
+            if s["role"] == "builder" and (self._near_now(now) or not self._build_room(jid)):
+                continue  # kept until usage is ok again and a build slot is open
             job = self._fresh(jid)
             if not job or _open_questions(job):
                 continue  # kept: a waiting agent is resumed by its answers, not restarted without them
@@ -680,7 +763,8 @@ def main(env=None, out=None, dry=False):
                               env=env, github=GitHub(conf["github"], env))  # git and gh never see the oauth token
     L = Listener(hub, ProcLauncher(os.path.join(sd, "logs")), sd, conf["lane"], child, prep,
                  usage=Usage(sd, logs_dir=os.path.join(sd, "logs")), threshold=conf["usage_threshold_pct"],
-                 device=device_name(env), systemctl=_systemctl)
+                 device=device_name(env), systemctl=_systemctl, max_builds=conf["max_builds"],
+                 owner=conf["github"]["default"])
     stop = []
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.append(1))

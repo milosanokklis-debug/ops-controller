@@ -207,12 +207,13 @@ class Cleaner:
             self.say("left: " + f)
 
 
-def _repo_of(job):
-    """owner/repo of a job; an unparseable live job counts for every clone (it keeps branches, never frees one)."""
+def _repos_of(job):
+    """The owner/repo names of a job, related repos included; an unparseable live job counts for every clone (it
+    keeps branches, never frees one)."""
     try:
-        return claude.parse_repo(job.get("repo"))
+        return set(claude.job_repos(job))
     except claude.RepoError:
-        return "*" if job.get("state") not in FINAL else None
+        return {"*"} if job.get("state") not in FINAL else set()
 
 
 def _clones(work_root, legacy_root, env, run):
@@ -285,7 +286,7 @@ def run(hub, state_dir, work_root, now, out=None, claude_projects=None, run=subp
                 c.failed.append("%s: GitHub account: %s" % (clone, e))
                 c.repo = c.repo or here
                 continue
-        mine = jobs if here is None else [j for j in jobs if _repo_of(j) in (here, "*")]
+        mine = jobs if here is None else [j for j in jobs if _repos_of(j) & {here, "*"}]
         c.clone_pass(clone, mine, wts)  # another repo's branches mean nothing here
         if len(c.failed) > n:
             c.repo = c.repo or here

@@ -339,16 +339,17 @@ do_coding() {
 
 cf() { store_get ops-setup cloudflare-api-token | helper cf.py "$@"; }   # the API token is the helper's first stdin line
 cf_args() { echo --cache "$CACHE" --planner-env "$PLANNER/.env" --pca "$PCA" --store "$(skind)"; }
+cf_opsctl() { [ -x "$OPSC/bin/opsctl" ] && echo --opsctl "$OPSC/bin/opsctl"; }
 pc_token_set() { [ -x "$PCA/bin/ops-pc" ] && pc_run concierge status </dev/null 2>/dev/null | grep -q "access token: set"; }
 skip_cloudflare() { not_owner_pc; }
 check_cloudflare() {
   check_store && store_has ops-setup cloudflare-api-token && [ "$(state_get cf_applied)" = yes ] &&
     [ -f "$HELP/cf.py" ] && helper cf.py cached --cache "$CACHE" </dev/null &&
     helper envfill.py has --file "$PLANNER/.env" CONCIERGE_ACCESS_CLIENT_ID CONCIERGE_ACCESS_CLIENT_SECRET \
-      OPS_HUB_ACCESS_CLIENT_ID OPS_HUB_ACCESS_CLIENT_SECRET </dev/null &&
+      OPS_HUB_ACCESS_CLIENT_ID OPS_HUB_ACCESS_CLIENT_SECRET ACCESS_SERVICE_CLIENT_IDS </dev/null &&
     pc_token_set
 }
-plan_cloudflare() { echo "sign in to the cloudflare API once (a token you make in the dashboard, pasted hidden), read the account, zone, Access team and the AUD of golem, ops-hub, ops-pc concierge and ops-pc tts, check the tunnel routes, and create the service token and Service Auth policy planner-concierge, ops-pc-concierge and planner-hub (the website's token for the hub, on the ops-hub app) if missing"; }
+plan_cloudflare() { echo "sign in to the cloudflare API once (a token you make in the dashboard, pasted hidden), read the account, zone, Access team and the AUD of golem, ops-hub, ops-pc concierge and ops-pc tts, check the tunnel routes, and create the service token and Service Auth policy planner-concierge, ops-pc-concierge, planner-hub (the website's token for the hub, on the ops-hub app) and opsctl-planner (the listener's token for the website's job-attachment routes, on the golem app: its id goes into ACCESS_SERVICE_CLIENT_IDS in the website env and its secret into this user's keyring with opsctl planner-token set, never printed) if missing"; }
 do_cloudflare() {
   local t st n s ans rotate="" rc
   check_store || { FIX="run this script with --only store first"; return 1; }
@@ -378,7 +379,7 @@ do_cloudflare() {
     case "$ans" in [yY]*) rotate+="$n," ;; esac
   done 3<<< "$st"
   # shellcheck disable=SC2046
-  cf apply $(cf_args) --rotate "${rotate%,}"; rc=$?
+  cf apply $(cf_args) $(cf_opsctl) --rotate "${rotate%,}"; rc=$?
   [ "$rc" = 4 ] && { FIX="run again and answer y to rotate the token named above"; return 1; }
   [ "$rc" = 5 ] && { FIX="add the policy named above to that app in the dashboard, then run again"; return 1; }
   [ "$rc" = 0 ] || { FIX="read the cloudflare: line above, then run again"; return 1; }

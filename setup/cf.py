@@ -8,8 +8,10 @@ deletes a Cloudflare resource or writes DNS or tunnel settings. OPS_SETUP_CF_API
   cf.py verify                                         the token works (lists an account)
   cf.py read --cache C                                 facts into C (0600), tunnel report on stdout
   cf.py tokens --cache C --planner-env P --pca D --store S     one line per token: NAME missing|stored|unstored
-  cf.py apply --cache C --planner-env P --pca D --store S [--rotate A,B]
+  cf.py apply --cache C --planner-env P --pca D --store S [--rotate A,B] [--opsctl BIN]
                                                        create missing tokens, rotate A,B, deliver, policies, attach
+                                                       (opsctl-planner: its id goes to ACCESS_SERVICE_CLIENT_IDS, its secret
+                                                       to `BIN planner-token set` on stdin)
   cf.py email --cache C [--add EMAIL]                  Email Routing destinations: exit 0 when one is verified
   cf.py cached --cache C [--aud NAME]                  (no token) exit 0 when C is complete; prints one AUD
 """
@@ -33,10 +35,13 @@ APPS = ("golem", "ops-hub", "ops-pc concierge", "ops-pc tts")
 ROUTES = {"golem": "http://localhost:3000", "concierge": "http://localhost:8788", "tts": "http://localhost:8880"}
 # token name -> the Access apps its Service Auth policy (same name) is attached to
 TOKENS = {"planner-concierge": ("ops-pc concierge", "ops-pc tts"), "ops-pc-concierge": ("ops-hub",),
-          "planner-hub": ("ops-hub",)}
+          "planner-hub": ("ops-hub",), "opsctl-planner": ("golem",)}
 # the tokens the website uses: name -> its client id and secret names in the planner's .env
 WEB_ENV = {"planner-concierge": ("CONCIERGE_ACCESS_CLIENT_ID", "CONCIERGE_ACCESS_CLIENT_SECRET"),
            "planner-hub": ("OPS_HUB_ACCESS_CLIENT_ID", "OPS_HUB_ACCESS_CLIENT_SECRET")}
+
+
+IDS_VAR = "ACCESS_SERVICE_CLIENT_IDS"   # the website's allowed service-token ids (comma list)
 
 
 class CFError(Exception):
@@ -161,6 +166,8 @@ def pc_env(store):
 
 def stored(name, tok, a):
     """Whether the token's secret is already at its target on this PC."""
+    if name == "opsctl-planner":  # its secret is in a listener user's keyring; the website only knows the id
+        return tok.get("client_id") in envfill.read(a["planner_env"]).get(IDS_VAR, "").split(",")
     if name in WEB_ENV:
         e = envfill.read(a["planner_env"])
         id_name, secret_name = WEB_ENV[name]
@@ -173,7 +180,25 @@ def stored(name, tok, a):
     return "access token: set" in r.stdout
 
 
+def deliver_planner(client_id, secret, a):
+    path = a["planner_env"]
+    ids = [i for i in envfill.read(path).get(IDS_VAR, "").split(",") if i]
+    if client_id not in ids:
+        envfill.set_values(path, {IDS_VAR: ",".join(ids + [client_id])}, overwrite=True, make_backup=True)
+    print("  added opsctl-planner to %s in %s" % (IDS_VAR, path))
+    if a.get("opsctl"):
+        r = subprocess.run([a["opsctl"], "planner-token", "set"], input="%s\n%s\n" % (client_id, secret), text=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if r.returncode == 0:
+            print("  stored opsctl-planner in this user's keyring with opsctl planner-token set")
+            return
+    print("  next: run `opsctl planner-token set` as each listener user (client id %s; the secret was not kept: "
+          "rotate opsctl-planner in Zero Trust -> Access -> Service Auth if you need it again)" % client_id)
+
+
 def deliver(name, client_id, secret, a):
+    if name == "opsctl-planner":
+        return deliver_planner(client_id, secret, a)
     if name in WEB_ENV:
         id_name, secret_name = WEB_ENV[name]
         envfill.set_values(a["planner_env"], {id_name: client_id, secret_name: secret}, overwrite=True, make_backup=True)
@@ -288,7 +313,8 @@ def main(argv):
         return 2
     cf = CF(token)
     o = lambda f, d=None: args[args.index(f) + 1] if f in args else d
-    a = {"cache": o("--cache"), "planner_env": o("--planner-env"), "pca": o("--pca"), "store": o("--store", "keyring")}
+    a = {"cache": o("--cache"), "planner_env": o("--planner-env"), "pca": o("--pca"), "store": o("--store", "keyring"),
+         "opsctl": o("--opsctl")}
     try:
         if cmd == "verify":
             accounts(cf)

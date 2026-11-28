@@ -24,6 +24,13 @@ class PushCase(FixCase):
         git(self.co, "push", "-q", "origin", self.branch)
         self.hub.report(self.jid, "PR open", state="review", pr_url=URL)
 
+    def gh(self, argv):
+        """The PR's head is the job's branch unless a test says otherwise."""
+        if argv[:3] == ["pr", "view", URL]:
+            self.gh_calls.append(list(argv))
+            return 0, getattr(self, "pr_head", self.branch) + "\n"
+        return super().gh(argv)
+
     def ci_push(self, role="devops", co=None):
         o = io.StringIO()
         env = dict(os.environ, OPSCTL_ROLE=role, OPSCTL_JOB_ID=self.jid, OPSCTL_SETTINGS=self.settings)
@@ -56,6 +63,16 @@ class PushTest(PushCase):
 
     def test_AC_3_1_merge_of_the_base_branch_is_allowed(self):
         self.main_moves()
+        git(self.co, "fetch", "-q", "origin")
+        git(self.co, "-c", "user.email=a@b", "-c", "user.name=a", "merge", "-q", "--no-edit", "origin/main")
+        tip = out(self.co, "rev-parse", "HEAD")
+        rc, text = self.ci_push()
+        self.assertEqual(rc, 0, text)
+        self.assertEqual(self.remote_tip(self.branch), tip)
+
+    def test_AC_3_1_merge_of_base_that_changed_ci_is_allowed(self):
+        """main's own CI changes come in with the merge; only the branch's own commits are held to the rule."""
+        self.main_moves({".github/workflows/greenlight.yml": "on: [push]\n", "tests/date.txt": "fixed\n"})
         git(self.co, "fetch", "-q", "origin")
         git(self.co, "-c", "user.email=a@b", "-c", "user.name=a", "merge", "-q", "--no-edit", "origin/main")
         tip = out(self.co, "rev-parse", "HEAD")
@@ -156,6 +173,13 @@ class PushRefuseTest(PushCase):
         self.push_refused(rc, text, theirs)
         self.assertIn("pull", text)
 
+    def test_AC_3_2_job_branch_that_is_not_the_prs_head_is_refused(self):
+        tip = self.tip()
+        self.pr_head = "owner/own-work"  # the job's branch field no longer names the PR's head
+        commit(self.co, "fix", {"src/feature.txt": "fixed\n"})
+        rc, text = self.ci_push()
+        self.push_refused(rc, text, tip)
+
     def test_AC_3_2_nothing_new_is_refused(self):
         rc, text = self.ci_push()
         self.push_refused(rc, text, self.tip())
@@ -232,6 +256,30 @@ class HandbackTest(WatchCase):
         self.run_for(600)
         self.assertEqual(self.flags(jid, "devops"), [])
         self.assertEqual(self.gh.writes(), [])
+
+    def test_AC_3_3_handback_never_replaces_a_pending_restart(self):
+        jid = self.review_job(RED)
+        os.makedirs(os.path.join(self.sd, "requests"), exist_ok=True)
+        p = os.path.join(self.sd, "requests", "%s.json" % jid)
+        with open(p, "w") as f:
+            f.write('{"job_id": "%s", "note": "restart"}' % jid)
+        rc, text = self.handback(jid)
+        self.assertEqual(rc, 2, text)
+        with open(p) as f:
+            self.assertIn('"restart"', f.read())
+
+    def test_AC_3_3_control_characters_are_stripped_from_the_note(self):
+        jid = self.review_job(RED)
+        self.run_for(30)
+        self.devops_done(jid)
+        self.handback(jid, note="red \x1b[31mFAIL\x1b[0m\x07 here\nnext line")
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=953))
+        self.run_for(60)
+        builder = [c for c, e in self.launcher.launched if c.argv[c.argv.index("--agent") + 1] == "ops-builder"]
+        self.assertNotIn("\x1b", builder[-1].stdin)
+        self.assertNotIn("\x07", builder[-1].stdin)
+        self.assertIn("FAIL", builder[-1].stdin)
+        self.assertIn("here\nnext line", builder[-1].stdin)
 
     def test_AC_3_4_builder_may_not_hand_back(self):
         jid = self.review_job(RED)

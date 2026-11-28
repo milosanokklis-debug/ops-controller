@@ -16,6 +16,7 @@ local port so nothing can reach the live API.
 """
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -146,6 +147,11 @@ def keychain(env):
 
 def wrangler_secrets(env):
     return _load(env["FAKE_DIR"], "wrangler_secrets.json", {})
+
+
+def hub_settings(env):
+    """The hub's D1 kv 'settings' row as a dict ({} when absent)."""
+    return json.loads(_load(env["FAKE_DIR"], "d1_kv.json", {}).get("settings", "{}"))
 
 
 def hooks(env):
@@ -363,9 +369,30 @@ def _npx(a, d):
         s = _load(d, "wrangler_secrets.json", {})
         s[a[2]] = _all_stdin().strip()
         _save(d, "wrangler_secrets.json", s)
+    elif a[:2] == ["d1", "execute"] and "--command" in a:
+        return _d1_execute(a[a.index("--command") + 1], d)
     elif a[:2] == ["d1", "export"] and "--output" in a:
         with open(a[a.index("--output") + 1], "w") as f:
             f.write("-- fake dump\n")
+
+
+def _d1_execute(sql, d):
+    """The hub's D1 kv table: a SELECT of the 'settings' row, or the json_set upsert of email_to."""
+    kv = _load(d, "d1_kv.json", {})
+    if sql.lstrip().upper().startswith("SELECT"):
+        rows = [{"value": kv["settings"]}] if "settings" in kv else []
+        print(json.dumps([{"results": rows, "success": True}]))
+        return 0
+    m = re.search(r"json_set\(value, ?'\$\.email_to', ?'([^']*)'\)", sql)
+    if not m or "ON CONFLICT" not in sql:
+        sys.stderr.write("fake d1: not a write it knows: %s\n" % sql)
+        return 1
+    cur = json.loads(kv.get("settings", "{}"))
+    cur["email_to"] = m.group(1)
+    kv["settings"] = json.dumps(cur)
+    _save(d, "d1_kv.json", kv)
+    print(json.dumps([{"results": [], "success": True}]))
+    return 0
 
 
 def _docker(a, d):

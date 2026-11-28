@@ -293,29 +293,48 @@ class RunTest(unittest.TestCase):
         with open(self.toml, "w") as f:
             f.write(self.TOML)
 
-    def test_AC_2_2_email_yes_uncomments_deploys_and_sets_email_to(self):
+    def d1_writes(self, since=0):
+        return [c for c in self.argvs()[since:] if c[:4] == ["npx", "wrangler", "d1", "execute"] and "--command" in c
+                and not c[c.index("--command") + 1].lstrip().upper().startswith("SELECT")]
+
+    def test_AC_1_1_email_yes_uncomments_deploys_and_sets_email_to_in_d1(self):
         self.email_setup()
+        fakes.set_knob(self.env, "d1_kv.json", {"settings": json.dumps({"theme": "dark"})})
         n = len(self.argvs())
-        self.only("email", "y\n")
+        p = self.only("email", "y\n")
         with open(self.toml) as f:
             t = f.read()
         self.assertIn("\n[[send_email]]\nname = \"SUMMARY\"\n", t)
         self.assertIn("# Morning summary email", t)
         cs = self.argvs()[n:]
         self.assertIn(["npx", "wrangler", "deploy"], cs)
-        sets = [c for c in cs if c[:3] == ["ops-hub", "set-setting", "email_to"]]
-        self.assertEqual(len(sets), 1, cs)
-        self.assertEqual(sets[0][3], "me@example.com")
+        self.assertFalse([c for c in cs if c[:2] == ["ops-hub", "set-setting"]], cs)
+        self.assertNotIn("usage:", (p.stdout + p.stderr).lower())
+        self.assertEqual(len(self.d1_writes(n)), 1, cs)
+        self.assertEqual(fakes.hub_settings(self.env), {"theme": "dark", "email_to": "me@example.com"})
         self.assertFalse([c for c in self.argvs() if c[:2] == ["git", "commit"]])
         self.assert_rerun_changes_nothing("--only", "email")
 
-    def test_AC_2_2_email_to_is_the_chosen_verified_address(self):
+    def test_AC_1_1_email_to_is_the_chosen_verified_address(self):
         self.email_setup()
         self.stub.addresses.append({"id": "addr1", "email": "second@example.com", "verified": "2026-11-26T00:00:00Z"})
-        n = len(self.argvs())
         self.only("email", "y\nsecond@example.com\n")
-        sets = [c for c in self.argvs()[n:] if c[:3] == ["ops-hub", "set-setting", "email_to"]]
-        self.assertEqual([c[3] for c in sets], ["second@example.com"])
+        self.assertEqual(fakes.hub_settings(self.env), {"email_to": "second@example.com"})
+
+    def test_AC_1_2_email_to_already_set_is_not_written_again(self):
+        self.email_setup()
+        fakes.set_knob(self.env, "d1_kv.json", {"settings": json.dumps({"email_to": "me@example.com", "x": 1})})
+        n = len(self.argvs())
+        self.only("email", "y\n")
+        self.assertEqual(self.d1_writes(n), [])
+        self.assertEqual(fakes.hub_settings(self.env), {"email_to": "me@example.com", "x": 1})
+
+    def test_AC_1_3_email_to_read_back_failure_is_reported(self):
+        self.email_setup()
+        fakes.set_knob(self.env, "fail.json", [["npx", "wrangler", "d1", "execute"]])
+        p = self.only("email", "y\n", rc=None)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual(fakes.state(self.env).get("email_to_set"), None)
 
     def test_AC_2_3_email_no_leaves_the_hub_alone(self):
         self.email_setup()
@@ -326,6 +345,7 @@ class RunTest(unittest.TestCase):
         cs = self.argvs()[n:]
         self.assertNotIn(["npx", "wrangler", "deploy"], cs)
         self.assertFalse([c for c in cs if c[:2] == ["ops-hub", "set-setting"]])
+        self.assertEqual(self.d1_writes(n), [])
         self.assert_rerun_changes_nothing("--only", "email")
 
     def test_AC_2_7_pc_agents_install_aud_and_signins(self):

@@ -1,0 +1,87 @@
+"""CI of a hub job's PR, read with gh (the job's GitHub account). No model runs here.
+
+gh 2.46 has neither `gh pr checks --json` nor `gh pr update-branch`, so the listener reads checks from
+`gh pr view --json statusCheckRollup`, how far the PR is behind its base from the compare API, and updates a stale
+branch with the REST update-branch call (GitHub's "Update branch": a merge on the server, pinned to the head sha,
+never a force). Design: docs/design.md, "CI of a job's PR".
+"""
+import subprocess
+import time
+
+VIEW_FIELDS = "state,headRefName,headRefOid,baseRefName,isCrossRepository,mergeable,statusCheckRollup"
+FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR", "STALE"}
+PASSED = {"SUCCESS", "SKIPPED", "NEUTRAL"}
+TIMEOUT = 20  # gh runs inside the listener's tick: a hung call must not hold the queue long
+TOKEN_TTL = 600
+
+
+def read(view):
+    """{open, cross, head, branch, base, status: green|pending|red|conflict, failing: [{name, url}]}.
+    Raises ValueError for anything that is not a PR view with a check list."""
+    if not isinstance(view, dict) or not isinstance(view.get("statusCheckRollup"), list):
+        raise ValueError("not a PR view with statusCheckRollup")
+    failing, pending = [], False
+    for c in view["statusCheckRollup"]:
+        if not isinstance(c, dict):
+            raise ValueError("bad check entry")
+        if c.get("__typename") == "StatusContext" or "context" in c:
+            name, url, verdict = c.get("context"), c.get("targetUrl"), c.get("state")
+            done = verdict not in ("PENDING", "EXPECTED", None)
+        else:
+            name, url, verdict = c.get("name"), c.get("detailsUrl"), c.get("conclusion")
+            done = c.get("status") == "COMPLETED"
+        if done and verdict in FAILED:
+            failing.append({"name": str(name or "?"), "url": str(url or "")})
+        elif not done or verdict not in PASSED:
+            pending = True
+    if view.get("mergeable") == "CONFLICTING":
+        status = "conflict"
+    elif failing:
+        status = "red"
+    elif pending:
+        status = "pending"
+    else:
+        status = "green"
+    return {"open": view.get("state") == "OPEN", "cross": bool(view.get("isCrossRepository")),
+            "head": str(view.get("headRefOid") or ""), "branch": str(view.get("headRefName") or ""),
+            "base": str(view.get("baseRefName") or ""), "status": status, "failing": failing}
+
+
+def view_argv(pr):
+    return ["pr", "view", pr, "--json", VIEW_FIELDS]
+
+
+def behind_argv(repo, base, head):
+    return ["api", "repos/%s/compare/%s...%s" % (repo, base, head), "--jq", ".behind_by"]
+
+
+def update_argv(repo, number, head):
+    return ["api", "-X", "PUT", "repos/%s/pulls/%s/update-branch" % (repo, number), "-f", "expected_head_sha=%s" % head]
+
+
+class Gh:
+    """gh for the listener: gh(repo, argv) -> (rc, stdout), with the GitHub account the settings map for repo.
+    The token is looked up once per repo and kept in memory for TOKEN_TTL seconds; it never reaches argv or a log."""
+
+    def __init__(self, github, env, run=subprocess.run):
+        self.github, self.env, self.run = github, dict(env), run
+        self.cache = {}  # repo -> (expires, env overlay)
+
+    def _env(self, repo):
+        now = time.time()
+        hit = self.cache.get(repo)
+        if hit and hit[0] > now:
+            return hit[1]
+        overlay = dict(self.github.env_for(repo, self.env)[1])  # AccountError: no fallback to another account
+        self.cache[repo] = (now + TOKEN_TTL, overlay)
+        return overlay
+
+    def __call__(self, repo, argv):
+        try:
+            env = {k: v for k, v in self.env.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")}
+            env.update(self._env(repo))
+            p = self.run(["gh"] + list(argv), env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                         timeout=TIMEOUT)
+        except Exception as e:  # account trouble, gh missing, a timeout: the caller logs it and tries next poll
+            return 1, " ".join(str(e).split())[:200]
+        return p.returncode, p.stdout or ""

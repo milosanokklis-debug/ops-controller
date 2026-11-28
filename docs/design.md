@@ -29,6 +29,23 @@ job's place: the Qualifier in `<state>/qualify/<job>`, the Builder in its own wo
 - Devops changes a repo only through `opsctl job fix-pr`: a `devops/<topic>` branch, `scripts/verify.sh` green, a
   plain push, a PR with auto-merge (squash); never main, force, env/key/secret/permission files or foreign repos.
 
+## CI of a job's PR
+A hub job's PR with red CI never waits on the owner.
+- Once a review job's Builder has stopped on this device, the listener reads each of the job's PRs on its normal
+  poll, at most once a minute per PR: `gh pr view --json statusCheckRollup,...`, with the job's GitHub account.
+  It acts only when no agent of the job runs here, no stalled, devops, helpmee or question flag is up, and no
+  restart is pending. The PR must be open, not from a fork, on one of the job's repos and on the job's branch.
+- Green or pending: nothing; the merge goes as before. Red and behind its base (the compare API's `behind_by`):
+  the listener updates the branch on GitHub (`PUT .../pulls/<n>/update-branch` with `expected_head_sha`, a merge,
+  never a force) and re-checks. Still red, or conflicting: it sets the devops flag with the repo, PR, branch and
+  failing checks. Devops then fixes the PR branch with `opsctl job ci-push`, or hands the failure to the Builder
+  with `opsctl job handback`, and the listener resumes the Builder on the same branch with the check output.
+- Each update and each Devops start is one attempt. The same red result counts again only after 15 min.
+  `ci_fix_attempts` (settings, default 3, 1-10) attempts per PR, then a HELPMEE flag and note for the owner;
+  `stalled` would only start Devops again. Every step posts a `CI: ...` hub note.
+- A dead Builder slot of a review job is never completed failed after `hold_dead`, since its PR is open. The watchdog
+  leaves it alone while a CI fix is in flight (under an hour old and not green yet).
+
 ## Questions
 - Builder `opsctl job ask` → steven question + question flag → the listener first checks `opsctl/rules.py`
   (money, publishing or messaging, secrets or accounts, deleting data, changing the goal). A match goes to the

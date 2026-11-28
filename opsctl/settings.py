@@ -7,7 +7,8 @@ One XDG_CONFIG_HOME is one device profile: the ops-hub CLI keeps its device id a
      "github": {"default": "<login>" | null, the account for repos with no entry below
                 "accounts": {"owner/repo": "<login>", "owner/*": "<login>"}},
      "work_root": "/abs/path" | "~/path" | null,  where job repos are cloned (<work_root>/<repo>); null = ~/code
-     "max_builds": 2}                        Builders at once on this device (1-10), one per repo; Qualifiers not counted
+     "max_builds": 2,                        Builders at once on this device (1-10), one per repo; Qualifiers not counted
+     "ci_fix_attempts": 3}                   fixes the listener tries on a job PR's red CI (1-10), then HELPMEE
 
 Only account names live here, never tokens. A missing file means all defaults.
 """
@@ -18,7 +19,8 @@ import re
 import tempfile
 
 LANES = ("personal", "work")
-DEFAULTS = {"lane": None, "usage_threshold_pct": 90, "github": {"default": None, "accounts": {}}, "work_root": None, "max_builds": 2}
+DEFAULTS = {"lane": None, "usage_threshold_pct": 90, "github": {"default": None, "accounts": {}}, "work_root": None, "max_builds": 2,
+            "ci_fix_attempts": 3}
 _LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 _REPO_KEY = re.compile(r"^[A-Za-z0-9_.-]+/(?:\*|[A-Za-z0-9_.-]+)$")
 
@@ -53,9 +55,10 @@ def _check(p, s):
     t = s["usage_threshold_pct"]
     if isinstance(t, bool) or not isinstance(t, int) or not 1 <= t <= 100:
         raise SettingsError("%s: usage_threshold_pct must be an integer 1-100, not %r" % (p, t))
-    m = s["max_builds"]
-    if isinstance(m, bool) or not isinstance(m, int) or not 1 <= m <= 10:
-        raise SettingsError("%s: max_builds must be an integer 1-10, not %r" % (p, m))
+    for k in ("max_builds", "ci_fix_attempts"):
+        m = s[k]
+        if isinstance(m, bool) or not isinstance(m, int) or not 1 <= m <= 10:
+            raise SettingsError("%s: %s must be an integer 1-10, not %r" % (p, k, m))
     w = s["work_root"]
     if w is not None and not (isinstance(w, str) and (w.startswith("/") or w.startswith("~/")) and len(w) > 2
                               and not any(ord(c) < 32 for c in w) and ".." not in w.split("/")
@@ -78,7 +81,7 @@ def load(env=os.environ):
     p = path(env)
     data = _read(p)
     s = copy.deepcopy(DEFAULTS)
-    for k in ("lane", "usage_threshold_pct", "work_root", "max_builds"):
+    for k in ("lane", "usage_threshold_pct", "work_root", "max_builds", "ci_fix_attempts"):
         if k in data:
             s[k] = data[k]
     if "github" in data:

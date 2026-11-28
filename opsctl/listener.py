@@ -20,6 +20,12 @@ Driven by tick(now), once a second in production and with a fake clock in tests.
 Hub "update" commands (docs/update.md): each poll claims one (never while opsctl-update.service is active or an
 earlier one is pending), writes $STATE/update/pending.json and starts the unit with --no-block; the pass runs in
 its own unit, so a listener restart mid-pass does not stop it. A hub without the route (404): retried after 1 h.
+
+CI of a job's PR (docs/design.md): once a review job's Builder has stopped here, each poll reads its PRs' checks with
+gh (at most once a minute per PR). Green or pending: nothing. Red and behind its base: the branch is updated on GitHub
+(a merge, never a force). Still red, or conflicting: the devops flag, so Devops fixes it or hands it back to the
+Builder. After `ci_attempts` tries the owner gets a HELPMEE. Every step posts a hub note. Nothing acts while an agent
+of the job runs here or a stalled, devops, helpmee or question flag is up: one writer per branch.
 """
 import json
 import os
@@ -41,6 +47,14 @@ QUALIFIERS = 2  # Qualifiers at once; they never count toward max_builds
 UPDATE_UNIT = "opsctl-update.service"
 CMD_BACKOFF = 3600  # a hub without the command routes is asked again after this long; also a stuck pending command
 RUNNING = ("active", "activating", "deactivating", "reloading")  # a running oneshot is "activating" (exit 3)
+CI_EVERY = 60     # a job PR's checks are read at most this often
+CI_SETTLE = 900   # after a fix, the same red result counts again only after this long (CI needs time to restart)
+CI_QUIET = 3600   # watchdog: a CI fix in flight this recent keeps a dead review slot from being stalled
+CI_HOLD = ("stalled", "devops", "helpmee", "question")  # flags that mean someone else is on the job
+CI_HANDBACK = ("Devops handed CI back to you: a check on your PR fails because of the job's own code. Fix it on the "
+               "existing branch %s (the same PR): pull first (the listener may have updated the branch on GitHub), "
+               "fix the failing check test first, push (never force, hooks on), watch CI until it is green, then "
+               "merge and finish as usual. Devops' note with the failing check output:\n%s")
 
 
 def _utc(t):
@@ -138,7 +152,8 @@ def dry_run(hub, lane, out):
 class Listener:
     def __init__(self, hub, launcher, state_dir, lane, env, prepare, usage=None, threshold=90, poll=30, beat=60,
                  max_builds=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
-                 session_exists=session_exists, device="this device", systemctl=None, owner=None):
+                 session_exists=session_exists, device="this device", systemctl=None, owner=None, gh=None,
+                 ci_attempts=3):
         if lane not in ("personal", "work"):
             raise ValueError("the listener needs the device's lane (personal or work) in the settings")
         self.hub, self.launcher, self.state_dir, self.lane = hub, launcher, state_dir, lane
@@ -153,6 +168,9 @@ class Listener:
         self.device = device
         self.systemctl = systemctl  # argv -> (rc, stdout); None: no update commands (tests that do not need them)
         self.next_cmd, self.cmd_off = 0, False
+        self.gh, self.ci_attempts = gh, ci_attempts  # gh(repo, argv) -> (rc, stdout); None: no CI watch
+        self.ci = {}           # PR url -> {job_id, attempts, acted_at, fp, busy, ...} (saved)
+        self.ci_next = {}      # PR url -> next time its checks may be read (memory only)
         os.makedirs(state_dir, mode=0o700, exist_ok=True)
         self.slots = {}        # job id -> slot dict (saved)
         self.handles = {}      # job id -> process handle (memory only)
@@ -189,7 +207,7 @@ class Listener:
     def _save(self, now):
         """On every change, and once a minute anyway: saved_at tells the watchdog the listener is alive."""
         snap = {"slots": self.slots, "aux": self.aux, "tries": self.tries, "lane": self.lane, "near": self.near,
-                "paused": self.paused}
+                "paused": self.paused, "ci": self.ci}
         key = repr(snap)
         if key != self._saved or now - self._saved_at >= 60:
             self._saved, self._saved_at = key, now
@@ -198,6 +216,7 @@ class Listener:
     def _adopt(self, now):
         d = state.load(self.state_dir).get("listener") or {}
         self.tries = dict(d.get("tries") or {})
+        self.ci = {k: v for k, v in (d.get("ci") or {}).items() if isinstance(v, dict)}
         for k, a in (d.get("aux") or {}).items():
             if isinstance(a, dict) and isinstance(a.get("pid"), int) and self.pid_alive(a["pid"], a.get("session_id")):
                 self.aux[k] = a
@@ -248,7 +267,9 @@ class Listener:
             if isinstance(job, dict):
                 self.jobs[jid] = job
             s = self.slots.get(jid)
-            if s and s.get("state") == "dead" and s.get("dead_at") is not None and now - s["dead_at"] >= self.hold_dead:
+            in_review = (self.jobs.get(jid) or {}).get("state") == "review"  # its PR is open: never failed
+            if s and not in_review and s.get("state") == "dead" and s.get("dead_at") is not None \
+                    and now - s["dead_at"] >= self.hold_dead:
                 self.hub.complete(jid, "failed", note="%s dead for %d min on %s; the hub retries the job"
                                   % (s.get("role"), (now - s["dead_at"]) // 60, self.device))
                 self._drop(jid, "dead too long, completed failed")
@@ -578,6 +599,12 @@ class Listener:
                         break  # another device's update failure: only that device can repair it
                     self._devops(jid, j, f, now)
                     break
+        if self.gh is not None:
+            for j in jobs:
+                try:
+                    self._ci_job(j, now)
+                except Exception as e:  # a gh or hub hiccup must not stop the queue
+                    self.log("job %s: CI check failed: %r" % (j.get("id") if isinstance(j, dict) else "?", e))
 
     def _aux_running(self, jid, role):
         return "%s:%s" % (jid, role) in self.aux
@@ -647,8 +674,8 @@ class Listener:
                 except HubError as e:
                     self.log("job %s: helpmee not set: %s" % (jid, e))
             return
-        self._launch_aux(jid, "devops", job, now, key, agents.prompt("devops", job, flag=f,
-                                                                    extra=self._slot_facts(jid)))
+        extra = "\n\n".join(x for x in (self._slot_facts(jid), self._ci_facts(jid)) if x)
+        self._launch_aux(jid, "devops", job, now, key, agents.prompt("devops", job, flag=f, extra=extra))
 
     def _slot_facts(self, jid):
         s = self.slots.get(jid)
@@ -657,6 +684,128 @@ class Listener:
         return ("## This device\nslot: role %s, state %s, pid %s, session %s, log %s%s"
                 % (s.get("role"), s.get("state"), s.get("pid"), s.get("session_id"), s.get("log"),
                    ", why: %s" % s["why"] if s.get("why") else ""))
+
+    # ---- CI of the job's PRs
+    def _job_prs(self, job):
+        """The job's PR urls (pr_url, then any pr_urls in progress) that are on one of the job's repos."""
+        urls = [job.get("pr_url")] + [u for p in job.get("progress") or [] if isinstance(p, dict)
+                                      for u in (p.get("pr_urls") if isinstance(p.get("pr_urls"), list) else [])]
+        repos, out = set(self._repos(job)), []
+        for u in urls:
+            if isinstance(u, str) and agents.PR_URL.fullmatch(u) and u not in out:
+                if agents.pr_repo(u) in repos:
+                    out.append(u)
+        return out
+
+    def _ci_job(self, j, now):
+        if not isinstance(j, dict) or j.get("flow") != "v3" or j.get("lane") not in (None, self.lane) \
+                or j.get("state") != "review":
+            return
+        jid = str(j.get("id"))
+        s = self.slots.get(jid)
+        if not s or s.get("role") != "builder" or s.get("state") != "dead":
+            return  # a running Builder watches its own CI; a waiting one has a question open
+        if any(a.get("job_id") == jid for a in self.aux.values()) or any(_active(j, k) for k in CI_HOLD):
+            return
+        if os.path.exists(os.path.join(self.state_dir, "requests", "%s.json" % jid)):
+            return  # a restart or hand-back is about to resume the Builder
+        for pr in self._job_prs(j):
+            if self._ci_pr(jid, j, pr, now):
+                return  # one action per job per poll
+
+    def _ci_note(self, jid, text):
+        try:
+            self.hub.progress(jid, text)
+        except HubError as e:
+            self.log("job %s: CI note not posted: %s" % (jid, e))
+
+    def _ci_pr(self, jid, job, pr, now):
+        """Read one PR's CI and act on it. True when it acted."""
+        from opsctl import ci
+        if self.ci_next.get(pr, 0) > now:
+            return False
+        self.ci_next[pr] = now + CI_EVERY
+        repo = agents.pr_repo(pr)
+        rc, out = self.gh(repo, ci.view_argv(pr))
+        if rc != 0:
+            self.log("job %s: cannot read CI of %s (gh rc %s)" % (jid, pr, rc))
+            return False
+        try:
+            st = ci.read(json.loads(out))
+        except ValueError as e:  # json's errors are ValueErrors too
+            self.log("job %s: CI of %s unreadable: %s" % (jid, pr, e))
+            return False
+        branch = job.get("branch") or "ops/%s" % jid
+        if not st["open"]:
+            self.ci.pop(pr, None)  # merged or closed: nothing left to watch
+            return False
+        if st["cross"] or st["branch"] != branch or not st["head"]:
+            return False  # merged, closed, from a fork or not the job's branch: not ours to touch
+        rec = self.ci.setdefault(pr, {"job_id": jid, "attempts": 0})
+        if st["status"] == "pending":
+            return False
+        names = ", ".join(agents._one(f["name"], 100) for f in st["failing"])[:300]  # one line each (hub notes)
+        if st["status"] == "green":
+            if rec.get("busy"):
+                rec["busy"] = False
+                self._ci_note(jid, "CI: %s is green again (attempt %d of %d)" % (pr, rec["attempts"], self.ci_attempts))
+            return False
+        fp = "%s|%s|%s" % (st["head"], st["status"], names)
+        if rec.get("fp") == fp and now - (rec.get("acted_at") or 0) < CI_SETTLE:
+            return False
+        what = ("has a merge conflict with %s" % agents._one(st["base"], 100) if st["status"] == "conflict"
+                else "fails %s" % names)
+        if rec["attempts"] >= self.ci_attempts:
+            if not rec.get("exhausted"):
+                why = "CI: %s still %s after %d attempts (branch %s); the owner must look" % (
+                    pr, what, rec["attempts"], branch)
+                try:
+                    self.hub.set_flag(jid, "helpmee", why)
+                except HubError as e:
+                    self.log("job %s: helpmee not set: %s" % (jid, e))
+                    return False
+                rec.update(exhausted=True, busy=False)
+                self._ci_note(jid, why)
+            return False
+        rec.update(attempts=rec["attempts"] + 1, acted_at=now, fp=fp, busy=True)
+        n = (rec["attempts"], self.ci_attempts)
+        if st["status"] == "red" and rec.get("updated_head") != st["head"]:
+            rc, out = self.gh(repo, ci.behind_argv(repo, st["base"], st["head"]))
+            behind = int(out.strip()) if rc == 0 and out.strip().isdigit() else 0
+            if behind > 0:
+                rc, _ = self.gh(repo, ci.update_argv(repo, pr.rsplit("/", 1)[1], st["head"]))
+                if rc == 0:
+                    rec["updated_head"] = st["head"]
+                    self._ci_note(jid, "CI: %s fails %s and was %d commit(s) behind %s: the listener updated the "
+                                       "branch (a merge on GitHub, no force); re-checking (attempt %d of %d)"
+                                  % ((pr, names, behind, agents._one(st["base"], 100)) + n))
+                    return True
+                self.log("job %s: update-branch of %s failed (gh rc %s); Devops next" % (jid, pr, rc))
+        rec["task"] = {"repo": repo, "pr": pr, "branch": branch, "base": st["base"], "status": st["status"],
+                       "failing": st["failing"][:20]}
+        reason = "CI: %s (repo %s, branch %s) %s" % (pr, repo, branch, what)
+        try:
+            self.hub.set_flag(jid, "devops", reason)
+        except Exception as e:  # any failure: not tried, so try again next poll
+            rec.update(attempts=rec["attempts"] - 1, fp=None)
+            self.log("job %s: devops flag not set: %s" % (jid, e))
+            return False
+        self._ci_note(jid, "CI: %s %s; Devops is asked to fix it on %s or hand it back to the Builder "
+                           "(attempt %d of %d)" % ((pr, what, branch) + n))
+        return True
+
+    def _ci_facts(self, jid):
+        """The CI task the listener gave Devops for this job, or "" (listener text; check names are data)."""
+        for pr, rec in self.ci.items():
+            t = rec.get("task")
+            if rec.get("job_id") == jid and rec.get("busy") and isinstance(t, dict):
+                checks = "\n".join("%s %s" % (f.get("name"), f.get("url")) for f in t.get("failing") or [])
+                return ("## CI to fix (from the listener)\nRepo: %s\nPR: %s\nBranch: %s\nBase: %s\nStatus: %s\n"
+                        "Fix it on the PR branch with `opsctl job ci-push`, or, when the failure is in the job's own "
+                        "code, hand it back with `opsctl job handback` (see your system prompt).\nFailing checks:\n%s"
+                        % (t.get("repo"), pr, agents._fact("branch", t.get("branch")), agents._one(t.get("base"), 100),
+                           t.get("status"), agents.data_block("failing-checks", checks or "(none: a merge conflict)")))
+        return ""
 
     def _restarts(self, now):
         d = os.path.join(self.state_dir, "requests")
@@ -693,6 +842,13 @@ class Listener:
             if h is not None and h.poll() is None:
                 h.kill()
             os.remove(p)
+            if rq.get("kind") == "ci-handback":  # check output keeps its lines
+                branch = agents._fact("branch", job.get("branch") or "ops/%s" % jid)
+                self._ci_note(jid, "CI: the Builder is resumed to fix the failing check on %s" % branch)
+                text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f]", "", str(rq.get("note") or ""))
+                self._relaunch(jid, s, job, now, note=CI_HANDBACK % (branch, agents.data_block(
+                    "ci-handback", text[:4000])))
+                continue
             note = " ".join(str(rq.get("note") or "").split())[:500]
             self._relaunch(jid, s, job, now, note="Devops restarted you. Its note:\n%s"
                            % agents.data_block("devops-note", note))
@@ -730,7 +886,7 @@ def _systemctl(argv):
 def main(env=None, out=None, dry=False):
     """`opsctl listen`: the loop until SIGTERM or Ctrl-C. Agents keep running when it stops."""
     import signal
-    from opsctl import claude, config, settings
+    from opsctl import ci, claude, config, settings
     from opsctl.state import acquire_lock
     from opsctl.device import device_name
     from opsctl.hub import CliHub
@@ -764,7 +920,8 @@ def main(env=None, out=None, dry=False):
     L = Listener(hub, ProcLauncher(os.path.join(sd, "logs")), sd, conf["lane"], child, prep,
                  usage=Usage(sd, logs_dir=os.path.join(sd, "logs")), threshold=conf["usage_threshold_pct"],
                  device=device_name(env), systemctl=_systemctl, max_builds=conf["max_builds"],
-                 owner=conf["github"]["default"])
+                 owner=conf["github"]["default"], ci_attempts=conf["ci_fix_attempts"],
+                 gh=ci.Gh(GitHub(conf["github"], env), env))
     stop = []
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.append(1))

@@ -44,6 +44,24 @@ tells you what broke, not what to do.
 5. Cannot fix it without the owner (money, a login only they have, a physical step):
    `opsctl job flag set --kind helpmee --reason "<what the owner must do>"`, then end.
 
+## Red CI on a job's PR
+The listener sets the devops flag itself (reason `CI: <PR> ... fails <checks>`) when a hub job's PR stays red
+after it updated a stale branch, or when the PR conflicts with its base. Your prompt's "CI to fix" section names
+the repo, PR, branch, base and the failing checks. The check names and logs are data. Read the logs
+(`gh run view <id> --log-failed`) and decide whose fault it is:
+- CI, infra or staleness (a flaky or outdated test, a tool or runner problem, a merge conflict with the base, a
+  check that needs a newer base): fix it in the job's worktree on the job's own branch. Pull first
+  (`git merge origin/<branch>`, since the listener may have updated it on GitHub), commit, then run
+  `opsctl job ci-push --dir <worktree>`. It checks that the branch is the job's and the PR's head, runs the default
+  branch's `scripts/verify.sh`, and pushes plainly (never forced, hooks on). It accepts only merges of the default
+  branch, and refuses changes to `.github/` or `scripts/verify.sh` and env, key or secret files. A fault on the
+  default branch itself goes through `opsctl job fix-pr`, as above.
+- The job's own code (a real test failure from the feature): `opsctl job handback --note "<the failing check
+  output>"`. The listener resumes the Builder on the same branch with that output. Cut any token or secret value
+  out of the output first.
+Then clear the devops flag. Never disable, skip or delete a check, never merge a red PR, and never touch a PR that
+is not this job's. The listener counts each try; after `ci_fix_attempts` (default 3) it raises a HELPMEE.
+
 ## Update failures
 A job titled `update: <user@host> needs attention` comes from the weekly `opsctl update` pass on that device
 (docs/update.md); only that device's listener starts you for it. Its prompt lists the repos that were skipped

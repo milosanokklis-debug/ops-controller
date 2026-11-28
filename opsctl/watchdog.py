@@ -45,8 +45,9 @@ def _open(job, audience=None):
             and (audience is None or q.get("audience") == audience)]
 
 
-def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False):
-    """Why the job is stuck, or None."""
+def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False, ci_fixing=False):
+    """Why the job is stuck, or None. ci_fixing: the listener is fixing this review job's CI (its Builder is dead
+    on purpose until the checks are green)."""
     st = job.get("state")
     if st in OWNER_WAIT or _open(job, "owner") or _active(job, "stalled") or _active(job, "devops") \
             or _active(job, "helpmee"):
@@ -57,6 +58,8 @@ def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False):
         if age >= IDLE_SECS:
             return "question open %d min with no BigBossSteven running" % (age // 60)
     if slot:
+        if ci_fixing and slot.get("state") == "dead":
+            return None
         if slot.get("state") == "dead" and slot.get("dead_at") is not None and now - slot["dead_at"] >= DEAD_SECS:
             return "%s dead for %d min (%s)" % (slot.get("role"), (now - slot["dead_at"]) // 60,
                                                 slot.get("why") or "exited")
@@ -101,6 +104,9 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None):
         from opsctl.listener import _pid_alive as pid_alive
     gone = (lambda s: not (isinstance(s.get("pid"), int) and pid_alive(s["pid"], s.get("session_id")))) \
         if stale else None
+    from opsctl.listener import CI_QUIET
+    fixing = {str(r.get("job_id")) for r in (li.get("ci") or {}).values() if isinstance(r, dict) and r.get("busy")
+              and now - (_t(r.get("acted_at")) or 0) < CI_QUIET}
     n = 0
     for j in jobs or []:
         if not isinstance(j, dict) or j.get("flow") != "v3":
@@ -108,7 +114,8 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None):
         if li.get("lane") and j.get("lane") not in (None, li["lane"]):
             continue
         jid = str(j.get("id"))
-        why = verdict(j, slots.get(jid), aux, now, mtime, gone, bool(li.get("near") or li.get("paused")))
+        why = verdict(j, slots.get(jid), aux, now, mtime, gone, bool(li.get("near") or li.get("paused")),
+                      ci_fixing=j.get("state") == "review" and jid in fixing)
         if not why:
             continue
         try:

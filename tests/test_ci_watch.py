@@ -1,0 +1,336 @@
+"""The listener watches CI on a hub job's PR once its Builder has stopped: green is left alone, a red PR behind its
+base gets the branch updated, anything else red gets Devops through the devops flag, and after ci_fix_attempts the
+owner gets a HELPMEE. Stubbed gh and an in-memory hub; no live services."""
+import json
+import os
+import unittest
+
+from tests.fakes import FakeHandle
+from tests.test_listener import Case
+
+URL = "https://github.com/me/app/pull/80"
+HEAD = "a" * 40
+NEW = "b" * 40
+
+
+def check(name, conclusion="SUCCESS", status="COMPLETED"):
+    return {"__typename": "CheckRun", "name": name, "status": status, "conclusion": conclusion,
+            "detailsUrl": "https://github.com/me/app/actions/runs/9/job/%s" % name, "completedAt": "2026-11-28T01:00:00Z"}
+
+
+RED = [check("gitleaks"), check("verify", "FAILURE")]
+GREEN = [check("gitleaks"), check("verify")]
+PENDING = [check("gitleaks"), check("verify", None, "IN_PROGRESS")]
+
+
+class FakeGh:
+    """gh(repo, argv) -> (rc, stdout). views: PR url -> `gh pr view --json` dict."""
+
+    def __init__(self):
+        self.calls, self.views, self.behind, self.update_rc, self.fail, self.raw = [], {}, 0, 0, False, None
+
+    def __call__(self, repo, argv):
+        self.calls.append((repo, list(argv)))
+        if self.fail:
+            return 1, ""
+        if argv[:2] == ["pr", "view"]:
+            if self.raw is not None:
+                return 0, self.raw
+            v = self.views.get(argv[2])
+            return (0, json.dumps(v)) if v is not None else (1, "")
+        if argv[0] == "api" and "/compare/" in argv[1]:
+            return 0, "%d\n" % self.behind
+        if argv[:3] == ["api", "-X", "PUT"]:
+            if self.update_rc == 0:
+                for v in self.views.values():
+                    v.update(headRefOid=NEW, statusCheckRollup=PENDING)
+                self.behind = 0
+            return self.update_rc, "{}"
+        return 2, ""
+
+    def writes(self):
+        return [c for c in self.calls if c[1][:3] == ["api", "-X", "PUT"] or c[1][:2] == ["pr", "merge"]]
+
+    def views_of(self, pr):
+        return [c for c in self.calls if c[1][:3] == ["pr", "view", pr]]
+
+
+class WatchCase(Case):
+    def setUp(self):
+        self.gh = FakeGh()
+        super().setUp()
+
+    def make(self, **kw):
+        kw.setdefault("gh", self.gh)
+        return super().make(**kw)
+
+    def review_job(self, checks=RED, pr=URL, builder_ticks=20, **view):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=builder_ticks, rc=0, pid=900))
+        self.run_for(10)
+        self.hub.report(jid, "PR open", state="review", pr_url=pr)
+        v = {"state": "OPEN", "headRefName": "ops/%s" % jid, "headRefOid": HEAD, "baseRefName": "main",
+             "isCrossRepository": False, "mergeable": "MERGEABLE", "statusCheckRollup": checks}
+        v.update(view)
+        self.gh.views[pr] = v
+        return jid
+
+    def flags(self, jid, kind):
+        return [f for f in self.w.flags if f["job_id"] == jid and f["kind"] == kind]
+
+    def notes(self, jid):
+        return [p["text"] for p in self.w.progress if p["job_id"] == jid and p["text"].startswith("CI")]
+
+    def devops_launches(self):
+        return [c for c, e in self.launcher.launched if c.argv[c.argv.index("--agent") + 1] == "devops"]
+
+    def devops_done(self, jid):
+        """Devops ended its run and cleared its flag (it fixed nothing the PR shows)."""
+        for h in self.L.aux_handles.values():
+            h.kill()
+        self.hub.clear_flag(jid, "devops")
+
+
+class GreenTest(WatchCase):
+    def test_AC_2_1_green_pr_gets_no_action(self):
+        jid = self.review_job(GREEN)
+        self.run_for(900)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        self.assertTrue(self.gh.views_of(URL), "the listener never looked at the PR")
+        self.assertEqual(self.gh.writes(), [])
+        self.assertEqual([f for f in self.w.flags if f["job_id"] == jid], [])
+        self.assertEqual(len(self.launcher.launched), 1)
+        self.assertEqual(self.notes(jid), [])
+
+    def test_AC_2_1_checks_are_polled_not_in_a_tight_loop(self):
+        self.review_job(GREEN)
+        self.run_for(900)
+        self.assertLessEqual(len(self.gh.views_of(URL)), 900 // 60 + 1)
+
+
+class BehindTest(WatchCase):
+    def test_AC_2_2_behind_red_pr_gets_its_branch_updated_not_devops(self):
+        jid = self.review_job(RED)
+        self.gh.behind = 3
+        self.run_for(600)
+        puts = self.gh.writes()
+        self.assertEqual(len(puts), 1, puts)
+        repo, argv = puts[0]
+        self.assertEqual(repo, "me/app")
+        self.assertEqual(argv[:4], ["api", "-X", "PUT", "repos/me/app/pulls/80/update-branch"])
+        self.assertIn("expected_head_sha=%s" % HEAD, argv)
+        self.assertEqual(self.flags(jid, "devops"), [])
+        self.assertEqual(self.devops_launches(), [])
+        self.assertTrue(any("updated the branch" in n and URL in n and "verify" in n for n in self.notes(jid)),
+                        self.notes(jid))
+
+    def test_AC_2_2_after_the_update_green_is_noted_and_nothing_else_runs(self):
+        jid = self.review_job(RED)
+        self.gh.behind = 3
+        self.run_for(300)
+        self.gh.views[URL]["statusCheckRollup"] = GREEN
+        self.run_for(600)
+        self.assertEqual(len(self.gh.writes()), 1)
+        self.assertEqual(self.flags(jid, "devops"), [])
+        self.assertTrue(any("green" in n for n in self.notes(jid)), self.notes(jid))
+
+    def test_AC_2_2_no_force_anywhere(self):
+        self.review_job(RED)
+        self.gh.behind = 3
+        self.run_for(600)
+        for _, argv in self.gh.calls:
+            self.assertFalse([a for a in argv if "force" in a.lower()], argv)
+            for i, a in enumerate(argv):  # gh api -f is a form field; it may only carry the expected head sha
+                if a == "-f":
+                    self.assertTrue(argv[i + 1].startswith("expected_head_sha="), argv)
+
+
+class RedTest(WatchCase):
+    def test_AC_2_3_red_pr_starts_devops_once_with_the_failing_checks(self):
+        jid = self.review_job(RED)
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=901))
+        self.run_for(1500)
+        self.assertEqual(len(self.flags(jid, "devops")), 1)
+        reason = self.flags(jid, "devops")[0]["reason"]
+        self.assertIn(URL, reason)
+        self.assertIn("verify", reason)
+        self.assertEqual(len(self.devops_launches()), 1)
+        text = self.devops_launches()[0].stdin
+        for want in ("me/app", URL, "ops/%s" % jid, "verify", "https://github.com/me/app/actions/runs/9/job/verify"):
+            self.assertIn(want, text)
+        self.assertNotIn("gitleaks\n", text.split("Failing checks")[-1].split("<<<end")[0])
+        self.assertEqual(self.gh.writes(), [])
+        self.assertTrue(any("Devops" in n and URL in n for n in self.notes(jid)), self.notes(jid))
+
+    def test_AC_2_3_same_red_result_after_devops_waits_for_ci(self):
+        jid = self.review_job(RED)
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=902))
+        self.run_for(200)
+        acted = self.L.ci[URL]["acted_at"]
+        self.devops_done(jid)
+        from opsctl import listener
+        self.run_for(int(acted + listener.CI_SETTLE - self.w.now) - 60)
+        self.assertEqual(len(self.flags(jid, "devops")), 1)
+        self.assertEqual(len(self.devops_launches()), 1)
+
+    def test_AC_2_3_conflicting_pr_goes_to_devops_without_an_update(self):
+        jid = self.review_job(GREEN, mergeable="CONFLICTING")
+        self.gh.behind = 4
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=903))
+        self.run_for(300)
+        self.assertEqual(self.gh.writes(), [])
+        self.assertEqual(len(self.flags(jid, "devops")), 1)
+        self.assertIn("conflict", self.flags(jid, "devops")[0]["reason"])
+
+    def test_AC_2_3_failed_update_falls_back_to_devops(self):
+        jid = self.review_job(RED)
+        self.gh.behind, self.gh.update_rc = 2, 1
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=904))
+        self.run_for(300)
+        self.assertEqual(len(self.gh.writes()), 1)
+        self.assertEqual(len(self.flags(jid, "devops")), 1)
+
+
+class LimitTest(WatchCase):
+    def test_AC_2_4_attempt_limit_raises_helpmee_once_and_stops(self):
+        from opsctl import listener
+        self.L = self.make(ci_attempts=2)
+        jid = self.review_job(RED)
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=910 + i) for i in range(4)])
+        for i in range(4):
+            self.run_for(listener.CI_SETTLE + 200)
+            if [f for f in self.flags(jid, "devops") if f["cleared_at"] is None]:
+                self.devops_done(jid)
+        self.assertEqual(len(self.flags(jid, "devops")), 2)
+        self.assertEqual(len(self.devops_launches()), 2)
+        help_ = self.flags(jid, "helpmee")
+        self.assertEqual(len(help_), 1)
+        self.assertIn(URL, help_[0]["reason"])
+        self.assertEqual(len([n for n in self.notes(jid) if "2 attempts" in n]), 1, self.notes(jid))
+
+    def test_AC_2_4_branch_updates_count_as_attempts(self):
+        from opsctl import listener
+        self.L = self.make(ci_attempts=1)
+        jid = self.review_job(RED)
+        self.gh.behind = 3
+        self.run_for(300)
+        self.gh.views[URL]["statusCheckRollup"] = RED  # still red after the update
+        self.run_for(listener.CI_SETTLE + 300)
+        self.assertEqual(len(self.gh.writes()), 1)
+        self.assertEqual(self.flags(jid, "devops"), [])
+        self.assertEqual(len(self.flags(jid, "helpmee")), 1)
+
+
+class ScopeTest(WatchCase):
+    def quiet(self, jid):
+        self.assertEqual(self.gh.writes(), [])
+        self.assertEqual([f for f in self.w.flags if f["job_id"] == jid], [])
+        self.assertEqual(self.devops_launches(), [])
+
+    def test_AC_2_5_running_builder_is_left_to_watch_its_own_ci(self):
+        jid = self.review_job(RED, builder_ticks=10 ** 6)
+        self.run_for(900)
+        self.assertEqual(self.L.slots[jid]["state"], "running")
+        self.quiet(jid)
+
+    def test_AC_2_5_pending_waits(self):
+        jid = self.review_job(PENDING)
+        self.gh.behind = 3
+        self.run_for(900)
+        self.quiet(jid)
+
+    def test_AC_2_5_closed_pr(self):
+        jid = self.review_job(RED, state="CLOSED")
+        self.run_for(600)
+        self.quiet(jid)
+
+    def test_AC_2_5_pr_on_another_repo_is_never_read(self):
+        other = "https://github.com/someone/else/pull/3"
+        jid = self.review_job(RED, pr=other)
+        self.run_for(600)
+        self.quiet(jid)
+        self.assertEqual(self.gh.views_of(other), [])
+
+    def test_AC_2_5_cross_repo_pr(self):
+        jid = self.review_job(RED, isCrossRepository=True)
+        self.run_for(600)
+        self.quiet(jid)
+
+    def test_AC_2_5_head_branch_not_the_jobs(self):
+        jid = self.review_job(RED, headRefName="owner/own-work")
+        self.run_for(600)
+        self.quiet(jid)
+
+    def test_AC_2_5_another_lanes_job_is_never_read(self):
+        job = {"id": "x9", "flow": "v3", "lane": "work", "state": "review", "repo": "me/app", "pr_url": URL,
+               "flags": [], "questions": [], "progress": []}
+        self.L.slots["x9"] = {"job_id": "x9", "role": "builder", "state": "dead", "dead_at": 0, "repos": ["me/app"]}
+        self.L.on_poll([job], self.w.now)
+        self.assertEqual(self.gh.calls, [])
+
+    def test_AC_2_5_no_gh_no_watch(self):
+        jid = self.review_job(RED)
+        self.L = self.make(gh=None)
+        self.run_for(600)
+        self.assertEqual(self.gh.calls, [])
+        self.assertEqual(self.flags(jid, "devops"), [])
+
+
+class WatchdogTest(WatchCase):
+    def watchdog(self, now):
+        from opsctl import watchdog
+        return watchdog.run(self.hub, self.sd, now, out=open(os.devnull, "w"), mtime=lambda p: now,
+                            pid_alive=lambda pid, sid: False)
+
+    def test_AC_2_6_dead_review_slot_under_a_ci_fix_is_not_stalled(self):
+        jid = self.review_job(RED)
+        self.gh.behind = 3
+        self.run_for(700)  # branch updated, CI pending, the Builder slot dead for over 5 min
+        self.assertEqual(len(self.gh.writes()), 1)
+        self.watchdog(self.w.now)
+        self.assertEqual(self.flags(jid, "stalled"), [])
+
+    def test_AC_2_6_dead_review_slot_with_green_ci_is_stalled_as_before(self):
+        jid = self.review_job(GREEN)
+        self.run_for(700)
+        self.watchdog(self.w.now)
+        self.assertEqual(len(self.flags(jid, "stalled")), 1)
+
+
+class HoldDeadTest(WatchCase):
+    def test_AC_2_8_review_job_with_open_pr_is_never_completed_failed(self):
+        self.L = self.make(hold_dead=1800)
+        jid = self.review_job(PENDING)
+        self.run_for(1800 + 600)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        self.assertNotIn(("complete", jid, "failed"), self.hub.calls)
+        self.assertEqual(self.w.jobs[jid]["state"], "review")
+
+
+class RobustTest(WatchCase):
+    def test_AC_2_7_gh_failing_writes_nothing(self):
+        jid = self.review_job(RED)
+        self.gh.fail = True
+        self.run_for(600)
+        self.assertEqual([f for f in self.w.flags if f["job_id"] == jid], [])
+
+    def test_AC_2_7_junk_from_gh_writes_nothing(self):
+        jid = self.review_job(RED)
+        for raw in ("not json", "[]", '{"state": "OPEN"}', "null"):
+            self.gh.raw = raw
+            self.run_for(200)
+        self.assertEqual([f for f in self.w.flags if f["job_id"] == jid], [])
+        self.assertEqual(self.gh.writes(), [])
+
+    def test_AC_2_7_gh_raising_does_not_break_tick(self):
+        jid = self.review_job(RED)
+
+        def boom(repo, argv):
+            raise RuntimeError("gh exploded")
+        self.L = self.make(gh=boom)
+        self.run_for(600)
+        self.assertEqual(self.flags(jid, "devops"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

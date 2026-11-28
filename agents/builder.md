@@ -27,6 +27,10 @@ something outside the handoff, leave it and mention it in your progress.
 - PR: `gh pr create` (body: what changed, how it was verified, `Closes #<issue>`), then
   `opsctl job review --pr <url>`. Watch CI (`gh run watch --exit-status`). Fix failures in your own code. When CI is
   green, squash-merge it with gh (auto-merge when the repo requires it) and run `opsctl job done --pr <url>`.
+- Hand-back from Devops (red CI): the listener resumes you with the failing check output. Fix it on your
+  existing branch and the same PR, with no new branch or PR. Pull first (`git merge origin/<branch>`, since the listener may
+  have updated the branch on GitHub). Write or fix the test, make it pass, push (never forced), watch CI, and
+  merge and finish as usual once it is green. If you stop before CI is green, the listener keeps watching the PR.
 - Multi-repo job (the facts list `Related repos`): `$OPSCTL_WORKTREES` maps every repo of the job to its worktree,
   all on the job's branch; your cwd is the first repo's. Commit and push in each worktree you change. Open one PR per
   repo you changed, each body linking the others ("Part of a multi-repo change: <the other PR urls>"), then report

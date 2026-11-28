@@ -20,7 +20,7 @@ ROLE_CMDS = {
     "qualifier": {"show", "progress", "ask", "qualify"},
     "steven": {"show", "progress", "helpmee", "answer"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
-               "flag clear devops", "fix-pr"},
+               "flag clear devops", "fix-pr", "ci-push", "handback"},
 }
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 ASK_AUDIENCE = {"builder": "steven", "qualifier": "owner"}
@@ -74,6 +74,10 @@ def parser():
     x.add_argument("--dir", required=True, help="the checkout, on branch devops/<topic> with the fix committed")
     x.add_argument("--title", required=True)
     x.add_argument("--body", default="")
+    c = sub.add_parser("ci-push", help="devops: push a CI fix onto the job's own PR branch (plain push, checks first)")
+    c.add_argument("--dir", required=True, help="the job's checkout, on the job's branch with the fix committed")
+    sub.add_parser("handback", help="devops: the red CI is the job's own code; the Builder fixes it on its branch"
+                   ).add_argument("--note", required=True, help="the failing check output")
     return p
 
 
@@ -221,7 +225,8 @@ def _related(names, env):
 
 
 def _pr_repo(url):
-    return "/".join(url.split("/")[3:5]).lower()
+    from opsctl.agents import pr_repo
+    return pr_repo(url)
 
 
 def _prs(hub, jid, args, env):
@@ -309,16 +314,24 @@ def _flag(hub, jid, role, args, env, out):
     return 0
 
 
-def _restart(hub, jid, role, args, env, out):
+def _request(env, jid, role, note, kind=None):
+    """The request file the listener acts on: $OPSCTL_STATE_DIR/requests/<job>.json."""
     sd = env.get("OPSCTL_STATE_DIR")
     if not sd:
         raise Refused("OPSCTL_STATE_DIR is unset")
     d = os.path.join(sd, "requests")
     os.makedirs(d, mode=0o700, exist_ok=True)
     tmp = os.path.join(d, ".%s.json" % jid)
+    rq = {"job_id": jid, "note": note, "at": time.time(), "by": role}
+    if kind:
+        rq["kind"] = kind
     with open(tmp, "w") as f:
-        json.dump({"job_id": jid, "note": args.note[:2000], "at": time.time(), "by": role}, f)
+        json.dump(rq, f)
     os.replace(tmp, os.path.join(d, "%s.json" % jid))
+
+
+def _restart(hub, jid, role, args, env, out):
+    _request(env, jid, role, args.note[:2000])
     try:
         hub.progress(jid, "devops: restart requested%s" % (": " + args.note if args.note else ""))
     except HubError as e:  # the request file is what the listener acts on
@@ -427,6 +440,11 @@ def _fix_scan(top, branch, base, sha):
     rc, raw, err = _git(top, "-c", "core.quotepath=false", "log", "--no-renames", "--raw", "--format=", span)
     if rc != 0:
         raise Refused("cannot read the commits: %s" % err)
+    return _check_raw(raw)
+
+
+def _check_raw(raw):
+    """Refuse protected files and symlinks in `--raw` diff lines; returns the CI files they change."""
     bad, links, ci = [], [], []
     for line in raw.splitlines():
         meta, _, path = line.partition("\t")
@@ -466,31 +484,49 @@ def _fix_pr(hub, jid, role, args, env, out):
     """Devops' only way to change one of the owner's repos: from devops/<topic>, checks green, a plain push (never
     force, never main), a PR and auto-merge (squash) so it lands once CI and the required checks pass. A fix that
     changes CI or the checks gets its PR without auto-merge: the owner merges it."""
-    d = os.path.abspath(args.dir)
+    top, branch = _checkout(args.dir)
+    if not DEVOPS_BRANCH.match(branch):
+        raise Refused("the checkout is on %r: a fix is pushed only from a branch devops/<short-topic>, never main"
+                      % (branch or "a detached HEAD"))
+    repo = _fix_remote(top, env, hub, jid)
+    base, sha = _fetched(top, branch)
+    ci = _fix_scan(top, branch, base, sha)
+    if not _checked_push(top, base, sha, branch, out, "-u"):
+        return 1
+    return _fix_open(hub, jid, args, repo, base, branch, ci, out)
+
+
+def _checkout(d):
+    """(top, branch) of the checkout at d; branch is "" on a detached HEAD."""
+    d = os.path.abspath(d)
     rc, top, err = _git(d, "rev-parse", "--show-toplevel")
     if rc != 0:
         raise Refused("%s is not a git checkout (%s)" % (d, err))
     rc, branch, _ = _git(top, "symbolic-ref", "-q", "--short", "HEAD")
-    if rc != 0 or not DEVOPS_BRANCH.match(branch):
-        raise Refused("the checkout is on %r: a fix is pushed only from a branch devops/<short-topic>, never main"
-                      % (branch or "a detached HEAD"))
-    repo = _fix_remote(top, env, hub, jid)
+    return top, branch if rc == 0 else ""
+
+
+def _fetched(top, branch):
+    """Fetch origin; (default branch, HEAD sha) of a clean checkout. What is checked is what is pushed."""
     rc, _, err = _git(top, "fetch", "-q", "origin")
     if rc != 0:
         raise Refused("git fetch origin failed, nothing pushed: %s" % err)
     base = _fix_base(top)
     if _git(top, "status", "--porcelain")[1]:
         raise Refused("the checkout has uncommitted changes: commit the fix on %s first" % branch)
-    sha = _git(top, "rev-parse", "HEAD")[1]  # what is checked is what is pushed
-    ci = _fix_scan(top, branch, base, sha)
+    return base, _git(top, "rev-parse", "HEAD")[1]
+
+
+def _checked_push(top, base, sha, branch, out, *flags):
+    """The default branch's checks on sha, then a plain push of sha to branch (never forced, hooks on)."""
     _fix_checks(top, base, out)
     if _git(top, "rev-parse", "HEAD")[1] != sha or _git(top, "status", "--porcelain")[1]:
         raise Refused("the checks changed the checkout (new commits or files); nothing pushed")
-    rc, _, err = _git(top, "push", "-q", "-u", "origin", "%s:refs/heads/%s" % (sha, branch))
+    rc, _, err = _git(top, "push", "-q", *flags, "origin", "%s:refs/heads/%s" % (sha, branch))
     if rc != 0:
         out.write("opsctl job: push of %s failed (never forced): %s\n" % (branch, err))
-        return 1
-    return _fix_open(hub, jid, args, repo, base, branch, ci, out)
+        return False
+    return True
 
 
 def _fix_open(hub, jid, args, repo, base, branch, ci, out):
@@ -522,6 +558,99 @@ def _fix_open(hub, jid, args, repo, base, branch, ci, out):
     return 0 if rc == 0 else 1
 
 
+def _ci_scan(top, branch, base, sha):
+    """Every commit a ci-push would add to origin/<branch>: plain commits as in fix-pr, merges only of the default
+    branch, and a merge's hand edits (what differs from git's own merge) checked like any commit."""
+    span = "origin/%s..%s" % (branch, sha)
+    rc, n, err = _git(top, "rev-list", "--count", span)
+    if rc != 0:
+        raise Refused("cannot compare with origin/%s: %s" % (branch, err))
+    if n == "0":
+        raise Refused("%s has nothing beyond origin/%s: commit the fix first" % (branch, branch))
+    own = [span, "^origin/%s" % base]  # the default branch's own commits come in with a merge and are not judged
+    rc, raw, err = _git(top, "-c", "core.quotepath=false", "log", "--no-merges", "--no-renames", "--raw", "--format=",
+                        *own)
+    if rc != 0:
+        raise Refused("cannot read the commits: %s" % err)
+    lines = raw.splitlines()
+    for m in _git(top, "rev-list", "--merges", *own)[1].split():
+        parents = _git(top, "rev-list", "--parents", "-n", "1", m)[1].split()[1:]
+        for p in parents[1:]:
+            if _git(top, "merge-base", "--is-ancestor", p, "origin/%s" % base)[0] != 0:
+                raise Refused("merge %s brings in commits that are not on origin/%s; only the default branch may be "
+                              "merged into a PR branch" % (m[:7], base))
+        auto = _git(top, "merge-tree", "--write-tree", *parents)[1].split("\n", 1)[0].strip()
+        if not re.fullmatch(r"[0-9a-f]{40,64}", auto):
+            raise Refused("cannot recompute merge %s" % m[:7])
+        rc, hand, err = _git(top, "-c", "core.quotepath=false", "diff", "--no-renames", "--raw", auto, m)
+        if rc != 0:
+            raise Refused("cannot read merge %s: %s" % (m[:7], err))
+        lines += hand.splitlines()
+    ci = _check_raw("\n".join(lines))
+    if ci:
+        raise Refused("a CI fix on the PR branch never changes CI or the checks (%s): use fix-pr, the owner merges "
+                      "that" % ", ".join(ci))
+
+
+def _ci_push(hub, jid, role, args, env, out):
+    """Devops' fix for a red check on the job's own PR: from the job's branch (never main or any other), the default
+    branch's scripts/verify.sh green, a plain push (never forced, hooks on), and a progress entry."""
+    j = _find(hub, jid)
+    if j is None or j.get("state") != "review":
+        raise Refused("job %s has no open PR (state %s)" % (jid, (j or {}).get("state") or "unknown"))
+    from opsctl.agents import PR_URL
+    want = j.get("branch") or "ops/%s" % jid
+    _valid("branch", want)
+    pr = j.get("pr_url")
+    if not (isinstance(pr, str) and PR_URL.fullmatch(pr)):
+        raise Refused("job %s has no valid pr_url" % jid)
+    rc, head = args.gh(["pr", "view", pr, "--json", "headRefName", "-q", ".headRefName"])
+    if rc != 0 or head.strip() != want:
+        raise Refused("the PR's head branch (%s) is not the job's branch %s" % (
+            head.strip()[:100] if rc == 0 else "gh failed", want))
+    top, branch = _checkout(args.dir)
+    if branch != want:
+        raise Refused("the checkout is on %r: a CI fix is pushed only from the job's branch %s"
+                      % (branch or "a detached HEAD", want))
+    repo = _fix_remote(top, env, hub, jid)
+    if repo != _pr_repo(pr):
+        raise Refused("the checkout is %s, but the job's PR is on %s" % (repo, _pr_repo(pr)))
+    base, sha = _fetched(top, branch)
+    if branch in (base, "main", "master"):
+        raise Refused("never on the default branch")
+    if _git(top, "rev-parse", "--verify", "-q", "refs/remotes/origin/%s" % branch)[0] != 0:
+        raise Refused("origin has no branch %s: the PR's branch is gone" % branch)
+    if _git(top, "merge-base", "--is-ancestor", "origin/%s" % branch, sha)[0] != 0:
+        raise Refused("origin/%s has commits this checkout lacks (the listener may have updated the branch): pull "
+                      "first (git merge origin/%s), never force" % (branch, branch))
+    _ci_scan(top, branch, base, sha)
+    if not _checked_push(top, base, sha, branch, out):
+        return 1
+    note = "devops: pushed CI fix %s to %s for %s" % (sha[:7], branch, pr)
+    try:
+        hub.progress(jid, note)
+    except HubError as e:
+        out.write("opsctl job: progress not posted (hub said: %s)\n" % e)
+    out.write(note + "\n")
+    return 0
+
+
+def _handback(hub, jid, role, args, env, out):
+    """Devops found the red check is the job's own code: the listener resumes the Builder on its branch with it."""
+    if not args.note.strip():
+        raise Refused("handback needs the failing check output in --note")
+    if env.get("OPSCTL_STATE_DIR") and os.path.exists(os.path.join(env["OPSCTL_STATE_DIR"], "requests",
+                                                                   "%s.json" % jid)):
+        raise Refused("a restart request for job %s is pending; wait for the listener to act on it" % jid)
+    _request(env, jid, role, args.note[:4000], kind="ci-handback")
+    try:
+        hub.progress(jid, "devops: the failing CI check is in the job's own code; handed back to the Builder")
+    except HubError as e:
+        out.write("opsctl job: hand-back logged locally only (hub said: %s)\n" % e)
+    out.write("handed back; the listener resumes the Builder on its branch\n")
+    return 0
+
+
 ACTIONS = {"show": _show, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "answer": _answer,
            "qualify": _qualify, "review": _review, "done": _done, "flag": _flag, "restart": _restart,
-           "fix-pr": _fix_pr}
+           "fix-pr": _fix_pr, "ci-push": _ci_push, "handback": _handback}

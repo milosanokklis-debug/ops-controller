@@ -211,8 +211,16 @@ class PullTest(Case):
         self.assertEqual((b["title"], b["idempotency_key"], b["repo"], b["path"]),
                          ("update: me@pc needs attention", "update-me@pc-2026-11-25",
                           "milosanokklis-debug/ops-controller", "."))
+        self.assertEqual(b["lane"], "personal")
         self.assertIn("skipped_dirty", b["prompt"])
         self.assertEqual(self.hub.flags[0][:2], ("b1", "devops"))
+
+    def test_board_lane_follows_the_updaters_lane(self):
+        self.advance("tool")
+        with open(os.path.join(self.repos["tool"], "README"), "a") as f:
+            f.write("local edit\n")
+        self.go(lane="work")
+        self.assertEqual(self.hub.board[0]["lane"], "work")
 
     def test_off_branch_repo_is_skipped(self):
         git(self.repos["tool"], "checkout", "-qb", "feature")

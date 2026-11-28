@@ -435,7 +435,7 @@ do_pc_agents() {
   fi
   if owner_pc && stale_dropin && [ "$(state_get dropin_offer)" != asked ]; then
     ask v "  An earlier workaround left a Claude token drop-in for the concierge (${STALE_TOKEN_FILES[*]}); it reads its own token file now. Remove them? [y/N] "
-    case "$v" in [yY]*)
+    case "$v" in y|Y|yes|Yes|YES)
       rm -f "${STALE_TOKEN_FILES[@]}"; rmdir "$(dirname "${STALE_TOKEN_FILES[0]}")" 2>/dev/null
       systemctl --user daemon-reload </dev/null || { FIX="run: systemctl --user daemon-reload"; return 1; }
       echo "  removed the old drop-in"; restart=1 ;;

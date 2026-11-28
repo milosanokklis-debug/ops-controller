@@ -160,7 +160,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(c["team_domain"], cfstub.TEAM)
         for a in APPS:
             self.assertEqual(c["auds"][a], cfstub.aud(a), a)
-        for name in ("planner-concierge", "ops-pc-concierge"):
+        for name in ("planner-concierge", "ops-pc-concierge", "planner-hub"):
             self.assertIsNotNone(self.stub.token_by_name(name), name)
             pol = self.stub.policy_by_name(name)
             self.assertEqual(pol["decision"], "non_identity")
@@ -168,7 +168,7 @@ class RunTest(unittest.TestCase):
         attached = {a: [p["name"] for p in self.stub.app_by_name(a)["policies"]] for a in APPS}
         self.assertEqual(attached["ops-pc concierge"], ["ops-hub owner", "planner-concierge"])
         self.assertEqual(attached["ops-pc tts"], ["ops-hub owner", "planner-concierge"])
-        self.assertEqual(attached["ops-hub"], ["ops-hub owner", "ops-pc-concierge"])
+        self.assertEqual(attached["ops-hub"], ["ops-hub owner", "ops-pc-concierge", "planner-hub"])
         self.assertEqual(attached["golem"], ["ops-hub owner"])
         for a in ("ops-pc concierge", "ops-pc tts", "ops-hub"):
             app = self.stub.app_by_name(a)
@@ -180,9 +180,13 @@ class RunTest(unittest.TestCase):
         pc = fakes.keychain(self.env)
         self.assertEqual(pc["service/ops-pc-agents/account/access-client-secret"],
                          self.stub.token_by_name("ops-pc-concierge")["secret"])
-        self.assertEqual(len(self.stub.tokens), 2)
+        hub = self.stub.token_by_name("planner-hub")
+        self.assertEqual(self.planner_env()["OPS_HUB_ACCESS_CLIENT_ID"], hub["client_id"])   # AC-2.1
+        self.assertEqual(self.planner_env()["OPS_HUB_ACCESS_CLIENT_SECRET"], hub["secret"])
+        self.assertEqual(len([p for p in self.stub.policies.values() if p["name"] == "planner-hub"]), 1)
+        self.assertEqual(len(self.stub.tokens), 3)
         self.assert_rerun_changes_nothing("--only", "cloudflare")
-        self.assertEqual(len(self.stub.tokens), 2)
+        self.assertEqual(len(self.stub.tokens), 3)
         for t in fakes.leak_texts(self.env, self.outs):
             for s in [cfstub.TOKEN] + self.stub.issued:
                 self.assertNotIn(s, t)
@@ -211,16 +215,68 @@ class RunTest(unittest.TestCase):
 
     # ---- AC-2.5 ----
     def test_AC_2_5_existing_token_without_local_secret_rotates_only_on_yes(self):
-        for n in ("planner-concierge", "ops-pc-concierge"):
+        for n in ("planner-concierge", "ops-pc-concierge", "planner-hub"):
             self.stub.add_token(n)
         self.prep("store")
-        self.only("cloudflare", cfstub.TOKEN + "\nn\nn\n", rc=1)
+        self.only("cloudflare", cfstub.TOKEN + "\nn\nn\nn\n", rc=1)
         self.assertFalse([r for r in self.stub.requests if r[1].endswith("/rotate")])
-        self.only("cloudflare", "y\ny\n")   # the API token is stored now: only the two rotate answers
-        self.assertEqual(len([r for r in self.stub.requests if r[1].endswith("/rotate")]), 2)
-        self.assertEqual(len(self.stub.tokens), 2)
+        self.only("cloudflare", "y\ny\ny\n")   # the API token is stored now: only the three rotate answers
+        self.assertEqual(len([r for r in self.stub.requests if r[1].endswith("/rotate")]), 3)
+        self.assertEqual(len(self.stub.tokens), 3)
+        self.assertEqual(self.planner_env()["OPS_HUB_ACCESS_CLIENT_SECRET"],
+                         self.stub.token_by_name("planner-hub")["secret"])
         self.assertEqual(self.planner_env()["CONCIERGE_ACCESS_CLIENT_SECRET"],
                          self.stub.token_by_name("planner-concierge")["secret"])
+
+    def test_AC_2_2_planner_hub_token_already_in_env_is_kept_without_a_prompt(self):
+        tok = self.stub.add_token("planner-hub")
+        self.prep("store")
+        envp = fakes.code(self.env, "personal-planner", ".env")
+        with open(envp, "w") as f:
+            f.write("OPS_HUB_ACCESS_CLIENT_ID=%s\nOPS_HUB_ACCESS_CLIENT_SECRET=%s\n" % (tok["client_id"], tok["secret"]))
+        self.only("cloudflare", cfstub.TOKEN + "\n")   # no rotate answers on stdin: a prompt would fail the run
+        self.assertEqual(self.planner_env()["OPS_HUB_ACCESS_CLIENT_SECRET"], tok["secret"])
+        self.assertEqual(len([t for t in self.stub.tokens.values() if t["name"] == "planner-hub"]), 1)
+        self.assertFalse([r for r in self.stub.requests if r[1].endswith("/rotate")])
+        pol = self.stub.policy_by_name("planner-hub")
+        self.assertIsNotNone(pol)
+        self.assertIn(pol["id"], [p["id"] for p in self.stub.app_by_name("ops-hub")["policies"]])
+        self.assert_rerun_changes_nothing("--only", "cloudflare")
+
+    def test_AC_2_3_website_fills_site_names_even_when_the_example_lacks_them(self):
+        fakes.set_knob(self.env, "env_example", "# only this one\nGOOGLE_CLIENT_ID=\n")
+        self.prep("store")
+        envp = fakes.code(self.env, "personal-planner", ".env")
+        with open(envp, "w") as f:
+            f.write("GOOGLE_CLIENT_ID=keepid\n")
+        fakes.set_knob(self.env, "containers.json", ["personal-planner-planner-1"])
+        self.only("secrets")
+        self.only("cloudflare", cfstub.TOKEN + "\n")
+        self.only("website")
+        e = self.planner_env()
+        hub = self.stub.token_by_name("planner-hub")
+        self.assertEqual(e.get("OPS_HUB_URL"), "https://hub.milovonklis.cc")
+        self.assertEqual(e.get("OPS_HUB_ACCESS_CLIENT_ID"), hub["client_id"])
+        self.assertEqual(e.get("OPS_HUB_ACCESS_CLIENT_SECRET"), hub["secret"])
+        self.assertEqual(e.get("APP_URL"), "https://golem.milovonklis.cc")
+        self.assertEqual(e.get("ACCESS_AUD"), cfstub.aud("golem"))
+        self.assertEqual(e.get("ACCESS_TEAM_DOMAIN"), cfstub.TEAM)
+        self.assertEqual(e.get("CONCIERGE_URL"), "https://concierge.milovonklis.cc")
+        self.assertTrue(e.get("CONCIERGE_ACCESS_CLIENT_SECRET"))
+        self.assertEqual(e.get("REPLAN_SECRET"), self.secrets_env()["REPLAN_SECRET"])
+        self.assertEqual(e.get("GOOGLE_CLIENT_ID"), "keepid")
+        self.assert_rerun_changes_nothing("--only", "website")
+        for t in fakes.leak_texts(self.env, self.outs):
+            self.assertNotIn(hub["secret"], t)
+
+    def test_AC_1_4_email_rerun_changes_nothing_even_without_state(self):
+        self.email_setup()
+        self.only("email", "y\n")
+        n = len(self.argvs())
+        self.assertEqual(len(self.d1_writes()), 1)
+        os.remove(os.path.join(self.env["HOME"], ".config", "ops", "setup.state"))
+        self.only("email", "y\n")
+        self.assertEqual(self.d1_writes(n), [])
 
     # ---- AC-2.6 ----
     def test_AC_2_6_website_env_filled_from_names_keeping_values(self):

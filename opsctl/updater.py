@@ -474,7 +474,8 @@ class Updater:
         try:
             j = self.hub.create_job({"flow": "v3", "repo": "milosanokklis-debug/ops-controller", "path": ".",
                                      "title": "update: %s needs attention" % self.device, "prompt": text,
-                                     "idempotency_key": "update-%s-%s" % (self.device, day)})
+                                     "idempotency_key": "update-%s-%s" % (self.device, day),
+                                     "lane": self.lane})
             self.hub.set_flag(str(j["id"]), "devops", "update on %s: %d repo(s), %d step(s) need attention"
                               % (self.device, len(left), len(bad)))
             self.say("posted to the board (job %s)" % j["id"])

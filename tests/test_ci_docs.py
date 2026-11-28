@@ -1,0 +1,40 @@
+"""The agents and the docs know the CI path: Devops fixes red CI on the PR branch or hands it back, the Builder fixes a
+hand-back on its existing branch, and docs/design.md describes the watch and its ci_fix_attempts setting."""
+import os
+import unittest
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def text(*parts):
+    with open(os.path.join(HERE, *parts)) as f:
+        return f.read()
+
+
+class AgentsTest(unittest.TestCase):
+    def test_AC_4_1_devops_knows_ci_push_and_handback(self):
+        t = text("agents", "devops.md")
+        self.assertIn("opsctl job ci-push", t)
+        self.assertIn("opsctl job handback", t)
+        self.assertIn("CI", t)
+
+    def test_AC_4_1_builder_fixes_a_handback_on_its_existing_branch(self):
+        t = text("agents", "builder.md").lower()
+        self.assertIn("hand-back", t)
+        self.assertIn("existing branch", t)
+
+
+class DocsTest(unittest.TestCase):
+    def test_AC_4_2_design_describes_the_ci_watch_and_its_setting(self):
+        t = text("docs", "design.md")
+        self.assertIn("## CI of a job's PR", t)
+        self.assertIn("ci_fix_attempts", t)
+        self.assertIn("default 3", t)
+        self.assertIn("update-branch", t)
+
+    def test_AC_4_2_readme_lists_the_setting(self):
+        self.assertIn("ci_fix_attempts", text("README.md"))
+
+
+if __name__ == "__main__":
+    unittest.main()

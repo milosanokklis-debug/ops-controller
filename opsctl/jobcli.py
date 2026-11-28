@@ -222,7 +222,10 @@ def _pr_repo(url):
 
 def _prs(hub, jid, args, env):
     """The --pr urls, checked; with two or more, each must be on one of the job's repos."""
-    prs = [_valid("pr_url", p) for p in args.pr]
+    prs = []
+    for p in args.pr:
+        if _valid("pr_url", p) not in prs:
+            prs.append(p)
     if len(prs) > 1:
         from opsctl import claude
         j = _find(hub, jid)
@@ -238,14 +241,18 @@ def _prs(hub, jid, args, env):
     return prs
 
 
-def _all_prs(hub, jid, prs, text):
-    """A progress entry naming every PR (pr_urls); a hub without the field (422) gets them in the text."""
+def _all_prs(hub, jid, prs, text, out):
+    """A progress entry naming every PR (pr_urls); a hub without the field (422) gets them in the text. Best effort:
+    the report or complete that follows or came first is what moves the job."""
     try:
-        hub.progress(jid, text, pr_urls=prs)
+        try:
+            hub.progress(jid, text, pr_urls=prs)
+        except HubError as e:
+            if e.status != 422:
+                raise
+            hub.progress(jid, "%s: %s" % (text, " ".join(prs)))
     except HubError as e:
-        if e.status != 422:
-            raise
-        hub.progress(jid, "%s: %s" % (text, " ".join(prs)))
+        out.write("opsctl job: the PR list was not posted (hub said: %s)\n" % e)
 
 
 def _valid(kind, v):
@@ -261,7 +268,7 @@ def _review(hub, jid, role, args, env, out):
         out.write("opsctl job: the hub refused the review state\n")
         return 1
     if len(prs) > 1:
-        _all_prs(hub, jid, prs, "PRs open")
+        _all_prs(hub, jid, prs, "PRs open", out)
     out.write("job in review\n")
     return 0
 
@@ -281,7 +288,7 @@ def _done(hub, jid, role, args, env, out):
             except HubError:
                 pass
             return 1
-        _all_prs(hub, jid, prs, "all PRs merged")
+        _all_prs(hub, jid, prs, "all PRs merged", out)
     if hub.complete(jid, "done", pr_url=prs[0]) is False:
         out.write("opsctl job: the hub refused done; the job is not finished\n")
         return 1

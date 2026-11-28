@@ -30,6 +30,9 @@ class World:
         self.events = []
         self.usage = {}
         self.heartbeats = []
+        self.commands = []         # v3.11 device commands
+        self.updates = []          # UpdateResults of timer and manual runs
+        self.command_routes = True  # False: an older hub, the command routes answer 404
         self.seq = itertools.count(1)
 
     # ---- helpers
@@ -85,6 +88,19 @@ class World:
         self.jobs[jid] = j
         self.event("person", "job.created", jid)
         return jid
+
+    def create_commands(self, device_ids, kind="update"):
+        """POST /v1/commands: one per device, idempotent while that device has one pending or running."""
+        out = []
+        for d in device_ids:
+            c = next((c for c in self.commands if c["device_id"] == d and c["state"] != "done"), None)
+            if c is None:
+                c = {"id": self._id("c"), "kind": kind, "device_id": d, "state": "pending", "created_at": self.now,
+                     "created_by": "person:owner", "started_at": None, "finished_at": None, "result": None}
+                self.commands.append(c)
+                self.event("person", "command.created", c["id"])
+            out.append(copy.deepcopy(c))
+        return out
 
     def submit(self, jid):
         j = self.jobs[jid]
@@ -360,3 +376,31 @@ class DeviceHub:
 
     def usage_get(self):
         return [{"lane": self.lane, "state": self.w.usage.get(self.lane, "ok")}]
+
+    def claim_command(self):
+        self._log("claim_command")
+        if not self.w.command_routes:
+            return False
+        for c in self.w.commands:
+            if c["device_id"] == self.id and c["state"] == "pending":
+                c.update(state="running", started_at=self.w.now)
+                return copy.deepcopy(c)
+        return None
+
+    def command_result(self, cid, result):
+        self._log("command_result", cid)
+        c = next((c for c in self.w.commands if c["id"] == cid), None)
+        if not self.w.command_routes or c is None:
+            return False
+        if c["device_id"] != self.id:
+            return False  # 403
+        if c["state"] != "done":
+            c.update(state="done", finished_at=self.w.now, result=copy.deepcopy(result))
+        return True  # a repeat (409) counts as delivered
+
+    def post_update(self, result):
+        self._log("post_update")
+        if not self.w.command_routes:
+            return False
+        self.w.updates.append((self.id, copy.deepcopy(result)))
+        return True

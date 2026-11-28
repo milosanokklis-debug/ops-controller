@@ -28,6 +28,7 @@ class LeaseLost(HubError):
 
 
 FLAGS = ("stalled", "question", "helpmee", "devops")
+UPDATE_PATHS = {"claim": "/commands/claim", "result": "/commands/%s/result", "updates": "/updates"}  # v3.11
 MAX_TEXT = 4000  # notes and questions are capped, so argv never gets near the OS limit
 
 
@@ -73,13 +74,16 @@ class CliHub:
         return status, data
 
     def _send_status(self, method, path, body):
-        return self.call(method, path, body)[0]
+        status = self.call(method, path, body)[0]
+        if status == 409 and re.match(r"^/commands/[^/]+/result$", path):
+            return 200  # a repeated command result: the hub has it already
+        return status
 
     def _deliver(self, method, path, body):
         """Queue behind anything already waiting, then flush. True when this call landed, None while it waits in
         the outbox, False when the hub refused it with a 4xx (logged in dropped.log)."""
         if self.outbox is None:  # an agent's `opsctl job`: send now and say what happened
-            status = self.call(method, path, body)[0]
+            status = self._send_status(method, path, body)
             if 200 <= status < 300:
                 return True
             if 400 <= status < 500:
@@ -194,3 +198,23 @@ class CliHub:
 
     def create_job(self, body):
         return self._ok("POST", "/jobs", body)[1]
+
+    # ---- contract v3.11 device commands (docs/update.md). A hub without the routes answers 404: never raise.
+    def claim_command(self):
+        """The oldest pending command of this device (now running); None when there is none or the hub could not
+        answer; False when this hub has no such route (404)."""
+        try:
+            status, data = self.call("POST", UPDATE_PATHS["claim"])
+        except HubError:
+            return None
+        if status == 404:
+            return False
+        return data if 200 <= status < 300 and isinstance(data, dict) and data.get("id") else None
+
+    def command_result(self, command_id, result):
+        """An UpdateResult for a command, through the outbox (a repeat answered 409 counts as delivered)."""
+        return self._deliver("POST", UPDATE_PATHS["result"] % _jid(command_id), result)
+
+    def post_update(self, result):
+        """An UpdateResult of a timer or manual run, through the outbox."""
+        return self._deliver("POST", UPDATE_PATHS["updates"], result)

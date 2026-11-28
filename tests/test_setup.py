@@ -14,7 +14,7 @@ from tests import fake_tools
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UNITS = ("opsctl-listen.service", "opsctl-watchdog.service", "opsctl-watchdog.timer", "opsctl-clean.service",
-         "opsctl-clean.timer")
+         "opsctl-clean.timer", "opsctl-update.service", "opsctl-update.timer")
 STEPS = ("[prereqs]", "[checkout]", "[client]", "[agents]", "[claude]", "[claude-token]",
          "[github]", "[settings]", "[secrets]", "[migrate]", "[units]", "[linger]", "[device]")
 OLD_STEPS = ("[kit]", "[kit-setup]", "[plugins]")
@@ -215,6 +215,14 @@ class SetupTest(Case):
                 self.assertNotRegex(line, r"\b(run|wrote|next):", line)
         self.assertNotIn("next:", out)
 
+    def test_no_pull_leaves_the_checkout(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        n = len(self.calls())
+        out = self.ok(b.run("--lane", "personal", "--no-pull"))
+        self.assertIn("--no-pull", out)
+        self.assertFalse([c for c in self.calls()[n:] if c[0] == "git" and "pull" in c], self.calls()[n:])
+
     def test_AC_2_5_two_users_on_one_host_are_two_devices(self):
         a, b = self.box("alice"), self.box("bob")
         a.sign_in("alice@example.com")
@@ -326,7 +334,7 @@ class MigrateTest(Case):
         with open(os.path.join(st, "state.json"), "w") as f:
             json.dump({"run": {"job": {"id": "v1-7", "title": "old job"}, "phase": "waiting on parts"},
                        "last_heartbeat_at": "2026-11-25T05:00:00Z"}, f)
-        b.fake("enabled", "opsctl-listen.service opsctl-watchdog.timer opsctl-clean.timer")
+        b.fake("enabled", "opsctl-listen.service opsctl-watchdog.timer opsctl-clean.timer opsctl-update.timer")
         return b, kit, co, st
 
     def run_in(self, b, co, *args):

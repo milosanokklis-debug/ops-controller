@@ -48,3 +48,9 @@ session store and systemd --user units. Nothing is shared between users and noth
 Daily, only when no job builds and the device holds none: ops/ and job branches merged, done or stale (14 days)
 go, each side judged by its own tip; a tip that is not merged is tagged `deleted/<branch>/<date>` on origin first.
 Dirty worktrees, failed tags and anything else it cannot remove go to the board as a draft job with the devops flag.
+
+## Updates
+Weekly (and by hand, or on a hub "update" command), only when no job builds and the device holds none: every repo
+is pulled with `--ff-only` (dirty or off-branch repos are skipped), installers re-run for the repos that moved, the
+services restart and are health-checked, and a failed check rolls that repo back. No model runs; failures go to the
+board as a devops-flagged draft job. The pass and the hub's command routes: [update.md](update.md).

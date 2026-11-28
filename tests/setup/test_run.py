@@ -234,8 +234,12 @@ class RunTest(unittest.TestCase):
         envp = fakes.code(self.env, "personal-planner", ".env")
         with open(envp, "w") as f:
             f.write("OPS_HUB_ACCESS_CLIENT_ID=%s\nOPS_HUB_ACCESS_CLIENT_SECRET=%s\n" % (tok["client_id"], tok["secret"]))
+        with open(envp) as f:
+            before = f.read()
         self.only("cloudflare", cfstub.TOKEN + "\n")   # no rotate answers on stdin: a prompt would fail the run
         self.assertEqual(self.planner_env()["OPS_HUB_ACCESS_CLIENT_SECRET"], tok["secret"])
+        self.assertEqual(self.planner_env()["OPS_HUB_ACCESS_CLIENT_ID"], tok["client_id"])
+        self.assertTrue(before.startswith("OPS_HUB_ACCESS_CLIENT_ID=%s\nOPS_HUB_ACCESS_CLIENT_SECRET=%s\n" % (tok["client_id"], tok["secret"])))
         self.assertEqual(len([t for t in self.stub.tokens.values() if t["name"] == "planner-hub"]), 1)
         self.assertFalse([r for r in self.stub.requests if r[1].endswith("/rotate")])
         pol = self.stub.policy_by_name("planner-hub")
@@ -385,7 +389,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(self.d1_writes(n), [])
         self.assertEqual(fakes.hub_settings(self.env), {"email_to": "me@example.com", "x": 1})
 
-    def test_AC_1_3_email_to_read_back_failure_is_reported(self):
+    def test_AC_1_5_email_step_fails_when_the_hub_d1_cannot_be_read(self):
         self.email_setup()
         fakes.set_knob(self.env, "fail.json", [["npx", "wrangler", "d1", "execute"]])
         p = self.only("email", "y\n", rc=None)

@@ -151,7 +151,12 @@ def wrangler_secrets(env):
 
 def hub_settings(env):
     """The hub's D1 kv 'settings' row as a dict ({} when absent)."""
-    return json.loads(_load(env["FAKE_DIR"], "d1_kv.json", {}).get("settings", "{}"))
+    import sqlite3
+    path = os.path.join(env["FAKE_DIR"], "d1.sqlite")
+    if not os.path.exists(path):
+        return json.loads(_load(env["FAKE_DIR"], "d1_kv.json", {}).get("settings", "{}"))
+    row = sqlite3.connect(path).execute("SELECT value FROM kv WHERE key='settings'").fetchone()
+    return json.loads(row[0]) if row else {}
 
 
 def hooks(env):
@@ -377,21 +382,22 @@ def _npx(a, d):
 
 
 def _d1_execute(sql, d):
-    """The hub's D1 kv table: a SELECT of the 'settings' row, or the json_set upsert of email_to."""
-    kv = _load(d, "d1_kv.json", {})
-    if sql.lstrip().upper().startswith("SELECT"):
-        rows = [{"value": kv["settings"]}] if "settings" in kv else []
-        print(json.dumps([{"results": rows, "success": True}]))
-        return 0
-    m = re.search(r"json_set\(value, ?'\$\.email_to', ?'([^']*)'\)", sql)
-    if not m or "ON CONFLICT" not in sql:
-        sys.stderr.write("fake d1: not a write it knows: %s\n" % sql)
+    """The hub's D1 kv table, run for real in sqlite3: the stub executes the SQL setup.sh sends."""
+    import sqlite3
+    db = sqlite3.connect(os.path.join(d, "d1.sqlite"))
+    db.execute("CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    pre = _load(d, "d1_kv.json", {})   # a test's preset rows
+    for k, v in pre.items():
+        db.execute("INSERT OR REPLACE INTO kv VALUES (?, ?)", (k, v))
+    os.remove(os.path.join(d, "d1_kv.json")) if pre else None
+    try:
+        cur = db.execute(sql)
+        rows = [{c[0]: v for c, v in zip(cur.description, r)} for r in cur.fetchall()] if cur.description else []
+        db.commit()
+    except sqlite3.Error as e:
+        sys.stderr.write("fake d1: %s\n" % e)
         return 1
-    cur = json.loads(kv.get("settings", "{}"))
-    cur["email_to"] = m.group(1)
-    kv["settings"] = json.dumps(cur)
-    _save(d, "d1_kv.json", kv)
-    print(json.dumps([{"results": [], "success": True}]))
+    print(json.dumps([{"results": rows, "success": True}]))
     return 0
 
 

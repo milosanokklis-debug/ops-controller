@@ -50,6 +50,27 @@ def parse_repo(s, owner=None):
     return ("%s/%s" % m.groups()).lower()
 
 
+MAX_RELATED = 5
+
+
+def job_repos(job, owner=None):
+    """[primary, related...] of a job as lowercase owner/name: its `repo` first, then `related_repos` (a list of at
+    most MAX_RELATED repos; missing or null means none), with duplicates and the primary repeated dropped. Raises
+    RepoError on a bad name or too many."""
+    job = job or {}
+    out = [parse_repo(job.get("repo"), owner=owner)]
+    rel = job.get("related_repos")
+    if rel is None:
+        return out
+    if not isinstance(rel, list) or len(rel) > MAX_RELATED:
+        raise RepoError("related_repos must be a list of at most %d repos" % MAX_RELATED)
+    for r in rel:
+        r = parse_repo(r if isinstance(r, str) else "", owner=owner)
+        if r not in out:
+            out.append(r)
+    return out
+
+
 TOKEN_LOOKUP = ["secret-tool", "lookup", "service", "claude-code", "account", "oauth-token"]
 TOKEN_TIMEOUT = 5  # a locked keyring with nobody to unlock it makes secret-tool hang
 

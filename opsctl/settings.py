@@ -6,7 +6,8 @@ One XDG_CONFIG_HOME is one device profile: the ops-hub CLI keeps its device id a
      "usage_threshold_pct": 90,              claims pause when a Claude usage window is this full (1-100)
      "github": {"default": "<login>" | null, the account for repos with no entry below
                 "accounts": {"owner/repo": "<login>", "owner/*": "<login>"}},
-     "work_root": "/abs/path" | "~/path" | null}  where job repos are cloned (<work_root>/<repo>); null = ~/code
+     "work_root": "/abs/path" | "~/path" | null,  where job repos are cloned (<work_root>/<repo>); null = ~/code
+     "max_builds": 2}                        Builders at once on this device (1-10), one per repo; Qualifiers not counted
 
 Only account names live here, never tokens. A missing file means all defaults.
 """
@@ -17,7 +18,7 @@ import re
 import tempfile
 
 LANES = ("personal", "work")
-DEFAULTS = {"lane": None, "usage_threshold_pct": 90, "github": {"default": None, "accounts": {}}, "work_root": None}
+DEFAULTS = {"lane": None, "usage_threshold_pct": 90, "github": {"default": None, "accounts": {}}, "work_root": None, "max_builds": 2}
 _LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 _REPO_KEY = re.compile(r"^[A-Za-z0-9_.-]+/(?:\*|[A-Za-z0-9_.-]+)$")
 
@@ -52,6 +53,9 @@ def _check(p, s):
     t = s["usage_threshold_pct"]
     if isinstance(t, bool) or not isinstance(t, int) or not 1 <= t <= 100:
         raise SettingsError("%s: usage_threshold_pct must be an integer 1-100, not %r" % (p, t))
+    m = s["max_builds"]
+    if isinstance(m, bool) or not isinstance(m, int) or not 1 <= m <= 10:
+        raise SettingsError("%s: max_builds must be an integer 1-10, not %r" % (p, m))
     w = s["work_root"]
     if w is not None and not (isinstance(w, str) and (w.startswith("/") or w.startswith("~/")) and len(w) > 2
                               and not any(ord(c) < 32 for c in w) and ".." not in w.split("/")
@@ -74,7 +78,7 @@ def load(env=os.environ):
     p = path(env)
     data = _read(p)
     s = copy.deepcopy(DEFAULTS)
-    for k in ("lane", "usage_threshold_pct", "work_root"):
+    for k in ("lane", "usage_threshold_pct", "work_root", "max_builds"):
         if k in data:
             s[k] = data[k]
     if "github" in data:

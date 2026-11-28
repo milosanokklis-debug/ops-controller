@@ -611,6 +611,26 @@ uncomment_send_email() {
     cat "$tmp" > "$1"
   local rc=$?; rm -f "$tmp"; return $rc
 }
+# The hub keeps email_to in D1 (table kv, row 'settings', a JSON object); the only HTTP writer needs the owner's browser
+# login, so this reads and writes the row with wrangler from the ops-hub checkout (the same login the deploy used).
+hub_d1() { (cd "$HUBREPO" && npx wrangler d1 execute ops-hub --remote --json --command "$1" </dev/null); }
+hub_email_to() {   # prints the current email_to ('' when unset); fails when the row can't be read
+  local out; out=$(hub_d1 "SELECT value FROM kv WHERE key='settings'") || return 1
+  printf '%s' "$out" | python3 -c '
+import json, sys
+rows = json.load(sys.stdin)[0].get("results") or []
+print((json.loads(rows[0]["value"]) if rows else {}).get("email_to") or "")'
+}
+hub_set_email_to() {
+  local addr=$1 cur re="^[^@[:space:]'\"\\\\;]+@[^@[:space:]'\"\\\\;]+\.[^@[:space:]'\"\\\\;]+\$"
+  { [ "${#addr}" -le 320 ] && [[ "$addr" =~ $re ]]; } || { FIX="$addr is not a plain email address: run again and pick another"; return 1; }
+  cur=$(hub_email_to) || { FIX="cd $HUBREPO && npx wrangler d1 execute ops-hub --remote --command \"SELECT value FROM kv WHERE key='settings'\" (is wrangler signed in?)"; return 1; }
+  if [ "$cur" = "$addr" ]; then echo "  email_to is already $addr"; return 0; fi
+  hub_d1 "INSERT INTO kv(key, value) VALUES('settings', json_object('email_to', '$addr')) ON CONFLICT(key) DO UPDATE SET value = json_set(value, '\$.email_to', '$addr')" >/dev/null ||
+    { FIX="cd $HUBREPO && npx wrangler d1 execute ops-hub --remote (set email_to to $addr in the kv settings row), then run again"; return 1; }
+  cur=$(hub_email_to) && [ "$cur" = "$addr" ] ||
+    { FIX="email_to did not read back as $addr: set it on the website's Settings page, then run again"; return 1; }
+}
 do_email() {
   local v
   helper cf.py cached --cache "$CACHE" </dev/null || { FIX="run this script with --only cloudflare first"; return 1; }
@@ -644,8 +664,7 @@ do_email() {
   [ -f "$toml" ] || { FIX="$toml is missing: clone ops-hub (run --only repos)"; return 1; }
   uncomment_send_email "$toml" || { FIX="uncomment the [[send_email]] block in $toml by hand"; return 1; }
   (cd "$HUBREPO" && npx wrangler deploy </dev/null) || { FIX="cd $HUBREPO && npx wrangler deploy"; return 1; }
-  "$(hub_cli)" set-setting email_to "$addr" --url "$HUB_URL" </dev/null ||
-    { FIX="set email_to to $addr on the website's Settings page"; return 1; }
+  hub_set_email_to "$addr" || return 1
   state_set email_to_set yes
   echo "  the summary email is on: send_email is live in the hub and email_to is $addr"
 }

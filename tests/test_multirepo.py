@@ -266,5 +266,33 @@ class CleanerTest(test_cleaner.Case):
         self.assertTrue(self.remote_has("refs/heads/ops/%s" % jid))
 
 
+class HubTroubleTest(JobCase):
+    def failing_progress(self):
+        def boom(*a, **kw):
+            raise hubmod.HubError("hub down", 503)
+        self.hub.progress = boom
+
+    def test_AC_2_6_done_completes_even_when_the_pr_list_progress_fails(self):
+        self.run_("builder", "review", "--pr", A, "--pr", B)
+        self.states = {A: "MERGED", B: "MERGED"}
+        self.failing_progress()
+        rc, out = self.run_("builder", "done", "--pr", A, "--pr", B)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "done")
+
+    def test_AC_2_5_review_succeeds_when_the_pr_list_progress_fails(self):
+        self.failing_progress()
+        rc, out = self.run_("builder", "review", "--pr", A, "--pr", B)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "review")
+
+    def test_AC_2_6_a_repeated_pr_is_one_pr(self):
+        self.run_("builder", "review", "--pr", A, "--pr", A)
+        rc, out = self.run_("builder", "done", "--pr", A, "--pr", A)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.gh_calls, [])
+        self.assertEqual(self.w.jobs[self.jid]["state"], "done")
+
+
 if __name__ == "__main__":
     unittest.main()

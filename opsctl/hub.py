@@ -28,6 +28,7 @@ class LeaseLost(HubError):
 
 
 FLAGS = ("stalled", "question", "helpmee", "devops")
+UPDATE_PATHS = {"claim": "/commands/claim", "result": "/commands/%s/result", "updates": "/updates"}  # v3.11
 MAX_TEXT = 4000  # notes and questions are capped, so argv never gets near the OS limit
 
 

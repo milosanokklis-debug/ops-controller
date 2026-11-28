@@ -433,6 +433,30 @@ class RunTest(unittest.TestCase):
         self.assertFalse([c for c in self.argvs() if c[:2] == ["git", "commit"]])
         self.assert_rerun_changes_nothing("--only", "email")
 
+    def test_AC_5_1_finish_shows_the_email_to_read_from_d1(self):
+        self.email_setup()
+        self.only("email", "y\n")
+        fakes.set_knob(self.env, "d1_kv.json", {"settings": json.dumps({"email_to": "changed@example.com"})})
+        p = self.only("finish")
+        self.assertRegex(p.stdout, r"(?m)^  email_to +changed@example\.com$")
+        self.assertNotIn("me@example.com", p.stdout)
+
+    def test_AC_5_2_finish_without_the_summary_email_prints_no_address(self):
+        self.email_setup()
+        self.only("email", "n\n")
+        n = len(self.argvs())
+        p = self.only("finish")
+        self.assertNotRegex(p.stdout, r"(?m)^  email_to")
+        self.assertFalse([c for c in self.argvs()[n:] if c[:3] == ["npx", "wrangler", "d1"]])
+
+    def test_AC_5_2_finish_survives_an_unreadable_d1(self):
+        self.email_setup()
+        self.only("email", "y\n")
+        fakes.set_knob(self.env, "fail.json", [["npx", "wrangler", "d1", "execute"]])
+        p = self.only("finish")
+        self.assertRegex(p.stdout, r"(?m)^  email_to +unknown")
+        self.assertNotIn("me@example.com", p.stdout)
+
     def test_AC_1_1_email_to_is_the_chosen_verified_address(self):
         self.email_setup()
         self.stub.addresses.append({"id": "addr1", "email": "second@example.com", "verified": "2026-11-26T00:00:00Z"})

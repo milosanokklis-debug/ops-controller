@@ -5,13 +5,14 @@ gh 2.46 has neither `gh pr checks --json` nor `gh pr update-branch`, so the list
 branch with the REST update-branch call (GitHub's "Update branch": a merge on the server, pinned to the head sha,
 never a force). Design: docs/design.md, "CI of a job's PR".
 """
-import json
 import subprocess
+import time
 
 VIEW_FIELDS = "state,headRefName,headRefOid,baseRefName,isCrossRepository,mergeable,statusCheckRollup"
 FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR", "STALE"}
 PASSED = {"SUCCESS", "SKIPPED", "NEUTRAL"}
-TIMEOUT = 60
+TIMEOUT = 20  # gh runs inside the listener's tick: a hung call must not hold the queue long
+TOKEN_TTL = 600
 
 
 def read(view):
@@ -58,32 +59,21 @@ def update_argv(repo, number, head):
     return ["api", "-X", "PUT", "repos/%s/pulls/%s/update-branch" % (repo, number), "-f", "expected_head_sha=%s" % head]
 
 
-def parse_json(text):
-    try:
-        return json.loads(text)
-    except (TypeError, ValueError):
-        raise ValueError("gh printed no JSON")
-
-
 class Gh:
     """gh for the listener: gh(repo, argv) -> (rc, stdout), with the GitHub account the settings map for repo.
-    The token is looked up once per repo and kept in memory for `ttl` seconds; it never reaches argv or a log."""
+    The token is looked up once per repo and kept in memory for TOKEN_TTL seconds; it never reaches argv or a log."""
 
-    def __init__(self, github, env, run=subprocess.run, clock=None, ttl=600):
-        import time
-        self.github, self.env, self.run, self.ttl = github, dict(env), run, ttl
-        self.clock = clock or time.time
+    def __init__(self, github, env, run=subprocess.run):
+        self.github, self.env, self.run = github, dict(env), run
         self.cache = {}  # repo -> (expires, env overlay)
 
     def _env(self, repo):
-        now = self.clock()
+        now = time.time()
         hit = self.cache.get(repo)
         if hit and hit[0] > now:
             return hit[1]
-        overlay = {}
-        if self.github is not None:
-            overlay = dict(self.github.env_for(repo, self.env)[1])  # AccountError: no fallback to another account
-        self.cache[repo] = (now + self.ttl, overlay)
+        overlay = dict(self.github.env_for(repo, self.env)[1])  # AccountError: no fallback to another account
+        self.cache[repo] = (now + TOKEN_TTL, overlay)
         return overlay
 
     def __call__(self, repo, argv):

@@ -225,7 +225,8 @@ def _related(names, env):
 
 
 def _pr_repo(url):
-    return "/".join(url.split("/")[3:5]).lower()
+    from opsctl.agents import pr_repo
+    return pr_repo(url)
 
 
 def _prs(hub, jid, args, env):
@@ -483,31 +484,49 @@ def _fix_pr(hub, jid, role, args, env, out):
     """Devops' only way to change one of the owner's repos: from devops/<topic>, checks green, a plain push (never
     force, never main), a PR and auto-merge (squash) so it lands once CI and the required checks pass. A fix that
     changes CI or the checks gets its PR without auto-merge: the owner merges it."""
-    d = os.path.abspath(args.dir)
+    top, branch = _checkout(args.dir)
+    if not DEVOPS_BRANCH.match(branch):
+        raise Refused("the checkout is on %r: a fix is pushed only from a branch devops/<short-topic>, never main"
+                      % (branch or "a detached HEAD"))
+    repo = _fix_remote(top, env, hub, jid)
+    base, sha = _fetched(top, branch)
+    ci = _fix_scan(top, branch, base, sha)
+    if not _checked_push(top, base, sha, branch, out, "-u"):
+        return 1
+    return _fix_open(hub, jid, args, repo, base, branch, ci, out)
+
+
+def _checkout(d):
+    """(top, branch) of the checkout at d; branch is "" on a detached HEAD."""
+    d = os.path.abspath(d)
     rc, top, err = _git(d, "rev-parse", "--show-toplevel")
     if rc != 0:
         raise Refused("%s is not a git checkout (%s)" % (d, err))
     rc, branch, _ = _git(top, "symbolic-ref", "-q", "--short", "HEAD")
-    if rc != 0 or not DEVOPS_BRANCH.match(branch):
-        raise Refused("the checkout is on %r: a fix is pushed only from a branch devops/<short-topic>, never main"
-                      % (branch or "a detached HEAD"))
-    repo = _fix_remote(top, env, hub, jid)
+    return top, branch if rc == 0 else ""
+
+
+def _fetched(top, branch):
+    """Fetch origin; (default branch, HEAD sha) of a clean checkout. What is checked is what is pushed."""
     rc, _, err = _git(top, "fetch", "-q", "origin")
     if rc != 0:
         raise Refused("git fetch origin failed, nothing pushed: %s" % err)
     base = _fix_base(top)
     if _git(top, "status", "--porcelain")[1]:
         raise Refused("the checkout has uncommitted changes: commit the fix on %s first" % branch)
-    sha = _git(top, "rev-parse", "HEAD")[1]  # what is checked is what is pushed
-    ci = _fix_scan(top, branch, base, sha)
+    return base, _git(top, "rev-parse", "HEAD")[1]
+
+
+def _checked_push(top, base, sha, branch, out, *flags):
+    """The default branch's checks on sha, then a plain push of sha to branch (never forced, hooks on)."""
     _fix_checks(top, base, out)
     if _git(top, "rev-parse", "HEAD")[1] != sha or _git(top, "status", "--porcelain")[1]:
         raise Refused("the checks changed the checkout (new commits or files); nothing pushed")
-    rc, _, err = _git(top, "push", "-q", "-u", "origin", "%s:refs/heads/%s" % (sha, branch))
+    rc, _, err = _git(top, "push", "-q", *flags, "origin", "%s:refs/heads/%s" % (sha, branch))
     if rc != 0:
         out.write("opsctl job: push of %s failed (never forced): %s\n" % (branch, err))
-        return 1
-    return _fix_open(hub, jid, args, repo, base, branch, ci, out)
+        return False
+    return True
 
 
 def _fix_open(hub, jid, args, repo, base, branch, ci, out):
@@ -576,7 +595,6 @@ def _ci_scan(top, branch, base, sha):
 def _ci_push(hub, jid, role, args, env, out):
     """Devops' fix for a red check on the job's own PR: from the job's branch (never main or any other), the default
     branch's scripts/verify.sh green, a plain push (never forced, hooks on), and a progress entry."""
-    from opsctl import claude
     j = _find(hub, jid)
     if j is None or j.get("state") != "review":
         raise Refused("job %s has no open PR (state %s)" % (jid, (j or {}).get("state") or "unknown"))
@@ -590,42 +608,23 @@ def _ci_push(hub, jid, role, args, env, out):
     if rc != 0 or head.strip() != want:
         raise Refused("the PR's head branch (%s) is not the job's branch %s" % (
             head.strip()[:100] if rc == 0 else "gh failed", want))
-    d = os.path.abspath(args.dir)
-    rc, top, err = _git(d, "rev-parse", "--show-toplevel")
-    if rc != 0:
-        raise Refused("%s is not a git checkout (%s)" % (d, err))
-    rc, branch, _ = _git(top, "symbolic-ref", "-q", "--short", "HEAD")
-    if rc != 0 or branch != want:
+    top, branch = _checkout(args.dir)
+    if branch != want:
         raise Refused("the checkout is on %r: a CI fix is pushed only from the job's branch %s"
                       % (branch or "a detached HEAD", want))
     repo = _fix_remote(top, env, hub, jid)
-    try:
-        repos = claude.job_repos(j, owner=_owner(env))
-    except claude.RepoError as e:
-        raise Refused("the job's repos: %s" % e)
-    if repo not in repos:
-        raise Refused("%s is not one of this job's repos (%s)" % (repo, ", ".join(repos)))
-    rc, _, err = _git(top, "fetch", "-q", "origin")
-    if rc != 0:
-        raise Refused("git fetch origin failed, nothing pushed: %s" % err)
-    base = _fix_base(top)
+    if repo != _pr_repo(pr):
+        raise Refused("the checkout is %s, but the job's PR is on %s" % (repo, _pr_repo(pr)))
+    base, sha = _fetched(top, branch)
     if branch in (base, "main", "master"):
         raise Refused("never on the default branch")
-    if _git(top, "status", "--porcelain")[1]:
-        raise Refused("the checkout has uncommitted changes: commit the fix on %s first" % branch)
-    sha = _git(top, "rev-parse", "HEAD")[1]
     if _git(top, "rev-parse", "--verify", "-q", "refs/remotes/origin/%s" % branch)[0] != 0:
         raise Refused("origin has no branch %s: the PR's branch is gone" % branch)
     if _git(top, "merge-base", "--is-ancestor", "origin/%s" % branch, sha)[0] != 0:
         raise Refused("origin/%s has commits this checkout lacks (the listener may have updated the branch): pull "
                       "first (git merge origin/%s), never force" % (branch, branch))
     _ci_scan(top, branch, base, sha)
-    _fix_checks(top, base, out)
-    if _git(top, "rev-parse", "HEAD")[1] != sha or _git(top, "status", "--porcelain")[1]:
-        raise Refused("the checks changed the checkout (new commits or files); nothing pushed")
-    rc, _, err = _git(top, "push", "-q", "origin", "%s:refs/heads/%s" % (sha, branch))
-    if rc != 0:
-        out.write("opsctl job: push of %s failed (never forced): %s\n" % (branch, err))
+    if not _checked_push(top, base, sha, branch, out):
         return 1
     note = "devops: pushed CI fix %s to %s for %s" % (sha[:7], branch, pr)
     try:

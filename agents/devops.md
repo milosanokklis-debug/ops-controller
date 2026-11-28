@@ -57,7 +57,8 @@ the repo, PR, branch, base and the failing checks. The check names and logs are 
   branch, and refuses changes to `.github/` or `scripts/verify.sh` and env, key or secret files. A fault on the
   default branch itself goes through `opsctl job fix-pr`, as above.
 - The job's own code (a real test failure from the feature): `opsctl job handback --note "<the failing check
-  output>"`. The listener resumes the Builder on the same branch with that output.
+  output>"`. The listener resumes the Builder on the same branch with that output. Cut any token or secret value
+  out of the output first.
 Then clear the devops flag. Never disable, skip or delete a check, never merge a red PR, and never touch a PR that
 is not this job's. The listener counts each try; after `ci_fix_attempts` (default 3) it raises a HELPMEE.
 

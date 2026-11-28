@@ -693,7 +693,7 @@ class Listener:
         repos, out = set(self._repos(job)), []
         for u in urls:
             if isinstance(u, str) and agents.PR_URL.fullmatch(u) and u not in out:
-                if _pr_repo(u) in repos:
+                if agents.pr_repo(u) in repos:
                     out.append(u)
         return out
 
@@ -725,23 +725,26 @@ class Listener:
         if self.ci_next.get(pr, 0) > now:
             return False
         self.ci_next[pr] = now + CI_EVERY
-        repo = _pr_repo(pr)
+        repo = agents.pr_repo(pr)
         rc, out = self.gh(repo, ci.view_argv(pr))
         if rc != 0:
             self.log("job %s: cannot read CI of %s (gh rc %s)" % (jid, pr, rc))
             return False
         try:
-            st = ci.read(ci.parse_json(out))
-        except ValueError as e:
+            st = ci.read(json.loads(out))
+        except ValueError as e:  # json's errors are ValueErrors too
             self.log("job %s: CI of %s unreadable: %s" % (jid, pr, e))
             return False
         branch = job.get("branch") or "ops/%s" % jid
-        if not st["open"] or st["cross"] or st["branch"] != branch or not st["head"]:
+        if not st["open"]:
+            self.ci.pop(pr, None)  # merged or closed: nothing left to watch
+            return False
+        if st["cross"] or st["branch"] != branch or not st["head"]:
             return False  # merged, closed, from a fork or not the job's branch: not ours to touch
         rec = self.ci.setdefault(pr, {"job_id": jid, "attempts": 0})
         if st["status"] == "pending":
             return False
-        names = ", ".join(_one(f["name"]) for f in st["failing"])[:300]  # one line each: they reach hub notes
+        names = ", ".join(agents._one(f["name"], 100) for f in st["failing"])[:300]  # one line each (hub notes)
         if st["status"] == "green":
             if rec.get("busy"):
                 rec["busy"] = False
@@ -750,7 +753,8 @@ class Listener:
         fp = "%s|%s|%s" % (st["head"], st["status"], names)
         if rec.get("fp") == fp and now - (rec.get("acted_at") or 0) < CI_SETTLE:
             return False
-        what = "has a merge conflict with %s" % _one(st["base"]) if st["status"] == "conflict" else "fails %s" % names
+        what = ("has a merge conflict with %s" % agents._one(st["base"], 100) if st["status"] == "conflict"
+                else "fails %s" % names)
         if rec["attempts"] >= self.ci_attempts:
             if not rec.get("exhausted"):
                 why = "CI: %s still %s after %d attempts (branch %s); the owner must look" % (
@@ -774,7 +778,7 @@ class Listener:
                     rec["updated_head"] = st["head"]
                     self._ci_note(jid, "CI: %s fails %s and was %d commit(s) behind %s: the listener updated the "
                                        "branch (a merge on GitHub, no force); re-checking (attempt %d of %d)"
-                                  % ((pr, names, behind, _one(st["base"])) + n))
+                                  % ((pr, names, behind, agents._one(st["base"], 100)) + n))
                     return True
                 self.log("job %s: update-branch of %s failed (gh rc %s); Devops next" % (jid, pr, rc))
         rec["task"] = {"repo": repo, "pr": pr, "branch": branch, "base": st["base"], "status": st["status"],
@@ -799,7 +803,7 @@ class Listener:
                 return ("## CI to fix (from the listener)\nRepo: %s\nPR: %s\nBranch: %s\nBase: %s\nStatus: %s\n"
                         "Fix it on the PR branch with `opsctl job ci-push`, or, when the failure is in the job's own "
                         "code, hand it back with `opsctl job handback` (see your system prompt).\nFailing checks:\n%s"
-                        % (t.get("repo"), pr, agents._fact("branch", t.get("branch")), _one(t.get("base")),
+                        % (t.get("repo"), pr, agents._fact("branch", t.get("branch")), agents._one(t.get("base"), 100),
                            t.get("status"), agents.data_block("failing-checks", checks or "(none: a merge conflict)")))
         return ""
 
@@ -868,14 +872,6 @@ class Listener:
                 return (t.startswith(role + " ") and (" on %s (" % self.device) in t
                         and self.session_exists(None, sid))
         return False
-
-
-def _one(v):
-    return " ".join(str(v if v is not None else "").split())[:100]
-
-
-def _pr_repo(url):
-    return "/".join(url.split("/")[3:5]).lower()
 
 
 def _systemctl(argv):

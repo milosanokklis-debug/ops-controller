@@ -16,8 +16,10 @@ class InstallTest(unittest.TestCase):
             os.remove(os.path.join(bindir, "ops-hub"))  # no client yet: the plan downloads it
             env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=os.path.join(home, ".config"), USER="tester",
                        PATH=bindir + os.pathsep + "/usr/bin:/bin", FAKE_LOG=os.path.join(tools, "calls.jsonl"))
-            for k in ("XDG_STATE_HOME", "XDG_DATA_HOME", "OPSCTL_SETTINGS", "OPSCTL_STATE_DIR", "OPS_HUB_CLI"):
+            for k in ("XDG_STATE_HOME", "XDG_DATA_HOME", "OPSCTL_SETTINGS", "OPSCTL_STATE_DIR"):
                 env.pop(k, None)
+            # hermetic: a checkout with node_modules/.bin/ops-hub must not count as "the client is installed"
+            env["OPS_HUB_CLI"] = os.path.join(tools, "no-such-client", "ops-hub")
             for args in (["--lane", "personal"], ["--lane", "work", "--user-only"]):
                 p = subprocess.run(["bash", os.path.join(ROOT, "install.sh")] + args + ["--dry-run"],
                                    env=env, capture_output=True, text=True, timeout=60)

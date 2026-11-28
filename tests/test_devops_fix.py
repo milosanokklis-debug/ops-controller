@@ -237,7 +237,7 @@ class HardenMoreTest(Case):
         git(self.co, "checkout", "-q", "main")
         git(self.co, "checkout", "-q", "-b", "devops/fix-ci")
         commit(self.co, "fix", {"src/fix.txt": "f\n"})
-        git(self.co, "merge", "-q", "--no-ff", "--no-commit", "side")
+        git(self.co, "-c", "user.email=a@b", "-c", "user.name=a", "merge", "-q", "--no-ff", "--no-commit", "side")
         with open(os.path.join(self.co, "x.pem"), "w") as f:
             f.write("k\n")
         git(self.co, "add", "x.pem")

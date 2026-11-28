@@ -160,6 +160,33 @@ reported; env files, secrets and setup.sh are never touched. It waits while a jo
 The first time, on each device and user: `git -C ~/code/ops-controller pull --ff-only`, then `./install.sh --lane
 <lane>` (that installs the timer); from then on it updates itself.
 
+## Builds at once, multi-repo jobs, Devops fixes
+- Builds at once: each device runs at most `max_builds` Builders (settings.json, 1-10, default 2) and one Builder
+  per repo. Jobs on different repos build in parallel; a job whose repo (or one of its related repos) already builds
+  on this device is held: the listener keeps its lease and starts it when the repo is free. Qualifiers (at most 2)
+  never count toward `max_builds`, and the usage pause still stops new Builders. Change it with
+  `"max_builds": 3` in `~/.config/opsctl/settings.json`, then `systemctl --user restart opsctl-listen`.
+- Multi-repo jobs: a job keeps its main `repo` and may list up to 5 `related_repos` (owner/name). The Qualifier
+  adds them when the task spans the website, the hub, the PC agents or opsctl; the hub stores them. The Builder gets
+  a worktree per repo on the same branch `ops/<job id>`, opens one PR per repo it changed (each linking the others),
+  reports every PR url, and the job is done only when every PR is merged. All of a job's repos must use the same
+  GitHub account in the settings. A hub that does not return `related_repos` yet gives single-repo jobs, as before.
+- Devops fixes: when Devops finds a fault in one of your repos (code, repo config, CI), it fixes it on a branch
+  `devops/<topic>`, and `opsctl job fix-pr` runs the default branch's `scripts/verify.sh` on the fix, checks every
+  pushed commit, pushes the branch, opens the PR and
+  turns on auto-merge (squash), so it merges once CI and the required checks pass; the PR shows in the job's
+  progress. It never pushes to main, never force-pushes, never skips hooks or CI, never changes `.env*`, keys,
+  secrets, `.claude/settings*` or branch protection, and never touches a repo outside your GitHub accounts. Local
+  fixes (a service restart, re-running an installer) it does directly and logs.
+
+## Upgrade to this version (per device and user)
+1. Stop the listener: `systemctl --user stop opsctl-listen` (running agents keep running).
+2. `git -C ~/code/ops-controller pull --ff-only`, then `./install.sh --lane <lane>`.
+3. State: no migration needed. Slots saved by the old version are adopted as they are; their repos count as busy
+   once the hub shows their job. Optional: set `max_builds` (above).
+4. Start it: `systemctl --user start opsctl-listen`, then check `opsctl status` and
+   `journalctl --user -u opsctl-listen -f`.
+
 ## Useful
 - `opsctl status`, `opsctl listen --dry-run`, `journalctl --user -u opsctl-listen -f`.
 - Pause Builders by hand: `opsctl usage near --minutes 120`; lift it: `opsctl usage ok`.

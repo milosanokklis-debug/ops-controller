@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- Build slots: at most `max_builds` Builders per device (settings, default 2) and one per repo; jobs on other repos
+  build in parallel, a job on a busy repo is held (lease kept) and started when it frees; Qualifiers no longer count.
+- Multi-repo jobs: optional `related_repos` (up to 5) get a worktree each on the job's branch (`OPSCTL_WORKTREES`,
+  `--add-dir`); `opsctl job review|done` take one `--pr` per repo, `done` waits until every PR is merged, and
+  `opsctl job qualify --related-repo` records them. A hub without the fields gets single-repo jobs, as before.
+- Devops: `opsctl job fix-pr` pushes a repo fix from `devops/<topic>` after `scripts/verify.sh`, opens the PR with
+  auto-merge (squash) and logs it; it refuses main, force, env/key/secret/permission files and foreign repos. The
+  Devops agent's commands deny force-push, `--no-verify`, pushes to main and `.env*` files.
 - Job repos may be a bare name (`personal-planner`): resolved with the lane's `github.default` login; the job's hub
   note says which repo. setup.sh: restarts and checks the concierge (and offers to drop the old token drop-in), checks
   golem and `/api/health` after a website rebuild, and the finish table shows `email_to` from D1. `test_install` no

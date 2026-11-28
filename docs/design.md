@@ -18,6 +18,17 @@ job's place: the Qualifier in `<state>/qualify/<job>`, the Builder in its own wo
   progress log and branch). A dead slot held 6 h is completed failed: the hub retries the job.
 - A restarted listener adopts its agents from `state.json` (pid + session id); stopping it leaves agents running.
 
+## Build slots and multi-repo jobs
+- At most `max_builds` Builders run per device (settings, default 2), one per repo. A job locks its `repo` and its
+  `related_repos` (normalised owner/name) while its slot runs, waits or is dead. The hub picks the approved job a
+  claim returns, so a job on a busy repo becomes a `queued` slot: lease renewed, nothing launched, started oldest
+  first once its repos are free, a slot is open and usage is ok. Qualifiers have their own limit (2).
+- A job with `related_repos` gets a worktree per repo on its branch; cwd is the primary's, `OPSCTL_WORKTREES` maps
+  repo to path and each other worktree is an `--add-dir`. All its repos must map to one GitHub account. The Builder
+  reports one PR per changed repo (`opsctl job review --pr A --pr B`); `done` with several PRs checks each is merged.
+- Devops changes a repo only through `opsctl job fix-pr`: a `devops/<topic>` branch, `scripts/verify.sh` green, a
+  plain push, a PR with auto-merge (squash); never main, force, env/key/secret/permission files or foreign repos.
+
 ## Questions
 - Builder `opsctl job ask` → steven question + question flag → the listener first checks `opsctl/rules.py`
   (money, publishing or messaging, secrets or accounts, deleting data, changing the goal). A match goes to the

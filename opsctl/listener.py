@@ -51,6 +51,10 @@ CI_EVERY = 60     # a job PR's checks are read at most this often
 CI_SETTLE = 900   # after a fix, the same red result counts again only after this long (CI needs time to restart)
 CI_QUIET = 3600   # watchdog: a CI fix in flight this recent keeps a dead review slot from being stalled
 CI_HOLD = ("stalled", "devops", "helpmee", "question")  # flags that mean someone else is on the job
+CI_HANDBACK = ("Devops handed CI back to you: a check on your PR fails because of the job's own code. Fix it on the "
+               "existing branch %s (the same PR): pull first (the listener may have updated the branch on GitHub), "
+               "fix the failing check test first, push (never force, hooks on), watch CI until it is green, then "
+               "merge and finish as usual. Devops' note with the failing check output:\n%s")
 
 
 def _utc(t):
@@ -834,6 +838,12 @@ class Listener:
             if h is not None and h.poll() is None:
                 h.kill()
             os.remove(p)
+            if rq.get("kind") == "ci-handback":  # check output keeps its lines
+                branch = agents._fact("branch", job.get("branch") or "ops/%s" % jid)
+                self._ci_note(jid, "CI: the Builder is resumed to fix the failing check on %s" % branch)
+                self._relaunch(jid, s, job, now, note=CI_HANDBACK % (branch, agents.data_block(
+                    "ci-handback", str(rq.get("note") or "")[:4000])))
+                continue
             note = " ".join(str(rq.get("note") or "").split())[:500]
             self._relaunch(jid, s, job, now, note="Devops restarted you. Its note:\n%s"
                            % agents.data_block("devops-note", note))

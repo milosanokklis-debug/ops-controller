@@ -22,7 +22,8 @@ import subprocess
 
 from opsctl import claude, config, device, settings, state
 
-CLIENT_TAG, CLIENT_TGZ = "client-v0.4.0", "ops-hub-client-0.4.0.tgz"
+CLIENT_VERSION = "0.4.1"  # 0.4.1: the CLI no longer cuts piped output at 64 KiB
+CLIENT_TAG, CLIENT_TGZ = "client-v" + CLIENT_VERSION, "ops-hub-client-%s.tgz" % CLIENT_VERSION
 REQUIRED = ("python3", "git", "gh", "claude", "npm", "secret-tool", "systemctl", "loginctl")
 OTHER = ("docker", "cloudflared")  # the other PC pieces (ops-pc-agents: Kokoro, the tunnel)
 ENABLE = ("opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer", "opsctl-update.timer")
@@ -247,11 +248,25 @@ class Setup:
             return
         self._update("checkout", self.here)
 
+    def _local_client_version(self, cli):
+        """The version of this checkout's own node_modules client when cli is it, else None (not ours to upgrade)."""
+        mods = os.path.join(self.here, "node_modules")
+        if not os.path.realpath(shutil.which(cli, path=self.env.get("PATH")) or cli).startswith(os.path.realpath(mods) + os.sep):
+            return None
+        try:
+            with open(os.path.join(mods, "@ops-hub", "client", "package.json")) as f:
+                return json.load(f).get("version")
+        except (OSError, ValueError):
+            return None
+
     def client(self):
         cli = config.hub_cli(self.env)
         if os.path.isabs(cli) and os.access(cli, os.X_OK) or shutil.which(cli, path=self.env.get("PATH")):
-            self.say("client", "ok: ops-hub client %s" % cli)
-            return
+            have = self._local_client_version(cli)
+            if have in (None, CLIENT_VERSION):
+                self.say("client", "ok: ops-hub client %s" % cli)
+                return
+            self.say("client", "client %s is %s, want %s" % (cli, have, CLIENT_VERSION))
         if self.run("client", ["gh", "release", "download", CLIENT_TAG, "-R", "milosanokklis-debug/ops-hub",
                                "-p", "ops-hub-client-*.tgz", "--clobber", "-D", self.here]):
             self.run("client", ["npm", "install", "--prefix", self.here, "--no-save",

@@ -134,6 +134,25 @@ class LaunchTest(Case):
         texts = [p["text"] for p in self.w.progress]
         self.assertTrue([t for t in texts if "me/app" in t], texts)
 
+    def test_AC_1_5_real_preparer_resolves_a_bare_repo_into_the_progress_note(self):
+        from opsctl import workspace
+
+        class Gh:
+            default_login = "me"
+
+            def env_for(self, repo, base=None):
+                return "me", {}
+
+        prep = workspace.Preparer(work_root=os.path.join(self.tmp.name, "w"), state_dir=self.sd, env={"PATH": "/bin"},
+                                  github=Gh())
+        jid = self.qualifying()
+        self.w.jobs[jid]["repo"] = "app"
+        self.L = self.make(prepare=prep)
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=105))
+        self.run_for(5)
+        texts = [p["text"] for p in self.w.progress]
+        self.assertTrue([t for t in texts if "repo me/app" in t], texts)
+
     def test_AC_5_2_one_launch_per_job(self):
         self.approved()
         self.launcher.add(FakeHandle(ticks=10 ** 6, pid=103))

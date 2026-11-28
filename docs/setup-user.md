@@ -26,7 +26,9 @@ prints them and never runs `sudo`.
 
 ## This PC (personal)
 
-The first user on this PC (zeepo), or on a new personal PC.
+The first user on this PC (my-pc), or on a new personal PC.
+
+The hostnames below use `example.com`. Set your own Cloudflare zone first: `export OPS_DOMAIN=<your-domain>` (setup.sh and its helpers read it; it defaults to `example.com`).
 
 1. Look at the plan first (changes nothing):
    ```bash
@@ -43,7 +45,7 @@ The first user on this PC (zeepo), or on a new personal PC.
    2. `github`: lets git use your GitHub login; asks **Your name for git commits** and **Your email** if git doesn't
       know them.
    3. `repos`: clones or updates ops-controller, ops-hub, ops-pc-agents and personal-planner under `~/code/`.
-   4. `store`: checks for 5 seconds whether your keyring answers. If it does, secrets go there. If not (zeepo today:
+   4. `store`: checks for 5 seconds whether your keyring answers. If it does, secrets go there. If not (my-pc today:
       "Failed to activate service 'org.freedesktop.secrets'"), it prints `sudo apt install gnome-keyring
       libsecret-tools` and asks **Keep this user's secrets in 0600 files under ~/.config/ops instead?** Enter means yes.
    5. `claude`: signs you in to Claude Code in the browser if needed. Then run `claude setup-token` (it opens the
@@ -56,7 +58,7 @@ The first user on this PC (zeepo), or on a new personal PC.
    8. `cloudflare`: the first time it asks for a Cloudflare **API token** and opens
       https://dash.cloudflare.com/profile/api-tokens. Click **Create Token → Create Custom Token** and tick:
       Account: Access: Apps and Policies (Edit), Access: Service Tokens (Edit), Zero Trust (Read), Email Routing
-      Addresses (Edit); Zone milovonklis.cc: DNS (Read), Email Routing Rules (Edit). Paste it at the hidden prompt.
+      Addresses (Edit); Zone example.com: DNS (Read), Email Routing Rules (Edit). Paste it at the hidden prompt.
       Then, with no more questions, it reads the account, the zone, the Access team domain and the AUD of `golem`,
       `ops-hub`, `ops-pc concierge` and `ops-pc tts`, checks that golem/concierge/tts point at this PC's tunnel
       (a `mismatch:` line means fix that route in the dashboard; the script never changes routes or DNS), and creates
@@ -78,25 +80,25 @@ The first user on this PC (zeepo), or on a new personal PC.
       **Remove them? [y/N]**: on `y` it deletes those two files and reloads systemd; on anything else it keeps them
       and does not ask again.
    10. `website`: fills personal-planner's `.env` from the names in its `.env.example`. Values already there are
-       kept; APP_URL, ACCESS_TEAM_DOMAIN, ACCESS_AUD, CONCIERGE_URL, OPS_HUB_URL (`https://hub.milovonklis.cc`), the concierge and hub tokens and REPLAN_SECRET are filled even when `.env.example` does not list them, and come from
+       kept; APP_URL, ACCESS_TEAM_DOMAIN, ACCESS_AUD, CONCIERGE_URL, OPS_HUB_URL (`https://hub.example.com`), the concierge and hub tokens and REPLAN_SECRET are filled even when `.env.example` does not list them, and come from
        Cloudflare and your secrets; TOKEN_ENCRYPTION_KEY is made. Any other empty name is asked at a hidden prompt
        (Enter skips an optional one). It backs up `.env` as `.env.bak-<date>` (0600), keeps the running image as
        `planner-rollback`, and rebuilds with `docker compose up -d --build` only when `.env` changed. After a rebuild it
-       checks that https://golem.milovonklis.cc answers the Cloudflare Access redirect (302) and that the container's
+       checks that https://golem.example.com answers the Cloudflare Access redirect (302) and that the container's
        `http://127.0.0.1:3000/api/health` answers 200 (a 404 means that build has no health route yet: noted, not an
        error). A failed check is retried on the next run without another rebuild.
    11. `hub`: asks **Do you own and deploy the ops-hub?** once, signs wrangler in to Cloudflare (browser), sends each
        hub secret and ACCESS_AUD with `wrangler secret put`, backs up the database to `~/.local/state/ops/`, applies
-       the migrations, deploys and checks https://hub.milovonklis.cc/health.
-   12. `webhook`: adds the GitHub webhook `https://hub.milovonklis.cc/p/github` (pull requests, the generated secret)
+       the migrations, deploys and checks https://hub.example.com/health.
+   12. `webhook`: adds the GitHub webhook `https://hub.example.com/p/github` (pull requests, the generated secret)
        to each cloned repo. By hand, if your account lacks admin on a repo: repo → Settings → Webhooks → Add webhook,
        content type `application/json`, the `GITHUB_WEBHOOK_SECRET` from your secrets file, only **Pull requests**.
    13. `google`: prints the redirect URIs to add to the planner's Google OAuth client (Google Cloud console → APIs &
        Services → Credentials → the client → Authorized redirect URIs), opens the console and waits for `done`:
-       `https://golem.milovonklis.cc/api/auth/google/callback`, `https://golem.milovonklis.cc/api/integrations/google/callback`,
-       `https://golem.milovonklis.cc/api/documents/google/callback`, `http://localhost:8740/oauth2callback`.
+       `https://golem.example.com/api/auth/google/callback`, `https://golem.example.com/api/integrations/google/callback`,
+       `https://golem.example.com/api/documents/google/callback`, `http://localhost:8740/oauth2callback`.
    14. `device`: shows this user's device id (`<user>@<host>`), lane and public key, opens
-       https://golem.milovonklis.cc/ops (Devices), and asks for the id the website gives it.
+       https://golem.example.com/ops (Devices), and asks for the id the website gives it.
    15. `email`: asks your address for the morning summary, adds it as an Email Routing destination, and waits until
        you click the link in Cloudflare's verification email (type `done`). Then it asks once **Turn on the hub's morning
        summary email? [y/N]**. On yes it uncomments `[[send_email]]` in `~/code/ops-hub/wrangler.toml` (a local edit,

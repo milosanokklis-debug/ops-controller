@@ -123,7 +123,7 @@ class Case(unittest.TestCase):
         cfg = os.path.join(self.home, ".config", "ops-pc-agents")
         os.makedirs(cfg)
         with open(os.path.join(cfg, "config.json"), "w") as f:
-            json.dump({"lane": "personal", "concierge_host": "concierge.milovonklis.cc"}, f)
+            json.dump({"lane": "personal", "concierge_host": "concierge.example.com"}, f)
         self.run = FakeRun()
         self.hub = FakeHub()
         self.clock = Clock()
@@ -237,7 +237,7 @@ class PullTest(Case):
 
     def test_second_user_gets_user_only(self):
         with open(os.path.join(self.home, ".config", "ops-pc-agents", "config.json"), "w") as f:
-            json.dump({"concierge_host": "concierge-bob.milovonklis.cc"}, f)
+            json.dump({"concierge_host": "concierge-bob.example.com"}, f)
         self.advance("ops-pc-agents")
         self.go()
         self.assertIn(["./install.sh", "--lane", "personal", "--user-only"], self.run.cmds())

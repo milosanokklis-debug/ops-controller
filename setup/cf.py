@@ -28,7 +28,7 @@ import envfill  # noqa: E402
 API = os.environ.get("OPS_SETUP_CF_API", "https://api.cloudflare.com/client/v4").rstrip("/")
 if not (API.startswith("https://") or API.startswith("http://127.0.0.1:")):
     sys.exit("cf.py: OPS_SETUP_CF_API must be https:// (or http://127.0.0.1 for tests)")
-DOMAIN = "milovonklis.cc"
+DOMAIN = os.environ.get("OPS_DOMAIN") or "example.com"  # your Cloudflare zone; setup.sh exports OPS_DOMAIN
 APPS = ("golem", "ops-hub", "ops-pc concierge", "ops-pc tts")
 ROUTES = {"golem": "http://localhost:3000", "concierge": "http://localhost:8788", "tts": "http://localhost:8880"}
 # token name -> the Access apps its Service Auth policy (same name) is attached to

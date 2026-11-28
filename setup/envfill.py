@@ -27,9 +27,10 @@ import sys
 import time
 
 NAME = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
-WEB_URL = "https://golem.milovonklis.cc"
-CONCIERGE_URL = "https://concierge.milovonklis.cc"
-HUB_URL = "https://hub.milovonklis.cc"
+DOMAIN = os.environ.get("OPS_DOMAIN") or "example.com"  # your Cloudflare zone; setup.sh exports OPS_DOMAIN
+WEB_URL = "https://golem." + DOMAIN
+CONCIERGE_URL = "https://concierge." + DOMAIN
+HUB_URL = "https://hub." + DOMAIN
 KNOWN = ("APP_URL", "ACCESS_TEAM_DOMAIN", "ACCESS_AUD", "CONCIERGE_URL", "CONCIERGE_ACCESS_CLIENT_ID",
          "CONCIERGE_ACCESS_CLIENT_SECRET", "OPS_HUB_URL", "OPS_HUB_ACCESS_CLIENT_ID", "OPS_HUB_ACCESS_CLIENT_SECRET",
          "REPLAN_SECRET", "TOKEN_ENCRYPTION_KEY")

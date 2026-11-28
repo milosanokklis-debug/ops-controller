@@ -81,8 +81,8 @@ Then run each `next:` line it printed, and run `./install.sh --lane personal` ag
 An already registered device keeps its lane: setup refuses another `--lane`. A new lane is a new device
 (`ops-hub keygen --force`, register it, run setup with the new lane).
 
-The device that is registered today as `opsctl-zeepo` keeps working: its key and id do not change. Its name on the
-website is only a label; rename it to `<user>@zeepo` if you like. Jobs started under the old name start fresh once
+The device that is registered today as `opsctl-my-pc` keeps working: its key and id do not change. Its name on the
+website is only a label; rename it to `<user>@my-pc` if you like. Jobs started under the old name start fresh once
 instead of resuming.
 
 ### The work PC, or another user on a PC

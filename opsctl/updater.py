@@ -159,10 +159,13 @@ class Updater:
         seen, out = set(), []
         for path, kind in cands:
             real = os.path.realpath(path)
-            if real in seen or os.path.islink(path) or not os.path.isdir(os.path.join(path, ".git")):
+            git_dir = os.path.join(path, ".git")  # this checkout may be a worktree (.git file); clones have a dir
+            if real in seen or os.path.islink(path) or not (os.path.isdir(git_dir) or kind == CONTROLLER
+                                                             and os.path.exists(git_dir)):
                 continue
             seen.add(real)
-            out.append({"name": os.path.basename(path.rstrip("/")), "path": path, "kind": kind})
+            name = "ops-controller" if kind == CONTROLLER else os.path.basename(path.rstrip("/"))
+            out.append({"name": name, "path": path, "kind": kind})
         return out
 
     def default_branch(self, r):

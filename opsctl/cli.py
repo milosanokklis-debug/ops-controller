@@ -1,4 +1,4 @@
-"""Command line: opsctl setup | listen | watchdog | clean | job | status | init | usage."""
+"""Command line: opsctl setup | listen | watchdog | clean | update | job | status | init | usage."""
 import argparse
 import json
 import os
@@ -13,12 +13,20 @@ GONE = ("opsctl run (the old controller loop) is gone: coding jobs run through `
 
 def parser():
     p = argparse.ArgumentParser(prog="opsctl", description="the PC side of the event-driven coding setup")
-    sub = p.add_subparsers(dest="cmd", metavar="{setup,listen,watchdog,clean,status,init,usage,job}")
+    sub = p.add_subparsers(dest="cmd", metavar="{setup,listen,watchdog,clean,update,status,init,usage,job}")
     sub.add_parser("setup", help="set up this OS user: lane, logins, units, device (opsctl setup --help)")
     li = sub.add_parser("listen", help="the event-driven listener: start per-event agents for this lane's jobs")
     li.add_argument("--dry-run", action="store_true", help="print what it would start for each job, then exit")
     sub.add_parser("watchdog", help="one pass: mark this lane's stuck jobs stalled (no model)")
     sub.add_parser("clean", help="one pass: remove merged branches, landed worktrees and old logs (no model)")
+    up = sub.add_parser("update", help="one pass: pull every repo (--ff-only), re-run installers, restart, check, "
+                                       "roll back what fails, report (no model; docs/update.md)")
+    up.add_argument("--dry-run", action="store_true", help="print each step it would take and change nothing")
+    up.add_argument("--force", action="store_true", help="re-run the installers even when nothing moved")
+    up.add_argument("--trigger", choices=["manual", "timer", "command"], default="manual")
+    up.add_argument("--command-id", help="the hub command this pass answers (else $STATE/update/pending.json)")
+    up.add_argument("--phase", choices=["post"], help=argparse.SUPPRESS)  # the re-exec after a self-update
+    up.add_argument("--state-file", help=argparse.SUPPRESS)
     sub.add_parser("status", help="current job and last heartbeat, without the hub")
     sub.add_parser("init", help="make the device key (via ops-hub keygen) and print what to register")
     u = sub.add_parser("usage", help="Claude usage as opsctl sees it; near/ok force it by hand; record reads a "
@@ -57,6 +65,9 @@ def main(argv):
     if args.cmd == "clean":
         from opsctl import cleaner
         return cleaner.main()
+    if args.cmd == "update":
+        from opsctl import updater
+        return updater.main(args)
     if args.cmd == "usage":
         return usage_cmd(args, sys.stdin, sys.stdout)
     if args.cmd == "status":

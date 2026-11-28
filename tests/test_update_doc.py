@@ -28,6 +28,15 @@ class UpdateDocTest(unittest.TestCase):
         self.assertIn("## Updates", d)
         self.assertIn("update.md", d)
 
+    def test_devops_and_owner_steps_cover_updates(self):
+        d = read("agents", "devops.md")
+        self.assertIn("## Update failures", d)
+        self.assertIn("update: <user@host> needs attention", d)
+        o = read("docs", "owner-steps.md")
+        for w in ("opsctl update", "opsctl update --dry-run", "opsctl-update.timer"):
+            self.assertIn(w, o)
+        self.assertIn("opsctl update", read("CHANGELOG.md"))
+
 
 if __name__ == "__main__":
     unittest.main()

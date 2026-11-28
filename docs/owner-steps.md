@@ -149,6 +149,17 @@ it needs, in its own repo (a separate part changes it; not this one):
    `opsctl listen` runs.
 7. Cleaner: `systemctl --user start opsctl-clean.service`, then `journalctl --user -u opsctl-clean`.
 
+## Updates (weekly)
+`opsctl-update.timer` runs `opsctl update` on each user every Sunday at 05:00 (docs/update.md): it pulls every repo
+(ops-controller, ops-pc-agents, personal-planner and the other clones in `~/code`) with `--ff-only`, re-runs the
+installers of the repos that moved, restarts the listener, the concierge and the website container (where it runs),
+checks them and rolls back a repo whose check fails. Repos with local changes or on another branch are skipped and
+reported; env files, secrets and setup.sh are never touched. It waits while a job builds. Run it by hand with
+`opsctl update --dry-run` (the plan) or `opsctl update`; `opsctl status` shows the last result and
+`journalctl --user -u opsctl-update` the log. Failures go to the board as `update: <user@host> needs attention`.
+The first time, on each device and user: `git -C ~/code/ops-controller pull --ff-only`, then `./install.sh --lane
+<lane>` (that installs the timer); from then on it updates itself.
+
 ## Useful
 - `opsctl status`, `opsctl listen --dry-run`, `journalctl --user -u opsctl-listen -f`.
 - Pause Builders by hand: `opsctl usage near --minutes 120`; lift it: `opsctl usage ok`.

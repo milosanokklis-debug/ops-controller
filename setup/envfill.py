@@ -29,8 +29,10 @@ import time
 NAME = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
 WEB_URL = "https://golem.milovonklis.cc"
 CONCIERGE_URL = "https://concierge.milovonklis.cc"
+HUB_URL = "https://hub.milovonklis.cc"
 KNOWN = ("APP_URL", "ACCESS_TEAM_DOMAIN", "ACCESS_AUD", "CONCIERGE_URL", "CONCIERGE_ACCESS_CLIENT_ID",
-         "CONCIERGE_ACCESS_CLIENT_SECRET", "REPLAN_SECRET", "TOKEN_ENCRYPTION_KEY")
+         "CONCIERGE_ACCESS_CLIENT_SECRET", "OPS_HUB_URL", "OPS_HUB_ACCESS_CLIENT_ID", "OPS_HUB_ACCESS_CLIENT_SECRET",
+         "REPLAN_SECRET", "TOKEN_ENCRYPTION_KEY")
 
 
 def read(path):
@@ -135,7 +137,7 @@ def known_values(env, cache, secrets):
     c = load_cache(cache)
     s = read(secrets)
     have = read(env)
-    vals = {"APP_URL": WEB_URL, "CONCIERGE_URL": CONCIERGE_URL, "ACCESS_TEAM_DOMAIN": c.get("team_domain", ""),
+    vals = {"APP_URL": WEB_URL, "CONCIERGE_URL": CONCIERGE_URL, "OPS_HUB_URL": HUB_URL, "ACCESS_TEAM_DOMAIN": c.get("team_domain", ""),
             "ACCESS_AUD": c.get("auds", {}).get("golem", ""), "REPLAN_SECRET": s.get("REPLAN_SECRET", "")}
     if not have.get("TOKEN_ENCRYPTION_KEY") or have.get("TOKEN_ENCRYPTION_KEY") == "changeme":
         vals["TOKEN_ENCRYPTION_KEY"] = base64.b64encode(os.urandom(32)).decode()

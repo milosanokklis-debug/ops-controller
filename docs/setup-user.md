@@ -60,9 +60,11 @@ The first user on this PC (zeepo), or on a new personal PC.
       Then, with no more questions, it reads the account, the zone, the Access team domain and the AUD of `golem`,
       `ops-hub`, `ops-pc concierge` and `ops-pc tts`, checks that golem/concierge/tts point at this PC's tunnel
       (a `mismatch:` line means fix that route in the dashboard; the script never changes routes or DNS), and creates
-      the service tokens `planner-concierge` and `ops-pc-concierge` with Service Auth policies of the same names on
-      `ops-pc concierge` + `ops-pc tts` and on `ops-hub`. New secrets go straight into the website's `.env` and the
-      PC agents' store. If a token already exists but its secret is not on this PC, it asks **Rotate it?** (y
+      the service tokens `planner-concierge`, `ops-pc-concierge` and `planner-hub` with Service Auth policies of the same
+      names (`planner-concierge` on `ops-pc concierge` + `ops-pc tts`; `ops-pc-concierge` and `planner-hub` on
+      `ops-hub`; existing policies stay). `planner-hub` is the website's key to the hub: its id and secret go into the
+      website's `.env` as `OPS_HUB_ACCESS_CLIENT_ID` and `OPS_HUB_ACCESS_CLIENT_SECRET`. Other new secrets go straight
+      into the website's `.env` and the PC agents' store. If a token already exists but its secret is not on this PC, it asks **Rotate it?** (y
       makes a new secret and the old one stops working). An app with an old app-only policy gets a `needs you:` line
       saying which policy to add in the dashboard.
    9. `pc-agents`: runs ops-pc-agents' `./install.sh --lane personal`, puts the concierge's AUD into
@@ -70,7 +72,7 @@ The first user on this PC (zeepo), or on a new personal PC.
       Google client id** and its secret; **Mailbox to sign in** (type `school`, sign in at the link, then `personal`
       or Enter when done; Google or Microsoft); and starts the Kokoro voice container.
    10. `website`: fills personal-planner's `.env` from the names in its `.env.example`. Values already there are
-       kept; APP_URL, ACCESS_TEAM_DOMAIN, ACCESS_AUD, CONCIERGE_URL, the concierge token and REPLAN_SECRET come from
+       kept; APP_URL, ACCESS_TEAM_DOMAIN, ACCESS_AUD, CONCIERGE_URL, OPS_HUB_URL (`https://hub.milovonklis.cc`), the concierge and hub tokens and REPLAN_SECRET are filled even when `.env.example` does not list them, and come from
        Cloudflare and your secrets; TOKEN_ENCRYPTION_KEY is made. Any other empty name is asked at a hidden prompt
        (Enter skips an optional one). It backs up `.env` as `.env.bak-<date>` (0600), keeps the running image as
        `planner-rollback`, and rebuilds with `docker compose up -d --build`.
@@ -89,7 +91,7 @@ The first user on this PC (zeepo), or on a new personal PC.
    15. `email`: asks your address for the morning summary, adds it as an Email Routing destination, and waits until
        you click the link in Cloudflare's verification email (type `done`). Then it asks once **Turn on the hub's morning
        summary email? [y/N]**. On yes it uncomments `[[send_email]]` in `~/code/ops-hub/wrangler.toml` (a local edit,
-       never committed), deploys, and sets the hub's `email_to` to the verified address.
+       never committed), deploys, and sets the hub's `email_to` to the verified address in the hub's D1 database (the `settings` row; other settings are kept, and nothing is written when it already matches).
    16. `finish`: a table of every step: **done**, **skipped** or **needs you**.
 
 ## Work PC (work lane)

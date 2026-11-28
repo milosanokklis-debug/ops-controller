@@ -160,7 +160,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(c["team_domain"], cfstub.TEAM)
         for a in APPS:
             self.assertEqual(c["auds"][a], cfstub.aud(a), a)
-        for name in ("planner-concierge", "ops-pc-concierge"):
+        for name in ("planner-concierge", "ops-pc-concierge", "planner-hub"):
             self.assertIsNotNone(self.stub.token_by_name(name), name)
             pol = self.stub.policy_by_name(name)
             self.assertEqual(pol["decision"], "non_identity")
@@ -168,7 +168,7 @@ class RunTest(unittest.TestCase):
         attached = {a: [p["name"] for p in self.stub.app_by_name(a)["policies"]] for a in APPS}
         self.assertEqual(attached["ops-pc concierge"], ["ops-hub owner", "planner-concierge"])
         self.assertEqual(attached["ops-pc tts"], ["ops-hub owner", "planner-concierge"])
-        self.assertEqual(attached["ops-hub"], ["ops-hub owner", "ops-pc-concierge"])
+        self.assertEqual(attached["ops-hub"], ["ops-hub owner", "ops-pc-concierge", "planner-hub"])
         self.assertEqual(attached["golem"], ["ops-hub owner"])
         for a in ("ops-pc concierge", "ops-pc tts", "ops-hub"):
             app = self.stub.app_by_name(a)
@@ -180,9 +180,13 @@ class RunTest(unittest.TestCase):
         pc = fakes.keychain(self.env)
         self.assertEqual(pc["service/ops-pc-agents/account/access-client-secret"],
                          self.stub.token_by_name("ops-pc-concierge")["secret"])
-        self.assertEqual(len(self.stub.tokens), 2)
+        hub = self.stub.token_by_name("planner-hub")
+        self.assertEqual(self.planner_env()["OPS_HUB_ACCESS_CLIENT_ID"], hub["client_id"])   # AC-2.1
+        self.assertEqual(self.planner_env()["OPS_HUB_ACCESS_CLIENT_SECRET"], hub["secret"])
+        self.assertEqual(len([p for p in self.stub.policies.values() if p["name"] == "planner-hub"]), 1)
+        self.assertEqual(len(self.stub.tokens), 3)
         self.assert_rerun_changes_nothing("--only", "cloudflare")
-        self.assertEqual(len(self.stub.tokens), 2)
+        self.assertEqual(len(self.stub.tokens), 3)
         for t in fakes.leak_texts(self.env, self.outs):
             for s in [cfstub.TOKEN] + self.stub.issued:
                 self.assertNotIn(s, t)
@@ -211,16 +215,72 @@ class RunTest(unittest.TestCase):
 
     # ---- AC-2.5 ----
     def test_AC_2_5_existing_token_without_local_secret_rotates_only_on_yes(self):
-        for n in ("planner-concierge", "ops-pc-concierge"):
+        for n in ("planner-concierge", "ops-pc-concierge", "planner-hub"):
             self.stub.add_token(n)
         self.prep("store")
-        self.only("cloudflare", cfstub.TOKEN + "\nn\nn\n", rc=1)
+        self.only("cloudflare", cfstub.TOKEN + "\nn\nn\nn\n", rc=1)
         self.assertFalse([r for r in self.stub.requests if r[1].endswith("/rotate")])
-        self.only("cloudflare", "y\ny\n")   # the API token is stored now: only the two rotate answers
-        self.assertEqual(len([r for r in self.stub.requests if r[1].endswith("/rotate")]), 2)
-        self.assertEqual(len(self.stub.tokens), 2)
+        self.only("cloudflare", "y\ny\ny\n")   # the API token is stored now: only the three rotate answers
+        self.assertEqual(len([r for r in self.stub.requests if r[1].endswith("/rotate")]), 3)
+        self.assertEqual(len(self.stub.tokens), 3)
+        self.assertEqual(self.planner_env()["OPS_HUB_ACCESS_CLIENT_SECRET"],
+                         self.stub.token_by_name("planner-hub")["secret"])
         self.assertEqual(self.planner_env()["CONCIERGE_ACCESS_CLIENT_SECRET"],
                          self.stub.token_by_name("planner-concierge")["secret"])
+
+    def test_AC_2_2_planner_hub_token_already_in_env_is_kept_without_a_prompt(self):
+        tok = self.stub.add_token("planner-hub")
+        self.prep("store")
+        envp = fakes.code(self.env, "personal-planner", ".env")
+        with open(envp, "w") as f:
+            f.write("OPS_HUB_ACCESS_CLIENT_ID=%s\nOPS_HUB_ACCESS_CLIENT_SECRET=%s\n" % (tok["client_id"], tok["secret"]))
+        with open(envp) as f:
+            before = f.read()
+        self.only("cloudflare", cfstub.TOKEN + "\n")   # no rotate answers on stdin: a prompt would fail the run
+        self.assertEqual(self.planner_env()["OPS_HUB_ACCESS_CLIENT_SECRET"], tok["secret"])
+        self.assertEqual(self.planner_env()["OPS_HUB_ACCESS_CLIENT_ID"], tok["client_id"])
+        self.assertTrue(before.startswith("OPS_HUB_ACCESS_CLIENT_ID=%s\nOPS_HUB_ACCESS_CLIENT_SECRET=%s\n" % (tok["client_id"], tok["secret"])))
+        self.assertEqual(len([t for t in self.stub.tokens.values() if t["name"] == "planner-hub"]), 1)
+        self.assertFalse([r for r in self.stub.requests if r[1].endswith("/rotate")])
+        pol = self.stub.policy_by_name("planner-hub")
+        self.assertIsNotNone(pol)
+        self.assertIn(pol["id"], [p["id"] for p in self.stub.app_by_name("ops-hub")["policies"]])
+        self.assert_rerun_changes_nothing("--only", "cloudflare")
+
+    def test_AC_2_3_website_fills_site_names_even_when_the_example_lacks_them(self):
+        fakes.set_knob(self.env, "env_example", "# only this one\nGOOGLE_CLIENT_ID=\n")
+        self.prep("store")
+        envp = fakes.code(self.env, "personal-planner", ".env")
+        with open(envp, "w") as f:
+            f.write("GOOGLE_CLIENT_ID=keepid\n")
+        fakes.set_knob(self.env, "containers.json", ["personal-planner-planner-1"])
+        self.only("secrets")
+        self.only("cloudflare", cfstub.TOKEN + "\n")
+        self.only("website")
+        e = self.planner_env()
+        hub = self.stub.token_by_name("planner-hub")
+        self.assertEqual(e.get("OPS_HUB_URL"), "https://hub.milovonklis.cc")
+        self.assertEqual(e.get("OPS_HUB_ACCESS_CLIENT_ID"), hub["client_id"])
+        self.assertEqual(e.get("OPS_HUB_ACCESS_CLIENT_SECRET"), hub["secret"])
+        self.assertEqual(e.get("APP_URL"), "https://golem.milovonklis.cc")
+        self.assertEqual(e.get("ACCESS_AUD"), cfstub.aud("golem"))
+        self.assertEqual(e.get("ACCESS_TEAM_DOMAIN"), cfstub.TEAM)
+        self.assertEqual(e.get("CONCIERGE_URL"), "https://concierge.milovonklis.cc")
+        self.assertTrue(e.get("CONCIERGE_ACCESS_CLIENT_SECRET"))
+        self.assertEqual(e.get("REPLAN_SECRET"), self.secrets_env()["REPLAN_SECRET"])
+        self.assertEqual(e.get("GOOGLE_CLIENT_ID"), "keepid")
+        self.assert_rerun_changes_nothing("--only", "website")
+        for t in fakes.leak_texts(self.env, self.outs):
+            self.assertNotIn(hub["secret"], t)
+
+    def test_AC_1_4_email_rerun_changes_nothing_even_without_state(self):
+        self.email_setup()
+        self.only("email", "y\n")
+        n = len(self.argvs())
+        self.assertEqual(len(self.d1_writes()), 1)
+        os.remove(os.path.join(self.env["HOME"], ".config", "ops", "setup.state"))
+        self.only("email", "y\n")
+        self.assertEqual(self.d1_writes(n), [])
 
     # ---- AC-2.6 ----
     def test_AC_2_6_website_env_filled_from_names_keeping_values(self):
@@ -293,29 +353,48 @@ class RunTest(unittest.TestCase):
         with open(self.toml, "w") as f:
             f.write(self.TOML)
 
-    def test_AC_2_2_email_yes_uncomments_deploys_and_sets_email_to(self):
+    def d1_writes(self, since=0):
+        return [c for c in self.argvs()[since:] if c[:4] == ["npx", "wrangler", "d1", "execute"] and "--command" in c
+                and not c[c.index("--command") + 1].lstrip().upper().startswith("SELECT")]
+
+    def test_AC_1_1_email_yes_uncomments_deploys_and_sets_email_to_in_d1(self):
         self.email_setup()
+        fakes.set_knob(self.env, "d1_kv.json", {"settings": json.dumps({"theme": "dark"})})
         n = len(self.argvs())
-        self.only("email", "y\n")
+        p = self.only("email", "y\n")
         with open(self.toml) as f:
             t = f.read()
         self.assertIn("\n[[send_email]]\nname = \"SUMMARY\"\n", t)
         self.assertIn("# Morning summary email", t)
         cs = self.argvs()[n:]
         self.assertIn(["npx", "wrangler", "deploy"], cs)
-        sets = [c for c in cs if c[:3] == ["ops-hub", "set-setting", "email_to"]]
-        self.assertEqual(len(sets), 1, cs)
-        self.assertEqual(sets[0][3], "me@example.com")
+        self.assertFalse([c for c in cs if c[:2] == ["ops-hub", "set-setting"]], cs)
+        self.assertNotIn("usage:", (p.stdout + p.stderr).lower())
+        self.assertEqual(len(self.d1_writes(n)), 1, cs)
+        self.assertEqual(fakes.hub_settings(self.env), {"theme": "dark", "email_to": "me@example.com"})
         self.assertFalse([c for c in self.argvs() if c[:2] == ["git", "commit"]])
         self.assert_rerun_changes_nothing("--only", "email")
 
-    def test_AC_2_2_email_to_is_the_chosen_verified_address(self):
+    def test_AC_1_1_email_to_is_the_chosen_verified_address(self):
         self.email_setup()
         self.stub.addresses.append({"id": "addr1", "email": "second@example.com", "verified": "2026-11-26T00:00:00Z"})
-        n = len(self.argvs())
         self.only("email", "y\nsecond@example.com\n")
-        sets = [c for c in self.argvs()[n:] if c[:3] == ["ops-hub", "set-setting", "email_to"]]
-        self.assertEqual([c[3] for c in sets], ["second@example.com"])
+        self.assertEqual(fakes.hub_settings(self.env), {"email_to": "second@example.com"})
+
+    def test_AC_1_2_email_to_already_set_is_not_written_again(self):
+        self.email_setup()
+        fakes.set_knob(self.env, "d1_kv.json", {"settings": json.dumps({"email_to": "me@example.com", "x": 1})})
+        n = len(self.argvs())
+        self.only("email", "y\n")
+        self.assertEqual(self.d1_writes(n), [])
+        self.assertEqual(fakes.hub_settings(self.env), {"email_to": "me@example.com", "x": 1})
+
+    def test_AC_1_5_email_step_fails_when_the_hub_d1_cannot_be_read(self):
+        self.email_setup()
+        fakes.set_knob(self.env, "fail.json", [["npx", "wrangler", "d1", "execute"]])
+        p = self.only("email", "y\n", rc=None)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual(fakes.state(self.env).get("email_to_set"), None)
 
     def test_AC_2_3_email_no_leaves_the_hub_alone(self):
         self.email_setup()
@@ -326,6 +405,7 @@ class RunTest(unittest.TestCase):
         cs = self.argvs()[n:]
         self.assertNotIn(["npx", "wrangler", "deploy"], cs)
         self.assertFalse([c for c in cs if c[:2] == ["ops-hub", "set-setting"]])
+        self.assertEqual(self.d1_writes(n), [])
         self.assert_rerun_changes_nothing("--only", "email")
 
     def test_AC_2_7_pc_agents_install_aud_and_signins(self):

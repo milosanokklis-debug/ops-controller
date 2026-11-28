@@ -16,6 +16,7 @@ local port so nothing can reach the live API.
 """
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -146,6 +147,16 @@ def keychain(env):
 
 def wrangler_secrets(env):
     return _load(env["FAKE_DIR"], "wrangler_secrets.json", {})
+
+
+def hub_settings(env):
+    """The hub's D1 kv 'settings' row as a dict ({} when absent)."""
+    import sqlite3
+    path = os.path.join(env["FAKE_DIR"], "d1.sqlite")
+    if not os.path.exists(path):
+        return json.loads(_load(env["FAKE_DIR"], "d1_kv.json", {}).get("settings", "{}"))
+    row = sqlite3.connect(path).execute("SELECT value FROM kv WHERE key='settings'").fetchone()
+    return json.loads(row[0]) if row else {}
 
 
 def hooks(env):
@@ -363,9 +374,31 @@ def _npx(a, d):
         s = _load(d, "wrangler_secrets.json", {})
         s[a[2]] = _all_stdin().strip()
         _save(d, "wrangler_secrets.json", s)
+    elif a[:2] == ["d1", "execute"] and "--command" in a:
+        return _d1_execute(a[a.index("--command") + 1], d)
     elif a[:2] == ["d1", "export"] and "--output" in a:
         with open(a[a.index("--output") + 1], "w") as f:
             f.write("-- fake dump\n")
+
+
+def _d1_execute(sql, d):
+    """The hub's D1 kv table, run for real in sqlite3: the stub executes the SQL setup.sh sends."""
+    import sqlite3
+    db = sqlite3.connect(os.path.join(d, "d1.sqlite"))
+    db.execute("CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    pre = _load(d, "d1_kv.json", {})   # a test's preset rows
+    for k, v in pre.items():
+        db.execute("INSERT OR REPLACE INTO kv VALUES (?, ?)", (k, v))
+    os.remove(os.path.join(d, "d1_kv.json")) if pre else None
+    try:
+        cur = db.execute(sql)
+        rows = [{c[0]: v for c, v in zip(cur.description, r)} for r in cur.fetchall()] if cur.description else []
+        db.commit()
+    except sqlite3.Error as e:
+        sys.stderr.write("fake d1: %s\n" % e)
+        return 1
+    print(json.dumps([{"results": rows, "success": True}]))
+    return 0
 
 
 def _docker(a, d):

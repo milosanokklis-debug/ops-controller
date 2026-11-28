@@ -343,10 +343,11 @@ skip_cloudflare() { not_owner_pc; }
 check_cloudflare() {
   check_store && store_has ops-setup cloudflare-api-token && [ "$(state_get cf_applied)" = yes ] &&
     [ -f "$HELP/cf.py" ] && helper cf.py cached --cache "$CACHE" </dev/null &&
-    helper envfill.py has --file "$PLANNER/.env" CONCIERGE_ACCESS_CLIENT_ID CONCIERGE_ACCESS_CLIENT_SECRET </dev/null &&
+    helper envfill.py has --file "$PLANNER/.env" CONCIERGE_ACCESS_CLIENT_ID CONCIERGE_ACCESS_CLIENT_SECRET \
+      OPS_HUB_ACCESS_CLIENT_ID OPS_HUB_ACCESS_CLIENT_SECRET </dev/null &&
     pc_token_set
 }
-plan_cloudflare() { echo "sign in to the cloudflare API once (a token you make in the dashboard, pasted hidden), read the account, zone, Access team and the AUD of golem, ops-hub, ops-pc concierge and ops-pc tts, check the tunnel routes, and create the service token and Service Auth policy planner-concierge and ops-pc-concierge if missing"; }
+plan_cloudflare() { echo "sign in to the cloudflare API once (a token you make in the dashboard, pasted hidden), read the account, zone, Access team and the AUD of golem, ops-hub, ops-pc concierge and ops-pc tts, check the tunnel routes, and create the service token and Service Auth policy planner-concierge, ops-pc-concierge and planner-hub (the website's token for the hub, on the ops-hub app) if missing"; }
 do_cloudflare() {
   local t st n s ans rotate="" rc
   check_store || { FIX="run this script with --only store first"; return 1; }
@@ -465,14 +466,15 @@ check_website() {
   [ -f "$PLANNER/.env.example" ] && [ -f "$HELP/envfill.py" ] && [ -z "$(web_missing --all 2>/dev/null)" ] &&
     [ "$(web_sha)" = "$(cat "$WEB_APPLIED" 2>/dev/null)" ]
 }
-plan_website() { echo "fill the website's .env from the names in its .env.example (existing values kept, Cloudflare values read, the rest asked hidden), back it up first, keep the rollback image and rebuild it"; }
+plan_website() { echo "fill the website's .env from the names in its .env.example plus the ones setup always fills (APP_URL, ACCESS_*, CONCIERGE_*, OPS_HUB_*, REPLAN_SECRET) (existing values kept, Cloudflare values read, the rest asked hidden), back it up first, keep the rollback image and rebuild it"; }
 do_website() {
   local n kind v vals="" skip need="" img
   [ -f "$PLANNER/.env.example" ] || { FIX="$PLANNER/.env.example is missing: run this script with --only repos"; return 1; }
   helper cf.py cached --cache "$CACHE" </dev/null || { FIX="run this script with --only cloudflare first"; return 1; }
   check_secrets || { FIX="run this script with --only secrets first (REPLAN_SECRET)"; return 1; }
-  helper envfill.py has --file "$PLANNER/.env" CONCIERGE_ACCESS_CLIENT_ID CONCIERGE_ACCESS_CLIENT_SECRET </dev/null ||
-    { FIX="the concierge token is not in the website's .env yet: run this script with --only cloudflare"; return 1; }
+  helper envfill.py has --file "$PLANNER/.env" CONCIERGE_ACCESS_CLIENT_ID CONCIERGE_ACCESS_CLIENT_SECRET \
+    OPS_HUB_ACCESS_CLIENT_ID OPS_HUB_ACCESS_CLIENT_SECRET </dev/null ||
+    { FIX="the concierge or hub token is not in the website's .env yet: run this script with --only cloudflare"; return 1; }
   skip=$(state_get website_skip)
   while read -r n kind <&3; do
     if [ "$kind" = optional ]; then ask_secret v "  $n for the website (optional, not shown; Enter to leave it out): "
@@ -611,6 +613,26 @@ uncomment_send_email() {
     cat "$tmp" > "$1"
   local rc=$?; rm -f "$tmp"; return $rc
 }
+# The hub keeps email_to in D1 (table kv, row 'settings', a JSON object); the only HTTP writer needs the owner's browser
+# login, so this reads and writes the row with wrangler from the ops-hub checkout (the same login the deploy used).
+hub_d1() { (cd "$HUBREPO" && npx wrangler d1 execute ops-hub --remote --json --command "$1" </dev/null); }
+hub_email_to() {   # prints the current email_to ('' when unset); fails when the row can't be read
+  local out; out=$(hub_d1 "SELECT value FROM kv WHERE key='settings'") || return 1
+  printf '%s' "$out" | python3 -c '
+import json, sys
+rows = json.load(sys.stdin)[0].get("results") or []
+print((json.loads(rows[0]["value"]) if rows else {}).get("email_to") or "")'
+}
+hub_set_email_to() {
+  local addr=$1 cur re="^[^@[:space:]'\"\\\\;]+@[^@[:space:]'\"\\\\;]+\.[^@[:space:]'\"\\\\;]+\$"
+  { [ "${#addr}" -le 320 ] && [[ "$addr" =~ $re ]]; } || { FIX="$addr is not a plain email address: run again and pick another"; return 1; }
+  cur=$(hub_email_to) || { FIX="cd $HUBREPO && npx wrangler d1 execute ops-hub --remote --command \"SELECT value FROM kv WHERE key='settings'\" (is wrangler signed in?)"; return 1; }
+  if [ "$cur" = "$addr" ]; then echo "  email_to is already $addr"; return 0; fi
+  hub_d1 "INSERT INTO kv(key, value) VALUES('settings', json_object('email_to', '$addr')) ON CONFLICT(key) DO UPDATE SET value = json_set(value, '\$.email_to', '$addr')" >/dev/null ||
+    { FIX="cd $HUBREPO && npx wrangler d1 execute ops-hub --remote (set email_to to $addr in the kv settings row), then run again"; return 1; }
+  cur=$(hub_email_to) && [ "$cur" = "$addr" ] ||
+    { FIX="email_to did not read back as $addr: set it on the website's Settings page, then run again"; return 1; }
+}
 do_email() {
   local v
   helper cf.py cached --cache "$CACHE" </dev/null || { FIX="run this script with --only cloudflare first"; return 1; }
@@ -644,8 +666,7 @@ do_email() {
   [ -f "$toml" ] || { FIX="$toml is missing: clone ops-hub (run --only repos)"; return 1; }
   uncomment_send_email "$toml" || { FIX="uncomment the [[send_email]] block in $toml by hand"; return 1; }
   (cd "$HUBREPO" && npx wrangler deploy </dev/null) || { FIX="cd $HUBREPO && npx wrangler deploy"; return 1; }
-  "$(hub_cli)" set-setting email_to "$addr" --url "$HUB_URL" </dev/null ||
-    { FIX="set email_to to $addr on the website's Settings page"; return 1; }
+  hub_set_email_to "$addr" || return 1
   state_set email_to_set yes
   echo "  the summary email is on: send_email is live in the hub and email_to is $addr"
 }

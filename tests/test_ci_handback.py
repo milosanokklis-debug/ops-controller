@@ -217,11 +217,13 @@ class HandbackTest(WatchCase):
     def test_AC_3_3_long_output_is_kept_up_to_4000_chars(self):
         jid = self.review_job(RED)
         self.run_for(30)
+        self.devops_done(jid)
         rc, text = self.handback(jid, note="x" * 3000 + "END")
         self.assertEqual(rc, 0, text)
         self.launcher.add(FakeHandle(ticks=10 ** 6, pid=952))
         self.run_for(60)
-        self.assertIn("x" * 3000 + "END", self.launcher.launched[-1][0].stdin)
+        builder = [c for c, e in self.launcher.launched if c.argv[c.argv.index("--agent") + 1] == "ops-builder"]
+        self.assertIn("x" * 3000 + "END", builder[-1].stdin)
 
     def test_AC_3_3_no_ci_action_while_the_handback_is_pending(self):
         jid = self.review_job(RED)

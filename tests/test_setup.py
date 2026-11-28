@@ -120,7 +120,7 @@ class DryRunTest(Case):
             self.assertIn(step, out)
         self.assertIn("mode full", out)
         self.assertIn("lane personal", out)
-        self.assertIn("client-v0.4.0", out)
+        self.assertIn("client-v0.4.1", out)
         for want in ("/login", "claude setup-token", "gh auth login", "ops-hub keygen", "loginctl enable-linger alice"):
             self.assertIn(want, out)
         self.assert_no_kit(out)
@@ -463,6 +463,26 @@ class RestartFailTest(Case):
         self.ok(b.run("--lane", "personal"))
         sc = [c[2:] for c in self.calls()[n:] if c[0] == "systemctl"]
         self.assertIn(["--user", "try-restart", "opsctl-listen.service"], sc)
+
+
+class ClientVersionTest(unittest.TestCase):
+    def test_local_client_version_is_read_only_for_this_checkouts_own_cli(self):
+        import json
+        import tempfile
+        from opsctl import setup as S
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "node_modules", "@ops-hub", "client"))
+            os.makedirs(os.path.join(d, "node_modules", ".bin"))
+            cli = os.path.join(d, "node_modules", ".bin", "ops-hub")
+            open(cli, "w").close()
+            os.chmod(cli, 0o755)
+            with open(os.path.join(d, "node_modules", "@ops-hub", "client", "package.json"), "w") as f:
+                json.dump({"version": "0.4.0"}, f)
+            su = S.Setup.__new__(S.Setup)
+            su.here, su.env = d, {"PATH": "/usr/bin"}
+            self.assertEqual(su._local_client_version(cli), "0.4.0")
+            self.assertIsNone(su._local_client_version("/usr/bin/env"))  # someone else's CLI: not ours to upgrade
+            self.assertNotEqual("0.4.0", S.CLIENT_VERSION)
 
 
 if __name__ == "__main__":

@@ -24,7 +24,7 @@ class InstallTest(unittest.TestCase):
                 p = subprocess.run(["bash", os.path.join(ROOT, "install.sh")] + args + ["--dry-run"],
                                    env=env, capture_output=True, text=True, timeout=60)
                 self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-                for want in ("agents", "ops-builder.md", "client-v0.4.0", "settings.json", "daemon-reload",
+                for want in ("agents", "ops-builder.md", "client-v0.4.1", "settings.json", "daemon-reload",
                              "opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer",
                              "opsctl-update.timer", "lane"):
                     self.assertIn(want, p.stdout)

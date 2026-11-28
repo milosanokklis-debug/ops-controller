@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Client 0.4.1 (the ops-hub CLI no longer cuts piped output at 64 KiB, which blinded the listener once `GET /jobs`
+  passed that size). `opsctl setup`/`update` now reinstalls this checkout's own node_modules client when its version
+  differs from the pinned one (before, an existing client was never upgraded).
 - CI on hub job PRs: once a review job's Builder stops, the listener watches the PR's checks. A red PR that is
   behind its base gets its branch updated on GitHub (a merge, no force); one still red or conflicting gets Devops
   via the devops flag. Devops fixes it on the PR branch with `opsctl job ci-push` (plain push after

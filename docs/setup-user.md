@@ -70,12 +70,21 @@ The first user on this PC (zeepo), or on a new personal PC.
    9. `pc-agents`: runs ops-pc-agents' `./install.sh --lane personal`, puts the concierge's AUD into
       `~/.config/ops-pc-agents/concierge.env`, then: a Chrome window for Canvas (sign in, close it); **the planner's
       Google client id** and its secret; **Mailbox to sign in** (type `school`, sign in at the link, then `personal`
-      or Enter when done; Google or Microsoft); and starts the Kokoro voice container.
+      or Enter when done; Google or Microsoft); and starts the Kokoro voice container. After the install it restarts
+      `ops-pc-concierge` and checks that `127.0.0.1:8788` answers 401 to a request without an Access token (401 = up; the
+      concierge reads `~/.config/ops/claude-token` itself); otherwise it points at
+      `journalctl --user -u ops-pc-concierge`. If an earlier hand-made workaround is still there
+      (`~/.config/systemd/user/ops-pc-concierge.service.d/token.conf` and `~/.config/ops/claude-token.env`), it asks once
+      **Remove them? [y/N]**: on `y` it deletes those two files and reloads systemd; on anything else it keeps them
+      and does not ask again.
    10. `website`: fills personal-planner's `.env` from the names in its `.env.example`. Values already there are
        kept; APP_URL, ACCESS_TEAM_DOMAIN, ACCESS_AUD, CONCIERGE_URL, OPS_HUB_URL (`https://hub.milovonklis.cc`), the concierge and hub tokens and REPLAN_SECRET are filled even when `.env.example` does not list them, and come from
        Cloudflare and your secrets; TOKEN_ENCRYPTION_KEY is made. Any other empty name is asked at a hidden prompt
        (Enter skips an optional one). It backs up `.env` as `.env.bak-<date>` (0600), keeps the running image as
-       `planner-rollback`, and rebuilds with `docker compose up -d --build`.
+       `planner-rollback`, and rebuilds with `docker compose up -d --build` only when `.env` changed. After a rebuild it
+       checks that https://golem.milovonklis.cc answers the Cloudflare Access redirect (302) and that the container's
+       `http://127.0.0.1:3000/api/health` answers 200 (a 404 means that build has no health route yet: noted, not an
+       error). A failed check is retried on the next run without another rebuild.
    11. `hub`: asks **Do you own and deploy the ops-hub?** once, signs wrangler in to Cloudflare (browser), sends each
        hub secret and ACCESS_AUD with `wrangler secret put`, backs up the database to `~/.local/state/ops/`, applies
        the migrations, deploys and checks https://hub.milovonklis.cc/health.
@@ -92,7 +101,9 @@ The first user on this PC (zeepo), or on a new personal PC.
        you click the link in Cloudflare's verification email (type `done`). Then it asks once **Turn on the hub's morning
        summary email? [y/N]**. On yes it uncomments `[[send_email]]` in `~/code/ops-hub/wrangler.toml` (a local edit,
        never committed), deploys, and sets the hub's `email_to` to the verified address in the hub's D1 database (the `settings` row; other settings are kept, and nothing is written when it already matches).
-   16. `finish`: a table of every step: **done**, **skipped** or **needs you**.
+   16. `finish`: a table of every step: **done**, **skipped** or **needs you**. When the summary email is on, it adds
+       an `email_to` row with the address read from the hub's D1 database now (`unknown` when it cannot be read), not the
+       saved answer.
 
 ## Work PC (work lane)
 
@@ -115,6 +126,12 @@ gets their own keyring or files, Claude token, coding setup, PC agents (personal
 - `--only <step>`: run one step, for example `--only cloudflare`.
 - `--from <step>`: start at that step.
 - `--lane personal|work`: asked when missing. `--user-only`: see above.
+
+## Job repos given as a bare name
+A hub job whose repo is just `personal-planner` (no owner) runs as `<owner>/personal-planner`, where the owner is the
+lane's GitHub login (`github.default` in `~/.config/opsctl/settings.json`; `opsctl status` shows it). The hub note
+for the job says `repo <owner>/<name>`. With no default login set the job fails with a note that says so; anything
+that is not `name`, `owner/name` or a GitHub URL is still refused.
 
 ## Where things live
 | What | Where |

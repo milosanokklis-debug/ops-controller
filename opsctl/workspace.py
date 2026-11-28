@@ -87,9 +87,14 @@ class Preparer:
         jid = str(job.get("id") or "")
         if not _ID.match(jid) or ".." in jid:
             raise WorkspaceError("bad job id: %r" % jid)
+        raw = job.get("repo")
+        owner = getattr(self.github, "default_login", None)
         try:
-            repo = claude.parse_repo(job.get("repo"))
+            repo = claude.parse_repo(raw, owner=owner)
         except claude.RepoError as e:
+            if owner is None and isinstance(raw, str) and "/" not in raw and claude.bare_name(raw):
+                raise WorkspaceError("repo %r has no owner and no GitHub login is set as github.default in the "
+                                     "settings (opsctl setup --github ...); use owner/name or set it" % raw)
             raise WorkspaceError(str(e))
         owner, name = repo.split("/", 1)
         for part in (owner, name):
@@ -105,6 +110,7 @@ class Preparer:
         if self.github is not None:
             _, overlay = self.github.env_for("%s/%s" % (owner, name), self.env)  # AccountError: no fallback
             overlay = dict(overlay)
+        overlay["OPSCTL_REPO"] = "%s/%s" % (owner, name)  # the repo the job resolved to (a bare name gets the lane's login)
         if role == "qualifier":
             d = os.path.join(self.state_dir, "qualify", jid)
             os.makedirs(d, mode=0o700, exist_ok=True)

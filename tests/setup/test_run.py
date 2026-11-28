@@ -323,6 +323,64 @@ class RunTest(unittest.TestCase):
         for t in fakes.leak_texts(self.env, self.outs):
             self.assertNotIn("gsecret-SENTINEL", t)
 
+    def website_ready(self):
+        self.prep("store")
+        with open(fakes.code(self.env, "personal-planner", ".env"), "w") as f:
+            f.write("GOOGLE_CLIENT_ID=keepid\n")
+        fakes.set_knob(self.env, "containers.json", ["personal-planner-planner-1"])
+        self.only("secrets")
+        self.only("cloudflare", cfstub.TOKEN + "\n")
+
+    def probes(self, n=0):
+        return [c for c in self.argvs()[n:] if c[0] == "curl" and "-w" in c]
+
+    def test_AC_4_1_rebuild_then_golem_redirect_and_health_are_checked(self):
+        self.website_ready()
+        self.only("website", WEB_STDIN)
+        cs = self.argvs()
+        up = [i for i, c in enumerate(cs) if c[:2] == ["docker", "compose"] and "--build" in c]
+        golem = [i for i, c in enumerate(cs) if c[0] == "curl" and any("golem.milovonklis.cc" in x for x in c)]
+        health = [i for i, c in enumerate(cs) if c[0] == "curl" and any("/api/health" in x for x in c)]
+        self.assertEqual(len(up), 1, cs)
+        self.assertTrue(golem and health, cs)
+        self.assertGreater(min(golem), up[0])
+        self.assertGreater(min(health), up[0])
+
+    def test_AC_4_2_health_404_is_skipped_with_a_note(self):
+        self.website_ready()
+        fakes.set_knob(self.env, "http.json", {"/api/health": 404})
+        p = self.only("website", WEB_STDIN)
+        self.assertIn("no /api/health", p.stdout)
+
+    def test_AC_4_3_golem_without_the_access_redirect_fails(self):
+        self.website_ready()
+        fakes.set_knob(self.env, "http.json", {"golem.milovonklis.cc": 200})
+        p = self.only("website", WEB_STDIN, rc=1)
+        self.assertIn("Access", p.stdout + p.stderr)
+
+    def test_AC_4_3_unhealthy_container_fails(self):
+        self.website_ready()
+        fakes.set_knob(self.env, "http.json", {"/api/health": 500})
+        p = self.only("website", WEB_STDIN, rc=1)
+        self.assertIn("/api/health", p.stdout + p.stderr)
+
+    def test_AC_4_4_unchanged_env_is_not_rebuilt_or_rechecked(self):
+        self.website_ready()
+        self.only("website", WEB_STDIN)
+        n = len(self.argvs())
+        self.assert_rerun_changes_nothing("--only", "website")
+        self.assertFalse([c for c in self.argvs()[n:] if c[:2] == ["docker", "compose"]])
+
+    def test_AC_4_3_failed_check_is_retried_without_a_rebuild(self):
+        self.website_ready()
+        fakes.set_knob(self.env, "http.json", {"golem.milovonklis.cc": 200})
+        self.only("website", WEB_STDIN, rc=1)
+        fakes.set_knob(self.env, "http.json", {})
+        n = len(self.argvs())
+        self.only("website")
+        self.assertFalse([c for c in self.argvs()[n:] if c[:2] == ["docker", "compose"]])
+        self.assertTrue(self.probes(n))
+
     # ---- AC-2.7 ----
     def test_AC_2_7_hub_secrets_backup_deploy_once(self):
         self.prep("store", "secrets", "cloudflare")
@@ -375,6 +433,30 @@ class RunTest(unittest.TestCase):
         self.assertFalse([c for c in self.argvs() if c[:2] == ["git", "commit"]])
         self.assert_rerun_changes_nothing("--only", "email")
 
+    def test_AC_5_1_finish_shows_the_email_to_read_from_d1(self):
+        self.email_setup()
+        self.only("email", "y\n")
+        fakes.set_knob(self.env, "d1_kv.json", {"settings": json.dumps({"email_to": "changed@example.com"})})
+        p = self.only("finish")
+        self.assertRegex(p.stdout, r"(?m)^  email_to +changed@example\.com$")
+        self.assertNotIn("me@example.com", p.stdout)
+
+    def test_AC_5_2_finish_without_the_summary_email_prints_no_address(self):
+        self.email_setup()
+        self.only("email", "n\n")
+        n = len(self.argvs())
+        p = self.only("finish")
+        self.assertNotRegex(p.stdout, r"(?m)^  email_to")
+        self.assertFalse([c for c in self.argvs()[n:] if c[:3] == ["npx", "wrangler", "d1"]])
+
+    def test_AC_5_2_finish_survives_an_unreadable_d1(self):
+        self.email_setup()
+        self.only("email", "y\n")
+        fakes.set_knob(self.env, "fail.json", [["npx", "wrangler", "d1", "execute"]])
+        p = self.only("finish")
+        self.assertRegex(p.stdout, r"(?m)^  email_to +unknown")
+        self.assertNotIn("me@example.com", p.stdout)
+
     def test_AC_1_1_email_to_is_the_chosen_verified_address(self):
         self.email_setup()
         self.stub.addresses.append({"id": "addr1", "email": "second@example.com", "verified": "2026-11-26T00:00:00Z"})
@@ -418,6 +500,66 @@ class RunTest(unittest.TestCase):
         self.assertEqual(len(installs), 2, installs)
         self.assertEqual(installs[0][1:3], ["--lane", "personal"])
         self.assert_rerun_changes_nothing("--only", "pc-agents")
+
+    def dropin(self):
+        home = self.env["HOME"]
+        d = os.path.join(home, ".config", "systemd", "user", "ops-pc-concierge.service.d")
+        return os.path.join(d, "token.conf"), os.path.join(home, ".config", "ops", "claude-token.env")
+
+    def test_AC_3_1_concierge_restarted_after_install_and_answers_401(self):
+        self.prep("store", "cloudflare")
+        self.only("pc-agents", PC_STDIN)
+        cs = self.argvs()
+        inst = [i for i, c in enumerate(cs) if c[0] == "ops-pc-agents-install"]
+        rst = [i for i, c in enumerate(cs) if c[:2] == ["systemctl", "restart"] and "ops-pc-concierge" in c]
+        self.assertTrue(rst, cs)
+        self.assertGreater(rst[0], inst[-1])
+        probes = [c for c in cs if c[0] == "curl" and any("127.0.0.1:8788" in x for x in c)]
+        self.assertTrue(probes, cs)
+        self.assertGreater(cs.index(probes[-1]), rst[0])
+
+    def test_AC_3_2_concierge_not_answering_401_fails_with_a_fix(self):
+        self.prep("store", "cloudflare")
+        fakes.set_knob(self.env, "http.json", {"127.0.0.1:8788": 500})
+        p = self.only("pc-agents", PC_STDIN, rc=1)
+        self.assertIn("journalctl --user -u ops-pc-concierge", p.stdout + p.stderr)
+
+    def test_AC_3_3_stale_dropin_removed_on_yes_and_asked_once(self):
+        self.prep("store", "cloudflare")
+        conf, envf = self.dropin()
+        for f in (conf, envf):
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            with open(f, "w") as fh:
+                fh.write("CLAUDE_CODE_OAUTH_TOKEN=sk-ant-SENTINELdropin\n")
+        n = len(self.argvs())
+        p = self.only("pc-agents", "y\n" + PC_STDIN)
+        self.assertFalse(os.path.exists(conf))
+        self.assertFalse(os.path.exists(envf))
+        self.assertIn(["systemctl", "daemon-reload"], self.argvs()[n:])
+        rst = [c for c in self.argvs()[n:] if c[:2] == ["systemctl", "restart"]]
+        self.assertTrue(rst)
+        for t in (p.stdout, p.stderr):
+            self.assertNotIn("SENTINELdropin", t)
+
+    def test_AC_3_3_stale_dropin_kept_on_no_and_not_asked_again(self):
+        self.prep("store", "cloudflare")
+        conf, envf = self.dropin()
+        for f in (conf, envf):
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            with open(f, "w") as fh:
+                fh.write("x\n")
+        self.only("pc-agents", "n\n" + PC_STDIN)
+        self.assertTrue(os.path.exists(conf) and os.path.exists(envf))
+        p = self.assert_rerun_changes_nothing("--only", "pc-agents")
+        self.assertNotIn("Remove", p.stdout)
+        self.assertTrue(os.path.exists(conf) and os.path.exists(envf))
+
+    def test_AC_3_4_done_pc_agents_is_not_restarted_again(self):
+        self.prep("store", "cloudflare")
+        self.only("pc-agents", PC_STDIN)
+        n = len(self.argvs())
+        self.assert_rerun_changes_nothing("--only", "pc-agents")
+        self.assertFalse([c for c in self.argvs()[n:] if c[:2] == ["systemctl", "restart"]])
 
     def test_AC_2_7_coding_runs_install_without_kit_and_linger(self):
         self.prep()

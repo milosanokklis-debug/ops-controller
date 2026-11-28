@@ -16,6 +16,8 @@ def out(cwd, *args):
 
 
 class FakeGitHub:
+    default_login = "me"
+
     def __init__(self, fail=None):
         self.fail, self.asked = fail, []
 
@@ -53,6 +55,43 @@ class Case(unittest.TestCase):
         j = {"id": "j1", "repo": "me/app", "path": "", "branch": None}
         j.update(kw)
         return j
+
+
+class BareRepoTest(Case):
+    def test_AC_1_1_parse_repo_resolves_a_bare_name_with_an_owner(self):
+        from opsctl import claude
+        self.assertEqual(claude.parse_repo("personal-planner", owner="Milo-X"), "milo-x/personal-planner")
+        self.assertEqual(claude.parse_repo("me/app", owner="other"), "me/app")
+        self.assertEqual(claude.parse_repo("https://github.com/me/app.git", owner="other"), "me/app")
+        with self.assertRaises(claude.RepoError):
+            claude.parse_repo("personal-planner")
+
+    def test_AC_1_2_junk_is_still_refused(self):
+        from opsctl import claude
+        for bad in ("", None, ".", "..", "a b", "a;b", "-x", "a/b/c", "x" * 200, "a\nb"):
+            with self.assertRaises(claude.RepoError, msg=repr(bad)):
+                claude.parse_repo(bad, owner="me")
+        with self.assertRaises(claude.RepoError):
+            claude.parse_repo("app", owner="bad owner")
+
+    def test_AC_1_3_a_bare_job_repo_clones_the_default_logins_repo(self):
+        cwd, overlay = self.P(self.job(repo="app"), "builder")
+        self.assertEqual(overlay["OPSCTL_REPO"], "me/app")
+        self.assertEqual(self.gh.asked, ["me/app"])
+        self.assertEqual(cwd, os.path.join(self.root, ".wt", "app", "j1"))
+        self.assertTrue(os.path.isdir(os.path.join(self.root, "app", ".git")))
+
+    def test_AC_1_3_a_full_name_keeps_its_owner(self):
+        _, overlay = self.P(self.job(repo="me/app"), "builder")
+        self.assertEqual(overlay["OPSCTL_REPO"], "me/app")
+
+    def test_AC_1_4_a_bare_name_without_a_default_login_is_refused(self):
+        self.gh.default_login = None
+        with self.assertRaises(workspace.WorkspaceError) as c:
+            self.P(self.job(repo="app"), "builder")
+        self.assertIn("github.default", str(c.exception))
+        self.assertFalse(os.path.exists(os.path.join(self.root, "app")))
+        self.assertEqual(self.gh.asked, [])
 
 
 class CloneTest(Case):

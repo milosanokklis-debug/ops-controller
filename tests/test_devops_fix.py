@@ -167,7 +167,75 @@ class RefuseTest(Case):
             self.refused(*self.fix_pr(role))
 
 
+class HardenTest(Case):
+    def test_AC_3_1_every_pr_call_names_the_repo(self):
+        self.on_branch("devops/fix-ci")
+        rc, text = self.fix_pr()
+        self.assertEqual(rc, 0, text)
+        self.assertTrue(self.gh_calls)
+        for c in self.gh_calls:
+            self.assertEqual(c[c.index("-R") + 1], "me/app", c)
+
+    def test_AC_3_3_protected_file_anywhere_in_the_history_is_refused(self):
+        git(self.co, "checkout", "-q", "-b", "devops/fix-ci")
+        commit(self.co, "add", {".env": "SECRET=1\n"})
+        git(self.co, "rm", "-q", ".env")
+        commit(self.co, "remove", {"src/ok.txt": "ok\n"})
+        rc, text = self.fix_pr()
+        self.refused(rc, text)
+        self.assertIn(".env", text)
+
+    def test_AC_3_3_renamed_uppercase_or_linked_protected_files_are_refused(self):
+        with open(os.path.join(self.tmp.name, "seed-env"), "w") as f:
+            f.write("x\n")
+        cases = [("rename", None), ("upper", {".ENV": "x\n"}), ("upper2", {"certs/SITE.PEM": "x\n"}),
+                 ("upper3", {".Claude/Settings.json": "{}\n"}), ("hook", {".claude/hooks/run.sh": "x\n"}),
+                 ("link", None)]
+        for i, (kind, files) in enumerate(cases):
+            git(self.co, "checkout", "-q", "main")
+            git(self.co, "checkout", "-q", "-b", "devops/h%d" % i)
+            if kind == "rename":
+                git(self.co, "mv", "README.md", ".env")  # an existing file moved onto a protected name
+                commit(self.co, "rename")
+            elif kind == "link":
+                os.symlink(".env", os.path.join(self.co, "notes.txt"))
+                git(self.co, "add", "notes.txt")
+                commit(self.co, "link")
+            else:
+                commit(self.co, kind, files)
+            self.refused(*self.fix_pr())
+
+    def test_AC_3_4_checks_come_from_the_default_branch_not_the_fix(self):
+        main = self.checkout("me/app")
+        commit(main, "stricter checks", {"scripts/verify.sh": "grep -q good src/fix.txt\n"})
+        git(main, "push", "-q", "origin", "main")
+        git(self.co, "checkout", "-q", "-b", "devops/fix-ci")
+        commit(self.co, "fix", {"scripts/verify.sh": "exit 0\n", "src/fix.txt": "bad\n"})
+        rc, text = self.fix_pr()
+        self.refused(rc, text)
+
+    def test_AC_3_5_push_url_to_another_repo_is_refused(self):
+        self.on_branch("devops/fix-ci")
+        git(self.co, "remote", "set-url", "--push", "origin", "https://github.com/stranger/app.git")
+        self.refused(*self.fix_pr())
+
+    def test_AC_3_2_failed_fetch_is_refused(self):
+        self.on_branch("devops/fix-ci")
+        git(self.co, "config", "--unset", "url.%s.insteadOf" % self.origin)
+        git(self.co, "config", "url./nonexistent/repo.git.insteadOf", "https://github.com/me/app.git")
+        self.refused(*self.fix_pr())
+
+
 class DenyTest(unittest.TestCase):
+    def test_AC_3_7_devops_deny_rules_catch_the_usual_variants(self):
+        from opsctl import agents
+        sid = "11111111-1111-4111-8111-000000000001"
+        argv = agents.command("devops", {"id": "j1"}, cwd="/tmp", session_id=sid, text="x").argv
+        deny = argv[argv.index("--disallowedTools") + 1:]
+        for rule in ("Bash(git*push*--force*)", "Bash(git*push* -f*)", "Bash(git*push*main*)",
+                     "Bash(git*push*master*)", "Bash(git*commit* -n*)", "Bash(*>*.env*)", "Bash(*tee*.env*)"):
+            self.assertIn(rule, deny)
+
     def test_AC_3_7_devops_command_denies_force_no_verify_main_and_env_files(self):
         from opsctl import agents
         sid = "11111111-1111-4111-8111-000000000001"

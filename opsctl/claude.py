@@ -39,6 +39,10 @@ def parse_repo(s, owner=None):
     if owner is not None and _BARE_RE.match(s) and not set(s) <= {"."}:
         if not _OWNER_RE.match(owner):
             raise RepoError("not a GitHub login: %r" % owner)
+        if s.endswith(".git"):
+            s = s[:-4]
+        if not s or set(s) <= {"."}:
+            raise RepoError("not a GitHub repo: %r" % s)
         return ("%s/%s" % (owner, s)).lower()
     m = _REPO_RE.match(s)
     if not m or any(set(g) <= {"."} for g in m.groups()):

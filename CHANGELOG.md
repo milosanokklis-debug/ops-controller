@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- CI on hub job PRs: once a review job's Builder stops, the listener watches the PR's checks. A red PR that is
+  behind its base gets its branch updated on GitHub (a merge, no force); one still red or conflicting gets Devops
+  via the devops flag. Devops fixes it on the PR branch with `opsctl job ci-push` (plain push after
+  `scripts/verify.sh`; no CI, env or secret files) or hands it back with `opsctl job handback`, and the listener
+  resumes the Builder on the same branch. After `ci_fix_attempts` (settings, default 3) the owner gets a HELPMEE.
+  A review job is no longer completed failed after `hold_dead`, and the watchdog does not stall one under a CI fix.
 - Build slots: at most `max_builds` Builders per device (settings, default 2) and one per repo; jobs on other repos
   build in parallel, a job on a busy repo is held (lease kept) and started when it frees; Qualifiers no longer count.
 - Multi-repo jobs: optional `related_repos` (up to 5) get a worktree each on the job's branch (`OPSCTL_WORKTREES`,

@@ -16,7 +16,7 @@ TOKEN = "cfapitoken-SENTINEL-" + "z" * 24
 ACCOUNT = "acc" + "0" * 29
 ZONE = "zone" + "0" * 28
 TUNNEL = "bfe7ce3b-0000-4000-8000-000000000001"
-TEAM = "little-heart-1c6e.cloudflareaccess.com"
+TEAM = "team-test.cloudflareaccess.com"
 APP_NAMES = ("golem", "ops-hub", "ops-pc concierge", "ops-pc tts", "ops-hub public")
 HOSTS = {"golem": "http://localhost:3000", "concierge": "http://localhost:8788", "tts": "http://localhost:8880"}
 
@@ -39,7 +39,7 @@ class CFStub:
                                        "include": [{"email": {"email": "owner@example.com"}}]}}
         self.tokens = {}
         self.dns = {h + ".example.com": TUNNEL + ".cfargotunnel.com" for h in HOSTS}
-        self.tunnels = {TUNNEL: {"id": TUNNEL, "name": "ssh connectoion"}}
+        self.tunnels = {TUNNEL: {"id": TUNNEL, "name": "my-pc-tunnel"}}
         self.ingress = {TUNNEL: [{"hostname": h + ".example.com", "service": s} for h, s in HOSTS.items()]
                         + [{"service": "http_status:404"}]}
         self.addresses = []

@@ -541,5 +541,5 @@ def _ops_pc_agents_install(a, d):
     if not os.path.exists(p):
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, "w") as f:
-            f.write("OPS_PC_ACCESS_TEAM=little-heart-1c6e\nOPS_PC_CONCIERGE_AUD=\n")
+            f.write("OPS_PC_ACCESS_TEAM=team-test\nOPS_PC_CONCIERGE_AUD=\n")
     _systemctl(["enable", "ops-pc-canvas.timer"], d)

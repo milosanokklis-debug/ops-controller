@@ -31,7 +31,7 @@ SECRET_DENY = ["Read(~/.config/ops/**)", "Edit(~/.config/ops/**)", "Bash(*secret
 # A guard rail over the agent's own git calls (prefix and wildcard forms); `opsctl job fix-pr` and the repos' branch
 # protection are what actually hold the line.
 DEVOPS_DENY = ["Bash(git push --force*)", "Bash(git push -f*)", "Bash(git*push*--force*)", "Bash(git*push* -f*)",
-               "Bash(git*push* -[a-z]*f*)", "Bash(git*push*+*)", "Bash(*--no-verify*)", "Bash(git*commit* -n*)",
+               "Bash(git*push* -[a-z]*f*)", "Bash(git*push*+*)", "Bash(*--no-verify*)", "Bash(git*commit* -n*)", "Bash(git*commit* -[a-z]*n*)",
                "Bash(git push origin main*)", "Bash(git*push*main*)", "Bash(git*push*master*)",
                "Edit(**/.env*)", "Write(**/.env*)", "Read(**/.env*)", "Bash(*>*.env*)", "Bash(*tee*.env*)",
                "Bash(*sed*-i*.env*)"]

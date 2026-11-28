@@ -395,6 +395,17 @@ def _fix_pr(hub, jid, role, args, env, out):
     if _git(top, "config", "--get-regexp", r"^url\..*\.pushinsteadof$")[0] == 0:
         raise Refused("a url.*.pushInsteadOf rewrite is set; the push target cannot be checked")
     repo = repos.pop()
+    for line in _git(top, "config", "--get-regexp", r"^url\..*\.insteadof$")[1].splitlines():
+        key, _, prefix = line.partition(" ")
+        target = key[len("url."):-len(".insteadof")]
+        if not any(u.startswith(prefix) for u in urls):
+            continue
+        try:
+            if claude.parse_repo(target + urls[0][len(prefix):]) != repo:
+                raise Refused("a url insteadOf rewrite sends %s elsewhere" % repo)
+        except claude.RepoError:  # a local mirror path, not another GitHub repo
+            if "://" in target or ":" in target.split("/", 1)[0]:
+                raise Refused("a url insteadOf rewrite sends %s to %s" % (repo, target))
     if repo.split("/", 1)[0] not in _owners(env, hub, jid):
         raise Refused("%s is not one of the owner's repos (accounts in the settings or this job)" % repo)
     rc, _, err = _git(top, "fetch", "-q", "origin")
@@ -409,15 +420,18 @@ def _fix_pr(hub, jid, role, args, env, out):
         raise Refused("cannot find origin's default branch")
     if _git(top, "status", "--porcelain")[1]:
         raise Refused("the checkout has uncommitted changes: commit the fix on %s first" % branch)
-    span = "origin/%s..HEAD" % base
+    sha = _git(top, "rev-parse", "HEAD")[1]  # what is checked is what is pushed
+    span = "origin/%s..%s" % (base, sha)
     rc, n, err = _git(top, "rev-list", "--count", span)
     if rc != 0:
         raise Refused("cannot compare with origin/%s: %s" % (base, err))
     if n == "0":
         raise Refused("%s has no commits beyond origin/%s" % (branch, base))
+    if _git(top, "rev-list", "--count", "--merges", span)[1] != "0":
+        raise Refused("%s has merge commits: rebase the fix onto origin/%s first" % (branch, base))
     # every commit that would be pushed, renames split into delete + add, so a protected file cannot hide in the
     # history (added then removed), behind a rename, or as a symlink
-    rc, raw, err = _git(top, "log", "--no-renames", "--raw", "--format=", span)
+    rc, raw, err = _git(top, "-c", "core.quotepath=false", "log", "--no-renames", "--raw", "--format=", span)
     if rc != 0:
         raise Refused("cannot read the commits: %s" % err)
     bad, links = [], []
@@ -425,7 +439,7 @@ def _fix_pr(hub, jid, role, args, env, out):
         meta, _, path = line.partition("\t")
         if not path:
             continue
-        if _protected(path):
+        if _protected(path) or path.startswith('"'):  # git still quotes names with tabs, newlines or quotes
             bad.append(path)
         if meta.split()[1:2] == ["120000"]:
             links.append(path)
@@ -451,7 +465,9 @@ def _fix_pr(hub, jid, role, args, env, out):
             raise Refused("scripts/verify.sh (from origin/%s) failed, nothing pushed: %s" % (base, tail))
     else:
         out.write("opsctl job: origin/%s has no scripts/verify.sh; CI is the only check\n" % base)
-    rc, _, err = _git(top, "push", "-q", "-u", "origin", "%s:refs/heads/%s" % (branch, branch))
+    if _git(top, "rev-parse", "HEAD")[1] != sha or _git(top, "status", "--porcelain")[1]:
+        raise Refused("the checks changed the checkout (new commits or files); nothing pushed")
+    rc, _, err = _git(top, "push", "-q", "-u", "origin", "%s:refs/heads/%s" % (sha, branch))
     if rc != 0:
         out.write("opsctl job: push of %s failed (never forced): %s\n" % (branch, err))
         return 1

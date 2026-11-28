@@ -230,6 +230,39 @@ class HardenTest(Case):
         self.refused(*self.fix_pr())
 
 
+class HardenMoreTest(Case):
+    def test_AC_3_3_protected_file_in_a_merge_commit_is_refused(self):
+        git(self.co, "checkout", "-q", "-b", "side")
+        commit(self.co, "side", {"src/side.txt": "s\n"})
+        git(self.co, "checkout", "-q", "main")
+        git(self.co, "checkout", "-q", "-b", "devops/fix-ci")
+        commit(self.co, "fix", {"src/fix.txt": "f\n"})
+        git(self.co, "merge", "-q", "--no-ff", "--no-commit", "side")
+        with open(os.path.join(self.co, "x.pem"), "w") as f:
+            f.write("k\n")
+        git(self.co, "add", "x.pem")
+        git(self.co, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-m", "merge")
+        self.refused(*self.fix_pr())
+
+    def test_AC_3_3_non_ascii_path_of_a_key_is_refused(self):
+        self.on_branch("devops/fix-ci", {"été/site.pem": "k\n"})
+        self.refused(*self.fix_pr())
+
+    def test_AC_3_5_insteadof_rewrite_to_another_github_repo_is_refused(self):
+        self.on_branch("devops/fix-ci")
+        git(self.co, "config", "url.https://github.com/stranger/app.git.insteadOf", "https://github.com/me/app.git")
+        self.refused(*self.fix_pr())
+
+    def test_AC_3_3_checks_that_move_the_branch_are_refused(self):
+        main = self.checkout("me/app")
+        commit(main, "checks", {"scripts/verify.sh": "bash src/run.sh\n"})
+        git(main, "push", "-q", "origin", "main")
+        git(self.co, "pull", "-q", "--ff-only")
+        self.on_branch("devops/fix-ci", {"src/run.sh": "echo k > late.pem; git add late.pem; "
+                                         "git -c user.email=a@b -c user.name=a commit -q -m late\n"})
+        self.refused(*self.fix_pr())
+
+
 class DenyTest(unittest.TestCase):
     def test_AC_3_7_devops_deny_rules_catch_the_usual_variants(self):
         from opsctl import agents

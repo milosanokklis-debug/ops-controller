@@ -82,6 +82,8 @@ def main(argv):
         sd = config.state_dir()
         print(state.status_text(sd, lane=conf["lane"]))
         print(usage_line(Usage(sd).current(time.time(), conf["usage_threshold_pct"])))
+        from opsctl.updater import status_line
+        print(status_line(sd))
         return 0
     return 2
 

@@ -51,6 +51,18 @@ class StatusTest(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("idle", p.stdout)
         self.assertFalse(os.path.exists(self.marker))
+        self.assertIn("update: never ran", p.stdout)
+
+    def test_last_update_from_last_json(self):
+        os.makedirs(os.path.join(self.state, "update"))
+        with open(os.path.join(self.state, "update", "last.json"), "w") as f:
+            json.dump({"status": "partial", "finished_at": "2026-11-29T05:12:00Z",
+                       "repos": [{"name": "a", "result": "skipped_dirty"}, {"name": "b", "result": "updated"},
+                                 {"name": "c", "result": "skipped_branch"}]}, f)
+        p = self.status()
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("update: last 2026-11-29T05:12:00Z partial (2 skipped)", p.stdout)
+        self.assertFalse(os.path.exists(self.marker))
 
 
 class UserStatusTest(unittest.TestCase):

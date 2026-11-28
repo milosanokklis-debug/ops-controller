@@ -746,6 +746,10 @@ finish_report() {
     elif "check_${s//-/_}"; then st="done"; else st="needs you"; fi
     printf '  %-10s %s\n' "$s" "$st"
   done
+  if owner_pc && ! hub_owner_no && [ "$(state_get hub_email)" = yes ]; then   # the live value, not the saved answer
+    local to; to=$(hub_email_to 2>/dev/null) && : "${to:=not set}" || to=unknown
+    printf '  %-10s %s\n' email_to "$to"
+  fi
   if opsctl_status >/dev/null; then echo "opsctl status:"; opsctl_status | sed 's/^/    /'; fi
 }
 

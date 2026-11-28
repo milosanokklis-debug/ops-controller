@@ -21,7 +21,7 @@ import os
 import re
 import subprocess
 
-from opsctl import claude
+from opsctl import attachments, claude
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _PART = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$")
@@ -75,9 +75,9 @@ def check_branch(b):
 
 
 class Preparer:
-    def __init__(self, work_root, state_dir, env, github=None, url_for=_url, run=subprocess.run, legacy_root=None):
+    def __init__(self, work_root, state_dir, env, github=None, url_for=_url, run=subprocess.run, legacy_root=None, attach=None):
         self.root, self.state_dir, self.env, self.legacy = work_root, state_dir, dict(env), legacy_root
-        self.github, self.url_for, self.run = github, url_for, run
+        self.github, self.url_for, self.run, self.attach = github, url_for, run, attach
 
     def _git(self, env, *args, cwd=None, check=True):
         try:
@@ -136,6 +136,11 @@ class Preparer:
                     raise WorkspaceError("related repo %s uses GitHub account %s and %s uses %s: a job works with "
                                          "one account" % (r, other, primary, login))
         overlay["OPSCTL_REPO"] = primary  # the repo the job resolved to (a bare name gets the lane's login)
+        # the job's attachments live in the state dir, never in a worktree; the folder exists even when empty
+        folder = attachments.make_folder(self.state_dir, jid)
+        if self.attach:
+            self.attach(job, folder)
+        overlay["OPSCTL_ATTACHMENTS"] = folder
         if role == "qualifier":
             d = os.path.join(self.state_dir, "qualify", jid)
             os.makedirs(d, mode=0o700, exist_ok=True)

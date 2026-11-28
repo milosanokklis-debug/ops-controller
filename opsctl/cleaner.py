@@ -189,6 +189,13 @@ class Cleaner:
             except OSError:
                 pass
 
+    def attachments_pass(self, jobs):
+        """A final job's downloaded attachments go; a live job's stay for the agent that resumes."""
+        for j in jobs:
+            jid = str(j.get("id"))
+            if j.get("state") in FINAL and re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", jid) and ".." not in jid:
+                shutil.rmtree(os.path.join(self.sd, "attachments", jid), ignore_errors=True)
+
     def board(self, lane):
         if not self.failed:
             return
@@ -270,6 +277,7 @@ def run(hub, state_dir, work_root, now, out=None, claude_projects=None, run=subp
         c.say("skipped: " + why)
         return 0
     c.logs_pass([a.get("log") for a in (li.get("aux") or {}).values()])
+    c.attachments_pass(jobs)
     for clone, here, wts in _clones(work_root, legacy_root, c.base_env, run):
         why, jobs, li = blocked()  # a job may have started since the last clone
         if why:

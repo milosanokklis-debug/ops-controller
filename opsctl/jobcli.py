@@ -16,11 +16,11 @@ from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
 
 ROLE_CMDS = {
-    "builder": {"show", "progress", "ask", "review", "done", "flag set devops"},
-    "qualifier": {"show", "progress", "ask", "qualify"},
+    "builder": {"show", "progress", "ask", "review", "done", "flag set devops", "attachments"},
+    "qualifier": {"show", "progress", "ask", "qualify", "attachments"},
     "steven": {"show", "progress", "helpmee", "answer"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
-               "flag clear devops", "fix-pr", "ci-push", "handback"},
+               "flag clear devops", "fix-pr", "ci-push", "handback", "attachments"},
 }
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 ASK_AUDIENCE = {"builder": "steven", "qualifier": "owner"}
@@ -42,6 +42,7 @@ def parser():
     p.set_defaults(job=None)
     sub = p.add_subparsers(dest="action", parser_class=lambda **kw: _Parser(parents=[job], **kw))
     sub.add_parser("show", help="the job as JSON: state, handoff, questions, flags, progress")
+    sub.add_parser("attachments", help="fetch this job's attachments into $OPSCTL_ATTACHMENTS and print their paths")
     g = sub.add_parser("progress", help="add a progress entry")
     g.add_argument("--text", required=True)
     for k in ("issue-url", "pr-url", "branch", "session-ref"):
@@ -141,6 +142,11 @@ def _show(hub, jid, role, args, env, out):
         return 1
     out.write(json.dumps(j, indent=1, sort_keys=True) + "\n")
     return 0
+
+
+def _attachments(hub, jid, role, args, env, out):
+    from opsctl import attachments
+    return attachments.command(env, out)
 
 
 def _progress(hub, jid, role, args, env, out):
@@ -653,4 +659,4 @@ def _handback(hub, jid, role, args, env, out):
 
 ACTIONS = {"show": _show, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "answer": _answer,
            "qualify": _qualify, "review": _review, "done": _done, "flag": _flag, "restart": _restart,
-           "fix-pr": _fix_pr, "ci-push": _ci_push, "handback": _handback}
+           "attachments": _attachments, "fix-pr": _fix_pr, "ci-push": _ci_push, "handback": _handback}

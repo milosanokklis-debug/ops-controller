@@ -13,7 +13,7 @@ GONE = ("opsctl run (the old controller loop) is gone: coding jobs run through `
 
 def parser():
     p = argparse.ArgumentParser(prog="opsctl", description="the PC side of the event-driven coding setup")
-    sub = p.add_subparsers(dest="cmd", metavar="{setup,listen,watchdog,clean,update,status,init,usage,job}")
+    sub = p.add_subparsers(dest="cmd", metavar="{setup,listen,watchdog,clean,update,status,init,usage,job,planner-token}")
     sub.add_parser("setup", help="set up this OS user: lane, logins, units, device (opsctl setup --help)")
     li = sub.add_parser("listen", help="the event-driven listener: start per-event agents for this lane's jobs")
     li.add_argument("--dry-run", action="store_true", help="print what it would start for each job, then exit")
@@ -47,6 +47,8 @@ def main(argv):
     if argv and argv[0] == "job":  # the per-event agents' hub calls (opsctl/jobcli.py)
         from opsctl import jobcli
         return jobcli.main(argv[1:])
+    if argv[:2] == ["planner-token", "set"]:  # the website's Access service token, into this user's keyring
+        return planner_token_set(sys.stdin, sys.stdout)
     args = parser().parse_args(argv)
     if not args.cmd:
         parser().print_help()
@@ -86,6 +88,22 @@ def main(argv):
         print(status_line(sd))
         return 0
     return 2
+
+
+def planner_token_set(stdin, out, env=None):
+    """Two lines on stdin (client id, client secret), or hidden prompts on a terminal. Never argv, never echoed."""
+    import getpass
+    from opsctl import attachments
+    if stdin.isatty():
+        cid, secret = input("Access client id: ").strip(), getpass.getpass("Access client secret (hidden): ").strip()
+    else:
+        cid, secret = (stdin.readline().strip(), stdin.readline().strip())
+    if not cid or not secret:
+        out.write("opsctl planner-token set: need the client id and the client secret (two lines on stdin)\n")
+        return 2
+    err = attachments.store_creds(cid, secret)
+    out.write("opsctl planner-token set: %s\n" % (err or "stored in the keyring"))
+    return 1 if err else 0
 
 
 def usage_cmd(args, stdin, out, now=None):

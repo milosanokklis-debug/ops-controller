@@ -169,7 +169,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(attached["ops-pc concierge"], ["ops-hub owner", "planner-concierge"])
         self.assertEqual(attached["ops-pc tts"], ["ops-hub owner", "planner-concierge"])
         self.assertEqual(attached["ops-hub"], ["ops-hub owner", "ops-pc-concierge", "planner-hub"])
-        self.assertEqual(attached["golem"], ["ops-hub owner"])
+        self.assertEqual(attached["golem"], ["ops-hub owner", "opsctl-planner"])
         for a in ("ops-pc concierge", "ops-pc tts", "ops-hub"):
             app = self.stub.app_by_name(a)
             self.assertEqual(app["session_duration"], "24h", a)
@@ -184,12 +184,25 @@ class RunTest(unittest.TestCase):
         self.assertEqual(self.planner_env()["OPS_HUB_ACCESS_CLIENT_ID"], hub["client_id"])   # AC-2.1
         self.assertEqual(self.planner_env()["OPS_HUB_ACCESS_CLIENT_SECRET"], hub["secret"])
         self.assertEqual(len([p for p in self.stub.policies.values() if p["name"] == "planner-hub"]), 1)
-        self.assertEqual(len(self.stub.tokens), 3)
+        self.assertEqual(len(self.stub.tokens), 4)
+        self.assertEqual(self.planner_env()["ACCESS_SERVICE_CLIENT_IDS"],
+                         self.stub.token_by_name("opsctl-planner")["client_id"])
         self.assert_rerun_changes_nothing("--only", "cloudflare")
-        self.assertEqual(len(self.stub.tokens), 3)
+        self.assertEqual(len(self.stub.tokens), 4)
         for t in fakes.leak_texts(self.env, self.outs):
             for s in [cfstub.TOKEN] + self.stub.issued:
                 self.assertNotIn(s, t)
+
+    def test_opsctl_planner_id_is_appended_and_its_secret_never_printed(self):
+        self.prep("store")
+        os.makedirs(os.path.dirname(fakes.code(self.env, "personal-planner", ".env")), exist_ok=True)
+        with open(fakes.code(self.env, "personal-planner", ".env"), "w") as f:
+            f.write("ACCESS_SERVICE_CLIENT_IDS=other.access\n")
+        p = self.only("cloudflare", cfstub.TOKEN + "\n")
+        tok = self.stub.token_by_name("opsctl-planner")
+        self.assertEqual(self.planner_env()["ACCESS_SERVICE_CLIENT_IDS"], "other.access,%s" % tok["client_id"])
+        self.assertNotIn(tok["secret"], p.stdout + p.stderr)
+        self.assertEqual(self.stub.app_by_name("golem")["policies"][-1]["name"], "opsctl-planner")
 
     def test_AC_2_4_app_with_a_legacy_policy_is_not_rewritten(self):
         app = self.stub.app_by_name("ops-pc tts")
@@ -222,7 +235,7 @@ class RunTest(unittest.TestCase):
         self.assertFalse([r for r in self.stub.requests if r[1].endswith("/rotate")])
         self.only("cloudflare", "y\ny\ny\n")   # the API token is stored now: only the three rotate answers
         self.assertEqual(len([r for r in self.stub.requests if r[1].endswith("/rotate")]), 3)
-        self.assertEqual(len(self.stub.tokens), 3)
+        self.assertEqual(len(self.stub.tokens), 4)
         self.assertEqual(self.planner_env()["OPS_HUB_ACCESS_CLIENT_SECRET"],
                          self.stub.token_by_name("planner-hub")["secret"])
         self.assertEqual(self.planner_env()["CONCIERGE_ACCESS_CLIENT_SECRET"],

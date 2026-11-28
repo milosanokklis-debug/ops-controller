@@ -737,7 +737,7 @@ class Listener:
         rec = self.ci.setdefault(pr, {"job_id": jid, "attempts": 0})
         if st["status"] == "pending":
             return False
-        names = ", ".join(f["name"] for f in st["failing"])[:300]
+        names = ", ".join(_one(f["name"]) for f in st["failing"])[:300]  # one line each: they reach hub notes
         if st["status"] == "green":
             if rec.get("busy"):
                 rec["busy"] = False
@@ -778,8 +778,8 @@ class Listener:
         reason = "CI: %s (repo %s, branch %s) %s" % (pr, repo, branch, what)
         try:
             self.hub.set_flag(jid, "devops", reason)
-        except HubError as e:
-            rec.update(attempts=rec["attempts"] - 1, fp=None)  # not tried: try again next poll
+        except Exception as e:  # any failure: not tried, so try again next poll
+            rec.update(attempts=rec["attempts"] - 1, fp=None)
             self.log("job %s: devops flag not set: %s" % (jid, e))
             return False
         self._ci_note(jid, "CI: %s %s; Devops is asked to fix it on %s or hand it back to the Builder "

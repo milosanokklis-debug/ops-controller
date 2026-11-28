@@ -495,7 +495,7 @@ class RunTest(unittest.TestCase):
         self.only("pc-agents", PC_STDIN)
         ce = read_env(os.path.join(self.env["HOME"], ".config", "ops-pc-agents", "concierge.env"))
         self.assertEqual(ce["OPS_PC_CONCIERGE_AUD"], cfstub.aud("ops-pc concierge"))
-        self.assertEqual(ce["OPS_PC_ACCESS_TEAM"], "little-heart-1c6e")
+        self.assertEqual(ce["OPS_PC_ACCESS_TEAM"], "team-test")
         installs = [c for c in self.argvs() if c[0] == "ops-pc-agents-install"]
         self.assertEqual(len(installs), 2, installs)
         self.assertEqual(installs[0][1:3], ["--lane", "personal"])

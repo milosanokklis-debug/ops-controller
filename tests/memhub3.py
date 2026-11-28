@@ -33,6 +33,7 @@ class World:
         self.commands = []         # v3.11 device commands
         self.updates = []          # UpdateResults of timer and manual runs
         self.command_routes = True  # False: an older hub, the command routes answer 404
+        self.multi_repo = False    # True: a hub with related_repos on qualify and pr_urls on progress (else 422)
         self.seq = itertools.count(1)
 
     # ---- helpers
@@ -279,8 +280,10 @@ class DeviceHub:
         self._touch(self.w.jobs[q["job_id"]])
         return True
 
-    def qualify(self, jid, handoff, brief, agent, tier, reasoning):
+    def qualify(self, jid, handoff, brief, agent, tier, reasoning, related_repos=None):
         self._log("qualify", jid)
+        if related_repos is not None and not self.w.multi_repo:
+            _err(422, "bad_body")
         j = self._job(jid)
         if j["state"] != "qualifying" or self.w.open_questions(jid, "owner"):
             _err(409, "bad_state")
@@ -290,6 +293,8 @@ class DeviceHub:
             _err(422, "bad_tier")
         j.update(state="awaiting_approval", holder=None, lease_expires_at=None, handoff=handoff, brief=brief,
                  agent=agent, tier=tier, reasoning=reasoning)
+        if related_repos is not None:
+            j["related_repos"] = list(related_repos)
         self._touch(j)
         self.w.event(self.actor, "job.qualified", jid)
         return self.w.view(j)
@@ -299,12 +304,13 @@ class DeviceHub:
         j = self._job(jid)
         if not (self._held(j) or j["state"] == "review"):
             _err(409, "lease_lost")
-        bad = set(kw) - {"issue_url", "pr_url", "step", "of", "session_ref", "branch"}
+        bad = set(kw) - {"issue_url", "pr_url", "step", "of", "session_ref", "branch"} - (
+            {"pr_urls"} if self.w.multi_repo else set())
         if bad or not text:
             _err(422, "bad_body")
         self.w.progress.append({"id": self.w._id("p"), "job_id": jid, "at": self.w.now, "actor": self.actor,
                                 "text": text, "issue_url": kw.get("issue_url"), "pr_url": kw.get("pr_url"),
-                                "step": kw.get("step"), "of": kw.get("of")})
+                                "step": kw.get("step"), "of": kw.get("of"), "pr_urls": kw.get("pr_urls")})
         for k in ("pr_url", "session_ref", "branch"):
             if kw.get(k):
                 j[k] = kw[k]

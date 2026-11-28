@@ -125,6 +125,15 @@ class LaunchTest(Case):
         self.assertEqual(self.w.jobs[jid]["state"], "building")
         self.assertIn("Add a toggle", cmd.stdin)
 
+    def test_AC_1_5_progress_note_names_the_resolved_repo(self):
+        self.approved(repo="app")
+        self.prepare = lambda job, role: (os.path.join(self.tmp.name, "work", job["id"]), {"OPSCTL_REPO": "me/app"})
+        self.L = self.make(prepare=self.prepare)
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=104))
+        self.run_for(5)
+        texts = [p["text"] for p in self.w.progress]
+        self.assertTrue([t for t in texts if "me/app" in t], texts)
+
     def test_AC_5_2_one_launch_per_job(self):
         self.approved()
         self.launcher.add(FakeHandle(ticks=10 ** 6, pid=103))

@@ -418,14 +418,31 @@ def _docker(a, d):
             _save(d, "containers.json", names)
 
 
+# `curl -w %{http_code}` answers from a table (knob http.json: URL part -> code, overriding the defaults): the concierge
+# answers 401 once ops-pc-concierge was restarted, golem gives the Access redirect, the website's health is 200.
 def _curl(a, d):
-    print('{"ok":true}')
+    if "-w" not in a:
+        print('{"ok":true}')
+        return
+    url = a[-1]
+    table = {"127.0.0.1:8788": 401 if os.path.exists(os.path.join(d, "concierge-restarted")) else 0,
+             "golem.milovonklis.cc": 302, "/api/health": 200}
+    table.update(_load(d, "http.json", {}))
+    for part, code in table.items():
+        if part in url:
+            print("%03d" % int(code), end="")
+            return
+    print("000", end="")
 
 
 def _systemctl(a, d):
     on = _load(d, "units.json", [])
     if a[:1] in (["is-enabled"], ["is-active"]):
         return 0 if a[1] in on else 1
+    if a[:1] == ["restart"]:
+        if "ops-pc-concierge" in a[1:]:
+            open(os.path.join(d, "concierge-restarted"), "w").close()
+        return
     if a[:1] == ["enable"]:
         _save(d, "units.json", sorted(set(on) | {x for x in a[1:] if not x.startswith("-")}))
 

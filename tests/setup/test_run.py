@@ -419,6 +419,66 @@ class RunTest(unittest.TestCase):
         self.assertEqual(installs[0][1:3], ["--lane", "personal"])
         self.assert_rerun_changes_nothing("--only", "pc-agents")
 
+    def dropin(self):
+        home = self.env["HOME"]
+        d = os.path.join(home, ".config", "systemd", "user", "ops-pc-concierge.service.d")
+        return os.path.join(d, "token.conf"), os.path.join(home, ".config", "ops", "claude-token.env")
+
+    def test_AC_3_1_concierge_restarted_after_install_and_answers_401(self):
+        self.prep("store", "cloudflare")
+        self.only("pc-agents", PC_STDIN)
+        cs = self.argvs()
+        inst = [i for i, c in enumerate(cs) if c[0] == "ops-pc-agents-install"]
+        rst = [i for i, c in enumerate(cs) if c[:2] == ["systemctl", "restart"] and "ops-pc-concierge" in c]
+        self.assertTrue(rst, cs)
+        self.assertGreater(rst[0], inst[-1])
+        probes = [c for c in cs if c[0] == "curl" and any("127.0.0.1:8788" in x for x in c)]
+        self.assertTrue(probes, cs)
+        self.assertGreater(cs.index(probes[-1]), rst[0])
+
+    def test_AC_3_2_concierge_not_answering_401_fails_with_a_fix(self):
+        self.prep("store", "cloudflare")
+        fakes.set_knob(self.env, "http.json", {"127.0.0.1:8788": 500})
+        p = self.only("pc-agents", PC_STDIN, rc=1)
+        self.assertIn("journalctl --user -u ops-pc-concierge", p.stdout + p.stderr)
+
+    def test_AC_3_3_stale_dropin_removed_on_yes_and_asked_once(self):
+        self.prep("store", "cloudflare")
+        conf, envf = self.dropin()
+        for f in (conf, envf):
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            with open(f, "w") as fh:
+                fh.write("CLAUDE_CODE_OAUTH_TOKEN=sk-ant-SENTINELdropin\n")
+        n = len(self.argvs())
+        p = self.only("pc-agents", "y\n" + PC_STDIN)
+        self.assertFalse(os.path.exists(conf))
+        self.assertFalse(os.path.exists(envf))
+        self.assertIn(["systemctl", "daemon-reload"], self.argvs()[n:])
+        rst = [c for c in self.argvs()[n:] if c[:2] == ["systemctl", "restart"]]
+        self.assertTrue(rst)
+        for t in (p.stdout, p.stderr):
+            self.assertNotIn("SENTINELdropin", t)
+
+    def test_AC_3_3_stale_dropin_kept_on_no_and_not_asked_again(self):
+        self.prep("store", "cloudflare")
+        conf, envf = self.dropin()
+        for f in (conf, envf):
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            with open(f, "w") as fh:
+                fh.write("x\n")
+        self.only("pc-agents", "n\n" + PC_STDIN)
+        self.assertTrue(os.path.exists(conf) and os.path.exists(envf))
+        p = self.assert_rerun_changes_nothing("--only", "pc-agents")
+        self.assertNotIn("Remove", p.stdout)
+        self.assertTrue(os.path.exists(conf) and os.path.exists(envf))
+
+    def test_AC_3_4_done_pc_agents_is_not_restarted_again(self):
+        self.prep("store", "cloudflare")
+        self.only("pc-agents", PC_STDIN)
+        n = len(self.argvs())
+        self.assert_rerun_changes_nothing("--only", "pc-agents")
+        self.assertFalse([c for c in self.argvs()[n:] if c[:2] == ["systemctl", "restart"]])
+
     def test_AC_2_7_coding_runs_install_without_kit_and_linger(self):
         self.prep()
         self.only("coding")

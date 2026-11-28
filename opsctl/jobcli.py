@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 
+from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
 
 ROLE_CMDS = {
@@ -22,7 +23,6 @@ ROLE_CMDS = {
                "flag clear devops", "fix-pr"},
 }
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-MAX_RELATED = 5
 ASK_AUDIENCE = {"builder": "steven", "qualifier": "owner"}
 
 
@@ -371,19 +371,9 @@ def _owners(env, hub, jid):
     return out
 
 
-def _fix_pr(hub, jid, role, args, env, out):
-    """Devops' only way to change one of the owner's repos: from devops/<topic>, checks green, a plain push (never
-    force, never main), a PR and auto-merge (squash) so it lands once CI and the required checks pass."""
+def _fix_remote(top, env, hub, jid):
+    """origin's one GitHub repo (fetch, push and insteadOf rewrites agree), owned by the owner."""
     from opsctl import claude
-    from opsctl.agents import PR_URL
-    d = os.path.abspath(args.dir)
-    rc, top, err = _git(d, "rev-parse", "--show-toplevel")
-    if rc != 0:
-        raise Refused("%s is not a git checkout (%s)" % (d, err))
-    rc, branch, _ = _git(top, "symbolic-ref", "-q", "--short", "HEAD")
-    if rc != 0 or not DEVOPS_BRANCH.match(branch):
-        raise Refused("the checkout is on %r: a fix is pushed only from a branch devops/<short-topic>, never main"
-                      % (branch or "a detached HEAD"))
     urls = (_git(top, "config", "--get-all", "remote.origin.url")[1] + "\n" +
             _git(top, "config", "--get-all", "remote.origin.pushurl")[1]).split()
     try:
@@ -409,19 +399,21 @@ def _fix_pr(hub, jid, role, args, env, out):
                     raise Refused("a url insteadOf rewrite sends %s to %s" % (repo, target))
     if repo.split("/", 1)[0] not in _owners(env, hub, jid):
         raise Refused("%s is not one of the owner's repos (accounts in the settings or this job)" % repo)
-    rc, _, err = _git(top, "fetch", "-q", "origin")
-    if rc != 0:
-        raise Refused("git fetch origin failed, nothing pushed: %s" % err)
+    return repo
+
+
+def _fix_base(top):
     rc, ref, _ = _git(top, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD")
-    base = ref[len("origin/"):] if rc == 0 and ref.startswith("origin/") else None
+    if rc == 0 and ref.startswith("origin/"):
+        return ref[len("origin/"):]
     for b in ("main", "master"):
-        if base is None and _git(top, "rev-parse", "--verify", "-q", "refs/remotes/origin/" + b)[0] == 0:
-            base = b
-    if base is None:
-        raise Refused("cannot find origin's default branch")
-    if _git(top, "status", "--porcelain")[1]:
-        raise Refused("the checkout has uncommitted changes: commit the fix on %s first" % branch)
-    sha = _git(top, "rev-parse", "HEAD")[1]  # what is checked is what is pushed
+        if _git(top, "rev-parse", "--verify", "-q", "refs/remotes/origin/" + b)[0] == 0:
+            return b
+    raise Refused("cannot find origin's default branch")
+
+
+def _fix_scan(top, branch, base, sha):
+    """Check every commit that would be pushed; returns the CI files it changes."""
     span = "origin/%s..%s" % (base, sha)
     rc, n, err = _git(top, "rev-list", "--count", span)
     if rc != 0:
@@ -451,29 +443,59 @@ def _fix_pr(hub, jid, role, args, env, out):
                       % ", ".join(sorted(set(bad))))
     if links:
         raise Refused("a devops fix adds no symlinks: %s" % ", ".join(sorted(set(links))))
+    return sorted(set(ci))
+
+
+def _fix_checks(top, base, out):
+    """The default branch's scripts/verify.sh on the fix, so the fix cannot loosen its own checks."""
     rc, script, _ = _git(top, "show", "origin/%s:scripts/verify.sh" % base)
-    if rc == 0:  # the default branch's checks, so the fix cannot loosen its own
-        import tempfile
-        with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False) as f:
-            f.write(script + "\n")
-        try:
-            p = subprocess.run(["bash", f.name], cwd=top, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                               timeout=FIX_CHECK_TIMEOUT)
-            ok, tail = p.returncode == 0, " ".join(((p.stdout or "") + (p.stderr or "")).split())[-300:]
-        except (OSError, subprocess.SubprocessError) as e:
-            ok, tail = False, str(e)
-        finally:
-            os.remove(f.name)
-        if not ok:
-            raise Refused("scripts/verify.sh (from origin/%s) failed, nothing pushed: %s" % (base, tail))
-    else:
+    if rc != 0:
         out.write("opsctl job: origin/%s has no scripts/verify.sh; CI is the only check\n" % base)
+        return
+    try:
+        p = subprocess.run(["bash", "-c", script, "scripts/verify.sh"], cwd=top, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           timeout=FIX_CHECK_TIMEOUT)
+        ok, tail = p.returncode == 0, " ".join(((p.stdout or "") + (p.stderr or "")).split())[-300:]
+    except (OSError, subprocess.SubprocessError) as e:
+        ok, tail = False, str(e)
+    if not ok:
+        raise Refused("scripts/verify.sh (from origin/%s) failed, nothing pushed: %s" % (base, tail))
+
+
+def _fix_pr(hub, jid, role, args, env, out):
+    """Devops' only way to change one of the owner's repos: from devops/<topic>, checks green, a plain push (never
+    force, never main), a PR and auto-merge (squash) so it lands once CI and the required checks pass. A fix that
+    changes CI or the checks gets its PR without auto-merge: the owner merges it."""
+    d = os.path.abspath(args.dir)
+    rc, top, err = _git(d, "rev-parse", "--show-toplevel")
+    if rc != 0:
+        raise Refused("%s is not a git checkout (%s)" % (d, err))
+    rc, branch, _ = _git(top, "symbolic-ref", "-q", "--short", "HEAD")
+    if rc != 0 or not DEVOPS_BRANCH.match(branch):
+        raise Refused("the checkout is on %r: a fix is pushed only from a branch devops/<short-topic>, never main"
+                      % (branch or "a detached HEAD"))
+    repo = _fix_remote(top, env, hub, jid)
+    rc, _, err = _git(top, "fetch", "-q", "origin")
+    if rc != 0:
+        raise Refused("git fetch origin failed, nothing pushed: %s" % err)
+    base = _fix_base(top)
+    if _git(top, "status", "--porcelain")[1]:
+        raise Refused("the checkout has uncommitted changes: commit the fix on %s first" % branch)
+    sha = _git(top, "rev-parse", "HEAD")[1]  # what is checked is what is pushed
+    ci = _fix_scan(top, branch, base, sha)
+    _fix_checks(top, base, out)
     if _git(top, "rev-parse", "HEAD")[1] != sha or _git(top, "status", "--porcelain")[1]:
         raise Refused("the checks changed the checkout (new commits or files); nothing pushed")
     rc, _, err = _git(top, "push", "-q", "-u", "origin", "%s:refs/heads/%s" % (sha, branch))
     if rc != 0:
         out.write("opsctl job: push of %s failed (never forced): %s\n" % (branch, err))
         return 1
+    return _fix_open(hub, jid, args, repo, base, branch, ci, out)
+
+
+def _fix_open(hub, jid, args, repo, base, branch, ci, out):
+    """The fix's PR (an open one is reused), auto-merge unless it changes CI, and a progress entry."""
+    from opsctl.agents import PR_URL
     rc, pr = args.gh(["pr", "list", "-R", repo, "--head", branch, "--state", "open", "--json", "url", "-q",
                       ".[0].url"])
     pr = pr.strip()
@@ -487,7 +509,7 @@ def _fix_pr(hub, jid, role, args, env, out):
             return 1
     if ci:
         rc, state = 0, "it changes CI or the checks (%s): auto-merge left off, the owner reviews and merges it" % (
-            ", ".join(sorted(set(ci))))
+            ", ".join(ci))
     else:
         rc, _ = args.gh(["pr", "merge", "-R", repo, pr, "--auto", "--squash"])
         state = "auto-merge on" if rc == 0 else "auto-merge NOT on"

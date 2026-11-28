@@ -11,7 +11,7 @@ import hashlib
 import os
 import re
 
-from opsctl.claude import Command
+from opsctl.claude import Command, RepoError, parse_repo
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(HERE, "bin")
@@ -147,7 +147,6 @@ def _facts(job):
 
 
 def _repo_fact(r):
-    from opsctl.claude import RepoError, parse_repo
     try:
         return parse_repo(r if isinstance(r, str) else "")
     except RepoError:

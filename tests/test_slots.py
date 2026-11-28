@@ -172,5 +172,48 @@ class OldStateTest(SlotCase):
         self.assertEqual(builders(self.L, "queued"), [b])
 
 
+class QueuedSafetyTest(SlotCase):
+    def held(self):
+        self.L = self.make(max_builds=2)
+        a = self.approved(repo="me/app")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101))
+        self.run_for(35)
+        b = self.approved(repo="me/app", path="web")
+        self.run_for(65)
+        self.assertEqual(builders(self.L, "queued"), [b])
+        return a, b
+
+    def test_AC_1_5_restart_request_never_starts_a_held_job(self):
+        a, b = self.held()
+        d = os.path.join(self.sd, "requests")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "%s.json" % b), "w") as f:
+            json.dump({"job_id": b, "note": "restart"}, f)
+        self.run_for(100)
+        self.assertEqual(len(self.launcher.launched), 1)
+        self.assertEqual(builders(self.L, "queued"), [b])
+        self.assertFalse(os.path.exists(os.path.join(d, "%s.json" % b)))
+
+    def test_AC_1_5_held_job_that_ended_meanwhile_is_dropped_not_started(self):
+        a, b = self.held()
+        self.w.jobs[b]["state"] = "dead"  # the owner killed it while it was held
+        self.launcher.add(FakeHandle(ticks=LONG, pid=102))
+        self.finish(a)
+        self.run_for(100)
+        self.assertEqual(len(self.launcher.launched), 1)
+        self.assertNotIn(b, self.L.slots)
+
+    def test_AC_1_6_one_bad_related_name_keeps_the_others_normalised(self):
+        self.L = self.make(max_builds=2)
+        a = self.approved(repo="https://github.com/Me/App", related_repos=["not a repo!"])
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101))
+        self.run_for(35)
+        b = self.approved(repo="me/app", path="web")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=102))
+        self.run_for(65)
+        self.assertEqual(builders(self.L), [a])
+        self.assertEqual(builders(self.L, "queued"), [b])
+
+
 if __name__ == "__main__":
     unittest.main()

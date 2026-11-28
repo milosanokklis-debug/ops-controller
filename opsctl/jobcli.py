@@ -19,7 +19,7 @@ ROLE_CMDS = {
     "qualifier": {"show", "progress", "ask", "qualify"},
     "steven": {"show", "progress", "helpmee", "answer"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
-               "flag clear devops"},
+               "flag clear devops", "fix-pr"},
 }
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 MAX_RELATED = 5
@@ -70,6 +70,10 @@ def parser():
     f.add_argument("--kind", required=True, choices=["stalled", "question", "helpmee", "devops"])
     f.add_argument("--reason")
     sub.add_parser("restart", help="devops: ask the listener to restart the Builder").add_argument("--note", default="")
+    x = sub.add_parser("fix-pr", help="devops: push a repo fix from its devops/<topic> branch as a PR with auto-merge")
+    x.add_argument("--dir", required=True, help="the checkout, on branch devops/<topic> with the fix committed")
+    x.add_argument("--title", required=True)
+    x.add_argument("--body", default="")
     return p
 
 
@@ -323,5 +327,120 @@ def _restart(hub, jid, role, args, env, out):
     return 0
 
 
+DEVOPS_BRANCH = re.compile(r"^devops/[a-z0-9][a-z0-9._-]{0,59}$")
+FIX_CHECK_TIMEOUT = 1800
+
+
+def _protected(path):
+    """A file Devops may never change in a fix: env files, keys and certificates, Claude permission settings."""
+    base = os.path.basename(path)
+    parts = path.split("/")
+    return (base.startswith(".env") or base.endswith((".pem", ".key")) or "secrets" in base.lower()
+            or (len(parts) >= 2 and parts[-2] == ".claude" and base.startswith("settings")))
+
+
+def _git(cwd, *args, timeout=300):
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    try:
+        p = subprocess.run(["git", "-C", cwd, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           env=env, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as e:
+        return 127, "", str(e)
+    return p.returncode, (p.stdout or "").strip(), " ".join((p.stderr or "").split())[:300]
+
+
+def _owners(env, hub, jid):
+    """GitHub owners Devops may push to: the settings' logins and mapped owners, and the job's repos' owners."""
+    from opsctl import claude
+    out = set()
+    try:
+        from opsctl import settings
+        gh = settings.load(env)["github"]
+        out |= {gh["default"].lower()} if gh.get("default") else set()
+        out |= {k.split("/", 1)[0].lower() for k in gh.get("accounts") or {}}
+        out |= {v.lower() for v in (gh.get("accounts") or {}).values()}
+    except Exception:
+        pass
+    j = _find(hub, jid) or {}
+    try:
+        out |= {r.split("/", 1)[0] for r in claude.job_repos(j, owner=_owner(env))}
+    except claude.RepoError:
+        pass
+    return out
+
+
+def _fix_pr(hub, jid, role, args, env, out):
+    """Devops' only way to change one of the owner's repos: from devops/<topic>, checks green, a plain push (never
+    force, never main), a PR and auto-merge (squash) so it lands once CI and the required checks pass."""
+    from opsctl import claude
+    from opsctl.agents import PR_URL
+    d = os.path.abspath(args.dir)
+    rc, top, err = _git(d, "rev-parse", "--show-toplevel")
+    if rc != 0:
+        raise Refused("%s is not a git checkout (%s)" % (d, err))
+    rc, branch, _ = _git(top, "symbolic-ref", "-q", "--short", "HEAD")
+    if rc != 0 or not DEVOPS_BRANCH.match(branch):
+        raise Refused("the checkout is on %r: a fix is pushed only from a branch devops/<short-topic>, never main"
+                      % (branch or "a detached HEAD"))
+    rc, url, _ = _git(top, "config", "--get", "remote.origin.url")
+    try:
+        repo = claude.parse_repo(url)
+    except claude.RepoError:
+        raise Refused("origin is not a GitHub repo")
+    if repo.split("/", 1)[0] not in _owners(env, hub, jid):
+        raise Refused("%s is not one of the owner's repos (accounts in the settings or this job)" % repo)
+    if _git(top, "fetch", "-q", "origin")[0] != 0:
+        out.write("opsctl job: git fetch failed; comparing with the last fetched origin\n")
+    rc, ref, _ = _git(top, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD")
+    base = ref[len("origin/"):] if rc == 0 and ref.startswith("origin/") else None
+    for b in ("main", "master"):
+        if base is None and _git(top, "rev-parse", "--verify", "-q", "refs/remotes/origin/" + b)[0] == 0:
+            base = b
+    if base is None:
+        raise Refused("cannot find origin's default branch")
+    if _git(top, "status", "--porcelain")[1]:
+        raise Refused("the checkout has uncommitted changes: commit the fix on %s first" % branch)
+    rc, files, err = _git(top, "diff", "--name-only", "origin/%s...HEAD" % base)
+    if rc != 0:
+        raise Refused("cannot diff against origin/%s: %s" % (base, err))
+    if not files:
+        raise Refused("%s has no commits beyond origin/%s" % (branch, base))
+    bad = [f for f in files.splitlines() if _protected(f)]
+    if bad:
+        raise Refused("a devops fix never changes env, key, secret or permission files: %s" % ", ".join(bad))
+    check = os.path.join(top, "scripts", "verify.sh")
+    if os.path.isfile(check):
+        try:
+            p = subprocess.run(["bash", check], cwd=top, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                               timeout=FIX_CHECK_TIMEOUT)
+            ok, tail = p.returncode == 0, " ".join(((p.stdout or "") + (p.stderr or "")).split())[-300:]
+        except (OSError, subprocess.SubprocessError) as e:
+            ok, tail = False, str(e)
+        if not ok:
+            raise Refused("scripts/verify.sh failed, nothing pushed: %s" % tail)
+    rc, _, err = _git(top, "push", "-q", "-u", "origin", "%s:refs/heads/%s" % (branch, branch))
+    if rc != 0:
+        out.write("opsctl job: push of %s failed (never forced): %s\n" % (branch, err))
+        return 1
+    rc, pr = args.gh(["pr", "view", branch, "--json", "url", "-q", ".url"])
+    pr = pr.strip()
+    if rc != 0 or not PR_URL.fullmatch(pr):
+        body = (args.body + "\n\n" if args.body else "") + "Opened by Devops (opsctl) for hub job %s." % jid
+        rc, said = args.gh(["pr", "create", "--base", base, "--head", branch, "--title", args.title, "--body", body])
+        pr = said.strip().splitlines()[-1] if said.strip() else ""
+        if rc != 0 or not PR_URL.fullmatch(pr):
+            out.write("opsctl job: the PR was not opened: %s\n" % " ".join(said.split())[:300])
+            return 1
+    rc, _ = args.gh(["pr", "merge", pr, "--auto", "--squash"])
+    note = "devops: fix PR %s for %s (%s)" % (pr, repo, "auto-merge on" if rc == 0 else "auto-merge NOT on")
+    try:
+        hub.progress(jid, note)
+    except HubError as e:
+        out.write("opsctl job: progress not posted (hub said: %s)\n" % e)
+    out.write(note + "\n")
+    return 0 if rc == 0 else 1
+
+
 ACTIONS = {"show": _show, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "answer": _answer,
-           "qualify": _qualify, "review": _review, "done": _done, "flag": _flag, "restart": _restart}
+           "qualify": _qualify, "review": _review, "done": _done, "flag": _flag, "restart": _restart,
+           "fix-pr": _fix_pr}

@@ -19,8 +19,15 @@ tells you what broke, not what to do.
   it from its session, branch and progress log. You may archive or delete Claude sessions that are broken.
 - Permissions, auth, MCP servers, tooling: fix them. Never install a skill or plugin yourself: name the one you
   would add and why in the job's progress, and leave it to the owner.
-- ops-controller (its agents, opsctl): every change goes through a branch and a PR with CI and the automatic
-  reviewer, set to auto-merge when green. Never push to main, never force-push.
+- A fault in one of the owner's repos (code, config in the repo, CI; ops-controller included): fix it on a branch
+  `devops/<short-topic>` in that repo's checkout (the job's worktree, or a fresh clone under your cwd), commit, then
+  run `opsctl job fix-pr --dir <checkout> --title "<what it fixes>" --body "<cause, fix, how checked>"`. It runs
+  the repo's `scripts/verify.sh`, pushes the branch (never forced), opens the PR, turns on auto-merge (squash) so
+  it lands once CI and the required checks pass, and logs the PR to the job. It refuses main or any other branch,
+  uncommitted work, failing checks, `.env*`, key, secret or `.claude/settings*` files, and repos outside the owner's
+  accounts; fix what it says, never work around it. Never push to main, never force-push, never skip hooks or CI
+  (`--no-verify`), never change secrets, permission settings or branch protection, never touch another person's repo.
+- Local-only fixes (restart a service, re-run an installer, a login or a stuck unit) you do directly, and log each.
 - Deleting: take a backup or snapshot before deleting data; before deleting a branch, push a tag
   `deleted/<branch>/<YYYY-MM-DD>` at its tip.
 - Secrets: the owner's secrets live in `~/.config/ops/secrets.env`. Only you may use it, and only by piping values

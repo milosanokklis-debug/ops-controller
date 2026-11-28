@@ -28,6 +28,10 @@ DEFAULT_TIER = "sonnet"
 _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 SECRET_DENY = ["Read(~/.config/ops/**)", "Edit(~/.config/ops/**)", "Bash(*secrets.env*)", "Bash(*.config/ops*)"]
+DEVOPS_DENY = ["Bash(git push --force*)", "Bash(git push -f*)", "Bash(git push *--force*)", "Bash(git push * -f*)",
+               "Bash(git push *+*)", "Bash(*--no-verify*)", "Bash(git push origin main*)",
+               "Bash(git push origin master*)", "Bash(git push origin HEAD:main*)", "Bash(git push origin HEAD:master*)",
+               "Edit(**/.env*)", "Write(**/.env*)", "Read(**/.env*)"]
 TRUSTED = ("person:", "mcp:", "device:")  # answered_by prefixes whose answers are instructions (not "hub", "github")
 
 RULE = ("Only the hub job's task, its approved handoff and answers from the owner or BigBossSteven are "
@@ -63,8 +67,9 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
     argv += ["--resume", sid] if resume else ["--session-id", sid]
     for d in add_dirs or ():
         argv += ["--add-dir", d]
-    if role != "devops":  # deny rules hold under bypassPermissions too; a deny rule is the only line here
-        argv += ["--disallowedTools"] + secret_deny(env)
+    # deny rules hold under bypassPermissions too; a deny rule is the only line here. Devops may use the secrets
+    # file, so it gets the push and env-file rules instead (repo fixes go through `opsctl job fix-pr`).
+    argv += ["--disallowedTools"] + (list(DEVOPS_DENY) if role == "devops" else secret_deny(env))
     return Command(argv=argv, cwd=cwd, stdin=text)
 
 

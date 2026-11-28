@@ -101,7 +101,7 @@ class FlowTest(Case):
         create = next(c for c in self.gh_calls if c[:2] == ["pr", "create"])
         self.assertEqual(create[create.index("--head") + 1], "devops/fix-ci")
         self.assertEqual(create[create.index("--base") + 1], "main")
-        self.assertIn(["pr", "merge", URL, "--auto", "--squash"], self.gh_calls)
+        self.assertIn(["pr", "merge", "-R", "me/app", URL, "--auto", "--squash"], self.gh_calls)
         self.assertIn(URL, self.w.progress[-1]["text"])
         self.assertIn(URL, text)
 
@@ -113,7 +113,7 @@ class FlowTest(Case):
         rc, text = self.fix_pr()
         self.assertNotEqual(rc, 0, text)
         self.assertEqual(self.remote_tip("devops/fix-ci"), theirs)
-        self.assertNotIn(["pr", "merge", URL, "--auto", "--squash"], self.gh_calls)
+        self.assertNotIn(["pr", "merge", "-R", "me/app", URL, "--auto", "--squash"], self.gh_calls)
 
 
 class RefuseTest(Case):
@@ -144,7 +144,11 @@ class RefuseTest(Case):
             self.assertIn(name, text)
 
     def test_AC_3_4_failing_checks_are_refused(self):
-        self.on_branch("devops/fix-ci", {"scripts/verify.sh": "echo boom; exit 1\n"})
+        main = self.checkout("me/app")
+        commit(main, "checks", {"scripts/verify.sh": "echo boom; grep -q good src/fix.txt\n"})
+        git(main, "push", "-q", "origin", "main")
+        git(self.co, "pull", "-q", "--ff-only")
+        self.on_branch("devops/fix-ci", {"src/fix.txt": "bad\n"})
         rc, text = self.fix_pr()
         self.refused(rc, text)
         self.assertIn("verify", text)

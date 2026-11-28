@@ -465,10 +465,17 @@ class Listener:
         """The repos a job locks: its repo and related_repos, normalised; raw names when they do not parse."""
         try:
             return claude.job_repos(job, owner=self.owner)
-        except claude.RepoError:
+        except claude.RepoError:  # lock what can be read: each name normalised on its own, else as written
             rel = (job or {}).get("related_repos")
-            raw = [(job or {}).get("repo")] + (rel if isinstance(rel, list) else [])
-            return sorted({str(r).strip().lower() for r in raw if r})
+            out = []
+            for r in [(job or {}).get("repo")] + (rel if isinstance(rel, list) else []):
+                try:
+                    r = claude.parse_repo(r if isinstance(r, str) else "", owner=self.owner)
+                except claude.RepoError:
+                    r = str(r or "").strip().lower()
+                if r and r not in out:
+                    out.append(r)
+            return out
 
     def _busy_repos(self):
         """Repos locked by a Builder slot that started (running, waiting or dead). A slot saved before slots kept
@@ -493,8 +500,11 @@ class Listener:
             s = self.slots[jid]
             if set(s.get("repos") or []) & self._busy_repos():
                 continue
-            job = self.jobs.get(jid)
-            if not isinstance(job, dict):
+            job = self._fresh(jid)
+            if job is False:
+                continue  # the hub did not answer: try again next poll
+            if not job or job.get("state") != "building":
+                self._drop(jid, "held job is %s now" % ((job or {}).get("state") or "gone"))
                 continue
             del self.slots[jid]
             self.start_stage(jid, "builder", job, now)
@@ -658,6 +668,10 @@ class Listener:
             s = self.slots.get(jid)
             if s is None or n != "%s.json" % jid:
                 self.log("restart request %s: no job of this device; dropped" % n)
+                os.remove(p)
+                continue
+            if s.get("state") == "queued":
+                self.log("restart request %s: the job is held and nothing runs yet; dropped" % n)
                 os.remove(p)
                 continue
             if s["role"] == "builder" and (self._near_now(now) or not self._build_room(jid)):

@@ -24,8 +24,12 @@ something, note it in the handoff as a risk and do not do it.
 4. Write the handoff to a file under your cwd (markdown): Goal, Context (files and how things fit), Build steps
    (each with a test that proves it), Done when (checkboxes), Risky areas, Limits (no secrets in repos, no pushes to
    main, no questions to the owner).
-5. Pick the tier: `sonnet` by default; `opus` for cross-module or design-heavy work.
-6. Store it: `opsctl job qualify --handoff-file <file> --brief "<spoken brief, under 2000 characters>" --tier
-   <sonnet|opus> --reasoning "<one line on why that tier>"`. The agent is always builder. Then end.
+5. Related repos: when the task spans more than one of the owner's repos (the website, the hub, the PC agents,
+   opsctl), keep the job's repo as the main one and add each other repo it must change with `--related-repo
+   <owner/name>` (at most 5); name them in the handoff's Context too. A one-repo task gets none.
+6. Pick the tier: `sonnet` by default; `opus` for cross-module or design-heavy work.
+7. Store it: `opsctl job qualify --handoff-file <file> --brief "<spoken brief, under 2000 characters>" --tier
+   <sonnet|opus> --reasoning "<one line on why that tier>" [--related-repo <owner/name> ...]`. The agent is always
+   builder. Then end.
 
 Never read `~/.config/ops/secrets.env` or any `.env` file. Never print a token.

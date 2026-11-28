@@ -8,6 +8,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 
@@ -21,6 +22,7 @@ ROLE_CMDS = {
                "flag clear devops"},
 }
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+MAX_RELATED = 5
 ASK_AUDIENCE = {"builder": "steven", "qualifier": "owner"}
 
 
@@ -57,8 +59,12 @@ def parser():
     q.add_argument("--brief", required=True)
     q.add_argument("--tier", required=True, choices=["opus", "sonnet"])
     q.add_argument("--reasoning", required=True)
-    sub.add_parser("review", help="builder: the PR is open").add_argument("--pr", required=True)
-    sub.add_parser("done", help="builder: the PR is merged; the job is done").add_argument("--pr", required=True)
+    q.add_argument("--related-repo", action="append", default=[], dest="related",
+                   help="owner/name of another repo the job changes (repeat, at most %d)" % MAX_RELATED)
+    sub.add_parser("review", help="builder: the PR is open (one --pr per repo changed)").add_argument(
+        "--pr", required=True, action="append")
+    sub.add_parser("done", help="builder: every PR is merged; the job is done").add_argument(
+        "--pr", required=True, action="append")
     f = sub.add_parser("flag", help="set or clear a flag on this job")
     f.add_argument("op", choices=["set", "clear"])
     f.add_argument("--kind", required=True, choices=["stalled", "question", "helpmee", "devops"])
@@ -74,11 +80,20 @@ def _find(hub, jid):
     return None
 
 
-def main(argv, env=None, hub=None, out=None):
+def _gh(argv):
+    try:
+        p = subprocess.run(["gh"] + list(argv), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as e:
+        return 127, str(e)
+    return p.returncode, p.stdout
+
+
+def main(argv, env=None, hub=None, out=None, gh=None):
+    """gh: argv -> (rc, stdout), for the PR checks (default: the gh CLI)."""
     env = os.environ if env is None else env
     out = out or sys.stdout
     try:
-        return _run(argv, env, hub, out)
+        return _run(argv, env, hub, out, gh or _gh)
     except Refused as e:
         out.write("opsctl job: refused: %s\n" % e)
         return 2
@@ -87,7 +102,7 @@ def main(argv, env=None, hub=None, out=None):
         return 1
 
 
-def _run(argv, env, hub, out):
+def _run(argv, env, hub, out, gh):
     jid, role = env.get("OPSCTL_JOB_ID"), env.get("OPSCTL_ROLE")
     if not jid or role not in ROLE_CMDS:
         raise Refused("only for agents the listener started (OPSCTL_JOB_ID and OPSCTL_ROLE unset)")
@@ -107,6 +122,7 @@ def _run(argv, env, hub, out):
         from opsctl import config
         from opsctl.hub import CliHub
         hub = CliHub(cli=config.hub_cli(), env=dict(env))
+    args.gh = gh
     return ACTIONS[args.action](hub, jid, role, args, env, out)
 
 
@@ -162,10 +178,74 @@ def _qualify(hub, jid, role, args, env, out):
         raise Refused("cannot read the handoff file: %s" % e)
     if not handoff.strip():
         raise Refused("the handoff file is empty")
-    hub.qualify(jid, handoff=handoff, brief=args.brief, agent="builder", tier=args.tier,
-                reasoning=" ".join(args.reasoning.split()))
+    related = _related(args.related, env)
+    kw = dict(handoff=handoff, brief=args.brief, agent="builder", tier=args.tier,
+              reasoning=" ".join(args.reasoning.split()))
+    try:
+        hub.qualify(jid, related_repos=related or None, **kw)
+    except HubError as e:
+        if not related or e.status != 422:
+            raise
+        hub.qualify(jid, **kw)  # a hub before multi-repo jobs: the handoff still names them
+        out.write("opsctl job: this hub does not take related_repos yet; the job is single-repo (name the related "
+                  "repos in the handoff)\n")
     out.write("qualified; the job waits for the owner's approval\n")
     return 0
+
+
+def _owner(env):
+    try:
+        from opsctl import settings
+        return settings.load(env)["github"]["default"]
+    except Exception:  # no settings: bare names stay refused
+        return None
+
+
+def _related(names, env):
+    from opsctl import claude
+    if len(names) > MAX_RELATED:
+        raise Refused("at most %d related repos" % MAX_RELATED)
+    out = []
+    for n in names:
+        try:
+            r = claude.parse_repo(n, owner=_owner(env))
+        except claude.RepoError as e:
+            raise Refused(str(e))
+        if r not in out:
+            out.append(r)
+    return out
+
+
+def _pr_repo(url):
+    return "/".join(url.split("/")[3:5]).lower()
+
+
+def _prs(hub, jid, args, env):
+    """The --pr urls, checked; with two or more, each must be on one of the job's repos."""
+    prs = [_valid("pr_url", p) for p in args.pr]
+    if len(prs) > 1:
+        from opsctl import claude
+        j = _find(hub, jid)
+        if j is None:
+            raise Refused("job %s not found in this device's lane" % jid)
+        try:
+            repos = claude.job_repos(j, owner=_owner(env))
+        except claude.RepoError as e:
+            raise Refused("the job's repos: %s" % e)
+        bad = [p for p in prs if _pr_repo(p) not in repos]
+        if bad:
+            raise Refused("PR(s) not on the job's repos (%s): %s" % (", ".join(repos), " ".join(bad)))
+    return prs
+
+
+def _all_prs(hub, jid, prs, text):
+    """A progress entry naming every PR (pr_urls); a hub without the field (422) gets them in the text."""
+    try:
+        hub.progress(jid, text, pr_urls=prs)
+    except HubError as e:
+        if e.status != 422:
+            raise
+        hub.progress(jid, "%s: %s" % (text, " ".join(prs)))
 
 
 def _valid(kind, v):
@@ -176,17 +256,33 @@ def _valid(kind, v):
 
 
 def _review(hub, jid, role, args, env, out):
-    _valid("pr_url", args.pr)
-    if hub.report(jid, "PR open: %s" % args.pr, state="review", pr_url=args.pr) is False:
+    prs = _prs(hub, jid, args, env)
+    if hub.report(jid, "PR open: %s" % " ".join(prs), state="review", pr_url=prs[0]) is False:
         out.write("opsctl job: the hub refused the review state\n")
         return 1
+    if len(prs) > 1:
+        _all_prs(hub, jid, prs, "PRs open")
     out.write("job in review\n")
     return 0
 
 
 def _done(hub, jid, role, args, env, out):
-    _valid("pr_url", args.pr)
-    if hub.complete(jid, "done", pr_url=args.pr) is False:
+    prs = _prs(hub, jid, args, env)
+    if len(prs) > 1:  # one PR: the builder merged it itself; several: every one must be merged
+        open_ = []
+        for p in prs:
+            rc, st = args.gh(["pr", "view", p, "--json", "state", "-q", ".state"])
+            if rc != 0 or st.strip() != "MERGED":
+                open_.append("%s (%s)" % (p, st.strip()[:40] if rc == 0 else "gh failed"))
+        if open_:
+            out.write("opsctl job: not done; not merged: %s\n" % ", ".join(open_))
+            try:
+                hub.progress(jid, "not merged yet: %s" % ", ".join(open_))
+            except HubError:
+                pass
+            return 1
+        _all_prs(hub, jid, prs, "all PRs merged")
+    if hub.complete(jid, "done", pr_url=prs[0]) is False:
         out.write("opsctl job: the hub refused done; the job is not finished\n")
         return 1
     out.write("job done\n")

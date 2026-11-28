@@ -167,9 +167,11 @@ class CliHub:
             raise HubError("POST %s: %d %s" % (path, status, data), status, data)
         return data
 
-    def qualify(self, job_id, handoff, brief, agent, tier, reasoning):
-        return self._held("/queue/%s/qualify" % _jid(job_id), {"handoff": handoff, "brief": brief, "agent": agent,
-                                                              "tier": tier, "reasoning": reasoning})
+    def qualify(self, job_id, handoff, brief, agent, tier, reasoning, related_repos=None):
+        body = {"handoff": handoff, "brief": brief, "agent": agent, "tier": tier, "reasoning": reasoning}
+        if related_repos is not None:  # a hub before multi-repo jobs answers 422 to the unknown field
+            body["related_repos"] = list(related_repos)
+        return self._held("/queue/%s/qualify" % _jid(job_id), body)
 
     def progress(self, job_id, text, **fields):
         body = {"text": _cap(text)}

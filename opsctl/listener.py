@@ -94,6 +94,15 @@ def _unheld_qualifying(j):
     return j.get("state") == "qualifying" and not j.get("lease_expires_at") and not j.get("holder")
 
 
+def _add_dirs(cwd, overlay):
+    """The related repos' worktrees the Preparer named in OPSCTL_WORKTREES, besides cwd."""
+    try:
+        paths = json.loads((overlay or {}).get("OPSCTL_WORKTREES") or "{}")
+    except ValueError:
+        return []
+    return sorted(p for p in paths.values() if isinstance(p, str) and p != cwd) if isinstance(paths, dict) else []
+
+
 def update_job_device(job):
     """The device an update board job names ("update: <device> needs attention"), or None for any other job."""
     m = re.match(r"^update: (\S+) needs attention", str(job.get("title") or ""))
@@ -340,7 +349,8 @@ class Listener:
         if text is None:
             text = agents.prompt(role, job)
         try:
-            cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text, env=self.env)
+            cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text,
+                                 env=self.env, add_dirs=_add_dirs(cwd, overlay))
         except ValueError as e:  # a bad session id or tier from the hub
             self.log("job %s: cannot build the %s command: %s" % (jid, role, e))
             self._note_failure(jid, "bad %s command: %s" % (role, e))
@@ -580,7 +590,7 @@ class Listener:
             self.log("job %s: cannot prepare for %s: %s" % (jid, role, e))
             return None
         sid = self.new_sid()
-        cmd = agents.command(role, job, cwd=cwd, session_id=sid, text=text, env=self.env)
+        cmd = agents.command(role, job, cwd=cwd, session_id=sid, text=text, env=self.env, add_dirs=_add_dirs(cwd, overlay))
         env = agents.env(self.env, role, jid, self.state_dir, gh_token=(overlay or {}).get("GH_TOKEN"))
         env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"})
         try:

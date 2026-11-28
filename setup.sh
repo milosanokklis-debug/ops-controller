@@ -494,10 +494,14 @@ check_website() {
 }
 # After a rebuild: golem through the tunnel must send the Access login redirect and the container must be healthy.
 website_verify() {
-  local c
-  c=$(http_code "$WEB_URL/")
+  local c _
+  for _ in 1 2 3 4 5 6; do   # a fresh container needs a few seconds
+    c=$(http_code "$WEB_URL/"); [ "$c" = 302 ] && break; sleep 2
+  done
   [ "$c" = 302 ] || { FIX="$WEB_URL answered $c, not the Cloudflare Access redirect (302): check the tunnel and the golem Access app (run --only cloudflare), then run again"; return 1; }
-  c=$(http_code "$HEALTH_URL")
+  for _ in 1 2 3 4 5 6; do
+    c=$(http_code "$HEALTH_URL"); case "$c" in 200|404) break ;; esac; sleep 2
+  done
   case "$c" in
     200) echo "  the website is up: golem sends the Access redirect and /api/health is healthy" ;;
     404) echo "  the website is up: golem sends the Access redirect (no /api/health in this build yet: skipped)" ;;
@@ -746,9 +750,9 @@ finish_report() {
     elif "check_${s//-/_}"; then st="done"; else st="needs you"; fi
     printf '  %-10s %s\n' "$s" "$st"
   done
-  if owner_pc && ! hub_owner_no && [ "$(state_get hub_email)" = yes ]; then   # the live value, not the saved answer
-    local to; to=$(hub_email_to 2>/dev/null) && : "${to:=not set}" || to=unknown
-    printf '  %-10s %s\n' email_to "$to"
+  if owner_pc && [ "$(state_get hub_owner)" != no ] && [ "$(state_get hub_email)" = yes ]; then   # the live value, not the saved answer
+    local to; to=$(hub_email_to 2>/dev/null) || to=unknown
+    printf '  %-10s %s\n' email_to "${to:-not set}"
   fi
   if opsctl_status >/dev/null; then echo "opsctl status:"; opsctl_status | sed 's/^/    /'; fi
 }

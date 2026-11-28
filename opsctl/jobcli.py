@@ -548,12 +548,13 @@ def _ci_scan(top, branch, base, sha):
         raise Refused("cannot compare with origin/%s: %s" % (branch, err))
     if n == "0":
         raise Refused("%s has nothing beyond origin/%s: commit the fix first" % (branch, branch))
+    own = [span, "^origin/%s" % base]  # the default branch's own commits come in with a merge and are not judged
     rc, raw, err = _git(top, "-c", "core.quotepath=false", "log", "--no-merges", "--no-renames", "--raw", "--format=",
-                        span)
+                        *own)
     if rc != 0:
         raise Refused("cannot read the commits: %s" % err)
     lines = raw.splitlines()
-    for m in _git(top, "rev-list", "--merges", span)[1].split():
+    for m in _git(top, "rev-list", "--merges", *own)[1].split():
         parents = _git(top, "rev-list", "--parents", "-n", "1", m)[1].split()[1:]
         for p in parents[1:]:
             if _git(top, "merge-base", "--is-ancestor", p, "origin/%s" % base)[0] != 0:
@@ -579,8 +580,16 @@ def _ci_push(hub, jid, role, args, env, out):
     j = _find(hub, jid)
     if j is None or j.get("state") != "review":
         raise Refused("job %s has no open PR (state %s)" % (jid, (j or {}).get("state") or "unknown"))
+    from opsctl.agents import PR_URL
     want = j.get("branch") or "ops/%s" % jid
     _valid("branch", want)
+    pr = j.get("pr_url")
+    if not (isinstance(pr, str) and PR_URL.fullmatch(pr)):
+        raise Refused("job %s has no valid pr_url" % jid)
+    rc, head = args.gh(["pr", "view", pr, "--json", "headRefName", "-q", ".headRefName"])
+    if rc != 0 or head.strip() != want:
+        raise Refused("the PR's head branch (%s) is not the job's branch %s" % (
+            head.strip()[:100] if rc == 0 else "gh failed", want))
     d = os.path.abspath(args.dir)
     rc, top, err = _git(d, "rev-parse", "--show-toplevel")
     if rc != 0:
@@ -618,8 +627,6 @@ def _ci_push(hub, jid, role, args, env, out):
     if rc != 0:
         out.write("opsctl job: push of %s failed (never forced): %s\n" % (branch, err))
         return 1
-    from opsctl.agents import PR_URL
-    pr = j.get("pr_url") if isinstance(j.get("pr_url"), str) and PR_URL.fullmatch(j["pr_url"]) else repo
     note = "devops: pushed CI fix %s to %s for %s" % (sha[:7], branch, pr)
     try:
         hub.progress(jid, note)
@@ -633,6 +640,9 @@ def _handback(hub, jid, role, args, env, out):
     """Devops found the red check is the job's own code: the listener resumes the Builder on its branch with it."""
     if not args.note.strip():
         raise Refused("handback needs the failing check output in --note")
+    if env.get("OPSCTL_STATE_DIR") and os.path.exists(os.path.join(env["OPSCTL_STATE_DIR"], "requests",
+                                                                   "%s.json" % jid)):
+        raise Refused("a restart request for job %s is pending; wait for the listener to act on it" % jid)
     _request(env, jid, role, args.note[:4000], kind="ci-handback")
     try:
         hub.progress(jid, "devops: the failing CI check is in the job's own code; handed back to the Builder")

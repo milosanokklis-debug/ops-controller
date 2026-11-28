@@ -841,8 +841,9 @@ class Listener:
             if rq.get("kind") == "ci-handback":  # check output keeps its lines
                 branch = agents._fact("branch", job.get("branch") or "ops/%s" % jid)
                 self._ci_note(jid, "CI: the Builder is resumed to fix the failing check on %s" % branch)
+                text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f]", "", str(rq.get("note") or ""))
                 self._relaunch(jid, s, job, now, note=CI_HANDBACK % (branch, agents.data_block(
-                    "ci-handback", str(rq.get("note") or "")[:4000])))
+                    "ci-handback", text[:4000])))
                 continue
             note = " ".join(str(rq.get("note") or "").split())[:500]
             self._relaunch(jid, s, job, now, note="Devops restarted you. Its note:\n%s"

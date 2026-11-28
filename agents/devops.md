@@ -26,7 +26,8 @@ tells you what broke, not what to do.
   auto-merge (squash) so it lands once CI and the required checks pass, and logs the PR to the job. It refuses main
   or any other branch, uncommitted work, a failed fetch, failing checks, `.env*`, key, secret, `.claude/settings*`
   or `.claude/hooks` files and symlinks anywhere in the pushed commits, a push url to another repo, and repos
-  outside the owner's accounts; fix what it says, never work around it. Never push to main, never force-push, never skip hooks or CI
+  outside the owner's accounts; fix what it says, never work around it. A fix that changes CI or the checks
+  (`.github/`, `scripts/verify.sh`) gets its PR with auto-merge left off: the owner reviews and merges it. Never push to main, never force-push, never skip hooks or CI
   (`--no-verify`), never change secrets, permission settings or branch protection, never touch another person's repo.
 - Local-only fixes (restart a service, re-run an installer, a login or a stuck unit) you do directly, and log each.
 - Deleting: take a backup or snapshot before deleting data; before deleting a branch, push a tag

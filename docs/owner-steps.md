@@ -177,7 +177,8 @@ The first time, on each device and user: `git -C ~/code/ops-controller pull --ff
   turns on auto-merge (squash), so it merges once CI and the required checks pass; the PR shows in the job's
   progress. It never pushes to main, never force-pushes, never skips hooks or CI, never changes `.env*`, keys,
   secrets, `.claude/settings*` or branch protection, and never touches a repo outside your GitHub accounts. Local
-  fixes (a service restart, re-running an installer) it does directly and logs.
+  fixes (a service restart, re-running an installer) it does directly and logs. A fix that changes CI or the
+  checks themselves (`.github/`, `scripts/verify.sh`) is opened without auto-merge: you review and merge it.
 
 ## Upgrade to this version (per device and user)
 1. Stop the listener: `systemctl --user stop opsctl-listen` (running agents keep running).

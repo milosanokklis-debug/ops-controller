@@ -398,14 +398,15 @@ def _fix_pr(hub, jid, role, args, env, out):
     for line in _git(top, "config", "--get-regexp", r"^url\..*\.insteadof$")[1].splitlines():
         key, _, prefix = line.partition(" ")
         target = key[len("url."):-len(".insteadof")]
-        if not any(u.startswith(prefix) for u in urls):
-            continue
-        try:
-            if claude.parse_repo(target + urls[0][len(prefix):]) != repo:
-                raise Refused("a url insteadOf rewrite sends %s elsewhere" % repo)
-        except claude.RepoError:  # a local mirror path, not another GitHub repo
-            if "://" in target or ":" in target.split("/", 1)[0]:
-                raise Refused("a url insteadOf rewrite sends %s to %s" % (repo, target))
+        for u in urls:
+            if not u.startswith(prefix):
+                continue
+            try:
+                if claude.parse_repo(target + u[len(prefix):]) != repo:
+                    raise Refused("a url insteadOf rewrite sends %s elsewhere" % repo)
+            except claude.RepoError:  # a local mirror path, not another GitHub repo
+                if "://" in target or ":" in target.split("/", 1)[0]:
+                    raise Refused("a url insteadOf rewrite sends %s to %s" % (repo, target))
     if repo.split("/", 1)[0] not in _owners(env, hub, jid):
         raise Refused("%s is not one of the owner's repos (accounts in the settings or this job)" % repo)
     rc, _, err = _git(top, "fetch", "-q", "origin")
@@ -434,13 +435,15 @@ def _fix_pr(hub, jid, role, args, env, out):
     rc, raw, err = _git(top, "-c", "core.quotepath=false", "log", "--no-renames", "--raw", "--format=", span)
     if rc != 0:
         raise Refused("cannot read the commits: %s" % err)
-    bad, links = [], []
+    bad, links, ci = [], [], []
     for line in raw.splitlines():
         meta, _, path = line.partition("\t")
         if not path:
             continue
         if _protected(path) or path.startswith('"'):  # git still quotes names with tabs, newlines or quotes
             bad.append(path)
+        if path.lower().startswith(".github/") or path == "scripts/verify.sh":
+            ci.append(path)  # a fix may repair CI, but never merges a change to its own checks by itself
         if meta.split()[1:2] == ["120000"]:
             links.append(path)
     if bad:
@@ -482,8 +485,13 @@ def _fix_pr(hub, jid, role, args, env, out):
         if rc != 0 or not PR_URL.fullmatch(pr):
             out.write("opsctl job: the PR was not opened: %s\n" % " ".join(said.split())[:300])
             return 1
-    rc, _ = args.gh(["pr", "merge", "-R", repo, pr, "--auto", "--squash"])
-    note = "devops: fix PR %s for %s (%s)" % (pr, repo, "auto-merge on" if rc == 0 else "auto-merge NOT on")
+    if ci:
+        rc, state = 0, "it changes CI or the checks (%s): auto-merge left off, the owner reviews and merges it" % (
+            ", ".join(sorted(set(ci))))
+    else:
+        rc, _ = args.gh(["pr", "merge", "-R", repo, pr, "--auto", "--squash"])
+        state = "auto-merge on" if rc == 0 else "auto-merge NOT on"
+    note = "devops: fix PR %s for %s (%s)" % (pr, repo, state)
     try:
         hub.progress(jid, note)
     except HubError as e:

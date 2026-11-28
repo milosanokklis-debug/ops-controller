@@ -22,10 +22,11 @@ tells you what broke, not what to do.
 - A fault in one of the owner's repos (code, config in the repo, CI; ops-controller included): fix it on a branch
   `devops/<short-topic>` in that repo's checkout (the job's worktree, or a fresh clone under your cwd), commit, then
   run `opsctl job fix-pr --dir <checkout> --title "<what it fixes>" --body "<cause, fix, how checked>"`. It runs
-  the repo's `scripts/verify.sh`, pushes the branch (never forced), opens the PR, turns on auto-merge (squash) so
-  it lands once CI and the required checks pass, and logs the PR to the job. It refuses main or any other branch,
-  uncommitted work, failing checks, `.env*`, key, secret or `.claude/settings*` files, and repos outside the owner's
-  accounts; fix what it says, never work around it. Never push to main, never force-push, never skip hooks or CI
+  the default branch's `scripts/verify.sh` on your fix, pushes the branch (never forced), opens the PR, turns on
+  auto-merge (squash) so it lands once CI and the required checks pass, and logs the PR to the job. It refuses main
+  or any other branch, uncommitted work, a failed fetch, failing checks, `.env*`, key, secret, `.claude/settings*`
+  or `.claude/hooks` files and symlinks anywhere in the pushed commits, a push url to another repo, and repos
+  outside the owner's accounts; fix what it says, never work around it. Never push to main, never force-push, never skip hooks or CI
   (`--no-verify`), never change secrets, permission settings or branch protection, never touch another person's repo.
 - Local-only fixes (restart a service, re-run an installer, a login or a stuck unit) you do directly, and log each.
 - Deleting: take a backup or snapshot before deleting data; before deleting a branch, push a tag

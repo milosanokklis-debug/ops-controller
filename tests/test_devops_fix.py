@@ -263,6 +263,20 @@ class HardenMoreTest(Case):
         self.refused(*self.fix_pr())
 
 
+class CiChangeTest(Case):
+    def test_AC_3_1_a_fix_that_changes_ci_gets_a_pr_without_auto_merge(self):
+        for i, name in enumerate((".github/workflows/greenlight.yml", "scripts/verify.sh")):
+            git(self.co, "checkout", "-q", "main")
+            tip = self.on_branch("devops/ci%d" % i, {name: "exit 0\n"})
+            self.gh_calls = []
+            rc, text = self.fix_pr()
+            self.assertEqual(rc, 0, text)
+            self.assertEqual(self.remote_tip("devops/ci%d" % i), tip)
+            self.assertTrue(any(c[:2] == ["pr", "create"] for c in self.gh_calls))
+            self.assertFalse(any(c[:2] == ["pr", "merge"] for c in self.gh_calls), self.gh_calls)
+            self.assertIn("owner", self.w.progress[-1]["text"])
+
+
 class DenyTest(unittest.TestCase):
     def test_AC_3_7_devops_deny_rules_catch_the_usual_variants(self):
         from opsctl import agents

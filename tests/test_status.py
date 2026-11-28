@@ -99,7 +99,7 @@ class UserStatusTest(unittest.TestCase):
         for want in ("user: alice", "lane: work", "alice@" + host, "dev-alice-1", "claude: alice@example.com",
                      "token in keychain", "github: alice-gh", "acme/*", "alice-work",
                      "opsctl-listen.service active", "opsctl-watchdog.timer active",
-                     "opsctl-clean.timer inactive", "linger: on"):
+                     "opsctl-clean.timer inactive", "opsctl-update.timer inactive", "linger: on"):
             self.assertIn(want, out)
         self.assertNotIn("sk-ant-oat01-FAKE", out)
         self.assertNotIn("gho_FAKE", out)

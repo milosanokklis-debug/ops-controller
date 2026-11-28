@@ -14,7 +14,7 @@ from tests import fake_tools
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UNITS = ("opsctl-listen.service", "opsctl-watchdog.service", "opsctl-watchdog.timer", "opsctl-clean.service",
-         "opsctl-clean.timer")
+         "opsctl-clean.timer", "opsctl-update.service", "opsctl-update.timer")
 STEPS = ("[prereqs]", "[checkout]", "[client]", "[agents]", "[claude]", "[claude-token]",
          "[github]", "[settings]", "[secrets]", "[migrate]", "[units]", "[linger]", "[device]")
 OLD_STEPS = ("[kit]", "[kit-setup]", "[plugins]")
@@ -334,7 +334,7 @@ class MigrateTest(Case):
         with open(os.path.join(st, "state.json"), "w") as f:
             json.dump({"run": {"job": {"id": "v1-7", "title": "old job"}, "phase": "waiting on parts"},
                        "last_heartbeat_at": "2026-11-25T05:00:00Z"}, f)
-        b.fake("enabled", "opsctl-listen.service opsctl-watchdog.timer opsctl-clean.timer")
+        b.fake("enabled", "opsctl-listen.service opsctl-watchdog.timer opsctl-clean.timer opsctl-update.timer")
         return b, kit, co, st
 
     def run_in(self, b, co, *args):

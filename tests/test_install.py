@@ -23,7 +23,8 @@ class InstallTest(unittest.TestCase):
                                    env=env, capture_output=True, text=True, timeout=60)
                 self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
                 for want in ("agents", "ops-builder.md", "client-v0.4.0", "settings.json", "daemon-reload",
-                             "opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer", "lane"):
+                             "opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer",
+                             "opsctl-update.timer", "lane"):
                     self.assertIn(want, p.stdout)
                 for bad in ("plugin install", "plugin marketplace", "setup.sh", "repo clone"):
                     self.assertNotIn(bad, p.stdout)
@@ -43,6 +44,14 @@ class InstallTest(unittest.TestCase):
             self.assertIn("OnCalendar=*-*-* 04:00:00", f.read())
         with open(os.path.join(d, "opsctl-listen.service")) as f:
             self.assertIn("ExecStart=@OPSCTL@ listen", f.read())
+        with open(os.path.join(d, "opsctl-update.timer")) as f:
+            t = f.read()
+        for want in ("OnCalendar=Sun *-*-* 05:00:00", "RandomizedDelaySec=30min", "Persistent=true"):
+            self.assertIn(want, t)
+        with open(os.path.join(d, "opsctl-update.service")) as f:
+            t = f.read()
+        self.assertIn("Type=oneshot", t)
+        self.assertIn("ExecStart=@OPSCTL@ update --trigger timer", t)
         if not shutil.which("systemd-analyze"):
             self.skipTest("no systemd-analyze")
         with tempfile.TemporaryDirectory() as t:

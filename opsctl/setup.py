@@ -25,7 +25,7 @@ from opsctl import claude, config, device, settings, state
 CLIENT_TAG, CLIENT_TGZ = "client-v0.4.0", "ops-hub-client-0.4.0.tgz"
 REQUIRED = ("python3", "git", "gh", "claude", "npm", "secret-tool", "systemctl", "loginctl")
 OTHER = ("docker", "cloudflared")  # the other PC pieces (ops-pc-agents: Kokoro, the tunnel)
-ENABLE = ("opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer")
+ENABLE = ("opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer", "opsctl-update.timer")
 PROBE_TIMEOUT = 20
 
 

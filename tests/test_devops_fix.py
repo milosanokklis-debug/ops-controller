@@ -22,7 +22,7 @@ def commit(cwd, msg, files=None):
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, "w") as f:
             f.write(text)
-        git(cwd, "add", "--", name)
+        git(cwd, "add", "-f", "--", name)  # -f: a global gitignore may hide settings.local.json
     git(cwd, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", msg)
 
 
@@ -55,7 +55,7 @@ class Case(unittest.TestCase):
 
     def checkout(self, repo):
         """A clone whose origin reads https://github.com/<repo>.git; git's insteadOf sends it to the local bare."""
-        co = os.path.join(self.tmp.name, "co-" + repo.replace("/", "-"))
+        co = os.path.join(self.tmp.name, "co-%s-%d" % (repo.replace("/", "-"), len(os.listdir(self.tmp.name))))
         git(self.tmp.name, "clone", "-q", self.origin, co)
         git(co, "remote", "set-url", "origin", "https://github.com/%s.git" % repo)
         git(co, "config", "url.%s.insteadOf" % self.origin, "https://github.com/%s.git" % repo)

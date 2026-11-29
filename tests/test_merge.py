@@ -189,6 +189,69 @@ class MarkDoneTest(MergeCase):
         self.assertEqual(self.state(jid), "review")
 
 
+class BuilderExitTest(MergeCase):
+    """A Builder that exits rc 0 with the job still building and its branch PR merged finishes the job."""
+
+    def row(self, jid, state="MERGED", url=URL, **kw):
+        r = {"url": url, "state": state, "headRefName": "ops/%s" % jid, "isCrossRepository": False,
+             "mergedAt": "2026-11-29T10:00:00Z" if state == "MERGED" else None}
+        r.update(kw)
+        return r
+
+    def exited(self, rows, rc=0):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=5, rc=rc, pid=905))
+        self.gh.listed = [r(jid) if callable(r) else r for r in rows]
+        self.run_for(60)
+        return jid
+
+    def test_rc0_and_a_merged_branch_pr_ends_the_job_done(self):
+        jid = self.exited([lambda j: self.row(j)])
+        self.assertEqual(self.state(jid), "done")
+        self.assertEqual(self.w.jobs[jid]["pr_url"], URL)
+        self.assertNotIn(jid, self.L.slots)
+        self.assertEqual([e["job_id"] for e in self.queue()], [jid])
+
+    def test_branch_prs_ignores_other_branches_and_forks(self):
+        jid = self.approved()
+        self.gh.listed = [self.row(jid, headRefName="feature"), self.row(jid, isCrossRepository=True),
+                          self.row(jid, url="https://github.com/other/x/pull/1"), self.row(jid)]
+        job = {"id": jid, "repo": "me/app", "state": "building"}
+        self.assertEqual(self.L._branch_prs(jid, job, 0), [(URL, True, "2026-11-29T10:00:00Z")])
+
+    def test_rc0_with_no_pr_leaves_the_slot_dead(self):
+        jid = self.exited([])
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        self.assertIn("exited (rc 0) with the job still building", self.L.slots[jid]["why"])
+        self.assertEqual(self.state(jid), "building")
+
+    def test_rc0_with_an_open_pr_leaves_the_slot_dead(self):
+        jid = self.exited([lambda j: self.row(j, state="OPEN")])
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        self.assertEqual(self.state(jid), "building")
+
+    def test_a_nonzero_rc_with_a_merged_pr_leaves_the_slot_dead(self):
+        jid = self.exited([lambda j: self.row(j)], rc=1)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        self.assertEqual(self.state(jid), "building")
+
+    def test_a_gh_failure_leaves_the_slot_dead(self):
+        self.gh.fail = True
+        jid = self.exited([])
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        self.assertEqual(self.state(jid), "building")
+
+    def test_a_hub_hiccup_on_the_fresh_read_does_not_crash(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=5, rc=0, pid=906))
+        self.run_for(3)
+        self.gh.listed = [self.row(jid, state="OPEN")]
+        self.L._fresh = lambda j: False
+        self.run_for(60)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        self.assertEqual(self.state(jid), "building")
+
+
 class MergeUpdateTest(MergeCase):
     def marker(self):
         return updater.marker_file(self.sd)

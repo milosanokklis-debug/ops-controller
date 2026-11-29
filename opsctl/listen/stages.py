@@ -68,6 +68,8 @@ class StagesMixin:
             s.update(state="waiting", waiting_since=now)
             self.log("job %s: %s waits for an answer" % (jid, s["role"]))
             return
+        if s.get("role") == "builder" and rc == 0 and st == "building" and self._builder_exit_done(jid, job, now):
+            return
         s.update(state="dead", dead_at=now, why="exited (rc %s) with the job still %s" % (rc, st))
         self.log("job %s: %s %s; slot dead, waiting for the watchdog and Devops" % (jid, s["role"], s["why"]))
 

@@ -46,6 +46,16 @@ A hub job's PR with red CI never waits on the owner.
 - A dead Builder slot of a review job is never completed failed after `hold_dead`, since its PR is open. The watchdog
   leaves it alone while a CI fix is in flight (under an hour old and not green yet).
 
+## A merged PR makes the job done
+Work repos have no webhook, so the listener does not wait for one. In any lane, it reads every review job's PRs with
+gh (the same read as the CI watch, at most once a minute per PR, whatever state the Builder slot is in). When every
+job PR is merged (on the job's repos and branch, never a fork), it completes the job `done` with the note
+`merged: <urls> (seen by the listener)`, posts a progress note and drops the slot (a Builder still running ends on
+its own) and its CI records. Only the device that holds the job can complete it: a refusal (another device's job, or
+the webhook was first) is quiet and asked again at most hourly; a queued complete is never sent twice. A PR closed
+without a merge leaves the job in review with one note. `opsctl job done` on a job the listener already completed
+says so and exits 0. Then one update pass runs for the job's repos (next section).
+
 ## Questions
 - Builder `opsctl job ask` → steven question + question flag → the listener first checks `opsctl/rules.py`
   (money, publishing or messaging, secrets or accounts, deleting data, changing the goal). A match goes to the
@@ -81,4 +91,8 @@ Dirty worktrees, failed tags and anything else it cannot remove go to the board 
 Weekly (and by hand, or on a hub "update" command), only when no job builds and the device holds none: every repo
 is pulled with `--ff-only` (dirty or off-branch repos are skipped), installers re-run for the repos that moved, the
 services restart and are health-checked, and a failed check rolls that repo back. No model runs; failures go to the
-board as a devops-flagged draft job. The pass and the hub's command routes: [update.md](update.md).
+board as a devops-flagged draft job, each skipped repo with its fix (for the owner: Devops never discards, stashes or
+switches local changes). After a merge, once nothing builds, the listener starts one pass scoped to the merged job's
+repos (`trigger: "merge"`) and the result goes to the job as progress. On the owner's personal device, the opt-in
+setting `hub_deploy` also deploys the ops-hub worker when its checkout moved (D1 backup first, then migrations,
+deploy and `/health`). The pass and the hub's command routes: [update.md](update.md).

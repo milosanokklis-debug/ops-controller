@@ -1,6 +1,16 @@
 # Changelog
 
 ## Unreleased
+- Merged PRs finish jobs in any lane: the listener completes a review job `done` once gh shows all its PRs merged
+  (work repos have no webhook), then runs one `opsctl update` pass scoped to the job's repos (`trigger: "merge"`,
+  queue `$STATE/update/merge.json`) and posts the result to the job. Needs ops-hub v3.14 for the trigger and the note;
+  an older hub refuses both and the pass still finishes. `opsctl update --merge-job <id>` / `--repo OWNER/REPO` by hand.
+- `opsctl update`: every skipped repo carries a `fix` (commit or stash, or `git switch <default>`), is named in the
+  summary and goes to the board (skipped_branch too).
+- `opsctl update`: opt-in hub deploy (settings `hub_deploy`, personal lane): wrangler login check, D1 backup to
+  `~/.local/state/ops/`, migrations, `wrangler deploy`, `/health`; it stops at the first failure with its fix.
+- setup.sh: `--github OWNER/REPO=LOGIN` (repeatable) is passed to `./install.sh` in both lanes; the work lane's
+  webhook step prints the manual hook setup for each work repo.
 - Fix: a held Builder job (repo busy) no longer takes a build slot, so one running Builder plus one held job no
   longer blocks a third job on a free repo at `max_builds` 2. Held slots are capped at `max_builds`.
 - Job attachments: a screenshot the owner attaches in the website chat is fetched by the listener into

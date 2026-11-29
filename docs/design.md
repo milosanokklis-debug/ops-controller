@@ -12,6 +12,8 @@ job's place: the Qualifier in `<state>/qualify/<job>`, the Builder in its own wo
 ## Leases and liveness
 - The listener holds the lease of every job it claimed and renews it every 60 s while the job has a slot, with no
   model running: the agent runs, waits (it asked and exited), or is dead (exited unfinished or killed).
+- A Builder that exits rc 0 with the job still building and all its job-branch PRs merged is completed `done` by the
+  listener (no dead slot). Any other exit leaves a dead slot.
 - A dead Builder is never relaunched by the listener alone. The watchdog marks the job stalled (dead slot 5 min, or
   agent log idle 30 min, or a question with no Steven 30 min, or an unheld job idle 30 min); the listener starts
   Devops; Devops runs `opsctl job restart`; the listener resumes the session (or starts a fresh one from the

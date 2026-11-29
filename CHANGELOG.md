@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Fix: a Builder that exits rc 0 with the job still building and every PR on the job branch merged now finishes
+  the job `done` with that `pr_url` (it used to leave a dead slot for the watchdog). Open or missing PRs, a gh
+  failure, or a non-zero rc keep the dead-slot path.
 - Internal: `opsctl/listener.py` is split into modules under `opsctl/listen/` (no behaviour change; every
   import from `opsctl.listener` still works).
 - Fix: a dead Builder slot (say a finished Builder whose job is in review) no longer locks its repos; only running

@@ -28,11 +28,14 @@ class FakeGh:
 
     def __init__(self):
         self.calls, self.views, self.behind, self.update_rc, self.fail, self.raw = [], {}, 0, 0, False, None
+        self.listed = []  # rows `gh pr list` answers
 
     def __call__(self, repo, argv):
         self.calls.append((repo, list(argv)))
         if self.fail:
             return 1, ""
+        if argv[:2] == ["pr", "list"]:
+            return 0, json.dumps(self.listed)
         if argv[:2] == ["pr", "view"]:
             if self.raw is not None:
                 return 0, self.raw

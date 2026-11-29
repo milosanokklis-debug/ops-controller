@@ -40,6 +40,74 @@ class CiWatchMixin:
         self.pr_seen[pr] = (now, st)
         return st
 
+    def _branch_prs(self, jid, job, now):
+        """[(url, merged, merged_at)] of the job branch's PRs: the job's own PR urls, else `gh pr list --head` on each
+        job repo (a Builder that exited before it reported). None when gh failed or answered nonsense."""
+        if self.gh is None:
+            return None
+        branch = job.get("branch") or "ops/%s" % jid
+        out = []
+        prs = self._job_prs(job)
+        for pr in prs:
+            st = self._read_pr(jid, pr, now)
+            if st is None:
+                return None
+            if not st["cross"] and st["branch"] == branch:
+                out.append((pr, bool(st["merged"]), st["merged_at"]))
+        if prs:
+            return out
+        repos = self._repos(job)
+        for repo in repos:
+            rc, text = self.gh(repo, ["pr", "list", "--head", branch, "--state", "all", "--json",
+                                      "url,state,headRefName,isCrossRepository,mergedAt"])
+            try:
+                rows = json.loads(text) if rc == 0 else None
+            except ValueError:
+                rows = None
+            if not isinstance(rows, list):
+                self.log("job %s: cannot list the PRs of %s (gh rc %s)" % (jid, repo, rc))
+                return None
+            for r in rows:
+                u = r.get("url") if isinstance(r, dict) else None
+                if not (isinstance(u, str) and agents.PR_URL.fullmatch(u) and agents.pr_repo(u) in repos):
+                    continue
+                if r.get("headRefName") != branch or r.get("isCrossRepository") is not False:
+                    continue
+                out.append((u, r.get("state") == "MERGED", r.get("mergedAt")))
+        return out
+
+    def _builder_exit_done(self, jid, job, now):
+        """A Builder exited rc 0 with the job still building and every PR on its branch merged: complete the job done
+        with the first PR's url. True when it ended the job (or queued that); False keeps the dead-slot path."""
+        seen = self._branch_prs(jid, job, now)
+        if not seen or not all(m for _, m, _ in seen):
+            return False
+        urls = ", ".join(u for u, _, _ in seen)
+        note = "merged: %s (Builder exited rc 0; seen by the listener)" % urls
+        try:
+            r = self.hub.complete(jid, "done", pr_url=seen[0][0], note=note)
+        except LeaseLost:
+            r = False
+        except HubError as e:
+            r = False if e.status in (403, 404, 409) else "error"
+            if r == "error":
+                self.log("job %s: complete after the Builder exit failed: %s" % (jid, e))
+                return False
+        if r is None:
+            self.merge_wait.add(jid)
+            self.slots.pop(jid, None)
+            self.log("job %s: Builder exited rc 0 with its PRs merged; complete queued in the outbox" % jid)
+            return True
+        fresh = job
+        if r is not True:
+            fresh = self._fresh(jid)
+            if not (isinstance(fresh, dict) and fresh.get("state") == "done"):
+                return False
+        self.log("job %s: Builder exited rc 0 with its PRs merged; job done" % jid)
+        self._merged(jid, dict(fresh, pr_url=fresh.get("pr_url") or seen[0][0]), now,
+                     merged_at=max(a or "" for _, _, a in seen) or None, note=note)
+        return True
+
     def _merge_check(self, j, now):
         """A review job of this lane whose PRs gh shows all merged is completed done. True when it was."""
         if not isinstance(j, dict) or j.get("flow") != "v3" or j.get("lane") not in (None, self.lane) \

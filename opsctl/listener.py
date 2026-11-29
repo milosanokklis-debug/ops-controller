@@ -11,10 +11,10 @@ State: state.json key "listener" holds the slots (job id -> role, pid, session i
 listener adopts them: a live agent is kept, a gone one is dead. Stopping the listener leaves agents running.
 
 Build slots: at most `max_builds` Builders (settings, default 2) and one Builder per repo. A job locks its repo and
-every repo in its `related_repos`, while its slot is running, waiting or dead. The hub picks the approved job a claim
-returns, so a job whose repo is busy here is held as a "queued" slot: its lease is renewed, nothing runs, and it starts
-(oldest first) once its repos are free, a build slot is open and usage is not near the limit. Qualifiers have their
-own limit (QUALIFIERS) and never count toward max_builds. A held slot runs nothing, so it takes no build slot: only
+every repo in its `related_repos` while its slot is running or waiting; a dead slot locks nothing. The hub picks the
+approved job a claim returns, so a job whose repo is busy here is held as a "queued" slot: its lease is renewed,
+nothing runs, and it starts (oldest first) once its repos are free, a build slot is open and usage is not near the
+limit. Qualifiers have their own limit (QUALIFIERS) and never count toward max_builds. A held slot runs nothing, so it takes no build slot: only
 running Builders count toward max_builds (held slots have their own cap of `max_builds`, so claims on a busy repo
 cannot pile up).
 Driven by tick(now), once a second in production and with a fake clock in tests.
@@ -528,11 +528,12 @@ class Listener:
             return out
 
     def _busy_repos(self):
-        """Repos locked by a Builder slot that started (running, waiting or dead). A slot saved before slots kept
-        their repos takes them from its job once the hub has shown it."""
+        """Repos locked by a live Builder slot (running or waiting). A dead slot (say a finished Builder whose job
+        is in review) locks nothing. A slot saved before slots kept their repos takes them from its job once the hub
+        has shown it."""
         out = set()
         for jid, s in self.slots.items():
-            if s.get("role") == "builder" and s.get("state") != "queued":
+            if s.get("role") == "builder" and s.get("state") in ("running", "waiting"):
                 out |= set(s.get("repos") or (self._repos(self.jobs[jid]) if jid in self.jobs else []))
         return out
 
@@ -817,7 +818,7 @@ class Listener:
     def _merge_update(self, jobs, now):
         """Start one update pass for the oldest queued merge once no job builds, no agent of this device runs, and
         no other pass or command is on. A pass that ended without clearing its entry is started again hourly."""
-        from opsctl.updater import blocking_slots, marker_file, merge_queue
+        from opsctl.updater import blocking_slots, held_here, marker_file, merge_queue
         if self.systemctl is None:
             return
         q = merge_queue(self.state_dir)
@@ -827,11 +828,10 @@ class Listener:
         jid = str(e["job_id"])
         if now - self.merge_tried.get(jid, -CMD_BACKOFF) < CMD_BACKOFF:
             return
-        if any(isinstance(j, dict) and j.get("state") == "building" for j in jobs):
+        skip = held_here(self.slots)
+        if any(isinstance(j, dict) and j.get("state") == "building" and str(j.get("id")) not in skip for j in jobs):
             return
-        states = {str(j.get("id")): j.get("state") for j in jobs if isinstance(j, dict)}
-        states.update({k: (v or {}).get("state") for k, v in self.jobs.items() if k not in states})
-        if blocking_slots(self.slots, states) or os.path.exists(self._pending()) or self._update_active():
+        if blocking_slots(self.slots) or os.path.exists(self._pending()) or self._update_active():
             return
         from opsctl.settings import write_atomic
         write_atomic(marker_file(self.state_dir), json.dumps(e) + "\n")

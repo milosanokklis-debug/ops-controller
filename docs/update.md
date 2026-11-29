@@ -18,10 +18,10 @@ Four things start a pass:
 
 ## The pass
 
-1. **Gate.** Nothing changes while any job of the lane is `building` or this device holds a job (a slot whose agent
-   has stopped, of a job in `review` or `done`, does not count: the listener keeps one for every review job). The pass
-   re-checks every 5 min for up to 2 h, then reports `skipped` ("busy"). When the hub cannot say, it reports
-   `skipped` at once (it never guesses). A lock file (`$STATE/update/lock`) keeps two passes apart.
+1. **Gate.** Nothing changes while any job of the lane is `building` or an agent of this device is live (a running or
+   waiting slot). A held (`queued`) or dead slot does not count, nor does a `building` job whose slot here is held or
+   dead: nothing runs for it. The pass re-checks every 5 min for up to 2 h, then reports `skipped` ("busy"). When
+   the hub cannot say, it waits only on live slots and otherwise reports `skipped` at once (it never guesses). A lock file (`$STATE/update/lock`) keeps two passes apart.
 2. **Repos.** The ops-controller checkout, `~/code/ops-pc-agents`, `~/code/personal-planner` and `~/code/ops-hub`
    when they exist,
    and every other git clone directly under the work root (`.wt` and other dot folders are never looked at). For
@@ -81,7 +81,7 @@ error is reported, never retried with sudo.
 - A held job that turns `done` (by the listener, the webhook or the Builder) goes into
   `$STATE/update/merge.json`: a queue of `{job_id, repos, merged_at}`, one entry per job, kept across restarts.
 - The listener starts `opsctl-update.service` for the oldest entry once no job of the lane is building, no agent of
-  this device runs (stopped agents of review or done jobs do not count), no pass runs and no command is pending. It
+  this device runs (held or dead slots, and building jobs held here, do not count), no pass runs and no command is pending. It
   first writes the marker `$STATE/update/merge-run.json`; the pass reads and removes it, so the unit's fixed
   `--trigger timer` becomes `trigger: "merge"` with the entry's `job_id`, and only the checkouts whose origin is one
   of the job's repos are pulled. A pass that ends without clearing its entry is started again at most hourly.

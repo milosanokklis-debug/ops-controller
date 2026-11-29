@@ -20,7 +20,7 @@ job's place: the Qualifier in `<state>/qualify/<job>`, the Builder in its own wo
 
 ## Build slots and multi-repo jobs
 - At most `max_builds` Builders run per device (settings, default 2), one per repo. A job locks its `repo` and its
-  `related_repos` (normalised owner/name) while its slot runs, waits or is dead. The hub picks the approved job a
+  `related_repos` (normalised owner/name) while its slot runs or waits; a dead slot locks nothing. The hub picks the approved job a
   claim returns, so a job on a busy repo becomes a `queued` slot: lease renewed, nothing launched, started oldest
   first once its repos are free, a slot is open and usage is ok. Qualifiers have their own limit (2).
 - A job with `related_repos` gets a worktree per repo on its branch; cwd is the primary's, `OPSCTL_WORKTREES` maps

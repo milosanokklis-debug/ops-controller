@@ -319,6 +319,37 @@ class GateTest(Case):
         self.go()
         self.assertEqual(self.result()["status"], "skipped")
 
+    def gate_with(self, slots, jobs):
+        state.update(self.sd, listener={"slots": slots})
+        self.hub.jobs_list = jobs
+        return self.make().blocked()
+
+    def test_held_and_dead_slots_and_building_jobs_held_here_do_not_block(self):
+        slots = {"q": {"role": "builder", "state": "queued"}, "d": {"role": "builder", "state": "dead"}}
+        jobs = [{"id": "q", "state": "building"}, {"id": "d", "state": "building"}, {"id": "r", "state": "review"}]
+        self.assertEqual(self.gate_with(slots, jobs), (None, False))
+
+    def test_running_or_waiting_slot_blocks(self):
+        jobs = [{"id": "q", "state": "building"}, {"id": "b", "state": "building"}]
+        for st in ("running", "waiting"):
+            slots = {"q": {"role": "builder", "state": "queued"}, "b": {"role": "builder", "state": st}}
+            why, wait = self.gate_with(slots, jobs)
+            self.assertIn("this device holds job(s) b", why or "", st)
+            self.assertTrue(wait)
+
+    def test_building_job_with_no_slot_here_still_blocks(self):
+        slots = {"q": {"role": "builder", "state": "queued"}}
+        jobs = [{"id": "q", "state": "building"}, {"id": "x", "state": "building"}]
+        self.assertEqual(self.gate_with(slots, jobs), ("job(s) building: x", True))
+
+    def test_hub_down_with_only_held_slots_does_not_wait(self):
+        state.update(self.sd, listener={"slots": {"q": {"role": "builder", "state": "queued"},
+                                                  "d": {"role": "builder", "state": "dead"}}})
+        self.hub.down = True
+        why, wait = self.make().blocked()
+        self.assertIn("the hub cannot say", why)
+        self.assertFalse(wait)
+
     def test_hub_cannot_say_skips_at_once(self):
         self.hub.down = True
         self.go()

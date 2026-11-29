@@ -237,6 +237,20 @@ class MergeUpdateTest(MergeCase):
         self.assertEqual(self.state(jid), "done")
         self.assertEqual(self.sc.starts(), [START])
 
+    def test_a_held_building_job_does_not_hold_it_back(self):
+        jid = self.review_job(GREEN)
+        held = self.approved(repo="me/other")
+        self.run_for(1)
+        self.usage.near = True  # keeps the held slot from starting
+        self.L.slots[held] = {"job_id": held, "role": "builder", "state": "queued", "queued_at": self.w.now,
+                              "repos": ["me/other"], "seen_q": []}
+        self.w.jobs[held].update(state="building", holder="d1", lease_expires_at=self.w.now + 600)
+        self.merge()
+        self.run_for(120)
+        self.assertEqual(self.state(jid), "done")
+        self.assertEqual(self.state(held), "building")
+        self.assertEqual(self.sc.starts(), [START])
+
     def test_a_pending_command_or_a_running_pass_waits(self):
         jid = self.review_job(GREEN)
         os.makedirs(os.path.join(self.sd, "update"), exist_ok=True)

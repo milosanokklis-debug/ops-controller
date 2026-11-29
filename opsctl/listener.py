@@ -14,7 +14,9 @@ Build slots: at most `max_builds` Builders (settings, default 2) and one Builder
 every repo in its `related_repos`, while its slot is running, waiting or dead. The hub picks the approved job a claim
 returns, so a job whose repo is busy here is held as a "queued" slot: its lease is renewed, nothing runs, and it starts
 (oldest first) once its repos are free, a build slot is open and usage is not near the limit. Qualifiers have their
-own limit (QUALIFIERS) and never count toward max_builds.
+own limit (QUALIFIERS) and never count toward max_builds. A held slot runs nothing, so it takes no build slot: only
+running Builders count toward max_builds (held slots have their own cap of `max_builds`, so claims on a busy repo
+cannot pile up).
 Driven by tick(now), once a second in production and with a fake clock in tests.
 
 Hub "update" commands (docs/update.md): each poll claims one (never while opsctl-update.service is active or an
@@ -464,7 +466,8 @@ class Listener:
                 continue
             if role == "qualifier" and len(self._of("qualifier", "running")) >= QUALIFIERS:
                 continue
-            if role == "builder" and (self.near or len(self._of("builder", "running", "queued")) >= self.max_builds):
+            if role == "builder" and (self.near or len(self._of("builder", "running")) >= self.max_builds
+                                      or len(self._of("builder", "queued")) >= self.max_builds):
                 continue
             try:
                 job = self.hub.claim_stage(stage)

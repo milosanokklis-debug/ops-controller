@@ -55,6 +55,8 @@ def under(path, home):
 
 
 class Setup:
+    cap = None  # `opsctl status` only: a ceiling on each probe's timeout
+
     def __init__(self, args, env, out, here=config.HERE):
         self.a, self.env, self.out, self.here = args, dict(env), out, here
         # git and gh must never ask for a password: sign-ins are the user's own next commands
@@ -99,6 +101,8 @@ class Setup:
         """A read-only check, also under --dry-run: (rc, stdout). Its output is never printed; quiet drops it
         unread (for commands that print a secret, where the exit code is the answer)."""
         out = subprocess.DEVNULL if quiet else subprocess.PIPE
+        if self.cap:  # `opsctl status` only: never wait longer than its deadline
+            timeout = min(timeout, self.cap)
         try:
             p = subprocess.run(argv, cwd=cwd, env=self.env, stdin=subprocess.DEVNULL, stdout=out,
                                stderr=subprocess.DEVNULL, text=True, timeout=timeout)
@@ -535,8 +539,13 @@ def main(argv, env=os.environ, out=None):
     return Setup(args, env, out or sys.stdout).main()
 
 
-def user_status(env=os.environ):
-    """This OS user's setup, from local files and read-only checks only (no hub call; no token value)."""
+def user_status(env=os.environ, deadline=None):
+    """This OS user's setup, from local files and read-only checks only (no hub call; no token value).
+
+
+    With a deadline (`opsctl status`) the probes run concurrently, each capped at the deadline; one that has not
+    answered shows as unknown. Without it (setup) they run one after the other with their usual timeouts."""
+    from opsctl import status
     s = Setup(argparse.Namespace(lane=None, user_only=False, github=[], dry_run=True), env, None)
     try:
         conf = settings.load(env)
@@ -546,18 +555,28 @@ def user_status(env=os.environ):
     name, reg = device.device_name(env), s.hub_config().get("device_id")
     gh = conf["github"]
     maps = ", ".join("%s=%s" % kv for kv in sorted(gh["accounts"].items()))
+    if deadline:
+        s.cap = deadline
+    jobs = [lambda: s.claude_account(), lambda: s.token_text(), lambda: s.gh_user(),
+            lambda: s.probe(["loginctl", "show-user", s.user, "--property=Linger", "--value"])]
+    jobs += [(lambda u=u: s.probe(["systemctl", "--user", "is-active", u])) for u in ENABLE]
+    if deadline:
+        res = status.par(jobs, deadline)
+    else:
+        res = [j() for j in jobs]
+    acct, token, who, linger = res[:4]
+    token = token or "keychain did not answer"
     units = []
-    for u in ENABLE:
-        rc, state = s.probe(["systemctl", "--user", "is-active", u])
-        units.append("%s %s" % (u, state or ("active" if rc == 0 else "unknown")))
-    rc, linger = s.probe(["loginctl", "show-user", s.user, "--property=Linger", "--value"])
+    for u, r in zip(ENABLE, res[4:]):
+        rc, st = r or (None, "")
+        units.append("%s %s" % (u, st or ("active" if rc == 0 else "unknown")))
+    rc, linger = linger or (None, "")
     return "\n".join([
         "user: %s" % s.user,
         "lane: %s" % lane,
         "device: %s" % ("%s registered as %s" % (name, reg) if reg else "not registered (%s; run opsctl setup)" % name),
-        "claude: %s, %s" % (s.claude_account() or "not signed in",
-                            s.token_text()),
-        "github: %s (default for unmapped repos: %s%s)" % (s.gh_user() or "not signed in", gh["default"] or "none",
+        "claude: %s, %s" % (acct or "not signed in", token),
+        "github: %s (default for unmapped repos: %s%s)" % (who or "not signed in", gh["default"] or "none",
                                                           "; " + maps if maps else ""),
         "units: %s" % ", ".join(units),
         "linger: %s" % ("on" if rc == 0 and linger == "yes" else "off"),

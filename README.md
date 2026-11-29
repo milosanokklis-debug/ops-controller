@@ -34,7 +34,7 @@ Re-running changes nothing; sign-ins are printed as next commands. Details: [doc
 - `opsctl watchdog`: one pass that marks stuck jobs stalled (timer, every 30 min).
 - `opsctl clean`: one pass that removes merged branches, landed worktrees and old logs (timer, 04:00).
 - `opsctl job ...`: the hub calls an agent may make, scoped to its job and role (`opsctl job --help`).
-- `opsctl setup` (install.sh): set up this OS user. `opsctl status`: this user's lane, device, accounts, units, job.
+- `opsctl setup` (install.sh): set up this OS user. `opsctl status`: one read-only view (under 2 s, always rc 0): lane, device, accounts, units, listener state, slots (repo, pid liveness), live builders, last update, dropped reports, controller HEAD. `--json` prints one JSON document; `--hub` adds one read-only hub GET.
 - `opsctl usage [near|ok]`, `opsctl init`.
 
 Settings: `~/.config/opsctl/settings.json` (`lane`, `usage_threshold_pct`, `github` account map, `work_root` where job

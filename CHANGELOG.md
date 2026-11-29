@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- `opsctl status` is now one read-only view: listener unit state, each slot (repos, pid liveness), live builder pids,
+  the last update, the count and last line of `outbox/dropped.log`, and the controller's git HEAD. `--json` prints
+  one JSON document; `--hub` adds one read-only hub GET (without it the hub is never called). Its probes run
+  concurrently under a 1.5 s deadline (a hung keychain or systemctl shows as unknown), and it always exits 0.
 - Fix: a Builder that exits rc 0 with the job still building and every PR on the job branch merged now finishes
   the job `done` with that `pr_url` (it used to leave a dead slot for the watchdog). Open or missing PRs, a gh
   failure, or a non-zero rc keep the dead-slot path.

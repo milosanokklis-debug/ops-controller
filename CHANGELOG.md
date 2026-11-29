@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Internal: `opsctl/listener.py` is split into modules under `opsctl/listen/` (no behaviour change; every
+  import from `opsctl.listener` still works).
 - Fix: a dead Builder slot (say a finished Builder whose job is in review) no longer locks its repos; only running
   and waiting slots do.
 - Fix: the update gate (`opsctl update` and the listener's merge pass) counts only live slots (running or waiting).

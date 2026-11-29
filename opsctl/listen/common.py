@@ -1,0 +1,119 @@
+"""The listener's constants and small helpers (no Listener state)."""
+import json
+import os
+import re
+import time
+import uuid
+
+GONE = {403, 404}
+AUX_TRIES = 2  # Steven per question, Devops per flag; then HELPMEE
+AUX_MAX = 3600  # a Steven or Devops run longer than this is killed (it counts as a try)
+ESCALATED = "Escalated to the owner as HELPMEE (%s). Wait for the owner's answer."
+MAIN = ("qualifier", "builder")  # roles that hold a job's lease, one slot per job
+QUALIFIERS = 2  # Qualifiers at once; they never count toward max_builds
+UPDATE_UNIT = "opsctl-update.service"
+CMD_BACKOFF = 3600  # a hub without the command routes is asked again after this long; also a stuck pending command
+RUNNING = ("active", "activating", "deactivating", "reloading")  # a running oneshot is "activating" (exit 3)
+CI_EVERY = 60     # a job PR's checks are read at most this often
+CI_SETTLE = 900   # after a fix, the same red result counts again only after this long (CI needs time to restart)
+CI_QUIET = 3600   # watchdog: a CI fix in flight this recent keeps a dead review slot from being stalled
+MERGE_REFUSED = 3600  # a merged review job whose complete the hub refused (another device's): asked again after this
+CI_HOLD = ("stalled", "devops", "helpmee", "question")  # flags that mean someone else is on the job
+CI_HANDBACK = ("Devops handed CI back to you: a check on your PR fails because of the job's own code. Fix it on the "
+               "existing branch %s (the same PR): pull first (the listener may have updated the branch on GitHub), "
+               "fix the failing check test first, push (never force, hooks on), watch CI until it is green, then "
+               "merge and finish as usual. Devops' note with the failing check output:\n%s")
+
+
+def _utc(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+
+def _sid():
+    return str(uuid.uuid4())
+
+
+def session_exists(cwd, sid):
+    """Claude keeps a session's transcript under ~/.claude/projects/<dir>/<sid>.jsonl; --resume needs it."""
+    import glob
+    return bool(glob.glob(os.path.join(os.path.expanduser("~/.claude/projects"), "*", "%s.jsonl" % sid)))
+
+
+def _pid_alive(pid, sid):
+    from opsctl.proc import is_ours
+    return is_ours(pid, sid)
+
+
+class PidHandle:
+    """An agent adopted after a listener restart: only its pid is known."""
+
+    def __init__(self, pid, sid, alive, out_path=None):
+        self.pid, self.sid, self.alive, self.out_path = pid, sid, alive, out_path
+
+    def poll(self):
+        return None if self.alive(self.pid, self.sid) else -1
+
+    def kill(self):
+        import signal
+        try:
+            os.killpg(self.pid, signal.SIGTERM)
+        except OSError:
+            pass
+
+
+def _open_questions(job):
+    return [q for q in (job or {}).get("questions") or [] if q.get("answer") is None]
+
+
+def _active(job, kind):
+    for f in job.get("flags") or []:
+        if f.get("kind") == kind and f.get("cleared_at") is None:
+            return f
+    return None
+
+
+def _unheld_qualifying(j):
+    return j.get("state") == "qualifying" and not j.get("lease_expires_at") and not j.get("holder")
+
+
+def _add_dirs(cwd, overlay):
+    """The related repos' worktrees the Preparer named in OPSCTL_WORKTREES, besides cwd, and the attachments folder."""
+    try:
+        paths = json.loads((overlay or {}).get("OPSCTL_WORKTREES") or "{}")
+    except ValueError:
+        return []
+    out = sorted(p for p in paths.values() if isinstance(p, str) and p != cwd) if isinstance(paths, dict) else []
+    a = (overlay or {}).get("OPSCTL_ATTACHMENTS")
+    return out + [a] if a else out
+
+
+def update_job_device(job):
+    """The device an update board job names ("update: <device> needs attention"), or None for any other job."""
+    m = re.match(r"^update: (\S+) needs attention", str(job.get("title") or ""))
+    if m:
+        return m.group(1)
+    m = re.match(r"^update-(.+)-\d{4}-\d{2}-\d{2}$", str(job.get("idempotency_key") or ""))
+    return m.group(1) if m else None
+
+
+def plan(jobs, lane):
+    """What the listener would start for each job: [(job id, action)]. Used by tick and by --dry-run."""
+    out = []
+    for j in jobs or []:
+        if not isinstance(j, dict) or j.get("flow") not in (None, "v3") or j.get("lane") not in (None, lane):
+            continue
+        if _unheld_qualifying(j):
+            out.append((j["id"], "qualifier"))
+        elif j.get("state") == "approved":
+            out.append((j["id"], "builder"))
+    return out
+
+
+def dry_run(hub, lane, out):
+    jobs = hub.jobs()
+    acts = plan(jobs, lane)
+    if not acts:
+        out.write("nothing to start\n")
+    for jid, act in acts:
+        out.write("%s: would start %s\n" % (jid, act))
+    return 0

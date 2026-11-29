@@ -324,6 +324,13 @@ class WorkOwnerTest(Case):
         self.assertIn("401", str(c.exception))
         self.assertEqual(self.run.clones(), [])
 
+    def test_a_non_404_error_with_404_in_it_is_not_not_found(self):
+        P = self.prep(errors={"me/app": "HTTP 403: API rate limit exceeded (request 4040-ab)"})
+        with self.assertRaises(Exception) as c:
+            P(self.job(repo="personalowner/app"), "builder")
+        self.assertIn("403", str(c.exception))
+        self.assertNotIn("was not found", str(c.exception))
+
     def test_personal_lane_does_no_check(self):
         P = self.prep(lane="personal", exists=())
         cwd, overlay = P(self.job(repo="me/app"), "builder")

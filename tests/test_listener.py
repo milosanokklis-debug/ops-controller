@@ -213,7 +213,7 @@ class WorkRepoTest(Case):
         run = RecordingRun(exists=())
         prep = workspace.Preparer(work_root=os.path.join(self.tmp.name, "w"), state_dir=self.sd, env={"PATH": "/bin"},
                                   github=GitHub({"default": "workorg"}, env={"PATH": "/bin"}, run=run), run=run,
-                                  lane="work")
+                                  lane="work", url_for=lambda r: os.path.join(self.tmp.name, "origin", r + ".git"))
         self.L = self.make(prepare=prep)
         jid = self.approved(lane="work", repo="personalowner/tool")
         self.run_for(600)

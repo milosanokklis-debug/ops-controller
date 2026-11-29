@@ -1,7 +1,7 @@
 """`opsctl update`: one pass that brings this device up to date (no model). docs/update.md has the details.
 
-Gate (no building job, no job held here), then every repo is pulled with --ff-only (dirty or off-branch ones are
-skipped), installers re-run for the repos that moved, services restart, health checks run and a failed check rolls
+Gate (no building job but those held here, no live agent here), then every repo is pulled with --ff-only (dirty or
+off-branch ones are skipped), installers re-run for the repos that moved, services restart, health checks run and a failed check rolls
 that repo back. The result goes to $STATE/update/last.json and to the hub through the outbox; anything left over
 goes to the board as one devops-flagged draft job per device per day (like Cleaner.board()).
 When ops-controller itself moved, the rest of the pass runs from the new code (`--phase post --state-file`).

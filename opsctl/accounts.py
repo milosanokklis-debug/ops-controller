@@ -108,6 +108,6 @@ class GitHub:
         rc, _, err = self._gh(["api", "repos/%s" % _norm(repo), "--jq", ".full_name"], env)
         if rc == 0:
             return True
-        if "404" in err or "Not Found" in err:
+        if "HTTP 404" in err:
             return False
         raise AccountError("cannot tell whether %s exists on GitHub: %s" % (_norm(repo), err or "gh api failed"))

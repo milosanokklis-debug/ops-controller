@@ -227,7 +227,8 @@ class PullTest(Case):
         self.advance("tool")
         self.go()
         self.assertEqual(self.by_name(self.result())["tool"]["result"], "skipped_branch")
-        self.assertEqual(self.hub.board, [])  # skipped_branch alone does not need Devops
+        self.assertEqual(len(self.hub.board), 1)  # on the board with its fix, for the owner
+        self.assertIn("switch main", self.hub.board[0]["prompt"])
 
     def test_wt_is_never_touched(self):
         before = git(self.wt, "rev-parse", "HEAD")

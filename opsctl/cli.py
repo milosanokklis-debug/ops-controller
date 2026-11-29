@@ -23,8 +23,12 @@ def parser():
                                        "roll back what fails, report (no model; docs/update.md)")
     up.add_argument("--dry-run", action="store_true", help="print each step it would take and change nothing")
     up.add_argument("--force", action="store_true", help="re-run the installers even when nothing moved")
-    up.add_argument("--trigger", choices=["manual", "timer", "command"], default="manual")
+    up.add_argument("--trigger", choices=["manual", "timer", "command", "merge"], default="manual")
     up.add_argument("--command-id", help="the hub command this pass answers (else $STATE/update/pending.json)")
+    up.add_argument("--merge-job", help="the merged hub job this pass answers: trigger merge, its repos only (from "
+                                        "$STATE/update/merge.json unless --repo is given), result posted to the job")
+    up.add_argument("--repo", action="append", metavar="OWNER/REPO",
+                    help="only the checkouts whose origin is this repo (repeatable)")
     up.add_argument("--phase", choices=["post"], help=argparse.SUPPRESS)  # the re-exec after a self-update
     up.add_argument("--state-file", help=argparse.SUPPRESS)
     sub.add_parser("status", help="current job and last heartbeat, without the hub")

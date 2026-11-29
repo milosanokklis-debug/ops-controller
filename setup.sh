@@ -7,7 +7,8 @@
 #   bash <(gh api repos/milosanokklis-debug/ops-controller/contents/setup.sh -H 'Accept: application/vnd.github.raw')
 #
 # Flags: --lane personal|work (asked if missing), --user-only (another user already set up this PC: skip the PC
-# owner's pieces), --dry-run (print the plan, change nothing), --only <step>, --from <step>.
+# owner's pieces), --dry-run (print the plan, change nothing), --only <step>, --from <step>, --github OWNER/REPO=LOGIN
+# (repeatable; OWNER/*=LOGIN for every repo of an owner: the GitHub account jobs use there, passed to ./install.sh).
 # Every step checks first and says "done" when there is nothing to do, says in one line what it does, does it,
 # checks again, and on failure prints the exact fix and stops; the next run continues there. Progress (step names and
 # yes/no answers, never a value) is kept in ~/.config/ops/setup.state. Secrets go only to the keyring (or 0600 files
@@ -41,13 +42,22 @@ if [ -n "$here" ] && [ -f "$here/setup/cf.py" ]; then HELP=$here/setup; else HEL
 usage() {
   cat <<EOF
 usage: setup.sh [--lane personal|work] [--user-only] [--dry-run] [--only <step>] [--from <step>]
+                [--github OWNER/REPO=LOGIN | --github OWNER/*=LOGIN ...]
 steps: ${STEPS[*]}
 EOF
 }
 
-lane="" user_only=0 dry=0 only="" from=""
+lane="" user_only=0 dry=0 only="" from="" github=()
+add_github() {  # the same check as opsctl setup: OWNER/REPO=LOGIN or OWNER/*=LOGIN
+  [[ "$1" =~ ^[A-Za-z0-9_.-]+/(\*|[A-Za-z0-9_.-]+)=[A-Za-z0-9][A-Za-z0-9-]{0,38}$ ]] ||
+    { echo "setup: --github takes OWNER/REPO=LOGIN or OWNER/*=LOGIN, not '$1'" >&2; exit 2; }
+  github+=("$1")
+}
 while [ $# -gt 0 ]; do
   case "$1" in
+    --github) [ -n "${2:-}" ] || { echo "setup: --github needs OWNER/REPO=LOGIN" >&2; exit 2; }
+      add_github "$2"; shift ;;
+    --github=*) add_github "${1#--github=}" ;;
     --lane) lane=${2:-}; shift ;;
     --lane=*) lane=${1#--lane=} ;;
     --user-only) user_only=1 ;;
@@ -324,14 +334,16 @@ do_secrets() {
   chmod 600 "$SECRETS"
 }
 
-check_coding() { [ "$(state_get coding_install)" = "$lane$uo" ] && linger_on; }
-plan_coding() { echo "run ops-controller's ./install.sh --lane $lane$uo (agents, units, device key), then turn on linger; this user's device is $(dev_name)"; }
+gh_args() { local g; for g in "${github[@]}"; do printf ' --github %s' "$g"; done; }
+check_coding() { [ "$(state_get coding_install)" = "$lane$uo$(gh_args)" ] && linger_on; }
+plan_coding() { echo "run ops-controller's ./install.sh --lane $lane$uo$(gh_args) (agents, units, device key), then turn on linger; this user's device is $(dev_name)"; }
 do_coding() {
-  local args=(--lane "$lane"); [ "$user_only" = 1 ] && args+=(--user-only)
+  local args=(--lane "$lane") g; [ "$user_only" = 1 ] && args+=(--user-only)
+  for g in "${github[@]}"; do args+=(--github "$g"); done
   [ -x "$OPSC/install.sh" ] || { FIX="ops-controller is not cloned yet: run this script with --only repos"; return 1; }
   (cd "$OPSC" && ./install.sh "${args[@]}" </dev/null) ||
     { FIX="cd $OPSC && ./install.sh ${args[*]}, read its failed: lines, fix them, then run again"; return 1; }
-  state_set coding_install "$lane$uo"
+  state_set coding_install "$lane$uo$(gh_args)"
   if ! linger_on; then
     loginctl enable-linger "$ME" </dev/null || { FIX="run: sudo loginctl enable-linger $ME"; return 1; }
   fi
@@ -615,6 +627,16 @@ has_hook() {  # 0 there, 1 not there, 2 gh could not list the hooks
   grep -qF "\"$HOOK_URL\"" <<< "$out"
 }
 skip_webhook() { not_owner_pc || hub_owner_no; }
+pre_webhook() {  # work repos: the hook needs the hub owner's secret, so this user adds it by hand
+  [ "$lane" = work ] || return 0
+  local r n=0
+  echo "  Work repos get the hub's webhook by hand (the secret is the hub owner's). For each repo:"
+  for r in $(state_get work_repos); do echo "    $(full_name "$r"): https://github.com/$(full_name "$r")/settings/hooks/new"; n=$((n + 1)); done
+  [ "$n" = 0 ] && echo "    (no work repos chosen: run --only repos)"
+  echo "  Payload URL $HOOK_URL, content type application/json, secret: the hub owner's GITHUB_WEBHOOK_SECRET"
+  echo "  (in the hub owner's secrets file; ask them, it is never shown here), events: only \"Pull requests\"."
+  echo "  Without it the listener still marks a job done once gh shows its PRs merged; the hook only makes that faster."
+}
 check_webhook() {
   local r n=0
   for r in $(hook_repos); do has_hook "$r" || return 1; n=$((n + 1)); done

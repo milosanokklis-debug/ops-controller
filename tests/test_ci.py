@@ -68,6 +68,15 @@ class ReadTest(unittest.TestCase):
         self.assertFalse(ci.read(view([run("a")], state="MERGED"))["open"])
         self.assertTrue(ci.read(view([run("a")], isCrossRepository=True))["cross"])
 
+    def test_merged_is_reported_for_open_merged_and_closed(self):
+        self.assertIn("mergedAt", ci.VIEW_FIELDS)
+        r = ci.read(view([run("a")]))
+        self.assertEqual((r["open"], r["merged"]), (True, False))
+        r = ci.read(view([run("a")], state="MERGED", mergedAt="2026-11-29T10:00:00Z"))
+        self.assertEqual((r["open"], r["merged"], r["merged_at"]), (False, True, "2026-11-29T10:00:00Z"))
+        r = ci.read(view([run("a")], state="CLOSED", mergedAt=None))
+        self.assertEqual((r["open"], r["merged"]), (False, False))
+
 
 class SettingTest(unittest.TestCase):
     def setUp(self):

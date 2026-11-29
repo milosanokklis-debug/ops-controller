@@ -117,6 +117,16 @@ It asks **Work repos to clone too** (owner/name, separated by spaces), then does
 (`./install.sh --lane work`) and `device`. Cloudflare, the PC agents, the website, the hub, the webhook, Google and the
 email are the personal PC's; they say **skipped**.
 
+When the work repos use another GitHub account than the one `gh` is signed in with, name it per owner or repo with
+`--github OWNER/*=LOGIN` or `--github OWNER/REPO=LOGIN` (repeatable, also `--github=...`, in either lane): setup passes
+each one to `./install.sh`, which saves it in the opsctl settings. A bad value stops at once (exit 2).
+
+The `webhook` step skips the work lane, but first prints the manual step for each work repo: open
+`https://github.com/<owner>/<repo>/settings/hooks/new`, payload URL `https://hub.example.com/p/github`, content type
+`application/json`, the secret is the hub owner's `GITHUB_WEBHOOK_SECRET` (ask them; setup never shows it), and only
+the **Pull requests** event. The hook is optional: without it the listener still marks a job done once `gh` shows its
+PRs merged.
+
 ## Another user (--user-only)
 
 On a PC that is already set up, log in as the new user, sign in to `gh`, and run the command with `--user-only`

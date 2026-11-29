@@ -193,6 +193,15 @@ class DoneTest(JobCase):
         self.assertEqual((self.w.jobs[self.jid]["state"], self.w.jobs[self.jid]["pr_url"]), ("done", A))
         self.assertIn(["pr", "view", B, "--json", "state", "-q", ".state"], self.gh_calls)
 
+    def test_done_after_the_listener_completed_it_exits_0_on_an_old_hub(self):
+        self.run_("builder", "review", "--pr", A, "--pr", B)
+        self.states = {A: "MERGED", B: "MERGED"}
+        self.w.done_progress = False  # a hub before v3.14: the PR-list note on the done job is refused
+        self.hub.complete(self.jid, "done", note="merged: %s, %s (seen by the listener)" % (A, B))
+        rc, out = self.run_("builder", "done", "--pr", A, "--pr", B)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("already done", out)
+
     def test_AC_2_6_done_refuses_a_pr_outside_the_job(self):
         self.run_("builder", "review", "--pr", A)
         rc, out = self.run_("builder", "done", "--pr", A, "--pr", "https://github.com/other/x/pull/3")

@@ -435,9 +435,9 @@ class Updater:
             return self.step(name, rc == 0, " ".join(argv) if rc == 0 else
                              "fix: %s; exit %d: %s" % (fix, rc, _cap((err or out)[-300:], 300)))
         if not os.path.isdir(os.path.join(p, "node_modules")) and not wr(
-                "hub npm ci", ["npm", "ci"], "cd %s && npm ci" % p, timeout=1800):
+                "hub npm ci", ["npm", "ci"], "cd %s && npm ci, then run opsctl update --force" % p, timeout=1800):
             return
-        if not wr("hub wrangler login", ["npx", "wrangler", "whoami"], "cd %s && npx wrangler login" % p, 120):
+        if not wr("hub wrangler login", ["npx", "wrangler", "whoami"], "cd %s && npx wrangler login, then run opsctl update --force" % p, 120):
             return
         d = os.path.join(self.home, ".local", "state", "ops")
         os.makedirs(d, mode=0o700, exist_ok=True)
@@ -450,16 +450,17 @@ class Updater:
             return self.step("hub backup", False, "fix: make %s writable; nothing was migrated or deployed: %s"
                              % (d, e))
         export = ["npx", "wrangler", "d1", "export", HUB_DB, "--remote", "--output", backup]
-        if not wr("hub backup", export, "cd %s && %s; nothing was migrated or deployed" % (p, " ".join(export))):
+        if not wr("hub backup", export, "cd %s && %s works, then run opsctl update --force; nothing was migrated or "
+                                  "deployed" % (p, " ".join(export))):
             return
         if os.path.exists(backup):
             os.chmod(backup, 0o600)
         if not wr("hub migrations", ["npx", "wrangler", "d1", "migrations", "apply", HUB_DB, "--remote"],
                   "the backup is %s; to undo, cd %s && npx wrangler d1 time-travel restore %s (or import the "
-                  "backup); nothing was deployed" % (backup, p, HUB_DB)):
+                  "backup); nothing was deployed; once fixed, run opsctl update --force" % (backup, p, HUB_DB)):
             return
-        if not wr("hub deploy", ["npx", "wrangler", "deploy"], "cd %s && npx wrangler deploy (migrations are "
-                                                               "applied; backup %s)" % (p, backup)):
+        if not wr("hub deploy", ["npx", "wrangler", "deploy"], "cd %s && npx wrangler deploy, then run opsctl "
+                                                               "update --force (migrations are applied; backup %s)" % (p, backup)):
             return
         url = self.hub_url()
         if not url:

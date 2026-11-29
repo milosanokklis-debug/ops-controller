@@ -268,6 +268,9 @@ class Listener:
             try:  # a job in review has no lease (the PR is open); its slot stays for the watchdog
                 job = self.jobs.get(jid) if (self.jobs.get(jid) or {}).get("state") == "review" else self.hub.renew(jid)
             except LeaseLost:
+                job = self._fresh(jid)
+                if isinstance(job, dict) and job.get("state") == "done" and self.slots[jid].get("role") == "builder":
+                    self._queue_merge(jid, job, now)  # done since the last poll (the Builder or the webhook)
                 self._drop(jid, "lease lost")
                 continue
             except HubError as e:

@@ -171,6 +171,16 @@ class MarkDoneTest(MergeCase):
         self.assertNotIn(jid, self.L.slots)
         self.assertEqual([e["job_id"] for e in self.queue()], [jid])
 
+    def test_done_between_polls_with_the_lease_lost_still_queues_the_update(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, rc=0, pid=904))
+        self.run_for(10)
+        self.hub.report(jid, "PR open", state="review", pr_url=URL)
+        self.hub.complete(jid, "done", pr_url=URL)
+        self.L._renew_all(self.w.now)  # its last poll still said building: renew is refused
+        self.assertNotIn(jid, self.L.slots)
+        self.assertEqual([e["job_id"] for e in self.queue()], [jid])
+
     def test_open_pr_ci_fix_path_is_unchanged(self):
         from tests.test_ci_watch import RED
         jid = self.review_job(RED)

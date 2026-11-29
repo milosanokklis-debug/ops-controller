@@ -75,9 +75,10 @@ def check_branch(b):
 
 
 class Preparer:
-    def __init__(self, work_root, state_dir, env, github=None, url_for=_url, run=subprocess.run, legacy_root=None, attach=None):
+    def __init__(self, work_root, state_dir, env, github=None, url_for=_url, run=subprocess.run, legacy_root=None,
+                 attach=None, lane=None):
         self.root, self.state_dir, self.env, self.legacy = work_root, state_dir, dict(env), legacy_root
-        self.github, self.url_for, self.run, self.attach = github, url_for, run, attach
+        self.github, self.url_for, self.run, self.attach, self.lane = github, url_for, run, attach, lane
 
     def _git(self, env, *args, cwd=None, check=True):
         try:
@@ -122,10 +123,39 @@ class Preparer:
                     raise WorkspaceError("bad related repo: %r" % r)
         return [r for r in repos if r != primary]
 
+    def _exists(self, repo):
+        _, overlay = self.github.env_for(repo, self.env)
+        env = {k: v for k, v in self.env.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
+        env.update(overlay)
+        return self.github.repo_exists(repo, env)
+
+    def _work_repo(self, job, owner, name):
+        """Work lane: (owner, name) of the primary repo, checked on GitHub before anything is fetched or cloned. An
+        owner that is not github.default and has no github.accounts entry is the personal one: the job falls back to
+        <github.default>/<name> when that exists. Anything not found raises a WorkspaceError that says so."""
+        primary, d = "%s/%s" % (owner, name), self.github.default_login
+        known = self.github.known_owner(primary)
+        if known and self._exists(primary):
+            return owner, name
+        _, d_owner, d_name = self._names(dict(job, repo=name))  # the bare name: github.default's repo
+        alt = "%s/%s" % (d_owner, d_name)
+        if alt != primary.lower() and self._exists(alt):
+            return d_owner, d_name
+        if known:
+            raise WorkspaceError("repo %s was not found on GitHub%s; fix the job's repo" % (
+                primary, "" if alt == primary.lower() else " and %s was not found either" % alt))
+        raise WorkspaceError("repo %s is not a work repo here (owner %s is not github.default %s and has no "
+                             "github.accounts entry) and %s was not found; fix the job's repo"
+                             % (primary, owner, d, alt))
+
     def __call__(self, job, role):
         jid, owner, name = self._names(job)
         primary = "%s/%s" % (owner, name)
         related = self._related(job, primary)
+        if self.lane == "work" and self.github is not None and self.github.default_login:
+            owner, name = self._work_repo(job, owner, name)
+            primary = "%s/%s" % (owner, name)
+            related = [r for r in related if r != primary]
         overlay = {}
         if self.github is not None:
             login, overlay = self.github.env_for(primary, self.env)  # AccountError: no fallback

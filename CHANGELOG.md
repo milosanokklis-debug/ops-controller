@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- Fix: a dead Builder slot (say a finished Builder whose job is in review) no longer locks its repos; only running
+  and waiting slots do.
+- Fix: the update gate (`opsctl update` and the listener's merge pass) counts only live slots (running or waiting).
+  Held and dead slots, and `building` jobs held here, no longer block it.
+- Work lane: a job repo whose owner is not `github.default` and has no `github.accounts` entry, or that is not found,
+  falls back to `<github.default>/<name>` when that exists; otherwise the job fails at once with a clear note and
+  nothing is cloned.
 - Merged PRs finish jobs in any lane: the listener completes a review job `done` once gh shows all its PRs merged
   (work repos have no webhook), then runs one `opsctl update` pass scoped to the job's repos (`trigger: "merge"`,
   queue `$STATE/update/merge.json`) and posts the result to the job. Needs ops-hub v3.14 for the trigger and the note;

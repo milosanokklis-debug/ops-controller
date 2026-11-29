@@ -20,9 +20,15 @@ job's place: the Qualifier in `<state>/qualify/<job>`, the Builder in its own wo
 
 ## Build slots and multi-repo jobs
 - At most `max_builds` Builders run per device (settings, default 2), one per repo. A job locks its `repo` and its
-  `related_repos` (normalised owner/name) while its slot runs or waits; a dead slot locks nothing. The hub picks the approved job a
-  claim returns, so a job on a busy repo becomes a `queued` slot: lease renewed, nothing launched, started oldest
-  first once its repos are free, a slot is open and usage is ok. Qualifiers have their own limit (2).
+  `related_repos` (normalised owner/name) while its slot runs or waits; a dead slot locks nothing. The hub picks
+  the approved job a claim returns, so a job on a busy repo becomes a `queued` slot: lease renewed, nothing
+  launched, started oldest first once its repos are free, a slot is open and usage is ok. Qualifiers have their own
+  limit (2).
+- Work lane: before anything is fetched or cloned, the job's primary repo is checked with `gh api repos/<owner/name>`
+  (the job's account). An owner that is not `github.default` and has no `github.accounts` entry (`owner/name` or
+  `owner/*`) counts as the personal one; it, and a repo that is not found, fall back to `<github.default>/<name>`
+  when that exists (`OPSCTL_REPO` names it). Otherwise the job fails at once with a note that says so, and nothing
+  is cloned. Only a 404 counts as not found; other gh errors fail as they are. Related repos are not rewritten.
 - A job with `related_repos` gets a worktree per repo on its branch; cwd is the primary's, `OPSCTL_WORKTREES` maps
   repo to path and each other worktree is an `--add-dir`. All its repos must map to one GitHub account. The Builder
   reports one PR per changed repo (`opsctl job review --pr A --pr B`); `done` with several PRs checks each is merged.

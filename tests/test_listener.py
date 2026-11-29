@@ -202,6 +202,30 @@ class LeaseTest(Case):
         self.assertTrue(h.killed)
 
 
+class WorkRepoTest(Case):
+    lane = "work"
+
+    def test_a_repo_found_nowhere_fails_fast_each_attempt_with_no_clone(self):
+        from opsctl import workspace
+        from opsctl.accounts import GitHub
+        from tests.test_workspace import RecordingRun
+        self.hub = self.w.device("d1", self.lane)
+        run = RecordingRun(exists=())
+        prep = workspace.Preparer(work_root=os.path.join(self.tmp.name, "w"), state_dir=self.sd, env={"PATH": "/bin"},
+                                  github=GitHub({"default": "workorg"}, env={"PATH": "/bin"}, run=run), run=run,
+                                  lane="work")
+        self.L = self.make(prepare=prep)
+        jid = self.approved(lane="work", repo="personalowner/tool")
+        self.run_for(600)
+        j = self.w.jobs[jid]
+        self.assertEqual((j["state"], j["attempts"]), ("dead", 3))
+        self.assertIn("personalowner/tool is not a work repo here", j["note"])
+        self.assertIn("workorg/tool was not found", j["note"])
+        self.assertEqual(len([c for c in self.hub.calls if c[:3] == ("complete", jid, "failed")]), 3)
+        self.assertEqual(run.clones(), [])
+        self.assertEqual(self.launcher.launched, [])
+
+
 class DeadTest(Case):
     def test_AC_5_4_exit_without_finishing_is_dead_and_not_relaunched(self):
         jid = self.approved()

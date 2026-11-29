@@ -66,6 +66,15 @@ class BuilderTest(Case):
         self.assertEqual(self.w.jobs[self.jid]["state"], "done")
         self.assertGreater(len(self.hub.calls), n)
 
+    def test_done_after_the_listener_marked_it_done_is_ok(self):
+        self.building()
+        pr = "https://github.com/me/app/pull/4"
+        self.run_("builder", "review", "--pr", pr)
+        self.hub.complete(self.jid, "done", note="merged: %s (seen by the listener)" % pr)
+        rc, out = self.run_("builder", "done", "--pr", pr)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("already done", out)
+
     def test_AC_4_1_show_prints_json(self):
         rc, out = self.run_("builder", "show")
         self.assertEqual(rc, 0)

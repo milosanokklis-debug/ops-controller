@@ -34,6 +34,9 @@ class World:
         self.updates = []          # UpdateResults of timer and manual runs
         self.command_routes = True  # False: an older hub, the command routes answer 404
         self.multi_repo = False    # True: a hub with related_repos on qualify and pr_urls on progress (else 422)
+        self.done_progress = True  # False: a hub before v3.14, progress on a done job is 409
+        self.complete_queued = False  # True: complete waits in the outbox (returns None, applied on the next flush)
+        self.queued = []
         self.seq = itertools.count(1)
 
     # ---- helpers
@@ -144,6 +147,13 @@ class World:
             self._clear_flag(j["id"], "helpmee", actor)
 
     # ---- the minute timer
+    def webhook_merged(self, pr_url):
+        """The PR webhook: every job with this pr_url that is not done or dead becomes done (claimed_by kept)."""
+        for j in self.jobs.values():
+            if j.get("pr_url") == pr_url and j["state"] not in ("done", "dead"):
+                j.update(state="done", lease_expires_at=None)
+                self.event("github", "job.done", j["id"])
+
     def tick(self, now):
         self.now = now
         for j in self.jobs.values():
@@ -189,8 +199,17 @@ class DeviceHub:
     def _log(self, *a):
         self.calls.append(a)
 
+    def _review_held(self, j):
+        return j["state"] == "review" and j["holder"] == self.id
+
     def flush(self):
-        return 0
+        q, self.w.queued = self.w.queued, []
+        for f in q:
+            try:
+                f()
+            except HubError:
+                pass
+        return len(q)
 
     def heartbeat(self, running_jobs, disk_free_gb):
         self._log("heartbeat", running_jobs)
@@ -239,6 +258,9 @@ class DeviceHub:
     def renew(self, jid):
         self._log("renew", jid)
         j = self._job(jid)
+        if self._review_held(j):  # review holds no lease: renew only checks the holder
+            self._touch(j)
+            return self.w.view(j)
         if not self._held(j):
             _err(409, "lease_lost")
         j["lease_expires_at"] = self.w.now + LEASE
@@ -302,7 +324,8 @@ class DeviceHub:
     def progress(self, jid, text, **kw):
         self._log("progress", jid, text)
         j = self._job(jid)
-        if not (self._held(j) or j["state"] == "review"):
+        done_ok = self.w.done_progress and j["state"] == "done" and j["holder"] == self.id
+        if not (self._held(j) or self._review_held(j) or done_ok):
             _err(409, "lease_lost")
         bad = set(kw) - {"issue_url", "pr_url", "step", "of", "session_ref", "branch"} - (
             {"pr_urls"} if self.w.multi_repo else set())
@@ -320,7 +343,7 @@ class DeviceHub:
     def report(self, jid, note, state=None, pr_url=None):
         self._log("report", jid, state)
         j = self._job(jid)
-        if not (self._held(j) or j["state"] == "review"):
+        if not (self._held(j) or self._review_held(j)):
             _err(409, "lease_lost")
         if pr_url:
             j["pr_url"] = pr_url
@@ -332,13 +355,19 @@ class DeviceHub:
 
     def complete(self, jid, result, pr_url=None, note=None):
         self._log("complete", jid, result)
+        if self.w.complete_queued:
+            self.w.queued.append(lambda: self._complete(jid, result, pr_url, note))
+            return None
+        return self._complete(jid, result, pr_url, note)
+
+    def _complete(self, jid, result, pr_url=None, note=None):
         j = self._job(jid)
-        if not (self._held(j) or j["state"] == "review"):
+        if not (self._held(j) or self._review_held(j)):
             _err(409, "lease_lost")
         if result == "done":
             if j["state"] not in ("building", "review", "claimed", "running"):
                 _err(409, "bad_state")
-            j.update(state="done", holder=None, lease_expires_at=None, pr_url=pr_url or j["pr_url"], note=note)
+            j.update(state="done", lease_expires_at=None, pr_url=pr_url or j["pr_url"], note=note)
             for q in self.w.open_questions(jid):
                 q.update(answer="", answered_by="hub", answered_at=self.w.now)
             self.w.event(self.actor, "job.done", jid)

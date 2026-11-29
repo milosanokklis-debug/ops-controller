@@ -61,6 +61,44 @@ def last_file(state_dir):
     return os.path.join(update_dir(state_dir), "last.json")
 
 
+def merge_file(state_dir):
+    return os.path.join(update_dir(state_dir), "merge.json")
+
+
+def marker_file(state_dir):
+    """Written by the listener when it starts a pass for a merge: {job_id, repos, merged_at}."""
+    return os.path.join(update_dir(state_dir), "merge-run.json")
+
+
+def merge_queue(state_dir, add=None, remove=()):
+    """The merged jobs waiting for an update pass, oldest first: [{job_id, repos, merged_at}]. `add` appends an
+    entry unless its job_id is queued already; `remove` drops the named job ids. The listener and the updater both
+    write the file, so each change runs under its own lock."""
+    d = update_dir(state_dir)
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    with open(os.path.join(d, "merge.lock"), "w") as h:
+        fcntl.flock(h, fcntl.LOCK_EX)
+        try:
+            with open(merge_file(state_dir)) as f:
+                q = json.load(f)
+        except (OSError, ValueError):
+            q = []
+        q = [e for e in q if isinstance(e, dict) and e.get("job_id")] if isinstance(q, list) else []
+        new = [e for e in q if str(e["job_id"]) not in {str(x) for x in remove}]
+        if add and not any(str(e["job_id"]) == str(add.get("job_id")) for e in new):
+            new.append(dict(add))
+        if new != q:
+            settings.write_atomic(merge_file(state_dir), json.dumps(new, indent=1) + "\n", 0o600)
+        return new
+
+
+def blocking_slots(slots, job_states):
+    """Slots of this device that hold the update gate: all but a stopped agent's slot of a job in review or done
+    (the listener keeps a slot for every review job; a merged job's slot may still be there)."""
+    return sorted(str(j) for j, s in (slots or {}).items()
+                  if not isinstance(s, dict) or s.get("state") == "running" or job_states.get(str(j)) not in ("review", "done"))
+
+
 def status_line(state_dir):
     """`update: last <time> <status> (<n> skipped)` from last.json, for `opsctl status`."""
     d = _read_json(last_file(state_dir))
@@ -120,13 +158,16 @@ class Updater:
     # ---- gate
     def blocked(self):
         """Why the pass must wait (or None), and whether waiting can help."""
-        li = state.load(self.sd).get("listener") or {}
-        if li.get("slots"):
-            return "this device holds job(s) %s" % ", ".join(sorted(li["slots"])), True
+        slots = (state.load(self.sd).get("listener") or {}).get("slots") or {}
         try:
             jobs = [j for j in self.hub.jobs() or [] if isinstance(j, dict)]
         except HubError as e:
+            if slots:
+                return "this device holds job(s) %s" % ", ".join(sorted(slots)), True
             return "the hub cannot say whether a job is building (%s)" % e, False
+        held = blocking_slots(slots, {str(j.get("id")): j.get("state") for j in jobs})
+        if held:
+            return "this device holds job(s) %s" % ", ".join(held), True
         building = [str(j.get("id")) for j in jobs if j.get("state") == "building"]
         if building:
             return "job(s) building: %s" % ", ".join(building), True

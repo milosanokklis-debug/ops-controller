@@ -304,7 +304,16 @@ def _done(hub, jid, role, args, env, out):
                 pass
             return 1
         _all_prs(hub, jid, prs, "all PRs merged", out)
-    if hub.complete(jid, "done", pr_url=prs[0]) is False:
+    try:
+        ok = hub.complete(jid, "done", pr_url=prs[0]) is not False
+    except HubError as e:
+        if e.status != 409:
+            raise
+        ok = False
+    if not ok:
+        if (_find(hub, jid) or {}).get("state") == "done":  # the listener saw the merge first
+            out.write("job done (already done: the listener saw the merge)\n")
+            return 0
         out.write("opsctl job: the hub refused done; the job is not finished\n")
         return 1
     out.write("job done\n")

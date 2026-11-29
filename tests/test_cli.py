@@ -39,6 +39,13 @@ class UpdateCliTest(unittest.TestCase):
             self.assertEqual(os.listdir(sd) if os.path.isdir(sd) else [], [])
             self.assertEqual(fake_tools.changing(fake_tools.calls(env["FAKE_LOG"])), [])
 
+    def test_update_takes_merge_job_and_repo(self):
+        from opsctl import cli
+        a = cli.parser().parse_args(["update", "--merge-job", "j1", "--repo", "me/app", "--repo", "me/lib",
+                                     "--trigger", "merge"])
+        self.assertEqual((a.merge_job, a.repo, a.trigger), ("j1", ["me/app", "me/lib"], "merge"))
+
+
 
 if __name__ == "__main__":
     unittest.main()

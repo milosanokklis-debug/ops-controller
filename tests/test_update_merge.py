@@ -1,0 +1,224 @@
+"""opsctl update after a merge (trigger merge, scoped to the job's repos, result posted to the job) and skipped repos
+with their fix. Real temp git repos with GitHub-style origins rewritten to local bare repos; fake hub and run."""
+import json
+import os
+import unittest
+
+from opsctl import state, updater
+from opsctl.hub import HubError
+from tests.test_updater import Case, FakeHub, git
+
+
+class Hub(FakeHub):
+    def __init__(self):
+        super().__init__()
+        self.notes, self.refuse = [], False
+
+    def progress(self, jid, text, **kw):
+        if self.refuse:
+            raise HubError("POST /queue/%s/progress: 409 lease_lost" % jid, 409)
+        self.notes.append((jid, text))
+        return {}
+
+
+class MergeCase(Case):
+    def setUp(self):
+        super().setUp()
+        self.hub = Hub()
+        for name, path in list(self.repos.items()):
+            self.slug(path, "me/" + name)
+
+    def slug(self, path, slug):
+        bare = git(path, "remote", "get-url", "origin")
+        url = "https://github.com/%s.git" % slug
+        git(path, "config", "remote.origin.url", url)
+        git(path, "config", "url.%s.insteadOf" % bare, url)
+
+    def entry(self, jid="j1", repos=("me/tool",)):
+        updater.merge_queue(self.sd, add={"job_id": jid, "repos": list(repos), "merged_at": "2026-11-29T10:00:00Z"})
+
+    def marker(self, jid="j1", repos=("me/tool",)):
+        os.makedirs(updater.update_dir(self.sd), exist_ok=True)
+        with open(updater.marker_file(self.sd), "w") as f:
+            json.dump({"job_id": jid, "repos": list(repos), "merged_at": "x"}, f)
+
+    def pulled(self):
+        return [r["name"] for r in self.result()["repos"]]
+
+
+class ScopedPassTest(MergeCase):
+    def test_marker_scopes_the_pass_to_the_job_repo_and_posts_to_the_job(self):
+        new = self.advance("tool")
+        other = self.advance("ops-pc-agents")
+        self.entry()
+        self.marker()
+        self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())
+        res = self.result()
+        self.assertEqual(self.pulled(), ["tool"])
+        self.assertEqual(self.head("tool"), new)
+        self.assertNotEqual(self.head("ops-pc-agents"), other)
+        self.assertEqual((res["trigger"], res["job_id"]), ("merge", "j1"))
+        self.assertEqual(self.hub.sent[0][2]["trigger"], "merge")
+        self.assertEqual(len(self.hub.notes), 1)
+        jid, text = self.hub.notes[0]
+        self.assertEqual(jid, "j1")
+        self.assertIn(res["summary"], text)
+        self.assertIn("tool: updated", text)
+        self.assertEqual(updater.merge_queue(self.sd), [])
+        self.assertFalse(os.path.exists(updater.marker_file(self.sd)))
+
+    def test_merge_job_flag_scopes_a_manual_run(self):
+        self.advance("tool")
+        self.advance("ops-pc-agents")
+        self.entry()
+        self.go(merge_job="j1")
+        self.assertEqual(self.pulled(), ["tool"])
+        self.assertEqual(self.result()["trigger"], "merge")
+        self.assertEqual(updater.merge_queue(self.sd), [])
+
+    def test_repo_flag_alone_filters_a_manual_run(self):
+        self.go(repos=["me/tool"])
+        self.assertEqual(self.pulled(), ["tool"])
+        self.assertEqual(self.result()["trigger"], "manual")
+
+    def test_two_repo_job_pulls_both_in_one_pass_and_one_post(self):
+        self.advance("tool")
+        self.advance("personal-planner")
+        self.entry(repos=["me/tool", "me/personal-planner"])
+        self.marker(repos=["me/tool", "me/personal-planner"])
+        self.go(trigger="timer")
+        self.assertEqual(sorted(self.pulled()), ["personal-planner", "tool"])
+        self.assertEqual(len(self.hub.notes), 1)
+        self.assertEqual(len(self.hub.sent), 1)
+
+    def test_repo_not_cloned_here_is_skipped_and_still_posted(self):
+        self.entry(repos=["me/nowhere"])
+        self.marker(repos=["me/nowhere"])
+        self.go(trigger="timer")
+        res = self.result()
+        self.assertEqual(res["status"], "skipped")
+        self.assertIn("me/nowhere", res["summary"])
+        self.assertIn("not cloned", res["summary"])
+        self.assertEqual(self.hub.notes[0][0], "j1")
+        self.assertIn(res["summary"], self.hub.notes[0][1])
+        self.assertEqual(updater.merge_queue(self.sd), [])
+
+    def test_a_refused_progress_post_is_logged_and_the_entry_still_cleared(self):
+        self.hub.refuse = True
+        self.entry()
+        self.marker()
+        self.assertEqual(self.go(trigger="timer"), 0)
+        self.assertIn("not posted", self.out.getvalue())
+        self.assertTrue(os.path.exists(updater.last_file(self.sd)))
+        self.assertEqual(updater.merge_queue(self.sd), [])
+
+    def test_timer_pass_without_a_marker_is_a_full_pass_and_posts_to_queued_jobs(self):
+        self.entry("j1")
+        self.entry("j2", repos=["me/ops-pc-agents"])
+        self.go(trigger="timer")
+        res = self.result()
+        self.assertEqual(res["trigger"], "timer")
+        self.assertNotIn("job_id", res)
+        self.assertIn("tool", self.pulled())
+        self.assertIn("ops-pc-agents", self.pulled())
+        self.assertEqual(sorted(j for j, _ in self.hub.notes), ["j1", "j2"])
+        self.assertEqual(updater.merge_queue(self.sd), [])
+
+    def test_a_stale_marker_does_not_scope_the_pass(self):
+        self.marker("gone")
+        self.go(trigger="timer")
+        self.assertEqual(self.result()["trigger"], "timer")
+        self.assertFalse(os.path.exists(updater.marker_file(self.sd)))
+
+    def test_a_pending_command_wins_over_the_marker(self):
+        os.makedirs(updater.update_dir(self.sd), exist_ok=True)
+        with open(updater.pending_file(self.sd), "w") as f:
+            json.dump({"command_id": "c7"}, f)
+        self.entry()
+        self.marker()
+        self.go(trigger="timer")
+        self.assertEqual(self.hub.sent[0][:2], ("command", "c7"))
+        self.assertEqual([j for j, _ in self.hub.notes], ["j1"])  # a full pass answers the queued job too
+        self.assertEqual(updater.merge_queue(self.sd), [])
+
+    def test_busy_gate_keeps_the_entry(self):
+        self.hub.jobs_list = [{"id": "j9", "state": "building"}]
+        self.entry()
+        self.marker()
+        self.go(trigger="timer")
+        self.assertEqual(self.result()["status"], "skipped")
+        self.assertEqual([e["job_id"] for e in updater.merge_queue(self.sd)], ["j1"])
+        self.assertEqual(self.hub.notes, [])
+
+    def test_slots_of_review_jobs_do_not_hold_the_gate_but_a_running_one_does(self):
+        self.hub.jobs_list = [{"id": "j5", "state": "review"}, {"id": "j1", "state": "done"}]
+        state.update(self.sd, listener={"slots": {"j5": {"role": "builder", "state": "dead"},
+                                                  "j1": {"role": "builder", "state": "dead"}}})
+        self.entry()
+        self.marker()
+        self.go(trigger="timer")
+        self.assertEqual(self.pulled(), ["tool"])
+        state.update(self.sd, listener={"slots": {"j5": {"role": "builder", "state": "running"}}})
+        self.entry("j2")
+        self.marker("j2")
+        self.go(trigger="timer")
+        self.assertEqual(self.result()["status"], "skipped")
+
+    def test_post_phase_carries_the_job_and_the_filter(self):
+        self.slug(self.repos["ops-controller"], "milosanokklis-debug/ops-controller")
+        self.advance("ops-controller")
+        self.advance("tool")
+        opsctl = os.path.join(self.repos["ops-controller"], "bin", "opsctl")
+        seen = {}
+
+        def child(argv):
+            if argv[:4] == [opsctl, "update", "--phase", "post"]:
+                with open(argv[-1]) as h:
+                    seen["st"] = json.load(h)
+                updater.run(self.make(), phase="post", state_file=argv[-1])
+        self.run.hook = child
+        self.entry(repos=["milosanokklis-debug/ops-controller"])
+        self.marker(repos=["milosanokklis-debug/ops-controller"])
+        self.go(trigger="timer")
+        self.assertEqual((seen["st"]["job_id"], seen["st"]["repo_filter"]), ("j1", ["milosanokklis-debug/ops-controller"]))
+        self.assertEqual(self.pulled(), ["ops-controller"])
+        self.assertEqual(self.result()["job_id"], "j1")
+        self.assertEqual([j for j, _ in self.hub.notes], ["j1"])
+
+
+class SkipFixTest(MergeCase):
+    def test_dirty_and_off_branch_repos_carry_a_fix_on_the_board_and_in_the_summary(self):
+        with open(os.path.join(self.repos["tool"], "README"), "a") as f:
+            f.write("local edit\n")
+        git(self.repos["ops-pc-agents"], "checkout", "-qb", "feature")
+        self.go()
+        res = self.result()
+        r = self.by_name(res)
+        p = self.repos["tool"]
+        self.assertEqual(r["tool"]["fix"],
+                         "commit or stash the changes in %s (git -C %s status), then run opsctl update" % (p, p))
+        self.assertEqual(r["ops-pc-agents"]["fix"], "git -C %s switch main" % self.repos["ops-pc-agents"])
+        self.assertIn("skipped: ops-pc-agents (skipped_branch), tool (skipped_dirty)", res["summary"])
+        self.assertEqual(len(self.hub.board), 1)
+        prompt = self.hub.board[0]["prompt"]
+        self.assertIn("skipped_branch", prompt)
+        self.assertIn("fix: git -C %s switch main" % self.repos["ops-pc-agents"], prompt)
+        self.assertIn("fix: commit or stash", prompt)
+        self.assertIn("never discard, stash or switch", prompt)
+
+    def test_no_default_branch_says_how_to_set_origin_head(self):
+        p = self.repos["tool"]
+        git(p, "remote", "set-head", "origin", "-d")
+        git(p, "branch", "-qm", "main", "trunk")
+        git(p, "update-ref", "-d", "refs/remotes/origin/main")
+        self.go()
+        fix = self.by_name(self.result())["tool"]["fix"]
+        self.assertIn("git -C %s remote set-head origin --auto" % p, fix)
+
+    def test_a_clean_repo_has_no_fix(self):
+        self.go()
+        self.assertNotIn("fix", self.by_name(self.result())["tool"])
+
+
+if __name__ == "__main__":
+    unittest.main()

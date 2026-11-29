@@ -5,24 +5,33 @@ restart the services, run health checks, roll back what fails, and report the re
 model, like `opsctl clean`. Devops is started only when a pass fails or skips something, through a devops-flagged
 draft job (see "Board job" below).
 
-Three things start a pass:
+Four things start a pass:
 
 1. by hand: `opsctl update` (`--dry-run` prints the plan and changes nothing; `--force` re-runs the installers
    even when nothing moved)
 2. `opsctl-update.timer`: Sundays at 05:00 (with up to 30 min random delay; a missed run happens at the next boot)
 3. an "update" command from the hub (the website's Settings button, "Update all devices"): the listener claims it
    and starts `opsctl-update.service`
+4. a merge: when a hub job this device held turns `done` with its PRs merged (the listener saw the merge with gh,
+   the webhook marked it, or the Builder ran `opsctl job done`), the listener queues it and later starts one pass
+   scoped to the job's repos (see "After a merge" below)
 
 ## The pass
 
-1. **Gate.** Nothing changes while any job of the lane is `building` or this device holds a job. The pass
+1. **Gate.** Nothing changes while any job of the lane is `building` or this device holds a job (a slot whose agent
+   has stopped, of a job in `review` or `done`, does not count: the listener keeps one for every review job). The pass
    re-checks every 5 min for up to 2 h, then reports `skipped` ("busy"). When the hub cannot say, it reports
    `skipped` at once (it never guesses). A lock file (`$STATE/update/lock`) keeps two passes apart.
-2. **Repos.** The ops-controller checkout, `~/code/ops-pc-agents` and `~/code/personal-planner` when they exist,
+2. **Repos.** The ops-controller checkout, `~/code/ops-pc-agents`, `~/code/personal-planner` and `~/code/ops-hub`
+   when they exist,
    and every other git clone directly under the work root (`.wt` and other dot folders are never looked at). For
    each: `before` = HEAD; a repo with local changes is `skipped_dirty`, one not on its default branch (or on a
    detached HEAD) is `skipped_branch`; otherwise `git pull --ff-only`, and `after` = HEAD. Git runs with the
    repo's mapped GitHub account (token in env only, never in argv or a URL) and `GIT_TERMINAL_PROMPT=0`.
+   A skipped repo gets a `fix`: for `skipped_dirty` "commit or stash the changes in <path> (git -C <path> status),
+   then run opsctl update"; for `skipped_branch` "git -C <path> switch <default>", or how to set `origin/HEAD`
+   (`git -C <path> remote set-head origin --auto`) when no default branch is found. The summary names every
+   skipped repo.
 3. **Re-exec.** When ops-controller moved, the rest of the pass runs from the new code
    (`bin/opsctl update --phase post --state-file <f>`), so new installer logic runs. The first process keeps the
    lock and waits.
@@ -44,16 +53,40 @@ Three things start a pass:
    `rolled_back` (check passes) or `failed`.
 8. **Report.** The result is kept in `$STATE/update/last.json` (shown by `opsctl status`) and sent through the
    outbox: to `/d/v1/commands/:id/result` for a command, else to `/d/v1/updates`. When a repo is
-   skipped_dirty, failed or rolled back, or a step failed, one draft job per device per day goes to the board.
+   skipped_dirty, skipped_branch, failed or rolled back, or a step failed, one draft job per device per day goes
+   to the board, each skipped repo with its fix.
 
 Env files and secrets are never opened, read or written by the pass. Docker needs the docker group; a permission
 error is reported, never retried with sudo.
+
+## After a merge
+
+- The listener checks every review job of its lane with gh (at most once a minute per PR). When every PR of the job
+  (`_job_prs`: `pr_url` and the progress `pr_urls`, on the job's repos and branch, never a fork) is merged, it
+  completes the job `done` with the note `merged: <urls> (seen by the listener)`, in any lane: work repos have no
+  webhook. A refusal (the webhook was first, or another device holds the job) is quiet; another device's job is
+  asked again at most hourly. A PR closed without a merge leaves the job in review with one note.
+- A held job that turns `done` (by the listener, the webhook or the Builder) goes into
+  `$STATE/update/merge.json`: a queue of `{job_id, repos, merged_at}`, one entry per job, kept across restarts.
+- The listener starts `opsctl-update.service` for the oldest entry once no job of the lane is building, no agent of
+  this device runs (stopped agents of review or done jobs do not count), no pass runs and no command is pending. It
+  first writes the marker `$STATE/update/merge-run.json`; the pass reads and removes it, so the unit's fixed
+  `--trigger timer` becomes `trigger: "merge"` with the entry's `job_id`, and only the checkouts whose origin is one
+  of the job's repos are pulled. A pass that ends without clearing its entry is started again at most hourly.
+- After the report, the result (summary, then one line per repo and step) is posted to the job as progress, and the
+  entry is removed, also when the hub refused the note (a hub before v3.14 answers 409 on a done job). A repo of
+  the job not cloned here gives `skipped` with a summary that names it; that is posted too. A pass the busy gate
+  skipped keeps the entry.
+- A weekly or manual pass stays a full pass; it posts its result to every job queued when it started and clears
+  them. By hand: `opsctl update --merge-job <job id>` (its repos from merge.json) and `--repo OWNER/REPO`
+  (repeatable) to filter any pass.
 
 ## Board job
 
 `update: <user@host> needs attention`, idempotency key `update-<user@host>-<YYYY-MM-DD>`, repo
 `milosanokklis-debug/ops-controller`, path `.`, the devops flag set, and the result in the prompt (capped; git and
-installer output in it is data). Only the named device's listener starts Devops for it: the fix is local to that
+installer output in it is data). Each skipped repo's line ends with `; fix: <fix>`; skips are for the owner to fix,
+and Devops never discards, stashes or switches local changes itself. Only the named device's listener starts Devops for it: the fix is local to that
 device.
 
 ## Hub contract: v3.11 Device commands
@@ -88,11 +121,12 @@ until then every device call below answers 404 and the device side changes nothi
 ### UpdateResult
 
 ```
-{command_id: string | null, trigger: "manual" | "timer" | "command", device: "<user@host>",
+{command_id: string | null, trigger: "manual" | "timer" | "command" | "merge", job_id?: string (trigger merge),
+ device: "<user@host>",
  status: "ok" | "partial" | "failed" | "skipped", started_at, finished_at,
  repos: [{name, path, before, after,
           result: "updated" | "current" | "skipped_dirty" | "skipped_branch" | "rolled_back" | "failed",
-          detail}],
+          detail, fix?: string (skipped repos)}],
  steps: [{name, result: "ok" | "failed" | "skipped", detail}],
  summary}
 ```

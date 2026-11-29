@@ -33,13 +33,15 @@ def update(state_dir, **fields):
     return d
 
 
-def status_text(state_dir, lane=None):
+def status_text(state_dir, lane=None, job_lines=None):
     d = load(state_dir)
     slots = (d.get("listener") or {}).get("slots") if isinstance(d.get("listener"), dict) else None
     lines = ["lane: %s" % (lane or "not set")]
     if d.get("claims_paused"):
         lines.append("claims paused: %s" % d["claims_paused"])
-    if isinstance(slots, dict) and slots:
+    if job_lines is not None:  # `opsctl status` renders them with repos and pid liveness (opsctl/status.py)
+        lines += job_lines or ["idle: no job running"]
+    elif isinstance(slots, dict) and slots:
         for jid, s in sorted(slots.items()):
             s = s if isinstance(s, dict) else {}
             lines.append("job %s: %s %s%s" % (jid, s.get("role") or "?", s.get("state") or "?",

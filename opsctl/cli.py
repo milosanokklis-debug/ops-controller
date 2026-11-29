@@ -31,7 +31,10 @@ def parser():
                     help="only the checkouts whose origin is this repo (repeatable)")
     up.add_argument("--phase", choices=["post"], help=argparse.SUPPRESS)  # the re-exec after a self-update
     up.add_argument("--state-file", help=argparse.SUPPRESS)
-    sub.add_parser("status", help="current job and last heartbeat, without the hub")
+    st = sub.add_parser("status", help="read-only, under 2 s: this user's setup, listener unit, slots (repo, pid "
+                                       "liveness), live builders, last update, dropped reports, controller HEAD")
+    st.add_argument("--json", action="store_true", help="one JSON document instead of text")
+    st.add_argument("--hub", action="store_true", help="also make one read-only GET of the hub's jobs")
     sub.add_parser("init", help="make the device key (via ops-hub keygen) and print what to register")
     u = sub.add_parser("usage", help="Claude usage as opsctl sees it; near/ok force it by hand; record reads a "
                                      "statusLine JSON on stdin")
@@ -77,21 +80,51 @@ def main(argv):
     if args.cmd == "usage":
         return usage_cmd(args, sys.stdin, sys.stdout)
     if args.cmd == "status":
-        try:
-            conf = settings.load()
-        except settings.SettingsError as e:
-            print("opsctl: %s" % e)
-            conf = settings.DEFAULTS
-        from opsctl.setup import user_status
-        from opsctl.usage import Usage
-        print(user_status())
-        sd = config.state_dir()
-        print(state.status_text(sd, lane=conf["lane"]))
-        print(usage_line(Usage(sd).current(time.time(), conf["usage_threshold_pct"])))
-        from opsctl.updater import status_line
-        print(status_line(sd))
-        return 0
+        return status_cmd(args, sys.stdout)
     return 2
+
+
+def status_cmd(args, out):
+    """Read-only and always rc 0 (updater.check_listener treats rc 0 as healthy). See opsctl/status.py."""
+    from opsctl import hub as hubmod, status
+    env = dict(os.environ)
+    errors = []
+    try:
+        conf = settings.load()
+    except settings.SettingsError as e:
+        conf = settings.DEFAULTS
+        errors.append(str(e))
+    sd = config.state_dir()
+    from opsctl.setup import user_status
+    # both are bounded by their own 1.5 s deadline; run side by side so the whole command stays under 2 s
+    d, who = status.par([lambda: status.gather(sd, env), lambda: user_status(deadline=1.5) if not args.json else None],
+                        10)
+    if d is None:  # gather never raises; this is a belt for a thread that died
+        d = {"listener": {"unit": status.UNIT, "state": "unknown", "saved_at": None}, "slots": [], "aux": [],
+             "builders_live": [], "update": {"status": None, "finished_at": None, "skipped": 0},
+             "outbox": {"pending": 0, "dropped": 0, "dropped_last": None},
+             "controller": {"path": config.HERE, "head": None, "branch": None}, "hub": None,
+             "errors": ["status could not be gathered"]}
+    if args.hub:
+        d["hub"] = status.hub_view(hubmod.CliHub(cli=config.hub_cli(env), env=env, outbox=None, timeout=5))
+    d["errors"] = errors + d["errors"]
+    if args.json:
+        out.write(status.as_json(d) + "\n")
+        return 0
+    from opsctl.updater import status_line
+    from opsctl.usage import Usage
+    for e in errors:
+        out.write("opsctl: %s\n" % e)
+    d["errors"] = d["errors"][len(errors):]
+    out.write((who or "user: unknown") + "\n")
+    out.write(state.status_text(sd, lane=conf["lane"], job_lines=status.job_lines(d)) + "\n")
+    try:
+        out.write(usage_line(Usage(sd).current(time.time(), conf["usage_threshold_pct"])) + "\n")
+    except Exception:  # noqa: BLE001
+        out.write("usage: unknown\n")
+    out.write(status_line(sd) + "\n")
+    out.write(status.text(d) + "\n")
+    return 0
 
 
 def planner_token_set(stdin, out, env=None):

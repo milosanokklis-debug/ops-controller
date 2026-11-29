@@ -227,3 +227,118 @@ class ReviewFixTest(Case):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RecordingRun:
+    """subprocess.run for the Preparer and a real accounts.GitHub: gh answers from `exists` (repos/<x> 200, else
+    404, or `errors` gives another failure); git runs for real. Every argv is kept."""
+
+    def __init__(self, exists=(), errors=None):
+        self.exists, self.errors, self.calls = {r.lower() for r in exists}, dict(errors or {}), []
+
+    def __call__(self, argv, cwd=None, env=None, **kw):
+        self.calls.append(list(argv))
+        if argv[0] != "gh":
+            return subprocess.run(argv, cwd=cwd, env=env, **kw)
+        a = argv[1:]
+        if a[:2] == ["auth", "token"]:
+            return subprocess.CompletedProcess(argv, 0, "tok-" + a[a.index("--user") + 1], "")
+        if a[:2] == ["api", "user"]:
+            return subprocess.CompletedProcess(argv, 0, env["GH_TOKEN"][len("tok-"):], "")
+        if a[0] == "api" and a[1].startswith("repos/"):
+            repo = a[1][len("repos/"):]
+            if repo in self.errors:
+                return subprocess.CompletedProcess(argv, 1, "", self.errors[repo])
+            if repo.lower() in self.exists:
+                return subprocess.CompletedProcess(argv, 0, repo + "\n", "")
+            return subprocess.CompletedProcess(argv, 1, "", "gh: Not Found (HTTP 404)\n")
+        return subprocess.CompletedProcess(argv, 2, "", "unexpected")
+
+    def clones(self):
+        return [c for c in self.calls if c[0] == "git" and "clone" in c]
+
+    def probes(self):
+        return [c[2] for c in self.calls if c[:2] == ["gh", "api"] and c[2].startswith("repos/")]
+
+
+class WorkOwnerTest(Case):
+    """Work lane: a job repo whose owner is not this device's work owner falls back to <github.default>/<name>, or
+    fails fast with a clear note and no clone. Fake gh; the existing bare origin me/app is the work repo."""
+
+    def prep(self, lane="work", exists=("me/app",), errors=None, accounts_map=None):
+        from opsctl.accounts import GitHub
+        self.run = RecordingRun(exists, errors)
+        gh = GitHub({"default": "me", "accounts": accounts_map or {}}, env={"PATH": "/bin"}, run=self.run)
+        r = self.tmp.name
+        return workspace.Preparer(work_root=self.root, state_dir=self.sd, env=dict(os.environ), github=gh, lane=lane,
+                                  url_for=lambda repo: os.path.join(r, "origin", repo + ".git"), run=self.run)
+
+    def test_personal_owner_falls_back_to_the_work_owner(self):
+        P = self.prep()
+        cwd, overlay = P(self.job(repo="personalowner/app"), "builder")
+        self.assertEqual(overlay["OPSCTL_REPO"], "me/app")
+        self.assertEqual(out(cwd, "remote", "get-url", "origin"), os.path.join(self.tmp.name, "origin", "me/app.git"))
+        self.assertFalse([c for c in self.run.calls if any("personalowner" in x for x in c[1:]) and c[0] == "git"])
+        self.assertEqual(self.run.probes(), ["repos/me/app"])
+
+    def test_not_found_anywhere_fails_fast_with_a_note_and_no_clone(self):
+        P = self.prep(exists=())
+        with self.assertRaises(workspace.WorkspaceError) as c:
+            P(self.job(repo="personalowner/app"), "builder")
+        msg = str(c.exception)
+        for want in ("personalowner/app is not a work repo here", "owner personalowner is not github.default me",
+                     "me/app was not found", "fix the job's repo"):
+            self.assertIn(want, msg)
+        self.assertEqual(self.run.clones(), [])
+        self.assertFalse(os.path.exists(os.path.join(self.sd, "attachments", "j1")))
+
+    def test_known_owner_not_found_fails_fast_too(self):
+        P = self.prep(exists=())
+        with self.assertRaises(workspace.WorkspaceError) as c:
+            P(self.job(repo="me/app"), "builder")
+        self.assertIn("repo me/app was not found", str(c.exception))
+        self.assertEqual(self.run.probes(), ["repos/me/app"])  # the same repo is not probed twice
+        self.assertEqual(self.run.clones(), [])
+
+    def test_a_correct_work_owner_is_untouched(self):
+        P = self.prep()
+        cwd, overlay = P(self.job(repo="me/app"), "builder")
+        self.assertEqual(overlay["OPSCTL_REPO"], "me/app")
+        self.assertEqual(self.run.probes(), ["repos/me/app"])
+        self.assertEqual(len(self.run.clones()), 1)
+
+    def test_a_mapped_owner_is_untouched(self):
+        P = self.prep(exists=("acme/tool",), accounts_map={"acme/*": "me"})
+        x = os.path.join(self.tmp.name, "origin", "acme", "tool.git")
+        os.makedirs(os.path.dirname(x))
+        git(self.tmp.name, "clone", "-q", "--bare", self.seed, x)
+        cwd, overlay = P(self.job(repo="acme/tool"), "builder")
+        self.assertEqual(overlay["OPSCTL_REPO"], "acme/tool")
+        self.assertEqual(self.run.probes(), ["repos/acme/tool"])
+
+    def test_a_gh_error_other_than_404_is_not_taken_as_not_found(self):
+        P = self.prep(errors={"personalowner/app": "HTTP 502: Bad Gateway", "me/app": "HTTP 401: Bad credentials"})
+        with self.assertRaises(Exception) as c:
+            P(self.job(repo="personalowner/app"), "builder")
+        self.assertNotIn("was not found", str(c.exception))
+        self.assertIn("401", str(c.exception))
+        self.assertEqual(self.run.clones(), [])
+
+    def test_a_non_404_error_with_404_in_it_is_not_not_found(self):
+        P = self.prep(errors={"me/app": "HTTP 403: API rate limit exceeded (request 4040-ab)"})
+        with self.assertRaises(Exception) as c:
+            P(self.job(repo="personalowner/app"), "builder")
+        self.assertIn("403", str(c.exception))
+        self.assertNotIn("was not found", str(c.exception))
+
+    def test_personal_lane_does_no_check(self):
+        P = self.prep(lane="personal", exists=())
+        cwd, overlay = P(self.job(repo="me/app"), "builder")
+        self.assertEqual(overlay["OPSCTL_REPO"], "me/app")
+        self.assertEqual(self.run.probes(), [])
+
+    def test_qualifier_gets_the_resolved_repo_too(self):
+        P = self.prep()
+        d, overlay = P(self.job(repo="personalowner/app"), "qualifier")
+        self.assertEqual(overlay["OPSCTL_REPO"], "me/app")
+        self.assertEqual(self.run.clones(), [])

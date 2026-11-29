@@ -1,9 +1,9 @@
 """`opsctl update`: one pass that brings this device up to date (no model). docs/update.md has the details.
 
-Gate (no building job, no job held here), then every repo is pulled with --ff-only (dirty or off-branch ones are
-skipped), installers re-run for the repos that moved, services restart, health checks run and a failed check rolls
-that repo back. The result goes to $STATE/update/last.json and to the hub through the outbox; anything left over
-goes to the board as one devops-flagged draft job per device per day (like Cleaner.board()).
+Gate (no building job but those held here, no live agent here), then every repo is pulled with --ff-only (dirty or
+off-branch ones are skipped), installers re-run for the repos that moved, services restart, health checks run and a
+failed check rolls that repo back. The result goes to $STATE/update/last.json and to the hub through the outbox;
+anything left over goes to the board as one devops-flagged draft job per device per day (like Cleaner.board()).
 When ops-controller itself moved, the rest of the pass runs from the new code (`--phase post --state-file`).
 Env files and secrets are never opened; setup.sh is never run.
 """
@@ -94,11 +94,16 @@ def merge_queue(state_dir, add=None, remove=()):
         return new
 
 
-def blocking_slots(slots, job_states):
-    """Slots of this device that hold the update gate: all but a stopped agent's slot of a job in review or done
-    (the listener keeps a slot for every review job; a merged job's slot may still be there)."""
+def blocking_slots(slots):
+    """Slots of this device that hold the update gate: those of a live agent (running or waiting, any role). A held
+    (queued) slot runs nothing and a dead slot's agent has stopped, so neither blocks."""
     return sorted(str(j) for j, s in (slots or {}).items()
-                  if not isinstance(s, dict) or s.get("state") == "running" or job_states.get(str(j)) not in ("review", "done"))
+                  if not isinstance(s, dict) or s.get("state") not in ("queued", "dead"))
+
+
+def held_here(slots):
+    """Ids of this device's held (queued) or dead slots: their hub job may say building, but nothing runs here."""
+    return {str(j) for j, s in (slots or {}).items() if isinstance(s, dict) and s.get("state") in ("queued", "dead")}
 
 
 def status_line(state_dir):
@@ -165,13 +170,14 @@ class Updater:
         try:
             jobs = [j for j in self.hub.jobs() or [] if isinstance(j, dict)]
         except HubError as e:
-            if slots:
-                return "this device holds job(s) %s" % ", ".join(sorted(slots)), True
+            if blocking_slots(slots):
+                return "this device holds job(s) %s" % ", ".join(blocking_slots(slots)), True
             return "the hub cannot say whether a job is building (%s)" % e, False
-        held = blocking_slots(slots, {str(j.get("id")): j.get("state") for j in jobs})
-        if held:
-            return "this device holds job(s) %s" % ", ".join(held), True
-        building = [str(j.get("id")) for j in jobs if j.get("state") == "building"]
+        live = blocking_slots(slots)
+        if live:
+            return "this device holds job(s) %s" % ", ".join(live), True
+        skip = held_here(slots)
+        building = [str(j.get("id")) for j in jobs if j.get("state") == "building" and str(j.get("id")) not in skip]
         if building:
             return "job(s) building: %s" % ", ".join(building), True
         return None, False

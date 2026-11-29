@@ -38,6 +38,15 @@ def account_for(github, repo):
     return github.get("default") or None
 
 
+def has_entry(github, repo):
+    """True when github.accounts names repo itself (owner/name) or its owner (owner/*); the default does not count."""
+    if not isinstance(github, dict):
+        return False
+    amap = {str(k).lower() for k in (github.get("accounts") or {})}
+    r = _norm(repo)
+    return r in amap or r.split("/", 1)[0] + "/*" in amap
+
+
 def git_helper_env(env):
     """GIT_CONFIG_* entries (appended to any already set) that reset the github.com credential helper to gh's."""
     out = {}
@@ -88,3 +97,17 @@ class GitHub:
         overlay = {"GH_TOKEN": tok}
         overlay.update(git_helper_env(lookup))
         return login, overlay
+
+    def known_owner(self, repo):
+        """True when repo's owner is github.default or github.accounts has an entry for it."""
+        owner = _norm(repo).split("/", 1)[0]
+        return owner == (self.default_login or "").lower() or has_entry(self.github, repo)
+
+    def repo_exists(self, repo, env):
+        """Whether owner/name is on GitHub as env's gh sees it. Only a 404 is False; any other failure raises."""
+        rc, _, err = self._gh(["api", "repos/%s" % _norm(repo), "--jq", ".full_name"], env)
+        if rc == 0:
+            return True
+        if "HTTP 404" in err:
+            return False
+        raise AccountError("cannot tell whether %s exists on GitHub: %s" % (_norm(repo), err or "gh api failed"))

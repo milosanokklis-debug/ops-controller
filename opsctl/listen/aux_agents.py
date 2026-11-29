@@ -1,0 +1,136 @@
+"""BigBossSteven and Devops runs for a job, HELPMEE escalation, and restart requests."""
+import os
+import re
+
+from opsctl import agents, rules
+from opsctl.hub import HubError
+from opsctl.listen.common import AUX_TRIES, CI_HANDBACK, ESCALATED, _add_dirs, _open_questions
+
+
+class AuxMixin:
+    """Methods of Listener (opsctl/listener.py); no __init__, no state of its own."""
+
+    def _aux_running(self, jid, role):
+        return "%s:%s" % (jid, role) in self.aux
+
+    def _launch_aux(self, jid, role, job, now, key, text):
+        self.tries[key] = self.tries.get(key, 0) + 1  # a failed prepare or launch counts too, so it ends
+        try:
+            cwd, overlay = self.prepare(job, role)
+        except Exception as e:
+            self.log("job %s: cannot prepare for %s: %s" % (jid, role, e))
+            return None
+        sid = self.new_sid()
+        cmd = agents.command(role, job, cwd=cwd, session_id=sid, text=text, env=self.env, add_dirs=_add_dirs(cwd, overlay))
+        env = agents.env(self.env, role, jid, self.state_dir, gh_token=(overlay or {}).get("GH_TOKEN"))
+        env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"})
+        try:
+            h = self.launcher.launch(cmd, env)
+        except Exception as e:
+            self.log("job %s: launch of %s failed: %s" % (jid, role, e))
+            return None
+        k = "%s:%s" % (jid, role)
+        self.aux[k] = {"job_id": jid, "role": role, "pid": getattr(h, "pid", None), "session_id": sid, "key": key,
+                       "started_at": now, "cwd": cwd, "log": getattr(h, "out_path", None)}
+        self.aux_handles[k] = h
+        self.log("job %s: %s started (%s, try %d)" % (jid, role, key, self.tries[key]))
+        return h
+
+    def _escalate(self, jid, q, why):
+        """HELPMEE with no model: the owner gets the question; the steven question is answered as escalated."""
+        asked = "esc:%s" % q["id"]
+        try:
+            if not self.tries.get(asked):  # ask the owner once, even when the answer below has to be retried
+                if self.hub.ask(jid, "HELPMEE (%s): %s" % (why, q.get("text")), audience="owner") is False:
+                    raise HubError("ask refused")
+                self.tries[asked] = 1
+            self.hub.answer(q["id"], ESCALATED % why)
+            self.log("job %s: question %s escalated as HELPMEE (%s)" % (jid, q["id"], why))
+        except HubError as e:
+            self.log("job %s: HELPMEE for %s not raised: %s" % (jid, q.get("id"), e))
+
+    def _steven(self, jid, job, now):
+        if job.get("state") not in ("building", "review") or self._aux_running(jid, "steven"):
+            return
+        open_q = [q for q in job.get("questions") or [] if q.get("audience") == "steven" and q.get("answer") is None]
+        if not open_q:
+            return
+        q = open_q[0]
+        why = rules.needs_owner(q.get("text"))
+        key = "steven:%s" % q["id"]
+        if why is None and self.tries.get(key, 0) >= AUX_TRIES:
+            why = "BigBossSteven could not answer it in %d tries" % AUX_TRIES
+        if why:
+            self._escalate(jid, q, why)
+            return
+        self._launch_aux(jid, "steven", job, now, key, agents.prompt("steven", job, question=q))
+
+    def _devops(self, jid, job, f, now):
+        if self._aux_running(jid, "devops"):
+            return
+        key = "devops:%s" % (f.get("id") or "%s-%s" % (f.get("kind"), f.get("set_at")))
+        if self.tries.get(key, 0) >= AUX_TRIES:
+            if not self.tries.get(key + ":helpmee"):
+                try:
+                    self.hub.set_flag(jid, "helpmee", "devops could not clear %s in %d tries: %s"
+                                      % (f.get("kind"), AUX_TRIES, " ".join(str(f.get("reason") or "").split())[:300]))
+                    self.tries[key + ":helpmee"] = 1
+                except HubError as e:
+                    self.log("job %s: helpmee not set: %s" % (jid, e))
+            return
+        extra = "\n\n".join(x for x in (self._slot_facts(jid), self._ci_facts(jid)) if x)
+        self._launch_aux(jid, "devops", job, now, key, agents.prompt("devops", job, flag=f, extra=extra))
+
+    def _slot_facts(self, jid):
+        s = self.slots.get(jid)
+        if not s:
+            return "## This device\nNo agent of this job runs here."
+        return ("## This device\nslot: role %s, state %s, pid %s, session %s, log %s%s"
+                % (s.get("role"), s.get("state"), s.get("pid"), s.get("session_id"), s.get("log"),
+                   ", why: %s" % s["why"] if s.get("why") else ""))
+
+    def _restarts(self, now):
+        d = os.path.join(self.state_dir, "requests")
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            return
+        import json
+        for n in names:
+            if not n.endswith(".json") or n.startswith("."):
+                continue
+            p = os.path.join(d, n)
+            try:
+                with open(p) as f:
+                    rq = json.load(f)
+            except (OSError, ValueError):
+                rq = {}
+            jid = str(rq.get("job_id") or "")
+            s = self.slots.get(jid)
+            if s is None or n != "%s.json" % jid:
+                self.log("restart request %s: no job of this device; dropped" % n)
+                os.remove(p)
+                continue
+            if s.get("state") == "queued":
+                self.log("restart request %s: the job is held and nothing runs yet; dropped" % n)
+                os.remove(p)
+                continue
+            if s["role"] == "builder" and (self._near_now(now) or not self._build_room(jid)):
+                continue  # kept until usage is ok again and a build slot is open
+            job = self._fresh(jid)
+            if not job or _open_questions(job):
+                continue  # kept: a waiting agent is resumed by its answers, not restarted without them
+            h = self.handles.pop(jid, None)
+            if h is not None and h.poll() is None:
+                h.kill()
+            os.remove(p)
+            if rq.get("kind") == "ci-handback":  # check output keeps its lines
+                branch = agents._fact("branch", job.get("branch") or "ops/%s" % jid)
+                self._ci_note(jid, "CI: the Builder is resumed to fix the failing check on %s" % branch)
+                text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f]", "", str(rq.get("note") or ""))
+                self._relaunch(jid, s, job, now, note=CI_HANDBACK % (branch, agents.data_block(
+                    "ci-handback", text[:4000])))
+                continue
+            note = " ".join(str(rq.get("note") or "").split())[:500]
+            self._relaunch(jid, s, job, now, note="Devops restarted you. Its note:\n%s"
+                           % agents.data_block("devops-note", note))

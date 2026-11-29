@@ -1,0 +1,94 @@
+"""The hub lease of each slot (heartbeat, renew, drop) and the listener's state.json key (save, adopt)."""
+from opsctl import state
+from opsctl.hub import HubError, LeaseLost
+from opsctl.listen.common import GONE, MAIN, PidHandle, _open_questions, _utc
+
+
+class LeaseMixin:
+    """Methods of Listener (opsctl/listener.py); no __init__, no state of its own."""
+
+    def _save(self, now):
+        """On every change, and once a minute anyway: saved_at tells the watchdog the listener is alive."""
+        snap = {"slots": self.slots, "aux": self.aux, "tries": self.tries, "lane": self.lane, "near": self.near,
+                "paused": self.paused, "ci": self.ci, "closed_noted": self.closed_noted}
+        key = repr(snap)
+        if key != self._saved or now - self._saved_at >= 60:
+            self._saved, self._saved_at = key, now
+            state.update(self.state_dir, listener=dict(snap, saved_at=now))
+
+    def _adopt(self, now):
+        d = state.load(self.state_dir).get("listener") or {}
+        self.tries = dict(d.get("tries") or {})
+        self.ci = {k: v for k, v in (d.get("ci") or {}).items() if isinstance(v, dict)}
+        self.closed_noted = [u for u in d.get("closed_noted") or [] if isinstance(u, str)][-200:]
+        for k, a in (d.get("aux") or {}).items():
+            if isinstance(a, dict) and isinstance(a.get("pid"), int) and self.pid_alive(a["pid"], a.get("session_id")):
+                self.aux[k] = a
+                self.aux_handles[k] = PidHandle(a["pid"], a.get("session_id"), self.pid_alive)
+        saved = d.get("slots") or {}
+        for jid, s in saved.items():
+            if not isinstance(s, dict) or s.get("role") not in MAIN:
+                continue
+            s = dict(s)
+            if s.get("state") == "running":
+                if isinstance(s.get("pid"), int) and self.pid_alive(s["pid"], s.get("session_id")):
+                    self.handles[jid] = PidHandle(s["pid"], s.get("session_id"), self.pid_alive, s.get("log"))
+                    self.log("job %s: adopted the %s (pid %s)" % (jid, s["role"], s["pid"]))
+                    self.slots[jid] = s
+                else:
+                    self.slots[jid] = s
+                    self.log("job %s: its %s ended while the listener was down" % (jid, s["role"]))
+                    self._ended(jid, s, -1, now)
+                continue
+            self.slots[jid] = s
+
+    def _heartbeat(self, now):
+        running = len([j for j in self.slots.values() if j.get("state") == "running"])
+        ok = self.hub.heartbeat(running, self.disk_free())
+        state.update(self.state_dir, last_heartbeat_at=_utc(now), last_heartbeat_ok=ok)
+
+    def _drop(self, jid, why):
+        h = self.handles.pop(jid, None)
+        if h is not None and h.poll() is None:
+            h.kill()
+        self.slots.pop(jid, None)
+        self.log("job %s: %s; slot dropped" % (jid, why))
+
+    def _renew_all(self, now):
+        for jid in list(self.slots):
+            try:  # a job in review has no lease (the PR is open); its slot stays for the watchdog
+                job = self.jobs.get(jid) if (self.jobs.get(jid) or {}).get("state") == "review" else self.hub.renew(jid)
+            except LeaseLost:
+                job = self._fresh(jid)
+                if isinstance(job, dict) and job.get("state") == "done" and self.slots[jid].get("role") == "builder":
+                    self._queue_merge(jid, job, now)  # done since the last poll (the Builder or the webhook)
+                self._drop(jid, "lease lost")
+                continue
+            except HubError as e:
+                if e.status in GONE:
+                    self._drop(jid, "job gone (%s)" % e.status)
+                else:
+                    self.log("renew of %s failed: %s" % (jid, e))
+                continue
+            if isinstance(job, dict):
+                self.jobs[jid] = job
+            s = self.slots.get(jid)
+            in_review = (self.jobs.get(jid) or {}).get("state") == "review"  # its PR is open: never failed
+            if s and not in_review and s.get("state") == "dead" and s.get("dead_at") is not None \
+                    and now - s["dead_at"] >= self.hold_dead:
+                self.hub.complete(jid, "failed", note="%s dead for %d min on %s; the hub retries the job"
+                                  % (s.get("role"), (now - s["dead_at"]) // 60, self.device))
+                self._drop(jid, "dead too long, completed failed")
+            elif s:
+                self.after_renew(jid, job if isinstance(job, dict) else self.jobs.get(jid), now)
+
+    def after_renew(self, jid, job, now):
+        """A waiting agent is resumed once every open question of its job is answered."""
+        s = self.slots.get(jid)
+        if not s or s.get("state") != "waiting" or not isinstance(job, dict) or _open_questions(job):
+            return
+        if s["role"] == "builder" and (self._near_now(now) or not self._build_room(jid)):
+            return
+        seen = set(s.get("seen_q") or [])
+        answered = [q for q in job.get("questions") or [] if q.get("answer") is not None and q.get("id") not in seen]
+        self._relaunch(jid, s, job, now, answered=answered)

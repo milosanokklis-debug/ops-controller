@@ -1,0 +1,241 @@
+"""CI of a review job's PRs (update the branch, the devops flag, HELPMEE) and merged PRs (complete done, the merge update pass)."""
+import json
+import os
+
+from opsctl import agents
+from opsctl.hub import HubError, LeaseLost
+from opsctl.listen.common import CI_EVERY, CI_HOLD, CI_SETTLE, CMD_BACKOFF, MERGE_REFUSED, _active, _utc
+
+
+class CiWatchMixin:
+    """Methods of Listener (opsctl/listener.py); no __init__, no state of its own."""
+
+    def _job_prs(self, job):
+        """The job's PR urls (pr_url, then any pr_urls in progress) that are on one of the job's repos."""
+        urls = [job.get("pr_url")] + [u for p in job.get("progress") or [] if isinstance(p, dict)
+                                      for u in (p.get("pr_urls") if isinstance(p.get("pr_urls"), list) else [])]
+        repos, out = set(self._repos(job)), []
+        for u in urls:
+            if isinstance(u, str) and agents.PR_URL.fullmatch(u) and u not in out:
+                if agents.pr_repo(u) in repos:
+                    out.append(u)
+        return out
+
+    def _read_pr(self, jid, pr, now):
+        """ci.read() of one PR, or None when gh failed; read at most once per CI_EVERY (merge check and CI watch
+        share the read)."""
+        from opsctl import ci
+        hit = self.pr_seen.get(pr)
+        if hit and now - hit[0] < CI_EVERY:
+            return hit[1]
+        rc, out = self.gh(agents.pr_repo(pr), ci.view_argv(pr))
+        st = None
+        if rc != 0:
+            self.log("job %s: cannot read %s (gh rc %s)" % (jid, pr, rc))
+        else:
+            try:
+                st = ci.read(json.loads(out))
+            except ValueError as e:  # json's errors are ValueErrors too
+                self.log("job %s: %s unreadable: %s" % (jid, pr, e))
+        self.pr_seen[pr] = (now, st)
+        return st
+
+    def _merge_check(self, j, now):
+        """A review job of this lane whose PRs gh shows all merged is completed done. True when it was."""
+        if not isinstance(j, dict) or j.get("flow") != "v3" or j.get("lane") not in (None, self.lane) \
+                or j.get("state") != "review":
+            return False
+        jid = str(j.get("id"))
+        if jid in self.merge_wait or self.merge_next.get(jid, 0) > now:
+            return False
+        self.merge_next[jid] = now + CI_EVERY
+        prs = self._job_prs(j)
+        if not prs:
+            return False  # nothing to be merged: never done from here
+        branch = j.get("branch") or "ops/%s" % jid
+        seen = []
+        for pr in prs:
+            st = self._read_pr(jid, pr, now)
+            if st is None or st["cross"] or st["branch"] != branch:
+                return False  # gh failed, or a fork or another branch: not ours to act on
+            seen.append((pr, st))
+        if not all(st["merged"] for _, st in seen):
+            for pr, st in seen:
+                if not st["open"] and not st["merged"] and jid in self.slots and pr not in self.closed_noted:
+                    self.closed_noted = (self.closed_noted + [pr])[-200:]
+                    self._ci_note(jid, "%s was closed without a merge; the job stays in review (reopen or merge "
+                                       "it, or fail the job on the website)" % pr)
+            return False
+        urls = ", ".join(prs)
+        try:
+            r = self.hub.complete(jid, "done", note="merged: %s (seen by the listener)" % urls)
+        except LeaseLost:
+            r = False
+        except HubError as e:
+            r = False if e.status in (403, 404, 409) else "error"
+            if r == "error":
+                self.log("job %s: complete after the merge failed: %s" % (jid, e))
+                return False
+        if r is None:
+            self.merge_wait.add(jid)  # queued in the outbox: the job list shows done once it lands
+            self.log("job %s: PRs merged; complete queued in the outbox" % jid)
+            return True
+        if r is not True:
+            job = self._fresh(jid)
+            if not (isinstance(job, dict) and job.get("state") == "done" and jid in self.slots):
+                if jid not in self.slots:
+                    self.merge_next[jid] = now + MERGE_REFUSED  # another device's job: quiet
+                return False
+            j = job  # the webhook marked it done first
+        self._merged(jid, j, now, merged_at=max(st["merged_at"] for _, st in seen) or None,
+                     note="merged: %s (seen by the listener)" % urls)
+        return True
+
+    def _merged(self, jid, job, now, merged_at=None, note=None):
+        """A job this device held is done with its PRs merged: note it, queue the merge update, drop the slot
+        (a Builder still running ends on its own) and its CI records."""
+        if note:
+            self._ci_note(jid, note)  # a hub before v3.14 refuses progress on a done job: logged only
+        self._queue_merge(jid, job, now, merged_at)
+        self.merge_wait.discard(jid)
+        h = self.handles.get(jid)
+        if jid in self.slots and not (h is not None and h.poll() is None):
+            self._drop(jid, "PR merged, job done")
+        for pr in [p for p, r in self.ci.items() if r.get("job_id") == jid]:
+            self.ci.pop(pr, None)
+
+    def _queue_merge(self, jid, job, now, merged_at=None):
+        from opsctl.updater import merge_queue
+        if jid in self.merge_seen or not self._job_prs(job or {}):
+            return
+        self.merge_seen.add(jid)
+        merge_queue(self.state_dir, add={"job_id": jid, "repos": self._repos(job), "merged_at": merged_at or _utc(now)})
+        self.log("job %s: merged; an update pass for %s is queued" % (jid, ", ".join(self._repos(job))))
+
+    def _merge_update(self, jobs, now):
+        """Start one update pass for the oldest queued merge once no job builds, no agent of this device runs, and
+        no other pass or command is on. A pass that ended without clearing its entry is started again hourly."""
+        from opsctl.updater import blocking_slots, held_here, marker_file, merge_queue
+        if self.systemctl is None:
+            return
+        q = merge_queue(self.state_dir)
+        if not q:
+            return
+        e = q[0]
+        jid = str(e["job_id"])
+        if now - self.merge_tried.get(jid, -CMD_BACKOFF) < CMD_BACKOFF:
+            return
+        skip = held_here(self.slots)
+        if any(isinstance(j, dict) and j.get("state") == "building" and str(j.get("id")) not in skip for j in jobs):
+            return
+        if blocking_slots(self.slots) or os.path.exists(self._pending()) or self._update_active():
+            return
+        from opsctl.settings import write_atomic
+        write_atomic(marker_file(self.state_dir), json.dumps(e) + "\n")
+        self.merge_tried[jid] = now
+        self._save(now)  # the pass reads the slots from the state file
+        self._start_update("job %s merged" % jid)
+
+    def _ci_job(self, j, now):
+        if not isinstance(j, dict) or j.get("flow") != "v3" or j.get("lane") not in (None, self.lane) \
+                or j.get("state") != "review":
+            return
+        jid = str(j.get("id"))
+        s = self.slots.get(jid)
+        if not s or s.get("role") != "builder" or s.get("state") != "dead":
+            return  # a running Builder watches its own CI; a waiting one has a question open
+        if any(a.get("job_id") == jid for a in self.aux.values()) or any(_active(j, k) for k in CI_HOLD):
+            return
+        if os.path.exists(os.path.join(self.state_dir, "requests", "%s.json" % jid)):
+            return  # a restart or hand-back is about to resume the Builder
+        for pr in self._job_prs(j):
+            if self._ci_pr(jid, j, pr, now):
+                return  # one action per job per poll
+
+    def _ci_note(self, jid, text):
+        try:
+            self.hub.progress(jid, text)
+        except HubError as e:
+            self.log("job %s: CI note not posted: %s" % (jid, e))
+
+    def _ci_pr(self, jid, job, pr, now):
+        """Read one PR's CI and act on it. True when it acted."""
+        from opsctl import ci
+        if self.ci_next.get(pr, 0) > now:
+            return False
+        self.ci_next[pr] = now + CI_EVERY
+        repo = agents.pr_repo(pr)
+        st = self._read_pr(jid, pr, now)
+        if st is None:
+            return False
+        branch = job.get("branch") or "ops/%s" % jid
+        if not st["open"]:
+            self.ci.pop(pr, None)  # merged or closed: nothing left to watch
+            return False
+        if st["cross"] or st["branch"] != branch or not st["head"]:
+            return False  # merged, closed, from a fork or not the job's branch: not ours to touch
+        rec = self.ci.setdefault(pr, {"job_id": jid, "attempts": 0})
+        if st["status"] == "pending":
+            return False
+        names = ", ".join(agents._one(f["name"], 100) for f in st["failing"])[:300]  # one line each (hub notes)
+        if st["status"] == "green":
+            if rec.get("busy"):
+                rec["busy"] = False
+                self._ci_note(jid, "CI: %s is green again (attempt %d of %d)" % (pr, rec["attempts"], self.ci_attempts))
+            return False
+        fp = "%s|%s|%s" % (st["head"], st["status"], names)
+        if rec.get("fp") == fp and now - (rec.get("acted_at") or 0) < CI_SETTLE:
+            return False
+        what = ("has a merge conflict with %s" % agents._one(st["base"], 100) if st["status"] == "conflict"
+                else "fails %s" % names)
+        if rec["attempts"] >= self.ci_attempts:
+            if not rec.get("exhausted"):
+                why = "CI: %s still %s after %d attempts (branch %s); the owner must look" % (
+                    pr, what, rec["attempts"], branch)
+                try:
+                    self.hub.set_flag(jid, "helpmee", why)
+                except HubError as e:
+                    self.log("job %s: helpmee not set: %s" % (jid, e))
+                    return False
+                rec.update(exhausted=True, busy=False)
+                self._ci_note(jid, why)
+            return False
+        rec.update(attempts=rec["attempts"] + 1, acted_at=now, fp=fp, busy=True)
+        n = (rec["attempts"], self.ci_attempts)
+        if st["status"] == "red" and rec.get("updated_head") != st["head"]:
+            rc, out = self.gh(repo, ci.behind_argv(repo, st["base"], st["head"]))
+            behind = int(out.strip()) if rc == 0 and out.strip().isdigit() else 0
+            if behind > 0:
+                rc, _ = self.gh(repo, ci.update_argv(repo, pr.rsplit("/", 1)[1], st["head"]))
+                if rc == 0:
+                    rec["updated_head"] = st["head"]
+                    self._ci_note(jid, "CI: %s fails %s and was %d commit(s) behind %s: the listener updated the "
+                                       "branch (a merge on GitHub, no force); re-checking (attempt %d of %d)"
+                                  % ((pr, names, behind, agents._one(st["base"], 100)) + n))
+                    return True
+                self.log("job %s: update-branch of %s failed (gh rc %s); Devops next" % (jid, pr, rc))
+        rec["task"] = {"repo": repo, "pr": pr, "branch": branch, "base": st["base"], "status": st["status"],
+                       "failing": st["failing"][:20]}
+        reason = "CI: %s (repo %s, branch %s) %s" % (pr, repo, branch, what)
+        try:
+            self.hub.set_flag(jid, "devops", reason)
+        except Exception as e:  # any failure: not tried, so try again next poll
+            rec.update(attempts=rec["attempts"] - 1, fp=None)
+            self.log("job %s: devops flag not set: %s" % (jid, e))
+            return False
+        self._ci_note(jid, "CI: %s %s; Devops is asked to fix it on %s or hand it back to the Builder "
+                           "(attempt %d of %d)" % ((pr, what, branch) + n))
+        return True
+
+    def _ci_facts(self, jid):
+        """The CI task the listener gave Devops for this job, or "" (listener text; check names are data)."""
+        for pr, rec in self.ci.items():
+            t = rec.get("task")
+            if rec.get("job_id") == jid and rec.get("busy") and isinstance(t, dict):
+                checks = "\n".join("%s %s" % (f.get("name"), f.get("url")) for f in t.get("failing") or [])
+                return ("## CI to fix (from the listener)\nRepo: %s\nPR: %s\nBranch: %s\nBase: %s\nStatus: %s\n"
+                        "Fix it on the PR branch with `opsctl job ci-push`, or, when the failure is in the job's own "
+                        "code, hand it back with `opsctl job handback` (see your system prompt).\nFailing checks:\n%s"
+                        % (t.get("repo"), pr, agents._fact("branch", t.get("branch")), agents._one(t.get("base"), 100),
+                           t.get("status"), agents.data_block("failing-checks", checks or "(none: a merge conflict)")))
+        return ""

@@ -1,0 +1,140 @@
+"""Starting, reaping and relaunching a job's Qualifier or Builder."""
+from opsctl import agents
+from opsctl.hub import HubError
+from opsctl.listen.common import AUX_MAX, _add_dirs, _open_questions
+
+
+class StagesMixin:
+    """Methods of Listener (opsctl/listener.py); no __init__, no state of its own."""
+
+    def _relaunch(self, jid, s, job, now, answered=(), note=None):
+        """Resume the slot's session when it exists here, else start a fresh one from the progress log and branch."""
+        role, sid = s["role"], s.get("session_id")
+        extra = ("## Why you are running again (from the listener)\n%s" % note) if note else None
+        seen = list(s.get("seen_q") or []) + [q.get("id") for q in answered]
+        if sid and self.session_exists(s.get("cwd"), sid):
+            text = agents.resume_prompt(role, job, answered=answered, extra=extra)
+            h = self.launch(jid, role, job, now, resume=sid, text=text)
+        else:
+            more = agents.resume_prompt(role, job, answered=[q for q in job.get("questions") or []
+                                                             if q.get("answer") is not None], extra=extra)
+            h = self.launch(jid, role, job, now, text=agents.prompt(role, job, extra=more))
+        if h is not None:
+            self.slots[jid]["seen_q"] = sorted(set(seen) | set(self.slots[jid].get("seen_q") or []))
+
+    def _reap(self, now):
+        for k, h in list(self.aux_handles.items()):
+            a = self.aux.get(k) or {}
+            if h.poll() is None and now - (a.get("started_at") or now) > AUX_MAX:
+                self.log("job %s: %s ran over %d min; killed" % (a.get("job_id"), a.get("role"), AUX_MAX // 60))
+                h.kill()
+            if h.poll() is not None:
+                del self.aux_handles[k]
+                a = self.aux.pop(k, {})
+                self.log("job %s: %s ended" % (a.get("job_id"), a.get("role")))
+        for jid, h in list(self.handles.items()):
+            rc = h.poll()
+            if rc is None:
+                continue
+            del self.handles[jid]
+            s = self.slots.get(jid)
+            if s is None:
+                continue
+            self._ended(jid, s, rc, now)
+
+    def _fresh(self, jid):
+        try:
+            for j in self.hub.jobs() or []:
+                if isinstance(j, dict) and str(j.get("id")) == jid:
+                    self.jobs[jid] = j
+                    return j
+        except HubError as e:
+            self.log("cannot read job %s: %s" % (jid, e))
+            return False  # unknown: never drop a slot on a hub hiccup
+        return None
+
+    def _ended(self, jid, s, rc, now):
+        job = self._fresh(jid)
+        if job is False:
+            job = dict(self.jobs.get(jid) or {}, state="building")
+        st = (job or {}).get("state")
+        if st == "done" and s.get("role") == "builder":
+            self._queue_merge(jid, job, now)  # the Builder merged and ran `opsctl job done` itself
+        if job is None or st in ("done", "dead", "needs_answers", "awaiting_approval", "approved", "draft"):
+            self.slots.pop(jid, None)
+            self.log("job %s: %s ended, job %s" % (jid, s["role"], st or "gone"))
+            return
+        if _open_questions(job):
+            s.update(state="waiting", waiting_since=now)
+            self.log("job %s: %s waits for an answer" % (jid, s["role"]))
+            return
+        s.update(state="dead", dead_at=now, why="exited (rc %s) with the job still %s" % (rc, st))
+        self.log("job %s: %s %s; slot dead, waiting for the watchdog and Devops" % (jid, s["role"], s["why"]))
+
+    def launch(self, jid, role, job, now, resume=None, text=None):
+        try:
+            cwd, overlay = self.prepare(job, role)
+        except Exception as e:  # workspace or account trouble: leave a note, let the lease lapse
+            self.log("job %s: cannot prepare the workspace: %s" % (jid, e))
+            self._note_failure(jid, "workspace: %s" % e)
+            return None
+        sid = resume or self.new_sid()
+        if text is None:
+            text = agents.prompt(role, job)
+        try:
+            cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text,
+                                 env=self.env, add_dirs=_add_dirs(cwd, overlay))
+        except ValueError as e:  # a bad session id or tier from the hub
+            self.log("job %s: cannot build the %s command: %s" % (jid, role, e))
+            self._note_failure(jid, "bad %s command: %s" % (role, e))
+            return None
+        env = agents.env(self.env, role, jid, self.state_dir, gh_token=(overlay or {}).get("GH_TOKEN"))
+        env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"})
+        try:
+            h = self.launcher.launch(cmd, env)
+        except Exception as e:  # claude missing, bad cwd: say so on the job; the hub retries it
+            self.log("job %s: launch of the %s failed: %s" % (jid, role, e))
+            self._note_failure(jid, "launch of the %s failed: %s" % (role, e))
+            return None
+        self.handles[jid] = h
+        self.slots[jid] = {"job_id": jid, "role": role, "pid": getattr(h, "pid", None), "session_id": sid,
+                           "cwd": cwd, "state": "running", "started_at": now, "dead_at": None,
+                           "repos": self._repos(job),
+                           "log": getattr(h, "out_path", None), "seen_q": [q.get("id") for q in job.get("questions") or []
+                                                                         if q.get("answer") is not None]}
+        try:
+            repo = (overlay or {}).get("OPSCTL_REPO")
+            self.hub.progress(jid, "%s %s on %s (session %s)%s" % (role, "resumed" if resume else "started",
+                                                                   self.device, sid,
+                                                                   ", repo %s" % repo if repo else ""),
+                              session_ref=sid, branch=(overlay or {}).get("OPSCTL_BRANCH"))
+        except HubError as e:
+            self.log("job %s: progress not posted: %s" % (jid, e))
+        self.log("job %s: %s %s (session %s)" % (jid, role, "resumed" if resume else "started", sid))
+        return h
+
+    def _note_failure(self, jid, why):
+        try:
+            self.hub.complete(jid, "failed", note="%s on %s" % (why, self.device))
+        except HubError:
+            pass
+
+    def start_stage(self, jid, role, job, now):
+        sid = job.get("session_ref")
+        if sid and self.slots.get(jid) is None and self._resumable(job, role, sid):
+            text = agents.resume_prompt(role, job, answered=[q for q in job.get("questions") or []
+                                                             if q.get("answer") is not None],
+                                        extra=agents.prompt(role, job))
+            return self.launch(jid, role, job, now, resume=sid, text=text)
+        return self.launch(jid, role, job, now)
+
+    def _resumable(self, job, role, sid):
+        """A session of this role made on this device (the progress log says which role started it)."""
+        for p in reversed(job.get("progress") or []):
+            t = p.get("text") or ""
+            if sid in t:
+                # launch() writes "<role> started|resumed on <device> (session <sid>)"; match the device exactly,
+                # so bob@pc1 never takes alice@pc1's (or "lice@pc1"'s) session
+                return (t.startswith(role + " ") and (" on %s (" % self.device) in t
+                        and self.session_exists(None, sid))
+        return False

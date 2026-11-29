@@ -1,0 +1,192 @@
+"""The opt-in hub deploy of `opsctl update` (settings hub_deploy, personal lane only): wrangler login check, D1
+backup, migrations, deploy, /health. wrangler, npm and curl are stubbed (FakeRun records argv); nothing reaches the
+network or Cloudflare."""
+import json
+import os
+import stat
+import subprocess
+import unittest
+
+from opsctl import settings
+from tests.test_update_merge import MergeCase
+from tests.test_updater import FakeRun, git
+
+HUB = "milosanokklis-debug/ops-hub"
+URL = "https://hub.example.com"
+
+
+class Run(FakeRun):
+    def __init__(self):
+        super().__init__()
+        self.health = '{"ok":true,"version":"x"}'
+
+    def __call__(self, argv, cwd=None, env=None, **kw):
+        p = super().__call__(argv, cwd=cwd, env=env, **kw)
+        if argv[0] == "curl" and p.returncode == 0:
+            return subprocess.CompletedProcess(argv, 0, self.health, "")
+        return p
+
+
+class DeployCase(MergeCase):
+    def setUp(self):
+        super().setUp()
+        self.run = Run()
+        self.hubrepo = self.make_repo("ops-hub", os.path.join(self.code, "ops-hub"))
+        self.slug(self.hubrepo, HUB)
+        os.makedirs(os.path.join(self.hubrepo, "node_modules"))
+        self.env = {"PATH": os.environ["PATH"], "HOME": self.home, "OPS_HUB_URL": URL}
+
+    def go(self, **kw):
+        kw.setdefault("env", self.env)
+        kw.setdefault("hub_deploy", True)
+        return super().go(**kw)
+
+    def wr(self):
+        """The deploy's commands, as short names, in order."""
+        out = []
+        for a in self.run.cmds():
+            if a[:2] == ["npx", "wrangler"]:
+                out.append(" ".join(a[2:4]) if a[2] == "d1" else a[2])
+            elif a[0] == "curl":
+                out.append("health")
+            elif a[:2] == ["npm", "ci"]:
+                out.append("npm ci")
+        return out
+
+    def steps(self):
+        return {s["name"]: s for s in self.result()["steps"]}
+
+
+class DeployTest(DeployCase):
+    def test_off_by_default_nothing_runs(self):
+        self.advance("ops-hub")
+        self.go(hub_deploy=False)
+        self.assertEqual(self.wr(), [])
+        self.assertEqual(settings.DEFAULTS["hub_deploy"], False)
+
+    def test_on_runs_login_check_backup_migrate_deploy_health_in_order(self):
+        self.advance("ops-hub")
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual(self.wr(), ["whoami", "d1 export", "d1 migrations", "deploy", "health"])
+        export = next(a for a in self.run.cmds() if a[:4] == ["npx", "wrangler", "d1", "export"])
+        self.assertEqual(export[4:7], ["ops-hub", "--remote", "--output"])
+        backup = export[7]
+        d = os.path.join(self.home, ".local", "state", "ops")
+        self.assertEqual(os.path.dirname(backup), d)
+        self.assertRegex(os.path.basename(backup), r"^ops-hub-\d{8}T\d{6}Z\.sql$")
+        self.assertEqual(stat.S_IMODE(os.stat(d).st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(os.stat(backup).st_mode), 0o600)
+        self.assertIn(["npx", "wrangler", "d1", "migrations", "apply", "ops-hub", "--remote"], self.run.cmds())
+        self.assertIn(URL + "/health", next(a for a in self.run.cmds() if a[0] == "curl"))
+        for a, cwd in self.run.log:
+            if a[0] == "npx":
+                self.assertEqual(cwd, self.hubrepo)
+        self.assertEqual(self.steps()["hub health"]["result"], "ok")
+        self.assertEqual(self.result()["status"], "ok")
+
+    def test_not_moved_does_not_deploy_unless_forced(self):
+        self.go()
+        self.assertEqual(self.wr(), [])
+        self.go(force=True)
+        self.assertIn("deploy", self.wr())
+
+    def test_npm_ci_only_when_node_modules_is_missing(self):
+        os.rmdir(os.path.join(self.hubrepo, "node_modules"))
+        self.advance("ops-hub")
+        self.go()
+        self.assertEqual(self.wr()[0], "npm ci")
+
+    def test_wrangler_not_logged_in_runs_nothing_else(self):
+        self.run.rc[("npx", "wrangler", "whoami")] = 1
+        self.advance("ops-hub")
+        self.assertEqual(self.go(), 1)
+        self.assertEqual(self.wr(), ["whoami"])
+        s = [x for x in self.result()["steps"] if x["result"] == "failed"]
+        self.assertEqual(len(s), 1)
+        self.assertIn("cd %s && npx wrangler login" % self.hubrepo, s[0]["detail"])
+        self.assertEqual(self.result()["status"], "failed")
+        self.assertIn("npx wrangler login", self.hub.board[0]["prompt"])
+
+    def test_failed_backup_means_no_migrate_and_no_deploy(self):
+        self.run.rc[("npx", "wrangler", "d1", "export")] = 1
+        self.advance("ops-hub")
+        self.assertEqual(self.go(), 1)
+        self.assertEqual(self.wr(), ["whoami", "d1 export"])
+        self.assertEqual(self.steps()["hub backup"]["result"], "failed")
+
+    def test_failed_migration_names_the_backup_and_time_travel(self):
+        self.run.rc[("npx", "wrangler", "d1", "migrations")] = 1
+        self.advance("ops-hub")
+        self.go()
+        self.assertEqual(self.wr(), ["whoami", "d1 export", "d1 migrations"])
+        d = self.steps()["hub migrations"]["detail"]
+        self.assertIn("wrangler d1 time-travel restore ops-hub", d)
+        self.assertIn(os.path.join(self.home, ".local", "state", "ops", "ops-hub-"), d)
+
+    def test_failed_health_check_gives_a_failed_step_and_no_d1_rollback(self):
+        self.run.health = '{"ok":false}'
+        self.advance("ops-hub")
+        self.assertEqual(self.go(), 1)
+        self.assertEqual(self.steps()["hub health"]["result"], "failed")
+        self.assertGreaterEqual(self.wr().count("health"), 2)  # a few tries
+        self.assertFalse([a for a in self.run.cmds() if "time-travel" in a or "rollback" in a])
+        self.assertTrue(any("hub health" in line for line in self.hub.board[0]["prompt"].splitlines()))
+
+    def test_work_lane_never_deploys(self):
+        self.advance("ops-hub")
+        self.go(lane="work")
+        self.assertEqual(self.wr(), [])
+
+    def test_a_skipped_or_failed_hub_pull_does_not_deploy(self):
+        self.advance("ops-hub")
+        with open(os.path.join(self.hubrepo, "README"), "a") as f:
+            f.write("edit\n")
+        self.go(force=True)
+        self.assertEqual(self.wr(), [])
+
+    def test_the_hub_checkout_is_found_by_its_origin_not_its_name(self):
+        other = self.make_repo("hubby", os.path.join(self.code, "hubby"))
+        self.slug(other, HUB)
+        self.slug(self.hubrepo, "me/not-the-hub")
+        self.advance("hubby")
+        self.go()
+        for a, cwd in self.run.log:
+            if a[0] == "npx":
+                self.assertEqual(cwd, other)
+        self.assertIn("deploy", self.wr())
+
+    def test_hub_url_from_the_ops_hub_cli_config(self):
+        cfg = os.path.join(self.home, ".config", "ops-hub")
+        os.makedirs(cfg, exist_ok=True)
+        with open(os.path.join(cfg, "config.json"), "w") as f:
+            json.dump({"url": "https://cfg.example.com"}, f)
+        env = dict(self.env)
+        del env["OPS_HUB_URL"]
+        self.advance("ops-hub")
+        self.go(env=env)
+        self.assertIn("https://cfg.example.com/health", next(a for a in self.run.cmds() if a[0] == "curl"))
+
+    def test_dry_run_prints_the_plan_and_runs_nothing(self):
+        self.advance("ops-hub")
+        self.go(dry=True)
+        self.assertEqual(self.wr(), [])
+        out = self.out.getvalue()
+        for w in ("d1 export", "d1 migrations apply", "wrangler deploy", "/health"):
+            self.assertIn(w, out)
+
+
+class SettingTest(unittest.TestCase):
+    def test_hub_deploy_is_a_validated_bool(self):
+        from tests.fakes import tmpdir
+        with tmpdir() as t:
+            env = {"OPSCTL_SETTINGS": os.path.join(t, "s.json")}
+            self.assertIs(settings.load(env)["hub_deploy"], False)
+            self.assertIs(settings.save(env, hub_deploy=True)["hub_deploy"], True)
+            with open(env["OPSCTL_SETTINGS"], "w") as f:
+                json.dump({"hub_deploy": "yes"}, f)
+            with self.assertRaises(settings.SettingsError):
+                settings.load(env)
+
+
+if __name__ == "__main__":
+    unittest.main()

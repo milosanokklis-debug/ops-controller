@@ -51,7 +51,19 @@ Four things start a pass:
    `git reset --hard <before>`, then its installer or restart again and the check again. The website: retag
    `planner-rollback` as the compose service's image, then `docker compose up -d --no-build`. The repo is then
    `rolled_back` (check passes) or `failed`.
-8. **Report.** The result is kept in `$STATE/update/last.json` (shown by `opsctl status`) and sent through the
+8. **Hub deploy** (opt-in: settings `hub_deploy: true`, personal lane only, the owner's device), when the ops-hub
+   checkout (found by its origin `milosanokklis-debug/ops-hub`, e.g. `~/code/ops-hub` or `<work_root>/ops-hub`)
+   moved in this pass or with `--force`, and its pull neither failed nor was skipped. Like setup.sh's hub step, in
+   the checkout and with stdin closed: `npm ci` (only when `node_modules` is missing); `npx wrangler whoami` (not
+   logged in: the step fails with "cd <path> && npx wrangler login" and nothing else runs); the D1 backup
+   `npx wrangler d1 export ops-hub --remote --output ~/.local/state/ops/ops-hub-<UTC>.sql` (dir 0700, file 0600;
+   a failure stops everything); `npx wrangler d1 migrations apply ops-hub --remote` (a failure stops; its fix names
+   the backup and `npx wrangler d1 time-travel restore ops-hub`); `npx wrangler deploy`; then `<hub url>/health`
+   must answer `"ok":true` (3 tries; the url from `OPS_HUB_URL` or the ops-hub CLI's `~/.config/ops-hub/config.json`).
+   Each stage is a step (`hub backup`, `hub migrations`, ...) whose detail starts with its fix; any failure makes
+   the pass `failed` and puts the step on the board. D1 is never rolled back by the pass. wrangler uses its own
+   login; no env file is read. `--dry-run` prints this plan.
+9. **Report.** The result is kept in `$STATE/update/last.json` (shown by `opsctl status`) and sent through the
    outbox: to `/d/v1/commands/:id/result` for a command, else to `/d/v1/updates`. When a repo is
    skipped_dirty, skipped_branch, failed or rolled back, or a step failed, one draft job per device per day goes
    to the board, each skipped repo with its fix.

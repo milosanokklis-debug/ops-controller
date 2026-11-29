@@ -28,6 +28,8 @@ LISTENER, CONCIERGE = "opsctl-listen.service", "ops-pc-concierge.service"
 CONTAINER, ROLLBACK_TAG = "personal-planner-planner-1", "planner-rollback"
 OWNER_LABEL = "concierge"  # the first user's concierge host is concierge.<domain>; later users get concierge-<user>.<domain> (ops-pc-agents setup.ts)
 CONTROLLER, AGENTS, PLANNER = "controller", "agents", "planner"
+HUB_SLUG, HUB_DB = "milosanokklis-debug/ops-hub", "ops-hub"
+HEALTH_TRIES = 3
 ATTENTION = ("skipped_dirty", "skipped_branch", "failed", "rolled_back")
 
 
@@ -111,14 +113,14 @@ def status_line(state_dir):
 class Updater:
     def __init__(self, hub, state_dir, here, work_root, lane, device, home=None, run=subprocess.run,
                  now=time.time, sleep=time.sleep, env=None, out=None, github=None, dry=False, force=False,
-                 trigger="manual", command_id=None, merge_job=None, repos=None):
+                 trigger="manual", command_id=None, merge_job=None, repos=None, hub_deploy=False):
         self.hub, self.sd, self.here, self.root, self.lane, self.device = hub, state_dir, here, work_root, lane, device
         env = dict(os.environ if env is None else env)
         self.home = home or env.get("HOME") or os.path.expanduser("~")
         self.run, self.now, self.sleep, self.out, self.github = run, now, sleep, out or sys.stdout, github
         env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
         self.env = dict(env, GIT_TERMINAL_PROMPT="0", GH_PROMPT_DISABLED="1")
-        self.dry, self.force = dry, force
+        self.dry, self.force, self.hub_deploy = dry, force, hub_deploy
         self.st = {"trigger": "merge" if merge_job else trigger, "command_id": command_id, "started_at": _utc(now()),
                    "force": force, "repos": [], "steps": [], "baseline": {}, "job_id": merge_job,
                    "repo_filter": [str(x).lower() for x in repos] if repos else None}
@@ -208,10 +210,12 @@ class Updater:
             seen.add(real)
             name = "ops-controller" if kind == CONTROLLER else os.path.basename(path.rstrip("/"))
             out.append({"name": name, "path": path, "kind": kind})
+        for r in out:
+            r["slug"] = self.slug(r)
         want = self.st.get("repo_filter")
         if want is not None:  # a merge pass: only the job's repos
-            out = [r for r in out if self.slug(r) in want]
-            found = {self.slug(r) for r in out}
+            out = [r for r in out if r["slug"] in want]
+            found = {r["slug"] for r in out}
             self.st["missing"] = [w for w in want if w not in found]
         return out
 
@@ -401,6 +405,81 @@ class Updater:
         r.update(result="rolled_back" if ok else "failed",
                  detail=_cap("%s; rolled back to %s: %s" % (r["detail"], (r["before"] or "")[:12], d)))
 
+    # ---- the ops-hub worker (opt-in: settings hub_deploy, personal lane)
+    def hub_checkout(self):
+        return next((r for r in self.st["repos"] if r.get("slug") == HUB_SLUG), None)
+
+    def hub_url(self):
+        url = self.env.get("OPS_HUB_URL")
+        if not url:  # the ops-hub CLI's own config, as opsctl setup reads it
+            cfg = os.path.join(self.env.get("XDG_CONFIG_HOME") or os.path.join(self.home, ".config"), "ops-hub",
+                               "config.json")
+            url = _read_json(cfg).get("url")
+        return str(url).rstrip("/") if isinstance(url, str) and url.startswith("https://") else None
+
+    def deploy_hub(self):
+        """npm ci (when needed), wrangler login check, D1 backup, migrations, deploy, /health; stops at the first
+        failure, each step's detail starting with its fix. D1 is never rolled back here."""
+        r = self.hub_checkout()
+        if not self.hub_deploy or self.lane != "personal" or not r:
+            return
+        if r["result"] == "failed" or r["result"].startswith("skipped"):
+            return self.step("hub deploy", "skipped", "the ops-hub pull was %s; fix that, then run opsctl update "
+                                                      "--force" % r["result"])
+        if not (r["result"] == "updated" or self.force and r["result"] == "current"):
+            return  # the checkout did not move
+        p = r["path"]
+
+        def wr(name, argv, fix, timeout=900):
+            rc, out, err = self.sh(argv, cwd=p, timeout=timeout)
+            return self.step(name, rc == 0, " ".join(argv) if rc == 0 else
+                             "fix: %s; exit %d: %s" % (fix, rc, _cap((err or out)[-300:], 300)))
+        if not os.path.isdir(os.path.join(p, "node_modules")) and not wr(
+                "hub npm ci", ["npm", "ci"], "cd %s && npm ci" % p, timeout=1800):
+            return
+        if not wr("hub wrangler login", ["npx", "wrangler", "whoami"], "cd %s && npx wrangler login" % p, 120):
+            return
+        d = os.path.join(self.home, ".local", "state", "ops")
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        os.chmod(d, 0o700)  # the dump holds the hub's data
+        backup = os.path.join(d, "ops-hub-%s.sql" % time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(self.now())))
+        try:
+            os.close(os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
+            os.chmod(backup, 0o600)
+        except OSError as e:
+            return self.step("hub backup", False, "fix: make %s writable; nothing was migrated or deployed: %s"
+                             % (d, e))
+        export = ["npx", "wrangler", "d1", "export", HUB_DB, "--remote", "--output", backup]
+        if not wr("hub backup", export, "cd %s && %s; nothing was migrated or deployed" % (p, " ".join(export))):
+            return
+        if os.path.exists(backup):
+            os.chmod(backup, 0o600)
+        if not wr("hub migrations", ["npx", "wrangler", "d1", "migrations", "apply", HUB_DB, "--remote"],
+                  "the backup is %s; to undo, cd %s && npx wrangler d1 time-travel restore %s (or import the "
+                  "backup); nothing was deployed" % (backup, p, HUB_DB)):
+            return
+        if not wr("hub deploy", ["npx", "wrangler", "deploy"], "cd %s && npx wrangler deploy (migrations are "
+                                                               "applied; backup %s)" % (p, backup)):
+            return
+        url = self.hub_url()
+        if not url:
+            return self.step("hub health", False, "fix: set OPS_HUB_URL or the url in ~/.config/ops-hub/config.json, "
+                                                  "then curl -s <hub url>/health")
+        got = ""
+        for i in range(HEALTH_TRIES):
+            rc, out, err = self.sh(["curl", "-fsS", "--max-time", "20", url + "/health"], timeout=60)
+            got = out if rc == 0 else err
+            try:
+                if rc == 0 and json.loads(out).get("ok") is True:
+                    return self.step("hub health", True, "%s/health ok" % url)
+            except (ValueError, AttributeError):
+                pass
+            if i + 1 < HEALTH_TRIES:
+                self.sleep(10)
+        return self.step("hub health", False, "fix: check curl -s %s/health; the new worker is deployed and D1 was "
+                                              "not rolled back (previous worker: cd %s && npx wrangler rollback); "
+                                              "got: %s" % (url, p, _cap(got, 200)))
+
     # ---- phases
     def pre(self):
         """Gate and pull; returns the exit code, or None when the post phase should follow in this process."""
@@ -455,6 +534,7 @@ class Updater:
             self.step("check " + name, False, d + ("; it already failed before the pass" if was is False else ""))
             if was is not False and self.moved(kind) and self.repo(kind)["result"] == "updated":
                 self.rollback(kind, check)
+        self.deploy_hub()
         return self.report()
 
     def plan(self):
@@ -469,6 +549,11 @@ class Updater:
                  "container running/healthy when present (after a %d s settle)" % (LISTENER, CONCIERGE, SETTLE))
         self.say("would roll back a repo whose check fails (git reset --hard <before>; website: %s, "
                  "docker compose up -d --no-build)" % ROLLBACK_TAG)
+        if self.hub_deploy and self.lane == "personal" and self.hub_checkout():
+            self.say("would deploy the hub (when %s moves%s): npx wrangler whoami; npx wrangler d1 export %s --remote "
+                     "--output ~/.local/state/ops/ops-hub-<UTC>.sql; npx wrangler d1 migrations apply %s --remote; "
+                     "npx wrangler deploy; then <hub url>/health must answer \"ok\":true" % (
+                         self.hub_checkout()["name"], " or with --force" if not self.force else "", HUB_DB, HUB_DB))
         self.say("would report to %s and %s" % (
             "/d/v1/commands/%s/result" % self.st["command_id"] if self.st["command_id"] else "/d/v1/updates",
             last_file(self.sd)))
@@ -652,5 +737,6 @@ def main(argv_args, env=None, out=None):
     hub = CliHub(cli=config.hub_cli(env), env=env, outbox=Outbox(os.path.join(sd, "outbox")))
     u = Updater(hub, sd, config.HERE, workspace.work_root(env, conf), conf["lane"], device_name(env), env=env,
                 out=out, github=GitHub(conf["github"], env), dry=a.dry_run, force=a.force, trigger=a.trigger,
-                command_id=a.command_id, merge_job=getattr(a, "merge_job", None), repos=getattr(a, "repo", None))
+                command_id=a.command_id, merge_job=getattr(a, "merge_job", None), repos=getattr(a, "repo", None),
+                hub_deploy=conf["hub_deploy"])
     return run(u, phase=a.phase, state_file=a.state_file)

@@ -617,6 +617,48 @@ class RunTest(unittest.TestCase):
         self.outs += [p.stdout, p.stderr]
         self.assert_rerun_changes_nothing("--lane", "work", "--user-only")
 
+    # ---- --github and the work-lane webhook ----
+    def work(self, *args, stdin="", rc=0):
+        return self.run_setup("--lane", "work", "--user-only", *args, stdin=stdin, rc=rc)
+
+    def test_github_flag_reaches_install_in_both_lanes(self):
+        self.prep()
+        self.run_setup("--only", "coding", "--github", "acme/*=tester-dev", "--github=acme/app=tester2")
+        ins = [c for c in self.argvs() if c[0] == "ops-controller-install"]
+        self.assertEqual(ins[-1], ["ops-controller-install", "--lane", "personal", "--github", "acme/*=tester-dev",
+                                   "--github", "acme/app=tester2"])
+        self.work("--only", "coding", "--github", "acme/*=tester-dev")
+        ins = [c for c in self.argvs() if c[0] == "ops-controller-install"]
+        self.assertEqual(ins[-1], ["ops-controller-install", "--lane", "work", "--user-only", "--github",
+                                   "acme/*=tester-dev"])
+
+    def test_github_flag_shows_in_the_plan(self):
+        p = self.run_setup("--dry-run", "--only", "coding", "--github", "acme/*=tester-dev")
+        self.assertIn("--github acme/*=tester-dev", p.stdout)
+
+    def test_bad_github_value_exits_2(self):
+        for bad in ("acme", "acme/app", "acme/app=", "acme/app=-bad", "a b/c=x", "--github"):
+            args = ("--github", bad) if bad != "--github" else ("--github",)
+            p = self.run_setup("--dry-run", *args, rc=2)
+            self.assertIn("--github", p.stderr)
+
+    def test_work_lane_webhook_prints_the_manual_step_per_repo_and_no_secret(self):
+        ops = os.path.join(self.env["HOME"], ".config", "ops")
+        os.makedirs(ops, exist_ok=True)
+        with open(os.path.join(ops, "secrets.env"), "w") as f:
+            f.write("GITHUB_WEBHOOK_SECRET=hooksecret-SENTINEL\n")
+        self.work("--only", "github", stdin=NAME_EMAIL)
+        self.work("--only", "repos", stdin="acme/app acme/lib\n")
+        p = self.work("--only", "webhook")
+        self.assertRegex(p.stdout, r"(?m)^\[\s*\d+/\d+\] webhook: skipped")
+        for r in ("acme/app", "acme/lib"):
+            self.assertIn("https://github.com/%s/settings/hooks/new" % r, p.stdout)
+        for w in ("https://hub.example.com/p/github", "application/json", "Pull requests", "GITHUB_WEBHOOK_SECRET",
+                  "marks a job done"):
+            self.assertIn(w, p.stdout)
+        self.assertNotIn("hooksecret-SENTINEL", p.stdout + p.stderr)
+        self.assertFalse([c for c in self.argvs() if c[:2] == ["gh", "api"] and "hooks" in " ".join(c)])
+
     # ---- AC-2.8 ----
     def test_AC_2_8_full_run_then_rerun_changes_nothing_and_leaks_nothing(self):
         self.stub.addresses.append({"id": "addr0", "email": "me@example.com", "verified": "2026-11-26T00:00:00Z"})

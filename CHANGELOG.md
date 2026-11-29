@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Fix: a held Builder job (repo busy) no longer takes a build slot, so one running Builder plus one held job no
+  longer blocks a third job on a free repo at `max_builds` 2. Held slots are capped at `max_builds`.
 - Job attachments: a screenshot the owner attaches in the website chat is fetched by the listener into
   `$STATE/attachments/<job id>/` before the Qualifier or Builder starts (`OPSCTL_ATTACHMENTS`, also `--add-dir`);
   `opsctl job attachments` re-fetches. One 5 s attempt, never a retry loop; a failure only posts a progress note.

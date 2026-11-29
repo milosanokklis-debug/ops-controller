@@ -80,6 +80,46 @@ class CapTest(SlotCase):
         self.assertEqual(peak, 2)
         self.assertEqual(builders(self.L), sorted([b, c]))
 
+    def test_held_job_does_not_take_a_build_slot(self):
+        self.L = self.make(max_builds=2)
+        a = self.approved(repo="me/app")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101))
+        self.run_for(35)
+        b = self.approved(repo="me/app", path="web")
+        c = self.approved(repo="me/site")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=102))
+        peak = 0
+        for t in range(self.w.now, self.w.now + 200):
+            self.w.tick(t)
+            self.L.tick(t)
+            peak = max(peak, len(builders(self.L)))
+        self.assertEqual(builders(self.L), sorted([a, c]))
+        self.assertEqual(builders(self.L, "queued"), [b])
+        self.assertEqual(len(self.launcher.launched), 2)
+        self.assertEqual(peak, 2)
+
+    def test_full_running_cap_blocks_claim(self):
+        self.L = self.make(max_builds=2)
+        a, b = self.approved(repo="me/a"), self.approved(repo="me/b")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101), FakeHandle(ticks=LONG, pid=102))
+        self.run_for(35)
+        c = self.approved(repo="me/c")
+        self.run_for(200)
+        self.assertEqual(builders(self.L), sorted([a, b]))
+        self.assertEqual(self.w.jobs[c]["state"], "approved")
+        self.assertEqual(len(self.launcher.launched), 2)
+
+    def test_held_slots_are_capped(self):
+        self.L = self.make(max_builds=2)
+        self.approved(repo="me/app")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101))
+        self.run_for(35)
+        more = [self.approved(repo="me/app", path="p%d" % i) for i in range(4)]
+        self.run_for(200)
+        self.assertEqual(len(builders(self.L, "queued")), 2)
+        self.assertEqual(len([j for j in more if self.w.jobs[j]["state"] == "approved"]), 2)
+        self.assertEqual(len(self.launcher.launched), 1)
+
     def test_AC_1_4_default_cap_is_two(self):
         for r in ("me/a", "me/b", "me/c"):
             self.approved(repo=r)

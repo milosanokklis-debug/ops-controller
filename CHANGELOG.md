@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Lane console (ops-hub contract v3.16): the listener runs one long-lived Claude Code session per lane in its own
+  thread (`agents/lane-console.md`, installed by setup like the other agents). It polls `/console/pending` every 2 s,
+  runs a turn per owner message or hub event batch (`--resume` keeps the conversation), streams text, tool and status
+  entries to the hub about once a second, honours stop, renews the turn token, and survives a listener restart.
+  `opsctl console jobs|job|create|submit|approve|reject|cancel|flag|clear|answer` is the console's job board through
+  the token routes; the token goes only into the console's env. Needs a hub with v3.16; no client bump.
 - `opsctl status` is now one read-only view: listener unit state, each slot (repos, pid liveness), live builder pids,
   the last update, the count and last line of `outbox/dropped.log`, and the controller's git HEAD. `--json` prints
   one JSON document; `--hub` adds one read-only hub GET (without it the hub is never called). Its probes run

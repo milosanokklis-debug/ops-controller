@@ -84,7 +84,32 @@ class TestRoutes(Case):
         self.assertEqual(body, {"flow": "v3", "lane": "personal", "repo": "me/app", "path": ".", "title": "Fix it",
                                 "prompt": "Do the thing"})
         rc, _ = self.run_cli("create", "--repo", "me/app", "--title", "Fix it", "--prompt", "Do the thing")
-        self.assertNotEqual(self.hub.calls[-1][3]["idempotency_key"], key)  # a new job each time
+        self.assertEqual(self.hub.calls[-1][3]["idempotency_key"], key)  # a retry makes no second draft
+        self.run_cli("create", "--repo", "me/app", "--title", "Fix it", "--prompt", "Do another thing")
+        self.assertNotEqual(self.hub.calls[-1][3]["idempotency_key"], key)
+
+    def test_AC_5_1_create_takes_the_lane_from_env(self):
+        env = {"PATH": "/bin", "OPS_CONSOLE_TOKEN": TOKEN, "OPS_CONSOLE_LANE": "work"}
+        rc, _ = self.run_cli("create", "--repo", "me/app", "--title", "T", "--prompt", "P", env=env)
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.hub.calls[-1][3]["lane"], "work")
+        self.assertTrue(self.hub.calls[-1][3]["idempotency_key"].startswith("console-work-"))
+
+    def test_AC_5_1_create_without_a_lane_is_refused(self):
+        rc, _ = self.run_cli("create", "--repo", "me/app", "--title", "T", "--prompt", "P",
+                             env={"PATH": "/bin", "OPS_CONSOLE_TOKEN": TOKEN})
+        self.assertEqual(rc, 2)
+        self.assertEqual(self.hub.calls, [])
+
+    def test_AC_5_1_create_json_gets_the_defaults_and_keeps_its_own(self):
+        rc, _ = self.run_cli("create", "--json", '{"repo": "me/app", "title": "T", "prompt": "P", "path": "web"}')
+        self.assertEqual(rc, 0)
+        body = self.hub.calls[-1][3]
+        self.assertEqual((body["flow"], body["lane"], body["path"]), ("v3", "personal", "web"))
+        self.assertTrue(body["idempotency_key"].startswith("console-personal-"))
+        rc, _ = self.run_cli("create", "--json", '{"repo": "me/app", "title": "T", "prompt": "P", "lane": "work"}')
+        self.assertEqual(rc, 2)  # another lane: refused here, nothing sent
+        self.assertEqual(len(self.hub.calls), 1)
 
     def test_AC_5_1_create_related_repos_and_path(self):
         rc, _ = self.run_cli("create", "--repo", "me/app", "--title", "T", "--prompt", "P", "--related", "me/lib",
@@ -101,8 +126,9 @@ class TestRoutes(Case):
         rc, _ = self.run_cli("create", "--json", "-", stdin=json.dumps({"repo": "me/app", "title": "T",
                                                                          "prompt": "P", "tier": "opus"}))
         self.assertEqual(rc, 0)
-        self.assertEqual(self.hub.calls[-1][1:], ("POST", "/console/jobs", {"repo": "me/app", "title": "T",
-                                                                            "prompt": "P", "tier": "opus"}))
+        body = dict(self.hub.calls[-1][3])
+        self.assertEqual(self.hub.calls[-1][1:3], ("POST", "/console/jobs"))
+        self.assertEqual((body["repo"], body["title"], body["prompt"], body["tier"]), ("me/app", "T", "P", "opus"))
 
     def test_AC_5_1_ids_are_quoted_into_the_path(self):
         rc, _ = self.run_cli("job", "../../queue/claim")

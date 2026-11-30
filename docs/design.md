@@ -98,6 +98,20 @@ says so and exits 0. Then one update pass runs for the job's repos (next section
 - Builder `opsctl job ask` → steven question + question flag → the listener first checks `opsctl/rules.py`
   (money, publishing or messaging, secrets or accounts, deleting data, changing the goal). A match goes to the
   owner as HELPMEE with no model; otherwise BigBossSteven runs (at most twice per question, then HELPMEE).
+- Qualifier `opsctl job ask` → owner question, job `needs_answers` (the hub releases the lease). BigBossSteven goes
+  first (needs ops-hub contract v3.17: a lane device may answer an open owner question of a `needs_answers` job, with
+  an audit row `answered qualifier question <qid> as device:<id> (BigBossSteven, v3.17)`; a HELPMEE on a building or
+  review job stays the owner's). Only the device whose Qualifier asked acts: `_ended` records
+  `qsteven[job] = {questions, at}` in state.json; other devices never start Steven for it, and if that device is
+  down the question just waits for the owner. One Steven run per job covers all its open questions, each question
+  at most once (`tries["qsteven:<qid>"]`, saved, so a restart does not relaunch). Questions `rules.py` matches are
+  skipped before launch and stay open for the owner; with none left, Steven is not started. Steven reads the task,
+  the lane's board (`opsctl job board`, read-only, other jobs' text in data blocks) and the repos from a scratch dir
+  (`<state>/qualify/<job>/steven`, no worktree, no branch) and answers with `opsctl job answer` (answered_by
+  `device:<id>`). Leaving a question for the owner is doing nothing on the hub: no HELPMEE, no ask, no progress (all
+  refused in `needs_answers`); the question stays open. A 422 (the owner was first) is quiet. A hub before v3.17
+  answers 403: jobcli says "leave it for the owner" and the listener does not try again. The last answer puts the
+  job back in `qualifying` and a Qualifier (any lane device) resumes with Steven's answer as an instruction.
 - When every open question of the job is answered, the listener resumes the waiting agent with the answers.
 
 ## Prompt hygiene

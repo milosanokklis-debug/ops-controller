@@ -66,6 +66,12 @@ class StagesMixin:
             return False  # unknown: never drop a slot on a hub hiccup
         return None
 
+    def _qualifier_asked(self, jid, s, job, now):
+        """This device's Qualifier asked the owner (job needs_answers): Steven may answer first, from here."""
+        if s.get("role") == "qualifier" and isinstance(job, dict) and job.get("state") == "needs_answers":
+            self.qsteven[jid] = {"questions": [q.get("id") for q in _open_questions(job)
+                                               if q.get("audience") == "owner"], "at": now}
+
     def _ended(self, jid, s, rc, now):
         job = self._fresh(jid)
         if job is False:
@@ -73,6 +79,7 @@ class StagesMixin:
         st = (job or {}).get("state")
         if st == "done" and s.get("role") == "builder":
             self._queue_merge(jid, job, now)  # the Builder merged and ran `opsctl job done` itself
+        self._qualifier_asked(jid, s, job, now)
         if job is None or st in ("done", "dead", "needs_answers", "awaiting_approval", "approved", "draft"):
             self.slots.pop(jid, None)
             self.log("job %s: %s ended, job %s" % (jid, s["role"], st or "gone"))

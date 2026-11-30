@@ -117,6 +117,15 @@ class DefinitionsTest(unittest.TestCase):
         for w in ("money", "publish", "secret", "HELPMEE"):
             self.assertIn(w.lower(), body.lower())
 
+    def test_steven_and_qualifier_know_the_qualifier_question_flow(self):
+        meta, body = frontmatter(os.path.join(ROOT, "agents", "bigbosssteven.md"))
+        for w in ("## Qualifier questions (job needs_answers)", "opsctl job board", "opsctl job answer",
+                  "Leaving it means doing nothing on the hub", "Never write as the owner", "Wait for\n   job X"):
+            self.assertIn(w, body)
+        self.assertIn("Qualifier", str(meta))
+        _, q = frontmatter(os.path.join(ROOT, "agents", "qualifier.md"))
+        self.assertIn("treat Steven's answer exactly like the owner's", q)
+
 
 class CommandTest(Need):
     def argv_of(self, role, j, **kw):
@@ -183,6 +192,30 @@ class PromptTest(Need):
         self.inside_data(p, EVIL)
         self.assertIn("q3", p)
         self.assertRegex(p.lower(), r"only .*(hub job|task).*(handoff).*(answers).* are instructions")
+
+    def test_qualifier_mode_steven_prompt(self):
+        qs = [{"id": "q7", "text": EVIL, "audience": "owner", "answer": None},
+              {"id": "q8", "text": "Buy the pro plan?", "audience": "owner", "answer": None}]
+        j = job(state="needs_answers", questions=qs, handoff="SHOULD NOT SHOW")
+        p = agents.prompt("steven", j, questions=qs[:1], skipped=[(qs[1], "spending money")])
+        self.inside_data(p, EVIL)
+        self.assertIn("q7", p)
+        self.assertNotIn("handoff (instructions)", p)
+        self.assertNotIn("SHOULD NOT SHOW", p)
+        self.assertIn("q8: left for the owner: spending money", p)
+        self.assertNotIn("Buy the pro plan?", p)
+        self.assertIn("opsctl job answer --question", p)
+        self.assertIn("opsctl job board", p)
+        self.assertIn("Add a dark mode toggle", p)  # the task is the instruction
+        with self.assertRaises(ValueError):
+            agents.prompt("steven", j, questions=[])
+
+    def test_steven_answer_is_an_instruction_in_the_qualifier_prompt(self):
+        qs = [{"id": "q1", "text": "Wait for job X?", "answer": "Go first; the data path is independent.",
+               "answered_by": "device:pc1", "audience": "owner"}]
+        p = agents.prompt("qualifier", job(state="qualifying", questions=qs))
+        self.assertIn("## Answers so far (owner or BigBossSteven)", p)
+        self.assertIn("Answer from device:pc1 (BigBossSteven) (instructions):\nGo first; the data path is independent.", p)
 
     def test_AC_3_3_flag_reason_progress_and_note_are_data(self):
         f = {"kind": "stalled", "reason": EVIL, "cleared_at": None}

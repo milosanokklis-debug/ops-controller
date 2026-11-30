@@ -99,7 +99,8 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self._saved, self._saved_at = None, 0
         self.aux = {}          # "job:role" -> {job_id, role, pid, key, started_at} for Steven and Devops (saved)
         self.aux_handles = {}  # "job:role" -> handle
-        self.tries = {}        # "steven:<question id>" or "devops:<flag id>" -> launches so far (saved)
+        self.tries = {}        # "steven:<question id>", "qsteven:<question id>" or "devops:<flag id>" -> launches so far (saved)
+        self.qsteven = {}      # job id -> {questions: [owner question ids], at}: this device's Qualifier asked (saved)
 
     def tick(self, now):
         if not self.started:
@@ -239,12 +240,20 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
             jid = str(j.get("id")) if isinstance(j, dict) else None
             if jid in self.slots and j.get("state") == "done" and self.slots[jid].get("role") == "builder":
                 self._merged(jid, j, now)
+        listed = {str(j.get("id")) for j in jobs if isinstance(j, dict)}
+        for jid in [k for k in self.qsteven if k not in listed]:
+            del self.qsteven[jid]
         for j in jobs:
             if not isinstance(j, dict) or j.get("lane") not in (None, self.lane) or j.get("flow") != "v3":
                 continue
             jid = str(j.get("id"))
             if _active(j, "question") and jid in self.slots:  # Steven runs where the Builder's slot is
                 self._steven(jid, j, now)
+            if jid in self.qsteven:  # Steven answers the Qualifier's questions on the device whose Qualifier asked
+                if j.get("state") == "needs_answers":
+                    self._qualifier_steven(jid, j, now)
+                else:
+                    del self.qsteven[jid]
             for kind in ("stalled", "devops"):
                 f = _active(j, kind)
                 if f and (jid in self.slots or not j.get("lease_expires_at")):

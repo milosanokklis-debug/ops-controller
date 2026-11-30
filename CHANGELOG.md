@@ -7,6 +7,14 @@
   from the session-cumulative totals), and pushes the PC's 5-hour and weekly usage windows to `PUT /usage/windows`
   every 5 minutes or on change. An old hub answers 404; that is logged and dropped, nothing blocks. Runs before this
   version are not counted. Needs no client bump.
+- BigBossSteven answers the Qualifier's questions first (needs ops-hub contract v3.17). When a Qualifier asks and
+  the job is `needs_answers`, the listener on the device that asked starts Steven once on the open owner questions
+  (each at most once, rules.py matches skipped and left for the owner, the record saved across restarts). Steven
+  reads the lane's board with the new read-only `opsctl job board [--job <id>]` and the repos from
+  `<state>/qualify/<job>/steven` (no worktree), and answers with `opsctl job answer` (now also an open owner question
+  of a `needs_answers` job; a HELPMEE stays refused). Answers are `answered_by: device:<id>` with a hub audit row; the
+  Qualifier treats them like the owner's ("## Answers so far (owner or BigBossSteven)"). Unanswered questions stay
+  open for the owner: no HELPMEE, no ask, no relaunch. Against an older hub the answer is a 403 and nothing loops.
 - Three Builders: the Qualifier picks `ops-builder`, `ui-builder` or `local-builder` per job
   (`opsctl job qualify --agent`, default ops-builder, the why in its reasoning) and the listener starts
   `claude --agent <job.agent>` (none or legacy `builder` = ops-builder; an unknown agent fails the launch with a

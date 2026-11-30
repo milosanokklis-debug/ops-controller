@@ -5,6 +5,7 @@ OPS_CONSOLE_TOKEN, and the hub accepts it only from this device while that turn 
 device's own lane; another lane's job is 403 wrong_lane. Prints the hub's JSON reply.
 Exit 0 done, 1 hub refusal or hub unreachable, 2 refused here (bad usage or no token; nothing was sent).
 """
+import hashlib
 import json
 import os
 import sys
@@ -12,6 +13,7 @@ from urllib.parse import quote, urlencode
 
 from opsctl.hub import FLAGS, HubError
 from opsctl.jobcli import Refused, _Parser
+from opsctl.settings import LANES
 
 TOKEN_ENV = "OPS_CONSOLE_TOKEN"
 
@@ -28,6 +30,7 @@ def parser():
     c.add_argument("--title")
     c.add_argument("--prompt")
     c.add_argument("--related", action="append", help="a related repo (repeatable)")
+    c.add_argument("--path", default=".", help="where in the repo the work happens (default .)")
     c.add_argument("--json", help="the whole JobInput as JSON; - reads stdin")
     sub.add_parser("submit", help="draft -> qualifying").add_argument("id")
     for name, need in (("approve", False), ("reject", True), ("cancel", False)):
@@ -55,7 +58,7 @@ def _q(s):
     return quote(s, safe="")
 
 
-def route(a, stdin):
+def route(a, stdin, lane):
     """(method, path, body) of the parsed command."""
     if a.cmd == "jobs":
         q = [(k, getattr(a, k)) for k in ("flag", "state", "fields", "limit", "cursor") if getattr(a, k)]
@@ -63,6 +66,8 @@ def route(a, stdin):
     if a.cmd == "job":
         return "GET", "/console/jobs/%s" % _q(a.id), None
     if a.cmd == "create":
+        if lane not in LANES:
+            raise Refused("no OPS_CONSOLE_LANE: create works only inside a lane console turn")
         if a.json:
             try:
                 body = json.loads(stdin.read() if a.json == "-" else a.json)
@@ -70,12 +75,21 @@ def route(a, stdin):
                 raise Refused("--json: %s" % e)
             if not isinstance(body, dict):
                 raise Refused("--json must be a JSON object")
+            if body.get("lane", lane) != lane:
+                raise Refused("this console's lane is %s, not %s" % (lane, body.get("lane")))
         else:
             if not (a.repo and a.title and a.prompt):
                 raise Refused("create needs --repo, --title and --prompt (or --json)")
-            body = {"repo": a.repo, "title": a.title, "prompt": a.prompt}
+            body = {"repo": a.repo, "path": a.path, "title": a.title, "prompt": a.prompt}
             if a.related:
                 body["related_repos"] = list(a.related)
+        body.setdefault("flow", "v3")
+        body.setdefault("lane", lane)
+        if not body.get("path"):
+            body["path"] = "."  # the hub needs a non-empty path
+        # the same job asked twice (a retry after a timeout) is one draft on the hub
+        digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()[:24]
+        body.setdefault("idempotency_key", "console-%s-%s" % (lane, digest))
         return "POST", "/console/jobs", body
     base = "/console/jobs/%s" % _q(a.id)
     if a.cmd == "submit":
@@ -107,7 +121,7 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
         a = parser().parse_args(argv)
         if not a.cmd:
             raise Refused("a command is needed (opsctl console --help)")
-        method, path, body = route(a, stdin)
+        method, path, body = route(a, stdin, env.get("OPS_CONSOLE_LANE"))
     except Refused as e:
         out.write("opsctl console: %s\n" % e)
         return 2

@@ -85,6 +85,37 @@ class ListenerRowsTest(Rows):
         self.run_for(5, L=L2)
         self.checks(self.rows("steven"), "7-1", "steven", jid)
 
+    def test_a_dropped_running_run_gets_its_final_row(self):
+        jid = self.approved()
+        h = self.handle("8-1.json", 104, 10 ** 6, 0, res(7, 1, 0, 0, 9.0, 0.5))
+        self.launcher.add(h)
+        self.run_for(10)
+        self.assertEqual(len(self.rows("builder")), 1)
+        self.L._drop(jid, "lease lost", T0 + 50)  # lease lost, job gone, merged...: no reap will come
+        self.checks(self.rows("builder"), "8-1", "builder", jid)
+        self.assertEqual(self.rows("builder")[1]["ended_at"], utc(T0 + 50))
+
+    def test_a_restarted_run_gets_its_final_row(self):
+        jid = self.approved()
+        self.launcher.add(self.handle("9-1.json", 105, 10 ** 6, 0, res(7, 1, 0, 0, 9.0, 0.5)))
+        self.run_for(10)
+        d = os.path.join(self.sd, "requests")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "%s.json" % jid), "w") as f:
+            json.dump({"job_id": jid, "note": "restart"}, f)
+        self.launcher.add(self.handle("9-2.json", 106))
+        self.run_for(60)
+        keys = [(r["run_key"], "ended_at" in r) for r in self.rows("builder")]
+        self.assertEqual(keys, [("9-1", False), ("9-1", True), ("9-2", False)])
+
+    def test_an_aux_run_that_ended_while_down_gets_its_final_row(self):
+        from tests.test_steven import Step6
+        jid = Step6.builder_waiting(self, extra=(self.handle("10-1.json", 402, 10 ** 6, 0, res(7, 1, 0, 0, 9.0, 0.5)),))
+        self.run_for(30)
+        self.assertEqual(len(self.rows("steven")), 1)
+        self.run_for(5, L=self.make())  # pid 402 is not alive: it ended while the listener was down
+        self.checks(self.rows("steven"), "10-1", "steven", jid)
+
     def test_no_log_no_row_and_failures_never_raise(self):
         self.approved()
         self.launcher.add(FakeHandle(ticks=5, pid=103))  # a fake with no out_path
@@ -145,6 +176,16 @@ class ConsoleRowsTest(tc.Case):
         self.assertEqual((b["run_key"], b["outcome"], b["input_tokens"], b["cost_usd"]), ("claude-1", "done", 7, 0.5))
         self.assertNotIn(("post_run", "tok-1"), self.hub.calls)
         self.assertNotIn("tok-1", json.dumps(self.hub.runs))
+
+    def test_a_turn_left_from_before_a_restart_gets_its_final_row(self):
+        self.start_owner_turn()
+        self.proc().write(res(7, 1, 0, 0, 9.0, 0.5))
+        self.run_for(1)
+        self.assertEqual(len(self.hub.runs), 1)
+        self.run_for(3, C=self.make())  # a new runner finds the old turn in its state file
+        a, b = self.hub.runs
+        self.assertEqual((b["run_key"], b["role"], b["input_tokens"], b["cost_usd"]), (a["run_key"], "console", 7, 0.5))
+        self.assertIn("ended_at", b)
 
     def test_a_404_drops_the_row_and_the_turn_goes_on(self):
         self.hub.run_status = 404

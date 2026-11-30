@@ -132,17 +132,19 @@ view. Counts only: ids, role, times, outcome, the model name and numbers; never 
 path or secret (`opsctl/runs.py` builds the body from an allowlist).
 
 - `POST /runs` through the outbox (an old hub's 404 is dropped there and blocks nothing). One row per run, keyed by
-  the log's base name (`<epoch>-<seq>`): a start post at launch (no counts) and a final post at reap. The listener
-  posts for qualifier, builder, steven and devops (also for a slot that ended while the listener was down, and for
-  an adopted aux run when it ends); the lane console posts role `console` at turn start and finish with its own
-  hub client, never with the turn token, keeps at most 20 unsent rows and drops a 4xx.
+  the log's base name (`<epoch>-<seq>`; the console's logs are `console-<epoch>-<seq>`, so the two never clash): a
+  start post at launch (no counts) and a final post when the run ends. The listener posts for qualifier, builder,
+  steven and devops: at reap, when a slot is dropped (lease lost, job gone or done, dead too long) or restarted, for
+  a slot or aux run that ended while the listener was down, and for an adopted aux run when it ends. The lane
+  console posts role `console` at turn start and finish (and, after a runner restart, for the turn it found in its
+  state file) with its own hub client, never with the turn token, keeps at most 20 unsent rows and drops a 4xx.
 - Counting rule: a log can hold several result lines. `usage.*` tokens and `model_usage_since_last_result` costs
   are per result line and are summed. `total_cost_usd` and `modelUsage` are session-cumulative and carry into a
   resumed session's log, so they are never summed (a result line without `model_usage_since_last_result` falls back
   to the difference of its `total_cost_usd` from the previous line's). The whole log is read, not just its tail.
 - No backfill: old logs carry no role or job, so only runs from now on are counted. A run with no result line
-  counts zero tokens and is shown killed or unknown. An aux run that died while the listener was down has no final
-  row; the hub shows it unknown once it is stale.
+  counts zero tokens and is shown killed or unknown. A run whose final post never came (the listener itself
+  crashed and the PC went quiet) is shown unknown by the hub once the device's heartbeat is 10 minutes old.
 - `PUT /usage/windows`: `_check_usage` sends the newer of the stream and statusline readings (five_hour, seven_day:
   pct, resets_at, status) when it changed and every 5 minutes anyway; the hub keeps the newest `observed_at`. A
   failure or an old hub's 404 is logged and changes nothing else; the near-limit flag logic is untouched.

@@ -223,7 +223,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
                 continue
             jid = str(job.get("id"))
             if jid in self.slots:  # our lease lapsed and the hub handed the job out again: one agent per job
-                self._drop(jid, "claimed again after the lease lapsed")
+                self._drop(jid, "claimed again after the lease lapsed", now)
             if job.get("lane") not in (None, self.lane):
                 self.paused = "the hub gave job %s of lane %s to this %s device" % (jid, job.get("lane"), self.lane)
                 self.log("lane mismatch: %s; claims stopped, check the device registration" % self.paused)

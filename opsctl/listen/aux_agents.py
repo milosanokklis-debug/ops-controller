@@ -145,8 +145,12 @@ class AuxMixin:
             if not job or _open_questions(job):
                 continue  # kept: a waiting agent is resumed by its answers, not restarted without them
             h = self.handles.pop(jid, None)
-            if h is not None and h.poll() is None:
-                h.kill()
+            if h is not None:
+                alive = h.poll() is None
+                if alive:
+                    h.kill()
+                # _relaunch replaces the slot, so this run's final row goes now (v3.18)
+                self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), now, alive)
             os.remove(p)
             if rq.get("kind") == "ci-handback":  # check output keeps its lines
                 branch = agents._fact("branch", job.get("branch") or "ops/%s" % jid)

@@ -56,7 +56,7 @@ class SlotsMixin:
             if job is False:
                 continue  # the hub did not answer: try again next poll
             if not job or job.get("state") != "building":
-                self._drop(jid, "held job is %s now" % ((job or {}).get("state") or "gone"))
+                self._drop(jid, "held job is %s now" % ((job or {}).get("state") or "gone"), now)
                 continue
             del self.slots[jid]
             self.start_stage(jid, "builder", job, now)

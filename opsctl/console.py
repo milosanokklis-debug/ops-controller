@@ -158,7 +158,9 @@ class Console:
         os.makedirs(self.state_dir, mode=0o700, exist_ok=True)
         tmp = self._path() + ".tmp"
         with open(tmp, "w") as f:
-            json.dump({"pid": t.h.pid, "sid": t.sid, "turn_id": t.id}, f)
+            # log and started: a restarted runner still sends this turn's final run row (v3.18); local only
+            json.dump({"pid": t.h.pid, "sid": t.sid, "turn_id": t.id, "log": getattr(t.h, "out_path", None),
+                       "started": t.started}, f)
         os.replace(tmp, self._path())
 
     def _clear(self):
@@ -186,6 +188,12 @@ class Console:
             d = None
         if not isinstance(d, dict):
             return
+        try:  # the turn left from before the restart never reached _end: its final row goes now
+            body = runs.run_report("console", None, d.get("log"), d.get("started"), now, None, killed=True)
+            if body is not None:
+                self.rows = (self.rows + [body])[-ROWS:]
+        except Exception as e:  # noqa: BLE001
+            self.log("run row: %r" % e)
         if isinstance(d.get("pid"), int) and self.pid_alive(d["pid"], d.get("sid")):
             self.log("killing the console process %d left from before the restart" % d["pid"])
             self.killpg(d["pid"], signal.SIGTERM)

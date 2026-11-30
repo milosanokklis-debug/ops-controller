@@ -5,8 +5,10 @@ and starts one headless Claude Code agent per event, on the owner's subscription
 
 | Event on the hub | Agent (agents/) | What it does |
 |---|---|---|
-| job qualifying, nobody holds it | `qualifier` (Opus) | reads the repos, asks the owner, stores handoff + spoken brief + tier |
+| job qualifying, nobody holds it | `qualifier` (Opus) | reads the repos, asks the owner, stores handoff + spoken brief + Builder agent + tier |
 | job approved | `ops-builder` "Builder" (job's tier, Sonnet default) | issue, test-first build, progress to hub + issue, PR, done |
+| job approved, agent `ui-builder` | `ui-builder` (job's tier) | the Builder flow, design first, with before/after screenshots (desktop and phone) in the PR |
+| job approved, agent `local-builder` | `local-builder` (job's tier) | work on this PC with no repo change or PR; ends with a report (`opsctl job finish`) ([design](docs/design.md#builders)) |
 | question flag (Builder asked) | `bigbosssteven` (Opus) | answers or finds an alternative; must-ask questions become HELPMEE |
 | stalled or devops flag | `devops` (Sonnet) | fixes sessions, auth, tooling, and repo faults through `devops/<topic>` PRs with auto-merge; restarts the Builder |
 | owner message or job event on the lane console | `lane-console` (Opus) | one long-lived session per lane: talks with the owner, acts on the lane's job board, fixes the PC as the lane user ([design](docs/design.md#lane-console)) |

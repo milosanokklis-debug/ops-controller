@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 
+from opsctl.agents import BUILDERS
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
 
@@ -60,7 +61,7 @@ def parser():
     q.add_argument("--brief", required=True)
     q.add_argument("--tier", required=True, choices=["opus", "sonnet"])
     q.add_argument("--reasoning", required=True)
-    q.add_argument("--agent", default="ops-builder", choices=["ops-builder", "ui-builder", "local-builder"],
+    q.add_argument("--agent", default="ops-builder", choices=list(BUILDERS),
                    help="the Builder definition that runs the job (say why in --reasoning)")
     q.add_argument("--related-repo", action="append", default=[], dest="related",
                    help="owner/name of another repo the job changes (repeat, at most %d)" % MAX_RELATED)

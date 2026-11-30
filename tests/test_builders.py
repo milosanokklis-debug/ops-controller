@@ -48,8 +48,37 @@ class LocalJobTest(BuildersCase):
         self.assertIn("Set up the printer", j["note"])
         self.assertEqual(L.slots, {})
         self.assertEqual(self.gh_calls, [])  # no CI read, no PR lookup
-        self.assertFalse(os.path.exists(os.path.join(self.sd, "merge-queue.json")))
+        from opsctl.updater import merge_queue
+        self.assertEqual(merge_queue(self.sd), [])
         self.assertEqual(L.merge_seen, set())
+
+    def test_local_job_asks_steven_and_resumes(self):
+        jid = self.approved(agent="local-builder")
+        report = os.path.join(self.tmp.name, "report.md")
+        with open(report, "w") as f:
+            f.write("# Report\nKept the old folder.\n")
+
+        def asks(a):
+            a.job("ask", "--text", "Move the old photos folder or keep it?")
+
+        def answers(a):
+            import json
+            assert "Agent: local-builder" in a.cmd.stdin, a.cmd.stdin
+            q = [q for q in json.loads(a.job("show"))["questions"] if q["answer"] is None][0]
+            a.job("answer", "--question", q["id"], "--text", "Keep it. Why: smallest change.")
+
+        def finishes(a):
+            assert "Keep it" in a.cmd.stdin, a.cmd.stdin
+            a.job("finish", "--report-file", report)
+
+        self.launcher = ScriptLauncher(self.hub, [("local-builder", asks, 3), ("bigbosssteven", answers, 3),
+                                                  ("local-builder", finishes, 3)])
+        L = self.make(launcher=self.launcher, gh=self.gh)
+        self.run_for(600, L=L)
+        self.assertEqual(self.w.jobs[jid]["state"], "done")
+        argvs = [c.argv for c, _ in self.launcher.launched]
+        self.assertEqual(argvs[2][argvs[2].index("--resume") + 1], argvs[0][argvs[0].index("--session-id") + 1])
+        self.assertEqual(self.launcher.launched[0][0].cwd, self.launcher.launched[2][0].cwd)
 
     def test_done_text_says_no_pr_merged_for_a_local_job(self):
         logs = []
@@ -88,11 +117,11 @@ class SameRulesTest(BuildersCase):
         a = self.approved(repo="me/app", agent="local-builder")
         self.launcher.add(*[FakeHandle(ticks=LONG, pid=101 + i) for i in range(2)])
         self.run_for(35)
-        b = self.approved(repo="me/app", agent="ui-builder")
+        b = self.approved(repo="me/app", path="web", agent="ui-builder")  # the hub hands it out; the listener holds it
         self.run_for(200)
         self.assertEqual(running_builders(self.L), [a])
+        self.assertEqual(self.L.slots[b]["state"], "queued")
         self.assertEqual(len(self.launcher.launched), 1)
-        self.assertNotEqual(self.w.jobs[b]["state"], "building")
 
     def test_ui_job_reviews_and_is_done(self):
         jid = self.approved(agent="ui-builder")

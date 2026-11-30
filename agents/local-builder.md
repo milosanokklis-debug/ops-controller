@@ -22,8 +22,8 @@ it and mention it in your progress.
 - Run `opsctl job attachments` first, then open the files listed under Attachments in the handoff
   (`$OPSCTL_ATTACHMENTS/<name>`).
 - Where you work: your cwd is your folder; keep every script you write there. You may work anywhere in the user's
-  home the handoff names, with absolute paths. Never touch the `~/code/.wt` worktrees of other jobs, the main
-  branch of any git repo, or the ops config dir.
+  home the handoff names, through Bash and absolute paths. Never touch the `~/code/.wt` worktrees of other jobs,
+  the main branch of any git repo, or the ops config dir.
 - Plan the handoff's steps. For each: do it, check it worked, then `opsctl job progress --text "<what is done, what
   is next>" --step <i> --of <n>`.
 - Before you delete or overwrite any of the owner's files, ask first (`opsctl job ask`, below) and wait for the

@@ -10,7 +10,8 @@ class LeaseMixin:
     def _save(self, now):
         """On every change, and once a minute anyway: saved_at tells the watchdog the listener is alive."""
         snap = {"slots": self.slots, "aux": self.aux, "tries": self.tries, "lane": self.lane, "near": self.near,
-                "paused": self.paused, "ci": self.ci, "closed_noted": self.closed_noted}
+                "paused": self.paused, "ci": self.ci, "closed_noted": self.closed_noted,
+                "qsteven": self.qsteven}
         key = repr(snap)
         if key != self._saved or now - self._saved_at >= 60:
             self._saved, self._saved_at = key, now
@@ -19,6 +20,7 @@ class LeaseMixin:
     def _adopt(self, now):
         d = state.load(self.state_dir).get("listener") or {}
         self.tries = dict(d.get("tries") or {})
+        self.qsteven = {k: v for k, v in (d.get("qsteven") or {}).items() if isinstance(v, dict)}
         self.ci = {k: v for k, v in (d.get("ci") or {}).items() if isinstance(v, dict)}
         self.closed_noted = [u for u in d.get("closed_noted") or [] if isinstance(u, str)][-200:]
         for k, a in (d.get("aux") or {}).items():
@@ -62,6 +64,7 @@ class LeaseMixin:
                 job = self._fresh(jid)
                 if isinstance(job, dict) and job.get("state") == "done" and self.slots[jid].get("role") == "builder":
                     self._queue_merge(jid, job, now)  # done since the last poll (the Builder or the webhook)
+                self._qualifier_asked(jid, self.slots[jid], job, now)  # asked, and the beat came before it exited
                 self._drop(jid, "lease lost")
                 continue
             except HubError as e:

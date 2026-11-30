@@ -21,6 +21,10 @@ class WalkTest(Case):
         def qualifier_asks(a):
             a.job("ask", "--text", "Which page gets the toggle?")
 
+        def steven_leaves_it(a):  # a taste question: Steven leaves it open for the owner (v3.17)
+            assert "Which page gets the toggle?" in a.cmd.stdin, a.cmd.stdin
+            a.job("board")
+
         def qualifier_qualifies(a):
             assert "settings page" in a.cmd.stdin, a.cmd.stdin
             a.job("qualify", "--handoff-file", hfile, "--brief", "Add a dark mode toggle on settings.",
@@ -46,6 +50,7 @@ class WalkTest(Case):
 
         self.launcher = ScriptLauncher(self.hub, [
             ("qualifier", qualifier_asks, 3),
+            ("bigbosssteven", steven_leaves_it, 3),
             ("qualifier", qualifier_qualifies, 3),
             ("ops-builder", builder_asks, 3),
             ("bigbosssteven", steven_answers, 3),
@@ -67,10 +72,10 @@ class WalkTest(Case):
         self.assertEqual(j["pr_url"], PR)
         self.assertEqual(self.launcher.scripts, [])
         argvs = [c.argv for c, _ in self.launcher.launched]
-        self.assertIn("--resume", argvs[1])  # the qualifier resumed its own session
-        self.assertEqual(argvs[1][argvs[1].index("--resume") + 1], SIDS[0])
-        self.assertIn("--resume", argvs[4])  # the builder resumed with Steven's answer
-        self.assertEqual(argvs[4][argvs[4].index("--resume") + 1], argvs[2][argvs[2].index("--session-id") + 1])
+        self.assertIn("--resume", argvs[2])  # the qualifier resumed its own session
+        self.assertEqual(argvs[2][argvs[2].index("--resume") + 1], SIDS[0])
+        self.assertIn("--resume", argvs[5])  # the builder resumed with Steven's answer
+        self.assertEqual(argvs[5][argvs[5].index("--resume") + 1], argvs[3][argvs[3].index("--session-id") + 1])
         later = [e for e in w.events[events_before:] if e["actor"].startswith("person")]
         self.assertEqual(later, [])
         steven_q = [q for q in w.questions if q["audience"] == "steven"][0]

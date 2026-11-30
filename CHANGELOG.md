@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Run and usage reports (ops-hub contract v3.17): the listener posts each agent run (qualifier, builder, steven,
+  devops) and each lane console turn to `POST /runs` at launch and at reap, with token counts, cost, turns, duration,
+  outcome and model only (`opsctl/runs.py`; cost is summed from the per-result `model_usage_since_last_result`, never
+  from the session-cumulative totals), and pushes the PC's 5-hour and weekly usage windows to `PUT /usage/windows`
+  every 5 minutes or on change. An old hub answers 404; that is logged and dropped, nothing blocks. Runs before this
+  version are not counted. Needs no client bump.
 - Three Builders: the Qualifier picks `ops-builder`, `ui-builder` or `local-builder` per job
   (`opsctl job qualify --agent`, default ops-builder, the why in its reasoning) and the listener starts
   `claude --agent <job.agent>` (none or legacy `builder` = ops-builder; an unknown agent fails the launch with a

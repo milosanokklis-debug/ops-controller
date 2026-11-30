@@ -24,7 +24,7 @@ class LeaseMixin:
         for k, a in (d.get("aux") or {}).items():
             if isinstance(a, dict) and isinstance(a.get("pid"), int) and self.pid_alive(a["pid"], a.get("session_id")):
                 self.aux[k] = a
-                self.aux_handles[k] = PidHandle(a["pid"], a.get("session_id"), self.pid_alive)
+                self.aux_handles[k] = PidHandle(a["pid"], a.get("session_id"), self.pid_alive, a.get("log"))
         saved = d.get("slots") or {}
         for jid, s in saved.items():
             if not isinstance(s, dict) or s.get("role") not in MAIN:
@@ -38,6 +38,7 @@ class LeaseMixin:
                 else:
                     self.slots[jid] = s
                     self.log("job %s: its %s ended while the listener was down" % (jid, s["role"]))
+                    self._run_row(s["role"], jid, s.get("log"), s.get("started_at"), now)
                     self._ended(jid, s, -1, now)
                 continue
             self.slots[jid] = s

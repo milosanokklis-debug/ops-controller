@@ -111,6 +111,28 @@ A local usage reading (stream-json rate-limit events, statusline, `opsctl usage 
 the limit stops Builder claims and resumes; the listener PUTs `near_limit` to the hub, which pauses every stage's
 claims in the lane until it resets.
 
+## Run and usage reports (hub contract v3.17)
+
+The controller reports each agent run's token counts and the PC's Claude usage windows to the hub, for its usage
+view. Counts only: ids, role, times, outcome, the model name and numbers; never a prompt, transcript, result text,
+path or secret (`opsctl/runs.py` builds the body from an allowlist).
+
+- `POST /runs` through the outbox (an old hub's 404 is dropped there and blocks nothing). One row per run, keyed by
+  the log's base name (`<epoch>-<seq>`): a start post at launch (no counts) and a final post at reap. The listener
+  posts for qualifier, builder, steven and devops (also for a slot that ended while the listener was down, and for
+  an adopted aux run when it ends); the lane console posts role `console` at turn start and finish with its own
+  hub client, never with the turn token, keeps at most 20 unsent rows and drops a 4xx.
+- Counting rule: a log can hold several result lines. `usage.*` tokens and `model_usage_since_last_result` costs
+  are per result line and are summed. `total_cost_usd` and `modelUsage` are session-cumulative and carry into a
+  resumed session's log, so they are never summed (a result line without `model_usage_since_last_result` falls back
+  to the difference of its `total_cost_usd` from the previous line's). The whole log is read, not just its tail.
+- No backfill: old logs carry no role or job, so only runs from now on are counted. A run with no result line
+  counts zero tokens and is shown killed or unknown. An aux run that died while the listener was down has no final
+  row; the hub shows it unknown once it is stale.
+- `PUT /usage/windows`: `_check_usage` sends the newer of the stream and statusline readings (five_hour, seven_day:
+  pct, resets_at, status) when it changed and every 5 minutes anyway; the hub keeps the newest `observed_at`. A
+  failure or an old hub's 404 is logged and changes nothing else; the near-limit flag logic is untouched.
+
 ## Lane console
 One long-lived Claude Code session per lane, the lane console (hub contract v3.16, `agents/lane-console.md`). The
 owner talks to it from the hub's work screen; the hub also wakes it with event batches when a job of the lane changes

@@ -409,6 +409,16 @@ class DeviceHub:
         self.w.usage[self.lane] = state
         return True
 
+    def post_run(self, body):
+        self._log("post_run", body["run_key"])
+        self.runs = getattr(self, "runs", []) + [body]
+        return True
+
+    def put_usage_windows(self, windows, source, observed_at):
+        self._log("put_usage_windows", source)
+        self.windows = getattr(self, "windows", []) + [(windows, source, observed_at)]
+        return True
+
     def usage_get(self):
         return [{"lane": self.lane, "state": self.w.usage.get(self.lane, "ok")}]
 

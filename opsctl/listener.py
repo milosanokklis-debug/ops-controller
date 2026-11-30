@@ -44,6 +44,7 @@ import time
 import uuid
 
 from opsctl import agents, claude, rules, state
+from opsctl.usage import WINDOWS, _num, utc
 from opsctl.hub import HubError, LeaseLost
 from opsctl.listen.common import (  # re-exported: the old module surface
     AUX_MAX, AUX_TRIES, CI_EVERY, CI_HANDBACK, CI_HOLD, CI_QUIET, CI_SETTLE, CMD_BACKOFF, ESCALATED, GONE, MAIN,
@@ -91,6 +92,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.jobs = {}         # job id -> the latest job seen
         self.near = False
         self.near_sent = None  # the usage state last PUT to the hub
+        self.win_sent = None   # (windows body, when) last PUT to /usage/windows (memory only)
         self.paused = None     # why claims stopped (lane mismatch)
         self.started = False
         self.next_poll = self.next_beat = 0
@@ -125,6 +127,33 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         except Exception:
             return False
 
+    def _push_windows(self, now):
+        """v3.17: the newer of the stream and statusline readings goes to the hub when it changed, or every 5 min."""
+        try:
+            d = self.usage._load() or {}
+            rs = [(r["at"], k, r["windows"]) for k, r in ((k, d.get(k)) for k in ("stream", "statusline"))
+                  if isinstance(r, dict) and _num(r.get("at")) and isinstance(r.get("windows"), dict)]
+            if not rs:
+                return
+            at, src, ws = max(rs, key=lambda r: r[0])
+            out = {}
+            for w in WINDOWS:
+                x = ws.get(w)
+                if isinstance(x, dict):
+                    pct, rst, st = x.get("pct"), x.get("resets_at"), x.get("status")
+                    out[w] = {"pct": max(0, min(1000, pct)) if _num(pct) else None,
+                              "resets_at": int(rst) if _num(rst) else None,
+                              "status": st[:32] if isinstance(st, str) else None}
+            if not out:
+                return
+            body = {"windows": out, "source": src, "observed_at": utc(at)}
+            if self.win_sent and self.win_sent[0] == body and now - self.win_sent[1] < 300:
+                return
+            self.win_sent = (body, now)  # also when refused: an old hub is asked again in 5 min, not every poll
+            self.hub.put_usage_windows(**body)
+        except Exception as e:  # noqa: BLE001  # must never stop the poll
+            self.log("usage windows not sent: %r" % e)
+
     def _check_usage(self, now):
         near_local = False
         if self.usage is not None:
@@ -134,6 +163,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
             except Exception as e:  # an unreadable usage file must not stop the queue
                 self.log("usage: %s" % e)
                 cur = {}
+            self._push_windows(now)
             near_local = cur.get("state") == "near_limit"
             want = "near_limit" if near_local else "ok"
             if want != self.near_sent:

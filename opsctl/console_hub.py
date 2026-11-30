@@ -58,6 +58,26 @@ class ConsoleHub:
             raise HubError("POST /console/claim: %d %s" % (status, data), status, data)
         return data
 
+    def send(self, method, path, text, extra=None):
+        """(status, parsed body) of a request signed by the CLI and sent here, with the extra headers.
+        Raises Unreachable when no HTTP status came back."""
+        method, url, headers = self.signed(method, path, text)
+        headers.update(extra or {})
+        headers["User-Agent"] = USER_AGENT
+        req = urllib.request.Request(url, data=text.encode("utf-8") if text is not None else None, method=method,
+                                     headers=headers)
+        try:
+            with _OPENER.open(req, timeout=self.timeout) as r:
+                return r.status, _parse(r.read().decode("utf-8", "replace"))
+        except urllib.error.HTTPError as e:
+            return e.code, _parse(e.read().decode("utf-8", "replace"))
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
+            raise Unreachable("hub unreachable: %s" % e)
+
+    def post_run(self, body):
+        """v3.17 POST /runs for the console (no turn token). The status; Unreachable when none came back."""
+        return self.send("POST", "/runs", json.dumps(body))[0]
+
     def turn(self, token):
         return Turn(self, token)
 
@@ -94,18 +114,7 @@ class Turn:
         if not isinstance(self.token, str) or not _TOKEN.match(self.token):
             raise HubError("the console turn token is malformed")
         text = json.dumps(body) if body is not None else None
-        method, url, headers = self.hub.signed(method, path, text)
-        headers[TOKEN_HEADER] = self.token
-        headers["User-Agent"] = USER_AGENT
-        req = urllib.request.Request(url, data=text.encode("utf-8") if text is not None else None, method=method,
-                                     headers=headers)
-        try:
-            with _OPENER.open(req, timeout=self.hub.timeout) as r:
-                return r.status, _parse(r.read().decode("utf-8", "replace"))
-        except urllib.error.HTTPError as e:
-            return e.code, _parse(e.read().decode("utf-8", "replace"))
-        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
-            raise Unreachable("hub unreachable: %s" % e)
+        return self.hub.send(method, path, text, {TOKEN_HEADER: self.token})
 
     def _ok(self, method, path, body=None):
         status, data = self.call(method, path, body)

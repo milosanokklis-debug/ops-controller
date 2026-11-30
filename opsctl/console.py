@@ -22,7 +22,7 @@ import os
 import signal
 import sys
 
-from opsctl import agents
+from opsctl import agents, runs
 from opsctl.claude import Command
 from opsctl.console_hub import TurnGone
 from opsctl.hub import HubError, Unreachable
@@ -38,6 +38,7 @@ AGENT = "lane-console"
 ARGV = ["claude", "-p", "--agent", AGENT, "--permission-mode", "bypassPermissions", "--output-format",
         "stream-json", "--verbose"]
 STATE_FILE = "console.json"
+ROWS = 20          # run rows kept while the hub cannot be reached
 
 
 def _killpg(pid, sig):
@@ -121,6 +122,33 @@ class Console:
         self.claim_now = False
         self.orphan = None     # (pid, sid, KILL deadline, killed) of a console process left from before a restart
         self.next_poll = 0
+        self.now = 0
+        self.rows = []         # run rows (v3.17) not yet sent: at most ROWS, oldest dropped
+
+    def _row(self, t, ended=None):
+        """Queue the console turn's run row (counts only, role console, no turn token); never raises."""
+        try:
+            body = runs.run_report("console", None, getattr(t.h, "out_path", None), t.started, ended, None,
+                                   killed=t.kill_at is not None)
+            if body is not None:
+                self.rows = (self.rows + [body])[-ROWS:]
+        except Exception as e:  # noqa: BLE001
+            self.log("run row: %r" % e)
+
+    def _send_rows(self):
+        """Oldest first. A refusal (4xx: an old hub has no /runs) drops the row; anything else keeps it for the next tick."""
+        while self.rows:
+            try:
+                status = self.hub.post_run(self.rows[0])
+            except Exception as e:  # noqa: BLE001  # the console must go on
+                self.log("run row not sent: %s (retrying)" % e)
+                return
+            if 200 <= status < 300 or (400 <= status < 500 and status not in (401, 408, 429)):
+                if status >= 300:
+                    self.log("run row refused (%s): dropped" % status)
+                self.rows.pop(0)
+            else:
+                return
 
     # ---- state file: the running console process, so a restarted runner can kill it (no token here)
     def _path(self):
@@ -167,6 +195,8 @@ class Console:
 
     # ---- the loop
     def tick(self, now):
+        self.now = now
+        self._send_rows()
         if not self.started:
             self.started = True
             self._recover(now)
@@ -217,6 +247,7 @@ class Console:
             return
         t = self.turn = _Turn(c, self.hub.turn(c["token"]), handle, sid, now)
         t.secret = c["token"]
+        self._row(t)
         t.sid_unsent = not resume
         try:
             self._save(t)
@@ -378,6 +409,8 @@ class Console:
         self._end()
 
     def _end(self):
+        if self.turn:
+            self._row(self.turn, self.now)
         self.turn = None
         self._clear()
         self.next_poll = 0

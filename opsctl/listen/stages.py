@@ -1,5 +1,5 @@
 """Starting, reaping and relaunching a job's Qualifier or Builder."""
-from opsctl import agents
+from opsctl import agents, runs
 from opsctl.hub import HubError
 from opsctl.listen.common import AUX_MAX, _add_dirs, _open_questions
 
@@ -22,15 +22,27 @@ class StagesMixin:
         if h is not None:
             self.slots[jid]["seen_q"] = sorted(set(seen) | set(self.slots[jid].get("seen_q") or []))
 
+    def _run_row(self, role, jid, log, started, ended=None, killed=False):
+        """Tell the hub about a run (v3.17, counts only). Never raises; no log path, no row."""
+        try:
+            body = runs.run_report(role, jid, log, started, ended, None, killed)
+            if body is not None and self.hub.post_run(body) is False:
+                self.log("job %s: run row for the %s refused by the hub (an old hub has no /runs)" % (jid, role))
+        except Exception as e:  # noqa: BLE001  # a report must never stop the poll
+            self.log("job %s: run row not sent: %r" % (jid, e))
+
     def _reap(self, now):
         for k, h in list(self.aux_handles.items()):
             a = self.aux.get(k) or {}
+            killed = False
             if h.poll() is None and now - (a.get("started_at") or now) > AUX_MAX:
                 self.log("job %s: %s ran over %d min; killed" % (a.get("job_id"), a.get("role"), AUX_MAX // 60))
                 h.kill()
+                killed = True
             if h.poll() is not None:
                 del self.aux_handles[k]
                 a = self.aux.pop(k, {})
+                self._run_row(a.get("role"), a.get("job_id"), a.get("log"), a.get("started_at"), now, killed)
                 self.log("job %s: %s ended" % (a.get("job_id"), a.get("role")))
         for jid, h in list(self.handles.items()):
             rc = h.poll()
@@ -40,6 +52,7 @@ class StagesMixin:
             s = self.slots.get(jid)
             if s is None:
                 continue
+            self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), now, rc < 0)
             self._ended(jid, s, rc, now)
 
     def _fresh(self, jid):
@@ -104,6 +117,7 @@ class StagesMixin:
                            "repos": self._repos(job),
                            "log": getattr(h, "out_path", None), "seen_q": [q.get("id") for q in job.get("questions") or []
                                                                          if q.get("answer") is not None]}
+        self._run_row(role, jid, self.slots[jid]["log"], now)
         try:
             repo = (overlay or {}).get("OPSCTL_REPO")
             self.hub.progress(jid, "%s %s on %s (session %s)%s" % (role, "resumed" if resume else "started",

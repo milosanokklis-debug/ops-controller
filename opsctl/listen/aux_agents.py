@@ -33,6 +33,7 @@ class AuxMixin:
         self.aux[k] = {"job_id": jid, "role": role, "pid": getattr(h, "pid", None), "session_id": sid, "key": key,
                        "started_at": now, "cwd": cwd, "log": getattr(h, "out_path", None)}
         self.aux_handles[k] = h
+        self._run_row(role, jid, self.aux[k]["log"], now)
         self.log("job %s: %s started (%s, try %d)" % (jid, role, key, self.tries[key]))
         return h
 

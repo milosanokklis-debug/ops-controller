@@ -38,6 +38,7 @@ class FakeConsoleHub:
         self.n = 0
         self.fail_append = 0      # the next n appends raise Unreachable
         self.stop_in = None       # "append", "state" or "renew": that reply carries stop: true
+        self.gone_on_finish = False  # finish answers 401 (the turn already ended), the other calls still work
         self.down = False
 
     # person side
@@ -135,6 +136,10 @@ class FakeTurn:
         return {"expires_at": "y", "state": "running", "stop": self.hub.stopping or self.hub.stop_in == "renew"}
 
     def finish(self, outcome, session_id=None, detail=None):
+        if self.hub.gone_on_finish:
+            self.hub.calls.append(("finish", self.token))
+            self.hub.held = None
+            return None
         try:
             held = self._live("finish")
         except TurnGone:
@@ -370,7 +375,7 @@ class TestFinish(Case):
 
     def test_AC_3_4_finish_401_counts_as_finished(self):
         p = self.start_owner_turn()
-        self.hub.held = {"id": "other", "token": "other", "kind": "owner", "resets": 0}  # the turn ended elsewhere
+        self.hub.gone_on_finish = True  # a retried finish: the hub already ended the turn
         p.result(SIDS[0])
         p.exit(0)
         self.run_for(5)
@@ -434,6 +439,7 @@ class TestStop(Case):
 class TestQueue(Case):
     def test_AC_3_6_no_claim_while_running_and_mid_turn_message_comes_next(self):
         p = self.start_owner_turn("first question")
+        self.transcripts.add(SIDS[0])  # claude wrote the new session's transcript
         claims = len([c for c in self.hub.calls if c[0] == "claim"])
         self.hub.owner("second question")
         self.run_for(20)

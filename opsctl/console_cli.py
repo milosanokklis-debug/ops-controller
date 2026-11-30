@@ -58,7 +58,10 @@ def parser():
 
 
 def _q(s):
-    return quote(str(s), safe="")
+    s = str(s)
+    if s in ("", ".", ".."):
+        raise Refused("bad id: %r" % s)
+    return quote(s, safe="")
 
 
 def route(a, stdin):

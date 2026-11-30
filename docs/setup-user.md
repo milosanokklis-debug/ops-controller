@@ -107,9 +107,11 @@ The hostnames below use `example.com`. Set your own Cloudflare zone first: `expo
        an `email_to` row with the address read from the hub's D1 database now (`unknown` when it cannot be read), not the
        saved answer.
 
-## Work PC (work lane)
+## Work lane
 
-As the OS user that does work coding, signed in to `gh` with the **work** GitHub account:
+The work lane is a role, not a machine or a user name: the OS user is whatever you choose at setup (it can be a
+second user on the same PC as the personal lane, or the only user on a separate PC). Run this as the OS user that does
+work coding, signed in to `gh` with the **work** GitHub account:
 ```bash
 bash <(gh api repos/milosanokklis-debug/ops-controller/contents/setup.sh -H 'Accept: application/vnd.github.raw') --lane work
 ```

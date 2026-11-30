@@ -85,7 +85,10 @@ The device that is registered today as `opsctl-my-pc` keeps working: its key and
 website is only a label; rename it to `<user>@my-pc` if you like. Jobs started under the old name start fresh once
 instead of resuming.
 
-### The work PC, or another user on a PC
+### The work lane: a work PC, or another user on a PC
+
+The user name is chosen at setup, not fixed: the work lane can be a separate PC or another OS user on the PC that
+already runs the personal lane (the examples below use a generic user).
 
 On a new work PC, install the machine tools first (git, gh, python3, node/npm, Claude Code, secret-tool; the
 setup's first step lists what is missing). Then the first user signs in to gh, clones ops-controller and runs the
@@ -142,7 +145,7 @@ it needs, in its own repo (a separate part changes it; not this one):
    as HELPMEE instead.
 3. Kill a Builder (`pkill -f 'agent ops-builder'`): within 30 minutes the job shows Stalled, Devops restarts it, and
    it finishes.
-4. Lanes: a work-lane job is claimed only by the work user's device (`opsctl status` as each user).
+4. Lanes: a work-lane job is claimed only by the device of the user set up with `--lane work` (`opsctl status` as each user).
 5. Two users on one PC: `opsctl status` as each shows their own lane, device, Claude and GitHub accounts; a job of
    one lane never starts under the other user (`ps -o user,cmd -C claude`).
 6. Idle: with an empty queue, `ps -eo pid,cmd | grep [c]laude` on either PC shows no agent; only

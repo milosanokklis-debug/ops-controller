@@ -26,7 +26,7 @@ Easiest: one guided command per OS user, step by step for a non-expert: [docs/se
 (`setup.sh`: sign-ins, clones, this setup, the PC agents, the hub, the website and the device).
 
 Setup is per OS user: each user on a PC is its own device (`<user>@<host>`) with its own lane, key, Claude and
-GitHub logins. `./install.sh --lane personal` (this PC's first user) or `./install.sh --lane work` (the work PC);
+GitHub logins. `./install.sh --lane personal` (this PC's first user) or `./install.sh --lane work` (the work lane: a work PC, or another user here; the user name is your choice);
 `./install.sh --user-only --lane work` adds another user to a PC that is already set up. `--dry-run` prints the plan.
 Re-running changes nothing; sign-ins are printed as next commands. Details: [docs/owner-steps.md](docs/owner-steps.md).
 

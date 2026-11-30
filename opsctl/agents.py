@@ -23,6 +23,10 @@ ROLES = {
     "steven": ("bigbosssteven", "opus"),
     "devops": ("devops", "sonnet"),
 }
+# the Builder definitions the Qualifier may pick (job.agent); all run in the one "builder" role (slots, max_builds,
+# repo locks, leases, watchdog). None, "" and the legacy "builder" mean ops-builder.
+BUILDERS = ("ops-builder", "ui-builder", "local-builder")
+LEGACY_BUILDER = (None, "", "builder")
 TIERS = ("opus", "sonnet")
 DEFAULT_TIER = "sonnet"
 _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
@@ -49,6 +53,29 @@ def model_for(role, job):
     return t if t in TIERS else DEFAULT_TIER
 
 
+def _builder_or_none(job):
+    a = (job or {}).get("agent")
+    if a in LEGACY_BUILDER:
+        return "ops-builder"
+    return a if isinstance(a, str) and a in BUILDERS else None
+
+
+def builder_agent(job):
+    """The Builder definition for the job; ValueError for an unknown job.agent (nothing starts)."""
+    name = _builder_or_none(job)
+    if name is None:
+        raise ValueError("unknown builder agent: %r" % _one((job or {}).get("agent"), 60))
+    return name
+
+
+def agent_name(role, job):
+    """The definition a role runs; never raises (prompts are built outside launch's try): an unknown builder agent
+    reads ops-builder here and fails in command()."""
+    if role == "builder":
+        return _builder_or_none(job) or "ops-builder"
+    return ROLES[role][0]
+
+
 def secret_deny(env=None):
     """SECRET_DENY, plus the same rules for $XDG_CONFIG_HOME/ops when the user's config dir is not ~/.config."""
     xdg = (env or {}).get("XDG_CONFIG_HOME")
@@ -65,7 +92,8 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
     sid = resume or session_id
     if bool(resume) == bool(session_id) or not isinstance(sid, str) or not _UUID.match(sid):
         raise ValueError("need exactly one of session_id or resume, as a uuid")
-    argv = ["claude", "-p", "--agent", ROLES[role][0], "--model", model_for(role, job),
+    name = builder_agent(job) if role == "builder" else ROLES[role][0]
+    argv = ["claude", "-p", "--agent", name, "--model", model_for(role, job),
             "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose"]
     argv += ["--resume", sid] if resume else ["--session-id", sid]
     for d in add_dirs or ():
@@ -141,6 +169,8 @@ def _facts(job):
     lines = ["Hub job: %s" % _one(j.get("id")),
              "Repo: %s%s" % (_one(j.get("repo")), " path=%s" % _one(j["path"]) if j.get("path") else ""),
              "State: %s" % _one(j.get("state"))]
+    if j.get("agent"):
+        lines.append("Agent: %s" % (_builder_or_none(j) or "(withheld: not a valid agent)"))
     for k in ("branch", "session_ref", "pr_url"):
         if j.get(k):
             lines.append("%s: %s" % (k, _fact(k, j[k])))
@@ -201,7 +231,7 @@ def _join(*parts):
 def prompt(role, job, question=None, flag=None, extra=None):
     """extra is listener-written text (trusted), never hub or repo text."""
     j = job or {}
-    head = "You are the %s for hub job %s. %s" % (ROLES[role][0], j.get("id"), RULE)
+    head = "You are the %s for hub job %s. %s" % (agent_name(role, j) if role in ROLES else role, j.get("id"), RULE)
     if role == "qualifier":
         dn = j.get("decision_note")
         return _join(head, _facts(j), _task(j),
@@ -214,6 +244,9 @@ def prompt(role, job, question=None, flag=None, extra=None):
         return _join(head, _facts(j), _task(j),
                      "## The approved handoff (instructions)\n%s" % (j.get("handoff") or "(none stored)"),
                      _progress(j), _note(j), extra or "",
+                     "Do it (see your system prompt) and finish with a written report: `opsctl job finish "
+                     "--report-file report.md`. Continue from the progress log and your folder when they show "
+                     "earlier work." if agent_name(role, j) == "local-builder" else
                      "Build it (see your system prompt). Continue from the progress log and the branch when they "
                      "show earlier work.")
     if role == "steven":

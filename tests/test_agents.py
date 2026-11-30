@@ -49,7 +49,7 @@ class Need(unittest.TestCase):
 class DefinitionsTest(unittest.TestCase):
     def test_AC_3_1_frontmatter(self):
         want = {"qualifier.md": "qualifier", "builder.md": "ops-builder", "bigbosssteven.md": "bigbosssteven",
-                "devops.md": "devops"}
+                "devops.md": "devops", "ui-builder.md": "ui-builder", "local-builder.md": "local-builder"}
         for fname, name in want.items():
             p = os.path.join(ROOT, "agents", fname)
             self.assertTrue(os.path.isfile(p), p)
@@ -63,6 +63,41 @@ class DefinitionsTest(unittest.TestCase):
             if name in ("qualifier", "bigbosssteven"):
                 self.assertTrue(fm.get("tools"), fname)
                 self.assertFalse({"Edit", "Write", "NotebookEdit"} & set(fm["tools"]), fname)
+
+    def test_new_builders(self):
+        def read(n):
+            with open(os.path.join(ROOT, "agents", n)) as f:
+                return f.read()
+        never = read("builder.md").split("## Never", 1)[1].strip()
+        for fname in ("ui-builder.md", "local-builder.md"):
+            fm, body = frontmatter(os.path.join(ROOT, "agents", fname))
+            self.assertEqual(fm.get("model"), "sonnet", fname)
+            self.assertNotIn("tools", fm, fname)  # a tools: line would hide the browser MCPs
+            self.assertIn("## What is an instruction", body, fname)
+            self.assertIn(" ".join(never.split()), " ".join(body.split()), fname)
+            self.assertIn("opsctl job ask", body, fname)
+            self.assertIn("never ask the owner", body.lower(), fname)
+        ui = read("ui-builder.md")
+        for want in ("1440x900", "390x844", "before", "after", "Playwright", "Chrome DevTools",
+                     "frontend-ui-engineering", "accessibility-engineering", "opsctl job review", "-shots"):
+            self.assertIn(want, ui)
+        local = read("local-builder.md")
+        for want in ("opsctl job finish --report-file report.md", "report.md", "~/code/.wt"):
+            self.assertIn(want, local)
+        self.assertNotIn("opsctl job review", local)
+        self.assertNotIn("gh pr create", local)
+
+    def test_setup_installs_all_builders(self):
+        import argparse
+        import io
+        import tempfile
+        from opsctl.setup import Setup
+        with tempfile.TemporaryDirectory() as home:
+            Setup(argparse.Namespace(dry_run=False), {"HOME": home, "USER": "u", "PATH": "/bin"}, io.StringIO(),
+                  here=ROOT).agents()
+            got = set(os.listdir(os.path.join(home, ".claude", "agents")))
+        self.assertLessEqual({"ops-builder.md", "ui-builder.md", "local-builder.md"}, got)
+        self.assertNotIn("builder.md", got)
 
     def test_AC_3_1_steven_escalation_rules_written(self):
         _, body = frontmatter(os.path.join(ROOT, "agents", "bigbosssteven.md"))
@@ -269,3 +304,42 @@ class HardeningTest(Need):
     def test_AC_3_2_steven_needs_a_question(self):
         with self.assertRaises(ValueError):
             agents.prompt("steven", job(state="building"))
+
+
+class BuildersTest(Need):
+    """Three Builder definitions under the one "builder" role; job.agent picks which."""
+
+    def argv(self, **kw):
+        return agents.command("builder", job(**kw), cwd="/w", session_id=SID).argv
+
+    def test_agent_picks_the_definition(self):
+        for a in ("ops-builder", "ui-builder", "local-builder"):
+            self.assertEqual(self.argv(agent=a)[self.argv(agent=a).index("--agent") + 1], a)
+        for a in (None, "", "builder"):
+            argv = self.argv(agent=a)
+            self.assertEqual(argv[argv.index("--agent") + 1], "ops-builder", a)
+        self.assertEqual(agents.builder_agent(job(agent="ui-builder")), "ui-builder")
+
+    def test_unknown_agent_raises_in_command_only(self):
+        with self.assertRaises(ValueError):
+            self.argv(agent="evil")
+        p = agents.prompt("builder", job(agent="evil"))  # the prompt path never raises
+        self.assertIn("You are the ops-builder", p)
+        self.assertIn("Agent: (withheld", p)
+
+    def test_tier_still_from_the_job(self):
+        argv = self.argv(agent="ui-builder", tier="opus")
+        self.assertEqual(argv[argv.index("--model") + 1], "opus")
+
+    def test_prompt_head_and_local_close(self):
+        self.assertIn("You are the ui-builder for hub job j7", agents.prompt("builder", job(agent="ui-builder")))
+        p = agents.prompt("builder", job(agent="local-builder"))
+        self.assertIn("You are the local-builder", p)
+        self.assertIn("opsctl job finish", p)
+        self.assertNotIn("Build it", p)
+        self.assertIn("Build it", agents.prompt("builder", job(agent="ops-builder")))
+
+    def test_agent_fact(self):
+        self.assertIn("Agent: local-builder", agents.prompt("devops", job(agent="local-builder"), flag={"kind": "devops"}))
+        self.assertNotIn("Agent:", agents.prompt("builder", job(agent=None)))
+        self.assertNotIn(EVIL, agents.prompt("builder", job(agent=EVIL)))

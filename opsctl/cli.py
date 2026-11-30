@@ -1,4 +1,4 @@
-"""Command line: opsctl setup | listen | watchdog | clean | update | job | status | init | usage."""
+"""Command line: opsctl setup | listen | watchdog | clean | update | job | console | status | init | usage."""
 import argparse
 import json
 import os
@@ -54,6 +54,9 @@ def main(argv):
     if argv and argv[0] == "job":  # the per-event agents' hub calls (opsctl/jobcli.py)
         from opsctl import jobcli
         return jobcli.main(argv[1:])
+    if argv and argv[0] == "console":  # the lane console's job board (opsctl/console_cli.py)
+        from opsctl import console_cli
+        return console_cli.main(argv[1:])
     if argv[:2] == ["planner-token", "set"]:  # the website's Access service token, into this user's keyring
         return planner_token_set(sys.stdin, sys.stdout)
     args = parser().parse_args(argv)

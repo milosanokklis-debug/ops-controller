@@ -38,7 +38,10 @@ class FakeConsoleHub:
         self.n = 0
         self.fail_append = 0      # the next n appends raise Unreachable
         self.stop_in = None       # "append", "state" or "renew": that reply carries stop: true
-        self.gone_on_finish = False  # finish answers 401 (the turn already ended), the other calls still work
+        self.gone_on_finish = False
+        self.finish_errors = []   # statuses the next finishes answer with (HubError), then normal
+        self.reject_text = None   # an append with a text body holding this is refused 422
+        self.batches = []         # the ids of every append batch sent, also failed ones  # finish answers 401 (the turn already ended), the other calls still work
         self.down = False
 
     # person side
@@ -111,6 +114,9 @@ class FakeTurn:
 
     def append(self, messages):
         held = self._live("append")
+        self.hub.batches.append([m.get("id") for m in messages])
+        if self.hub.reject_text and any(self.hub.reject_text in json.dumps(m["body"]) for m in messages):
+            raise HubError("422", 422, {"error": "invalid"})
         if self.hub.fail_append:
             self.hub.fail_append -= 1
             raise Unreachable("flaky")
@@ -144,6 +150,9 @@ class FakeTurn:
             held = self._live("finish")
         except TurnGone:
             return None
+        if self.hub.finish_errors:
+            st = self.hub.finish_errors.pop(0)
+            raise HubError("finish %d" % st, st, {"error": "x"})
         self.hub.finished.append((held["id"], outcome, session_id, detail))
         if session_id and held["resets"] == self.hub.reset_count:
             self.hub.session_id = session_id
@@ -334,6 +343,30 @@ class TestStreaming(Case):
         self.assertNotIn("first", self.texts())
         self.run_for(3)
         self.assertEqual(self.texts().count("first"), 1)
+        failed = self.hub.batches[-2]
+        self.assertEqual(self.hub.batches[-1][:len(failed)], failed)  # the retry carries the same ids
+
+    def test_AC_3_3_a_batch_the_hub_refuses_for_good_is_dropped(self):
+        p = self.start_owner_turn()
+        self.hub.reject_text = "poison"
+        p.text("poison")
+        self.run_for(2)
+        self.hub.reject_text = None
+        p.text("after")
+        p.result(SIDS[0])
+        p.exit(0)
+        self.run_for(5)
+        self.assertIn("after", self.texts())
+        self.assertEqual([f[1] for f in self.hub.finished], ["done"])
+
+    def test_AC_3_3_the_token_is_redacted_from_entries(self):
+        p = self.start_owner_turn()
+        token = self.hub.held["token"]
+        p.text("env says OPS_CONSOLE_TOKEN=%s here" % token)
+        self.run_for(2)
+        bodies = json.dumps([m for _, m in self.hub.appended])
+        self.assertNotIn(token, bodies)
+        self.assertIn("env says", bodies)
 
     def test_AC_3_3_tool_status_reaches_the_status_line(self):
         p = self.start_owner_turn()
@@ -382,6 +415,24 @@ class TestFinish(Case):
         self.assertEqual(self.hub.finished, [])
         self.assertIsNone(self.C.turn)
         self.assertEqual(len([c for c in self.hub.calls if c[0] == "finish"]), 1)
+
+    def test_AC_3_4_a_5xx_finish_is_retried(self):
+        p = self.start_owner_turn()
+        self.hub.finish_errors = [503, 429]
+        p.result(SIDS[0])
+        p.exit(0)
+        self.run_for(10)
+        self.assertEqual([f[1] for f in self.hub.finished], ["done"])
+
+    def test_AC_3_4_a_refused_finish_reclaims_to_end_the_turn(self):
+        p = self.start_owner_turn()
+        self.hub.finish_errors = [422]
+        p.result(SIDS[0])
+        p.exit(0)
+        self.run_for(3)
+        self.assertIsNone(self.C.turn)
+        self.assertIsNone(self.hub.held)  # the next claim ended the hub's turn
+        self.assertGreaterEqual(self.hub.calls.count(("claim",)), 2)
 
     def test_AC_3_4_unreachable_finish_is_retried(self):
         p = self.start_owner_turn()
@@ -512,6 +563,28 @@ class TestRestart(Case):
         self.assertEqual(argv[argv.index("--resume") + 1], "33333333-3333-4333-8333-000000000003")
         self.assertIn("after restart", self.launcher.launched[1][0].stdin)
 
+    def test_AC_3_8_a_stubborn_old_process_is_killed_before_the_new_turn(self):
+        self.hub.session_id = "33333333-3333-4333-8333-000000000004"
+        self.transcripts.add(self.hub.session_id)
+        p = self.start_owner_turn("before restart")
+        p.stubborn = True
+        self.alive[p.pid] = True
+        orig = self.killpg
+
+        def killpg(pid, sig):  # TERM leaves it alive
+            self.kills.append((pid, sig))
+            if sig == signal.SIGKILL:
+                self.alive.pop(pid, None)
+        self.killpg = killpg
+        self.hub.owner("after restart")
+        C2 = self.make()
+        self.run_for(3, C=C2)
+        self.assertEqual(len(self.launcher.procs), 1)  # no second claude on the same session yet
+        self.run_for(console.KILL_GRACE + 5, C=C2)
+        self.assertIn((p.pid, signal.SIGKILL), self.kills)
+        self.assertEqual(len(self.launcher.procs), 2)
+        self.killpg = orig
+
     def test_AC_3_8_a_dead_saved_pid_is_not_killed(self):
         self.start_owner_turn()
         self.kills.clear()
@@ -535,6 +608,14 @@ class TestLifetime(Case):
         self.run_for(int(console.MAX_TURN) + 30)
         self.assertIn((p.pid, signal.SIGTERM), self.kills)
         self.assertEqual([f[1] for f in self.hub.finished], ["error"])
+
+    def test_AC_3_9_401_on_renew_kills_and_drops_without_finish(self):
+        p = self.start_owner_turn()
+        self.hub.held = {"id": "other", "token": "other", "kind": "owner", "resets": 0}
+        self.run_for(console.RENEW + 5)
+        self.assertIn((p.pid, signal.SIGTERM), self.kills)
+        self.assertIsNone(self.C.turn)
+        self.assertEqual([c for c in self.hub.calls if c[0] == "finish"], [])
 
     def test_AC_3_9_401_on_append_kills_and_drops_without_finish(self):
         p = self.start_owner_turn()

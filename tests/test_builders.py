@@ -1,0 +1,142 @@
+"""Three Builder definitions (ops-builder, ui-builder, local-builder) under the one "builder" role: the listener starts
+the one job.agent names, and max_builds, the repo lock, leases and the dead-slot path are the same for all three."""
+import os
+import unittest
+
+from tests.agentsim import ScriptLauncher
+from tests.fakes import FakeHandle
+from tests.test_listener import Case
+
+LONG = 10 ** 6
+PR = "https://github.com/me/app/pull/9"
+
+
+def running_builders(L):
+    return sorted(j for j, s in L.slots.items() if s.get("role") == "builder" and s.get("state") == "running")
+
+
+class BuildersCase(Case):
+    def setUp(self):
+        super().setUp()
+        self.gh_calls = []
+
+    def gh(self, repo, argv):
+        self.gh_calls.append((repo, argv))
+        return 0, "[]"
+
+    def agent_of(self, i=0):
+        return self.flag_of(self.launcher.launched[i][0].argv, "--agent")
+
+
+class LocalJobTest(BuildersCase):
+    def test_local_job_finishes_with_a_report(self):
+        jid = self.approved(agent="local-builder")
+        report = os.path.join(self.tmp.name, "report.md")
+        with open(report, "w") as f:
+            f.write("# Report\nSet up the printer.\n")
+
+        def finishes(a):
+            assert "opsctl job finish" in a.cmd.stdin, a.cmd.stdin
+            a.job("progress", "--text", "printer set up", "--step", "1", "--of", "1")
+            a.job("finish", "--report-file", report)
+
+        self.launcher = ScriptLauncher(self.hub, [("local-builder", finishes, 3)])
+        L = self.make(launcher=self.launcher, gh=self.gh)
+        self.run_for(120, L=L)
+        j = self.w.jobs[jid]
+        self.assertEqual((j["state"], j["pr_url"]), ("done", None))
+        self.assertIn("Set up the printer", j["note"])
+        self.assertEqual(L.slots, {})
+        self.assertEqual(self.gh_calls, [])  # no CI read, no PR lookup
+        self.assertFalse(os.path.exists(os.path.join(self.sd, "merge-queue.json")))
+        self.assertEqual(L.merge_seen, set())
+
+    def test_done_text_says_no_pr_merged_for_a_local_job(self):
+        logs = []
+        L = self.make(log=logs.append)
+        for jid, job, want in (("j-local", {"id": "j-local", "repo": "me/app"}, "job j-local: job done; slot dropped"),
+                               ("j-pr", {"id": "j-pr", "repo": "me/app", "pr_url": PR},
+                                "job j-pr: PR merged, job done; slot dropped")):
+            L.slots[jid] = {"role": "builder", "state": "running"}
+            L._merged(jid, job, self.w.now)
+            self.assertIn(want, logs)
+
+    def test_local_job_exiting_without_finish_is_a_dead_slot(self):
+        jid = self.approved(agent="local-builder")
+        self.launcher = ScriptLauncher(self.hub, [("local-builder", None, 3)])
+        L = self.make(launcher=self.launcher, gh=self.gh)
+        self.run_for(60, L=L)
+        self.assertEqual(L.slots[jid]["state"], "dead")
+        self.assertEqual(self.w.jobs[jid]["state"], "building")
+
+
+class SameRulesTest(BuildersCase):
+    def test_max_builds_counts_every_agent(self):
+        self.L = self.make(max_builds=2)
+        a = self.approved(repo="me/a", agent="local-builder")
+        b = self.approved(repo="me/b", agent="ui-builder")
+        self.launcher.add(*[FakeHandle(ticks=LONG, pid=101 + i) for i in range(3)])
+        self.run_for(35)
+        c = self.approved(repo="me/c", agent="ops-builder")
+        self.run_for(200)
+        self.assertEqual(running_builders(self.L), sorted([a, b]))
+        self.assertEqual(self.w.jobs[c]["state"], "approved")
+        self.assertEqual(sorted(self.agent_of(i) for i in range(2)), ["local-builder", "ui-builder"])
+
+    def test_one_build_per_repo_across_agents(self):
+        self.L = self.make(max_builds=3)
+        a = self.approved(repo="me/app", agent="local-builder")
+        self.launcher.add(*[FakeHandle(ticks=LONG, pid=101 + i) for i in range(2)])
+        self.run_for(35)
+        b = self.approved(repo="me/app", agent="ui-builder")
+        self.run_for(200)
+        self.assertEqual(running_builders(self.L), [a])
+        self.assertEqual(len(self.launcher.launched), 1)
+        self.assertNotEqual(self.w.jobs[b]["state"], "building")
+
+    def test_ui_job_reviews_and_is_done(self):
+        jid = self.approved(agent="ui-builder")
+
+        def ships(a):
+            assert "You are the ui-builder" in a.cmd.stdin, a.cmd.stdin
+            a.job("review", "--pr", PR)
+            a.job("done", "--pr", PR)
+
+        self.launcher = ScriptLauncher(self.hub, [("ui-builder", ships, 3)])
+        L = self.make(launcher=self.launcher)
+        self.run_for(120, L=L)
+        self.assertEqual((self.w.jobs[jid]["state"], self.w.jobs[jid]["pr_url"]), ("done", PR))
+        self.assertEqual(L.slots, {})
+
+    def test_legacy_agent_starts_ops_builder(self):
+        self.approved(agent="builder")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101))
+        self.run_for(35)
+        self.assertEqual(self.agent_of(), "ops-builder")
+
+
+class UnknownAgentTest(BuildersCase):
+    def test_unknown_agent_fails_with_a_note(self):
+        jid = self.approved(agent="evil")
+        self.run_for(120)  # a raise would end the test here
+        self.assertEqual(self.launcher.launched, [])
+        self.assertNotIn(jid, self.L.slots)
+        self.assertIn("bad builder command", self.w.jobs[jid]["note"] or "")
+        self.assertIn(("jobs",), [c[:1] for c in self.hub.calls[-3:]])  # still polling
+
+    def test_unknown_agent_on_resume_and_relaunch(self):
+        sid = "22222222-2222-4222-8222-000000000001"
+        jid = self.approved(agent="evil", session_ref=sid)
+        self.w.progress.append({"id": "p0", "job_id": jid, "at": self.w.now, "actor": "device:d1", "step": None,
+                                "text": "builder started on this device (session %s)" % sid, "of": None})
+        self.run_for(60)
+        self.assertEqual(self.launcher.launched, [])
+        self.assertIn("bad builder command", self.w.jobs[jid]["note"] or "")
+        job = dict(self.w.view(self.w.jobs[jid]), state="building")
+        self.L._relaunch(jid, {"role": "builder", "session_id": sid, "cwd": "/w"}, job, self.w.now)
+        self.L._relaunch(jid, {"role": "builder", "session_id": None, "cwd": "/w"}, job, self.w.now)
+        self.assertEqual(self.launcher.launched, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

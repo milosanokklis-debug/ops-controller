@@ -16,7 +16,7 @@ from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
 
 ROLE_CMDS = {
-    "builder": {"show", "progress", "ask", "review", "done", "flag set devops", "attachments"},
+    "builder": {"show", "progress", "ask", "review", "done", "finish", "flag set devops", "attachments"},
     "qualifier": {"show", "progress", "ask", "qualify", "attachments"},
     "steven": {"show", "progress", "helpmee", "answer"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
@@ -60,12 +60,16 @@ def parser():
     q.add_argument("--brief", required=True)
     q.add_argument("--tier", required=True, choices=["opus", "sonnet"])
     q.add_argument("--reasoning", required=True)
+    q.add_argument("--agent", default="ops-builder", choices=["ops-builder", "ui-builder", "local-builder"],
+                   help="the Builder definition that runs the job (say why in --reasoning)")
     q.add_argument("--related-repo", action="append", default=[], dest="related",
                    help="owner/name of another repo the job changes (repeat, at most %d)" % MAX_RELATED)
     sub.add_parser("review", help="builder: the PR is open (one --pr per repo changed)").add_argument(
         "--pr", required=True, action="append")
     sub.add_parser("done", help="builder: every PR is merged; the job is done").add_argument(
         "--pr", required=True, action="append")
+    sub.add_parser("finish", help="local-builder: post the report and end the job done (no PR)").add_argument(
+        "--report-file", required=True)
     f = sub.add_parser("flag", help="set or clear a flag on this job")
     f.add_argument("op", choices=["set", "clear"])
     f.add_argument("--kind", required=True, choices=["stalled", "question", "helpmee", "devops"])
@@ -193,7 +197,7 @@ def _qualify(hub, jid, role, args, env, out):
     if not handoff.strip():
         raise Refused("the handoff file is empty")
     related = _related(args.related, env)
-    kw = dict(handoff=handoff, brief=args.brief, agent="builder", tier=args.tier,
+    kw = dict(handoff=handoff, brief=args.brief, agent=args.agent, tier=args.tier,
               reasoning=" ".join(args.reasoning.split()))
     try:
         hub.qualify(jid, related_repos=related or None, **kw)
@@ -277,8 +281,18 @@ def _valid(kind, v):
     return v
 
 
+def _is_local(hub, jid):
+    return (_find(hub, jid) or {}).get("agent") == "local-builder"
+
+
+def _not_local(hub, jid):
+    if _is_local(hub, jid):
+        raise Refused("job %s has no PR: a local job finishes with `opsctl job finish --report-file report.md`" % jid)
+
+
 def _review(hub, jid, role, args, env, out):
     prs = _prs(hub, jid, args, env)
+    _not_local(hub, jid)
     if hub.report(jid, "PR open: %s" % " ".join(prs), state="review", pr_url=prs[0]) is False:
         out.write("opsctl job: the hub refused the review state\n")
         return 1
@@ -290,6 +304,7 @@ def _review(hub, jid, role, args, env, out):
 
 def _done(hub, jid, role, args, env, out):
     prs = _prs(hub, jid, args, env)
+    _not_local(hub, jid)
     if len(prs) > 1:  # one PR: the builder merged it itself; several: every one must be merged
         open_ = []
         for p in prs:
@@ -317,6 +332,53 @@ def _done(hub, jid, role, args, env, out):
         out.write("opsctl job: the hub refused done; the job is not finished\n")
         return 1
     out.write("job done\n")
+    return 0
+
+
+REPORT_MAX, NOTE_MAX = 10000, 2000
+
+
+def _finish(hub, jid, role, args, env, out):
+    """A local-builder job ends done with its report: the report as progress (at most REPORT_MAX characters, in
+    entries that fit the client's text cap) and its start as the done note. No PR."""
+    from opsctl.hub import MAX_TEXT
+    j = _find(hub, jid)
+    if j is None:
+        raise Refused("job %s not found in this device's lane" % jid)
+    if j.get("agent") != "local-builder":
+        raise Refused("only a local-builder job finishes with a report; this job ends with its PR (review, done)")
+    path = os.path.abspath(args.report_file)
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            report = f.read()
+    except OSError as e:
+        raise Refused("cannot read the report file: %s" % e)
+    if not report.strip():
+        raise Refused("the report file is empty")
+    if j.get("state") == "done":
+        out.write("job done (already done)\n")
+        return 0
+    body = report[:REPORT_MAX]
+    if len(report) > REPORT_MAX:
+        body += "\n\n(report cut at %d characters; the full report is %s on %s)" % (REPORT_MAX, path,
+                                                                                env.get("USER") or "this device")
+    size = MAX_TEXT - 40
+    parts = [body[i:i + size] for i in range(0, len(body), size)]
+    for i, part in enumerate(parts, 1):
+        hub.progress(jid, ("report (%d/%d):\n" % (i, len(parts)) if len(parts) > 1 else "report:\n") + part)
+    try:
+        ok = hub.complete(jid, "done", note=report[:NOTE_MAX]) is not False
+    except HubError as e:
+        if e.status != 409:
+            raise
+        ok = False
+    if not ok:
+        if (_find(hub, jid) or {}).get("state") == "done":
+            out.write("job done (already done)\n")
+            return 0
+        out.write("opsctl job: the hub refused done; the job is not finished\n")
+        return 1
+    out.write("job done (report posted)\n")
     return 0
 
 
@@ -654,6 +716,8 @@ def _handback(hub, jid, role, args, env, out):
     """Devops found the red check is the job's own code: the listener resumes the Builder on its branch with it."""
     if not args.note.strip():
         raise Refused("handback needs the failing check output in --note")
+    if _is_local(hub, jid):
+        raise Refused("job %s is a local job: no PR, no CI, nothing to hand back (use restart)" % jid)
     if env.get("OPSCTL_STATE_DIR") and os.path.exists(os.path.join(env["OPSCTL_STATE_DIR"], "requests",
                                                                    "%s.json" % jid)):
         raise Refused("a restart request for job %s is pending; wait for the listener to act on it" % jid)
@@ -667,5 +731,6 @@ def _handback(hub, jid, role, args, env, out):
 
 
 ACTIONS = {"show": _show, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "answer": _answer,
-           "qualify": _qualify, "review": _review, "done": _done, "flag": _flag, "restart": _restart,
-           "attachments": _attachments, "fix-pr": _fix_pr, "ci-push": _ci_push, "handback": _handback}
+           "qualify": _qualify, "review": _review, "done": _done, "finish": _finish, "flag": _flag,
+           "restart": _restart, "attachments": _attachments, "fix-pr": _fix_pr, "ci-push": _ci_push,
+           "handback": _handback}

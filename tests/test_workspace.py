@@ -342,3 +342,28 @@ class WorkOwnerTest(Case):
         d, overlay = P(self.job(repo="personalowner/app"), "qualifier")
         self.assertEqual(overlay["OPSCTL_REPO"], "me/app")
         self.assertEqual(self.run.clones(), [])
+
+
+class LocalJobTest(Case):
+    """A local-builder job works in <state>/local/<job>: no clone, no worktree, a stable path."""
+
+    def test_local_folder_without_git(self):
+        calls = []
+        self.P.run = lambda argv, **kw: calls.append(argv) or subprocess.CompletedProcess(argv, 1, "", "")
+        for role in ("builder", "steven", "devops", "builder"):
+            cwd, overlay = self.P(self.job(agent="local-builder"), role)
+            self.assertEqual(cwd, os.path.join(self.sd, "local", "j1"))
+            self.assertEqual(os.stat(cwd).st_mode & 0o777, 0o700)
+            self.assertEqual(overlay["OPSCTL_REPO"], "me/app")
+            self.assertTrue(os.path.isdir(overlay["OPSCTL_ATTACHMENTS"]))
+            self.assertEqual(overlay["GH_TOKEN"], "ghp_mapped")
+            for k in ("OPSCTL_BRANCH", "OPSCTL_WORKTREES"):
+                self.assertNotIn(k, overlay)
+        self.assertEqual(calls, [])
+        self.assertFalse(os.path.exists(self.root))
+
+    def test_other_builders_still_get_the_worktree(self):
+        for a in ("ops-builder", "ui-builder", "builder"):
+            cwd, overlay = self.P(self.job(agent=a), "builder")
+            self.assertEqual(cwd, os.path.join(self.root, ".wt", "app", "j1"))
+            self.assertEqual(overlay["OPSCTL_BRANCH"], "ops/j1")

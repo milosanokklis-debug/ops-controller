@@ -134,7 +134,7 @@ class RolesTest(Case):
                                    "--tier", "sonnet", "--reasoning", "one module")[0], 0)
         j = self.w.jobs[self.jid]
         self.assertEqual((j["state"], j["handoff"], j["agent"], j["tier"]),
-                         ("awaiting_approval", "# Handoff\n", "builder", "sonnet"))
+                         ("awaiting_approval", "# Handoff\n", "ops-builder", "sonnet"))
 
     def test_AC_4_3_qualifier_asks_owner(self):
         self.qualifying()
@@ -209,7 +209,8 @@ class RealHubTest(unittest.TestCase):
         for argv in (["ask", "--text", "q?"], ["review", "--pr", pr], ["done", "--pr", pr]):
             out = io.StringIO()
             self.assertEqual(jobcli.main(argv, env=self.env, hub=self.hub, out=out), 0, out.getvalue())
-        paths = [(c[1], c[2], json.loads(c[3])) for c in self.fake.calls()]
+        # review and done also read the job (GET /jobs: a local job is refused)
+        paths = [(c[1], c[2], json.loads(c[3])) for c in self.fake.calls() if c[1:3] != ["GET", "/jobs"]]
         self.assertEqual(paths, [("POST", "/queue/j1/ask", {"text": "q?", "audience": "steven"}),
                                  ("POST", "/queue/j1/report", {"note": "PR open: %s" % pr, "state": "review",
                                                                "pr_url": pr}),
@@ -288,3 +289,85 @@ class MatrixTest(RolesTest):
         self.building()
         self.assertEqual(self.run_("builder", "progress", "--text=--job=x is fine in text")[0], 0)
         self.assertEqual(self.w.progress[-1]["text"], "--job=x is fine in text")
+
+
+class BuildersTest(Case):
+    """qualify --agent; a local-builder job finishes with a report (`finish`), never with review/done."""
+    PR = "https://github.com/me/app/pull/4"
+
+    def agent(self, a):
+        self.building()
+        self.w.jobs[self.jid]["agent"] = a
+
+    def report(self, text):
+        p = os.path.join(self.sd, "report.md")
+        with open(p, "w") as f:
+            f.write(text)
+        return p
+
+    def refused(self, role, *argv):
+        n = len(self.sent())
+        rc, out = self.run_(role, *argv)
+        self.assertEqual(rc, 2, out)
+        self.assertEqual(len(self.sent()), n, argv)
+        return out
+
+    def test_qualify_agent(self):
+        self.qualifying()
+        hf = self.report("# Handoff\n")
+        base = ("qualify", "--handoff-file", hf, "--brief", "b", "--tier", "sonnet", "--reasoning", "ui work")
+        self.refused("qualifier", *base, "--agent", "evil")
+        self.assertEqual(self.run_("qualifier", *base, "--agent", "ui-builder")[0], 0)
+        self.assertEqual(self.w.jobs[self.jid]["agent"], "ui-builder")
+
+    def test_finish_local_job(self):
+        self.agent("local-builder")
+        rc, out = self.run_("builder", "finish", "--report-file", self.report("# Report\nDid it."))
+        self.assertEqual(rc, 0, out)
+        j = self.w.jobs[self.jid]
+        self.assertEqual((j["state"], j["pr_url"]), ("done", None))
+        self.assertIn("Did it.", j["note"])
+        self.assertIn("Did it.", self.w.progress[-1]["text"])
+        # already done: says so, exit 0
+        rc, out = self.run_("builder", "finish", "--report-file", self.report("# Report\nDid it."))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("already done", out)
+
+    def test_long_report_is_cut_and_fits_the_client_cap(self):
+        from opsctl.hub import MAX_TEXT
+        self.agent("local-builder")
+        n = len(self.w.progress)
+        path = self.report("\u2588" * 12000)
+        self.assertEqual(self.run_("builder", "finish", "--report-file", path)[0], 0)
+        posted = self.w.progress[n:]
+        self.assertTrue(all(len(p["text"]) <= MAX_TEXT for p in posted))
+        text = "".join(p["text"] for p in posted)
+        self.assertEqual(text.count("\u2588"), 10000)
+        self.assertIn("cut", text)
+        self.assertIn(path, text)
+        self.assertLessEqual(len(self.w.jobs[self.jid]["note"]), 2100)
+
+    def test_finish_refused(self):
+        self.agent("local-builder")
+        self.refused("builder", "finish", "--report-file", self.report("  \n"))
+        self.refused("builder", "finish", "--report-file", os.path.join(self.sd, "missing.md"))
+        self.refused("qualifier", "finish", "--report-file", self.report("r"))
+        for a in ("ops-builder", "ui-builder", None):
+            self.w.jobs[self.jid]["agent"] = a
+            self.refused("builder", "finish", "--report-file", self.report("r"))
+        self.assertEqual(self.w.jobs[self.jid]["state"], "building")
+
+    def test_local_job_cannot_review_or_done(self):
+        self.agent("local-builder")
+        self.assertIn("opsctl job finish", self.refused("builder", "review", "--pr", self.PR))
+        self.refused("builder", "done", "--pr", self.PR)
+
+    def test_ui_job_reviews_and_is_done(self):
+        self.agent("ui-builder")
+        self.assertEqual(self.run_("builder", "review", "--pr", self.PR)[0], 0)
+        self.assertEqual(self.run_("builder", "done", "--pr", self.PR)[0], 0)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "done")
+
+    def test_devops_handback_refused_on_a_local_job(self):
+        self.agent("local-builder")
+        self.assertIn("no PR", self.refused("devops", "handback", "--note", "red"))

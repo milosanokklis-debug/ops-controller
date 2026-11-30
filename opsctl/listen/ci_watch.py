@@ -168,7 +168,7 @@ class CiWatchMixin:
         self.merge_wait.discard(jid)
         h = self.handles.get(jid)
         if jid in self.slots and not (h is not None and h.poll() is None):
-            self._drop(jid, "PR merged, job done")
+            self._drop(jid, "PR merged, job done" if self._job_prs(job or {}) else "job done")
         for pr in [p for p, r in self.ci.items() if r.get("job_id") == jid]:
             self.ci.pop(pr, None)
 

@@ -87,6 +87,19 @@ class DefinitionsTest(unittest.TestCase):
         self.assertNotIn("opsctl job review", local)
         self.assertNotIn("gh pr create", local)
 
+    def test_qualifier_picks_the_agent_and_steven_devops_know_local_jobs(self):
+        def read(n):
+            with open(os.path.join(ROOT, "agents", n)) as f:
+                return f.read()
+        q = read("qualifier.md")
+        for want in ("ops-builder", "ui-builder", "local-builder", "--agent", "under 500 characters"):
+            self.assertIn(want, q)
+        self.assertNotIn("always builder", " ".join(q.split()))
+        for n in ("bigbosssteven.md", "devops.md"):
+            text = " ".join(read(n).split())
+            self.assertIn("local job", text)
+            self.assertIn("local folder", text)
+
     def test_setup_installs_all_builders(self):
         import argparse
         import io

@@ -53,6 +53,7 @@ physical step).
 - `ops-builder` "Builder" (the job's tier): an `approved` job. Test first, issue, PR, done. At most `max_builds` at
   once, one per repo.
 - `bigbosssteven` (Opus): a `question` flag on a job whose Builder runs here. Answers or escalates as HELPMEE.
+  Also once on a `needs_answers` job whose Qualifier asked here: answers what it can, leaves the rest open for you.
 - `devops` (Sonnet): a `stalled` or `devops` flag. Fixes sessions, auth, tooling and repo faults through PRs.
 To get one of them going, set or clear the flag that starts it (for example `devops` with a clear reason); the
 listener picks it up on its next poll (about 30 s).

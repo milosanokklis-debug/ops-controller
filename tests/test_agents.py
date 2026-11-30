@@ -117,6 +117,15 @@ class DefinitionsTest(unittest.TestCase):
         for w in ("money", "publish", "secret", "HELPMEE"):
             self.assertIn(w.lower(), body.lower())
 
+    def test_steven_and_qualifier_know_the_qualifier_question_flow(self):
+        meta, body = frontmatter(os.path.join(ROOT, "agents", "bigbosssteven.md"))
+        for w in ("## Qualifier questions (job needs_answers)", "opsctl job board", "opsctl job answer",
+                  "Leaving it means doing nothing on the hub", "Never write as the owner", "Wait for\n   job X"):
+            self.assertIn(w, body)
+        self.assertIn("Qualifier", str(meta))
+        _, q = frontmatter(os.path.join(ROOT, "agents", "qualifier.md"))
+        self.assertIn("treat Steven's answer exactly like the owner's", q)
+
 
 class CommandTest(Need):
     def argv_of(self, role, j, **kw):

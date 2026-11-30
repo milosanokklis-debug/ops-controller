@@ -52,11 +52,6 @@ class TestRoutes(Case):
           "--cursor", "c1"), "GET", "/console/jobs?flag=question&state=building&fields=summary&limit=20&cursor=c1",
          None),
         (("job", "j-1"), "GET", "/console/jobs/j-1", None),
-        (("create", "--repo", "me/app", "--title", "Fix it", "--prompt", "Do the thing"), "POST", "/console/jobs",
-         {"repo": "me/app", "title": "Fix it", "prompt": "Do the thing"}),
-        (("create", "--repo", "me/app", "--title", "T", "--prompt", "P", "--related", "me/lib", "--related",
-          "me/web"), "POST", "/console/jobs",
-         {"repo": "me/app", "title": "T", "prompt": "P", "related_repos": ["me/lib", "me/web"]}),
         (("submit", "j-1"), "POST", "/console/jobs/j-1/submit", {}),
         (("approve", "j-1"), "POST", "/console/jobs/j-1/approve", {}),
         (("approve", "j-1", "--note", "looks right"), "POST", "/console/jobs/j-1/approve", {"note": "looks right"}),
@@ -78,6 +73,26 @@ class TestRoutes(Case):
                 self.assertEqual(rc, 0, out)
                 self.assertEqual(self.hub.calls, [(TOKEN, method, path, body)])
                 self.assertEqual(json.loads(out), {"ok": True, "path": path})
+
+    def test_AC_5_1_create_sends_a_full_v3_job_input(self):
+        rc, _ = self.run_cli("create", "--repo", "me/app", "--title", "Fix it", "--prompt", "Do the thing")
+        self.assertEqual(rc, 0)
+        tok, method, path, body = self.hub.calls[-1]
+        self.assertEqual((tok, method, path), (TOKEN, "POST", "/console/jobs"))
+        key = body.pop("idempotency_key")
+        self.assertTrue(key.startswith("console-personal-"), key)
+        self.assertEqual(body, {"flow": "v3", "lane": "personal", "repo": "me/app", "path": ".", "title": "Fix it",
+                                "prompt": "Do the thing"})
+        rc, _ = self.run_cli("create", "--repo", "me/app", "--title", "Fix it", "--prompt", "Do the thing")
+        self.assertNotEqual(self.hub.calls[-1][3]["idempotency_key"], key)  # a new job each time
+
+    def test_AC_5_1_create_related_repos_and_path(self):
+        rc, _ = self.run_cli("create", "--repo", "me/app", "--title", "T", "--prompt", "P", "--related", "me/lib",
+                             "--related", "me/web", "--path", "packages/ui")
+        self.assertEqual(rc, 0)
+        body = self.hub.calls[-1][3]
+        self.assertEqual(body["related_repos"], ["me/lib", "me/web"])
+        self.assertEqual(body["path"], "packages/ui")
 
     def test_AC_5_1_answer_and_create_read_stdin(self):
         rc, _ = self.run_cli("answer", "j-1", "q-9", "-", stdin="a long\nanswer\n")

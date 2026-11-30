@@ -33,6 +33,7 @@ Code layout: this module keeps Listener.__init__, tick, the poll core (_poll, on
 re-exports the old module surface. The rest lives in opsctl/listen/: common (constants, helpers, plan, dry_run),
 lease (heartbeat, renew, state.json), stages (launch, reap, relaunch), slots (build slots, the queue),
 aux_agents (Steven, Devops, restart requests), updates (update commands) and ci_watch (CI and merged PRs).
+main also starts the lane console (opsctl/console.py) in its own thread.
 """
 import json
 import os
@@ -272,9 +273,14 @@ def main(env=None, out=None, dry=False):
                  device=device_name(env), systemctl=_systemctl, max_builds=conf["max_builds"],
                  owner=conf["github"]["default"], ci_attempts=conf["ci_fix_attempts"],
                  gh=ci.Gh(GitHub(conf["github"], env), env))
+    import threading
+    from opsctl import console
+    say = lambda m: (out.write("opsctl listen: console: %s\n" % m), out.flush())  # noqa: E731
+    console_stop = threading.Event()  # the lane console: its own thread, polls every 2 s (docs/design.md)
+    console.start(console.build(env, conf["lane"], sd, child, near=lambda: L.near, log=say), console_stop, log=say)
     stop = []
     for sig in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(sig, lambda *_: stop.append(1))
+        signal.signal(sig, lambda *_: (stop.append(1), console_stop.set()))
     out.write("opsctl listen: lane %s, state %s\n" % (conf["lane"], sd))
     out.flush()
     while not stop:

@@ -9,6 +9,7 @@ and starts one headless Claude Code agent per event, on the owner's subscription
 | job approved | `ops-builder` "Builder" (job's tier, Sonnet default) | issue, test-first build, progress to hub + issue, PR, done |
 | question flag (Builder asked) | `bigbosssteven` (Opus) | answers or finds an alternative; must-ask questions become HELPMEE |
 | stalled or devops flag | `devops` (Sonnet) | fixes sessions, auth, tooling, and repo faults through `devops/<topic>` PRs with auto-merge; restarts the Builder |
+| owner message or job event on the lane console | `lane-console` (Opus) | one long-lived session per lane: talks with the owner, acts on the lane's job board, fixes the PC as the lane user ([design](docs/design.md#lane-console)) |
 
 Up to `max_builds` Builders run at once (default 2), one per repo; a job may span up to 5 `related_repos`, with a
 worktree and a PR per repo ([owner steps](docs/owner-steps.md#builds-at-once-multi-repo-jobs-devops-fixes)).
@@ -30,10 +31,11 @@ GitHub logins. `./install.sh --lane personal` (this PC's first user) or `./insta
 Re-running changes nothing; sign-ins are printed as next commands. Details: [docs/owner-steps.md](docs/owner-steps.md).
 
 ## Commands
-- `opsctl listen` (`--dry-run` prints what it would start): the listener; a systemd user service.
+- `opsctl listen` (`--dry-run` prints what it would start): the listener and the lane console; a systemd user service.
 - `opsctl watchdog`: one pass that marks stuck jobs stalled (timer, every 30 min).
 - `opsctl clean`: one pass that removes merged branches, landed worktrees and old logs (timer, 04:00).
 - `opsctl job ...`: the hub calls an agent may make, scoped to its job and role (`opsctl job --help`).
+- `opsctl console ...`: the lane console's job board (jobs, job, create, submit, approve, reject, cancel, flag, clear, answer); works only inside a console turn (`OPS_CONSOLE_TOKEN`).
 - `opsctl setup` (install.sh): set up this OS user. `opsctl status`: one read-only view (under 2 s, always rc 0): lane, device, accounts, units, listener state, slots (repo, pid liveness), live builders, last update, dropped reports, controller HEAD. `--json` prints one JSON document; `--hub` adds one read-only hub GET.
 - `opsctl usage [near|ok]`, `opsctl init`.
 

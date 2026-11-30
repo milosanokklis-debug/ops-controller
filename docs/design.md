@@ -81,6 +81,35 @@ A local usage reading (stream-json rate-limit events, statusline, `opsctl usage 
 the limit stops Builder claims and resumes; the listener PUTs `near_limit` to the hub, which pauses every stage's
 claims in the lane until it resets.
 
+## Lane console
+One long-lived Claude Code session per lane, the lane console (hub contract v3.16, `agents/lane-console.md`). The
+owner talks to it from the hub's work screen; the hub also wakes it with event batches when a job of the lane changes
+state, gets a question or a flag. It has the full job board of its lane and every tool as the lane's OS user (no
+sudo, no deny list).
+- Runner: `opsctl/console.py`, a thread of the listener (`opsctl listen`) with its own hub client, so the 30 s job
+  poll never delays it. While idle it reads `GET /console/pending` every 2 s; when work is due it claims the turn and
+  runs `claude -p --agent lane-console --permission-mode bypassPermissions --output-format stream-json --verbose`,
+  `--resume <session>` when the hub has a session whose transcript exists, else `--session-id <new>` (posted to
+  `/console/state` at once). cwd is the lane user's home, never the kit root; the prompt goes on stdin, with hub
+  event bodies in a data block.
+- Output: claude's stream-json goes to `$STATE/logs/<n>.json`, which the runner tails (`opsctl/console_stream.py`)
+  and appends at most once a second as `text`, `tool` (`{name, input, result}`, short summaries) and `status`
+  entries, with ids `<turn id>:<n>` so a retried batch is stored once. The running tool is the status line.
+- One turn at a time: nothing is claimed while a turn runs; owner messages sent meanwhile wait in the hub for the
+  next turn. Stop (from pending or any turn reply) kills the process group, TERM then KILL after 10 s, and finishes
+  `stopped`. The token is renewed every 10 min; a turn longer than 5.5 h is killed and finishes `error`. A 401
+  `bad_turn_token` mid-turn means the hub ended the turn: the process is killed and nothing more is sent.
+- Token: the hub issues one per turn. It reaches only the console process, as `OPS_CONSOLE_TOKEN` in its env: not
+  argv, stdin, the state file, Builders or other agents. Its text is replaced in the entries sent to the hub.
+  `opsctl console ...` (`opsctl/console_cli.py`) sends it as `X-Console-Token`: the ops-hub CLI cannot add a header,
+  so `opsctl/console_hub.py` lets `ops-hub call --print` sign the request and sends it itself (no redirects, no
+  proxy). Honest limit (contract): another process of the same OS user could read a live token or the device key.
+- Restart: a listener restart (KillMode=process) leaves a running console. `$STATE/console.json` (pid and session
+  id, no token) lets the new runner kill it (KILL after 10 s) before it claims once at once: the hub ends the old
+  turn with a system note and hands back the session to resume, so the conversation continues. The messages of the
+  cut turn are not handed out again.
+- Event-only turns wait while usage is near the limit; owner turns still run.
+
 ## Lanes
 Each device has one lane in its settings and is registered to that lane on the hub. The listener refuses to start
 without a lane, never launches for another lane's job, and stops claiming on a mismatch.

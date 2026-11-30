@@ -1,0 +1,128 @@
+"""`opsctl console ...`: the lane console's job-board commands (hub contract v3.16 /console/* routes).
+
+They work only inside a live console turn: the listener puts the turn token in the console's env as
+OPS_CONSOLE_TOKEN, and the hub accepts it only from this device while that turn is held. Every route acts on the
+device's own lane; another lane's job is 403 wrong_lane. Prints the hub's JSON reply.
+Exit 0 done, 1 hub refusal or hub unreachable, 2 refused here (bad usage or no token; nothing was sent).
+"""
+import json
+import os
+import sys
+from urllib.parse import quote, urlencode
+
+from opsctl.hub import FLAGS, HubError
+from opsctl.jobcli import Refused, _Parser
+
+TOKEN_ENV = "OPS_CONSOLE_TOKEN"
+
+
+def parser():
+    p = _Parser(prog="opsctl console", description="the lane console's job board (only inside a console turn)")
+    sub = p.add_subparsers(dest="cmd", parser_class=_Parser)
+    j = sub.add_parser("jobs", help="the lane's jobs (as GET /jobs)")
+    for k in ("flag", "state", "fields", "limit", "cursor"):
+        j.add_argument("--" + k)
+    sub.add_parser("job", help="one job: state, handoff, questions, flags, progress").add_argument("id")
+    c = sub.add_parser("create", help="a v3 draft job in this lane (then submit it)")
+    c.add_argument("--repo")
+    c.add_argument("--title")
+    c.add_argument("--prompt")
+    c.add_argument("--related", action="append", help="a related repo (repeatable)")
+    c.add_argument("--json", help="the whole JobInput as JSON; - reads stdin")
+    sub.add_parser("submit", help="draft -> qualifying").add_argument("id")
+    for name, need in (("approve", False), ("reject", True), ("cancel", False)):
+        a = sub.add_parser(name, help="%s a job of this lane" % name)
+        a.add_argument("id")
+        a.add_argument("--note", required=need)
+    f = sub.add_parser("flag", help="set a flag")
+    f.add_argument("id")
+    f.add_argument("kind", choices=FLAGS)
+    f.add_argument("reason")
+    cl = sub.add_parser("clear", help="clear a flag (any kind, helpmee too)")
+    cl.add_argument("id")
+    cl.add_argument("kind", choices=FLAGS)
+    an = sub.add_parser("answer", help="answer an open question of a job (- reads the answer from stdin)")
+    an.add_argument("id")
+    an.add_argument("question")
+    an.add_argument("text")
+    return p
+
+
+def _q(s):
+    s = str(s)
+    if s in ("", ".", ".."):
+        raise Refused("bad id: %r" % s)
+    return quote(s, safe="")
+
+
+def route(a, stdin):
+    """(method, path, body) of the parsed command."""
+    if a.cmd == "jobs":
+        q = [(k, getattr(a, k)) for k in ("flag", "state", "fields", "limit", "cursor") if getattr(a, k)]
+        return "GET", "/console/jobs" + ("?" + urlencode(q) if q else ""), None
+    if a.cmd == "job":
+        return "GET", "/console/jobs/%s" % _q(a.id), None
+    if a.cmd == "create":
+        if a.json:
+            try:
+                body = json.loads(stdin.read() if a.json == "-" else a.json)
+            except ValueError as e:
+                raise Refused("--json: %s" % e)
+            if not isinstance(body, dict):
+                raise Refused("--json must be a JSON object")
+        else:
+            if not (a.repo and a.title and a.prompt):
+                raise Refused("create needs --repo, --title and --prompt (or --json)")
+            body = {"repo": a.repo, "title": a.title, "prompt": a.prompt}
+            if a.related:
+                body["related_repos"] = list(a.related)
+        return "POST", "/console/jobs", body
+    base = "/console/jobs/%s" % _q(a.id)
+    if a.cmd == "submit":
+        return "POST", base + "/submit", {}
+    if a.cmd in ("approve", "reject", "cancel"):
+        return "POST", "%s/%s" % (base, a.cmd), ({"note": a.note} if a.note else {})
+    if a.cmd == "flag":
+        return "POST", base + "/flags", {"kind": a.kind, "reason": a.reason}
+    if a.cmd == "clear":
+        return "POST", "%s/flags/%s/clear" % (base, _q(a.kind)), {}
+    if a.cmd == "answer":
+        text = stdin.read().strip() if a.text == "-" else a.text
+        if not text:
+            raise Refused("the answer is empty")
+        return "POST", "%s/questions/%s/answer" % (base, _q(a.question)), {"answer": text}
+    raise Refused("unknown command")
+
+
+def _hub(env):
+    from opsctl import config
+    from opsctl.console_hub import ConsoleHub
+    return ConsoleHub(cli=config.hub_cli(env), env=env)
+
+
+def main(argv, env=None, out=None, hub=None, stdin=None):
+    env = dict(os.environ if env is None else env)
+    out, stdin, hub = out or sys.stdout, stdin or sys.stdin, hub or _hub
+    try:
+        a = parser().parse_args(argv)
+        if not a.cmd:
+            raise Refused("a command is needed (opsctl console --help)")
+        method, path, body = route(a, stdin)
+    except Refused as e:
+        out.write("opsctl console: %s\n" % e)
+        return 2
+    token = env.pop(TOKEN_ENV, None)  # the hub CLI never sees it
+    if not token:
+        out.write("opsctl console: no %s: these commands work only inside a lane console turn\n" % TOKEN_ENV)
+        return 2
+    try:
+        status, data = hub(env).turn(token).call(method, path, body)
+    except HubError as e:
+        out.write("opsctl console: %s\n" % e)
+        return 1
+    if not 200 <= status < 300:
+        d = data if isinstance(data, dict) else {"detail": data}
+        out.write("opsctl console: %s %s: %d %s: %s\n" % (method, path, status, d.get("error"), d.get("detail")))
+        return 1
+    out.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    return 0

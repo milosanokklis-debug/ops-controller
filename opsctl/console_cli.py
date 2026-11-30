@@ -13,6 +13,7 @@ from urllib.parse import quote, urlencode
 
 from opsctl.hub import FLAGS, HubError
 from opsctl.jobcli import Refused, _Parser
+from opsctl.settings import LANES
 
 TOKEN_ENV = "OPS_CONSOLE_TOKEN"
 
@@ -57,7 +58,7 @@ def _q(s):
     return quote(s, safe="")
 
 
-def route(a, stdin, lane=None):
+def route(a, stdin, lane):
     """(method, path, body) of the parsed command."""
     if a.cmd == "jobs":
         q = [(k, getattr(a, k)) for k in ("flag", "state", "fields", "limit", "cursor") if getattr(a, k)]
@@ -65,7 +66,7 @@ def route(a, stdin, lane=None):
     if a.cmd == "job":
         return "GET", "/console/jobs/%s" % _q(a.id), None
     if a.cmd == "create":
-        if lane not in ("personal", "work"):
+        if lane not in LANES:
             raise Refused("no OPS_CONSOLE_LANE: create works only inside a lane console turn")
         if a.json:
             try:
@@ -84,7 +85,8 @@ def route(a, stdin, lane=None):
                 body["related_repos"] = list(a.related)
         body.setdefault("flow", "v3")
         body.setdefault("lane", lane)
-        body.setdefault("path", ".")
+        if not body.get("path"):
+            body["path"] = "."  # the hub needs a non-empty path
         # the same job asked twice (a retry after a timeout) is one draft on the hub
         digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()[:24]
         body.setdefault("idempotency_key", "console-%s-%s" % (lane, digest))

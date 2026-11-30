@@ -78,6 +78,11 @@ def prompt(lane, claim):
     return "\n".join(out) + "\n"
 
 
+def _refused(status):
+    """A 4xx other than 401 and 429: the hub will never take it, so retrying is pointless."""
+    return isinstance(status, int) and 400 <= status < 500 and status not in (401, 429)
+
+
 class _Turn:
     def __init__(self, claim, hub_turn, handle, sid, now):
         self.id, self.kind, self.hub, self.h, self.sid = claim["turn_id"], claim.get("kind"), hub_turn, handle, sid
@@ -96,6 +101,9 @@ class _Turn:
         self.dropped = False       # the hub ended the turn: no more calls
         self.finishing = None      # (outcome, session_id, detail) once the process exited
         self.next_finish = 0
+        self.last_status = None
+        self.secret = ""
+        self.sid_unsent = False
 
 
 class Console:
@@ -115,6 +123,7 @@ class Console:
         self.turn = None
         self.started = False
         self.claim_now = False
+        self.orphan = None     # (pid, sid, KILL deadline, killed) of a console process left from before a restart
         self.next_poll = 0
 
     # ---- state file: the running console process, so a restarted runner can kill it (no token here)
@@ -134,7 +143,18 @@ class Console:
         except OSError:
             pass
 
-    def _recover(self):
+    def _orphan_gone(self, now):
+        """True once no console process from before the restart runs: no second claude on the same session."""
+        pid, sid, deadline, killed = self.orphan
+        if not self.pid_alive(pid, sid):
+            self.orphan = None
+            return True
+        if now >= deadline and not killed:
+            self.orphan[3] = True
+            self.killpg(pid, signal.SIGKILL)
+        return False
+
+    def _recover(self, now):
         try:
             with open(self._path()) as f:
                 d = json.load(f)
@@ -145,6 +165,7 @@ class Console:
         if isinstance(d.get("pid"), int) and self.pid_alive(d["pid"], d.get("sid")):
             self.log("killing the console process %d left from before the restart" % d["pid"])
             self.killpg(d["pid"], signal.SIGTERM)
+            self.orphan = [d["pid"], d.get("sid"), now + KILL_GRACE, False]
         self._clear()
         self.claim_now = True  # pending shows no turn while this device still holds one: claim to end it
 
@@ -152,7 +173,9 @@ class Console:
     def tick(self, now):
         if not self.started:
             self.started = True
-            self._recover()
+            self._recover(now)
+        if self.orphan and not self._orphan_gone(now):
+            return
         if self.turn:
             self._run(now)
             return
@@ -185,7 +208,7 @@ class Console:
         env = console_env(self.env, self.lane, self.state_dir, c["token"])
         try:
             handle = self.launcher.launch(Command(argv=argv, cwd=self.home, stdin=prompt(self.lane, c)), env)
-        except OSError as e:  # no claude on PATH, no home: the turn ends at once instead of holding the console
+        except Exception as e:  # noqa: BLE001  # no claude on PATH, no home: the turn ends at once instead of holding the console
             self.log("cannot start claude: %s" % e)
             try:
                 self.hub.turn(c["token"]).finish("error", detail="could not start claude: %s" % e)
@@ -193,12 +216,17 @@ class Console:
                 self.log("finish: %s" % e2)
             return
         t = self.turn = _Turn(c, self.hub.turn(c["token"]), handle, sid, now)
-        self._save(t)
+        t.secret = c["token"]
+        t.sid_unsent = not resume
+        try:
+            self._save(t)
+        except OSError as e:
+            self.log("cannot save %s: %s" % (self._path(), e))
         self.log("turn %s (%s): claude pid %s, %s session" % (t.id, t.kind, handle.pid, "resumed" if resume else "new"))
         self._push(t, "status", "Turn started (%s, %s session)." % (
             "owner message" if t.kind == "owner" else "hub events", "resumed" if resume else "new"))
-        if not resume:
-            self._call(t, now, "state", session_id=sid)
+        if not resume and self._call(t, now, "state", session_id=sid) is not None:
+            t.sid_unsent = False
 
     def _push(self, t, kind, text):
         t.n += 1
@@ -217,13 +245,14 @@ class Console:
             return None
         except HubError as e:
             self.log("%s: %s" % (name, e))
+            t.last_status = e.status
             return None
         if isinstance(r, dict) and r.get("stop"):
             self._kill(t, now, "stopped")
         return r if r is not None else {}
 
     def _kill(self, t, now, outcome, detail=None):
-        if t.kill_at is not None:
+        if t.kill_at is not None or t.finishing:  # already killed, or exited (its pid may be reused)
             return
         t.outcome, t.detail, t.kill_at = outcome, detail, now + KILL_GRACE
         self.killpg(t.h.pid, signal.SIGTERM)
@@ -240,17 +269,25 @@ class Console:
             t.tr.feed(t.dec.decode(data))
         for e in t.tr.take():
             t.n += 1
-            t.queue.append({"id": "%s:%d" % (t.id, t.n), "kind": e["kind"], "body": e["body"]})
+            body = e["body"]
+            if t.secret in json.dumps(body, ensure_ascii=False):  # claude printed its env: never echo the token
+                body = json.loads(json.dumps(body, ensure_ascii=False).replace(t.secret, "[console token]"))
+            t.queue.append({"id": "%s:%d" % (t.id, t.n), "kind": e["kind"], "body": body})
 
     def _flush(self, t, now):
         t.last_flush = now
+        if t.sid_unsent and self._call(t, now, "state", session_id=t.sid) is not None:
+            t.sid_unsent = False
         status = t.tr.status
         if status != t.status_sent and self._call(t, now, "state", status=status) is not None:
             t.status_sent = status
         while t.queue and not t.dropped:
             batch = t.queue[:BATCH]
+            t.last_status = None
             if self._call(t, now, "append", batch) is None:
-                return False
+                if t.dropped or not _refused(t.last_status):
+                    return False
+                self.log("append refused (%s): dropping %d entries" % (t.last_status, len(batch)))
             del t.queue[:len(batch)]
         return True
 
@@ -323,7 +360,13 @@ class Console:
             self.log("finish: %s (retrying)" % e)
             return
         except HubError as e:
+            if not _refused(e.status):
+                self.log("finish: %s (retrying)" % e)
+                return
             self.log("finish refused, dropping the turn: %s" % e)
+            self._end()
+            self.claim_now = True  # a claim by this device ends the turn the hub still holds
+            return
         self._end()
 
     def _end(self):

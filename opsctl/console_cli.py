@@ -8,6 +8,7 @@ Exit 0 done, 1 hub refusal or hub unreachable, 2 refused here (bad usage or no t
 import json
 import os
 import sys
+import uuid
 from urllib.parse import quote, urlencode
 
 from opsctl.hub import FLAGS, HubError
@@ -28,6 +29,7 @@ def parser():
     c.add_argument("--title")
     c.add_argument("--prompt")
     c.add_argument("--related", action="append", help="a related repo (repeatable)")
+    c.add_argument("--path", default=".", help="where in the repo the work happens (default .)")
     c.add_argument("--json", help="the whole JobInput as JSON; - reads stdin")
     sub.add_parser("submit", help="draft -> qualifying").add_argument("id")
     for name, need in (("approve", False), ("reject", True), ("cancel", False)):
@@ -55,7 +57,7 @@ def _q(s):
     return quote(s, safe="")
 
 
-def route(a, stdin):
+def route(a, stdin, lane=None):
     """(method, path, body) of the parsed command."""
     if a.cmd == "jobs":
         q = [(k, getattr(a, k)) for k in ("flag", "state", "fields", "limit", "cursor") if getattr(a, k)]
@@ -73,7 +75,8 @@ def route(a, stdin):
         else:
             if not (a.repo and a.title and a.prompt):
                 raise Refused("create needs --repo, --title and --prompt (or --json)")
-            body = {"repo": a.repo, "title": a.title, "prompt": a.prompt}
+            body = {"flow": "v3", "lane": lane, "repo": a.repo, "path": a.path, "title": a.title, "prompt": a.prompt,
+                    "idempotency_key": "console-%s-%s" % (lane, uuid.uuid4())}
             if a.related:
                 body["related_repos"] = list(a.related)
         return "POST", "/console/jobs", body
@@ -107,7 +110,7 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
         a = parser().parse_args(argv)
         if not a.cmd:
             raise Refused("a command is needed (opsctl console --help)")
-        method, path, body = route(a, stdin)
+        method, path, body = route(a, stdin, env.get("OPS_CONSOLE_LANE"))
     except Refused as e:
         out.write("opsctl console: %s\n" % e)
         return 2

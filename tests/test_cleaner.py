@@ -119,6 +119,28 @@ class StaleTest(Case):
         self.assertTrue(os.path.exists(young))
 
 
+    def shots(self, jid, age_days):
+        """A ui-builder's screenshot branch: one plumbing commit pushed to ops/<job>-shots, never checked out."""
+        when = "%d +0000" % (self.now - age_days * DAY)
+        env = dict(os.environ, GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when, GIT_AUTHOR_NAME="a",
+                   GIT_AUTHOR_EMAIL="a@b", GIT_COMMITTER_NAME="a", GIT_COMMITTER_EMAIL="a@b")
+        run = lambda *a, i=None: subprocess.run(["git", *a], cwd=self.clone, env=env, input=i, capture_output=True,
+                                                text=True, check=True).stdout.strip()
+        blob = run("hash-object", "-w", "--stdin", i="png")
+        tree = run("mktree", i="100644 blob %s\tbefore.png\n" % blob)
+        sha = run("commit-tree", tree, "-m", "screenshots")
+        run("push", "-q", "origin", "%s:refs/heads/ops/%s-shots" % (sha, jid))
+        return sha
+
+    def test_screenshot_branch_is_stale_like_any_ops_branch_and_its_tip_tagged(self):
+        old, young = self.shots("j9", 15), self.shots("j8", 13)
+        self.clean()
+        tag = "refs/tags/deleted/ops/j9-shots/%s" % time.strftime("%Y-%m-%d", time.gmtime(self.now))
+        self.assertEqual(out(self.origin, "rev-parse", tag), old)  # the PR's sha-pinned images stay reachable
+        self.assertFalse(self.remote_has("refs/heads/ops/j9-shots"))
+        self.assertEqual(out(self.origin, "rev-parse", "refs/heads/ops/j8-shots"), young)
+
+
 class SkipTest(Case):
     def test_AC_9_3_skips_while_a_job_builds(self):
         jid = self.w.create_job("personal", "me/other", "t", "p")

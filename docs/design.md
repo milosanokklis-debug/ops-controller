@@ -3,11 +3,41 @@
 Hub contract: ops-hub `docs/contract.md`, "Contract v3: coding jobs".
 
 ## Flow
-draft → qualifying → (needs_answers ↔ qualifying) → awaiting_approval → approved → building → review → done.
+draft → qualifying → (needs_answers ↔ qualifying) → awaiting_approval → approved → building → review → done
+(a local job: building → done, no review).
 The listener claims `{stage: qualifying}` and `{stage: approved}` and starts the Qualifier or the Builder in the
 job's place: the Qualifier in `<state>/qualify/<job>`, the Builder in its own worktree
-`<work_root>/<owner>/.wt/<repo>/<job>` on `job.branch` or `ops/<job>`. It picks each session id itself
-(`--session-id`) and posts it as `session_ref`, so any later run can `--resume` it.
+`<work_root>/.wt/<repo>/<job>` on `job.branch` or `ops/<job>` (a local job: `<state>/local/<job>`). It picks each
+session id itself (`--session-id`) and posts it as `session_ref`, so any later run can `--resume` it.
+
+## Builders
+Three agent definitions share the one `builder` role, so `max_builds`, the one-per-repo lock, leases, the watchdog,
+restarts, questions (to Steven) and flags are the same for all three. Only the `--agent` differs.
+- `ops-builder` (`agents/builder.md`): code in a repo, test first, issue, PR, CI, merge, done.
+- `ui-builder` (`agents/ui-builder.md`): the same flow for visual UI work, design first: it reads the design tokens
+  and the screens to match, uses the `frontend-ui-engineering` and `accessibility-engineering` skills when present,
+  runs the dev server on a free port (stopped before exit) and screenshots before and after at 1440x900 and 390x844
+  with the Playwright or Chrome DevTools MCP. Its definition has no `tools:` line, so the MCPs stay reachable; when
+  none works it flags devops. Screenshots never reach the job branch or main: they are committed with git plumbing
+  to a separate branch `ops/<job>-shots`, pushed plainly, and embedded in the PR body with sha-pinned
+  `https://github.com/<owner>/<repo>/blob/<sha>/<path>?raw=true` links (in a private repo only signed-in viewers see
+  them). The cleaner removes that branch like any stale ops/ branch and tags its tip `deleted/...` first, so the
+  pinned commit stays reachable.
+- `local-builder` (`agents/local-builder.md`): work with no repo change or PR (this PC, files, setup, research,
+  one-off scripts). Its cwd, and Steven's and Devops' for the job, is `<state>/local/<job>` (mode 0700, the same on
+  every relaunch so resume works, kept after the job): no clone, no worktree, no `OPSCTL_BRANCH`. It reaches the rest
+  of the user's home through absolute paths (no extra `--add-dir`); the secrets deny rules and env allowlist are
+  unchanged, and it asks Steven before deleting or overwriting the owner's files. It ends with
+  `opsctl job finish --report-file report.md`: the report goes to the job as progress (at most 10,000 characters, in
+  entries that fit the client's text cap; a longer one says where the full file is) and the job is completed `done`
+  with the report's start as the note and no `pr_url` (the hub allows that already). `finish` refuses any other
+  agent; `review`, `done` and Devops' `handback` refuse a local job. With no PR, no merge update is queued; a local
+  Builder that exits without finishing leaves a dead slot (the watchdog and Devops path).
+
+The Qualifier picks the definition (`opsctl job qualify --agent ops-builder|ui-builder|local-builder`, default
+ops-builder) and says why in its one-line reasoning; the hub stores it as `job.agent`. A job with no agent or the
+legacy `builder` gets ops-builder. Any other value fails the launch (`bad builder command`, a failed complete with a
+note) and nothing starts. Prompts show `Agent: <name>` in the facts, so Steven and Devops know a local or UI job.
 
 ## Leases and liveness
 - The listener holds the lease of every job it claimed and renews it every 60 s while the job has a slot, with no

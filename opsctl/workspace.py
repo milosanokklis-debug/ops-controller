@@ -6,7 +6,8 @@ earlier version made under the legacy root (<legacy_root>/<owner>/.wt/<repo>/<jo
 in-flight job's Claude session (tied to its cwd) can still be resumed. Clones opsctl uses get the local git
 config opsctl.managed=true when opsctl cloned them itself; the cleaner looks only at those, so the owner's own
 checkout at <work_root>/<repo> is used for jobs but never cleaned. BigBossSteven and Devops use that worktree; the Qualifier gets a scratch
-dir under the state dir and clones nothing itself.
+dir under the state dir and clones nothing itself. A local-builder job (no repo change, no PR) gets the folder
+<state>/local/<job id> instead, for its Builder, BigBossSteven and Devops alike: no clone, no worktree, no branch.
 
 A job with `related_repos` (at most 5) gets a worktree in each of them too, on the same branch and in the same
 layout; cwd stays the primary repo's worktree and OPSCTL_WORKTREES (JSON, repo -> path) names them all. Every
@@ -174,6 +175,13 @@ class Preparer:
         if role == "qualifier":
             d = os.path.join(self.state_dir, "qualify", jid)
             os.makedirs(d, mode=0o700, exist_ok=True)
+            return d, overlay
+        if job.get("agent") == "local-builder" and role in ("builder", "steven", "devops"):
+            # a local job changes no repo: its own folder, the same on every relaunch (resume needs the same cwd);
+            # kept after the job, the full report stays there
+            d = os.path.join(self.state_dir, "local", jid)
+            os.makedirs(d, mode=0o700, exist_ok=True)
+            os.chmod(d, 0o700)
             return d, overlay
         env = {k: v for k, v in self.env.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
         env.update(overlay)

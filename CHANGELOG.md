@@ -1,6 +1,15 @@
 # Changelog
 
 ## Unreleased
+- Three Builders: the Qualifier picks `ops-builder`, `ui-builder` or `local-builder` per job
+  (`opsctl job qualify --agent`, default ops-builder, the why in its reasoning) and the listener starts
+  `claude --agent <job.agent>` (none or legacy `builder` = ops-builder; an unknown agent fails the launch with a
+  note). `agents/ui-builder.md` works design first and puts before/after screenshots (desktop and phone, via the
+  browser MCPs) in the PR from an `ops/<job>-shots` branch. `agents/local-builder.md` changes no repo: it works in
+  `<state>/local/<job>` and ends with `opsctl job finish --report-file report.md` (the report as progress, the job
+  done with no PR); `review`, `done` and `handback` refuse a local job. All three share the `builder` role, so
+  max_builds, repo locks, leases, the watchdog and questions are unchanged. Setup installs both new agents. No hub
+  change needed (ops-hub's contract now documents the agents and a done with no pr_url).
 - Lane console (ops-hub contract v3.16): the listener runs one long-lived Claude Code session per lane in its own
   thread (`agents/lane-console.md`, installed by setup like the other agents). It polls `/console/pending` every 2 s,
   runs a turn per owner message or hub event batch (`--resume` keeps the conversation), streams text, tool and status

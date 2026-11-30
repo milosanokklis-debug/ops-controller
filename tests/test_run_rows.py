@@ -1,4 +1,4 @@
-"""Contract v3.17 wiring: run rows from the listener and the lane console, and the usage windows push."""
+"""Contract v3.18 wiring: run rows from the listener and the lane console, and the usage windows push."""
 import json
 import os
 
@@ -163,3 +163,22 @@ class ConsoleRowsTest(tc.Case):
         self.C.rows = [{"run_key": str(i)} for i in range(30)]
         self.C._row(self.C.turn)
         self.assertEqual(len(self.C.rows), 20)
+
+
+class LogNamesTest(tc.Case):
+    def test_console_logs_never_share_a_name_or_run_key_with_listener_logs(self):
+        # Both launchers write to the same logs dir and both count from 1, so in the same second the names would clash.
+        import tempfile
+        from opsctl.claude import Command
+        from opsctl.proc import ProcLauncher
+        with tempfile.TemporaryDirectory() as d:
+            cmd = Command(argv=["true"], cwd=d, stdin="")
+            a = ProcLauncher(d).launch(cmd, dict(os.environ))
+            b = ProcLauncher(d, prefix="console-").launch(cmd, dict(os.environ))
+            a.popen.wait()
+            b.popen.wait()
+            self.assertNotEqual(a.out_path, b.out_path)
+            self.assertTrue(os.path.basename(b.out_path).startswith("console-"))
+            from opsctl import runs
+            self.assertNotEqual(runs.run_report("builder", "j", a.out_path, T0)["run_key"],
+                                runs.run_report("console", None, b.out_path, T0)["run_key"])

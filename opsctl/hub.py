@@ -155,7 +155,7 @@ class CliHub:
     # ---- contract v3, device routes (docs/contract.md "Contract v3: coding jobs"). These answer at once, never
     # through the outbox: the caller (listener or an agent's `opsctl job`) needs the result or the refusal.
     def put_usage_windows(self, windows, source, observed_at):
-        """v3.17: this PC's Claude windows; the newest observed_at wins on the hub, so no outbox. True on 2xx; False
+        """v3.18: this PC's Claude windows; the newest observed_at wins on the hub, so no outbox. True on 2xx; False
         otherwise (an old hub answers 404) and when the hub cannot be reached."""
         try:
             return 200 <= self.call("PUT", "/usage/windows", {"windows": windows, "source": source,
@@ -164,7 +164,7 @@ class CliHub:
             return False
 
     def post_run(self, body):
-        """v3.17: one run's counts, through the ordered outbox (an old hub's 404 is dropped there, never blocks).
+        """v3.18: one run's counts, through the ordered outbox (an old hub's 404 is dropped there, never blocks).
         True when sent, None while queued, False when refused or on any error: never raises into the listener."""
         try:
             return self._deliver("POST", "/runs", body)

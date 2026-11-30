@@ -1,4 +1,4 @@
-"""The counts-only row for one agent run, for the hub's POST /runs (contract v3.17).
+"""The counts-only row for one agent run, for the hub's POST /runs (contract v3.18).
 
 Only ids, role, times, outcome, the model name and numbers leave this module: never a prompt, transcript, result
 text, path or secret. The body is built from an explicit allowlist (KEYS).

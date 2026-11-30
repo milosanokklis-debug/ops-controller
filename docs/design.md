@@ -111,7 +111,7 @@ A local usage reading (stream-json rate-limit events, statusline, `opsctl usage 
 the limit stops Builder claims and resumes; the listener PUTs `near_limit` to the hub, which pauses every stage's
 claims in the lane until it resets.
 
-## Run and usage reports (hub contract v3.17)
+## Run and usage reports (hub contract v3.18)
 
 The controller reports each agent run's token counts and the PC's Claude usage windows to the hub, for its usage
 view. Counts only: ids, role, times, outcome, the model name and numbers; never a prompt, transcript, result text,

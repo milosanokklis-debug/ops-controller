@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased
-- Run and usage reports (ops-hub contract v3.17): the listener posts each agent run (qualifier, builder, steven,
+- Run and usage reports (ops-hub contract v3.18): the listener posts each agent run (qualifier, builder, steven,
   devops) and each lane console turn to `POST /runs` at launch and at reap, with token counts, cost, turns, duration,
   outcome and model only (`opsctl/runs.py`; cost is summed from the per-result `model_usage_since_last_result`, never
   from the session-cumulative totals), and pushes the PC's 5-hour and weekly usage windows to `PUT /usage/windows`

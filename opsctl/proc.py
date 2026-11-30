@@ -74,13 +74,14 @@ class ProcHandle:
 
 
 class ProcLauncher:
-    def __init__(self, log_dir):
-        self.log_dir = log_dir
+    def __init__(self, log_dir, prefix=""):
+        """prefix keeps another launcher's logs in the same dir apart (the console's), since both count from 1."""
+        self.log_dir, self.prefix = log_dir, prefix
         self.seq = itertools.count(1)
 
     def launch(self, cmd, env):
         os.makedirs(self.log_dir, mode=0o700, exist_ok=True)
-        base = os.path.join(self.log_dir, "%d-%d" % (int(time.time()), next(self.seq)))
+        base = os.path.join(self.log_dir, "%s%d-%d" % (self.prefix, int(time.time()), next(self.seq)))
         out, err = open(base + ".json", "w"), open(base + ".err", "w")
         try:
             p = subprocess.Popen(cmd.argv, cwd=cmd.cwd, env=env, stdin=subprocess.PIPE, stdout=out, stderr=err,

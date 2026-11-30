@@ -1,4 +1,4 @@
-"""Contract v3.17: the counts-only run row (opsctl/runs.py) and the hub calls that carry it."""
+"""Contract v3.18: the counts-only run row (opsctl/runs.py) and the hub calls that carry it."""
 import json
 import os
 import unittest

@@ -123,7 +123,7 @@ class Console:
         self.orphan = None     # (pid, sid, KILL deadline, killed) of a console process left from before a restart
         self.next_poll = 0
         self.now = 0
-        self.rows = []         # run rows (v3.17) not yet sent: at most ROWS, oldest dropped
+        self.rows = []         # run rows (v3.18) not yet sent: at most ROWS, oldest dropped
 
     def _row(self, t, ended=None):
         """Queue the console turn's run row (counts only, role console, no turn token); never raises."""
@@ -438,7 +438,7 @@ def build(env, lane, state_dir, child_env, near=None, log=None):
     from opsctl.console_hub import ConsoleHub
     from opsctl.proc import ProcLauncher
     home = env.get("HOME") or os.path.expanduser("~")
-    return Console(ConsoleHub(cli=config.hub_cli(env), env=env), ProcLauncher(os.path.join(state_dir, "logs")),
+    return Console(ConsoleHub(cli=config.hub_cli(env), env=env), ProcLauncher(os.path.join(state_dir, "logs"), prefix="console-"),
                    home=home, env=child_env, state_dir=state_dir, lane=lane, near=near, log=log)
 
 

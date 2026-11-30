@@ -23,7 +23,7 @@ class StagesMixin:
             self.slots[jid]["seen_q"] = sorted(set(seen) | set(self.slots[jid].get("seen_q") or []))
 
     def _run_row(self, role, jid, log, started, ended=None, killed=False):
-        """Tell the hub about a run (v3.17, counts only). Never raises; no log path, no row."""
+        """Tell the hub about a run (v3.18, counts only). Never raises; no log path, no row."""
         try:
             body = runs.run_report(role, jid, log, started, ended, None, killed)
             if body is not None and self.hub.post_run(body) is False:

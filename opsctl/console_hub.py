@@ -75,7 +75,7 @@ class ConsoleHub:
             raise Unreachable("hub unreachable: %s" % e)
 
     def post_run(self, body):
-        """v3.17 POST /runs for the console (no turn token). The status; Unreachable when none came back."""
+        """v3.18 POST /runs for the console (no turn token). The status; Unreachable when none came back."""
         return self.send("POST", "/runs", json.dumps(body))[0]
 
     def turn(self, token):

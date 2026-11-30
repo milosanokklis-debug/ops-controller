@@ -43,7 +43,7 @@ class FakeConsoleHub:
         self.reject_text = None   # an append with a text body holding this is refused 422
         self.batches = []  # the ids of every append batch sent, also failed ones  # finish answers 401 (the turn already ended), the other calls still work
         self.down = False
-        self.runs, self.run_status = [], 200  # POST /runs bodies (v3.17), and the status the hub answers with
+        self.runs, self.run_status = [], 200  # POST /runs bodies (v3.18), and the status the hub answers with
 
     # person side
     def owner(self, text):

@@ -128,7 +128,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
             return False
 
     def _push_windows(self, now):
-        """v3.17: the newer of the stream and statusline readings goes to the hub when it changed, or every 5 min."""
+        """v3.18: the newer of the stream and statusline readings goes to the hub when it changed, or every 5 min."""
         try:
             d = self.usage._load() or {}
             rs = [(r["at"], k, r["windows"]) for k, r in ((k, d.get(k)) for k in ("stream", "statusline"))

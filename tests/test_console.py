@@ -41,7 +41,7 @@ class FakeConsoleHub:
         self.gone_on_finish = False
         self.finish_errors = []   # statuses the next finishes answer with (HubError), then normal
         self.reject_text = None   # an append with a text body holding this is refused 422
-        self.batches = []         # the ids of every append batch sent, also failed ones  # finish answers 401 (the turn already ended), the other calls still work
+        self.batches = []  # the ids of every append batch sent, also failed ones  # finish answers 401 (the turn already ended), the other calls still work
         self.down = False
 
     # person side
@@ -358,6 +358,35 @@ class TestStreaming(Case):
         self.run_for(5)
         self.assertIn("after", self.texts())
         self.assertEqual([f[1] for f in self.hub.finished], ["done"])
+
+    def test_AC_3_3_a_backlog_goes_in_batches_small_enough_for_argv(self):
+        p = self.start_owner_turn()
+        self.hub.down = True  # a hub outage builds a backlog
+        for i in range(80):
+            p.text("%03d " % i + "x" * 3900)
+        self.run_for(3)
+        self.hub.down = False
+        self.run_for(10)
+        sizes = [len(json.dumps({"messages": [m for _, m in self.hub.appended if m["id"] in set(b)]}).encode())
+                 for b in self.hub.batches]
+        self.assertTrue(sizes)
+        self.assertLess(max(sizes), 100 * 1024)  # `ops-hub call --print` carries the body in one argv string
+        got = sorted(t[:3] for t in self.texts() if t and t[:3].isdigit())
+        self.assertEqual(got, ["%03d" % i for i in range(80)])
+
+    def test_AC_3_3_the_token_is_redacted_from_status_and_detail(self):
+        p = self.start_owner_turn()
+        token = self.hub.held["token"]
+        p.write({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "echo %s" % token}}]}})
+        self.run_for(2)
+        p.write({"type": "result", "subtype": "error", "is_error": True, "result": "failed near %s" % token,
+                 "session_id": SIDS[0]})
+        p.exit(1)
+        self.run_for(4)
+        self.assertNotIn(token, json.dumps(self.hub.states))
+        self.assertNotIn(token, json.dumps(self.hub.finished))
+        self.assertEqual([f[1] for f in self.hub.finished], ["error"])
 
     def test_AC_3_3_the_token_is_redacted_from_entries(self):
         p = self.start_owner_turn()

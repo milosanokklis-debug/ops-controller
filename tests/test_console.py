@@ -43,6 +43,7 @@ class FakeConsoleHub:
         self.reject_text = None   # an append with a text body holding this is refused 422
         self.batches = []  # the ids of every append batch sent, also failed ones  # finish answers 401 (the turn already ended), the other calls still work
         self.down = False
+        self.runs, self.run_status = [], 200  # POST /runs bodies (v3.18), and the status the hub answers with
 
     # person side
     def owner(self, text):
@@ -94,6 +95,13 @@ class FakeConsoleHub:
         msgs, self.waiting = self.waiting, []
         return {"turn_id": self.held["id"], "token": self.held["token"], "expires_at": "x", "kind": kind,
                 "session_id": self.session_id, "messages": msgs}
+
+    def post_run(self, body):
+        self.calls.append(("post_run", None))
+        if self.down:
+            raise Unreachable("down")
+        self.runs.append(body)
+        return self.run_status
 
     def turn(self, token):
         return FakeTurn(self, token)

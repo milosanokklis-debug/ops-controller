@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Run and usage reports (ops-hub contract v3.18): the listener posts each agent run (qualifier, builder, steven,
+  devops) and each lane console turn to `POST /runs` at launch and at reap, with token counts, cost, turns, duration,
+  outcome and model only (`opsctl/runs.py`; cost is summed from the per-result `model_usage_since_last_result`, never
+  from the session-cumulative totals), and pushes the PC's 5-hour and weekly usage windows to `PUT /usage/windows`
+  every 5 minutes or on change. An old hub answers 404; that is logged and dropped, nothing blocks. Runs before this
+  version are not counted. Needs no client bump.
 - BigBossSteven answers the Qualifier's questions first (needs ops-hub contract v3.17). When a Qualifier asks and
   the job is `needs_answers`, the listener on the device that asked starts Steven once on the open owner questions
   (each at most once, rules.py matches skipped and left for the owner, the record saved across restarts). Steven

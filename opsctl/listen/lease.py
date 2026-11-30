@@ -1,4 +1,6 @@
 """The hub lease of each slot (heartbeat, renew, drop) and the listener's state.json key (save, adopt)."""
+import time
+
 from opsctl import state
 from opsctl.hub import HubError, LeaseLost
 from opsctl.listen.common import GONE, MAIN, PidHandle, _open_questions, _utc
@@ -26,7 +28,9 @@ class LeaseMixin:
         for k, a in (d.get("aux") or {}).items():
             if isinstance(a, dict) and isinstance(a.get("pid"), int) and self.pid_alive(a["pid"], a.get("session_id")):
                 self.aux[k] = a
-                self.aux_handles[k] = PidHandle(a["pid"], a.get("session_id"), self.pid_alive)
+                self.aux_handles[k] = PidHandle(a["pid"], a.get("session_id"), self.pid_alive, a.get("log"))
+            elif isinstance(a, dict):  # ended while the listener was down: its final row (v3.18)
+                self._run_row(a.get("role"), a.get("job_id"), a.get("log"), a.get("started_at"), now)
         saved = d.get("slots") or {}
         for jid, s in saved.items():
             if not isinstance(s, dict) or s.get("role") not in MAIN:
@@ -40,6 +44,7 @@ class LeaseMixin:
                 else:
                     self.slots[jid] = s
                     self.log("job %s: its %s ended while the listener was down" % (jid, s["role"]))
+                    self._run_row(s["role"], jid, s.get("log"), s.get("started_at"), now)
                     self._ended(jid, s, -1, now)
                 continue
             self.slots[jid] = s
@@ -49,10 +54,15 @@ class LeaseMixin:
         ok = self.hub.heartbeat(running, self.disk_free())
         state.update(self.state_dir, last_heartbeat_at=_utc(now), last_heartbeat_ok=ok)
 
-    def _drop(self, jid, why):
+    def _drop(self, jid, why, now=None):
         h = self.handles.pop(jid, None)
-        if h is not None and h.poll() is None:
-            h.kill()
+        s = self.slots.get(jid) or {}
+        if h is not None:
+            alive = h.poll() is None
+            if alive:
+                h.kill()
+            # its reap never comes: the run's final row goes now (v3.18)
+            self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), time.time() if now is None else now, alive)
         self.slots.pop(jid, None)
         self.log("job %s: %s; slot dropped" % (jid, why))
 
@@ -65,11 +75,11 @@ class LeaseMixin:
                 if isinstance(job, dict) and job.get("state") == "done" and self.slots[jid].get("role") == "builder":
                     self._queue_merge(jid, job, now)  # done since the last poll (the Builder or the webhook)
                 self._qualifier_asked(jid, self.slots[jid], job, now)  # asked, and the beat came before it exited
-                self._drop(jid, "lease lost")
+                self._drop(jid, "lease lost", now)
                 continue
             except HubError as e:
                 if e.status in GONE:
-                    self._drop(jid, "job gone (%s)" % e.status)
+                    self._drop(jid, "job gone (%s)" % e.status, now)
                 else:
                     self.log("renew of %s failed: %s" % (jid, e))
                 continue
@@ -81,7 +91,7 @@ class LeaseMixin:
                     and now - s["dead_at"] >= self.hold_dead:
                 self.hub.complete(jid, "failed", note="%s dead for %d min on %s; the hub retries the job"
                                   % (s.get("role"), (now - s["dead_at"]) // 60, self.device))
-                self._drop(jid, "dead too long, completed failed")
+                self._drop(jid, "dead too long, completed failed", now)
             elif s:
                 self.after_renew(jid, job if isinstance(job, dict) else self.jobs.get(jid), now)
 

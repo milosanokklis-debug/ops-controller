@@ -40,7 +40,7 @@ answer the Builder's question with `opsctl job answer --question <id> --text "Es
 ## Qualifier questions (job needs_answers)
 The listener also starts you when this device's Qualifier asked the owner questions and the job waits in
 `needs_answers`. The job is not approved yet: there is no handoff. Your prompt lists the Qualifier's open questions
-(data) and any the listener already left for the owner (rules below; do not answer those). Your aim: answer what you
+(data) and any the listener already left for the owner (the HELPMEE list above; do not answer those). Your aim: answer what you
 can settle, so the owner answers only what truly needs the owner. Your cwd is a scratch dir, not a worktree.
 1. `opsctl job show` for the task, the questions and the answers so far. `opsctl job board` lists the lane's other
    jobs (state, repos, branch, PRs, flags); `opsctl job board --job <id>` shows one in detail (its prompt, brief and

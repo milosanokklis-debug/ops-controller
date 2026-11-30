@@ -64,6 +64,7 @@ class LeaseMixin:
                 job = self._fresh(jid)
                 if isinstance(job, dict) and job.get("state") == "done" and self.slots[jid].get("role") == "builder":
                     self._queue_merge(jid, job, now)  # done since the last poll (the Builder or the webhook)
+                self._qualifier_asked(jid, self.slots[jid], job, now)  # asked, and the beat came before it exited
                 self._drop(jid, "lease lost")
                 continue
             except HubError as e:

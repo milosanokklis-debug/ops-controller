@@ -135,6 +135,29 @@ class QualifierStevenTest(Case):
         self.run_for(300, L=L2)
         self.assertEqual(agents_of(self.launcher), ["bigbosssteven"])
 
+    def test_a_beat_before_the_qualifier_exits_still_records_it(self):
+        from tests.fakes import FakeHandle, FakeLauncher
+        launcher = FakeLauncher()
+        launcher.add(FakeHandle(ticks=200, rc=0, pid=701), FakeHandle(ticks=10 ** 6, pid=702))
+        self.L = self.make(launcher=launcher)
+        self.run_for(10)
+        self.hub.ask(self.jid, "Wait for the UI job?")  # the lease is released; the Qualifier still runs
+        self.run_for(150)  # a beat renews, gets lease_lost and drops the slot before the Qualifier exits
+        self.assertNotIn(self.jid, self.L.slots)
+        self.assertEqual(agents_of(launcher), ["qualifier", "bigbosssteven"])
+
+    def test_board_lists_jobs_in_flight_first(self):
+        import io
+        from opsctl import jobcli
+        old = self.w.create_job("personal", "me/old", "Old done job", "x")
+        self.w.jobs[old]["state"] = "done"
+        order = list(self.w.jobs)
+        self.w.jobs = {k: self.w.jobs[k] for k in [old] + [k for k in order if k != old]}
+        o = io.StringIO()
+        rc = jobcli.main(["board"], env={"OPSCTL_JOB_ID": self.jid, "OPSCTL_ROLE": "steven"}, hub=self.hub, out=o)
+        self.assertEqual(rc, 0)
+        self.assertLess(o.getvalue().index(self.jid), o.getvalue().index(old))
+
     def test_steven_runs_in_the_qualify_scratch_dir_role(self):
         self.start([("qualifier", ask("Wait for the UI job?"), 3), ("bigbosssteven", None, 3)])
         self.run_for(100)

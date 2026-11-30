@@ -60,6 +60,9 @@ class StagesMixin:
         st = (job or {}).get("state")
         if st == "done" and s.get("role") == "builder":
             self._queue_merge(jid, job, now)  # the Builder merged and ran `opsctl job done` itself
+        if st == "needs_answers" and s.get("role") == "qualifier":  # it asked: Steven may answer first, from here
+            self.qsteven[jid] = {"questions": [q.get("id") for q in _open_questions(job) if q.get("audience") == "owner"],
+                                 "at": now}
         if job is None or st in ("done", "dead", "needs_answers", "awaiting_approval", "approved", "draft"):
             self.slots.pop(jid, None)
             self.log("job %s: %s ended, job %s" % (jid, s["role"], st or "gone"))

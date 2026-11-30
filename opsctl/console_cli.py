@@ -5,10 +5,10 @@ OPS_CONSOLE_TOKEN, and the hub accepts it only from this device while that turn 
 device's own lane; another lane's job is 403 wrong_lane. Prints the hub's JSON reply.
 Exit 0 done, 1 hub refusal or hub unreachable, 2 refused here (bad usage or no token; nothing was sent).
 """
+import hashlib
 import json
 import os
 import sys
-import uuid
 from urllib.parse import quote, urlencode
 
 from opsctl.hub import FLAGS, HubError
@@ -65,6 +65,8 @@ def route(a, stdin, lane=None):
     if a.cmd == "job":
         return "GET", "/console/jobs/%s" % _q(a.id), None
     if a.cmd == "create":
+        if lane not in ("personal", "work"):
+            raise Refused("no OPS_CONSOLE_LANE: create works only inside a lane console turn")
         if a.json:
             try:
                 body = json.loads(stdin.read() if a.json == "-" else a.json)
@@ -72,13 +74,20 @@ def route(a, stdin, lane=None):
                 raise Refused("--json: %s" % e)
             if not isinstance(body, dict):
                 raise Refused("--json must be a JSON object")
+            if body.get("lane", lane) != lane:
+                raise Refused("this console's lane is %s, not %s" % (lane, body.get("lane")))
         else:
             if not (a.repo and a.title and a.prompt):
                 raise Refused("create needs --repo, --title and --prompt (or --json)")
-            body = {"flow": "v3", "lane": lane, "repo": a.repo, "path": a.path, "title": a.title, "prompt": a.prompt,
-                    "idempotency_key": "console-%s-%s" % (lane, uuid.uuid4())}
+            body = {"repo": a.repo, "path": a.path, "title": a.title, "prompt": a.prompt}
             if a.related:
                 body["related_repos"] = list(a.related)
+        body.setdefault("flow", "v3")
+        body.setdefault("lane", lane)
+        body.setdefault("path", ".")
+        # the same job asked twice (a retry after a timeout) is one draft on the hub
+        digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()[:24]
+        body.setdefault("idempotency_key", "console-%s-%s" % (lane, digest))
         return "POST", "/console/jobs", body
     base = "/console/jobs/%s" % _q(a.id)
     if a.cmd == "submit":

@@ -35,6 +35,7 @@ class World:
         self.command_routes = True  # False: an older hub, the command routes answer 404
         self.multi_repo = False    # True: a hub with related_repos on qualify and pr_urls on progress (else 422)
         self.done_progress = True  # False: a hub before v3.14, progress on a done job is 409
+        self.qualifier_answers = True  # False: a hub before v3.17, a device answering an owner question is 403
         self.complete_queued = False  # True: complete waits in the outbox (returns None, applied on the next flush)
         self.queued = []
         self.seq = itertools.count(1)
@@ -295,11 +296,21 @@ class DeviceHub:
         q = next((q for q in self.w.questions if q["id"] == qid), None)
         if q is None:
             _err(404, "not_found")
-        self._job(q["job_id"])
+        j = self._job(q["job_id"])
+        audit = None
         if q["audience"] != "steven":
-            _err(403, "forbidden")
+            # v3.17: a lane device answers a Qualifier question (job needs_answers); an answered one is the usual 422
+            if not (self.w.qualifier_answers and (j["state"] == "needs_answers" or q["answer"] is not None)):
+                _err(403, "forbidden")
+            audit = "answered qualifier question %s as %s (BigBossSteven, v3.17)" % (qid, self.actor)
+        if q["answer"] is not None:
+            _err(422, "bad_body")
+        if audit:
+            self.w.progress.append({"id": self.w._id("p"), "job_id": j["id"], "at": self.w.now, "actor": self.actor,
+                                    "text": audit, "issue_url": None, "pr_url": None, "step": None, "of": None,
+                                    "pr_urls": None})
         self.w._answer(qid, text, self.actor)
-        self._touch(self.w.jobs[q["job_id"]])
+        self._touch(j)
         return True
 
     def qualify(self, jid, handoff, brief, agent, tier, reasoning, related_repos=None):

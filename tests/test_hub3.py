@@ -213,6 +213,43 @@ class MemHub3Test(unittest.TestCase):
         self.assertIsNone(self.w.active_flag(jid, "question"))
         self.assertEqual(q["answered_by"], "device:dp")
 
+    def _qualifier_question(self):
+        jid = self.w.create_job("personal", "me/app", "Dark mode", "Add a toggle")
+        self.w.submit(jid)
+        self.p.claim_stage("qualifying")
+        self.p.ask(jid, "Wait for the UI job?")
+        return jid, self.w.open_questions(jid)[0]
+
+    def test_v3_17_device_answers_a_qualifier_question(self):
+        jid, q = self._qualifier_question()
+        self.p.answer(q["id"], "Go first.")
+        self.assertEqual((q["answered_by"], self.w.jobs[jid]["state"]), ("device:dp", "qualifying"))
+        self.assertEqual(self.w.progress[-1]["text"], "answered qualifier question %s as device:dp (BigBossSteven, v3.17)"
+                         % q["id"])
+        with self.assertRaises(HubError) as c:  # answered: 422, no second audit row
+            self.p.answer(q["id"], "again")
+        self.assertEqual(c.exception.status, 422)
+        self.assertEqual(len([p for p in self.w.progress if p["text"].startswith("answered ")]), 1)
+
+    def test_v3_17_helpmee_other_lane_and_old_hub_refused(self):
+        jid = self.approved()
+        self.p.claim_stage("approved")
+        self.p.ask(jid, "pay $20?", audience="owner")
+        for hub, qid, status in ((self.p, self.w.open_questions(jid)[0]["id"], 403),):
+            with self.assertRaises(HubError) as c:
+                hub.answer(qid, "x")
+            self.assertEqual(c.exception.status, status)
+        self.w.jobs[jid]["state"] = "done"
+        _, q = self._qualifier_question()
+        with self.assertRaises(HubError) as c:
+            self.w.device("dw", "work").answer(q["id"], "x")
+        self.assertEqual(c.exception.status, 403)
+        self.w.qualifier_answers = False
+        with self.assertRaises(HubError) as c:
+            self.p.answer(q["id"], "x")
+        self.assertEqual(c.exception.status, 403)
+        self.assertIsNone(q["answer"])
+
 
 if __name__ == "__main__":
     unittest.main()

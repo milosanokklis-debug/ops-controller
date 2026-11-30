@@ -373,3 +373,37 @@ class Console:
         self.turn = None
         self._clear()
         self.next_poll = 0
+
+
+def run_loop(c, stop, clock=None, sleep=None, log=None):
+    """Tick c about once a second until stop (a threading.Event) is set. A tick that raises is logged; the loop
+    goes on (the hub keeps the turn state, so the next tick picks up)."""
+    import time
+    clock = clock or time.time
+    sleep = sleep or stop.wait
+    log = log or (lambda m: sys.stderr.write("opsctl console: %s\n" % m))
+    while not stop.is_set():
+        try:
+            c.tick(clock())
+        except Exception as e:  # noqa: BLE001
+            log("tick failed: %r" % e)
+        sleep(1)
+
+
+def build(env, lane, state_dir, child_env, near=None, log=None):
+    """The listener's console: its own hub client (no outbox; the hub CLI gets env, which has no Claude token),
+    claude children get child_env, cwd is the lane user's home, logs go to $STATE/logs."""
+    from opsctl import config
+    from opsctl.console_hub import ConsoleHub
+    from opsctl.proc import ProcLauncher
+    home = env.get("HOME") or os.path.expanduser("~")
+    return Console(ConsoleHub(cli=config.hub_cli(env), env=env), ProcLauncher(os.path.join(state_dir, "logs")),
+                   home=home, env=child_env, state_dir=state_dir, lane=lane, near=near, log=log)
+
+
+def start(c, stop, log=None):
+    """run_loop in a daemon thread: the console's 2 s polls never wait behind the listener's job poll."""
+    import threading
+    th = threading.Thread(target=run_loop, args=(c, stop), kwargs={"log": log}, name="opsctl-console", daemon=True)
+    th.start()
+    return th

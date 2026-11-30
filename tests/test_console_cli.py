@@ -1,0 +1,155 @@
+"""`opsctl console ...`: the lane console's job-board commands, through the v3.16 token routes."""
+import io
+import json
+import unittest
+from unittest import mock
+
+try:
+    from opsctl import console_cli
+except ImportError:  # red
+    console_cli = None
+
+TOKEN = "fake-turn-token"
+
+
+class FakeTurn:
+    def __init__(self, hub, token):
+        self.hub, self.token = hub, token
+
+    def call(self, method, path, body=None):
+        self.hub.calls.append((self.token, method, path, body))
+        return self.hub.replies.pop(0) if self.hub.replies else (200, {"ok": True, "path": path})
+
+
+class FakeHub:
+    def __init__(self):
+        self.calls, self.replies, self.made_with = [], [], None
+
+    def __call__(self, env):
+        self.made_with = env
+        return self
+
+    def turn(self, token):
+        return FakeTurn(self, token)
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.assertIsNotNone(console_cli, "opsctl.console_cli is missing")
+        self.hub = FakeHub()
+
+    def run_cli(self, *argv, env=None, stdin=""):
+        out = io.StringIO()
+        env = {"PATH": "/bin", "OPS_CONSOLE_TOKEN": TOKEN, "OPS_CONSOLE_LANE": "personal"} if env is None else env
+        rc = console_cli.main(list(argv), env=env, out=out, hub=self.hub, stdin=io.StringIO(stdin))
+        return rc, out.getvalue()
+
+
+class TestRoutes(Case):
+    CASES = [
+        (("jobs",), "GET", "/console/jobs", None),
+        (("jobs", "--flag", "question", "--state", "building", "--fields", "summary", "--limit", "20",
+          "--cursor", "c1"), "GET", "/console/jobs?flag=question&state=building&fields=summary&limit=20&cursor=c1",
+         None),
+        (("job", "j-1"), "GET", "/console/jobs/j-1", None),
+        (("create", "--repo", "me/app", "--title", "Fix it", "--prompt", "Do the thing"), "POST", "/console/jobs",
+         {"repo": "me/app", "title": "Fix it", "prompt": "Do the thing"}),
+        (("create", "--repo", "me/app", "--title", "T", "--prompt", "P", "--related", "me/lib", "--related",
+          "me/web"), "POST", "/console/jobs",
+         {"repo": "me/app", "title": "T", "prompt": "P", "related_repos": ["me/lib", "me/web"]}),
+        (("submit", "j-1"), "POST", "/console/jobs/j-1/submit", {}),
+        (("approve", "j-1"), "POST", "/console/jobs/j-1/approve", {}),
+        (("approve", "j-1", "--note", "looks right"), "POST", "/console/jobs/j-1/approve", {"note": "looks right"}),
+        (("reject", "j-1", "--note", "wrong repo"), "POST", "/console/jobs/j-1/reject", {"note": "wrong repo"}),
+        (("cancel", "j-1"), "POST", "/console/jobs/j-1/cancel", {}),
+        (("cancel", "j-1", "--note", "dup"), "POST", "/console/jobs/j-1/cancel", {"note": "dup"}),
+        (("flag", "j-1", "devops", "CI is red"), "POST", "/console/jobs/j-1/flags",
+         {"kind": "devops", "reason": "CI is red"}),
+        (("clear", "j-1", "helpmee"), "POST", "/console/jobs/j-1/flags/helpmee/clear", {}),
+        (("answer", "j-1", "q-9", "Use port 8080"), "POST", "/console/jobs/j-1/questions/q-9/answer",
+         {"answer": "Use port 8080"}),
+    ]
+
+    def test_AC_5_1_each_command_calls_its_route_with_the_token(self):
+        for argv, method, path, body in self.CASES:
+            with self.subTest(argv=argv):
+                self.hub.calls.clear()
+                rc, out = self.run_cli(*argv)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(self.hub.calls, [(TOKEN, method, path, body)])
+                self.assertEqual(json.loads(out), {"ok": True, "path": path})
+
+    def test_AC_5_1_answer_and_create_read_stdin(self):
+        rc, _ = self.run_cli("answer", "j-1", "q-9", "-", stdin="a long\nanswer\n")
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.hub.calls[-1][3], {"answer": "a long\nanswer"})
+        rc, _ = self.run_cli("create", "--json", "-", stdin=json.dumps({"repo": "me/app", "title": "T",
+                                                                         "prompt": "P", "tier": "opus"}))
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.hub.calls[-1][1:], ("POST", "/console/jobs", {"repo": "me/app", "title": "T",
+                                                                            "prompt": "P", "tier": "opus"}))
+
+    def test_AC_5_1_ids_are_quoted_into_the_path(self):
+        rc, _ = self.run_cli("job", "../../queue/claim")
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.hub.calls[-1][2], "/console/jobs/..%2F..%2Fqueue%2Fclaim")
+
+    def test_AC_5_1_the_hub_cli_env_has_no_token(self):
+        self.run_cli("jobs")
+        self.assertNotIn("OPS_CONSOLE_TOKEN", self.hub.made_with)
+        self.assertNotIn(TOKEN, json.dumps(self.hub.made_with))
+
+
+class TestNoToken(Case):
+    def test_AC_5_2_without_a_token_nothing_is_sent(self):
+        for argv in (("jobs",), ("approve", "j-1"), ("answer", "j-1", "q", "x")):
+            with self.subTest(argv=argv):
+                rc, out = self.run_cli(*argv, env={"PATH": "/bin"})
+                self.assertEqual(rc, 2)
+                self.assertIn("OPS_CONSOLE_TOKEN", out)
+        self.assertEqual(self.hub.calls, [])
+
+    def test_AC_5_2_bad_usage_is_rc_2_and_sends_nothing(self):
+        for argv in (("reject", "j-1"), ("flag", "j-1", "nonsense", "why"), ("frobnicate",)):
+            with self.subTest(argv=argv):
+                rc, _ = self.run_cli(*argv)
+                self.assertEqual(rc, 2)
+        self.assertEqual(self.hub.calls, [])
+
+
+class TestRefusals(Case):
+    def test_AC_5_3_refusals_exit_1_with_error_and_detail(self):
+        for status, err, detail in ((403, "wrong_lane", "job of another lane"), (409, "bad_state", "stopping"),
+                                    (401, "bad_turn_token", "no live turn")):
+            with self.subTest(status=status):
+                self.hub.replies.append((status, {"error": err, "detail": detail}))
+                rc, out = self.run_cli("approve", "j-1")
+                self.assertEqual(rc, 1)
+                self.assertIn(str(status), out)
+                self.assertIn(err, out)
+                self.assertIn(detail, out)
+                self.assertNotIn(TOKEN, out)
+
+    def test_AC_5_3_unreachable_hub_exits_1(self):
+        from opsctl.hub import Unreachable
+
+        class Down(FakeTurn):
+            def call(self, *a, **kw):
+                raise Unreachable("hub unreachable: x")
+        self.hub.turn = lambda token: Down(self.hub, token)
+        rc, out = self.run_cli("jobs")
+        self.assertEqual(rc, 1)
+        self.assertIn("unreachable", out)
+
+
+class TestDispatch(unittest.TestCase):
+    def test_AC_5_4_opsctl_console_goes_to_console_cli(self):
+        from opsctl import cli
+        self.assertIsNotNone(console_cli, "opsctl.console_cli is missing")
+        with mock.patch.object(console_cli, "main", return_value=7) as m:
+            self.assertEqual(cli.main(["console", "jobs", "--flag", "question"]), 7)
+        m.assert_called_once_with(["jobs", "--flag", "question"])
+
+
+if __name__ == "__main__":
+    unittest.main()

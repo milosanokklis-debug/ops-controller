@@ -20,7 +20,7 @@ import json, os, sys
 d = os.environ["FAKE_DIR"]
 args = sys.argv[1:]
 with open(os.path.join(d, "calls.jsonl"), "a") as f:
-    f.write(json.dumps({"argv": args, "env": sorted(os.environ)}) + "\n")
+    f.write(json.dumps({"argv": args, "env": dict(os.environ)}) + "\n")
 if args[:2] == ["call", "--print"]:
     method, path = args[2], args[3]
     body = args[4] if len(args) > 4 else None
@@ -42,7 +42,7 @@ class Server:
     """A local HTTP server that records each request and answers with the next scripted reply."""
 
     def __init__(self):
-        self.requests, self.replies = [], []
+        self.requests, self.replies, self.redirect = [], [], None
         outer = self
 
         class H(BaseHTTPRequestHandler):
@@ -54,6 +54,8 @@ class Server:
                 data = json.dumps(body).encode()
                 self.send_response(status)
                 self.send_header("content-type", "application/json")
+                if outer.redirect and 300 <= status < 400:
+                    self.send_header("location", outer.redirect)
                 self.send_header("content-length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
@@ -161,7 +163,24 @@ class TestTurnCalls(Case):
         self.hub.turn("SECRET-TOKEN-XYZ").state(status="busy")
         for c in self.cli_calls():
             self.assertNotIn("SECRET-TOKEN-XYZ", json.dumps(c["argv"]))
-            self.assertNotIn("OPS_CONSOLE_TOKEN", c["env"])
+            self.assertNotIn("SECRET-TOKEN-XYZ", json.dumps(c["env"]))
+
+    def test_AC_1_5_a_redirect_is_not_followed_with_the_token(self):
+        other = Server()
+        try:
+            self.srv.replies.append((307, {}))
+            self.srv.redirect = other.base + "/steal"
+            with self.assertRaises(console_hub.HubError):
+                self.hub.turn("SECRET-TOKEN-XYZ").renew()
+            self.assertEqual(other.requests, [])
+        finally:
+            other.close()
+
+    def test_AC_1_5_a_token_with_a_line_break_is_refused_without_echo(self):
+        with self.assertRaises(console_hub.HubError) as cm:
+            self.hub.turn("bad\r\nX-Evil: 1").renew()
+        self.assertNotIn("Evil", str(cm.exception))
+        self.assertEqual(self.srv.requests, [])
 
 
 class TestPlainCalls(Case):

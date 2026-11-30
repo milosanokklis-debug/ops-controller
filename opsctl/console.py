@@ -21,7 +21,6 @@ import json
 import os
 import signal
 import sys
-import uuid
 
 from opsctl import agents
 from opsctl.claude import Command
@@ -34,6 +33,7 @@ RENEW = 600        # the token lives 30 min after the claim or the last renew
 MAX_TURN = 5.5 * 3600  # the hub's token ends 6 h after the claim
 KILL_GRACE = 10    # TERM, then KILL after this long
 BATCH = 50         # messages per append (the hub takes up to 100)
+BATCH_BYTES = 60000  # and at most this much JSON: `ops-hub call --print` takes the body as one argv string
 AGENT = "lane-console"
 ARGV = ["claude", "-p", "--agent", AGENT, "--permission-mode", "bypassPermissions", "--output-format",
         "stream-json", "--verbose"]
@@ -45,11 +45,6 @@ def _killpg(pid, sig):
         os.killpg(pid, sig)
     except OSError:
         pass
-
-
-def _pid_alive(pid, sid):
-    from opsctl.proc import is_ours
-    return is_ours(pid, sid)
 
 
 def console_env(base, lane, state_dir, token):
@@ -103,6 +98,7 @@ class _Turn:
         self.next_finish = 0
         self.last_status = None
         self.secret = ""
+        self.carry = ""            # output after the last newline, not yet fed
         self.sid_unsent = False
 
 
@@ -111,10 +107,10 @@ class Console:
                  pid_alive=None, killpg=None, near=None, log=None):
         if lane not in ("personal", "work"):
             raise ValueError("the console needs the device's lane (personal or work)")
-        from opsctl.listen.common import session_exists as _exists
+        from opsctl.listen.common import _pid_alive, _sid, session_exists as _exists
         self.hub, self.launcher, self.home, self.env = hub, launcher, home, env
         self.state_dir, self.lane = state_dir, lane
-        self.new_sid = new_sid or (lambda: str(uuid.uuid4()))
+        self.new_sid = new_sid or _sid
         self.session_exists = session_exists or _exists
         self.pid_alive = pid_alive or _pid_alive
         self.killpg = killpg or _killpg
@@ -201,10 +197,14 @@ class Console:
             self._start(c, now)
 
     def _start(self, c, now):
+        if not isinstance(c.get("token"), str) or not c.get("turn_id"):
+            self.log("claim without a token or turn id: ignored (the hub ends it when it expires)")
+            return
         sid = c.get("session_id")
         resume = sid if isinstance(sid, str) and sid and self.session_exists(self.home, sid) else None
         sid = resume or self.new_sid()
         argv = ARGV + (["--resume", sid] if resume else ["--session-id", sid])
+        argv += ["--disallowedTools"] + agents.secret_deny(self.env)  # the secrets file stays Devops' alone
         env = console_env(self.env, self.lane, self.state_dir, c["token"])
         try:
             handle = self.launcher.launch(Command(argv=argv, cwd=self.home, stdin=prompt(self.lane, c)), env)
@@ -257,7 +257,7 @@ class Console:
         t.outcome, t.detail, t.kill_at = outcome, detail, now + KILL_GRACE
         self.killpg(t.h.pid, signal.SIGTERM)
 
-    def _read(self, t):
+    def _read(self, t, final=False):
         try:
             with open(t.h.out_path, "rb") as f:
                 f.seek(t.offset)
@@ -265,14 +265,14 @@ class Console:
         except OSError:
             return
         t.offset += len(data)
-        if data:
-            t.tr.feed(t.dec.decode(data))
+        text = t.carry + t.dec.decode(data, final=final)
+        cut = len(text) if final else text.rfind("\n") + 1
+        done, t.carry = text[:cut], text[cut:]
+        if done:  # whole lines only, so the token is never cut in two: claude may print its env
+            t.tr.feed(done.replace(t.secret, "[console token]") if t.secret else done)
         for e in t.tr.take():
             t.n += 1
-            body = e["body"]
-            if t.secret in json.dumps(body, ensure_ascii=False):  # claude printed its env: never echo the token
-                body = json.loads(json.dumps(body, ensure_ascii=False).replace(t.secret, "[console token]"))
-            t.queue.append({"id": "%s:%d" % (t.id, t.n), "kind": e["kind"], "body": body})
+            t.queue.append({"id": "%s:%d" % (t.id, t.n), "kind": e["kind"], "body": e["body"]})
 
     def _flush(self, t, now):
         t.last_flush = now
@@ -282,7 +282,12 @@ class Console:
         if status != t.status_sent and self._call(t, now, "state", status=status) is not None:
             t.status_sent = status
         while t.queue and not t.dropped:
-            batch = t.queue[:BATCH]
+            batch, size = [], 0
+            for m in t.queue[:BATCH]:
+                size += len(json.dumps(m, ensure_ascii=False).encode("utf-8"))
+                if batch and size > BATCH_BYTES:
+                    break
+                batch.append(m)
             t.last_status = None
             if self._call(t, now, "append", batch) is None:
                 if t.dropped or not _refused(t.last_status):
@@ -331,8 +336,11 @@ class Console:
         if t.dropped:
             self._end()
             return
+        if t.kill_at is not None and not t.sigkilled:  # the leader is gone; its children may not be
+            t.sigkilled = True
+            self.killpg(t.h.pid, signal.SIGKILL)
+        self._read(t, final=True)
         t.tr.close()
-        self._read(t)
         tr = t.tr
         if t.outcome:
             outcome, detail = t.outcome, t.detail

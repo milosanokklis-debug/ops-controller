@@ -5,24 +5,15 @@ OPS_CONSOLE_TOKEN, and the hub accepts it only from this device while that turn 
 device's own lane; another lane's job is 403 wrong_lane. Prints the hub's JSON reply.
 Exit 0 done, 1 hub refusal or hub unreachable, 2 refused here (bad usage or no token; nothing was sent).
 """
-import argparse
 import json
 import os
 import sys
 from urllib.parse import quote, urlencode
 
 from opsctl.hub import FLAGS, HubError
+from opsctl.jobcli import Refused, _Parser
 
 TOKEN_ENV = "OPS_CONSOLE_TOKEN"
-
-
-class Refused(Exception):
-    pass
-
-
-class _Parser(argparse.ArgumentParser):
-    def error(self, message):
-        raise Refused(message)
 
 
 def parser():

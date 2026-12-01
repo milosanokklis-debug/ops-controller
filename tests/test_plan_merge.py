@@ -72,11 +72,8 @@ class MergeGh(FakeGh):
 
 class ListenerMergeTest(MergeCase):
     def setUp(self):
+        super().setUp()
         self.gh = MergeGh()
-        super(MergeCase, self).setUp()
-        self.hub = self.w.device("d1", self.lane)
-        from tests.test_merge import FakeSystemctl
-        self.sc = FakeSystemctl()
         self.L = self.make(systemctl=self.sc, device="me@pc")
 
     def plan_job(self, checks=GREEN, **job):

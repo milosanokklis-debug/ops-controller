@@ -30,10 +30,17 @@ OTHER = ("docker", "cloudflared")  # the other PC pieces (ops-pc-agents: Kokoro,
 ENABLE = ("opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer", "opsctl-update.timer")
 # The hub Builders load and call the kit's skills, subagents and MCP servers (agents/*builder.md), so the kit's
 # plugins are enabled at user scope: headless `claude -p` in a job's worktree sees no project plugins.
-# kit-code@agent-kit pulls in kit-core and agent-skills; the agent-kit marketplace repo is private.
-KIT_MARKETPLACES = (("addy-agent-skills", "addyosmani/agent-skills"), ("agent-kit", "milosanokklis-debug/new_ai_setup"))
-KIT_PLUGINS = ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "kit-code@agent-kit")
-KIT_INSTALL = "kit-code@agent-kit"
+# The design plugins are for ui-builder. The agent-kit marketplace repo is private.
+KIT_MARKETPLACES = (("addy-agent-skills", "addyosmani/agent-skills"), ("agent-kit", "milosanokklis-debug/new_ai_setup"),
+                    ("hallmark", "Nutlope/hallmark"), ("design-plugins", "0xdesign/design-plugin"))
+KIT_PLUGINS = ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "kit-code@agent-kit", "kit-design@agent-kit",
+               "hallmark@hallmark", "design-and-refine@design-plugins", "taste-skill@agent-kit",
+               "vercel-react-skills@agent-kit")
+# what installing each root pulls in (its dependencies in the kit's marketplace.json)
+KIT_INSTALL = {"kit-code@agent-kit": ("agent-skills@addy-agent-skills", "kit-core@agent-kit"),
+               "kit-design@agent-kit": ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "hallmark@hallmark",
+                                        "design-and-refine@design-plugins", "taste-skill@agent-kit"),
+               "vercel-react-skills@agent-kit": ()}
 PROBE_TIMEOUT = 20
 
 
@@ -334,8 +341,10 @@ class Setup:
                                                            "sign in to gh (above) with a login that has", repo))
                 return
         missing = [p for p in KIT_PLUGINS if p not in have]
-        # kit-code pulls in the rest; a dependency missing beside an installed kit-code is installed by name
-        for p in [KIT_INSTALL] if KIT_INSTALL in missing else missing:
+        roots = [p for p in missing if p in KIT_INSTALL]
+        pulled = {d for r in roots for d in KIT_INSTALL[r]}
+        # a dependency missing beside its installed root is installed by name
+        for p in roots + [p for p in missing if p not in KIT_INSTALL and p not in pulled]:
             if not self.run("plugins", ["claude", "plugin", "install", p, "--scope", "user"]):
                 return
         for p in KIT_PLUGINS:

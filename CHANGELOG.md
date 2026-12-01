@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- The Qualifier writes every handoff in one template (docs/handoff-template.md, based on Claude Code's best
+  practices and GitHub spec-kit): Goal, Non-goals, Context, Constraints, numbered Steps each with a `Check:` line,
+  Done when, Risks, Open questions. agents/qualifier.md embeds it word for word; `python3 tests/handoff_check.py
+  <file>` checks a handoff against it. `opsctl job qualify` is unchanged.
 - The lane console's `GET /console/pending` poll is adaptive: every 2 s for 5 minutes after the listener starts, a
   pending turn or a turn's end, else every 30 s (was always 2 s: about 43k hub requests a day per listener, close to
   Workers Free's 100k/day cap across two). An owner message after a quiet spell waits up to 30 s for its first reply.

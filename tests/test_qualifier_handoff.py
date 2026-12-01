@@ -1,0 +1,48 @@
+"""agents/qualifier.md makes the Qualifier write the handoff in docs/handoff-template.md's template."""
+import os
+import re
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BLOCK = re.compile(r"<!-- handoff-template:start -->\n(.*?)<!-- handoff-template:end -->", re.S)
+
+
+def read(*parts):
+    with open(os.path.join(ROOT, *parts)) as f:
+        return f.read()
+
+
+def flat(text):
+    return " ".join(text.split())
+
+
+class QualifierHandoffTest(unittest.TestCase):
+    def test_AC_2_1_template_block_identical(self):
+        doc = BLOCK.search(read("docs", "handoff-template.md"))
+        q = BLOCK.search(read("agents", "qualifier.md"))
+        self.assertIsNotNone(doc, "no template block in docs/handoff-template.md")
+        self.assertIsNotNone(q, "no template block in agents/qualifier.md")
+        self.assertEqual(q.group(1), doc.group(1))
+
+    def test_AC_2_2_still_stores_brief_agent_tier_reasoning_and_numbered_steps(self):
+        q = flat(read("agents", "qualifier.md"))
+        for want in ("opsctl job qualify --handoff-file", "--brief", "--agent", "--tier", "--reasoning"):
+            self.assertIn(want, q)
+        self.assertIn("--step i --of n", q)
+        self.assertRegex(q, r"numbered 1\.\.n")
+        self.assertNotIn("Build steps (each with a test that proves it)", q)  # the old free-form list is gone
+
+    def test_AC_2_3_per_builder_filling(self):
+        q = flat(read("agents", "qualifier.md"))
+        ui = q.split("ui-builder handoff", 1)
+        local = q.split("local-builder handoff", 1)
+        self.assertEqual(len(ui), 2, "no 'ui-builder handoff' rule")
+        self.assertEqual(len(local), 2, "no 'local-builder handoff' rule")
+        for want in ("dev-server command", "Context", "Check:"):
+            self.assertIn(want, ui[1][:600], want)
+        for want in ("Constraints", "Check:", "report"):
+            self.assertIn(want, local[1][:600], want)
+
+
+if __name__ == "__main__":
+    unittest.main()

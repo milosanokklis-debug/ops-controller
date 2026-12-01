@@ -62,6 +62,8 @@ def parser():
     q.add_argument("--handoff-file", required=True)
     q.add_argument("--brief", required=True)
     q.add_argument("--tier", required=True, choices=["opus", "sonnet"], help="the Builder's model (required)")
+    q.add_argument("--mode", required=True, choices=["light", "critical"],
+                   help="how the job is built: light (one agent) or critical (reviewers and a verifier gate the merge)")
     q.add_argument("--reasoning", required=True)
     q.add_argument("--agent", required=True, choices=list(BUILDERS),
                    help="the Builder definition that runs the job (required; say why in --reasoning)")
@@ -261,7 +263,7 @@ def _qualify(hub, jid, role, args, env, out):
     if not handoff.strip():
         raise Refused("the handoff file is empty")
     related = _related(args.related, env)
-    kw = dict(handoff=handoff, brief=args.brief, agent=args.agent, tier=args.tier,
+    kw = dict(handoff=handoff, brief=args.brief, agent=args.agent, tier=args.tier, mode=args.mode,
               reasoning=" ".join(args.reasoning.split()))
     try:
         hub.qualify(jid, related_repos=related or None, **kw)

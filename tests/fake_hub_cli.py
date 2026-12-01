@@ -57,7 +57,8 @@ def route(h, method, path, body):
         if verb == "ask":
             return 200, h.ask(jid, body.get("text"), body.get("audience"))
         if verb == "qualify":
-            return 200, h.qualify(jid, body["handoff"], body["brief"], body["agent"], body["tier"], body["reasoning"])
+            return 200, h.qualify(jid, body["handoff"], body["brief"], body["agent"], body["tier"], body["reasoning"],
+                                  mode=body.get("mode"))
         if verb == "progress":
             text = body.pop("text")
             return 200, h.progress(jid, text, **body)

@@ -87,7 +87,7 @@ class World:
         j = {"id": jid, "lane": lane, "repo": repo, "path": path, "title": title, "prompt": prompt,
              "flow": flow, "state": "draft" if flow == "v3" else "ready", "lease_expires_at": None, "holder": None,
              "attempts": 0, "pr_url": None, "note": None, "handoff": None, "brief": None, "agent": None,
-             "tier": None, "reasoning": None, "decision_note": None, "session_ref": None, "branch": None,
+             "tier": None, "mode": None, "reasoning": None, "decision_note": None, "session_ref": None, "branch": None,
              "last_activity_at": None}
         j.update(extra)
         self.jobs[jid] = j
@@ -320,7 +320,7 @@ class DeviceHub:
         self._touch(j)
         return True
 
-    def qualify(self, jid, handoff, brief, agent, tier, reasoning, related_repos=None):
+    def qualify(self, jid, handoff, brief, agent, tier, reasoning, related_repos=None, mode=None):
         self._log("qualify", jid)
         if related_repos is not None and not self.w.multi_repo:
             _err(422, "bad_body")
@@ -331,8 +331,10 @@ class DeviceHub:
             _err(409, "lease_lost")
         if tier not in ("opus", "sonnet"):
             _err(422, "bad_tier")
+        if mode not in (None, "light", "critical"):
+            _err(422, "bad_body")
         j.update(state="awaiting_approval", holder=None, lease_expires_at=None, handoff=handoff, brief=brief,
-                 agent=agent, tier=tier, reasoning=reasoning)
+                 agent=agent, tier=tier, reasoning=reasoning, mode=mode or "light")
         if related_repos is not None:
             j["related_repos"] = list(related_repos)
         self._touch(j)

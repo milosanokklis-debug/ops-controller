@@ -97,8 +97,9 @@ class StagesMixin:
         """A job at the builder stage without a valid agent and tier is not started with a default: Devops gets it."""
         reason = "Builder not started: the job has %s. Set the agent and tier (re-qualify it)." % gap
         if any(f.get("kind") == "devops" and f.get("cleared_at") is None and f.get("reason") == reason
-               for f in job.get("flags") or []):
+               for f in job.get("flags") or []) or (jid, reason) in self.refused:
             return  # already said; the lease lapsing hands the job out again
+        self.refused.add((jid, reason))
         self.log("job %s: Builder not started: %s" % (jid, gap))
         for call in (lambda: self.hub.set_flag(jid, "devops", reason),  # first: the flag stops a repeat of the note
                      lambda: self.hub.progress(jid, reason)):

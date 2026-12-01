@@ -435,7 +435,7 @@ def _done(hub, jid, role, args, env, out):
                 pass
             return 1
     open_ = []  # every PR must be merged, one or several
-    for p in prs if gate.mode(j) == "light" else ():
+    for p in prs:
         rc, st = args.gh(["pr", "view", p, "--json", "state", "-q", ".state"])
         if rc != 0 or st.strip() != "MERGED":
             open_.append("%s (%s)" % (p, st.strip()[:40] if rc == 0 else "gh failed"))
@@ -466,7 +466,8 @@ def _done(hub, jid, role, args, env, out):
 
 def _critical_merge(job, prs, gh):
     """A critical job's PRs: each needs review and verdict PASS at its head and green CI; then done merges the open
-    ones, pinned to the checked head (`--match-head-commit`), all or none. Returns why the gate holds ([] = merged)."""
+    ones, each pinned to its checked head (`--match-head-commit`), stopping at the first failure (a retry re-checks
+    each PR at its own head). Returns why the gate holds ([] = all merged)."""
     held, to_merge = [], []
     for pr in prs:
         try:

@@ -40,12 +40,12 @@ restarts, questions (to Steven) and flags are the same for all three. Only the `
   j1's rules never hit j12; a relative path or a `cd` first is not matched).
 
 Each definition has an explicit `tools:` list (see agents/*.md), with `Skill` and the `Agent` types builder v2 uses;
-ui-builder adds the two browser MCPs. Each loads
-`kit-code:ponytail` with the Skill tool as its first action (its `skills:` line, kept for builder v2, does not load
-a skill in a headless `claude -p --agent` session) and says when to use code-graph, ponytail-review and caveman-report. No definition
-has a `model:` line: `--model` comes from the job's tier. The skills, subagents and MCP servers come from the agent
-kit's plugins, which `opsctl setup` enables at user scope (the plugins step), because a headless `claude -p` in a
-job's worktree sees no project plugins.
+ui-builder adds the two browser MCPs. Each loads `kit-code:ponytail` and `kit-code:code-principles` with the Skill
+tool as its first action (its `skills:` line, kept for builder v2, does not load a skill in a headless
+`claude -p --agent` session) and says when to use code-graph, ponytail-review and caveman-report. No definition has a
+`model:` line: `--model` comes from the job's tier. The skills, subagents and MCP servers come from the agent kit's
+plugins, which `opsctl setup` enables at user scope (the plugins step), because a headless `claude -p` in a job's
+worktree sees no project plugins.
 
 The Qualifier picks the definition (`opsctl job qualify --agent ops-builder|ui-builder|local-builder`, default
 ops-builder) and says why in its one-line reasoning; the hub stores it as `job.agent`. A job with no agent or the

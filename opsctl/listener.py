@@ -107,6 +107,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.refused = set()   # (job id, reason): a Builder refused for its agent or tier, said once per listener run
         self.qsteven = {}      # job id -> {questions: [owner question ids], at}: this device's Qualifier asked (saved)
         self.chat_tails = {}   # job id -> a PLAN Qualifier's log tail into the job's chat (memory only)
+        self.plan_next = {}    # job id -> next time an allowed PLAN job's PRs are checked for the merge (memory only)
 
     def tick(self, now):
         if not self.started:
@@ -298,6 +299,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         if self.gh is not None:
             for j in jobs:
                 try:
+                    self._plan_merge(j, now)
                     if self._merge_check(j, now):
                         continue
                     self._ci_job(j, now)

@@ -466,14 +466,15 @@ def _check_gate(hub, jid, prs, shas, gh, env):
             raise Refused("the head of %s is %s, not %s: review and verify the head" % (pr, st["head"], sha))
 
 
-def _check_drafts(prs, gh):
-    """A critical job's open PRs are drafts: a repo's own auto-merge (armed on ready PRs) never merges before the
-    gate; `opsctl job done` marks them ready."""
+def _check_drafts(prs, gh, plan=False):
+    """A critical or PLAN job's open PRs are drafts: a repo's own auto-merge (armed on ready PRs) never merges before
+    the gate or the owner's approval; `opsctl job done` (critical) or the listener (PLAN) marks them ready."""
     for pr in prs:
         st = _pr_view(gh, pr)
         if st["open"] and not st["draft"]:
-            raise Refused("%s is not a draft: a critical job's PR stays a draft until `opsctl job done` merges it "
-                          "(`gh pr ready --undo %s`)" % (pr, pr))
+            raise Refused("%s is not a draft: a %s (`gh pr ready --undo %s`)" % (
+                pr, "PLAN job's PR stays a draft until the owner allows the merge and the listener merges it" if plan
+                else "critical job's PR stays a draft until `opsctl job done` merges it", pr))
 
 
 def _review(hub, jid, role, args, env, out):
@@ -492,8 +493,9 @@ def _review(hub, jid, role, args, env, out):
         return 0
     if not prs:
         raise Refused("--pr is required")
-    if gate.mode(_find(hub, jid)) == "critical":
-        _check_drafts(prs, args.gh)
+    j = _find(hub, jid)
+    if gate.mode(j) == "critical" or (j or {}).get("drive") == "plan":
+        _check_drafts(prs, args.gh, plan=(j or {}).get("drive") == "plan")
     shas = args.sha or []
     if recording:
         _check_gate(hub, jid, prs, shas, args.gh, env)
@@ -517,8 +519,13 @@ def _done(hub, jid, role, args, env, out):
     if j.get("state") == "done":  # the listener saw the merge first
         out.write("job done (already done: the listener saw the merge)\n")
         return 0
-    if gate.mode(j) == "critical":
-        held = _critical_merge(j, jid, prs, args.gh, env)
+    if j.get("drive") == "plan":  # v3.25: never merged here; the listener merges once the owner allowed it
+        if not j.get("merge_allowed_at"):
+            out.write("opsctl job: not done; waiting for the owner's merge approval (PLAN job): keep the PRs drafts "
+                      "and end your turn; the listener merges them once the owner allows it\n")
+            return 1
+    elif gate.mode(j) == "critical":
+        held = _merge_prs(j, jid, prs, args.gh, env)
         if held:
             out.write("opsctl job: not done; the critical gate holds: %s\n" % "; ".join(held))
             try:
@@ -556,10 +563,11 @@ def _done(hub, jid, role, args, env, out):
     return 0
 
 
-def _critical_merge(job, jid, prs, gh, env):
-    """A critical job's PRs: each needs review and verdict PASS at its head and green CI; then done merges the open
-    ones, each pinned to its checked head (`--match-head-commit`), stopping at the first failure (a retry re-checks
-    each PR at its own head). Returns why the gate holds ([] = all merged)."""
+def _merge_prs(job, jid, prs, gh, env, gated=True):
+    """The job's PRs: each needs green CI and, when gated (a critical job), review and verdict PASS at its head; then
+    the open ones are marked ready and merged, each pinned to its checked head (`--match-head-commit`), stopping at
+    the first failure (a retry re-checks each PR at its own head). Returns why it holds ([] = all merged). Used by
+    `opsctl job done` (critical) and the listener (PLAN, once the owner allowed the merge)."""
     held, to_merge = [], []
     for pr in prs:
         try:
@@ -567,7 +575,7 @@ def _critical_merge(job, jid, prs, gh, env):
         except Refused as e:
             held.append(str(e))
             continue
-        why = _own_pr(job, jid, pr, st, env) or gate.check(job, pr, st["head"])
+        why = _own_pr(job, jid, pr, st, env) or (gate.check(job, pr, st["head"]) if gated else None)
         if why:
             held.append(why)
         elif not st["merged"] and st["status"] != "green":

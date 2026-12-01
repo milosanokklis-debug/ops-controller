@@ -66,29 +66,6 @@ class AuxMixin:
             return
         self._launch_aux(jid, "steven", job, now, key, agents.prompt("steven", job, question=q))
 
-    def _qualifier_steven(self, jid, job, now):
-        """Steven on the Qualifier's open owner questions: one run per job, each question tried at most once, no
-        HELPMEE and no ask (the owner's question stays open). rules.py matches are left for the owner unlaunched."""
-        if self._aux_running(jid, "steven"):
-            return
-        mine = set(self.qsteven[jid].get("questions") or [])
-        todo = [q for q in job.get("questions") or [] if q.get("id") in mine and q.get("audience") == "owner"
-                and q.get("answer") is None and not self.tries.get("qsteven:%s" % q["id"])]
-        if not todo:
-            return
-        ask, skipped = [], []
-        for q in todo:
-            why = rules.needs_owner(q.get("text"))
-            (skipped if why else ask).append((q, why))
-        for q, _ in skipped + ask[1:]:
-            self.tries["qsteven:%s" % q["id"]] = 1  # ask[0] is counted by _launch_aux
-        if not ask:
-            self.log("job %s: Qualifier question(s) %s left for the owner (%s)"
-                     % (jid, ", ".join(q["id"] for q, _ in skipped), "; ".join(w for _, w in skipped)))
-            return
-        self._launch_aux(jid, "steven", job, now, "qsteven:%s" % ask[0][0]["id"],
-                         agents.prompt("steven", job, questions=[q for q, _ in ask], skipped=skipped))
-
     def _devops(self, jid, job, f, now):
         if self._aux_running(jid, "devops"):
             return

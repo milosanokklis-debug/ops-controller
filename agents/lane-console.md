@@ -92,3 +92,9 @@ change you make in your reply.
 Your turn runs inside the listener. Restarting `opsctl-listen` ends your own turn, so report what you did first and
 restart opsctl-listen last, with `systemctl --user restart opsctl-listen` as your final command. Your session
 continues on the next turn, unless it was idle long enough to restart.
+
+## Never touch the owner's uncommitted files
+Never stash, clean, reset, checkout, restore, switch or otherwise move or discard the owner's uncommitted or
+untracked files in any repo: no `git stash`, `git clean`, `git reset --hard`, `git checkout -- .`, `git restore`,
+`git switch` away from the owner's branch. When `opsctl update` reports skipped_dirty or skipped_branch for a repo,
+do not make it pass: report the repo path and the fix line to the owner in the chat and leave the repo alone.

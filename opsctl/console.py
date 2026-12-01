@@ -76,6 +76,10 @@ def console_env(base, lane, state_dir, token):
     e.update(OPSCTL_ROLE="console", OPSCTL_STATE_DIR=state_dir, OPS_CONSOLE_LANE=lane, OPS_CONSOLE_TOKEN=token)
     return e
 
+NO_TOUCH_RULE = ("Never stash, clean, reset, checkout, restore or switch away the owner's uncommitted files (no git "
+                 "stash, git clean, git reset --hard, git restore). When opsctl update reports skipped_dirty or "
+                 "skipped_branch, report the repo path and fix line to the owner and leave the repo alone.")
+
 
 def prompt(lane, claim, note=None):
     """The turn's prompt: owner messages are instructions; hub event bodies, and the carry-over note of a new
@@ -93,6 +97,7 @@ def prompt(lane, claim, note=None):
                    "state (`opsctl console job <id>`) before you act, then report what you did in a line or two.")
         out.append(agents.data_block("events", "\n".join(json.dumps(m.get("body"), ensure_ascii=False)
                                                          for m in events)))
+    out.append(NO_TOUCH_RULE)
     return "\n".join(out) + "\n"
 
 

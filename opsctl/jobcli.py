@@ -255,7 +255,7 @@ def _board(hub, jid, role, args, env, out):
     """The lane's jobs (GET /jobs is lane-scoped for a device). Other jobs' text is data."""
     from opsctl.agents import data_block, _one
     jobs = [j for j in hub.jobs() or [] if isinstance(j, dict)]
-    jobs.sort(key=lambda j: j.get("state") in ("done", "dead", "failed"))  # jobs in flight first (stable)
+    jobs.sort(key=lambda j: j.get("state") in ("done", "dead", "failed", "cancelled"))  # jobs in flight first (stable)
     if args.job is not None:
         j = next((j for j in jobs if str(j.get("id")) == args.job), None)
         if j is None:

@@ -11,6 +11,8 @@
   and setup's `imagegen` step check the sign-in: signed out, one HELPMEE with the sign-in link that never parks the
   job (the listener and the watchdog skip it), and the job goes on with code-made art. curl and wget are denied in
   ui-forge sessions.
+- The lane console never pushes, opens a PR or commits in the owner's repos (both agents and the turn prompt): a
+  repo change is a job (`opsctl console create` + `submit`). PC fixes stay allowed. Prompt rule only, not enforced.
 - ui-builder is the small UI change kit: for a change to part of an existing UI it follows the new skill
   `skills/ui-change` (reuse the tokens and neighbouring components, no new colours or fonts, anti-slop rules, states
   and accessibility, before/after shots at 1440x900 and 390x844 with health checks, a five-line rubric, one fresh

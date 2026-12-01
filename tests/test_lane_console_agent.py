@@ -92,5 +92,62 @@ class TestEventAgent(unittest.TestCase):
         self.assertLess(len(self.body), 3000)
 
 
+RULE_NEEDLES = ("git stash", "git clean", "git reset", "checkout", "skipped_dirty")
+
+
+class TestNoTouchRule(unittest.TestCase):
+    def bodies(self):
+        for name in ("lane-console.md", "lane-console-events.md"):
+            with open(os.path.join(ROOT, "agents", name)) as f:
+                yield name, f.read()
+
+    def test_both_agents_forbid_touching_owner_files_and_say_report(self):
+        for name, body in self.bodies():
+            for needle in RULE_NEEDLES:
+                with self.subTest(agent=name, needle=needle):
+                    self.assertIn(needle, body)
+            with self.subTest(agent=name, needle="report"):
+                self.assertRegex(body, r"report[^.]*owner")
+
+    def test_console_prompt_carries_the_rule_as_last_line(self):
+        from opsctl import console
+        owner = {"kind": "owner", "messages": [{"role": "owner", "body": {"text": "hi"}}]}
+        events = {"kind": "events", "messages": [{"role": "event", "body": {"k": 1}}]}
+        for claim in (owner, events):
+            out = console.prompt("personal", claim, None)
+            last = out.rstrip("\n").splitlines()[-1]
+            for needle in ("git stash", "skipped_dirty", "skipped_branch", "owner"):
+                with self.subTest(kind=claim["kind"], needle=needle):
+                    self.assertIn(needle, last)
+
+
+REPO_RULE_NEEDLES = ("git push", "gh pr create", "opsctl console create", "submit")
+
+
+class TestRepoChangesGoThroughAJob(unittest.TestCase):
+    def test_both_agents_carry_the_repo_rule(self):
+        for name in ("lane-console.md", "lane-console-events.md"):
+            with open(os.path.join(ROOT, "agents", name)) as f:
+                body = f.read()
+            for needle in REPO_RULE_NEEDLES:
+                with self.subTest(agent=name, needle=needle):
+                    self.assertIn(needle, body)
+        body = read()
+        self.assertNotIn("goes through a branch and a PR", body)
+        for needle in ("units", "worktrees"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, body)
+
+    def test_console_prompt_last_line_carries_the_repo_rule(self):
+        from opsctl import console
+        owner = {"kind": "owner", "messages": [{"role": "owner", "body": {"text": "hi"}}]}
+        events = {"kind": "events", "messages": [{"role": "event", "body": {"k": 1}}]}
+        for claim in (owner, events):
+            last = console.prompt("personal", claim, None).rstrip("\n").splitlines()[-1]
+            for needle in REPO_RULE_NEEDLES:
+                with self.subTest(kind=claim["kind"], needle=needle):
+                    self.assertIn(needle, last)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -102,6 +102,12 @@ class OwnerWaitTest(WCase):
         self.L._save(self.w.now)
         self.assertEqual(self.wd()[0], 0)
 
+    def test_cancelled_job_is_left_alone_like_failed(self):
+        slot = {"role": "builder", "state": "dead", "dead_at": self.w.now - 3600}
+        for st, stuck in (("building", True), ("failed", False), ("cancelled", False)):
+            why = watchdog.verdict({"id": "j", "state": st}, slot, {}, self.w.now, lambda p: self.w.now)
+            self.assertEqual(why is not None, stuck, st)
+
 
 class UnheldTest(WCase):
     def test_AC_8_3_approved_nobody_took(self):

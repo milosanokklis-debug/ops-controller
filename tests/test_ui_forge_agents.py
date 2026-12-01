@@ -15,7 +15,7 @@ PACKAGES = {p.split("@", 1)[0] for p in KIT_PLUGINS}
 DESIGN = {"director": ("hallmark:hallmark", "taste-skill:design-taste-frontend", "kit-design:ui-references"),
           "builder": ("kit-design:emil-design-eng", "agent-skills:frontend-ui-engineering",
                       "agent-skills:accessibility-engineering"),
-          "critic": ("vercel-react-skills:web-design-guidelines",),
+          "critic": ("agent-skills:accessibility-engineering",),
           "fx": ("kit-design:emil-design-eng",),
           "assets": ()}
 
@@ -81,6 +81,8 @@ class RoleTest(unittest.TestCase):
             self.assertIn("ui-forge", skills, r)
             for s in skills:
                 self.assertIn(s.split(":", 1)[0], PACKAGES | {"ui-forge"}, "%s: %s" % (r, s))
+            if r != "director":  # its rules come from a URL through WebFetch, which only the director has
+                self.assertNotIn("vercel-react-skills:web-design-guidelines", skills, r)
             parts = body.split("## Design skills", 1)
             self.assertEqual(len(parts), 2, "ui-forge-%s has no '## Design skills' section" % r)
             section = parts[1].split("\n## ", 1)[0]

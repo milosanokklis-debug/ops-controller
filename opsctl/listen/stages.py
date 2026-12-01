@@ -1,4 +1,6 @@
 """Starting, reaping and relaunching a job's Qualifier or Builder."""
+import re
+
 from opsctl import agents, runs
 from opsctl.hub import HubError
 from opsctl.listen.common import AUX_MAX, _add_dirs, _open_questions
@@ -14,7 +16,7 @@ class StagesMixin:
         seen = list(s.get("seen_q") or []) + [q.get("id") for q in answered]
         if sid and self.session_exists(s.get("cwd"), sid):
             text = agents.resume_prompt(role, job, answered=answered, extra=extra)
-            h = self.launch(jid, role, job, now, resume=sid, text=text)
+            h = self.launch(jid, role, job, now, resume=sid, text=text, model=s.get("model"))
         else:
             more = agents.resume_prompt(role, job, answered=[q for q in job.get("questions") or []
                                                              if q.get("answer") is not None], extra=extra)
@@ -56,15 +58,21 @@ class StagesMixin:
             self._ended(jid, s, rc, now)
 
     def _fresh(self, jid):
+        """The job (GET /jobs/:id), None when the hub does not know it, False when unknown (a hub error or a reply
+        that is not a job): a hiccup never drops a slot. Not the full list: job b51dc48b was dropped as "gone" when
+        that list came back cut."""
         try:
-            for j in self.hub.jobs() or []:
-                if isinstance(j, dict) and str(j.get("id")) == jid:
-                    self.jobs[jid] = j
-                    return j
+            j = self.hub.job(jid)
         except HubError as e:
             self.log("cannot read job %s: %s" % (jid, e))
-            return False  # unknown: never drop a slot on a hub hiccup
-        return None
+            return False
+        if j is None:
+            return None
+        if not isinstance(j, dict) or str(j.get("id")) != jid:
+            self.log("cannot read job %s: the hub sent %s" % (jid, type(j).__name__))
+            return False
+        self.jobs[jid] = j
+        return j
 
     def _qualifier_asked(self, jid, s, job, now):
         """This device's Qualifier asked the owner (job needs_answers): Steven may answer first, from here."""
@@ -108,7 +116,8 @@ class StagesMixin:
             except HubError as e:
                 self.log("job %s: could not post the refusal: %s" % (jid, e))
 
-    def launch(self, jid, role, job, now, resume=None, text=None):
+    def launch(self, jid, role, job, now, resume=None, text=None, model=None):
+        """model: the one the resumed session started with; None = agents.model_for (the Qualifier's pre-check)."""
         try:
             cwd, overlay = self.prepare(job, role)
         except Exception as e:  # workspace or account trouble: leave a note, let the lease lapse
@@ -118,9 +127,10 @@ class StagesMixin:
         sid = resume or self.new_sid()
         if text is None:
             text = agents.prompt(role, job)
+        model = model or agents.model_for(role, job)
         try:
             cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text,
-                                 env=self.env, add_dirs=_add_dirs(cwd, overlay))
+                                 env=self.env, add_dirs=_add_dirs(cwd, overlay), model=model)
         except ValueError as e:  # a bad session id or tier from the hub
             self.log("job %s: cannot build the %s command: %s" % (jid, role, e))
             self._note_failure(jid, "bad %s command: %s" % (role, e))
@@ -135,16 +145,17 @@ class StagesMixin:
             return None
         self.handles[jid] = h
         self.slots[jid] = {"job_id": jid, "role": role, "pid": getattr(h, "pid", None), "session_id": sid,
-                           "cwd": cwd, "state": "running", "started_at": now, "dead_at": None,
+                           "cwd": cwd, "model": model, "state": "running", "started_at": now, "dead_at": None,
                            "repos": self._repos(job), "branch": self._branch(jid, job),
                            "log": getattr(h, "out_path", None), "seen_q": [q.get("id") for q in job.get("questions") or []
                                                                          if q.get("answer") is not None]}
         self._run_row(role, jid, self.slots[jid]["log"], now)
         try:
             repo = (overlay or {}).get("OPSCTL_REPO")
-            self.hub.progress(jid, "%s %s on %s (session %s)%s" % (role, "resumed" if resume else "started",
-                                                                   self.device, sid,
-                                                                   ", repo %s" % repo if repo else ""),
+            self.hub.progress(jid, "%s %s on %s (session %s%s)%s" % (role, "resumed" if resume else "started",
+                                                                     self.device, sid,
+                                                                     ", model %s" % model if role == "qualifier" else "",
+                                                                     ", repo %s" % repo if repo else ""),
                               session_ref=sid, branch=(overlay or {}).get("OPSCTL_BRANCH"))
         except HubError as e:
             self.log("job %s: progress not posted: %s" % (jid, e))
@@ -163,20 +174,22 @@ class StagesMixin:
             self._refuse_builder(jid, job, gap)
             return None
         sid = job.get("session_ref")
-        if sid and self.slots.get(jid) is None and self._resumable(job, role, sid):
+        line = sid and self.slots.get(jid) is None and self._resumable(job, role, sid)
+        if line:
             text = agents.resume_prompt(role, job, answered=[q for q in job.get("questions") or []
                                                              if q.get("answer") is not None],
                                         extra=agents.prompt(role, job))
-            return self.launch(jid, role, job, now, resume=sid, text=text)
+            m = re.search(r", model (%s)\)" % "|".join(agents.TIERS), line)
+            return self.launch(jid, role, job, now, resume=sid, text=text, model=m and m.group(1))
         return self.launch(jid, role, job, now)
 
     def _resumable(self, job, role, sid):
-        """A session of this role made on this device (the progress log says which role started it)."""
+        """The progress line that says this device's <role> made the session (falsy when none)."""
         for p in reversed(job.get("progress") or []):
             t = p.get("text") or ""
             if sid in t:
                 # launch() writes "<role> started|resumed on <device> (session <sid>)"; match the device exactly,
                 # so bob@pc1 never takes alice@pc1's (or "lice@pc1"'s) session
                 return (t.startswith(role + " ") and (" on %s (" % self.device) in t
-                        and self.session_exists(None, sid))
+                        and self.session_exists(None, sid) and t)
         return False

@@ -262,3 +262,52 @@ class ReviewFixTest(Step6):
             json.dump({"job_id": jid, "note": "x"}, f)
         self.run_for(120)
         self.assertEqual([agent_of(c) for c, _ in self.launcher.launched], ["ops-builder", "bigbosssteven"])
+
+
+class FreshJobTest(Step6):
+    """Job b51dc48b (2026-11-28): the Builder asked BigBossSteven and exited; the full `GET /jobs` read in _fresh came
+    back without the job (the ops-hub client before 0.4.1 cut its stdout at 64 KiB: a JSON parse failure, so a string),
+    the slot was dropped as "job gone", and Steven never ran (on_poll starts Steven only where the Builder's slot is).
+    _fresh now reads the one job (GET /jobs/:id); a jobs() reply that is not a list is "unknown", never "gone"."""
+
+    def listing(self, reply):
+        full = self.hub.jobs
+        self.hub.jobs = lambda flag=None, state=None, open_only=False: (
+            full(flag, state, open_only) if open_only else reply)
+
+    def asks_and_exits(self, reply):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=20, rc=0, pid=401), FakeHandle(ticks=10 ** 6, pid=402))
+        self.run_for(10)
+        self.hub.ask(jid, "stdlib json or a new dep?")
+        self.listing(reply)
+        self.run_for(60)
+        return jid
+
+    def check_steven_runs(self, jid):
+        self.assertIn(jid, self.L.slots)
+        self.assertEqual(self.L.slots[jid]["state"], "waiting")
+        names = [agent_of(c) for c, _ in self.launcher.launched]
+        self.assertEqual(names, ["ops-builder", "bigbosssteven"])
+
+    def test_b51dc48b_list_cut_to_a_string(self):
+        self.check_steven_runs(self.asks_and_exits('[{"id": "j1", "title": "cut at 64 Ki'))
+
+    def test_b51dc48b_list_without_the_job(self):
+        self.check_steven_runs(self.asks_and_exits([]))
+
+    def test_404_drops_the_slot(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=20, rc=0, pid=401))
+        self.run_for(10)
+        self.hub.job = lambda job_id: None
+        self.run_for(30)
+        self.assertNotIn(jid, self.L.slots)
+
+    def test_hub_error_is_unknown(self):
+        from opsctl.hub import HubError
+
+        def boom(*a, **k):
+            raise HubError("GET /jobs/x: 503", 503)
+        self.hub.job = self.hub.jobs = boom
+        self.assertIs(self.L._fresh("x"), False)

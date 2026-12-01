@@ -56,19 +56,38 @@ class JobTest(Need, test_jobcli.Case):
         qs = self.helpmees()
         self.assertEqual(len(qs), 1, self.w.jobs[self.jid].get("questions"))
         self.assertEqual(qs[0].get("audience"), "owner")
-        self.assertTrue(imagegen.HELPMEE_PREFIX.startswith("HELPMEE (image generator sign-in)"))
+        self.assertTrue(qs[0]["text"].startswith("HELPMEE (image generator sign-in)"))
         self.assertIn(LINK, qs[0]["text"])
         self.assertIn("Figma", qs[0]["text"])
         self.assertIn("Tier 0", out)
 
+    def again(self, listing):
+        with mock.patch.object(imagegen, "mcp_list", lambda env=None: (0, listing)):
+            return self.run_("builder", "imagegen")
+
     def test_AC_2_3_no_second_helpmee(self):
         self.run_check(SIGNED_OUT)
-        for q in self.helpmees():
-            q["answer"] = "done"
-        with mock.patch.object(imagegen, "mcp_list", lambda env=None: (0, NO_FIGMA)):
-            rc, out = self.run_("builder", "imagegen")
+        rc, out = self.again(SIGNED_OUT)  # the first HELPMEE still open
         self.assertEqual(rc, 0, out)
         self.assertEqual(len(self.helpmees()), 1)
+        for q in self.helpmees():
+            q["answer"] = "done"
+        for listing in (SIGNED_OUT, NO_FIGMA):  # answered, still signed out or not connected
+            rc, out = self.again(listing)
+            self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.helpmees()), 1)
+
+    def test_AC_2_2_unknown_state_asks_nothing(self):
+        self.building()
+        n = len(self.sent())
+        for rc_ in (1, 124, 127):
+            with mock.patch.object(imagegen, "mcp_list", lambda env=None, r=rc_: (r, "")):
+                rc, out = self.run_("builder", "imagegen")
+            self.assertEqual(rc, 0, out)
+            self.assertIn("unknown", out)
+            self.assertIn("Tier 0", out)
+        self.assertEqual(self.helpmees(), [])
+        self.assertEqual([c for c in self.sent()[n:] if c[0] == "ask"], [])
 
     def test_AC_2_4_signed_in_asks_nothing(self):
         n = len(self.sent())
@@ -91,6 +110,10 @@ class ListenerTest(Need):
         self.assertEqual([q["id"] for q in common._open_questions(self.job(helpmee, other))], ["q2"])
         self.assertEqual(watchdog._open(self.job(helpmee), "owner"), [])
         self.assertEqual(len(watchdog._open(self.job(other), "owner")), 1)
+        steven = dict(helpmee, id="q3", audience="steven")  # a Builder's question with the prefix still parks it
+        self.assertEqual([q["id"] for q in common._open_questions(self.job(helpmee, steven))], ["q3"])
+        flag = {"kind": "question", "cleared_at": None, "reason": imagegen.HELPMEE_PREFIX + ": x"}
+        self.assertIsNotNone(common._active(self.job(flags=[flag]), "question"))
 
     def test_AC_2_6_signin_helpmee_flag_holds_nothing(self):
         """The hub sets a helpmee flag (reason = the question text) for an owner question on a building job."""

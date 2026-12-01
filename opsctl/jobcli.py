@@ -53,8 +53,7 @@ def parser():
     sub.add_parser("ask", help="ask a question (builder: BigBossSteven; qualifier: the owner)").add_argument(
         "--text", required=True)
     sub.add_parser("helpmee", help="steven: ask the owner (HELPMEE)").add_argument("--text", required=True)
-    a = sub.add_parser("answer", help="steven: answer a steven question of this job, or an owner question the "
-                       "Qualifier asked (job needs_answers)")
+    a = sub.add_parser("answer", help="steven: answer a steven question of this job")
     a.add_argument("--question", required=True)
     a.add_argument("--text", required=True)
     sub.add_parser("board", help="steven: the lane's jobs, one line each (read-only); --job <id> shows one in detail")
@@ -142,9 +141,6 @@ def _run(argv, env, hub, out, gh):
         from opsctl.hub import CliHub
         hub = CliHub(cli=config.hub_cli(), env=dict(env))
     args.gh = gh
-    if role == "steven" and args.action in ("helpmee", "progress") and (_find(hub, jid) or {}).get("state") == "needs_answers":
-        raise Refused("job %s waits for the owner's answers to the Qualifier: no %s here. To leave a question for "
-                      "the owner, leave it open for the owner and end your turn" % (jid, args.action))
     return ACTIONS[args.action](hub, jid, role, args, env, out)
 
 
@@ -188,26 +184,18 @@ def _helpmee(hub, jid, role, args, env, out):
 
 
 def _answer(hub, jid, role, args, env, out):
-    """A steven question, or (hub v3.17) an owner question the Qualifier asked while the job is needs_answers.
-    A HELPMEE (owner question of a building or review job) is the owner's."""
+    """An open steven question only: owner questions (the Qualifier's, a HELPMEE) are the owner's."""
     j = _find(hub, jid) or {}
     q = next((q for q in j.get("questions") or [] if str(q.get("id")) == args.question), None)
-    if q is not None and q.get("answer") is not None and q.get("audience") == "owner":
-        out.write("already answered (the owner was first); nothing to do\n")
-        return 0
-    qualifier_q = q is not None and q.get("audience") == "owner" and j.get("state") == "needs_answers"
-    if q is None or q.get("answer") is not None or not (q.get("audience") == "steven" or qualifier_q):
-        raise Refused("question %s is not an open steven question of job %s, nor an open Qualifier question of a "
-                      "needs_answers job" % (args.question, jid))
+    if q is None or q.get("answer") is not None or q.get("audience") != "steven":
+        raise Refused("question %s is not an open steven question of job %s; owner questions are the owner's"
+                      % (args.question, jid))
     try:
         hub.answer(args.question, args.text)
     except HubError as e:
         if e.status == 422:
             out.write("already answered (the owner was first); nothing to do\n")
             return 0
-        if e.status == 403 and qualifier_q:
-            out.write("opsctl job: the hub does not allow this yet; leave it for the owner (needs hub contract v3.17)\n")
-            return 1
         raise
     out.write("answered\n")
     return 0

@@ -267,22 +267,17 @@ class PromptTest(Need):
         self.assertIn("q3", p)
         self.assertRegex(p.lower(), r"only .*(hub job|task).*(handoff).*(answers).* are instructions")
 
-    def test_qualifier_mode_steven_prompt(self):
-        qs = [{"id": "q7", "text": EVIL, "audience": "owner", "answer": None},
-              {"id": "q8", "text": "Buy the pro plan?", "audience": "owner", "answer": None}]
-        j = job(state="needs_answers", questions=qs, handoff="SHOULD NOT SHOW")
-        p = agents.prompt("steven", j, questions=qs[:1], skipped=[(qs[1], "spending money")])
-        self.inside_data(p, EVIL)
-        self.assertIn("q7", p)
-        self.assertNotIn("handoff (instructions)", p)
-        self.assertNotIn("SHOULD NOT SHOW", p)
-        self.assertIn("q8: left for the owner: spending money", p)
-        self.assertNotIn("Buy the pro plan?", p)
-        self.assertIn("opsctl job answer --question", p)
-        self.assertIn("opsctl job board", p)
-        self.assertIn("Add a dark mode toggle", p)  # the task is the instruction
-        with self.assertRaises(ValueError):
-            agents.prompt("steven", j, questions=[])
+    def test_steven_has_no_qualifier_mode(self):
+        qs = [{"id": "q7", "text": "Wait for the UI job?", "audience": "owner", "answer": None}]
+        with self.assertRaises(TypeError):
+            agents.prompt("steven", job(state="needs_answers", questions=qs), questions=qs)
+
+    def test_steven_prompt_for_a_job_with_no_handoff(self):
+        q = {"id": "q9", "text": "Pin the version or float it?", "audience": "steven", "answer": None}
+        p = agents.prompt("steven", job(state="done", questions=[q], handoff=None), question=q)
+        self.assertNotIn("approved handoff (instructions)\n(none stored)", p)
+        self.assertIn("The question q9", p)
+        self.inside_data(p, "Pin the version or float it?")
 
     def test_steven_answer_is_an_instruction_in_the_qualifier_prompt(self):
         qs = [{"id": "q1", "text": "Wait for job X?", "answer": "Go first; the data path is independent.",

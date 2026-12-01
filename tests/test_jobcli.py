@@ -186,7 +186,7 @@ class RolesTest(Case):
 
 
 class QualifierStevenTest(Case):
-    """Hub v3.17: Steven answers the Qualifier's (owner) questions of a needs_answers job; `opsctl job board`."""
+    """Only the owner answers a Qualifier's questions; Steven answers steven questions; `opsctl job board`."""
 
     def asked(self, text="Wait for the UI job?"):
         self.qualifying()
@@ -201,56 +201,39 @@ class QualifierStevenTest(Case):
         self.assertEqual(len(self.sent()), n, (role, argv))
         return out
 
-    def test_steven_answers_a_qualifier_question(self):
+    def test_steven_never_answers_a_qualifier_question(self):
         qid = self.asked()
-        rc, out = self.run_("steven", "answer", "--question", qid, "--text", "Go first: the data path does not depend on it.")
-        self.assertEqual((rc, out), (0, "answered\n"))
-        q = self.w.questions[-1]
-        self.assertEqual(q["answered_by"], "device:d1")
-        self.assertEqual(self.w.jobs[self.jid]["state"], "qualifying")
-        self.assertIn("BigBossSteven, v3.17", self.w.progress[-1]["text"])
+        self.refused("steven", "answer", "--question", qid, "--text", "Go first.")
+        self.assertIsNone(self.w.questions[-1]["answer"])
+        self.assertEqual(self.w.jobs[self.jid]["state"], "needs_answers")
 
-    def test_owner_first_is_quiet(self):
-        qid = self.asked()
-        self.w.person_answer(qid, "Owner: wait.")
-        n = len(self.sent())
-        rc, out = self.run_("steven", "answer", "--question", qid, "--text", "x")
-        self.assertEqual(rc, 0)
-        self.assertIn("already answered (the owner was first)", out)
-        self.assertEqual(len(self.sent()), n)
+    def test_steven_answers_a_steven_question(self):
+        self.building()
+        self.hub.ask(self.jid, "stdlib json or a new dep?")
+        rc, out = self.run_("steven", "answer", "--question", self.w.questions[-1]["id"], "--text", "stdlib")
+        self.assertEqual((rc, out), (0, "answered\n"))
+        self.assertEqual(self.w.questions[-1]["answer"], "stdlib")
 
     def test_hub_422_race_is_quiet(self):
-        qid = self.asked()
+        self.building()
+        self.hub.ask(self.jid, "stdlib json or a new dep?")
+        qid = self.w.questions[-1]["id"]
         real = self.hub.answer
 
         def owner_first(q, text):  # the owner answers between our read and our write
-            self.w.person_answer(q, "Owner: wait.")
+            self.w.person_answer(q, "Owner: stdlib.")
             return real(q, text)
         self.hub.answer = owner_first
         rc, out = self.run_("steven", "answer", "--question", qid, "--text", "x")
         self.assertEqual(rc, 0)
-        self.assertIn("already answered (the owner was first)", out)
-        self.assertEqual(self.w.questions[-1]["answer"], "Owner: wait.")
-
-    def test_old_hub_403(self):
-        qid = self.asked()
-        self.w.qualifier_answers = False
-        rc, out = self.run_("steven", "answer", "--question", qid, "--text", "x")
-        self.assertEqual(rc, 1)
-        self.assertIn("the hub does not allow this yet; leave it for the owner", out)
-        self.assertIsNone(self.w.questions[-1]["answer"])
+        self.assertIn("already answered", out)
+        self.assertEqual(self.w.questions[-1]["answer"], "Owner: stdlib.")
 
     def test_helpmee_on_a_building_job_is_refused(self):
         self.building()
         self.hub.ask(self.jid, "Pay $20 for the plan?", audience="owner")
         self.refused("steven", "answer", "--question", self.w.questions[-1]["id"], "--text", "yes")
         self.assertIsNone(self.w.questions[-1]["answer"])
-
-    def test_no_helpmee_or_progress_while_needs_answers(self):
-        self.asked()
-        for argv in (("helpmee", "--text", "owner please"), ("progress", "--text", "x")):
-            out = self.refused("steven", *argv)
-            self.assertIn("leave it open for the owner", out)
 
     def test_qualifier_cannot_answer_or_board(self):
         qid = self.asked()

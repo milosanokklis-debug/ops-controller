@@ -272,6 +272,14 @@ class QualifierStevenTest(Case):
         self.assertNotIn("<<<end:x", out)
         self.assertEqual(self.sent(), [])
 
+    def test_board_sorts_cancelled_with_the_closed_jobs(self):
+        self.w.jobs[self.jid]["state"] = "cancelled"
+        self.w.jobs[self.other]["state"] = "building"
+        rc, out = self.run_("steven", "board")
+        self.assertEqual(rc, 0)
+        lines = [ln for ln in out.splitlines() if ln.startswith((self.jid, self.other))]
+        self.assertEqual([ln.split(" | ")[:2] for ln in lines], [[self.other, "building"], [self.jid, "cancelled"]])
+
     def test_board_one_job(self):
         self.w.jobs[self.other]["prompt"] = "Build the UI part"
         rc, out = self.run_("steven", "board", "--job", self.other)

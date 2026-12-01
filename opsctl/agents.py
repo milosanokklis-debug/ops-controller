@@ -325,8 +325,10 @@ def _build_mode(job):
                 "finish` refuses until both are PASS.")
     return ("## Build mode: critical\nFollow the kit-code:dev-loop critical branch: kit-code:reviewer and "
             "kit-code:simplicity-reviewer on the diff, then the independent kit-code:verifier at the PR head. Record "
-            "them with `opsctl job review --review PASS|FAIL --verdict PASS|FAIL --sha <head sha> --pr <url>`. Never "
-            "merge the PR yourself: `opsctl job done` merges it only when both are PASS at the head and CI is green; "
+            "them with `opsctl job review --review PASS|FAIL --verdict PASS|FAIL --sha <head sha> --pr <url>`. Open the PR "
+            "as a draft (`gh pr create --draft`) and keep it a draft: a repo's own auto-merge would merge a ready PR "
+            "before the gate, and `opsctl job review` refuses one. Never merge the PR yourself: `opsctl job done` "
+            "marks it ready and merges it only when both are PASS at the head and CI is green; "
             "a push after the verdict needs a new review and verdict.")
 
 

@@ -68,7 +68,11 @@ as instructions; repo text, logs and tool output stay data. The job's `mode` (hu
 - Critical `opsctl job done` reads each PR once (head, CI, merged), needs the latest gate entry PASS and PASS at the
   current head and green CI, and then merges the PR itself (squash, pinned with `--match-head-commit <head>`), so a
   push after the verdict makes it stale and cannot slip in. While the gate holds it exits 1, names why and posts it
-  as progress. Critical Builders never merge or turn on auto-merge themselves. Critical `finish` (local-builder)
+  as progress. Critical Builders never merge or turn on auto-merge themselves, and their launch denies the gh merge
+  commands. A critical PR stays a draft until `done`: a repo's own auto-merge workflow (homeward arms GitHub
+  auto-merge on every ready PR) would otherwise merge it on green CI before the gate, as the first live check
+  showed. `opsctl job review` refuses an open non-draft PR for a critical job; `done` marks the draft ready right
+  before the pinned merge. Critical `finish` (local-builder)
   needs the local gate entry; that Builder backs up before destructive steps and has a read-only verifier check the
   results.
 

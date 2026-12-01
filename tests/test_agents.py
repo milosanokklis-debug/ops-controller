@@ -90,6 +90,32 @@ class BuilderToolsTest(unittest.TestCase):
                 self.assertIn("kit-code:" + s, section[1], fname)
 
 
+    def test_AC_7_1_first_action_loads_skills_with_the_skill_tool(self):
+        base = ["kit-code:ponytail", "kit-code:code-principles"]
+        want = {"builder.md": base, "local-builder.md": base,
+                "ui-builder.md": base + ["agent-skills:frontend-ui-engineering",
+                                  "agent-skills:accessibility-engineering"]}
+        for fname, skills in want.items():
+            fm, body = self.fm(fname)
+            first = [ln for ln in body.splitlines() if "First action" in ln]
+            self.assertTrue(first, "%s has no 'First action' line" % fname)
+            para = body[body.index(first[0]):].split("\n\n", 1)[0]
+            self.assertIn("Skill tool", para, fname)
+            for s in skills:
+                self.assertIn(s, para, fname)
+            self.assertNotIn("preloaded", body, fname)
+
+    def test_AC_7_1_docs_do_not_claim_preloading(self):
+        for rel in ("docs/design.md", "CHANGELOG.md", "README.md"):
+            with open(os.path.join(ROOT, rel)) as f:
+                hits = [ln.strip() for ln in f if re.search(r"(?i)\bpreload", ln)]
+            self.assertEqual(hits, [], rel)
+
+    def test_AC_7_2_skills_frontmatter_kept(self):
+        for fname in BUILDER_FILES:
+            fm, _ = self.fm(fname)
+            self.assertIn("kit-code:ponytail", fm.get("skills") or [], fname)
+
 class Need(unittest.TestCase):
     def setUp(self):
         self.assertIsNotNone(agents, "opsctl.agents is missing")

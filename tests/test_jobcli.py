@@ -131,7 +131,7 @@ class RolesTest(Case):
         self.refused("qualifier", "qualify", "--handoff-file", hf, "--brief", "b", "--tier", "haiku",
                      "--reasoning", "r")
         self.assertEqual(self.run_("qualifier", "qualify", "--handoff-file", hf, "--brief", "Short brief",
-                                   "--tier", "sonnet", "--reasoning", "one module")[0], 0)
+                                   "--tier", "sonnet", "--agent", "ops-builder", "--reasoning", "one module")[0], 0)
         j = self.w.jobs[self.jid]
         self.assertEqual((j["state"], j["handoff"], j["agent"], j["tier"]),
                          ("awaiting_approval", "# Handoff\n", "ops-builder", "sonnet"))
@@ -368,7 +368,7 @@ class MatrixTest(RolesTest):
         open(empty, "w").close()
         for f in (empty, os.path.join(self.sd, "missing.md")):
             self.refused("qualifier", "qualify", "--handoff-file", f, "--brief", "b", "--tier", "opus",
-                         "--reasoning", "r")
+                         "--agent", "ops-builder", "--reasoning", "r")
 
     def test_AC_4_2_bad_ids_and_roles(self):
         for jid in ("../x", "a/b", "x" * 65):
@@ -415,6 +415,38 @@ class BuildersTest(Case):
         self.refused("qualifier", *base, "--agent", "evil")
         self.assertEqual(self.run_("qualifier", *base, "--agent", "ui-builder")[0], 0)
         self.assertEqual(self.w.jobs[self.jid]["agent"], "ui-builder")
+
+    def _qualify_refused(self, *extra):
+        self.qualifying()
+        hf = self.report("# Handoff\n")
+        base = ["qualify", "--handoff-file", hf, "--brief", "b", "--reasoning", "r"]
+        n = len(self.sent())
+        rc, out = self.run_("qualifier", *(base + list(extra)))
+        self.assertEqual(rc, 2, out)
+        self.assertEqual(len(self.sent()), n, extra)  # refused before any hub call
+        self.assertNotEqual(self.w.jobs[self.jid]["state"], "awaiting_approval")
+
+    def test_AC_1_1_qualify_needs_agent(self):
+        self._qualify_refused("--tier", "sonnet")
+
+    def test_AC_1_2_qualify_needs_tier(self):
+        self._qualify_refused("--agent", "ops-builder")
+
+    def test_AC_1_3_qualify_refuses_unknown_values(self):
+        self._qualify_refused("--tier", "haiku", "--agent", "ops-builder")
+        self._qualify_refused("--tier", "sonnet", "--agent", "builder")
+        self._qualify_refused("--tier", "sonnet", "--agent", "")
+        self._qualify_refused("--tier", "", "--agent", "ops-builder")
+
+    def test_AC_1_4_qualify_stores_agent_and_tier(self):
+        self.qualifying()
+        hf = self.report("# Handoff\n")
+        for agent, tier in (("local-builder", "opus"),):
+            rc, out = self.run_("qualifier", "qualify", "--handoff-file", hf, "--brief", "b", "--reasoning", "r",
+                                "--agent", agent, "--tier", tier)
+            self.assertEqual(rc, 0, out)
+            j = self.w.jobs[self.jid]
+            self.assertEqual((j["agent"], j["tier"]), (agent, tier))
 
     def test_finish_local_job(self):
         self.agent("local-builder")

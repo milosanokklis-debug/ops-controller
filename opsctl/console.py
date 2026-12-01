@@ -27,7 +27,9 @@ from opsctl.claude import Command
 from opsctl.console_hub import TurnGone
 from opsctl.hub import HubError, Unreachable
 
-POLL = 2           # seconds between pending reads (and finish retries)
+POLL = 2           # seconds between pending reads while the console is active (and finish retries)
+IDLE_POLL = 30     # ... and when nothing has happened for FAST_FOR (Workers Free allows 100k hub requests a day)
+FAST_FOR = 300     # seconds of fast polling after a start, a pending turn or a turn's end
 FLUSH = 1          # seconds between appends
 RENEW = 600        # the token lives 30 min after the claim or the last renew
 MAX_TURN = 5.5 * 3600  # the hub's token ends 6 h after the claim
@@ -122,6 +124,7 @@ class Console:
         self.claim_now = False
         self.orphan = None     # (pid, sid, KILL deadline, killed) of a console process left from before a restart
         self.next_poll = 0
+        self.active_at = None  # last start, pending turn or turn end: fast polling for FAST_FOR after it
         self.now = 0
         self.rows = []         # run rows (v3.18) not yet sent: at most ROWS, oldest dropped
 
@@ -207,15 +210,17 @@ class Console:
         self._send_rows()
         if not self.started:
             self.started = True
+            self.active_at = now
             self._recover(now)
         if self.orphan and not self._orphan_gone(now):
             return
         if self.turn:
+            self.active_at = now
             self._run(now)
             return
         if not self.claim_now and now < self.next_poll:
             return
-        self.next_poll = now + POLL
+        self.next_poll = now + (POLL if now - self.active_at < FAST_FOR else IDLE_POLL)
         if not self.claim_now:
             try:
                 p = self.hub.pending()
@@ -223,6 +228,8 @@ class Console:
                 self.log("pending: %s" % e)
                 return
             kind = p.get("turn")
+            if kind:
+                self.active_at = now
             if not kind or (kind == "event" and self.near()):
                 return
         try:
@@ -420,6 +427,7 @@ class Console:
         if self.turn:
             self._row(self.turn, self.now)
         self.turn = None
+        self.active_at = self.now
         self._clear()
         self.next_poll = 0
 

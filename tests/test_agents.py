@@ -229,7 +229,7 @@ class CommandTest(Need):
         self.assertEqual(model("builder", job()), "sonnet")
         self.assertEqual(model("builder", job(tier="opus")), "opus")
         self.assertEqual(model("builder", job(tier="bogus")), "sonnet")
-        self.assertEqual(model("qualifier", job()), "opus")
+        self.assertEqual(model("qualifier", job()), "sonnet")
         self.assertEqual(model("steven", job()), "opus")
         self.assertEqual(model("devops", job()), "sonnet")
         names = {r: self.argv_of(r, job(), session_id=SID) for r in ("qualifier", "steven", "devops")}
@@ -556,3 +556,53 @@ class BuilderLoopTest(unittest.TestCase):
     def test_AC_7_5_setup_installs_kit_design_for_the_design_auditor(self):
         from opsctl import setup
         self.assertIn("kit-design@agent-kit", setup.KIT_PLUGINS)
+
+
+class AdvisorTest(Need):
+    """The Qualifier never calls the Fable advisor (advisorModel in ~/.claude/settings.json reaches every headless
+    agent): its argv denies the `advisor` tool; the other roles' argv is unchanged."""
+
+    def denied(self, role, **kw):
+        argv = agents.command(role, job(), cwd="/w", **kw).argv
+        return argv[argv.index("--disallowedTools") + 1:]
+
+    def test_qualifier_denies_advisor_new_and_resumed(self):
+        self.assertIn("advisor", self.denied("qualifier", session_id=SID))
+        self.assertIn("advisor", self.denied("qualifier", resume=SID))
+
+    def test_other_roles_keep_their_argv(self):
+        for role in ("builder", "steven", "devops"):
+            self.assertNotIn("advisor", self.denied(role, session_id=SID))
+            self.assertNotIn("advisor", self.denied(role, resume=SID))
+        self.assertEqual(self.denied("devops", session_id=SID), agents.DEVOPS_DENY)
+        self.assertEqual(self.denied("steven", session_id=SID), agents.SECRET_DENY)
+
+
+class QualifierTierTest(Need):
+    """A cheap pre-check picks the Qualifier's model: Sonnet for a short plain job, Opus when it looks hard."""
+
+    def test_table(self):
+        rows = [
+            ({}, "sonnet"),
+            ({"related_repos": ["me/api"]}, "opus"),
+            ({"related_repos": []}, "sonnet"),
+            ({"decision_note": "too vague, redo"}, "opus"),
+            ({"prompt": "x" * 1499}, "sonnet"),
+            ({"prompt": "x" * 1500}, "opus"),
+            ({"prompt": "Fix the Auth header"}, "opus"),
+            ({"title": "Security: rotate keys"}, "opus"),
+            ({"prompt": "an ARCHITECTURE change"}, "opus"),
+            ({"prompt": "DB migration for users"}, "opus"),
+            ({"title": "multi-repo rename"}, "opus"),
+            ({"prompt": "design the page"}, "opus"),
+            ({"prompt": "the author name in the footer"}, "sonnet"),  # word match: author is not auth
+            ({"prompt": None, "title": None}, "sonnet"),
+        ]
+        for kw, want in rows:
+            with self.subTest(kw=kw):
+                self.assertEqual(agents.qualifier_tier(job(**kw)), want)
+
+    def test_model_for_qualifier_is_the_tier(self):
+        self.assertEqual(agents.model_for("qualifier", job()), "sonnet")
+        self.assertEqual(agents.model_for("qualifier", job(related_repos=["me/api"])), "opus")
+        self.assertEqual(agents.model_for("qualifier", job(tier="opus")), "sonnet")  # job.tier is the Builder's

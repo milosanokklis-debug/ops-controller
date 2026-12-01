@@ -63,6 +63,9 @@ class TestRoutes(Case):
         (("clear", "j-1", "helpmee"), "POST", "/console/jobs/j-1/flags/helpmee/clear", {}),
         (("answer", "j-1", "q-9", "Use port 8080"), "POST", "/console/jobs/j-1/questions/q-9/answer",
          {"answer": "Use port 8080"}),
+        (("history",), "GET", "/console/archives", None),
+        (("history", "a-1"), "GET", "/console/archives/a-1/messages", None),
+        (("history", "a-1", "--limit", "50"), "GET", "/console/archives/a-1/messages?limit=50", None),
     ]
 
     def test_AC_5_1_each_command_calls_its_route_with_the_token(self):

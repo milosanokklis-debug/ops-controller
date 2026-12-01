@@ -11,6 +11,7 @@ import re
 import subprocess
 import urllib.error
 import urllib.request
+from urllib.parse import urlencode
 
 from opsctl.hub import CliHub, HubError, Unreachable
 
@@ -132,6 +133,13 @@ class Turn:
 
     def renew(self):
         return self._ok("POST", "/console/renew", {})
+
+    def archive(self, session_id, reason, note):
+        """v3.22: archive the owner session being left. An old hub answers 404 (HubError)."""
+        return self._ok("POST", "/console/archive", {"session_id": session_id, "reason": reason, "note": note})
+
+    def jobs(self, **query):
+        return self._ok("GET", "/console/jobs" + ("?" + urlencode(query) if query else ""))
 
     def finish(self, outcome, session_id=None, detail=None):
         """The Console, or None when the turn had already ended (a retried finish)."""

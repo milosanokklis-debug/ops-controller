@@ -38,6 +38,7 @@ class Translator:
         self.session_id = None
         self.outcome = None
         self.result = ""
+        self.context = 0  # context tokens of the last main-session assistant message
 
     @property
     def status(self):
@@ -66,6 +67,10 @@ class Translator:
             self.result = str(d.get("result") or "")
             self.session_id = d.get("session_id") or self.session_id
         elif t in ("assistant", "user"):
+            usage = (d.get("message") or {}).get("usage")
+            if t == "assistant" and isinstance(usage, dict) and not d.get("parent_tool_use_id"):
+                self.context = sum(int(usage.get(k) or 0) for k in (
+                    "input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
             content = (d.get("message") or {}).get("content")
             for c in content if isinstance(content, list) else []:
                 if isinstance(c, dict):

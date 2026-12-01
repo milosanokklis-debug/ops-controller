@@ -197,9 +197,10 @@ path or secret (`opsctl/runs.py` builds the body from an allowlist).
   failure or an old hub's 404 is logged and changes nothing else; the near-limit flag logic is untouched.
 
 ## Lane console
-One long-lived Claude Code session per lane, the lane console (hub contract v3.16, `agents/lane-console.md`). The
-owner talks to it from the hub's work screen; the hub also wakes it with event batches when a job of the lane changes
-state, gets a question or a flag. It has the full job board of its lane and every tool as the lane's OS user (no
+One short-lived owner session per lane, the lane console (hub contract v3.16 and v3.22, `agents/lane-console.md`).
+The owner talks to it from the hub's work screen; the hub also wakes it with event batches when a job of the lane
+needs a judgment (v3.22: `awaiting_approval`, a `needs_answers` question, `helpmee`, `failed`, `dead` within about
+2 min; other job events batched for 15 min; device `devops`/`stalled`/`question` flags never). It has the full job board of its lane and every tool as the lane's OS user (no
 sudo, no deny list).
 - Runner: `opsctl/console.py`, a thread of the listener (`opsctl listen`) with its own hub client, so the 30 s job
   poll never delays it. It reads `GET /console/pending` every 2 s for 5 minutes after the listener starts, after a pending turn and after a turn ends, and every 30 s when nothing happened (Workers Free allows 100k hub requests a day, and two listeners at 2 s were about 86k); when work is due it claims the turn and
@@ -207,6 +208,20 @@ sudo, no deny list).
   `--resume <session>` when the hub has a session whose transcript exists, else `--session-id <new>` (posted to
   `/console/state` at once). cwd is the lane user's home, never the kit root; the prompt goes on stdin, with hub
   event bodies in a data block.
+- Event turns (no owner message) run `--agent lane-console-events --model sonnet` (`EVENT_MODEL`, one constant
+  plus the agent's frontmatter) in a fresh `--session-id` that is never resumed and never sent to `/console/state`
+  or `/console/finish`, so the owner's session stays as it was. They report in one or two lines.
+- Owner session reset: `$STATE/console-session.json` (local, 0600) keeps the owner `sid`, `last_at` (end of the
+  last owner turn), `context` (input + cache tokens of that turn's last main assistant line, not the result line's
+  sums) and `recent` (the last 5 owner texts with final replies, and event reports, 500 chars each). An owner turn
+  starts a new session when the hub's session is not the recorded one, after 5 idle minutes (`IDLE_RESET`), or past
+  80k context (`CONTEXT_CAP`). It first posts `/console/archive` (reason `idle` or `context`; an old hub's 404 is
+  logged and the reset goes on), then puts a carry-over note (recent entries plus the lane's `needs_answers`,
+  `awaiting_approval` and `helpmee` jobs: ids, titles, states; at most 2000 chars) at the top of the prompt in a
+  `<<<data:summary>>>` block. Only the owner's text and the console's final replies leave the PC this way, never tool
+  input or output, paths or the token. `opsctl console history [<id>]` reads the archives back on request.
+- The console is a dispatcher: heavy reading goes to `Explore` or `kit-code:runner` subagents and only their
+  conclusions enter its context.
 - Output: claude's stream-json goes to `$STATE/logs/<n>.json`, which the runner tails (`opsctl/console_stream.py`)
   and appends at most once a second as `text`, `tool` (`{name, input, result}`, short summaries) and `status`
   entries, with ids `<turn id>:<n>` so a retried batch is stored once. The running tool is the status line.

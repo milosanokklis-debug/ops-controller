@@ -4,7 +4,8 @@
 - Builder gaps (plumbing for builder v2). `opsctl job done` with one PR now checks it has landed, like the
   multi-PR path, and refuses while it has not (auto-merge pending: the listener finishes the job). ops-builder,
   ui-builder and local-builder have an explicit `tools:` list (with `Skill` and the `Agent` types builder v2 uses),
-  no `model:` line (the job's tier is `--model`), preload `kit-code:ponytail` (ui-builder also the
+  no `model:` line (the job's tier is `--model`), load `kit-code:ponytail` with the Skill tool as their first action
+  (a `skills:` line does not load a skill in headless `claude -p --agent`; ui-builder also loads the
   frontend-ui-engineering and accessibility-engineering skills, and declares the Playwright and Chrome DevTools MCP),
   and say when to use the kit-code skills. A local-builder's command carries deny rules for `<work_root>/.wt`, the
   legacy work root and the other jobs' folders in the state dir. Reversing "no plugins needed": `opsctl setup` (and

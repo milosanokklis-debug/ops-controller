@@ -121,5 +121,33 @@ class TestNoTouchRule(unittest.TestCase):
                     self.assertIn(needle, last)
 
 
+REPO_RULE_NEEDLES = ("git push", "gh pr create", "opsctl console create", "submit")
+
+
+class TestRepoChangesGoThroughAJob(unittest.TestCase):
+    def test_both_agents_carry_the_repo_rule(self):
+        for name in ("lane-console.md", "lane-console-events.md"):
+            with open(os.path.join(ROOT, "agents", name)) as f:
+                body = f.read()
+            for needle in REPO_RULE_NEEDLES:
+                with self.subTest(agent=name, needle=needle):
+                    self.assertIn(needle, body)
+        body = read()
+        self.assertNotIn("goes through a branch and a PR", body)
+        for needle in ("units", "worktrees"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, body)
+
+    def test_console_prompt_last_line_carries_the_repo_rule(self):
+        from opsctl import console
+        owner = {"kind": "owner", "messages": [{"role": "owner", "body": {"text": "hi"}}]}
+        events = {"kind": "events", "messages": [{"role": "event", "body": {"k": 1}}]}
+        for claim in (owner, events):
+            last = console.prompt("personal", claim, None).rstrip("\n").splitlines()[-1]
+            for needle in REPO_RULE_NEEDLES:
+                with self.subTest(kind=claim["kind"], needle=needle):
+                    self.assertIn(needle, last)
+
+
 if __name__ == "__main__":
     unittest.main()

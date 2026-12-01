@@ -156,6 +156,27 @@ class ChatTail(Case):
         self.assertEqual(texts[-1], "Here is my plan.")
         self.assertEqual(len(texts), 2)
 
+    def test_AC_6_4_a_listener_restart_keeps_tailing_the_running_qualifier(self):
+        jid = self.qualifying(drive="plan")
+        log = os.path.join(self.tmp.name, "q1.json")
+        open(log, "w").close()
+        self.prepare = lambda job, role: (os.path.join(self.tmp.name, "work"), {"GH_TOKEN": "ghs_" + "a" * 36})
+        self.L = self.make(prepare=self.prepare)
+        self.launcher.add(LogHandle(log, ticks=10 ** 6, pid=401))
+        self.run_for(2)
+        with open(log, "a") as f:
+            f.write(stream(say("first")))
+        self.run_for(2)
+        self.alive[401] = True
+        L2 = self.make()  # a new listener process (self-update): it never saw the token
+        with open(log, "a") as f:
+            f.write(stream(say("then with ghs_" + "a" * 36), {"type": "result", "result": "done"}))
+        self.run_for(3, L=L2)
+        self.alive[401] = False
+        self.run_for(5, L=L2)
+        texts = [m["body"].get("text") for m in self.w.chat if m["role"] == "qualifier"]
+        self.assertEqual(texts, ["first", "then with [token]"])
+
     def test_AC_6_5_an_auto_qualifier_is_not_tailed(self):
         self.qualifying()
         log = os.path.join(self.tmp.name, "q1.json")

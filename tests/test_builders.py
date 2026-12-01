@@ -186,6 +186,7 @@ class SameRulesTest(BuildersCase):
         jid = self.approved()
         self.w.jobs[jid]["agent"] = None
         self.w._set_flag(jid, "devops", "CI failing", "device:d1")
+        self.hub.claim_stage("approved")  # progress needs the lease
         self.L.start_stage(jid, "builder", self.w.view(self.w.jobs[jid]), self.w.now)
         notes = [p["text"] for p in self.w.progress if p["job_id"] == jid]
         self.assertTrue(any("Builder not started" in t for t in notes), notes)

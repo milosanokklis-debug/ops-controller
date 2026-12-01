@@ -199,6 +199,27 @@ class SameRulesTest(BuildersCase):
         self.launcher.add(FakeHandle(ticks=LONG, pid=101))
         self.assertIsNotNone(self.L.launch(jid, "builder", job, self.w.now))  # the gate is at the stage start only
 
+    def test_AC_2_1_a_gapped_job_on_a_full_repo_is_refused_not_queued(self):
+        self.L = self.make(max_builds=4, max_builds_per_repo=1)
+        self.approved(repo="me/app")
+        self.launcher.add(*[FakeHandle(ticks=LONG, pid=101 + i) for i in range(2)])
+        self.run_for(35)
+        c = self.approved(repo="me/app", path="api")
+        self.w.jobs[c]["agent"] = None
+        self.run_for(200)
+        self.assertNotIn(c, self.L.slots)
+        self.assertIsNotNone(self.w.active_flag(c, "devops"))
+        self.assertEqual(len(self.launcher.launched), 1)
+
+    def test_AC_2_1_the_note_is_not_repeated_when_the_claim_view_has_no_flags(self):
+        jid = self.approved()
+        self.w.jobs[jid]["agent"] = None
+        self.hub.claim_stage("approved")
+        job = dict(self.w.view(self.w.jobs[jid]), flags=[])
+        for _ in range(3):
+            self.L.start_stage(jid, "builder", job, self.w.now)
+        self.assert_refused(jid, "agent")
+
     def test_AC_2_3_agent_and_tier_start_as_before(self):
         self.approved(agent="ui-builder", tier="opus")
         self.launcher.add(FakeHandle(ticks=LONG, pid=101))

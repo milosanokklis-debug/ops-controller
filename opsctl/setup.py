@@ -170,8 +170,8 @@ class Setup:
         try:
             self.check_lane()
             self.check_checkout()
-            for step in (self.prereqs, self.checkout, self.client, self.agents, self.plugins, self.claude, self.claude_token,
-                         self.github, self.config, self.secrets, self.migrate, self.units, self.linger, self.device):
+            for step in (self.prereqs, self.checkout, self.client, self.agents, self.claude, self.claude_token,
+                         self.github, self.plugins, self.config, self.secrets, self.migrate, self.units, self.linger, self.device):
                 step()
         except Stop as e:
             self.out.write("setup: %s\n" % e)
@@ -312,17 +312,26 @@ class Setup:
         if all(have.get(p) for p in KIT_PLUGINS):
             self.say("plugins", "ok: %s enabled for this user" % ", ".join(KIT_PLUGINS))
             return
-        known = {m.get("name") for m in self._plugin_json("marketplace", "list") or [] if isinstance(m, dict)}
+        markets = self._plugin_json("marketplace", "list")
+        if not isinstance(markets, list):  # unknown: adding could repoint a marketplace the user already has
+            self.owner("plugins", "`claude plugin marketplace list` did not answer; check that `claude` runs, then "
+                                  "run setup again")
+            return
+        known = {m.get("name") for m in markets if isinstance(m, dict)}
         for name, repo in KIT_MARKETPLACES:
             if name in known:
                 continue
             if not self.run("plugins", ["claude", "plugin", "marketplace", "add", repo]):
                 self.failed.remove("plugins")  # access, not a fault in setup: the owner's step
-                self.owner("plugins", "give this user's GitHub login (%s) read access to github.com/%s (the kit's "
-                                      "plugins for the Builders), then run setup again" % (self.gh_user() or "not signed in", repo))
+                who = self.gh_user()
+                self.owner("plugins", "%s read access to github.com/%s (the kit's plugins for the Builders), then "
+                                      "run setup again" % ("give this user's GitHub login %s" % who if who else
+                                                           "sign in to gh (above) with a login that has", repo))
                 return
-        if any(p not in have for p in KIT_PLUGINS):
-            if not self.run("plugins", ["claude", "plugin", "install", KIT_INSTALL, "--scope", "user"]):
+        missing = [p for p in KIT_PLUGINS if p not in have]
+        # kit-code pulls in the rest; a dependency missing beside an installed kit-code is installed by name
+        for p in [KIT_INSTALL] if KIT_INSTALL in missing else missing:
+            if not self.run("plugins", ["claude", "plugin", "install", p, "--scope", "user"]):
                 return
         for p in KIT_PLUGINS:
             if p in have and not have[p]:

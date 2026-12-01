@@ -524,17 +524,30 @@ def _critical_merge(job, jid, prs, gh, env):
         if draft:
             rc, said = gh(["pr", "ready", pr])
             if rc != 0:
-                return ["cannot mark %s ready: %s" % (pr, " ".join(str(said).split())[:200])]
-        rc, said = gh(["pr", "merge", pr, "--squash", "--match-head-commit", head])
-        if rc != 0:
-            return ["the merge of %s failed: %s" % (pr, " ".join(str(said).split())[:200])]
-        try:
-            merged = _pr_view(gh, pr)["merged"]
-        except Refused as e:
-            return [str(e)]
-        if not merged:
-            return ["%s is not merged yet after the merge call" % pr]
+                return ["cannot mark %s ready: %s" % (pr, _short(said))]
+        why = _merge_at(gh, pr, head)
+        if why and draft:  # never leave it ready: the repo's auto-merge would merge it at whatever head comes next
+            rc, said = gh(["pr", "ready", pr, "--undo"])
+            why += "; back to draft" if rc == 0 else "; cannot put it back to draft (%s)" % _short(said)
+        if why:
+            return [why]
     return []
+
+
+def _short(said):
+    return " ".join(str(said).split())[:200]
+
+
+def _merge_at(gh, pr, head):
+    """Merges pr pinned to head; None when it is merged, else why not."""
+    rc, said = gh(["pr", "merge", pr, "--squash", "--match-head-commit", head])
+    if rc != 0:
+        return "the merge of %s failed: %s" % (pr, _short(said))
+    try:
+        merged = _pr_view(gh, pr)["merged"]
+    except Refused as e:
+        return str(e)
+    return None if merged else "%s is not merged yet after the merge call" % pr
 
 
 REPORT_MAX, NOTE_MAX = 10000, 2000

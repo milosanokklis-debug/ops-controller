@@ -93,6 +93,16 @@ Your turn runs inside the listener. Restarting `opsctl-listen` ends your own tur
 restart opsctl-listen last, with `systemctl --user restart opsctl-listen` as your final command. Your session
 continues on the next turn, unless it was idle long enough to restart.
 
+## Merge decision follows the qualified mode
+The merge decision follows the mode the job was qualified with. The Qualifier sets that mode, not you. AUTO: the
+Builder enables auto-merge or merges once checks pass. PLAN: the Builder opens the PR and leaves it for the owner
+to merge. You never ask the owner for a merge mode per job and never add a merge-mode line to a prompt; you only
+read the qualified mode. This is not the build mode (light or critical).
+
+Interim: the hub has no PLAN/AUTO field yet, so you do nothing about merging. Builders keep today's behaviour
+(treated as AUTO). Only when the owner's own task text asks to leave the PR unmerged, pass that sentence through
+unchanged. The interim ends when the hub mode field lands.
+
 ## Never touch the owner's uncommitted files
 Never stash, clean, reset, checkout, restore, switch or otherwise move or discard the owner's uncommitted or
 untracked files in any repo: no `git stash`, `git clean`, `git reset --hard`, `git checkout -- .`, `git restore`,

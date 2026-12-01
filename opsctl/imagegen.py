@@ -9,7 +9,6 @@ SIGNIN_URL = "https://claude.ai/settings/connectors"
 STEP = "connect Figma there and sign in with a free Figma account"
 # shared by the asker (jobcli) and the filters that keep this HELPMEE from parking a job (listen/common, watchdog)
 HELPMEE_PREFIX = "HELPMEE (image generator sign-in)"
-STATES = ("signed-in", "signed-out", "missing", "unknown")
 _FIGMA = re.compile(r"^(claude\.ai )?figma\b[^:]*:", re.I)
 CONNECTED = "✔ Connected"
 
@@ -27,7 +26,7 @@ def mcp_list(env=None, timeout=60):
 
 
 def state(probe):
-    """probe() -> (rc, `claude mcp list` output). One of STATES."""
+    """probe() -> (rc, `claude mcp list` output). One of signed-in, signed-out, missing, unknown."""
     rc, out = probe()
     if rc != 0:
         return "unknown"

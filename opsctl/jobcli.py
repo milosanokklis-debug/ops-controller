@@ -421,11 +421,21 @@ def _review(hub, jid, role, args, env, out):
 def _done(hub, jid, role, args, env, out):
     prs = _prs(hub, jid, args, env)
     _not_local(hub, jid)
-    if (_find(hub, jid) or {}).get("state") == "done":  # the listener saw the merge first
+    j = _find(hub, jid) or {}
+    if j.get("state") == "done":  # the listener saw the merge first
         out.write("job done (already done: the listener saw the merge)\n")
         return 0
+    if gate.mode(j) == "critical":
+        held = _critical_merge(j, prs, args.gh)
+        if held:
+            out.write("opsctl job: not done; the critical gate holds: %s\n" % "; ".join(held))
+            try:
+                hub.progress(jid, "not done, the critical gate holds: %s" % "; ".join(held))
+            except HubError:
+                pass
+            return 1
     open_ = []  # every PR must be merged, one or several
-    for p in prs:
+    for p in prs if gate.mode(j) == "light" else ():
         rc, st = args.gh(["pr", "view", p, "--json", "state", "-q", ".state"])
         if rc != 0 or st.strip() != "MERGED":
             open_.append("%s (%s)" % (p, st.strip()[:40] if rc == 0 else "gh failed"))
@@ -454,6 +464,38 @@ def _done(hub, jid, role, args, env, out):
     return 0
 
 
+def _critical_merge(job, prs, gh):
+    """A critical job's PRs: each needs review and verdict PASS at its head and green CI; then done merges the open
+    ones, pinned to the checked head (`--match-head-commit`), all or none. Returns why the gate holds ([] = merged)."""
+    held, to_merge = [], []
+    for pr in prs:
+        try:
+            st = _pr_view(gh, pr)
+        except Refused as e:
+            held.append(str(e))
+            continue
+        why = gate.check(job, pr, st["head"])
+        if why:
+            held.append(why)
+        elif not st["merged"] and st["status"] != "green":
+            held.append("CI of %s is %s" % (pr, st["status"]))
+        elif not st["merged"]:
+            to_merge.append((pr, st["head"]))
+    if held:
+        return held
+    for pr, head in to_merge:
+        rc, said = gh(["pr", "merge", pr, "--squash", "--match-head-commit", head])
+        if rc != 0:
+            return ["the merge of %s failed: %s" % (pr, " ".join(str(said).split())[:200])]
+        try:
+            merged = _pr_view(gh, pr)["merged"]
+        except Refused as e:
+            return [str(e)]
+        if not merged:
+            return ["%s is not merged yet after the merge call" % pr]
+    return []
+
+
 REPORT_MAX, NOTE_MAX = 10000, 2000
 
 
@@ -477,6 +519,9 @@ def _finish(hub, jid, role, args, env, out):
     if j.get("state") == "done":
         out.write("job done (already done)\n")
         return 0
+    why = gate.check(j, gate.LOCAL, None) if gate.mode(j) == "critical" else None
+    if why:
+        raise Refused("critical job: %s; a read-only verifier checks the results first" % why)
     body = report[:REPORT_MAX]
     if len(report) > REPORT_MAX:
         body += "\n\n(report cut at %d characters; the full report is %s on %s)" % (REPORT_MAX, path,

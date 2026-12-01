@@ -544,3 +544,46 @@ class RobustTest(Case):
         self.assertEqual(self.w.jobs[jid]["holder"], "d1")
         self.assertEqual(self.w.jobs[jid]["attempts"], 0)
         self.assertGreaterEqual(len([c for c in self.hub.calls if c == ("renew", jid)]), 20)
+
+
+class HubLoadTest(Case):
+    """D1 Free counts every row read: the poll asks for open jobs only, backs off when the hub fails."""
+
+    def test_poll_asks_for_open_jobs_and_still_sees_a_closed_job_a_slot_holds(self):
+        asked = []
+        real = self.hub.jobs
+        self.hub.jobs = lambda flag=None, state=None, open_only=False: (asked.append(open_only), real(flag, state, open_only))[1]
+        done = self.approved()
+        self.w.jobs[done]["state"] = "done"
+        self.assertEqual(self.L._list_jobs(), [])
+        self.assertEqual(asked, [True])
+        self.L.slots[done] = {"role": "builder"}
+        self.assertEqual([j["id"] for j in self.L._list_jobs()], [done])
+
+    def test_an_old_hub_without_open_gets_the_full_list_and_is_not_asked_again(self):
+        from opsctl.hub import HubError
+        calls = []
+        real = self.hub.jobs
+
+        def old(flag=None, state=None, open_only=False):
+            calls.append(open_only)
+            if open_only:
+                raise HubError("422", 422, {})
+            return real(flag, state, open_only)
+        self.hub.jobs = old
+        self.approved()
+        self.assertEqual(len(self.L._list_jobs()), 1)
+        self.assertEqual(len(self.L._list_jobs()), 1)
+        self.assertEqual(calls, [True, False, False])
+
+    def test_a_failing_hub_is_polled_less_and_less(self):
+        from opsctl.hub import HubError
+
+        def boom(*a, **k):
+            raise HubError("500", 500, {})
+        self.hub.jobs = boom
+        self.L.tick(T0)
+        first = self.L.next_poll - T0
+        self.L.tick(self.L.next_poll)
+        self.assertGreater(self.L.next_poll - (T0 + first), first)
+        self.assertLessEqual(self.L.next_poll - T0, 600)

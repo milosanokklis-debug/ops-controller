@@ -189,14 +189,41 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
             self.log("usage %s: Builders %s" % ("near the limit" if self.near else "ok",
                                                 "paused" if self.near else "resume"))
 
+    def _list_jobs(self):
+        """The lane's open jobs (hub v3.19 open=1: no done, failed or dead history, which is most of the rows the hub
+        reads per poll), plus any slot's job that closed since (a Builder held after its PR merged): one GET each.
+        A hub older than v3.19 answers 422 to open=1: the full list, and not asked again."""
+        if getattr(self, "open_ok", True):
+            try:
+                jobs = self.hub.jobs(open_only=True)
+            except HubError as e:
+                if e.status != 422:
+                    raise
+                self.open_ok = False
+                self.log("hub has no open=1 filter: listing every job")
+                return self.hub.jobs()
+            listed = {str(j.get("id")) for j in jobs or [] if isinstance(j, dict)}
+            jobs = list(jobs or [])
+            for jid, sl in list(self.slots.items()):
+                if jid not in listed and isinstance(sl, dict) and sl.get("role") == "builder":
+                    j = self.hub.job(jid)
+                    if isinstance(j, dict):
+                        jobs.append(j)
+            return jobs
+        return self.hub.jobs()
+
     def _poll(self, now):
         self._check_usage(now)
         self._commands(now)
         try:
-            jobs = self.hub.jobs()
+            jobs = self._list_jobs()
         except HubError as e:
-            self.log("cannot list jobs: %s" % e)
+            # Backoff: a hub failing (D1 over its daily limit answers 5xx) must not be hit every 30 s.
+            self.fails = getattr(self, "fails", 0) + 1
+            self.next_poll = now + min(300, self.poll * 2 ** min(self.fails, 4))
+            self.log("cannot list jobs: %s (next poll in %ds)" % (e, self.next_poll - now))
             return
+        self.fails = 0
         for j in jobs or []:
             if isinstance(j, dict) and str(j.get("id")) in self.slots:
                 self.jobs[str(j["id"])] = j

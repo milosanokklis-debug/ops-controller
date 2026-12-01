@@ -1,0 +1,101 @@
+"""The Qualifier's handoff template (docs/handoff-template.md) and the checker that a handoff follows it."""
+import os
+import re
+import subprocess
+import sys
+import unittest
+
+try:
+    from tests import handoff_check
+except ImportError:  # red: the checker does not exist yet
+    handoff_check = None
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOC = os.path.join(ROOT, "docs", "handoff-template.md")
+FIX = os.path.join(ROOT, "tests", "fixtures")
+SECTIONS = ["Goal", "Non-goals", "Context", "Constraints", "Steps", "Done when", "Risks", "Open questions"]
+
+
+def read(path):
+    with open(path) as f:
+        return f.read()
+
+
+def drop_section(text, name):
+    """The handoff without its '## <name>' section (heading and body up to the next '## ')."""
+    return re.sub(r"(?ms)^## %s\n.*?(?=^## |\Z)" % re.escape(name), "", text)
+
+
+class Need(unittest.TestCase):
+    def setUp(self):
+        self.assertTrue(os.path.isfile(DOC), "docs/handoff-template.md is missing")
+        self.assertIsNotNone(handoff_check, "tests/handoff_check.py is missing")
+
+
+class TemplateDocTest(unittest.TestCase):
+    def test_AC_1_1_names_base_and_sources(self):
+        self.assertTrue(os.path.isfile(DOC), "docs/handoff-template.md is missing")
+        doc = read(DOC)
+        self.assertIn("## Sources", doc)
+        self.assertRegex(doc, r"(?i)\bbase\b")
+        for url in ("https://github.com/github/spec-kit", "https://code.claude.com/docs/en/best-practices"):
+            self.assertIn(url, doc)
+
+    def test_AC_1_2_template_sections_in_order(self):
+        self.assertTrue(os.path.isfile(DOC), "docs/handoff-template.md is missing")
+        self.assertIsNotNone(handoff_check, "tests/handoff_check.py is missing")
+        block = handoff_check.template_block(read(DOC))
+        self.assertEqual(re.findall(r"(?m)^## (.+?)\s*$", block), SECTIONS)
+        self.assertEqual(handoff_check.required_sections(), SECTIONS)
+
+
+class CheckerTest(Need):
+    def test_AC_1_3_complete_handoffs_pass(self):
+        for name in ("handoff_code.md", "handoff_local.md"):
+            self.assertEqual(handoff_check.problems(read(os.path.join(FIX, name))), [], name)
+
+    def test_AC_1_4_each_missing_section_is_named(self):
+        good = read(os.path.join(FIX, "handoff_code.md"))
+        for name in SECTIONS:
+            text = drop_section(good, name)
+            self.assertNotIn("## %s\n" % name, text)
+            got = handoff_check.problems(text)
+            self.assertTrue(any(name in p for p in got), (name, got))
+
+    def test_AC_1_5_steps_and_done_when_rules(self):
+        good = read(os.path.join(FIX, "handoff_code.md"))
+        cases = {
+            "skipped number": good.replace("2. **Add the toggle**", "3. **Add the toggle**"),
+            "no Check line": good.replace(
+                "   Check: a test written first fails: given a stored", "   Note: given a stored"),
+            "no checkbox": good.replace("- [ ] ", "- "),
+            "no steps": re.sub(r"(?ms)^## Steps\n.*?(?=^## )", "## Steps\nTBD\n\n", good),
+        }
+        for what, text in cases.items():
+            self.assertNotEqual(text, good, what)
+            self.assertNotEqual(handoff_check.problems(text), [], what)
+        self.assertTrue(any("step 2" in p.lower() for p in handoff_check.problems(cases["skipped number"])))
+        self.assertTrue(any("Check:" in p for p in handoff_check.problems(cases["no Check line"])))
+        self.assertTrue(any("Done when" in p for p in handoff_check.problems(cases["no checkbox"])))
+
+    def test_AC_1_6_cli_exit_codes(self):
+        script = os.path.join(ROOT, "tests", "handoff_check.py")
+        ok = subprocess.run([sys.executable, script, os.path.join(FIX, "handoff_local.md")],
+                            capture_output=True, text=True)
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        bad = os.path.join(self.tmp(), "bad.md")
+        with open(bad, "w") as f:
+            f.write(drop_section(read(os.path.join(FIX, "handoff_local.md")), "Risks"))
+        r = subprocess.run([sys.executable, script, bad], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Risks", r.stdout + r.stderr)
+
+    def tmp(self):
+        import tempfile
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        return d.name
+
+
+if __name__ == "__main__":
+    unittest.main()

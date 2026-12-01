@@ -228,7 +228,7 @@ class DeviceHub:
         for j in self.w.jobs.values():
             if j["lane"] != self.lane:
                 continue
-            if open_only and j["state"] in ("done", "failed", "dead"):
+            if open_only and j["state"] in ("done", "failed", "cancelled", "dead"):
                 continue
             if state and j["state"] != state:
                 continue

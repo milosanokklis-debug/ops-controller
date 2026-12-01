@@ -46,9 +46,8 @@ class LocalConfineTest(unittest.TestCase):
                 p = p[:-3] if p.endswith("/**") else p
                 if path == p or path.startswith(p + "/"):
                     out.add(tool)
-            elif tool == "Bash" and pat.startswith("*") and pat.endswith("*"):
-                if path == pat[1:-1] or path.startswith(pat[1:-1] + "/"):
-                    out.add(tool)
+        if self.bash_denied(rules, "ls %s" % path):
+            out.add("Bash")
         return out
 
     def test_AC_3_1_worktree_roots_denied(self):
@@ -83,6 +82,28 @@ class LocalConfineTest(unittest.TestCase):
         self.assertEqual(local[:len(base)], base, "the secret rules come first, unchanged")
         self.assertGreater(len(local), len(base))
 
+
+    def bash_denied(self, rules, cmd):
+        """Claude Code's Bash(<pattern>) match: * is any text, the rest literal."""
+        import re
+        for r in rules:
+            if r.startswith("Bash(") and r.endswith(")"):
+                rx = ".*".join(re.escape(x) for x in r[5:-1].split("*"))
+                if re.fullmatch(rx, cmd, re.S):
+                    return True
+        return False
+
+    def test_AC_3_3_bash_rules_never_hit_the_own_folder_by_prefix(self):
+        for own, other in (("j1", "j12"), ("j12", "j1")):
+            os.makedirs(os.path.join(self.state, "local", own), exist_ok=True)
+            os.makedirs(os.path.join(self.state, "local", other), exist_ok=True)
+            rules = self.deny(j=job(id=own), cwd=os.path.join(self.state, "local", own))
+            mine = os.path.join(self.state, "local", own)
+            theirs = os.path.join(self.state, "local", other)
+            for cmd in ("ls %s" % mine, "cat %s/report.md" % mine, 'cd "%s" && ls' % mine):
+                self.assertFalse(self.bash_denied(rules, cmd), (own, cmd))
+            for cmd in ("ls %s" % theirs, "cat %s/x.txt" % theirs, 'cd "%s" && ls' % theirs, "ls %s/" % theirs):
+                self.assertTrue(self.bash_denied(rules, cmd), (own, cmd))
 
 if __name__ == "__main__":
     unittest.main()

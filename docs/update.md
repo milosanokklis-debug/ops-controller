@@ -43,6 +43,13 @@ Four things start a pass:
 5. **Services.** Setup restarts the listener; `ops-pc-concierge.service` is try-restarted when ops-pc-agents
    moved. The website, only when the container `personal-planner-planner-1` exists on this device and
    personal-planner moved: the running image is tagged `planner-rollback`, then `docker compose up -d --build`.
+   **The listener's code.** The live ops-controller checkout is the one in opsctl-listen's `ExecStart=` (the unit
+   setup wrote); the pass pulls, installs and checks that one, also when `bin/opsctl update` ran from a builder's
+   worktree (the summary then says `ran from <worktree>, updated the live checkout <path>`; with no unit it says the
+   live checkout is unknown and the pass is `"partial"`). The listener writes `$STATE/listener-rev.json` (pid, HEAD
+   sha) when it starts. Setup try-restarts it when that record, or without a record for the running pid the unit's
+   start time against the HEAD commit time, shows older code than HEAD, even when the setup stamp already equals
+   HEAD; a pass where ops-controller did not move re-runs setup for that. An unreadable start time never restarts.
 6. **Health checks** (each with a timeout): `opsctl-listen.service` is active and `bin/opsctl status` exits 0;
    `ops-pc-concierge.service` is active when this device has that unit; the website container is running (and
    `healthy` when it has a healthcheck) after a 60 s settle. A check that already failed before the pass is

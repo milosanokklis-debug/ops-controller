@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- `opsctl update` and `opsctl setup` restart opsctl-listen whenever it runs older code than HEAD, even when the setup
+  stamp already equals HEAD: the listener records its HEAD in `$STATE/listener-rev.json` at start, else its unit's
+  start time is compared with the HEAD commit time. A pass run from a builder worktree updates the live checkout
+  (opsctl-listen's `ExecStart`) and says so, or reports it unknown (`partial`). A no-op pass still restarts nothing.
 - A job always has an agent and a tier. `opsctl job qualify` now requires `--agent` (ops-builder, ui-builder or
   local-builder; there is no default) and `--tier` (opus or sonnet) and refuses anything else before calling the hub.
   The listener does not start a Builder for an approved job with no valid agent or tier (no silent default): it posts

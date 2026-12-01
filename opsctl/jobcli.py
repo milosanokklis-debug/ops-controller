@@ -369,19 +369,22 @@ def _review(hub, jid, role, args, env, out):
 def _done(hub, jid, role, args, env, out):
     prs = _prs(hub, jid, args, env)
     _not_local(hub, jid)
-    if len(prs) > 1:  # one PR: the builder merged it itself; several: every one must be merged
-        open_ = []
-        for p in prs:
-            rc, st = args.gh(["pr", "view", p, "--json", "state", "-q", ".state"])
-            if rc != 0 or st.strip() != "MERGED":
-                open_.append("%s (%s)" % (p, st.strip()[:40] if rc == 0 else "gh failed"))
-        if open_:
-            out.write("opsctl job: not done; not merged: %s\n" % ", ".join(open_))
-            try:
-                hub.progress(jid, "not merged yet: %s" % ", ".join(open_))
-            except HubError:
-                pass
-            return 1
+    if (_find(hub, jid) or {}).get("state") == "done":  # the listener saw the merge first
+        out.write("job done (already done: the listener saw the merge)\n")
+        return 0
+    open_ = []  # every PR must be merged, one or several
+    for p in prs:
+        rc, st = args.gh(["pr", "view", p, "--json", "state", "-q", ".state"])
+        if rc != 0 or st.strip() != "MERGED":
+            open_.append("%s (%s)" % (p, st.strip()[:40] if rc == 0 else "gh failed"))
+    if open_:
+        out.write("opsctl job: not done; not merged: %s\n" % ", ".join(open_))
+        try:
+            hub.progress(jid, "not merged yet: %s" % ", ".join(open_))
+        except HubError:
+            pass
+        return 1
+    if len(prs) > 1:
         _all_prs(hub, jid, prs, "all PRs merged", out)
     try:
         ok = hub.complete(jid, "done", pr_url=prs[0]) is not False

@@ -49,7 +49,9 @@ and a browser check of every visible change.
   not done. Never redo finished steps.
 - PR: `gh pr create` (body: what changed, the before/after table, how it was verified, `Closes #<issue>`), then
   `opsctl job review --pr <url>`. Watch CI (`gh run watch --exit-status`). Fix failures in your own code. When CI is
-  green, squash-merge it with gh (auto-merge when the repo requires it) and run `opsctl job done --pr <url>`.
+  green, squash-merge it with gh (auto-merge when the repo requires it) and run `opsctl job done --pr <url>`: it
+  checks the PR is merged and refuses while it is not. Auto-merge still pending: post progress and end; the
+  listener finishes the job when it sees the merge.
 - Hand-back from Devops (red CI): the listener resumes you with the failing check output. Fix it on your
   existing branch and the same PR, with no new branch or PR. Pull first (`git merge origin/<branch>`, since the listener may
   have updated the branch on GitHub). Write or fix the test, make it pass, push (never forced), watch CI, and

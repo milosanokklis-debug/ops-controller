@@ -137,11 +137,40 @@ class SameRulesTest(BuildersCase):
         self.assertEqual((self.w.jobs[jid]["state"], self.w.jobs[jid]["pr_url"]), ("done", PR))
         self.assertEqual(L.slots, {})
 
-    def test_legacy_agent_starts_ops_builder(self):
-        self.approved(agent="builder")
+    def refused_job(self, **kw):
+        jid = self.approved(**kw)
+        self.w.jobs[jid].update(kw)  # approved() fills a default agent and tier; put the broken value back
         self.launcher.add(FakeHandle(ticks=LONG, pid=101))
         self.run_for(35)
-        self.assertEqual(self.agent_of(), "ops-builder")
+        return jid
+
+    def assert_refused(self, jid, word):
+        self.assertEqual(self.launcher.launched, [])
+        self.assertNotIn(jid, self.L.slots)
+        notes = [p["text"] for p in self.w.progress if p["job_id"] == jid]
+        self.assertEqual(len([t for t in notes if word in t]), 1, notes)  # said once, not on every claim
+        f = self.w.active_flag(jid, "devops")
+        self.assertIsNotNone(f)
+        self.assertIn(word, f["reason"])
+
+    def test_AC_2_1_no_agent_is_not_started_with_a_default(self):
+        for i, a in enumerate((None, "", "builder")):
+            self.setUp() if i else None
+            jid = self.refused_job(agent=a)
+            self.assert_refused(jid, "agent")
+
+    def test_AC_2_2_no_tier_is_not_started_with_a_default(self):
+        for t in (None, "", "haiku"):
+            self.setUp()
+            jid = self.refused_job(tier=t)
+            self.assert_refused(jid, "tier")
+
+    def test_AC_2_3_agent_and_tier_start_as_before(self):
+        self.approved(agent="ui-builder", tier="opus")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101))
+        self.run_for(35)
+        argv = self.launcher.launched[0][0].argv
+        self.assertEqual((self.agent_of(), self.flag_of(argv, "--model")), ("ui-builder", "opus"))
 
 
 class UnknownAgentTest(BuildersCase):

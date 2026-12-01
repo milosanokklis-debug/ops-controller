@@ -77,8 +77,10 @@ class Case(unittest.TestCase):
         return jid
 
     def approved(self, lane="personal", repo="me/app", **kw):
+        kw.setdefault("agent", "ops-builder")  # the Qualifier always sets an agent and a tier
+        kw["tier"] = kw.get("tier") or "sonnet"
         jid = self.w.create_job(lane, repo, "Dark mode", "Add a toggle", **kw)
-        self.w.jobs[jid].update(state="approved", handoff="# H", tier=kw.get("tier"))
+        self.w.jobs[jid].update(state="approved", handoff="# H", tier=kw["tier"])
         return jid
 
     def argv(self, i=0):

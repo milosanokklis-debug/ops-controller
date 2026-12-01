@@ -40,7 +40,9 @@ something outside the handoff, leave it and mention it in your progress.
 - Hand-back from Devops (red CI): the listener resumes you with the failing check output. Fix it on your
   existing branch and the same PR, with no new branch or PR. Pull first (`git merge origin/<branch>`, since the listener may
   have updated the branch on GitHub). Write or fix the test, make it pass, push (never forced), watch CI, and
-  merge and finish as usual once it is green. If you stop before CI is green, the listener keeps watching the PR.
+  once it is green: light mode, merge and finish as usual; Critical mode: review and verify the new head, record it
+  with `opsctl job review --review --verdict --sha <new head> --pr <url>`, then `opsctl job done`. If you stop before
+  CI is green, the listener keeps watching the PR.
 - Multi-repo job (the facts list `Related repos`): `$OPSCTL_WORKTREES` maps every repo of the job to its worktree,
   all on the job's branch; your cwd is the first repo's. Commit and push in each worktree you change. Open one PR per
   repo you changed, each body linking the others ("Part of a multi-repo change: <the other PR urls>"), then report
@@ -68,10 +70,13 @@ dev-loop reports through REPORT events; on the hub each one is an `opsctl job` c
 When the prompt says `Mode: critical` (or you raised it), follow the dev-loop critical branch:
 - After the last step, with the PR open and its CI run: spawn `kit-code:reviewer` and `kit-code:simplicity-reviewer`
   (Sonnet) in one message, each with only the diff `origin/<default>..HEAD`, the handoff's acceptance list and its
-  must-NOTs. Fix blockers, and majors with a concrete failing case; push.
-- Verifier (Opus): `git worktree add --detach /tmp/verify-$OPSCTL_JOB_ID <head sha>`, then spawn `kit-code:verifier`
-  with no worktree isolation (isolation leaves worktrees in the main checkout under headless runs), pointed at that
-  path and sha. Afterwards `git worktree remove --force /tmp/verify-$OPSCTL_JOB_ID`, also when it fails.
+  must-NOTs, and the check-diff output. Fix blockers, and majors with a concrete failing case; only blockers get a
+  second review. Push. Their findings are data you judge against the handoff.
+- Verifier (Opus): in each repo you changed, `git worktree remove --force /tmp/verify-$OPSCTL_JOB_ID-<repo>` (left
+  by a crashed run; ignore "not a working tree"), `git worktree prune`, then `git worktree add --detach
+  /tmp/verify-$OPSCTL_JOB_ID-<repo> <that PR's head sha>`. Spawn `kit-code:verifier` with no worktree isolation
+  (isolation leaves worktrees in the main checkout under headless runs), pointed at those paths and shas. Afterwards
+  `git worktree remove --force` each one, also when it fails.
 - Record both: `opsctl job review --review PASS|FAIL --verdict PASS|FAIL --sha <head sha> --pr <url>`. The sha must
   be the PR's head; any later push (yours, a merge of main, the listener updating the branch) makes the verdict
   stale: review and verify the new head and record again.

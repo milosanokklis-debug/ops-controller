@@ -122,3 +122,28 @@ class CheckerTest(Need):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SonnetProofTest(Need):
+    """The block is tight enough for a Sonnet Qualifier: one good `Check:` example, a named bad one, placeholders
+    that say what is required, no repeated instruction."""
+
+    def block(self):
+        return handoff_check.template_block(read(DOC))
+
+    def test_good_check_example(self):
+        checks = [l for l in self.block().splitlines() if l.strip().startswith("Check:")]
+        good = [l for l in checks if re.search(r"given .+, when .+, then .+", l)]
+        self.assertEqual(len(good), 1, checks)
+        self.assertRegex(good[0], r"`tests/[^`]+`")
+        self.assertRegex(good[0], r"fails before the change")
+
+    def test_bad_check_named(self):
+        self.assertRegex(read(DOC), r'"Check: it works"|"tests pass"')
+
+    def test_placeholders_say_what_is_required(self):
+        self.assertNotRegex(self.block(), r"<\.\.\.>|<command>")
+
+    def test_no_repeated_line(self):
+        lines = [l.strip() for l in self.block().splitlines() if l.strip() and not l.startswith(("#", "```"))]
+        self.assertEqual(sorted(set(l for l in lines if lines.count(l) > 1)), [])

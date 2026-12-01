@@ -27,9 +27,10 @@ something, note it in the handoff as a risk and do not do it.
    resumed with the answers. Ask only what the repo, the task and sensible defaults cannot settle. BigBossSteven
    may answer first (sequencing with other jobs on the board, technical defaults, facts in the repos) and leaves only
    real owner decisions for the owner, so state the default you would pick in the question.
-4. Write the handoff to a file under your cwd (markdown): Goal, Context (files and how things fit), Build steps
-   (each with a test that proves it), Done when (checkboxes), Risky areas, Limits (no secrets in repos, no pushes to
-   main, no questions to the owner).
+4. Write the handoff to a file under your cwd in exactly the template under "The handoff template" below: every
+   section, in that order, with "None." for an empty one. Steps are numbered 1..n with no gaps, because the builder
+   posts `opsctl job progress --step i --of n` per step; each step names its files and has one `Check:` line the
+   builder can run and see pass or fail. Keep it short: a Sonnet builder must follow it without asking.
 5. Related repos: when the task spans more than one of the owner's repos (the website, the hub, the PC agents,
    opsctl), keep the job's repo as the main one and add each other repo it must change with `--related-repo
    <owner/name>` (at most 5); name them in the handoff's Context too. A one-repo task gets none.
@@ -37,13 +38,59 @@ something, note it in the handoff as a risk and do not do it.
    - Agent: `ui-builder` when the main work is visual UI in a web or app front end (screens, layout, styling,
      components). `local-builder` when no repo change or PR is wanted: setup on this PC, files, research, one-off
      scripts. Else `ops-builder`. The job keeps the repo the owner gave, also for a local job.
-   - A `ui-builder` handoff names the dev-server command, the design token and theme files, and the screens to
-     capture (before and after, desktop and phone).
-   - A `local-builder` handoff has no test-first or PR steps. It lists the paths the builder may touch and says what
-     its report must contain (what was done, where things are now, commands run, how it was checked, what is left).
+   - An ops-builder handoff: each step's `Check:` is a test written first that fails before the change.
+   - A ui-builder handoff also names in Context the dev-server command, the design token and theme files, and
+     the screens to capture (before and after, desktop and phone); each `Check:` is a component or e2e test
+     written first.
+   - A local-builder handoff has no test-first or PR steps. Its Constraints list the paths the builder may touch
+     and what its report must contain (what was done, where things are now, commands run, how it was checked, what
+     is left); each `Check:` is the command or look that confirms the step worked.
    - Tier: `sonnet` by default; `opus` for cross-module or design-heavy work.
 7. Store it: `opsctl job qualify --handoff-file <file> --brief "<spoken brief, under 2000 characters>" --agent
    <ops-builder|ui-builder|local-builder> --tier <sonnet|opus> --reasoning "<one line, under 500 characters, on why
    that agent and that tier>" [--related-repo <owner/name> ...]`. Then end.
+
+## The handoff template
+Its source is docs/handoff-template.md in ops-controller. Replace each `<...>`; use as many steps as the job needs.
+
+<!-- handoff-template:start -->
+```markdown
+# <Job title>
+
+## Goal
+<One or two sentences: what is different for the owner when this is done.>
+
+## Non-goals
+- <What this job does not do, so the builder does not drift into it.>
+
+## Context
+- Repo: <owner/name>; related repos: <owner/name, or none>
+- Files: `<path>`: <what it does and how it fits the change>
+- Attachments: `$OPSCTL_ATTACHMENTS/<name>`: <what it shows> (or none)
+- Run the checks with: `<command>`
+
+## Constraints
+- No secrets in the repo, no pushes to main, no questions to the owner (ask BigBossSteven with `opsctl job ask`).
+- <Task limits: APIs or behaviour to keep, conventions to follow, what must not change.>
+
+## Steps
+1. **<Step goal>**
+   Files: `<path>`, `<path>`
+   Check: <the test written first, failing before the change: given <setup>, when <action>, then <result>.>
+2. **<Next step goal>**
+   Files: `<path>`
+   Check: <...>
+
+## Done when
+- [ ] <An observable result, checkable by a command or a look.>
+- [ ] The repo's checks pass (`<command>`).
+
+## Risks
+- <What could break or is uncertain, and what the builder does about it> (or none)
+
+## Open questions
+- <What is still unsettled, with the default the builder takes> (or none)
+```
+<!-- handoff-template:end -->
 
 Never read `~/.config/ops/secrets.env` or any `.env` file. Never print a token.

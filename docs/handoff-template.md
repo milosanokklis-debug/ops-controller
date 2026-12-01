@@ -1,0 +1,80 @@
+# The handoff template
+
+The Qualifier writes every hub job's handoff in this template, and the Builder (any of them: ops-builder, ui-builder,
+local-builder, or a later one) works from it. `agents/qualifier.md` embeds the block below word for word, because the
+Qualifier runs from the installed copy and cannot read this file. `tests/test_qualifier_handoff.py` keeps the two
+identical, and `tests/handoff_check.py` reads the required sections from this block:
+
+    python3 tests/handoff_check.py <handoff.md>    # exit 0 = it follows the template, else it lists the problems
+
+## Template
+
+<!-- handoff-template:start -->
+```markdown
+# <Job title>
+
+## Goal
+<One or two sentences: what is different for the owner when this is done.>
+
+## Non-goals
+- <What this job does not do, so the builder does not drift into it.>
+
+## Context
+- Repo: <owner/name>; related repos: <owner/name, or none>
+- Files: `<path>`: <what it does and how it fits the change>
+- Attachments: `$OPSCTL_ATTACHMENTS/<name>`: <what it shows> (or none)
+- Run the checks with: `<command>`
+
+## Constraints
+- No secrets in the repo, no pushes to main, no questions to the owner (ask BigBossSteven with `opsctl job ask`).
+- <Task limits: APIs or behaviour to keep, conventions to follow, what must not change.>
+
+## Steps
+1. **<Step goal>**
+   Files: `<path>`, `<path>`
+   Check: <the test written first, failing before the change: given <setup>, when <action>, then <result>.>
+2. **<Next step goal>**
+   Files: `<path>`
+   Check: <...>
+
+## Done when
+- [ ] <An observable result, checkable by a command or a look.>
+- [ ] The repo's checks pass (`<command>`).
+
+## Risks
+- <What could break or is uncertain, and what the builder does about it> (or none)
+
+## Open questions
+- <What is still unsettled, with the default the builder takes> (or none)
+```
+<!-- handoff-template:end -->
+
+## Rules the checker enforces
+- The eight `## ` sections above, each once, in that order, under one `# ` title.
+- Steps numbered 1..n with no gaps, each with a `Check:` line (the builder posts `progress --step i --of n`).
+- Done when has at least one `- [ ]` item.
+- An empty section says "None." rather than being left out.
+
+## Filling it per builder
+- ops-builder: each `Check:` is a test written first that fails before the change.
+- ui-builder: Context also names the dev-server command, the design token and theme files, and the screens to
+  capture (before and after, desktop and phone); each `Check:` is a component or e2e test written first.
+- local-builder (no repo change, no PR): Constraints lists the paths it may touch and what its report must contain
+  (what was done, where things are now, commands run, how it was checked, what is left); each `Check:` is the
+  command or look that confirms the step worked.
+
+## Sources
+Base: Claude Code best practices, https://code.claude.com/docs/en/best-practices (read 2026-11-30). It says a
+build session should start from a written spec with a definition of done and "something it can run that comes back
+pass or fail", and that file paths and the success condition belong in the prompt up front. That is the core of an
+agent-ready handoff, so Goal, Context (with paths), Done when and the per-step `Check:` come from it.
+
+Also used:
+- GitHub spec-kit, https://github.com/github/spec-kit (templates/spec-template.md, plan-template.md,
+  tasks-template.md). Kept: tests written first and seen failing before the code, measurable success criteria
+  (Done when), and assumptions written down (Open questions with the default taken). Not kept: user-story phases and
+  `T001` task ids, which would break the builder's flat `--step i --of n`, and the separate spec/plan/tasks files,
+  which are too long for a Sonnet builder to hold.
+- The earlier qualifier.md format (Goal, Context, Build steps, Done when, Risky areas, Limits): its names stay where
+  other agents already refer to them ("the handoff's goal and Done-when list", "Attachments in the handoff").
+  Non-goals is new, to stop scope drift; Limits became Constraints.

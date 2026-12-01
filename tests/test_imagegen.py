@@ -47,8 +47,8 @@ class JobTest(Need, test_jobcli.Case):
             return self.run_("builder", "imagegen")
 
     def helpmees(self):
-        return [q for q in self.w.jobs[self.jid].get("questions") or []
-                if str(q.get("text", "")).startswith(imagegen.HELPMEE_PREFIX)]
+        return [q for q in self.w.questions
+                if q["job_id"] == self.jid and str(q.get("text", "")).startswith(imagegen.HELPMEE_PREFIX)]
 
     def test_AC_2_2_signed_out_raises_one_helpmee_with_the_link(self):
         rc, out = self.run_check(SIGNED_OUT)
@@ -80,8 +80,8 @@ class JobTest(Need, test_jobcli.Case):
 
 
 class ListenerTest(Need):
-    def job(self, *questions):
-        return {"id": "j1", "state": "building", "flags": [], "questions": list(questions)}
+    def job(self, *questions, flags=()):
+        return {"id": "j1", "state": "building", "flags": list(flags), "questions": list(questions)}
 
     def test_AC_2_6_signin_helpmee_parks_nothing(self):
         from opsctl import watchdog
@@ -91,6 +91,16 @@ class ListenerTest(Need):
         self.assertEqual([q["id"] for q in common._open_questions(self.job(helpmee, other))], ["q2"])
         self.assertEqual(watchdog._open(self.job(helpmee), "owner"), [])
         self.assertEqual(len(watchdog._open(self.job(other), "owner")), 1)
+
+    def test_AC_2_6_signin_helpmee_flag_holds_nothing(self):
+        """The hub sets a helpmee flag (reason = the question text) for an owner question on a building job."""
+        from opsctl import watchdog
+        signin = {"kind": "helpmee", "cleared_at": None, "reason": imagegen.HELPMEE_PREFIX + ": connect Figma"}
+        other = {"kind": "helpmee", "cleared_at": None, "reason": "HELPMEE (ci): red CI"}
+        self.assertIsNone(common._active(self.job(flags=[signin]), "helpmee"))
+        self.assertIsNotNone(common._active(self.job(flags=[signin, other]), "helpmee"))
+        self.assertIsNone(watchdog._active(self.job(flags=[signin]), "helpmee"))
+        self.assertIsNotNone(watchdog._active(self.job(flags=[other]), "helpmee"))
 
 
 class SetupTest(Need):

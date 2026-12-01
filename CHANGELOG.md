@@ -1,6 +1,16 @@
 # Changelog
 
 ## Unreleased
+- ui-forge, the large UI kit: a new hub Builder agent (`--agent ui-forge`, picked by the Qualifier for a new site or
+  page or a redesign; ui-builder keeps small changes) that runs five fresh role agents (`ui-forge-director`, the only
+  one with web and browser tools; `-assets`; `-builder`; the read-only `-critic`; the optional `-fx`) from the new
+  skill `skills/ui-forge` (five rules, the clean room, one tier scheme: Tier 0 code-made, Tier 2 hosted, no Tier 1;
+  references; zero-dependency Node tools: gen-import, asset-check, shoot, render, similar and gates, with per-page
+  parallel shots). Art is generated only through the hosted Figma `generate_image` (claude.ai connector, free plan)
+  and imported with `gen-import.mjs` (host allow-list, type and size checks, manifest entry). `opsctl job imagegen`
+  and setup's `imagegen` step check the sign-in: signed out, one HELPMEE with the sign-in link that never parks the
+  job (the listener and the watchdog skip it), and the job goes on with code-made art. curl and wget are denied in
+  ui-forge sessions.
 - ui-builder is the small UI change kit: for a change to part of an existing UI it follows the new skill
   `skills/ui-change` (reuse the tokens and neighbouring components, no new colours or fonts, anti-slop rules, states
   and accessibility, before/after shots at 1440x900 and 390x844 with health checks, a five-line rubric, one fresh

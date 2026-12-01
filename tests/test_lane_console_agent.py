@@ -53,6 +53,16 @@ class TestDefinition(unittest.TestCase):
             with self.subTest(needle=needle):
                 self.assertIn(needle, self.body)
 
+    def test_short_lived_session_history_on_request_and_dispatcher_rule(self):
+        for needle in ("opsctl console history", "Explore", "kit-code:runner", "5 idle minutes", "summary"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, self.body)
+        b = self.body.lower()
+        self.assertIn("dispatcher", b)
+        self.assertRegex(b, r"only (its|their)\s+conclusion")
+        self.assertRegex(b, r"never cat\s+whole\s+logs")
+        self.assertNotIn("long-lived", self.front.get("description", "") + b)
+
     def test_AC_6_2_reads_the_job_before_acting_and_restarts_the_listener_last(self):
         b = self.body.lower()
         self.assertRegex(b, r"before (you )?act")

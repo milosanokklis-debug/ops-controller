@@ -25,25 +25,28 @@ const TIER_RULES = {
   2: ['model.name', 'generation.prompt', 'licence.indemnity', 'licence.upstream'],
   'third-party': ['licence.upstream', 'licence.licence_file'],
 };
-const ACCOUNT_KEY = /^(figma_?file|figma_?node|file_?key|node_?id|session_?id)$/i;
-const accountKeys = (v, path = '') => !v || typeof v !== 'object' ? [] : Object.entries(v).flatMap(([k, x]) =>
-  [...(ACCOUNT_KEY.test(k) ? [path + k] : []), ...accountKeys(x, path + k + '.')]);
+const ACCOUNT_KEY = /(figma_?(file|node)|file_?key|node_?id|session_?id)/i;
+const ACCOUNT_VALUE = /figma\.com\/(design|file|board|proto)\/|[?&]node-id=/i;
+const accountKeys = (v, path = '') => typeof v === 'string' ? (ACCOUNT_VALUE.test(v) ? [path.replace(/\.$/, '') || '(value)'] : [])
+  : !v || typeof v !== 'object' ? [] : Object.entries(v).flatMap(([k, x]) =>
+    [...(ACCOUNT_KEY.test(k) ? [path + k] : []), ...accountKeys(x, path + k + '.')]);
 const SLOP = /\b(in the style of|inspired by|awwwards|shadertoy|codepen|getty images|shutterstock|unsplash|pexels|pinterest|dribbble|behance)\b/i;
 
 const mPath = join(site, 'assets', 'manifest.json');
 let manifest = { assets: [] };
 if (!existsSync(mPath)) errors.push('assets/manifest.json is missing');
-else { try { manifest = JSON.parse(readFileSync(mPath, 'utf8')); } catch (e) { errors.push('manifest.json is not valid JSON: ' + e.message); } }
-const entries = manifest.assets || [];
+else { try { manifest = JSON.parse(readFileSync(mPath, 'utf8')); } catch (e) { errors.push('manifest.json is not valid JSON: ' + e.message); manifest = null; } }
+const entries = manifest?.assets || [];
 const covered = new Set(entries.flatMap(e => [e.path, ...(e.files || [])]));
-const assetFiles = walk(join(site, 'assets')).map(rel).filter(p => p !== 'assets/manifest.json' && !/LICEN[CS]E|OFL\.txt|\.md$/i.test(p));
+const LICENCE_FILE = /^(LICEN[CS]E(\.txt|\.md)?|OFL\.txt|README\.md)$/i;
+const assetFiles = walk(join(site, 'assets')).map(rel).filter(p => p !== 'assets/manifest.json' && !LICENCE_FILE.test(p.split('/').pop()));
 for (const f of assetFiles) if (!covered.has(f)) errors.push(`unlogged asset: ${f}`);
 
 for (const e of entries) {
   const tag = e.id || e.path || '(no id)';
   for (const k of ['id', 'path', 'kind', 'tier', 'tool', 'licence', 'used_in']) if (e[k] === undefined) errors.push(`${tag}: missing "${k}"`);
   if (e.tier === 1) errors.push(`${tag}: tier 1 is not used (no local image model): tier 0 or tier 2`);
-  else if (!(e.tier in TIER_RULES)) errors.push(`${tag}: unknown tier ${JSON.stringify(e.tier)} (0, 2 or "third-party")`);
+  else if (!Object.hasOwn(TIER_RULES, e.tier) || typeof e.tier === 'string' && e.tier !== 'third-party') errors.push(`${tag}: unknown tier ${JSON.stringify(e.tier)} (0, 2 or "third-party")`);
   else for (const f of TIER_RULES[e.tier]) if (!get(e, f)) errors.push(`${tag}: tier ${e.tier} needs ${f}`);
   if (e.tier === 'third-party' && e.kind !== 'font') errors.push(`${tag}: third-party is for fonts only (kind ${e.kind})`);
   if (e.tier === 'third-party' && e.licence?.licence_file && !existsSync(join(site, e.licence.licence_file))) errors.push(`${tag}: licence_file not found: ${e.licence.licence_file}`);
@@ -69,7 +72,7 @@ for (const f of code) {
   if (extname(f) === '.css' || extname(f) === '.html') for (const m of src.matchAll(/url\(\s*["']?([^"')]+\.(?:otf|ttf|woff2?))/gi)) { const p = rel(resolve(f, '..', m[1])); if (!covered.has(p)) errors.push(`${rel(f)}: font not in manifest: ${p}`); }
   if (extname(f) === '.html') { const body = src.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, '').toLowerCase(); for (const b of banned) if (hasTerm(body, b)) errors.push(`${rel(f)}: page text contains banned term "${b}"`); if (/lorem ipsum/i.test(body)) errors.push(`${rel(f)}: lorem ipsum`); }
 }
-if (write && existsSync(mPath)) writeFileSync(mPath, JSON.stringify(manifest, null, 2) + '\n');
+if (write && manifest && existsSync(mPath)) writeFileSync(mPath, JSON.stringify(manifest, null, 2) + '\n');
 const tiers = entries.reduce((acc, e) => (acc[e.tier] = (acc[e.tier] || 0) + 1, acc), {});
 console.log(JSON.stringify({ site: rel(site) || site, assetsOnDisk: assetFiles.length, manifestEntries: entries.length, byTier: tiers, bannedTerms: banned.length, errors, warnings }, null, 1));
 process.exit(errors.length ? 3 : 0);

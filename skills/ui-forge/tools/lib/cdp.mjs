@@ -55,12 +55,23 @@ export async function launch() {
   const exited = new Promise(r => proc.once('exit', r));
   const close = async () => {
     ws.close();
-    process.kill(-proc.pid);
+    try { process.kill(-proc.pid); } catch (e) { if (e.code !== 'ESRCH') throw e; }
     await Promise.race([exited, sleep(5000)]);
     await sleep(200);
     rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   };
   return { send, evaluate, close, on: fn => listeners.push(fn) };
+}
+
+// Stop every request that would leave this machine; report each one (blocked) to onBlocked.
+export async function blockExternal(c, onBlocked) {
+  c.on(m => {
+    if (m.method !== 'Fetch.requestPaused') return;
+    const { requestId, request } = m.params;
+    if (isExternal(request.url)) { onBlocked(request.url); c.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }); }
+    else c.send('Fetch.continueRequest', { requestId });
+  });
+  await c.send('Fetch.enable', { patterns: [{ urlPattern: 'http*' }] });
 }
 
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/;

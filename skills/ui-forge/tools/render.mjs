@@ -7,7 +7,7 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { resolve, dirname, extname } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { launch, sleep, isExternal, isLocal } from './lib/cdp.mjs';
+import { launch, sleep, isLocal, blockExternal } from './lib/cdp.mjs';
 const args = process.argv.slice(2);
 if (args.length < 2) { console.error('usage: render.mjs <scene.html> <out.png|jpg|webp> [--size 1600x1000] [--wait 1200] [--quality 86] [--transparent]'); process.exit(2); }
 if (!isLocal(args[0])) { console.error(`REFUSED: ${args[0]} is not a local scene`); process.exit(2); }
@@ -18,7 +18,7 @@ const format = ext === 'jpg' ? 'jpeg' : ext; if (!['png', 'jpeg', 'webp'].includ
 const scene = /^(https?|file):/.test(args[0]) ? args[0] : pathToFileURL(resolve(args[0])).href;
 const c = await launch(); const external = [];
 try {
-  c.on(m => { if (m.method === 'Network.requestWillBeSent' && isExternal(m.params.request.url)) external.push(m.params.request.url); });
+  await blockExternal(c, u => external.push(u));
   await c.send('Page.enable'); await c.send('Runtime.enable'); await c.send('Network.enable');
   const ss = Number(opt('supersample', 1));
   await c.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: ss, mobile: false });
@@ -27,6 +27,8 @@ try {
   await c.send('Page.navigate', { url: scene + (params ? '?' + params : '') });
   await sleep(Number(opt('wait', 1200)));
   for (let i = 0; i < 100; i++) { if ((await c.evaluate('window.__ready')) !== false) break; await sleep(200); }
+  const here = await c.evaluate('location.href');
+  if (decodeURI(here.split(/[?#]/)[0]) !== decodeURI(scene.split(/[?#]/)[0])) throw new Error(`scene navigated away to ${here}`);
   const shot = await c.send('Page.captureScreenshot', { format, ...(ss > 1 ? { clip: { x: 0, y: 0, width: w, height: h, scale: 1 / ss } } : {}), ...(format === 'png' ? {} : { quality: Number(opt('quality', 86)) }) });
   mkdirSync(dirname(out), { recursive: true });
   const buf = Buffer.from(shot.data, 'base64'); writeFileSync(out, buf);

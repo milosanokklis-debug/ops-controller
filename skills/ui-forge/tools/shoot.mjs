@@ -7,7 +7,7 @@
 import { mkdirSync, writeFileSync, readdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { launch, sleep, isExternal, isLocal } from './lib/cdp.mjs';
+import { launch, sleep, isExternal, isLocal, blockExternal } from './lib/cdp.mjs';
 
 const args = process.argv.slice(2);
 if (args.length < 2) { console.error('usage: shoot.mjs <file-or-local-url> <out-dir> [--widths 1440,390] [--stops 6] [--wait 1500] [--reduced-motion]'); process.exit(2); }
@@ -20,7 +20,7 @@ const stops = Number(opt('stops', 6)), wait = Number(opt('wait', 1500));
 mkdirSync(outDir, { recursive: true });
 for (const f of readdirSync(outDir)) if (/^\d+-\d+\.png$/.test(f)) rmSync(join(outDir, f));
 
-const report = { target, consoleErrors: [], exceptions: [], externalRequests: [], viewports: {} };
+const report = { target, consoleErrors: [], exceptions: [], externalRequests: [], blockedRequests: [], viewports: {} };
 let code = 0, c;
 try {
   c = await launch();
@@ -29,6 +29,7 @@ try {
     if (m.method === 'Runtime.exceptionThrown') report.exceptions.push((m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text || '').slice(0, 300));
     if (m.method === 'Network.requestWillBeSent' && isExternal(m.params.request.url)) report.externalRequests.push(m.params.request.url.slice(0, 200));
   });
+  await blockExternal(c, u => report.blockedRequests.push(u.slice(0, 200)));
   await c.send('Page.enable'); await c.send('Runtime.enable'); await c.send('Network.enable');
   if (args.includes('--reduced-motion')) await c.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   for (const w of widths) {
@@ -49,12 +50,13 @@ try {
       await c.evaluate(`window.scrollTo({top:${n === 1 ? 0 : Math.round((max * s) / (n - 1))},behavior:'instant'})`);
       await sleep(1300);
       const here = await c.evaluate('location.href');
-      if (here.split(/[?#]/)[0] !== target.split(/[?#]/)[0]) throw new Error(`wrong page in capture: ${here}`);
+      if (decodeURI(here.split(/[?#]/)[0]) !== decodeURI(target.split(/[?#]/)[0])) throw new Error(`wrong page in capture: ${here}`);
       const shot = await c.send('Page.captureScreenshot', { format: 'png' });
       writeFileSync(join(outDir, `${w}-${s + 1}.png`), Buffer.from(shot.data, 'base64'));
     }
   }
   report.externalRequests = [...new Set(report.externalRequests)];
+  report.blockedRequests = [...new Set(report.blockedRequests)];
 } catch (e) { report.fatal = String(e); code = 1; }
 await c?.close();
 writeFileSync(join(outDir, 'report.json'), JSON.stringify(report, null, 2));

@@ -17,8 +17,8 @@ job before anything is cloned.
 
 Several Builders may work on one repo at once (listener max_builds_per_repo), each in its own worktree. Clone, fetch
 and `worktree add` on the shared clone run under a per-repo lock: an flock on <root>/.wt/.locks/<repo> (the
-legacy layout locks <legacy>/<owner>/.wt/.locks/<repo>), waited for up to LOCK_WAIT seconds. A fetch that fails because another git (a Builder's own
-fetch in its worktree) holds one of git's .lock files is retried a few times.
+legacy layout locks <legacy>/<owner>/.wt/.locks/<repo>), waited for up to LOCK_WAIT seconds. A fetch that fails
+because another git (a Builder's own fetch in its worktree) holds one of git's .lock files is retried a few times.
 
 Git runs with the GitHub account the settings map for the repo (accounts.GitHub): its GH_TOKEN and gh's credential
 helper, never another account. The token stays in env, never in argv or a remote URL.

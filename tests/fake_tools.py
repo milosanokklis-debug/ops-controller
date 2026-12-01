@@ -130,6 +130,10 @@ def _claude(a):
     one per line), marketplace_add_fails (repos, one per line, whose `marketplace add` exits 1; "*" = every repo),
     marketplace_list_fails (any content: `marketplace list` exits 1). As the real CLI: `marketplace add` of a known
     name repoints it (logged in marketplace_repointed), and installing an installed plugin is a no-op (exit 0)."""
+    if a[:2] == ["mcp", "list"]:  # $HOME/.fake/mcp_list, default: the Figma connector signed in
+        out = _read("mcp_list")
+        print(out if out is not None else "claude.ai Figma: https://mcp.figma.com/mcp - \u2714 Connected")
+        return 0
     if a[:1] != ["plugin"]:
         return 0
     plugins = json.loads(_read("plugins.json") or "[]")

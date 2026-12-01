@@ -13,7 +13,8 @@ and starts one headless Claude Code agent per event, on the owner's subscription
 | stalled or devops flag | `devops` (Sonnet) | fixes sessions, auth, tooling, and repo faults through `devops/<topic>` PRs with auto-merge; restarts the Builder |
 | owner message or job event on the lane console | `lane-console` (Opus) | one long-lived session per lane: talks with the owner, acts on the lane's job board, fixes the PC as the lane user ([design](docs/design.md#lane-console)) |
 
-Up to `max_builds` Builders run at once (default 2), one per repo; a job may span up to 5 `related_repos`, with a
+Up to `max_builds` Builders run at once (default 2), up to `max_builds_per_repo` on one repo (default 3) and never
+two on one branch; a job may span up to 5 `related_repos`, with a
 worktree and a PR per repo ([owner steps](docs/owner-steps.md#builds-at-once-multi-repo-jobs-devops-fixes)).
 
 A waiting agent exits; the listener resumes its session when the answers arrive. Nothing runs a model while the
@@ -42,7 +43,7 @@ Re-running changes nothing; sign-ins are printed as next commands. Details: [doc
 - `opsctl usage [near|ok]`, `opsctl init`.
 
 Settings: `~/.config/opsctl/settings.json` (`lane`, `usage_threshold_pct`, `github` account map, `work_root` where job
-repos are cloned, default `~/code`), `max_builds` (default 2), `planner_url` (the website, for job attachments; env `OPS_PLANNER_URL` wins), `ci_fix_attempts` (fixes the listener tries on a job
+repos are cloned, default `~/code`), `max_builds` (default 2), `max_builds_per_repo` (default 3), `planner_url` (the website, for job attachments; env `OPS_PLANNER_URL` wins), `ci_fix_attempts` (fixes the listener tries on a job
 PR's red CI before a HELPMEE, default 3; [docs/design.md](docs/design.md)). Env: `OPSCTL_STATE_DIR` (default `~/.local/state/opsctl`), `OPSCTL_WORK_ROOT`
 (overrides `work_root`), `OPS_HUB_CLI`, `OPS_HUB_URL`.
 

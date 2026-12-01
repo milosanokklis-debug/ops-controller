@@ -15,13 +15,21 @@ layout; cwd stays the primary repo's worktree and OPSCTL_WORKTREES (JSON, repo -
 related repo must map to the primary's GitHub account; a bad name, too many repos or another account refuses the
 job before anything is cloned.
 
+Several Builders may work on one repo at once (listener max_builds_per_repo), each in its own worktree. Clone, fetch
+and `worktree add` on the shared clone run under a per-repo lock: an flock on <root>/.wt/.locks/<repo> (the
+legacy layout locks <legacy>/<owner>/.wt/.locks/<repo>), waited for up to LOCK_WAIT seconds. A fetch that fails
+because another git (a Builder's own fetch in its worktree) holds one of git's .lock files is retried a few times.
+
 Git runs with the GitHub account the settings map for the repo (accounts.GitHub): its GH_TOKEN and gh's credential
 helper, never another account. The token stays in env, never in argv or a remote URL.
 """
+import contextlib
+import fcntl
 import json
 import os
 import re
 import subprocess
+import time
 
 from opsctl import attachments, claude
 
@@ -29,6 +37,10 @@ _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _PART = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$")
 _BRANCH = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]{0,199}$")
 TIMEOUT = 600
+LOCK_WAIT = 60   # seconds to wait for another process's work on the same clone (the listener's tick waits too)
+GIT_TRIES = 4    # attempts of a fetch that failed on another git's .lock file; nothing else is retried (a partial
+                 # clone or worktree add leaves files behind)
+_GIT_LOCKED = re.compile(r"cannot lock ref|Unable to create '[^']*\.lock'|\.lock': File exists")
 
 
 class WorkspaceError(Exception):
@@ -81,13 +93,40 @@ class Preparer:
                  attach=None, lane=None):
         self.root, self.state_dir, self.env, self.legacy = work_root, state_dir, dict(env), legacy_root
         self.github, self.url_for, self.run, self.attach, self.lane = github, url_for, run, attach, lane
+        self.sleep = time.sleep
+
+    @contextlib.contextmanager
+    def _repo_lock(self, wt_root, name):
+        """Hold <wt_root>/.locks/<name> (a repo name never starts with a dot, so .locks is no repo's folder)."""
+        d = os.path.join(wt_root, ".locks")
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        fd = os.open(os.path.join(d, name), os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            deadline = time.monotonic() + LOCK_WAIT
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise WorkspaceError("repo %s: another worktree setup still runs after %d s; try again"
+                                             % (name, LOCK_WAIT))
+                    self.sleep(0.2)
+            yield
+        finally:
+            os.close(fd)  # closing the descriptor releases the lock
 
     def _git(self, env, *args, cwd=None, check=True):
-        try:
-            p = self.run(["git", *args], cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                         timeout=TIMEOUT)
-        except (OSError, subprocess.SubprocessError) as e:
-            raise WorkspaceError("git %s: %s" % (args[0], e))
+        tries = GIT_TRIES if args[0] == "fetch" else 1
+        for n in range(tries):
+            try:
+                p = self.run(["git", *args], cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                             text=True, timeout=TIMEOUT)
+            except (OSError, subprocess.SubprocessError) as e:
+                raise WorkspaceError("git %s: %s" % (args[0], e))
+            if p.returncode == 0 or n == tries - 1 or not _GIT_LOCKED.search(p.stderr or ""):
+                break
+            self.sleep(1 + n)  # another git (a Builder's own, in its worktree) holds a .lock file: wait, try again
         if check and p.returncode != 0:
             raise WorkspaceError("git %s failed: %s" % (args[0], " ".join((p.stderr or "").split())[:300]))
         return p
@@ -209,34 +248,37 @@ class Preparer:
             wt = os.path.join(self.legacy, owner, ".wt", name, jid)
         if role in ("steven", "devops") and os.path.isdir(wt):
             return wt
-        url = self.url_for("%s/%s" % (owner, name))
-        if os.path.isdir(os.path.join(clone, ".git")):
-            got = self._git(env, "remote", "get-url", "origin", cwd=clone, check=False).stdout.strip()
-            if got != url and not same_repo(got, "%s/%s" % (owner, name)):
-                raise WorkspaceError("%s is a clone of %s, not %s/%s (same repo name): jobs for %s/%s can't run "
-                                     "here until it moves, or set work_root in the settings to another folder"
-                                     % (clone, _redact(got) or "nothing", owner, name, owner, name))
-            self._git(env, "fetch", "-q", "--prune", "origin", cwd=clone)
-        elif os.path.lexists(clone) and (not os.path.isdir(clone) or os.listdir(clone)):
-            raise WorkspaceError("%s exists and is not a git clone of %s/%s" % (clone, owner, name))
-        else:
-            os.makedirs(os.path.dirname(clone), mode=0o700, exist_ok=True)
-            self._git(env, "clone", "-q", "--", url, clone)
-            # only a clone opsctl made itself is the cleaner's; the owner's own checkout is used, never cleaned
-            self._git(env, "config", "opsctl.managed", "true", cwd=clone)
-        if not os.path.isdir(wt):
-            base = self._default(env, clone)
-            if branch == base:
-                raise WorkspaceError("job branch %r is origin's default branch; a Builder never works on it" % branch)
-            os.makedirs(os.path.dirname(wt), mode=0o700, exist_ok=True)
-            self._git(env, "worktree", "prune", cwd=clone)
-            has = lambda ref: self._git(env, "rev-parse", "--verify", "-q", ref, cwd=clone, check=False).returncode == 0
-            if has("refs/heads/%s" % branch):  # keep local work, even unpushed commits
-                self._git(env, "worktree", "add", "-q", wt, branch, cwd=clone)
-            elif has("refs/remotes/origin/%s" % branch):
-                self._git(env, "worktree", "add", "-q", "-b", branch, wt, "origin/%s" % branch, cwd=clone)
+        with self._repo_lock(os.path.dirname(os.path.dirname(wt)), name):  # clone, fetch, worktree add
+            url = self.url_for("%s/%s" % (owner, name))
+            if os.path.isdir(os.path.join(clone, ".git")):
+                got = self._git(env, "remote", "get-url", "origin", cwd=clone, check=False).stdout.strip()
+                if got != url and not same_repo(got, "%s/%s" % (owner, name)):
+                    raise WorkspaceError("%s is a clone of %s, not %s/%s (same repo name): jobs for %s/%s can't run "
+                                         "here until it moves, or set work_root in the settings to another folder"
+                                         % (clone, _redact(got) or "nothing", owner, name, owner, name))
+                self._git(env, "fetch", "-q", "--prune", "origin", cwd=clone)
+            elif os.path.lexists(clone) and (not os.path.isdir(clone) or os.listdir(clone)):
+                raise WorkspaceError("%s exists and is not a git clone of %s/%s" % (clone, owner, name))
             else:
-                self._git(env, "worktree", "add", "-q", "-b", branch, wt, "origin/%s" % base, cwd=clone)
+                os.makedirs(os.path.dirname(clone), mode=0o700, exist_ok=True)
+                self._git(env, "clone", "-q", "--", url, clone)
+                # only a clone opsctl made itself is the cleaner's; the owner's own checkout is used, never cleaned
+                self._git(env, "config", "opsctl.managed", "true", cwd=clone)
+            if not os.path.isdir(wt):
+                base = self._default(env, clone)
+                if branch == base:
+                    raise WorkspaceError("job branch %r is origin's default branch; a Builder never works on it"
+                                         % branch)
+                os.makedirs(os.path.dirname(wt), mode=0o700, exist_ok=True)
+                self._git(env, "worktree", "prune", cwd=clone)
+                has = lambda ref: self._git(env, "rev-parse", "--verify", "-q", ref, cwd=clone,
+                                            check=False).returncode == 0
+                if has("refs/heads/%s" % branch):  # keep local work, even unpushed commits
+                    self._git(env, "worktree", "add", "-q", wt, branch, cwd=clone)
+                elif has("refs/remotes/origin/%s" % branch):
+                    self._git(env, "worktree", "add", "-q", "-b", branch, wt, "origin/%s" % branch, cwd=clone)
+                else:
+                    self._git(env, "worktree", "add", "-q", "-b", branch, wt, "origin/%s" % base, cwd=clone)
         return wt
 
     def _default(self, env, clone):

@@ -10,11 +10,13 @@ hub retries the job.
 State: state.json key "listener" holds the slots (job id -> role, pid, session id, cwd, state ...). A restarted
 listener adopts them: a live agent is kept, a gone one is dead. Stopping the listener leaves agents running.
 
-Build slots: at most `max_builds` Builders (settings, default 2) and one Builder per repo. A job locks its repo and
-every repo in its `related_repos` while its slot is running or waiting; a dead slot locks nothing. The hub picks the
-approved job a claim returns, so a job whose repo is busy here is held as a "queued" slot: its lease is renewed,
-nothing runs, and it starts (oldest first) once its repos are free, a build slot is open and usage is not near the
-limit. Qualifiers have their own limit (QUALIFIERS) and never count toward max_builds. A held slot runs nothing, so it takes no build slot: only
+Build slots: at most `max_builds` Builders (settings, default 2) and at most `max_builds_per_repo` (default 3) on
+one repo. A job counts on its repo and every repo in its `related_repos` while its slot is running or waiting; a
+dead slot takes no room. A job's branch (job.branch, else ops/<job id>) is held on each of its repos while its slot
+runs, waits or is dead (its worktree stays on it): two jobs on one branch never run at once. The hub picks the
+approved job a claim returns, so a job without room here is held as a "queued" slot: its lease is renewed, nothing
+runs, and it starts (oldest first) once its repos have room, its branch is free, a build slot is open and usage is
+not near the limit. A restart or resume waits for room on its repos too. Qualifiers have their own limit (QUALIFIERS) and never count toward max_builds. A held slot runs nothing, so it takes no build slot: only
 running Builders count toward max_builds (held slots have their own cap of `max_builds`, so claims on a busy repo
 cannot pile up).
 Driven by tick(now), once a second in production and with a fake clock in tests.
@@ -62,12 +64,13 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
     def __init__(self, hub, launcher, state_dir, lane, env, prepare, usage=None, threshold=90, poll=30, beat=60,
                  max_builds=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
                  session_exists=session_exists, device="this device", systemctl=None, owner=None, gh=None,
-                 ci_attempts=3):
+                 ci_attempts=3, max_builds_per_repo=3):
         if lane not in ("personal", "work"):
             raise ValueError("the listener needs the device's lane (personal or work) in the settings")
         self.hub, self.launcher, self.state_dir, self.lane = hub, launcher, state_dir, lane
         self.env, self.prepare, self.usage, self.threshold = dict(env), prepare, usage, threshold
         self.poll, self.beat, self.max_builds, self.hold_dead = poll, beat, max_builds, hold_dead
+        self.max_builds_per_repo = max_builds_per_repo  # Builders at once on one repo; max_builds stays the overall cap
         self.owner = owner  # github.default: the owner a bare repo name resolves to
         self.log = log or (lambda m: sys.stderr.write("opsctl listen: %s\n" % m))
         self.new_sid = new_sid or _sid
@@ -256,7 +259,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
                 self.log("lane mismatch: %s; claims stopped, check the device registration" % self.paused)
                 return
             self.jobs[jid] = job
-            if role == "builder" and set(self._repos(job)) & self._busy_repos():
+            if role == "builder" and not self._repo_room(jid, self._repos(job), self._branch(jid, job)):
                 self._queue(jid, job, now)
             else:
                 self.start_stage(jid, role, job, now)
@@ -337,6 +340,7 @@ def main(env=None, out=None, dry=False):
     L = Listener(hub, ProcLauncher(os.path.join(sd, "logs")), sd, conf["lane"], child, prep,
                  usage=Usage(sd, logs_dir=os.path.join(sd, "logs")), threshold=conf["usage_threshold_pct"],
                  device=device_name(env), systemctl=_systemctl, max_builds=conf["max_builds"],
+                 max_builds_per_repo=conf["max_builds_per_repo"],
                  owner=conf["github"]["default"], ci_attempts=conf["ci_fix_attempts"],
                  gh=ci.Gh(GitHub(conf["github"], env), env))
     import threading

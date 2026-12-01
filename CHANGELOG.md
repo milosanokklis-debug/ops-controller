@@ -5,6 +5,11 @@
   local-builder; there is no default) and `--tier` (opus or sonnet) and refuses anything else before calling the hub.
   The listener does not start a Builder for an approved job with no valid agent or tier (no silent default): it posts
   a progress note and sets the `devops` flag. agents/qualifier.md says both are required, with a reason for each.
+- Several Builders per repo: the new setting `max_builds_per_repo` (1-10, default 3) replaces the one-Builder-per-repo
+  rule; `max_builds` stays the overall cap. Two jobs on one branch never run at once (a dead slot keeps its branch),
+  and a restart or resume waits for room on its repos. Clone, fetch and `worktree add` on a shared clone run under a
+  per-repo file lock (`<work_root>/.wt/.locks/<repo>`); a fetch that hits a git `.lock` file is retried. Set
+  `max_builds_per_repo: 1` for the old rule. Deploy the hub that stops holding one job per repo with it.
 - The Qualifier writes every handoff in one template (docs/handoff-template.md, based on Claude Code's best
   practices and GitHub spec-kit): Goal, Non-goals, Context, Constraints, numbered Steps each with a `Check:` line,
   Done when, Risks, Open questions. agents/qualifier.md embeds it word for word; `python3 tests/handoff_check.py

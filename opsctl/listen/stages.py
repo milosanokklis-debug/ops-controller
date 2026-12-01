@@ -135,7 +135,7 @@ class StagesMixin:
         self.handles[jid] = h
         self.slots[jid] = {"job_id": jid, "role": role, "pid": getattr(h, "pid", None), "session_id": sid,
                            "cwd": cwd, "state": "running", "started_at": now, "dead_at": None,
-                           "repos": self._repos(job),
+                           "repos": self._repos(job), "branch": self._branch(jid, job),
                            "log": getattr(h, "out_path", None), "seen_q": [q.get("id") for q in job.get("questions") or []
                                                                          if q.get("answer") is not None]}
         self._run_row(role, jid, self.slots[jid]["log"], now)

@@ -164,11 +164,13 @@ The first time, on each device and user: `git -C ~/code/ops-controller pull --ff
 <lane>` (that installs the timer); from then on it updates itself.
 
 ## Builds at once, multi-repo jobs, Devops fixes
-- Builds at once: each device runs at most `max_builds` Builders (settings.json, 1-10, default 2) and one Builder
-  per repo. Jobs on different repos build in parallel; a job whose repo (or one of its related repos) already builds
-  on this device is held: the listener keeps its lease and starts it when the repo is free. Qualifiers (at most 2)
-  never count toward `max_builds`, and the usage pause still stops new Builders. Change it with
-  `"max_builds": 3` in `~/.config/opsctl/settings.json`, then `systemctl --user restart opsctl-listen`.
+- Builds at once: each device runs at most `max_builds` Builders (settings.json, 1-10, default 2) and at most
+  `max_builds_per_repo` on one repo (1-10, default 3), each in its own worktree. Two jobs on the same branch never
+  run at once. A job without room (its repo, or one of its related repos, is full here, or its branch is in use) is
+  held: the listener keeps its lease and starts it when there is room. Qualifiers (at most 2) never count toward
+  `max_builds`, and the usage pause still stops new Builders. Change them with `"max_builds": 3` or
+  `"max_builds_per_repo": 1` (the old one-per-repo rule) in `~/.config/opsctl/settings.json`, then
+  `systemctl --user restart opsctl-listen`.
 - Multi-repo jobs: a job keeps its main `repo` and may list up to 5 `related_repos` (owner/name). The Qualifier
   adds them when the task spans the website, the hub, the PC agents or opsctl; the hub stores them. The Builder gets
   a worktree per repo on the same branch `ops/<job id>`, opens one PR per repo it changed (each linking the others),

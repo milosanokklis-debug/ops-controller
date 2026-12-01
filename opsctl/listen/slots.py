@@ -53,7 +53,8 @@ class SlotsMixin:
             st = s.get("state")
             if jid == skip or s.get("role") != "builder" or st not in ("running", "waiting", "dead"):
                 continue
-            branch = s.get("branch") or self._branch(jid, self.jobs.get(jid))
+            # the hub's job wins (a Builder may move its branch with `opsctl job progress --branch`)
+            branch = self._branch(jid, self.jobs[jid]) if jid in self.jobs else s.get("branch") or "ops/%s" % jid
             for r in self._slot_repos(jid, s):
                 branches.add((r, branch))
                 if st != "dead":

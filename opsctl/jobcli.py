@@ -371,10 +371,11 @@ def _pr_view(gh, pr):
     """ci.read() of the PR (head sha, CI status, merged), or Refused when gh cannot read it."""
     from opsctl import ci
     rc, text = gh(ci.view_argv(pr))
-    try:
-        return ci.read(json.loads(text)) if rc == 0 else None
-    except ValueError:
-        pass
+    if rc == 0:
+        try:
+            return ci.read(json.loads(text))
+        except ValueError:
+            pass
     raise Refused("cannot read %s with gh (rc %s)" % (pr, rc))
 
 

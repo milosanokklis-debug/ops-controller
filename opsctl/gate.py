@@ -27,8 +27,9 @@ def mode(job):
     return "critical" if (job or {}).get("mode") == "critical" else "light"
 
 
-def check(job, pr, head=None):
-    """None when the latest gate entry for pr has review and verdict PASS at head; else why the gate holds."""
+def check(job, pr, head):
+    """None when the latest gate entry for pr has review and verdict PASS at head (None: a local job, no sha);
+    else why the gate holds."""
     latest = None
     for p in (job or {}).get("progress") or []:
         m = _ENTRY.fullmatch(str(p.get("text") or "")) if isinstance(p, dict) else None

@@ -32,6 +32,14 @@ class QualifierHandoffTest(unittest.TestCase):
         self.assertRegex(q, r"numbered 1\.\.n")
         self.assertNotIn("Build steps (each with a test that proves it)", q)  # the old free-form list is gone
 
+    def test_AC_1_3_qualifier_picks_the_build_mode(self):
+        q = flat(read("agents", "qualifier.md"))
+        self.assertIn("--mode <light|critical>", q)
+        self.assertIn("opsctl job qualify` refuses a call without `--agent`, `--tier` or `--mode`", q)
+        for want in ("auth", "secrets", "deletion", "migrations", "deploy", "a contract between repos",
+                     "400 changed lines", "When unsure, pick critical"):
+            self.assertIn(want, q)
+
     def test_AC_2_3_per_builder_filling(self):
         q = flat(read("agents", "qualifier.md"))
         ui = q.split("ui-builder handoff", 1)

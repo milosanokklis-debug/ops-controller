@@ -143,7 +143,8 @@ class RolesTest(Case):
         self.refused("qualifier", "qualify", "--handoff-file", hf, "--brief", "b", "--tier", "haiku",
                      "--reasoning", "r")
         self.assertEqual(self.run_("qualifier", "qualify", "--handoff-file", hf, "--brief", "Short brief",
-                                   "--tier", "sonnet", "--agent", "ops-builder", "--reasoning", "one module")[0], 0)
+                                   "--tier", "sonnet", "--agent", "ops-builder", "--mode", "light",
+                                   "--reasoning", "one module")[0], 0)
         j = self.w.jobs[self.jid]
         self.assertEqual((j["state"], j["handoff"], j["agent"], j["tier"]),
                          ("awaiting_approval", "# Handoff\n", "ops-builder", "sonnet"))
@@ -423,7 +424,8 @@ class BuildersTest(Case):
     def test_qualify_agent(self):
         self.qualifying()
         hf = self.report("# Handoff\n")
-        base = ("qualify", "--handoff-file", hf, "--brief", "b", "--tier", "sonnet", "--reasoning", "ui work")
+        base = ("qualify", "--handoff-file", hf, "--brief", "b", "--tier", "sonnet", "--mode", "light", "--reasoning",
+                "ui work")
         self.refused("qualifier", *base, "--agent", "evil")
         self.assertEqual(self.run_("qualifier", *base, "--agent", "ui-builder")[0], 0)
         self.assertEqual(self.w.jobs[self.jid]["agent"], "ui-builder")
@@ -456,10 +458,23 @@ class BuildersTest(Case):
         hf = self.report("# Handoff\n")
         for agent, tier in (("local-builder", "opus"),):
             rc, out = self.run_("qualifier", "qualify", "--handoff-file", hf, "--brief", "b", "--reasoning", "r",
-                                "--agent", agent, "--tier", tier)
+                                "--agent", agent, "--tier", tier, "--mode", "light")
             self.assertEqual(rc, 0, out)
             j = self.w.jobs[self.jid]
             self.assertEqual((j["agent"], j["tier"]), (agent, tier))
+
+    def test_AC_1_1_qualify_needs_a_known_mode(self):
+        self._qualify_refused("--tier", "sonnet", "--agent", "ops-builder")
+        self._qualify_refused("--tier", "sonnet", "--agent", "ops-builder", "--mode", "heavy")
+        self._qualify_refused("--tier", "sonnet", "--agent", "ops-builder", "--mode", "")
+
+    def test_AC_1_2_qualify_stores_the_mode(self):
+        self.qualifying()
+        hf = self.report("# Handoff\n")
+        rc, out = self.run_("qualifier", "qualify", "--handoff-file", hf, "--brief", "b", "--reasoning", "r",
+                            "--agent", "ops-builder", "--tier", "opus", "--mode", "critical")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.jobs[self.jid]["mode"], "critical")
 
     def test_finish_local_job(self):
         self.agent("local-builder")

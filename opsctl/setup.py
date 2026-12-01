@@ -8,7 +8,7 @@ this user's home (config, keychain, systemd --user units, checkouts); the one sy
 `loginctl enable-linger <user>`. Interactive sign-ins (Claude, GitHub) and the device registration are printed as
 the exact next command for the user to run: setup never handles a password or a token.
 --user-only adds a user to a PC that is already set up: machine prerequisites are only checked.
-The plugins step enables the kit's Claude plugins the hub Builders use (kit-code, with kit-core and agent-skills) at
+The plugins step enables the kit's Claude plugins the hub Builders use (kit-code, with kit-core and agent-skills, and kit-design) at
 user scope. Nothing else needs to be installed or cloned: opsctl clones each job's repo itself when the job starts. A home set
 up by an earlier version is migrated (the `migrate` step): the listener is stopped, the old state is moved, and the
 units step starts it again; the old setup's folder is left as it is.
@@ -30,10 +30,12 @@ OTHER = ("docker", "cloudflared")  # the other PC pieces (ops-pc-agents: Kokoro,
 ENABLE = ("opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer", "opsctl-update.timer")
 # The hub Builders load and call the kit's skills, subagents and MCP servers (agents/*builder.md), so the kit's
 # plugins are enabled at user scope: headless `claude -p` in a job's worktree sees no project plugins.
-# kit-code@agent-kit pulls in kit-core and agent-skills; the agent-kit marketplace repo is private.
+# kit-code@agent-kit pulls in kit-core and agent-skills; kit-design (the ui-builder's design auditor) is installed by
+# name. The agent-kit marketplace repo is private.
 KIT_MARKETPLACES = (("addy-agent-skills", "addyosmani/agent-skills"), ("agent-kit", "milosanokklis-debug/new_ai_setup"))
-KIT_PLUGINS = ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "kit-code@agent-kit")
+KIT_PLUGINS = ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "kit-code@agent-kit", "kit-design@agent-kit")
 KIT_INSTALL = "kit-code@agent-kit"
+KIT_PULLED = ("agent-skills@addy-agent-skills", "kit-core@agent-kit")
 PROBE_TIMEOUT = 20
 
 
@@ -334,8 +336,9 @@ class Setup:
                                                            "sign in to gh (above) with a login that has", repo))
                 return
         missing = [p for p in KIT_PLUGINS if p not in have]
-        # kit-code pulls in the rest; a dependency missing beside an installed kit-code is installed by name
-        for p in [KIT_INSTALL] if KIT_INSTALL in missing else missing:
+        # kit-code pulls in agent-skills and kit-core; anything else missing (kit-design) is installed by name
+        pulled = KIT_PULLED if KIT_INSTALL in missing else ()
+        for p in [p for p in missing if p not in pulled]:
             if not self.run("plugins", ["claude", "plugin", "install", p, "--scope", "user"]):
                 return
         for p in KIT_PLUGINS:

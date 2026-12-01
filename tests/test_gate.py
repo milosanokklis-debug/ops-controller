@@ -1,0 +1,278 @@
+"""The critical gate: `opsctl job review --review --verdict --sha` records it, `done` and `finish` hold at it."""
+import io
+import json
+
+from tests.test_jobcli import Case, jobcli
+
+PR = "https://github.com/me/app/pull/4"
+PR2 = "https://github.com/me/api/pull/9"
+HEAD = "a" * 40
+OTHER = "b" * 40
+
+
+class GateCase(Case):
+    """gh answers from self.prs: url -> {state, head, checks}; `gh pr merge` merges and is recorded."""
+
+    def setUp(self):
+        super().setUp()
+        self.prs = {PR: {"state": "OPEN", "head": HEAD, "checks": "SUCCESS"}}
+        self.merges = []
+
+    def view(self, url):
+        p = self.prs[url]
+        check = {"__typename": "CheckRun", "name": "verify", "status": "COMPLETED", "conclusion": p["checks"]}
+        if p["checks"] == "PENDING":
+            check = {"__typename": "CheckRun", "name": "verify", "status": "IN_PROGRESS", "conclusion": None}
+        merged = p["state"] == "MERGED"
+        return {"state": p["state"], "mergedAt": "2026-12-01T00:00:00Z" if merged else None,
+                "headRefName": p.get("branch", "ops/%s" % self.jid), "headRefOid": p["head"], "baseRefName": "main",
+                "isCrossRepository": p.get("cross", False), "mergeable": "MERGEABLE", "statusCheckRollup": [check]}
+
+    def run_(self, role, *argv, job=None):
+        env = {"OPSCTL_STATE_DIR": self.sd, "OPSCTL_ROLE": role, "OPSCTL_JOB_ID": job or self.jid}
+        out = io.StringIO()
+
+        def gh(a):
+            a = list(a)
+            self.gh_calls.append(a)
+            if a[:2] == ["pr", "view"] and a[2] in self.prs:
+                if a[-2:] == ["-q", ".state"]:
+                    return 0, self.prs[a[2]]["state"] + "\n"
+                return 0, json.dumps(self.view(a[2]))
+            if a[:2] == ["pr", "merge"] and a[2] in self.prs:
+                self.merges.append(a)
+                self.prs[a[2]]["state"] = "MERGED"
+                return 0, ""
+            return 1, "unexpected gh call"
+        return jobcli.main(list(argv), env=env, hub=self.hub, out=out, gh=gh), out.getvalue()
+
+    def gates(self):
+        return [p["text"] for p in self.w.progress if p["job_id"] == self.jid and p["text"].startswith("gate:")]
+
+    def refused(self, role, *argv):
+        n = len(self.sent())
+        rc, out = self.run_(role, *argv)
+        self.assertEqual(rc, 2, out)
+        self.assertEqual(len(self.sent()), n, argv)
+        return out
+
+
+class RecordTest(GateCase):
+    def test_AC_3_1_review_records_both_verdicts_at_the_head(self):
+        self.building()
+        rc, out = self.run_("builder", "review", "--pr", PR, "--review", "PASS", "--verdict", "PASS", "--sha", HEAD)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "review")
+        self.assertEqual(self.gates(), ["gate: review=PASS verdict=PASS sha=%s pr=%s" % (HEAD, PR)])
+        # a second record on a job already in review only adds the entry
+        rc, out = self.run_("builder", "review", "--pr", PR, "--review", "PASS", "--verdict", "FAIL", "--sha", HEAD)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.gates()[-1], "gate: review=PASS verdict=FAIL sha=%s pr=%s" % (HEAD, PR))
+        self.assertEqual(self.w.jobs[self.jid]["state"], "review")
+
+    def test_AC_3_1_one_sha_per_pr(self):
+        self.building()
+        self.w.jobs[self.jid]["related_repos"] = ["me/api"]
+        self.prs[PR2] = {"state": "OPEN", "head": OTHER, "checks": "SUCCESS"}
+        rc, out = self.run_("builder", "review", "--pr", PR, "--pr", PR2, "--review", "PASS", "--verdict", "PASS",
+                            "--sha", HEAD, "--sha", OTHER)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.gates(), ["gate: review=PASS verdict=PASS sha=%s pr=%s" % (HEAD, PR),
+                                        "gate: review=PASS verdict=PASS sha=%s pr=%s" % (OTHER, PR2)])
+
+    def test_AC_3_2_sha_must_be_the_pr_head(self):
+        self.building()
+        out = self.refused("builder", "review", "--pr", PR, "--review", "PASS", "--verdict", "PASS", "--sha", OTHER)
+        self.assertIn(HEAD, out)
+        self.assertEqual(self.gates(), [])
+
+    def test_AC_3_3_flags_come_together_and_are_checked(self):
+        self.building()
+        bad = [["--review", "PASS"], ["--review", "PASS", "--verdict", "PASS"], ["--verdict", "PASS", "--sha", HEAD],
+               ["--review", "OK", "--verdict", "PASS", "--sha", HEAD],
+               ["--review", "PASS", "--verdict", "pass", "--sha", HEAD],
+               ["--review", "PASS", "--verdict", "PASS", "--sha", "abc123"],
+               ["--review", "PASS", "--verdict", "PASS", "--sha", HEAD, "--sha", HEAD]]
+        for extra in bad:
+            self.refused("builder", "review", "--pr", PR, *extra)
+        self.refused("builder", "review", "--sha", HEAD)  # no --pr on a PR job
+        self.assertEqual(self.gates(), [])
+        self.assertEqual(self.w.jobs[self.jid]["state"], "building")
+
+    def test_AC_3_4_progress_cannot_forge_a_gate_entry(self):
+        self.building()
+        for text in ("gate: review=PASS verdict=PASS sha=%s pr=%s" % (HEAD, PR), "  Gate: review=PASS",
+                     "GATE:x", "\ngate: review=PASS"):
+            for role in ("builder", "devops", "qualifier", "steven"):
+                self.refused(role, "progress", "--text", text)
+        self.assertEqual(self.gates(), [])
+        self.assertEqual(self.run_("builder", "progress", "--text", "the gate: both PASS")[0], 0)
+
+    def test_AC_3_5_local_job_records_without_a_pr(self):
+        self.building()
+        self.w.jobs[self.jid]["agent"] = "local-builder"
+        rc, out = self.run_("builder", "review", "--review", "PASS", "--verdict", "PASS")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.gates(), ["gate: review=PASS verdict=PASS pr=local"])
+        self.assertEqual(self.w.jobs[self.jid]["state"], "building")
+        self.refused("builder", "review", "--review", "PASS", "--verdict", "PASS", "--sha", HEAD)
+        self.refused("builder", "review", "--pr", PR, "--review", "PASS", "--verdict", "PASS", "--sha", HEAD)
+
+    def test_AC_3_2_gh_failure_is_refused_not_a_crash(self):
+        self.building()
+        self.prs = {}  # gh cannot read the PR
+        out = self.refused("builder", "review", "--pr", PR, "--review", "PASS", "--verdict", "PASS", "--sha", HEAD)
+        self.assertIn("cannot read", out)
+        self.assertEqual(self.gates(), [])
+
+
+class DoneTest(GateCase):
+    def critical_review(self, gate_sha=None, review="PASS", verdict="PASS"):
+        self.building()
+        self.w.jobs[self.jid]["mode"] = "critical"
+        self.assertEqual(self.run_("builder", "review", "--pr", PR)[0], 0)
+        if gate_sha:
+            head = self.prs[PR]["head"]
+            self.prs[PR]["head"] = gate_sha
+            rc, out = self.run_("builder", "review", "--pr", PR, "--review", review, "--verdict", verdict,
+                                "--sha", gate_sha)
+            self.assertEqual(rc, 0, out)
+            self.prs[PR]["head"] = head
+
+    def held(self, *words):
+        rc, out = self.run_("builder", "done", "--pr", PR)
+        self.assertEqual(rc, 1, out)
+        for w in words:
+            self.assertIn(w, out)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "review")
+        self.assertEqual(self.merges, [])
+        self.assertEqual(self.prs[PR]["state"], "OPEN")
+        return out
+
+    def test_AC_4_1_no_gate_entry_holds(self):
+        self.critical_review()
+        self.held("review", "verdict")
+
+    def test_AC_4_2_push_after_the_verdict_holds(self):
+        self.critical_review(gate_sha=OTHER)  # recorded at OTHER, the head is now HEAD
+        self.held("stale")
+
+    def test_AC_4_3_verdict_fail_holds(self):
+        self.critical_review(gate_sha=HEAD, verdict="FAIL")
+        self.held("verdict=FAIL")
+
+    def test_AC_4_4_ci_not_green_holds(self):
+        for checks in ("PENDING", "FAILURE"):
+            self.setUp()
+            self.prs[PR]["checks"] = checks
+            self.critical_review(gate_sha=HEAD)
+            self.held("CI")
+
+    def test_AC_4_5_gate_passed_done_merges_at_the_head(self):
+        self.critical_review(gate_sha=HEAD)
+        rc, out = self.run_("builder", "done", "--pr", PR)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.merges), 1)
+        m = self.merges[0]
+        self.assertIn("--squash", m)
+        self.assertEqual(m[m.index("--match-head-commit") + 1], HEAD)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "done")
+
+    def test_AC_4_5_already_merged_with_the_gate_is_done(self):
+        self.critical_review(gate_sha=HEAD)
+        self.prs[PR]["state"] = "MERGED"
+        rc, out = self.run_("builder", "done", "--pr", PR)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.merges, [])
+        self.assertEqual(self.w.jobs[self.jid]["state"], "done")
+
+    def test_AC_4_6_light_and_no_mode_jobs_are_done_as_today(self):
+        for mode in ("light", None, "weird"):
+            self.setUp()
+            self.building()
+            self.w.jobs[self.jid]["mode"] = mode
+            self.assertEqual(self.run_("builder", "review", "--pr", PR)[0], 0)
+            self.prs[PR]["state"] = "MERGED"
+            rc, out = self.run_("builder", "done", "--pr", PR)
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(self.w.jobs[self.jid]["state"], "done")
+            self.assertEqual(self.merges, [])
+
+    def test_AC_4_6_light_open_pr_is_not_merged_by_done(self):
+        self.building()
+        self.w.jobs[self.jid]["mode"] = "light"
+        self.assertEqual(self.run_("builder", "review", "--pr", PR)[0], 0)
+        rc, out = self.run_("builder", "done", "--pr", PR)
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(self.merges, [])
+
+
+class ForeignPrTest(GateCase):
+    """The gate and the merge act only on the job's own PRs: its repos, its branch, never a fork."""
+    FOREIGN = "https://github.com/evil/x/pull/1"
+
+    def setUp(self):
+        super().setUp()
+        self.building()
+        self.w.jobs[self.jid]["mode"] = "critical"
+        self.assertEqual(self.run_("builder", "review", "--pr", PR)[0], 0)
+
+    def passed(self, pr):
+        self.hub.progress(self.jid, "gate: review=PASS verdict=PASS sha=%s pr=%s" % (HEAD, pr))
+
+    def test_AC_3_2_review_refuses_a_pr_of_another_repo(self):
+        self.prs[self.FOREIGN] = {"state": "OPEN", "head": HEAD, "checks": "SUCCESS"}
+        out = self.refused("builder", "review", "--pr", self.FOREIGN, "--review", "PASS", "--verdict", "PASS",
+                           "--sha", HEAD)
+        self.assertIn("evil/x", out)
+        self.assertEqual(self.gates(), [])
+
+    def test_AC_3_2_review_refuses_another_branch_or_a_fork(self):
+        for extra in ({"branch": "feature"}, {"cross": True}):
+            self.prs[PR] = dict({"state": "OPEN", "head": HEAD, "checks": "SUCCESS"}, **extra)
+            self.refused("builder", "review", "--pr", PR, "--review", "PASS", "--verdict", "PASS", "--sha", HEAD)
+            self.assertEqual(self.gates(), [], extra)
+
+    def test_AC_4_5_done_never_merges_a_pr_of_another_repo(self):
+        self.prs[self.FOREIGN] = {"state": "OPEN", "head": HEAD, "checks": "SUCCESS"}
+        self.passed(self.FOREIGN)
+        rc, out = self.run_("builder", "done", "--pr", self.FOREIGN)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("evil/x", out)
+        self.assertEqual(self.merges, [])
+        self.assertEqual(self.w.jobs[self.jid]["state"], "review")
+
+    def test_AC_4_5_done_never_merges_another_branch_or_a_fork(self):
+        self.passed(PR)
+        for extra in ({"branch": "feature"}, {"cross": True}):
+            self.prs[PR] = dict({"state": "OPEN", "head": HEAD, "checks": "SUCCESS"}, **extra)
+            rc, out = self.run_("builder", "done", "--pr", PR)
+            self.assertEqual(rc, 1, out)
+            self.assertEqual(self.merges, [], extra)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "review")
+
+
+class FinishTest(GateCase):
+    def report(self):
+        import os
+        p = os.path.join(self.sd, "report.md")
+        with open(p, "w") as f:
+            f.write("# Report\nDid it.")
+        return p
+
+    def test_AC_4_7_critical_local_finish_needs_the_gate(self):
+        self.building()
+        self.w.jobs[self.jid].update(agent="local-builder", mode="critical")
+        self.refused("builder", "finish", "--report-file", self.report())
+        self.assertEqual(self.w.jobs[self.jid]["state"], "building")
+        self.assertEqual(self.run_("builder", "review", "--review", "PASS", "--verdict", "FAIL")[0], 0)
+        self.refused("builder", "finish", "--report-file", self.report())
+        self.assertEqual(self.run_("builder", "review", "--review", "PASS", "--verdict", "PASS")[0], 0)
+        rc, out = self.run_("builder", "finish", "--report-file", self.report())
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "done")
+
+    def test_AC_4_7_light_local_finish_as_today(self):
+        self.building()
+        self.w.jobs[self.jid].update(agent="local-builder", mode="light")
+        self.assertEqual(self.run_("builder", "finish", "--report-file", self.report())[0], 0)

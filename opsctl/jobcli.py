@@ -12,12 +12,13 @@ import subprocess
 import sys
 import time
 
+from opsctl import gate
 from opsctl.agents import BUILDERS
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
 
 ROLE_CMDS = {
-    "builder": {"show", "progress", "ask", "review", "done", "finish", "flag set devops", "attachments"},
+    "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments"},
     "qualifier": {"show", "progress", "ask", "qualify", "attachments"},
     "steven": {"show", "progress", "helpmee", "answer", "board"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
@@ -62,17 +63,26 @@ def parser():
     q.add_argument("--handoff-file", required=True)
     q.add_argument("--brief", required=True)
     q.add_argument("--tier", required=True, choices=["opus", "sonnet"], help="the Builder's model (required)")
+    q.add_argument("--mode", required=True, choices=["light", "critical"],
+                   help="how the job is built: light (one agent) or critical (reviewers and a verifier gate the merge)")
     q.add_argument("--reasoning", required=True)
     q.add_argument("--agent", required=True, choices=list(BUILDERS),
                    help="the Builder definition that runs the job (required; say why in --reasoning)")
     q.add_argument("--related-repo", action="append", default=[], dest="related",
                    help="owner/name of another repo the job changes (repeat, at most %d)" % MAX_RELATED)
-    sub.add_parser("review", help="builder: the PR is open (one --pr per repo changed)").add_argument(
-        "--pr", required=True, action="append")
+    r = sub.add_parser("review", help="builder: the PR is open (one --pr per repo changed); with --review, --verdict "
+                       "and --sha (one per --pr, the PR's head) it records the critical gate")
+    r.add_argument("--pr", action="append")
+    r.add_argument("--review", choices=gate.VALUES, help="the reviewers' result")
+    r.add_argument("--verdict", choices=gate.VALUES, help="the independent verifier's result")
+    r.add_argument("--sha", action="append", help="the PR head both checked (one per --pr, same order)")
     sub.add_parser("done", help="builder: every PR is merged; the job is done").add_argument(
         "--pr", required=True, action="append")
     sub.add_parser("finish", help="local-builder: post the report and end the job done (no PR)").add_argument(
         "--report-file", required=True)
+    m = sub.add_parser("mode", help="builder: raise the job's build mode to critical (never lowered)")
+    m.add_argument("mode", choices=["critical"])
+    m.add_argument("--reason", required=True)
     f = sub.add_parser("flag", help="set or clear a flag on this job")
     f.add_argument("op", choices=["set", "clear"])
     f.add_argument("--kind", required=True, choices=["stalled", "question", "helpmee", "devops"])
@@ -163,6 +173,9 @@ def _attachments(hub, jid, role, args, env, out):
 
 
 def _progress(hub, jid, role, args, env, out):
+    if gate.reserved(args.text):
+        raise Refused("progress text may not start with `gate:`; record the gate with `opsctl job review --review "
+                      "--verdict --sha`")
     for kind, v in (("pr_url", args.pr_url), ("branch", args.branch), ("session_ref", args.session_ref)):
         _valid(kind, v)
     hub.progress(jid, args.text, issue_url=args.issue_url, pr_url=args.pr_url, branch=args.branch,
@@ -261,7 +274,7 @@ def _qualify(hub, jid, role, args, env, out):
     if not handoff.strip():
         raise Refused("the handoff file is empty")
     related = _related(args.related, env)
-    kw = dict(handoff=handoff, brief=args.brief, agent=args.agent, tier=args.tier,
+    kw = dict(handoff=handoff, brief=args.brief, agent=args.agent, tier=args.tier, mode=args.mode,
               reasoning=" ".join(args.reasoning.split()))
     try:
         hub.qualify(jid, related_repos=related or None, **kw)
@@ -354,24 +367,97 @@ def _not_local(hub, jid):
         raise Refused("job %s has no PR: a local job finishes with `opsctl job finish --report-file report.md`" % jid)
 
 
+def _pr_view(gh, pr):
+    """ci.read() of the PR (head sha, CI status, merged), or Refused when gh cannot read it."""
+    from opsctl import ci
+    rc, text = gh(ci.view_argv(pr))
+    if rc == 0:
+        try:
+            return ci.read(json.loads(text))
+        except ValueError:
+            pass
+    raise Refused("cannot read %s with gh (rc %s)" % (pr, rc))
+
+
+def _own_pr(job, jid, pr, st, env):
+    """None when pr is one of the job's own: on its repos, from its branch, not a fork; else why not."""
+    from opsctl import claude
+    try:
+        repos = claude.job_repos(job, owner=_owner(env))
+    except claude.RepoError as e:
+        return "the job's repos: %s" % e
+    want = job.get("branch") or "ops/%s" % jid
+    if _pr_repo(pr) not in repos:
+        return "%s is not on the job's repos (%s)" % (pr, ", ".join(repos))
+    if st["cross"] or st["branch"] != want:
+        return "%s is not from the job's branch %s" % (pr, want)
+    return None
+
+
+def _check_gate(hub, jid, prs, shas, gh, env):
+    """A gate entry is recorded only for the job's own PRs, one full sha per PR, each that PR's head."""
+    if len(shas) != len(prs):
+        raise Refused("one --sha per --pr, in the same order")
+    job = _find(hub, jid) or {}
+    for pr, sha in zip(prs, shas):
+        if not gate.SHA.fullmatch(sha):
+            raise Refused("not a full commit sha: %r" % sha[:80])
+        st = _pr_view(gh, pr)
+        why = _own_pr(job, jid, pr, st, env)
+        if why:
+            raise Refused(why)
+        if st["head"] != sha:
+            raise Refused("the head of %s is %s, not %s: review and verify the head" % (pr, st["head"], sha))
+
+
 def _review(hub, jid, role, args, env, out):
-    prs = _prs(hub, jid, args, env)
-    _not_local(hub, jid)
-    if hub.report(jid, "PR open: %s" % " ".join(prs), state="review", pr_url=prs[0]) is False:
-        out.write("opsctl job: the hub refused the review state\n")
-        return 1
-    if len(prs) > 1:
-        _all_prs(hub, jid, prs, "PRs open", out)
-    out.write("job in review\n")
+    recording = args.review is not None
+    if (args.verdict is not None) != recording:
+        raise Refused("--review and --verdict go together")
+    if args.sha and not recording:
+        raise Refused("--sha goes with --review and --verdict")
+    prs = _prs(hub, jid, args, env) if args.pr else []
+    if _is_local(hub, jid):
+        if not recording or args.pr or args.sha:
+            raise Refused("job %s has no PR: a local job records its gate with `opsctl job review --review PASS|FAIL "
+                          "--verdict PASS|FAIL` and finishes with `opsctl job finish --report-file report.md`" % jid)
+        hub.progress(jid, gate.entry(args.review, args.verdict, gate.LOCAL))
+        out.write("gate recorded: review=%s verdict=%s\n" % (args.review, args.verdict))
+        return 0
+    if not prs:
+        raise Refused("--pr is required")
+    shas = args.sha or []
+    if recording:
+        _check_gate(hub, jid, prs, shas, args.gh, env)
+    if not (recording and (_find(hub, jid) or {}).get("state") == "review"):
+        if hub.report(jid, "PR open: %s" % " ".join(prs), state="review", pr_url=prs[0]) is False:
+            out.write("opsctl job: the hub refused the review state\n")
+            return 1
+        if len(prs) > 1:
+            _all_prs(hub, jid, prs, "PRs open", out)
+    for pr, sha in zip(prs, shas) if recording else ():
+        hub.progress(jid, gate.entry(args.review, args.verdict, pr, sha))
+    out.write("job in review%s\n" % (" (gate recorded: review=%s verdict=%s)" % (args.review, args.verdict)
+                                       if recording else ""))
     return 0
 
 
 def _done(hub, jid, role, args, env, out):
     prs = _prs(hub, jid, args, env)
     _not_local(hub, jid)
-    if (_find(hub, jid) or {}).get("state") == "done":  # the listener saw the merge first
+    j = _find(hub, jid) or {}
+    if j.get("state") == "done":  # the listener saw the merge first
         out.write("job done (already done: the listener saw the merge)\n")
         return 0
+    if gate.mode(j) == "critical":
+        held = _critical_merge(j, jid, prs, args.gh, env)
+        if held:
+            out.write("opsctl job: not done; the critical gate holds: %s\n" % "; ".join(held))
+            try:
+                hub.progress(jid, "not done, the critical gate holds: %s" % "; ".join(held))
+            except HubError:
+                pass
+            return 1
     open_ = []  # every PR must be merged, one or several
     for p in prs:
         rc, st = args.gh(["pr", "view", p, "--json", "state", "-q", ".state"])
@@ -402,6 +488,39 @@ def _done(hub, jid, role, args, env, out):
     return 0
 
 
+def _critical_merge(job, jid, prs, gh, env):
+    """A critical job's PRs: each needs review and verdict PASS at its head and green CI; then done merges the open
+    ones, each pinned to its checked head (`--match-head-commit`), stopping at the first failure (a retry re-checks
+    each PR at its own head). Returns why the gate holds ([] = all merged)."""
+    held, to_merge = [], []
+    for pr in prs:
+        try:
+            st = _pr_view(gh, pr)
+        except Refused as e:
+            held.append(str(e))
+            continue
+        why = _own_pr(job, jid, pr, st, env) or gate.check(job, pr, st["head"])
+        if why:
+            held.append(why)
+        elif not st["merged"] and st["status"] != "green":
+            held.append("CI of %s is %s" % (pr, st["status"]))
+        elif not st["merged"]:
+            to_merge.append((pr, st["head"]))
+    if held:
+        return held
+    for pr, head in to_merge:
+        rc, said = gh(["pr", "merge", pr, "--squash", "--match-head-commit", head])
+        if rc != 0:
+            return ["the merge of %s failed: %s" % (pr, " ".join(str(said).split())[:200])]
+        try:
+            merged = _pr_view(gh, pr)["merged"]
+        except Refused as e:
+            return [str(e)]
+        if not merged:
+            return ["%s is not merged yet after the merge call" % pr]
+    return []
+
+
 REPORT_MAX, NOTE_MAX = 10000, 2000
 
 
@@ -425,6 +544,9 @@ def _finish(hub, jid, role, args, env, out):
     if j.get("state") == "done":
         out.write("job done (already done)\n")
         return 0
+    why = gate.check(j, gate.LOCAL, None) if gate.mode(j) == "critical" else None
+    if why:
+        raise Refused("critical job: %s; a read-only verifier checks the results first" % why)
     body = report[:REPORT_MAX]
     if len(report) > REPORT_MAX:
         body += "\n\n(report cut at %d characters; the full report is %s on %s)" % (REPORT_MAX, path,
@@ -446,6 +568,15 @@ def _finish(hub, jid, role, args, env, out):
         out.write("opsctl job: the hub refused done; the job is not finished\n")
         return 1
     out.write("job done (report posted)\n")
+    return 0
+
+
+def _mode(hub, jid, role, args, env, out):
+    if (_find(hub, jid) or {}).get("mode") == "critical":
+        out.write("job %s is already critical; nothing to change\n" % jid)
+        return 0
+    hub.raise_mode(jid, args.mode, args.reason)
+    out.write("mode raised to critical: follow the critical gate (reviewers, verifier, opsctl job review --review)\n")
     return 0
 
 
@@ -798,6 +929,6 @@ def _handback(hub, jid, role, args, env, out):
 
 
 ACTIONS = {"board": _board, "show": _show, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "answer": _answer,
-           "qualify": _qualify, "review": _review, "done": _done, "finish": _finish, "flag": _flag,
+           "qualify": _qualify, "review": _review, "done": _done, "finish": _finish, "mode": _mode, "flag": _flag,
            "restart": _restart, "attachments": _attachments, "fix-pr": _fix_pr, "ci-push": _ci_push,
            "handback": _handback}

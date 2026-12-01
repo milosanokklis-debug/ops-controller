@@ -28,7 +28,7 @@ class WalkTest(Case):
         def qualifier_qualifies(a):
             assert "settings page" in a.cmd.stdin, a.cmd.stdin
             a.job("qualify", "--handoff-file", hfile, "--brief", "Add a dark mode toggle on settings.",
-                  "--tier", "sonnet", "--agent", "ops-builder", "--reasoning", "one module, small change")
+                  "--tier", "sonnet", "--agent", "ops-builder", "--mode", "light", "--reasoning", "one module, small change")
 
         def builder_asks(a):
             a.job("progress", "--text", "issue opened", "--issue-url", "https://github.com/me/app/issues/3",

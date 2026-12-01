@@ -44,6 +44,8 @@ def job(**kw):
 BUILDER_FILES = {"builder.md": "ops-builder", "ui-builder.md": "ui-builder", "local-builder.md": "local-builder"}
 BROWSER_MCP = ("mcp__plugin_kit-core_playwright__*", "mcp__plugin_kit-core_chrome-devtools__*")
 V2_AGENTS = "Agent(kit-code:reviewer, kit-code:simplicity-reviewer, kit-code:verifier, kit-code:runner, Explore)"
+UI_AGENTS = ("Agent(kit-code:reviewer, kit-code:simplicity-reviewer, kit-code:verifier, kit-code:runner, Explore, "
+             "kit-design:design-auditor)")
 
 
 class BuilderToolsTest(unittest.TestCase):
@@ -58,7 +60,8 @@ class BuilderToolsTest(unittest.TestCase):
         for fname in BUILDER_FILES:
             tools = self.fm(fname)[0].get("tools")
             self.assertTrue(tools, fname)
-            for t in ("Read", "Edit", "Write", "Bash", "Skill", "ToolSearch", V2_AGENTS):
+            agents_tool = UI_AGENTS if fname == "ui-builder.md" else V2_AGENTS
+            for t in ("Read", "Edit", "Write", "Bash", "Skill", "ToolSearch", agents_tool):
                 self.assertIn(t, tools, fname)
 
     def test_AC_2_2_ui_builder_declares_browser_mcp_and_ui_skills(self):
@@ -158,7 +161,7 @@ class DefinitionsTest(unittest.TestCase):
         local = read("local-builder.md")
         for want in ("opsctl job finish --report-file report.md", "report.md", "~/code/.wt"):
             self.assertIn(want, local)
-        self.assertNotIn("opsctl job review", local)
+        self.assertNotIn("opsctl job review --pr", local)
         self.assertNotIn("gh pr create", local)
 
     def test_qualifier_picks_the_agent_and_steven_devops_know_local_jobs(self):
@@ -463,6 +466,106 @@ class BuildersTest(Need):
         self.assertIn("Agent: local-builder", agents.prompt("devops", job(agent="local-builder"), flag={"kind": "devops"}))
         self.assertNotIn("Agent:", agents.prompt("builder", job(agent=None)))
         self.assertNotIn(EVIL, agents.prompt("builder", job(agent=EVIL)))
+
+
+class ModePromptTest(unittest.TestCase):
+    """Builder v2: the prompt names the job's build mode, and the two loaded kit skills are instructions."""
+
+    def test_AC_6_1_critical_mode_in_the_builder_prompt(self):
+        p = agents.prompt("builder", job(mode="critical"))
+        self.assertIn("Mode: critical", p)
+        self.assertIn("opsctl job review --review", p)
+        self.assertIn("verifier", p)
+        light = agents.prompt("builder", job(mode="light"))
+        self.assertIn("Mode: light", light)
+        self.assertNotIn("opsctl job review --review", light)
+
+    def test_AC_6_2_unknown_mode_is_withheld_and_reads_light(self):
+        p = agents.prompt("builder", job(mode=EVIL))
+        self.assertNotIn(EVIL, p)
+        self.assertIn("Mode: (withheld", p)
+        self.assertIn("Build mode: light", p)
+        self.assertIn("Build mode: light", agents.prompt("builder", job()))
+
+    def test_AC_6_3_the_loaded_skills_are_instructions(self):
+        for s in ("kit-code:dev-loop", "kit-code:code-principles"):
+            self.assertIn(s, agents.RULE)
+        self.assertIn("<<<data:...>>>", agents.RULE)
+        for role, kw in (("builder", {}), ("qualifier", {}), ("devops", {"flag": {"kind": "devops"}})):
+            self.assertIn(agents.RULE, agents.prompt(role, job(), **kw))
+
+    def test_AC_6_4_resume_carries_the_mode(self):
+        self.assertIn("Mode: critical", agents.resume_prompt("builder", job(mode="critical")))
+        self.assertNotIn("Mode:", agents.resume_prompt("qualifier", job(mode="critical")))
+
+    def test_AC_4_5_a_critical_builder_cannot_merge_by_hand(self):
+        rule = "Bash(gh pr merge*)"
+        for agent in ("ops-builder", "ui-builder"):
+            argv = agents.command("builder", job(mode="critical", agent=agent), cwd="/w", session_id=SID).argv
+            deny = argv[argv.index("--disallowedTools"):]
+            self.assertIn(rule, deny, agent)
+            self.assertIn("Bash(*gh pr merge*)", deny, agent)
+        for j in (job(mode="light"), job()):
+            self.assertNotIn(rule, agents.command("builder", j, cwd="/w", session_id=SID).argv)
+
+
+class BuilderLoopTest(unittest.TestCase):
+    """Builder v2: the three hub Builders run the kit's dev-loop through the hub adapter."""
+
+    def body(self, fname):
+        return frontmatter(os.path.join(ROOT, "agents", fname))
+
+    def section(self, body, title):
+        parts = body.split("## " + title + "\n", 1)
+        self.assertEqual(len(parts), 2, "no '## %s' section" % title)
+        return " ".join(parts[1].split("\n## ", 1)[0].split())
+
+    def test_AC_7_1_dev_loop_and_code_principles_load_first(self):
+        for fname in BUILDER_FILES:
+            fm, body = self.body(fname)
+            para = body[body.index("First action"):].split("\n\n", 1)[0]
+            for s in ("kit-code:dev-loop", "kit-code:code-principles"):
+                self.assertIn(s, para, fname)
+                self.assertIn(s, fm.get("skills") or [], fname)
+            self.assertIn("Skill tool", para, fname)
+
+    def test_AC_7_2_hub_adapter_maps_every_report_event(self):
+        for fname in BUILDER_FILES:
+            sec = self.section(self.body(fname)[1], "Hub adapter")
+            for ev in ("REPORT progress", "REPORT ask", "REPORT review", "REPORT done", "REPORT blocked"):
+                self.assertIn(ev, sec, fname)
+            for call in ("opsctl job progress", "opsctl job ask", "opsctl job review --review",
+                         "opsctl job flag set --kind devops", "opsctl job mode critical --reason"):
+                self.assertIn(call, sec, fname)
+            self.assertIn("opsctl job finish" if fname == "local-builder.md" else "opsctl job done", sec, fname)
+
+    def test_AC_7_3_critical_mode_for_pr_builders(self):
+        for fname in ("builder.md", "ui-builder.md"):
+            sec = self.section(self.body(fname)[1], "Critical mode")
+            for want in ("kit-code:reviewer", "kit-code:simplicity-reviewer", "kit-code:verifier",
+                         "git worktree add --detach", "no worktree isolation", "git worktree remove",
+                         "opsctl job review --review", "--sha", "never run `gh pr merge`", "opsctl job done"):
+                self.assertIn(want, sec, fname)
+        fm, body = self.body("ui-builder.md")
+        self.assertIn("kit-design:design-auditor", self.section(body, "Critical mode"))
+        self.assertIn(UI_AGENTS, fm.get("tools") or [])
+
+    def test_AC_7_3_hand_back_follows_the_critical_gate(self):
+        for fname in ("builder.md", "ui-builder.md"):
+            body = " ".join(self.body(fname)[1].split())
+            bullet = body.split("- Hand-back from Devops", 1)[1].split(" - ", 1)[0]
+            self.assertIn("Critical mode:", bullet, fname)
+            self.assertIn("--sha", bullet, fname)
+
+    def test_AC_7_4_critical_mode_for_the_local_builder(self):
+        sec = self.section(self.body("local-builder.md")[1], "Critical mode")
+        for want in ("snapshot or back up", "destructive", "read-only", "kit-code:verifier", "no worktree isolation",
+                     "opsctl job review --review", "opsctl job finish"):
+            self.assertIn(want, sec)
+
+    def test_AC_7_5_setup_installs_kit_design_for_the_design_auditor(self):
+        from opsctl import setup
+        self.assertIn("kit-design@agent-kit", setup.KIT_PLUGINS)
 
 
 class AdvisorTest(Need):

@@ -41,7 +41,7 @@ class CiWatchMixin:
         return st
 
     def _branch_prs(self, jid, job, now):
-        """[(url, merged, merged_at)] of the job branch's PRs: the job's own PR urls, else `gh pr list --head` on each
+        """[(url, merged, merged_at, head sha)] of the job branch's PRs: the job's own PR urls, else `gh pr list --head` on each
         job repo (a Builder that exited before it reported). None when gh failed or answered nonsense."""
         if self.gh is None:
             return None
@@ -53,13 +53,13 @@ class CiWatchMixin:
             if st is None:
                 return None
             if not st["cross"] and st["branch"] == branch:
-                out.append((pr, bool(st["merged"]), st["merged_at"]))
+                out.append((pr, bool(st["merged"]), st["merged_at"], st["head"]))
         if prs:
             return out
         repos = self._repos(job)
         for repo in repos:
             rc, text = self.gh(repo, ["pr", "list", "--head", branch, "--state", "all", "--json",
-                                      "url,state,headRefName,isCrossRepository,mergedAt"])
+                                      "url,state,headRefName,headRefOid,isCrossRepository,mergedAt"])
             try:
                 rows = json.loads(text) if rc == 0 else None
             except ValueError:
@@ -73,16 +73,18 @@ class CiWatchMixin:
                     continue
                 if r.get("headRefName") != branch or r.get("isCrossRepository") is not False:
                     continue
-                out.append((u, r.get("state") == "MERGED", r.get("mergedAt")))
+                out.append((u, r.get("state") == "MERGED", r.get("mergedAt"), str(r.get("headRefOid") or "")))
         return out
 
     def _builder_exit_done(self, jid, job, now):
         """A Builder exited rc 0 with the job still building and every PR on its branch merged: complete the job done
         with the first PR's url. True when it ended the job (or queued that); False keeps the dead-slot path."""
         seen = self._branch_prs(jid, job, now)
-        if not seen or not all(m for _, m, _ in seen):
+        if not seen or not all(m for _, m, _, _ in seen):
             return False
-        urls = ", ".join(u for u, _, _ in seen)
+        if self._gate_holds(jid, job, [(u, h) for u, _, _, h in seen]):
+            return False
+        urls = ", ".join(u for u, _, _, _ in seen)
         note = "merged: %s (Builder exited rc 0; seen by the listener)" % urls
         try:
             r = self.hub.complete(jid, "done", pr_url=seen[0][0], note=note)
@@ -105,7 +107,27 @@ class CiWatchMixin:
                 return False
         self.log("job %s: Builder exited rc 0 with its PRs merged; job done" % jid)
         self._merged(jid, dict(fresh, pr_url=fresh.get("pr_url") or seen[0][0]), now,
-                     merged_at=max(a or "" for _, _, a in seen) or None, note=note)
+                     merged_at=max(a or "" for _, _, a, _ in seen) or None, note=note)
+        return True
+
+    def _gate_holds(self, jid, job, heads):
+        """A critical job whose merged PRs [(url, head)] lack review and verdict PASS at their head is not completed;
+        the owner gets one HELPMEE. True when the gate holds."""
+        from opsctl import gate
+        if gate.mode(job) != "critical":
+            return False
+        why = [w for w in (gate.check(job, pr, head) for pr, head in heads) if w]
+        if not why:
+            return False
+        key = "gate:%s" % jid
+        if not self.tries.get(key):
+            reason = "critical job merged without a passing gate, not marked done: %s" % "; ".join(why)
+            try:
+                self.hub.set_flag(jid, "helpmee", reason[:2000])
+                self.tries[key] = 1
+            except HubError as e:
+                self.log("job %s: helpmee not set: %s" % (jid, e))
+            self.log("job %s: %s" % (jid, reason))
         return True
 
     def _merge_check(self, j, now):
@@ -133,6 +155,8 @@ class CiWatchMixin:
                     self.closed_noted = (self.closed_noted + [pr])[-200:]
                     self._ci_note(jid, "%s was closed without a merge; the job stays in review (reopen or merge "
                                        "it, or fail the job on the website)" % pr)
+            return False
+        if self._gate_holds(jid, j, [(pr, st["head"]) for pr, st in seen]):
             return False
         urls = ", ".join(prs)
         try:

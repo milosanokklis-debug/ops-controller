@@ -217,7 +217,7 @@ class BuilderExitTest(MergeCase):
         self.gh.listed = [self.row(jid, headRefName="feature"), self.row(jid, isCrossRepository=True),
                           self.row(jid, url="https://github.com/other/x/pull/1"), self.row(jid)]
         job = {"id": jid, "repo": "me/app", "state": "building"}
-        self.assertEqual(self.L._branch_prs(jid, job, 0), [(URL, True, "2026-11-29T10:00:00Z")])
+        self.assertEqual(self.L._branch_prs(jid, job, 0), [(URL, True, "2026-11-29T10:00:00Z", "")])  # AC-5.1: + head
 
     def test_rc0_with_no_pr_leaves_the_slot_dead(self):
         jid = self.exited([])

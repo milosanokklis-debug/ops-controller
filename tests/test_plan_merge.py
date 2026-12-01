@@ -140,6 +140,11 @@ class WatchdogTest(unittest.TestCase):
         auto = dict(job, drive="auto")
         self.assertIsNotNone(watchdog.verdict(auto, slot, {}, 10 ** 6, os.path.getmtime))
 
+    def test_AC_7_3_its_builder_ended_on_purpose_also_after_the_merge_is_allowed(self):
+        job = {"id": "j1", "state": "review", "drive": "plan", "merge_allowed_at": "2026-12-01T00:00:00Z", "flags": [], "questions": []}
+        slot = {"role": "builder", "state": "dead", "dead_at": 0, "why": "exited"}
+        self.assertIsNone(watchdog.verdict(job, slot, {}, 10 ** 6, os.path.getmtime))
+
 
 if __name__ == "__main__":
     unittest.main()

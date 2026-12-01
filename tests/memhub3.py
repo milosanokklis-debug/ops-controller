@@ -40,7 +40,6 @@ class World:
         self.queued = []
         self.seq = itertools.count(1)
         self.chat = []             # v3.25: job chat messages (seq, job_id, role, kind, body, actor, client_id)
-        self.chat_seq = itertools.count(1)
         self.chat_routes = True    # False: a hub before v3.25, the chat routes answer 404
 
     # ---- helpers
@@ -78,7 +77,7 @@ class World:
         j = self.jobs[jid]
         if j.get("drive") != "plan" or j["state"] not in ("draft", "qualifying", "needs_answers", "awaiting_approval"):
             _err(409, "bad_state")
-        m = {"seq": next(self.chat_seq), "job_id": jid, "role": "owner", "kind": "text", "body": {"text": text},
+        m = {"seq": len(self.chat) + 1, "job_id": jid, "role": "owner", "kind": "text", "body": {"text": text},
              "actor": actor, "created_at": self.now, "client_id": None}
         self.chat.append(m)
         if j["state"] == "needs_answers":
@@ -397,7 +396,7 @@ class DeviceHub:
         for m in messages:
             if m.get("id") and any(x["job_id"] == jid and x["client_id"] == m["id"] for x in self.w.chat):
                 continue
-            self.w.chat.append({"seq": next(self.w.chat_seq), "job_id": jid, "role": "qualifier", "kind": m["kind"],
+            self.w.chat.append({"seq": len(self.w.chat) + 1, "job_id": jid, "role": "qualifier", "kind": m["kind"],
                                 "body": m["body"], "actor": self.actor, "created_at": self.w.now,
                                 "client_id": m.get("id")})
         return self.w.view(j)["chat"]

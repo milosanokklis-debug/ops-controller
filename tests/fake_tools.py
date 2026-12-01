@@ -6,12 +6,16 @@ make_bin(dir) writes one script per tool (this file, run by name). Every call is
   claude_token  the keychain's Claude token (absent: none stored)
   enabled       systemd --user units enabled, one per line
   linger        "yes" once enable-linger ran
+  head          git's HEAD sha (default SHA); head_time its commit time (default: now)
+  mainpid       opsctl-listen's MainPID (default 4242); a start writes listener-rev.json with it and head
+  active_enter_mono  opsctl-listen's ActiveEnterTimestampMonotonic (default empty: unknown)
 Hub jobs for `ops-hub call GET ...` come from $FAKE_JOBS (a JSON file), default [].
 """
 import hashlib
 import json
 import os
 import sys
+import time
 
 TOOLS = ("git", "gh", "claude", "npm", "secret-tool", "systemctl", "loginctl", "ops-hub")
 SHA = "1" * 40
@@ -95,6 +99,8 @@ def _git(a):
         make_clone(a[-1])
     elif "rev-parse" in a:
         print(_read("head") or SHA)
+    elif "log" in a:
+        print(_read("head_time") or int(time.time()))
 
 
 def _gh(a):
@@ -190,6 +196,26 @@ def _systemctl(a):
         _write("stopped", " ".join(sorted(set(stopped) - set(a[1:]))))
     if a[:1] == ["enable"]:
         _write("enabled", " ".join(sorted(set(on) | {x for x in a[1:] if not x.startswith("-")})))
+    if a[:3] == ["show", "-p", "MainPID"]:
+        print(_read("mainpid") or "4242")
+    elif a[:3] == ["show", "-p", "ActiveEnterTimestampMonotonic"]:
+        print(_read("active_enter_mono") or "")
+    elif LISTEN in a[1:] and (a[:1] in (["start"], ["try-restart"], ["restart"]) or a[:2] == ["enable", "--now"]):
+        _listener_started()
+
+
+LISTEN = "opsctl-listen.service"
+
+
+def _listener_started():
+    """What a real listener does when it starts: record its pid and HEAD (opsctl/revision.py)."""
+    home = os.environ["HOME"]
+    d = os.environ.get("OPSCTL_STATE_DIR") or os.path.join(
+        os.environ.get("XDG_STATE_HOME") or os.path.join(home, ".local", "state"), "opsctl")
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, "listener-rev.json"), "w") as f:
+        json.dump({"pid": int(_read("mainpid") or "4242"), "sha": _read("head") or SHA, "here": None,
+                   "started_at": None}, f)
 
 
 def _loginctl(a):

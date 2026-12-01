@@ -33,6 +33,7 @@ class FakeRun:
         self.rc = {}  # argv prefix (tuple) -> rc
         self.after_build = None  # called after docker compose up --build
         self.hook = None  # called with argv before each non-git command
+        self.show = {}  # systemctl --user show -p <prop>: value (absent: empty, which reads as unknown)
 
     def __call__(self, argv, cwd=None, env=None, **kw):
         argv = list(argv)
@@ -53,6 +54,8 @@ class FakeRun:
                 out, rc = ("active", 0) if up else ("inactive", 3)
             elif a[0] == "cat":
                 rc = 0 if a[1] in self.units else 1
+            elif a[0] == "show":
+                out = self.show.get(a[2], "")
         elif argv[0] == "docker":
             c = self.container
             if argv[1] == "inspect":
@@ -250,6 +253,112 @@ class PullTest(Case):
         self.advance("ops-pc-agents")
         self.go()
         self.assertIn(["./install.sh", "--lane", "personal", "--user-only"], self.run.cmds())
+
+
+class StaleListenerTest(Case):
+    def rev(self, sha):
+        with open(os.path.join(self.sd, "listener-rev.json"), "w") as f:
+            json.dump({"pid": 4242, "sha": sha, "here": self.repos["ops-controller"], "started_at": None}, f)
+        self.run.show["MainPID"] = "4242"
+
+    def setup_cmds(self):
+        return [c for c in self.run.cmds() if "setup" in c]
+
+    def test_listener_on_old_code_reruns_the_controller_install(self):
+        self.rev("0" * 40)
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        opsctl = os.path.join(self.repos["ops-controller"], "bin", "opsctl")
+        self.assertIn([opsctl, "setup", "--lane", "personal", "--no-pull"], self.setup_cmds())
+        res = self.result()
+        self.assertEqual(self.by_name(res)["ops-controller"]["result"], "current")
+        self.assertIn("listener ran old code (000000000000)", [s["detail"] for s in res["steps"]])
+        self.assertEqual(res["status"], "ok")
+
+    def test_listener_at_head_is_left_alone(self):
+        self.rev(self.head("ops-controller"))
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual(self.setup_cmds(), [])
+
+    def test_unknown_listener_start_is_left_alone(self):
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual(self.setup_cmds(), [])
+
+
+class LiveCheckoutTest(Case):
+    def worktree(self):
+        wt = os.path.join(self.code, ".wt", "ops-controller", "job2")
+        git(self.repos["ops-controller"], "worktree", "add", "-q", "-b", "ops/job2", wt)
+        return wt
+
+    def unit(self, checkout):
+        d = os.path.join(self.home, ".config", "systemd", "user")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "opsctl-listen.service"), "w") as f:
+            f.write("[Service]\nExecStart=%s/bin/opsctl listen\nKillMode=process\n" % checkout)
+
+    def test_live_controller_reads_the_units_execstart(self):
+        self.assertIsNone(updater.live_controller(self.home, {}))
+        self.unit(self.repos["ops-controller"])
+        self.assertEqual(updater.live_controller(self.home, {}), self.repos["ops-controller"])
+        self.unit(os.path.join(self.home, "nowhere"))
+        self.assertIsNone(updater.live_controller(self.home, {}))
+
+    def test_pass_from_a_worktree_updates_the_live_checkout(self):
+        live = self.repos["ops-controller"]
+        wt = self.worktree()
+        self.unit(live)
+        new = self.advance("ops-controller")
+        opsctl = os.path.join(live, "bin", "opsctl")
+
+        def child(argv):  # the live checkout's new code runs the post phase
+            if argv[:4] == [opsctl, "update", "--phase", "post"]:
+                updater.run(self.make(here=wt), phase="post", state_file=argv[-1])
+        self.run.hook = child
+        self.assertEqual(self.go(here=wt), 0, self.out.getvalue())
+        self.assertEqual(self.head("ops-controller"), new)
+        res = self.result()
+        r = self.by_name(res)["ops-controller"]
+        self.assertEqual((r["path"], r["result"], r["after"]), (live, "updated", new))
+        self.assertIn([opsctl, "setup", "--lane", "personal", "--no-pull"], self.run.cmds())
+        self.assertIn("ran from %s, updated the live checkout %s" % (wt, live), res["summary"])
+        self.assertEqual(res["status"], "ok")
+
+    def test_live_controller_reads_the_unit_setup_writes(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "systemd",
+                               "opsctl-listen.service")) as f:
+            text = f.read().replace("@OPSCTL@", os.path.join(self.repos["ops-controller"], "bin", "opsctl"))
+        d = os.path.join(self.home, ".config", "systemd", "user")
+        os.makedirs(d)
+        with open(os.path.join(d, "opsctl-listen.service"), "w") as f:
+            f.write(text.replace("@PATH@", "/usr/bin:/bin"))
+        self.assertEqual(updater.live_controller(self.home, {}), self.repos["ops-controller"])
+
+    def test_live_checkout_off_its_branch_is_not_claimed_updated(self):
+        wt = self.worktree()
+        self.unit(self.repos["ops-controller"])
+        git(self.repos["ops-controller"], "checkout", "-qb", "local")
+        self.go(here=wt)
+        s = self.result()["summary"]
+        self.assertIn("ran from %s, live checkout %s not updated (skipped_branch)" % (wt, self.repos["ops-controller"]),
+                      s)
+        self.assertNotIn("updated the live checkout", s)
+
+    def test_gate_skipped_pass_from_a_worktree_is_not_claimed_updated(self):
+        wt = self.worktree()
+        self.unit(self.repos["ops-controller"])
+        self.hub.down = True
+        self.go(here=wt)
+        s = self.result()["summary"]
+        self.assertTrue(s.startswith("skipped:"), s)
+        self.assertNotIn("updated the live checkout", s)
+
+    def test_pass_from_a_worktree_without_a_unit_says_the_live_checkout_is_unknown(self):
+        wt = self.worktree()
+        self.assertEqual(self.go(here=wt), 0, self.out.getvalue())
+        res = self.result()
+        self.assertIn("live ops-controller checkout unknown (no opsctl-listen unit): ran from worktree %s, "
+                      "listener not updated" % wt, res["summary"])
+        self.assertEqual(res["status"], "partial")
 
 
 class SafetyTest(Case):

@@ -330,6 +330,10 @@ def main(env=None, out=None, dry=False):
     if lock is None:
         out.write("opsctl listen: another opsctl is using %s\n" % sd)
         return 1
+    import subprocess
+    from opsctl import revision
+    revision.record(sd, config.HERE, os.getpid(), time.time(),  # setup and update compare it with HEAD
+                    lambda argv, **kw: subprocess.run(argv, env=env, **kw))  # env: without the oauth token
     hub = CliHub(cli=config.hub_cli(env), env=env, outbox=Outbox(os.path.join(sd, "outbox")))
     from opsctl import attachments, workspace
     from opsctl.accounts import GitHub

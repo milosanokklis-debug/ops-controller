@@ -403,6 +403,61 @@ class RestartTest(Case):
         self.assertIn("setup: done: 0 changes", out)
 
 
+    def ready(self):
+        """A set-up user whose listener runs; the stamp equals HEAD."""
+        b = self.box()
+        b.sign_in("alice@example.com")
+        b.register("dev-alice")
+        self.ok(b.run("--lane", "personal"))
+        self.ok(b.run("--lane", "personal"))
+        return b
+
+    def rev(self, b, pid, sha):
+        d = os.path.join(b.home, ".local", "state", "opsctl")
+        with open(os.path.join(d, "listener-rev.json"), "w") as f:
+            json.dump({"pid": pid, "sha": sha, "here": ROOT, "started_at": None}, f)
+
+    def restarts(self, n):
+        return [c for c in self.calls()[n:] if c[0] == "systemctl" and "try-restart" in c]
+
+    def test_stamp_at_head_but_listener_on_an_older_sha_restarts(self):
+        b = self.ready()
+        self.rev(b, 4242, "0" * 40)  # the running listener started before the pull
+        n = len(self.calls())
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertTrue(self.restarts(n), out)
+        self.assertIn("[units] restart: opsctl-listen runs 000000000000, HEAD is %s" % fake_tools.SHA[:12], out)
+        n = len(self.calls())  # the restarted listener recorded HEAD: the next run is a no-op
+        self.assertIn("setup: done: 0 changes", self.ok(b.run("--lane", "personal")))
+        self.assertFalse(self.restarts(n))
+
+    def test_stamp_at_head_no_record_and_started_before_the_head_commit_restarts(self):
+        b = self.ready()
+        os.remove(os.path.join(b.home, ".local", "state", "opsctl", "listener-rev.json"))
+        b.fake("active_enter_mono", "1")  # started just after boot, long before the HEAD commit
+        n = len(self.calls())
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertTrue(self.restarts(n), out)
+        self.assertIn("before the HEAD commit", out)
+
+    def test_listener_at_head_is_not_restarted(self):
+        b = self.ready()
+        self.rev(b, 4242, fake_tools.SHA)
+        b.fake("active_enter_mono", "1")  # the record of the running pid wins over the start time
+        n = len(self.calls())
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertFalse(self.restarts(n), out)
+        self.assertIn("setup: done: 0 changes", out)
+
+    def test_unknown_start_time_never_restarts(self):
+        b = self.ready()
+        os.remove(os.path.join(b.home, ".local", "state", "opsctl", "listener-rev.json"))
+        n = len(self.calls())
+        for _ in range(2):
+            self.assertIn("setup: done: 0 changes", self.ok(b.run("--lane", "personal")))
+        self.assertFalse(self.restarts(n))
+
+
 class AcIdTest(Case):
     def test_AC_4_1_dry_runs_plan_no_kit(self):
         b = self.box(isolated=True)

@@ -30,7 +30,7 @@ What a full setup does, in order:
 3. the ops-hub client and the agents (`agents/*.md` to `~/.claude/agents`)
 4. Claude Code: checks you are signed in (`~/.claude.json`) and that a token is in your keychain (or, with no keyring, in `~/.config/ops/claude-token`, 0600; opsctl and the listener read it, and `opsctl status` says which store it used)
 5. GitHub: checks `gh` is signed in; with no map yet, your gh login becomes the default account
-   - plugins: enables the agent kit's Claude plugins the Builders use (kit-code, with kit-core and agent-skills) at
+   - plugins: enables the agent kit's Claude plugins the Builders use (kit-code, with kit-core and agent-skills, and kit-design) at
      user scope: `claude plugin marketplace add` for any of addyosmani/agent-skills and
      milosanokklis-debug/new_ai_setup this user does not know yet, then `claude plugin install kit-code@agent-kit
      --scope user`. The kit repo is private: when this user's gh login cannot read it, setup prints a `next:` line;

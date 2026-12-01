@@ -1,6 +1,16 @@
 # Changelog
 
 ## Unreleased
+- Builder v2: the hub Builders run the kit's dev-loop in a light or critical build mode. `opsctl job qualify` requires
+  `--mode light|critical` (agents/qualifier.md says how to pick it). `opsctl job mode critical --reason` raises a
+  building job's mode (hub v3.21); it is never lowered. `opsctl job review --review PASS|FAIL --verdict PASS|FAIL
+  --sha <head> --pr <url>` records the critical gate as a fixed-format progress entry (a local job: no PR, no sha),
+  and `opsctl job progress` refuses text in that format. In critical mode `opsctl job done` merges the PR itself,
+  pinned to the head, only with review and verdict PASS at the head and green CI; `finish` needs the local gate. The
+  listener does not complete a merged critical job without a passing gate (one HELPMEE instead). The prompt shows the
+  mode and names dev-loop and code-principles as instructions. ops-builder, ui-builder and local-builder load
+  dev-loop first and map its REPORT events to `opsctl job`; ui-builder adds the design auditor, and setup installs
+  kit-design.
 - Builder gaps (plumbing for builder v2). `opsctl job done` with one PR now checks it has landed, like the multi-PR
   path, and refuses while it has not (auto-merge pending: the listener finishes the job). ops-builder, ui-builder and
   local-builder have an explicit `tools:` list (with `Skill` and the `Agent` types builder v2 uses), no `model:` line

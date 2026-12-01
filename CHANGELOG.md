@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- The lane console's `GET /console/pending` poll is adaptive: every 2 s for 5 minutes after the listener starts, a
+  pending turn or a turn's end, else every 30 s (was always 2 s: about 43k hub requests a day per listener, close to
+  Workers Free's 100k/day cap across two). An owner message after a quiet spell waits up to 30 s for its first reply.
 - The listener's poll reads far fewer hub rows (D1 Free's 5M rows/day limit was hit): it lists `GET /jobs?open=1`
   (ops-hub v3.19: no done, failed or dead jobs), fetches a slot's closed job with one `GET /jobs/<id>`, falls back to
   the full list on a hub that answers 422, and backs off (60 s up to 5 min) while the hub fails. Deploy the hub first.

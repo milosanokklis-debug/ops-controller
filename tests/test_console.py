@@ -277,6 +277,23 @@ class TestLoop(Case):
         self.assertLessEqual(n, 35)
         self.assertEqual(self.launcher.launched, [])
 
+    def test_polls_slow_down_when_idle_and_speed_up_after_a_turn(self):
+        self.run_for(300)  # fast for the first 5 minutes
+        self.run_for(600)
+        slow = len([c for c in self.hub.calls if c[0] == "pending"])
+        self.run_for(600)
+        self.assertLessEqual(len([c for c in self.hub.calls if c[0] == "pending"]) - slow, 25)  # about 20 in 10 min
+        self.hub.owner("hello")
+        self.run_for(40)  # the next idle poll finds it
+        self.assertEqual(len(self.launcher.procs), 1)
+        p = self.proc()
+        p.result(SIDS[0])
+        p.exit(0)
+        self.run_for(20)  # the turn ends; polling is fast again
+        self.hub.owner("and again")
+        self.run_for(4)
+        self.assertEqual(len(self.launcher.procs), 2)
+
     def test_AC_3_1_owner_turn_runs_claude_in_home_with_prompt_on_stdin(self):
         self.hub.owner("Restart the work listener please")
         self.run_for(3)

@@ -16,7 +16,8 @@ class StagesMixin:
         seen = list(s.get("seen_q") or []) + [q.get("id") for q in answered]
         if sid and self.session_exists(s.get("cwd"), sid):
             text = agents.resume_prompt(role, job, answered=answered, extra=extra)
-            h = self.launch(jid, role, job, now, resume=sid, text=text, model=s.get("model"))
+            h = self.launch(jid, role, job, now, resume=sid, text=text,
+                            model=s.get("model") if role == "qualifier" else None)
         else:
             more = agents.resume_prompt(role, job, answered=[q for q in job.get("questions") or []
                                                              if q.get("answer") is not None], extra=extra)

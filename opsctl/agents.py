@@ -60,6 +60,18 @@ def _builder_or_none(job):
     return a if isinstance(a, str) and a in BUILDERS else None
 
 
+def builder_gap(job):
+    """What a Builder job lacks before it may start: None, or a sentence naming the missing or invalid agent and/or
+    tier. No default stands in: the Qualifier (or the hub migration) must have set both."""
+    j = job or {}
+    gaps = []
+    if j.get("agent") not in BUILDERS:
+        gaps.append("agent %r (needs one of %s)" % (_one(j.get("agent"), 60), "|".join(BUILDERS)))
+    if j.get("tier") not in TIERS:
+        gaps.append("tier %r (needs %s)" % (_one(j.get("tier"), 60), "|".join(TIERS)))
+    return "no valid " + " and ".join(gaps) if gaps else None
+
+
 def builder_agent(job):
     """The Builder definition for the job; ValueError for an unknown job.agent (nothing starts)."""
     name = _builder_or_none(job)

@@ -93,7 +93,23 @@ class StagesMixin:
         s.update(state="dead", dead_at=now, why="exited (rc %s) with the job still %s" % (rc, st))
         self.log("job %s: %s %s; slot dead, waiting for the watchdog and Devops" % (jid, s["role"], s["why"]))
 
+    def _refuse_builder(self, jid, job, gap):
+        """A job at the builder stage without a valid agent and tier is not started with a default: Devops gets it."""
+        self.log("job %s: Builder not started: %s" % (jid, gap))
+        if any(f.get("kind") == "devops" and f.get("cleared_at") is None for f in job.get("flags") or []):
+            return  # already said; the lease lapsing hands the job out again
+        reason = "Builder not started: the job has %s. Set the agent and tier (re-qualify it)." % gap
+        try:
+            self.hub.progress(jid, reason)
+            self.hub.set_flag(jid, "devops", reason)
+        except HubError as e:
+            self.log("job %s: could not flag it: %s" % (jid, e))
+
     def launch(self, jid, role, job, now, resume=None, text=None):
+        gap = agents.builder_gap(job) if role == "builder" else None
+        if gap:
+            self._refuse_builder(jid, job, gap)
+            return None
         try:
             cwd, overlay = self.prepare(job, role)
         except Exception as e:  # workspace or account trouble: leave a note, let the lease lapse

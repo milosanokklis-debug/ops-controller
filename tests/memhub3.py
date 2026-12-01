@@ -217,11 +217,18 @@ class DeviceHub:
         self.w.heartbeats.append((self.id, self.w.now, running_jobs))
         return True
 
-    def jobs(self, flag=None, state=None):
+    def job(self, job_id):
+        self._log("job", job_id)
+        j = self.w.jobs.get(job_id)
+        return self.w.view(j) if j and j["lane"] == self.lane else None
+
+    def jobs(self, flag=None, state=None, open_only=False):
         self._log("jobs", flag, state)
         out = []
         for j in self.w.jobs.values():
             if j["lane"] != self.lane:
+                continue
+            if open_only and j["state"] in ("done", "failed", "dead"):
                 continue
             if state and j["state"] != state:
                 continue

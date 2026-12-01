@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- The listener's poll reads far fewer hub rows (D1 Free's 5M rows/day limit was hit): it lists `GET /jobs?open=1`
+  (ops-hub v3.19: no done, failed or dead jobs), fetches a slot's closed job with one `GET /jobs/<id>`, falls back to
+  the full list on a hub that answers 422, and backs off (60 s up to 5 min) while the hub fails. Deploy the hub first.
 - Run and usage reports (ops-hub contract v3.18): the listener posts each agent run (qualifier, builder, steven,
   devops) and each lane console turn to `POST /runs` at launch and at reap, with token counts, cost, turns, duration,
   outcome and model only (`opsctl/runs.py`; cost is summed from the per-result `model_usage_since_last_result`, never

@@ -208,9 +208,19 @@ class CliHub:
     def answer(self, question_id, text):
         return self._ok("POST", "/questions/%s/answer" % _jid(question_id), {"answer": _cap(text)})[1]
 
-    def jobs(self, flag=None, state=None):
-        q = "&".join("%s=%s" % (k, quote(v, safe="")) for k, v in (("flag", flag), ("state", state)) if v)
+    def jobs(self, flag=None, state=None, open_only=False):
+        """open_only (hub v3.19): leave out done, failed and dead jobs, so a poll does not read the whole history."""
+        q = "&".join("%s=%s" % (k, quote(v, safe="")) for k, v in (("flag", flag), ("state", state), ("open", "1" if open_only else None)) if v)
         return self._ok("GET", "/jobs" + ("?" + q if q else ""))[1] or []
+
+    def job(self, job_id):
+        """One job by id (any state), or None when the hub does not know it."""
+        try:
+            return self._ok("GET", "/jobs/%s" % _jid(job_id))[1]
+        except HubError as e:
+            if e.status == 404:
+                return None
+            raise
 
     def usage_get(self):
         return self._ok("GET", "/usage")[1] or []

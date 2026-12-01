@@ -22,7 +22,6 @@ file, never a Builder. After a restart with a turn saved in $STATE/console.json 
 the runner kills that console process if it still runs and claims once at once: the hub ends the old turn and
 returns the session to resume. Event-only turns wait while usage is near the limit; owner turns still run.
 """
-import codecs
 import json
 import os
 import signal
@@ -113,10 +112,10 @@ class _Turn:
         self.started = self.last_flush = now
         self.next_renew = now + RENEW
         self.next_pending = now + POLL
-        from opsctl.console_stream import Translator
+        from opsctl.console_stream import LineReader, Translator
         self.tr = Translator()
-        self.dec = codecs.getincrementaldecoder("utf-8")("replace")
-        self.offset, self.n = 0, 0
+        self.reader = LineReader(getattr(handle, "out_path", None), mask="[console token]")
+        self.n = 0
         self.queue = []            # messages not yet appended, with their ids
         self.status_sent = None
         self.kill_at = None        # set once TERM was sent
@@ -126,8 +125,6 @@ class _Turn:
         self.finishing = None      # (outcome, session_id, detail) once the process exited
         self.next_finish = 0
         self.last_status = None
-        self.secret = ""
-        self.carry = ""            # output after the last newline, not yet fed
         self.sid_unsent = False
         self.owner_text = " / ".join(str((m.get("body") or {}).get("text") or "")
                                      for m in claim.get("messages") or [] if m.get("role") == "owner")[:TEXT_MAX]
@@ -368,7 +365,7 @@ class Console:
                 self.log("finish: %s" % e2)
             return
         t = self.turn = _Turn(c, hub_turn, handle, sid, now)
-        t.secret = c["token"]
+        t.reader.secret = c["token"]
         self._row(t)
         t.sid_unsent = not resume and not event  # an event turn never touches the owner's session on the hub
         try:
@@ -413,18 +410,9 @@ class Console:
         self.killpg(t.h.pid, signal.SIGTERM)
 
     def _read(self, t, final=False):
-        try:
-            with open(t.h.out_path, "rb") as f:
-                f.seek(t.offset)
-                data = f.read()
-        except OSError:
-            return
-        t.offset += len(data)
-        text = t.carry + t.dec.decode(data, final=final)
-        cut = len(text) if final else text.rfind("\n") + 1
-        done, t.carry = text[:cut], text[cut:]
-        if done:  # whole lines only, so the token is never cut in two: claude may print its env
-            t.tr.feed(done.replace(t.secret, "[console token]") if t.secret else done)
+        done = t.reader.read(final)  # whole lines only, so the token is never cut in two: claude may print its env
+        if done:
+            t.tr.feed(done)
         for e in t.tr.take():
             t.n += 1
             t.queue.append({"id": "%s:%d" % (t.id, t.n), "kind": e["kind"], "body": e["body"]})

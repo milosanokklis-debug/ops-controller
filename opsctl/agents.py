@@ -69,12 +69,17 @@ def qualifier_tier(job):
     return "opus" if hard else "sonnet"
 
 
+def is_plan(job):
+    """Hub v3.25: the owner drives the job with its Qualifier. A job without drive (an older hub) is auto."""
+    return (job or {}).get("drive") == "plan"
+
+
 def model_for(role, job):
     name, model = ROLES[role]
     if model:
         return model
     if role == "qualifier":
-        return qualifier_tier(job)
+        return "opus" if is_plan(job) else qualifier_tier(job)
     t = (job or {}).get("tier")
     return t if t in TIERS else DEFAULT_TIER
 

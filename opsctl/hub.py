@@ -228,6 +228,18 @@ class CliHub:
                 return None
             raise
 
+    # ---- contract v3.25: a PLAN job's chat. A hub before v3.25 answers 404 (HubError): callers log and go on.
+    def job_chat(self, job_id, after=None):
+        """The job's chat messages, oldest first (after: those past that seq; default the latest 200)."""
+        return self._ok("GET", "/jobs/%s/chat%s" % (_jid(job_id), "?after=%d" % after if after is not None else ""))[1] or []
+
+    def append_job_chat(self, job_id, messages):
+        """The Qualifier's output; only the device that last claimed the job's qualifying stage may append."""
+        return self._ok("POST", "/queue/%s/chat" % _jid(job_id), {"messages": list(messages)})[1]
+
+    def read_job_chat(self, job_id, seq):
+        return self._ok("POST", "/queue/%s/chat/read" % _jid(job_id), {"seq": int(seq)})[1]
+
     def usage_get(self):
         return self._ok("GET", "/usage")[1] or []
 

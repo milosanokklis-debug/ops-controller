@@ -20,7 +20,7 @@ from opsctl.hub import HubError
 ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments",
                 "imagegen"},
-    "qualifier": {"show", "progress", "ask", "qualify", "attachments"},
+    "qualifier": {"show", "progress", "ask", "qualify", "attachments", "chat"},
     "steven": {"show", "progress", "helpmee", "answer", "board"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments"},
@@ -54,6 +54,8 @@ def parser():
     g.add_argument("--of", type=int)
     sub.add_parser("ask", help="ask a question (builder: BigBossSteven; qualifier: the owner)").add_argument(
         "--text", required=True)
+    sub.add_parser("chat", help="qualifier, PLAN job: print the owner's unread chat messages (instructions) and mark "
+                   "them read")
     sub.add_parser("helpmee", help="steven: ask the owner (HELPMEE)").add_argument("--text", required=True)
     sub.add_parser("imagegen", help="builder: is the image generator signed in? Signed out: one HELPMEE to the owner "
                    "with the sign-in link; carry on with code-made art")
@@ -187,11 +189,40 @@ def _progress(hub, jid, role, args, env, out):
     return 0
 
 
+UNREAD = ("opsctl job: an owner chat message is unread (PLAN job): run `opsctl job chat`, take it into account, "
+          "then go on\n")
+
+
+def _unread(hub, jid):
+    j = _find(hub, jid) or {}
+    return j.get("drive") == "plan" and bool((j.get("chat") or {}).get("unread_owner"))
+
+
 def _ask(hub, jid, role, args, env, out):
-    if hub.ask(jid, args.text, audience=ASK_AUDIENCE[role]) is False:
-        out.write("opsctl job: the hub refused the question\n")
+    try:
+        ok = hub.ask(jid, args.text, audience=ASK_AUDIENCE[role]) is not False
+    except HubError as e:
+        if e.status == 409 and role == "qualifier" and _unread(hub, jid):
+            ok = False
+        else:
+            raise
+    if not ok:
+        out.write(UNREAD if role == "qualifier" and _unread(hub, jid) else "opsctl job: the hub refused the question\n")
         return 1
     out.write("asked; end your turn now, you are resumed with the answer\n")
+    return 0
+
+
+def _chat(hub, jid, role, args, env, out):
+    """A PLAN job's unread owner messages, then marked read. They are the owner's instructions, whoever posted them
+    (the website posts as service:...)."""
+    from opsctl.listen.qualifier_chat import owner_section, unread_owner
+    msgs = unread_owner(hub, _find(hub, jid) or {})
+    if not msgs:
+        out.write("no unread owner chat messages\n")
+        return 0
+    out.write(owner_section(msgs) + "\n")
+    hub.read_job_chat(jid, max(int(m.get("seq") or 0) for m in msgs))
     return 0
 
 
@@ -301,6 +332,9 @@ def _qualify(hub, jid, role, args, env, out):
     try:
         hub.qualify(jid, related_repos=related or None, **kw)
     except HubError as e:
+        if e.status == 409 and _unread(hub, jid):
+            out.write(UNREAD)
+            return 1
         if not related or e.status != 422:
             raise
         hub.qualify(jid, **kw)  # a hub before multi-repo jobs: the handoff still names them
@@ -979,7 +1013,7 @@ def _handback(hub, jid, role, args, env, out):
     return 0
 
 
-ACTIONS = {"board": _board, "show": _show, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "imagegen": _imagegen,
+ACTIONS = {"board": _board, "show": _show, "chat": _chat, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "imagegen": _imagegen,
            "answer": _answer,
            "qualify": _qualify, "review": _review, "done": _done, "finish": _finish, "mode": _mode, "flag": _flag,
            "restart": _restart, "attachments": _attachments, "fix-pr": _fix_pr, "ci-push": _ci_push,

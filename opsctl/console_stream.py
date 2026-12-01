@@ -4,6 +4,7 @@ Entries are `{kind, body}` for POST /console/messages: `text` `{text}`, and `too
 tool's result is in (input and result as short summaries, `error: true` for a failed tool). `status` is the line for
 /console/state while a tool runs. A body stays well under the hub's 16 KB cap: long text is split.
 """
+import codecs
 import json
 
 TEXT_CHUNK = 4000   # characters; even all-escaped text stays under 16 KB of JSON
@@ -102,3 +103,28 @@ class Translator:
     def take(self):
         out, self.out = self.out, []
         return out
+
+
+class LineReader:
+    """The whole lines a growing log file gained since the last read, decoded as UTF-8, with `secret` replaced by
+    `mask`. A partial last line waits for the next read (so a secret is never cut in two); final takes it too."""
+
+    def __init__(self, path, secret="", mask=""):
+        self.path, self.secret, self.mask = path, secret, mask
+        self.dec = codecs.getincrementaldecoder("utf-8")("replace")
+        self.offset, self.carry = 0, ""
+
+    def read(self, final=False):
+        if not self.path:
+            return ""
+        try:
+            with open(self.path, "rb") as f:
+                f.seek(self.offset)
+                data = f.read()
+        except OSError:
+            return ""
+        self.offset += len(data)
+        text = self.carry + self.dec.decode(data, final=final)
+        cut = len(text) if final else text.rfind("\n") + 1
+        done, self.carry = text[:cut], text[cut:]
+        return done.replace(self.secret, self.mask) if self.secret and done else done

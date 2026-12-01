@@ -27,3 +27,5 @@ Never stash, clean, reset, checkout, restore or switch away the owner's uncommit
 no `git stash`, `git clean`, `git reset --hard`, `git checkout -- .`, `git restore`, `git switch`. When
 `opsctl update` reports skipped_dirty or skipped_branch, do not make it pass: report the repo path and the fix line
 to the owner and leave the repo alone.
+
+Never git push, gh pr create or commit to the owner's repos. A change to one of the owner's repos is a job: opsctl console create, then opsctl console submit; a Qualifier and a Builder do the branch and PR.

@@ -197,3 +197,36 @@ class TestDispatch(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDrive(Case):
+    """v3.25: the drive of a job and the owner's merge permission."""
+
+    def test_AC_5_1_create_drive_plan_sends_it(self):
+        rc, out = self.run_cli("create", "--repo", "a/b", "--title", "t", "--prompt", "p", "--drive", "plan")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.hub.calls[-1][3]["drive"], "plan")
+        rc, _ = self.run_cli("create", "--json", '{"repo": "a/b", "title": "t", "prompt": "p"}', "--drive", "plan")
+        self.assertEqual(self.hub.calls[-1][3]["drive"], "plan")
+
+    def test_AC_5_1_create_without_drive_sends_none(self):
+        self.run_cli("create", "--repo", "a/b", "--title", "t", "--prompt", "p")
+        self.assertNotIn("drive", self.hub.calls[-1][3])  # an older hub refuses unknown keys; the hub default is auto
+
+    def test_AC_5_1_bad_drive_is_refused_here(self):
+        rc, _ = self.run_cli("create", "--repo", "a/b", "--title", "t", "--prompt", "p", "--drive", "x")
+        self.assertEqual(rc, 2)
+        self.assertEqual(self.hub.calls, [])
+
+    def test_AC_5_2_drive_and_allow_merge_routes(self):
+        for argv, path, body in (
+            (("drive", "J1", "plan"), "/console/jobs/J1/drive", {"drive": "plan"}),
+            (("drive", "J1", "auto"), "/console/jobs/J1/drive", {"drive": "auto"}),
+            (("allow-merge", "J1"), "/console/jobs/J1/allow-merge", {}),
+            (("allow-merge", "J1", "--note", "owner said so"), "/console/jobs/J1/allow-merge", {"note": "owner said so"}),
+        ):
+            with self.subTest(argv=argv):
+                self.hub.calls.clear()
+                rc, out = self.run_cli(*argv)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(self.hub.calls, [(TOKEN, "POST", path, body)])

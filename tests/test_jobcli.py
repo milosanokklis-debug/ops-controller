@@ -417,7 +417,8 @@ class BuildersTest(Case):
         self.assertEqual(self.w.jobs[self.jid]["agent"], "ui-builder")
 
     def _qualify_refused(self, *extra):
-        self.qualifying()
+        if self.w.jobs[self.jid]["state"] != "qualifying":
+            self.qualifying()
         hf = self.report("# Handoff\n")
         base = ["qualify", "--handoff-file", hf, "--brief", "b", "--reasoning", "r"]
         n = len(self.sent())

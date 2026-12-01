@@ -51,7 +51,7 @@ physical step).
 ## The opsctl roles (on this PC, per job; the listener starts them, you do not run them yourself)
 - `qualifier` (Opus): a `qualifying` job nobody holds. Writes the handoff, may ask the owner.
 - `ops-builder` "Builder" (the job's tier): an `approved` job. Test first, issue, PR, done. At most `max_builds` at
-  once, one per repo.
+  once, at most `max_builds_per_repo` on one repo, never two on one branch.
 - `bigbosssteven` (Opus): a `question` flag on a job whose Builder runs here. Answers or escalates as HELPMEE.
   Also once on a `needs_answers` job whose Qualifier asked here: answers what it can, leaves the rest open for you.
 - `devops` (Sonnet): a `stalled` or `devops` flag. Fixes sessions, auth, tooling and repo faults through PRs.

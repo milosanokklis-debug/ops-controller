@@ -11,7 +11,7 @@ job's place: the Qualifier in `<state>/qualify/<job>`, the Builder in its own wo
 session id itself (`--session-id`) and posts it as `session_ref`, so any later run can `--resume` it.
 
 ## Builders
-Three agent definitions share the one `builder` role, so `max_builds`, the one-per-repo lock, leases, the watchdog,
+Three agent definitions share the one `builder` role, so `max_builds`, `max_builds_per_repo`, the branch hold, leases, the watchdog,
 restarts, questions (to Steven) and flags are the same for all three. Only the `--agent` differs.
 - `ops-builder` (`agents/builder.md`): code in a repo, test first, issue, PR, CI, merge, done.
 - `ui-builder` (`agents/ui-builder.md`): the same flow for visual UI work, design first: it reads the design tokens
@@ -51,11 +51,18 @@ note) and nothing starts. Prompts show `Agent: <name>` in the facts, so Steven a
 - A restarted listener adopts its agents from `state.json` (pid + session id); stopping it leaves agents running.
 
 ## Build slots and multi-repo jobs
-- At most `max_builds` Builders run per device (settings, default 2), one per repo. A job locks its `repo` and its
-  `related_repos` (normalised owner/name) while its slot runs or waits; a dead slot locks nothing. The hub picks
-  the approved job a claim returns, so a job on a busy repo becomes a `queued` slot: lease renewed, nothing
-  launched, started oldest first once its repos are free, a slot is open and usage is ok. Qualifiers have their own
-  limit (2).
+- At most `max_builds` Builders run per device (settings, default 2) and at most `max_builds_per_repo` (default 3)
+  on one repo, each in its own worktree `.wt/<repo>/<job id>`. A job counts on its `repo` and its `related_repos`
+  (normalised owner/name) while its slot runs or waits; a dead slot takes no room. Its branch (`job.branch`, else
+  `ops/<job id>`) is held on each of its repos while its slot runs, waits or is dead, so two jobs on one branch
+  never run at once. The hub picks the approved job a claim returns (it no longer holds one job per repo), so a job
+  without room becomes a `queued` slot: lease renewed, nothing launched, started oldest first once its repos have
+  room, its branch is free, a slot is open and usage is ok. A restart or resume of a slot waits for room on its
+  repos too. Qualifiers have their own limit (2).
+- Clone, fetch and `worktree add` on a repo's shared clone run under a per-repo file lock
+  (`<work_root>/.wt/.locks/<repo>`, waited for up to 60 s); a fetch that fails on a git `.lock` file held by a
+  Builder's own git is retried. CI watch, the merge check and the update gate work per job and per PR, so several
+  jobs on one repo are watched, completed and waited for one by one.
 - Work lane: before anything is fetched or cloned, the job's primary repo is checked with `gh api repos/<owner/name>`
   (the job's account). An owner that is not `github.default` and has no `github.accounts` entry (`owner/name` or
   `owner/*`) counts as the personal one; it, and a repo that is not found, fall back to `<github.default>/<name>`

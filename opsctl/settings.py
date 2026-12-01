@@ -7,7 +7,8 @@ One XDG_CONFIG_HOME is one device profile: the ops-hub CLI keeps its device id a
      "github": {"default": "<login>" | null, the account for repos with no entry below
                 "accounts": {"owner/repo": "<login>", "owner/*": "<login>"}},
      "work_root": "/abs/path" | "~/path" | null,  where job repos are cloned (<work_root>/<repo>); null = ~/code
-     "max_builds": 2,                        Builders at once on this device (1-10), one per repo; Qualifiers not counted
+     "max_builds": 2,                        Builders at once on this device (1-10); Qualifiers not counted
+     "max_builds_per_repo": 3,               Builders at once on one repo (1-10); two jobs on one branch never run at once
      "planner_url": "https://..." | null,    the website, for job attachments (env OPS_PLANNER_URL wins); null = off
      "ci_fix_attempts": 3,                   fixes the listener tries on a job PR's red CI (1-10), then HELPMEE
      "hub_deploy": false}                    personal lane, owner device: `opsctl update` deploys the ops-hub worker
@@ -23,7 +24,7 @@ import tempfile
 
 LANES = ("personal", "work")
 DEFAULTS = {"lane": None, "usage_threshold_pct": 90, "github": {"default": None, "accounts": {}}, "work_root": None, "max_builds": 2,
-            "ci_fix_attempts": 3, "planner_url": None, "hub_deploy": False}
+            "max_builds_per_repo": 3, "ci_fix_attempts": 3, "planner_url": None, "hub_deploy": False}
 _LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 _REPO_KEY = re.compile(r"^[A-Za-z0-9_.-]+/(?:\*|[A-Za-z0-9_.-]+)$")
 
@@ -58,7 +59,7 @@ def _check(p, s):
     t = s["usage_threshold_pct"]
     if isinstance(t, bool) or not isinstance(t, int) or not 1 <= t <= 100:
         raise SettingsError("%s: usage_threshold_pct must be an integer 1-100, not %r" % (p, t))
-    for k in ("max_builds", "ci_fix_attempts"):
+    for k in ("max_builds", "max_builds_per_repo", "ci_fix_attempts"):
         m = s[k]
         if isinstance(m, bool) or not isinstance(m, int) or not 1 <= m <= 10:
             raise SettingsError("%s: %s must be an integer 1-10, not %r" % (p, k, m))
@@ -89,7 +90,8 @@ def load(env=os.environ):
     p = path(env)
     data = _read(p)
     s = copy.deepcopy(DEFAULTS)
-    for k in ("lane", "usage_threshold_pct", "work_root", "max_builds", "ci_fix_attempts", "planner_url", "hub_deploy"):
+    for k in ("lane", "usage_threshold_pct", "work_root", "max_builds", "max_builds_per_repo", "ci_fix_attempts",
+              "planner_url", "hub_deploy"):
         if k in data:
             s[k] = data[k]
     if "github" in data:

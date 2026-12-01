@@ -112,16 +112,17 @@ class SameRulesTest(BuildersCase):
         self.assertEqual(self.w.jobs[c]["state"], "approved")
         self.assertEqual(sorted(self.agent_of(i) for i in range(2)), ["local-builder", "ui-builder"])
 
-    def test_one_build_per_repo_across_agents(self):
-        self.L = self.make(max_builds=3)
+    def test_AC_2_2_per_repo_cap_counts_every_builder_agent(self):
+        self.L = self.make(max_builds=4, max_builds_per_repo=2)
         a = self.approved(repo="me/app", agent="local-builder")
-        self.launcher.add(*[FakeHandle(ticks=LONG, pid=101 + i) for i in range(2)])
+        self.launcher.add(*[FakeHandle(ticks=LONG, pid=101 + i) for i in range(3)])
         self.run_for(35)
-        b = self.approved(repo="me/app", path="web", agent="ui-builder")  # the hub hands it out; the listener holds it
+        b = self.approved(repo="me/app", path="web", agent="ui-builder")
+        c = self.approved(repo="me/app", path="api")  # the hub hands it out; the listener holds it
         self.run_for(200)
-        self.assertEqual(running_builders(self.L), [a])
-        self.assertEqual(self.L.slots[b]["state"], "queued")
-        self.assertEqual(len(self.launcher.launched), 1)
+        self.assertEqual(running_builders(self.L), sorted([a, b]))
+        self.assertEqual(self.L.slots[c]["state"], "queued")
+        self.assertEqual(len(self.launcher.launched), 2)
 
     def test_ui_job_reviews_and_is_done(self):
         jid = self.approved(agent="ui-builder")

@@ -34,7 +34,9 @@ something, note it in the handoff as a risk and do not do it.
 5. Related repos: when the task spans more than one of the owner's repos (the website, the hub, the PC agents,
    opsctl), keep the job's repo as the main one and add each other repo it must change with `--related-repo
    <owner/name>` (at most 5); name them in the handoff's Context too. A one-repo task gets none.
-6. Pick the agent and the tier.
+6. Pick the agent and the tier. Both are required: `opsctl job qualify` refuses a call without `--agent` or
+   `--tier`, and the listener never starts a Builder for a job that lacks either. Give one line of reasoning for
+   each in `--reasoning`.
    - Agent: `ui-builder` when the main work is visual UI in a web or app front end (screens, layout, styling,
      components). `local-builder` when no repo change or PR is wanted: setup on this PC, files, research, one-off
      scripts. Else `ops-builder`. The job keeps the repo the owner gave, also for a local job.
@@ -45,7 +47,8 @@ something, note it in the handoff as a risk and do not do it.
    - A local-builder handoff has no test-first or PR steps. Its Constraints list the paths the builder may touch
      and what its report must contain (what was done, where things are now, commands run, how it was checked, what
      is left); each `Check:` is the command or look that confirms the step worked.
-   - Tier: `sonnet` by default; `opus` for cross-module or design-heavy work.
+   - Tier: `sonnet` for a small or well-specified change; `opus` for cross-module or design-heavy work. Say which
+     and why; there is no default.
 7. Store it: `opsctl job qualify --handoff-file <file> --brief "<spoken brief, under 2000 characters>" --agent
    <ops-builder|ui-builder|local-builder> --tier <sonnet|opus> --reasoning "<one line, under 500 characters, on why
    that agent and that tier>" [--related-repo <owner/name> ...]`. Then end.

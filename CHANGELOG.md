@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- A job always has an agent and a tier. `opsctl job qualify` now requires `--agent` (ops-builder, ui-builder or
+  local-builder; there is no default) and `--tier` (opus or sonnet) and refuses anything else before calling the hub.
+  The listener does not start a Builder for an approved job with no valid agent or tier (no silent default): it posts
+  a progress note and sets the `devops` flag. agents/qualifier.md says both are required, with a reason for each.
 - Several Builders per repo: the new setting `max_builds_per_repo` (1-10, default 3) replaces the one-Builder-per-repo
   rule; `max_builds` stays the overall cap. Two jobs on one branch never run at once (a dead slot keeps its branch),
   and a restart or resume waits for room on its repos. Clone, fetch and `worktree add` on a shared clone run under a

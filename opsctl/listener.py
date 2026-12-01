@@ -103,6 +103,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.aux = {}          # "job:role" -> {job_id, role, pid, key, started_at} for Steven and Devops (saved)
         self.aux_handles = {}  # "job:role" -> handle
         self.tries = {}        # "steven:<question id>", "qsteven:<question id>" or "devops:<flag id>" -> launches so far (saved)
+        self.refused = set()   # (job id, reason): a Builder refused for its agent or tier, said once per listener run
         self.qsteven = {}      # job id -> {questions: [owner question ids], at}: this device's Qualifier asked (saved)
 
     def tick(self, now):
@@ -259,7 +260,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
                 self.log("lane mismatch: %s; claims stopped, check the device registration" % self.paused)
                 return
             self.jobs[jid] = job
-            if role == "builder" and not self._repo_room(jid, self._repos(job), self._branch(jid, job)):
+            if role == "builder" and not agents.builder_gap(job) and not self._repo_room(jid, self._repos(job), self._branch(jid, job)):
                 self._queue(jid, job, now)
             else:
                 self.start_stage(jid, role, job, now)

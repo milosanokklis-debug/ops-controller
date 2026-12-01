@@ -138,11 +138,94 @@ class SameRulesTest(BuildersCase):
         self.assertEqual((self.w.jobs[jid]["state"], self.w.jobs[jid]["pr_url"]), ("done", PR))
         self.assertEqual(L.slots, {})
 
-    def test_legacy_agent_starts_ops_builder(self):
-        self.approved(agent="builder")
+    def refused_job(self, **kw):
+        jid = self.approved(**kw)
+        self.w.jobs[jid].update(kw)  # approved() fills a default agent and tier; put the broken value back
         self.launcher.add(FakeHandle(ticks=LONG, pid=101))
         self.run_for(35)
-        self.assertEqual(self.agent_of(), "ops-builder")
+        return jid
+
+    def assert_refused(self, jid, word):
+        self.assertEqual(self.launcher.launched, [])
+        self.assertNotIn(jid, self.L.slots)
+        notes = [p["text"] for p in self.w.progress if p["job_id"] == jid]
+        self.assertEqual(len([t for t in notes if word in t]), 1, notes)
+        other = "tier" if word == "agent" else "agent"
+        self.assertNotIn("no valid %s " % other, " ".join(notes))  # names only the broken field  # said once, not on every claim
+        f = self.w.active_flag(jid, "devops")
+        self.assertIsNotNone(f)
+        self.assertIn(word, f["reason"])
+
+    def test_AC_2_1_no_agent_is_not_started_with_a_default(self):
+        for i, a in enumerate((None, "", "builder")):
+            self.setUp() if i else None
+            jid = self.refused_job(agent=a)
+            self.assert_refused(jid, "agent")
+
+    def test_AC_2_2_no_tier_is_not_started_with_a_default(self):
+        for t in (None, "", "haiku"):
+            self.setUp()
+            jid = self.refused_job(tier=t)
+            self.assert_refused(jid, "tier")
+
+    def test_AC_2_1_a_second_claim_does_not_repeat_the_note(self):
+        jid = self.refused_job(agent=None)
+        job = self.w.view(self.w.jobs[jid])
+        self.L.start_stage(jid, "builder", job, self.w.now)  # the lease lapsed and the hub handed it out again
+        self.assert_refused(jid, "agent")
+
+    def test_AC_2_1_flag_is_set_before_the_note(self):
+        jid = self.approved()
+        self.w.jobs[jid]["agent"] = None
+        calls = []
+        self.hub.set_flag = lambda *a, **k: calls.append("flag")
+        self.hub.progress = lambda *a, **k: calls.append("note")
+        self.L.start_stage(jid, "builder", self.w.view(self.w.jobs[jid]), self.w.now)
+        self.assertEqual(calls, ["flag", "note"])
+
+    def test_AC_2_1_an_older_devops_flag_does_not_hide_the_gap(self):
+        jid = self.approved()
+        self.w.jobs[jid]["agent"] = None
+        self.w._set_flag(jid, "devops", "CI failing", "device:d1")
+        self.hub.claim_stage("approved")  # progress needs the lease
+        self.L.start_stage(jid, "builder", self.w.view(self.w.jobs[jid]), self.w.now)
+        notes = [p["text"] for p in self.w.progress if p["job_id"] == jid]
+        self.assertTrue(any("Builder not started" in t for t in notes), notes)
+
+    def test_a_running_legacy_job_can_still_be_relaunched(self):
+        jid = self.approved()
+        self.w.jobs[jid].update(state="building", agent=None, tier=None)
+        job = self.w.view(self.w.jobs[jid])
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101))
+        self.assertIsNotNone(self.L.launch(jid, "builder", job, self.w.now))  # the gate is at the stage start only
+
+    def test_AC_2_1_a_gapped_job_on_a_full_repo_is_refused_not_queued(self):
+        self.L = self.make(max_builds=4, max_builds_per_repo=1)
+        self.approved(repo="me/app")
+        self.launcher.add(*[FakeHandle(ticks=LONG, pid=101 + i) for i in range(2)])
+        self.run_for(35)
+        c = self.approved(repo="me/app", path="api")
+        self.w.jobs[c]["agent"] = None
+        self.run_for(200)
+        self.assertNotIn(c, self.L.slots)
+        self.assertIsNotNone(self.w.active_flag(c, "devops"))
+        self.assertEqual(len(self.launcher.launched), 1)
+
+    def test_AC_2_1_the_note_is_not_repeated_when_the_claim_view_has_no_flags(self):
+        jid = self.approved()
+        self.w.jobs[jid]["agent"] = None
+        self.hub.claim_stage("approved")
+        job = dict(self.w.view(self.w.jobs[jid]), flags=[])
+        for _ in range(3):
+            self.L.start_stage(jid, "builder", job, self.w.now)
+        self.assert_refused(jid, "agent")
+
+    def test_AC_2_3_agent_and_tier_start_as_before(self):
+        self.approved(agent="ui-builder", tier="opus")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101))
+        self.run_for(35)
+        argv = self.launcher.launched[0][0].argv
+        self.assertEqual((self.agent_of(), self.flag_of(argv, "--model")), ("ui-builder", "opus"))
 
 
 class UnknownAgentTest(BuildersCase):
@@ -151,7 +234,7 @@ class UnknownAgentTest(BuildersCase):
         self.run_for(120)  # a raise would end the test here
         self.assertEqual(self.launcher.launched, [])
         self.assertNotIn(jid, self.L.slots)
-        self.assertIn("bad builder command", self.w.jobs[jid]["note"] or "")
+        self.assertIsNotNone(self.w.active_flag(jid, "devops"))  # refused up front, Devops gets it
         self.assertIn(("jobs",), [c[:1] for c in self.hub.calls[-3:]])  # still polling
 
     def test_unknown_agent_on_resume_and_relaunch(self):
@@ -161,7 +244,7 @@ class UnknownAgentTest(BuildersCase):
                                 "text": "builder started on this device (session %s)" % sid, "of": None})
         self.run_for(60)
         self.assertEqual(self.launcher.launched, [])
-        self.assertIn("bad builder command", self.w.jobs[jid]["note"] or "")
+        self.assertIsNotNone(self.w.active_flag(jid, "devops"))
         job = dict(self.w.view(self.w.jobs[jid]), state="building")
         self.L._relaunch(jid, {"role": "builder", "session_id": sid, "cwd": "/w"}, job, self.w.now)
         self.L._relaunch(jid, {"role": "builder", "session_id": None, "cwd": "/w"}, job, self.w.now)

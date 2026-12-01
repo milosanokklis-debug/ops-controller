@@ -44,5 +44,13 @@ class QualifierHandoffTest(unittest.TestCase):
             self.assertIn(want, local[1][:600], want)
 
 
+class RequiredAgentTierTest(unittest.TestCase):
+    def test_AC_3_1_qualifier_says_agent_and_tier_are_required(self):
+        q = flat(read("agents", "qualifier.md"))
+        self.assertIn("Both are required", q)
+        self.assertIn("one line of reasoning for each", q)
+
+
 if __name__ == "__main__":
     unittest.main()
+

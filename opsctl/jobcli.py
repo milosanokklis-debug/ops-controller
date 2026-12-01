@@ -61,10 +61,10 @@ def parser():
     q = sub.add_parser("qualify", help="qualifier: store the handoff and brief")
     q.add_argument("--handoff-file", required=True)
     q.add_argument("--brief", required=True)
-    q.add_argument("--tier", required=True, choices=["opus", "sonnet"])
+    q.add_argument("--tier", required=True, choices=["opus", "sonnet"], help="the Builder's model (required)")
     q.add_argument("--reasoning", required=True)
-    q.add_argument("--agent", default="ops-builder", choices=list(BUILDERS),
-                   help="the Builder definition that runs the job (say why in --reasoning)")
+    q.add_argument("--agent", required=True, choices=list(BUILDERS),
+                   help="the Builder definition that runs the job (required; say why in --reasoning)")
     q.add_argument("--related-repo", action="append", default=[], dest="related",
                    help="owner/name of another repo the job changes (repeat, at most %d)" % MAX_RELATED)
     sub.add_parser("review", help="builder: the PR is open (one --pr per repo changed)").add_argument(

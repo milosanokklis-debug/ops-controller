@@ -228,7 +228,7 @@ class QualifyTest(unittest.TestCase):
 
     def qualify(self, *extra):
         out = io.StringIO()
-        rc = self.jobcli.main(["qualify", "--handoff-file", self.hf, "--brief", "b", "--tier", "sonnet",
+        rc = self.jobcli.main(["qualify", "--handoff-file", self.hf, "--brief", "b", "--tier", "sonnet", "--agent", "ops-builder",
                                "--reasoning", "r"] + list(extra),
                               env={"OPSCTL_ROLE": "qualifier", "OPSCTL_JOB_ID": self.jid}, hub=self.hub, out=out)
         return rc, out.getvalue()

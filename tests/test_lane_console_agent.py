@@ -92,6 +92,25 @@ class TestEventAgent(unittest.TestCase):
         self.assertLess(len(self.body), 3000)
 
 
+def agent_text(name):
+    with open(os.path.join(ROOT, "agents", name)) as f:
+        return f.read()
+
+
+class TestMergeFollowsQualifiedMode(unittest.TestCase):
+    def test_console_states_the_rule_and_the_interim(self):
+        text = agent_text("lane-console.md")
+        low = text.lower()
+        for needle in ("qualified", "AUTO", "PLAN", "interim"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
+        self.assertNotIn("merge mode:", low)
+        self.assertNotIn("ask before every job", low)
+
+    def test_events_agent_has_no_merge_mode_condition(self):
+        self.assertNotIn("merge mode", agent_text("lane-console-events.md").lower())
+
+
 RULE_NEEDLES = ("git stash", "git clean", "git reset", "checkout", "skipped_dirty")
 
 

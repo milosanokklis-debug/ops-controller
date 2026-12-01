@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- The merge decision follows the job's qualified mode (AUTO: the Builder merges once checks pass; PLAN: the Builder
+  opens the PR and leaves it), not a per-job question from the lane console. Until the hub has that field the console
+  does nothing about merging. Supersedes #87.
 - The lane console never pushes, opens a PR or commits in the owner's repos (both agents and the turn prompt): a
   repo change is a job (`opsctl console create` + `submit`). PC fixes stay allowed. Prompt rule only, not enforced.
 - ui-builder is the small UI change kit: for a change to part of an existing UI it follows the new skill

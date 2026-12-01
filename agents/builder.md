@@ -68,6 +68,9 @@ dev-loop reports through REPORT events; on the hub each one is an `opsctl job` c
 
 ## Critical mode
 When the prompt says `Mode: critical` (or you raised it), follow the dev-loop critical branch:
+- Open the PR as a draft (`gh pr create --draft`) and keep it a draft until `opsctl job done`, which marks it ready
+  and merges it. A repo's own auto-merge would merge a ready PR before the gate, so `opsctl job review` refuses one
+  (a PR opened ready: `gh pr ready --undo <url>`). Raised to critical after the PR opened: the same.
 - After the last step, with the PR open and its CI run: spawn `kit-code:reviewer` and `kit-code:simplicity-reviewer`
   (Sonnet) in one message, each with only the diff `origin/<default>..HEAD`, the handoff's acceptance list and its
   must-NOTs, and the check-diff output. Fix blockers, and majors with a concrete failing case; only blockers get a

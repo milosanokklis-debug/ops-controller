@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Critical PRs stay drafts until `opsctl job done`: a repo's own auto-merge workflow merged a ready critical PR on
+  green CI before its gate in the first live check. `opsctl job review` refuses an open non-draft PR for a critical
+  job, and `done` marks the draft ready right before its pinned merge. Builders open critical PRs with `--draft`.
 - Builder v2: the hub Builders run the kit's dev-loop in a light or critical build mode. `opsctl job qualify` requires
   `--mode light|critical` (agents/qualifier.md says how to pick it). `opsctl job mode critical --reason` raises a
   building job's mode (hub v3.21); it is never lowered. `opsctl job review --review PASS|FAIL --verdict PASS|FAIL

@@ -410,6 +410,16 @@ def _check_gate(hub, jid, prs, shas, gh, env):
             raise Refused("the head of %s is %s, not %s: review and verify the head" % (pr, st["head"], sha))
 
 
+def _check_drafts(prs, gh):
+    """A critical job's open PRs are drafts: a repo's own auto-merge (armed on ready PRs) never merges before the
+    gate; `opsctl job done` marks them ready."""
+    for pr in prs:
+        st = _pr_view(gh, pr)
+        if st["open"] and not st["draft"]:
+            raise Refused("%s is not a draft: a critical job's PR stays a draft until `opsctl job done` merges it "
+                          "(`gh pr ready --undo %s`)" % (pr, pr))
+
+
 def _review(hub, jid, role, args, env, out):
     recording = args.review is not None
     if (args.verdict is not None) != recording:
@@ -426,6 +436,8 @@ def _review(hub, jid, role, args, env, out):
         return 0
     if not prs:
         raise Refused("--pr is required")
+    if gate.mode(_find(hub, jid)) == "critical":
+        _check_drafts(prs, args.gh)
     shas = args.sha or []
     if recording:
         _check_gate(hub, jid, prs, shas, args.gh, env)
@@ -505,10 +517,14 @@ def _critical_merge(job, jid, prs, gh, env):
         elif not st["merged"] and st["status"] != "green":
             held.append("CI of %s is %s" % (pr, st["status"]))
         elif not st["merged"]:
-            to_merge.append((pr, st["head"]))
+            to_merge.append((pr, st["head"], st["draft"]))
     if held:
         return held
-    for pr, head in to_merge:
+    for pr, head, draft in to_merge:
+        if draft:
+            rc, said = gh(["pr", "ready", pr])
+            if rc != 0:
+                return ["cannot mark %s ready: %s" % (pr, " ".join(str(said).split())[:200])]
         rc, said = gh(["pr", "merge", pr, "--squash", "--match-head-commit", head])
         if rc != 0:
             return ["the merge of %s failed: %s" % (pr, " ".join(str(said).split())[:200])]

@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- A job always has an agent and a tier. `opsctl job qualify` now requires `--agent` (ops-builder, ui-builder or
+  local-builder; there is no default) and `--tier` (opus or sonnet) and refuses anything else before calling the hub.
+  The listener does not start a Builder for an approved job with no valid agent or tier (no silent default): it posts
+  a progress note and sets the `devops` flag. agents/qualifier.md says both are required, with a reason for each.
 - The Qualifier writes every handoff in one template (docs/handoff-template.md, based on Claude Code's best
   practices and GitHub spec-kit): Goal, Non-goals, Context, Constraints, numbered Steps each with a `Check:` line,
   Done when, Risks, Open questions. agents/qualifier.md embeds it word for word; `python3 tests/handoff_check.py

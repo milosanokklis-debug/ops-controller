@@ -62,12 +62,13 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
     def __init__(self, hub, launcher, state_dir, lane, env, prepare, usage=None, threshold=90, poll=30, beat=60,
                  max_builds=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
                  session_exists=session_exists, device="this device", systemctl=None, owner=None, gh=None,
-                 ci_attempts=3):
+                 ci_attempts=3, max_builds_per_repo=3):
         if lane not in ("personal", "work"):
             raise ValueError("the listener needs the device's lane (personal or work) in the settings")
         self.hub, self.launcher, self.state_dir, self.lane = hub, launcher, state_dir, lane
         self.env, self.prepare, self.usage, self.threshold = dict(env), prepare, usage, threshold
         self.poll, self.beat, self.max_builds, self.hold_dead = poll, beat, max_builds, hold_dead
+        self.max_builds_per_repo = max_builds_per_repo  # Builders at once on one repo; max_builds stays the overall cap
         self.owner = owner  # github.default: the owner a bare repo name resolves to
         self.log = log or (lambda m: sys.stderr.write("opsctl listen: %s\n" % m))
         self.new_sid = new_sid or _sid
@@ -337,6 +338,7 @@ def main(env=None, out=None, dry=False):
     L = Listener(hub, ProcLauncher(os.path.join(sd, "logs")), sd, conf["lane"], child, prep,
                  usage=Usage(sd, logs_dir=os.path.join(sd, "logs")), threshold=conf["usage_threshold_pct"],
                  device=device_name(env), systemctl=_systemctl, max_builds=conf["max_builds"],
+                 max_builds_per_repo=conf["max_builds_per_repo"],
                  owner=conf["github"]["default"], ci_attempts=conf["ci_fix_attempts"],
                  gh=ci.Gh(GitHub(conf["github"], env), env))
     import threading

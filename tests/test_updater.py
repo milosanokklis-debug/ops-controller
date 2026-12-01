@@ -33,6 +33,7 @@ class FakeRun:
         self.rc = {}  # argv prefix (tuple) -> rc
         self.after_build = None  # called after docker compose up --build
         self.hook = None  # called with argv before each non-git command
+        self.show = {}  # systemctl --user show -p <prop>: value (absent: empty, which reads as unknown)
 
     def __call__(self, argv, cwd=None, env=None, **kw):
         argv = list(argv)
@@ -53,6 +54,8 @@ class FakeRun:
                 out, rc = ("active", 0) if up else ("inactive", 3)
             elif a[0] == "cat":
                 rc = 0 if a[1] in self.units else 1
+            elif a[0] == "show":
+                out = self.show.get(a[2], "")
         elif argv[0] == "docker":
             c = self.container
             if argv[1] == "inspect":
@@ -250,6 +253,35 @@ class PullTest(Case):
         self.advance("ops-pc-agents")
         self.go()
         self.assertIn(["./install.sh", "--lane", "personal", "--user-only"], self.run.cmds())
+
+
+class StaleListenerTest(Case):
+    def rev(self, sha):
+        with open(os.path.join(self.sd, "listener-rev.json"), "w") as f:
+            json.dump({"pid": 4242, "sha": sha, "here": self.repos["ops-controller"], "started_at": None}, f)
+        self.run.show["MainPID"] = "4242"
+
+    def setup_cmds(self):
+        return [c for c in self.run.cmds() if "setup" in c]
+
+    def test_listener_on_old_code_reruns_the_controller_install(self):
+        self.rev("0" * 40)
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        opsctl = os.path.join(self.repos["ops-controller"], "bin", "opsctl")
+        self.assertIn([opsctl, "setup", "--lane", "personal", "--no-pull"], self.setup_cmds())
+        res = self.result()
+        self.assertEqual(self.by_name(res)["ops-controller"]["result"], "current")
+        self.assertIn("listener ran old code (000000000000)", [s["detail"] for s in res["steps"]])
+        self.assertEqual(res["status"], "ok")
+
+    def test_listener_at_head_is_left_alone(self):
+        self.rev(self.head("ops-controller"))
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual(self.setup_cmds(), [])
+
+    def test_unknown_listener_start_is_left_alone(self):
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual(self.setup_cmds(), [])
 
 
 class SafetyTest(Case):

@@ -15,7 +15,7 @@ import subprocess
 import sys
 import time
 
-from opsctl import claude, settings, state
+from opsctl import claude, revision, settings, state
 from opsctl.hub import HubError
 
 REPO_RESULTS = ("updated", "current", "skipped_dirty", "skipped_branch", "rolled_back", "failed")
@@ -528,7 +528,25 @@ class Updater:
         self.rollback(CONTROLLER, self.check_listener)
         return self.report()
 
+    def _run(self, argv, **kw):
+        """sh() as a subprocess.run-like callable (opsctl/revision.py)."""
+        rc, out, err = self.sh(argv, timeout=60)
+        return subprocess.CompletedProcess(argv, rc, out, err)
+
+    def stale_listener(self):
+        """The ops-controller did not move, but the running listener has older code than its HEAD: why, else None."""
+        r = self.repo(CONTROLLER)
+        if not r or r["result"] != "current" or self.moved(CONTROLLER):
+            return None
+        sha, t = revision.head(self.here, self._run)
+        stale, why = revision.stale(self.sd, sha, t, self._run)
+        return why if stale and sha else None
+
     def post(self):
+        why = self.stale_listener()
+        if why:  # setup restarts it; the result stays "current", so a failed check never rolls back
+            self.step("listener", "ok", "listener ran old code (%s)" % why)
+            self.install(CONTROLLER)
         for kind in (CONTROLLER, AGENTS, PLANNER):
             if self.moved(kind):
                 self.install(kind)

@@ -17,9 +17,8 @@ job before anything is cloned.
 
 Several Builders may work on one repo at once (listener max_builds_per_repo), each in its own worktree. Clone, fetch
 and `worktree add` on the shared clone run under a per-repo lock: an flock on <root>/.wt/.locks/<repo> (the
-legacy layout locks <legacy>/<owner>/.wt/.locks/<repo>), waited for up to LOCK_WAIT seconds. A fetch, rev-parse or
-worktree prune that fails because another git (a Builder's own fetch in its worktree) holds one of git's .lock files
-is retried a few times.
+legacy layout locks <legacy>/<owner>/.wt/.locks/<repo>), waited for up to LOCK_WAIT seconds. A fetch that fails because another git (a Builder's own
+fetch in its worktree) holds one of git's .lock files is retried a few times.
 
 Git runs with the GitHub account the settings map for the repo (accounts.GitHub): its GH_TOKEN and gh's credential
 helper, never another account. The token stays in env, never in argv or a remote URL.
@@ -39,8 +38,8 @@ _PART = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$")
 _BRANCH = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./-]{0,199}$")
 TIMEOUT = 600
 LOCK_WAIT = 60   # seconds to wait for another process's work on the same clone (the listener's tick waits too)
-GIT_TRIES = 4    # attempts of an idempotent git command (fetch, rev-parse, worktree prune) that failed on another
-                 # git's .lock file; clone and worktree add are never retried (a partial run leaves files behind)
+GIT_TRIES = 4    # attempts of a fetch that failed on another git's .lock file; nothing else is retried (a partial
+                 # clone or worktree add leaves files behind)
 _GIT_LOCKED = re.compile(r"cannot lock ref|Unable to create '[^']*\.lock'|\.lock': File exists")
 
 
@@ -94,7 +93,7 @@ class Preparer:
                  attach=None, lane=None):
         self.root, self.state_dir, self.env, self.legacy = work_root, state_dir, dict(env), legacy_root
         self.github, self.url_for, self.run, self.attach, self.lane = github, url_for, run, attach, lane
-        self.sleep, self.clock = time.sleep, time.monotonic
+        self.sleep = time.sleep
 
     @contextlib.contextmanager
     def _repo_lock(self, wt_root, name):
@@ -103,13 +102,13 @@ class Preparer:
         os.makedirs(d, mode=0o700, exist_ok=True)
         fd = os.open(os.path.join(d, name), os.O_RDWR | os.O_CREAT, 0o600)
         try:
-            deadline = self.clock() + LOCK_WAIT
+            deadline = time.monotonic() + LOCK_WAIT
             while True:
                 try:
                     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     break
                 except BlockingIOError:
-                    if self.clock() >= deadline:
+                    if time.monotonic() >= deadline:
                         raise WorkspaceError("repo %s: another worktree setup still runs after %d s; try again"
                                              % (name, LOCK_WAIT))
                     self.sleep(0.2)
@@ -118,7 +117,7 @@ class Preparer:
             os.close(fd)  # closing the descriptor releases the lock
 
     def _git(self, env, *args, cwd=None, check=True):
-        tries = GIT_TRIES if args[0] in ("fetch", "rev-parse") or args[:2] == ("worktree", "prune") else 1
+        tries = GIT_TRIES if args[0] == "fetch" else 1
         for n in range(tries):
             try:
                 p = self.run(["git", *args], cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True,

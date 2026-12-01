@@ -10,14 +10,11 @@ class SlotsMixin:
 
     def _build_room(self, jid=None):
         """A Builder may run (start, resume or restart) without going over max_builds, nor, for a slot's restart or
-        resume, over max_builds_per_repo on any of its repos."""
+        resume, without room on its repos or with its branch in use by another slot."""
         if len([j for j in self._of("builder", "running") if j != jid]) >= self.max_builds:
             return False
         s = self.slots.get(jid) if jid is not None else None
-        if s is None:
-            return True
-        count, _ = self._repo_load(skip=jid)
-        return all(count.get(r, 0) < self.max_builds_per_repo for r in self._slot_repos(jid, s))
+        return s is None or self._repo_room(jid, self._slot_repos(jid, s), self._slot_branch(jid, s))
 
     def _repos(self, job):
         """The repos a job locks: its repo and related_repos, normalised; raw names when they do not parse."""
@@ -44,6 +41,10 @@ class SlotsMixin:
         """A slot's repos; a slot saved before slots kept their repos takes them from its job once the hub showed it."""
         return s.get("repos") or (self._repos(self.jobs[jid]) if jid in self.jobs else [])
 
+    def _slot_branch(self, jid, s):
+        """The hub's job wins (a Builder may move its branch with `opsctl job progress --branch`), then the slot's."""
+        return self._branch(jid, self.jobs[jid] if jid in self.jobs else {"branch": s.get("branch")})
+
     def _repo_load(self, skip=None):
         """({repo: running or waiting Builders}, {(repo, branch)} of running, waiting or dead Builder slots). A dead
         slot (say a finished Builder whose job is in review) takes no room on its repo but keeps its branch: its
@@ -53,8 +54,7 @@ class SlotsMixin:
             st = s.get("state")
             if jid == skip or s.get("role") != "builder" or st not in ("running", "waiting", "dead"):
                 continue
-            # the hub's job wins (a Builder may move its branch with `opsctl job progress --branch`)
-            branch = self._branch(jid, self.jobs[jid]) if jid in self.jobs else s.get("branch") or "ops/%s" % jid
+            branch = self._slot_branch(jid, s)
             for r in self._slot_repos(jid, s):
                 branches.add((r, branch))
                 if st != "dead":
@@ -84,7 +84,7 @@ class SlotsMixin:
             if self._near_now(now) or not self._build_room():
                 return
             s = self.slots[jid]
-            if not self._repo_room(jid, s.get("repos") or [], s.get("branch") or self._branch(jid, self.jobs.get(jid))):
+            if not self._repo_room(jid, s.get("repos") or [], self._slot_branch(jid, s)):
                 continue
             job = self._fresh(jid)
             if job is False:

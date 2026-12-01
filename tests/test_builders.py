@@ -165,6 +165,21 @@ class SameRulesTest(BuildersCase):
             jid = self.refused_job(tier=t)
             self.assert_refused(jid, "tier")
 
+    def test_AC_2_1_a_second_claim_does_not_repeat_the_note(self):
+        jid = self.refused_job(agent=None)
+        job = self.w.view(self.w.jobs[jid])
+        self.L.launch(jid, "builder", job, self.w.now)  # the lease lapsed and the hub handed it out again
+        self.assert_refused(jid, "agent")
+
+    def test_AC_2_1_flag_is_set_before_the_note(self):
+        jid = self.approved()
+        self.w.jobs[jid]["agent"] = None
+        calls = []
+        self.hub.set_flag = lambda *a, **k: calls.append("flag")
+        self.hub.progress = lambda *a, **k: calls.append("note")
+        self.L.launch(jid, "builder", self.w.view(self.w.jobs[jid]), self.w.now)
+        self.assertEqual(calls, ["flag", "note"])
+
     def test_AC_2_3_agent_and_tier_start_as_before(self):
         self.approved(agent="ui-builder", tier="opus")
         self.launcher.add(FakeHandle(ticks=LONG, pid=101))

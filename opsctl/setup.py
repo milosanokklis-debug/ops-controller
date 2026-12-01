@@ -8,10 +8,11 @@ this user's home (config, keychain, systemd --user units, checkouts); the one sy
 `loginctl enable-linger <user>`. Interactive sign-ins (Claude, GitHub) and the device registration are printed as
 the exact next command for the user to run: setup never handles a password or a token.
 --user-only adds a user to a PC that is already set up: machine prerequisites are only checked.
-The plugins step enables the kit's Claude plugins the hub Builders use (kit-code, with kit-core and agent-skills, and kit-design) at
-user scope. Nothing else needs to be installed or cloned: opsctl clones each job's repo itself when the job starts. A home set
-up by an earlier version is migrated (the `migrate` step): the listener is stopped, the old state is moved, and the
-units step starts it again; the old setup's folder is left as it is.
+The plugins step enables the kit's Claude plugins the hub Builders use (kit-code, with kit-core and agent-skills, and
+the design plugins for ui-builder) at user scope; the skills step copies this repo's skills/<name>/ to
+~/.claude/skills/<name>/. Nothing else needs to be installed or cloned: opsctl clones each job's repo itself when the
+job starts. A home set up by an earlier version is migrated (the `migrate` step): the listener is stopped, the old
+state is moved, and the units step starts it again; the old setup's folder is left as it is.
 """
 import argparse
 import json
@@ -30,12 +31,17 @@ OTHER = ("docker", "cloudflared")  # the other PC pieces (ops-pc-agents: Kokoro,
 ENABLE = ("opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer", "opsctl-update.timer")
 # The hub Builders load and call the kit's skills, subagents and MCP servers (agents/*builder.md), so the kit's
 # plugins are enabled at user scope: headless `claude -p` in a job's worktree sees no project plugins.
-# kit-code@agent-kit pulls in kit-core and agent-skills; kit-design (the ui-builder's design auditor) is installed by
-# name. The agent-kit marketplace repo is private.
-KIT_MARKETPLACES = (("addy-agent-skills", "addyosmani/agent-skills"), ("agent-kit", "milosanokklis-debug/new_ai_setup"))
-KIT_PLUGINS = ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "kit-code@agent-kit", "kit-design@agent-kit")
-KIT_INSTALL = "kit-code@agent-kit"
-KIT_PULLED = ("agent-skills@addy-agent-skills", "kit-core@agent-kit")
+KIT_MARKETPLACES = (("addy-agent-skills", "addyosmani/agent-skills"), ("agent-kit", "milosanokklis-debug/new_ai_setup"),
+                    ("hallmark", "Nutlope/hallmark"), ("design-plugins", "0xdesign/design-plugin"))
+KIT_PLUGINS = ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "kit-code@agent-kit", "kit-design@agent-kit",
+               "hallmark@hallmark", "design-and-refine@design-plugins", "taste-skill@agent-kit",
+               "vercel-react-skills@agent-kit")
+KIT_PRIVATE = "agent-kit"  # a failed `marketplace add` of it is a missing read grant; the others are public
+# what installing each root pulls in (its dependencies in the kit's marketplace.json)
+KIT_INSTALL = {"kit-code@agent-kit": ("agent-skills@addy-agent-skills", "kit-core@agent-kit"),
+               "kit-design@agent-kit": ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "hallmark@hallmark",
+                                        "design-and-refine@design-plugins", "taste-skill@agent-kit"),
+               "vercel-react-skills@agent-kit": ()}
 PROBE_TIMEOUT = 20
 
 
@@ -177,7 +183,7 @@ class Setup:
         try:
             self.check_lane()
             self.check_checkout()
-            for step in (self.prereqs, self.checkout, self.client, self.agents, self.claude, self.claude_token,
+            for step in (self.prereqs, self.checkout, self.client, self.agents, self.skills, self.claude, self.claude_token,
                          self.github, self.plugins, self.config, self.secrets, self.migrate, self.units, self.linger, self.device):
                 step()
         except Stop as e:
@@ -301,6 +307,19 @@ class Setup:
         if not changed:
             self.say("agents", "ok: %s" % d)
 
+    def skills(self):
+        """Every skills/<name>/ tree of this checkout to ~/.claude/skills/<name>/; other skills there are left alone."""
+        src, d = os.path.join(self.here, "skills"), os.path.join(self.home, ".claude", "skills")
+        changed = False
+        for root, dirs, files in os.walk(src):
+            dirs.sort()
+            for n in sorted(files):
+                p = os.path.join(root, n)
+                with open(p) as f:
+                    changed |= self.write("skills", os.path.join(d, os.path.relpath(p, src)), f.read())
+        if not changed:
+            self.say("skills", "ok: %s" % d)
+
     def _plugin_json(self, *args):
         rc, out = self.probe(["claude", "plugin"] + list(args) + ["--json"], timeout=120)
         try:
@@ -329,16 +348,20 @@ class Setup:
             if name in known:
                 continue
             if not self.run("plugins", ["claude", "plugin", "marketplace", "add", repo]):
-                self.failed.remove("plugins")  # access, not a fault in setup: the owner's step
+                self.failed.remove("plugins")  # access or network, not a fault in setup: the owner's step
+                if name != KIT_PRIVATE:
+                    self.owner("plugins", "github.com/%s (a public marketplace) could not be added; check the network "
+                                          "and GitHub, then run setup again" % repo)
+                    return
                 who = self.gh_user()
                 self.owner("plugins", "%s read access to github.com/%s (the kit's plugins for the Builders), then "
                                       "run setup again" % ("give this user's GitHub login %s" % who if who else
                                                            "sign in to gh (above) with a login that has", repo))
                 return
         missing = [p for p in KIT_PLUGINS if p not in have]
-        # kit-code pulls in agent-skills and kit-core; anything else missing (kit-design) is installed by name
-        pulled = KIT_PULLED if KIT_INSTALL in missing else ()
-        for p in [p for p in missing if p not in pulled]:
+        roots = [p for p in missing if p in KIT_INSTALL]
+        pulled = {d for r in roots for d in KIT_INSTALL[r]}
+        for p in roots + [p for p in missing if p not in KIT_INSTALL and p not in pulled]:
             if not self.run("plugins", ["claude", "plugin", "install", p, "--scope", "user"]):
                 return
         for p in KIT_PLUGINS:

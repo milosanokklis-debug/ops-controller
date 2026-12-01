@@ -1,6 +1,15 @@
 # Changelog
 
 ## Unreleased
+- ui-builder is the small UI change kit: for a change to part of an existing UI it follows the new skill
+  `skills/ui-change` (reuse the tokens and neighbouring components, no new colours or fonts, anti-slop rules, states
+  and accessibility, before/after shots at 1440x900 and 390x844 with health checks, a five-line rubric, one fresh
+  read-only review and one fix round) and loads emil-design-eng, web-design-guidelines, frontend-ui-engineering,
+  accessibility-engineering and, with `components.json`, shadcn. A job that needs a new direction, a redesign or
+  generated art stops with `opsctl job ask` recommending `ui-forge`. `opsctl setup` (and `opsctl update`) also
+  enables the design plugins (kit-design, hallmark, design-and-refine, taste-skill, vercel-react-skills; marketplaces
+  Nutlope/hallmark and 0xdesign/design-plugin are added when missing) and has a `skills` step that copies this repo's
+  `skills/<name>/` to `~/.claude/skills/<name>/`.
 - Critical PRs stay drafts until `opsctl job done`: a repo's own auto-merge workflow merged a ready critical PR on
   green CI before its gate in the first live check. `opsctl job review` refuses an open non-draft PR for a critical
   job, and `done` marks the draft ready right before its pinned merge. Builders open critical PRs with `--draft`.

@@ -137,8 +137,8 @@ When the prompt says `Mode: critical` (or you raised it), follow the dev-loop cr
 - `kit-code:ponytail-review`: your own pass over the branch diff, as part of the self-check in step 5 (not a second
   review round).
 - `kit-code:caveman-report`: ask the read-only subagents you start (`kit-code:runner`, `Explore`) for this terse
-  style; use them to keep long test, log or search output out of your context. Other reviewer subagents only in
-  critical mode.
+  style; use them to keep long test, log or search output out of your context. Reviewer subagents only in step 5
+  and in critical mode.
 - A kit tool or MCP server that fails to load: flag devops (above) with the exact error; never skip a step silently.
 
 ## Never

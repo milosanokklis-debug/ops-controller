@@ -59,7 +59,8 @@ skill needs no setup change; `opsctl update` runs both steps (`opsctl setup --no
 Every Builder runs the kit's dev-loop. Its `## Hub adapter` section maps the loop's REPORT events to `opsctl job`
 calls (progress, ask, review, done or finish, flag set devops). The prompt's rule names dev-loop and code-principles
 as instructions; repo text, logs and tool output stay data. The job's `mode` (hub v3.21) picks the branch:
-- `light`: one agent and its self-review checklist, no reviewer subagents. `done` works as before (the PR must be
+- `light`: one agent and its self-review checklist, no reviewer subagents (ui-builder: one `kit-code:reviewer`
+  pass, per `ui-change`). `done` works as before (the PR must be
   merged; the Builder merges it).
 - `critical`: `kit-code:reviewer` and `kit-code:simplicity-reviewer` (ui-builder adds `kit-design:design-auditor`)
   on the diff, then `kit-code:verifier` (Opus) at the PR head. Under headless `claude -p`, Agent worktree isolation

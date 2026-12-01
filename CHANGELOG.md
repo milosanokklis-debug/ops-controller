@@ -1,6 +1,15 @@
 # Changelog
 
 ## Unreleased
+- Builder gaps (plumbing for builder v2). `opsctl job done` with one PR now checks it has landed, like the
+  multi-PR path, and refuses while it has not (auto-merge pending: the listener finishes the job). ops-builder,
+  ui-builder and local-builder have an explicit `tools:` list (with `Skill` and the `Agent` types builder v2 uses),
+  no `model:` line (the job's tier is `--model`), preload `kit-code:ponytail` (ui-builder also the
+  frontend-ui-engineering and accessibility-engineering skills, and declares the Playwright and Chrome DevTools MCP),
+  and say when to use the kit-code skills. A local-builder's command carries deny rules for `<work_root>/.wt`, the
+  legacy work root and the other jobs' folders in the state dir. Reversing "no plugins needed": `opsctl setup` (and
+  `opsctl update`) has a `plugins` step that enables kit-code, kit-core and agent-skills at user scope; the kit repo
+  is private, so a gh login without access gets a `next:` line.
 - A job always has an agent and a tier. `opsctl job qualify` now requires `--agent` (ops-builder, ui-builder or
   local-builder; there is no default) and `--tier` (opus or sonnet) and refuses anything else before calling the hub.
   The listener does not start a Builder for an approved job with no valid agent or tier (no silent default): it posts

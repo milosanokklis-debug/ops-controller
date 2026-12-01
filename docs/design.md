@@ -15,10 +15,10 @@ Three agent definitions share the one `builder` role, so `max_builds`, `max_buil
 restarts, questions (to Steven) and flags are the same for all three. Only the `--agent` differs.
 - `ops-builder` (`agents/builder.md`): code in a repo, test first, issue, PR, CI, merge, done.
 - `ui-builder` (`agents/ui-builder.md`): the same flow for visual UI work, design first: it reads the design tokens
-  and the screens to match, uses the `frontend-ui-engineering` and `accessibility-engineering` skills when present,
+  and the screens to match, preloads the `frontend-ui-engineering` and `accessibility-engineering` skills,
   runs the dev server on a free port (stopped before exit) and screenshots before and after at 1440x900 and 390x844
-  with the Playwright or Chrome DevTools MCP. Its definition has no `tools:` line, so the MCPs stay reachable; when
-  none works it flags devops. Screenshots never reach the job branch or main: they are committed with git plumbing
+  with the Playwright or Chrome DevTools MCP (kit-core's servers, named in its `tools:` list); when none works it
+  flags devops. Screenshots never reach the job branch or main: they are committed with git plumbing
   to a separate branch `ops/<job>-shots`, pushed plainly, and embedded in the PR body with sha-pinned
   `https://github.com/<owner>/<repo>/blob/<sha>/<path>?raw=true` links (in a private repo only signed-in viewers see
   them). The cleaner removes that branch like any stale ops/ branch and tags its tip `deleted/...` first, so the
@@ -32,7 +32,19 @@ restarts, questions (to Steven) and flags are the same for all three. Only the `
   entries that fit the client's text cap; a longer one says where the full file is) and the job is completed `done`
   with the report's start as the note and no `pr_url` (the hub allows that already). `finish` refuses any other
   agent; `review`, `done` and Devops' `handback` refuse a local job. With no PR, no merge update is queued; a local
-  Builder that exits without finishing leaves a dead slot (the watchdog and Devops path).
+  Builder that exits without finishing leaves a dead slot (the watchdog and Devops path). Its command also carries
+  deny rules (`agents.local_deny`) for `<work_root>/.wt`, the legacy work root and everything in the state dir but
+  its own `local/<job>` and `attachments/<job>` (the other jobs' folders, listed at launch, `qualify/`, state files).
+  A guard rail like the secret rules: a glob cannot spare one folder in a denied tree, and a Bash rule matches the
+  path only as written (it ends at the path, so job j1's rules never hit j12).
+
+Each definition has an explicit `tools:` list: Read, Edit, Write, Bash, Monitor, Skill, ToolSearch, WebFetch,
+WebSearch, SendMessage, the `Agent` types builder v2 uses (kit-code reviewer, simplicity-reviewer, verifier, runner,
+Explore), and kit-core's context7 and kit-code's semgrep MCP; ui-builder adds the two browser MCPs. Each preloads
+`kit-code:ponytail` with `skills:` and says when to use code-graph, ponytail-review and caveman-report. No definition
+has a `model:` line: `--model` comes from the job's tier. The skills, subagents and MCP servers come from the agent
+kit's plugins, which `opsctl setup` enables at user scope (the plugins step), because a headless `claude -p` in a
+job's worktree sees no project plugins.
 
 The Qualifier picks the definition (`opsctl job qualify --agent ops-builder|ui-builder|local-builder`, default
 ops-builder) and says why in its one-line reasoning; the hub stores it as `job.agent`. A job with no agent or the
@@ -98,8 +110,9 @@ job PR is merged (on the job's repos and branch, never a fork), it completes the
 `merged: <urls> (seen by the listener)`, posts a progress note and drops the slot (a Builder still running ends on
 its own) and its CI records. Only the device that holds the job can complete it: a refusal (another device's job, or
 the webhook was first) is quiet and asked again at most hourly; a queued complete is never sent twice. A PR closed
-without a merge leaves the job in review with one note. `opsctl job done` on a job the listener already completed
-says so and exits 0. Then one update pass runs for the job's repos (next section).
+without a merge leaves the job in review with one note. `opsctl job done` checks that every PR it names has landed
+(one PR or several, read with gh) and refuses while one has not; on a job the listener already completed it says so
+and exits 0. Then one update pass runs for the job's repos (next section).
 
 ## Questions
 - Builder `opsctl job ask` → steven question + question flag → the listener first checks `opsctl/rules.py`

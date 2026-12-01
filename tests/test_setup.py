@@ -561,7 +561,8 @@ class PluginsTest(Case):
         self.assertEqual(self.changes(), [
             ["plugin", "marketplace", "add", "addyosmani/agent-skills"],
             ["plugin", "marketplace", "add", "milosanokklis-debug/new_ai_setup"],
-            ["plugin", "install", "kit-code@agent-kit", "--scope", "user"]])
+            ["plugin", "install", "kit-code@agent-kit", "--scope", "user"],
+            ["plugin", "install", "kit-design@agent-kit", "--scope", "user"]])
         self.assertIn("[plugins] run: claude plugin install kit-code@agent-kit --scope user", out)
         self.assertEqual({p["id"] for p in json.loads(b.read(".fake", "plugins.json"))}, set(fake_tools.KIT))
 
@@ -579,7 +580,7 @@ class PluginsTest(Case):
         b.fake("plugins.json", json.dumps([dict(p, scope="project") for p in USER_KIT]))
         b.fake("marketplaces", "addy-agent-skills\nagent-kit")
         self.ok(b.run("--lane", "personal"))
-        self.assertEqual(self.changes(), [["plugin", "install", "kit-code@agent-kit", "--scope", "user"]])
+        self.assertEqual(self.changes(), [["plugin", "install", "kit-code@agent-kit", "--scope", "user"], ["plugin", "install", "kit-design@agent-kit", "--scope", "user"]])
 
     def test_AC_4_3_a_known_marketplace_is_never_added_again(self):
         b = self.box()
@@ -588,7 +589,8 @@ class PluginsTest(Case):
         self.ok(b.run("--lane", "personal"))
         self.assertEqual(self.changes(), [
             ["plugin", "marketplace", "add", "addyosmani/agent-skills"],
-            ["plugin", "install", "kit-code@agent-kit", "--scope", "user"]])
+            ["plugin", "install", "kit-code@agent-kit", "--scope", "user"],
+            ["plugin", "install", "kit-design@agent-kit", "--scope", "user"]])
 
     def test_AC_4_4_a_disabled_kit_plugin_is_enabled(self):
         b = self.box()

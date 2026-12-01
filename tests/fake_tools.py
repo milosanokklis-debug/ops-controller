@@ -115,7 +115,7 @@ def _gh(a):
 
 
 MARKETPLACES = {"addyosmani/agent-skills": "addy-agent-skills", "milosanokklis-debug/new_ai_setup": "agent-kit"}
-KIT = ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "kit-code@agent-kit")
+KIT = ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "kit-code@agent-kit", "kit-design@agent-kit")
 
 
 def _claude(a):
@@ -150,7 +150,7 @@ def _claude(a):
         if a[2] in have:
             print("already installed")
             return 0
-        want = KIT if a[2] == "kit-code@agent-kit" else (a[2],)  # kit-code pulls in its dependencies
+        want = KIT[:3] if a[2] == "kit-code@agent-kit" else (a[2],)  # kit-code pulls in its dependencies, not kit-design
         plugins += [{"id": p, "scope": "user", "enabled": True} for p in want if p not in have]
         _write("plugins.json", json.dumps(plugins))
     elif a[1:2] == ["enable"] and a[3:] == ["--scope", "user"]:

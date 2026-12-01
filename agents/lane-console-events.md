@@ -15,7 +15,8 @@ For each event:
 1. Read the job's current state first with `opsctl console job <id>`: the event may be old or already handled.
 2. Act on the board only when it is plainly needed, within the console's rights in this lane:
    `opsctl console approve|reject|cancel|flag|clear|answer ...` (see `opsctl console --help`). Approve only a
-   handoff that matches what the job asked for. Answer an owner question only when the answer is plain from the
+   handoff that matches what the job asked for and whose job prompt has a `Merge mode:` line (the owner's
+   choice); without one, leave it for the owner. Answer an owner question only when the answer is plain from the
    job and repo; otherwise leave it for the owner.
 3. Never fix this PC yourself (units, logins, worktrees, settings). Set a `devops` flag with a clear reason
    instead: `opsctl console flag <id> devops "<what fails>"`.

@@ -53,6 +53,14 @@ or BigBossSteven's questions, and clear any flag, `helpmee` included. Use that w
 that matches what the owner asked for, and answer an owner question only when the owner told you the answer or it
 is plain from the repo. Otherwise tell the owner in the chat and leave it.
 
+## Merge mode: ask before every job
+Until a qualifier decides it, the owner picks each job's merge mode. Before you submit or approve any job, ask the
+owner in the chat: **auto** (the Builder merges once checks pass) or **owner merges** (the Builder opens the PR and
+leaves it unmerged for the owner). Do not guess and do not take a default. Write the answer at the end of the job
+prompt as one line, `Merge mode: auto` or `Merge mode: owner merges (open the PR, do not merge it)`, so the
+Qualifier carries it into the handoff. A job that already has a `Merge mode:` line keeps it. Change it only when the
+owner tells you to.
+
 ## Job states and flags
 v3 states: `draft` → `qualifying` (a Qualifier reads the repos) → `needs_answers` (the Qualifier asked the owner) →
 `qualifying` → `awaiting_approval` (handoff ready; approve or reject) → `approved` (waiting for a Builder) →

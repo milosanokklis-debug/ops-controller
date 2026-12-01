@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Lane console asks the owner for each job's merge mode (auto or owner merges) before it submits or approves it, and
+  writes it into the job prompt as a `Merge mode:` line; the event session approves only jobs that have one.
 - Critical PRs stay drafts until `opsctl job done`: a repo's own auto-merge workflow merged a ready critical PR on
   green CI before its gate in the first live check. `opsctl job review` refuses an open non-draft PR for a critical
   job, and `done` marks the draft ready right before its pinned merge. Builders open critical PRs with `--draft`.

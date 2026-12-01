@@ -41,6 +41,7 @@ class LeaseMixin:
                     self.handles[jid] = PidHandle(s["pid"], s.get("session_id"), self.pid_alive, s.get("log"))
                     self.log("job %s: adopted the %s (pid %s)" % (jid, s["role"], s["pid"]))
                     self.slots[jid] = s
+                    self._chat_adopt(jid, s)
                 else:
                     self.slots[jid] = s
                     self.log("job %s: its %s ended while the listener was down" % (jid, s["role"]))

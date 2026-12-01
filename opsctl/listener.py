@@ -57,10 +57,11 @@ from opsctl.listen.ci_watch import CiWatchMixin
 from opsctl.listen.lease import LeaseMixin
 from opsctl.listen.slots import SlotsMixin
 from opsctl.listen.stages import StagesMixin
+from opsctl.listen.qualifier_chat import ChatMixin
 from opsctl.listen.updates import UpdatesMixin, _systemctl
 
 
-class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWatchMixin):
+class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWatchMixin, ChatMixin):
     def __init__(self, hub, launcher, state_dir, lane, env, prepare, usage=None, threshold=90, poll=30, beat=60,
                  max_builds=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
                  session_exists=session_exists, device="this device", systemctl=None, owner=None, gh=None,
@@ -105,6 +106,8 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.tries = {}        # "steven:<question id>", "qsteven:<question id>" or "devops:<flag id>" -> launches so far (saved)
         self.refused = set()   # (job id, reason): a Builder refused for its agent or tier, said once per listener run
         self.qsteven = {}      # job id -> {questions: [owner question ids], at}: this device's Qualifier asked (saved)
+        self.chat_tails = {}   # job id -> a PLAN Qualifier's log tail into the job's chat (memory only)
+        self.plan_next = {}    # job id -> next time an allowed PLAN job's PRs are checked for the merge (memory only)
 
     def tick(self, now):
         if not self.started:
@@ -114,6 +117,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
             self.next_poll = self.next_beat = now
         self.hub.flush()
         self._reap(now)
+        self._chat_tick(now)
         if now >= self.next_beat:
             self.next_beat = now + self.beat
             self._heartbeat(now)
@@ -281,7 +285,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
             if _active(j, "question") and jid in self.slots:  # Steven runs where the Builder's slot is
                 self._steven(jid, j, now)
             if jid in self.qsteven:  # Steven answers the Qualifier's questions on the device whose Qualifier asked
-                if j.get("state") == "needs_answers":
+                if j.get("state") == "needs_answers" and not agents.is_plan(j):
                     self._qualifier_steven(jid, j, now)
                 else:
                     del self.qsteven[jid]
@@ -295,6 +299,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         if self.gh is not None:
             for j in jobs:
                 try:
+                    self._plan_merge(j, now)
                     if self._merge_check(j, now):
                         continue
                     self._ci_job(j, now)

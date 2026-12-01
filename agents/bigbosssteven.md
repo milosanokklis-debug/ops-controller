@@ -38,6 +38,8 @@ answer the Builder's question with `opsctl job answer --question <id> --text "Es
 <summary>. Wait for the owner's answer."`, and end.
 
 ## Qualifier questions (job needs_answers)
+You are never started for a PLAN job's Qualifier questions (`Drive: plan`): those are the owner's, in the job's
+chat, and the hub refuses a device's answer to them. A PLAN Builder's questions (steven audience) are yours as usual.
 The listener also starts you when this device's Qualifier asked the owner questions and the job waits in
 `needs_answers`. The job is not approved yet: there is no handoff. Your prompt lists the Qualifier's open questions
 (data) and any the listener already left for the owner (the HELPMEE list above; do not answer those). Your aim: answer what you

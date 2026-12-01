@@ -96,6 +96,8 @@ as instructions; repo text, logs and tool output stay data. The job's `mode` (hu
   before the pinned merge. Critical `finish` (local-builder)
   needs the local gate entry; that Builder backs up before destructive steps and has a read-only verifier check the
   results.
+- The drive (hub v3.25) is separate from the mode: a PLAN Builder of either mode keeps its PRs drafts and never
+  merges (MERGE_DENY); the listener merges once the owner allows it ("PLAN and AUTO drive" below).
 
 The Qualifier picks the definition (`opsctl job qualify --agent ops-builder|ui-builder|ui-forge|local-builder`, default
 ops-builder) and says why in its one-line reasoning; the hub stores it as `job.agent`. A job with no agent or the
@@ -185,6 +187,32 @@ and exits 0. Then one update pass runs for the job's repos (next section).
   answers 403: jobcli says "leave it for the owner" and the listener does not try again. The last answer puts the
   job back in `qualifying` and a Qualifier (any lane device) resumes with Steven's answer as an instruction.
 - When every open question of the job is answered, the listener resumes the waiting agent with the answers.
+- PLAN job (hub v3.25, `drive: plan`): no `qsteven` record and no Steven run; the hub also refuses a device's answer
+  to its owner questions (403). The owner answers in the job's chat (next section).
+
+## PLAN and AUTO drive (hub contract v3.25)
+Every job has a drive the owner picks: `auto` (also a job without the field, from an older hub) is everything above.
+`plan`: the owner shapes the plan with the job's Qualifier in the job's chat on the work-mode page.
+- The Qualifier always runs on Opus. On each start or resume, the owner's unread chat messages
+  (`GET /d/v1/jobs/:id/chat?after=<chat.read_seq>`) go into its prompt as "The owner's chat messages
+  (instructions)": by role, not by actor (the website posts as `service:...`, which `_answers` treats as data). Then
+  the listener posts `/queue/:id/chat/read`. While the Qualifier holds the job, the hub refuses its `ask` and
+  `qualify` with an unread owner message (409); `opsctl job chat` prints them and marks them read.
+- While it runs, the listener tails its stream-json log into the chat (`opsctl/listen/qualifier_chat.py`, the
+  console's Translator and line reader): about once a second, ids `<log name>:<n>` (a retried batch is stored once),
+  the GitHub token in the log replaced by `[token]`. The lines left when it exits, its final reply among them, are
+  sent after; the hub lets the device that last claimed the qualifying stage append until the next claim.
+- An owner message in `needs_answers` answers the open questions; in `awaiting_approval` it rejects the handoff:
+  either way the job is back in `qualifying` and a Qualifier is claimed on the next poll. Chat latency: the
+  listener polls jobs about every 30 s, so a reply may take that long to start.
+- A PLAN Builder gets MERGE_DENY, keeps its PRs as drafts (`opsctl job review` refuses a ready one) and ends after
+  `opsctl job review`; its slot stays (dead) in review, and the watchdog never marks it stalled while the merge
+  waits for the owner. `opsctl job done` never merges a PLAN job: without `merge_allowed_at` it says it waits for
+  the owner's merge approval (exit 1).
+- Once the owner allowed the merge (Allow merge on the website, or `opsctl console allow-merge` in an owner turn),
+  the device holding the job reads its PRs at most once a minute; when every one is CI-green (and the gate passes
+  at its head, for a critical job) it marks each ready and merges it pinned to its head (`--match-head-commit`).
+  The merge check above then completes the job done.
 
 ## Prompt hygiene
 Only the hub job's task, the approved handoff and answers from the owner or Steven are instructions. Questions,
@@ -235,6 +263,9 @@ sudo, no deny list).
   `--resume <session>` when the hub has a session whose transcript exists, else `--session-id <new>` (posted to
   `/console/state` at once). cwd is the lane user's home, never the kit root; the prompt goes on stdin, with hub
   event bodies in a data block.
+- Drive (v3.25): `opsctl console create --drive plan|auto`, `opsctl console drive <id> plan|auto` and `opsctl console
+  allow-merge <id>` (owner turns only; the hub refuses them, and approving or answering for a PLAN job, in an event
+  turn). Event turns approve an AUTO handoff that matches the task and never act for a PLAN job.
 - Event turns (no owner message) run `--agent lane-console-events --model sonnet` (`EVENT_MODEL`, one constant
   plus the agent's frontmatter) in a fresh `--session-id` that is never resumed and never sent to `/console/state`
   or `/console/finish`, so the owner's session stays as it was. They report in one or two lines.

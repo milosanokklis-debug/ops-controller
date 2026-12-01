@@ -707,3 +707,40 @@ class QualifierTierTest(Need):
         self.assertEqual(agents.model_for("qualifier", job()), "sonnet")
         self.assertEqual(agents.model_for("qualifier", job(related_repos=["me/api"])), "opus")
         self.assertEqual(agents.model_for("qualifier", job(tier="opus")), "sonnet")  # job.tier is the Builder's
+
+
+class PlanDriveTest(unittest.TestCase):
+    """Hub v3.25: the agents know the PLAN drive."""
+
+    def read(self, n):
+        with open(os.path.join(ROOT, "agents", n)) as f:
+            return " ".join(f.read().split())
+
+    def test_AC_8_1_qualifier_plan_section(self):
+        q = self.read("qualifier.md")
+        for want in ("PLAN", "owner's go", "opsctl job chat", "final reply"):
+            self.assertIn(want, q)
+
+    def test_AC_8_2_event_turns_never_act_for_a_plan_job(self):
+        ev = self.read("lane-console-events.md")
+        self.assertRegex(ev, r"(?i)PLAN.{0,200}never approve|never approve.{0,200}PLAN")
+        self.assertNotIn("merge mode", ev.lower())
+
+    def test_AC_8_3_builders_keep_plan_prs_drafts(self):
+        for n in ("builder.md", "ui-builder.md"):
+            b = self.read(n)
+            with self.subTest(agent=n):
+                self.assertIn("PLAN", b)
+                self.assertRegex(b, r"(?i)PLAN.{0,300}draft")
+                self.assertRegex(b, r"(?i)PLAN.{0,400}opsctl job review")
+
+    def test_AC_8_4_steven_is_not_started_for_plan_qualifier_questions(self):
+        self.assertIn("PLAN", self.read("bigbosssteven.md"))
+
+    def test_AC_8_5_prompt_facts_carry_the_drive(self):
+        from opsctl import agents as a
+        j = {"id": "j1", "repo": "me/app", "agent": "ops-builder", "tier": "sonnet", "mode": "light", "drive": "plan"}
+        self.assertIn("Drive: plan", a.prompt("builder", j))
+        self.assertIn("Drive: plan", a.prompt("qualifier", j))
+        self.assertNotIn("Drive:", a.prompt("builder", dict(j, drive=None)))
+        self.assertIn("withheld", a.prompt("builder", dict(j, drive="x")))

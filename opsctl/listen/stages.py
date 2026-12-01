@@ -4,6 +4,7 @@ import re
 from opsctl import agents, runs
 from opsctl.hub import HubError
 from opsctl.listen.common import AUX_MAX, _add_dirs, _open_questions
+from opsctl.listen.qualifier_chat import owner_section
 
 
 class StagesMixin:
@@ -77,7 +78,8 @@ class StagesMixin:
 
     def _qualifier_asked(self, jid, s, job, now):
         """This device's Qualifier asked the owner (job needs_answers): Steven may answer first, from here."""
-        if s.get("role") == "qualifier" and isinstance(job, dict) and job.get("state") == "needs_answers":
+        if (s.get("role") == "qualifier" and isinstance(job, dict) and job.get("state") == "needs_answers"
+                and not agents.is_plan(job)):  # v3.25: a PLAN Qualifier's questions are the owner's alone
             self.qsteven[jid] = {"questions": [q.get("id") for q in _open_questions(job)
                                                if q.get("audience") == "owner"], "at": now}
 
@@ -128,7 +130,11 @@ class StagesMixin:
         sid = resume or self.new_sid()
         if text is None:
             text = agents.prompt(role, job)
-        model = model or agents.model_for(role, job)
+        plan_q = role == "qualifier" and agents.is_plan(job)
+        unread = self._chat_unread(jid, job) if plan_q else []
+        if unread:
+            text = "%s\n%s\n" % (text.rstrip("\n"), owner_section(unread))
+        model = "opus" if plan_q else model or agents.model_for(role, job)
         try:
             cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text,
                                  env=self.env, add_dirs=_add_dirs(cwd, overlay), model=model)
@@ -145,11 +151,16 @@ class StagesMixin:
             self._note_failure(jid, "launch of the %s failed: %s" % (role, e))
             return None
         self.handles[jid] = h
+        if unread:
+            self._chat_read(jid, unread)
+        chat = plan_q and self._chat_watch(jid, job, h, (overlay or {}).get("GH_TOKEN"))
         self.slots[jid] = {"job_id": jid, "role": role, "pid": getattr(h, "pid", None), "session_id": sid,
                            "cwd": cwd, "model": model, "state": "running", "started_at": now, "dead_at": None,
                            "repos": self._repos(job), "branch": self._branch(jid, job),
                            "log": getattr(h, "out_path", None), "seen_q": [q.get("id") for q in job.get("questions") or []
                                                                          if q.get("answer") is not None]}
+        if chat:
+            self.slots[jid]["chat"] = True
         self._run_row(role, jid, self.slots[jid]["log"], now)
         try:
             repo = (overlay or {}).get("OPSCTL_REPO")

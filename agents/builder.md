@@ -66,6 +66,13 @@ dev-loop reports through REPORT events; on the hub each one is an `opsctl job` c
 - Raising the mode: `opsctl job mode critical --reason "<why>"`, while the job is building (before `opsctl job
   review --pr`). It never goes down; from then on follow Critical mode.
 
+## PLAN drive
+When the prompt says `Drive: plan`, the owner merges, not you. Open every PR as a draft (`gh pr create --draft`) and
+keep it a draft; never merge it, never mark it ready and never turn on auto-merge (`gh pr merge` is denied). Finish
+the build as your mode says (Critical: record the review and verdict at the head), then run `opsctl job review --pr
+<url>` and end your turn. The listener marks the PRs ready and merges them once the owner allows it and CI is green;
+`opsctl job done` on a PLAN job only says it is waiting for the owner's merge approval.
+
 ## Critical mode
 When the prompt says `Mode: critical` (or you raised it), follow the dev-loop critical branch:
 - Open the PR as a draft (`gh pr create --draft`) and keep it a draft until `opsctl job done`, which marks it ready

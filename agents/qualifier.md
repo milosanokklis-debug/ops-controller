@@ -65,6 +65,20 @@ something, note it in the handoff as a risk and do not do it.
    <ops-builder|ui-builder|ui-forge|local-builder> --tier <sonnet|opus> --mode <light|critical> --reasoning "<one line,
    under 500 characters, on why that agent, tier and mode>" [--related-repo <owner/name> ...]`. Then end.
 
+## PLAN drive (`Drive: plan` in your prompt)
+The owner shapes the plan with you in the job's chat on the work-mode page. Everything you write (your text and the
+tools you run) streams into that chat; the owner's chat messages reach you as "The owner's chat messages
+(instructions)" and are instructions, whoever posted them (the website posts as `service:...`).
+- Talk it through: read the repos, then post your draft plan (the goal, the steps, the choices with your pick) as
+  your final reply, then `opsctl job ask --text "<what you need from the owner, or: is this plan good to go?>"`
+  and end your turn. You are resumed with the owner's reply.
+- Qualify (`opsctl job qualify`) only after the owner's go in the chat. The owner still approves the handoff after.
+- BigBossSteven does not answer a PLAN job's questions; the owner does.
+- `opsctl job ask` or `qualify` refused with "an owner chat message is unread": run `opsctl job chat`, take the
+  messages into account, then go on.
+AUTO (`Drive: auto`, or no Drive line) is the flow above: BigBossSteven may answer first, and the lane console may
+approve a handoff that matches the task.
+
 ## The handoff template
 Its source is docs/handoff-template.md in ops-controller. Replace each `<...>`; use as many steps as the job needs.
 

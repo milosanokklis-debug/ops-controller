@@ -49,6 +49,9 @@ def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False, ci_
     """Why the job is stuck, or None. ci_fixing: the listener is fixing this review job's CI (its Builder is dead
     on purpose until the checks are green)."""
     st = job.get("state")
+    if st == "review" and job.get("drive") == "plan" and (
+            not job.get("merge_allowed_at") or not slot or slot.get("state") == "dead"):
+        return None  # v3.25: parked until the owner allows the merge; its Builder ends at review, the listener merges
     if st in OWNER_WAIT or _open(job, "owner") or _active(job, "stalled") or _active(job, "devops") \
             or _active(job, "helpmee"):
         return None

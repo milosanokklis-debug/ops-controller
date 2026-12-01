@@ -20,7 +20,7 @@ from opsctl.hub import HubError
 ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments",
                 "imagegen"},
-    "qualifier": {"show", "progress", "ask", "qualify", "attachments"},
+    "qualifier": {"show", "progress", "ask", "qualify", "attachments", "chat"},
     "steven": {"show", "progress", "helpmee", "answer", "board"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments"},
@@ -54,6 +54,8 @@ def parser():
     g.add_argument("--of", type=int)
     sub.add_parser("ask", help="ask a question (builder: BigBossSteven; qualifier: the owner)").add_argument(
         "--text", required=True)
+    sub.add_parser("chat", help="qualifier, PLAN job: print the owner's unread chat messages (instructions) and mark "
+                   "them read")
     sub.add_parser("helpmee", help="steven: ask the owner (HELPMEE)").add_argument("--text", required=True)
     sub.add_parser("imagegen", help="builder: is the image generator signed in? Signed out: one HELPMEE to the owner "
                    "with the sign-in link; carry on with code-made art")
@@ -187,11 +189,40 @@ def _progress(hub, jid, role, args, env, out):
     return 0
 
 
+UNREAD = ("opsctl job: an owner chat message is unread (PLAN job): run `opsctl job chat`, take it into account, "
+          "then go on\n")
+
+
+def _unread(hub, jid):
+    j = _find(hub, jid) or {}
+    return j.get("drive") == "plan" and bool((j.get("chat") or {}).get("unread_owner"))
+
+
 def _ask(hub, jid, role, args, env, out):
-    if hub.ask(jid, args.text, audience=ASK_AUDIENCE[role]) is False:
-        out.write("opsctl job: the hub refused the question\n")
+    try:
+        ok = hub.ask(jid, args.text, audience=ASK_AUDIENCE[role]) is not False
+    except HubError as e:
+        if e.status == 409 and role == "qualifier" and _unread(hub, jid):
+            ok = False
+        else:
+            raise
+    if not ok:
+        out.write(UNREAD if role == "qualifier" and _unread(hub, jid) else "opsctl job: the hub refused the question\n")
         return 1
     out.write("asked; end your turn now, you are resumed with the answer\n")
+    return 0
+
+
+def _chat(hub, jid, role, args, env, out):
+    """A PLAN job's unread owner messages, then marked read. They are the owner's instructions, whoever posted them
+    (the website posts as service:...)."""
+    from opsctl.listen.qualifier_chat import owner_section, unread_owner
+    msgs = unread_owner(hub, _find(hub, jid) or {})
+    if not msgs:
+        out.write("no unread owner chat messages\n")
+        return 0
+    out.write(owner_section(msgs) + "\n")
+    hub.read_job_chat(jid, max(int(m.get("seq") or 0) for m in msgs))
     return 0
 
 
@@ -301,6 +332,9 @@ def _qualify(hub, jid, role, args, env, out):
     try:
         hub.qualify(jid, related_repos=related or None, **kw)
     except HubError as e:
+        if e.status == 409 and _unread(hub, jid):
+            out.write(UNREAD)
+            return 1
         if not related or e.status != 422:
             raise
         hub.qualify(jid, **kw)  # a hub before multi-repo jobs: the handoff still names them
@@ -432,14 +466,15 @@ def _check_gate(hub, jid, prs, shas, gh, env):
             raise Refused("the head of %s is %s, not %s: review and verify the head" % (pr, st["head"], sha))
 
 
-def _check_drafts(prs, gh):
-    """A critical job's open PRs are drafts: a repo's own auto-merge (armed on ready PRs) never merges before the
-    gate; `opsctl job done` marks them ready."""
+def _check_drafts(prs, gh, plan=False):
+    """A critical or PLAN job's open PRs are drafts: a repo's own auto-merge (armed on ready PRs) never merges before
+    the gate or the owner's approval; `opsctl job done` (critical) or the listener (PLAN) marks them ready."""
     for pr in prs:
         st = _pr_view(gh, pr)
         if st["open"] and not st["draft"]:
-            raise Refused("%s is not a draft: a critical job's PR stays a draft until `opsctl job done` merges it "
-                          "(`gh pr ready --undo %s`)" % (pr, pr))
+            raise Refused("%s is not a draft: a %s (`gh pr ready --undo %s`)" % (
+                pr, "PLAN job's PR stays a draft until the owner allows the merge and the listener merges it" if plan
+                else "critical job's PR stays a draft until `opsctl job done` merges it", pr))
 
 
 def _review(hub, jid, role, args, env, out):
@@ -458,8 +493,9 @@ def _review(hub, jid, role, args, env, out):
         return 0
     if not prs:
         raise Refused("--pr is required")
-    if gate.mode(_find(hub, jid)) == "critical":
-        _check_drafts(prs, args.gh)
+    j = _find(hub, jid)
+    if gate.mode(j) == "critical" or (j or {}).get("drive") == "plan":
+        _check_drafts(prs, args.gh, plan=(j or {}).get("drive") == "plan")
     shas = args.sha or []
     if recording:
         _check_gate(hub, jid, prs, shas, args.gh, env)
@@ -483,8 +519,13 @@ def _done(hub, jid, role, args, env, out):
     if j.get("state") == "done":  # the listener saw the merge first
         out.write("job done (already done: the listener saw the merge)\n")
         return 0
-    if gate.mode(j) == "critical":
-        held = _critical_merge(j, jid, prs, args.gh, env)
+    if j.get("drive") == "plan":  # v3.25: never merged here; the listener merges once the owner allowed it
+        if not j.get("merge_allowed_at"):
+            out.write("opsctl job: not done; waiting for the owner's merge approval (PLAN job): keep the PRs drafts "
+                      "and end your turn; the listener merges them once the owner allows it\n")
+            return 1
+    elif gate.mode(j) == "critical":
+        held = _merge_prs(j, jid, prs, args.gh, env)
         if held:
             out.write("opsctl job: not done; the critical gate holds: %s\n" % "; ".join(held))
             try:
@@ -522,10 +563,11 @@ def _done(hub, jid, role, args, env, out):
     return 0
 
 
-def _critical_merge(job, jid, prs, gh, env):
-    """A critical job's PRs: each needs review and verdict PASS at its head and green CI; then done merges the open
-    ones, each pinned to its checked head (`--match-head-commit`), stopping at the first failure (a retry re-checks
-    each PR at its own head). Returns why the gate holds ([] = all merged)."""
+def _merge_prs(job, jid, prs, gh, env, gated=True):
+    """The job's PRs: each needs green CI and, when gated (a critical job), review and verdict PASS at its head; then
+    the open ones are marked ready and merged, each pinned to its checked head (`--match-head-commit`), stopping at
+    the first failure (a retry re-checks each PR at its own head). Returns why it holds ([] = all merged). Used by
+    `opsctl job done` (critical) and the listener (PLAN, once the owner allowed the merge)."""
     held, to_merge = [], []
     for pr in prs:
         try:
@@ -533,7 +575,7 @@ def _critical_merge(job, jid, prs, gh, env):
         except Refused as e:
             held.append(str(e))
             continue
-        why = _own_pr(job, jid, pr, st, env) or gate.check(job, pr, st["head"])
+        why = _own_pr(job, jid, pr, st, env) or (gate.check(job, pr, st["head"]) if gated else None)
         if why:
             held.append(why)
         elif not st["merged"] and st["status"] != "green":
@@ -979,7 +1021,7 @@ def _handback(hub, jid, role, args, env, out):
     return 0
 
 
-ACTIONS = {"board": _board, "show": _show, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "imagegen": _imagegen,
+ACTIONS = {"board": _board, "show": _show, "chat": _chat, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "imagegen": _imagegen,
            "answer": _answer,
            "qualify": _qualify, "review": _review, "done": _done, "finish": _finish, "mode": _mode, "flag": _flag,
            "restart": _restart, "attachments": _attachments, "fix-pr": _fix_pr, "ci-push": _ci_push,

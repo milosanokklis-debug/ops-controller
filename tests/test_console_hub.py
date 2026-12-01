@@ -132,6 +132,25 @@ class TestTurnCalls(Case):
         self.assertEqual((r["method"], r["path"], r["body"]), ("GET", "/d/v1/console/jobs/j1", b""))
         self.assertEqual(self.cli_calls()[0]["argv"], ["call", "--print", "GET", "/console/jobs/j1"])
 
+    def test_archive_posts_the_session_reason_and_note_with_the_token(self):
+        self.srv.replies.append((201, {"id": "a1"}))
+        self.assertEqual(self.hub.turn("T").archive("S1", "idle", "note"), {"id": "a1"})
+        r = self.srv.requests[0]
+        self.assertEqual((r["method"], r["path"]), ("POST", "/d/v1/console/archive"))
+        self.assertEqual(json.loads(r["body"]), {"session_id": "S1", "reason": "idle", "note": "note"})
+        self.assertEqual({k.lower(): v for k, v in r["headers"].items()}["x-console-token"], "T")
+
+    def test_archive_404_from_an_old_hub_is_a_hub_error(self):
+        self.srv.replies.append((404, {"error": "not_found"}))
+        with self.assertRaises(console_hub.HubError) as e:
+            self.hub.turn("T").archive("S1", "idle", "n")
+        self.assertEqual(e.exception.status, 404)
+
+    def test_jobs_reads_the_board_with_a_query(self):
+        self.srv.replies.append((200, [{"id": "j1"}]))
+        self.assertEqual(self.hub.turn("T").jobs(state="needs_answers", fields="summary"), [{"id": "j1"}])
+        self.assertEqual(self.srv.requests[0]["path"], "/d/v1/console/jobs?state=needs_answers&fields=summary")
+
     def test_AC_1_2_bad_turn_token_raises_turn_gone(self):
         for call in (lambda t: t.append([{"kind": "text", "body": {"text": "x"}}]),
                      lambda t: t.state(status="working"), lambda t: t.renew()):

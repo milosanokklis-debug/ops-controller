@@ -48,6 +48,9 @@ def parser():
     an.add_argument("id")
     an.add_argument("question")
     an.add_argument("text")
+    h = sub.add_parser("history", help="archived console sessions; with an id, that session's messages")
+    h.add_argument("id", nargs="?")
+    h.add_argument("--limit", type=int)
     return p
 
 
@@ -65,6 +68,10 @@ def route(a, stdin, lane):
         return "GET", "/console/jobs" + ("?" + urlencode(q) if q else ""), None
     if a.cmd == "job":
         return "GET", "/console/jobs/%s" % _q(a.id), None
+    if a.cmd == "history":
+        if not a.id:
+            return "GET", "/console/archives", None
+        return "GET", "/console/archives/%s/messages%s" % (_q(a.id), "?limit=%d" % a.limit if a.limit else ""), None
     if a.cmd == "create":
         if lane not in LANES:
             raise Refused("no OPS_CONSOLE_LANE: create works only inside a lane console turn")

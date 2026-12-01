@@ -184,8 +184,10 @@ class CliHub:
             raise HubError("POST %s: %d %s" % (path, status, data), status, data)
         return data
 
-    def qualify(self, job_id, handoff, brief, agent, tier, reasoning, related_repos=None):
+    def qualify(self, job_id, handoff, brief, agent, tier, reasoning, related_repos=None, mode=None):
         body = {"handoff": handoff, "brief": brief, "agent": agent, "tier": tier, "reasoning": reasoning}
+        if mode is not None:
+            body["mode"] = mode
         if related_repos is not None:  # a hub before multi-repo jobs answers 422 to the unknown field
             body["related_repos"] = list(related_repos)
         return self._held("/queue/%s/qualify" % _jid(job_id), body)
@@ -194,6 +196,10 @@ class CliHub:
         body = {"text": _cap(text)}
         body.update({k: v for k, v in fields.items() if v is not None})
         return self._held("/queue/%s/progress" % _jid(job_id), body)
+
+    def raise_mode(self, job_id, mode, reason):
+        """hub v3.21: the holder raises its building job's mode (409 when it is not building or already critical)."""
+        return self._held("/queue/%s/mode" % _jid(job_id), {"mode": mode, "reason": _cap(reason)[:2000]})
 
     def set_flag(self, job_id, kind, reason):
         if kind not in FLAGS:

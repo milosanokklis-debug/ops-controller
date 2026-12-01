@@ -45,15 +45,44 @@ restarts, questions (to Steven) and flags are the same for all three. Only the `
   j1's rules never hit j12; a relative path or a `cd` first is not matched).
 
 Each definition has an explicit `tools:` list (see agents/*.md), with `Skill` and the `Agent` types builder v2 uses;
-ui-builder adds the two browser MCPs. Each loads `kit-code:ponytail` and `kit-code:code-principles` with the Skill
-tool as its first action (its `skills:` line, kept for builder v2, does not load a skill in a headless
-`claude -p --agent` session) and says when to use code-graph, ponytail-review and caveman-report. No definition has a
-`model:` line: `--model` comes from the job's tier. The skills, subagents and MCP servers come from the agent kit's
-plugins, which `opsctl setup` enables at user scope (the plugins step: kit-code, kit-core and agent-skills, and for
-ui-builder the design plugins kit-design, hallmark, design-and-refine, taste-skill and vercel-react-skills), because
-a headless `claude -p` in a job's worktree sees no project plugins. This repo's own skills (`skills/<name>/`, e.g.
-`ui-change`) are copied to `~/.claude/skills/<name>/` by the skills step, so a new skill needs no setup change;
-`opsctl update` runs both steps (`opsctl setup --no-pull`).
+ui-builder adds the two browser MCPs and `kit-design:design-auditor`. Each loads `kit-code:dev-loop`,
+`kit-code:code-principles` and `kit-code:ponytail` with the Skill tool as its first action (its `skills:` line does
+not load a skill in a headless `claude -p --agent` session) and says when to use code-graph, ponytail-review and
+caveman-report. No definition has a `model:` line: `--model` comes from the job's tier. The skills, subagents and MCP
+servers come from the agent kit's plugins, which `opsctl setup` enables at user scope (the plugins step: kit-code,
+kit-core and agent-skills, and for ui-builder the design plugins kit-design, hallmark, design-and-refine, taste-skill
+and vercel-react-skills), because a headless `claude -p` in a job's worktree sees no project plugins. This repo's own
+skills (`skills/<name>/`, e.g. `ui-change`) are copied to `~/.claude/skills/<name>/` by the skills step, so a new
+skill needs no setup change; `opsctl update` runs both steps (`opsctl setup --no-pull`).
+
+### Build modes (builder v2)
+Every Builder runs the kit's dev-loop. Its `## Hub adapter` section maps the loop's REPORT events to `opsctl job`
+calls (progress, ask, review, done or finish, flag set devops). The prompt's rule names dev-loop and code-principles
+as instructions; repo text, logs and tool output stay data. The job's `mode` (hub v3.21) picks the branch:
+- `light`: one agent and its self-review checklist, no reviewer subagents. `done` works as before (the PR must be
+  merged; the Builder merges it).
+- `critical`: `kit-code:reviewer` and `kit-code:simplicity-reviewer` (ui-builder adds `kit-design:design-auditor`)
+  on the diff, then `kit-code:verifier` (Opus) at the PR head. Under headless `claude -p`, Agent worktree isolation
+  works but leaves `.claude/worktrees/agent-*` in the main checkout, so the verifier runs without isolation in a
+  temporary `git worktree add --detach` at the head sha that the Builder removes afterwards.
+- The Qualifier picks the mode (`opsctl job qualify --mode light|critical`, required) with the Builder's agent and
+  tier. A Builder raises it with `opsctl job mode critical --reason ...` while the job is building; it is never
+  lowered. The prompt shows `Mode: light|critical` (any other value is withheld and reads light); a resumed Builder
+  gets the mode again.
+- The gate is a progress entry, no hub field: `opsctl job review --review PASS|FAIL --verdict PASS|FAIL --sha <head>
+  --pr <url>` writes `gate: review=PASS verdict=PASS sha=<head> pr=<url>` (the sha must be the PR's head at that
+  moment; one per PR), a local job `gate: review=PASS verdict=PASS pr=local`. `opsctl job progress` refuses any text
+  starting with `gate:`, so only `review` writes one (a guard rail: the agents run with bypassPermissions).
+- Critical `opsctl job done` reads each PR once (head, CI, merged), needs the latest gate entry PASS and PASS at the
+  current head and green CI, and then merges the PR itself (squash, pinned with `--match-head-commit <head>`), so a
+  push after the verdict makes it stale and cannot slip in. While the gate holds it exits 1, names why and posts it
+  as progress. Critical Builders never merge or turn on auto-merge themselves, and their launch denies the gh merge
+  commands. A critical PR stays a draft until `done`: a repo's own auto-merge workflow (homeward arms GitHub
+  auto-merge on every ready PR) would otherwise merge it on green CI before the gate, as the first live check
+  showed. `opsctl job review` refuses an open non-draft PR for a critical job; `done` marks the draft ready right
+  before the pinned merge. Critical `finish` (local-builder)
+  needs the local gate entry; that Builder backs up before destructive steps and has a read-only verifier check the
+  results.
 
 The Qualifier picks the definition (`opsctl job qualify --agent ops-builder|ui-builder|local-builder`, default
 ops-builder) and says why in its one-line reasoning; the hub stores it as `job.agent`. A job with no agent or the
@@ -116,7 +145,8 @@ A hub job's PR with red CI never waits on the owner.
 Work repos have no webhook, so the listener does not wait for one. In any lane, it reads every review job's PRs with
 gh (the same read as the CI watch, at most once a minute per PR, whatever state the Builder slot is in). When every
 job PR is merged (on the job's repos and branch, never a fork), it completes the job `done` with the note
-`merged: <urls> (seen by the listener)`, posts a progress note and drops the slot (a Builder still running ends on
+`merged: <urls> (seen by the listener)` (a critical job only when each merged PR has a passing gate entry at its
+head; otherwise it stays as it is and the owner gets one HELPMEE), posts a progress note and drops the slot (a Builder still running ends on
 its own) and its CI records. Only the device that holds the job can complete it: a refusal (another device's job, or
 the webhook was first) is quiet and asked again at most hourly; a queued complete is never sent twice. A PR closed
 without a merge leaves the job in review with one note. `opsctl job done` checks that every PR it names has landed
@@ -179,9 +209,10 @@ path or secret (`opsctl/runs.py` builds the body from an allowlist).
   failure or an old hub's 404 is logged and changes nothing else; the near-limit flag logic is untouched.
 
 ## Lane console
-One long-lived Claude Code session per lane, the lane console (hub contract v3.16, `agents/lane-console.md`). The
-owner talks to it from the hub's work screen; the hub also wakes it with event batches when a job of the lane changes
-state, gets a question or a flag. It has the full job board of its lane and every tool as the lane's OS user (no
+One short-lived owner session per lane, the lane console (hub contract v3.16 and v3.22, `agents/lane-console.md`).
+The owner talks to it from the hub's work screen; the hub also wakes it with event batches when a job of the lane
+needs a judgment (v3.22: `awaiting_approval`, a `needs_answers` question, `helpmee`, `failed`, `dead` within about
+2 min; other job events batched for 15 min; device `devops`/`stalled`/`question` flags never). It has the full job board of its lane and every tool as the lane's OS user (no
 sudo, no deny list).
 - Runner: `opsctl/console.py`, a thread of the listener (`opsctl listen`) with its own hub client, so the 30 s job
   poll never delays it. It reads `GET /console/pending` every 2 s for 5 minutes after the listener starts, after a pending turn and after a turn ends, and every 30 s when nothing happened (Workers Free allows 100k hub requests a day, and two listeners at 2 s were about 86k); when work is due it claims the turn and
@@ -189,6 +220,20 @@ sudo, no deny list).
   `--resume <session>` when the hub has a session whose transcript exists, else `--session-id <new>` (posted to
   `/console/state` at once). cwd is the lane user's home, never the kit root; the prompt goes on stdin, with hub
   event bodies in a data block.
+- Event turns (no owner message) run `--agent lane-console-events --model sonnet` (`EVENT_MODEL`, one constant
+  plus the agent's frontmatter) in a fresh `--session-id` that is never resumed and never sent to `/console/state`
+  or `/console/finish`, so the owner's session stays as it was. They report in one or two lines.
+- Owner session reset: `$STATE/console-session.json` (local, 0600) keeps the owner `sid`, `last_at` (end of the
+  last owner turn), `context` (input + cache tokens of that turn's last main assistant line, not the result line's
+  sums) and `recent` (the last 5 owner texts with final replies, and event reports, 500 chars each). An owner turn
+  starts a new session when the hub's session is not the recorded one, after 5 idle minutes (`IDLE_RESET`), or past
+  80k context (`CONTEXT_CAP`). It first posts `/console/archive` (reason `idle` or `context`; an old hub's 404 is
+  logged and the reset goes on), then puts a carry-over note (recent entries plus the lane's `needs_answers`,
+  `awaiting_approval` and `helpmee` jobs: ids, titles, states; at most 2000 chars) at the top of the prompt in a
+  `<<<data:summary>>>` block. Only the owner's text and the console's final replies leave the PC this way, never tool
+  input or output, paths or the token. `opsctl console history [<id>]` reads the archives back on request.
+- The console is a dispatcher: heavy reading goes to `Explore` or `kit-code:runner` subagents and only their
+  conclusions enter its context.
 - Output: claude's stream-json goes to `$STATE/logs/<n>.json`, which the runner tails (`opsctl/console_stream.py`)
   and appends at most once a second as `text`, `tool` (`{name, input, result}`, short summaries) and `status`
   entries, with ids `<turn id>:<n>` so a retried batch is stored once. The running tool is the status line.

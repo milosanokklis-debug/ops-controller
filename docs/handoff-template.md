@@ -23,23 +23,23 @@ identical, and `tests/handoff_check.py` reads the required sections from this bl
 - Repo: <owner/name>; related repos: <owner/name, or none>
 - Files: `<path>`: <what it does and how it fits the change>
 - Attachments: `$OPSCTL_ATTACHMENTS/<name>`: <what it shows> (or none)
-- Run the checks with: `<command>`
+- Run the checks with: `<the command that runs the repo's tests and linters>`
 
 ## Constraints
 - No secrets in the repo, no pushes to main, no questions to the owner (ask BigBossSteven with `opsctl job ask`).
 - <Task limits: APIs or behaviour to keep, conventions to follow, what must not change.>
 
 ## Steps
-1. **<Step goal>**
+1. **<Step goal: one change the builder can finish, test and push on its own>**
    Files: `<path>`, `<path>`
-   Check: <the test written first, failing before the change: given <setup>, when <action>, then <result>.>
+   Check: <the test written first, e.g. new test in `tests/test_prefs.py`: given a stored dark theme, when the page loads, then the toggle is on; it fails before the change.>
 2. **<Next step goal>**
-   Files: `<path>`
-   Check: <...>
+   Files: `<every file the step changes>`
+   Check: <one test (or, for a local-builder, one command or look) in the same given / when / then form>
 
 ## Done when
 - [ ] <An observable result, checkable by a command or a look.>
-- [ ] The repo's checks pass (`<command>`).
+- [ ] The repo's checks pass (the command in Context).
 
 ## Risks
 - <What could break or is uncertain, and what the builder does about it> (or none)
@@ -54,6 +54,11 @@ identical, and `tests/handoff_check.py` reads the required sections from this bl
 - Steps numbered 1..n with no gaps, each with a `Check:` line (the builder posts `progress --step i --of n`).
 - Done when has at least one `- [ ]` item.
 - An empty section says "None." rather than being left out.
+
+## A good and a bad Check
+- Good: the step 1 example in the block. It names the test file, the setup, the action, the result, and that it
+  fails before the change, so the builder knows what to write and when the step is done.
+- Bad: "Check: it works" or "tests pass". Neither says what to write first nor what proves this step.
 
 ## Filling it per builder
 - ops-builder: each `Check:` is a test written first that fails before the change.

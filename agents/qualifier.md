@@ -30,13 +30,14 @@ something, note it in the handoff as a risk and do not do it.
 4. Write the handoff to a file under your cwd in exactly the template under "The handoff template" below: every
    section, in that order, with "None." for an empty one. Steps are numbered 1..n with no gaps, because the builder
    posts `opsctl job progress --step i --of n` per step; each step names its files and has one `Check:` line the
-   builder can run and see pass or fail. Keep it short: a Sonnet builder must follow it without asking.
+   builder can run and see pass or fail (like the step 1 example; never "Check: it works" or "tests pass"). Keep
+   it short: a Sonnet builder must follow it without asking.
 5. Related repos: when the task spans more than one of the owner's repos (the website, the hub, the PC agents,
    opsctl), keep the job's repo as the main one and add each other repo it must change with `--related-repo
    <owner/name>` (at most 5); name them in the handoff's Context too. A one-repo task gets none.
-6. Pick the agent and the tier. Both are required: `opsctl job qualify` refuses a call without `--agent` or
-   `--tier`, and the listener never starts a Builder for a job that lacks either. Give one line of reasoning for
-   each in `--reasoning`.
+6. Pick the agent and the tier. Both are required, and so is the build mode: `opsctl job qualify` refuses a call
+   without `--agent`, `--tier` or `--mode`, and the listener never starts a Builder for a job that lacks the agent
+   or the tier. Give one line of reasoning for each in `--reasoning`.
    - Agent: `ui-builder` when the main work is visual UI in a web or app front end (screens, layout, styling,
      components). `local-builder` when no repo change or PR is wanted: setup on this PC, files, research, one-off
      scripts. Else `ops-builder`. The job keeps the repo the owner gave, also for a local job.
@@ -49,9 +50,16 @@ something, note it in the handoff as a risk and do not do it.
      is left); each `Check:` is the command or look that confirms the step worked.
    - Tier: `sonnet` for a small or well-specified change; `opus` for cross-module or design-heavy work. Say which
      and why; there is no default.
+   - Mode: `critical` when any of these hold, else `light`: security boundaries, auth, permissions, secrets; money,
+     billing, data deletion, migrations, backups; deploy, CI, infra, systemd units; guards, hooks, agent
+     definitions; concurrency, locks, leases, queues; a contract between repos or services (API shape, job states,
+     CLI flags others call); an expected diff over about 400 changed lines outside tests, or more than one module;
+     the owner says so. When unsure, pick critical and say why. Light: one Builder checks its own work against a
+     checklist. Critical: two reviewers and a verifier must pass at the PR's head before it merges. Mode and tier
+     are separate (critical with sonnet and light with opus are both valid).
 7. Store it: `opsctl job qualify --handoff-file <file> --brief "<spoken brief, under 2000 characters>" --agent
-   <ops-builder|ui-builder|local-builder> --tier <sonnet|opus> --reasoning "<one line, under 500 characters, on why
-   that agent and that tier>" [--related-repo <owner/name> ...]`. Then end.
+   <ops-builder|ui-builder|local-builder> --tier <sonnet|opus> --mode <light|critical> --reasoning "<one line,
+   under 500 characters, on why that agent, tier and mode>" [--related-repo <owner/name> ...]`. Then end.
 
 ## The handoff template
 Its source is docs/handoff-template.md in ops-controller. Replace each `<...>`; use as many steps as the job needs.
@@ -70,23 +78,23 @@ Its source is docs/handoff-template.md in ops-controller. Replace each `<...>`; 
 - Repo: <owner/name>; related repos: <owner/name, or none>
 - Files: `<path>`: <what it does and how it fits the change>
 - Attachments: `$OPSCTL_ATTACHMENTS/<name>`: <what it shows> (or none)
-- Run the checks with: `<command>`
+- Run the checks with: `<the command that runs the repo's tests and linters>`
 
 ## Constraints
 - No secrets in the repo, no pushes to main, no questions to the owner (ask BigBossSteven with `opsctl job ask`).
 - <Task limits: APIs or behaviour to keep, conventions to follow, what must not change.>
 
 ## Steps
-1. **<Step goal>**
+1. **<Step goal: one change the builder can finish, test and push on its own>**
    Files: `<path>`, `<path>`
-   Check: <the test written first, failing before the change: given <setup>, when <action>, then <result>.>
+   Check: <the test written first, e.g. new test in `tests/test_prefs.py`: given a stored dark theme, when the page loads, then the toggle is on; it fails before the change.>
 2. **<Next step goal>**
-   Files: `<path>`
-   Check: <...>
+   Files: `<every file the step changes>`
+   Check: <one test (or, for a local-builder, one command or look) in the same given / when / then form>
 
 ## Done when
 - [ ] <An observable result, checkable by a command or a look.>
-- [ ] The repo's checks pass (`<command>`).
+- [ ] The repo's checks pass (the command in Context).
 
 ## Risks
 - <What could break or is uncertain, and what the builder does about it> (or none)

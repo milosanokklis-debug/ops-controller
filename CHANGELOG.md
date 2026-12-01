@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Several Builders per repo: the new setting `max_builds_per_repo` (1-10, default 3) replaces the one-Builder-per-repo
+  rule; `max_builds` stays the overall cap. Two jobs on one branch never run at once (a dead slot keeps its branch),
+  and a restart or resume waits for room on its repos. Clone, fetch and `worktree add` on a shared clone run under a
+  per-repo file lock (`<work_root>/.wt/.locks/<repo>`); a fetch that hits a git `.lock` file is retried. Set
+  `max_builds_per_repo: 1` for the old rule. Deploy the hub that stops holding one job per repo with it.
 - The lane console's `GET /console/pending` poll is adaptive: every 2 s for 5 minutes after the listener starts, a
   pending turn or a turn's end, else every 30 s (was always 2 s: about 43k hub requests a day per listener, close to
   Workers Free's 100k/day cap across two). An owner message after a quiet spell waits up to 30 s for its first reply.

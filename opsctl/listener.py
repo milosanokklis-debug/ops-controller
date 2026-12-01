@@ -10,11 +10,13 @@ hub retries the job.
 State: state.json key "listener" holds the slots (job id -> role, pid, session id, cwd, state ...). A restarted
 listener adopts them: a live agent is kept, a gone one is dead. Stopping the listener leaves agents running.
 
-Build slots: at most `max_builds` Builders (settings, default 2) and one Builder per repo. A job locks its repo and
-every repo in its `related_repos` while its slot is running or waiting; a dead slot locks nothing. The hub picks the
-approved job a claim returns, so a job whose repo is busy here is held as a "queued" slot: its lease is renewed,
-nothing runs, and it starts (oldest first) once its repos are free, a build slot is open and usage is not near the
-limit. Qualifiers have their own limit (QUALIFIERS) and never count toward max_builds. A held slot runs nothing, so it takes no build slot: only
+Build slots: at most `max_builds` Builders (settings, default 2) and at most `max_builds_per_repo` (default 3) on
+one repo. A job counts on its repo and every repo in its `related_repos` while its slot is running or waiting; a
+dead slot takes no room. A job's branch (job.branch, else ops/<job id>) is held on each of its repos while its slot
+runs, waits or is dead (its worktree stays on it): two jobs on one branch never run at once. The hub picks the
+approved job a claim returns, so a job without room here is held as a "queued" slot: its lease is renewed, nothing
+runs, and it starts (oldest first) once its repos have room, its branch is free, a build slot is open and usage is
+not near the limit. A restart or resume waits for room on its repos too. Qualifiers have their own limit (QUALIFIERS) and never count toward max_builds. A held slot runs nothing, so it takes no build slot: only
 running Builders count toward max_builds (held slots have their own cap of `max_builds`, so claims on a busy repo
 cannot pile up).
 Driven by tick(now), once a second in production and with a fake clock in tests.

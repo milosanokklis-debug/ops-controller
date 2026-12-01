@@ -39,6 +39,9 @@ class World:
         self.complete_queued = False  # True: complete waits in the outbox (returns None, applied on the next flush)
         self.queued = []
         self.seq = itertools.count(1)
+        self.chat = []             # v3.25: job chat messages (seq, job_id, role, kind, body, actor, client_id)
+        self.chat_seq = itertools.count(1)
+        self.chat_routes = True    # False: a hub before v3.25, the chat routes answer 404
 
     # ---- helpers
     def _id(self, p):
@@ -55,7 +58,36 @@ class World:
         out["questions"] = [copy.deepcopy(q) for q in self.questions if q["job_id"] == j["id"]]
         out["flags"] = [copy.deepcopy(f) for f in self.flags if f["job_id"] == j["id"]]
         out["progress"] = [copy.deepcopy(p) for p in self.progress if p["job_id"] == j["id"]]
+        if self.chat_routes:
+            mine = [m for m in self.chat if m["job_id"] == j["id"]]
+            read = j.get("chat_read_seq") or 0
+            out["chat"] = {"last_seq": max([m["seq"] for m in mine] or [0]), "read_seq": read,
+                           "unread_owner": len([m for m in mine if m["role"] == "owner" and m["seq"] > read])}
+        out.pop("chat_device", None)
+        out.pop("chat_read_seq", None)
         return out
+
+    def unread_owner(self, jid):
+        """v3.25: a PLAN job's owner chat messages its Qualifier has not read."""
+        j = self.jobs[jid]
+        return j.get("drive") == "plan" and any(m["job_id"] == jid and m["role"] == "owner"
+                                                 and m["seq"] > (j.get("chat_read_seq") or 0) for m in self.chat)
+
+    def post_chat(self, jid, text, actor="person:owner"):
+        """POST /v1/jobs/:id/chat: needs_answers answers every open owner question, awaiting_approval rejects."""
+        j = self.jobs[jid]
+        if j.get("drive") != "plan" or j["state"] not in ("draft", "qualifying", "needs_answers", "awaiting_approval"):
+            _err(409, "bad_state")
+        m = {"seq": next(self.chat_seq), "job_id": jid, "role": "owner", "kind": "text", "body": {"text": text},
+             "actor": actor, "created_at": self.now, "client_id": None}
+        self.chat.append(m)
+        if j["state"] == "needs_answers":
+            for q in self.open_questions(jid, "owner"):
+                self._answer(q["id"], text, actor)
+            j.update(state="qualifying", holder=None, lease_expires_at=None)
+        elif j["state"] == "awaiting_approval":
+            j.update(state="qualifying", holder=None, lease_expires_at=None, decision_note=text)
+        return copy.deepcopy(m)
 
     def active_flag(self, jid, kind):
         for f in self.flags:
@@ -257,6 +289,7 @@ class DeviceHub:
             if stage != "qualifying" and (j["repo"], j["path"]) in busy:
                 continue
             j["holder"], j["lease_expires_at"] = self.id, self.w.now + LEASE
+            j["chat_device"] = self.id if stage == "qualifying" else None
             j["state"] = {"approved": "building", None: "claimed"}.get(stage, j["state"])
             self._touch(j)
             self.w.event(self.actor, "job.claimed", j["id"])
@@ -281,6 +314,8 @@ class DeviceHub:
         if not self._held(j) and j["state"] != "review":
             _err(409, "lease_lost")
         if j["state"] == "qualifying":
+            if self.w.unread_owner(jid):
+                _err(409, "bad_state")
             audience = audience or "owner"
             if audience != "owner":
                 _err(422, "bad_audience")
@@ -325,7 +360,7 @@ class DeviceHub:
         if related_repos is not None and not self.w.multi_repo:
             _err(422, "bad_body")
         j = self._job(jid)
-        if j["state"] != "qualifying" or self.w.open_questions(jid, "owner"):
+        if j["state"] != "qualifying" or self.w.open_questions(jid, "owner") or self.w.unread_owner(jid):
             _err(409, "bad_state")
         if not self._held(j):
             _err(409, "lease_lost")
@@ -340,6 +375,41 @@ class DeviceHub:
         self._touch(j)
         self.w.event(self.actor, "job.qualified", jid)
         return self.w.view(j)
+
+    # ---- v3.25 job chat
+    def _chat_job(self, jid):
+        if not self.w.chat_routes:
+            _err(404, "not_found")
+        return self._job(jid)
+
+    def job_chat(self, jid, after=None):
+        self._log("job_chat", jid, after)
+        self._chat_job(jid)
+        return [copy.deepcopy(m) for m in self.w.chat if m["job_id"] == jid and (after is None or m["seq"] > after)]
+
+    def append_job_chat(self, jid, messages):
+        self._log("append_job_chat", jid, [m.get("id") for m in messages])
+        j = self._chat_job(jid)
+        if j.get("chat_device") != self.id:
+            _err(403, "forbidden")
+        if j.get("drive") != "plan":
+            _err(409, "bad_state")
+        for m in messages:
+            if m.get("id") and any(x["job_id"] == jid and x["client_id"] == m["id"] for x in self.w.chat):
+                continue
+            self.w.chat.append({"seq": next(self.w.chat_seq), "job_id": jid, "role": "qualifier", "kind": m["kind"],
+                                "body": m["body"], "actor": self.actor, "created_at": self.w.now,
+                                "client_id": m.get("id")})
+        return self.w.view(j)["chat"]
+
+    def read_job_chat(self, jid, seq):
+        self._log("read_job_chat", jid, seq)
+        j = self._chat_job(jid)
+        if j.get("chat_device") != self.id:
+            _err(403, "forbidden")
+        last = max([m["seq"] for m in self.w.chat if m["job_id"] == jid] or [0])
+        j["chat_read_seq"] = max(j.get("chat_read_seq") or 0, min(seq, last))
+        return self.w.view(j)["chat"]
 
     def progress(self, jid, text, **kw):
         self._log("progress", jid, text)

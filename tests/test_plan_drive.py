@@ -1,0 +1,170 @@
+"""PLAN drive (hub contract v3.25): the owner shapes the plan with the job's Qualifier in the job's chat. No
+BigBossSteven on a PLAN Qualifier's questions; the Qualifier runs on Opus, gets the owner's unread chat messages as
+instructions, and its stream-json output is tailed into the chat."""
+import io
+import json
+import os
+import re
+import unittest
+
+from opsctl import jobcli
+from tests.agentsim import ScriptLauncher
+from tests.fakes import FakeHandle, FakeLauncher
+from tests.test_listener import Case
+
+
+def agents_of(launcher):
+    return [c.argv[c.argv.index("--agent") + 1] for c, _ in launcher.launched]
+
+
+def ask(text):
+    return lambda a: a.job("ask", "--text", text)
+
+
+def outside_data(text, needle):
+    """True when needle occurs in text outside every <<<data:...>>> block."""
+    return needle in re.sub(r"<<<data:[^>]*>>>.*?<<<end:[0-9a-f]+>>>", "", text, flags=re.S)
+
+
+class QualifierRouting(Case):
+    def test_AC_6_1_a_plan_qualifier_question_gets_no_steven(self):
+        jid = self.qualifying(drive="plan")
+        self.launcher = ScriptLauncher(self.hub, [("qualifier", ask("D1 or KV?"), 3)])
+        self.L = self.make(launcher=self.launcher)
+        self.run_for(200)
+        self.assertEqual(agents_of(self.launcher), ["qualifier"])
+        self.assertNotIn(jid, self.L.qsteven)
+        self.assertEqual(self.w.jobs[jid]["state"], "needs_answers")
+
+    def test_AC_6_1_an_auto_qualifier_question_still_gets_steven(self):
+        self.qualifying(drive="auto")
+        self.launcher = ScriptLauncher(self.hub, [("qualifier", ask("D1 or KV?"), 3), ("bigbosssteven", None, 3)])
+        self.L = self.make(launcher=self.launcher)
+        self.run_for(200)
+        self.assertEqual(agents_of(self.launcher), ["qualifier", "bigbosssteven"])
+
+    def test_AC_6_2_unread_owner_message_goes_in_as_an_instruction_on_opus_then_read(self):
+        jid = self.qualifying(drive="plan")
+        self.w.jobs[jid]["chat_device"] = "d1"
+        self.w.post_chat(jid, "use D1", actor="service:web")
+        self.launcher.add(FakeHandle(ticks=100))
+        self.run_for(3)
+        cmd, _ = self.launcher.launched[0]
+        self.assertEqual(cmd.argv[cmd.argv.index("--model") + 1], "opus")
+        self.assertTrue(outside_data(cmd.stdin, "use D1"), cmd.stdin)
+        self.assertIn("instructions", cmd.stdin.split("use D1")[0].rsplit("##", 1)[-1])
+        self.assertEqual(self.w.jobs[jid]["chat_read_seq"], self.w.chat[-1]["seq"])
+        self.assertTrue(any(c[0] == "read_job_chat" for c in self.hub.calls))
+
+    def test_AC_6_2_a_short_plan_prompt_still_gets_opus_on_resume(self):
+        jid = self.qualifying(drive="plan")
+        self.launcher.add(FakeHandle(ticks=100))
+        self.run_for(3)
+        cmd, _ = self.launcher.launched[0]
+        self.assertEqual(cmd.argv[cmd.argv.index("--model") + 1], "opus")
+        self.assertEqual(self.w.jobs[jid]["state"], "qualifying")
+
+    def test_AC_6_5_auto_is_unchanged_no_chat_calls(self):
+        self.qualifying()
+        self.launcher.add(FakeHandle(ticks=100))
+        self.run_for(3)
+        cmd, _ = self.launcher.launched[0]
+        self.assertEqual(cmd.argv[cmd.argv.index("--model") + 1], "sonnet")
+        self.assertFalse(any(c[0] in ("job_chat", "read_job_chat", "append_job_chat") for c in self.hub.calls))
+
+    def test_AC_6_2_an_old_hub_without_chat_routes_still_launches(self):
+        jid = self.qualifying(drive="plan")
+        self.w.chat_routes = False
+        self.w.jobs[jid]["chat_device"] = "d1"
+        self.launcher.add(FakeHandle(ticks=100))
+        self.run_for(3)
+        self.assertEqual(len(self.launcher.launched), 1)
+
+
+class JobChatCommand(Case):
+    def run_job(self, jid, *argv):
+        out = io.StringIO()
+        env = {"OPSCTL_JOB_ID": jid, "OPSCTL_ROLE": "qualifier", "PATH": "/bin"}
+        return jobcli.main(list(argv), env=env, hub=self.hub, out=out), out.getvalue()
+
+    def test_AC_6_3_job_chat_prints_unread_owner_messages_and_marks_them_read(self):
+        jid = self.qualifying(drive="plan")
+        self.hub.claim_stage("qualifying")
+        self.w.post_chat(jid, "first idea")
+        self.hub.append_job_chat(jid, [{"kind": "text", "body": {"text": "my plan"}, "id": "r:1"}])
+        self.w.post_chat(jid, "use D1")
+        rc, out = self.run_job(jid, "chat")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("first idea", out)
+        self.assertIn("use D1", out)
+        self.assertNotIn("my plan", out)
+        self.assertFalse(self.w.unread_owner(jid))
+        rc, out = self.run_job(jid, "chat")
+        self.assertEqual(rc, 0)
+        self.assertIn("no unread", out)
+
+    def test_AC_6_3_ask_with_an_unread_message_says_to_run_job_chat(self):
+        jid = self.qualifying(drive="plan")
+        self.hub.claim_stage("qualifying")
+        self.w.post_chat(jid, "wait")
+        rc, out = self.run_job(jid, "ask", "--text", "Q?")
+        self.assertEqual(rc, 1)
+        self.assertIn("opsctl job chat", out)
+
+    def test_AC_6_3_only_the_qualifier_runs_job_chat(self):
+        jid = self.qualifying(drive="plan")
+        out = io.StringIO()
+        env = {"OPSCTL_JOB_ID": jid, "OPSCTL_ROLE": "builder", "PATH": "/bin"}
+        self.assertEqual(jobcli.main(["chat"], env=env, hub=self.hub, out=out), 2)
+
+
+class LogHandle(FakeHandle):
+    def __init__(self, path, **kw):
+        super().__init__(**kw)
+        self.out_path = path
+
+
+def stream(*lines):
+    return "".join(json.dumps(d) + "\n" for d in lines)
+
+
+def say(text):
+    return {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
+
+
+class ChatTail(Case):
+    def test_AC_6_4_a_plan_qualifier_output_streams_into_the_chat_with_redaction_and_final_reply(self):
+        jid = self.qualifying(drive="plan")
+        log = os.path.join(self.tmp.name, "q1.json")
+        open(log, "w").close()
+        self.prepare = lambda job, role: (os.path.join(self.tmp.name, "work"), {"GH_TOKEN": "ghs_secret123"})
+        self.L = self.make(prepare=self.prepare)
+        h = LogHandle(log, ticks=6)
+        self.launcher.add(h)
+        self.run_for(2)
+        with open(log, "a") as f:
+            f.write(stream(say("Looking at the repo with ghs_secret123")))
+        self.run_for(2)
+        texts = [m["body"].get("text") for m in self.w.chat if m["role"] == "qualifier"]
+        self.assertEqual(texts, ["Looking at the repo with [token]"])
+        ids = [m["client_id"] for m in self.w.chat]
+        self.assertTrue(all(re.fullmatch(r"[^:]+:\d+", i) for i in ids), ids)
+        with open(log, "a") as f:
+            f.write(stream(say("Here is my plan."), {"type": "result", "result": "Here is my plan."}))
+        self.run_for(20)
+        texts = [m["body"].get("text") for m in self.w.chat if m["role"] == "qualifier"]
+        self.assertEqual(texts[-1], "Here is my plan.")
+        self.assertEqual(len(texts), 2)
+
+    def test_AC_6_5_an_auto_qualifier_is_not_tailed(self):
+        self.qualifying()
+        log = os.path.join(self.tmp.name, "q1.json")
+        with open(log, "w") as f:
+            f.write(stream(say("hello")))
+        self.launcher.add(LogHandle(log, ticks=3))
+        self.run_for(10)
+        self.assertEqual(self.w.chat, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

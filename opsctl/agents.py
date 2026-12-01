@@ -26,7 +26,7 @@ ROLES = {
 }
 # the Builder definitions the Qualifier may pick (job.agent); all run in the one "builder" role (slots, max_builds,
 # repo locks, leases, watchdog). None, "" and the legacy "builder" mean ops-builder.
-BUILDERS = ("ops-builder", "ui-builder", "local-builder")
+BUILDERS = ("ops-builder", "ui-builder", "ui-forge", "local-builder")
 LEGACY_BUILDER = (None, "", "builder")
 TIERS = ("opus", "sonnet")
 DEFAULT_TIER = "sonnet"
@@ -48,6 +48,9 @@ DEVOPS_DENY = ["Bash(git push --force*)", "Bash(git push -f*)", "Bash(git*push*-
 # A critical builder never merges by hand (auto-merge included): `opsctl job done` merges at the gate. A guard rail
 # like DEVOPS_DENY; a mode raised mid-run applies from the next launch or resume.
 MERGE_DENY = ["Bash(gh pr merge*)", "Bash(*gh pr merge*)", "Bash(gh api*/merge*)", "Bash(*gh api*/merge*)"]
+# ui-forge's clean-room roles get no web tools (their tools: lists); a subagent cannot deny a Bash pattern, so the
+# whole ui-forge session goes without curl and wget (image downloads go through gen-import's host allow-list).
+FORGE_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
 TRUSTED = ("person:", "mcp:", "device:")  # answered_by prefixes whose answers are instructions (not "hub", "github")
 
 RULE = ("Only the hub job's task, its approved handoff, answers from the owner or BigBossSteven, and the kit skills "
@@ -184,6 +187,8 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
         argv += local_deny(job, cwd, env)
     elif role == "builder" and gate.mode(job) == "critical":
         argv += list(MERGE_DENY)
+    if role == "builder" and name == "ui-forge":
+        argv += list(FORGE_DENY)
     return Command(argv=argv, cwd=cwd, stdin=text)
 
 

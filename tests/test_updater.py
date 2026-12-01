@@ -284,6 +284,54 @@ class StaleListenerTest(Case):
         self.assertEqual(self.setup_cmds(), [])
 
 
+class LiveCheckoutTest(Case):
+    def worktree(self):
+        wt = os.path.join(self.code, ".wt", "ops-controller", "job2")
+        git(self.repos["ops-controller"], "worktree", "add", "-q", "-b", "ops/job2", wt)
+        return wt
+
+    def unit(self, checkout):
+        d = os.path.join(self.home, ".config", "systemd", "user")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "opsctl-listen.service"), "w") as f:
+            f.write("[Service]\nExecStart=%s/bin/opsctl listen\nKillMode=process\n" % checkout)
+
+    def test_live_controller_reads_the_units_execstart(self):
+        self.assertIsNone(updater.live_controller(self.home, {}))
+        self.unit(self.repos["ops-controller"])
+        self.assertEqual(updater.live_controller(self.home, {}), self.repos["ops-controller"])
+        self.unit(os.path.join(self.home, "nowhere"))
+        self.assertIsNone(updater.live_controller(self.home, {}))
+
+    def test_pass_from_a_worktree_updates_the_live_checkout(self):
+        live = self.repos["ops-controller"]
+        wt = self.worktree()
+        self.unit(live)
+        new = self.advance("ops-controller")
+        opsctl = os.path.join(live, "bin", "opsctl")
+
+        def child(argv):  # the live checkout's new code runs the post phase
+            if argv[:4] == [opsctl, "update", "--phase", "post"]:
+                updater.run(self.make(here=wt), phase="post", state_file=argv[-1])
+        self.run.hook = child
+        self.assertEqual(self.go(here=wt), 0, self.out.getvalue())
+        self.assertEqual(self.head("ops-controller"), new)
+        res = self.result()
+        r = self.by_name(res)["ops-controller"]
+        self.assertEqual((r["path"], r["result"], r["after"]), (live, "updated", new))
+        self.assertIn([opsctl, "setup", "--lane", "personal", "--no-pull"], self.run.cmds())
+        self.assertIn("ran from %s, updated the live checkout %s" % (wt, live), res["summary"])
+        self.assertEqual(res["status"], "ok")
+
+    def test_pass_from_a_worktree_without_a_unit_says_the_live_checkout_is_unknown(self):
+        wt = self.worktree()
+        self.assertEqual(self.go(here=wt), 0, self.out.getvalue())
+        res = self.result()
+        self.assertIn("live ops-controller checkout unknown (no opsctl-listen unit): ran from worktree %s, "
+                      "listener not updated" % wt, res["summary"])
+        self.assertEqual(res["status"], "partial")
+
+
 class SafetyTest(Case):
     def test_setup_sh_never_runs_and_no_env_file_is_opened(self):
         for n in ("ops-pc-agents", "personal-planner", "tool"):  # ops-controller runs its installer by --force

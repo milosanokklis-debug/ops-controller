@@ -115,6 +115,27 @@ def status_line(state_dir):
     return "update: last %s %s (%d skipped)" % (d.get("finished_at") or "?", d.get("status") or "?", n)
 
 
+def live_controller(home, env):
+    """The live ops-controller checkout: the one opsctl-listen's unit runs (ExecStart=<path>/bin/opsctl listen),
+    when it is a git checkout; else None."""
+    unit = os.path.join(env.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"), "systemd", "user", LISTENER)
+    try:
+        with open(unit) as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        words = line[len("ExecStart="):].split() if line.startswith("ExecStart=") else []
+        if words and words[0].endswith(os.path.join("bin", "opsctl")):
+            path = os.path.dirname(os.path.dirname(words[0]))
+            return path if os.path.exists(os.path.join(path, ".git")) else None
+    return None
+
+
+def is_worktree(path):
+    return os.path.isfile(os.path.join(path, ".git")) or ".wt" in os.path.realpath(path).split(os.sep)
+
+
 class Updater:
     def __init__(self, hub, state_dir, here, work_root, lane, device, home=None, run=subprocess.run,
                  now=time.time, sleep=time.sleep, env=None, out=None, github=None, dry=False, force=False,
@@ -608,10 +629,17 @@ class Updater:
             counts = ", ".join("%d %s" % (res.count(x), x) for x in REPO_RESULTS if res.count(x))
             bad = ["%s %s" % (s["name"], s["result"]) for s in steps if s["result"] == "failed"]
             skipped = ["%s (%s)" % (r["name"], r["result"]) for r in repos if r["result"].startswith("skipped")]
+            if self.st.get("live_unknown") and status == "ok":
+                status = "partial"
             summary = "%s: %s%s%s%s" % (status, counts or "no repos", "; " + ", ".join(bad) if bad else "",
                                         "; skipped: " + ", ".join(skipped) if skipped else "",
                                         "; not cloned here: " + ", ".join(self.st["missing"])
                                         if self.st.get("missing") else "")
+        if self.st.get("ran_from"):
+            summary += "; ran from %s, updated the live checkout %s" % (self.st["ran_from"], self.here)
+        elif self.st.get("live_unknown"):
+            summary += ("; live ops-controller checkout unknown (no opsctl-listen unit): ran from worktree %s, "
+                        "listener not updated" % self.here)
         out = {"command_id": self.st["command_id"], "trigger": self.st["trigger"], "device": self.device,
                "status": status, "started_at": self.st["started_at"], "finished_at": _utc(self.now()),
                "repos": repos, "steps": steps, "summary": _cap(summary, SUMMARY)}
@@ -711,8 +739,15 @@ def run(u, phase=None, state_file=None):
             return 2
         u.st = d
         u.st.setdefault("steps", [])
+        u.here = d.get("here") or u.here
         u.force = bool(d.get("force"))
         return u.post()
+    live = live_controller(u.home, u.env)
+    if live and os.path.realpath(live) != os.path.realpath(u.here):  # e.g. run from a builder's worktree
+        u.st.update(ran_from=u.here, here=live)
+        u.here = live
+    elif not live and is_worktree(u.here):
+        u.st["live_unknown"] = True
     if u.dry:
         return u.pre()
     h = lock(u.sd)

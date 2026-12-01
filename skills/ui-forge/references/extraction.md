@@ -45,8 +45,8 @@ screenshot is a copy even when every word, image and colour is new.
    site or URL in any description.
 10. Write all content: brand, nav, every headline and paragraph, realistic data. No lorem, no "Acme".
 11. Write `<work>/refs/<ref>/banned-terms`: the reference's brand, product and people names, domain, distinctive
-    phrases, one per line (matching is whole-word, case-insensitive; do not list ordinary words you need). It stays in
-    the work folder, out of the clean room; `DESIGN.md` never names the reference.
+    phrases, one per line (matching is whole-word, case-insensitive; do not list ordinary words you need). The ui-forge
+    Builder copies it to a git-excluded `<site>/.banned-terms` for the checks; `DESIGN.md` never names the reference.
 12. Self-audit against `anti-slop.md`, then list three ways the build could drift generic and the rule that blocks
     each.
 

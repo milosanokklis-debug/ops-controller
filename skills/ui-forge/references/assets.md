@@ -26,7 +26,7 @@ the generator's, non-image responses, and prompts that name a style source, an a
    only. Light: <key type> from <direction>, deep falloff. Camera: <lens>, <angle>, horizon at <position>. Texture:
    <grain>. Physical mood: <three words>.`
 2. Requests (assets role, `assets-src/gen-requests.json`):
-   `{ "budget": 12, "requests": [ { "id": "hero", "use": "index hero, text in left 55%", "ratio": "16:9",
+   `{ "budget": 13, "requests": [ { "id": "hero", "use": "index hero, text in left 55%", "ratio": "16:9",
    "candidates": 2, "prompt": "<world bible> A 16:9 hero of <concrete subject, material, action>. Composition:
    <subject in the right 40%; left 55% near-black for the headline>. No text, letters, numbers, logos, watermarks or
    UI. Avoid <named cliches>." } ] }`
@@ -35,7 +35,7 @@ the generator's, non-image responses, and prompts that name a style source, an a
    - Layout in proportions, with real negative space for text. Isolated objects "on pure flat black #000000, no floor,
      no shadow", composited with `mix-blend-mode: screen`. Textures "flat, top-down, even light, no vignette".
    - No legible text in any plate ("documents and labels as indistinct marks"); all readable text is live DOM.
-   - Two candidates for a hero, one for the rest; at most 16 generations per site.
+   - Two candidates for a hero, one for the rest; at most 16 generations per site, the three style frames included.
 3. Pick and post-process (assets role): look at every candidate; reject any with readable text or a real name.
    Crop to the layout, grade to the palette in a Tier 0 scene via `render.mjs` (this is also the human-authorship
    step), export WebP at the used sizes. Delete unpicked candidates and their entries. Kept entries get

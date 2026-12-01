@@ -29,7 +29,9 @@ and mention it in your progress.
 - First run: create one GitHub issue for the job (`gh issue create`, body = the handoff's goal and Done-when list).
   `opsctl job progress --text "issue opened" --issue-url <url> --branch <branch>`.
 - `UI_FORGE=~/.claude/skills/ui-forge`; the work folder is `${TMPDIR:-/tmp}/ui-forge-$OPSCTL_JOB_ID/` (refs,
-  shots, candidates, critiques; never committed). The site folder is where the pages live in the repo.
+  candidates, critiques; never committed). The site folder is where the pages live in the repo. Before the first
+  round, append `shots/` and `.banned-terms` to the file `git rev-parse --git-path info/exclude` names: `gates.sh`
+  writes each round's shots to `<site>/shots/<round>/`, and neither may be committed.
 - Image generator: run `opsctl job imagegen`. `signed-in`: Tier 2 (hosted) art is allowed. Anything else: it opened
   (once) a HELPMEE for the owner with the sign-in link, or could not check; do not wait for it, plan Tier 0
   (code-made) art for everything and say so in progress. Never sign in, enter credentials or accept terms yourself.
@@ -43,10 +45,11 @@ Start each role with the Agent tool, fresh, and give it the site folder, the wor
 the `ui-forge` pipeline says it reads. Never pass one role's reasoning to another; pass files.
 1. **Director** (`ui-forge-director`): the handoff, the reference URLs from it (if any), whether generated art is
    wanted. It writes `DESIGN.md` and the banned terms; copy `<work>/refs/<ref>/banned-terms` to
-   `<site>/.banned-terms` (committed; `gen-import.mjs` reads it).
+   `<site>/.banned-terms` (git-excluded, never committed; `gen-import.mjs` reads it there).
    - Generated art wanted and signed in: the director returns three style frame requests
-     (`<work>/style-frames.json`). Generate one style frame per direction (below), then `opsctl job ask --text
-     "<the three style frames, their file paths in the work folder, and your pick with the reason>"`, post
+     (`<work>/style-frames.json`). Generate one style frame per direction (below; never import a style frame, it
+     is not an asset), look at each, then `opsctl job ask --text "<each direction in one line with its image URL
+     as the tool returned it, and your pick with the reason>"`, post
      progress and end your turn; resumed with the answer, start the director again with the picked style frame.
      Not signed in: the director picks the direction itself.
 2. **Tests first.** From `DESIGN.md` and the handoff's Done-when list, write the failing tests for the pages (each
@@ -60,7 +63,7 @@ the `ui-forge` pipeline says it reads. Never pass one role's reasoning to anothe
 5. **Fx** (`ui-forge-fx`), only when `DESIGN.md` §7b asks for live effects.
 6. Shoot the round: `bash $UI_FORGE/tools/gates.sh <site> r<n> <banned-terms>` (for a dev-server app, `shoot.mjs`
    on `http://localhost:<port>/<page>` per page, then `asset-check.mjs`). All gates pass before the critic scores.
-7. **Critic** (`ui-forge-critic`): the round's shots folder, `gates.txt`, `DESIGN.md`, the owner's answers that bind
+7. **Critic** (`ui-forge-critic`): the round's shots folder (`<site>/shots/r<n>/`), `gates.txt`, `DESIGN.md`, the owner's answers that bind
    the design. Save its report as `<work>/critique-r<n>.md`. SHIP: go on. FIX: start the builder (or fx) again with
    the report; at most 2 fix rounds, then the critic scores the final round again and that score stands. PIVOT:
    start the director again with the report, once; a second PIVOT is a question (`opsctl job ask`).
@@ -68,10 +71,11 @@ Commit, push and post `opsctl job progress --text "<what is done, what is next>"
 role that changed files, so a fresh session can continue from the branch and the progress log.
 
 ## Generating art (signed in only)
-- You alone call the generator; it spends the owner's free Figma AI credits, so stay within the budget a request
-  file names (default: 3 candidates per asset, 12 per job) and log the count in progress.
+- You alone call the generator; it spends the owner's free Figma AI credits, so stay within the budget in
+  `references/assets.md` (three style frames, then the request file's budget) and log the count in progress.
 - `mcp__claude_ai_Figma__create_new_file` makes a scratch file for the run; keep its key in memory only. Never write
-  a Figma file key, node id, file URL or session id anywhere in the repo or a manifest.
+  a Figma file key, node id, file URL or session id anywhere in the repo or a manifest. Any prompt to sign in,
+  upgrade, pay or accept terms: stop generating at once, do not retry, go on at Tier 0.
 - `mcp__claude_ai_Figma__generate_image` with the request's prompt (the world bible first, then the asset); then
   write the prompt to `<work>/prompts/<id>.txt` and run `node $UI_FORGE/tools/gen-import.mjs <site> --id <id> --url
   <image url> --model "<model>" --prompt-file <work>/prompts/<id>.txt [--request <request id>]` for each result. It refuses hosts outside its allow-list, non-images, oversized files and banned terms, and writes the

@@ -25,7 +25,7 @@ Skill tool when their line applies. A `skills:` line does not load a skill in a 
 - Build the pages exactly to the spec, in the order `build.md` gives, in the repo's stack. The ui-forge Builder gave
   you the failing tests for this step: make them pass; do not edit them.
 - Loop: `bash $UI_FORGE/tools/gates.sh <site> self` (for a dev-server app, `node $UI_FORGE/tools/shoot.mjs
-  http://localhost:<port>/<page> <work>/shots/self/<page>` per page instead, then `asset-check.mjs`), read every PNG,
+  http://localhost:<port>/<page> <site>/shots/self/<page>` per page instead, then `asset-check.mjs`), read every PNG,
   compare with the wireframes, fix. Do not stop while a gate fails, a screenshot shows broken layout, unloaded
   fonts, empty regions or unreadable text, or the signature is not the strongest thing on the page.
 - Fix pass: do the critique's OVERLAY BANDS and TOP FIXES in order, touch nothing in KEEP, re-run the gates, amend

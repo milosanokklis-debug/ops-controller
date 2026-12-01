@@ -30,7 +30,9 @@ The role agents load this file and only the reference their role names.
 - The critic is read-only: it reads screenshots, `gates.txt`, `report.json`, `DESIGN.md` and, when matching a
   reference, the captures. It writes nothing.
 - Banned terms (the reference's brand, product, people and domain) go in `refs/<ref>/banned-terms` in the work folder;
-  `asset-check.mjs --banned-file` and `gen-import.mjs` (from `<site>/.banned-terms`) refuse them.
+  `asset-check.mjs --banned-file` and `gen-import.mjs` (from a git-excluded copy, `<site>/.banned-terms`) refuse them.
+- shortcut: roles with Bash could still reach the web through another client (node's fetch, python); only curl and
+  wget are denied for the session. Upgrade to a network sandbox for the session when Claude Code offers one per agent.
 
 ## Asset tiers (one scheme; `asset-check.mjs` enforces it)
 | Tier | What | Licence fields |
@@ -48,8 +50,9 @@ vary, some are AGPL); a system font may be named in a CSS fallback stack only.
 - `UI_FORGE=~/.claude/skills/ui-forge` (this folder): `references/` and `tools/` (zero-dependency Node 22).
 - The site folder: where the pages live in the job's repo (a new static site gets its own folder). It holds
   `DESIGN.md`, `assets/` with `manifest.json`, `assets-src/` (generators) and `BUILD-NOTES.md`; they ship.
-- The work folder: `${TMPDIR:-/tmp}/ui-forge-$OPSCTL_JOB_ID/`: `refs/`, `shots/<round>/`, generation candidates
-  and critiques. Never committed.
+- Shots: `<site>/shots/<round>/` (written by `gates.sh`; git-excluded, never committed).
+- The work folder: `${TMPDIR:-/tmp}/ui-forge-$OPSCTL_JOB_ID/`: `refs/`, generation prompts and critiques. Never
+  committed.
 
 ## Pipeline
 | # | Role (agent) | Reads | Writes |
@@ -65,7 +68,7 @@ reads the roles' request files, calls `generate_image` within the budget, import
 and hands the candidates back to the assets role to pick and post-process.
 
 Loop 4 → 3 (fix pass) at most twice: SHIP ends it; after the second fix round the critic scores the final round
-again, and that score is the result. Keep every round's shots and critique in the work folder.
+again, and that score is the result. Keep every round's shots and critique.
 
 ## Gates (machine-checked; all pass before the critic scores)
 ```
@@ -74,7 +77,7 @@ node $UI_FORGE/tools/similar.mjs <site>/assets <work>/refs/<ref>          # asse
 ```
 `shoot.mjs` fails on console errors, external requests (blocked and listed) or horizontal overflow at 1440 or 390.
 `asset-check.mjs` fails on unlogged assets, a broken tier rule, an account identifier, external URLs in code,
-fonts outside the manifest and banned terms. For a page served by a dev server, pass its `http://localhost:<port>`
+fonts outside the manifest and banned terms. A static site needs an `index.html` (the reduced-motion shot). For a page served by a dev server, pass its `http://localhost:<port>`
 URL to `shoot.mjs` directly.
 
 ## When there is no reference

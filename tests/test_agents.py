@@ -463,3 +463,34 @@ class BuildersTest(Need):
         self.assertIn("Agent: local-builder", agents.prompt("devops", job(agent="local-builder"), flag={"kind": "devops"}))
         self.assertNotIn("Agent:", agents.prompt("builder", job(agent=None)))
         self.assertNotIn(EVIL, agents.prompt("builder", job(agent=EVIL)))
+
+
+class ModePromptTest(unittest.TestCase):
+    """Builder v2: the prompt names the job's build mode, and the two loaded kit skills are instructions."""
+
+    def test_AC_6_1_critical_mode_in_the_builder_prompt(self):
+        p = agents.prompt("builder", job(mode="critical"))
+        self.assertIn("Mode: critical", p)
+        self.assertIn("opsctl job review --review", p)
+        self.assertIn("verifier", p)
+        light = agents.prompt("builder", job(mode="light"))
+        self.assertIn("Mode: light", light)
+        self.assertNotIn("opsctl job review --review", light)
+
+    def test_AC_6_2_unknown_mode_is_withheld_and_reads_light(self):
+        p = agents.prompt("builder", job(mode=EVIL))
+        self.assertNotIn(EVIL, p)
+        self.assertIn("Mode: (withheld", p)
+        self.assertIn("Build mode: light", p)
+        self.assertIn("Build mode: light", agents.prompt("builder", job()))
+
+    def test_AC_6_3_the_loaded_skills_are_instructions(self):
+        for s in ("kit-code:dev-loop", "kit-code:code-principles"):
+            self.assertIn(s, agents.RULE)
+        self.assertIn("<<<data:...>>>", agents.RULE)
+        for role, kw in (("builder", {}), ("qualifier", {}), ("devops", {"flag": {"kind": "devops"}})):
+            self.assertIn(agents.RULE, agents.prompt(role, job(), **kw))
+
+    def test_AC_6_4_resume_carries_the_mode(self):
+        self.assertIn("Mode: critical", agents.resume_prompt("builder", job(mode="critical")))
+        self.assertNotIn("Mode:", agents.resume_prompt("qualifier", job(mode="critical")))

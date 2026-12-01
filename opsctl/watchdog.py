@@ -10,7 +10,7 @@ import os
 import sys
 import time
 
-from opsctl import state
+from opsctl import imagegen, state
 from opsctl.hub import HubError
 
 DEAD_SECS = 300
@@ -35,13 +35,13 @@ def _t(v):
 
 def _active(job, kind):
     for f in job.get("flags") or []:
-        if f.get("kind") == kind and f.get("cleared_at") is None:
+        if f.get("kind") == kind and f.get("cleared_at") is None and not imagegen.is_signin_helpmee(f):
             return f
     return None
 
 
 def _open(job, audience=None):
-    return [q for q in job.get("questions") or [] if q.get("answer") is None
+    return [q for q in job.get("questions") or [] if q.get("answer") is None and not imagegen.is_signin_helpmee(q)
             and (audience is None or q.get("audience") == audience)]
 
 

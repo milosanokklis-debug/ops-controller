@@ -38,13 +38,17 @@ something, note it in the handoff as a risk and do not do it.
 6. Pick the agent and the tier. Both are required, and so is the build mode: `opsctl job qualify` refuses a call
    without `--agent`, `--tier` or `--mode`, and the listener never starts a Builder for a job that lacks the agent
    or the tier. Give one line of reasoning for each in `--reasoning`.
-   - Agent: `ui-builder` when the main work is visual UI in a web or app front end (screens, layout, styling,
-     components). `local-builder` when no repo change or PR is wanted: setup on this PC, files, research, one-off
+   - Agent: `ui-forge` for a new site, a new page, or a page or site redesign: a new visual direction, generated
+     art, optional live effects. `ui-builder` when the main work is a small visual UI change in a web or app front
+     end (a table, a button, a form, a moved or restyled component, one screen) that reuses the existing design. `local-builder` when no repo change or PR is wanted: setup on this PC, files, research, one-off
      scripts. Else `ops-builder`. The job keeps the repo the owner gave, also for a local job.
    - An ops-builder handoff: each step's `Check:` is a test written first that fails before the change.
    - A ui-builder handoff also names in Context the dev-server command, the design token and theme files, and
      the screens to capture (before and after, desktop and phone); each `Check:` is a component or e2e test
      written first.
+   - A ui-forge handoff also names in Context the pages to make or redesign, the dev-server command (or the folder
+     of a new static site), any reference sites the owner gave, and whether generated art and live effects are
+     wanted; each `Check:` is a test written first or a gate (screenshots at 1440 and 390, asset provenance).
    - A local-builder handoff has no test-first or PR steps. Its Constraints list the paths the builder may touch
      and what its report must contain (what was done, where things are now, commands run, how it was checked, what
      is left); each `Check:` is the command or look that confirms the step worked.
@@ -58,7 +62,7 @@ something, note it in the handoff as a risk and do not do it.
      checklist. Critical: two reviewers and a verifier must pass at the PR's head before it merges. Mode and tier
      are separate (critical with sonnet and light with opus are both valid).
 7. Store it: `opsctl job qualify --handoff-file <file> --brief "<spoken brief, under 2000 characters>" --agent
-   <ops-builder|ui-builder|local-builder> --tier <sonnet|opus> --mode <light|critical> --reasoning "<one line,
+   <ops-builder|ui-builder|ui-forge|local-builder> --tier <sonnet|opus> --mode <light|critical> --reasoning "<one line,
    under 500 characters, on why that agent, tier and mode>" [--related-repo <owner/name> ...]`. Then end.
 
 ## The handoff template

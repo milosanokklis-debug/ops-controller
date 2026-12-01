@@ -32,12 +32,14 @@ What a full setup does, in order:
 4. Claude Code: checks you are signed in (`~/.claude.json`) and that a token is in your keychain (or, with no keyring, in `~/.config/ops/claude-token`, 0600; opsctl and the listener read it, and `opsctl status` says which store it used)
 5. GitHub: checks `gh` is signed in; with no map yet, your gh login becomes the default account
    - plugins: enables the agent kit's Claude plugins the Builders use (kit-code, with kit-core and agent-skills, and
-     the design plugins for ui-builder: kit-design, hallmark, design-and-refine, taste-skill, vercel-react-skills) at
+     the design plugins for ui-builder and ui-forge: kit-design, hallmark, design-and-refine, taste-skill, vercel-react-skills) at
      user scope: `claude plugin marketplace add` for any of addyosmani/agent-skills,
      milosanokklis-debug/new_ai_setup, Nutlope/hallmark and 0xdesign/design-plugin this user does not know yet, then
      `claude plugin install kit-code@agent-kit --scope user`, `kit-design@agent-kit` and
      `vercel-react-skills@agent-kit` (each pulls in its dependencies). The kit repo is private: when this user's gh login cannot read it, setup prints a `next:` line;
      give that login access and run setup again. A marketplace this user already has is left as it is.
+   - imagegen: checks (`claude mcp list`) that the claude.ai Figma connector ui-forge generates art with is connected;
+     while it is not, an optional `next:` line with the sign-in link (below)
 6. settings `~/.config/opsctl/settings.json` (lane, the repo-to-account map), and `~/.config/ops/secrets.env`
    (created empty, 0600, never read)
 7. the systemd --user units (listener, watchdog, cleaner), enabled and started; linger so they run after logout
@@ -85,6 +87,12 @@ Then run each `next:` line it printed, and run `./install.sh --lane personal` ag
 5. Device: register it on the website (Devices) with the name, lane and public key setup printed, then
    `ops-hub set-device <device id> --url <hub url>`. Until then the listener's hub calls fail and it starts nothing.
    (`bin/opsctl init` still prints the key and the name on its own.)
+
+Optional, for ui-forge's generated art (setup lists it as an optional `next:` line while it is missing): open
+https://claude.ai/settings/connectors with the Claude account this user's Claude Code uses, connect Figma and sign in
+with a free Figma account. Every lane user on that Claude account then reaches it. Until then ui-forge jobs use
+code-made art and raise one HELPMEE with this link; answer it `done` once signed in. Generation spends the free
+plan's Figma AI credits; there is no paid plan or API key.
 
 An already registered device keeps its lane: setup refuses another `--lane`. A new lane is a new device
 (`ops-hub keygen --force`, register it, run setup with the new lane).

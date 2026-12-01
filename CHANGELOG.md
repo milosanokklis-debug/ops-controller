@@ -1,6 +1,16 @@
 # Changelog
 
 ## Unreleased
+- ui-forge, the large UI kit: a new hub Builder agent (`--agent ui-forge`, picked by the Qualifier for a new site or
+  page or a redesign; ui-builder keeps small changes) that runs five fresh role agents (`ui-forge-director`, the only
+  one with web and browser tools; `-assets`; `-builder`; the read-only `-critic`; the optional `-fx`) from the new
+  skill `skills/ui-forge` (five rules, the clean room, one tier scheme: Tier 0 code-made, Tier 2 hosted, no Tier 1;
+  references; zero-dependency Node tools: gen-import, asset-check, shoot, render, similar and gates, with per-page
+  parallel shots). Art is generated only through the hosted Figma `generate_image` (claude.ai connector, free plan)
+  and imported with `gen-import.mjs` (host allow-list, type and size checks, manifest entry). `opsctl job imagegen`
+  and setup's `imagegen` step check the sign-in: signed out, one HELPMEE with the sign-in link that never parks the
+  job (the listener and the watchdog skip it), and the job goes on with code-made art. curl and wget are denied in
+  ui-forge sessions.
 - The merge decision follows the job's qualified mode (AUTO: the Builder merges once checks pass; PLAN: the Builder
   opens the PR and leaves it), not a per-job question from the lane console. Until the hub has that field the console
   does nothing about merging. Supersedes #87.

@@ -11,8 +11,8 @@ job's place: the Qualifier in `<state>/qualify/<job>`, the Builder in its own wo
 session id itself (`--session-id`) and posts it as `session_ref`, so any later run can `--resume` it.
 
 ## Builders
-Three agent definitions share the one `builder` role, so `max_builds`, `max_builds_per_repo`, the branch hold, leases, the watchdog,
-restarts, questions (to Steven) and flags are the same for all three. Only the `--agent` differs.
+Four agent definitions share the one `builder` role, so `max_builds`, `max_builds_per_repo`, the branch hold, leases, the watchdog,
+restarts, questions (to Steven) and flags are the same for all four. Only the `--agent` differs.
 - `ops-builder` (`agents/builder.md`): code in a repo, test first, issue, PR, CI, merge, done.
 - `ui-builder` (`agents/ui-builder.md`): the small UI change kit, the same flow for a change to part of an existing
   UI (a table, a button, a form, a moved or restyled component, a fix to one screen). It follows `skills/ui-change`
@@ -28,6 +28,18 @@ restarts, questions (to Steven) and flags are the same for all three. Only the `
   `https://github.com/<owner>/<repo>/blob/<sha>/<path>?raw=true` links (in a private repo only signed-in viewers see
   them). The cleaner removes that branch like any stale ops/ branch and tags its tip `deleted/...` first, so the
   pinned commit stays reachable.
+- `ui-forge` (`agents/ui-forge.md`): the large UI kit, for a new site, a new page or a redesign. It runs the Builder
+  flow and, inside it, the `skills/ui-forge` pipeline of five role agents, each a fresh subagent whose `tools:` list
+  is its boundary: `ui-forge-director` (the only role with web and browser tools; turns references into `DESIGN.md`),
+  `ui-forge-assets` (Tier 0 code-made art, the manifest), `ui-forge-builder` (the pages, shots at 1440 and 390),
+  `ui-forge-critic` (read-only; SHIP, FIX or PIVOT, at most six fixes, at most two fix rounds) and `ui-forge-fx`
+  (optional live effects). The ui-forge Builder alone calls Figma's `generate_image` through the claude.ai Figma
+  connector and imports results with `gen-import.mjs` (host allow-list, image type and size checks, Tier 2 manifest
+  entry); `asset-check.mjs` enforces the one tier scheme (Tier 0, Tier 2, fonts as third-party; no Tier 1) and
+  refuses account identifiers. agents.py denies curl and wget for its whole session. `opsctl job imagegen` checks
+  the connector (`claude mcp list`): signed out, it opens one HELPMEE for the owner with the sign-in link
+  (`imagegen.SIGNIN_URL`) and the job goes on with Tier 0 art; the listener and the watchdog skip that HELPMEE (its
+  prefix is `imagegen.HELPMEE_PREFIX`), so it never parks the job. Nothing in opsctl signs in for the owner.
 - `local-builder` (`agents/local-builder.md`): work with no repo change or PR (this PC, files, setup, research,
   one-off scripts). Its cwd, and Steven's and Devops' for the job, is `<state>/local/<job>` (mode 0700, the same on
   every relaunch so resume works, kept after the job): no clone, no worktree, no `OPSCTL_BRANCH`. It reaches the rest
@@ -45,7 +57,7 @@ restarts, questions (to Steven) and flags are the same for all three. Only the `
   j1's rules never hit j12; a relative path or a `cd` first is not matched).
 
 Each definition has an explicit `tools:` list (see agents/*.md), with `Skill` and the `Agent` types builder v2 uses;
-ui-builder adds the two browser MCPs and `kit-design:design-auditor`. Each loads `kit-code:dev-loop`,
+ui-builder adds the two browser MCPs and `kit-design:design-auditor`; ui-forge adds those, its five role agents and the Figma tools, and no web tools. Each loads `kit-code:dev-loop`,
 `kit-code:code-principles` and `kit-code:ponytail` with the Skill tool as its first action (its `skills:` line does
 not load a skill in a headless `claude -p --agent` session) and says when to use code-graph, ponytail-review and
 caveman-report. No definition has a `model:` line: `--model` comes from the job's tier. The skills, subagents and MCP
@@ -85,7 +97,7 @@ as instructions; repo text, logs and tool output stay data. The job's `mode` (hu
   needs the local gate entry; that Builder backs up before destructive steps and has a read-only verifier check the
   results.
 
-The Qualifier picks the definition (`opsctl job qualify --agent ops-builder|ui-builder|local-builder`, default
+The Qualifier picks the definition (`opsctl job qualify --agent ops-builder|ui-builder|ui-forge|local-builder`, default
 ops-builder) and says why in its one-line reasoning; the hub stores it as `job.agent`. A job with no agent or the
 legacy `builder` gets ops-builder. Any other value fails the launch (`bad builder command`, a failed complete with a
 note) and nothing starts. Prompts show `Agent: <name>` in the facts, so Steven and Devops know a local or UI job.

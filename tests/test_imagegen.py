@@ -50,44 +50,76 @@ class JobTest(Need, test_jobcli.Case):
         return [q for q in self.w.questions
                 if q["job_id"] == self.jid and str(q.get("text", "")).startswith(imagegen.HELPMEE_PREFIX)]
 
-    def test_AC_2_2_signed_out_raises_one_helpmee_with_the_link(self):
+    def test_AC_2_2_signed_out_blocks_with_one_helpmee_with_the_link(self):
         rc, out = self.run_check(SIGNED_OUT)
-        self.assertEqual(rc, 0, out)
+        self.assertEqual(rc, 3, out)
         qs = self.helpmees()
         self.assertEqual(len(qs), 1, self.w.jobs[self.jid].get("questions"))
         self.assertEqual(qs[0].get("audience"), "owner")
         self.assertTrue(qs[0]["text"].startswith("HELPMEE (image generator sign-in)"))
         self.assertIn(LINK, qs[0]["text"])
         self.assertIn("Figma", qs[0]["text"])
-        self.assertIn("Tier 0", out)
+        self.assertNotIn("code-made", qs[0]["text"])
+        self.assertNotIn("Tier 0", out)
+        self.assertIn("blocked", out)
+        self.assertIn("end your turn", out)
 
     def again(self, listing):
         with mock.patch.object(imagegen, "mcp_list", lambda env=None: (0, listing)):
             return self.run_("builder", "imagegen")
 
-    def test_AC_2_3_no_second_helpmee(self):
+    def test_AC_2_3_one_open_helpmee_a_fresh_one_after_an_answer(self):
         self.run_check(SIGNED_OUT)
         rc, out = self.again(SIGNED_OUT)  # the first HELPMEE still open
-        self.assertEqual(rc, 0, out)
+        self.assertEqual(rc, 3, out)
         self.assertEqual(len(self.helpmees()), 1)
         for q in self.helpmees():
             q["answer"] = "done"
-        for listing in (SIGNED_OUT, NO_FIGMA):  # answered, still signed out or not connected
-            rc, out = self.again(listing)
-            self.assertEqual(rc, 0, out)
-        self.assertEqual(len(self.helpmees()), 1)
+        rc, out = self.again(NO_FIGMA)  # answered, Figma still not connected
+        self.assertEqual(rc, 3, out)
+        self.assertEqual(len(self.helpmees()), 2)
 
-    def test_AC_2_2_unknown_state_asks_nothing(self):
+    def failing(self):
+        return [q for q in self.w.questions
+                if q["job_id"] == self.jid and str(q.get("text", "")).startswith("HELPMEE (image generator failing)")]
+
+    def test_AC_2_2_unknown_state_retries_then_blocks(self):
         self.building()
-        n = len(self.sent())
-        for rc_ in (1, 124, 127):
-            with mock.patch.object(imagegen, "mcp_list", lambda env=None, r=rc_: (r, "")):
-                rc, out = self.run_("builder", "imagegen")
-            self.assertEqual(rc, 0, out)
-            self.assertIn("unknown", out)
-            self.assertIn("Tier 0", out)
+        calls = []
+
+        def probe(env=None):
+            calls.append(1)
+            return 1, ""
+        with mock.patch.object(imagegen, "mcp_list", probe):
+            rc, out = self.run_("builder", "imagegen")
+        self.assertEqual(rc, 3, out)
+        self.assertEqual(len(calls), 2)
+        self.assertNotIn("Tier 0", out)
+        qs = self.failing()
+        self.assertEqual(len(qs), 1)
+        self.assertEqual(qs[0].get("audience"), "owner")
+        self.assertIn("rc 1", qs[0]["text"])
+
+    def test_AC_2_2_unknown_then_signed_in_on_retry(self):
+        self.building()
+        replies = [(1, ""), (0, SIGNED_IN)]
+        with mock.patch.object(imagegen, "mcp_list", lambda env=None: replies.pop(0)):
+            rc, out = self.run_("builder", "imagegen")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.failing(), [])
+
+    def test_AC_2_2_failed_always_blocks_with_one_helpmee(self):
+        self.building()
+        with mock.patch.object(imagegen, "mcp_list", lambda env=None: (0, SIGNED_IN)):
+            rc, out = self.run_("builder", "imagegen", "--failed", "429 quota")
+            self.assertEqual(rc, 3, out)
+            rc, out = self.run_("builder", "imagegen", "--failed", "429 quota")
+            self.assertEqual(rc, 3, out)
+        qs = self.failing()
+        self.assertEqual(len(qs), 1)
+        self.assertIn("429 quota", qs[0]["text"])
+        self.assertEqual(qs[0].get("audience"), "owner")
         self.assertEqual(self.helpmees(), [])
-        self.assertEqual([c for c in self.sent()[n:] if c[0] == "ask"], [])
 
     def test_AC_2_4_signed_in_asks_nothing(self):
         n = len(self.sent())

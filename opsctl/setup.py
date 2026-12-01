@@ -20,7 +20,7 @@ import shutil
 import stat
 import subprocess
 
-from opsctl import claude, config, device, settings, state
+from opsctl import claude, config, device, revision, settings, state
 
 CLIENT_VERSION = "0.4.1"  # 0.4.1: the CLI no longer cuts piped output at 64 KiB
 CLIENT_TAG, CLIENT_TGZ = "client-v" + CLIENT_VERSION, "ops-hub-client-%s.tgz" % CLIENT_VERSION
@@ -150,6 +150,11 @@ class Setup:
             return d.get(key)
         d[key] = value
         self.write("stamp", p, json.dumps(d, indent=1, sort_keys=True) + "\n", 0o600)
+
+    def _run(self, argv, **kw):
+        """probe() as a subprocess.run-like callable (opsctl/revision.py)."""
+        rc, out = self.probe(argv)
+        return subprocess.CompletedProcess(argv, rc, out, "")
 
     def checkout_sha(self):
         rc, sha = self.probe(["git", "-C", self.here, "rev-parse", "HEAD"])
@@ -443,6 +448,9 @@ class Setup:
         sha = self.checkout_sha()
         new_code = bool(sha) and self.stamp("checkout") != sha
         was_on = self.probe(["systemctl", "--user", "is-active", ENABLE[0]])[0] == 0
+        stale, why = False, ""
+        if was_on and sha and not (written or new_code):  # the stamp is no proof: the process may predate HEAD
+            stale, why = revision.stale(self.state, sha, revision.head(self.here, self._run)[1], self._run)
         ok = True
         if written:
             self.run("units", ["systemctl", "--user", "daemon-reload"])
@@ -452,7 +460,9 @@ class Setup:
             ok = self.run("units", ["systemctl", "--user", "enable", "--now"] + off)
         if self.stopped:
             ok = self.start_listener() and ok
-        elif was_on and (written or new_code):
+        elif was_on and (written or new_code or stale):
+            if stale:
+                self.say("units", "restart: opsctl-listen runs %s, HEAD is %s" % (why, sha[:12]))
             ok = self.run("units", ["systemctl", "--user", "try-restart", ENABLE[0]]) and ok  # agents keep running
         elif not off:
             self.say("units", "ok: %s enabled in %s" % (" ".join(ENABLE), d))

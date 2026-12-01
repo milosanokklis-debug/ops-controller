@@ -357,7 +357,6 @@ class Setup:
         missing = [p for p in KIT_PLUGINS if p not in have]
         roots = [p for p in missing if p in KIT_INSTALL]
         pulled = {d for r in roots for d in KIT_INSTALL[r]}
-        # a dependency missing beside its installed root is installed by name
         for p in roots + [p for p in missing if p not in KIT_INSTALL and p not in pulled]:
             if not self.run("plugins", ["claude", "plugin", "install", p, "--scope", "user"]):
                 return

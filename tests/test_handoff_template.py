@@ -54,13 +54,36 @@ class CheckerTest(Need):
         for name in ("handoff_code.md", "handoff_local.md"):
             self.assertEqual(handoff_check.problems(read(os.path.join(FIX, name))), [], name)
 
+    def test_AC_1_3_realistic_variants_pass(self):
+        good = read(os.path.join(FIX, "handoff_code.md"))
+        fence = "   ```\n## Goal\n1. not a step\n   ```\n"
+        variants = {
+            "fenced headings and numbers in a step": good.replace(
+                "2. **Add the toggle**", "   Example output:\n" + fence + "2. **Add the toggle**"),
+            "Check at column 0": good.replace("   Check: a test written first fails: given a stored",
+                                              "Check: a test written first fails: given a stored"),
+            "bold Check": good.replace("   Check: a test written first fails: given a stored",
+                                       "   **Check:** a test written first fails: given a stored"),
+            "CRLF": good.replace("\n", "\r\n"),
+        }
+        for what, text in variants.items():
+            self.assertNotEqual(text, good, what)
+            self.assertEqual(handoff_check.problems(text), [], what)
+
+    def test_AC_1_6_unreadable_file(self):
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "handoff_check.py"),
+                            os.path.join(self.tmp(), "missing.md")], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("missing.md", r.stdout + r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
     def test_AC_1_4_each_missing_section_is_named(self):
         good = read(os.path.join(FIX, "handoff_code.md"))
         for name in SECTIONS:
             text = drop_section(good, name)
             self.assertNotIn("## %s\n" % name, text)
             got = handoff_check.problems(text)
-            self.assertTrue(any(name in p for p in got), (name, got))
+            self.assertIn("section '## %s' is missing" % name, got)
 
     def test_AC_1_5_steps_and_done_when_rules(self):
         good = read(os.path.join(FIX, "handoff_code.md"))

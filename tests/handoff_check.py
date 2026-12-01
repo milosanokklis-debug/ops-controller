@@ -18,8 +18,8 @@ def template_block(doc):
     return m.group(1)
 
 
-def required_sections(doc_path=DOC):
-    with open(doc_path) as f:
+def required_sections():
+    with open(DOC) as f:
         return re.findall(r"(?m)^## (.+?)\s*$", template_block(f.read()))
 
 
@@ -41,8 +41,8 @@ def _unfenced(text):
     return "\n".join(out)
 
 
-def problems(text, required=None):
-    required = required or required_sections()
+def problems(text):
+    required = required_sections()
     text = _unfenced(text)
     out = []
     if not re.match(r"\s*# \S", text):

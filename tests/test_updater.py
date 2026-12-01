@@ -323,6 +323,35 @@ class LiveCheckoutTest(Case):
         self.assertIn("ran from %s, updated the live checkout %s" % (wt, live), res["summary"])
         self.assertEqual(res["status"], "ok")
 
+    def test_live_controller_reads_the_unit_setup_writes(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "systemd",
+                               "opsctl-listen.service")) as f:
+            text = f.read().replace("@OPSCTL@", os.path.join(self.repos["ops-controller"], "bin", "opsctl"))
+        d = os.path.join(self.home, ".config", "systemd", "user")
+        os.makedirs(d)
+        with open(os.path.join(d, "opsctl-listen.service"), "w") as f:
+            f.write(text.replace("@PATH@", "/usr/bin:/bin"))
+        self.assertEqual(updater.live_controller(self.home, {}), self.repos["ops-controller"])
+
+    def test_live_checkout_off_its_branch_is_not_claimed_updated(self):
+        wt = self.worktree()
+        self.unit(self.repos["ops-controller"])
+        git(self.repos["ops-controller"], "checkout", "-qb", "local")
+        self.go(here=wt)
+        s = self.result()["summary"]
+        self.assertIn("ran from %s, live checkout %s not updated (skipped_branch)" % (wt, self.repos["ops-controller"]),
+                      s)
+        self.assertNotIn("updated the live checkout", s)
+
+    def test_gate_skipped_pass_from_a_worktree_is_not_claimed_updated(self):
+        wt = self.worktree()
+        self.unit(self.repos["ops-controller"])
+        self.hub.down = True
+        self.go(here=wt)
+        s = self.result()["summary"]
+        self.assertTrue(s.startswith("skipped:"), s)
+        self.assertNotIn("updated the live checkout", s)
+
     def test_pass_from_a_worktree_without_a_unit_says_the_live_checkout_is_unknown(self):
         wt = self.worktree()
         self.assertEqual(self.go(here=wt), 0, self.out.getvalue())

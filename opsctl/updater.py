@@ -636,7 +636,11 @@ class Updater:
                                         "; not cloned here: " + ", ".join(self.st["missing"])
                                         if self.st.get("missing") else "")
         if self.st.get("ran_from"):
-            summary += "; ran from %s, updated the live checkout %s" % (self.st["ran_from"], self.here)
+            r = self.repo(CONTROLLER)
+            got = "pass skipped" if self.st.get("skipped") else r["result"] if r else "not found"
+            summary += ("; ran from %s, updated the live checkout %s" % (self.st["ran_from"], self.here)
+                        if got in ("updated", "current") else
+                        "; ran from %s, live checkout %s not updated (%s)" % (self.st["ran_from"], self.here, got))
         elif self.st.get("live_unknown"):
             summary += ("; live ops-controller checkout unknown (no opsctl-listen unit): ran from worktree %s, "
                         "listener not updated" % self.here)

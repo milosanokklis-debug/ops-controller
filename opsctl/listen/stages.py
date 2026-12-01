@@ -89,7 +89,7 @@ class StagesMixin:
         if st == "done" and s.get("role") == "builder":
             self._queue_merge(jid, job, now)  # the Builder merged and ran `opsctl job done` itself
         self._qualifier_asked(jid, s, job, now)
-        if job is None or st in ("done", "dead", "needs_answers", "awaiting_approval", "approved", "draft"):
+        if job is None or st in ("done", "dead", "cancelled", "needs_answers", "awaiting_approval", "approved", "draft"):
             self.slots.pop(jid, None)
             self.log("job %s: %s ended, job %s" % (jid, s["role"], st or "gone"))
             return

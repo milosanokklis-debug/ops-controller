@@ -17,6 +17,8 @@ class GateCase(Case):
         super().setUp()
         self.prs = {PR: {"state": "OPEN", "head": HEAD, "checks": "SUCCESS"}}
         self.merges = []
+        self.gh_fail = set()
+        self.push_on_ready = False
 
     def view(self, url):
         p = self.prs[url]
@@ -40,11 +42,17 @@ class GateCase(Case):
                     return 0, self.prs[a[2]]["state"] + "\n"
                 return 0, json.dumps(self.view(a[2]))
             if a[:2] == ["pr", "merge"] and a[2] in self.prs:
+                if "merge" in self.gh_fail:
+                    return 1, "merge refused"
                 self.merges.append(a)
                 self.prs[a[2]]["state"] = "MERGED"
                 return 0, ""
             if a[:2] == ["pr", "ready"] and a[2] in self.prs:
-                self.prs[a[2]]["draft"] = False
+                if "ready" in self.gh_fail:
+                    return 1, "ready refused"
+                self.prs[a[2]]["draft"] = "--undo" in a
+                if "--undo" not in a and self.push_on_ready:  # a push lands between the read and the ready
+                    self.prs[a[2]]["head"] = OTHER
                 return 0, ""
             return 1, "unexpected gh call"
         return jobcli.main(list(argv), env=env, hub=self.hub, out=out, gh=gh), out.getvalue()
@@ -292,6 +300,40 @@ class DraftTest(GateCase):
         m = self.merges[0]
         self.assertEqual(m[m.index("--match-head-commit") + 1], HEAD)
         self.assertEqual(self.w.jobs[self.jid]["state"], "done")
+
+    def gated(self):
+        self.critical()
+        self.prs[PR]["draft"] = True
+        self.assertEqual(self.run_("builder", "review", "--pr", PR)[0], 0)
+        rc, out = self.run_("builder", "review", "--pr", PR, "--review", "PASS", "--verdict", "PASS", "--sha", HEAD)
+        self.assertEqual(rc, 0, out)
+
+    def held_as_draft(self):
+        rc, out = self.run_("builder", "done", "--pr", PR)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("critical gate holds", out)
+        self.assertEqual(self.merges, [])
+        self.assertTrue(self.prs[PR]["draft"])
+        self.assertEqual(self.prs[PR]["state"], "OPEN")
+        self.assertEqual(self.w.jobs[self.jid]["state"], "review")
+        return out
+
+    def test_AC_9_2_ready_failure_holds_without_a_merge(self):
+        self.gated()
+        self.gh_fail.add("ready")
+        self.assertIn("ready", self.held_as_draft())
+
+    def test_AC_9_2_failed_merge_puts_the_pr_back_to_draft(self):
+        self.gated()
+        self.gh_fail.add("merge")
+        self.held_as_draft()
+        self.assertIn(["pr", "ready", PR, "--undo"], self.gh_calls)
+
+    def test_AC_9_2_push_before_ready_puts_it_back_to_draft(self):
+        self.gated()
+        self.push_on_ready = True
+        self.gh_fail.add("merge")  # GitHub refuses the pinned merge at the moved head
+        self.held_as_draft()
 
     def test_AC_9_3_light_jobs_take_a_ready_pr_as_today(self):
         self.building()

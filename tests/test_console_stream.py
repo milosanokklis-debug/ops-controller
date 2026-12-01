@@ -30,6 +30,17 @@ class Case(unittest.TestCase):
         self.t = console_stream.Translator()
 
 
+class TestContext(Case):
+    def test_context_is_the_last_main_assistant_usage_not_the_result_or_a_subagent(self):
+        u = lambda n: {"input_tokens": 3, "cache_read_input_tokens": n, "cache_creation_input_tokens": 7}
+        self.t.feed(line({"type": "assistant", "message": {"content": [], "usage": u(1000)}}))
+        self.t.feed(line({"type": "assistant", "message": {"content": [], "usage": u(2000)}}))
+        self.t.feed(line({"type": "assistant", "parent_tool_use_id": "t1", "message": {"content": [], "usage": u(9)}}))
+        self.t.feed(line({"type": "assistant", "message": {"content": []}}))
+        self.t.feed(line({"type": "result", "result": "ok", "usage": u(99999)}))
+        self.assertEqual(self.t.context, 2010)
+
+
 class TestText(Case):
     def test_AC_2_1_assistant_text_is_a_text_entry(self):
         self.t.feed(assistant({"type": "thinking", "thinking": "", "signature": "x"},

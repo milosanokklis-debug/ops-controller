@@ -178,7 +178,6 @@ class RolesTest(Case):
         self.w._set_flag(self.jid, "stalled", "dead", "hub")
         self.refused("devops", "flag", "clear", "--kind", "helpmee")
         self.refused("devops", "done", "--pr", "https://github.com/o/r/pull/1")
-        self.refused("devops", "ask", "--text", "x")
         self.assertEqual(self.run_("devops", "flag", "clear", "--kind", "stalled")[0], 0)
         self.assertIsNone(self.w.active_flag(self.jid, "stalled"))
         self.assertEqual(self.run_("devops", "flag", "set", "--kind", "helpmee", "--reason", "log in to gh")[0], 0)
@@ -262,6 +261,29 @@ class QualifierStevenTest(Case):
         self.assertIn("Build the UI part", out)
         self.assertEqual(self.run_("steven", "board", "--job", "nope")[0], 1)
         self.refused("steven", "board", "--job", "../x")
+
+
+class DevopsAskTest(Case):
+    """Hub v3.23: Devops asks BigBossSteven on a job in any state but the Qualifier's."""
+
+    def setUp(self):
+        super().setUp()
+        self.w.jobs[self.jid]["state"] = "done"
+
+    def test_devops_asks_steven_on_a_done_job(self):
+        rc, out = self.run_("devops", "ask", "--text", "Pin the version or float it?")
+        self.assertEqual(rc, 0, out)
+        q = self.w.questions[-1]
+        self.assertEqual((q["job_id"], q["audience"], q["answer"]), (self.jid, "steven", None))
+        self.assertTrue(self.w.active_flag(self.jid, "question"))
+        self.assertEqual(self.w.jobs[self.jid]["state"], "done")
+
+    def test_an_older_hub_refuses_it(self):
+        self.w.steven_any_state = False
+        rc, out = self.run_("devops", "ask", "--text", "Pin the version or float it?")
+        self.assertEqual(rc, 1)
+        self.assertIn("set the helpmee flag instead", out)
+        self.assertEqual(self.w.questions, [])
 
 
 class RestartTest(Case):

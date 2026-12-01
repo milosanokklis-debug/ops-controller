@@ -21,10 +21,10 @@ ROLE_CMDS = {
     "qualifier": {"show", "progress", "ask", "qualify", "attachments"},
     "steven": {"show", "progress", "helpmee", "answer", "board"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
-               "flag clear devops", "fix-pr", "ci-push", "handback", "attachments"},
+               "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "ask"},
 }
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-ASK_AUDIENCE = {"builder": "steven", "qualifier": "owner"}
+ASK_AUDIENCE = {"builder": "steven", "qualifier": "owner", "devops": "steven"}
 
 
 class Refused(Exception):
@@ -50,7 +50,7 @@ def parser():
         g.add_argument("--" + k)
     g.add_argument("--step", type=int)
     g.add_argument("--of", type=int)
-    sub.add_parser("ask", help="ask a question (builder: BigBossSteven; qualifier: the owner)").add_argument(
+    sub.add_parser("ask", help="ask a question (builder, devops: BigBossSteven; qualifier: the owner)").add_argument(
         "--text", required=True)
     sub.add_parser("helpmee", help="steven: ask the owner (HELPMEE)").add_argument("--text", required=True)
     a = sub.add_parser("answer", help="steven: answer a steven question of this job")
@@ -168,8 +168,15 @@ def _progress(hub, jid, role, args, env, out):
 
 
 def _ask(hub, jid, role, args, env, out):
-    if hub.ask(jid, args.text, audience=ASK_AUDIENCE[role]) is False:
-        out.write("opsctl job: the hub refused the question\n")
+    try:
+        ok = hub.ask(jid, args.text, audience=ASK_AUDIENCE[role]) is not False
+    except HubError as e:
+        if role != "devops" or e.status not in (409, 422):
+            raise
+        ok = False
+    if not ok:
+        out.write("opsctl job: the hub does not allow this yet (needs hub contract v3.23); set the helpmee flag "
+                  "instead\n" if role == "devops" else "opsctl job: the hub refused the question\n")
         return 1
     out.write("asked; end your turn now, you are resumed with the answer\n")
     return 0

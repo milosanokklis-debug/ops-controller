@@ -36,6 +36,7 @@ class World:
         self.multi_repo = False    # True: a hub with related_repos on qualify and pr_urls on progress (else 422)
         self.done_progress = True  # False: a hub before v3.14, progress on a done job is 409
         self.qualifier_answers = True  # False: a hub before v3.17, a device answering an owner question is 403
+        self.steven_any_state = True  # False: a hub before v3.23, only the holder asks (else 409)
         self.complete_queued = False  # True: complete waits in the outbox (returns None, applied on the next flush)
         self.queued = []
         self.seq = itertools.count(1)
@@ -278,9 +279,13 @@ class DeviceHub:
     def ask(self, jid, text, audience=None):
         self._log("ask", jid, audience)
         j = self._job(jid)
-        if not self._held(j) and j["state"] != "review":
+        holder = j["holder"] == self.id and j["state"] in ("building", "review")
+        if self.w.steven_any_state and not holder and j["state"] not in ("draft", "qualifying", "needs_answers"):
+            audience = audience or "steven"  # v3.23: any lane device; state, holder and lease stay
+            self.w._set_flag(jid, "question" if audience == "steven" else "helpmee", text[:2000], self.actor)
+        elif not self._held(j) and j["state"] != "review":
             _err(409, "lease_lost")
-        if j["state"] == "qualifying":
+        elif j["state"] == "qualifying":
             audience = audience or "owner"
             if audience != "owner":
                 _err(422, "bad_audience")

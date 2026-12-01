@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 
+from opsctl import gate
 from opsctl.agents import BUILDERS
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
@@ -69,8 +70,12 @@ def parser():
                    help="the Builder definition that runs the job (required; say why in --reasoning)")
     q.add_argument("--related-repo", action="append", default=[], dest="related",
                    help="owner/name of another repo the job changes (repeat, at most %d)" % MAX_RELATED)
-    sub.add_parser("review", help="builder: the PR is open (one --pr per repo changed)").add_argument(
-        "--pr", required=True, action="append")
+    r = sub.add_parser("review", help="builder: the PR is open (one --pr per repo changed); with --review, --verdict "
+                       "and --sha (one per --pr, the PR's head) it records the critical gate")
+    r.add_argument("--pr", action="append")
+    r.add_argument("--review", choices=gate.VALUES, help="the reviewers' result")
+    r.add_argument("--verdict", choices=gate.VALUES, help="the independent verifier's result")
+    r.add_argument("--sha", action="append", help="the PR head both checked (one per --pr, same order)")
     sub.add_parser("done", help="builder: every PR is merged; the job is done").add_argument(
         "--pr", required=True, action="append")
     sub.add_parser("finish", help="local-builder: post the report and end the job done (no PR)").add_argument(
@@ -168,6 +173,9 @@ def _attachments(hub, jid, role, args, env, out):
 
 
 def _progress(hub, jid, role, args, env, out):
+    if gate.reserved(args.text):
+        raise Refused("progress text may not start with `gate:`; record the gate with `opsctl job review --review "
+                      "--verdict --sha`")
     for kind, v in (("pr_url", args.pr_url), ("branch", args.branch), ("session_ref", args.session_ref)):
         _valid(kind, v)
     hub.progress(jid, args.text, issue_url=args.issue_url, pr_url=args.pr_url, branch=args.branch,
@@ -359,15 +367,53 @@ def _not_local(hub, jid):
         raise Refused("job %s has no PR: a local job finishes with `opsctl job finish --report-file report.md`" % jid)
 
 
+def _pr_view(gh, pr):
+    """ci.read() of the PR (head sha, CI status, merged), or Refused when gh cannot read it."""
+    from opsctl import ci
+    rc, text = gh(ci.view_argv(pr))
+    try:
+        return ci.read(json.loads(text)) if rc == 0 else None
+    except ValueError:
+        pass
+    raise Refused("cannot read %s with gh (rc %s)" % (pr, rc))
+
+
 def _review(hub, jid, role, args, env, out):
-    prs = _prs(hub, jid, args, env)
-    _not_local(hub, jid)
-    if hub.report(jid, "PR open: %s" % " ".join(prs), state="review", pr_url=prs[0]) is False:
-        out.write("opsctl job: the hub refused the review state\n")
-        return 1
-    if len(prs) > 1:
-        _all_prs(hub, jid, prs, "PRs open", out)
-    out.write("job in review\n")
+    recording = args.review is not None
+    if (args.verdict is not None) != recording:
+        raise Refused("--review and --verdict go together")
+    if args.sha and not recording:
+        raise Refused("--sha goes with --review and --verdict")
+    prs = _prs(hub, jid, args, env) if args.pr else []
+    if _is_local(hub, jid):
+        if not recording or args.pr or args.sha:
+            raise Refused("job %s has no PR: a local job records its gate with `opsctl job review --review PASS|FAIL "
+                          "--verdict PASS|FAIL` and finishes with `opsctl job finish --report-file report.md`" % jid)
+        hub.progress(jid, gate.entry(args.review, args.verdict, gate.LOCAL))
+        out.write("gate recorded: review=%s verdict=%s\n" % (args.review, args.verdict))
+        return 0
+    if not prs:
+        raise Refused("--pr is required")
+    shas = args.sha or []
+    if recording:
+        if len(shas) != len(prs):
+            raise Refused("one --sha per --pr, in the same order")
+        for pr, sha in zip(prs, shas):
+            if not gate.SHA.fullmatch(sha):
+                raise Refused("not a full commit sha: %r" % sha[:80])
+            head = _pr_view(args.gh, pr)["head"]
+            if head != sha:
+                raise Refused("the head of %s is %s, not %s: review and verify the head" % (pr, head, sha))
+    if not (recording and (_find(hub, jid) or {}).get("state") == "review"):
+        if hub.report(jid, "PR open: %s" % " ".join(prs), state="review", pr_url=prs[0]) is False:
+            out.write("opsctl job: the hub refused the review state\n")
+            return 1
+        if len(prs) > 1:
+            _all_prs(hub, jid, prs, "PRs open", out)
+    for pr, sha in zip(prs, shas) if recording else ():
+        hub.progress(jid, gate.entry(args.review, args.verdict, pr, sha))
+    out.write("job in review%s\n" % (" (gate recorded: review=%s verdict=%s)" % (args.review, args.verdict)
+                                       if recording else ""))
     return 0
 
 

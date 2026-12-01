@@ -190,11 +190,11 @@ class RestartTest(ParallelCase):
 
 
 class PerJobWatchTest(MergeCase):
-    def two_in_review(self, view1, view2, ticks2=20):
+    def two_in_review(self, view1, view2, ticks2=60):
         self.L = self.make(systemctl=self.sc, device="me@pc", max_builds=3, max_builds_per_repo=3)
         a, b = self.approved(path="p1"), self.approved(path="p2")
-        self.launcher.add(FakeHandle(ticks=20, rc=0, pid=901), FakeHandle(ticks=ticks2, rc=0, pid=902))
-        self.run_for(10)
+        self.launcher.add(FakeHandle(ticks=60, rc=0, pid=901), FakeHandle(ticks=ticks2, rc=0, pid=902))
+        self.run_for(40)  # one claim per poll: the second job starts on the second poll
         self.assertEqual(builders(self.L), sorted([a, b]))  # both run at once
         for jid, pr, checks in ((a, PR1, view1), (b, PR2, view2)):
             if checks is None:

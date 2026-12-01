@@ -58,7 +58,7 @@ active, disabled, and where they apply loading, empty and error.
 ## 6. Shots and health checks
 With the Playwright or Chrome DevTools MCP, against the running dev server:
 1. Before: each screen the handoff names at 1440x900 and 390x844, before any change, with the health checks of
-   step 3 as the baseline that "new" is measured against.
+   item 3 below as the baseline that "new" is measured against.
 2. After: the same screens, widths, scroll position and state.
 3. Health, read from the browser on each after screen at both widths:
    - console errors and uncaught exceptions: none new;

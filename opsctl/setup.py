@@ -31,12 +31,12 @@ OTHER = ("docker", "cloudflared")  # the other PC pieces (ops-pc-agents: Kokoro,
 ENABLE = ("opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer", "opsctl-update.timer")
 # The hub Builders load and call the kit's skills, subagents and MCP servers (agents/*builder.md), so the kit's
 # plugins are enabled at user scope: headless `claude -p` in a job's worktree sees no project plugins.
-# The design plugins are for ui-builder. The agent-kit marketplace repo is private.
 KIT_MARKETPLACES = (("addy-agent-skills", "addyosmani/agent-skills"), ("agent-kit", "milosanokklis-debug/new_ai_setup"),
                     ("hallmark", "Nutlope/hallmark"), ("design-plugins", "0xdesign/design-plugin"))
 KIT_PLUGINS = ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "kit-code@agent-kit", "kit-design@agent-kit",
                "hallmark@hallmark", "design-and-refine@design-plugins", "taste-skill@agent-kit",
                "vercel-react-skills@agent-kit")
+KIT_PRIVATE = "agent-kit"  # a failed `marketplace add` of it is a missing read grant; the others are public
 # what installing each root pulls in (its dependencies in the kit's marketplace.json)
 KIT_INSTALL = {"kit-code@agent-kit": ("agent-skills@addy-agent-skills", "kit-core@agent-kit"),
                "kit-design@agent-kit": ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "hallmark@hallmark",
@@ -348,7 +348,11 @@ class Setup:
             if name in known:
                 continue
             if not self.run("plugins", ["claude", "plugin", "marketplace", "add", repo]):
-                self.failed.remove("plugins")  # access, not a fault in setup: the owner's step
+                self.failed.remove("plugins")  # access or network, not a fault in setup: the owner's step
+                if name != KIT_PRIVATE:
+                    self.owner("plugins", "github.com/%s (a public marketplace) could not be added; check the network "
+                                          "and GitHub, then run setup again" % repo)
+                    return
                 who = self.gh_user()
                 self.owner("plugins", "%s read access to github.com/%s (the kit's plugins for the Builders), then "
                                       "run setup again" % ("give this user's GitHub login %s" % who if who else

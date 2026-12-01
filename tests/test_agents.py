@@ -91,8 +91,9 @@ class BuilderToolsTest(unittest.TestCase):
 
 
     def test_AC_7_1_first_action_loads_skills_with_the_skill_tool(self):
-        want = {"builder.md": ["kit-code:ponytail"], "local-builder.md": ["kit-code:ponytail"],
-                "ui-builder.md": ["kit-code:ponytail", "agent-skills:frontend-ui-engineering",
+        base = ["kit-code:ponytail", "kit-code:code-principles"]
+        want = {"builder.md": base, "local-builder.md": base,
+                "ui-builder.md": base + ["agent-skills:frontend-ui-engineering",
                                   "agent-skills:accessibility-engineering"]}
         for fname, skills in want.items():
             fm, body = self.fm(fname)

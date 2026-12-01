@@ -29,8 +29,21 @@ def _sections(text):
     return [(parts[i], parts[i + 1]) for i in range(1, len(parts), 2)]
 
 
+def _unfenced(text):
+    """The text with CRLF made LF and every fenced code block's lines blanked (quoted headings are not sections)."""
+    out, fenced = [], False
+    for line in text.replace("\r\n", "\n").split("\n"):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+            out.append("")
+        else:
+            out.append("" if fenced else line)
+    return "\n".join(out)
+
+
 def problems(text, required=None):
     required = required or required_sections()
+    text = _unfenced(text)
     out = []
     if not re.match(r"\s*# \S", text):
         out.append("no '# <title>' line at the top")
@@ -51,7 +64,7 @@ def problems(text, required=None):
             n, want = int(steps[i]), i // 2 + 1
             if n != want:
                 out.append("step %d is numbered %d (steps must run 1..n with no gaps)" % (want, n))
-            if not re.search(r"(?m)^\s+Check:\s*\S", steps[i + 1]):
+            if not re.search(r"(?m)^\s*(\*\*)?Check:(\*\*)?\s*\S", steps[i + 1]):
                 out.append("step %d has no 'Check:' line" % n)
     if "Done when" in body and not re.search(r"(?m)^- \[ \] \S", body["Done when"]):
         out.append("Done when has no '- [ ]' item")
@@ -62,8 +75,12 @@ def main(argv):
     if len(argv) != 2:
         print("usage: handoff_check.py <handoff.md>", file=sys.stderr)
         return 2
-    with open(argv[1]) as f:
-        got = problems(f.read())
+    try:
+        with open(argv[1]) as f:
+            got = problems(f.read())
+    except OSError as e:
+        print("cannot read %s: %s" % (argv[1], e.strerror), file=sys.stderr)
+        return 2
     for p in got:
         print(p)
     return 1 if got else 0

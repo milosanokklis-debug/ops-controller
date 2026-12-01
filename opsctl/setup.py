@@ -8,7 +8,8 @@ this user's home (config, keychain, systemd --user units, checkouts); the one sy
 `loginctl enable-linger <user>`. Interactive sign-ins (Claude, GitHub) and the device registration are printed as
 the exact next command for the user to run: setup never handles a password or a token.
 --user-only adds a user to a PC that is already set up: machine prerequisites are only checked.
-Nothing else needs to be installed or cloned: opsctl clones each job's repo itself when the job starts. A home set
+The plugins step enables the kit's Claude plugins the hub Builders use (kit-code, with kit-core and agent-skills) at
+user scope. Nothing else needs to be installed or cloned: opsctl clones each job's repo itself when the job starts. A home set
 up by an earlier version is migrated (the `migrate` step): the listener is stopped, the old state is moved, and the
 units step starts it again; the old setup's folder is left as it is.
 """
@@ -27,6 +28,12 @@ CLIENT_TAG, CLIENT_TGZ = "client-v" + CLIENT_VERSION, "ops-hub-client-%s.tgz" % 
 REQUIRED = ("python3", "git", "gh", "claude", "npm", "secret-tool", "systemctl", "loginctl")
 OTHER = ("docker", "cloudflared")  # the other PC pieces (ops-pc-agents: Kokoro, the tunnel)
 ENABLE = ("opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer", "opsctl-update.timer")
+# The hub Builders preload and call the kit's skills, subagents and MCP servers (agents/*builder.md), so the kit's
+# plugins are enabled at user scope: headless `claude -p` in a job's worktree sees no project plugins.
+# kit-code@agent-kit pulls in kit-core and agent-skills; the agent-kit marketplace repo is private.
+KIT_MARKETPLACES = (("addy-agent-skills", "addyosmani/agent-skills"), ("agent-kit", "milosanokklis-debug/new_ai_setup"))
+KIT_PLUGINS = ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "kit-code@agent-kit")
+KIT_INSTALL = "kit-code@agent-kit"
 PROBE_TIMEOUT = 20
 
 
@@ -169,7 +176,7 @@ class Setup:
             self.check_lane()
             self.check_checkout()
             for step in (self.prereqs, self.checkout, self.client, self.agents, self.claude, self.claude_token,
-                         self.github, self.config, self.secrets, self.migrate, self.units, self.linger, self.device):
+                         self.github, self.plugins, self.config, self.secrets, self.migrate, self.units, self.linger, self.device):
                 step()
         except Stop as e:
             self.out.write("setup: %s\n" % e)
@@ -292,6 +299,49 @@ class Setup:
         if not changed:
             self.say("agents", "ok: %s" % d)
 
+    def _plugin_json(self, *args):
+        rc, out = self.probe(["claude", "plugin"] + list(args) + ["--json"], timeout=120)
+        try:
+            return json.loads(out) if rc == 0 else None
+        except ValueError:
+            return None
+
+    def plugins(self):
+        """The kit's plugins enabled at user scope. A marketplace already known (any source) is never added again:
+        `marketplace add` would repoint it."""
+        rows = self._plugin_json("list")
+        if not isinstance(rows, list):
+            self.owner("plugins", "`claude plugin list` did not answer; check that `claude` runs, then run setup again")
+            return
+        have = {r.get("id"): bool(r.get("enabled")) for r in rows if isinstance(r, dict) and r.get("scope") == "user"}
+        if all(have.get(p) for p in KIT_PLUGINS):
+            self.say("plugins", "ok: %s enabled for this user" % ", ".join(KIT_PLUGINS))
+            return
+        markets = self._plugin_json("marketplace", "list")
+        if not isinstance(markets, list):  # unknown: adding could repoint a marketplace the user already has
+            self.owner("plugins", "`claude plugin marketplace list` did not answer; check that `claude` runs, then "
+                                  "run setup again")
+            return
+        known = {m.get("name") for m in markets if isinstance(m, dict)}
+        for name, repo in KIT_MARKETPLACES:
+            if name in known:
+                continue
+            if not self.run("plugins", ["claude", "plugin", "marketplace", "add", repo]):
+                self.failed.remove("plugins")  # access, not a fault in setup: the owner's step
+                who = self.gh_user()
+                self.owner("plugins", "%s read access to github.com/%s (the kit's plugins for the Builders), then "
+                                      "run setup again" % ("give this user's GitHub login %s" % who if who else
+                                                           "sign in to gh (above) with a login that has", repo))
+                return
+        missing = [p for p in KIT_PLUGINS if p not in have]
+        # kit-code pulls in the rest; a dependency missing beside an installed kit-code is installed by name
+        for p in [KIT_INSTALL] if KIT_INSTALL in missing else missing:
+            if not self.run("plugins", ["claude", "plugin", "install", p, "--scope", "user"]):
+                return
+        for p in KIT_PLUGINS:
+            if p in have and not have[p]:
+                self.run("plugins", ["claude", "plugin", "enable", p, "--scope", "user"])
+
     def claude_account(self):
         d = self.env.get("CLAUDE_CONFIG_DIR") or self.home
         acct = self._json(os.path.join(d, ".claude.json")).get("oauthAccount")
@@ -406,8 +456,8 @@ class Setup:
         if folder:
             self.say("migrate", "ok: %s (the old setup's folder) is no longer needed by opsctl and is left as it "
                                 "is, but this checkout inside it is what the units run: to free the folder, clone "
-                                "ops-controller to ~/code/ops-controller and run ./install.sh there; its Claude "
-                                "plugins, if any, can go with `claude plugin list` and `claude plugin uninstall`"
+                                "ops-controller to ~/code/ops-controller and run ./install.sh there (the plugins "
+                                "step keeps the kit's plugins the Builders use)"
                      % folder)
         if not old_stamps and not v1:
             if not folder:

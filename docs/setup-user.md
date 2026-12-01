@@ -123,6 +123,11 @@ When the work repos use another GitHub account than the one `gh` is signed in wi
 `--github OWNER/*=LOGIN` or `--github OWNER/REPO=LOGIN` (repeatable, also `--github=...`, in either lane): setup passes
 each one to `./install.sh`, which saves it in the opsctl settings. A bad value stops at once (exit 2).
 
+The Builders need the agent kit's Claude plugins, and `./install.sh` (its plugins step, also run by `opsctl update`)
+enables them for this user from the agent kit's private GitHub repo. The work `gh` login needs read access to it;
+without it setup prints a `next:` line naming the login and the repo, and the plugins step stays undone until you
+grant access and run setup (or `opsctl update`) again.
+
 The `webhook` step skips the work lane, but first prints the manual step for each work repo: open
 `https://github.com/<owner>/<repo>/settings/hooks/new`, payload URL `https://hub.example.com/p/github`, content type
 `application/json`, the secret is the hub owner's `GITHUB_WEBHOOK_SECRET` (ask them; setup never shows it), and only

@@ -297,9 +297,10 @@ class HubTroubleTest(JobCase):
 
     def test_AC_2_6_a_repeated_pr_is_one_pr(self):
         self.run_("builder", "review", "--pr", A, "--pr", A)
+        self.states = {A: "MERGED"}
         rc, out = self.run_("builder", "done", "--pr", A, "--pr", A)
         self.assertEqual(rc, 0, out)
-        self.assertEqual(self.gh_calls, [])
+        self.assertEqual([c[2] for c in self.gh_calls], [A])  # one PR, checked once
         self.assertEqual(self.w.jobs[self.jid]["state"], "done")
 
 

@@ -50,14 +50,16 @@ class IsOursTest(unittest.TestCase):
 
 
 class AgentsTest(unittest.TestCase):
-    def test_AC_3_1_agents_need_no_plugin(self):
-        import re
+    def test_AC_2_5_agent_skills_come_from_the_plugins_setup_enables(self):
+        enabled = {"kit-code", "kit-core", "agent-skills"}  # what `opsctl setup` enables (plugins step)
         for n in sorted(os.listdir(os.path.join(ROOT, "agents"))):
             with open(os.path.join(ROOT, "agents", n)) as f:
                 text = f.read()
             fm = text.split("---", 2)[1]
-            self.assertNotIn("skills:", fm, n)  # a plugin skill (name:skill) would need a plugin installed
-            self.assertIsNone(re.search(r"[a-z-]+:[a-z-]+-?[a-z]*\b(?=\s*$)", fm.split("description:")[0]), n)
+            for line in fm.splitlines():
+                if line.startswith("skills:"):
+                    for s in filter(None, (x.strip() for x in line.split(":", 1)[1].split(","))):
+                        self.assertIn(s.split(":", 1)[0], enabled, "%s: %s" % (n, s))
         with open(os.path.join(ROOT, "agents", "devops.md")) as f:
             devops = f.read()
         self.assertNotIn(" vet ", devops)
@@ -73,27 +75,46 @@ NOT_OURS = {"bootstrap.sh", "docs/setup-user.md", "tests/fake_boot.py", "tests/t
 KIT_NAMES = ["new" + "_ai_setup", "agent" + "-kit", "kit" + "-core", "kit" + "-code", "kit" + "-design"]
 
 
+# The kit's plugins are enabled by `opsctl setup` and named by the agent definitions; the runtime (listener, jobs,
+# workspaces) still runs with no kit checkout.
+KIT_OK = ("agents/", "docs/", "tests/", "README.md", "CHANGELOG.md", "install.sh", "opsctl/setup.py")
+
+
 class DocsGrepTest(unittest.TestCase):
-    def test_AC_7_1_no_kit_names_left(self):
+    def test_AC_2_6_kit_names_only_in_agents_setup_docs_tests(self):
         import re
         files = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True,
                                check=True).stdout.split("\0")
         pat = re.compile("|".join(KIT_NAMES))
-        hits = {}
+        bad, agents_hit = [], False
         for rel in filter(None, files):
-            if rel in NOT_OURS or re.match(r"tests/test_bootstrap_.*\.py$", rel):
-                continue
             path = os.path.join(ROOT, rel)
             if not os.path.isfile(path):
                 continue
             with open(path, "rb") as f:
                 data = f.read()
-            if b"\0" in data:  # binary, as grep -I
+            if b"\0" in data or not pat.search(data.decode("utf-8", "replace")):
                 continue
-            n = sum(1 for line in data.decode("utf-8", "replace").splitlines() if pat.search(line))
-            if n:
-                hits[rel] = n
-        self.assertEqual(hits, {"CHANGELOG.md": 1, "docs/owner-steps.md": 1})
+            agents_hit |= rel.startswith("agents/")
+            if not rel.startswith(KIT_OK) and rel not in NOT_OURS:
+                bad.append(rel)
+        self.assertEqual(bad, [])
+        self.assertTrue(agents_hit, "the builders name the kit-code skills they use")
+
+    def test_AC_5_1_docs_name_the_plugins_step(self):
+        def read(*p):
+            with open(os.path.join(ROOT, *p)) as f:
+                return " ".join(f.read().split())
+        for rel in (("docs", "owner-steps.md"), ("docs", "setup-user.md"), ("docs", "design.md"), ("README.md",)):
+            self.assertNotIn("no claude plugins are needed", read(*rel).lower(), rel)
+        steps = read("docs", "owner-steps.md")
+        self.assertIn("plugins: enables the agent kit's Claude plugins", steps)
+        self.assertIn("claude plugin install kit-code@agent-kit --scope user", steps)
+        self.assertIn("The kit repo is private", steps)
+        user = read("docs", "setup-user.md")
+        self.assertIn("plugins step", user)
+        self.assertIn("private GitHub repo", user)
+        self.assertIn("needs read access", user)
 
     def test_AC_7_2_owner_steps_this_pc(self):
         with open(os.path.join(ROOT, "docs", "owner-steps.md")) as f:

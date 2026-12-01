@@ -28,8 +28,9 @@ class InstallTest(unittest.TestCase):
                              "opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer",
                              "opsctl-update.timer", "lane"):
                     self.assertIn(want, p.stdout)
-                for bad in ("plugin install", "plugin marketplace", "setup.sh", "repo clone"):
+                for bad in ("setup.sh", "repo clone"):
                     self.assertNotIn(bad, p.stdout)
+                self.assertIn("would run: claude plugin install kit-code@agent-kit --scope user", p.stdout)
                 self.assertEqual(os.listdir(home), [])
 
     def test_AC_10_1_lane_required(self):

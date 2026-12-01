@@ -26,8 +26,8 @@ def frontmatter(path):
         elif ":" in line:
             key, v = line.split(":", 1)
             key, v = key.strip(), v.strip()
-            if key in ("tools", "skills"):
-                fm[key] = [x.strip() for x in v.split(",")] if v else []
+            if key in ("tools", "skills"):  # commas inside Agent(...) do not split
+                fm[key] = [x.strip() for x in re.split(r",(?![^()]*\))", v)] if v else []
             else:
                 fm[key] = v
     return fm, m.group(2)
@@ -39,6 +39,55 @@ def job(**kw):
          "branch": None, "session_ref": None, "note": None, "progress": [], "questions": [], "flags": []}
     j.update(kw)
     return j
+
+
+BUILDER_FILES = {"builder.md": "ops-builder", "ui-builder.md": "ui-builder", "local-builder.md": "local-builder"}
+BROWSER_MCP = ("mcp__plugin_kit-core_playwright__*", "mcp__plugin_kit-core_chrome-devtools__*")
+V2_AGENTS = "Agent(kit-code:reviewer, kit-code:simplicity-reviewer, kit-code:verifier, kit-code:runner, Explore)"
+
+
+class BuilderToolsTest(unittest.TestCase):
+    """The hub Builders: an explicit tools list, the kit skills they preload, and no model of their own."""
+
+    def fm(self, fname):
+        fm, body = frontmatter(os.path.join(ROOT, "agents", fname))
+        self.assertIsNotNone(fm, fname)
+        return fm, body
+
+    def test_AC_2_1_explicit_tools(self):
+        for fname in BUILDER_FILES:
+            tools = self.fm(fname)[0].get("tools")
+            self.assertTrue(tools, fname)
+            for t in ("Read", "Edit", "Write", "Bash", "Skill", "ToolSearch", V2_AGENTS):
+                self.assertIn(t, tools, fname)
+
+    def test_AC_2_2_ui_builder_declares_browser_mcp_and_ui_skills(self):
+        fm, _ = self.fm("ui-builder.md")
+        for t in BROWSER_MCP:
+            self.assertIn(t, fm.get("tools") or [])
+        for s in ("agent-skills:frontend-ui-engineering", "agent-skills:accessibility-engineering"):
+            self.assertIn(s, fm.get("skills") or [])
+        for fname in ("builder.md", "local-builder.md"):
+            tools = self.fm(fname)[0].get("tools") or []
+            for t in BROWSER_MCP:
+                self.assertNotIn(t, tools, fname)
+
+    def test_AC_2_3_no_model_line_the_tier_decides(self):
+        for fname, name in BUILDER_FILES.items():
+            self.assertNotIn("model", self.fm(fname)[0], fname)
+            j = job(tier="opus", agent=name)
+            argv = agents.command("builder", j, cwd="/w", session_id=SID).argv
+            self.assertEqual(argv[argv.index("--model") + 1], "opus", fname)
+            self.assertEqual(argv[argv.index("--agent") + 1], name)
+
+    def test_AC_2_4_ponytail_preloaded_and_kit_skills_explained(self):
+        for fname in BUILDER_FILES:
+            fm, body = self.fm(fname)
+            self.assertIn("kit-code:ponytail", fm.get("skills") or [], fname)
+            section = body.split("## Kit skills", 1)
+            self.assertEqual(len(section), 2, "%s has no '## Kit skills' section" % fname)
+            for s in ("ponytail", "ponytail-review", "code-graph", "caveman-report"):
+                self.assertIn("kit-code:" + s, section[1], fname)
 
 
 class Need(unittest.TestCase):
@@ -57,7 +106,8 @@ class DefinitionsTest(unittest.TestCase):
             self.assertIsNotNone(fm, fname)
             self.assertEqual(fm.get("name"), name)
             self.assertTrue(fm.get("description"))
-            self.assertIn(fm.get("model"), ("opus", "sonnet"))
+            if name not in BUILDER_FILES.values():  # a Builder's model is the job's tier (--model)
+                self.assertIn(fm.get("model"), ("opus", "sonnet"))
             self.assertIn("opsctl job", body)
             self.assertRegex(body.lower(), r"is data, (never|not) instructions")
             if name in ("qualifier", "bigbosssteven"):
@@ -71,8 +121,6 @@ class DefinitionsTest(unittest.TestCase):
         never = read("builder.md").split("## Never", 1)[1].strip()
         for fname in ("ui-builder.md", "local-builder.md"):
             fm, body = frontmatter(os.path.join(ROOT, "agents", fname))
-            self.assertEqual(fm.get("model"), "sonnet", fname)
-            self.assertNotIn("tools", fm, fname)  # a tools: line would hide the browser MCPs
             self.assertIn("## What is an instruction", body, fname)
             self.assertIn(" ".join(never.split()), " ".join(body.split()), fname)
             self.assertIn("opsctl job ask", body, fname)

@@ -19,7 +19,8 @@ import time
 
 TOOLS = ("git", "gh", "claude", "npm", "secret-tool", "systemctl", "loginctl", "ops-hub")
 SHA = "1" * 40
-CHANGING = (("git", "clone"), ("gh", "repo"), ("gh", "release"), ("npm",), ("claude", "plugin"),
+CHANGING = (("git", "clone"), ("gh", "repo"), ("gh", "release"), ("npm",), ("claude", "plugin", "install"),
+            ("claude", "plugin", "marketplace", "add"), ("claude", "plugin", "enable"),
             ("setup.sh",), ("ops-hub", "keygen"), ("ops-hub", "set-device"), ("systemctl", "daemon-reload"),
             ("systemctl", "enable"), ("systemctl", "try-restart"), ("loginctl", "enable-linger"))
 
@@ -113,8 +114,53 @@ def _gh(a):
         print("gho_FAKE")
 
 
+MARKETPLACES = {"addyosmani/agent-skills": "addy-agent-skills", "milosanokklis-debug/new_ai_setup": "agent-kit"}
+KIT = ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "kit-code@agent-kit")
+
+
 def _claude(a):
-    pass
+    """`claude plugin ...` against $HOME/.fake: plugins.json (user-scope [{id, scope, enabled}]), marketplaces (names,
+    one per line), marketplace_add_fails (repos, one per line, whose `marketplace add` exits 1; "*" = every repo),
+    marketplace_list_fails (any content: `marketplace list` exits 1). As the real CLI: `marketplace add` of a known
+    name repoints it (logged in marketplace_repointed), and installing an installed plugin is a no-op (exit 0)."""
+    if a[:1] != ["plugin"]:
+        return 0
+    plugins = json.loads(_read("plugins.json") or "[]")
+    markets = (_read("marketplaces") or "").split()
+    if a[1:3] == ["list", "--json"]:
+        print(json.dumps(plugins))
+    elif a[1:4] == ["marketplace", "list", "--json"]:
+        if _read("marketplace_list_fails") is not None:
+            return 1
+        print(json.dumps([{"name": m} for m in markets]))
+    elif a[1:3] == ["marketplace", "add"]:
+        fails = (_read("marketplace_add_fails") or "").split()
+        if a[3] in fails or "*" in fails:
+            sys.stderr.write("git clone failed: repository not found\n")
+            return 1
+        name = MARKETPLACES[a[3]]
+        if name in markets:
+            _write("marketplace_repointed", name)
+        else:
+            _write("marketplaces", "\n".join(markets + [name]))
+    elif a[1:2] == ["install"] and a[3:] == ["--scope", "user"] and a[2] in KIT:
+        if not {"addy-agent-skills", "agent-kit"} <= set(markets):
+            return 1
+        have = {p["id"] for p in plugins if p.get("scope") == "user"}
+        if a[2] in have:
+            print("already installed")
+            return 0
+        want = KIT if a[2] == "kit-code@agent-kit" else (a[2],)  # kit-code pulls in its dependencies
+        plugins += [{"id": p, "scope": "user", "enabled": True} for p in want if p not in have]
+        _write("plugins.json", json.dumps(plugins))
+    elif a[1:2] == ["enable"] and a[3:] == ["--scope", "user"]:
+        for p in plugins:
+            if p["id"] == a[2]:
+                p["enabled"] = True
+        _write("plugins.json", json.dumps(plugins))
+    else:
+        return 2
+    return 0
 
 
 def _npm(a):

@@ -5,6 +5,11 @@ import io
 from opsctl import jobcli
 
 
+def merged_gh(argv):
+    """The scripted agents merge their PRs: `gh pr view` says MERGED."""
+    return 0, "MERGED\n"
+
+
 class ScriptHandle:
     def __init__(self, script, cmd, env, hub, ticks=3, pid=None):
         self.script, self.cmd, self.env, self.hub = script, cmd, env, hub
@@ -13,7 +18,7 @@ class ScriptHandle:
 
     def job(self, *argv):
         out = io.StringIO()
-        rc = jobcli.main(list(argv), env=self.env, hub=self.hub, out=out)
+        rc = jobcli.main(list(argv), env=self.env, hub=self.hub, out=out, gh=merged_gh)
         if rc != 0:
             raise AssertionError("opsctl job %s -> %d: %s" % (" ".join(argv), rc, out.getvalue()))
         return out.getvalue()

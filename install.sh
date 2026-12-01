@@ -4,15 +4,17 @@
 #   ./install.sh --lane personal|work [--user-only] [--github OWNER/*=LOGIN] [--dry-run]
 #
 # The same as `bin/opsctl setup` (opsctl/setup.py). Each step is skipped when already done: this checkout (pulled),
-# the ops-hub client, the agents (agents/*.md to ~/.claude/agents), this user's Claude login and keychain token, gh login and
+# the ops-hub client, the agents (agents/*.md to ~/.claude/agents), the kit's Claude plugins the Builders use (user
+# scope; the plugins step), this user's Claude login and keychain token, gh login and
 # repo-to-account map, settings (~/.config/opsctl), the secrets file under ~/.config/ops (created empty, never
 # read), what an earlier version left (migrated; the listener is stopped and started again), the systemd --user
-# units, linger, and the device key and registration. Nothing else is cloned or installed; opsctl clones each job's
+# units, linger, and the device key and registration. Nothing else is cloned or installed (Claude Code keeps the
+# plugins' marketplaces itself); opsctl clones each job's
 # repo itself. Everything is under this user's home; the one system-wide change is `loginctl enable-linger <user>`.
 # Sign-ins and the registration are printed as the next command to run: it never handles a password or a token.
 # --user-only adds a user to a PC that is already set up (machine prerequisites only checked).
 # --dry-run prints the plan and changes nothing.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-case "${1:-}" in -h|--help) sed -n '2,14p' "$0"; exit 0 ;; esac
+case "${1:-}" in -h|--help) sed -n '2,16p' "$0"; exit 0 ;; esac
 exec "$here/bin/opsctl" setup "$@"

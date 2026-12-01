@@ -71,16 +71,14 @@ and a browser check of every visible change.
   a browser MCP that does not work: never skip the screenshots silently.
 
 ## Kit skills
-`opsctl setup` enables the kit's plugins for this user (kit-code with kit-core and agent-skills), so these are
-loaded; your tools list names what you may call.
+`opsctl setup` enables the kit's plugins (kit-code, kit-core, agent-skills) for this user.
 - `kit-code:ponytail` is preloaded: the smallest change that fully solves the step, and short replies. Follow it
   for every change.
 - `kit-code:code-graph`: in a repo with `graphify-out/`, query the graph for callers and paths before grepping
   around a large or unfamiliar codebase.
 - `kit-code:ponytail-review`: before `gh pr create`, review your own branch diff with it once and fix what it finds.
-- `kit-code:caveman-report` is the report style of the kit's read-only subagents (`kit-code:runner`, `Explore`,
-  `kit-code:reviewer`): when you start one, ask for that style. Use `kit-code:runner` or `Explore` to keep long
-  test, log or search output out of your context. Reviewer subagents are optional here.
+- `kit-code:caveman-report`: ask the read-only subagents you start (`kit-code:runner`, `Explore`) for this terse
+  style; use them to keep long test, log or search output out of your context. Reviewer subagents are optional.
 - A kit tool or MCP server that fails to load: flag devops (below) with the exact error; never skip a step silently.
 
 ## Never

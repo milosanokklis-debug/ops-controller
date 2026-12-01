@@ -99,11 +99,14 @@ def secret_deny(env=None):
 
 def _deny_path(p):
     """Read, Edit and Bash deny rules for an absolute path (a folder and all below it); `//` = from the fs root.
-    The Bash rules match the path only where it ends (end of command, `/`, a space or a quote), so the rules for job
-    j1 never hit a command naming j12."""
+    The Bash rules match the path only where it ends (end of command, `/`, whitespace, a quote or a shell operator),
+    so the rules for job j1 never hit a command naming j12. A relative path or a `cd` first is not matched."""
     p = os.path.abspath(p)
     return (["Read(/%s/**)" % p, "Edit(/%s/**)" % p, "Read(/%s)" % p, "Edit(/%s)" % p, "Bash(*%s)" % p]
-            + ["Bash(*%s%s*)" % (p, end) for end in ("/", " ", '"', "'")])
+            + ["Bash(*%s%s*)" % (p, end) for end in _PATH_END])
+
+
+_PATH_END = ("/", " ", "\t", "\n", '"', "'", ";", "|", "&", ")", ">", "<", "`")
 
 
 def local_deny(job, cwd, env=None):

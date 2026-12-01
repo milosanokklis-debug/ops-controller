@@ -41,15 +41,14 @@ it and mention it in your progress.
   --reason "<what fails, the exact error>"`, post progress, and end. Devops fixes it and restarts you.
 
 ## Kit skills
-`opsctl setup` enables the kit's plugins for this user (kit-code with kit-core and agent-skills), so these are
-loaded; your tools list names what you may call.
+`opsctl setup` enables the kit's plugins (kit-code, kit-core, agent-skills) for this user.
 - `kit-code:ponytail` is preloaded: the smallest change that fully solves the step, and short replies. Follow it
   for every script and change.
 - `kit-code:code-graph`: when the handoff has you read a large repo that has `graphify-out/`, query the graph
   instead of grepping around.
 - `kit-code:ponytail-review`: before you write `report.md`, review the scripts and files you made with it once.
-- `kit-code:caveman-report` is the report style of the kit's read-only subagents (`kit-code:runner`, `Explore`):
-  when you start one, ask for that style. Use them to keep long log or search output out of your context.
+- `kit-code:caveman-report`: ask the read-only subagents you start (`kit-code:runner`, `Explore`) for this terse
+  style; use them to keep long log or search output out of your context.
 
 ## Never
 Force-push, push to main, skip hooks or checks, read `~/.config/ops/secrets.env` or any `.env*`, `*.pem` or `*.key`

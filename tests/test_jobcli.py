@@ -13,9 +13,17 @@ except ImportError:  # red: the module does not exist yet
     jobcli = None
 
 
+def merged_gh(argv):
+    """gh for `done`: every PR is merged."""
+    return 0, "MERGED\n"
+
+
 class Case(unittest.TestCase):
+    gh_state = (0, "MERGED\n")  # (rc, stdout) of `gh pr view <url> --json state -q .state`
+
     def setUp(self):
         self.assertIsNotNone(jobcli, "opsctl.jobcli is missing")
+        self.gh_calls = []
         self.tmp = tmpdir()
         self.sd = self.tmp.name
         self.w = World()
@@ -41,7 +49,11 @@ class Case(unittest.TestCase):
         if job is not False:
             env["OPSCTL_JOB_ID"] = job or self.jid
         out = io.StringIO()
-        rc = jobcli.main(list(argv), env=env, hub=self.hub, out=out)
+
+        def gh(a):
+            self.gh_calls.append(list(a))
+            return self.gh_state
+        rc = jobcli.main(list(argv), env=env, hub=self.hub, out=out, gh=gh)
         return rc, out.getvalue()
 
     def sent(self):
@@ -304,7 +316,7 @@ class RealHubTest(unittest.TestCase):
         pr = "https://github.com/me/app/pull/4"
         for argv in (["ask", "--text", "q?"], ["review", "--pr", pr], ["done", "--pr", pr]):
             out = io.StringIO()
-            self.assertEqual(jobcli.main(argv, env=self.env, hub=self.hub, out=out), 0, out.getvalue())
+            self.assertEqual(jobcli.main(argv, env=self.env, hub=self.hub, out=out, gh=merged_gh), 0, out.getvalue())
         # review and done also read the job (GET /jobs: a local job is refused)
         paths = [(c[1], c[2], json.loads(c[3])) for c in self.fake.calls() if c[1:3] != ["GET", "/jobs"]]
         self.assertEqual(paths, [("POST", "/queue/j1/ask", {"text": "q?", "audience": "steven"}),
@@ -323,7 +335,7 @@ class RealHubTest(unittest.TestCase):
         self.fake.respond("POST", "/queue/j1/complete", [403, {"error": "forbidden"}])
         for argv in (["review", "--pr", pr], ["done", "--pr", pr]):
             out = io.StringIO()
-            self.assertEqual(jobcli.main(argv, env=self.env, hub=self.hub, out=out), 1, argv)
+            self.assertEqual(jobcli.main(argv, env=self.env, hub=self.hub, out=out, gh=merged_gh), 1, argv)
             self.assertIn("refused", out.getvalue())
 
     def test_AC_4_1_bad_urls_branches_and_sessions_refused(self):
@@ -500,3 +512,44 @@ class BuildersTest(Case):
     def test_devops_handback_refused_on_a_local_job(self):
         self.agent("local-builder")
         self.assertIn("no PR", self.refused("devops", "handback", "--note", "red"))
+
+
+class SinglePrDoneTest(Case):
+    """`done` with one PR checks the merge, like the multi-PR path."""
+    PR = "https://github.com/me/app/pull/4"
+
+    def in_review(self):
+        self.building()
+        self.assertEqual(self.run_("builder", "review", "--pr", self.PR)[0], 0)
+
+    def test_AC_1_1_open_pr_is_not_done(self):
+        self.in_review()
+        self.gh_state = (0, "OPEN\n")
+        rc, out = self.run_("builder", "done", "--pr", self.PR)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("not merged", out)
+        self.assertIn(self.PR, out)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "review")
+
+    def test_AC_1_2_gh_failure_is_not_done(self):
+        self.in_review()
+        self.gh_state = (1, "")
+        rc, out = self.run_("builder", "done", "--pr", self.PR)
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "review")
+
+    def test_AC_1_3_merged_pr_is_done(self):
+        self.in_review()
+        self.gh_calls.clear()
+        rc, out = self.run_("builder", "done", "--pr", self.PR)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "done")
+        self.assertEqual(self.gh_calls, [["pr", "view", self.PR, "--json", "state", "-q", ".state"]])
+
+    def test_AC_1_4_already_done_by_the_listener(self):
+        self.in_review()
+        self.hub.complete(self.jid, "done", note="seen by the listener: %s" % self.PR)
+        self.gh_state = (1, "")
+        rc, out = self.run_("builder", "done", "--pr", self.PR)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("already done", out)

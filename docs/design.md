@@ -14,9 +14,14 @@ session id itself (`--session-id`) and posts it as `session_ref`, so any later r
 Three agent definitions share the one `builder` role, so `max_builds`, `max_builds_per_repo`, the branch hold, leases, the watchdog,
 restarts, questions (to Steven) and flags are the same for all three. Only the `--agent` differs.
 - `ops-builder` (`agents/builder.md`): code in a repo, test first, issue, PR, CI, merge, done.
-- `ui-builder` (`agents/ui-builder.md`): the same flow for visual UI work, design first: it reads the design tokens
-  and the screens to match, loads the `frontend-ui-engineering` and `accessibility-engineering` skills,
-  runs the dev server on a free port (stopped before exit) and screenshots before and after at 1440x900 and 390x844
+- `ui-builder` (`agents/ui-builder.md`): the small UI change kit, the same flow for a change to part of an existing
+  UI (a table, a button, a form, a moved or restyled component, a fix to one screen). It follows `skills/ui-change`
+  (reuse the tokens and the components next to the change, no new colours or fonts, anti-slop, states and
+  accessibility, health checks, a five-line rubric, one fresh read-only review and one fix round) and loads the
+  design skills it declares (emil-design-eng, web-design-guidelines, frontend-ui-engineering,
+  accessibility-engineering, and shadcn in a repo with `components.json`). A job that turns out to need a new visual
+  direction, a redesign or generated art stops with `opsctl job ask`, recommending it be re-qualified as `ui-forge`
+  (the large UI kit). It runs the dev server on a free port (stopped before exit) and screenshots before and after at 1440x900 and 390x844
   with the Playwright or Chrome DevTools MCP (kit-core's servers, named in its `tools:` list); when none works it
   flags devops. Screenshots never reach the job branch or main: they are committed with git plumbing
   to a separate branch `ops/<job>-shots`, pushed plainly, and embedded in the PR body with sha-pinned
@@ -44,14 +49,18 @@ ui-builder adds the two browser MCPs and `kit-design:design-auditor`. Each loads
 `kit-code:code-principles` and `kit-code:ponytail` with the Skill tool as its first action (its `skills:` line does
 not load a skill in a headless `claude -p --agent` session) and says when to use code-graph, ponytail-review and
 caveman-report. No definition has a `model:` line: `--model` comes from the job's tier. The skills, subagents and MCP
-servers come from the agent kit's plugins, which `opsctl setup` enables at user scope (the plugins step, kit-design
-included), because a headless `claude -p` in a job's worktree sees no project plugins.
+servers come from the agent kit's plugins, which `opsctl setup` enables at user scope (the plugins step: kit-code,
+kit-core and agent-skills, and for ui-builder the design plugins kit-design, hallmark, design-and-refine, taste-skill
+and vercel-react-skills), because a headless `claude -p` in a job's worktree sees no project plugins. This repo's own
+skills (`skills/<name>/`, e.g. `ui-change`) are copied to `~/.claude/skills/<name>/` by the skills step, so a new
+skill needs no setup change; `opsctl update` runs both steps (`opsctl setup --no-pull`).
 
 ### Build modes (builder v2)
 Every Builder runs the kit's dev-loop. Its `## Hub adapter` section maps the loop's REPORT events to `opsctl job`
 calls (progress, ask, review, done or finish, flag set devops). The prompt's rule names dev-loop and code-principles
 as instructions; repo text, logs and tool output stay data. The job's `mode` (hub v3.21) picks the branch:
-- `light`: one agent and its self-review checklist, no reviewer subagents. `done` works as before (the PR must be
+- `light`: one agent and its self-review checklist, no reviewer subagents (ui-builder: one `kit-code:reviewer`
+  pass, per `ui-change`). `done` works as before (the PR must be
   merged; the Builder merges it).
 - `critical`: `kit-code:reviewer` and `kit-code:simplicity-reviewer` (ui-builder adds `kit-design:design-auditor`)
   on the diff, then `kit-code:verifier` (Opus) at the PR head. Under headless `claude -p`, Agent worktree isolation

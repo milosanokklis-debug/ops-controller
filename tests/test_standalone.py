@@ -51,7 +51,9 @@ class IsOursTest(unittest.TestCase):
 
 class AgentsTest(unittest.TestCase):
     def test_AC_2_5_agent_skills_come_from_the_plugins_setup_enables(self):
-        enabled = {"kit-code", "kit-core", "agent-skills"}  # what `opsctl setup` enables (plugins step)
+        from opsctl.setup import KIT_PLUGINS
+        # what `opsctl setup` enables (plugins step) and installs (skills step: this repo's skills/)
+        enabled = {p.split("@", 1)[0] for p in KIT_PLUGINS} | set(os.listdir(os.path.join(ROOT, "skills")))
         for n in sorted(os.listdir(os.path.join(ROOT, "agents"))):
             with open(os.path.join(ROOT, "agents", n)) as f:
                 text = f.read()

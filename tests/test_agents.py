@@ -119,6 +119,88 @@ class BuilderToolsTest(unittest.TestCase):
             fm, _ = self.fm(fname)
             self.assertIn("kit-code:ponytail", fm.get("skills") or [], fname)
 
+DESIGN_SKILLS = ("ui-change", "kit-design:emil-design-eng", "vercel-react-skills:web-design-guidelines",
+                 "agent-skills:frontend-ui-engineering", "agent-skills:accessibility-engineering", "kit-design:shadcn")
+UI_CHANGE = os.path.join(ROOT, "skills", "ui-change", "SKILL.md")
+
+
+class SmallUiKitTest(unittest.TestCase):
+    """ui-builder is the small UI change kit: skills/ui-change and the design skills it declares and loads."""
+
+    def ui(self):
+        fm, body = frontmatter(os.path.join(ROOT, "agents", "ui-builder.md"))
+        self.assertIsNotNone(fm)
+        return fm, body
+
+    def test_AC_3_1_ui_change_skill_is_short_and_has_the_rules(self):
+        self.assertTrue(os.path.isfile(UI_CHANGE), UI_CHANGE)
+        fm, body = frontmatter(UI_CHANGE)
+        self.assertEqual((fm or {}).get("name"), "ui-change")
+        self.assertTrue(fm.get("description"))
+        with open(UI_CHANGE) as f:
+            self.assertLess(len(f.read().splitlines()), 150)
+        text = " ".join(body.lower().split())
+        for want in ("gradient", "emoji", "lorem ipsum",  # anti-slop
+                     "rubric", "console errors", "external requests", "overflow", "fonts", "1440", "390",
+                     "contrast", "focus", "label", "no new colours, fonts", "generated", "ui-forge"):
+            self.assertIn(want, text)
+
+    def test_AC_3_2_ui_builder_declares_and_loads_the_design_skills(self):
+        fm, body = self.ui()
+        for s in DESIGN_SKILLS:
+            self.assertIn(s, fm.get("skills") or [])
+        first = [ln for ln in body.splitlines() if "First action" in ln][0]
+        para = body[body.index(first):].split("\n\n", 1)[0]
+        for s in ("ui-change", "kit-design:emil-design-eng", "vercel-react-skills:web-design-guidelines",
+                  "agent-skills:frontend-ui-engineering"):
+            self.assertIn(s, para)
+        self.assertIn("kit-design:shadcn", para)
+        self.assertIn("components.json", para)
+
+    def test_AC_3_3_says_when_to_use_each_design_skill(self):
+        _, body = self.ui()
+        section = body.split("## Design skills", 1)
+        self.assertEqual(len(section), 2, "ui-builder has no '## Design skills' section")
+        section = section[1].split("\n## ", 1)[0]
+        for s in ("ui-change", "emil-design-eng", "web-design-guidelines", "frontend-ui-engineering",
+                  "accessibility-engineering", "shadcn"):
+            self.assertIn(s, section)
+
+    def test_AC_3_4_small_kit_flow(self):
+        _, body = self.ui()
+        text = " ".join(body.split())
+        for want in ("no new colours or fonts", "1440x900", "390x844", "console errors", "external requests",
+                     "overflow", "one fresh read-only reviewer", "one fix round", "ui-forge"):
+            self.assertIn(want, text)
+        ask = [ln for ln in body.split("\n\n") if "ui-forge" in ln]
+        self.assertTrue(any("opsctl job ask" in p for p in ask), "the ui-forge stop goes through opsctl job ask")
+        for never in ("art director", "asset maker", "imagegen"):
+            self.assertNotIn(never, text.lower())
+
+    def test_AC_3_5_hub_builder_contract_kept(self):
+        fm, body = self.ui()
+        self.assertEqual(fm.get("name"), "ui-builder")
+        text = " ".join(body.split())
+        for want in ("gh issue create", "opsctl job progress", "--step <i>", "Push after every step",
+                     "ops/<job id>-shots", "gh pr create", "opsctl job review --pr", "gh run watch --exit-status",
+                     "opsctl job done --pr", "never ask the owner", "flag set --kind devops",
+                     "a browser MCP that does not work", "## Kit skills", "## Never"):
+            self.assertIn(want, text)
+
+    def test_AC_3_6_setup_installs_the_ui_change_skill(self):
+        import argparse
+        import io
+        import tempfile
+        from opsctl.setup import Setup
+        with tempfile.TemporaryDirectory() as home:
+            Setup(argparse.Namespace(dry_run=False), {"HOME": home, "USER": "u", "PATH": "/bin"}, io.StringIO(),
+                  here=ROOT).skills()
+            got = os.path.join(home, ".claude", "skills", "ui-change", "SKILL.md")
+            self.assertTrue(os.path.isfile(got))
+            with open(got) as f, open(UI_CHANGE) as want:
+                self.assertEqual(f.read(), want.read())
+
+
 class Need(unittest.TestCase):
     def setUp(self):
         self.assertIsNotNone(agents, "opsctl.agents is missing")

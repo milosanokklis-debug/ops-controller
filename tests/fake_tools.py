@@ -114,8 +114,15 @@ def _gh(a):
         print("gho_FAKE")
 
 
-MARKETPLACES = {"addyosmani/agent-skills": "addy-agent-skills", "milosanokklis-debug/new_ai_setup": "agent-kit"}
-KIT = ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "kit-code@agent-kit", "kit-design@agent-kit")
+MARKETPLACES = {"addyosmani/agent-skills": "addy-agent-skills", "milosanokklis-debug/new_ai_setup": "agent-kit",
+                "Nutlope/hallmark": "hallmark", "0xdesign/design-plugin": "design-plugins"}
+CODE_KIT = ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "kit-code@agent-kit")
+DESIGN_KIT = ("kit-design@agent-kit", "hallmark@hallmark", "design-and-refine@design-plugins", "taste-skill@agent-kit",
+              "vercel-react-skills@agent-kit")
+KIT = CODE_KIT + DESIGN_KIT
+PULLS_IN = {"kit-code@agent-kit": CODE_KIT,
+            "kit-design@agent-kit": ("kit-design@agent-kit", "kit-core@agent-kit", "agent-skills@addy-agent-skills",
+                                     "hallmark@hallmark", "design-and-refine@design-plugins", "taste-skill@agent-kit")}
 
 
 def _claude(a):
@@ -144,13 +151,13 @@ def _claude(a):
         else:
             _write("marketplaces", "\n".join(markets + [name]))
     elif a[1:2] == ["install"] and a[3:] == ["--scope", "user"] and a[2] in KIT:
-        if not {"addy-agent-skills", "agent-kit"} <= set(markets):
+        if not set(MARKETPLACES.values()) <= set(markets):
             return 1
         have = {p["id"] for p in plugins if p.get("scope") == "user"}
         if a[2] in have:
             print("already installed")
             return 0
-        want = KIT[:3] if a[2] == "kit-code@agent-kit" else (a[2],)  # kit-code pulls in its dependencies, not kit-design
+        want = PULLS_IN.get(a[2], (a[2],))  # kit-code and kit-design pull in their dependencies
         plugins += [{"id": p, "scope": "user", "enabled": True} for p in want if p not in have]
         _write("plugins.json", json.dumps(plugins))
     elif a[1:2] == ["enable"] and a[3:] == ["--scope", "user"]:

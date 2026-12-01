@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- BigBossSteven never answers a Qualifier's questions: only the owner does. The listener starts no Steven on a
+  `needs_answers` job (the v3.17 Qualifier→Steven path, `qsteven`, is gone; an old state.json with it still loads
+  and the next save drops it), Steven's prompt has no Qualifier mode, and `opsctl job answer` refuses owner
+  questions. Steven now answers Devops too: `opsctl job ask` is allowed for devops on a job in any state (needs
+  ops-hub contract v3.23; an older hub refuses it and jobcli says to set the helpmee flag instead). Steven runs on the
+  device whose Devops asked, and that Devops session is resumed with the answer. ui-builder, local-builder and
+  ops-builder questions are handled as before.
 - Builder gaps (plumbing for builder v2). `opsctl job done` with one PR now checks it has landed, like the multi-PR
   path, and refuses while it has not (auto-merge pending: the listener finishes the job). ops-builder, ui-builder and
   local-builder have an explicit `tools:` list (with `Skill` and the `Agent` types builder v2 uses), no `model:` line

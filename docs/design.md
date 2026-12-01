@@ -116,23 +116,23 @@ without a merge leaves the job in review with one note. `opsctl job done` checks
 and exits 0. Then one update pass runs for the job's repos (next section).
 
 ## Questions
-- Builder `opsctl job ask` → steven question + question flag → the listener first checks `opsctl/rules.py`
+- Builder (ops-builder, ui-builder, local-builder) `opsctl job ask` → steven question + question flag → the listener first checks `opsctl/rules.py`
   (money, publishing or messaging, secrets or accounts, deleting data, changing the goal). A match goes to the
   owner as HELPMEE with no model; otherwise BigBossSteven runs (at most twice per question, then HELPMEE).
-- Qualifier `opsctl job ask` → owner question, job `needs_answers` (the hub releases the lease). BigBossSteven goes
-  first (needs ops-hub contract v3.17: a lane device may answer an open owner question of a `needs_answers` job, with
-  an audit row `answered qualifier question <qid> as device:<id> (BigBossSteven, v3.17)`; a HELPMEE on a building or
-  review job stays the owner's). Only the device whose Qualifier asked acts: `_ended` records
-  `qsteven[job] = {questions, at}` in state.json; other devices never start Steven for it, and if that device is
-  down the question just waits for the owner. One Steven run per job covers all its open questions, each question
-  at most once (`tries["qsteven:<qid>"]`, saved, so a restart does not relaunch). Questions `rules.py` matches are
-  skipped before launch and stay open for the owner; with none left, Steven is not started. Steven reads the task,
-  the lane's board (`opsctl job board`, read-only, other jobs' text in data blocks) and the repos from a scratch dir
-  (`<state>/qualify/<job>/steven`, no worktree, no branch) and answers with `opsctl job answer` (answered_by
-  `device:<id>`). Leaving a question for the owner is doing nothing on the hub: no HELPMEE, no ask, no progress (all
-  refused in `needs_answers`); the question stays open. A 422 (the owner was first) is quiet. A hub before v3.17
-  answers 403: jobcli says "leave it for the owner" and the listener does not try again. The last answer puts the
-  job back in `qualifying` and a Qualifier (any lane device) resumes with Steven's answer as an instruction.
+- Qualifier `opsctl job ask` → owner question, job `needs_answers` (the hub releases the lease). Only the owner
+  answers it: the listener never starts BigBossSteven on a `needs_answers` job, and `opsctl job answer` refuses any
+  owner question. The last answer puts the job back in `qualifying` and a Qualifier resumes with it. (The hub's v3.17
+  rule still permits a device answer; nothing in the controller uses it. An old state.json `qsteven` record and
+  `qsteven:` tries are dropped on load.)
+- Devops `opsctl job ask` → steven question + question flag on a job in any state but the Qualifier's (needs ops-hub
+  contract v3.23; an older hub refuses it and jobcli says to set the helpmee flag instead). The question text starts
+  with "Devops asks: " and jobcli writes it to `<state>/asked/<job>.json`. When that Devops run ends, the listener
+  records `asked[job] = {session_id, cwd, key, texts}` (state.json) and runs Steven for those questions on this
+  device only; the device with the Builder's slot leaves "Devops asks:" questions alone, and other devices never
+  start Steven. A job in `asked` that left the open-only poll (done) is read with `GET /jobs/:id` once per poll.
+  While it waits, Devops is not relaunched for the flag. When all its questions are answered, the listener resumes
+  that Devops session with the answers (no new try), or starts a fresh Devops run with them when the session is gone
+  (a try).
 - When every open question of the job is answered, the listener resumes the waiting agent with the answers.
 
 ## Prompt hygiene

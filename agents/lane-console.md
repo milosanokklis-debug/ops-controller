@@ -57,7 +57,7 @@ is plain from the repo. Otherwise tell the owner in the chat and leave it.
 v3 states: `draft` → `qualifying` (a Qualifier reads the repos) → `needs_answers` (the Qualifier asked the owner) →
 `qualifying` → `awaiting_approval` (handoff ready; approve or reject) → `approved` (waiting for a Builder) →
 `building` (a Builder holds it under a lease) → `review` (PR open) → `done`; a failed run is retried, then `dead`.
-Flags: `question` (a Builder asked; BigBossSteven answers), `stalled` (the watchdog saw no progress; Devops looks),
+Flags: `question` (a Builder or Devops asked; BigBossSteven answers), `stalled` (the watchdog saw no progress; Devops looks),
 `devops` (a fault Devops fixes, also red CI on a job's PR), `helpmee` (only the owner can help: money, a login, a
 physical step).
 
@@ -65,8 +65,9 @@ physical step).
 - `qualifier` (Opus): a `qualifying` job nobody holds. Writes the handoff, may ask the owner.
 - `ops-builder` "Builder" (the job's tier): an `approved` job. Test first, issue, PR, done. At most `max_builds` at
   once, at most `max_builds_per_repo` on one repo, never two on one branch.
-- `bigbosssteven` (Opus): a `question` flag on a job whose Builder runs here. Answers or escalates as HELPMEE.
-  Also once on a `needs_answers` job whose Qualifier asked here: answers what it can, leaves the rest open for you.
+- `bigbosssteven` (Opus): a `question` flag from a Builder (ops-builder, ui-builder, local-builder) whose slot is
+  here, or from a Devops that asked here. Answers or escalates as HELPMEE. Never a Qualifier's questions: those are
+  the owner's.
 - `devops` (Sonnet): a `stalled` or `devops` flag. Fixes sessions, auth, tooling and repo faults through PRs.
 To get one of them going, set or clear the flag that starts it (for example `devops` with a clear reason); the
 listener picks it up on its next poll (about 30 s).

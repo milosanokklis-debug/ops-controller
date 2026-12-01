@@ -95,21 +95,19 @@ class StagesMixin:
 
     def _refuse_builder(self, jid, job, gap):
         """A job at the builder stage without a valid agent and tier is not started with a default: Devops gets it."""
-        if any(f.get("kind") == "devops" and f.get("cleared_at") is None for f in job.get("flags") or []):
+        reason = "Builder not started: the job has %s. Set the agent and tier (re-qualify it)." % gap
+        if any(f.get("kind") == "devops" and f.get("cleared_at") is None and f.get("reason") == reason
+               for f in job.get("flags") or []):
             return  # already said; the lease lapsing hands the job out again
         self.log("job %s: Builder not started: %s" % (jid, gap))
-        reason = "Builder not started: the job has %s. Set the agent and tier (re-qualify it)." % gap
-        try:
-            self.hub.set_flag(jid, "devops", reason)  # first: the flag is what stops a repeat of the note
-            self.hub.progress(jid, reason)
-        except HubError as e:
-            self.log("job %s: could not flag it: %s" % (jid, e))
+        for call in (lambda: self.hub.set_flag(jid, "devops", reason),  # first: the flag stops a repeat of the note
+                     lambda: self.hub.progress(jid, reason)):
+            try:
+                call()
+            except HubError as e:
+                self.log("job %s: could not post the refusal: %s" % (jid, e))
 
     def launch(self, jid, role, job, now, resume=None, text=None):
-        gap = agents.builder_gap(job) if role == "builder" else None
-        if gap:
-            self._refuse_builder(jid, job, gap)
-            return None
         try:
             cwd, overlay = self.prepare(job, role)
         except Exception as e:  # workspace or account trouble: leave a note, let the lease lapse
@@ -159,6 +157,10 @@ class StagesMixin:
             pass
 
     def start_stage(self, jid, role, job, now):
+        gap = agents.builder_gap(job) if role == "builder" else None
+        if gap:  # only at the stage start: a job already building may be relaunched whatever it was qualified with
+            self._refuse_builder(jid, job, gap)
+            return None
         sid = job.get("session_ref")
         if sid and self.slots.get(jid) is None and self._resumable(job, role, sid):
             text = agents.resume_prompt(role, job, answered=[q for q in job.get("questions") or []

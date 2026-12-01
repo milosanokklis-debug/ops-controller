@@ -550,6 +550,15 @@ class BuilderLoopTest(unittest.TestCase):
         self.assertIn("kit-design:design-auditor", self.section(body, "Critical mode"))
         self.assertIn(UI_AGENTS, fm.get("tools") or [])
 
+    def test_AC_9_4_critical_prs_are_drafts(self):
+        for fname in ("builder.md", "ui-builder.md"):
+            sec = self.section(self.body(fname)[1], "Critical mode")
+            self.assertIn("gh pr create --draft", sec, fname)
+            self.assertIn("draft until `opsctl job done`", " ".join(sec.split()), fname)
+        p = agents.prompt("builder", job(mode="critical", agent="ops-builder"))
+        self.assertIn("gh pr create --draft", p)
+        self.assertNotIn("--draft", agents.prompt("builder", job(mode="light")))
+
     def test_AC_7_3_hand_back_follows_the_critical_gate(self):
         for fname in ("builder.md", "ui-builder.md"):
             body = " ".join(self.body(fname)[1].split())

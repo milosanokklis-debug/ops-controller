@@ -26,7 +26,7 @@ class GateCase(Case):
         merged = p["state"] == "MERGED"
         return {"state": p["state"], "mergedAt": "2026-12-01T00:00:00Z" if merged else None,
                 "headRefName": p.get("branch", "ops/%s" % self.jid), "headRefOid": p["head"], "baseRefName": "main",
-                "isCrossRepository": p.get("cross", False), "mergeable": "MERGEABLE", "statusCheckRollup": [check]}
+                "isCrossRepository": p.get("cross", False), "isDraft": p.get("draft", False), "mergeable": "MERGEABLE", "statusCheckRollup": [check]}
 
     def run_(self, role, *argv, job=None):
         env = {"OPSCTL_STATE_DIR": self.sd, "OPSCTL_ROLE": role, "OPSCTL_JOB_ID": job or self.jid}
@@ -42,6 +42,9 @@ class GateCase(Case):
             if a[:2] == ["pr", "merge"] and a[2] in self.prs:
                 self.merges.append(a)
                 self.prs[a[2]]["state"] = "MERGED"
+                return 0, ""
+            if a[:2] == ["pr", "ready"] and a[2] in self.prs:
+                self.prs[a[2]]["draft"] = False
                 return 0, ""
             return 1, "unexpected gh call"
         return jobcli.main(list(argv), env=env, hub=self.hub, out=out, gh=gh), out.getvalue()
@@ -130,6 +133,7 @@ class DoneTest(GateCase):
     def critical_review(self, gate_sha=None, review="PASS", verdict="PASS"):
         self.building()
         self.w.jobs[self.jid]["mode"] = "critical"
+        self.prs[PR]["draft"] = True
         self.assertEqual(self.run_("builder", "review", "--pr", PR)[0], 0)
         if gate_sha:
             head = self.prs[PR]["head"]
@@ -215,13 +219,14 @@ class ForeignPrTest(GateCase):
         super().setUp()
         self.building()
         self.w.jobs[self.jid]["mode"] = "critical"
+        self.prs[PR]["draft"] = True
         self.assertEqual(self.run_("builder", "review", "--pr", PR)[0], 0)
 
     def passed(self, pr):
         self.hub.progress(self.jid, "gate: review=PASS verdict=PASS sha=%s pr=%s" % (HEAD, pr))
 
     def test_AC_3_2_review_refuses_a_pr_of_another_repo(self):
-        self.prs[self.FOREIGN] = {"state": "OPEN", "head": HEAD, "checks": "SUCCESS"}
+        self.prs[self.FOREIGN] = {"state": "OPEN", "head": HEAD, "checks": "SUCCESS", "draft": True}
         out = self.refused("builder", "review", "--pr", self.FOREIGN, "--review", "PASS", "--verdict", "PASS",
                            "--sha", HEAD)
         self.assertIn("evil/x", out)
@@ -229,12 +234,12 @@ class ForeignPrTest(GateCase):
 
     def test_AC_3_2_review_refuses_another_branch_or_a_fork(self):
         for extra in ({"branch": "feature"}, {"cross": True}):
-            self.prs[PR] = dict({"state": "OPEN", "head": HEAD, "checks": "SUCCESS"}, **extra)
+            self.prs[PR] = dict({"state": "OPEN", "head": HEAD, "checks": "SUCCESS", "draft": True}, **extra)
             self.refused("builder", "review", "--pr", PR, "--review", "PASS", "--verdict", "PASS", "--sha", HEAD)
             self.assertEqual(self.gates(), [], extra)
 
     def test_AC_4_5_done_never_merges_a_pr_of_another_repo(self):
-        self.prs[self.FOREIGN] = {"state": "OPEN", "head": HEAD, "checks": "SUCCESS"}
+        self.prs[self.FOREIGN] = {"state": "OPEN", "head": HEAD, "checks": "SUCCESS", "draft": True}
         self.passed(self.FOREIGN)
         rc, out = self.run_("builder", "done", "--pr", self.FOREIGN)
         self.assertEqual(rc, 1, out)
@@ -245,11 +250,58 @@ class ForeignPrTest(GateCase):
     def test_AC_4_5_done_never_merges_another_branch_or_a_fork(self):
         self.passed(PR)
         for extra in ({"branch": "feature"}, {"cross": True}):
-            self.prs[PR] = dict({"state": "OPEN", "head": HEAD, "checks": "SUCCESS"}, **extra)
+            self.prs[PR] = dict({"state": "OPEN", "head": HEAD, "checks": "SUCCESS", "draft": True}, **extra)
             rc, out = self.run_("builder", "done", "--pr", PR)
             self.assertEqual(rc, 1, out)
             self.assertEqual(self.merges, [], extra)
         self.assertEqual(self.w.jobs[self.jid]["state"], "review")
+
+
+class DraftTest(GateCase):
+    """A critical PR stays a draft until done: a repo's own auto-merge (armed on ready PRs) cannot merge it early."""
+
+    def critical(self):
+        self.building()
+        self.w.jobs[self.jid]["mode"] = "critical"
+
+    def test_AC_9_1_critical_review_refuses_a_ready_pr(self):
+        self.critical()
+        for extra in ([], ["--review", "PASS", "--verdict", "PASS", "--sha", HEAD]):
+            out = self.refused("builder", "review", "--pr", PR, *extra)
+            self.assertIn("draft", out)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "building")
+        self.assertEqual(self.gates(), [])
+
+    def test_AC_9_1_critical_review_takes_a_draft(self):
+        self.critical()
+        self.prs[PR]["draft"] = True
+        rc, out = self.run_("builder", "review", "--pr", PR)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "review")
+
+    def test_AC_9_2_done_marks_the_draft_ready_then_merges_at_the_head(self):
+        self.critical()
+        self.prs[PR]["draft"] = True
+        self.assertEqual(self.run_("builder", "review", "--pr", PR)[0], 0)
+        rc, out = self.run_("builder", "review", "--pr", PR, "--review", "PASS", "--verdict", "PASS", "--sha", HEAD)
+        self.assertEqual(rc, 0, out)
+        rc, out = self.run_("builder", "done", "--pr", PR)
+        self.assertEqual(rc, 0, out)
+        verbs = [c[1] for c in self.gh_calls if c[1] in ("ready", "merge")]
+        self.assertEqual(verbs, ["ready", "merge"])
+        m = self.merges[0]
+        self.assertEqual(m[m.index("--match-head-commit") + 1], HEAD)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "done")
+
+    def test_AC_9_3_light_jobs_take_a_ready_pr_as_today(self):
+        self.building()
+        self.w.jobs[self.jid]["mode"] = "light"
+        self.assertEqual(self.run_("builder", "review", "--pr", PR)[0], 0)
+        self.prs[PR]["state"] = "MERGED"
+        rc, out = self.run_("builder", "done", "--pr", PR)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "done")
+        self.assertFalse([c for c in self.gh_calls if c[1] == "ready"])
 
 
 class FinishTest(GateCase):

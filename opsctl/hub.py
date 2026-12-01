@@ -197,6 +197,10 @@ class CliHub:
         body.update({k: v for k, v in fields.items() if v is not None})
         return self._held("/queue/%s/progress" % _jid(job_id), body)
 
+    def raise_mode(self, job_id, mode, reason):
+        """hub v3.21: the holder raises its building job's mode (409 when it is not building or already critical)."""
+        return self._held("/queue/%s/mode" % _jid(job_id), {"mode": mode, "reason": _cap(reason)[:2000]})
+
     def set_flag(self, job_id, kind, reason):
         if kind not in FLAGS:
             raise HubError("unknown flag kind: %r" % kind)

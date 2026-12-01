@@ -360,6 +360,20 @@ class DeviceHub:
         self._touch(j)
         return self.w.view(j)
 
+    def raise_mode(self, jid, mode, reason):
+        self._log("raise_mode", jid, mode)
+        j = self._job(jid)
+        if not self._held(j) or j["state"] != "building":
+            _err(409, "bad_state")
+        if mode != "critical" or not reason or j.get("mode") == "critical":
+            _err(409 if mode == "light" or j.get("mode") == "critical" else 422, "bad_state")
+        j["mode"] = "critical"
+        self.w.progress.append({"id": self.w._id("p"), "job_id": jid, "at": self.w.now, "actor": self.actor,
+                                "text": "mode raised to critical: %s" % reason, "issue_url": None, "pr_url": None,
+                                "step": None, "of": None, "pr_urls": None})
+        self._touch(j)
+        return self.w.view(j)
+
     def report(self, jid, note, state=None, pr_url=None):
         self._log("report", jid, state)
         j = self._job(jid)

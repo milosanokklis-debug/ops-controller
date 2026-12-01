@@ -17,7 +17,7 @@ from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
 
 ROLE_CMDS = {
-    "builder": {"show", "progress", "ask", "review", "done", "finish", "flag set devops", "attachments"},
+    "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments"},
     "qualifier": {"show", "progress", "ask", "qualify", "attachments"},
     "steven": {"show", "progress", "helpmee", "answer", "board"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
@@ -75,6 +75,9 @@ def parser():
         "--pr", required=True, action="append")
     sub.add_parser("finish", help="local-builder: post the report and end the job done (no PR)").add_argument(
         "--report-file", required=True)
+    m = sub.add_parser("mode", help="builder: raise the job's build mode to critical (never lowered)")
+    m.add_argument("mode", choices=["critical"])
+    m.add_argument("--reason", required=True)
     f = sub.add_parser("flag", help="set or clear a flag on this job")
     f.add_argument("op", choices=["set", "clear"])
     f.add_argument("--kind", required=True, choices=["stalled", "question", "helpmee", "devops"])
@@ -451,6 +454,15 @@ def _finish(hub, jid, role, args, env, out):
     return 0
 
 
+def _mode(hub, jid, role, args, env, out):
+    if (_find(hub, jid) or {}).get("mode") == "critical":
+        out.write("job %s is already critical; nothing to change\n" % jid)
+        return 0
+    hub.raise_mode(jid, args.mode, args.reason)
+    out.write("mode raised to critical: follow the critical gate (reviewers, verifier, opsctl job review --review)\n")
+    return 0
+
+
 def _flag(hub, jid, role, args, env, out):
     if args.op == "set":
         hub.set_flag(jid, args.kind, args.reason)
@@ -800,6 +812,6 @@ def _handback(hub, jid, role, args, env, out):
 
 
 ACTIONS = {"board": _board, "show": _show, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "answer": _answer,
-           "qualify": _qualify, "review": _review, "done": _done, "finish": _finish, "flag": _flag,
+           "qualify": _qualify, "review": _review, "done": _done, "finish": _finish, "mode": _mode, "flag": _flag,
            "restart": _restart, "attachments": _attachments, "fix-pr": _fix_pr, "ci-push": _ci_push,
            "handback": _handback}

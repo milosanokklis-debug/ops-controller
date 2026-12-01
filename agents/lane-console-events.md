@@ -22,3 +22,8 @@ For each event:
 
 Keep it short: no long reads, no logs, no code. Finish with one or two lines: what you did, or "nothing to do"
 and why, and what the owner must decide, if anything.
+
+Never stash, clean, reset, checkout, restore or switch away the owner's uncommitted or untracked files in any repo:
+no `git stash`, `git clean`, `git reset --hard`, `git checkout -- .`, `git restore`, `git switch`. When
+`opsctl update` reports skipped_dirty or skipped_branch, do not make it pass: report the repo path and the fix line
+to the owner and leave the repo alone.

@@ -8,10 +8,11 @@ this user's home (config, keychain, systemd --user units, checkouts); the one sy
 `loginctl enable-linger <user>`. Interactive sign-ins (Claude, GitHub) and the device registration are printed as
 the exact next command for the user to run: setup never handles a password or a token.
 --user-only adds a user to a PC that is already set up: machine prerequisites are only checked.
-The plugins step enables the kit's Claude plugins the hub Builders use (kit-code, with kit-core and agent-skills) at
-user scope. Nothing else needs to be installed or cloned: opsctl clones each job's repo itself when the job starts. A home set
-up by an earlier version is migrated (the `migrate` step): the listener is stopped, the old state is moved, and the
-units step starts it again; the old setup's folder is left as it is.
+The plugins step enables the kit's Claude plugins the hub Builders use (kit-code, with kit-core and agent-skills, and
+the design plugins for ui-builder) at user scope; the skills step copies this repo's skills/<name>/ to
+~/.claude/skills/<name>/. Nothing else needs to be installed or cloned: opsctl clones each job's repo itself when the
+job starts. A home set up by an earlier version is migrated (the `migrate` step): the listener is stopped, the old
+state is moved, and the units step starts it again; the old setup's folder is left as it is.
 """
 import argparse
 import json

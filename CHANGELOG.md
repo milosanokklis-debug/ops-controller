@@ -1,6 +1,15 @@
 # Changelog
 
 ## Unreleased
+- ui-builder is the small UI change kit: for a change to part of an existing UI it follows the new skill
+  `skills/ui-change` (reuse the tokens and neighbouring components, no new colours or fonts, anti-slop rules, states
+  and accessibility, before/after shots at 1440x900 and 390x844 with health checks, a five-line rubric, one fresh
+  read-only review and one fix round) and loads emil-design-eng, web-design-guidelines, frontend-ui-engineering,
+  accessibility-engineering and, with `components.json`, shadcn. A job that needs a new direction, a redesign or
+  generated art stops with `opsctl job ask` recommending `ui-forge`. `opsctl setup` (and `opsctl update`) also
+  enables the design plugins (kit-design, hallmark, design-and-refine, taste-skill, vercel-react-skills; marketplaces
+  Nutlope/hallmark and 0xdesign/design-plugin are added when missing) and has a `skills` step that copies this repo's
+  `skills/<name>/` to `~/.claude/skills/<name>/`.
 - Builder gaps (plumbing for builder v2). `opsctl job done` with one PR now checks it has landed, like the multi-PR
   path, and refuses while it has not (auto-merge pending: the listener finishes the job). ops-builder, ui-builder and
   local-builder have an explicit `tools:` list (with `Skill` and the `Agent` types builder v2 uses), no `model:` line

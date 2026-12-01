@@ -27,13 +27,16 @@ What a full setup does, in order:
    for the other PC pieces). A missing one is a `next:` line: install it once per PC, then run setup again.
 2. pulls this checkout (fast-forward only); nothing else is cloned: opsctl clones each job's repo itself into
    `~/code/<repo>` (settings `work_root`) when the job starts
-3. the ops-hub client and the agents (`agents/*.md` to `~/.claude/agents`)
+3. the ops-hub client, the agents (`agents/*.md` to `~/.claude/agents`) and this repo's skills (`skills/<name>/` to
+   `~/.claude/skills/<name>/`; other skills there are left alone)
 4. Claude Code: checks you are signed in (`~/.claude.json`) and that a token is in your keychain (or, with no keyring, in `~/.config/ops/claude-token`, 0600; opsctl and the listener read it, and `opsctl status` says which store it used)
 5. GitHub: checks `gh` is signed in; with no map yet, your gh login becomes the default account
-   - plugins: enables the agent kit's Claude plugins the Builders use (kit-code, with kit-core and agent-skills) at
-     user scope: `claude plugin marketplace add` for any of addyosmani/agent-skills and
-     milosanokklis-debug/new_ai_setup this user does not know yet, then `claude plugin install kit-code@agent-kit
-     --scope user`. The kit repo is private: when this user's gh login cannot read it, setup prints a `next:` line;
+   - plugins: enables the agent kit's Claude plugins the Builders use (kit-code, with kit-core and agent-skills, and
+     the design plugins for ui-builder: kit-design, hallmark, design-and-refine, taste-skill, vercel-react-skills) at
+     user scope: `claude plugin marketplace add` for any of addyosmani/agent-skills,
+     milosanokklis-debug/new_ai_setup, Nutlope/hallmark and 0xdesign/design-plugin this user does not know yet, then
+     `claude plugin install kit-code@agent-kit --scope user`, `kit-design@agent-kit` and
+     `vercel-react-skills@agent-kit` (each pulls in its dependencies). The kit repo is private: when this user's gh login cannot read it, setup prints a `next:` line;
      give that login access and run setup again. A marketplace this user already has is left as it is.
 6. settings `~/.config/opsctl/settings.json` (lane, the repo-to-account map), and `~/.config/ops/secrets.env`
    (created empty, 0600, never read)

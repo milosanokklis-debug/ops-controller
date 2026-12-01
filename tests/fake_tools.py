@@ -15,7 +15,8 @@ import sys
 
 TOOLS = ("git", "gh", "claude", "npm", "secret-tool", "systemctl", "loginctl", "ops-hub")
 SHA = "1" * 40
-CHANGING = (("git", "clone"), ("gh", "repo"), ("gh", "release"), ("npm",), ("claude", "plugin"),
+CHANGING = (("git", "clone"), ("gh", "repo"), ("gh", "release"), ("npm",), ("claude", "plugin", "install"),
+            ("claude", "plugin", "marketplace", "add"), ("claude", "plugin", "enable"),
             ("setup.sh",), ("ops-hub", "keygen"), ("ops-hub", "set-device"), ("systemctl", "daemon-reload"),
             ("systemctl", "enable"), ("systemctl", "try-restart"), ("loginctl", "enable-linger"))
 
@@ -107,8 +108,40 @@ def _gh(a):
         print("gho_FAKE")
 
 
+MARKETPLACES = {"addyosmani/agent-skills": "addy-agent-skills", "milosanokklis-debug/new_ai_setup": "agent-kit"}
+KIT = ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "kit-code@agent-kit")
+
+
 def _claude(a):
-    pass
+    """`claude plugin ...` against $HOME/.fake: plugins.json (user-scope [{id, scope, enabled}]), marketplaces (names,
+    one per line), marketplace_add_fails (any content: `marketplace add` exits 1)."""
+    if a[:1] != ["plugin"]:
+        return 0
+    plugins = json.loads(_read("plugins.json") or "[]")
+    markets = (_read("marketplaces") or "").split()
+    if a[1:3] == ["list", "--json"]:
+        print(json.dumps(plugins))
+    elif a[1:4] == ["marketplace", "list", "--json"]:
+        print(json.dumps([{"name": m} for m in markets]))
+    elif a[1:3] == ["marketplace", "add"]:
+        if _read("marketplace_add_fails") is not None:
+            sys.stderr.write("git clone failed: repository not found\n")
+            return 1
+        _write("marketplaces", "\n".join(markets + [MARKETPLACES[a[3]]]))
+    elif a[1:2] == ["install"] and a[2:] == ["kit-code@agent-kit", "--scope", "user"]:
+        if not {"addy-agent-skills", "agent-kit"} <= set(markets):
+            return 1
+        have = {p["id"] for p in plugins}
+        plugins += [{"id": p, "scope": "user", "enabled": True} for p in KIT if p not in have]
+        _write("plugins.json", json.dumps(plugins))
+    elif a[1:2] == ["enable"] and a[3:] == ["--scope", "user"]:
+        for p in plugins:
+            if p["id"] == a[2]:
+                p["enabled"] = True
+        _write("plugins.json", json.dumps(plugins))
+    else:
+        return 2
+    return 0
 
 
 def _npm(a):

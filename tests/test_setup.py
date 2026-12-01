@@ -15,9 +15,9 @@ from tests import fake_tools
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UNITS = ("opsctl-listen.service", "opsctl-watchdog.service", "opsctl-watchdog.timer", "opsctl-clean.service",
          "opsctl-clean.timer", "opsctl-update.service", "opsctl-update.timer")
-STEPS = ("[prereqs]", "[checkout]", "[client]", "[agents]", "[claude]", "[claude-token]",
+STEPS = ("[prereqs]", "[checkout]", "[client]", "[agents]", "[plugins]", "[claude]", "[claude-token]",
          "[github]", "[settings]", "[secrets]", "[migrate]", "[units]", "[linger]", "[device]")
-OLD_STEPS = ("[kit]", "[kit-setup]", "[plugins]")
+OLD_STEPS = ("[kit]", "[kit-setup]")
 
 
 def host():
@@ -101,10 +101,11 @@ class Case(unittest.TestCase):
         return fake_tools.calls(self.log)
 
     def assert_no_kit(self, out):
-        """AC-4.1: the plan clones nothing, runs no other repo's setup.sh and installs no plugin."""
+        """AC-4.1: the plan clones nothing and runs no other repo's setup.sh (the kit's plugins come through
+        `claude plugin`, the plugins step)."""
         for step in OLD_STEPS:
             self.assertNotIn(step, out)
-        for bad in ("plugin install", "plugin marketplace", "setup.sh", "repo clone", "git clone"):
+        for bad in ("setup.sh", "repo clone", "git clone"):
             self.assertNotIn(bad, out)
 
     def ok(self, p):
@@ -185,7 +186,8 @@ class SetupTest(Case):
                      "oauth-token", "gh auth login", "ops-hub set-device", dev["public_key"], "alice@" + host()):
             self.assertIn(want, out)
         cs = self.calls()
-        self.assertFalse([c for c in cs if c[0] == "setup.sh" or c[:3] == ["claude", "alice", "plugin"]], cs)
+        self.assertFalse([c for c in cs if c[0] == "setup.sh"], cs)
+        self.assertIn(["claude", "alice", "plugin", "install", "kit-code@agent-kit", "--scope", "user"], cs)
         self.assertTrue(any(c[0] == "systemctl" and "enable" in c for c in cs))
         self.assertTrue(any(c[0] == "loginctl" and "enable-linger" in c for c in cs))
 
@@ -366,7 +368,7 @@ class MigrateTest(Case):
         self.assertLess(stop, start, sc)
         self.assertIn("active", subprocess.run(["systemctl", "--user", "is-active", "opsctl-listen.service"],
                                                env=b.env, capture_output=True, text=True).stdout)
-        self.assertFalse([c for c in self.calls()[n:] if c[0] == "setup.sh" or c[2:4] == ["plugin", "install"]])
+        self.assertFalse([c for c in self.calls()[n:] if c[0] == "setup.sh"])
 
     def test_AC_4_3_migration_rerun_changes_nothing(self):
         b, kit, co, st = self.old_home()
@@ -483,6 +485,93 @@ class ClientVersionTest(unittest.TestCase):
             self.assertEqual(su._local_client_version(cli), "0.4.0")
             self.assertIsNone(su._local_client_version("/usr/bin/env"))  # someone else's CLI: not ours to upgrade
             self.assertNotEqual("0.4.0", S.CLIENT_VERSION)
+
+
+USER_KIT = [{"id": p, "scope": "user", "enabled": True} for p in fake_tools.KIT]
+
+
+class PluginsTest(Case):
+    """The plugins step: kit-code (with kit-core and agent-skills) enabled at user scope for headless Builders."""
+
+    def plugin_calls(self, n=0):
+        return [c[2:] for c in self.calls()[n:] if c[0] == "claude" and c[2:3] == ["plugin"]]
+
+    def changes(self, n=0):
+        return [c for c in self.plugin_calls(n) if c[1] in ("install", "enable") or c[1:3] == ["marketplace", "add"]]
+
+    def test_AC_4_1_fresh_home_adds_both_marketplaces_then_installs(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.changes(), [
+            ["plugin", "marketplace", "add", "addyosmani/agent-skills"],
+            ["plugin", "marketplace", "add", "milosanokklis-debug/new_ai_setup"],
+            ["plugin", "install", "kit-code@agent-kit", "--scope", "user"]])
+        self.assertIn("[plugins] run: claude plugin install kit-code@agent-kit --scope user", out)
+        self.assertEqual({p["id"] for p in json.loads(b.read(".fake", "plugins.json"))}, set(fake_tools.KIT))
+
+    def test_AC_4_2_enabled_at_user_scope_is_ok_and_changes_nothing(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        b.fake("plugins.json", json.dumps(USER_KIT))
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.changes(), [])
+        self.assertRegex(out, r"\[plugins\] ok: .*kit-code@agent-kit")
+
+    def test_AC_4_2_project_scope_does_not_count(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        b.fake("plugins.json", json.dumps([dict(p, scope="project") for p in USER_KIT]))
+        b.fake("marketplaces", "addy-agent-skills\nagent-kit")
+        self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.changes(), [["plugin", "install", "kit-code@agent-kit", "--scope", "user"]])
+
+    def test_AC_4_3_a_known_marketplace_is_never_added_again(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        b.fake("marketplaces", "agent-kit")  # e.g. a directory source the owner added
+        self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.changes(), [
+            ["plugin", "marketplace", "add", "addyosmani/agent-skills"],
+            ["plugin", "install", "kit-code@agent-kit", "--scope", "user"]])
+
+    def test_AC_4_4_a_disabled_kit_plugin_is_enabled(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        b.fake("plugins.json", json.dumps([dict(p, enabled=p["id"] != "kit-core@agent-kit") for p in USER_KIT]))
+        b.fake("marketplaces", "addy-agent-skills\nagent-kit")
+        self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.changes(), [["plugin", "enable", "kit-core@agent-kit", "--scope", "user"]])
+
+    def test_AC_4_5_no_access_to_the_kit_repo_is_an_owner_step(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        b.fake("marketplace_add_fails", "1")
+        p = b.run("--lane", "personal")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        line = [x for x in p.stdout.splitlines() if x.startswith("[plugins] next:")]
+        self.assertEqual(len(line), 1, p.stdout)
+        self.assertIn("alice-gh", line[0])
+        self.assertIn("addyosmani/agent-skills", line[0])
+        for step in ("[claude]", "[github]", "[units]", "[device]"):
+            self.assertIn(step, p.stdout)
+        self.assertNotIn("failed: plugins", p.stdout)
+        self.assertFalse([c for c in self.plugin_calls() if c[1] == "install"])
+
+    def test_AC_4_6_dry_run_plans_and_second_run_changes_nothing(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        out = self.ok(b.run("--lane", "personal", "--dry-run"))
+        for want in ("would run: claude plugin marketplace add addyosmani/agent-skills",
+                     "would run: claude plugin marketplace add milosanokklis-debug/new_ai_setup",
+                     "would run: claude plugin install kit-code@agent-kit --scope user"):
+            self.assertIn(want, out)
+        self.assertEqual(self.changes(), [])
+        self.ok(b.run("--lane", "personal"))
+        n = len(self.calls())
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.changes(n), [])
+        self.assertIn("[plugins] ok:", out)
 
 
 if __name__ == "__main__":

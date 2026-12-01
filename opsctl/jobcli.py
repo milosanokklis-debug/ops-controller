@@ -12,9 +12,9 @@ import subprocess
 import sys
 import time
 
-from opsctl.agents import BUILDERS
+from opsctl.agents import BUILDERS, DEVOPS_ASKS
 from opsctl.claude import MAX_RELATED
-from opsctl.hub import HubError
+from opsctl.hub import HubError, _cap
 
 ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "flag set devops", "attachments"},
@@ -168,8 +168,9 @@ def _progress(hub, jid, role, args, env, out):
 
 
 def _ask(hub, jid, role, args, env, out):
+    text = DEVOPS_ASKS + args.text if role == "devops" else args.text
     try:
-        ok = hub.ask(jid, args.text, audience=ASK_AUDIENCE[role]) is not False
+        ok = hub.ask(jid, text, audience=ASK_AUDIENCE[role]) is not False
     except HubError as e:
         if role != "devops" or e.status not in (409, 422):
             raise
@@ -178,6 +179,8 @@ def _ask(hub, jid, role, args, env, out):
         out.write("opsctl job: the hub does not allow this yet (needs hub contract v3.23); set the helpmee flag "
                   "instead\n" if role == "devops" else "opsctl job: the hub refused the question\n")
         return 1
+    if role == "devops":  # the listener of this device runs Steven on it and resumes this session
+        _asked_file(env, jid, _cap(text))
     out.write("asked; end your turn now, you are resumed with the answer\n")
     return 0
 
@@ -451,6 +454,24 @@ def _flag(hub, jid, role, args, env, out):
         hub.clear_flag(jid, args.kind)
     out.write("flag %s %s\n" % (args.kind, "set" if args.op == "set" else "cleared"))
     return 0
+
+
+def _asked_file(env, jid, text):
+    """$OPSCTL_STATE_DIR/asked/<job>.json: the texts this device's Devops asked (a JSON list)."""
+    sd = env.get("OPSCTL_STATE_DIR")
+    if not sd:
+        raise Refused("OPSCTL_STATE_DIR is unset")
+    d = os.path.join(sd, "asked")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    p = os.path.join(d, "%s.json" % jid)
+    try:
+        with open(p) as f:
+            texts = json.load(f)
+    except (OSError, ValueError):
+        texts = []
+    with open(p + ".tmp", "w") as f:
+        json.dump(texts + [text], f)
+    os.replace(p + ".tmp", p)
 
 
 def _request(env, jid, role, note, kind=None):

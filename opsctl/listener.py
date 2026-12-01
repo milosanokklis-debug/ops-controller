@@ -103,6 +103,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.aux = {}          # "job:role" -> {job_id, role, pid, key, started_at} for Steven and Devops (saved)
         self.aux_handles = {}  # "job:role" -> handle
         self.tries = {}        # "steven:<question id>", "esc:<question id>" or "devops:<flag id>" -> launches so far (saved)
+        self.asked = {}        # job id -> {session_id, cwd, key, texts}: this device's Devops waits for Steven (saved)
         self.refused = set()   # (job id, reason): a Builder refused for its agent or tier, said once per listener run
 
     def tick(self, now):
@@ -270,12 +271,22 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
             jid = str(j.get("id")) if isinstance(j, dict) else None
             if jid in self.slots and j.get("state") == "done" and self.slots[jid].get("role") == "builder":
                 self._merged(jid, j, now)
-        for j in jobs:
+        listed = {str(j.get("id")) for j in jobs if isinstance(j, dict)}
+        waiting = []  # a job whose Devops waits here but that left the open-only list (done): read once per poll
+        for jid in [k for k in self.asked if k not in listed]:
+            j = self._fresh(jid)
+            if j is None:
+                del self.asked[jid]
+            elif j:
+                waiting.append(j)
+        for j in list(jobs) + waiting:
             if not isinstance(j, dict) or j.get("lane") not in (None, self.lane) or j.get("flow") != "v3":
                 continue
             jid = str(j.get("id"))
-            if _active(j, "question") and jid in self.slots:  # Steven runs where the Builder's slot is
+            if _active(j, "question") and (jid in self.slots or jid in self.asked):  # never on another device
                 self._steven(jid, j, now)
+            if jid in self.asked:
+                self._devops_answered(jid, j, now)
             for kind in ("stalled", "devops"):
                 f = _active(j, kind)
                 if f and (jid in self.slots or not j.get("lease_expires_at")):

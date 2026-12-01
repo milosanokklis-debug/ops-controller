@@ -1,4 +1,6 @@
 """Starting, reaping and relaunching a job's Qualifier or Builder."""
+import json
+import os
 import re
 
 from opsctl import agents, runs
@@ -47,6 +49,8 @@ class StagesMixin:
                 a = self.aux.pop(k, {})
                 self._run_row(a.get("role"), a.get("job_id"), a.get("log"), a.get("started_at"), now, killed)
                 self.log("job %s: %s ended" % (a.get("job_id"), a.get("role")))
+                if a.get("role") == "devops":
+                    self._devops_asked(a)
         for jid, h in list(self.handles.items()):
             rc = h.poll()
             if rc is None:
@@ -57,6 +61,21 @@ class StagesMixin:
                 continue
             self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), now, rc < 0)
             self._ended(jid, s, rc, now)
+
+    def _devops_asked(self, a):
+        """The ended Devops asked Steven (`opsctl job ask` wrote asked/<job>.json): it waits for the answers."""
+        jid = a.get("job_id")
+        p = os.path.join(self.state_dir, "asked", "%s.json" % jid)
+        try:
+            with open(p) as f:
+                texts = [t for t in json.load(f) if isinstance(t, str)]
+            os.remove(p)
+        except (OSError, ValueError, TypeError):
+            return
+        old = (self.asked.get(jid) or {}).get("texts") or []
+        self.asked[jid] = {"session_id": a.get("session_id"), "cwd": a.get("cwd"), "key": a.get("key"),
+                           "texts": old + texts}
+        self.log("job %s: devops asked BigBossSteven; it is resumed with the answer" % jid)
 
     def _fresh(self, jid):
         """The job (GET /jobs/:id), None when the hub does not know it, False when unknown (a hub error or a reply

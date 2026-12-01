@@ -15,7 +15,8 @@ class LeaseMixin:
     def _save(self, now):
         """On every change, and once a minute anyway: saved_at tells the watchdog the listener is alive."""
         snap = {"slots": self.slots, "aux": self.aux, "tries": self.tries, "lane": self.lane, "near": self.near,
-                "paused": self.paused, "ci": self.ci, "closed_noted": self.closed_noted}
+                "paused": self.paused, "ci": self.ci, "closed_noted": self.closed_noted,
+                "asked": self.asked}
         key = repr(snap)
         if key != self._saved or now - self._saved_at >= 60:
             self._saved, self._saved_at = key, now
@@ -25,6 +26,7 @@ class LeaseMixin:
         d = state.load(self.state_dir).get("listener") or {}
         self.tries = {k: v for k, v in (d.get("tries") or {}).items() if k.startswith(TRY_KINDS)}
         self.ci = {k: v for k, v in (d.get("ci") or {}).items() if isinstance(v, dict)}
+        self.asked = {k: v for k, v in (d.get("asked") or {}).items() if isinstance(v, dict) and v.get("key")}
         self.closed_noted = [u for u in d.get("closed_noted") or [] if isinstance(u, str)][-200:]
         for k, a in (d.get("aux") or {}).items():
             if isinstance(a, dict) and isinstance(a.get("pid"), int) and self.pid_alive(a["pid"], a.get("session_id")):
@@ -32,6 +34,8 @@ class LeaseMixin:
                 self.aux_handles[k] = PidHandle(a["pid"], a.get("session_id"), self.pid_alive, a.get("log"))
             elif isinstance(a, dict):  # ended while the listener was down: its final row (v3.18)
                 self._run_row(a.get("role"), a.get("job_id"), a.get("log"), a.get("started_at"), now)
+                if a.get("role") == "devops":
+                    self._devops_asked(a)
         saved = d.get("slots") or {}
         for jid, s in saved.items():
             if not isinstance(s, dict) or s.get("role") not in MAIN:

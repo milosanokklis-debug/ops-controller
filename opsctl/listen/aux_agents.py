@@ -4,7 +4,7 @@ import re
 
 from opsctl import agents, rules
 from opsctl.hub import HubError
-from opsctl.listen.common import AUX_TRIES, CI_HANDBACK, ESCALATED, _add_dirs, _open_questions
+from opsctl.listen.common import AUX_TRIES, CI_HANDBACK, ESCALATED, _active, _add_dirs, _open_questions
 
 
 class AuxMixin:
@@ -13,15 +13,18 @@ class AuxMixin:
     def _aux_running(self, jid, role):
         return "%s:%s" % (jid, role) in self.aux
 
-    def _launch_aux(self, jid, role, job, now, key, text):
-        self.tries[key] = self.tries.get(key, 0) + 1  # a failed prepare or launch counts too, so it ends
+    def _launch_aux(self, jid, role, job, now, key, text, resume=None):
+        """resume: a session id to resume, which adds no try."""
+        if not resume:
+            self.tries[key] = self.tries.get(key, 0) + 1  # a failed prepare or launch counts too, so it ends
         try:
             cwd, overlay = self.prepare(job, role)
         except Exception as e:
             self.log("job %s: cannot prepare for %s: %s" % (jid, role, e))
             return None
-        sid = self.new_sid()
-        cmd = agents.command(role, job, cwd=cwd, session_id=sid, text=text, env=self.env, add_dirs=_add_dirs(cwd, overlay))
+        sid = resume or self.new_sid()
+        cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text,
+                             env=self.env, add_dirs=_add_dirs(cwd, overlay))
         env = agents.env(self.env, role, jid, self.state_dir, gh_token=(overlay or {}).get("GH_TOKEN"))
         env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"})
         try:
@@ -34,7 +37,7 @@ class AuxMixin:
                        "started_at": now, "cwd": cwd, "log": getattr(h, "out_path", None)}
         self.aux_handles[k] = h
         self._run_row(role, jid, self.aux[k]["log"], now)
-        self.log("job %s: %s started (%s, try %d)" % (jid, role, key, self.tries[key]))
+        self.log("job %s: %s %s (%s, try %d)" % (jid, role, "resumed" if resume else "started", key, self.tries.get(key, 0)))
         return h
 
     def _escalate(self, jid, q, why):
@@ -51,9 +54,13 @@ class AuxMixin:
             self.log("job %s: HELPMEE for %s not raised: %s" % (jid, q.get("id"), e))
 
     def _steven(self, jid, job, now):
-        if job.get("state") not in ("building", "review") or self._aux_running(jid, "steven"):
+        """The Builder slot's questions, or the ones this device's Devops asked (self.asked)."""
+        if job.get("state") in ("draft", "qualifying", "needs_answers") or self._aux_running(jid, "steven"):
             return
-        open_q = [q for q in job.get("questions") or [] if q.get("audience") == "steven" and q.get("answer") is None]
+        mine = (self.asked.get(jid) or {}).get("texts") or []
+        open_q = [q for q in job.get("questions") or [] if q.get("audience") == "steven" and q.get("answer") is None
+                  and (q.get("text") in mine
+                       or (jid in self.slots and not str(q.get("text") or "").startswith(agents.DEVOPS_ASKS)))]
         if not open_q:
             return
         q = open_q[0]
@@ -67,7 +74,7 @@ class AuxMixin:
         self._launch_aux(jid, "steven", job, now, key, agents.prompt("steven", job, question=q))
 
     def _devops(self, jid, job, f, now):
-        if self._aux_running(jid, "devops"):
+        if self._aux_running(jid, "devops") or jid in self.asked:  # a Devops waiting for Steven is resumed instead
             return
         key = "devops:%s" % (f.get("id") or "%s-%s" % (f.get("kind"), f.get("set_at")))
         if self.tries.get(key, 0) >= AUX_TRIES:
@@ -81,6 +88,20 @@ class AuxMixin:
             return
         extra = "\n\n".join(x for x in (self._slot_facts(jid), self._ci_facts(jid)) if x)
         self._launch_aux(jid, "devops", job, now, key, agents.prompt("devops", job, flag=f, extra=extra))
+
+    def _devops_answered(self, jid, job, now):
+        """Resume the Devops of self.asked[jid] once Steven (or the owner) answered all it asked."""
+        rec = self.asked[jid]
+        mine = [q for q in job.get("questions") or [] if q.get("audience") == "steven" and q.get("text") in rec["texts"]]
+        if any(q.get("answer") is None for q in mine) or self._aux_running(jid, "devops"):
+            return
+        del self.asked[jid]
+        text = agents.resume_prompt("devops", job, answered=mine)
+        if rec.get("session_id") and self.session_exists(rec.get("cwd"), rec["session_id"]):
+            self._launch_aux(jid, "devops", job, now, rec["key"], text, resume=rec["session_id"])
+        else:  # the session is gone: a fresh run with the answers, counted as a try
+            f = _active(job, "devops") or _active(job, "stalled") or {}
+            self._launch_aux(jid, "devops", job, now, rec["key"], agents.prompt("devops", job, flag=f, extra=text))
 
     def _slot_facts(self, jid):
         s = self.slots.get(jid)

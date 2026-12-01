@@ -257,7 +257,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
                 self.log("lane mismatch: %s; claims stopped, check the device registration" % self.paused)
                 return
             self.jobs[jid] = job
-            if role == "builder" and set(self._repos(job)) & self._busy_repos():
+            if role == "builder" and not self._repo_room(jid, self._repos(job), self._branch(jid, job)):
                 self._queue(jid, job, now)
             else:
                 self.start_stage(jid, role, job, now)

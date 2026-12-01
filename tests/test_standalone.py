@@ -101,6 +101,21 @@ class DocsGrepTest(unittest.TestCase):
         self.assertEqual(bad, [])
         self.assertTrue(agents_hit, "the builders name the kit-code skills they use")
 
+    def test_AC_5_1_docs_name_the_plugins_step(self):
+        def read(*p):
+            with open(os.path.join(ROOT, *p)) as f:
+                return " ".join(f.read().split())
+        for rel in (("docs", "owner-steps.md"), ("docs", "setup-user.md"), ("docs", "design.md"), ("README.md",)):
+            self.assertNotIn("no claude plugins are needed", read(*rel).lower(), rel)
+        steps = read("docs", "owner-steps.md")
+        self.assertIn("plugins: enables the agent kit's Claude plugins", steps)
+        self.assertIn("claude plugin install kit-code@agent-kit --scope user", steps)
+        self.assertIn("The kit repo is private", steps)
+        user = read("docs", "setup-user.md")
+        self.assertIn("plugins step", user)
+        self.assertIn("private GitHub repo", user)
+        self.assertIn("needs read access", user)
+
     def test_AC_7_2_owner_steps_this_pc(self):
         with open(os.path.join(ROOT, "docs", "owner-steps.md")) as f:
             t = f.read()

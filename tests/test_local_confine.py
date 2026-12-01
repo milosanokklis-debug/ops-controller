@@ -102,7 +102,10 @@ class LocalConfineTest(unittest.TestCase):
             theirs = os.path.join(self.state, "local", other)
             for cmd in ("ls %s" % mine, "cat %s/report.md" % mine, 'cd "%s" && ls' % mine):
                 self.assertFalse(self.bash_denied(rules, cmd), (own, cmd))
-            for cmd in ("ls %s" % theirs, "cat %s/x.txt" % theirs, 'cd "%s" && ls' % theirs, "ls %s/" % theirs):
+            for cmd in ("ls %s" % theirs, "cat %s/x.txt" % theirs, 'cd "%s" && ls' % theirs, "ls %s/" % theirs,
+                        "cat %s;ls" % theirs, "ls %s|wc" % theirs, "ls %s>f" % theirs, "x=$(ls %s)" % theirs,
+                        "ls %s&&id" % theirs, "ls %s<f" % theirs, "x=`ls %s`" % theirs, "ls %s\tx" % theirs,
+                        "ls %s\nid" % theirs):
                 self.assertTrue(self.bash_denied(rules, cmd), (own, cmd))
 
 if __name__ == "__main__":

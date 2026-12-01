@@ -209,6 +209,10 @@ def _imagegen(hub, jid, role, args, env, out):
     if st == "signed-in":
         out.write("signed-in: generate with Figma generate_image\n")
         return 0
+    if st == "unknown":
+        out.write("unknown: `claude mcp list` failed, nothing asked; go on with Tier 0 (code-made) art and say so in "
+                  "progress\n")
+        return 0
     asked = any(imagegen.is_signin_helpmee(q) for q in (_find(hub, jid) or {}).get("questions") or [])
     if not asked and hub.ask(jid, imagegen.helpmee(env.get("USER")), audience="owner") is False:
         out.write("opsctl job: the hub refused the HELPMEE\n")

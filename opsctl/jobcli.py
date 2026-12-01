@@ -379,6 +379,37 @@ def _pr_view(gh, pr):
     raise Refused("cannot read %s with gh (rc %s)" % (pr, rc))
 
 
+def _own_pr(job, jid, pr, st, env):
+    """None when pr is one of the job's own: on its repos, from its branch, not a fork; else why not."""
+    from opsctl import claude
+    try:
+        repos = claude.job_repos(job, owner=_owner(env))
+    except claude.RepoError as e:
+        return "the job's repos: %s" % e
+    want = job.get("branch") or "ops/%s" % jid
+    if _pr_repo(pr) not in repos:
+        return "%s is not on the job's repos (%s)" % (pr, ", ".join(repos))
+    if st["cross"] or st["branch"] != want:
+        return "%s is not from the job's branch %s" % (pr, want)
+    return None
+
+
+def _check_gate(hub, jid, prs, shas, gh, env):
+    """A gate entry is recorded only for the job's own PRs, one full sha per PR, each that PR's head."""
+    if len(shas) != len(prs):
+        raise Refused("one --sha per --pr, in the same order")
+    job = _find(hub, jid) or {}
+    for pr, sha in zip(prs, shas):
+        if not gate.SHA.fullmatch(sha):
+            raise Refused("not a full commit sha: %r" % sha[:80])
+        st = _pr_view(gh, pr)
+        why = _own_pr(job, jid, pr, st, env)
+        if why:
+            raise Refused(why)
+        if st["head"] != sha:
+            raise Refused("the head of %s is %s, not %s: review and verify the head" % (pr, st["head"], sha))
+
+
 def _review(hub, jid, role, args, env, out):
     recording = args.review is not None
     if (args.verdict is not None) != recording:
@@ -397,14 +428,7 @@ def _review(hub, jid, role, args, env, out):
         raise Refused("--pr is required")
     shas = args.sha or []
     if recording:
-        if len(shas) != len(prs):
-            raise Refused("one --sha per --pr, in the same order")
-        for pr, sha in zip(prs, shas):
-            if not gate.SHA.fullmatch(sha):
-                raise Refused("not a full commit sha: %r" % sha[:80])
-            head = _pr_view(args.gh, pr)["head"]
-            if head != sha:
-                raise Refused("the head of %s is %s, not %s: review and verify the head" % (pr, head, sha))
+        _check_gate(hub, jid, prs, shas, args.gh, env)
     if not (recording and (_find(hub, jid) or {}).get("state") == "review"):
         if hub.report(jid, "PR open: %s" % " ".join(prs), state="review", pr_url=prs[0]) is False:
             out.write("opsctl job: the hub refused the review state\n")
@@ -426,7 +450,7 @@ def _done(hub, jid, role, args, env, out):
         out.write("job done (already done: the listener saw the merge)\n")
         return 0
     if gate.mode(j) == "critical":
-        held = _critical_merge(j, prs, args.gh)
+        held = _critical_merge(j, jid, prs, args.gh, env)
         if held:
             out.write("opsctl job: not done; the critical gate holds: %s\n" % "; ".join(held))
             try:
@@ -464,7 +488,7 @@ def _done(hub, jid, role, args, env, out):
     return 0
 
 
-def _critical_merge(job, prs, gh):
+def _critical_merge(job, jid, prs, gh, env):
     """A critical job's PRs: each needs review and verdict PASS at its head and green CI; then done merges the open
     ones, each pinned to its checked head (`--match-head-commit`), stopping at the first failure (a retry re-checks
     each PR at its own head). Returns why the gate holds ([] = all merged)."""
@@ -475,7 +499,7 @@ def _critical_merge(job, prs, gh):
         except Refused as e:
             held.append(str(e))
             continue
-        why = gate.check(job, pr, st["head"])
+        why = _own_pr(job, jid, pr, st, env) or gate.check(job, pr, st["head"])
         if why:
             held.append(why)
         elif not st["merged"] and st["status"] != "green":

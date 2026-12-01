@@ -568,3 +568,45 @@ class SinglePrDoneTest(Case):
         rc, out = self.run_("builder", "done", "--pr", self.PR)
         self.assertEqual(rc, 0, out)
         self.assertIn("already done", out)
+
+
+class ModeTest(Case):
+    """`opsctl job mode critical --reason`: the builder raises its own job; never lowers it."""
+
+    def refused(self, role, *argv):
+        n = len(self.sent())
+        rc, out = self.run_(role, *argv)
+        self.assertEqual(rc, 2, out)
+        self.assertEqual(len(self.sent()), n, argv)
+        return out
+
+    def test_AC_2_1_builder_raises_to_critical(self):
+        self.building()
+        self.w.jobs[self.jid]["mode"] = "light"
+        rc, out = self.run_("builder", "mode", "critical", "--reason", "touches auth")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.jobs[self.jid]["mode"], "critical")
+        self.assertIn("touches auth", self.w.progress[-1]["text"])
+
+    def test_AC_2_2_lowering_is_refused(self):
+        self.building()
+        self.w.jobs[self.jid]["mode"] = "critical"
+        self.refused("builder", "mode", "light", "--reason", "smaller than it looked")
+        self.refused("builder", "mode", "critical")  # a reason is required
+        self.assertEqual(self.w.jobs[self.jid]["mode"], "critical")
+
+    def test_AC_2_3_already_critical_is_quiet(self):
+        self.building()
+        self.w.jobs[self.jid]["mode"] = "critical"
+        n = len([c for c in self.sent() if c[0] == "raise_mode"])
+        rc, out = self.run_("builder", "mode", "critical", "--reason", "again")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("already critical", out)
+        self.assertEqual(len([c for c in self.sent() if c[0] == "raise_mode"]), n)
+
+    def test_AC_2_4_only_the_builder(self):
+        self.building()
+        self.w.jobs[self.jid]["mode"] = "light"
+        for role in ("qualifier", "steven", "devops"):
+            self.refused(role, "mode", "critical", "--reason", "r")
+        self.assertEqual(self.w.jobs[self.jid]["mode"], "light")

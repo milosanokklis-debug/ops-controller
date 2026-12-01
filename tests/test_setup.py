@@ -546,17 +546,39 @@ class PluginsTest(Case):
     def test_AC_4_5_no_access_to_the_kit_repo_is_an_owner_step(self):
         b = self.box()
         b.sign_in("alice@example.com")
-        b.fake("marketplace_add_fails", "1")
+        b.fake("marketplace_add_fails", "milosanokklis-debug/new_ai_setup")  # the private kit repo
         p = b.run("--lane", "personal")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         line = [x for x in p.stdout.splitlines() if x.startswith("[plugins] next:")]
         self.assertEqual(len(line), 1, p.stdout)
         self.assertIn("alice-gh", line[0])
-        self.assertIn("addyosmani/agent-skills", line[0])
+        self.assertIn("milosanokklis-debug/new_ai_setup", line[0])
         for step in ("[claude]", "[github]", "[units]", "[device]"):
             self.assertIn(step, p.stdout)
-        self.assertNotIn("failed: plugins", p.stdout)
+        self.assertNotIn("; failed:", p.stdout.splitlines()[-1])
         self.assertFalse([c for c in self.plugin_calls() if c[1] == "install"])
+
+    def test_AC_4_3_marketplace_list_failure_adds_nothing(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        b.fake("marketplaces", "addy-agent-skills\nagent-kit")
+        b.fake("marketplace_list_fails", "1")
+        p = b.run("--lane", "personal")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertEqual(self.changes(), [])
+        self.assertFalse(os.path.exists(os.path.join(b.home, ".fake", "marketplace_repointed")))
+        self.assertTrue([x for x in p.stdout.splitlines() if x.startswith("[plugins] next:")], p.stdout)
+
+    def test_AC_4_1_a_missing_dependency_is_installed_by_name(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        b.fake("plugins.json", json.dumps([p for p in USER_KIT if p["id"] != "kit-core@agent-kit"]))
+        b.fake("marketplaces", "addy-agent-skills\nagent-kit")
+        self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.changes(), [["plugin", "install", "kit-core@agent-kit", "--scope", "user"]])
+        n = len(self.calls())
+        self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.changes(n), [], "converged")
 
     def test_AC_4_6_dry_run_plans_and_second_run_changes_nothing(self):
         b = self.box()

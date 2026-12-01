@@ -59,5 +59,28 @@ class TestDefinition(unittest.TestCase):
         self.assertRegex(b, r"restart[^.\n]*opsctl-listen[^.\n]*last|last[^.\n]*restart[^.\n]*opsctl-listen")
 
 
+class TestEventAgent(unittest.TestCase):
+    def setUp(self):
+        with open(os.path.join(ROOT, "agents", "lane-console-events.md")) as f:
+            self.text = f.read()
+        m = re.match(r"^---\n(.*?)\n---\n", self.text, re.S)
+        self.front = dict(l.split(": ", 1) for l in m.group(1).splitlines() if ": " in l)
+        self.body = self.text[m.end():]
+
+    def test_frontmatter_is_the_event_agent_on_the_event_model(self):
+        from opsctl import console
+        self.assertEqual(self.front.get("name"), "lane-console-events")
+        self.assertEqual(self.front.get("name"), console.EVENT_AGENT)
+        self.assertEqual(self.front.get("model"), console.EVENT_MODEL)
+        self.assertEqual(self.front.get("model"), "sonnet")
+
+    def test_short_prompt_reads_jobs_reports_briefly_and_flags_devops(self):
+        for needle in ("opsctl console job", "devops", "data", "OPS_CONSOLE_LANE"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, self.body)
+        self.assertRegex(self.body.lower(), r"one or two lines")
+        self.assertLess(len(self.body), 3000)
+
+
 if __name__ == "__main__":
     unittest.main()

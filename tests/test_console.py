@@ -186,9 +186,9 @@ class FakeClaude:
     def text(self, s):
         self.write({"type": "assistant", "message": {"content": [{"type": "text", "text": s}]}})
 
-    def result(self, sid, error=False):
+    def result(self, sid, error=False, text=None):
         self.write({"type": "result", "subtype": "error" if error else "success", "is_error": error,
-                    "result": "boom" if error else "ok", "session_id": sid})
+                    "result": text or ("boom" if error else "ok"), "session_id": sid})
 
     def exit(self, rc=0):
         self.rc = rc
@@ -679,6 +679,36 @@ class TestLifetime(Case):
         self.assertIn((p.pid, signal.SIGTERM), self.kills)
         self.assertIsNone(self.C.turn)
         self.assertEqual([c for c in self.hub.calls if c[0] == "finish"], [])
+
+
+class TestEventTurn(Case):
+    def test_event_turn_runs_the_event_agent_on_sonnet_in_a_new_session_and_keeps_the_owner_session(self):
+        self.hub.session_id = "S1"
+        self.transcripts.add("S1")
+        self.hub.event("job-1")
+        self.run_for(3)
+        argv = self.argv()
+        self.assertEqual(argv[argv.index("--agent") + 1], "lane-console-events")
+        self.assertEqual(argv[argv.index("--model") + 1], "sonnet")
+        self.assertEqual(argv[argv.index("--session-id") + 1], SIDS[0])
+        self.assertNotIn("--resume", argv)
+        self.proc().result(SIDS[0], text="Approved job-1; nothing else to do.")
+        self.proc().exit(0)
+        self.run_for(5)
+        self.assertEqual([f for _, f in self.hub.states if "session_id" in f], [])
+        self.assertEqual([f[2] for f in self.hub.finished], [None])
+        self.assertEqual(self.hub.session_id, "S1")
+        with open(os.path.join(self.sd, "console-session.json")) as f:
+            self.assertIn("Approved job-1; nothing else to do.", json.dumps(json.load(f)))
+
+    def test_owner_turn_still_resumes_the_owner_session_with_lane_console(self):
+        self.hub.session_id = "S1"
+        self.transcripts.add("S1")
+        self.start_owner_turn()
+        argv = self.argv()
+        self.assertEqual(argv[argv.index("--agent") + 1], "lane-console")
+        self.assertEqual(argv[argv.index("--resume") + 1], "S1")
+        self.assertNotIn("--model", argv)
 
 
 class TestUsage(Case):

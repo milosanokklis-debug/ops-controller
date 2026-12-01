@@ -37,9 +37,15 @@ KILL_GRACE = 10    # TERM, then KILL after this long
 BATCH = 50         # messages per append (the hub takes up to 100)
 BATCH_BYTES = 60000  # and at most this much JSON: `ops-hub call --print` takes the body as one argv string
 AGENT = "lane-console"
-ARGV = ["claude", "-p", "--agent", AGENT, "--permission-mode", "bypassPermissions", "--output-format",
-        "stream-json", "--verbose"]
+_FLAGS = ["--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose"]
+ARGV = ["claude", "-p", "--agent", AGENT] + _FLAGS
+EVENT_AGENT = "lane-console-events"  # event turns: a fresh, short session on a cheaper model
+EVENT_MODEL = "sonnet"               # keep in step with agents/lane-console-events.md
+EVENT_ARGV = ["claude", "-p", "--agent", EVENT_AGENT, "--model", EVENT_MODEL] + _FLAGS
 STATE_FILE = "console.json"
+SESSION_FILE = "console-session.json"  # the owner session: sid, last_at, context, recent (local, 0600)
+RECENT = 5         # owner exchanges and event reports kept for the carry-over note
+TEXT_MAX = 500     # chars of each owner text, reply or report kept
 ROWS = 20          # run rows kept while the hub cannot be reached
 
 
@@ -103,6 +109,8 @@ class _Turn:
         self.secret = ""
         self.carry = ""            # output after the last newline, not yet fed
         self.sid_unsent = False
+        self.owner_text = " / ".join(str((m.get("body") or {}).get("text") or "")
+                                     for m in claim.get("messages") or [] if m.get("role") == "owner")[:TEXT_MAX]
 
 
 class Console:
@@ -152,6 +160,39 @@ class Console:
                 self.rows.pop(0)
             else:
                 return
+
+    # ---- the owner session's local record: what the next owner turn needs to resume, reset and carry over
+    def _session_path(self):
+        return os.path.join(self.state_dir, SESSION_FILE)
+
+    def _session(self):
+        try:
+            with open(self._session_path()) as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            d = None
+        return d if isinstance(d, dict) else {}
+
+    def _remember(self, t, owner_sid, now):
+        """Record the ended turn: an owner turn sets sid, last_at and context; both add a short recent entry
+        (the owner's text and the final reply only, never tool output)."""
+        d = self._session()
+        reply = t.tr.result[:TEXT_MAX]
+        if t.kind == "event":
+            entry = {"event": reply} if reply else None
+        else:
+            d.update(sid=owner_sid, last_at=now, context=t.tr.context)
+            entry = {"owner": t.owner_text, "reply": reply}
+        if entry:
+            d["recent"] = ((d.get("recent") if isinstance(d.get("recent"), list) else []) + [entry])[-RECENT:]
+        try:
+            os.makedirs(self.state_dir, mode=0o700, exist_ok=True)
+            tmp = self._session_path() + ".tmp"
+            with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+                json.dump(d, f)
+            os.replace(tmp, self._session_path())
+        except OSError as e:
+            self.log("cannot save %s: %s" % (self._session_path(), e))
 
     # ---- state file: the running console process, so a restarted runner can kill it (no token here)
     def _path(self):
@@ -245,10 +286,11 @@ class Console:
         if not isinstance(c.get("token"), str) or not c.get("turn_id"):
             self.log("claim without a token or turn id: ignored (the hub ends it when it expires)")
             return
+        event = c.get("kind") == "event"
         sid = c.get("session_id")
-        resume = sid if isinstance(sid, str) and sid and self.session_exists(self.home, sid) else None
+        resume = sid if not event and isinstance(sid, str) and sid and self.session_exists(self.home, sid) else None
         sid = resume or self.new_sid()
-        argv = ARGV + (["--resume", sid] if resume else ["--session-id", sid])
+        argv = (EVENT_ARGV if event else ARGV) + (["--resume", sid] if resume else ["--session-id", sid])
         argv += ["--disallowedTools"] + agents.secret_deny(self.env)  # the secrets file stays Devops' alone
         env = console_env(self.env, self.lane, self.state_dir, c["token"])
         try:
@@ -263,7 +305,7 @@ class Console:
         t = self.turn = _Turn(c, self.hub.turn(c["token"]), handle, sid, now)
         t.secret = c["token"]
         self._row(t)
-        t.sid_unsent = not resume
+        t.sid_unsent = not resume and not event  # an event turn never touches the owner's session on the hub
         try:
             self._save(t)
         except OSError as e:
@@ -271,7 +313,7 @@ class Console:
         self.log("turn %s (%s): claude pid %s, %s session" % (t.id, t.kind, handle.pid, "resumed" if resume else "new"))
         self._push(t, "status", "Turn started (%s, %s session)." % (
             "owner message" if t.kind == "owner" else "hub events", "resumed" if resume else "new"))
-        if not resume and self._call(t, now, "state", session_id=sid) is not None:
+        if t.sid_unsent and self._call(t, now, "state", session_id=sid) is not None:
             t.sid_unsent = False
 
     def _push(self, t, kind, text):
@@ -397,7 +439,9 @@ class Console:
         else:
             outcome, detail = "error", "claude exited with rc %s and no result" % rc
         self._push(t, "status", "Turn %s after %d s." % (outcome, now - t.started))
-        t.finishing = (outcome, tr.session_id or t.sid, detail)
+        owner_sid = None if t.kind == "event" else tr.session_id or t.sid
+        self._remember(t, owner_sid, now)
+        t.finishing = (outcome, owner_sid, detail)
         self._finish(t, now)
 
     def _finish(self, t, now):

@@ -84,8 +84,8 @@ listener picks it up on its next poll (about 30 s).
 
 ## Fixing things on the PC
 You may change anything the lane user owns: restart units, re-run `opsctl update`, fix a login, a stuck process,
-a broken worktree or a setting. You have no sudo and must not try to get root. A fault in one of the owner's repos
-goes through a branch and a PR, never a push to main, never a force-push, never `--no-verify`. Never read, print or
+a broken worktree or a setting (units, settings, logins, stuck processes, worktrees): these PC fixes are not repo changes and stay yours. You have no sudo and must not
+try to get root. Never git push, gh pr create or commit to the owner's repos. A change to one of the owner's repos is a job: opsctl console create, then opsctl console submit; a Qualifier and a Builder do the branch and PR. Never read, print or
 copy secret values (`~/.config/ops/`, `.env*`, keys, tokens). Take a backup before you delete data. Mention every
 change you make in your reply.
 

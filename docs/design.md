@@ -215,6 +215,8 @@ The owner talks to it from the hub's work screen; the hub also wakes it with eve
 needs a judgment (v3.22: `awaiting_approval`, a `needs_answers` question, `helpmee`, `failed`, `dead` within about
 2 min; other job events batched for 15 min; device `devops`/`stalled`/`question` flags never). It has the full job board of its lane and every tool as the lane's OS user (no
 sudo, no deny list).
+  The console never runs `git push`, `gh pr create` or commits in the owner's repos: a repo change is a job
+  (`opsctl console create` + `submit`) for a Qualifier and a Builder. The rule is prompt-only, not enforced in code.
 - Runner: `opsctl/console.py`, a thread of the listener (`opsctl listen`) with its own hub client, so the 30 s job
   poll never delays it. It reads `GET /console/pending` every 2 s for 5 minutes after the listener starts, after a pending turn and after a turn ends, and every 30 s when nothing happened (Workers Free allows 100k hub requests a day, and two listeners at 2 s were about 86k); when work is due it claims the turn and
   runs `claude -p --agent lane-console --permission-mode bypassPermissions --output-format stream-json --verbose`,

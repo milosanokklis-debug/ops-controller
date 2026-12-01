@@ -97,6 +97,41 @@ def secret_deny(env=None):
     return SECRET_DENY + ["Read(%s/**)" % d, "Edit(%s/**)" % d, "Bash(*%s*)" % d]
 
 
+def _deny_path(p):
+    """Read, Edit and Bash deny rules for an absolute path (a folder and all below it); `//` = from the fs root."""
+    p = os.path.abspath(p)
+    return ["Read(/%s/**)" % p, "Edit(/%s/**)" % p, "Read(/%s)" % p, "Edit(/%s)" % p, "Bash(*%s*)" % p]
+
+
+def local_deny(job, cwd, env=None):
+    """A local-builder's extra deny rules: the worktree roots (<work_root>/.wt and the legacy work root) and, in its
+    state dir, everything but its own local/<job> and attachments/<job> folders (listed at launch). A guard rail:
+    glob rules cannot spare one folder inside a denied tree, and a Bash rule only matches the path as written."""
+    from opsctl import settings, workspace
+    e = env or {}
+    try:
+        conf = settings.load(e)
+    except Exception:  # unreadable settings: the default work root still gets its rules
+        conf = None
+    paths = [os.path.join(workspace.work_root(e, conf), ".wt"), workspace.legacy_root(e)]
+    jid = str((job or {}).get("id"))
+    state = os.path.dirname(os.path.dirname(os.path.abspath(cwd)))
+    if os.path.basename(os.path.dirname(os.path.abspath(cwd))) == "local":
+        try:
+            top = sorted(os.listdir(state))
+        except OSError:
+            top = []
+        for n in top:
+            if n not in ("local", "attachments"):
+                paths.append(os.path.join(state, n))
+                continue
+            try:
+                paths += [os.path.join(state, n, x) for x in sorted(os.listdir(os.path.join(state, n))) if x != jid]
+            except OSError:
+                pass
+    return [r for p in paths for r in _deny_path(p)]
+
+
 def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add_dirs=()):
     """add_dirs: the job's other worktrees (related repos); claude may read and edit them besides cwd."""
     if role not in ROLES:
@@ -113,6 +148,8 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
     # deny rules hold under bypassPermissions too; a deny rule is the only line here. Devops may use the secrets
     # file, so it gets the push and env-file rules instead (repo fixes go through `opsctl job fix-pr`).
     argv += ["--disallowedTools"] + (list(DEVOPS_DENY) if role == "devops" else secret_deny(env))
+    if role == "builder" and name == "local-builder":  # no worktree of its own: keep it out of the others
+        argv += local_deny(job, cwd, env)
     return Command(argv=argv, cwd=cwd, stdin=text)
 
 

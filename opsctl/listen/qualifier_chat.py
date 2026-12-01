@@ -3,9 +3,11 @@
 The owner's unread messages go into the Qualifier's prompt as the owner's instructions (by role, not by actor: the
 website posts as service:...), then are marked read. While the Qualifier runs, its stream-json log is tailed into
 the chat at most once a second (ids <run>:<n>, so a retried batch is stored once); the lines left when it exits,
-its final reply among them, are sent after. A hub without the chat routes is logged and left alone.
+its final reply among them, are sent after. A listener restarted mid-run re-reads the log from the start (the
+same ids, so the hub stores each entry once). A hub without the chat routes is logged and left alone.
 """
 import os
+import re
 
 from opsctl import agents
 from opsctl.console_stream import LineReader, Translator
@@ -13,6 +15,9 @@ from opsctl.hub import HubError
 
 BATCH = 50
 FINAL_TRIES = 60  # ticks (about a minute) a finished run's last entries are retried before they are dropped
+# GitHub token formats (https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-authentication-to-github#githubs-token-formats):
+# an adopted run's token is not known to a restarted listener (it is never saved), so tokens are masked by shape too.
+GH_TOKEN_RE = re.compile(r"\b(?:gh[opusr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})")
 
 
 def unread_owner(hub, job):
@@ -48,20 +53,26 @@ class ChatMixin:
             self.log("job %s: chat not marked read: %s" % (jid, e))
 
     def _chat_watch(self, jid, job, handle, secret):
-        """Tail a PLAN Qualifier's log into the job's chat."""
+        """Tail a PLAN Qualifier's log into the job's chat. True when it does."""
         log = getattr(handle, "out_path", None)
         if not agents.is_plan(job) or not log:
-            return
+            return False
         self.chat_tails[jid] = {"handle": handle, "run": os.path.splitext(os.path.basename(log))[0], "n": 0,
                                 "queue": [], "tr": Translator(), "reader": LineReader(log, secret or "", "[token]"),
                                 "tries": 0}
+        return True
+
+    def _chat_adopt(self, jid, slot):
+        """A restarted listener resumes the tail of an adopted PLAN Qualifier (slot "chat"), from the log's start."""
+        if slot.get("chat") and jid in self.handles:
+            self._chat_watch(jid, {"drive": "plan"}, self.handles[jid], None)
 
     def _chat_tick(self, now):
         for jid, t in list(self.chat_tails.items()):
             ended = self.handles.get(jid) is not t["handle"]
             done = t["reader"].read(final=ended)
             if done:
-                t["tr"].feed(done)
+                t["tr"].feed(GH_TOKEN_RE.sub("[token]", done))
             if ended:
                 t["tr"].close()
             for e in t["tr"].take():

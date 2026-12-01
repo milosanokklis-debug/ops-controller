@@ -153,13 +153,14 @@ class StagesMixin:
         self.handles[jid] = h
         if unread:
             self._chat_read(jid, unread)
-        if plan_q:
-            self._chat_watch(jid, job, h, (overlay or {}).get("GH_TOKEN"))
+        chat = plan_q and self._chat_watch(jid, job, h, (overlay or {}).get("GH_TOKEN"))
         self.slots[jid] = {"job_id": jid, "role": role, "pid": getattr(h, "pid", None), "session_id": sid,
                            "cwd": cwd, "model": model, "state": "running", "started_at": now, "dead_at": None,
                            "repos": self._repos(job), "branch": self._branch(jid, job),
                            "log": getattr(h, "out_path", None), "seen_q": [q.get("id") for q in job.get("questions") or []
                                                                          if q.get("answer") is not None]}
+        if chat:
+            self.slots[jid]["chat"] = True
         self._run_row(role, jid, self.slots[jid]["log"], now)
         try:
             repo = (overlay or {}).get("OPSCTL_REPO")

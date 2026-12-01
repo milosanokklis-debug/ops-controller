@@ -182,7 +182,7 @@ class Setup:
         try:
             self.check_lane()
             self.check_checkout()
-            for step in (self.prereqs, self.checkout, self.client, self.agents, self.claude, self.claude_token,
+            for step in (self.prereqs, self.checkout, self.client, self.agents, self.skills, self.claude, self.claude_token,
                          self.github, self.plugins, self.config, self.secrets, self.migrate, self.units, self.linger, self.device):
                 step()
         except Stop as e:
@@ -305,6 +305,19 @@ class Setup:
                                           f.read())
         if not changed:
             self.say("agents", "ok: %s" % d)
+
+    def skills(self):
+        """Every skills/<name>/ tree of this checkout to ~/.claude/skills/<name>/; other skills there are left alone."""
+        src, d = os.path.join(self.here, "skills"), os.path.join(self.home, ".claude", "skills")
+        changed = False
+        for root, dirs, files in os.walk(src):
+            dirs.sort()
+            for n in sorted(files):
+                p = os.path.join(root, n)
+                with open(p) as f:
+                    changed |= self.write("skills", os.path.join(d, os.path.relpath(p, src)), f.read())
+        if not changed:
+            self.say("skills", "ok: %s" % d)
 
     def _plugin_json(self, *args):
         rc, out = self.probe(["claude", "plugin"] + list(args) + ["--json"], timeout=120)

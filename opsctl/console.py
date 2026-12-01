@@ -8,8 +8,9 @@ claude in the lane user's home (never the kit root):
   archived on the hub (v3.22) and a short carry-over note ($STATE/console-session.json: recent owner texts and
   final replies, plus the lane's open jobs) heads the prompt;
 - an event turn runs `--agent lane-console-events --model EVENT_MODEL` in a fresh session that never reaches the
-  hub's session_id; its one-line report goes into the note. claude's stream-json goes to a log file that the runner tails, so
-a listener restart (KillMode=process) does not break a pipe. Entries reach the hub at most once per FLUSH seconds.
+  hub's session_id; its one-line report goes into the note.
+claude's stream-json goes to a log file that the runner tails, so a listener restart (KillMode=process) does not
+break a pipe. Entries reach the hub at most once per FLUSH seconds.
 
 One turn at a time: nothing is claimed while a turn runs; owner messages posted meanwhile wait in the hub for the
 next turn. Stop (from pending or any turn reply) kills the process group, TERM then KILL after KILL_GRACE, and

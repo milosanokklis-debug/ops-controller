@@ -117,3 +117,10 @@ class RecordTest(GateCase):
         self.assertEqual(self.w.jobs[self.jid]["state"], "building")
         self.refused("builder", "review", "--review", "PASS", "--verdict", "PASS", "--sha", HEAD)
         self.refused("builder", "review", "--pr", PR, "--review", "PASS", "--verdict", "PASS", "--sha", HEAD)
+
+    def test_AC_3_2_gh_failure_is_refused_not_a_crash(self):
+        self.building()
+        self.prs = {}  # gh cannot read the PR
+        out = self.refused("builder", "review", "--pr", PR, "--review", "PASS", "--verdict", "PASS", "--sha", HEAD)
+        self.assertIn("cannot read", out)
+        self.assertEqual(self.gates(), [])

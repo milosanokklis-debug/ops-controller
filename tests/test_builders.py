@@ -179,7 +179,7 @@ class UnknownAgentTest(BuildersCase):
         self.run_for(120)  # a raise would end the test here
         self.assertEqual(self.launcher.launched, [])
         self.assertNotIn(jid, self.L.slots)
-        self.assertIn("bad builder command", self.w.jobs[jid]["note"] or "")
+        self.assertIsNotNone(self.w.active_flag(jid, "devops"))  # refused up front, Devops gets it
         self.assertIn(("jobs",), [c[:1] for c in self.hub.calls[-3:]])  # still polling
 
     def test_unknown_agent_on_resume_and_relaunch(self):
@@ -189,7 +189,7 @@ class UnknownAgentTest(BuildersCase):
                                 "text": "builder started on this device (session %s)" % sid, "of": None})
         self.run_for(60)
         self.assertEqual(self.launcher.launched, [])
-        self.assertIn("bad builder command", self.w.jobs[jid]["note"] or "")
+        self.assertIsNotNone(self.w.active_flag(jid, "devops"))
         job = dict(self.w.view(self.w.jobs[jid]), state="building")
         self.L._relaunch(jid, {"role": "builder", "session_id": sid, "cwd": "/w"}, job, self.w.now)
         self.L._relaunch(jid, {"role": "builder", "session_id": None, "cwd": "/w"}, job, self.w.now)

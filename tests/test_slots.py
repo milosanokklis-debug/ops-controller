@@ -1,4 +1,4 @@
-"""Build slots: one build per repo (related repos included), several repos in parallel up to settings max_builds,
+"""Build slots with max_builds_per_repo 1: one build per repo (related repos included), several repos in parallel up to settings max_builds,
 qualifiers outside the build cap, and the usage pause still holding back new starts."""
 import json
 import os
@@ -34,6 +34,10 @@ class SettingsTest(unittest.TestCase):
 
 
 class SlotCase(Case):
+    def make(self, **kw):
+        kw.setdefault("max_builds_per_repo", 1)  # these tests pin one Builder per repo (tests/test_parallel_builds.py has more)
+        return super().make(**kw)
+
     def finish(self, jid):
         """The job's builder ends with the job done: its slot goes."""
         self.w.jobs[jid]["state"] = "done"

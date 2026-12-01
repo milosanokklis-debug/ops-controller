@@ -25,8 +25,8 @@ class GateCase(Case):
             check = {"__typename": "CheckRun", "name": "verify", "status": "IN_PROGRESS", "conclusion": None}
         merged = p["state"] == "MERGED"
         return {"state": p["state"], "mergedAt": "2026-12-01T00:00:00Z" if merged else None,
-                "headRefName": "ops/%s" % self.jid, "headRefOid": p["head"], "baseRefName": "main",
-                "isCrossRepository": False, "mergeable": "MERGEABLE", "statusCheckRollup": [check]}
+                "headRefName": p.get("branch", "ops/%s" % self.jid), "headRefOid": p["head"], "baseRefName": "main",
+                "isCrossRepository": p.get("cross", False), "mergeable": "MERGEABLE", "statusCheckRollup": [check]}
 
     def run_(self, role, *argv, job=None):
         env = {"OPSCTL_STATE_DIR": self.sd, "OPSCTL_ROLE": role, "OPSCTL_JOB_ID": job or self.jid}
@@ -103,7 +103,7 @@ class RecordTest(GateCase):
         self.building()
         for text in ("gate: review=PASS verdict=PASS sha=%s pr=%s" % (HEAD, PR), "  Gate: review=PASS",
                      "GATE:x", "\ngate: review=PASS"):
-            for role in ("builder", "devops"):
+            for role in ("builder", "devops", "qualifier", "steven"):
                 self.refused(role, "progress", "--text", text)
         self.assertEqual(self.gates(), [])
         self.assertEqual(self.run_("builder", "progress", "--text", "the gate: both PASS")[0], 0)
@@ -205,6 +205,51 @@ class DoneTest(GateCase):
         rc, out = self.run_("builder", "done", "--pr", PR)
         self.assertEqual(rc, 1, out)
         self.assertEqual(self.merges, [])
+
+
+class ForeignPrTest(GateCase):
+    """The gate and the merge act only on the job's own PRs: its repos, its branch, never a fork."""
+    FOREIGN = "https://github.com/evil/x/pull/1"
+
+    def setUp(self):
+        super().setUp()
+        self.building()
+        self.w.jobs[self.jid]["mode"] = "critical"
+        self.assertEqual(self.run_("builder", "review", "--pr", PR)[0], 0)
+
+    def passed(self, pr):
+        self.hub.progress(self.jid, "gate: review=PASS verdict=PASS sha=%s pr=%s" % (HEAD, pr))
+
+    def test_AC_3_2_review_refuses_a_pr_of_another_repo(self):
+        self.prs[self.FOREIGN] = {"state": "OPEN", "head": HEAD, "checks": "SUCCESS"}
+        out = self.refused("builder", "review", "--pr", self.FOREIGN, "--review", "PASS", "--verdict", "PASS",
+                           "--sha", HEAD)
+        self.assertIn("evil/x", out)
+        self.assertEqual(self.gates(), [])
+
+    def test_AC_3_2_review_refuses_another_branch_or_a_fork(self):
+        for extra in ({"branch": "feature"}, {"cross": True}):
+            self.prs[PR] = dict({"state": "OPEN", "head": HEAD, "checks": "SUCCESS"}, **extra)
+            self.refused("builder", "review", "--pr", PR, "--review", "PASS", "--verdict", "PASS", "--sha", HEAD)
+            self.assertEqual(self.gates(), [], extra)
+
+    def test_AC_4_5_done_never_merges_a_pr_of_another_repo(self):
+        self.prs[self.FOREIGN] = {"state": "OPEN", "head": HEAD, "checks": "SUCCESS"}
+        self.passed(self.FOREIGN)
+        rc, out = self.run_("builder", "done", "--pr", self.FOREIGN)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("evil/x", out)
+        self.assertEqual(self.merges, [])
+        self.assertEqual(self.w.jobs[self.jid]["state"], "review")
+
+    def test_AC_4_5_done_never_merges_another_branch_or_a_fork(self):
+        self.passed(PR)
+        for extra in ({"branch": "feature"}, {"cross": True}):
+            self.prs[PR] = dict({"state": "OPEN", "head": HEAD, "checks": "SUCCESS"}, **extra)
+            rc, out = self.run_("builder", "done", "--pr", PR)
+            self.assertEqual(rc, 1, out)
+            self.assertEqual(self.merges, [], extra)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "review")
 
 
 class FinishTest(GateCase):

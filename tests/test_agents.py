@@ -498,6 +498,16 @@ class ModePromptTest(unittest.TestCase):
         self.assertIn("Mode: critical", agents.resume_prompt("builder", job(mode="critical")))
         self.assertNotIn("Mode:", agents.resume_prompt("qualifier", job(mode="critical")))
 
+    def test_AC_4_5_a_critical_builder_cannot_merge_by_hand(self):
+        rule = "Bash(gh pr merge*)"
+        for agent in ("ops-builder", "ui-builder"):
+            argv = agents.command("builder", job(mode="critical", agent=agent), cwd="/w", session_id=SID).argv
+            deny = argv[argv.index("--disallowedTools"):]
+            self.assertIn(rule, deny, agent)
+            self.assertIn("Bash(*gh pr merge*)", deny, agent)
+        for j in (job(mode="light"), job()):
+            self.assertNotIn(rule, agents.command("builder", j, cwd="/w", session_id=SID).argv)
+
 
 class BuilderLoopTest(unittest.TestCase):
     """Builder v2: the three hub Builders run the kit's dev-loop through the hub adapter."""

@@ -1,9 +1,14 @@
 """The lane console runner (hub contract v3.16; docs/design.md "Lane console").
 
-One long-lived Claude Code session per lane, reached through the hub. While no turn runs, the runner reads
-GET /console/pending about every POLL seconds. When work is due (an owner message, or a settled event batch), it
-claims the turn and runs `claude -p --agent lane-console` in the lane user's home (never the kit root), resuming the
-hub's session or starting a new one after a reset. claude's stream-json goes to a log file that the runner tails, so
+One owner session per lane, reached through the hub. While no turn runs, the runner reads GET /console/pending
+about every POLL seconds. When work is due (an owner message, or a due event batch), it claims the turn and runs
+claude in the lane user's home (never the kit root):
+- an owner turn runs `--agent lane-console` (Opus), resuming the hub's session. It starts a new one after a reset,
+  after IDLE_RESET seconds without an owner turn, or past CONTEXT_CAP context tokens; then the old session is
+  archived on the hub (v3.22) and a short carry-over note ($STATE/console-session.json: recent owner texts and
+  final replies, plus the lane's open jobs) heads the prompt;
+- an event turn runs `--agent lane-console-events --model EVENT_MODEL` in a fresh session that never reaches the
+  hub's session_id; its one-line report goes into the note. claude's stream-json goes to a log file that the runner tails, so
 a listener restart (KillMode=process) does not break a pipe. Entries reach the hub at most once per FLUSH seconds.
 
 One turn at a time: nothing is claimed while a turn runs; owner messages posted meanwhile wait in the hub for the
@@ -46,6 +51,12 @@ STATE_FILE = "console.json"
 SESSION_FILE = "console-session.json"  # the owner session: sid, last_at, context, recent (local, 0600)
 RECENT = 5         # owner exchanges and event reports kept for the carry-over note
 TEXT_MAX = 500     # chars of each owner text, reply or report kept
+IDLE_RESET = 300   # seconds without an owner turn before the owner session starts anew
+CONTEXT_CAP = 80_000  # context tokens past which the owner session starts anew
+NOTE_MAX = 2000    # chars of the carry-over note
+OPEN_ITEMS = 10    # open jobs listed in the note
+_OPEN = ({"state": "needs_answers"}, {"state": "awaiting_approval"}, {"flag": "helpmee"})
+_WHY = {"idle": "idle 5 min", "context": "context past %dk" % (CONTEXT_CAP // 1000)}
 ROWS = 20          # run rows kept while the hub cannot be reached
 
 
@@ -65,12 +76,14 @@ def console_env(base, lane, state_dir, token):
     return e
 
 
-def prompt(lane, claim):
-    """The turn's prompt: owner messages are instructions; hub event bodies are data in a data block."""
+def prompt(lane, claim, note=None):
+    """The turn's prompt: owner messages are instructions; hub event bodies, and the carry-over note of a new
+    owner session, are data in data blocks."""
     msgs = claim.get("messages") or []
     owner = [m for m in msgs if m.get("role") == "owner"]
     events = [m for m in msgs if m.get("role") == "event"]
-    out = ["Lane console turn: %s lane, %s turn." % (lane, claim.get("kind") or "?")]
+    out = [agents.data_block("summary", note)] if note else []
+    out.append("Lane console turn: %s lane, %s turn." % (lane, claim.get("kind") or "?"))
     if owner:
         out.append("The owner says:")
         out += ["- %s" % ((m.get("body") or {}).get("text") or "") for m in owner]
@@ -172,6 +185,44 @@ class Console:
         except (OSError, ValueError):
             d = None
         return d if isinstance(d, dict) else {}
+
+    def _reset_reason(self, hub_sid, now):
+        """Why the owner session should start anew (idle, context), or None to resume it. A hub session this
+        device did not record is unknown: starting anew is safe."""
+        d = self._session()
+        if d.get("sid") != hub_sid or not isinstance(d.get("last_at"), (int, float)) or now - d["last_at"] > IDLE_RESET:
+            return "idle"
+        return "context" if (d.get("context") or 0) > CONTEXT_CAP else None
+
+    def _carry(self, hub_turn, old_sid, why):
+        """Archive the old session on the hub and return the carry-over note: the recent exchanges and event
+        reports kept here, plus the lane's open jobs (ids, titles, states). Hub errors never block the turn."""
+        lines = ["Carried over from your previous session (archived; `opsctl console history` lists it).", "Recent:"]
+        for e in self._session().get("recent") or []:
+            if not isinstance(e, dict):
+                continue
+            if "event" in e:
+                lines.append("- event turn: %s" % e["event"])
+            else:
+                lines.append("- owner: %s\n  you: %s" % (e.get("owner") or "", e.get("reply") or ""))
+        items = {}
+        for q in _OPEN:
+            try:
+                rows = hub_turn.jobs(fields="summary", **q)
+            except HubError as e:
+                self.log("open items %s: %s" % (q, e))
+                continue
+            for j in rows if isinstance(rows, list) else []:
+                if isinstance(j, dict) and j.get("id") and len(items) < OPEN_ITEMS:
+                    flags = " helpmee" if q.get("flag") else ""
+                    items.setdefault(j["id"], "- %s %s%s: %s" % (j["id"], j.get("state"), flags, str(j.get("title") or "")[:100]))
+        lines += ["Open items:"] + (list(items.values()) or ["- none"])
+        note = "\n".join(lines)[:NOTE_MAX]
+        try:
+            hub_turn.archive(old_sid, why, note)
+        except HubError as e:  # an old hub has no archive route: the reset goes on
+            self.log("archive of session %s not stored: %s" % (old_sid, e))
+        return note
 
     def _remember(self, t, owner_sid, now):
         """Record the ended turn: an owner turn sets sid, last_at and context; both add a short recent entry
@@ -287,22 +338,29 @@ class Console:
             self.log("claim without a token or turn id: ignored (the hub ends it when it expires)")
             return
         event = c.get("kind") == "event"
+        hub_turn = self.hub.turn(c["token"])
         sid = c.get("session_id")
         resume = sid if not event and isinstance(sid, str) and sid and self.session_exists(self.home, sid) else None
+        why = note = None
+        if resume:
+            why = self._reset_reason(resume, now)
+            if why:
+                note = self._carry(hub_turn, resume, why)
+                resume = None
         sid = resume or self.new_sid()
         argv = (EVENT_ARGV if event else ARGV) + (["--resume", sid] if resume else ["--session-id", sid])
         argv += ["--disallowedTools"] + agents.secret_deny(self.env)  # the secrets file stays Devops' alone
         env = console_env(self.env, self.lane, self.state_dir, c["token"])
         try:
-            handle = self.launcher.launch(Command(argv=argv, cwd=self.home, stdin=prompt(self.lane, c)), env)
+            handle = self.launcher.launch(Command(argv=argv, cwd=self.home, stdin=prompt(self.lane, c, note)), env)
         except Exception as e:  # noqa: BLE001  # no claude on PATH, no home: the turn ends at once instead of holding the console
             self.log("cannot start claude: %s" % e)
             try:
-                self.hub.turn(c["token"]).finish("error", detail="could not start claude: %s" % e)
+                hub_turn.finish("error", detail="could not start claude: %s" % e)
             except HubError as e2:
                 self.log("finish: %s" % e2)
             return
-        t = self.turn = _Turn(c, self.hub.turn(c["token"]), handle, sid, now)
+        t = self.turn = _Turn(c, hub_turn, handle, sid, now)
         t.secret = c["token"]
         self._row(t)
         t.sid_unsent = not resume and not event  # an event turn never touches the owner's session on the hub
@@ -313,6 +371,8 @@ class Console:
         self.log("turn %s (%s): claude pid %s, %s session" % (t.id, t.kind, handle.pid, "resumed" if resume else "new"))
         self._push(t, "status", "Turn started (%s, %s session)." % (
             "owner message" if t.kind == "owner" else "hub events", "resumed" if resume else "new"))
+        if why:
+            self._push(t, "status", "New session (%s); summary carried." % _WHY[why])
         if t.sid_unsent and self._call(t, now, "state", session_id=sid) is not None:
             t.sid_unsent = False
 

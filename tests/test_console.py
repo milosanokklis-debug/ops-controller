@@ -44,6 +44,8 @@ class FakeConsoleHub:
         self.batches = []  # the ids of every append batch sent, also failed ones  # finish answers 401 (the turn already ended), the other calls still work
         self.down = False
         self.runs, self.run_status = [], 200  # POST /runs bodies (v3.18), and the status the hub answers with
+        self.archives, self.archive_status = [], 201  # POST /console/archive (v3.22): (session_id, reason, note)
+        self.jobs = []            # GET /console/jobs rows
 
     # person side
     def owner(self, text):
@@ -144,6 +146,18 @@ class FakeTurn:
         if "session_id" in fields and held["resets"] == self.hub.reset_count:
             self.hub.session_id = fields["session_id"]
         return {"state": "running", "stop": self.hub.stopping or self.hub.stop_in == "state"}
+
+    def archive(self, session_id, reason, note):
+        self._live("archive")
+        if self.hub.archive_status != 201:
+            raise HubError("archive %d" % self.hub.archive_status, self.hub.archive_status, {"error": "not_found"})
+        self.hub.archives.append((session_id, reason, note))
+        return {"id": "a-%d" % len(self.hub.archives)}
+
+    def jobs(self, **q):
+        self._live("jobs")
+        q.pop("fields", None)
+        return [j for j in self.hub.jobs if all(j.get(k) == v or v in (j.get("flags") or []) for k, v in q.items())]
 
     def renew(self):
         self._live("renew")
@@ -262,6 +276,12 @@ class Case(unittest.TestCase):
     def texts(self):
         return [m["body"].get("text") for _, m in self.hub.appended if m["kind"] == "text"]
 
+    def seed(self, sid, ago=0, context=0, recent=()):
+        """The local owner-session record as an earlier owner turn left it."""
+        os.makedirs(self.sd, exist_ok=True)
+        with open(os.path.join(self.sd, "console-session.json"), "w") as f:
+            json.dump({"sid": sid, "last_at": self.now - ago, "context": context, "recent": list(recent)}, f)
+
     def start_owner_turn(self, text="What is going on?"):
         self.hub.owner(text)
         self.run_for(3)
@@ -318,6 +338,7 @@ class TestSession(Case):
     def test_AC_3_2_resume_when_the_hub_has_a_session_with_a_transcript(self):
         self.hub.session_id = "33333333-3333-4333-8333-000000000001"
         self.transcripts.add(self.hub.session_id)
+        self.seed(self.hub.session_id)
         self.start_owner_turn()
         argv = self.argv()
         self.assertEqual(argv[argv.index("--resume") + 1], self.hub.session_id)
@@ -603,6 +624,7 @@ class TestRestart(Case):
     def test_AC_3_8_a_live_saved_turn_is_killed_and_a_claim_made_at_once(self):
         self.hub.session_id = "33333333-3333-4333-8333-000000000003"
         self.transcripts.add(self.hub.session_id)
+        self.seed(self.hub.session_id)
         p = self.start_owner_turn("before restart")
         self.alive[p.pid] = True
         self.hub.owner("after restart")  # waits: the old turn is still held
@@ -620,6 +642,7 @@ class TestRestart(Case):
     def test_AC_3_8_a_stubborn_old_process_is_killed_before_the_new_turn(self):
         self.hub.session_id = "33333333-3333-4333-8333-000000000004"
         self.transcripts.add(self.hub.session_id)
+        self.seed(self.hub.session_id)
         p = self.start_owner_turn("before restart")
         p.stubborn = True
         self.alive[p.pid] = True
@@ -704,11 +727,120 @@ class TestEventTurn(Case):
     def test_owner_turn_still_resumes_the_owner_session_with_lane_console(self):
         self.hub.session_id = "S1"
         self.transcripts.add("S1")
+        self.seed("S1")
         self.start_owner_turn()
         argv = self.argv()
         self.assertEqual(argv[argv.index("--agent") + 1], "lane-console")
         self.assertEqual(argv[argv.index("--resume") + 1], "S1")
         self.assertNotIn("--model", argv)
+
+
+class TestOwnerReset(Case):
+    def setUp(self):
+        super().setUp()
+        self.hub.session_id = "S1"
+        self.transcripts.add("S1")
+        self.hub.jobs = [{"id": "j9", "title": "Dark mode", "state": "awaiting_approval", "flags": []},
+                         {"id": "j8", "title": "Old", "state": "done", "flags": []}]
+
+    def reset_argv(self):
+        argv = self.argv()
+        self.assertNotIn("--resume", argv)
+        self.assertEqual(argv[argv.index("--session-id") + 1], SIDS[0])
+        return argv
+
+    def test_idle_over_5_min_archives_and_starts_a_new_session_with_a_summary(self):
+        self.seed("S1", ago=301, recent=[{"owner": "fix the ci", "reply": "CI fixed on #12"}, {"event": "Approved j7"}])
+        self.start_owner_turn("status?")
+        self.reset_argv()
+        self.assertEqual([(a[0], a[1]) for a in self.hub.archives], [("S1", "idle")])
+        stdin = self.launcher.launched[0][0].stdin
+        self.assertTrue(stdin.startswith("<<<data:summary"))
+        for needle in ("fix the ci", "CI fixed on #12", "Approved j7", "j9", "Dark mode", "awaiting_approval"):
+            self.assertIn(needle, stdin)
+        self.assertNotIn("j8", stdin)
+        self.assertLessEqual(len(self.hub.archives[0][2]), 2000)
+        self.assertTrue(any("New session (idle" in t for t in self.statuses()))
+        self.assertIn(SIDS[0], [f.get("session_id") for _, f in self.hub.states])
+
+    def statuses(self):
+        self.run_for(2)
+        return [m["body"].get("text") for _, m in self.hub.appended if m["kind"] == "status"]
+
+    def test_under_5_min_and_under_the_cap_resumes(self):
+        self.seed("S1", ago=299, context=50_000)
+        self.start_owner_turn()
+        argv = self.argv()
+        self.assertEqual(argv[argv.index("--resume") + 1], "S1")
+        self.assertEqual(self.hub.archives, [])
+        self.assertNotIn("<<<data:summary", self.launcher.launched[0][0].stdin)
+
+    def test_past_the_context_cap_resets_with_reason_context(self):
+        self.seed("S1", ago=10, context=81_000)
+        self.start_owner_turn()
+        self.reset_argv()
+        self.assertEqual([a[1] for a in self.hub.archives], ["context"])
+
+    def test_an_unknown_hub_session_resets(self):
+        self.seed("S0", ago=10)
+        self.start_owner_turn()
+        self.reset_argv()
+        self.assertEqual([a[0] for a in self.hub.archives], ["S1"])
+
+    def test_an_archive_refused_by_an_old_hub_still_starts_the_turn(self):
+        self.hub.archive_status = 404
+        self.seed("S1", ago=600)
+        self.start_owner_turn()
+        self.reset_argv()
+
+    def test_context_comes_from_the_last_assistant_line_not_the_result(self):
+        self.seed("S1")
+        p = self.start_owner_turn()
+        usage = lambda n: {"input_tokens": 1, "cache_read_input_tokens": n, "cache_creation_input_tokens": 0}
+        p.write({"type": "assistant", "message": {"content": [], "usage": usage(90_000)}},
+                {"type": "assistant", "message": {"content": [{"type": "text", "text": "hi"}], "usage": usage(40_000)}},
+                {"type": "result", "subtype": "success", "is_error": False, "result": "hi", "session_id": "S1",
+                 "usage": usage(500_000)})
+        p.exit(0)
+        self.run_for(5)
+        self.hub.owner("again")
+        self.run_for(3)
+        argv = self.argv()
+        self.assertEqual(argv[argv.index("--resume") + 1], "S1")  # 40k, under the cap
+
+    def test_a_different_result_session_is_what_is_recorded(self):
+        self.seed("S1")
+        p = self.start_owner_turn()
+        p.result("S2")
+        p.exit(0)
+        self.run_for(5)
+        self.assertEqual(self.hub.session_id, "S2")
+        self.transcripts.add("S2")
+        self.hub.owner("again")
+        self.run_for(3)
+        argv = self.argv()
+        self.assertEqual(argv[argv.index("--resume") + 1], "S2")
+        self.assertEqual(self.hub.archives, [])
+
+    def test_the_note_never_holds_tool_output_or_the_token(self):
+        self.seed("S1")
+        p = self.start_owner_turn("check the logs")
+        token = self.hub.held["token"]
+        p.write({"type": "assistant", "message": {"content": [
+                    {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "cat /var/log/x"}}]}},
+                {"type": "user", "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": "t1", "content": "TOOLOUT secret line"}]}})
+        p.result("S1", text="Logs are clean. token was %s" % token)
+        p.exit(0)
+        self.run_for(5)
+        self.now += 400
+        self.hub.owner("and now?")
+        self.run_for(3)
+        note = self.hub.archives[0][2]
+        self.assertIn("Logs are clean", note)
+        for bad in ("TOOLOUT", "/var/log/x", token):
+            self.assertNotIn(bad, note)
+            self.assertNotIn(bad, self.launcher.launched[1][0].stdin)
 
 
 class TestUsage(Case):

@@ -32,11 +32,19 @@ def parser():
     c.add_argument("--related", action="append", help="a related repo (repeatable)")
     c.add_argument("--path", default=".", help="where in the repo the work happens (default .)")
     c.add_argument("--json", help="the whole JobInput as JSON; - reads stdin")
+    c.add_argument("--drive", choices=("plan", "auto"), help="plan: the owner shapes the plan with the Qualifier and "
+                   "allows the merge; auto (the hub's default): the agents run it end to end")
     sub.add_parser("submit", help="draft -> qualifying").add_argument("id")
     for name, need in (("approve", False), ("reject", True), ("cancel", False)):
         a = sub.add_parser(name, help="%s a job of this lane" % name)
         a.add_argument("id")
         a.add_argument("--note", required=need)
+    d = sub.add_parser("drive", help="set a job's drive (owner turns only, before approval)")
+    d.add_argument("id")
+    d.add_argument("drive", choices=("plan", "auto"))
+    m = sub.add_parser("allow-merge", help="let a PLAN job merge (only when the owner says so in this turn)")
+    m.add_argument("id")
+    m.add_argument("--note")
     f = sub.add_parser("flag", help="set a flag")
     f.add_argument("id")
     f.add_argument("kind", choices=FLAGS)
@@ -90,6 +98,8 @@ def route(a, stdin, lane):
             body = {"repo": a.repo, "path": a.path, "title": a.title, "prompt": a.prompt}
             if a.related:
                 body["related_repos"] = list(a.related)
+        if a.drive:
+            body["drive"] = a.drive
         body.setdefault("flow", "v3")
         body.setdefault("lane", lane)
         if not body.get("path"):
@@ -103,6 +113,10 @@ def route(a, stdin, lane):
         return "POST", base + "/submit", {}
     if a.cmd in ("approve", "reject", "cancel"):
         return "POST", "%s/%s" % (base, a.cmd), ({"note": a.note} if a.note else {})
+    if a.cmd == "drive":
+        return "POST", base + "/drive", {"drive": a.drive}
+    if a.cmd == "allow-merge":
+        return "POST", base + "/allow-merge", ({"note": a.note} if a.note else {})
     if a.cmd == "flag":
         return "POST", base + "/flags", {"kind": a.kind, "reason": a.reason}
     if a.cmd == "clear":

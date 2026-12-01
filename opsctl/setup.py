@@ -22,7 +22,7 @@ import shutil
 import stat
 import subprocess
 
-from opsctl import claude, config, device, revision, settings, state
+from opsctl import claude, config, device, imagegen, revision, settings, state
 
 CLIENT_VERSION = "0.4.1"  # 0.4.1: the CLI no longer cuts piped output at 64 KiB
 CLIENT_TAG, CLIENT_TGZ = "client-v" + CLIENT_VERSION, "ops-hub-client-%s.tgz" % CLIENT_VERSION
@@ -184,7 +184,7 @@ class Setup:
             self.check_lane()
             self.check_checkout()
             for step in (self.prereqs, self.checkout, self.client, self.agents, self.skills, self.claude, self.claude_token,
-                         self.github, self.plugins, self.config, self.secrets, self.migrate, self.units, self.linger, self.device):
+                         self.github, self.plugins, self.imagegen, self.config, self.secrets, self.migrate, self.units, self.linger, self.device):
                 step()
         except Stop as e:
             self.out.write("setup: %s\n" % e)
@@ -367,6 +367,17 @@ class Setup:
         for p in KIT_PLUGINS:
             if p in have and not have[p]:
                 self.run("plugins", ["claude", "plugin", "enable", p, "--scope", "user"])
+
+    def imagegen(self):
+        """ui-forge's hosted image generator (opsctl/imagegen.py): listed as the owner's step while signed out."""
+        st = imagegen.state(lambda: self.probe(["claude", "mcp", "list"], timeout=60))
+        if st == "signed-in":
+            self.say("imagegen", "ok: Figma image generation signed in")
+        elif st == "unknown":
+            self.say("imagegen", "could not check (`claude mcp list` failed); ui-forge uses code-made art until it works")
+        else:
+            self.owner("imagegen", "for ui-forge's generated art open %s and %s (optional: without it ui-forge uses "
+                                   "code-made art)" % (imagegen.SIGNIN_URL, imagegen.STEP))
 
     def claude_account(self):
         d = self.env.get("CLAUDE_CONFIG_DIR") or self.home

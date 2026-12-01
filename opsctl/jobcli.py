@@ -18,7 +18,8 @@ from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
 
 ROLE_CMDS = {
-    "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments"},
+    "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments",
+                "imagegen"},
     "qualifier": {"show", "progress", "ask", "qualify", "attachments"},
     "steven": {"show", "progress", "helpmee", "answer", "board"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
@@ -54,6 +55,8 @@ def parser():
     sub.add_parser("ask", help="ask a question (builder: BigBossSteven; qualifier: the owner)").add_argument(
         "--text", required=True)
     sub.add_parser("helpmee", help="steven: ask the owner (HELPMEE)").add_argument("--text", required=True)
+    sub.add_parser("imagegen", help="builder: is the image generator signed in? Signed out: one HELPMEE to the owner "
+                   "with the sign-in link; carry on with code-made art")
     a = sub.add_parser("answer", help="steven: answer a steven question of this job, or an owner question the "
                        "Qualifier asked (job needs_answers)")
     a.add_argument("--question", required=True)
@@ -197,6 +200,21 @@ def _helpmee(hub, jid, role, args, env, out):
         out.write("opsctl job: the hub refused the HELPMEE\n")
         return 1
     out.write("HELPMEE raised\n")
+    return 0
+
+
+def _imagegen(hub, jid, role, args, env, out):
+    from opsctl import imagegen
+    st = imagegen.state(lambda: imagegen.mcp_list(env=dict(env)))
+    if st == "signed-in":
+        out.write("signed-in: generate with Figma generate_image\n")
+        return 0
+    asked = any(imagegen.is_signin_helpmee(q) for q in (_find(hub, jid) or {}).get("questions") or [])
+    if not asked and hub.ask(jid, imagegen.helpmee(env.get("USER")), audience="owner") is False:
+        out.write("opsctl job: the hub refused the HELPMEE\n")
+        return 1
+    out.write("%s: %s; go on with Tier 0 (code-made) art, do not wait\n"
+              % (st, "the owner already has the sign-in HELPMEE" if asked else "HELPMEE with the sign-in link raised"))
     return 0
 
 
@@ -957,7 +975,8 @@ def _handback(hub, jid, role, args, env, out):
     return 0
 
 
-ACTIONS = {"board": _board, "show": _show, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "answer": _answer,
+ACTIONS = {"board": _board, "show": _show, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "imagegen": _imagegen,
+           "answer": _answer,
            "qualify": _qualify, "review": _review, "done": _done, "finish": _finish, "mode": _mode, "flag": _flag,
            "restart": _restart, "attachments": _attachments, "fix-pr": _fix_pr, "ci-push": _ci_push,
            "handback": _handback}

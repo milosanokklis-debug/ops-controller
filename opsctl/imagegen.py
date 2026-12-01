@@ -1,0 +1,50 @@
+"""Is the hosted image generator signed in for this OS user? ui-forge generates art with Figma's generate_image
+through the claude.ai Figma connector, which headless `claude -p` sessions of every lane user on the owner's Claude
+account reach once the owner connects it. opsctl never signs in: signed out, setup lists the owner step and
+`opsctl job imagegen` raises one HELPMEE with the link; the job goes on with code-made (Tier 0) art meanwhile."""
+import re
+import subprocess
+
+SIGNIN_URL = "https://claude.ai/settings/connectors"
+STEP = "connect Figma there and sign in with a free Figma account"
+# shared by the asker (jobcli) and the filters that keep this HELPMEE from parking a job (listen/common, watchdog)
+HELPMEE_PREFIX = "HELPMEE (image generator sign-in)"
+STATES = ("signed-in", "signed-out", "missing", "unknown")
+_FIGMA = re.compile(r"^(claude\.ai )?figma\b[^:]*:", re.I)
+CONNECTED = "✔ Connected"
+
+
+def mcp_list(env=None, timeout=60):
+    """(rc, stdout) of `claude mcp list` (it checks every server, so it takes some seconds)."""
+    try:
+        p = subprocess.run(["claude", "mcp", "list"], env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                           text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return 124, ""
+    except OSError:
+        return 127, ""
+    return p.returncode, p.stdout
+
+
+def state(probe):
+    """probe() -> (rc, `claude mcp list` output). One of STATES."""
+    rc, out = probe()
+    if rc != 0:
+        return "unknown"
+    lines = [line for line in (out or "").splitlines() if _FIGMA.match(line.strip())]
+    if not lines:
+        return "missing"
+    return "signed-in" if any(CONNECTED in line for line in lines) else "signed-out"
+
+
+def helpmee(user):
+    return ("%s: ui-forge needs Figma image generation for OS user %s. Open %s, %s. Nothing else to do: the job "
+            "goes on with code-made art; answer `done` once signed in." % (HELPMEE_PREFIX, user or "?", SIGNIN_URL, STEP))
+
+
+def is_signin_helpmee(item):
+    """A question (its text) or the helpmee flag the hub sets for it (its reason) of the sign-in HELPMEE."""
+    item = item or {}
+    if item.get("audience") != "owner" and item.get("kind") != "helpmee":
+        return False
+    return str(item.get("text") or item.get("reason") or "").startswith(HELPMEE_PREFIX)

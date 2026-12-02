@@ -306,22 +306,19 @@ class CiWatchMixin:
         if st["status"] == "green":
             if rec.get("busy"):
                 self._ci_note(jid, "CI: %s is green again (after %d tries)" % (pr, rec["attempts"]))
-            rec.update(attempts=0, busy=False, noted_level=None)
+            rec.update(attempts=0, busy=False)
             return False
         fp = "%s|%s|%s" % (st["head"], st["status"], names)
         what = ("has a merge conflict with %s" % agents._one(st["base"], 100) if st["status"] == "conflict"
                 else "fails %s" % names)
         level = min(rec["attempts"] // self.ci_attempts, CI_BACKOFF_MAX)
-        wait = CI_SETTLE * 2 ** level
-        if (level or rec.get("fp") == fp) and now - (rec.get("acted_at") or 0) < wait:
-            if level and rec.get("noted_level") != level:
-                rec["noted_level"] = level
-                self._ci_note(jid, "CI: %s still %s after %d tries; back-off: Devops is asked again %d min after "
-                                   "its last try" % (pr, what, rec["attempts"], wait // 60))
+        if (level or rec.get("fp") == fp) and now - (rec.get("acted_at") or 0) < CI_SETTLE * 2 ** level:
             return False
         last = rec.get("acted_at")
         rec.update(attempts=rec["attempts"] + 1, acted_at=now, fp=fp, busy=True)
-        n = rec["attempts"]
+        level = min(rec["attempts"] // self.ci_attempts, CI_BACKOFF_MAX)
+        n = "try %d%s" % (rec["attempts"], "; back-off: next try in %d min" % (CI_SETTLE * 2 ** level // 60)
+                           if level else "")
         if st["status"] == "red" and rec.get("updated_head") != st["head"]:
             rc, out = self.gh(repo, ci.behind_argv(repo, st["base"], st["head"]))
             behind = int(out.strip()) if rc == 0 and out.strip().isdigit() else 0
@@ -330,7 +327,7 @@ class CiWatchMixin:
                 if rc == 0:
                     rec["updated_head"] = st["head"]
                     self._ci_note(jid, "CI: %s fails %s and was %d commit(s) behind %s: the listener updated the "
-                                       "branch (a merge on GitHub, no force); re-checking (try %d)"
+                                       "branch (a merge on GitHub, no force); re-checking (%s)"
                                   % (pr, names, behind, agents._one(st["base"], 100), n))
                     return True
                 self.log("job %s: update-branch of %s failed (gh rc %s); Devops next" % (jid, pr, rc))
@@ -344,7 +341,7 @@ class CiWatchMixin:
             self.log("job %s: devops flag not set: %s" % (jid, e))
             return False
         self._ci_note(jid, "CI: %s %s; Devops is asked to fix it on %s or hand it back to the Builder "
-                           "(try %d)" % (pr, what, branch, n))
+                           "(%s)" % (pr, what, branch, n))
         return True
 
     def _ci_facts(self, jid):

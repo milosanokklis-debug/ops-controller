@@ -5,7 +5,8 @@ a Builder for an approved one. It holds the lease of every job it claimed and re
 the job's slot exists, whether the agent runs, waits for an answer (it exited after asking) or is dead (it exited
 without finishing, or was killed). A dead agent is never relaunched by the listener on its own: the watchdog marks
 the job stalled and Devops asks for a restart. A dead slot held longer than `hold_dead` is completed failed, so the
-hub retries the job.
+hub retries the job. An agent that stopped on the Claude usage limit is not dead: its slot waits in state `usage`
+and resumes its session after the reset (docs/design.md "Usage limit").
 
 State: state.json key "listener" holds the slots (job id -> role, pid, session id, cwd, state ...). A restarted
 listener adopts them: a live agent is kept, a gone one is dead. Stopping the listener leaves agents running.

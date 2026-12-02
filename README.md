@@ -12,6 +12,7 @@ and starts one headless Claude Code agent per event, on the owner's subscription
 | job approved, agent `local-builder` | `local-builder` (job's tier) | work on this PC with no repo change or PR; ends with a report (`opsctl job finish`) ([design](docs/design.md#builders)) |
 | question flag (Builder asked) | `bigbosssteven` (Opus) | answers or finds an alternative; must-ask questions become HELPMEE |
 | PR job asked for QA (`opsctl job qa-request`, CI green) | `qa-kevin` "QA Kevin" (Opus) | the final review of every work-lane PR (personal lane: setting `qa_kevin`): security over the whole diff, the lane's required-context files, the Builder's test results; PASS or FAIL with findings to the job and the PR, no merge without his PASS at the head ([design](docs/design.md#qa-kevin-the-final-reviewer-of-a-pr-job)) |
+| a run stopped on the Claude usage limit | none (the listener) | usage flag with the resume time; the same session continues about 2 min after the reset, Steven, Devops and QA Kevin keep their tries ([design](docs/design.md#usage-limit)) |
 | stalled or devops flag | `devops` (Sonnet) | fixes sessions, auth, tooling, and repo faults through `devops/<topic>` PRs with auto-merge; restarts the Builder |
 | owner message or job event on the lane console | `lane-console` (Opus) | one long-lived session per lane: talks with the owner, acts on the lane's job board, fixes the PC as the lane user ([design](docs/design.md#lane-console)) |
 

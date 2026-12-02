@@ -185,8 +185,46 @@ class StreamTest(unittest.TestCase):
             self.assertEqual(ProcHandle(mock.Mock(pid=1), p).result(), ("hi", SIDS[0]))
 
 
+class LimitHitTest(unittest.TestCase):
+    """Job 202e8ebc step 3: a run that stopped on the Claude usage limit, and when the limit resets."""
+    FIX = os.path.join(os.path.dirname(__file__), "fixtures", "limits")
+    NOW = NOW  # 2026-11-25T20:53:20Z
 
+    def setUp(self):
+        self.assertTrue(hasattr(usage, "limit_hit"), "usage.limit_hit is missing")
 
+    def hit(self, name):
+        return usage.limit_hit(os.path.join(self.FIX, name), self.NOW)
+
+    def test_S3_1_rejected_event_is_a_hit_with_the_event_reset(self):
+        self.assertEqual(self.hit("rejected_event.json"), (True, 1795651200))
+
+    def test_S3_1_epoch_message(self):
+        self.assertEqual(self.hit("epoch_message.json"), (True, 1795660000))
+
+    def test_S3_1_resets_time_is_the_next_one_in_local_time(self):
+        with mock.patch.dict(os.environ, {"TZ": "UTC"}):
+            usage.time.tzset()
+            self.addCleanup(usage.time.tzset)
+            self.assertEqual(self.hit("resets_local.json"), (True, 1795705200))  # 2026-11-26 15:00Z
+            self.assertEqual(self.hit("session_limit.json"), (True, 1795663800))  # 2026-11-26 03:30Z
+
+    def test_S3_1_resets_time_in_the_named_zone(self):
+        self.assertEqual(self.hit("resets_zone.json"), (True, 1795701600))  # 15:00 Europe/Berlin
+
+    def test_S3_1_limit_message_without_a_reset(self):
+        self.assertEqual(self.hit("no_reset.json"), (True, None))
+
+    def test_S3_1_normal_errors_and_normal_text_are_no_hit(self):
+        self.assertEqual(self.hit("api_error.json"), (False, None))
+        self.assertEqual(self.hit("normal_end.json"), (False, None))
+        self.assertEqual(usage.limit_hit(os.path.join(self.FIX, "missing.json"), self.NOW), (False, None))
+
+    def test_S3_1_only_a_rejected_event_counts_not_a_rejected_window_under_an_allowed_status(self):
+        self.assertEqual(self.hit("window_rejected_allowed.json"), (False, None))
+
+    def test_S3_1_a_context_limit_is_no_usage_limit(self):
+        self.assertEqual(self.hit("context_limit.json"), (False, None))
 
 
 if __name__ == "__main__":

@@ -306,6 +306,29 @@ A local usage reading (stream-json rate-limit events, statusline, `opsctl usage 
 the limit stops Builder claims and resumes; the listener PUTs `near_limit` to the hub, which pauses every stage's
 claims in the lane until it resets.
 
+A run that stops on the limit itself is paused, never dead (hub contract v3.28). `usage.limit_hit` reads the run's
+stream-json log: a last `rate_limit_event` with status `rejected` (its `resetsAt`), or a last error result or
+Claude Code error message saying the limit was reached or hit ("Claude AI usage limit reached|<epoch>", "... limit
+reached ∙ resets 3pm", "You've hit your limit · resets 3pm (Zone)"; the next such time, local or in the zone). No
+reset time: one hour. Ordinary errors are not hits.
+- Builder or Qualifier: the slot goes to state `usage` with `resume_at` = reset + 2 min. The listener records the
+  hit (usage.json), PUTs `near_limit` with `hit: true` (the hub emails the owner once per lane per limit period,
+  naming the lane), sets the job's usage flag ("Claude usage limit; resumes about <UTC>") and posts the progress
+  note "<role> paused for the Claude usage limit; continues about <UTC>". The lease is renewed; `hold_dead` never
+  applies, so attempts never grow. A usage slot holds its branch but takes no build room.
+- Each poll, before queued starts and claims (and even near the threshold), every usage slot whose `resume_at`
+  passed is relaunched oldest first (a Builder needs build room), resuming the same session ("The Claude usage
+  limit reset; continue exactly where you stopped."; the Qualifier starts fresh as always). The usage flag is
+  cleared and "<role> resumed after the usage limit" posted. A new hit pauses it again.
+- Steven, Devops and QA Kevin: a run that ends on a hit gives its try back. `listener.usage_until` (state.json) is
+  set to the resume time; no aux run starts before it, then the usual triggers start it again (no HELPMEE).
+- Watchdog: a usage slot or an active usage flag is never stalled, and while `usage_until` is ahead the pass flags
+  nothing.
+- Lane console: a turn whose claude stops on the limit pushes "Paused for the Claude usage limit; continues about
+  <UTC>.", keeps its claim, token and session, and 2 min after the reset resumes the session ("The Claude usage
+  limit reset; continue the owner's last request."). Nothing else is claimed meanwhile; a stop still ends it.
+- An older hub without the usage flag kind (400/422) or `hit`: logged; the pause still works locally.
+
 ## Run and usage reports (hub contract v3.18)
 
 The controller reports each agent run's token counts and the PC's Claude usage windows to the hub, for its usage

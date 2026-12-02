@@ -1,0 +1,3 @@
+{"type": "system", "subtype": "init", "session_id": "11111111-2222-4333-8444-555555555555", "model": "claude-opus-5-5"}
+{"type": "assistant", "message": {"id": "x", "model": "<synthetic>", "role": "assistant", "type": "message", "content": [{"type": "text", "text": "Session limit reached ∙ resets 3:30am"}]}, "error": "rate_limit", "session_id": "11111111-2222-4333-8444-555555555555"}
+{"type": "result", "subtype": "success", "is_error": true, "result": "Session limit reached ∙ resets 3:30am", "session_id": "11111111-2222-4333-8444-555555555555"}

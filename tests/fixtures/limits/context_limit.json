@@ -1,0 +1,2 @@
+{"type": "assistant", "message": {"model": "<synthetic>", "role": "assistant", "content": [{"type": "text", "text": "Context limit reached · /compact or /clear to continue"}]}, "error": "invalid_request", "session_id": "11111111-2222-4333-8444-555555555555"}
+{"type": "result", "subtype": "success", "is_error": true, "result": "Context limit reached · /compact or /clear to continue", "session_id": "11111111-2222-4333-8444-555555555555"}

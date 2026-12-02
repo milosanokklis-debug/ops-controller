@@ -13,7 +13,7 @@ class LeaseMixin:
         """On every change, and once a minute anyway: saved_at tells the watchdog the listener is alive."""
         snap = {"slots": self.slots, "aux": self.aux, "tries": self.tries, "lane": self.lane, "near": self.near,
                 "paused": self.paused, "ci": self.ci, "closed_noted": self.closed_noted,
-                "qsteven": self.qsteven}
+                "qsteven": self.qsteven, "usage_until": self.usage_until}
         key = repr(snap)
         if key != self._saved or now - self._saved_at >= 60:
             self._saved, self._saved_at = key, now
@@ -22,6 +22,7 @@ class LeaseMixin:
     def _adopt(self, now):
         d = state.load(self.state_dir).get("listener") or {}
         self.tries = dict(d.get("tries") or {})
+        self.usage_until = d.get("usage_until") if isinstance(d.get("usage_until"), (int, float)) else 0
         self.qsteven = {k: v for k, v in (d.get("qsteven") or {}).items() if isinstance(v, dict)}
         self.ci = {k: v for k, v in (d.get("ci") or {}).items() if isinstance(v, dict)}
         self.closed_noted = [u for u in d.get("closed_noted") or [] if isinstance(u, str)][-200:]

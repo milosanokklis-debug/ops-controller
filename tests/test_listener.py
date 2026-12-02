@@ -22,6 +22,10 @@ SIDS = ["11111111-1111-4111-8111-%012d" % i for i in range(1, 50)]
 class StubUsage:
     def __init__(self, near=False):
         self.near = near
+        self.hits = []
+
+    def record_hit(self, until, now):
+        self.hits.append((until, now))
 
     def scan(self, now):
         pass
@@ -226,6 +230,197 @@ class WorkRepoTest(Case):
         self.assertEqual(len([c for c in self.hub.calls if c[:3] == ("complete", jid, "failed")]), 3)
         self.assertEqual(run.clones(), [])
         self.assertEqual(self.launcher.launched, [])
+
+
+def limit_log(path, reset):
+    """A claude stream-json log whose run stopped on the usage limit: a rejected rate_limit_event and the message."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        for o in ({"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": reset,
+                                                                   "rateLimitType": "five_hour"}},
+                  {"type": "result", "is_error": True, "result": "You've hit your limit · resets 3pm"}):
+            f.write(json.dumps(o) + "\n")
+    return path
+
+
+class UsagePauseCase(Case):
+    """Job 202e8ebc: a run that stops on the Claude usage limit pauses its slot instead of going dead."""
+
+    def hit_handle(self, pid, reset, ticks=30, name=None):
+        h = FakeHandle(ticks=ticks, rc=1, pid=pid)
+        h.out_path = limit_log(os.path.join(self.tmp.name, "logs", name or "%d.json" % pid), reset)
+        return h
+
+    def active(self, jid, kind):
+        return [f for f in self.w.flags if f["job_id"] == jid and f["kind"] == kind and f["cleared_at"] is None]
+
+
+class UsagePauseTest(UsagePauseCase):
+    def test_S4_builder_on_the_limit_is_paused_not_dead(self):
+        jid = self.approved()
+        reset = T0 + 6 * 3600
+        L = self.make(hold_dead=1800)
+        self.launcher.add(self.hit_handle(201, reset))
+        self.run_for(10, L=L)
+        attempts = self.w.jobs[jid]["attempts"]
+        self.run_for(110, L=L)
+        s = L.slots[jid]
+        self.assertEqual((s["state"], s["resume_at"]), ("usage", reset + 120))
+        about = listener.utc(reset + 120)
+        self.assertEqual([f["reason"] for f in self.active(jid, "usage")], ["Claude usage limit; resumes about %s" % about])
+        self.assertIn("builder paused for the Claude usage limit; continues about %s" % about,
+                      [p["text"] for p in self.w.progress])
+        self.assertIn(("set_usage", "near_limit", "hit"), self.hub.calls)
+        self.assertEqual(self.usage.hits[0][0], reset)
+        self.run_for(1800 + 3600, L=L)
+        self.assertEqual(L.slots[jid]["state"], "usage")
+        self.assertNotIn(("complete", jid, "failed"), self.hub.calls)
+        self.assertEqual((self.w.jobs[jid]["state"], self.w.jobs[jid]["attempts"]), ("building", attempts))
+        self.assertEqual(self.active(jid, "stalled") + self.active(jid, "devops"), [])
+        self.assertEqual(len(self.launcher.launched), 1)
+
+    def test_S4_a_usage_slot_holds_its_branch_but_no_build_room(self):
+        jid = self.approved()
+        self.launcher.add(self.hit_handle(202, T0 + 6 * 3600))
+        self.run_for(120)
+        self.assertEqual(self.L.slots[jid]["state"], "usage")
+        self.assertTrue(self.L._build_room())
+        self.assertFalse(self.L._repo_room("other", ["me/app"], self.L._slot_branch(jid, self.L.slots[jid])))
+
+    def test_S4_an_ordinary_failure_still_goes_dead(self):
+        jid = self.approved()
+        h = FakeHandle(ticks=30, rc=1, pid=203)
+        h.out_path = os.path.join(self.tmp.name, "logs", "203.json")
+        os.makedirs(os.path.dirname(h.out_path), exist_ok=True)
+        with open(h.out_path, "w") as f:
+            f.write(json.dumps({"type": "result", "is_error": True, "result": "API Error: 500"}) + "\n")
+        self.launcher.add(h)
+        self.run_for(120)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        self.assertEqual(self.active(jid, "usage"), [])
+
+
+class UsageResumeTest(UsagePauseCase):
+    def pause(self, L, reset):
+        jid = self.approved()
+        self.launcher.add(self.hit_handle(301, reset, name="first.json"))
+        self.run_for(600, L=L)
+        self.assertEqual(L.slots[jid]["state"], "usage")
+        return jid
+
+    def test_S5_paused_builder_resumes_its_session_before_new_work_and_pauses_again_on_a_new_hit(self):
+        L = self.make(max_builds=1)
+        jid = self.pause(L, T0 + 600)
+        waiting = self.approved()
+        self.launcher.add(self.hit_handle(302, T0 + 7200, ticks=60, name="second.json"))
+        self.run_for(119, L=L)  # up to T0 + 719: still before resume_at
+        self.assertEqual(len(self.launcher.launched), 1)
+        self.run_for(2, L=L)  # the poll at T0 + 720
+        self.assertEqual(len(self.launcher.launched), 2)
+        cmd = self.launcher.launched[1][0]
+        self.assertEqual(self.flag_of(cmd.argv, "--resume"), SIDS[0])
+        self.assertIn("The Claude usage limit reset; continue exactly where you stopped.", cmd.stdin)
+        self.assertEqual(L.slots[jid]["state"], "running")
+        self.assertEqual(self.active(jid, "usage"), [])
+        self.assertIn("builder resumed after the usage limit", [p["text"] for p in self.w.progress])
+        self.assertEqual(self.w.jobs[waiting]["state"], "approved")  # the resumed Builder took the only build slot
+        self.run_for(120, L=L)
+        self.assertEqual((L.slots[jid]["state"], L.slots[jid]["resume_at"]), ("usage", T0 + 7200 + 120))
+        self.assertEqual(len(self.active(jid, "usage")), 1)
+
+    def test_S5_a_paused_builder_waits_for_build_room(self):
+        L = self.make()
+        other = self.approved(repo="me/other")
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=304))
+        self.run_for(5, L=L)
+        self.assertEqual(L.slots[other]["state"], "running")
+        jid = self.pause(L, T0 + 600)
+        L.max_builds = 1  # the other job's running Builder fills the only build slot
+        self.run_for(600, L=L)
+        self.assertEqual(L.slots[jid]["state"], "usage")
+        self.assertEqual(len(self.launcher.launched), 2)
+
+    def test_S5_resumes_even_while_usage_is_near_the_threshold(self):
+        L = self.make()
+        jid = self.pause(L, T0 + 600)
+        self.usage.near = True
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=303))
+        self.run_for(150, L=L)
+        self.assertEqual(self.flag_of(self.launcher.launched[1][0].argv, "--resume"), SIDS[0])
+        self.assertEqual(L.slots[jid]["state"], "running")
+
+
+class UsageAuxTest(UsagePauseCase):
+    def test_S7_steven_on_the_limit_keeps_his_try_raises_no_helpmee_and_runs_again_after_the_reset(self):
+        from opsctl import watchdog
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=20, rc=0, pid=401))
+        self.run_for(10)
+        self.hub.ask(jid, "stdlib json or a new dep?")
+        q = self.w.open_questions(jid)[0]
+        reset = self.w.now + 3600
+        self.launcher.add(self.hit_handle(402, reset, ticks=20))
+        self.run_for(120)
+        roles = [env["OPSCTL_ROLE"] for _, env in self.launcher.launched]
+        self.assertEqual(roles, ["builder", "steven"])
+        self.assertEqual(self.L.tries.get("steven:%s" % q["id"], 0), 0)
+        self.assertEqual(self.L.usage_until, reset + 120)
+        self.assertIn(("set_usage", "near_limit", "hit"), self.hub.calls)
+        self.run_for(reset + 119 - self.w.now)
+        self.assertEqual(len(self.launcher.launched), 2)
+        self.assertEqual(self.active(jid, "helpmee"), [])
+        self.assertNotIn(("ask", jid, "owner"), self.hub.calls)
+        self.assertEqual(watchdog.run(self.hub, self.sd, self.w.now, out=io.StringIO(), mtime=lambda p: self.w.now,
+                                      pid_alive=lambda pid, sid: True), 0)
+        self.assertEqual(self.active(jid, "stalled"), [])
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=403))
+        self.run_for(60)
+        self.assertEqual([env["OPSCTL_ROLE"] for _, env in self.launcher.launched], ["builder", "steven", "steven"])
+        self.assertEqual(self.L.tries.get("steven:%s" % q["id"]), 1)
+
+
+class UsageGateFixTest(UsagePauseCase):
+    """Job 202e8ebc verifier findings: a failed resume, Devops on the limit, a restart while paused."""
+
+    def test_S5_a_failed_resume_keeps_the_job_paused_and_tries_again(self):
+        jid = self.approved()
+        self.launcher.add(self.hit_handle(601, T0 + 600))
+        self.run_for(600)
+        self.assertEqual(self.L.slots[jid]["state"], "usage")
+        self.run_for(200)  # the resume at T0 + 720 finds no claude (the launcher has no handle): launch fails
+        self.assertEqual(len(self.launcher.launched), 2)
+        self.assertNotIn(("complete", jid, "failed"), self.hub.calls)
+        self.assertEqual((self.L.slots[jid]["state"], self.w.jobs[jid]["state"]), ("usage", "building"))
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=602))
+        self.run_for(400)
+        self.assertEqual(self.L.slots[jid]["state"], "running")
+        self.assertEqual(self.flag_of(self.argv(-1), "--resume"), SIDS[0])
+
+    def test_S7_devops_on_the_limit_keeps_its_try_and_runs_again_after_the_reset(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=611))
+        self.run_for(10)
+        self.hub.set_flag(jid, "devops", "auth broken")
+        reset = self.w.now + 3600
+        self.launcher.add(self.hit_handle(612, reset, ticks=20))
+        self.run_for(120)
+        keys = [k for k in self.L.tries if k.startswith("devops:")]
+        self.assertEqual([self.L.tries[k] for k in keys], [0])
+        self.run_for(reset + 119 - self.w.now)
+        self.assertEqual(len(self.launcher.launched), 2)
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=613))
+        self.run_for(60)
+        self.assertEqual([env["OPSCTL_ROLE"] for _, env in self.launcher.launched], ["builder", "devops", "devops"])
+        self.assertEqual(self.active(jid, "helpmee"), [])
+
+    def test_S4_a_paused_slot_survives_a_listener_restart(self):
+        jid = self.approved()
+        self.launcher.add(self.hit_handle(621, T0 + 3600))
+        self.run_for(120)
+        L2 = self.make()
+        self.run_for(60, L=L2)
+        self.assertEqual((L2.slots[jid]["state"], L2.slots[jid]["resume_at"]), ("usage", T0 + 3720))
+        self.assertEqual(L2.usage_until, T0 + 3720)
 
 
 class DeadTest(Case):

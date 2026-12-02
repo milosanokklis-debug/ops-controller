@@ -5,7 +5,8 @@ a Builder for an approved one. It holds the lease of every job it claimed and re
 the job's slot exists, whether the agent runs, waits for an answer (it exited after asking) or is dead (it exited
 without finishing, or was killed). A dead agent is never relaunched by the listener on its own: the watchdog marks
 the job stalled and Devops asks for a restart. A dead slot held longer than `hold_dead` is completed failed, so the
-hub retries the job.
+hub retries the job. An agent that stopped on the Claude usage limit is not dead: its slot waits in state `usage`
+and resumes its session after the reset (docs/design.md "Usage limit").
 
 State: state.json key "listener" holds the slots (job id -> role, pid, session id, cwd, state ...). A restarted
 listener adopts them: a live agent is kept, a gone one is dead. Stopping the listener leaves agents running.
@@ -101,6 +102,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.jobs = {}         # job id -> the latest job seen
         self.near = False
         self.near_sent = None  # the usage state last PUT to the hub
+        self.usage_until = 0   # a run stopped on the usage limit: no aux run starts before this (saved)
         self.win_sent = None   # (windows body, when) last PUT to /usage/windows (memory only)
         self.paused = None     # why claims stopped (lane mismatch)
         self.started = False
@@ -249,6 +251,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self._merge_update(jobs or [], now)
         if self.paused:
             return
+        self._resume_paused(now)
         self._start_queued(now)
         acts = dict(plan(jobs, self.lane))
         for stage, role in (("qualifying", "qualifier"), ("approved", "builder")):

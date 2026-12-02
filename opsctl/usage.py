@@ -6,24 +6,28 @@ No API call is made. Three sources, kept in <state dir>/usage.json:
   may pass 1), resetsAt (Unix seconds) and status (allowed, allowed_warning, rejected).
 - statusline: the JSON Claude Code pipes to a statusLine command, recorded with `opsctl usage record`
   (rate_limits.{five_hour,seven_day}.{used_percentage 0-100, resets_at}).
-- hit and forced: a run that ended on a usage-limit message, and `opsctl usage near|ok` by hand.
+- hit and forced: a run that ended on a usage-limit message (limit_hit), and `opsctl usage near|ok` by hand.
 
 A window counts as near the limit while its reset time is ahead and it is at or over the threshold, or rejected.
 The reading stays near until the latest reset of the tripped windows. Data that is missing never makes a near
 reading ok; only a newer reading of the same source, the reset time, or `opsctl usage ok` does.
 """
 import contextlib
+import datetime
 import fcntl
 import glob
 import json
 import os
+import re
 import tempfile
 import time
+import zoneinfo
 
 FILE = "usage.json"
 WINDOWS = ("five_hour", "seven_day")
 LABEL = {"five_hour": "5-hour", "seven_day": "weekly"}
 HIT_TTL = 3600  # a limit message with no reset time pauses claims this long
+RESUME_AFTER = 120  # a run paused on the limit continues this long after the reset
 TAIL = 2 * 1024 * 1024  # only the end of a log is read: the latest event and the result are there
 
 
@@ -62,19 +66,21 @@ def windows_from_statusline(data):
     return out
 
 
+def _tail_lines(path):
+    """The lines of the last TAIL bytes of a log, the first (maybe cut) one dropped. Raises OSError."""
+    with open(path, "rb") as fb:
+        fb.seek(0, os.SEEK_END)
+        size = fb.tell()
+        fb.seek(max(0, size - TAIL))
+        lines = fb.read().decode("utf-8", errors="replace").splitlines()
+    return lines[1:] if size > TAIL and lines else lines
+
+
 def read_stream(path):
     """(last rate_limit_info, last result object) in a claude stream-json log; (None, None) for neither."""
     info = result = None
     try:
-        with open(path, "rb") as fb:
-            fb.seek(0, os.SEEK_END)
-            size = fb.tell()
-            fb.seek(max(0, size - TAIL))
-            raw = fb.read().decode("utf-8", errors="replace")
-        lines = raw.splitlines()
-        if size > TAIL and lines:
-            lines = lines[1:]  # the first line may be cut
-        for line in lines:
+        for line in _tail_lines(path):
             line = line.strip()
             # only these two kinds matter, so the (large) verbose lines are never parsed
             if not line.startswith("{") or ('"rate_limit_event"' not in line and '"result"' not in line):
@@ -92,6 +98,91 @@ def read_stream(path):
     except OSError:
         pass
     return info, result
+
+
+LIMIT_TEXT = re.compile(r"\b(usage|session|5-hour|weekly|opus|sonnet)\s+limit\s+(reached|hit)\b|\bhit your (usage )?limit\b",
+                        re.I)
+RESET_EPOCH = re.compile(r"\|\s*(\d{9,})")
+RESET_AT = re.compile(r"resets\s+(\d{1,2})(?::(\d{2}))?\s*([ap]m)(?:\s*\(([^)]+)\))?", re.I)
+
+
+def _next_at(now, hour, minute, zone):
+    """The next hour:minute after now, in zone (an IANA name) or else local time."""
+    tz = None
+    if zone:
+        try:
+            tz = zoneinfo.ZoneInfo(zone.strip())
+        except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+            tz = None
+    base = datetime.datetime.fromtimestamp(now, tz)
+    for day in (0, 1):
+        t = (base + datetime.timedelta(days=day)).replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if t.timestamp() > now:
+            return int(t.timestamp())
+    return None
+
+
+def _text_reset(text, now):
+    m = RESET_EPOCH.search(text)
+    if m:
+        return int(m.group(1))
+    m = RESET_AT.search(text)
+    if not m:
+        return None
+    hour = int(m.group(1)) % 12 + (12 if m.group(3).lower() == "pm" else 0)
+    minute = int(m.group(2) or 0)
+    return _next_at(now, hour, minute, m.group(4)) if hour < 24 and minute < 60 else None
+
+
+def _error_text(d):
+    """The text of an error result or of Claude Code's own (synthetic) error message; None for anything else."""
+    if d.get("type") == "result":
+        return str(d.get("result") or "") if d.get("is_error") else None
+    msg = d.get("message") if isinstance(d.get("message"), dict) else {}
+    if d.get("type") != "assistant" or not (d.get("error") or msg.get("model") == "<synthetic>"):
+        return None
+    return " ".join(str(c.get("text") or "") for c in msg.get("content") or [] if isinstance(c, dict))
+
+
+def resume_at(reset, now):
+    """When a run stopped on the limit continues: RESUME_AFTER past the reset, or past HIT_TTL from now."""
+    return int(reset if _num(reset) and reset > now else now + HIT_TTL) + RESUME_AFTER
+
+
+def limit_hit(path, now):
+    """(True, reset epoch or None) when the claude stream-json log at path ends on the usage or session limit, else
+    (False, None). A hit is a last rate_limit_event that was rejected (its resetsAt wins), or an error result or
+    error message (the last one) whose text says the limit was reached or hit (the reset from "|<epoch>" or "resets 3pm (Zone)")."""
+    info, texts = None, []
+    try:
+        lines = _tail_lines(path)
+    except OSError:
+        return False, None
+    for line in lines:
+        line = line.strip()
+        if not line.startswith("{") or not ('"rate_limit_event"' in line or '"result"' in line
+                                            or ('"assistant"' in line and "limit" in line.lower())):
+            continue
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(d, dict):
+            continue
+        if d.get("type") == "rate_limit_event" and isinstance(d.get("rate_limit_info"), dict):
+            info = d["rate_limit_info"]
+        else:
+            t = _error_text(d)
+            if t:
+                texts.append(t)
+    if isinstance(info, dict) and info.get("status") == "rejected":
+        if _num(info.get("resetsAt")):
+            return True, int(info["resetsAt"])
+        rejected = [x["resets_at"] for x in windows_from_event(info).values() if x.get("status") == "rejected"]
+        return True, max(rejected) if rejected else None
+    if texts and LIMIT_TEXT.search(texts[-1]):
+        return True, _text_reset(texts[-1], now)
+    return False, None
 
 
 class Usage:

@@ -1,0 +1,2 @@
+{"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "resetsAt": 1795651200, "rateLimitType": "five_hour", "isUsingOverage": true, "unifiedWindows": {"five_hour": {"utilization": 1.0, "resetsAt": 1795651200, "status": "rejected"}}}, "session_id": "11111111-2222-4333-8444-555555555555"}
+{"type": "result", "subtype": "success", "is_error": false, "result": "Done.", "session_id": "11111111-2222-4333-8444-555555555555"}

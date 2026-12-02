@@ -46,18 +46,18 @@ class SlotsMixin:
         return self._branch(jid, self.jobs[jid] if jid in self.jobs else {"branch": s.get("branch")})
 
     def _repo_load(self, skip=None):
-        """({repo: running or waiting Builders}, {(repo, branch)} of running, waiting or dead Builder slots). A dead
-        slot (say a finished Builder whose job is in review) takes no room on its repo but keeps its branch: its
-        worktree is checked out on it and a restart resumes there."""
+        """({repo: running or waiting Builders}, {(repo, branch)} of running, waiting, dead or usage Builder slots). A
+        dead slot (say a finished Builder whose job is in review) or one paused for the usage limit takes no room on
+        its repo but keeps its branch: its worktree is checked out on it and a restart resumes there."""
         count, branches = {}, set()
         for jid, s in self.slots.items():
             st = s.get("state")
-            if jid == skip or s.get("role") != "builder" or st not in ("running", "waiting", "dead"):
+            if jid == skip or s.get("role") != "builder" or st not in ("running", "waiting", "dead", "usage"):
                 continue
             branch = self._slot_branch(jid, s)
             for r in self._slot_repos(jid, s):
                 branches.add((r, branch))
-                if st != "dead":
+                if st not in ("dead", "usage"):
                     count[r] = count.get(r, 0) + 1
         return count, branches
 

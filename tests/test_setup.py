@@ -10,12 +10,13 @@ import subprocess
 import tempfile
 import unittest
 
+from opsctl.setup import AUTOCOMPACT_MODELS, AUTOCOMPACT_WINDOW
 from tests import fake_tools
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UNITS = ("opsctl-listen.service", "opsctl-watchdog.service", "opsctl-watchdog.timer", "opsctl-clean.service",
          "opsctl-clean.timer", "opsctl-update.service", "opsctl-update.timer")
-STEPS = ("[prereqs]", "[checkout]", "[client]", "[agents]", "[plugins]", "[claude]", "[claude-token]",
+STEPS = ("[prereqs]", "[checkout]", "[client]", "[agents]", "[plugins]", "[claude]", "[claude-settings]", "[claude-token]",
          "[github]", "[settings]", "[secrets]", "[migrate]", "[units]", "[linger]", "[device]")
 OLD_STEPS = ("[kit]", "[kit-setup]")
 
@@ -707,3 +708,75 @@ class PluginsTest(Case):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ClaudeSettingsTest(Case):
+    """The claude-settings step: advisor off and one auto-compact window, merged into ~/.claude/settings.json."""
+    START = {"advisorModel": "fable", "permissions": {"allow": ["Bash(ls)"]}, "hooks": {"PreToolUse": []},
+             "env": {"FOO": "1"}, "modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 400000, "x": 1},
+                                                     "claude-other": {"a": 1}}}
+
+    def setup_box(self, text=None):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        self.path = os.path.join(b.home, ".claude", "settings.json")
+        if text is not None:
+            os.makedirs(os.path.dirname(self.path))
+            with open(self.path, "w") as f:
+                f.write(text if isinstance(text, str) else json.dumps(text))
+        return b
+
+    def load(self):
+        with open(self.path) as f:
+            return json.load(f)
+
+    def bytes(self):
+        with open(self.path, "rb") as f:
+            return f.read()
+
+    def test_merges_keeps_other_keys_and_is_idempotent(self):
+        b = self.setup_box(self.START)
+        self.ok(b.run("--lane", "personal"))
+        d = self.load()
+        self.assertNotIn("advisorModel", d)
+        self.assertEqual(d["env"], {"FOO": "1", "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"})
+        self.assertEqual(AUTOCOMPACT_WINDOW, 250000)
+        for m in AUTOCOMPACT_MODELS:
+            self.assertEqual(d["modelSettings"][m]["autoCompactWindow"], AUTOCOMPACT_WINDOW)
+        self.assertEqual(d["modelSettings"]["claude-opus-5-5"]["x"], 1)
+        self.assertEqual(d["modelSettings"]["claude-other"], {"a": 1})
+        self.assertEqual(d["permissions"], self.START["permissions"])
+        self.assertEqual(d["hooks"], self.START["hooks"])
+        before = self.bytes()
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertIn("[claude-settings] ok:", out)
+        self.assertEqual(self.bytes(), before)
+
+    def test_no_file_is_created_0600(self):
+        b = self.setup_box()
+        self.ok(b.run("--lane", "personal"))
+        d = self.load()
+        self.assertEqual(sorted(d), ["env", "modelSettings"])
+        for m in AUTOCOMPACT_MODELS:
+            self.assertEqual(d["modelSettings"][m], {"autoCompactWindow": AUTOCOMPACT_WINDOW})
+        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
+
+    def test_invalid_json_is_left_alone(self):
+        b = self.setup_box("{not json")
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.bytes(), b"{not json")
+        self.assertIn("[claude-settings] next: fix", out)
+
+    def test_non_object_model_entry_is_left_alone(self):
+        text = '{"modelSettings":{"claude-sonnet-5-5":"bad"}}'
+        b = self.setup_box(text)
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.bytes(), text.encode())
+        self.assertIn("[claude-settings] next:", out)
+
+    def test_dry_run_plans_the_write(self):
+        b = self.setup_box(self.START)
+        before = self.bytes()
+        out = self.ok(b.run("--lane", "personal", "--dry-run"))
+        self.assertIn("[claude-settings] would write: " + self.path, out)
+        self.assertEqual(self.bytes(), before)

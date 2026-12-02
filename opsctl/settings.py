@@ -11,8 +11,10 @@ One XDG_CONFIG_HOME is one device profile: the ops-hub CLI keeps its device id a
      "max_builds_per_repo": 3,               Builders at once on one repo (1-10); two jobs on one branch never run at once
      "planner_url": "https://..." | null,    the website, for job attachments (env OPS_PLANNER_URL wins); null = off
      "ci_fix_attempts": 3,                   tries on a job PR's red CI before the back-off doubles (1-10)
-     "hub_deploy": false}                    personal lane, owner device: `opsctl update` deploys the ops-hub worker
+     "hub_deploy": false,                    personal lane, owner device: `opsctl update` deploys the ops-hub worker
                                              when its checkout moved (D1 backup, migrations, deploy, /health)
+     "qa_kevin": false}                      QA Kevin reviews this lane's PR jobs too (opsctl/qa.py); the work lane
+                                             always needs him, so false there changes nothing
 
 Only account names live here, never tokens. A missing file means all defaults.
 """

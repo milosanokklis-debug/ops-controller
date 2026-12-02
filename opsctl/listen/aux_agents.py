@@ -5,6 +5,7 @@ import re
 
 from opsctl import agents, rules
 from opsctl.hub import HubError
+from opsctl.jobcli import QA_TEXT_MAX
 from opsctl.listen.common import (AUX_TRIES, CI_HANDBACK, ESCALATED, QA_HANDBACK, QA_PASS, _add_dirs,
                                   _open_questions)
 
@@ -164,10 +165,10 @@ class AuxMixin:
             if rq.get("kind") == "qa-handback":
                 self._relaunch(jid, s, job, now, note=QA_HANDBACK % (
                     agents._fact("pr_url", str(rq.get("pr"))), agents._one(rq.get("sha"), 64),
-                    agents.data_block("qa-findings", text[:20000])))
+                    agents.data_block("qa-findings", text[:QA_TEXT_MAX])))
                 continue
             if rq.get("kind") == "qa-pass":
-                prs = [u for u in text.split() if agents.PR_URL.fullmatch(u)]
+                prs = [u for u in rq.get("prs") or [] if agents.PR_URL.fullmatch(str(u))]
                 self._relaunch(jid, s, job, now, note=QA_PASS % (", ".join(prs), " ".join("--pr " + u for u in prs)))
                 continue
             note = " ".join(str(rq.get("note") or "").split())[:500]

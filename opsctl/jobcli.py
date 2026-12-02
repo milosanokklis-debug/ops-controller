@@ -579,7 +579,7 @@ def _review(hub, jid, role, args, env, out):
     return 0
 
 
-QA_RESULTS_MAX = 20000
+QA_TEXT_MAX = 20000
 
 
 def _qa_dir(env, jid):
@@ -624,7 +624,7 @@ def _qa_request(hub, jid, role, args, env, out):
     prs = _prs(hub, jid, args, env)
     if len(args.sha) != len(prs):
         raise Refused("one --sha per --pr, in the same order")
-    results = _read_text(args.results_file, "results")[:QA_RESULTS_MAX]
+    results = _read_text(args.results_file, "results")[:QA_TEXT_MAX]
     for pr, sha in zip(prs, args.sha):
         if not gate.SHA.fullmatch(sha):
             raise Refused("not a full commit sha: %r" % sha[:80])
@@ -678,15 +678,15 @@ def _qa(hub, jid, role, args, env, out):
     if st["head"] != sha:
         raise Refused("the head of %s is %s, not %s: the Builder pushed; end, a new request starts a new review"
                       % (pr, st["head"], sha))
-    findings = _read_text(args.findings_file, "findings")[:QA_RESULTS_MAX]
+    findings = _read_text(args.findings_file, "findings")[:QA_TEXT_MAX]
     title = "QA Kevin: %s at %s" % (args.verdict, sha[:12])
     hub.progress(jid, qa.verdict_entry(args.verdict, pr, sha))
-    _post_chunks(hub, jid, "%s (%s)" % (title, pr), findings)
     j["progress"] = list(j.get("progress") or []) + [{"text": qa.verdict_entry(args.verdict, pr, sha)}]
-    if args.verdict == "FAIL":
+    if args.verdict == "FAIL":  # the request first: a hub error on the findings below must not strand the Builder
         _request(env, jid, role, findings, kind="qa-handback", pr=pr, sha=sha)
     elif all(qa.check(j, p, s) is None for p, s in qa.requests(j).items()):
-        _request(env, jid, role, " ".join(qa.requests(j)), kind="qa-pass", pr=pr, sha=sha)
+        _request(env, jid, role, "", kind="qa-pass", prs=list(qa.requests(j)))
+    _post_chunks(hub, jid, "%s (%s)" % (title, pr), findings)
     body = os.path.join(d, "%s-verdict.md" % sha)
     settings.write_atomic(body, "%s\n\n%s" % (title, findings))
     rc, said = args.gh(["pr", "comment", pr, "--body-file", body])

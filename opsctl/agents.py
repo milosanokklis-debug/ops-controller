@@ -58,10 +58,11 @@ DEVOPS_DENY = ["Bash(git push --force*)", "Bash(git push -f*)", "Bash(git*push*-
 # A critical builder never merges by hand (auto-merge included): `opsctl job done` merges at the gate. A guard rail
 # like DEVOPS_DENY; a mode raised mid-run applies from the next launch or resume.
 MERGE_DENY = ["Bash(gh pr merge*)", "Bash(*gh pr merge*)", "Bash(gh api*/merge*)", "Bash(*gh api*/merge*)"]
+# QA Kevin reviews and records a verdict; he never changes, approves, readies, closes or merges the PR.
+QA_DENY = MERGE_DENY + ["Bash(git push*)", "Bash(*git push*)", "Bash(*gh pr review*--approve*)", "Bash(*gh pr ready*)",
+                        "Bash(*gh pr close*)", "Bash(*gh pr edit*)"]
 # ui-forge's clean-room roles get no web tools (their tools: lists); a subagent cannot deny a Bash pattern, so the
 # whole ui-forge session goes without curl and wget (image downloads go through gen-import's host allow-list).
-# QA Kevin reviews and records a verdict; he never changes, approves, readies or merges the PR.
-QA_DENY = MERGE_DENY + ["Bash(git push*)", "Bash(*git push*)", "Bash(*gh pr review*--approve*)", "Bash(*gh pr ready*)"]
 FORGE_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
 TRUSTED = ("person:", "mcp:", "device:")  # answered_by prefixes whose answers are instructions (not "hub", "github")
 

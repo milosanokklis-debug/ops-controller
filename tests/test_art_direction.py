@@ -1,0 +1,52 @@
+"""`opsctl job direction`: the ui-forge Builder asks the owner to pick an art direction (step 3)."""
+import unittest
+
+from tests import test_jobcli
+
+PREFIX = "ART DIRECTION (round 1): "
+
+
+class DirectionTest(test_jobcli.Case):
+    def forge(self, agent="ui-forge"):
+        self.w.jobs[self.jid]["agent"] = agent
+        self.building()
+
+    def asks(self):
+        return [c for c in self.sent() if c[0] == "ask"]
+
+    def test_AC_3_1_builder_asks_the_owner(self):
+        self.forge()
+        rc, out = self.run_("builder", "direction", "--round", "1", "--text", "A ... B ... C ...")
+        self.assertEqual(rc, 0, out)
+        qs = [q for q in self.w.questions if q["job_id"] == self.jid]
+        self.assertEqual(len(qs), 1)
+        self.assertEqual(qs[0]["audience"], "owner")
+        self.assertEqual(qs[0]["text"], PREFIX + "A ... B ... C ...")
+        self.assertIn("end your turn", out)
+
+    def test_AC_3_2_refused_unless_ui_forge(self):
+        self.forge("ops-builder")
+        n = len(self.asks())
+        rc, out = self.run_("builder", "direction", "--round", "1", "--text", "A")
+        self.assertEqual(rc, 2, out)
+        self.assertEqual(len(self.asks()), n)
+
+    def test_AC_3_2_round_must_be_positive(self):
+        self.forge()
+        rc, out = self.run_("builder", "direction", "--round", "0", "--text", "A")
+        self.assertEqual(rc, 2, out)
+        self.assertEqual(self.asks(), [])
+
+    def test_AC_3_3_steven_may_not_ask_or_answer_it(self):
+        self.forge()
+        rc, out = self.run_("steven", "direction", "--round", "1", "--text", "A")
+        self.assertEqual(rc, 2, out)
+        self.assertEqual(self.run_("builder", "direction", "--round", "1", "--text", "A")[0], 0)
+        q = self.w.questions[-1]
+        rc, out = self.run_("steven", "answer", "--question", q["id"], "--text", "A")
+        self.assertEqual(rc, 2, out)
+        self.assertIsNone(q["answer"])
+
+
+if __name__ == "__main__":
+    unittest.main()

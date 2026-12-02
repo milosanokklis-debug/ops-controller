@@ -350,6 +350,35 @@ class UsageResumeTest(UsagePauseCase):
         self.assertEqual(L.slots[jid]["state"], "running")
 
 
+class UsageAuxTest(UsagePauseCase):
+    def test_S7_steven_on_the_limit_keeps_his_try_raises_no_helpmee_and_runs_again_after_the_reset(self):
+        from opsctl import watchdog
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=20, rc=0, pid=401))
+        self.run_for(10)
+        self.hub.ask(jid, "stdlib json or a new dep?")
+        q = self.w.open_questions(jid)[0]
+        reset = self.w.now + 3600
+        self.launcher.add(self.hit_handle(402, reset, ticks=20))
+        self.run_for(120)
+        roles = [env["OPSCTL_ROLE"] for _, env in self.launcher.launched]
+        self.assertEqual(roles, ["builder", "steven"])
+        self.assertEqual(self.L.tries.get("steven:%s" % q["id"], 0), 0)
+        self.assertEqual(self.L.usage_until, reset + 120)
+        self.assertIn(("set_usage", "near_limit", "hit"), self.hub.calls)
+        self.run_for(reset + 119 - self.w.now)
+        self.assertEqual(len(self.launcher.launched), 2)
+        self.assertEqual(self.active(jid, "helpmee"), [])
+        self.assertNotIn(("ask", jid, "owner"), self.hub.calls)
+        self.assertEqual(watchdog.run(self.hub, self.sd, self.w.now, out=io.StringIO(), mtime=lambda p: self.w.now,
+                                      pid_alive=lambda pid, sid: True), 0)
+        self.assertEqual(self.active(jid, "stalled"), [])
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=403))
+        self.run_for(60)
+        self.assertEqual([env["OPSCTL_ROLE"] for _, env in self.launcher.launched], ["builder", "steven", "steven"])
+        self.assertEqual(self.L.tries.get("steven:%s" % q["id"]), 1)
+
+
 class DeadTest(Case):
     def test_AC_5_4_exit_without_finishing_is_dead_and_not_relaunched(self):
         jid = self.approved()

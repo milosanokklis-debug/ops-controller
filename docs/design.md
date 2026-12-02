@@ -8,7 +8,23 @@ draft → qualifying → (needs_answers ↔ qualifying) → awaiting_approval �
 The listener claims `{stage: qualifying}` and `{stage: approved}` and starts the Qualifier or the Builder in the
 job's place: the Qualifier in `<state>/qualify/<job>`, the Builder in its own worktree
 `<work_root>/.wt/<repo>/<job>` on `job.branch` or `ops/<job>` (a local job: `<state>/local/<job>`). It picks each
-session id itself (`--session-id`) and posts it as `session_ref`, so any later run can `--resume` it.
+session id itself (`--session-id`) and posts it as `session_ref`, so a later Builder, Steven or Devops run can
+`--resume` it. A Qualifier never resumes (next section).
+
+## Qualifier cost
+- Later stages start a fresh session: after the answers, a restart (`start_stage` finds this device's session) or a
+  PLAN chat turn, the listener launches a new `--session-id` (the model of the earlier run kept) whose prompt holds
+  the answers, the progress log, the stored handoff (as data) and a "This is a fresh session" note. A PLAN Qualifier
+  also gets the owner's earlier, already-read chat messages (instructions; at most 20, 4000 chars each) and its own
+  last text reply (data, its last 8000 chars); the unread ones come once, as before. A hub that cannot send the chat
+  is logged and the launch goes on. Resuming replayed the whole earlier history (about 21% of a Qualifier's cost).
+- The advisor is off: its env sets `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1` (https://code.claude.com/docs/en/advisor),
+  which ignores `advisorModel` from `~/.claude/settings.json`; the `advisor` deny rule alone left the tool on. Other
+  roles keep the advisor.
+- Tool output is capped: `BASH_MAX_OUTPUT_LENGTH=12000` and `--settings '{"bashOutputMaxChars": 12000}'` (the
+  setting wins over the env var), `CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS=8000`. Deny rules keep it out of
+  `~/.claude/projects` session transcripts and the listener's run logs (`<state>/logs`); `agents/qualifier.md` asks
+  for narrow reads (`grep -n`, `sed -n` ranges, `head`, `wc -l`, `Read` with offset/limit).
 
 ## Builders
 Four agent definitions share the one `builder` role, so `max_builds`, `max_builds_per_repo`, the branch hold, leases, the watchdog,
@@ -202,15 +218,18 @@ and exits 0. Then one update pass runs for the job's repos (next section).
   `device:<id>`). Leaving a question for the owner is doing nothing on the hub: no HELPMEE, no ask, no progress (all
   refused in `needs_answers`); the question stays open. A 422 (the owner was first) is quiet. A hub before v3.17
   answers 403: jobcli says "leave it for the owner" and the listener does not try again. The last answer puts the
-  job back in `qualifying` and a Qualifier (any lane device) resumes with Steven's answer as an instruction.
-- When every open question of the job is answered, the listener resumes the waiting agent with the answers.
+  job back in `qualifying` and a Qualifier (any lane device) starts in a fresh session with Steven's answer as an
+  instruction.
+- When every open question of the job is answered, the listener resumes a waiting Builder with the answers; a
+  waiting Qualifier starts in a fresh session seeded from the job.
 - PLAN job (hub v3.25, `drive: plan`): no `qsteven` record and no Steven run; the hub also refuses a device's answer
   to its owner questions (403). The owner answers in the job's chat (next section).
 
 ## PLAN and AUTO drive (hub contract v3.25)
 Every job has a drive the owner picks: `auto` (also a job without the field, from an older hub) is everything above.
 `plan`: the owner shapes the plan with the job's Qualifier in the job's chat on the work-mode page.
-- The Qualifier always runs on Opus. On each start or resume, the owner's unread chat messages
+- The Qualifier always runs on Opus. On each start (a later stage is a fresh session, see Qualifier cost), the
+  owner's unread chat messages
   (`GET /d/v1/jobs/:id/chat?after=<chat.read_seq>`) go into its prompt as "The owner's chat messages
   (instructions)": by role, not by actor (the website posts as `service:...`, which `_answers` treats as data). Then
   the listener posts `/queue/:id/chat/read`. While the Qualifier holds the job, the hub refuses its `ask` and

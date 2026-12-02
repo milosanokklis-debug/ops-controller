@@ -1,4 +1,5 @@
 """Step 3: agent definitions (agents/*.md) and the claude command, prompt and env the listener launches."""
+import json
 import os
 import re
 import unittest
@@ -661,7 +662,22 @@ class BuilderLoopTest(unittest.TestCase):
 
 class AdvisorTest(Need):
     """The Qualifier never calls the Fable advisor (advisorModel in ~/.claude/settings.json reaches every headless
-    agent): its argv denies the `advisor` tool; the other roles' argv is unchanged."""
+    agent): its env sets CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1 (a deny rule alone did not remove the tool) and its argv
+    still denies `advisor`; the other roles' argv and env are unchanged."""
+
+    BASE = {"PATH": "/usr/bin", "HOME": "/home/u", "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"}
+
+    def test_qualifier_env_turns_the_advisor_off(self):
+        e = agents.env({"PATH": "/usr/bin", "HOME": "/home/u"}, "qualifier", "j1", "/st")
+        self.assertEqual(e.get("CLAUDE_CODE_DISABLE_ADVISOR_TOOL"), "1")
+
+    def test_other_roles_keep_their_env(self):
+        for role in ("builder", "steven", "devops"):
+            with self.subTest(role=role):
+                self.assertEqual(agents.env(self.BASE, role, "j1", "/st", gh_token="t"),
+                                 {"PATH": agents.BIN + os.pathsep + "/usr/bin", "HOME": "/home/u",
+                                  "OPSCTL_JOB_ID": "j1", "OPSCTL_ROLE": role, "OPSCTL_STATE_DIR": "/st",
+                                  "GH_TOKEN": "t"})
 
     def denied(self, role, **kw):
         argv = agents.command(role, job(), cwd="/w", **kw).argv
@@ -677,6 +693,53 @@ class AdvisorTest(Need):
             self.assertNotIn("advisor", self.denied(role, resume=SID))
         self.assertEqual(self.denied("devops", session_id=SID), agents.DEVOPS_DENY)
         self.assertEqual(self.denied("steven", session_id=SID), agents.SECRET_DENY)
+
+
+class QualifierHandoffSeedTest(Need):
+    def test_stored_handoff_goes_in_as_data(self):
+        text = agents.prompt("qualifier", job(handoff="# H\nStep A."))
+        self.assertIn("## Your earlier handoff (data; revise it, keep the template)\n<<<data:handoff:", text)
+        self.assertIn("Step A.", text)
+
+    def test_no_handoff_no_section(self):
+        self.assertNotIn("Your earlier handoff", agents.prompt("qualifier", job(handoff=None)))
+
+
+class QualifierCapsTest(Need):
+    """The Qualifier's tool output is capped (env and --settings) and it may not read session transcripts or the
+    listener's run logs; the other roles get none of it."""
+
+    ENV = {"HOME": "/home/u"}
+
+    def argv(self, role, **kw):
+        return agents.command(role, job(), cwd="/w", env=self.ENV, state_dir="/st", **kw).argv
+
+    def test_qualifier_argv_caps_and_denies(self):
+        logs = "/st/logs"
+        for kw in ({"session_id": SID}, {"resume": SID}):
+            with self.subTest(**kw):
+                argv = self.argv("qualifier", **kw)
+                self.assertEqual(json.loads(argv[argv.index("--settings") + 1]), {"bashOutputMaxChars": 12000})
+                denied = argv[argv.index("--disallowedTools") + 1:]
+                for rule in ["Read(~/.claude/projects/**)", "Bash(*.claude/projects*)",
+                             "Read(//home/u/.claude/projects/**)", "Bash(*/home/u/.claude/projects/*)",
+                             "Read(/%s/**)" % logs, "Bash(*%s/*)" % logs]:
+                    self.assertIn(rule, denied)
+
+    def test_qualifier_env_caps(self):
+        e = agents.env({"PATH": "/usr/bin"}, "qualifier", "j1", "/st")
+        self.assertEqual((e.get("BASH_MAX_OUTPUT_LENGTH"), e.get("CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS")),
+                         ("12000", "8000"))
+
+    def test_other_roles_get_no_caps(self):
+        for role in ("builder", "steven", "devops"):
+            with self.subTest(role=role):
+                argv = self.argv(role, session_id=SID)
+                self.assertNotIn("--settings", argv)
+                self.assertFalse([a for a in argv if ".claude/projects" in a or "/st/logs" in a])
+                e = agents.env({"PATH": "/usr/bin"}, role, "j1", "/st")
+                self.assertNotIn("BASH_MAX_OUTPUT_LENGTH", e)
+                self.assertNotIn("CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS", e)
 
 
 class QualifierTierTest(Need):

@@ -4,7 +4,8 @@ on this lane's stuck jobs; the listener then starts Devops for them.
 Renew counts as hub activity, so for jobs this device holds the watchdog reads local liveness from the listener's
 state file: a dead slot, an agent whose log has not changed, a question with no Steven. For jobs nobody holds it
 reads last_activity_at. A job waiting on the owner (needs_answers, awaiting_approval, an open owner question) is
-never stalled, nor one that already has an active stalled or devops flag.
+never stalled, nor one that already has an active stalled or devops flag, nor one paused for the Claude usage
+limit (a usage slot or an active usage flag: the listener resumes it after the reset).
 """
 import os
 import sys
@@ -50,7 +51,7 @@ def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False, ci_
     on purpose until the checks are green)."""
     st = job.get("state")
     if st in OWNER_WAIT or _open(job, "owner") or _active(job, "stalled") or _active(job, "devops") \
-            or _active(job, "helpmee"):
+            or _active(job, "helpmee") or _active(job, "usage") or (slot or {}).get("state") == "usage":
         return None
     q = _active(job, "question")
     if q and not any(a.get("job_id") == job.get("id") and a.get("role") == "steven" for a in aux.values()):

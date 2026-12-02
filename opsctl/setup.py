@@ -369,15 +369,16 @@ class Setup:
                 self.run("plugins", ["claude", "plugin", "enable", p, "--scope", "user"])
 
     def imagegen(self):
-        """ui-forge's hosted image generator (opsctl/imagegen.py): listed as the owner's step while signed out."""
+        """ui-forge's hosted image generator (opsctl/imagegen.py), required for ui-forge: the owner's step while signed
+        out."""
         st = imagegen.state(lambda: self.probe(["claude", "mcp", "list"], timeout=60))
         if st == "signed-in":
             self.say("imagegen", "ok: Figma image generation signed in")
         elif st == "unknown":
-            self.say("imagegen", "could not check (`claude mcp list` failed); ui-forge uses code-made art until it works")
+            self.say("imagegen", "could not check (`claude mcp list` failed); ui-forge jobs wait until Figma works")
         else:
-            self.owner("imagegen", "for ui-forge's generated art open %s and %s (optional: without it ui-forge uses "
-                                   "code-made art)" % (imagegen.SIGNIN_URL, imagegen.STEP))
+            self.owner("imagegen", "required for ui-forge: open %s and %s (ui-forge jobs wait until it works)"
+                       % (imagegen.SIGNIN_URL, imagegen.STEP))
 
     def claude_account(self):
         d = self.env.get("CLAUDE_CONFIG_DIR") or self.home

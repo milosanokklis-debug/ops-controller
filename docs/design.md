@@ -31,15 +31,32 @@ restarts, questions (to Steven) and flags are the same for all four. Only the `-
 - `ui-forge` (`agents/ui-forge.md`): the large UI kit, for a new site, a new page or a redesign. It runs the Builder
   flow and, inside it, the `skills/ui-forge` pipeline of five role agents, each a fresh subagent whose `tools:` list
   is its boundary: `ui-forge-director` (the only role with web and browser tools; turns references into `DESIGN.md`),
-  `ui-forge-assets` (Tier 0 code-made art, the manifest), `ui-forge-builder` (the pages, shots at 1440 and 390),
+  `ui-forge-assets` (style-frame requests, Tier 0 code-native art, the manifest), `ui-forge-builder` (the pages, shots at 1440 and 390),
   `ui-forge-critic` (read-only; SHIP, FIX or PIVOT, at most six fixes, at most two fix rounds) and `ui-forge-fx`
   (optional live effects). The ui-forge Builder alone calls Figma's `generate_image` through the claude.ai Figma
   connector and imports results with `gen-import.mjs` (host allow-list, image type and size checks, Tier 2 manifest
   entry); `asset-check.mjs` enforces the one tier scheme (Tier 0, Tier 2, fonts as third-party; no Tier 1) and
-  refuses account identifiers. agents.py denies curl and wget for its whole session. `opsctl job imagegen` checks
-  the connector (`claude mcp list`): signed out, it opens one HELPMEE for the owner with the sign-in link
-  (`imagegen.SIGNIN_URL`) and the job goes on with Tier 0 art; the listener and the watchdog skip that HELPMEE (its
-  prefix is `imagegen.HELPMEE_PREFIX`), so it never parks the job. Nothing in opsctl signs in for the owner.
+  refuses account identifiers. agents.py denies curl and wget for its whole session.
+  - Figma is required. `opsctl job imagegen` checks the connector (`claude mcp list`, retried once when it fails):
+    signed in, exit 0; signed out or missing, a HELPMEE with the sign-in link (`imagegen.SIGNIN_URL`, prefix
+    `imagegen.HELPMEE_PREFIX`) unless one is open; the check failing twice, or `--failed "<error>"` from the Builder
+    when Figma errors, rate-limits or asks to sign in, upgrade or pay, a `HELPMEE (image generator failing)` with the
+    error. Both exit 3: the Builder posts progress and ends its turn, never making Tier 0 art in Figma's place. The
+    HELPMEE is an open owner question like any other, so the slot waits (`stages._ended`), keeps its lease without a
+    build slot, is resumed once the owner answers `done` (`lease.after_renew`), and the watchdog never stalls it.
+    Answered while Figma is still broken, the next check raises a fresh one. Nothing in opsctl signs in for the owner.
+  - Art direction (every ui-forge job, before the build): the director writes three direction briefs, the assets
+    role turns them into style-frame requests, and the Builder generates them (at most six per round), imports each
+    with `gen-import.mjs --frame` (never an asset, no manifest entry), commits the frames and briefs to
+    `ops/<job>-directions` with git plumbing (each commit parented on the branch tip; never the job branch or
+    `-shots`), embeds them in a comment on the job's issue, and asks with `opsctl job direction --round <n> --text
+    ...` (builder role, ui-forge jobs only, an owner question prefixed `ART DIRECTION (round <n>): `). The owner
+    answers A, B or C (notes welcome) to pick, or anything else as feedback for a new round; only a pick starts the
+    assets, builder, fx and critic roles, and the critic fails a build that leaves the picked frames. A restarted
+    Builder rebuilds the rounds from the directions branch. BigBossSteven cannot answer an owner question of a
+    building job; the lane console must not answer these on its own (a prompt rule, not code: a known limit). A lease
+    that lapses while the owner thinks (the PC off) returns the job to `approved` with its attempts kept (hub
+    v3.26), so the next claim resumes it.
 - `local-builder` (`agents/local-builder.md`): work with no repo change or PR (this PC, files, setup, research,
   one-off scripts). Its cwd, and Steven's and Devops' for the job, is `<state>/local/<job>` (mode 0700, the same on
   every relaunch so resume works, kept after the job): no clone, no worktree, no `OPSCTL_BRANCH`. It reaches the rest

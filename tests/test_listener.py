@@ -328,6 +328,18 @@ class UsageResumeTest(UsagePauseCase):
         self.assertEqual((L.slots[jid]["state"], L.slots[jid]["resume_at"]), ("usage", T0 + 7200 + 120))
         self.assertEqual(len(self.active(jid, "usage")), 1)
 
+    def test_S5_a_paused_builder_waits_for_build_room(self):
+        L = self.make()
+        other = self.approved(repo="me/other")
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=304))
+        self.run_for(5, L=L)
+        self.assertEqual(L.slots[other]["state"], "running")
+        jid = self.pause(L, T0 + 600)
+        L.max_builds = 1  # the other job's running Builder fills the only build slot
+        self.run_for(600, L=L)
+        self.assertEqual(L.slots[jid]["state"], "usage")
+        self.assertEqual(len(self.launcher.launched), 2)
+
     def test_S5_resumes_even_while_usage_is_near_the_threshold(self):
         L = self.make()
         jid = self.pause(L, T0 + 600)

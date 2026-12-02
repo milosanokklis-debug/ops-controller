@@ -191,7 +191,7 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
         argv.append("advisor")
     if role == "builder" and name == "local-builder":  # no worktree of its own: keep it out of the others
         argv += local_deny(job, cwd, env)
-    elif role == "builder" and (gate.mode(job) == "critical" or is_plan(job)):  # PLAN: the listener merges
+    elif role == "builder" and gate.mode(job) == "critical":
         argv += list(MERGE_DENY)
     if role == "builder" and name == "ui-forge":
         argv += list(FORGE_DENY)

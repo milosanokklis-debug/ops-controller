@@ -126,3 +126,35 @@ class SkillTest(unittest.TestCase):
                         "records/", "research/", "fx.js"):
                 self.assertNotIn(bad, text, "%s names %s" % (n, bad))
             self.assertIsNone(re.search(r"figma\.com/(design|file)/[A-Za-z0-9]{10,}", text), n)
+
+
+class ArtDirectionTest(unittest.TestCase):
+    """Step 5: every ui-forge job stops after the art-direction round; Figma is required, never a Tier 0 stand-in."""
+    def read(self, *parts):
+        with open(os.path.join(ROOT, *parts)) as f:
+            return " ".join(f.read().split())
+
+    def test_AC_5_1_builder_asks_the_owner_with_figma_frames(self):
+        text = self.read("agents", "ui-forge.md")
+        for want in ("opsctl job direction", "ART DIRECTION", "--frame", "ops/<job id>-directions", "imagegen --failed"):
+            self.assertIn(want, text)
+
+    def test_AC_5_2_no_code_made_fallback(self):
+        files = [os.path.join("agents", n) for n in sorted(os.listdir(os.path.join(ROOT, "agents")))
+                 if n.startswith("ui-forge")]
+        files += [os.path.join("skills", "ui-forge", "SKILL.md")]
+        files += [os.path.join("skills", "ui-forge", "references", n)
+                  for n in sorted(os.listdir(os.path.join(SKILL, "references")))]
+        for p in files:
+            text = self.read(p)  # frontmatter description included
+            for bad in ("go on at Tier 0", "plan Tier 0", "Never asks the owner", "never ask the owner",
+                        "picks the direction itself", "code-made art otherwise", "Signed out"):
+                self.assertNotIn(bad, text, "%s says %r" % (p, bad))
+
+    def test_AC_5_3_roles_know_the_round(self):
+        self.assertRegex(self.read("agents", "ui-forge-critic.md"), r"picked (style )?frames")
+        self.assertIn("feedback-r", self.read("agents", "ui-forge-director.md"))
+        self.assertIn("frame-requests.json", self.read("agents", "ui-forge-assets.md"))
+        self.assertIn("ART DIRECTION", self.read("agents", "lane-console-events.md"))
+        self.assertIn("ART DIRECTION", self.read("agents", "lane-console.md"))
+        self.assertIn("Art direction (owner)", self.read("skills", "ui-forge", "SKILL.md"))

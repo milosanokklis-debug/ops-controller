@@ -319,6 +319,7 @@ class CiWatchMixin:
                 self._ci_note(jid, "CI: %s still %s after %d tries; back-off: Devops is asked again %d min after "
                                    "its last try" % (pr, what, rec["attempts"], wait // 60))
             return False
+        last = rec.get("acted_at")
         rec.update(attempts=rec["attempts"] + 1, acted_at=now, fp=fp, busy=True)
         n = rec["attempts"]
         if st["status"] == "red" and rec.get("updated_head") != st["head"]:
@@ -339,7 +340,7 @@ class CiWatchMixin:
         try:
             self.hub.set_flag(jid, "devops", reason)
         except Exception as e:  # any failure: not tried, so try again next poll
-            rec.update(attempts=rec["attempts"] - 1, fp=None)
+            rec.update(attempts=rec["attempts"] - 1, acted_at=last, fp=None)
             self.log("job %s: devops flag not set: %s" % (jid, e))
             return False
         self._ci_note(jid, "CI: %s %s; Devops is asked to fix it on %s or hand it back to the Builder "

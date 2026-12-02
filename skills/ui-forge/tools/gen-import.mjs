@@ -31,7 +31,8 @@ const real = p => {
   return join(realpathSync(q), ...rest);
 };
 let frameDir;
-if (o('frame') !== undefined) {
+if (a.includes('--frame')) {
+  if (!o('frame') || o('frame').startsWith('--')) { console.error('--frame needs a folder'); process.exit(2); }
   const git = spawnSync('git', ['-C', site, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
   const root = git.status === 0 ? git.stdout.trim() : site;
   frameDir = real(o('frame'));

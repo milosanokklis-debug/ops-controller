@@ -27,6 +27,7 @@ ROLE_CMDS = {
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments"},
 }
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_FIGMA_ID = re.compile(r"figma\.com/|node-id=", re.I)
 ASK_AUDIENCE = {"builder": "steven", "qualifier": "owner"}
 
 
@@ -245,6 +246,9 @@ def _imagegen(hub, jid, role, args, env, out):
     from opsctl import imagegen
     user = env.get("USER")
     if args.failed is not None:
+        if not args.failed.strip():
+            raise Refused("--failed needs the error")
+        _no_figma_ids(args.failed)
         prefix, text = imagegen.FAILING_PREFIX, imagegen.failing(user, args.failed[:1000])
     else:
         rcs = []
@@ -263,7 +267,7 @@ def _imagegen(hub, jid, role, args, env, out):
             prefix, text = imagegen.FAILING_PREFIX, imagegen.failing(user, "`claude mcp list` failed (rc %s)" % rcs[-1])
         else:
             prefix, text = imagegen.HELPMEE_PREFIX, imagegen.helpmee(user)
-    asked = imagegen.open_helpmee((_find(hub, jid) or {}).get("questions"), prefix)
+    asked = imagegen.open_question((_find(hub, jid) or {}).get("questions"), prefix)
     if not asked and hub.ask(jid, text, audience="owner") is False:
         out.write("opsctl job: the hub refused the HELPMEE\n")
         return 1
@@ -272,12 +276,24 @@ def _imagegen(hub, jid, role, args, env, out):
     return 3
 
 
+def _no_figma_ids(text):
+    if _FIGMA_ID.search(text):
+        raise Refused("the text names a Figma URL or node id; leave Figma URLs, file keys and node ids out")
+
+
 def _direction(hub, jid, role, args, env, out):
+    from opsctl import imagegen
     if args.round < 1:
         raise Refused("--round must be 1 or more")
-    if (_find(hub, jid) or {}).get("agent") != "ui-forge":
+    _no_figma_ids(args.text)
+    j = _find(hub, jid) or {}
+    if j.get("agent") != "ui-forge":
         raise Refused("only a ui-forge job asks the owner for an art direction")
-    if hub.ask(jid, "ART DIRECTION (round %d): %s" % (args.round, args.text), audience="owner") is False:
+    prefix = "ART DIRECTION (round %d): " % args.round
+    if imagegen.open_question(j.get("questions"), prefix):
+        out.write("the owner already has round %d's question; post progress and end your turn\n" % args.round)
+        return 0
+    if hub.ask(jid, prefix + args.text, audience="owner") is False:
         out.write("opsctl job: the hub refused the question\n")
         return 1
     out.write("asked the owner; post progress and end your turn\n")

@@ -83,6 +83,7 @@ NO_TOUCH_RULE = ("Never stash, clean, reset, checkout, restore or switch away th
 
 QUALIFYING = ("draft", "qualifying", "needs_answers", "awaiting_approval")
 MAX_NOTICES = 20
+FLAG_NOTICE = 400
 
 
 def _body(m):
@@ -90,8 +91,8 @@ def _body(m):
     return b if isinstance(b, dict) else {}
 
 
-def _short(v):
-    return v[:60] if isinstance(v, str) else ""
+def _short(v, n=60):
+    return v[:n] if isinstance(v, str) else ""
 
 
 def _notice(m):
@@ -99,7 +100,7 @@ def _notice(m):
     b = _body(m)
     job = _short(b.get("job_id"))[:8] or "?"
     data = b.get("data") if isinstance(b.get("data"), dict) else {}
-    flag = _short(data.get("flag"))
+    flag = _short(data.get("flag"), FLAG_NOTICE)
     if flag:
         return "Job %s flagged: %s" % (job, flag)
     return "Job %s: %s" % (job, _short(b.get("state")) or _short(b.get("type")) or "event")

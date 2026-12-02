@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- `opsctl update` posts a "Kit update started" and a completion notice (completed successfully, partial, failed or
+  skipped, with repo path, result and fix lines) as devops flags on one `update notices` job, so the owner sees them
+  even when the restart ends the console turn. The console notice shows up to 400 characters of a flag reason.
 - Required context: `.md` files in `~/.config/opsctl/context/` (per lane user) are listed in the Qualifier and Builder
   prompts; the Qualifier reads them and the Builder has its reviewers and verifier read them and reports the files.
 - QA Kevin, a mandatory Opus final reviewer for every work-lane PR job (personal lane: new setting `qa_kevin`,

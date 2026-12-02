@@ -100,6 +100,16 @@ error is reported, never retried with sudo.
   them. By hand: `opsctl update --merge-job <job id>` (its repos from merge.json) and `--repo OWNER/REPO`
   (repeatable) to filter any pass.
 
+## Owner notices
+
+Each real pass (not `--dry-run`) posts two status notices as a devops flag on one job, `update notices:
+<user@host>` (idempotency key `update-notice-<user@host>-<started_at>`, id kept in the state file so the `--phase
+post` re-exec reuses it): `Kit update started on <device> (trigger <t>)`, once the busy gate has passed and before
+any install or restart; and at the end `Kit update completed successfully on <device>: <summary>`, or `Kit update
+partial|failed|skipped ...` with a `- <repo path> <skipped_dirty|skipped_branch|failed|rolled_back>: <detail>; fix:
+<fix>` line per repo and failed step (the start flag is cleared first). The console shows each as a chat notice. A
+hub error is logged and never changes the update's exit code.
+
 ## Board job
 
 `update: <user@host> needs attention`, idempotency key `update-<user@host>-<YYYY-MM-DD>`, repo

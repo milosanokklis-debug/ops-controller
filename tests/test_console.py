@@ -382,6 +382,13 @@ class TestEventFilter(Case):
         self.assertEqual(len(t), 21)
         self.assertEqual(t[-1], "and 5 more")
 
+    def test_flag_notice_keeps_a_long_reason_but_cuts_other_fields(self):
+        m = {"body": {"job_id": "j" * 70, "data": {"flag": "x" * 300}}}
+        self.assertEqual(console._notice(m), "Job %s flagged: %s" % ("j" * 8, "x" * 300))
+        m = {"body": {"job_id": "job-1", "data": {"flag": "x" * 500}}}
+        self.assertEqual(len(console._notice(m)), len("Job job-1 flagged: ") + 400)
+        self.assertEqual(console._notice({"body": {"job_id": "job-1", "state": "s" * 90}}), "Job job-1: " + "s" * 60)
+
 
 class TestLoop(Case):
     def test_AC_3_1_idle_pending_is_polled_about_every_2_s(self):

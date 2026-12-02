@@ -171,6 +171,29 @@ class SetupTest(Need):
         self.assertEqual(todo, 0, out)
         self.assertIn("[imagegen] ok", out)
 
+    def test_AC_6_1_setup_says_figma_is_required(self):
+        out, todo, _ = self.step(SIGNED_OUT)
+        self.assertIn("required", out)
+        self.assertNotIn("code-made", out)
+        self.assertNotIn("optional", out)
+        out, _, _ = self.step(NO_FIGMA)
+        self.assertNotIn("code-made", out)
+
+    def test_AC_6_2_docs_say_figma_is_required(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+        def read(*parts):
+            with open(os.path.join(root, *parts)) as f:
+                return " ".join(f.read().split())
+        for doc in (("README.md",), ("docs", "design.md"), ("docs", "owner-steps.md")):
+            text = read(*doc)
+            for bad in ("goes on with code-made art", "Tier 0 art meanwhile", "the job goes on with Tier 0",
+                        "never parks the job", "use code-made art"):
+                self.assertNotIn(bad, text, "%s says %r" % (doc, bad))
+        self.assertIn("opsctl job direction", read("docs", "design.md"))
+        self.assertIn("ART DIRECTION", read("docs", "owner-steps.md"))
+        self.assertNotIn("whether generated art", read("agents", "qualifier.md"))
+
     def test_AC_2_5_setup_runs_the_step(self):
         from opsctl import setup
         with open(setup.__file__) as f:

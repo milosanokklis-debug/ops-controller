@@ -59,6 +59,20 @@ class RequiredAgentTierTest(unittest.TestCase):
         self.assertIn("one line of reasoning for each", q)
 
 
+class NarrowReadsTest(unittest.TestCase):
+    def test_reading_rules_outside_the_template(self):
+        q = BLOCK.sub("", read("agents", "qualifier.md"))
+        m = re.search(r"(?ms)^## Reading\n(.*?)(?=^## |\Z)", q)
+        self.assertIsNotNone(m, "no ## Reading section in agents/qualifier.md")
+        for want in ("sed -n", "head", "wc -l", "~/.claude/projects", "run logs", "--depth 1"):
+            self.assertIn(want, m.group(1))
+
+    def test_later_stages_say_fresh_session(self):
+        q = flat(read("agents", "qualifier.md"))
+        self.assertNotIn("You are resumed", q)
+        self.assertIn("fresh session", q)
+
+
 if __name__ == "__main__":
     unittest.main()
 

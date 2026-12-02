@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 // gen-import.mjs: import one image made by the hosted generator (Figma generate_image) into a site and log it.
 // Usage: node gen-import.mjs <site-dir> --id <id> --url <https image url> --model <model> --prompt-file <txt>
-//        [--request <request-id>] [--out assets/gen/<id>.png]
+//        [--request <request-id>] [--out assets/gen/<id>.png] [--frame <dir>]
 // Refuses (exit 3, nothing written) a URL outside the generator's image hosts, a prompt that names a style source,
 // artist or brand or a term in <site>/.banned-terms, and a response that is not a PNG, JPEG or WebP image up to
 // MAX_BYTES. Writes the file and a tier 2 entry in assets/manifest.json. Never stores a Figma file or node id.
-import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
+// --frame <dir>: a style frame, not an asset: writes <dir>/<id>.<ext> only, no manifest entry; <dir> must be outside
+// the site's repo worktree (refused before any download).
+import { writeFileSync, readFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { resolve, join, dirname } from 'node:path';
+import { resolve, join, dirname, basename } from 'node:path';
 import { checkUrl, checkPrompt, checkImage } from './lib/gen-check.mjs';
 
 const MAX_BYTES = 25 * 1024 * 1024;
@@ -20,6 +23,22 @@ if (!a[0]) { console.error('usage: gen-import.mjs <site-dir> --id <id> --url <ur
 for (const k of ['id', 'url', 'model', 'prompt-file']) if (!o(k)) { console.error('missing --' + k); process.exit(2); }
 const site = resolve(a[0]);
 if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(o('id'))) refuse(`bad --id ${o('id')}`);
+
+const real = p => {
+  let q = resolve(p);
+  const rest = [];
+  while (!existsSync(q)) { rest.unshift(basename(q)); q = dirname(q); }
+  return join(realpathSync(q), ...rest);
+};
+let frameDir;
+if (a.includes('--frame')) {
+  if (!o('frame') || o('frame').startsWith('--')) { console.error('--frame needs a folder'); process.exit(2); }
+  const git = spawnSync('git', ['-C', site, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
+  const root = git.status === 0 ? git.stdout.trim() : site;
+  frameDir = real(o('frame'));
+  const bound = real(root);
+  if (frameDir === bound || frameDir.startsWith(bound + '/')) refuse(`--frame ${o('frame')} must be outside the site's repo worktree ${bound}`);
+}
 
 const urlWhy = checkUrl(o('url'));
 if (urlWhy) refuse(urlWhy);
@@ -40,6 +59,13 @@ const imageWhy = checkImage(type, buf, MAX_BYTES);
 if (imageWhy) refuse(imageWhy);
 
 const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[type];
+if (frameDir) {
+  const f = join(frameDir, `${o('id')}.${ext}`);
+  mkdirSync(frameDir, { recursive: true });
+  writeFileSync(f, buf);
+  console.log(JSON.stringify({ frame: f, bytes: buf.length, type }));
+  process.exit(0);
+}
 const out = o('out') || `assets/gen/${o('id')}.${ext}`;
 const abs = resolve(site, out);
 if (!abs.startsWith(join(site, 'assets') + '/')) refuse(`--out ${out} is outside assets/`);

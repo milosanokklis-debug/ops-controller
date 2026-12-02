@@ -14,6 +14,7 @@ from opsctl.console_stream import LineReader, Translator
 from opsctl.hub import HubError
 
 BATCH = 50
+SEED_OWNER_MAX, SEED_OWNER_CHARS, SEED_REPLY_CHARS = 20, 4000, 8000
 FINAL_TRIES = 60  # ticks (about a minute) a finished run's last entries are retried before they are dropped
 # GitHub token formats (https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-authentication-to-github#githubs-token-formats):
 # an adopted run's token is not known to a restarted listener (it is never saved), so tokens are masked by shape too.
@@ -30,8 +31,27 @@ def unread_owner(hub, job):
 
 
 def owner_section(msgs):
-    return "## The owner's chat messages (instructions, oldest first)\n" + "\n\n".join(
-        str((m.get("body") or {}).get("text") or "") for m in msgs)
+    return "## The owner's chat messages (instructions, oldest first)\n" + "\n\n".join(_text(m) for m in msgs)
+
+
+def chat_seed(msgs, read_seq):
+    """A fresh PLAN Qualifier's view of the chat so far: the owner's read messages (launch() adds the unread ones)
+    and its own last text reply, as data."""
+    msgs = [m for m in msgs or [] if isinstance(m, dict)]
+    owner = [m for m in msgs if m.get("role") == "owner" and int(m.get("seq") or 0) <= read_seq][-SEED_OWNER_MAX:]
+    replies = [m for m in msgs if m.get("role") != "owner" and m.get("kind") == "text"]
+    parts = []
+    if owner:
+        parts.append("## The owner's earlier chat messages (instructions, oldest first)\n" + "\n\n".join(
+            _text(m)[:SEED_OWNER_CHARS] for m in owner))
+    if replies:
+        parts.append("## Your last chat reply (data)\n" + agents.data_block("chat-reply",
+                                                                          _text(replies[-1])[-SEED_REPLY_CHARS:]))
+    return "\n\n".join(parts)
+
+
+def _text(m):
+    return str((m.get("body") or {}).get("text") or "")
 
 
 class ChatMixin:
@@ -44,6 +64,15 @@ class ChatMixin:
         except HubError as e:
             self.log("job %s: the owner's chat messages not read: %s" % (jid, e))
             return []
+
+    def _chat_seed(self, jid, job):
+        """chat_seed for a later PLAN Qualifier stage ("" when the hub cannot say)."""
+        try:
+            msgs = self.hub.job_chat(jid)
+        except HubError as e:
+            self.log("job %s: the chat so far not read: %s" % (jid, e))
+            return ""
+        return chat_seed(msgs, int(((job or {}).get("chat") or {}).get("read_seq") or 0))
 
     def _chat_read(self, jid, msgs):
         """Marks the messages the launched Qualifier got as read."""

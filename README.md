@@ -8,7 +8,7 @@ and starts one headless Claude Code agent per event, on the owner's subscription
 | job qualifying, nobody holds it | `qualifier` (Opus) | reads the repos, asks the owner, stores handoff + spoken brief + Builder agent + tier |
 | job approved | `ops-builder` "Builder" (job's tier, Sonnet default) | issue, test-first build, progress to hub + issue, PR, done |
 | job approved, agent `ui-builder` | `ui-builder` (job's tier) | the small UI change kit: the Builder flow for a change to part of an existing UI, reusing its tokens and components (`skills/ui-change`), with before/after screenshots (desktop and phone) and health checks in the PR |
-| job approved, agent `ui-forge` | `ui-forge` (job's tier) | the large UI kit for a new site or page or a redesign: five fresh role agents (director, assets, builder, critic, optional fx; `skills/ui-forge`), code-made art plus hosted Figma image generation once the owner signed in (signed out: one HELPMEE with the sign-in link, the job goes on), gates and a critic loop, before/after screenshots in the PR |
+| job approved, agent `ui-forge` | `ui-forge` (job's tier) | the large UI kit for a new site or page or a redesign: five fresh role agents (director, assets, builder, critic, optional fx; `skills/ui-forge`), Figma image generation required (signed out or failing: a HELPMEE, the job waits), the owner picks one of three Figma-made art directions before the build (`opsctl job direction`), gates and a critic loop, before/after screenshots in the PR |
 | job approved, agent `local-builder` | `local-builder` (job's tier) | work on this PC with no repo change or PR; ends with a report (`opsctl job finish`) ([design](docs/design.md#builders)) |
 | question flag (Builder asked) | `bigbosssteven` (Opus) | answers or finds an alternative; must-ask questions become HELPMEE |
 | stalled or devops flag | `devops` (Sonnet) | fixes sessions, auth, tooling, and repo faults through `devops/<topic>` PRs with auto-merge; restarts the Builder |
@@ -18,8 +18,9 @@ Up to `max_builds` Builders run at once (default 2), up to `max_builds_per_repo`
 two on one branch; a job may span up to 5 `related_repos`, with a
 worktree and a PR per repo ([owner steps](docs/owner-steps.md#builds-at-once-multi-repo-jobs-devops-fixes)).
 
-A waiting agent exits; the listener resumes its session when the answers arrive. Nothing runs a model while the
-queue is empty. Design and rules: [docs/design.md](docs/design.md). Owner steps: [docs/owner-steps.md](docs/owner-steps.md).
+A waiting agent exits; when the answers arrive the listener resumes a Builder's session, and starts a waiting
+Qualifier in a fresh session seeded from the job (answers, progress, stored handoff, PLAN chat). Nothing runs a
+model while the queue is empty. Design and rules: [docs/design.md](docs/design.md). Owner steps: [docs/owner-steps.md](docs/owner-steps.md).
 ops-controller needs nothing else installed or cloned: it clones each job's repo itself into `~/code/<repo>`, with
 one worktree per job under `~/code/.wt/<repo>/<job id>`. Changes: [CHANGELOG.md](CHANGELOG.md).
 

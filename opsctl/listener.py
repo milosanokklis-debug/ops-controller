@@ -347,8 +347,8 @@ def main(env=None, out=None, dry=False):
                               env=env, github=GitHub(conf["github"], env),  # git and gh never see the oauth token
                               lane=conf["lane"],
                               attach=attachments.Fetcher(env, conf, hub=hub, log=lambda m: out.write("opsctl listen: %s\n" % m)))
-    L = Listener(hub, ProcLauncher(os.path.join(sd, "logs")), sd, conf["lane"], child, prep,
-                 usage=Usage(sd, logs_dir=os.path.join(sd, "logs")), threshold=conf["usage_threshold_pct"],
+    L = Listener(hub, ProcLauncher(config.logs_dir(sd)), sd, conf["lane"], child, prep,
+                 usage=Usage(sd, logs_dir=config.logs_dir(sd)), threshold=conf["usage_threshold_pct"],
                  device=device_name(env), systemctl=_systemctl, max_builds=conf["max_builds"],
                  max_builds_per_repo=conf["max_builds_per_repo"],
                  owner=conf["github"]["default"], ci_attempts=conf["ci_fix_attempts"],

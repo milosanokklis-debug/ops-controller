@@ -2,7 +2,8 @@
 
 The listener sets OPSCTL_JOB_ID and OPSCTL_ROLE in the agent's env. Every command acts on that job only, and each
 role gets only the calls its stage needs (ROLE_CMDS). This is a guard rail, not a sandbox: the agents run with
-bypassPermissions. Exit 0 done, 1 hub error, 2 refused (nothing was sent).
+bypassPermissions. Exit 0 done, 1 hub error, 2 refused (nothing was sent), 3 blocked (imagegen: the job waits for
+the owner).
 """
 import argparse
 import json
@@ -19,13 +20,14 @@ from opsctl.hub import HubError
 
 ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments",
-                "imagegen"},
+                "imagegen", "direction"},
     "qualifier": {"show", "progress", "ask", "qualify", "attachments", "chat"},
     "steven": {"show", "progress", "helpmee", "answer", "board"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments"},
 }
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_FIGMA_ID = re.compile(r"figma\.com/|node-id=", re.I)
 ASK_AUDIENCE = {"builder": "steven", "qualifier": "owner"}
 
 
@@ -57,8 +59,14 @@ def parser():
     sub.add_parser("chat", help="qualifier, PLAN job: print the owner's unread chat messages (instructions) and mark "
                    "them read")
     sub.add_parser("helpmee", help="steven: ask the owner (HELPMEE)").add_argument("--text", required=True)
-    sub.add_parser("imagegen", help="builder: is the image generator signed in? Signed out: one HELPMEE to the owner "
-                   "with the sign-in link; carry on with code-made art")
+    i = sub.add_parser("imagegen", help="builder: does the image generator work? Signed in: exit 0. Signed out or "
+                       "failing: one HELPMEE to the owner, exit 3; the ui-forge job waits until Figma works and the "
+                       "owner answers `done`")
+    i.add_argument("--failed", help="Figma failed with this error (no URLs, keys or ids): blocked, one HELPMEE")
+    d = sub.add_parser("direction", help="ui-forge builder: ask the owner to pick an art direction (or send "
+                       "feedback for a new round); end your turn after it")
+    d.add_argument("--round", required=True, type=int)
+    d.add_argument("--text", required=True)
     a = sub.add_parser("answer", help="steven: answer a steven question of this job, or an owner question the "
                        "Qualifier asked (job needs_answers)")
     a.add_argument("--question", required=True)
@@ -236,20 +244,59 @@ def _helpmee(hub, jid, role, args, env, out):
 
 def _imagegen(hub, jid, role, args, env, out):
     from opsctl import imagegen
-    st = imagegen.state(lambda: imagegen.mcp_list(env=dict(env)))
-    if st == "signed-in":
-        out.write("signed-in: generate with Figma generate_image\n")
-        return 0
-    if st == "unknown":
-        out.write("unknown: `claude mcp list` failed, nothing asked; go on with Tier 0 (code-made) art and say so in "
-                  "progress\n")
-        return 0
-    asked = any(imagegen.is_signin_helpmee(q) for q in (_find(hub, jid) or {}).get("questions") or [])
-    if not asked and hub.ask(jid, imagegen.helpmee(env.get("USER")), audience="owner") is False:
+    user = env.get("USER")
+    if args.failed is not None:
+        if not args.failed.strip():
+            raise Refused("--failed needs the error")
+        _no_figma_ids(args.failed)
+        prefix, text = imagegen.FAILING_PREFIX, imagegen.failing(user, args.failed[:1000])
+    else:
+        rcs = []
+
+        def probe():
+            rc, listing = imagegen.mcp_list(env=dict(env))
+            rcs.append(rc)
+            return rc, listing
+        st = imagegen.state(probe)
+        if st == "unknown":
+            st = imagegen.state(probe)
+        if st == "signed-in":
+            out.write("signed-in: generate with Figma generate_image\n")
+            return 0
+        if st == "unknown":
+            prefix, text = imagegen.FAILING_PREFIX, imagegen.failing(user, "`claude mcp list` failed (rc %s)" % rcs[-1])
+        else:
+            prefix, text = imagegen.HELPMEE_PREFIX, imagegen.helpmee(user)
+    asked = imagegen.open_question((_find(hub, jid) or {}).get("questions"), prefix)
+    if not asked and hub.ask(jid, text, audience="owner") is False:
         out.write("opsctl job: the hub refused the HELPMEE\n")
         return 1
-    out.write("%s: %s; go on with Tier 0 (code-made) art, do not wait\n"
-              % (st, "the owner already has the sign-in HELPMEE" if asked else "HELPMEE with the sign-in link raised"))
+    out.write("blocked: %s; post progress and end your turn; you are resumed when the owner answers\n"
+              % ("the owner already has this HELPMEE" if asked else text))
+    return 3
+
+
+def _no_figma_ids(text):
+    if _FIGMA_ID.search(text):
+        raise Refused("the text names a Figma URL or node id; leave Figma URLs, file keys and node ids out")
+
+
+def _direction(hub, jid, role, args, env, out):
+    from opsctl import imagegen
+    if args.round < 1:
+        raise Refused("--round must be 1 or more")
+    _no_figma_ids(args.text)
+    j = _find(hub, jid) or {}
+    if j.get("agent") != "ui-forge":
+        raise Refused("only a ui-forge job asks the owner for an art direction")
+    prefix = "ART DIRECTION (round %d): " % args.round
+    if imagegen.open_question(j.get("questions"), prefix):
+        out.write("the owner already has round %d's question; post progress and end your turn\n" % args.round)
+        return 0
+    if hub.ask(jid, prefix + args.text, audience="owner") is False:
+        out.write("opsctl job: the hub refused the question\n")
+        return 1
+    out.write("asked the owner; post progress and end your turn\n")
     return 0
 
 
@@ -1015,7 +1062,7 @@ def _handback(hub, jid, role, args, env, out):
 
 
 ACTIONS = {"board": _board, "show": _show, "chat": _chat, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "imagegen": _imagegen,
-           "answer": _answer,
+           "direction": _direction, "answer": _answer,
            "qualify": _qualify, "review": _review, "done": _done, "finish": _finish, "mode": _mode, "flag": _flag,
            "restart": _restart, "attachments": _attachments, "fix-pr": _fix_pr, "ci-push": _ci_push,
            "handback": _handback}

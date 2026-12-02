@@ -22,6 +22,9 @@ Skill tool.
 2. When a reference folder was named, read its captures last and run the copy check, screen N beside screen N.
 3. Open code only to confirm a suspicion; never score from code.
 4. Reject any fix that conflicts with an owner decision the ui-forge Builder passed on.
+5. The picked frames the ui-forge Builder named are the owner's chosen direction: read them before the shots. A
+   build that leaves the picked direction (palette, type, layout, signature move) is not SHIP, whatever else it
+   scores; a PIVOT stays inside it, or says plainly that the direction itself fails.
 
 Return the report exactly in the format of `rubric.md`, with at most six TOP FIXES. Name the screenshot file for
 each piece of evidence, give values in fixes, and do not praise by default.

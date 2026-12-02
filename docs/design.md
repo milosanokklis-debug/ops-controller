@@ -8,7 +8,23 @@ draft → qualifying → (needs_answers ↔ qualifying) → awaiting_approval �
 The listener claims `{stage: qualifying}` and `{stage: approved}` and starts the Qualifier or the Builder in the
 job's place: the Qualifier in `<state>/qualify/<job>`, the Builder in its own worktree
 `<work_root>/.wt/<repo>/<job>` on `job.branch` or `ops/<job>` (a local job: `<state>/local/<job>`). It picks each
-session id itself (`--session-id`) and posts it as `session_ref`, so any later run can `--resume` it.
+session id itself (`--session-id`) and posts it as `session_ref`, so a later Builder, Steven or Devops run can
+`--resume` it. A Qualifier never resumes (next section).
+
+## Qualifier cost
+- Later stages start a fresh session: after the answers, a restart (`start_stage` finds this device's session) or a
+  PLAN chat turn, the listener launches a new `--session-id` (the model of the earlier run kept) whose prompt holds
+  the answers, the progress log, the stored handoff (as data) and a "This is a fresh session" note. A PLAN Qualifier
+  also gets the owner's earlier, already-read chat messages (instructions; at most 20, 4000 chars each) and its own
+  last text reply (data, its last 8000 chars); the unread ones come once, as before. A hub that cannot send the chat
+  is logged and the launch goes on. Resuming replayed the whole earlier history (about 21% of a Qualifier's cost).
+- The advisor is off: its env sets `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1` (https://code.claude.com/docs/en/advisor),
+  which ignores `advisorModel` from `~/.claude/settings.json`; the `advisor` deny rule alone left the tool on. Other
+  roles keep the advisor.
+- Tool output is capped: `BASH_MAX_OUTPUT_LENGTH=12000` and `--settings '{"bashOutputMaxChars": 12000}'` (the
+  setting wins over the env var), `CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS=8000`. Deny rules keep it out of
+  `~/.claude/projects` session transcripts and the listener's run logs (`<state>/logs`); `agents/qualifier.md` asks
+  for narrow reads (`grep -n`, `sed -n` ranges, `head`, `wc -l`, `Read` with offset/limit).
 
 ## Builders
 Four agent definitions share the one `builder` role, so `max_builds`, `max_builds_per_repo`, the branch hold, leases, the watchdog,
@@ -31,15 +47,32 @@ restarts, questions (to Steven) and flags are the same for all four. Only the `-
 - `ui-forge` (`agents/ui-forge.md`): the large UI kit, for a new site, a new page or a redesign. It runs the Builder
   flow and, inside it, the `skills/ui-forge` pipeline of five role agents, each a fresh subagent whose `tools:` list
   is its boundary: `ui-forge-director` (the only role with web and browser tools; turns references into `DESIGN.md`),
-  `ui-forge-assets` (Tier 0 code-made art, the manifest), `ui-forge-builder` (the pages, shots at 1440 and 390),
+  `ui-forge-assets` (style-frame requests, Tier 0 code-native art, the manifest), `ui-forge-builder` (the pages, shots at 1440 and 390),
   `ui-forge-critic` (read-only; SHIP, FIX or PIVOT, at most six fixes, at most two fix rounds) and `ui-forge-fx`
   (optional live effects). The ui-forge Builder alone calls Figma's `generate_image` through the claude.ai Figma
   connector and imports results with `gen-import.mjs` (host allow-list, image type and size checks, Tier 2 manifest
   entry); `asset-check.mjs` enforces the one tier scheme (Tier 0, Tier 2, fonts as third-party; no Tier 1) and
-  refuses account identifiers. agents.py denies curl and wget for its whole session. `opsctl job imagegen` checks
-  the connector (`claude mcp list`): signed out, it opens one HELPMEE for the owner with the sign-in link
-  (`imagegen.SIGNIN_URL`) and the job goes on with Tier 0 art; the listener and the watchdog skip that HELPMEE (its
-  prefix is `imagegen.HELPMEE_PREFIX`), so it never parks the job. Nothing in opsctl signs in for the owner.
+  refuses account identifiers. agents.py denies curl and wget for its whole session.
+  - Figma is required. `opsctl job imagegen` checks the connector (`claude mcp list`, retried once when it fails):
+    signed in, exit 0; signed out or missing, a HELPMEE with the sign-in link (`imagegen.SIGNIN_URL`, prefix
+    `imagegen.HELPMEE_PREFIX`) unless one is open; the check failing twice, or `--failed "<error>"` from the Builder
+    when Figma errors, rate-limits or asks to sign in, upgrade or pay, a `HELPMEE (image generator failing)` with the
+    error. Both exit 3: the Builder posts progress and ends its turn, never making Tier 0 art in Figma's place. The
+    HELPMEE is an open owner question like any other, so the slot waits (`stages._ended`), keeps its lease without a
+    build slot, is resumed once the owner answers `done` (`lease.after_renew`), and the watchdog never stalls it.
+    Answered while Figma is still broken, the next check raises a fresh one. Nothing in opsctl signs in for the owner.
+  - Art direction (every ui-forge job, before the build): the director writes three direction briefs, the assets
+    role turns them into style-frame requests, and the Builder generates them (at most six per round), imports each
+    with `gen-import.mjs --frame` (never an asset, no manifest entry), commits the frames and briefs to
+    `ops/<job>-directions` with git plumbing (each commit parented on the branch tip; never the job branch or
+    `-shots`), embeds them in a comment on the job's issue, and asks with `opsctl job direction --round <n> --text
+    ...` (builder role, ui-forge jobs only, an owner question prefixed `ART DIRECTION (round <n>): `). The owner
+    answers A, B or C (notes welcome) to pick, or anything else as feedback for a new round; only a pick starts the
+    assets, builder, fx and critic roles, and the critic fails a build that leaves the picked frames. A restarted
+    Builder rebuilds the rounds from the directions branch. BigBossSteven cannot answer an owner question of a
+    building job; the lane console must not answer these on its own (a prompt rule, not code: a known limit). A lease
+    that lapses while the owner thinks (the PC off) returns the job to `approved` with its attempts kept (hub
+    v3.26), so the next claim resumes it.
 - `local-builder` (`agents/local-builder.md`): work with no repo change or PR (this PC, files, setup, research,
   one-off scripts). Its cwd, and Steven's and Devops' for the job, is `<state>/local/<job>` (mode 0700, the same on
   every relaunch so resume works, kept after the job): no clone, no worktree, no `OPSCTL_BRANCH`. It reaches the rest
@@ -185,15 +218,18 @@ and exits 0. Then one update pass runs for the job's repos (next section).
   `device:<id>`). Leaving a question for the owner is doing nothing on the hub: no HELPMEE, no ask, no progress (all
   refused in `needs_answers`); the question stays open. A 422 (the owner was first) is quiet. A hub before v3.17
   answers 403: jobcli says "leave it for the owner" and the listener does not try again. The last answer puts the
-  job back in `qualifying` and a Qualifier (any lane device) resumes with Steven's answer as an instruction.
-- When every open question of the job is answered, the listener resumes the waiting agent with the answers.
+  job back in `qualifying` and a Qualifier (any lane device) starts in a fresh session with Steven's answer as an
+  instruction.
+- When every open question of the job is answered, the listener resumes a waiting Builder with the answers; a
+  waiting Qualifier starts in a fresh session seeded from the job.
 - PLAN job (hub v3.25, `drive: plan`): no `qsteven` record and no Steven run; the hub also refuses a device's answer
   to its owner questions (403). The owner answers in the job's chat (next section).
 
 ## PLAN and AUTO drive (hub contract v3.25)
 Every job has a drive the owner picks: `auto` (also a job without the field, from an older hub) is everything above.
 `plan`: the owner shapes the plan with the job's Qualifier in the job's chat on the work-mode page.
-- The Qualifier always runs on Opus. On each start or resume, the owner's unread chat messages
+- The Qualifier always runs on Opus. On each start (a later stage is a fresh session, see Qualifier cost), the
+  owner's unread chat messages
   (`GET /d/v1/jobs/:id/chat?after=<chat.read_seq>`) go into its prompt as "The owner's chat messages
   (instructions)": by role, not by actor (the website posts as `service:...`, which `_answers` treats as data). Then
   the listener posts `/queue/:id/chat/read`. While the Qualifier holds the job, the hub refuses its `ask` and

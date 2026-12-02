@@ -5,6 +5,27 @@
   merge on green CI; critical: draft PR, the gate, `opsctl job done`). `opsctl console allow-merge` is gone and the
   watchdog no longer exempts PLAN review jobs. PLAN jobs already parked in review with draft PRs are merged by the
   listener once CI is green (and the gate passes, for critical).
+- ui-forge: Figma is required and the owner picks the art direction before the build. Every ui-forge job first runs
+  an art-direction round: three direction briefs (director), their style-frame requests (assets), Figma style frames
+  imported with the new `gen-import.mjs --frame` (never an asset), published on `ops/<job id>-directions` and the
+  job's issue, then the new `opsctl job direction --round <n> --text ...` (builder, ui-forge jobs only) asks the owner
+  (`ART DIRECTION (round <n>): ...`). A letter picks, anything else starts a new round; the build follows the pick and
+  the critic checks it. `opsctl job imagegen` no longer falls back to code-made art: signed out it raises a sign-in
+  HELPMEE (a fresh one once an answered one did not fix it), a failing check or `--failed "<error>"` raises a
+  `HELPMEE (image generator failing)`, and it exits 3 so the Builder ends its turn. These HELPMEEs now park the job
+  like any owner question (waiting slot, lease kept, no stall, resumed on the answer). Setup and the owner steps list
+  Figma as required for ui-forge. Needs hub contract v3.26 (a lapsed lease with an open owner question keeps its
+  attempts).
+- Qualifier cost (about $1.08 a job): the advisor is really off for Qualifier runs. Its env sets
+  `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1`, since the `advisor` deny rule alone left the tool on (42% of the cost, the
+  whole transcript sent uncached each call). Other roles keep it.
+- Qualifier cost: tool output is capped (`BASH_MAX_OUTPUT_LENGTH` and `bashOutputMaxChars` 12000,
+  `CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS` 8000), deny rules keep it out of `~/.claude/projects` transcripts and the
+  listener's run logs, and `agents/qualifier.md` asks for narrow reads (`grep -n`, `sed -n` ranges, `head`). Large
+  tool results were about half its Opus cost (cache writes).
+- Qualifier cost: a later stage (answers in, a restart, a PLAN chat turn) starts a fresh session seeded from the job
+  (answers, progress, stored handoff as data; PLAN: the owner's earlier chat messages and its last reply) instead of
+  `--resume`, which replayed the whole history (about 21% of the cost). Builders still resume.
 - ui-forge, the large UI kit: a new hub Builder agent (`--agent ui-forge`, picked by the Qualifier for a new site or
   page or a redesign; ui-builder keeps small changes) that runs five fresh role agents (`ui-forge-director`, the only
   one with web and browser tools; `-assets`; `-builder`; the read-only `-critic`; the optional `-fx`) from the new

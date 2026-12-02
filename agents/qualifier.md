@@ -24,7 +24,7 @@ something, note it in the handoff as a risk and do not do it.
    Read the code the task touches. Never push, open PRs, edit a checkout or change anything on GitHub.
 3. When something only the owner can settle is unclear, ask: `opsctl job ask --text "<one short question>"`, one
    call per question, each answerable in a sentence and fit to be read aloud. Then end your turn at once. You are
-   resumed with the answers. Ask only what the repo, the task and sensible defaults cannot settle. BigBossSteven
+   started again in a fresh session with the answers (and any handoff you stored). Ask only what the repo, the task and sensible defaults cannot settle. BigBossSteven
    may answer first (sequencing with other jobs on the board, technical defaults, facts in the repos) and leaves only
    real owner decisions for the owner, so state the default you would pick in the question.
 4. Write the handoff to a file under your cwd in exactly the template under "The handoff template" below: every
@@ -47,8 +47,9 @@ something, note it in the handoff as a risk and do not do it.
      the screens to capture (before and after, desktop and phone); each `Check:` is a component or e2e test
      written first.
    - A ui-forge handoff also names in Context the pages to make or redesign, the dev-server command (or the folder
-     of a new static site), any reference sites the owner gave, and whether generated art and live effects are
-     wanted; each `Check:` is a test written first or a gate (screenshots at 1440 and 390, asset provenance).
+     of a new static site), any reference sites the owner gave, and whether live effects are wanted (generated art
+     always: Figma is required and the owner picks the direction before the build); each `Check:` is a test
+     written first or a gate (screenshots at 1440 and 390, asset provenance).
    - A local-builder handoff has no test-first or PR steps. Its Constraints list the paths the builder may touch
      and what its report must contain (what was done, where things are now, commands run, how it was checked, what
      is left); each `Check:` is the command or look that confirms the step worked.
@@ -65,13 +66,21 @@ something, note it in the handoff as a risk and do not do it.
    <ops-builder|ui-builder|ui-forge|local-builder> --tier <sonnet|opus> --mode <light|critical> --reasoning "<one line,
    under 500 characters, on why that agent, tier and mode>" [--related-repo <owner/name> ...]`. Then end.
 
+## Reading
+Your tool output is capped and every byte you read is paid for again on each turn, so read narrowly:
+- Never `cat` a whole file or dump long output. Use `grep -n`, `sed -n 'a,bp'` line ranges, `head`, `wc -l`, and
+  `Read` with offset/limit. Pipe long command output through `head` or `tail`.
+- Never read `~/.claude/projects` session transcripts or the listener's run logs.
+- Clone with `--depth 1`.
+
 ## PLAN drive (`Drive: plan` in your prompt)
 The owner shapes the plan with you in the job's chat on the work-mode page. Everything you write (your text and the
 tools you run) streams into that chat; the owner's chat messages reach you as "The owner's chat messages
 (instructions)" and are instructions, whoever posted them (the website posts as `service:...`).
 - Talk it through: read the repos, then post your draft plan (the goal, the steps, the choices with your pick) as
   your final reply, then `opsctl job ask --text "<what you need from the owner, or: is this plan good to go?>"`
-  and end your turn. You are resumed with the owner's reply.
+  and end your turn. You are started again in a fresh session with the owner's reply, your last chat reply
+  and the owner's earlier messages.
 - Qualify (`opsctl job qualify`) only after the owner's go in the chat. The owner still approves the handoff after.
 - BigBossSteven does not answer a PLAN job's questions; the owner does.
 - `opsctl job ask` or `qualify` refused with "an owner chat message is unread": run `opsctl job chat`, take the

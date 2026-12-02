@@ -1,14 +1,16 @@
 """Is the hosted image generator signed in for this OS user? ui-forge generates art with Figma's generate_image
 through the claude.ai Figma connector, which headless `claude -p` sessions of every lane user on the owner's Claude
-account reach once the owner connects it. opsctl never signs in: signed out, setup lists the owner step and
-`opsctl job imagegen` raises one HELPMEE with the link; the job goes on with code-made (Tier 0) art meanwhile."""
+account reach once the owner connects it. opsctl never signs in. Figma is required for ui-forge: signed
+out, setup lists the owner step and `opsctl job imagegen` raises a HELPMEE with the link (or, when the check or
+Figma itself fails, a "failing" HELPMEE with the error); the ui-forge job waits until Figma works and the owner
+answers `done`."""
 import re
 import subprocess
 
 SIGNIN_URL = "https://claude.ai/settings/connectors"
 STEP = "connect Figma there and sign in with a free Figma account"
-# shared by the asker (jobcli) and the filters that keep this HELPMEE from parking a job (listen/common, watchdog)
 HELPMEE_PREFIX = "HELPMEE (image generator sign-in)"
+FAILING_PREFIX = "HELPMEE (image generator failing)"
 _FIGMA = re.compile(r"^(claude\.ai )?figma\b[^:]*:", re.I)
 CONNECTED = "✔ Connected"
 
@@ -37,13 +39,17 @@ def state(probe):
 
 
 def helpmee(user):
-    return ("%s: ui-forge needs Figma image generation for OS user %s. Open %s, %s. Nothing else to do: the job "
-            "goes on with code-made art; answer `done` once signed in." % (HELPMEE_PREFIX, user or "?", SIGNIN_URL, STEP))
+    return ("%s: ui-forge needs Figma image generation for OS user %s. Open %s, %s. The ui-forge job waits until "
+            "Figma works; answer `done` once signed in." % (HELPMEE_PREFIX, user or "?", SIGNIN_URL, STEP))
 
 
-def is_signin_helpmee(item):
-    """A question (its text) or the helpmee flag the hub sets for it (its reason) of the sign-in HELPMEE."""
-    item = item or {}
-    if item.get("audience") != "owner" and item.get("kind") != "helpmee":
-        return False
-    return str(item.get("text") or item.get("reason") or "").startswith(HELPMEE_PREFIX)
+def failing(user, error):
+    return ("%s: %s. ui-forge's Figma image generation fails for OS user %s. Check %s (sign in again, or wait for "
+            "the quota). The ui-forge job waits until Figma works; answer `done` once it does."
+            % (FAILING_PREFIX, error, user or "?", SIGNIN_URL))
+
+
+def open_question(questions, prefix):
+    """An unanswered owner question whose text starts with prefix."""
+    return any(q.get("answer") is None and q.get("audience") == "owner" and str(q.get("text") or "").startswith(prefix)
+               for q in questions or [])

@@ -50,11 +50,11 @@ screenshot is a copy even when every word, image and colour is new.
 12. Self-audit against `anti-slop.md`, then list three ways the build could drift generic and the rule that blocks
     each.
 
-## Style frames (generated art)
-When `DESIGN.md` will ask for Tier 2 art, write the world bible first (see `assets.md`) and three style-frame
-requests in `<work>/style-frames.json` (one full-screen mock of the key screen per direction; mood only, never
-shipped), then stop and return. The ui-forge Builder generates them and gets one picked; you then write `DESIGN.md`
-to the picked frame, with the world bible verbatim in §7a.
+## Directions (every job, before the owner's pick)
+Write three direction briefs `<work>/directions/r<n>/{A,B,C}.md`, each with its own world bible (see `assets.md`),
+hexes, type, layout in words, signature move and a one-line note, then stop and return. The assets role turns them
+into style-frame requests, the ui-forge Builder generates them and the owner picks one; you then write `DESIGN.md`
+to the picked brief and frames, with its world bible verbatim in §7a.
 
 ## DESIGN.md skeleton
 ```

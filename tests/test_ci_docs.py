@@ -21,7 +21,7 @@ class AgentsTest(unittest.TestCase):
     def test_devops_has_a_playbook_for_every_ci_fault(self):
         t = text("agents", "devops.md")
         for want in ("git merge origin/<base>", "CHANGELOG.md", "keep both", "gh run rerun <id> --failed",
-                     "gh run view <id> --log-failed", "workflow", "back-off", "fixed or not"):
+                     "gh run view <id> --log-failed", "workflow", "back-off", "fixed or not", "already open"):
             self.assertIn(want, t)
         self.assertIn("never hand ci to the owner", t.lower())
         self.assertNotIn("after `ci_fix_attempts`", t)

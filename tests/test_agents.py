@@ -661,7 +661,22 @@ class BuilderLoopTest(unittest.TestCase):
 
 class AdvisorTest(Need):
     """The Qualifier never calls the Fable advisor (advisorModel in ~/.claude/settings.json reaches every headless
-    agent): its argv denies the `advisor` tool; the other roles' argv is unchanged."""
+    agent): its env sets CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1 (a deny rule alone did not remove the tool) and its argv
+    still denies `advisor`; the other roles' argv and env are unchanged."""
+
+    BASE = {"PATH": "/usr/bin", "HOME": "/home/u", "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"}
+
+    def test_qualifier_env_turns_the_advisor_off(self):
+        e = agents.env({"PATH": "/usr/bin", "HOME": "/home/u"}, "qualifier", "j1", "/st")
+        self.assertEqual(e.get("CLAUDE_CODE_DISABLE_ADVISOR_TOOL"), "1")
+
+    def test_other_roles_keep_their_env(self):
+        for role in ("builder", "steven", "devops"):
+            with self.subTest(role=role):
+                self.assertEqual(agents.env(self.BASE, role, "j1", "/st", gh_token="t"),
+                                 {"PATH": agents.BIN + os.pathsep + "/usr/bin", "HOME": "/home/u",
+                                  "OPSCTL_JOB_ID": "j1", "OPSCTL_ROLE": role, "OPSCTL_STATE_DIR": "/st",
+                                  "GH_TOKEN": "t"})
 
     def denied(self, role, **kw):
         argv = agents.command(role, job(), cwd="/w", **kw).argv

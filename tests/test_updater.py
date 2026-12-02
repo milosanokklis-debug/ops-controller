@@ -698,6 +698,12 @@ class NoticeTest(Case):
         self.assertEqual(self.go(), base)
         self.assertIn("could not post the notice", self.out.getvalue())
 
+    def test_failed_clear_still_posts_the_completion(self):
+        self.hub.clear_flag = lambda jid, kind: (_ for _ in ()).throw(HubError("404"))
+        self.advance("tool")
+        self.go()
+        self.assertTrue(self.last().startswith("Kit update completed successfully"))
+
     def test_post_phase_reuses_the_notice_job(self):
         st = os.path.join(self.tmp.name, "post.json")
         u = self.make()

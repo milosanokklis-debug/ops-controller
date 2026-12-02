@@ -499,6 +499,14 @@ class UpdateCommandTest(Case):
         self.assertEqual(len(self.launcher.launched), 1)
         self.assertEqual(self.launcher.launched[0][1]["OPSCTL_JOB_ID"], mine)
 
+    def test_update_notice_job_runs_no_agent(self):
+        jid = self.w.create_job("personal", "milosanokklis-debug/ops-controller", "update notices: me@pc",
+                                "status notice", idempotency_key="update-notice-me@pc-2026-11-25T10:00:00Z")
+        self.hub.set_flag(jid, "devops", "Kit update started on me@pc (trigger manual)")
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=778))
+        self.run_for(100)
+        self.assertEqual(self.launcher.launched, [])
+
     def test_update_job_device_parse(self):
         self.assertEqual(listener.update_job_device({"title": "update: a@b needs attention"}), "a@b")
         self.assertEqual(listener.update_job_device({"idempotency_key": "update-a-b@c-d-2026-11-25"}), "a-b@c-d")

@@ -709,7 +709,10 @@ class Updater:
                     "idempotency_key": "update-notice-%s-%s" % (self.device, self.st["started_at"])})
                 self.st["notice_job"] = str(j["id"])
             if clear:
-                self.hub.clear_flag(self.st["notice_job"], "devops")
+                try:
+                    self.hub.clear_flag(self.st["notice_job"], "devops")
+                except HubError as e:
+                    self.say("could not clear the start notice: %s" % e)
             self.hub.set_flag(self.st["notice_job"], "devops", text)
         except (HubError, KeyError, TypeError) as e:
             self.say("could not post the notice: %s" % e)

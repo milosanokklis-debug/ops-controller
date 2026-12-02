@@ -53,7 +53,7 @@ from opsctl.hub import HubError, LeaseLost
 from opsctl.listen.common import (  # re-exported: the old module surface
     AUX_MAX, AUX_TRIES, CI_EVERY, CI_HANDBACK, CI_HOLD, CI_QUIET, CI_SETTLE, CMD_BACKOFF, ESCALATED, GONE, MAIN,
     MERGE_REFUSED, QUALIFIERS, RUNNING, UPDATE_UNIT, PidHandle, _active, _add_dirs, _open_questions, _pid_alive,
-    _sid, _unheld_qualifying, _utc, dry_run, plan, session_exists, update_job_device)
+    _sid, _unheld_qualifying, _utc, dry_run, plan, session_exists, update_job_device, update_notice)
 from opsctl.listen.aux_agents import AuxMixin
 from opsctl.listen.ci_watch import CiWatchMixin
 from opsctl.listen.lease import LeaseMixin
@@ -290,6 +290,8 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
             del self.qsteven[jid]
         for j in jobs:
             if not isinstance(j, dict) or j.get("lane") not in (None, self.lane) or j.get("flow") != "v3":
+                continue
+            if update_notice(j):
                 continue
             jid = str(j.get("id"))
             if _active(j, "question") and jid in self.slots:  # Steven runs where the Builder's slot is

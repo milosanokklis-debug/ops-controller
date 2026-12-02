@@ -103,11 +103,18 @@ def update_job_device(job):
     return m.group(1) if m else None
 
 
+def update_notice(job):
+    """True for the status job a kit update posts its owner notices on: no agent runs on it."""
+    return str(job.get("title") or "").startswith("update notices: ")
+
+
 def plan(jobs, lane):
     """What the listener would start for each job: [(job id, action)]. Used by tick and by --dry-run."""
     out = []
     for j in jobs or []:
         if not isinstance(j, dict) or j.get("flow") not in (None, "v3") or j.get("lane") not in (None, lane):
+            continue
+        if update_notice(j):
             continue
         if _unheld_qualifying(j):
             out.append((j["id"], "qualifier"))

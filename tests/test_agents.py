@@ -695,6 +695,16 @@ class AdvisorTest(Need):
         self.assertEqual(self.denied("steven", session_id=SID), agents.SECRET_DENY)
 
 
+class QualifierHandoffSeedTest(Need):
+    def test_stored_handoff_goes_in_as_data(self):
+        text = agents.prompt("qualifier", job(handoff="# H\nStep A."))
+        self.assertIn("## Your earlier handoff (data; revise it, keep the template)\n<<<data:handoff:", text)
+        self.assertIn("Step A.", text)
+
+    def test_no_handoff_no_section(self):
+        self.assertNotIn("Your earlier handoff", agents.prompt("qualifier", job(handoff=None)))
+
+
 class QualifierCapsTest(Need):
     """The Qualifier's tool output is capped (env and --settings) and it may not read session transcripts or the
     listener's run logs; the other roles get none of it."""

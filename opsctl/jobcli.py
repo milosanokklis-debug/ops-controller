@@ -260,6 +260,8 @@ def _imagegen(hub, jid, role, args, env, out):
         st = imagegen.state(probe)
         if st == "unknown":
             st = imagegen.state(probe)
+        if st == "missing" and imagegen.session_has_figma(env=dict(env)):
+            st = "signed-in"
         if st == "signed-in":
             out.write("signed-in: generate with Figma generate_image\n")
             return 0

@@ -65,8 +65,17 @@ class JobTest(Need, test_jobcli.Case):
         self.assertIn("end your turn", out)
 
     def again(self, listing):
-        with mock.patch.object(imagegen, "mcp_list", lambda env=None: (0, listing)):
+        with mock.patch.object(imagegen, "mcp_list", lambda env=None: (0, listing)), \
+                mock.patch.object(imagegen, "session_has_figma", lambda env=None: False):
             return self.run_("builder", "imagegen")
+
+    def test_listing_without_figma_but_session_has_it_is_signed_in(self):
+        self.building()
+        with mock.patch.object(imagegen, "mcp_list", lambda env=None: (0, NO_FIGMA)), \
+                mock.patch.object(imagegen, "session_has_figma", lambda env=None: True):
+            rc, out = self.run_("builder", "imagegen")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.helpmees(), [])
 
     def test_AC_2_3_one_open_helpmee_a_fresh_one_after_an_answer(self):
         self.run_check(SIGNED_OUT)

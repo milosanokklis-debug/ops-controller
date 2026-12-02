@@ -27,6 +27,18 @@ def mcp_list(env=None, timeout=60):
     return p.returncode, p.stdout
 
 
+def session_has_figma(env=None, timeout=150):
+    """`claude mcp list` often omits the claude.ai Figma connector although a headless session loads it, so a
+    "missing" listing is confirmed by asking a fresh `claude -p` session for the generate_image tool."""
+    try:
+        p = subprocess.run(["claude", "-p", "Use ToolSearch with query 'figma generate_image'. Reply with the tool "
+                            "names you found, or NONE."], env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                           text=True, timeout=timeout)
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    return p.returncode == 0 and "mcp__claude_ai_Figma__generate_image" in (p.stdout or "")
+
+
 def state(probe):
     """probe() -> (rc, `claude mcp list` output). One of signed-in, signed-out, missing, unknown."""
     rc, out = probe()

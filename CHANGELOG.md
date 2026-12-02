@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- `opsctl job imagegen`: `claude mcp list` often omits the claude.ai Figma connector although headless sessions load
+  it (exit 3 loop on ui-forge jobs). A "missing" listing is now confirmed by a fresh `claude -p` ToolSearch for
+  `generate_image` before the sign-in HELPMEE is raised.
 - Lane console event turns start only for jobs the console created (`created_by` `console:<lane>`) with drive AUTO
   and a state up to `awaiting_approval`. Every other hub event shows as a short listener-written notice in the
   chat (no model run, no usage) and is not carried into the next owner turn.

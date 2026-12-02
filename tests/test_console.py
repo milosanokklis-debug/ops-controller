@@ -448,7 +448,23 @@ class TestStreaming(Case):
         p.write({"type": "assistant", "message": {"content": [
             {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "journalctl --user -u opsctl-listen"}}]}})
         self.run_for(2)
-        self.assertTrue([f for _, f in self.hub.states if "journalctl" in str(f.get("status"))], self.hub.states)
+        self.assertTrue([f for _, f in self.hub.states if f.get("status") == "Bash"], self.hub.states)
+        self.assertNotIn("journalctl", json.dumps(self.hub.states))
+
+    def test_a_tool_call_never_reaches_the_chat_entries(self):
+        p = self.start_owner_turn()
+        p.write({"type": "assistant", "message": {"content": [
+                    {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "cat /var/log/x"}}]}},
+                {"type": "user", "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": "t1", "content": "TOOLOUT"}]}})
+        p.text("Logs are clean.")
+        self.run_for(3)
+        self.assertTrue(self.hub.appended)
+        self.assertNotIn("tool", {m["kind"] for _, m in self.hub.appended})
+        self.assertIn("Logs are clean.", self.texts())
+        dump = json.dumps(self.hub.appended)
+        self.assertNotIn("/var/log/x", dump)
+        self.assertNotIn("TOOLOUT", dump)
 
 
 class TestFinish(Case):

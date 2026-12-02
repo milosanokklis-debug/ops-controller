@@ -1,4 +1,4 @@
-"""Stream translation: claude's stream-json output becomes console entries (text, tool, status) plus the session id
+"""Stream translation: claude's stream-json output becomes console entries (text, status) plus the session id
 and the outcome. Line shapes follow real `claude -p --output-format stream-json --verbose` logs."""
 import json
 import unittest
@@ -60,38 +60,22 @@ class TestText(Case):
 
 
 class TestTools(Case):
-    def test_AC_2_2_tool_use_and_result_pair_into_one_entry(self):
+    def test_AC_2_2_a_tool_call_emits_no_entry_and_the_status_names_only_the_tool(self):
         self.t.feed(assistant({"type": "tool_use", "id": "toolu_1", "name": "Bash",
                                "input": {"command": "systemctl --user restart opsctl-listen", "description": "x"}}))
         self.assertEqual(self.t.take(), [])
-        self.assertIn("Bash", self.t.status)
-        self.assertIn("systemctl --user restart opsctl-listen", self.t.status)
+        self.assertEqual(self.t.status, "Bash")
         self.t.feed(tool_result("toolu_1", [{"type": "text", "text": "restarted"}]))
-        out = self.t.take()
-        self.assertEqual(len(out), 1)
-        self.assertEqual(out[0]["kind"], "tool")
-        b = out[0]["body"]
-        self.assertEqual(b["name"], "Bash")
-        self.assertIn("systemctl --user restart opsctl-listen", b["input"])
-        self.assertEqual(b["result"], "restarted")
+        self.assertEqual(self.t.take(), [])
         self.assertIsNone(self.t.status)
 
-    def test_AC_2_2_summaries_are_short(self):
+    def test_AC_2_2_a_failed_or_huge_tool_call_emits_no_entry(self):
         self.t.feed(assistant({"type": "tool_use", "id": "toolu_2", "name": "Write",
                                "input": {"file_path": "/home/agent/notes.md", "content": "x" * 50000}}))
         self.t.feed(tool_result("toolu_2", "y" * 50000))
-        b = self.t.take()[0]["body"]
-        self.assertIn("/home/agent/notes.md", b["input"])
-        self.assertLessEqual(len(b["input"]), 300)
-        self.assertLessEqual(len(b["result"]), 1000)
-        self.assertLessEqual(len(self.t.status or ""), 200)
-
-    def test_AC_2_2_an_error_result_is_marked(self):
         self.t.feed(assistant({"type": "tool_use", "id": "toolu_3", "name": "Read", "input": {"file_path": "/x"}}))
         self.t.feed(tool_result("toolu_3", "file not found", is_error=True))
-        b = self.t.take()[0]["body"]
-        self.assertTrue(b.get("error"))
-        self.assertEqual(b["result"], "file not found")
+        self.assertEqual(self.t.take(), [])
 
 
 class TestSessionAndOutcome(Case):
@@ -124,14 +108,10 @@ class TestFraming(Case):
 
 
 class TestClose(Case):
-    def test_AC_2_5_unpaired_tool_is_flushed_on_close(self):
+    def test_AC_2_5_unpaired_tool_emits_nothing_on_close(self):
         self.t.feed(assistant({"type": "tool_use", "id": "toolu_9", "name": "Bash", "input": {"command": "sleep 99"}}))
         self.t.close()
-        out = self.t.take()
-        self.assertEqual(len(out), 1)
-        self.assertEqual(out[0]["kind"], "tool")
-        self.assertEqual(out[0]["body"]["name"], "Bash")
-        self.assertIsNone(out[0]["body"]["result"])
+        self.assertEqual(self.t.take(), [])
 
 
 if __name__ == "__main__":

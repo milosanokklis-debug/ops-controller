@@ -36,5 +36,5 @@ def context_files(env=os.environ):
         names = sorted(os.listdir(d))
     except OSError:
         return []
-    paths = [os.path.abspath(os.path.join(d, n)) for n in names if n.endswith(".md") and not n.startswith(".")]
+    paths = [os.path.abspath(os.path.join(d, n)) for n in names if n.endswith(".md") and not n.startswith(".") and n.isprintable()]
     return [p for p in paths if os.path.isfile(p) and not os.path.islink(p)]

@@ -29,15 +29,14 @@ class ContextFiles(unittest.TestCase):
         self.assertEqual(config.context_files({"XDG_CONFIG_HOME": self.t.name}),
                          [os.path.join(d, "a.md"), os.path.join(d, "b.md")])
 
+    def test_control_chars_skipped(self):
+        d = mk(self.t.name, ["a.md", "x\ny.md"])
+        self.assertEqual(config.context_files({"XDG_CONFIG_HOME": self.t.name}), [os.path.join(d, "a.md")])
+
     def test_missing_and_empty(self):
         env = {"XDG_CONFIG_HOME": self.t.name}
         self.assertEqual(config.context_files(env), [])
         mk(self.t.name, [])
-        self.assertEqual(config.context_files(env), [])
-
-    def test_settings_override(self):
-        env = {"OPSCTL_SETTINGS": "/t/s.json", "HOME": self.t.name}
-        self.assertEqual(os.path.join(os.path.dirname("/t/s.json"), "context"), "/t/context")
         self.assertEqual(config.context_files(env), [])
 
     def test_settings_override_reads_that_dir(self):

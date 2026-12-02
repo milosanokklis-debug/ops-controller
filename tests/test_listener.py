@@ -22,6 +22,10 @@ SIDS = ["11111111-1111-4111-8111-%012d" % i for i in range(1, 50)]
 class StubUsage:
     def __init__(self, near=False):
         self.near = near
+        self.hits = []
+
+    def record_hit(self, until, now):
+        self.hits.append((until, now))
 
     def scan(self, now):
         pass
@@ -226,6 +230,74 @@ class WorkRepoTest(Case):
         self.assertEqual(len([c for c in self.hub.calls if c[:3] == ("complete", jid, "failed")]), 3)
         self.assertEqual(run.clones(), [])
         self.assertEqual(self.launcher.launched, [])
+
+
+def limit_log(path, reset):
+    """A claude stream-json log whose run stopped on the usage limit: a rejected rate_limit_event and the message."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        for o in ({"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": reset,
+                                                                   "rateLimitType": "five_hour"}},
+                  {"type": "result", "is_error": True, "result": "You've hit your limit · resets 3pm"}):
+            f.write(json.dumps(o) + "\n")
+    return path
+
+
+class UsagePauseCase(Case):
+    """Job 202e8ebc: a run that stops on the Claude usage limit pauses its slot instead of going dead."""
+
+    def hit_handle(self, pid, reset, ticks=30, name=None):
+        h = FakeHandle(ticks=ticks, rc=1, pid=pid)
+        h.out_path = limit_log(os.path.join(self.tmp.name, "logs", name or "%d.json" % pid), reset)
+        return h
+
+    def active(self, jid, kind):
+        return [f for f in self.w.flags if f["job_id"] == jid and f["kind"] == kind and f["cleared_at"] is None]
+
+
+class UsagePauseTest(UsagePauseCase):
+    def test_S4_builder_on_the_limit_is_paused_not_dead(self):
+        jid = self.approved()
+        reset = T0 + 6 * 3600
+        L = self.make(hold_dead=1800)
+        self.launcher.add(self.hit_handle(201, reset))
+        self.run_for(10, L=L)
+        attempts = self.w.jobs[jid]["attempts"]
+        self.run_for(110, L=L)
+        s = L.slots[jid]
+        self.assertEqual((s["state"], s["resume_at"]), ("usage", reset + 120))
+        about = listener.utc(reset + 120)
+        self.assertEqual([f["reason"] for f in self.active(jid, "usage")], ["Claude usage limit; resumes about %s" % about])
+        self.assertIn("builder paused for the Claude usage limit; continues about %s" % about,
+                      [p["text"] for p in self.w.progress])
+        self.assertIn(("set_usage", "near_limit", "hit"), self.hub.calls)
+        self.assertEqual(self.usage.hits[0][0], reset)
+        self.run_for(1800 + 3600, L=L)
+        self.assertEqual(L.slots[jid]["state"], "usage")
+        self.assertNotIn(("complete", jid, "failed"), self.hub.calls)
+        self.assertEqual((self.w.jobs[jid]["state"], self.w.jobs[jid]["attempts"]), ("building", attempts))
+        self.assertEqual(self.active(jid, "stalled") + self.active(jid, "devops"), [])
+        self.assertEqual(len(self.launcher.launched), 1)
+
+    def test_S4_a_usage_slot_holds_its_branch_but_no_build_room(self):
+        jid = self.approved()
+        self.launcher.add(self.hit_handle(202, T0 + 6 * 3600))
+        self.run_for(120)
+        self.assertEqual(self.L.slots[jid]["state"], "usage")
+        self.assertTrue(self.L._build_room())
+        self.assertFalse(self.L._repo_room("other", ["me/app"], self.L._slot_branch(jid, self.L.slots[jid])))
+
+    def test_S4_an_ordinary_failure_still_goes_dead(self):
+        jid = self.approved()
+        h = FakeHandle(ticks=30, rc=1, pid=203)
+        h.out_path = os.path.join(self.tmp.name, "logs", "203.json")
+        os.makedirs(os.path.dirname(h.out_path), exist_ok=True)
+        with open(h.out_path, "w") as f:
+            f.write(json.dumps({"type": "result", "is_error": True, "result": "API Error: 500"}) + "\n")
+        self.launcher.add(h)
+        self.run_for(120)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        self.assertEqual(self.active(jid, "usage"), [])
 
 
 class DeadTest(Case):

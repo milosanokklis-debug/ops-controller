@@ -11,7 +11,7 @@ import itertools
 from opsctl.hub import HubError, LeaseLost
 
 LEASE = 600
-KINDS = ("stalled", "question", "helpmee", "devops")
+KINDS = ("stalled", "question", "helpmee", "devops", "usage")
 
 
 def _err(status, code):
@@ -507,8 +507,8 @@ class DeviceHub:
                                 idempotency_key=body.get("idempotency_key"))
         return self.w.view(self.w.jobs[jid])
 
-    def set_usage(self, state, ttl_min=None):
-        self._log("set_usage", state)
+    def set_usage(self, state, ttl_min=None, hit=False):
+        self._log("set_usage", state, *(("hit",) if hit else ()))
         self.w.usage[self.lane] = state
         return True
 

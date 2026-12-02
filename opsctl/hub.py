@@ -211,6 +211,9 @@ class CliHub:
             raise HubError("unknown flag kind: %r" % kind)
         return self._ok("POST", "/jobs/%s/flags/%s/clear" % (_jid(job_id), kind))[1]
 
+    def cancel_job(self, job_id, note=None):
+        return self._ok("POST", "/jobs/%s/cancel" % _jid(job_id), {"note": _cap(note)[:2000]} if note else {})[1]
+
     def answer(self, question_id, text):
         return self._ok("POST", "/questions/%s/answer" % _jid(question_id), {"answer": _cap(text)})[1]
 

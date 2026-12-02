@@ -45,8 +45,8 @@ Re-running changes nothing; sign-ins are printed as next commands. Details: [doc
 - `opsctl usage [near|ok]`, `opsctl init`.
 
 Settings: `~/.config/opsctl/settings.json` (`lane`, `usage_threshold_pct`, `github` account map, `work_root` where job
-repos are cloned, default `~/code`), `max_builds` (default 2), `max_builds_per_repo` (default 3), `planner_url` (the website, for job attachments; env `OPS_PLANNER_URL` wins), `ci_fix_attempts` (fixes the listener tries on a job
-PR's red CI before a HELPMEE, default 3; [docs/design.md](docs/design.md)). Env: `OPSCTL_STATE_DIR` (default `~/.local/state/opsctl`), `OPSCTL_WORK_ROOT`
+repos are cloned, default `~/code`), `max_builds` (default 2), `max_builds_per_repo` (default 3), `planner_url` (the website, for job attachments; env `OPS_PLANNER_URL` wins), `ci_fix_attempts` (tries on a job
+PR's red CI before the listener's back-off doubles, default 3; [docs/design.md](docs/design.md)). Env: `OPSCTL_STATE_DIR` (default `~/.local/state/opsctl`), `OPSCTL_WORK_ROOT`
 (overrides `work_root`), `OPS_HUB_CLI`, `OPS_HUB_URL`.
 
 ## Checks

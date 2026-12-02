@@ -311,3 +311,28 @@ class FreshJobTest(Step6):
             raise HubError("GET /jobs/x: 503", 503)
         self.hub.job = self.hub.jobs = boom
         self.assertIs(self.L._fresh("x"), False)
+
+
+class StevenCiRoutingTest(unittest.TestCase):
+    """BigBossSteven hands CI/CD problems to devops through the Builder (Steven has no flag command), never HELPMEE."""
+
+    def setUp(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agents",
+                               "bigbosssteven.md")) as f:
+            self.t = f.read()
+
+    def test_ci_cd_section_before_helpmee_routes_to_devops(self):
+        self.assertIn("## CI/CD problems", self.t)
+        self.assertLess(self.t.index("## CI/CD problems"), self.t.index("## HELPMEE"))
+        ci = self.t.split("## CI/CD problems")[1].split("\n## ")[0]
+        for want in ("failed check", "merge conflict", "workflow", "devops handles it",
+                     'opsctl job flag set --kind devops --reason "'):
+            self.assertIn(want, ci)
+
+    def test_helpmee_list_excludes_ci_cd(self):
+        helpmee = self.t.split("## HELPMEE")[1].split("\n## ")[0]
+        self.assertIn("Never a HELPMEE for a CI/CD problem", helpmee)
+
+    def test_steven_itself_cannot_set_flags(self):
+        from opsctl.jobcli import ROLE_CMDS
+        self.assertFalse([c for c in ROLE_CMDS["steven"] if c.startswith("flag")])

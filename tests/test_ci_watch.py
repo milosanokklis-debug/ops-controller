@@ -1,8 +1,9 @@
 """The listener watches CI on a hub job's PR once its Builder has stopped: green is left alone, a red PR behind its
-base gets the branch updated, anything else red gets Devops through the devops flag, and after ci_fix_attempts the
-owner gets a HELPMEE. Stubbed gh and an in-memory hub; no live services."""
+base gets the branch updated, anything else red gets Devops through the devops flag, again and again with a back-off
+that grows every ci_fix_attempts tries; never a HELPMEE. Stubbed gh and an in-memory hub; no live services."""
 import json
 import os
+import re
 import unittest
 
 from tests.fakes import FakeHandle
@@ -195,33 +196,110 @@ class RedTest(WatchCase):
 
 
 class LimitTest(WatchCase):
-    def test_AC_2_4_attempt_limit_raises_helpmee_once_and_stops(self):
-        from opsctl import listener
-        self.L = self.make(ci_attempts=2)
+    def reflags(self, attempts, waits):
+        """A PR that stays red: Devops ends each try without a fix. waits: the expected gap (s) before each re-flag."""
+        self.L = self.make(ci_attempts=attempts)
         jid = self.review_job(RED)
-        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=910 + i) for i in range(4)])
-        for i in range(4):
-            self.run_for(listener.CI_SETTLE + 200)
-            if [f for f in self.flags(jid, "devops") if f["cleared_at"] is None]:
-                self.devops_done(jid)
-        self.assertEqual(len(self.flags(jid, "devops")), 2)
-        self.assertEqual(len(self.devops_launches()), 2)
-        help_ = self.flags(jid, "helpmee")
-        self.assertEqual(len(help_), 1)
-        self.assertIn(URL, help_[0]["reason"])
-        self.assertEqual(len([n for n in self.notes(jid) if "2 attempts" in n]), 1, self.notes(jid))
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=910 + i) for i in range(len(waits) + 1)])
+        self.run_for(200)
+        for tries, wait in enumerate(waits, 1):
+            self.assertEqual(len(self.flags(jid, "devops")), tries)
+            acted = self.L.ci[URL]["acted_at"]
+            self.devops_done(jid)
+            self.run_for(int(acted + wait - self.w.now) - 120)
+            self.assertEqual(len(self.flags(jid, "devops")), tries, "flagged inside the back-off window (try %d)" % tries)
+            self.run_for(300)
+        self.assertEqual(len(self.flags(jid, "devops")), len(waits) + 1)
+        self.assertEqual(len(self.devops_launches()), len(waits) + 1)
+        self.assertEqual(self.flags(jid, "helpmee"), [])
+        self.assertFalse([n for n in self.notes(jid) if "owner" in n], self.notes(jid))
+        return jid
 
-    def test_AC_2_4_branch_updates_count_as_attempts(self):
+    def test_AC_2_4_red_pr_is_reflagged_to_devops_with_back_off_never_helpmee(self):
+        jid = self.reflags(2, [900, 1800, 1800, 3600, 3600])
+        waits = [(re.findall(r"back-off: next try in (\d+) min", n) or [None])[0]
+                 for n in self.notes(jid) if "Devops is asked" in n]
+        self.assertEqual(waits, [None, "30", "30", "60", "60", "120"], self.notes(jid))
+
+    def test_AC_2_4_back_off_is_capped_at_16x(self):
+        self.reflags(1, [1800, 3600, 7200, 14400, 14400])
+
+    def test_AC_2_4_branch_update_then_still_red_goes_to_devops_not_helpmee(self):
         from opsctl import listener
         self.L = self.make(ci_attempts=1)
         jid = self.review_job(RED)
         self.gh.behind = 3
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=920))
         self.run_for(300)
         self.gh.views[URL]["statusCheckRollup"] = RED  # still red after the update
-        self.run_for(listener.CI_SETTLE + 300)
+        self.run_for(2 * listener.CI_SETTLE + 300)
         self.assertEqual(len(self.gh.writes()), 1)
-        self.assertEqual(self.flags(jid, "devops"), [])
-        self.assertEqual(len(self.flags(jid, "helpmee")), 1)
+        self.assertEqual(len(self.flags(jid, "devops")), 1)
+        self.assertEqual(self.flags(jid, "helpmee"), [])
+
+    def test_AC_2_4_conflict_again_after_main_moves_goes_to_devops_every_round(self):
+        jid = self.review_job(GREEN, mergeable="CONFLICTING")
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=930 + i) for i in range(7)])
+        self.run_for(200)
+        for i in range(5):  # Devops merged main and pushed; main moved again: a new head that conflicts again
+            self.assertEqual(len(self.flags(jid, "devops")), i + 1)
+            self.devops_done(jid)
+            self.gh.views[URL]["headRefOid"] = "%x" % i * 40
+            self.run_for(2000)
+        self.assertEqual(len(self.flags(jid, "devops")), 6)
+        self.assertIn("conflict", self.flags(jid, "devops")[-1]["reason"])
+        self.assertEqual(self.flags(jid, "helpmee"), [])
+        self.assertEqual(self.gh.writes(), [])
+
+    def test_AC_2_4_green_resets_the_back_off(self):
+        self.L = self.make(ci_attempts=1)
+        jid = self.review_job(RED)
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=940 + i) for i in range(2)])
+        self.run_for(200)
+        self.assertEqual(len(self.flags(jid, "devops")), 1)
+        acted = self.L.ci[URL]["acted_at"]
+        self.devops_done(jid)
+        self.gh.views[URL].update(headRefOid=NEW, statusCheckRollup=GREEN)
+        self.run_for(200)
+        self.assertEqual(self.L.ci[URL]["attempts"], 0)
+        self.gh.views[URL].update(headRefOid="c" * 40, statusCheckRollup=RED)
+        self.run_for(200)
+        self.assertLess(self.w.now - acted, 900)
+        self.assertEqual(len(self.flags(jid, "devops")), 2, "a red after green waited for the old back-off")
+
+
+    def test_AC_2_4_a_new_failure_still_waits_out_the_back_off(self):
+        self.L = self.make(ci_attempts=1)
+        jid = self.review_job(RED)
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=970 + i) for i in range(2)])
+        self.run_for(200)
+        acted = self.L.ci[URL]["acted_at"]
+        self.devops_done(jid)
+        self.gh.views[URL]["headRefOid"] = NEW  # Devops pushed; the new head fails too
+        self.run_for(int(acted + 1800 - self.w.now) - 120)
+        self.assertEqual(len(self.flags(jid, "devops")), 1)
+        self.run_for(300)
+        self.assertEqual(len(self.flags(jid, "devops")), 2)
+
+    def test_AC_2_4_devops_flag_the_hub_refused_is_retried_on_the_next_poll(self):
+        from opsctl.hub import HubError
+        self.L = self.make(ci_attempts=1)
+        jid = self.review_job(RED)
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=950 + i) for i in range(2)])
+        self.run_for(200)
+        acted = self.L.ci[URL]["acted_at"]
+        self.devops_done(jid)
+        real, refused = self.hub.set_flag, []
+
+        def once(*a):
+            if not refused:
+                refused.append(a)
+                raise HubError("500", 500, {})
+            return real(*a)
+        self.hub.set_flag = once
+        self.run_for(int(acted + 1800 - self.w.now) + 200)
+        self.assertEqual(len(refused), 1)
+        self.assertEqual(len(self.flags(jid, "devops")), 2, "a refused flag restarted the back-off")
 
 
 class ScopeTest(WatchCase):
@@ -298,6 +376,21 @@ class WatchdogTest(WatchCase):
         self.run_for(700)
         self.watchdog(self.w.now)
         self.assertEqual(len(self.flags(jid, "stalled")), 1)
+
+
+    def test_AC_2_6_dead_review_slot_in_a_long_back_off_is_not_stalled(self):
+        self.L = self.make(ci_attempts=1)
+        jid = self.review_job(RED)
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=960 + i) for i in range(3)])
+        self.run_for(200)
+        for wait in (1800, 3600):
+            self.devops_done(jid)
+            self.run_for(wait + 100)
+        self.assertEqual(len(self.flags(jid, "devops")), 3)
+        self.devops_done(jid)
+        self.run_for(5000)  # the next try waits 2h; the Builder slot is dead all along
+        self.watchdog(self.w.now)
+        self.assertEqual(self.flags(jid, "stalled"), [])
 
 
 class HoldDeadTest(WatchCase):

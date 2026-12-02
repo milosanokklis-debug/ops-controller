@@ -4,7 +4,7 @@ import os
 
 from opsctl import agents
 from opsctl.hub import HubError, LeaseLost
-from opsctl.listen.common import CI_EVERY, CI_HOLD, CI_SETTLE, CMD_BACKOFF, MERGE_REFUSED, _active, _utc
+from opsctl.listen.common import CI_BACKOFF_MAX, CI_EVERY, CI_HOLD, CI_SETTLE, CMD_BACKOFF, MERGE_REFUSED, _active, _utc
 
 
 class CiWatchMixin:
@@ -305,28 +305,20 @@ class CiWatchMixin:
         names = ", ".join(agents._one(f["name"], 100) for f in st["failing"])[:300]  # one line each (hub notes)
         if st["status"] == "green":
             if rec.get("busy"):
-                rec["busy"] = False
-                self._ci_note(jid, "CI: %s is green again (attempt %d of %d)" % (pr, rec["attempts"], self.ci_attempts))
+                self._ci_note(jid, "CI: %s is green again (after %d tries)" % (pr, rec["attempts"]))
+            rec.update(attempts=0, busy=False)
             return False
         fp = "%s|%s|%s" % (st["head"], st["status"], names)
-        if rec.get("fp") == fp and now - (rec.get("acted_at") or 0) < CI_SETTLE:
-            return False
         what = ("has a merge conflict with %s" % agents._one(st["base"], 100) if st["status"] == "conflict"
                 else "fails %s" % names)
-        if rec["attempts"] >= self.ci_attempts:
-            if not rec.get("exhausted"):
-                why = "CI: %s still %s after %d attempts (branch %s); the owner must look" % (
-                    pr, what, rec["attempts"], branch)
-                try:
-                    self.hub.set_flag(jid, "helpmee", why)
-                except HubError as e:
-                    self.log("job %s: helpmee not set: %s" % (jid, e))
-                    return False
-                rec.update(exhausted=True, busy=False)
-                self._ci_note(jid, why)
+        level = min(rec["attempts"] // self.ci_attempts, CI_BACKOFF_MAX)
+        if (level or rec.get("fp") == fp) and now - (rec.get("acted_at") or 0) < CI_SETTLE * 2 ** level:
             return False
+        last = rec.get("acted_at")
         rec.update(attempts=rec["attempts"] + 1, acted_at=now, fp=fp, busy=True)
-        n = (rec["attempts"], self.ci_attempts)
+        level = min(rec["attempts"] // self.ci_attempts, CI_BACKOFF_MAX)
+        n = "try %d%s" % (rec["attempts"], "; back-off: next try in %d min" % (CI_SETTLE * 2 ** level // 60)
+                           if level else "")
         if st["status"] == "red" and rec.get("updated_head") != st["head"]:
             rc, out = self.gh(repo, ci.behind_argv(repo, st["base"], st["head"]))
             behind = int(out.strip()) if rc == 0 and out.strip().isdigit() else 0
@@ -335,8 +327,8 @@ class CiWatchMixin:
                 if rc == 0:
                     rec["updated_head"] = st["head"]
                     self._ci_note(jid, "CI: %s fails %s and was %d commit(s) behind %s: the listener updated the "
-                                       "branch (a merge on GitHub, no force); re-checking (attempt %d of %d)"
-                                  % ((pr, names, behind, agents._one(st["base"], 100)) + n))
+                                       "branch (a merge on GitHub, no force); re-checking (%s)"
+                                  % (pr, names, behind, agents._one(st["base"], 100), n))
                     return True
                 self.log("job %s: update-branch of %s failed (gh rc %s); Devops next" % (jid, pr, rc))
         rec["task"] = {"repo": repo, "pr": pr, "branch": branch, "base": st["base"], "status": st["status"],
@@ -345,11 +337,11 @@ class CiWatchMixin:
         try:
             self.hub.set_flag(jid, "devops", reason)
         except Exception as e:  # any failure: not tried, so try again next poll
-            rec.update(attempts=rec["attempts"] - 1, fp=None)
+            rec.update(attempts=rec["attempts"] - 1, acted_at=last, fp=None)
             self.log("job %s: devops flag not set: %s" % (jid, e))
             return False
         self._ci_note(jid, "CI: %s %s; Devops is asked to fix it on %s or hand it back to the Builder "
-                           "(attempt %d of %d)" % ((pr, what, branch) + n))
+                           "(%s)" % (pr, what, branch, n))
         return True
 
     def _ci_facts(self, jid):

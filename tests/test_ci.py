@@ -1,5 +1,5 @@
 """CI of a hub job's PR: opsctl/ci.py reads `gh pr view --json` (gh 2.46 has no `gh pr checks --json`), and the
-ci_fix_attempts setting bounds how often the listener tries to fix it."""
+ci_fix_attempts setting sets how many tries pass before the listener's back-off grows."""
 import json
 import os
 import unittest

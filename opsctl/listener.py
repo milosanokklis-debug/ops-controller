@@ -249,6 +249,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self._merge_update(jobs or [], now)
         if self.paused:
             return
+        self._resume_paused(now)
         self._start_queued(now)
         acts = dict(plan(jobs, self.lane))
         for stage, role in (("qualifying", "qualifier"), ("approved", "builder")):

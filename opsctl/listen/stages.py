@@ -157,6 +157,30 @@ class StagesMixin:
             except HubError as e:  # an older hub has no usage flag: the pause still works here
                 self.log("job %s: usage pause not posted: %s" % (jid, e))
 
+    def _resume_paused(self, now):
+        """Slots paused for the usage limit whose resume time passed continue their session, oldest first, ahead of
+        queued and new work and whatever the usage threshold says. A Builder still needs build room."""
+        due = [j for j, s in self.slots.items() if s.get("state") == "usage" and now >= (s.get("resume_at") or 0)]
+        for jid in sorted(due, key=lambda j: self.slots[j]["resume_at"]):
+            s = self.slots[jid]
+            if s.get("role") == "builder" and not self._build_room(jid):
+                continue
+            job = self._fresh(jid)
+            if job is None:
+                self._drop(jid, "paused job is gone", now)
+                continue
+            if job is False:
+                continue  # the hub did not answer: next poll
+            self._relaunch(jid, s, job, now, note="The Claude usage limit reset; continue exactly where you stopped.")
+            if (self.slots.get(jid) or {}).get("state") != "running":
+                continue
+            for call in (lambda: self.hub.clear_flag(jid, "usage"),
+                         lambda: self.hub.progress(jid, "%s resumed after the usage limit" % s["role"])):
+                try:
+                    call()
+                except HubError as e:
+                    self.log("job %s: usage resume not posted: %s" % (jid, e))
+
     def _refuse_builder(self, jid, job, gap):
         """A job at the builder stage without a valid agent and tier is not started with a default: Devops gets it."""
         reason = "Builder not started: the job has %s. Set the agent and tier (re-qualify it)." % gap

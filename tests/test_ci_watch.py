@@ -1,6 +1,6 @@
 """The listener watches CI on a hub job's PR once its Builder has stopped: green is left alone, a red PR behind its
-base gets the branch updated, anything else red gets Devops through the devops flag, and after ci_fix_attempts the
-owner gets a HELPMEE. Stubbed gh and an in-memory hub; no live services."""
+base gets the branch updated, anything else red gets Devops through the devops flag, again and again with a back-off
+that grows every ci_fix_attempts tries; never a HELPMEE. Stubbed gh and an in-memory hub; no live services."""
 import json
 import os
 import unittest
@@ -195,21 +195,31 @@ class RedTest(WatchCase):
 
 
 class LimitTest(WatchCase):
-    def test_AC_2_4_attempt_limit_raises_helpmee_once_and_stops(self):
-        from opsctl import listener
-        self.L = self.make(ci_attempts=2)
+    def reflags(self, attempts, waits):
+        """A PR that stays red: Devops ends each try without a fix. waits: the expected gap (s) before each re-flag."""
+        self.L = self.make(ci_attempts=attempts)
         jid = self.review_job(RED)
-        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=910 + i) for i in range(4)])
-        for i in range(4):
-            self.run_for(listener.CI_SETTLE + 200)
-            if [f for f in self.flags(jid, "devops") if f["cleared_at"] is None]:
-                self.devops_done(jid)
-        self.assertEqual(len(self.flags(jid, "devops")), 2)
-        self.assertEqual(len(self.devops_launches()), 2)
-        help_ = self.flags(jid, "helpmee")
-        self.assertEqual(len(help_), 1)
-        self.assertIn(URL, help_[0]["reason"])
-        self.assertEqual(len([n for n in self.notes(jid) if "2 attempts" in n]), 1, self.notes(jid))
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=910 + i) for i in range(len(waits) + 1)])
+        self.run_for(200)
+        for tries, wait in enumerate(waits, 1):
+            self.assertEqual(len(self.flags(jid, "devops")), tries)
+            acted = self.L.ci[URL]["acted_at"]
+            self.devops_done(jid)
+            self.run_for(int(acted + wait - self.w.now) - 120)
+            self.assertEqual(len(self.flags(jid, "devops")), tries, "flagged inside the back-off window (try %d)" % tries)
+            self.run_for(300)
+        self.assertEqual(len(self.flags(jid, "devops")), len(waits) + 1)
+        self.assertEqual(len(self.devops_launches()), len(waits) + 1)
+        self.assertEqual(self.flags(jid, "helpmee"), [])
+        self.assertFalse([n for n in self.notes(jid) if "owner" in n], self.notes(jid))
+        return jid
+
+    def test_AC_2_4_red_pr_is_reflagged_to_devops_with_back_off_never_helpmee(self):
+        jid = self.reflags(2, [900, 1800, 1800, 3600, 3600])
+        self.assertTrue([n for n in self.notes(jid) if "back-off" in n], self.notes(jid))
+
+    def test_AC_2_4_back_off_is_capped_at_16x(self):
+        self.reflags(1, [1800, 3600, 7200, 14400, 14400])
 
     def test_AC_2_4_branch_updates_count_as_attempts(self):
         from opsctl import listener

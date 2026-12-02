@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- PLAN jobs merge like AUTO jobs: after approval a PLAN Builder builds and merges by its mode (light: ready PR,
+  merge on green CI; critical: draft PR, the gate, `opsctl job done`). `opsctl console allow-merge` is gone and the
+  watchdog no longer exempts PLAN review jobs. PLAN jobs already parked in review with draft PRs are merged by the
+  listener once CI is green (and the gate passes, for critical).
 - ui-forge, the large UI kit: a new hub Builder agent (`--agent ui-forge`, picked by the Qualifier for a new site or
   page or a redesign; ui-builder keeps small changes) that runs five fresh role agents (`ui-forge-director`, the only
   one with web and browser tools; `-assets`; `-builder`; the read-only `-critic`; the optional `-fx`) from the new

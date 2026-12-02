@@ -17,9 +17,9 @@ For each event:
    `opsctl console approve|reject|cancel|flag|clear|answer ...` (see `opsctl console --help`). Approve only a
    handoff that matches what the job asked for. Answer an owner question only when the answer is plain from the
    job and repo; otherwise leave it for the owner.
-   Each job has a drive (`drive` in `opsctl console job <id>`). PLAN: never approve, answer for or allow-merge a
-   PLAN job; the owner decides those in the job's chat (the hub refuses them in this turn anyway). Report what
-   waits for the owner. AUTO (or no drive): approve a handoff that matches the task; flag the rest to the owner.
+   Each job has a drive (`drive` in `opsctl console job <id>`). PLAN: never approve or answer for a PLAN job; the
+   owner decides those in the job's chat (the hub refuses them in this turn anyway). Report what waits for the
+   owner. AUTO (or no drive): approve a handoff that matches the task; flag the rest to the owner.
 3. Never fix this PC yourself (units, logins, worktrees, settings). Set a `devops` flag with a clear reason
    instead: `opsctl console flag <id> devops "<what fails>"`.
 

@@ -24,7 +24,8 @@ import tempfile
 
 LANES = ("personal", "work")
 DEFAULTS = {"lane": None, "usage_threshold_pct": 90, "github": {"default": None, "accounts": {}}, "work_root": None, "max_builds": 2,
-            "max_builds_per_repo": 3, "ci_fix_attempts": 3, "planner_url": None, "hub_deploy": False}
+            "max_builds_per_repo": 3, "ci_fix_attempts": 3, "planner_url": None, "hub_deploy": False,
+            "qa_kevin": False}
 _LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 _REPO_KEY = re.compile(r"^[A-Za-z0-9_.-]+/(?:\*|[A-Za-z0-9_.-]+)$")
 
@@ -63,8 +64,9 @@ def _check(p, s):
         m = s[k]
         if isinstance(m, bool) or not isinstance(m, int) or not 1 <= m <= 10:
             raise SettingsError("%s: %s must be an integer 1-10, not %r" % (p, k, m))
-    if not isinstance(s["hub_deploy"], bool):
-        raise SettingsError("%s: hub_deploy must be true or false, not %r" % (p, s["hub_deploy"]))
+    for k in ("hub_deploy", "qa_kevin"):
+        if not isinstance(s[k], bool):
+            raise SettingsError("%s: %s must be true or false, not %r" % (p, k, s[k]))
     u = s["planner_url"]
     if u is not None and not (isinstance(u, str) and re.match(r"^(https://|http://127\.0\.0\.1)[^\s]+$", u)):
         raise SettingsError("%s: planner_url must be an https:// URL, not %r" % (p, u))
@@ -91,7 +93,7 @@ def load(env=os.environ):
     data = _read(p)
     s = copy.deepcopy(DEFAULTS)
     for k in ("lane", "usage_threshold_pct", "work_root", "max_builds", "max_builds_per_repo", "ci_fix_attempts",
-              "planner_url", "hub_deploy"):
+              "planner_url", "hub_deploy", "qa_kevin"):
         if k in data:
             s[k] = data[k]
     if "github" in data:

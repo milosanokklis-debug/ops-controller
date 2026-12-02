@@ -359,6 +359,20 @@ class TestEventFilter(Case):
         self.run_for(4)
         self.assertNotIn("SECRET-EVENT-BODY", self.launcher.launched[-1][0].stdin)
 
+    def test_jobs_failure_gives_notices_only(self):
+        self.hub.jobs = [row("job-1")]
+        self.hub.event("job-1")
+        orig = FakeTurn.jobs
+        def boom(self_, **q):
+            raise HubError("jobs 500", 500, {})
+        FakeTurn.jobs = boom
+        try:
+            self.run_for(4)
+        finally:
+            FakeTurn.jobs = orig
+        self.assertEqual(self.launcher.procs, [])
+        self.assertEqual(len(self.notices()), 1)
+
     def test_many_notices_are_capped(self):
         self.hub.jobs = []
         for i in range(25):

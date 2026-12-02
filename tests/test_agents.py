@@ -1,4 +1,5 @@
 """Step 3: agent definitions (agents/*.md) and the claude command, prompt and env the listener launches."""
+import json
 import os
 import re
 import unittest
@@ -692,6 +693,43 @@ class AdvisorTest(Need):
             self.assertNotIn("advisor", self.denied(role, resume=SID))
         self.assertEqual(self.denied("devops", session_id=SID), agents.DEVOPS_DENY)
         self.assertEqual(self.denied("steven", session_id=SID), agents.SECRET_DENY)
+
+
+class QualifierCapsTest(Need):
+    """The Qualifier's tool output is capped (env and --settings) and it may not read session transcripts or the
+    listener's run logs; the other roles get none of it."""
+
+    ENV = {"HOME": "/home/u"}
+
+    def argv(self, role, **kw):
+        return agents.command(role, job(), cwd="/w", env=self.ENV, state_dir="/st", **kw).argv
+
+    def test_qualifier_argv_caps_and_denies(self):
+        logs = "/st/logs"
+        for kw in ({"session_id": SID}, {"resume": SID}):
+            with self.subTest(**kw):
+                argv = self.argv("qualifier", **kw)
+                self.assertEqual(json.loads(argv[argv.index("--settings") + 1]), {"bashOutputMaxChars": 12000})
+                denied = argv[argv.index("--disallowedTools") + 1:]
+                for rule in ["Read(~/.claude/projects/**)", "Bash(*.claude/projects*)",
+                             "Read(//home/u/.claude/projects/**)", "Bash(*/home/u/.claude/projects/*)",
+                             "Read(/%s/**)" % logs, "Bash(*%s/*)" % logs]:
+                    self.assertIn(rule, denied)
+
+    def test_qualifier_env_caps(self):
+        e = agents.env({"PATH": "/usr/bin"}, "qualifier", "j1", "/st")
+        self.assertEqual((e.get("BASH_MAX_OUTPUT_LENGTH"), e.get("CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS")),
+                         ("12000", "8000"))
+
+    def test_other_roles_get_no_caps(self):
+        for role in ("builder", "steven", "devops"):
+            with self.subTest(role=role):
+                argv = self.argv(role, session_id=SID)
+                self.assertNotIn("--settings", argv)
+                self.assertFalse([a for a in argv if ".claude/projects" in a or "/st/logs" in a])
+                e = agents.env({"PATH": "/usr/bin"}, role, "j1", "/st")
+                self.assertNotIn("BASH_MAX_OUTPUT_LENGTH", e)
+                self.assertNotIn("CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS", e)
 
 
 class QualifierTierTest(Need):

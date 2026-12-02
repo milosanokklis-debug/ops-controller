@@ -133,15 +133,12 @@ class CiWatchMixin:
     def _plan_legacy_merge(self, j, now):
         """A PLAN job left in review by the old merge gate (draft PRs, its Builder ended): once every PR is CI-green
         (and the gate passes, for a critical job) each is marked ready and merged pinned to its head; _merge_check
-        then completes it done. Same guards as _ci_job."""
+        then completes it done."""
         from opsctl import gate, jobcli
-        if not (isinstance(j, dict) and j.get("state") == "review" and agents.is_plan(j)):
+        if not (self._parked(j) and agents.is_plan(j)):
             return
         jid = str(j.get("id"))
-        s = self.slots.get(jid)
-        if not s or s.get("role") != "builder" or s.get("state") != "dead" or self.plan_next.get(jid, 0) > now:
-            return
-        if any(a.get("job_id") == jid for a in self.aux.values()) or any(_active(j, k) for k in CI_HOLD):
+        if self.plan_next.get(jid, 0) > now:
             return
         self.plan_next[jid] = now + CI_EVERY
         prs = self._job_prs(j)
@@ -258,18 +255,24 @@ class CiWatchMixin:
         self._save(now)  # the pass reads the slots from the state file
         self._start_update("job %s merged" % jid)
 
-    def _ci_job(self, j, now):
+    def _parked(self, j):
+        """A review job of this lane whose Builder slot here is dead, with nobody else on it: the listener may act on
+        its PRs."""
         if not isinstance(j, dict) or j.get("flow") != "v3" or j.get("lane") not in (None, self.lane) \
                 or j.get("state") != "review":
-            return
+            return False
         jid = str(j.get("id"))
         s = self.slots.get(jid)
         if not s or s.get("role") != "builder" or s.get("state") != "dead":
-            return  # a running Builder watches its own CI; a waiting one has a question open
+            return False  # a running Builder watches its own CI; a waiting one has a question open
         if any(a.get("job_id") == jid for a in self.aux.values()) or any(_active(j, k) for k in CI_HOLD):
+            return False
+        return not os.path.exists(os.path.join(self.state_dir, "requests", "%s.json" % jid))  # a resume is queued
+
+    def _ci_job(self, j, now):
+        if not self._parked(j):
             return
-        if os.path.exists(os.path.join(self.state_dir, "requests", "%s.json" % jid)):
-            return  # a restart or hand-back is about to resume the Builder
+        jid = str(j.get("id"))
         for pr in self._job_prs(j):
             if self._ci_pr(jid, j, pr, now):
                 return  # one action per job per poll

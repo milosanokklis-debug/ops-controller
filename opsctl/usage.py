@@ -6,19 +6,22 @@ No API call is made. Three sources, kept in <state dir>/usage.json:
   may pass 1), resetsAt (Unix seconds) and status (allowed, allowed_warning, rejected).
 - statusline: the JSON Claude Code pipes to a statusLine command, recorded with `opsctl usage record`
   (rate_limits.{five_hour,seven_day}.{used_percentage 0-100, resets_at}).
-- hit and forced: a run that ended on a usage-limit message, and `opsctl usage near|ok` by hand.
+- hit and forced: a run that ended on a usage-limit message (limit_hit), and `opsctl usage near|ok` by hand.
 
 A window counts as near the limit while its reset time is ahead and it is at or over the threshold, or rejected.
 The reading stays near until the latest reset of the tripped windows. Data that is missing never makes a near
 reading ok; only a newer reading of the same source, the reset time, or `opsctl usage ok` does.
 """
 import contextlib
+import datetime
 import fcntl
 import glob
 import json
 import os
+import re
 import tempfile
 import time
+import zoneinfo
 
 FILE = "usage.json"
 WINDOWS = ("five_hour", "seven_day")
@@ -92,6 +95,92 @@ def read_stream(path):
     except OSError:
         pass
     return info, result
+
+
+LIMIT_TEXT = re.compile(r"limit.*\b(reached|hit)\b|\b(reached|hit)\b.*limit", re.I)
+RESET_EPOCH = re.compile(r"\|\s*(\d{9,})")
+RESET_AT = re.compile(r"resets\s+(\d{1,2})(?::(\d{2}))?\s*([ap]m)(?:\s*\(([^)]+)\))?", re.I)
+
+
+def _next_at(now, hour, minute, zone):
+    """The next hour:minute after now, in zone (an IANA name) or else local time."""
+    tz = None
+    if zone:
+        try:
+            tz = zoneinfo.ZoneInfo(zone.strip())
+        except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+            tz = None
+    base = datetime.datetime.fromtimestamp(now, tz)
+    for day in (0, 1):
+        t = (base + datetime.timedelta(days=day)).replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if t.timestamp() > now:
+            return int(t.timestamp())
+    return None
+
+
+def _text_reset(text, now):
+    m = RESET_EPOCH.search(text)
+    if m:
+        return int(m.group(1))
+    m = RESET_AT.search(text)
+    if not m:
+        return None
+    hour = int(m.group(1)) % 12 + (12 if m.group(3).lower() == "pm" else 0)
+    minute = int(m.group(2) or 0)
+    return _next_at(now, hour, minute, m.group(4)) if hour < 24 and minute < 60 else None
+
+
+def _error_text(d):
+    """The text of an error result or of Claude Code's own (synthetic) error message; None for anything else."""
+    if d.get("type") == "result":
+        return str(d.get("result") or "") if d.get("is_error") else None
+    msg = d.get("message") if isinstance(d.get("message"), dict) else {}
+    if d.get("type") != "assistant" or not (d.get("error") or msg.get("model") == "<synthetic>"):
+        return None
+    return " ".join(str(c.get("text") or "") for c in msg.get("content") or [] if isinstance(c, dict))
+
+
+def limit_hit(path, now):
+    """(True, reset epoch or None) when the claude stream-json log at path ends on the usage or session limit, else
+    (False, None). A hit is a last rate_limit_event that was rejected (its resetsAt wins), or an error result or
+    error message (the last one) whose text says the limit was reached or hit (the reset from "|<epoch>" or "resets 3pm (Zone)")."""
+    info, texts = None, []
+    try:
+        with open(path, "rb") as fb:
+            fb.seek(0, os.SEEK_END)
+            size = fb.tell()
+            fb.seek(max(0, size - TAIL))
+            lines = fb.read().decode("utf-8", errors="replace").splitlines()
+    except OSError:
+        return False, None
+    if size > TAIL and lines:
+        lines = lines[1:]
+    for line in lines:
+        line = line.strip()
+        if not line.startswith("{") or not ('"rate_limit_event"' in line or '"result"' in line
+                                            or ('"assistant"' in line and "limit" in line.lower())):
+            continue
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(d, dict):
+            continue
+        if d.get("type") == "rate_limit_event" and isinstance(d.get("rate_limit_info"), dict):
+            info = d["rate_limit_info"]
+        else:
+            t = _error_text(d)
+            if t:
+                texts.append(t)
+    if isinstance(info, dict):
+        rejected = [x["resets_at"] for x in windows_from_event(info).values() if x.get("status") == "rejected"]
+        if info.get("status") == "rejected" and _num(info.get("resetsAt")):
+            return True, int(info["resetsAt"])
+        if info.get("status") == "rejected" or rejected:
+            return True, max(rejected) if rejected else None
+    if texts and LIMIT_TEXT.search(texts[-1]):
+        return True, _text_reset(texts[-1], now)
+    return False, None
 
 
 class Usage:

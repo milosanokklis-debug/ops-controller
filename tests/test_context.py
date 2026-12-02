@@ -69,7 +69,7 @@ class Prompts(unittest.TestCase):
     def test_none_is_unchanged(self):
         env = {"XDG_CONFIG_HOME": self.t.name}
         for role in ("qualifier", "builder"):
-            self.assertEqual(agents.prompt(role, JOB, env=env), agents.prompt(role, JOB))
+            self.assertEqual(agents.prompt(role, JOB, env=env), agents.prompt(role, JOB, env={"XDG_CONFIG_HOME": self.t.name + "/none"}))
             self.assertNotIn("Required context", agents.prompt(role, JOB, env=env))
 
     def test_lanes_differ(self):

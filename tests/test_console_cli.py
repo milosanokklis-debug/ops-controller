@@ -200,7 +200,7 @@ if __name__ == "__main__":
 
 
 class TestDrive(Case):
-    """v3.25: the drive of a job and the owner's merge permission."""
+    """v3.25: the drive of a job."""
 
     def test_AC_5_1_create_drive_plan_sends_it(self):
         rc, out = self.run_cli("create", "--repo", "a/b", "--title", "t", "--prompt", "p", "--drive", "plan")
@@ -218,15 +218,18 @@ class TestDrive(Case):
         self.assertEqual(rc, 2)
         self.assertEqual(self.hub.calls, [])
 
-    def test_AC_5_2_drive_and_allow_merge_routes(self):
+    def test_AC_5_2_drive_routes(self):
         for argv, path, body in (
             (("drive", "J1", "plan"), "/console/jobs/J1/drive", {"drive": "plan"}),
             (("drive", "J1", "auto"), "/console/jobs/J1/drive", {"drive": "auto"}),
-            (("allow-merge", "J1"), "/console/jobs/J1/allow-merge", {}),
-            (("allow-merge", "J1", "--note", "owner said so"), "/console/jobs/J1/allow-merge", {"note": "owner said so"}),
         ):
             with self.subTest(argv=argv):
                 self.hub.calls.clear()
                 rc, out = self.run_cli(*argv)
                 self.assertEqual(rc, 0, out)
                 self.assertEqual(self.hub.calls, [(TOKEN, "POST", path, body)])
+
+    def test_AC_3_allow_merge_is_gone(self):
+        with self.assertRaises(SystemExit):
+            self.run_cli("allow-merge", "J1")
+        self.assertEqual(self.hub.calls, [])

@@ -726,13 +726,16 @@ class PlanDriveTest(unittest.TestCase):
         self.assertRegex(ev, r"(?i)PLAN.{0,200}never approve|never approve.{0,200}PLAN")
         self.assertNotIn("merge mode", ev.lower())
 
-    def test_AC_8_3_builders_keep_plan_prs_drafts(self):
+    def test_AC_3_no_prompt_or_design_doc_mentions_allow_merge(self):
+        texts = {n: self.read(n) for n in os.listdir(os.path.join(ROOT, "agents")) if n.endswith(".md")}
+        with open(os.path.join(ROOT, "docs", "design.md")) as f:
+            texts["docs/design.md"] = " ".join(f.read().split())
+        for n, t in texts.items():
+            with self.subTest(file=n):
+                self.assertNotRegex(t, r"(?i)allow[- ]merge")
         for n in ("builder.md", "ui-builder.md"):
-            b = self.read(n)
             with self.subTest(agent=n):
-                self.assertIn("PLAN", b)
-                self.assertRegex(b, r"(?i)PLAN.{0,300}draft")
-                self.assertRegex(b, r"(?i)PLAN.{0,400}opsctl job review")
+                self.assertIn("`Drive: plan` changes nothing for you", texts[n])
 
     def test_AC_8_4_steven_is_not_started_for_plan_qualifier_questions(self):
         self.assertIn("PLAN", self.read("bigbosssteven.md"))

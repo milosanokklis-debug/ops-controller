@@ -17,6 +17,8 @@ class StagesMixin:
         """A later Qualifier stage: a new session seeded from the job (its prompt holds the answers, progress and
         stored handoff); resuming would replay the whole earlier history."""
         extra = "## Why you are running again (from the listener)\n%s" % "\n".join(x for x in (note, FRESH) if x)
+        if agents.is_plan(job):
+            extra = "\n\n".join(x for x in (extra, self._chat_seed(jid, job)) if x)
         return self.launch(jid, "qualifier", job, now, text=agents.prompt("qualifier", job, extra=extra), model=model)
 
     def _relaunch(self, jid, s, job, now, answered=(), note=None):

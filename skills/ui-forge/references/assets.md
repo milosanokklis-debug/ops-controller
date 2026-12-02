@@ -2,7 +2,7 @@
 
 For every pixel that is not text, a client can be shown where it came from. Use the lowest tier that does the job.
 
-## Tier 0: code you write (default)
+## Tier 0: code you write (art that is code by nature)
 - Vectors: hand-written SVG, or SVG from a Node script in `assets-src/` with a seeded PRNG. Icons: one 24 px grid,
   one stroke width, drawn by you.
 - Raster "photography substitutes": a scene as a local HTML file in `assets-src/` (canvas 2D, WebGL, SVG filters),
@@ -35,13 +35,15 @@ the generator's, non-image responses, and prompts that name a style source, an a
    - Layout in proportions, with real negative space for text. Isolated objects "on pure flat black #000000, no floor,
      no shadow", composited with `mix-blend-mode: screen`. Textures "flat, top-down, even light, no vignette".
    - No legible text in any plate ("documents and labels as indistinct marks"); all readable text is live DOM.
-   - Two candidates for a hero, one for the rest; at most 16 generations per site, the three style frames included.
+   - Two candidates for a hero, one for the rest; at most 13 generations per site after the pick, plus at most six
+     per art-direction round (a style frame and at most one reference image per direction).
 3. Pick and post-process (assets role): look at every candidate; reject any with readable text or a real name.
    Crop to the layout, grade to the palette in a Tier 0 scene via `render.mjs` (this is also the human-authorship
    step), export WebP at the used sizes. Delete unpicked candidates and their entries. Kept entries get
    `review.status: "picked"`, `human_edits` and `used_in`.
 
-Signed out (`opsctl job imagegen` says so): everything is Tier 0; the Builder notes it in progress.
+Figma is required: when `opsctl job imagegen` exits 3 or the generator fails, the Builder stops and waits for the
+owner; a Tier 2 asset is never remade at Tier 0 in its place.
 
 ## Fonts (third-party)
 Only the project's own font files or OFL fonts it already ships, copied with their licence file into

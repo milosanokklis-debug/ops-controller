@@ -91,6 +91,37 @@ class GenImportTest(Case):
         self.assertIn("banned term", out)
 
 
+class GenFrameTest(Case):
+    def frame(self, url, frame_dir):
+        return self.tool("gen-import.mjs", self.site, "--id", "dir-a", "--url", url, "--model", "m1",
+                         "--prompt-file", self.prompt, "--frame", frame_dir, timeout=20)
+
+    def test_AC_4_1_frame_refuses_a_host_outside_the_allow_list(self):
+        frames = os.path.join(self.tmp.name, "frames")
+        os.makedirs(frames)
+        rc, out = self.frame("https://example.com/a.png", frames)
+        self.assertEqual(rc, 3, out)
+        self.assertEqual(os.listdir(frames), [])
+
+    def test_AC_4_2_frame_inside_the_site_is_refused_before_download(self):
+        os.remove(self.manifest)
+        for inside in (os.path.join(self.site, "assets", "x"), os.path.join(self.site, "frames")):
+            rc, out = self.frame("https://s3-alpha.figma.com/img/a.png", inside)
+            self.assertEqual(rc, 3, out)
+            self.assertIn("outside", out)
+            self.assertNotIn("download", out)
+            self.assertFalse(os.path.exists(inside))
+        self.assertFalse(os.path.exists(self.manifest))
+
+
+    def test_AC_4_3_frame_needs_a_dir(self):
+        for tail in ([], [""], ["--model"]):
+            rc, out = self.tool("gen-import.mjs", self.site, "--id", "dir-a", "--url", "https://example.com/a.png",
+                                "--model", "m1", "--prompt-file", self.prompt, "--frame", *tail, timeout=20)
+            self.assertEqual(rc, 2, out)
+            self.assertIn("--frame", out)
+
+
 class GenCheckTest(Case):
     """The validators gen-import runs, called directly: no network needed for the content rules."""
     def call(self, fn, *args):

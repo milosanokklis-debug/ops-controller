@@ -5,8 +5,6 @@ import re
 import time
 import uuid
 
-from opsctl import imagegen
-
 GONE = {403, 404}
 AUX_TRIES = 2  # Steven per question, Devops per flag; then HELPMEE
 AUX_MAX = 3600  # a Steven or Devops run longer than this is killed (it counts as a try)
@@ -64,13 +62,13 @@ class PidHandle:
 
 
 def _open_questions(job):
-    """Open questions an agent waits for; the image generator sign-in HELPMEE is the owner's errand, not the job's."""
-    return [q for q in (job or {}).get("questions") or [] if q.get("answer") is None and not imagegen.is_signin_helpmee(q)]
+    """Open questions an agent waits for."""
+    return [q for q in (job or {}).get("questions") or [] if q.get("answer") is None]
 
 
 def _active(job, kind):
     for f in job.get("flags") or []:
-        if f.get("kind") == kind and f.get("cleared_at") is None and not imagegen.is_signin_helpmee(f):
+        if f.get("kind") == kind and f.get("cleared_at") is None:
             return f
     return None
 

@@ -30,6 +30,8 @@ Skill tool when their line applies. A `skills:` line does not load a skill in a 
   fonts, empty regions or unreadable text, or the signature is not the strongest thing on the page.
 - Fix pass: do the critique's OVERLAY BANDS and TOP FIXES in order, touch nothing in KEEP, re-run the gates, amend
   `DESIGN.md` where the critique overrode it, append what changed to `BUILD-NOTES.md`.
-- An asset you need and lack: make it at Tier 0 and log it. Never add a dependency the spec does not need.
+- An asset you need and lack: when it is code by nature (SVG, pattern, shader), make it at Tier 0 and log it;
+  any other (generated art), name it in your report for the ui-forge Builder. Never add a dependency the spec does
+  not need.
 
 Return: the gate results (the JSON lines), deviations from the spec, and what you would improve next.

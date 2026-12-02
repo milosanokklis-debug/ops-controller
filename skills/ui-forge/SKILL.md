@@ -41,7 +41,7 @@ The role agents load this file and only the reference their role names.
 | Tier 2 | Hosted generation: Figma `generate_image`, imported only with `gen-import.mjs` | `model.name`, `generation.prompt`, `licence.upstream`, `licence.indemnity` |
 | third-party | Fonts only: the project's own font files or OFL fonts already in the repo, with their licence file | `licence.upstream`, `licence.licence_file` |
 
-There is no Tier 1 (no local image model). Use the lowest tier that does the job. No account identifier (Figma file
+There is no Tier 1 (no local image model). Use the lowest tier that does the job; Tier 0 is for art that is code by nature, never a stand-in for Figma. No account identifier (Figma file
 key, node id, session id or a Figma file URL) is ever stored in a manifest or the repo. Fonts: use the project's own
 fonts or OFL fonts it already ships; never copy fonts from this machine's system packages into a site (their licences
 vary, some are AGPL); a system font may be named in a CSS fallback stack only.
@@ -57,15 +57,22 @@ vary, some are AGPL); a system font may be named in a CSS fallback stack only.
 ## Pipeline
 | # | Role (agent) | Reads | Writes |
 |---|---|---|---|
-| 1 | Director (`ui-forge-director`) | the handoff, reference captures, `references/extraction.md`, `references/anti-slop.md` | `DESIGN.md`, `refs/<ref>/banned-terms`, style-frame requests |
+| 0 | Art direction (owner), every job: director, assets, the Builder's generation, then the owner's pick | the handoff, reference captures, the owner's feedback of the last round | `directions/r<n>/{A,B,C}.md`, `directions/r<n>/frame-requests.json`, style frames on `ops/<job id>-directions` |
+| 1 | Director (`ui-forge-director`), after the pick | the picked brief and frames, reference captures, `references/extraction.md`, `references/anti-slop.md` | `DESIGN.md`, `refs/<ref>/banned-terms` |
 | 2 | Assets (`ui-forge-assets`) | `DESIGN.md`, `references/assets.md` | `assets/**`, `assets-src/**`, `assets/manifest.json`, `assets-src/gen-requests.json` |
 | 3 | Builder (`ui-forge-builder`) | `DESIGN.md`, the manifest, `references/build.md`, `references/anti-slop.md` | the pages, `BUILD-NOTES.md` |
 | 4 | Critic (`ui-forge-critic`) | shots, `gates.txt`, `DESIGN.md`, `references/rubric.md` | a report (returned, saved by the Builder agent) |
 | 5 | Fx (`ui-forge-fx`), only when `DESIGN.md` §7b asks | `DESIGN.md`, `references/dark-cyber.md`, `references/build.md` | `js/fx-*.js` live layers |
 
-Hosted generation runs in the ui-forge Builder only (it alone has the generator tool and spends the credits): it
-reads the roles' request files, calls `generate_image` within the budget, imports each result with `gen-import.mjs`,
-and hands the candidates back to the assets role to pick and post-process.
+Row 0 comes first on every job: the director writes three direction briefs, the assets role turns them into
+style-frame requests, the ui-forge Builder generates and publishes them and asks the owner (`opsctl job direction`).
+The owner picks A, B or C, or sends feedback for a new round. Rows 1-5 run only after a pick and follow it.
+
+Figma is required. Hosted generation runs in the ui-forge Builder only (it alone has the generator tool and spends
+the credits): it reads the roles' request files, calls `generate_image` within the budget, imports each result with
+`gen-import.mjs` (`--frame` for a style frame, which is never an asset), and hands the candidates back to the assets
+role to pick and post-process. Figma signed out or failing: the Builder stops and waits on the owner's HELPMEE;
+nothing is made at Tier 0 in its place.
 
 Loop 4 → 3 (fix pass) at most twice: SHIP ends it; after the second fix round the critic scores the final round
 again, and that score is the result. Keep every round's shots and critique.
@@ -81,9 +88,8 @@ fonts outside the manifest and banned terms. A static site needs an `index.html`
 URL to `shoot.mjs` directly.
 
 ## When there is no reference
-The director proposes four directions (background hex, accent hex, typeface, signature move, one-line rationale),
-each from the subject's own materials and vocabulary, picks the one least like the others and least like a template,
-and records the three it rejected and why.
+The director draws the three directions for the owner (background hex, accent hex, typeface, signature move, one-line
+note) from the subject's own materials and vocabulary, each unlike the others and unlike a template.
 
 ## References (load only the ones your role names)
 - `references/extraction.md`: a reference turned into an abstract design language; the DESIGN.md skeleton.

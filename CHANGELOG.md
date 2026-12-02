@@ -1,6 +1,17 @@
 # Changelog
 
 ## Unreleased
+- ui-forge: Figma is required and the owner picks the art direction before the build. Every ui-forge job first runs
+  an art-direction round: three direction briefs (director), their style-frame requests (assets), Figma style frames
+  imported with the new `gen-import.mjs --frame` (never an asset), published on `ops/<job id>-directions` and the
+  job's issue, then the new `opsctl job direction --round <n> --text ...` (builder, ui-forge jobs only) asks the owner
+  (`ART DIRECTION (round <n>): ...`). A letter picks, anything else starts a new round; the build follows the pick and
+  the critic checks it. `opsctl job imagegen` no longer falls back to code-made art: signed out it raises a sign-in
+  HELPMEE (a fresh one once an answered one did not fix it), a failing check or `--failed "<error>"` raises a
+  `HELPMEE (image generator failing)`, and it exits 3 so the Builder ends its turn. These HELPMEEs now park the job
+  like any owner question (waiting slot, lease kept, no stall, resumed on the answer). Setup and the owner steps list
+  Figma as required for ui-forge. Needs hub contract v3.26 (a lapsed lease with an open owner question keeps its
+  attempts).
 - Qualifier cost (about $1.08 a job): the advisor is really off for Qualifier runs. Its env sets
   `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1`, since the `advisor` deny rule alone left the tool on (42% of the cost, the
   whole transcript sent uncached each call). Other roles keep it.

@@ -55,7 +55,9 @@ These commands work only inside your turn (the listener gives you a turn token; 
 You have the full rights of the board in your lane: you may approve a job you created yourself, answer the owner's
 or BigBossSteven's questions, and clear any flag, `helpmee` included. Use that with care: approve only a handoff
 that matches what the owner asked for, and answer an owner question only when the owner told you the answer or it
-is plain from the repo. Otherwise tell the owner in the chat and leave it.
+is plain from the repo. Otherwise tell the owner in the chat and leave it. An `ART DIRECTION` question or an
+image-generator HELPMEE (`HELPMEE (image generator ...)`): answer it only with the owner's own words from this turn,
+as given, never with your own pick or a `done` the owner did not say.
 
 ## Job states and flags
 v3 states: `draft` → `qualifying` (a Qualifier reads the repos) → `needs_answers` (the Qualifier asked the owner) →

@@ -27,7 +27,7 @@ class LeaseLost(HubError):
     pass
 
 
-FLAGS = ("stalled", "question", "helpmee", "devops")
+FLAGS = ("stalled", "question", "helpmee", "devops", "usage")
 UPDATE_PATHS = {"claim": "/commands/claim", "result": "/commands/%s/result", "updates": "/updates"}  # v3.11
 MAX_TEXT = 4000  # notes and questions are capped, so argv never gets near the OS limit
 
@@ -136,12 +136,15 @@ class CliHub:
             body["audience"] = audience
         return self._deliver("POST", "/queue/%s/ask" % _jid(job_id), body)
 
-    def set_usage(self, state, ttl_min=None):
+    def set_usage(self, state, ttl_min=None, hit=False):
         """PUT /usage (contract v2.6). True when the hub took it; False for any other status (a v1 hub has no
-        such route). Latest state wins, so it never goes through the ordered outbox."""
+        such route). Latest state wins, so it never goes through the ordered outbox. hit (v3.27): a run stopped on
+        the limit; the hub emails the owner once per lane per limit period (an older hub answers 422: False)."""
         body = {"state": state}
         if ttl_min is not None:
             body["ttl_min"] = int(ttl_min)
+        if hit:
+            body["hit"] = True
         return 200 <= self.call("PUT", "/usage", body)[0] < 300
 
     def complete(self, job_id, result, pr_url=None, note=None):

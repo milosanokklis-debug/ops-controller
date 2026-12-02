@@ -1,11 +1,12 @@
 """Starting, reaping and relaunching a job's Qualifier or Builder."""
 import re
 
-from opsctl import agents, runs
+from opsctl import agents, runs, usage
 from opsctl.hub import HubError
 from opsctl.listen.common import AUX_MAX, _add_dirs, _open_questions
 from opsctl.listen.qualifier_chat import owner_section
 
+RESUME_AFTER = 120  # a run paused on the usage limit continues this long after the reset
 FRESH = ("This is a fresh session: your earlier session is not resumed; the answers, progress log and any stored "
          "handoff below are what you have.")
 
@@ -116,8 +117,45 @@ class StagesMixin:
             return
         if s.get("role") == "builder" and rc == 0 and st == "building" and self._builder_exit_done(jid, job, now):
             return
+        resume_at = self._limit_hit(s.get("log"), now)
+        if resume_at:
+            self._pause(jid, s, resume_at, now)
+            return
         s.update(state="dead", dead_at=now, why="exited (rc %s) with the job still %s" % (rc, st))
         self.log("job %s: %s %s; slot dead, waiting for the watchdog and Devops" % (jid, s["role"], s["why"]))
+
+    def _limit_hit(self, log, now):
+        """When the run whose log is at log stopped on the Claude usage limit: records the hit here and on the hub
+        (the hub emails the owner once per lane per period) and returns when the run may continue; else None."""
+        hit, reset = usage.limit_hit(log, now) if log else (False, None)
+        if not hit:
+            return None
+        until = reset if reset and reset > now else now + usage.HIT_TTL
+        if self.usage is not None:
+            try:
+                self.usage.record_hit(until, now)
+            except Exception as e:  # noqa: BLE001  # an unwritable usage file must not lose the pause
+                self.log("usage hit not recorded: %r" % e)
+        resume_at = int(until) + RESUME_AFTER
+        try:
+            if not self.hub.set_usage("near_limit", max(1, min(1440, -(-(resume_at - now) // 60))), hit=True):
+                self.log("usage hit refused by the hub")
+        except HubError as e:
+            self.log("usage hit not sent: %s" % e)
+        return resume_at
+
+    def _pause(self, jid, s, resume_at, now):
+        """The slot waits for the limit to reset: lease renewed, never completed failed, resumed by _resume_paused."""
+        about = usage.utc(resume_at)
+        s.update(state="usage", resume_at=resume_at, why="stopped on the Claude usage limit")
+        self.log("job %s: %s paused for the usage limit until %s" % (jid, s["role"], about))
+        for call in (lambda: self.hub.set_flag(jid, "usage", "Claude usage limit; resumes about %s" % about),
+                     lambda: self.hub.progress(jid, "%s paused for the Claude usage limit; continues about %s"
+                                               % (s["role"], about))):
+            try:
+                call()
+            except HubError as e:  # an older hub has no usage flag: the pause still works here
+                self.log("job %s: usage pause not posted: %s" % (jid, e))
 
     def _refuse_builder(self, jid, job, gap):
         """A job at the builder stage without a valid agent and tier is not started with a default: Devops gets it."""

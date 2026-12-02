@@ -22,8 +22,9 @@ file, never a Builder. After a restart with a turn saved in $STATE/console.json 
 the runner kills that console process if it still runs and claims once at once: the hub ends the old turn and
 returns the session to resume. Event-only turns wait while usage is near the limit; owner turns still run.
 A turn whose claude stops on the Claude usage limit (usage.limit_hit) is paused, not finished: it keeps its claim
-and session, renews its token, and RESUME_AFTER seconds after the reset resumes the same session; nothing else is
-claimed meanwhile. A stop still ends it.
+and session, renews its token, and usage.RESUME_AFTER seconds after the reset resumes the same session; nothing
+else is claimed meanwhile. A stop still ends it. A reset past the turn's life (MAX_TURN) ends the turn as an error
+that says so.
 """
 import json
 import os
@@ -86,7 +87,6 @@ NO_TOUCH_RULE = ("Never stash, clean, reset, checkout, restore or switch away th
 
 QUALIFYING = ("draft", "qualifying", "needs_answers", "awaiting_approval")
 MAX_NOTICES = 20
-RESUME_AFTER = 120  # a turn paused on the usage limit continues this long after the reset
 CONTINUE = "The Claude usage limit reset; continue the owner's last request."
 FLAG_NOTICE = 400
 
@@ -563,8 +563,12 @@ class Console:
         log = getattr(t.h, "out_path", None)
         hit, reset = usage.limit_hit(log, now) if log and not t.outcome else (False, None)
         if hit:
-            self._pause(t, reset, now)
-            return
+            until = usage.resume_at(reset, now)
+            if until < t.started + MAX_TURN:
+                self._pause(t, until, now)
+                return
+            t.outcome, t.detail = "error", ("claude stopped on the Claude usage limit until %s, past this turn's "
+                                            "life; send the message again then" % usage.utc(until))
         tr = t.tr
         if t.outcome:
             outcome, detail = t.outcome, t.detail
@@ -580,8 +584,8 @@ class Console:
         t.finishing = (outcome, owner_sid, detail)
         self._finish(t, now)
 
-    def _pause(self, t, reset, now):
-        t.paused_until = int(reset if reset and reset > now else now + usage.HIT_TTL) + RESUME_AFTER
+    def _pause(self, t, until, now):
+        t.paused_until = until
         t.sid = t.tr.session_id or t.sid
         self._row(t, now)
         self._push(t, "status", "Paused for the Claude usage limit; continues about %s." % usage.utc(t.paused_until))

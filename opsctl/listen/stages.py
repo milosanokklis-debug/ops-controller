@@ -6,7 +6,6 @@ from opsctl.hub import HubError
 from opsctl.listen.common import AUX_MAX, _add_dirs, _open_questions
 from opsctl.listen.qualifier_chat import owner_section
 
-RESUME_AFTER = 120  # a run paused on the usage limit continues this long after the reset
 FRESH = ("This is a fresh session: your earlier session is not resumed; the answers, progress log and any stored "
          "handoff below are what you have.")
 
@@ -133,13 +132,12 @@ class StagesMixin:
         hit, reset = usage.limit_hit(log, now) if log else (False, None)
         if not hit:
             return None
-        until = reset if reset and reset > now else now + usage.HIT_TTL
+        resume_at = usage.resume_at(reset, now)
         if self.usage is not None:
             try:
-                self.usage.record_hit(until, now)
+                self.usage.record_hit(resume_at - usage.RESUME_AFTER, now)
             except Exception as e:  # noqa: BLE001  # an unwritable usage file must not lose the pause
                 self.log("usage hit not recorded: %r" % e)
-        resume_at = int(until) + RESUME_AFTER
         self.usage_until = max(self.usage_until, resume_at)
         try:
             if not self.hub.set_usage("near_limit", max(1, min(1440, -(-(resume_at - now) // 60))), hit=True):

@@ -9,7 +9,7 @@ from opsctl.outbox import Outbox
 from tests.fakes import FakeHubCli, tmpdir
 from tests.memhub3 import World
 
-V3 = ("claim_stage", "qualify", "progress", "set_flag", "clear_flag", "answer", "jobs", "usage_get", "create_job")
+V3 = ("claim_stage", "qualify", "progress", "set_flag", "clear_flag", "cancel_job", "answer", "jobs", "usage_get", "create_job")
 
 
 class Cli3Case(unittest.TestCase):
@@ -46,6 +46,7 @@ class CallsTest(Cli3Case):
         self.hub.progress("j1", "step 1 done", step=1, of=3, session_ref="s-1", branch="ops/j1")
         self.hub.set_flag("j1", "devops", "gh auth failed")
         self.hub.clear_flag("j1", "stalled")
+        self.hub.cancel_job("j1", "update pass finished")
         self.hub.answer("q/7", "use stdlib")
         self.assertEqual(self.hub.jobs(flag="question", state="building"), [job])
         self.assertEqual(self.hub.usage_get(), [{"lane": "personal", "state": "ok"}])
@@ -60,6 +61,7 @@ class CallsTest(Cli3Case):
                                             "branch": "ops/j1"}),
             ("POST", "/jobs/j1/flags", {"kind": "devops", "reason": "gh auth failed"}),
             ("POST", "/jobs/j1/flags/stalled/clear", None),
+            ("POST", "/jobs/j1/cancel", {"note": "update pass finished"}),
             ("POST", "/questions/q%2F7/answer", {"answer": "use stdlib"}),
             ("GET", "/jobs?flag=question&state=building", None),
             ("GET", "/usage", None),

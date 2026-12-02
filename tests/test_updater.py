@@ -76,6 +76,7 @@ class FakeHub:
     def __init__(self):
         self.jobs_list, self.sent, self.board, self.flags = [], [], [], []
         self.notice_jobs, self.cleared, self.create_error = [], [], None
+        self.cancelled = []
         self.down = False
 
     def jobs(self):
@@ -99,6 +100,9 @@ class FakeHub:
 
     def clear_flag(self, jid, kind):
         self.cleared.append((jid, kind))
+
+    def cancel_job(self, jid, note=None):
+        self.cancelled.append(jid)
 
     def set_flag(self, jid, kind, reason):
         self.flags.append((jid, kind, reason))
@@ -664,7 +668,32 @@ class NoticeTest(Case):
         self.assertEqual([f[0] for f in self.hub.flags], ["b1", "b1"])
         self.assertTrue(self.hub.flags[0][2].startswith("Kit update started"))
         self.assertTrue(self.last().startswith("Kit update completed successfully on me@pc"))
-        self.assertEqual(self.hub.cleared, [("b1", "devops")])
+        self.assertEqual(self.hub.cleared, [("b1", "devops")] * 2)
+        self.assertEqual(self.hub.cancelled, ["b1"])
+
+    def test_failed_pass_closes_the_notice(self):
+        self.advance("ops-pc-agents")
+        self.run.rc[("./install.sh",)] = 1
+        self.go()
+        self.assertEqual(self.hub.cleared[-1], ("b1", "devops"))
+        self.assertEqual(self.hub.cancelled, ["b1"])
+
+    def test_cancel_error_does_not_change_the_result(self):
+        self.advance("tool")
+        base = self.go()
+        self.hub.cancel_job = lambda jid, note=None: (_ for _ in ()).throw(HubError("500"))
+        self.advance("tool")
+        self.assertEqual(self.go(), base)
+        self.assertIn("could not close the notice", self.out.getvalue())
+
+    def test_crash_after_the_start_notice_closes_the_notice(self):
+        self.advance("tool")
+        with mock.patch.object(updater.Updater, "post", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                self.go()
+        self.assertTrue(self.last().startswith("Kit update crashed on me@pc"))
+        self.assertIn("boom", self.last())
+        self.assertEqual(self.hub.cancelled, ["b1"])
 
     def test_dirty_repo_notice_names_path_result_and_fix(self):
         self.advance("tool")

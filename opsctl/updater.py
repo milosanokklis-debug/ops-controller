@@ -675,6 +675,7 @@ class Updater:
         self.notify(res)
         if not self.dry:
             self.announce(self.finished_text(res), clear=True)
+            self.close_notice()
         return 1 if res["status"] == "failed" else 0
 
     def notify(self, res):
@@ -716,6 +717,18 @@ class Updater:
             self.hub.set_flag(self.st["notice_job"], "devops", text)
         except (HubError, KeyError, TypeError) as e:
             self.say("could not post the notice: %s" % e)
+
+    def close_notice(self):
+        """The pass is over: clear the notice job's flag and cancel it so it leaves the owner's queue."""
+        jid = self.st.get("notice_job")
+        if not jid or self.st.get("notice_closed"):
+            return
+        self.st["notice_closed"] = True
+        try:
+            self.hub.clear_flag(jid, "devops")
+            self.hub.cancel_job(jid, "update pass finished")
+        except HubError as e:
+            self.say("could not close the notice: %s" % e)
 
     def finished_text(self, res):
         if res["status"] == "skipped":
@@ -765,6 +778,17 @@ def lock(state_dir):
     return h
 
 
+def _closing(u, step):
+    """Run a pass step; a crash after the start notice posts it and closes the notice job, then propagates."""
+    try:
+        return step()
+    except Exception as e:
+        if u.st.get("notice_job") and not u.st.get("notice_closed"):
+            u.announce("Kit update crashed on %s: %s" % (u.device, e), clear=True)
+            u.close_notice()
+        raise
+
+
 def run(u, phase=None, state_file=None):
     """One pass with Updater u. phase "post" continues a pass from its state file (the lock stays with the
     first process)."""
@@ -777,7 +801,7 @@ def run(u, phase=None, state_file=None):
         u.st.setdefault("steps", [])
         u.here = d.get("here") or u.here
         u.force = bool(d.get("force"))
-        return u.post()
+        return _closing(u, u.post)
     live = live_controller(u.home, u.env)
     if live and os.path.realpath(live) != os.path.realpath(u.here):  # e.g. run from a builder's worktree
         u.st.update(ran_from=u.here, here=live)
@@ -808,8 +832,8 @@ def run(u, phase=None, state_file=None):
             u.st["repo_filter"] = [str(x).lower() for x in repos] if isinstance(repos, list) and repos else None
         if not jid:
             u.st["merge_jobs"] = sorted(queued) if u.st.get("repo_filter") is None else []
-        rc = u.pre()
-        return u.post() if rc is None else rc
+        rc = _closing(u, u.pre)
+        return _closing(u, u.post) if rc is None else rc
 
 
 def main(argv_args, env=None, out=None):

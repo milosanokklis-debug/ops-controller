@@ -187,7 +187,7 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
     # deny rules hold under bypassPermissions too; a deny rule is the only line here. Devops may use the secrets
     # file, so it gets the push and env-file rules instead (repo fixes go through `opsctl job fix-pr`).
     argv += ["--disallowedTools"] + (list(DEVOPS_DENY) if role == "devops" else secret_deny(env))
-    if role == "qualifier":  # advisorModel in the user's settings reaches every headless agent; not this one
+    if role == "qualifier":  # belt and braces: the deny alone does not remove the advisor, env() turns it off
         argv.append("advisor")
     if role == "builder" and name == "local-builder":  # no worktree of its own: keep it out of the others
         argv += local_deny(job, cwd, env)
@@ -217,6 +217,8 @@ def env(base, role, job_id, state_dir, gh_token=None):
     e = {k: v for k, v in base.items() if _keep(k, v)}
     e["PATH"] = BIN + os.pathsep + e.get("PATH", "")
     e.update(OPSCTL_JOB_ID=str(job_id), OPSCTL_ROLE=role, OPSCTL_STATE_DIR=state_dir)
+    if role == "qualifier":  # advisorModel in ~/.claude/settings.json reaches every headless agent; not this one
+        e["CLAUDE_CODE_DISABLE_ADVISOR_TOOL"] = "1"  # https://code.claude.com/docs/en/advisor
     if gh_token:
         e["GH_TOKEN"] = gh_token
     return e

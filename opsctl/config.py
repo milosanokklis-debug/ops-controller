@@ -23,18 +23,6 @@ def context_dir(env=os.environ):
     return os.path.join(os.path.dirname(settings.path(env)), "context")
 
 
-def context_files(env=os.environ):
-    """The lane's required-context files: the sorted top-level *.md files of context_dir (no symlinks, no
-    dotfiles); [] when the folder is missing."""
-    d = context_dir(env)
-    try:
-        names = sorted(os.listdir(d))
-    except OSError:
-        return []
-    paths = [os.path.join(d, n) for n in names if n.endswith(".md") and not n.startswith(".")]
-    return [p for p in paths if os.path.isfile(p) and not os.path.islink(p)]
-
-
 def hub_cli(env=os.environ):
     """The ops-hub CLI: OPS_HUB_CLI, else ops-hub on PATH, else this repo's node_modules/.bin/ops-hub."""
     if env.get("OPS_HUB_CLI"):
@@ -44,3 +32,14 @@ def hub_cli(env=os.environ):
         return "ops-hub"
     local = os.path.join(HERE, "node_modules", ".bin", "ops-hub")
     return local if os.path.exists(local) else "ops-hub"
+
+
+def context_files(env=os.environ):
+    """The lane's required-context files: top-level regular *.md in <settings dir>/context, sorted. [] on any trouble."""
+    d = context_dir(env)
+    try:
+        names = sorted(os.listdir(d))
+    except OSError:
+        return []
+    paths = [os.path.abspath(os.path.join(d, n)) for n in names if n.endswith(".md") and not n.startswith(".") and n.isprintable()]
+    return [p for p in paths if os.path.isfile(p) and not os.path.islink(p)]

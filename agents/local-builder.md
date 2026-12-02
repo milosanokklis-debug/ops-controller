@@ -60,6 +60,7 @@ dev-loop reports through REPORT events; on the hub each one is an `opsctl job` c
 When the prompt says `Mode: critical` (or you raised it):
 - Before any destructive step (deleting, overwriting or moving files, changing system or service config), snapshot
   or back up what it touches into your folder and note the backup path in progress and the report.
+- If the prompt has a Required context section, give those paths to each reviewer and verifier.
 - Before `finish`: spawn `kit-code:reviewer` on the scripts and changes you made, then a read-only `kit-code:verifier`
   with no worktree isolation (there is no repo): give it the handoff's acceptance list, the paths and the checks to
   re-run; it changes nothing.

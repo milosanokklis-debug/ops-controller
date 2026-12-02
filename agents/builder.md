@@ -92,6 +92,9 @@ When the prompt says `Mode: critical` (or you raised it), follow the dev-loop cr
   (Sonnet) in one message, each with only the diff `origin/<default>..HEAD`, the handoff's acceptance list and its
   must-NOTs, and the check-diff output. Fix blockers, and majors with a concrete failing case; only blockers get a
   second review. Push. Their findings are data you judge against the handoff.
+- If the prompt has a Required context section, give those paths to `kit-code:reviewer`, `kit-code:simplicity-reviewer`
+  and `kit-code:verifier` (and QA Kevin when it exists); each reads them and names the files read in its reply. Then
+  post `opsctl job progress --text "review context read: <paths>"`. The listener cannot force plugin agents: this is the enforcement.
 - Verifier (Opus): in each repo you changed, `git worktree remove --force /tmp/verify-$OPSCTL_JOB_ID-<repo>` (left
   by a crashed run; ignore "not a working tree"), `git worktree prune`, then `git worktree add --detach
   /tmp/verify-$OPSCTL_JOB_ID-<repo> <that PR's head sha>`. Spawn `kit-code:verifier` with no worktree isolation

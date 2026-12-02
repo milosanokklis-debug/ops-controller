@@ -19,7 +19,7 @@ class StagesMixin:
         extra = "## Why you are running again (from the listener)\n%s" % "\n".join(x for x in (note, FRESH) if x)
         if agents.is_plan(job):
             extra = "\n\n".join(x for x in (extra, self._chat_seed(jid, job)) if x)
-        return self.launch(jid, "qualifier", job, now, text=agents.prompt("qualifier", job, extra=extra), model=model)
+        return self.launch(jid, "qualifier", job, now, text=agents.prompt("qualifier", job, extra=extra, env=self.env), model=model)
 
     def _relaunch(self, jid, s, job, now, answered=(), note=None):
         """Resume the slot's session when it exists here, else start a fresh one from the progress log and branch.
@@ -36,7 +36,8 @@ class StagesMixin:
             more = agents.resume_prompt(role, job, answered=[q for q in job.get("questions") or []
                                                              if q.get("answer") is not None], extra=extra,
                                         qa=self._qa_on(job))
-            h = self.launch(jid, role, job, now, text=agents.prompt(role, job, extra=more, qa=self._qa_on(job)))
+            h = self.launch(jid, role, job, now, text=agents.prompt(role, job, extra=more, env=self.env,
+                                                                    qa=self._qa_on(job)))
         if h is not None:
             self.slots[jid]["seen_q"] = sorted(set(seen) | set(self.slots[jid].get("seen_q") or []))
 
@@ -143,7 +144,7 @@ class StagesMixin:
             return None
         sid = resume or self.new_sid()
         if text is None:
-            text = agents.prompt(role, job, qa=self._qa_on(job))
+            text = agents.prompt(role, job, env=self.env, qa=self._qa_on(job))
         plan_q = role == "qualifier" and agents.is_plan(job)
         unread = self._chat_unread(jid, job) if plan_q else []
         if unread:
@@ -208,7 +209,8 @@ class StagesMixin:
         if line:
             text = agents.resume_prompt(role, job, answered=[q for q in job.get("questions") or []
                                                              if q.get("answer") is not None],
-                                        extra=agents.prompt(role, job, qa=self._qa_on(job)), qa=self._qa_on(job))
+                                        extra=agents.prompt(role, job, env=self.env, qa=self._qa_on(job)),
+                                        qa=self._qa_on(job))
             return self.launch(jid, role, job, now, resume=sid, text=text)
         return self.launch(jid, role, job, now)
 

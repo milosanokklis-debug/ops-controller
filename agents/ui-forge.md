@@ -157,6 +157,7 @@ dev-loop reports through REPORT events; on the hub each one is an `opsctl job` c
 When the prompt says `Mode: critical` (or you raised it), follow the dev-loop critical branch:
 - Open the PR as a draft (`gh pr create --draft`) and keep it a draft until `opsctl job done`, which marks it ready
   and merges it (`opsctl job review` refuses a ready PR: `gh pr ready --undo <url>`).
+- If the prompt has a Required context section, give those paths to each reviewer and verifier.
 - After the last round: spawn `kit-code:reviewer`, `kit-code:simplicity-reviewer` and `kit-design:design-auditor`
   in one message, each with only the diff `origin/<default>..HEAD`, the acceptance list, the must-NOTs and the
   check-diff output (the auditor also gets the page URLs and the final shots). Fix blockers, and majors with a

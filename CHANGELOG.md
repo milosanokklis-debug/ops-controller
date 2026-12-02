@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Required context: `.md` files in `~/.config/opsctl/context/` (per lane user) are listed in the Qualifier and Builder
+  prompts; the Qualifier reads them and the Builder has its reviewers and verifier read them and reports the files.
 - QA Kevin, a mandatory Opus final reviewer for every work-lane PR job (personal lane: new setting `qa_kevin`,
   default false). The Builder opens a draft PR, never merges by hand, and after green CI (and the critical gate)
   runs the new `opsctl job qa-request --pr --sha --results-file`. The listener starts `agents/qa-kevin.md` on the

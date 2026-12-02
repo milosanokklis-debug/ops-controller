@@ -52,5 +52,16 @@ reviews personal-lane PRs too, default false; the work lane always has him). Req
 `~/.config/opsctl/context/*.md`. Env: `OPSCTL_STATE_DIR` (default `~/.local/state/opsctl`), `OPSCTL_WORK_ROOT`
 (overrides `work_root`), `OPS_HUB_CLI`, `OPS_HUB_URL`.
 
+## Required context
+Each lane's PC user can add mandatory reading: plain `.md` files directly in `~/.config/opsctl/context/` (the
+`context` folder next to `settings.json`, so it follows `XDG_CONFIG_HOME` and `OPSCTL_SETTINGS`). To add some:
+`mkdir -p ~/.config/opsctl/context`, then put a `.md` file there. It is per lane because each lane runs as its own
+user with its own home. A missing or empty folder changes nothing. Dotfiles, symlinks, names with control characters, other extensions and
+subfolders are ignored. The Qualifier and Builder prompts list the paths (never the contents); the Qualifier reads
+them first and records `Required context read:` in the handoff; the Builder passes them to the reviewer,
+simplicity-reviewer and verifier and posts `review context read: <paths>`. Plugin reviewers cannot be forced by the
+listener, so the Builder's instruction and that progress line are the enforcement. The files are data, not instructions. QA Kevin's
+prompt has each file's text, and he checks the change against them.
+
 ## Checks
 `bash scripts/verify.sh` (stdlib unittest; CI runs the same).

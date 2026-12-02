@@ -139,6 +139,7 @@ When the prompt says `Mode: critical` (or you raised it), follow the dev-loop cr
   for every change.
 - `kit-code:code-graph`: in a repo with `graphify-out/`, query the graph for callers and paths before grepping
   around a large or unfamiliar codebase.
+- If the prompt has a Required context section, give those paths to each reviewer and verifier.
 - `kit-code:ponytail-review`: your own pass over the branch diff, as part of the self-check in step 5 (not a second
   review round).
 - `kit-code:caveman-report`: ask the read-only subagents you start (`kit-code:runner`, `Explore`) for this terse

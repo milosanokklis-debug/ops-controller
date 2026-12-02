@@ -75,7 +75,7 @@ class JobTest(Need, test_jobcli.Case):
         self.assertEqual(len(self.helpmees()), 1)
         for q in self.helpmees():
             q["answer"] = "done"
-        rc, out = self.again(NO_FIGMA)  # answered, Figma still not connected
+        rc, out = self.again(NO_FIGMA)
         self.assertEqual(rc, 3, out)
         self.assertEqual(len(self.helpmees()), 2)
 

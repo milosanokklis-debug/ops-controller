@@ -115,7 +115,7 @@ class ImagegenHelpmeeTest(WCase):
         jid = self.approved()
         self.launcher.add(FakeHandle(ticks=100, pid=709))
         self.run_for(30)
-        self.hub.ask(jid, imagegen.helpmee("work"), audience="owner")  # the Builder is blocked, ends its turn
+        self.hub.ask(jid, imagegen.helpmee("work"), audience="owner")
         self.run_for(1200)
         self.assertEqual(self.L.slots[jid]["state"], "waiting")
         self.assertEqual(len(self.launcher.launched), 1)

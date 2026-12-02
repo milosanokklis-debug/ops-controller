@@ -146,7 +146,7 @@ class ArtDirectionTest(unittest.TestCase):
         files += [os.path.join("skills", "ui-forge", "references", n)
                   for n in sorted(os.listdir(os.path.join(SKILL, "references")))]
         for p in files:
-            text = self.read(p)  # frontmatter description included
+            text = self.read(p)
             for bad in ("go on at Tier 0", "plan Tier 0", "Never asks the owner", "never ask the owner",
                         "picks the direction itself", "code-made art otherwise", "Signed out"):
                 self.assertNotIn(bad, text, "%s says %r" % (p, bad))

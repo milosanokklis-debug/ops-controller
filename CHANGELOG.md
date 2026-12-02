@@ -3,6 +3,10 @@
 ## Unreleased
 - Chats (lane console and PLAN Qualifier chat) no longer relay tool calls: only text replies reach the hub, and
   the status line names the running tool without its command.
+- PLAN jobs merge like AUTO jobs: after approval a PLAN Builder builds and merges by its mode (light: ready PR,
+  merge on green CI; critical: draft PR, the gate, `opsctl job done`). `opsctl console allow-merge` is gone and the
+  watchdog no longer exempts PLAN review jobs. PLAN jobs already parked in review with draft PRs are merged by the
+  listener once CI is green (and the gate passes, for critical).
 - ui-forge: Figma is required and the owner picks the art direction before the build. Every ui-forge job first runs
   an art-direction round: three direction briefs (director), their style-frame requests (assets), Figma style frames
   imported with the new `gen-import.mjs --frame` (never an asset), published on `ops/<job id>-directions` and the

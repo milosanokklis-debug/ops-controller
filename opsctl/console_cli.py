@@ -42,9 +42,6 @@ def parser():
     d = sub.add_parser("drive", help="set a job's drive (owner turns only, before approval)")
     d.add_argument("id")
     d.add_argument("drive", choices=("plan", "auto"))
-    m = sub.add_parser("allow-merge", help="let a PLAN job merge (only when the owner says so in this turn)")
-    m.add_argument("id")
-    m.add_argument("--note")
     f = sub.add_parser("flag", help="set a flag")
     f.add_argument("id")
     f.add_argument("kind", choices=FLAGS)
@@ -115,8 +112,6 @@ def route(a, stdin, lane):
         return "POST", "%s/%s" % (base, a.cmd), ({"note": a.note} if a.note else {})
     if a.cmd == "drive":
         return "POST", base + "/drive", {"drive": a.drive}
-    if a.cmd == "allow-merge":
-        return "POST", base + "/allow-merge", ({"note": a.note} if a.note else {})
     if a.cmd == "flag":
         return "POST", base + "/flags", {"kind": a.kind, "reason": a.reason}
     if a.cmd == "clear":

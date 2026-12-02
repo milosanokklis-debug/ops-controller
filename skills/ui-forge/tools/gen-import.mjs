@@ -8,7 +8,7 @@
 // --frame <dir>: a style frame, not an asset: writes <dir>/<id>.<ext> only, no manifest entry; <dir> must be outside
 // the site's repo worktree (refused before any download).
 import { writeFileSync, readFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { resolve, join, dirname, basename } from 'node:path';
 import { checkUrl, checkPrompt, checkImage } from './lib/gen-check.mjs';
@@ -32,10 +32,8 @@ const real = p => {
 };
 let frameDir;
 if (o('frame') !== undefined) {
-  let root = site;
-  try {
-    root = execFileSync('git', ['-C', site, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  } catch { /* the site is not in a git worktree: the site itself is the bound */ }
+  const git = spawnSync('git', ['-C', site, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
+  const root = git.status === 0 ? git.stdout.trim() : site;
   frameDir = real(o('frame'));
   const bound = real(root);
   if (frameDir === bound || frameDir.startsWith(bound + '/')) refuse(`--frame ${o('frame')} must be outside the site's repo worktree ${bound}`);

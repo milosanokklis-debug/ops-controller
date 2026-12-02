@@ -21,13 +21,16 @@ The turn token goes only into the console process's env (OPS_CONSOLE_TOKEN): nev
 file, never a Builder. After a restart with a turn saved in $STATE/console.json (its pid and session id, no token),
 the runner kills that console process if it still runs and claims once at once: the hub ends the old turn and
 returns the session to resume. Event-only turns wait while usage is near the limit; owner turns still run.
+A turn whose claude stops on the Claude usage limit (usage.limit_hit) is paused, not finished: it keeps its claim
+and session, renews its token, and RESUME_AFTER seconds after the reset resumes the same session; nothing else is
+claimed meanwhile. A stop still ends it.
 """
 import json
 import os
 import signal
 import sys
 
-from opsctl import agents, runs
+from opsctl import agents, runs, usage
 from opsctl.claude import Command
 from opsctl.console_hub import TurnGone
 from opsctl.hub import HubError, Unreachable
@@ -83,6 +86,8 @@ NO_TOUCH_RULE = ("Never stash, clean, reset, checkout, restore or switch away th
 
 QUALIFYING = ("draft", "qualifying", "needs_answers", "awaiting_approval")
 MAX_NOTICES = 20
+RESUME_AFTER = 120  # a turn paused on the usage limit continues this long after the reset
+CONTINUE = "The Claude usage limit reset; continue the owner's last request."
 FLAG_NOTICE = 400
 
 
@@ -134,6 +139,8 @@ def _refused(status):
 class _Turn:
     def __init__(self, claim, hub_turn, handle, sid, now):
         self.id, self.kind, self.hub, self.h, self.sid = claim["turn_id"], claim.get("kind"), hub_turn, handle, sid
+        self.token = claim.get("token")
+        self.paused_until = None   # set while the turn waits for the usage limit to reset
         self.started = self.last_flush = now
         self.next_renew = now + RENEW
         self.next_pending = now + POLL
@@ -470,7 +477,7 @@ class Console:
         return r if r is not None else {}
 
     def _kill(self, t, now, outcome, detail=None):
-        if t.kill_at is not None or t.finishing:  # already killed, or exited (its pid may be reused)
+        if t.kill_at is not None or t.finishing or t.paused_until is not None:  # exited: its pid may be reused
             return
         t.outcome, t.detail, t.kill_at = outcome, detail, now + KILL_GRACE
         self.killpg(t.h.pid, signal.SIGTERM)
@@ -519,6 +526,9 @@ class Console:
             if now >= t.next_finish:
                 self._finish(t, now)
             return
+        if t.paused_until is not None:
+            self._paused(t, now)
+            return
         self._read(t)
         if t.kill_at is None:
             if now - t.started >= MAX_TURN:
@@ -550,6 +560,11 @@ class Console:
             self.killpg(t.h.pid, signal.SIGKILL)
         self._read(t, final=True)
         t.tr.close()
+        log = getattr(t.h, "out_path", None)
+        hit, reset = usage.limit_hit(log, now) if log and not t.outcome else (False, None)
+        if hit:
+            self._pause(t, reset, now)
+            return
         tr = t.tr
         if t.outcome:
             outcome, detail = t.outcome, t.detail
@@ -564,6 +579,64 @@ class Console:
         self._remember(t, owner_sid, now)
         t.finishing = (outcome, owner_sid, detail)
         self._finish(t, now)
+
+    def _pause(self, t, reset, now):
+        t.paused_until = int(reset if reset and reset > now else now + usage.HIT_TTL) + RESUME_AFTER
+        t.sid = t.tr.session_id or t.sid
+        self._row(t, now)
+        self._push(t, "status", "Paused for the Claude usage limit; continues about %s." % usage.utc(t.paused_until))
+        self.log("turn %s: paused for the usage limit until %s" % (t.id, usage.utc(t.paused_until)))
+        self._flush(t, now)
+
+    def _paused(self, t, now):
+        """A paused turn: keep its token, honour a stop, and resume its session once the limit reset."""
+        if now >= t.next_pending:
+            t.next_pending = now + POLL
+            try:
+                p = self.hub.pending()
+            except HubError as e:
+                self.log("pending: %s" % e)
+                p = {}
+            if p.get("stop") and p.get("turn_id") in (None, t.id):
+                t.paused_until = None
+                t.finishing = ("stopped", None if t.kind == "event" else t.sid, None)
+                self._finish(t, now)
+                return
+        if now >= t.next_renew:
+            t.next_renew = now + RENEW
+            self._call(t, now, "renew")
+        if t.dropped:
+            self._end()
+            return
+        if t.queue and now - t.last_flush >= FLUSH:
+            self._flush(t, now)
+        if now >= t.paused_until:
+            self._continue(t, now)
+
+    def _continue(self, t, now):
+        from opsctl.console_stream import LineReader, Translator
+        argv = (EVENT_ARGV if t.kind == "event" else ARGV) + ["--resume", t.sid, "--disallowedTools"]
+        argv += agents.secret_deny(self.env)
+        env = console_env(self.env, self.lane, self.state_dir, t.token)
+        t.paused_until = None
+        try:
+            h = self.launcher.launch(Command(argv=argv, cwd=self.home, stdin=CONTINUE + "\n"), env)
+        except Exception as e:  # noqa: BLE001  # as in _start: the turn ends instead of holding the console
+            self.log("cannot resume claude: %s" % e)
+            t.finishing = ("error", None if t.kind == "event" else t.sid, "could not resume claude: %s" % e)
+            self._finish(t, now)
+            return
+        t.h, t.tr = h, Translator()
+        t.reader = LineReader(getattr(h, "out_path", None), mask="[console token]")
+        t.reader.secret = t.token
+        self._row(t)
+        try:
+            self._save(t)
+        except OSError as e:
+            self.log("cannot save %s: %s" % (self._path(), e))
+        self._push(t, "status", "Resumed after the Claude usage limit.")
+        self.log("turn %s: resumed after the usage limit (pid %s)" % (t.id, h.pid))
+        self._flush(t, now)
 
     def _finish(self, t, now):
         t.next_finish = now + POLL

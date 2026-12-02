@@ -16,38 +16,27 @@ SID = "11111111-1111-4111-8111-000000000001"
 
 
 class DoneTest(GateCase):
-    def plan(self, **kw):
-        self.w.jobs[self.jid].update(drive="plan", **kw)
+    def test_AC_1_light_plan_builder_reviews_a_ready_pr_and_is_done_once_merged(self):
+        self.w.jobs[self.jid].update(drive="plan", mode="light")
         self.building()
-        self.prs[PR]["draft"] = True
-
-    def test_AC_7_2_done_without_permission_waits_and_never_merges(self):
-        self.plan()
-        rc, out = self.run_("builder", "done", "--pr", PR)
-        self.assertEqual(rc, 1, out)
-        self.assertIn("waiting for the owner's merge approval", out)
-        self.assertFalse([c for c in self.gh_calls if c[:2] in (["pr", "merge"], ["pr", "ready"])])
-        self.assertNotEqual(self.w.jobs[self.jid]["state"], "done")
-
-    def test_AC_7_2_done_with_permission_never_merges_itself_but_completes_once_merged(self):
-        self.plan(merge_allowed_at="2026-12-01T10:00:00Z", mode="critical")
-        self.hub.progress(self.jid, GATE % (GHEAD, PR))
-        rc, out = self.run_("builder", "done", "--pr", PR)
-        self.assertEqual(rc, 1, out)
-        self.assertFalse([c for c in self.gh_calls if c[:2] in (["pr", "merge"], ["pr", "ready"])])
+        rc, out = self.run_("builder", "review", "--pr", PR)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "review")
         self.prs[PR]["state"] = "MERGED"
         rc, out = self.run_("builder", "done", "--pr", PR)
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.w.jobs[self.jid]["state"], "done")
 
-    def test_AC_7_1_review_on_plan_needs_draft_prs(self):
-        self.w.jobs[self.jid]["drive"] = "plan"
+    def test_AC_1_critical_plan_job_merges_through_the_gate_like_auto(self):
+        self.w.jobs[self.jid].update(drive="plan", mode="critical")
         self.building()
         self.refused("builder", "review", "--pr", PR)
         self.prs[PR]["draft"] = True
-        rc, out = self.run_("builder", "review", "--pr", PR)
+        self.hub.progress(self.jid, GATE % (GHEAD, PR))
+        rc, out = self.run_("builder", "done", "--pr", PR)
         self.assertEqual(rc, 0, out)
-        self.assertEqual(self.w.jobs[self.jid]["state"], "review")
+        self.assertEqual(len(self.merges), 1)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "done")
 
     def test_AC_7_4_auto_light_review_takes_a_ready_pr_as_before(self):
         self.building()
@@ -122,10 +111,9 @@ class BuilderArgvTest(unittest.TestCase):
         j = dict({"id": "j1", "repo": "me/app", "agent": "ops-builder", "tier": "sonnet", "mode": "light"}, **job)
         return agents.command("builder", j, cwd="/tmp", session_id=SID).argv
 
-    def test_AC_7_1_a_plan_builder_gets_merge_deny(self):
-        argv = self.argv(drive="plan")
-        deny = argv[argv.index("--disallowedTools") + 1:]
-        self.assertIn("Bash(gh pr merge*)", deny)
+    def test_AC_1_a_light_plan_builder_has_no_merge_deny(self):
+        self.assertNotIn("Bash(gh pr merge*)", self.argv(drive="plan"))
+        self.assertIn("Bash(gh pr merge*)", self.argv(drive="plan", mode="critical"))
 
     def test_AC_7_4_an_auto_light_builder_does_not(self):
         self.assertNotIn("Bash(gh pr merge*)", self.argv())

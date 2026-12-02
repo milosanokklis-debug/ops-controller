@@ -516,6 +516,7 @@ class Updater:
             self.st.update(skipped=why, gate_skipped=True)
             return self.report()
         if not self.dry:
+            self.announce("Kit update started on %s (trigger %s)" % (self.device, self.st["trigger"]))
             for name, (check, _) in self.checks().items():  # a check failing already is no reason to roll back
                 self.st["baseline"][name] = (check(settle=False) if name == "website" else check())[0]
         for r in self.repo_list():
@@ -672,6 +673,8 @@ class Updater:
                 pass
         self.board(res)
         self.notify(res)
+        if not self.dry:
+            self.announce(self.finished_text(res), clear=True)
         return 1 if res["status"] == "failed" else 0
 
     def notify(self, res):
@@ -694,6 +697,35 @@ class Updater:
             except HubError as e:  # a hub before v3.14 refuses progress on a done job
                 self.say("result not posted to job %s: %s" % (jid, e))
         merge_queue(self.sd, remove=jids)
+
+    def announce(self, text, clear=False):
+        """A status notice for the owner: a devops flag on this pass's notice job (the console shows it)."""
+        try:
+            if not self.st.get("notice_job"):
+                j = self.hub.create_job({
+                    "flow": "v3", "repo": "milosanokklis-debug/ops-controller", "path": ".", "lane": self.lane,
+                    "title": "update notices: %s" % self.device,
+                    "prompt": "Status notice for the owner about a kit update pass on %s. Nothing to build." % self.device,
+                    "idempotency_key": "update-notice-%s-%s" % (self.device, self.st["started_at"])})
+                self.st["notice_job"] = str(j["id"])
+            if clear:
+                try:
+                    self.hub.clear_flag(self.st["notice_job"], "devops")
+                except HubError as e:
+                    self.say("could not clear the start notice: %s" % e)
+            self.hub.set_flag(self.st["notice_job"], "devops", text)
+        except (HubError, KeyError, TypeError) as e:
+            self.say("could not post the notice: %s" % e)
+
+    def finished_text(self, res):
+        if res["status"] == "skipped":
+            return "Kit update skipped: %s" % self.st["skipped"]
+        head = "Kit update %s on %s: %s" % ("completed successfully" if res["status"] == "ok" else res["status"],
+                                            self.device, res["summary"])
+        lines = ["- %s %s: %s%s" % (r["path"], r["result"], r["detail"], "; fix: %s" % r["fix"] if r.get("fix") else "")
+                 for r in res["repos"] if r["result"] in ATTENTION]
+        lines += ["- step %s failed: %s" % (x["name"], x["detail"]) for x in res["steps"] if x["result"] == "failed"]
+        return "\n".join([head] + lines)
 
     def board(self, res):
         left = [r for r in res["repos"] if r["result"] in ATTENTION]

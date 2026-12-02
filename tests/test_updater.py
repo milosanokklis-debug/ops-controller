@@ -75,6 +75,7 @@ class FakeRun:
 class FakeHub:
     def __init__(self):
         self.jobs_list, self.sent, self.board, self.flags = [], [], [], []
+        self.notice_jobs, self.cleared, self.create_error = [], [], None
         self.down = False
 
     def jobs(self):
@@ -91,8 +92,13 @@ class FakeHub:
         return True
 
     def create_job(self, body):
-        self.board.append(body)
-        return {"id": "b%d" % len(self.board)}
+        if self.create_error:
+            raise self.create_error
+        (self.notice_jobs if body["title"].startswith("update notices") else self.board).append(body)
+        return {"id": "b%d" % (len(self.board) + len(self.notice_jobs))}
+
+    def clear_flag(self, jid, kind):
+        self.cleared.append((jid, kind))
 
     def set_flag(self, jid, kind, reason):
         self.flags.append((jid, kind, reason))
@@ -216,7 +222,7 @@ class PullTest(Case):
                           "milosanokklis-debug/ops-controller", "."))
         self.assertEqual(b["lane"], "personal")
         self.assertIn("skipped_dirty", b["prompt"])
-        self.assertEqual(self.hub.flags[0][:2], ("b1", "devops"))
+        self.assertEqual(self.hub.flags[1][:2], ("b2", "devops"))
 
     def test_board_lane_follows_the_updaters_lane(self):
         self.advance("tool")
@@ -629,6 +635,85 @@ class ReexecTest(Case):
         self.assertEqual(r["result"], "failed")  # still down after the rollback
         self.assertIn("rolled back to", r["detail"])
         self.assertEqual(len(self.hub.board), 1)
+
+
+class NoticeTest(Case):
+    def last(self):
+        return self.hub.flags[-1][2]
+
+    def test_start_notice_posts_before_any_install(self):
+        self.advance("ops-pc-agents")
+        seen = {}
+        self.run.hook = lambda argv: seen.setdefault("flags", list(self.hub.flags))
+        self.go()
+        self.assertEqual(seen["flags"][0][:2], ("b1", "devops"))
+        self.assertTrue(seen["flags"][0][2].startswith("Kit update started on me@pc"))
+
+    def test_dry_run_and_busy_gate_post_no_start(self):
+        self.advance("tool")
+        self.go(dry=True)
+        self.assertEqual((self.hub.flags, self.hub.notice_jobs), ([], []))
+
+    def test_ok_pass_posts_one_start_and_one_completed_on_one_job(self):
+        self.advance("tool")
+        self.go()
+        self.assertEqual(len(self.hub.notice_jobs), 1)
+        n = self.hub.notice_jobs[0]
+        self.assertEqual((n["title"], n["lane"], n["path"]), ("update notices: me@pc", "personal", "."))
+        self.assertEqual(n["idempotency_key"], "update-notice-me@pc-" + self.result()["started_at"])
+        self.assertEqual([f[0] for f in self.hub.flags], ["b1", "b1"])
+        self.assertTrue(self.hub.flags[0][2].startswith("Kit update started"))
+        self.assertTrue(self.last().startswith("Kit update completed successfully on me@pc"))
+        self.assertEqual(self.hub.cleared, [("b1", "devops")])
+
+    def test_dirty_repo_notice_names_path_result_and_fix(self):
+        self.advance("tool")
+        with open(os.path.join(self.repos["tool"], "README"), "a") as f:
+            f.write("local edit\n")
+        self.go()
+        t = self.last()
+        self.assertTrue(t.startswith("Kit update partial on me@pc"))
+        self.assertIn(self.repos["tool"], t)
+        self.assertIn("skipped_dirty", t)
+        self.assertIn("fix:", t)
+
+    def test_off_branch_notice(self):
+        git(self.repos["tool"], "checkout", "-qb", "feature")
+        self.advance("tool")
+        self.go()
+        self.assertIn("skipped_branch", self.last())
+
+    def test_failed_step_notice(self):
+        self.advance("ops-pc-agents")
+        self.run.rc[("./install.sh",)] = 1
+        rc = self.go()
+        self.assertEqual(rc, 1)
+        self.assertTrue(self.last().startswith("Kit update failed on me@pc"), self.last())
+
+    def test_hub_error_does_not_change_the_result(self):
+        self.advance("tool")
+        base = self.go()
+        self.hub.create_error = HubError("down")
+        self.advance("tool")
+        self.assertEqual(self.go(), base)
+        self.assertIn("could not post the notice", self.out.getvalue())
+
+    def test_failed_clear_still_posts_the_completion(self):
+        self.hub.clear_flag = lambda jid, kind: (_ for _ in ()).throw(HubError("404"))
+        self.advance("tool")
+        self.go()
+        self.assertTrue(self.last().startswith("Kit update completed successfully"))
+
+    def test_post_phase_reuses_the_notice_job(self):
+        st = os.path.join(self.tmp.name, "post.json")
+        u = self.make()
+        u.st["notice_job"] = "b1"
+        with open(st, "w") as f:
+            json.dump(u._public(), f)
+        updater.run(self.make(), phase="post", state_file=st)
+        self.assertEqual(self.hub.notice_jobs, [])
+        self.assertEqual(self.hub.flags[-1][0], "b1")
+        self.assertTrue(self.last().startswith("Kit update completed"))
 
 
 if __name__ == "__main__":

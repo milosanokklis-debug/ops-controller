@@ -73,7 +73,9 @@ Playbook, by fault:
   url>)"`. Flaky again: treat it as a red check above.
 - A workflow or config fault (`.github/` workflows, `scripts/verify.sh`, a CI setting): `ci-push` refuses these,
   so fix it on a `devops/<short-topic>` branch through `opsctl job fix-pr` as above; its auto-merge stays off and
-  the owner merges it. Say so in progress. A fault on the default branch itself also goes through `fix-pr`.
+  the owner merges it. Say so in progress. A fix PR for the same fault already open (`gh pr list --head
+  devops/<short-topic>`): open no second one; log its url in progress and clear the flag. A fault on the default
+  branch itself also goes through `fix-pr`.
 
 `ci-push` checks that the branch is the job's and the PR's head, runs the default branch's `scripts/verify.sh`, and
 pushes plainly (never forced, hooks on). It accepts only merges of the default branch, and refuses changes to

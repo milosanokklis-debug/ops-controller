@@ -130,15 +130,18 @@ class CiWatchMixin:
             self.log("job %s: %s" % (jid, reason))
         return True
 
-    def _plan_merge(self, j, now):
-        """Hub v3.25: a PLAN job in review the owner allowed to merge, held here: once every PR is CI-green (and the
-        gate passes, for a critical job) each is marked ready and merged pinned to its head; _merge_check then
-        completes it done. The one merger of a PLAN job."""
+    def _plan_legacy_merge(self, j, now):
+        """A PLAN job left in review by the old merge gate (draft PRs, its Builder ended): once every PR is CI-green
+        (and the gate passes, for a critical job) each is marked ready and merged pinned to its head; _merge_check
+        then completes it done. Same guards as _ci_job."""
         from opsctl import gate, jobcli
-        if not (isinstance(j, dict) and j.get("state") == "review" and agents.is_plan(j) and j.get("merge_allowed_at")):
+        if not (isinstance(j, dict) and j.get("state") == "review" and agents.is_plan(j)):
             return
         jid = str(j.get("id"))
-        if jid not in self.slots or self.plan_next.get(jid, 0) > now:
+        s = self.slots.get(jid)
+        if not s or s.get("role") != "builder" or s.get("state") != "dead" or self.plan_next.get(jid, 0) > now:
+            return
+        if any(a.get("job_id") == jid for a in self.aux.values()) or any(_active(j, k) for k in CI_HOLD):
             return
         self.plan_next[jid] = now + CI_EVERY
         prs = self._job_prs(j)
@@ -149,12 +152,12 @@ class CiWatchMixin:
             return self.gh(next((agents.pr_repo(a) for a in argv if agents.PR_URL.fullmatch(str(a))), None), argv)
         held = jobcli._merge_prs(j, jid, prs, gh, self.env, gated=gate.mode(j) == "critical")
         if held:
-            self.log("job %s: PLAN merge allowed, waiting: %s" % (jid, "; ".join(held)))
+            self.log("job %s: PLAN legacy merge waiting: %s" % (jid, "; ".join(held)))
             return
         for pr in prs:
             self.pr_seen.pop(pr, None)
         self.merge_next.pop(jid, None)
-        self._ci_note(jid, "merged by the listener (the owner allowed it): %s" % ", ".join(prs))
+        self._ci_note(jid, "merged by the listener (PLAN job left in review by the old merge gate): %s" % ", ".join(prs))
 
     def _merge_check(self, j, now):
         """A review job of this lane whose PRs gh shows all merged is completed done. True when it was."""

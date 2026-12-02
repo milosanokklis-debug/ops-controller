@@ -17,6 +17,8 @@ class AuxMixin:
         return "%s:%s" % (jid, role) in self.aux
 
     def _launch_aux(self, jid, role, job, now, key, text):
+        if now < self.usage_until:
+            return None  # a run stopped on the usage limit: nothing starts before it resets
         self.tries[key] = self.tries.get(key, 0) + 1  # a failed prepare or launch counts too, so it ends
         try:
             cwd, overlay = self.prepare(job, role)

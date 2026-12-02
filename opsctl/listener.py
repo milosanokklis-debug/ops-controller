@@ -101,6 +101,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.jobs = {}         # job id -> the latest job seen
         self.near = False
         self.near_sent = None  # the usage state last PUT to the hub
+        self.usage_until = 0   # a run stopped on the usage limit: no aux run starts before this (saved)
         self.win_sent = None   # (windows body, when) last PUT to /usage/windows (memory only)
         self.paused = None     # why claims stopped (lane mismatch)
         self.started = False

@@ -64,6 +64,8 @@ class StagesMixin:
                 a = self.aux.pop(k, {})
                 self._run_row(a.get("role"), a.get("job_id"), a.get("log"), a.get("started_at"), now, killed)
                 self.log("job %s: %s ended" % (a.get("job_id"), a.get("role")))
+                if not killed and self._limit_hit(a.get("log"), now) and a.get("key") in self.tries:
+                    self.tries[a["key"]] -= 1  # the limit stopped it: the try comes back, the trigger runs it again
         for jid, h in list(self.handles.items()):
             rc = h.poll()
             if rc is None:
@@ -126,7 +128,8 @@ class StagesMixin:
 
     def _limit_hit(self, log, now):
         """When the run whose log is at log stopped on the Claude usage limit: records the hit here and on the hub
-        (the hub emails the owner once per lane per period) and returns when the run may continue; else None."""
+        (the hub emails the owner once per lane per period) and returns when the run may continue; else None.
+        Until then (usage_until) no Steven, Devops or QA Kevin starts."""
         hit, reset = usage.limit_hit(log, now) if log else (False, None)
         if not hit:
             return None
@@ -137,6 +140,7 @@ class StagesMixin:
             except Exception as e:  # noqa: BLE001  # an unwritable usage file must not lose the pause
                 self.log("usage hit not recorded: %r" % e)
         resume_at = int(until) + RESUME_AFTER
+        self.usage_until = max(self.usage_until, resume_at)
         try:
             if not self.hub.set_usage("near_limit", max(1, min(1440, -(-(resume_at - now) // 60))), hit=True):
                 self.log("usage hit refused by the hub")

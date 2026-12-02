@@ -152,6 +152,18 @@ class TestUsagePause(ConsoleCase):
         self.assertIn("usage limit", self.hub.finished[0][3])
         self.assertFalse([t for t in self.statuses() if t.startswith("Paused")])
 
+    def test_S8_a_stop_in_a_renew_reply_ends_a_paused_turn(self):
+        p = self.start_owner_turn()
+        p.write({"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": self.now + 3600}})
+        p.result(SIDS[0], error=True, text="You've hit your limit · resets 3pm")
+        p.exit(1)
+        self.run_for(5)
+        self.hub.stop_in = "renew"
+        self.run_for(700)
+        self.assertEqual(self.hub.finished[0][1], "stopped")
+        self.assertEqual(len(self.launcher.procs), 1)
+        self.assertEqual(self.kills, [])
+
     def test_S8_an_ordinary_error_still_finishes_the_turn(self):
         p = self.start_owner_turn()
         p.result(SIDS[0], error=True, text="API Error: 500")

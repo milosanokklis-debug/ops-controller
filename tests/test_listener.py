@@ -379,6 +379,50 @@ class UsageAuxTest(UsagePauseCase):
         self.assertEqual(self.L.tries.get("steven:%s" % q["id"]), 1)
 
 
+class UsageGateFixTest(UsagePauseCase):
+    """Job 202e8ebc verifier findings: a failed resume, Devops on the limit, a restart while paused."""
+
+    def test_S5_a_failed_resume_keeps_the_job_paused_and_tries_again(self):
+        jid = self.approved()
+        self.launcher.add(self.hit_handle(601, T0 + 600))
+        self.run_for(600)
+        self.assertEqual(self.L.slots[jid]["state"], "usage")
+        self.run_for(200)  # the resume at T0 + 720 finds no claude (the launcher has no handle): launch fails
+        self.assertEqual(len(self.launcher.launched), 2)
+        self.assertNotIn(("complete", jid, "failed"), self.hub.calls)
+        self.assertEqual((self.L.slots[jid]["state"], self.w.jobs[jid]["state"]), ("usage", "building"))
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=602))
+        self.run_for(400)
+        self.assertEqual(self.L.slots[jid]["state"], "running")
+        self.assertEqual(self.flag_of(self.argv(-1), "--resume"), SIDS[0])
+
+    def test_S7_devops_on_the_limit_keeps_its_try_and_runs_again_after_the_reset(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=611))
+        self.run_for(10)
+        self.hub.set_flag(jid, "devops", "auth broken")
+        reset = self.w.now + 3600
+        self.launcher.add(self.hit_handle(612, reset, ticks=20))
+        self.run_for(120)
+        keys = [k for k in self.L.tries if k.startswith("devops:")]
+        self.assertEqual([self.L.tries[k] for k in keys], [0])
+        self.run_for(reset + 119 - self.w.now)
+        self.assertEqual(len(self.launcher.launched), 2)
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=613))
+        self.run_for(60)
+        self.assertEqual([env["OPSCTL_ROLE"] for _, env in self.launcher.launched], ["builder", "devops", "devops"])
+        self.assertEqual(self.active(jid, "helpmee"), [])
+
+    def test_S4_a_paused_slot_survives_a_listener_restart(self):
+        jid = self.approved()
+        self.launcher.add(self.hit_handle(621, T0 + 3600))
+        self.run_for(120)
+        L2 = self.make()
+        self.run_for(60, L=L2)
+        self.assertEqual((L2.slots[jid]["state"], L2.slots[jid]["resume_at"]), ("usage", T0 + 3720))
+        self.assertEqual(L2.usage_until, T0 + 3720)
+
+
 class DeadTest(Case):
     def test_AC_5_4_exit_without_finishing_is_dead_and_not_relaunched(self):
         jid = self.approved()

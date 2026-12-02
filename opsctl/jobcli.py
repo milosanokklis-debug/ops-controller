@@ -2,7 +2,8 @@
 
 The listener sets OPSCTL_JOB_ID and OPSCTL_ROLE in the agent's env. Every command acts on that job only, and each
 role gets only the calls its stage needs (ROLE_CMDS). This is a guard rail, not a sandbox: the agents run with
-bypassPermissions. Exit 0 done, 1 hub error, 2 refused (nothing was sent).
+bypassPermissions. Exit 0 done, 1 hub error, 2 refused (nothing was sent), 3 blocked (imagegen: the job waits for
+the owner).
 """
 import argparse
 import json
@@ -57,8 +58,10 @@ def parser():
     sub.add_parser("chat", help="qualifier, PLAN job: print the owner's unread chat messages (instructions) and mark "
                    "them read")
     sub.add_parser("helpmee", help="steven: ask the owner (HELPMEE)").add_argument("--text", required=True)
-    sub.add_parser("imagegen", help="builder: is the image generator signed in? Signed out: one HELPMEE to the owner "
-                   "with the sign-in link; carry on with code-made art")
+    i = sub.add_parser("imagegen", help="builder: does the image generator work? Signed in: exit 0. Signed out or "
+                       "failing: one HELPMEE to the owner, exit 3; the ui-forge job waits until Figma works and the "
+                       "owner answers `done`")
+    i.add_argument("--failed", help="Figma failed with this error (no URLs, keys or ids): blocked, one HELPMEE")
     a = sub.add_parser("answer", help="steven: answer a steven question of this job, or an owner question the "
                        "Qualifier asked (job needs_answers)")
     a.add_argument("--question", required=True)
@@ -236,21 +239,33 @@ def _helpmee(hub, jid, role, args, env, out):
 
 def _imagegen(hub, jid, role, args, env, out):
     from opsctl import imagegen
-    st = imagegen.state(lambda: imagegen.mcp_list(env=dict(env)))
-    if st == "signed-in":
-        out.write("signed-in: generate with Figma generate_image\n")
-        return 0
-    if st == "unknown":
-        out.write("unknown: `claude mcp list` failed, nothing asked; go on with Tier 0 (code-made) art and say so in "
-                  "progress\n")
-        return 0
-    asked = any(imagegen.is_signin_helpmee(q) for q in (_find(hub, jid) or {}).get("questions") or [])
-    if not asked and hub.ask(jid, imagegen.helpmee(env.get("USER")), audience="owner") is False:
+    user = env.get("USER")
+    if args.failed is not None:
+        prefix, text = imagegen.FAILING_PREFIX, imagegen.failing(user, args.failed[:1000])
+    else:
+        rcs = []
+
+        def probe():
+            rc, listing = imagegen.mcp_list(env=dict(env))
+            rcs.append(rc)
+            return rc, listing
+        st = imagegen.state(probe)
+        if st == "unknown":
+            st = imagegen.state(probe)
+        if st == "signed-in":
+            out.write("signed-in: generate with Figma generate_image\n")
+            return 0
+        if st == "unknown":
+            prefix, text = imagegen.FAILING_PREFIX, imagegen.failing(user, "`claude mcp list` failed (rc %s)" % rcs[-1])
+        else:
+            prefix, text = imagegen.HELPMEE_PREFIX, imagegen.helpmee(user)
+    asked = imagegen.open_helpmee((_find(hub, jid) or {}).get("questions"), prefix)
+    if not asked and hub.ask(jid, text, audience="owner") is False:
         out.write("opsctl job: the hub refused the HELPMEE\n")
         return 1
-    out.write("%s: %s; go on with Tier 0 (code-made) art, do not wait\n"
-              % (st, "the owner already has the sign-in HELPMEE" if asked else "HELPMEE with the sign-in link raised"))
-    return 0
+    out.write("blocked: %s; post progress and end your turn; you are resumed when the owner answers\n"
+              % ("the owner already has this HELPMEE" if asked else text))
+    return 3
 
 
 def _answer(hub, jid, role, args, env, out):

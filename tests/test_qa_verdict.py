@@ -58,6 +58,20 @@ class VerdictTest(VerdictCase):
         self.assertIn(FINDINGS.strip(), rq["note"])
         self.assertIsNotNone(qa.check(self.job(), PR, HEAD))
 
+    def test_AC_4_1_a_hub_error_on_the_findings_still_hands_back(self):
+        from opsctl.hub import HubError
+        self.requested()
+        progress = self.hub.progress
+
+        def flaky(jid, text, **kw):
+            if text.startswith("QA Kevin: FAIL"):
+                raise HubError("429 too many requests")
+            return progress(jid, text, **kw)
+        self.hub.progress = flaky
+        rc, out = self.verdict("FAIL")
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(self.rq()["kind"], "qa-handback")
+
     def test_AC_4_2_pass_tells_the_builder_to_finish(self):
         self.requested()
         rc, out = self.verdict("PASS")

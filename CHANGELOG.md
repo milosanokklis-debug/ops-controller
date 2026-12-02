@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Chats (lane console and PLAN Qualifier chat) no longer relay tool calls: only text replies reach the hub, and
+  the status line names the running tool without its command.
 - ui-forge, the large UI kit: a new hub Builder agent (`--agent ui-forge`, picked by the Qualifier for a new site or
   page or a redesign; ui-builder keeps small changes) that runs five fresh role agents (`ui-forge-director`, the only
   one with web and browser tools; `-assets`; `-builder`; the read-only `-critic`; the optional `-fx`) from the new

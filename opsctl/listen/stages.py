@@ -6,6 +6,7 @@ from opsctl.hub import HubError
 from opsctl.listen.common import AUX_MAX, _add_dirs, _open_questions
 from opsctl.listen.qualifier_chat import owner_section
 
+RETRY_RESUME = 300  # a resume after the usage limit that failed to launch is tried again this much later
 FRESH = ("This is a fresh session: your earlier session is not resumed; the answers, progress log and any stored "
          "handoff below are what you have.")
 
@@ -13,31 +14,32 @@ FRESH = ("This is a fresh session: your earlier session is not resumed; the answ
 class StagesMixin:
     """Methods of Listener (opsctl/listener.py); no __init__, no state of its own."""
 
-    def _fresh_qualifier(self, jid, job, now, note=None, model=None):
+    def _fresh_qualifier(self, jid, job, now, note=None, model=None, fail_job=True):
         """A later Qualifier stage: a new session seeded from the job (its prompt holds the answers, progress and
         stored handoff); resuming would replay the whole earlier history."""
         extra = "## Why you are running again (from the listener)\n%s" % "\n".join(x for x in (note, FRESH) if x)
         if agents.is_plan(job):
             extra = "\n\n".join(x for x in (extra, self._chat_seed(jid, job)) if x)
-        return self.launch(jid, "qualifier", job, now, text=agents.prompt("qualifier", job, extra=extra, env=self.env), model=model)
+        return self.launch(jid, "qualifier", job, now, text=agents.prompt("qualifier", job, extra=extra, env=self.env), model=model,
+                           fail_job=fail_job)
 
-    def _relaunch(self, jid, s, job, now, answered=(), note=None):
+    def _relaunch(self, jid, s, job, now, answered=(), note=None, fail_job=True):
         """Resume the slot's session when it exists here, else start a fresh one from the progress log and branch.
-        The Qualifier always starts fresh."""
+        The Qualifier always starts fresh. fail_job: a failed launch completes the job failed (see launch)."""
         role, sid = s["role"], s.get("session_id")
         extra = ("## Why you are running again (from the listener)\n%s" % note) if note else None
         seen = list(s.get("seen_q") or []) + [q.get("id") for q in answered]
         if role == "qualifier":
-            h = self._fresh_qualifier(jid, job, now, note=note, model=s.get("model"))
+            h = self._fresh_qualifier(jid, job, now, note=note, model=s.get("model"), fail_job=fail_job)
         elif sid and self.session_exists(s.get("cwd"), sid):
             text = agents.resume_prompt(role, job, answered=answered, extra=extra, qa=self._qa_on(job))
-            h = self.launch(jid, role, job, now, resume=sid, text=text)
+            h = self.launch(jid, role, job, now, resume=sid, text=text, fail_job=fail_job)
         else:
             more = agents.resume_prompt(role, job, answered=[q for q in job.get("questions") or []
                                                              if q.get("answer") is not None], extra=extra,
                                         qa=self._qa_on(job))
             h = self.launch(jid, role, job, now, text=agents.prompt(role, job, extra=more, env=self.env,
-                                                                    qa=self._qa_on(job)))
+                                                                    qa=self._qa_on(job)), fail_job=fail_job)
         if h is not None:
             self.slots[jid]["seen_q"] = sorted(set(seen) | set(self.slots[jid].get("seen_q") or []))
 
@@ -173,8 +175,11 @@ class StagesMixin:
                 continue
             if job is False:
                 continue  # the hub did not answer: next poll
-            self._relaunch(jid, s, job, now, note="The Claude usage limit reset; continue exactly where you stopped.")
+            self._relaunch(jid, s, job, now, note="The Claude usage limit reset; continue exactly where you stopped.",
+                           fail_job=False)
             if (self.slots.get(jid) or {}).get("state") != "running":
+                s["resume_at"] = now + RETRY_RESUME
+                self.log("job %s: resume after the usage limit failed; next try %s" % (jid, usage.utc(s["resume_at"])))
                 continue
             for call in (lambda: self.hub.clear_flag(jid, "usage"),
                          lambda: self.hub.progress(jid, "%s resumed after the usage limit" % s["role"])):
@@ -198,13 +203,15 @@ class StagesMixin:
             except HubError as e:
                 self.log("job %s: could not post the refusal: %s" % (jid, e))
 
-    def launch(self, jid, role, job, now, resume=None, text=None, model=None):
-        """model: the one the resumed session started with; None = agents.model_for (the Qualifier's pre-check)."""
+    def launch(self, jid, role, job, now, resume=None, text=None, model=None, fail_job=True):
+        """model: the one the resumed session started with; None = agents.model_for (the Qualifier's pre-check).
+        fail_job False: a failure only logs (a usage pause tries again later) instead of completing the job failed."""
         try:
             cwd, overlay = self.prepare(job, role)
         except Exception as e:  # workspace or account trouble: leave a note, let the lease lapse
             self.log("job %s: cannot prepare the workspace: %s" % (jid, e))
-            self._note_failure(jid, "workspace: %s" % e)
+            if fail_job:
+                self._note_failure(jid, "workspace: %s" % e)
             return None
         sid = resume or self.new_sid()
         if text is None:
@@ -220,7 +227,8 @@ class StagesMixin:
                                  state_dir=self.state_dir, qa=self._qa_on(job))
         except ValueError as e:  # a bad session id or tier from the hub
             self.log("job %s: cannot build the %s command: %s" % (jid, role, e))
-            self._note_failure(jid, "bad %s command: %s" % (role, e))
+            if fail_job:
+                self._note_failure(jid, "bad %s command: %s" % (role, e))
             return None
         env = agents.env(self.env, role, jid, self.state_dir, gh_token=(overlay or {}).get("GH_TOKEN"))
         env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"})
@@ -228,7 +236,8 @@ class StagesMixin:
             h = self.launcher.launch(cmd, env)
         except Exception as e:  # claude missing, bad cwd: say so on the job; the hub retries it
             self.log("job %s: launch of the %s failed: %s" % (jid, role, e))
-            self._note_failure(jid, "launch of the %s failed: %s" % (role, e))
+            if fail_job:
+                self._note_failure(jid, "launch of the %s failed: %s" % (role, e))
             return None
         self.handles[jid] = h
         if unread:

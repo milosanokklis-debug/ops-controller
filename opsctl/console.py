@@ -594,6 +594,7 @@ class Console:
 
     def _paused(self, t, now):
         """A paused turn: keep its token, honour a stop, and resume its session once the limit reset."""
+        stop = False
         if now >= t.next_pending:
             t.next_pending = now + POLL
             try:
@@ -601,14 +602,15 @@ class Console:
             except HubError as e:
                 self.log("pending: %s" % e)
                 p = {}
-            if p.get("stop") and p.get("turn_id") in (None, t.id):
-                t.paused_until = None
-                t.finishing = ("stopped", None if t.kind == "event" else t.sid, None)
-                self._finish(t, now)
-                return
-        if now >= t.next_renew:
+            stop = bool(p.get("stop")) and p.get("turn_id") in (None, t.id)
+        if not stop and now >= t.next_renew:
             t.next_renew = now + RENEW
-            self._call(t, now, "renew")
+            stop = bool((self._call(t, now, "renew") or {}).get("stop"))
+        if stop:
+            t.paused_until = None
+            t.finishing = ("stopped", None if t.kind == "event" else t.sid, None)
+            self._finish(t, now)
+            return
         if t.dropped:
             self._end()
             return

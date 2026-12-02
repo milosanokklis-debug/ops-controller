@@ -66,7 +66,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
     def __init__(self, hub, launcher, state_dir, lane, env, prepare, usage=None, threshold=90, poll=30, beat=60,
                  max_builds=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
                  session_exists=session_exists, device="this device", systemctl=None, owner=None, gh=None,
-                 ci_attempts=3, max_builds_per_repo=3):
+                 ci_attempts=3, max_builds_per_repo=3, qa_kevin=False):
         if lane not in ("personal", "work"):
             raise ValueError("the listener needs the device's lane (personal or work) in the settings")
         self.hub, self.launcher, self.state_dir, self.lane = hub, launcher, state_dir, lane
@@ -74,6 +74,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.poll, self.beat, self.max_builds, self.hold_dead = poll, beat, max_builds, hold_dead
         self.max_builds_per_repo = max_builds_per_repo  # Builders at once on one repo; max_builds stays the overall cap
         self.owner = owner  # github.default: the owner a bare repo name resolves to
+        self.qa_kevin = qa_kevin  # settings qa_kevin: QA Kevin in the personal lane too (the work lane always has him)
         self.log = log or (lambda m: sys.stderr.write("opsctl listen: %s\n" % m))
         self.new_sid = new_sid or _sid
         self.pid_alive = pid_alive or _pid_alive
@@ -127,6 +128,11 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
             self.next_poll = now + self.poll
             self._poll(now)
         self._save(now)
+
+    def _qa_on(self, job):
+        """The job's PRs need QA Kevin's PASS (opsctl/qa.py), with this device's lane and qa_kevin setting."""
+        from opsctl import qa
+        return qa.required(job, {"lane": self.lane, "qa_kevin": self.qa_kevin})
 
     def _near_now(self, now):
         """The last poll's reading, or the local usage reading right now (it can trip between polls)."""
@@ -352,7 +358,7 @@ def main(env=None, out=None, dry=False):
                  usage=Usage(sd, logs_dir=config.logs_dir(sd)), threshold=conf["usage_threshold_pct"],
                  device=device_name(env), systemctl=_systemctl, max_builds=conf["max_builds"],
                  max_builds_per_repo=conf["max_builds_per_repo"],
-                 owner=conf["github"]["default"], ci_attempts=conf["ci_fix_attempts"],
+                 owner=conf["github"]["default"], ci_attempts=conf["ci_fix_attempts"], qa_kevin=conf["qa_kevin"],
                  gh=ci.Gh(GitHub(conf["github"], env), env))
     import threading
     from opsctl import console

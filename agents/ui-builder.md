@@ -66,6 +66,8 @@ from `ui-change`: reuse what the UI already has, shoot before and after, check, 
   when CI is green, squash-merge it with gh (auto-merge when the repo requires it) and run `opsctl job done --pr
   <url>`: it checks the PR is merged and refuses while it is not. Auto-merge still pending: post progress and end;
   the listener finishes the job when it sees the merge. Critical mode: see below; `opsctl job done` does the merge.
+- QA Kevin: when the prompt has a `QA Kevin (required for this job)` section, follow it instead of merging: a
+  draft PR, `opsctl job qa-request` after green CI, never a merge by hand; `opsctl job done` merges behind his PASS.
 - Hand-back from Devops (red CI): the listener resumes you with the failing check output. Fix it on your
   existing branch and the same PR, with no new branch or PR. Pull first (`git merge origin/<branch>`, since the listener may
   have updated the branch on GitHub). Write or fix the test, make it pass, push (never forced), watch CI, and

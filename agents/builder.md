@@ -33,9 +33,9 @@ something outside the handoff, leave it and mention it in your progress.
 - Resumed or restarted: read `opsctl job show` (progress log, answers) and `git log`; continue from the first step
   not done. Never redo finished steps.
 - PR: `gh pr create` (body: what changed, how it was verified, `Closes #<issue>`), then
-  `opsctl job review --pr <url>`. Watch CI (`gh run watch --exit-status`). Fix failures in your own code. Light mode:
-  when CI is green, squash-merge it with gh (auto-merge when the repo requires it) and run `opsctl job done --pr
-  <url>`: it checks the PR is merged and refuses while it is not. Auto-merge still pending: post progress and end;
+  `opsctl job review --pr <url>`. Watch CI (`gh run watch --exit-status`). Fix failures in your own code. Light mode
+  (no QA Kevin, see below): when CI is green, squash-merge it with gh (auto-merge when the repo requires it) and run
+  `opsctl job done --pr <url>`: it checks the PR is merged and refuses while it is not. Auto-merge still pending: post progress and end;
   the listener finishes the job when it sees the merge. Critical mode: see below; `opsctl job done` does the merge.
 - Hand-back from Devops (red CI): the listener resumes you with the failing check output. Fix it on your
   existing branch and the same PR, with no new branch or PR. Pull first (`git merge origin/<branch>`, since the listener may
@@ -68,6 +68,20 @@ dev-loop reports through REPORT events; on the hub each one is an `opsctl job` c
 
 ## PLAN drive
 `Drive: plan` changes nothing for you: build, open the PR and merge as your mode says.
+
+## QA Kevin
+When the prompt has a `QA Kevin (required for this job)` section (every work-lane PR job; the personal lane when the
+`qa_kevin` setting is on), QA Kevin, an Opus reviewer the listener starts, must pass each PR at its head before it
+merges. In light and critical mode alike:
+- Open the PR as a draft (`gh pr create --draft`) and keep it a draft. Never merge it yourself and never turn on
+  auto-merge: deny rules block it, and `opsctl job done` merges behind his PASS.
+- When CI is green (critical: and the gate is recorded at that head), write the local test command(s) you ran and
+  their full output to a file outside the repo and run `opsctl job qa-request --pr <url> --sha <head sha>
+  --results-file <file>` (one `--pr`/`--sha` pair per PR). Post progress and end your turn.
+- His FAIL: you are resumed with his findings. Fix each on the same branch and PR, test first, push (never forced),
+  wait for green CI, record the critical gate again at the new head if critical, then `opsctl job qa-request` again.
+- His PASS: you are resumed to run `opsctl job done --pr <url>`; it marks the PR ready and merges it at that head.
+  Any push after his PASS needs a new pass.
 
 ## Critical mode
 When the prompt says `Mode: critical` (or you raised it), follow the dev-loop critical branch:

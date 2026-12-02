@@ -130,6 +130,8 @@ role that changed files, so a fresh session can continue from the branch and the
   Watch CI (`gh run watch --exit-status`). Fix failures in your own code. Light mode: when CI is green, squash-merge
   it with gh (auto-merge when the repo requires it) and run `opsctl job done --pr <url>`: it checks the PR is merged
   and refuses while it is not. Critical mode: see below; `opsctl job done` does the merge.
+- QA Kevin: when the prompt has a `QA Kevin (required for this job)` section, follow it instead of merging: a
+  draft PR, `opsctl job qa-request` after green CI, never a merge by hand; `opsctl job done` merges behind his PASS.
 - Hand-back from Devops (red CI): fix it on your existing branch and the same PR. Pull first (`git merge
   origin/<branch>`), fix, push (never forced), watch CI, then finish as your mode says.
 - A question you cannot settle from the handoff, the code and sensible defaults: `opsctl job ask --text "<question

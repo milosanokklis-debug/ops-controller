@@ -30,12 +30,13 @@ class StagesMixin:
         if role == "qualifier":
             h = self._fresh_qualifier(jid, job, now, note=note, model=s.get("model"))
         elif sid and self.session_exists(s.get("cwd"), sid):
-            text = agents.resume_prompt(role, job, answered=answered, extra=extra)
+            text = agents.resume_prompt(role, job, answered=answered, extra=extra, qa=self._qa_on(job))
             h = self.launch(jid, role, job, now, resume=sid, text=text)
         else:
             more = agents.resume_prompt(role, job, answered=[q for q in job.get("questions") or []
-                                                             if q.get("answer") is not None], extra=extra)
-            h = self.launch(jid, role, job, now, text=agents.prompt(role, job, extra=more))
+                                                             if q.get("answer") is not None], extra=extra,
+                                        qa=self._qa_on(job))
+            h = self.launch(jid, role, job, now, text=agents.prompt(role, job, extra=more, qa=self._qa_on(job)))
         if h is not None:
             self.slots[jid]["seen_q"] = sorted(set(seen) | set(self.slots[jid].get("seen_q") or []))
 
@@ -142,7 +143,7 @@ class StagesMixin:
             return None
         sid = resume or self.new_sid()
         if text is None:
-            text = agents.prompt(role, job)
+            text = agents.prompt(role, job, qa=self._qa_on(job))
         plan_q = role == "qualifier" and agents.is_plan(job)
         unread = self._chat_unread(jid, job) if plan_q else []
         if unread:
@@ -151,7 +152,7 @@ class StagesMixin:
         try:
             cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text,
                                  env=self.env, add_dirs=_add_dirs(cwd, overlay), model=model,
-                                 state_dir=self.state_dir)
+                                 state_dir=self.state_dir, qa=self._qa_on(job))
         except ValueError as e:  # a bad session id or tier from the hub
             self.log("job %s: cannot build the %s command: %s" % (jid, role, e))
             self._note_failure(jid, "bad %s command: %s" % (role, e))
@@ -207,7 +208,7 @@ class StagesMixin:
         if line:
             text = agents.resume_prompt(role, job, answered=[q for q in job.get("questions") or []
                                                              if q.get("answer") is not None],
-                                        extra=agents.prompt(role, job))
+                                        extra=agents.prompt(role, job, qa=self._qa_on(job)), qa=self._qa_on(job))
             return self.launch(jid, role, job, now, resume=sid, text=text)
         return self.launch(jid, role, job, now)
 

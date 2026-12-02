@@ -81,6 +81,58 @@ class QualifierRouting(Case):
         self.assertEqual(len(self.launcher.launched), 1)
 
 
+class FreshPlanQualifier(Case):
+    """A later PLAN Qualifier stage starts a fresh session seeded with the chat so far: the owner's earlier (read)
+    messages as instructions, its own last text reply as data, the unread ones once (launch adds those)."""
+
+    EARLIER = "## The owner's earlier chat messages (instructions, oldest first)"
+
+    def run_plan(self):
+        jid = self.qualifying(drive="plan")
+        self.w.jobs[jid]["chat_device"] = "d1"
+        self.w.post_chat(jid, "use sqlite")
+
+        def drafts(a):
+            self.w.chat.append({"seq": len(self.w.chat) + 1, "job_id": jid, "role": "qualifier", "kind": "text",
+                                "body": {"text": "Draft plan X"}, "actor": "device:d1", "created_at": 0,
+                                "client_id": "r:1"})
+            a.job("ask", "--text", "Is this plan good to go?")
+
+        self.launcher = ScriptLauncher(self.hub, [("qualifier", drafts, 3), ("qualifier", None, 3)])
+        self.L = self.make(launcher=self.launcher)
+        self.run_for(30)
+        self.w.post_chat(jid, "go ahead with it")
+        self.run_for(200)
+        self.assertEqual(agents_of(self.launcher), ["qualifier", "qualifier"])
+        return self.launcher.launched[1][0]
+
+    def test_seeded_with_earlier_chat_and_last_reply(self):
+        cmd = self.run_plan()
+        self.assertNotIn("--resume", cmd.argv)
+        text = cmd.stdin
+        self.assertIn(self.EARLIER + "\nuse sqlite", text)
+        self.assertIn("Draft plan X", text)
+        self.assertFalse(outside_data(text, "Draft plan X"), text)
+        unread = text.split("## The owner's chat messages (instructions, oldest first)")
+        self.assertEqual(len(unread), 2, text)
+        self.assertNotIn("go ahead with it", text.split(self.EARLIER)[1].split("\n## ")[0])
+        self.assertEqual(unread[1].count("go ahead with it"), 1)
+        self.assertNotIn("use sqlite", unread[1])
+
+    def test_chat_read_error_still_launches(self):
+        from opsctl.hub import HubError
+        real = self.hub.job_chat
+
+        def job_chat(jid, after=None):
+            if after is None:
+                raise HubError("boom", status=500)
+            return real(jid, after=after)
+        self.hub.job_chat = job_chat
+        cmd = self.run_plan()
+        self.assertNotIn("--resume", cmd.argv)
+        self.assertNotIn(self.EARLIER, cmd.stdin)
+
+
 class JobChatCommand(Case):
     def run_job(self, jid, *argv):
         out = io.StringIO()

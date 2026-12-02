@@ -110,6 +110,18 @@ class ListenerMergeTest(MergeCase):
         self.run_for(300)
         self.assertEqual(self.gh_writes("merge"), [])
 
+    def test_AC_2_an_aux_agent_on_the_job_holds_the_merge(self):
+        jid = self.plan_job()
+        self.L.aux["x"] = {"job_id": jid, "role": "devops"}
+        self.run_for(300)
+        self.assertEqual(self.gh_writes("merge"), [])
+
+    def test_AC_2_no_builder_slot_on_this_device_no_merge(self):
+        jid = self.plan_job()
+        self.L.slots.pop(jid, None)
+        self.run_for(300)
+        self.assertEqual(self.gh_writes("merge"), [])
+
     def test_AC_2_an_auto_job_is_not_merged_by_the_listener(self):
         jid = self.review_job(GREEN, isDraft=True, builder_ticks=3)
         self.run_for(300)

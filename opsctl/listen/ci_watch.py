@@ -157,7 +157,8 @@ class CiWatchMixin:
         for pr in prs:
             self.pr_seen.pop(pr, None)
         self.merge_next.pop(jid, None)
-        self._ci_note(jid, "merged by the listener (PLAN job left in review by the old merge gate): %s" % ", ".join(prs))
+        self._ci_note(jid, "merged by the listener (PLAN job left in review by the old merge gate): %s"
+                      % ", ".join(prs))
 
     def _merge_check(self, j, now):
         """A review job of this lane whose PRs gh shows all merged is completed done. True when it was."""

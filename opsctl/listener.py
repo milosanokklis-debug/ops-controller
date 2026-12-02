@@ -107,7 +107,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.refused = set()   # (job id, reason): a Builder refused for its agent or tier, said once per listener run
         self.qsteven = {}      # job id -> {questions: [owner question ids], at}: this device's Qualifier asked (saved)
         self.chat_tails = {}   # job id -> a PLAN Qualifier's log tail into the job's chat (memory only)
-        self.plan_next = {}    # job id -> next time a parked PLAN job's PRs are checked for the legacy merge (memory only)
+        self.plan_next = {}    # job id -> next legacy-merge check of a parked PLAN job's PRs (memory only)
 
     def tick(self, now):
         if not self.started:

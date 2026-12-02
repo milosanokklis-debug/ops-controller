@@ -63,6 +63,7 @@ class DoneTest(QaCase):
 
 class ListenerTest(MergeCase):
     """lane work: every job here needs QA Kevin."""
+    qa_passed = ()
 
     def test_AC_5_2_merged_without_a_qa_pass_is_not_done(self):
         jid = self.review_job(GREEN)
@@ -104,6 +105,7 @@ class ListenerTest(MergeCase):
 
 class PersonalListenerTest(MergeCase):
     lane = "personal"
+    qa_passed = ()
 
     def test_AC_5_3_personal_job_merged_is_done_as_today(self):
         jid = self.review_job(GREEN)

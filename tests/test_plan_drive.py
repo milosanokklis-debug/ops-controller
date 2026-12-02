@@ -223,6 +223,26 @@ class ChatTail(Case):
         self.assertEqual(texts[-1], "Here is my plan.")
         self.assertEqual(len(texts), 2)
 
+    def test_a_plan_qualifier_tool_call_never_reaches_the_chat(self):
+        jid = self.qualifying(drive="plan")
+        log = os.path.join(self.tmp.name, "q1.json")
+        open(log, "w").close()
+        self.prepare = lambda job, role: (os.path.join(self.tmp.name, "work"), {"GH_TOKEN": "ghs_secret123"})
+        self.L = self.make(prepare=self.prepare)
+        self.launcher.add(LogHandle(log, ticks=6))
+        self.run_for(2)
+        with open(log, "a") as f:
+            f.write(stream(
+                {"type": "assistant", "message": {"content": [
+                    {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "cat /etc/hostname"}}]}},
+                {"type": "user", "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": "t1", "content": "TOOLOUT"}]}},
+                say("Plan ready.")))
+        self.run_for(3)
+        self.assertEqual([m["body"].get("text") for m in self.w.chat if m["role"] == "qualifier"], ["Plan ready."])
+        self.assertFalse([m for m in self.w.chat if m["kind"] == "tool"])
+        self.assertNotIn("/etc/hostname", json.dumps(self.w.chat))
+
     def test_AC_6_4_a_listener_restart_keeps_tailing_the_running_qualifier(self):
         jid = self.qualifying(drive="plan")
         log = os.path.join(self.tmp.name, "q1.json")

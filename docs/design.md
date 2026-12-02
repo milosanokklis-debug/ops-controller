@@ -318,8 +318,9 @@ sudo, no deny list).
 - The console is a dispatcher: heavy reading goes to `Explore` or `kit-code:runner` subagents and only their
   conclusions enter its context.
 - Output: claude's stream-json goes to `$STATE/logs/<n>.json`, which the runner tails (`opsctl/console_stream.py`)
-  and appends at most once a second as `text`, `tool` (`{name, input, result}`, short summaries) and `status`
-  entries, with ids `<turn id>:<n>` so a retried batch is stored once. The running tool is the status line.
+  and appends at most once a second as `text` and `status` entries, with ids `<turn id>:<n>` so a retried batch is
+  stored once. Tool calls are never sent as entries; the running tool's name (no input) is the status line. The
+  Qualifier chat of a PLAN job streams the same way.
 - One turn at a time: nothing is claimed while a turn runs; owner messages sent meanwhile wait in the hub for the
   next turn. Stop (from pending or any turn reply) kills the process group, TERM then KILL after 10 s, and finishes
   `stopped`. The token is renewed every 10 min; a turn longer than 5.5 h is killed and finishes `error`. A 401

@@ -1,15 +1,14 @@
 """claude's stream-json output (one JSON object per line) as lane console entries.
 
-Entries are `{kind, body}` for POST /console/messages: `text` `{text}`, and `tool` `{name, input, result}` once the
-tool's result is in (input and result as short summaries, `error: true` for a failed tool). `status` is the line for
-/console/state while a tool runs. A body stays well under the hub's 16 KB cap: long text is split.
+Entries are `{kind, body}` for POST /console/messages: `text` `{text}` only. Tool calls are tracked but never leave
+the PC as entries: `status` is the tool's name (no input) for /console/state while a tool runs. A body stays well
+under the hub's 16 KB cap: long text is split.
 """
 import codecs
 import json
 
 TEXT_CHUNK = 4000   # characters; even all-escaped text stays under 16 KB of JSON
-INPUT_MAX, RESULT_MAX, STATUS_MAX = 300, 1000, 200
-_KEYS = ("command", "file_path", "path", "pattern", "url", "query", "description", "prompt")
+STATUS_MAX = 200
 
 
 def _cut(s, n):
@@ -17,25 +16,11 @@ def _cut(s, n):
     return s if len(s) <= n else s[:n - 3] + "..."
 
 
-def summarize_input(inp):
-    if isinstance(inp, dict):
-        for k in _KEYS:
-            if inp.get(k):
-                return _cut(inp[k], INPUT_MAX)
-    return _cut(json.dumps(inp, ensure_ascii=False) if inp is not None else "", INPUT_MAX)
-
-
-def summarize_result(content):
-    if isinstance(content, list):
-        content = "\n".join(c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text")
-    return _cut(content if content is not None else "", RESULT_MAX)
-
-
 class Translator:
     def __init__(self):
         self.buf = ""
         self.out = []
-        self.tools = {}  # tool_use id -> {name, input}, oldest first
+        self.tools = {}
         self.session_id = None
         self.outcome = None
         self.result = ""
@@ -45,8 +30,7 @@ class Translator:
     def status(self):
         if not self.tools:
             return None
-        t = list(self.tools.values())[-1]
-        return _cut("%s: %s" % (t["name"], t["input"]), STATUS_MAX)
+        return _cut(list(self.tools.values())[-1], STATUS_MAX)
 
     def feed(self, data):
         self.buf += data
@@ -84,20 +68,13 @@ class Translator:
             for i in range(0, len(text), TEXT_CHUNK):
                 self.out.append({"kind": "text", "body": {"text": text[i:i + TEXT_CHUNK]}})
         elif who == "assistant" and kind == "tool_use":
-            self.tools[c.get("id")] = {"name": str(c.get("name") or "?"), "input": summarize_input(c.get("input"))}
+            self.tools[c.get("id")] = str(c.get("name") or "?")
         elif who == "user" and kind == "tool_result" and c.get("tool_use_id") in self.tools:
-            t = self.tools.pop(c["tool_use_id"])
-            body = dict(t, result=summarize_result(c.get("content")))
-            if c.get("is_error"):
-                body["error"] = True
-            self.out.append({"kind": "tool", "body": body})
+            del self.tools[c["tool_use_id"]]
 
     def close(self):
-        """The turn ended: tools that never got a result are emitted with result null."""
         if self.buf.strip():
             self.feed("\n")
-        for t in self.tools.values():
-            self.out.append({"kind": "tool", "body": dict(t, result=None)})
         self.tools = {}
 
     def take(self):

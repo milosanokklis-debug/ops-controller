@@ -133,6 +133,21 @@ class FreshPlanQualifier(Case):
         self.assertNotIn(self.EARLIER, cmd.stdin)
 
 
+class ChatSeedCaps(unittest.TestCase):
+    def test_owner_messages_and_reply_are_capped(self):
+        from opsctl.listen.qualifier_chat import chat_seed
+        msgs = [{"seq": i, "role": "owner", "kind": "text", "body": {"text": "m%02d" % i + "x" * 5000}}
+                for i in range(1, 26)]
+        msgs.append({"seq": 26, "role": "qualifier", "kind": "text", "body": {"text": "a" * 9000 + "END"}})
+        msgs.append({"seq": 27, "role": "qualifier", "kind": "tool", "body": {"text": "tool call"}})
+        seed = chat_seed(msgs, read_seq=25)
+        self.assertNotIn("m05", seed)
+        self.assertIn("m06" + "x" * 3997 + "\n", seed)
+        self.assertIn("END", seed)
+        self.assertNotIn("a" * 7999, seed)
+        self.assertNotIn("tool call", seed)
+
+
 class JobChatCommand(Case):
     def run_job(self, jid, *argv):
         out = io.StringIO()

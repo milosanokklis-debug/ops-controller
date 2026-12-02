@@ -637,10 +637,6 @@ class ReexecTest(Case):
         self.assertEqual(len(self.hub.board), 1)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class NoticeTest(Case):
     def last(self):
         return self.hub.flags[-1][2]
@@ -712,3 +708,7 @@ class NoticeTest(Case):
         self.assertEqual(self.hub.notice_jobs, [])
         self.assertEqual(self.hub.flags[-1][0], "b1")
         self.assertTrue(self.last().startswith("Kit update completed"))
+
+
+if __name__ == "__main__":
+    unittest.main()

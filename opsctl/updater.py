@@ -710,7 +710,7 @@ class Updater:
                 self.st["notice_job"] = str(j["id"])
             if clear:
                 self.hub.clear_flag(self.st["notice_job"], "devops")
-            self.hub.set_flag(self.st["notice_job"], "devops", text[:2000])
+            self.hub.set_flag(self.st["notice_job"], "devops", text)
         except (HubError, KeyError, TypeError) as e:
             self.say("could not post the notice: %s" % e)
 

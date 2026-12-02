@@ -183,11 +183,15 @@ A hub job's PR with red CI never waits on the owner.
   never a force) and re-checks. Still red, or conflicting: it sets the devops flag with the repo, PR, branch and
   failing checks. Devops then fixes the PR branch with `opsctl job ci-push`, or hands the failure to the Builder
   with `opsctl job handback`, and the listener resumes the Builder on the same branch with the check output.
-- Each update and each Devops start is one attempt. The same red result counts again only after 15 min.
-  `ci_fix_attempts` (settings, default 3, 1-10) attempts per PR, then a HELPMEE flag and note for the owner;
-  `stalled` would only start Devops again. Every step posts a `CI: ...` hub note.
+- Each update and each Devops start is one try. The same red result counts again only after 15 min. A PR that
+  stays red or conflicting (a main that keeps moving, a `CHANGELOG.md` conflict again) goes back to Devops every
+  time, never to the owner: after each try the next waits 15 min * 2^(tries // `ci_fix_attempts`) (settings,
+  default 3, 1-10), a back-off capped at 4 h. A new failure waits out the back-off too. Green resets the count.
+  Every step posts a `CI: ...` hub note; a re-flag note names the next back-off wait. Only Devops raises a HELPMEE,
+  for money, a login or secret, or a physical step.
 - A dead Builder slot of a review job is never completed failed after `hold_dead`, since its PR is open. The watchdog
-  leaves it alone while a CI fix is in flight (under an hour old and not green yet).
+  leaves it alone while a CI fix is in flight (not green yet, last try under 5 h old: the longest back-off and an
+  hour).
 
 ## A merged PR makes the job done
 Work repos have no webhook, so the listener does not wait for one. In any lane, it reads every review job's PRs with

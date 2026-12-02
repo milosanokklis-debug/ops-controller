@@ -28,8 +28,8 @@ its own unit, so a listener restart mid-pass does not stop it. A hub without the
 CI of a job's PR (docs/design.md): once a review job's Builder has stopped here, each poll reads its PRs' checks with
 gh (at most once a minute per PR). Green or pending: nothing. Red and behind its base: the branch is updated on GitHub
 (a merge, never a force). Still red, or conflicting: the devops flag, so Devops fixes it or hands it back to the
-Builder. After `ci_attempts` tries the owner gets a HELPMEE. Every step posts a hub note. Nothing acts while an agent
-of the job runs here or a stalled, devops, helpmee or question flag is up: one writer per branch.
+Builder; again each time, with a back-off that doubles every `ci_attempts` tries (up to 4 h), never a HELPMEE. Every
+step posts a hub note. Nothing acts while an agent of the job runs here or a stalled, devops, helpmee or question flag is up: one writer per branch.
 
 Code layout: this module keeps Listener.__init__, tick, the poll core (_poll, on_poll, usage) and main, and
 re-exports the old module surface. The rest lives in opsctl/listen/: common (constants, helpers, plan, dry_run),

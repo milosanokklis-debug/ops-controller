@@ -9,7 +9,6 @@ import subprocess
 
 SIGNIN_URL = "https://claude.ai/settings/connectors"
 STEP = "connect Figma there and sign in with a free Figma account"
-# shared by the asker (jobcli) and the filters that keep this HELPMEE from parking a job (listen/common, watchdog)
 HELPMEE_PREFIX = "HELPMEE (image generator sign-in)"
 FAILING_PREFIX = "HELPMEE (image generator failing)"
 _FIGMA = re.compile(r"^(claude\.ai )?figma\b[^:]*:", re.I)
@@ -55,10 +54,3 @@ def open_helpmee(questions, prefix):
     return any(q.get("answer") is None and q.get("audience") == "owner" and str(q.get("text") or "").startswith(prefix)
                for q in questions or [])
 
-
-def is_signin_helpmee(item):
-    """A question (its text) or the helpmee flag the hub sets for it (its reason) of the sign-in HELPMEE."""
-    item = item or {}
-    if item.get("audience") != "owner" and item.get("kind") != "helpmee":
-        return False
-    return str(item.get("text") or item.get("reason") or "").startswith(HELPMEE_PREFIX)

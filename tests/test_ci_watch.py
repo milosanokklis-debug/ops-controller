@@ -3,6 +3,7 @@ base gets the branch updated, anything else red gets Devops through the devops f
 that grows every ci_fix_attempts tries; never a HELPMEE. Stubbed gh and an in-memory hub; no live services."""
 import json
 import os
+import re
 import unittest
 
 from tests.fakes import FakeHandle
@@ -216,7 +217,9 @@ class LimitTest(WatchCase):
 
     def test_AC_2_4_red_pr_is_reflagged_to_devops_with_back_off_never_helpmee(self):
         jid = self.reflags(2, [900, 1800, 1800, 3600, 3600])
-        self.assertTrue([n for n in self.notes(jid) if "back-off" in n], self.notes(jid))
+        waits = [(re.findall(r"back-off: next try in (\d+) min", n) or [None])[0]
+                 for n in self.notes(jid) if "Devops is asked" in n]
+        self.assertEqual(waits, [None, "30", "30", "60", "60", "120"], self.notes(jid))
 
     def test_AC_2_4_back_off_is_capped_at_16x(self):
         self.reflags(1, [1800, 3600, 7200, 14400, 14400])
@@ -264,6 +267,19 @@ class LimitTest(WatchCase):
         self.assertLess(self.w.now - acted, 900)
         self.assertEqual(len(self.flags(jid, "devops")), 2, "a red after green waited for the old back-off")
 
+
+    def test_AC_2_4_a_new_failure_still_waits_out_the_back_off(self):
+        self.L = self.make(ci_attempts=1)
+        jid = self.review_job(RED)
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=970 + i) for i in range(2)])
+        self.run_for(200)
+        acted = self.L.ci[URL]["acted_at"]
+        self.devops_done(jid)
+        self.gh.views[URL]["headRefOid"] = NEW  # Devops pushed; the new head fails too
+        self.run_for(int(acted + 1800 - self.w.now) - 120)
+        self.assertEqual(len(self.flags(jid, "devops")), 1)
+        self.run_for(300)
+        self.assertEqual(len(self.flags(jid, "devops")), 2)
 
     def test_AC_2_4_devops_flag_the_hub_refused_is_retried_on_the_next_poll(self):
         from opsctl.hub import HubError

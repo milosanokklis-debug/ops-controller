@@ -265,6 +265,27 @@ class LimitTest(WatchCase):
         self.assertEqual(len(self.flags(jid, "devops")), 2, "a red after green waited for the old back-off")
 
 
+    def test_AC_2_4_devops_flag_the_hub_refused_is_retried_on_the_next_poll(self):
+        from opsctl.hub import HubError
+        self.L = self.make(ci_attempts=1)
+        jid = self.review_job(RED)
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=950 + i) for i in range(2)])
+        self.run_for(200)
+        acted = self.L.ci[URL]["acted_at"]
+        self.devops_done(jid)
+        real, refused = self.hub.set_flag, []
+
+        def once(*a):
+            if not refused:
+                refused.append(a)
+                raise HubError("500", 500, {})
+            return real(*a)
+        self.hub.set_flag = once
+        self.run_for(int(acted + 1800 - self.w.now) + 200)
+        self.assertEqual(len(refused), 1)
+        self.assertEqual(len(self.flags(jid, "devops")), 2, "a refused flag restarted the back-off")
+
+
 class ScopeTest(WatchCase):
     def quiet(self, jid):
         self.assertEqual(self.gh.writes(), [])
@@ -339,6 +360,21 @@ class WatchdogTest(WatchCase):
         self.run_for(700)
         self.watchdog(self.w.now)
         self.assertEqual(len(self.flags(jid, "stalled")), 1)
+
+
+    def test_AC_2_6_dead_review_slot_in_a_long_back_off_is_not_stalled(self):
+        self.L = self.make(ci_attempts=1)
+        jid = self.review_job(RED)
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=960 + i) for i in range(3)])
+        self.run_for(200)
+        for wait in (1800, 3600):
+            self.devops_done(jid)
+            self.run_for(wait + 100)
+        self.assertEqual(len(self.flags(jid, "devops")), 3)
+        self.devops_done(jid)
+        self.run_for(5000)  # the next try waits 2h; the Builder slot is dead all along
+        self.watchdog(self.w.now)
+        self.assertEqual(self.flags(jid, "stalled"), [])
 
 
 class HoldDeadTest(WatchCase):

@@ -6,19 +6,30 @@ from opsctl.hub import HubError
 from opsctl.listen.common import AUX_MAX, _add_dirs, _open_questions
 from opsctl.listen.qualifier_chat import owner_section
 
+FRESH = ("This is a fresh session: your earlier session is not resumed; the answers, progress log and any stored "
+         "handoff below are what you have.")
+
 
 class StagesMixin:
     """Methods of Listener (opsctl/listener.py); no __init__, no state of its own."""
 
+    def _fresh_qualifier(self, jid, job, now, note=None, model=None):
+        """A later Qualifier stage: a new session seeded from the job (its prompt holds the answers, progress and
+        stored handoff); resuming would replay the whole earlier history."""
+        extra = "## Why you are running again (from the listener)\n%s" % "\n".join(x for x in (note, FRESH) if x)
+        return self.launch(jid, "qualifier", job, now, text=agents.prompt("qualifier", job, extra=extra), model=model)
+
     def _relaunch(self, jid, s, job, now, answered=(), note=None):
-        """Resume the slot's session when it exists here, else start a fresh one from the progress log and branch."""
+        """Resume the slot's session when it exists here, else start a fresh one from the progress log and branch.
+        The Qualifier always starts fresh."""
         role, sid = s["role"], s.get("session_id")
         extra = ("## Why you are running again (from the listener)\n%s" % note) if note else None
         seen = list(s.get("seen_q") or []) + [q.get("id") for q in answered]
-        if sid and self.session_exists(s.get("cwd"), sid):
+        if role == "qualifier":
+            h = self._fresh_qualifier(jid, job, now, note=note, model=s.get("model"))
+        elif sid and self.session_exists(s.get("cwd"), sid):
             text = agents.resume_prompt(role, job, answered=answered, extra=extra)
-            h = self.launch(jid, role, job, now, resume=sid, text=text,
-                            model=s.get("model") if role == "qualifier" else None)
+            h = self.launch(jid, role, job, now, resume=sid, text=text)
         else:
             more = agents.resume_prompt(role, job, answered=[q for q in job.get("questions") or []
                                                              if q.get("answer") is not None], extra=extra)
@@ -188,12 +199,14 @@ class StagesMixin:
             return None
         sid = job.get("session_ref")
         line = sid and self.slots.get(jid) is None and self._resumable(job, role, sid)
+        if line and role == "qualifier":
+            m = re.search(r", model (%s)\)" % "|".join(agents.TIERS), line)
+            return self._fresh_qualifier(jid, job, now, model=m and m.group(1))
         if line:
             text = agents.resume_prompt(role, job, answered=[q for q in job.get("questions") or []
                                                              if q.get("answer") is not None],
                                         extra=agents.prompt(role, job))
-            m = re.search(r", model (%s)\)" % "|".join(agents.TIERS), line)
-            return self.launch(jid, role, job, now, resume=sid, text=text, model=m and m.group(1))
+            return self.launch(jid, role, job, now, resume=sid, text=text)
         return self.launch(jid, role, job, now)
 
     def _resumable(self, job, role, sid):

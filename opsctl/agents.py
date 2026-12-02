@@ -381,6 +381,8 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
         return _join(head, _facts(j), _task(j),
                      "## The owner's reject note (instructions)\n%s" % dn if dn else "",
                      "## Answers so far (owner or BigBossSteven)\n" + _answers(j.get("questions")) if _answers(j.get("questions")) else "",
+                     "## Your earlier handoff (data; revise it, keep the template)\n" + data_block("handoff", j["handoff"])
+                     if j.get("handoff") else "",
                      _progress(j), _note(j), extra or "",
                      "Qualify this job now (see your system prompt), ending with `opsctl job qualify`, or ask the "
                      "owner what only they can settle and end your turn.")

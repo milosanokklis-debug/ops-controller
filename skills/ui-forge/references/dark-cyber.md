@@ -21,7 +21,7 @@ most one in three sections).
 
 ## Budget per site
 - Tier 2 plates: 4-10 shipped from about two candidates each (hero and section plates, textures, isolated objects on
-  #000 for screen blending). Signed out: Tier 0 scenes fill the same slots.
+  #000 for screen blending).
 - Live effects: at least three layer types across the site, one signature effect, all written in the site's own
   `js/fx-*.js` from first principles (no effects library is vendored).
 - Vectors from code: icons, badges, marks, diagrams, HUD furniture.

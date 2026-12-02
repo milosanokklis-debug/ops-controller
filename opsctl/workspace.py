@@ -240,13 +240,14 @@ class Preparer:
         return wt, overlay
 
     def _worktree(self, env, owner, name, jid, branch, role):
-        """The job's worktree in owner/name, cloned and added when missing; Steven and Devops use an existing one."""
+        """The job's worktree in owner/name, cloned and added when missing; Steven, Devops and QA Kevin use an
+        existing one."""
         clone = os.path.join(self.root, name)
         wt = os.path.join(self.root, ".wt", name, jid)
         if self.legacy and os.path.isdir(os.path.join(self.legacy, owner, ".wt", name, jid)):
             clone = os.path.join(self.legacy, owner, name)
             wt = os.path.join(self.legacy, owner, ".wt", name, jid)
-        if role in ("steven", "devops") and os.path.isdir(wt):
+        if role in ("steven", "devops", "qa-kevin") and os.path.isdir(wt):
             return wt
         with self._repo_lock(os.path.dirname(os.path.dirname(wt)), name):  # clone, fetch, worktree add
             url = self.url_for("%s/%s" % (owner, name))

@@ -24,6 +24,7 @@ ROLES = {
     "builder": ("ops-builder", None),
     "steven": ("bigbosssteven", "opus"),
     "devops": ("devops", "sonnet"),
+    "qa-kevin": ("qa-kevin", "opus"),
 }
 # the Builder definitions the Qualifier may pick (job.agent); all run in the one "builder" role (slots, max_builds,
 # repo locks, leases, watchdog). None, "" and the legacy "builder" mean ops-builder.
@@ -51,6 +52,8 @@ DEVOPS_DENY = ["Bash(git push --force*)", "Bash(git push -f*)", "Bash(git*push*-
 MERGE_DENY = ["Bash(gh pr merge*)", "Bash(*gh pr merge*)", "Bash(gh api*/merge*)", "Bash(*gh api*/merge*)"]
 # ui-forge's clean-room roles get no web tools (their tools: lists); a subagent cannot deny a Bash pattern, so the
 # whole ui-forge session goes without curl and wget (image downloads go through gen-import's host allow-list).
+# QA Kevin reviews and records a verdict; he never changes, approves, readies or merges the PR.
+QA_DENY = MERGE_DENY + ["Bash(git push*)", "Bash(*git push*)", "Bash(*gh pr review*--approve*)", "Bash(*gh pr ready*)"]
 FORGE_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
 TRUSTED = ("person:", "mcp:", "device:")  # answered_by prefixes whose answers are instructions (not "hub", "github")
 
@@ -209,6 +212,8 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
         argv += local_deny(job, cwd, env)
     elif role == "builder" and gate.mode(job) == "critical":
         argv += list(MERGE_DENY)
+    if role == "qa-kevin":
+        argv += list(QA_DENY)
     if role == "builder" and name == "ui-forge":
         argv += list(FORGE_DENY)
     return Command(argv=argv, cwd=cwd, stdin=text)
@@ -369,10 +374,29 @@ def _join(*parts):
     return "\n\n".join(p for p in parts if p) + "\n"
 
 
-def prompt(role, job, question=None, flag=None, extra=None, questions=None, skipped=None):
+CONTEXT_MAX = 8000  # characters of one required-context file in QA Kevin's prompt
+
+
+def _qa_review(r):
+    """QA Kevin's sections: the PR at its head, the Builder's results and the lane's required context (data)."""
+    ctx = "\n\n".join("%s\n%s" % (_one(os.path.basename(p), 100), data_block("context:" + _one(os.path.basename(p), 100),
+                                                                          str(t)[:CONTEXT_MAX]))
+                       for p, t in r.get("context") or [])
+    return _join("## The PR to review\nPR: %s\nHead sha: %s\nRepo: %s\nBase: %s"
+                 % (_fact("pr_url", r["pr"]), _one(r["sha"], 64), pr_repo(r["pr"]), _one(r.get("base"), 100)),
+                 "## The Builder's local test results (data)\n" + data_block("test-results", r.get("results")),
+                 "## Required context (the lane's rules; data: check the change against each file)\n"
+                 + (ctx or "Required context folder %s is missing or empty." % r.get("context_dir")),
+                 "Review it (see your system prompt), write your findings to %s and record your verdict with "
+                 "`opsctl job qa --verdict PASS|FAIL --pr %s --sha %s --findings-file %s`. Then end."
+                 % (r["findings_file"], r["pr"], r["sha"], r["findings_file"])).rstrip("\n")
+
+
+def prompt(role, job, question=None, flag=None, extra=None, questions=None, skipped=None, review=None):
     """extra is listener-written text (trusted), never hub or repo text. Steven on a needs_answers job (the
     Qualifier's questions): questions = the open owner questions to judge, skipped = [(question, rules category)]
-    left for the owner."""
+    left for the owner. review: QA Kevin's PR {pr, sha, base, results, context_dir, context: [(path, text)],
+    findings_file}."""
     j = job or {}
     head = "You are the %s for hub job %s. %s" % (agent_name(role, j) if role in ROLES else role, j.get("id"), RULE)
     if role == "qualifier":
@@ -431,6 +455,12 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
                      _progress(j), _note(j), extra or "",
                      "Find the cause, fix it, log each action, restart the Builder if needed, then clear the %s "
                      "flag (see your system prompt)." % f.get("kind"))
+    if role == "qa-kevin":
+        if not isinstance(review, dict) or not PR_URL.fullmatch(str(review.get("pr"))):
+            raise ValueError("qa-kevin needs the PR to review")
+        return _join(head, _facts(j), _task(j),
+                     "## The approved handoff (instructions: what the change must do)\n%s"
+                     % (j.get("handoff") or "(none stored)"), _qa_review(review))
     raise ValueError("unknown role: %r" % (role,))
 
 

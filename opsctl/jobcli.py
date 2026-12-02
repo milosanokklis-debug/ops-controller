@@ -25,6 +25,7 @@ ROLE_CMDS = {
     "steven": {"show", "progress", "helpmee", "answer", "board"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments"},
+    "qa-kevin": {"show", "progress", "qa"},
 }
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _FIGMA_ID = re.compile(r"figma\.com/|node-id=", re.I)

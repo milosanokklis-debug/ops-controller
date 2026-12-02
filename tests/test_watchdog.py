@@ -109,6 +109,25 @@ class OwnerWaitTest(WCase):
             self.assertEqual(why is not None, stuck, st)
 
 
+class ImagegenHelpmeeTest(WCase):
+    def test_AC_2_6_signin_helpmee_waits_and_resumes_on_the_answer(self):
+        from opsctl import imagegen
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=100, pid=709))
+        self.run_for(30)
+        self.hub.ask(jid, imagegen.helpmee("work"), audience="owner")  # the Builder is blocked, ends its turn
+        self.run_for(1200)
+        self.assertEqual(self.L.slots[jid]["state"], "waiting")
+        self.assertEqual(len(self.launcher.launched), 1)
+        self.assertEqual(self.wd()[0], 0)
+        self.assertIsNone(self.stalled(jid))
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=710))
+        self.w.person_answer(self.w.questions[-1]["id"], "done")
+        self.run_for(120)
+        self.assertEqual(len(self.launcher.launched), 2)
+        self.assertEqual(self.L.slots[jid]["state"], "running")
+
+
 class UnheldTest(WCase):
     def test_AC_8_3_approved_nobody_took(self):
         jid = self.approved()

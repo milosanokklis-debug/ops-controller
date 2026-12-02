@@ -134,28 +134,17 @@ class ListenerTest(Need):
     def job(self, *questions, flags=()):
         return {"id": "j1", "state": "building", "flags": list(flags), "questions": list(questions)}
 
-    def test_AC_2_6_signin_helpmee_parks_nothing(self):
+    def test_AC_2_6_image_generator_helpmee_parks_the_job(self):
         from opsctl import watchdog
-        helpmee = {"id": "q1", "audience": "owner", "answer": None, "text": imagegen.HELPMEE_PREFIX + ": connect Figma"}
-        other = {"id": "q2", "audience": "owner", "answer": None, "text": "HELPMEE (ci): red CI"}
-        self.assertEqual(common._open_questions(self.job(helpmee)), [])
-        self.assertEqual([q["id"] for q in common._open_questions(self.job(helpmee, other))], ["q2"])
-        self.assertEqual(watchdog._open(self.job(helpmee), "owner"), [])
-        self.assertEqual(len(watchdog._open(self.job(other), "owner")), 1)
-        steven = dict(helpmee, id="q3", audience="steven")  # a Builder's question with the prefix still parks it
-        self.assertEqual([q["id"] for q in common._open_questions(self.job(helpmee, steven))], ["q3"])
-        flag = {"kind": "question", "cleared_at": None, "reason": imagegen.HELPMEE_PREFIX + ": x"}
-        self.assertIsNotNone(common._active(self.job(flags=[flag]), "question"))
-
-    def test_AC_2_6_signin_helpmee_flag_holds_nothing(self):
-        """The hub sets a helpmee flag (reason = the question text) for an owner question on a building job."""
-        from opsctl import watchdog
-        signin = {"kind": "helpmee", "cleared_at": None, "reason": imagegen.HELPMEE_PREFIX + ": connect Figma"}
-        other = {"kind": "helpmee", "cleared_at": None, "reason": "HELPMEE (ci): red CI"}
-        self.assertIsNone(common._active(self.job(flags=[signin]), "helpmee"))
-        self.assertIsNotNone(common._active(self.job(flags=[signin, other]), "helpmee"))
-        self.assertIsNone(watchdog._active(self.job(flags=[signin]), "helpmee"))
-        self.assertIsNotNone(watchdog._active(self.job(flags=[other]), "helpmee"))
+        for prefix in (imagegen.HELPMEE_PREFIX, imagegen.FAILING_PREFIX):
+            helpmee = {"id": "q1", "audience": "owner", "answer": None, "text": prefix + ": connect Figma"}
+            self.assertEqual([q["id"] for q in common._open_questions(self.job(helpmee))], ["q1"])
+            self.assertEqual(len(watchdog._open(self.job(helpmee), "owner")), 1)
+            flag = {"kind": "helpmee", "cleared_at": None, "reason": prefix + ": connect Figma"}
+            self.assertIsNotNone(common._active(self.job(flags=[flag]), "helpmee"))
+            self.assertIsNotNone(watchdog._active(self.job(flags=[flag]), "helpmee"))
+            slot = {"role": "builder", "state": "waiting", "dead_at": None}
+            self.assertIsNone(watchdog.verdict(self.job(helpmee, flags=[flag]), slot, {}, 10 ** 6, lambda p: 0))
 
 
 class SetupTest(Need):

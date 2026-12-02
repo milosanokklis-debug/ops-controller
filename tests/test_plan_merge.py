@@ -116,6 +116,14 @@ class ListenerMergeTest(MergeCase):
         self.run_for(300)
         self.assertEqual(self.gh_writes("merge"), [])
 
+    def test_AC_2_a_queued_restart_or_handback_holds_the_merge(self):
+        jid = self.plan_job()
+        os.makedirs(os.path.join(self.sd, "requests"), exist_ok=True)
+        with open(os.path.join(self.sd, "requests", "%s.json" % jid), "w") as f:
+            f.write("{}")
+        self.run_for(300)
+        self.assertEqual(self.gh_writes("merge"), [])
+
     def test_AC_2_no_builder_slot_on_this_device_no_merge(self):
         jid = self.plan_job()
         self.L.slots.pop(jid, None)

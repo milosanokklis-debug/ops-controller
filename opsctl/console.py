@@ -81,6 +81,30 @@ NO_TOUCH_RULE = ("Never stash, clean, reset, checkout, restore or switch away th
                  "Never git push, gh pr create or commit to the owner's repos. A change to one of the owner's repos is a job: opsctl console create, then opsctl console submit; a Qualifier and a Builder do the branch and PR.")
 
 
+QUALIFYING = ("draft", "qualifying", "needs_answers", "awaiting_approval")
+MAX_NOTICES = 20
+
+
+def _body(m):
+    b = m.get("body")
+    return b if isinstance(b, dict) else {}
+
+
+def _short(v):
+    return v[:60] if isinstance(v, str) else ""
+
+
+def _notice(m):
+    """One plain line for an event the console does not run a model for. No raw JSON, only short strings."""
+    b = _body(m)
+    job = _short(b.get("job_id"))[:8] or "?"
+    data = b.get("data") if isinstance(b.get("data"), dict) else {}
+    flag = _short(data.get("flag"))
+    if flag:
+        return "Job %s flagged: %s" % (job, flag)
+    return "Job %s: %s" % (job, _short(b.get("state")) or _short(b.get("type")) or "event")
+
+
 def prompt(lane, claim, note=None):
     """The turn's prompt: owner messages are instructions; hub event bodies, and the carry-over note of a new
     owner session, are data in data blocks."""
@@ -343,6 +367,8 @@ class Console:
             return
         event = c.get("kind") == "event"
         hub_turn = self.hub.turn(c["token"])
+        if not self._filter_events(c, hub_turn):
+            return
         sid = c.get("session_id")
         resume = sid if not event and isinstance(sid, str) and sid and self.session_exists(self.home, sid) else None
         why = note = None
@@ -379,6 +405,45 @@ class Console:
             self._push(t, "status", "New session (%s); summary carried." % _WHY[why])
         if t.sid_unsent and self._call(t, now, "state", session_id=sid) is not None:
             t.sid_unsent = False
+
+    def _filter_events(self, c, hub_turn):
+        """Keep owner messages and the events of AUTO jobs this console created that are still before approval;
+        every other event becomes a plain notice row, no model run. False when nothing is left to run."""
+        msgs = c.get("messages") or []
+        events = [m for m in msgs if m.get("role") == "event"]
+        if not events:
+            return True
+        try:
+            rows = {r.get("id"): r for r in hub_turn.jobs() if isinstance(r, dict)}
+        except HubError as e:
+            self.log("jobs: %s: every event gets a notice only" % e)
+            rows = {}
+
+        def passes(m):
+            r = rows.get(_body(m).get("job_id")) or {}
+            return (r.get("created_by") == "console:" + self.lane and r.get("drive") == "auto"
+                    and r.get("state") in QUALIFYING)
+
+        kept = [m for m in msgs if m.get("role") != "event" or passes(m)]
+        dropped = [m for m in events if m not in kept]
+        lines = [_notice(m) for m in dropped[:MAX_NOTICES]]
+        if len(dropped) > MAX_NOTICES:
+            lines.append("and %d more" % (len(dropped) - MAX_NOTICES))
+        if lines:
+            try:
+                hub_turn.append([{"id": "%s:n%d" % (c["turn_id"], i), "kind": "status", "body": {"text": t}}
+                                 for i, t in enumerate(lines)])
+            except HubError as e:
+                self.log("notices: %s" % e)
+        c["messages"] = kept
+        if kept:
+            return True
+        try:
+            hub_turn.finish("done")
+        except HubError as e:
+            self.log("finish: %s" % e)
+        self.log("turn %s: %d event(s) not for the console, no claude run" % (c["turn_id"], len(dropped)))
+        return False
 
     def _push(self, t, kind, text):
         t.n += 1

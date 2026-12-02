@@ -308,6 +308,11 @@ sudo, no deny list).
 - Drive (v3.25): `opsctl console create --drive plan|auto` and `opsctl console drive <id> plan|auto` (owner turns
   only; the hub refuses them, and approving or answering for a PLAN job, in an event turn). Event turns approve an
   AUTO handoff that matches the task and never act for a PLAN job.
+- Wake rules: on an event claim the listener reads `GET /console/jobs` once. An event starts a model run only when
+  its job has `created_by` `console:<lane>`, `drive` auto and a current state of draft, qualifying, needs_answers or
+  awaiting_approval. Any other event gets a one-line `status` notice in the chat written by the listener (no usage;
+  at most 20 per claim, then "and N more") and is dropped: it is not carried into the next owner turn. A claim with
+  nothing left ends `done` without starting claude; a `jobs` failure makes every event notice-only.
 - Event turns (no owner message) run `--agent lane-console-events --model sonnet` (`EVENT_MODEL`, one constant
   plus the agent's frontmatter) in a fresh `--session-id` that is never resumed and never sent to `/console/state`
   or `/console/finish`, so the owner's session stays as it was. They report in one or two lines.

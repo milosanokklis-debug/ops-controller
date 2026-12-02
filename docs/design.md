@@ -19,8 +19,8 @@ session id itself (`--session-id`) and posts it as `session_ref`, so a later Bui
   last text reply (data, its last 8000 chars); the unread ones come once, as before. A hub that cannot send the chat
   is logged and the launch goes on. Resuming replayed the whole earlier history (about 21% of a Qualifier's cost).
 - The advisor is off: its env sets `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1` (https://code.claude.com/docs/en/advisor),
-  which ignores `advisorModel` from `~/.claude/settings.json`; the `advisor` deny rule alone left the tool on. Other
-  roles keep the advisor.
+  which ignores `advisorModel` from `~/.claude/settings.json`; the `advisor` deny rule alone left the tool on. Every
+  role now has the advisor off through settings.json (see Claude settings); the qualifier also sets the env var itself.
 - Tool output is capped: `BASH_MAX_OUTPUT_LENGTH=12000` and `--settings '{"bashOutputMaxChars": 12000}'` (the
   setting wins over the env var), `CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS=8000`. Deny rules keep it out of
   `~/.claude/projects` session transcripts and the listener's run logs (`<state>/logs`); `agents/qualifier.md` asks
@@ -422,6 +422,13 @@ session store and systemd --user units. Nothing is shared between users and noth
 Daily, only when no job builds and the device holds none: ops/ and job branches merged, done or stale (14 days)
 go, each side judged by its own tip; a tip that is not merged is tagged `deleted/<branch>/<date>` on origin first.
 Dirty worktrees, failed tags and anything else it cannot remove go to the board as a draft job with the devops flag.
+
+## Claude settings
+The `claude-settings` setup step merges the standard into each lane user's `~/.claude/settings.json`, on first setup
+and again on every update pass (which runs `setup --no-pull`): `advisorModel` is removed, `env.CLAUDE_CODE_DISABLE_ADVISOR_TOOL`
+is `"1"`, and `modelSettings.<model>.autoCompactWindow` is `250000` for `claude-opus-5-5`, `claude-sonnet-5-5` and
+`claude-haiku-5-5` (all three have 1M-token windows). Every other key is kept; a file that is not valid JSON, or whose
+`env` or `modelSettings` is not an object, is left alone with a `next:` line. No secret file is read or written.
 
 ## Updates
 Weekly (and by hand, or on a hub "update" command), only when no job builds and the device holds none: every repo

@@ -244,7 +244,7 @@ def env(base, role, job_id, state_dir, gh_token=None):
     e = {k: v for k, v in base.items() if _keep(k, v)}
     e["PATH"] = BIN + os.pathsep + e.get("PATH", "")
     e.update(OPSCTL_JOB_ID=str(job_id), OPSCTL_ROLE=role, OPSCTL_STATE_DIR=state_dir)
-    if role == "qualifier":  # advisorModel in ~/.claude/settings.json reaches every headless agent; not this one
+    if role == "qualifier":  # setup turns the advisor off for every role; the qualifier also sets it here
         e["CLAUDE_CODE_DISABLE_ADVISOR_TOOL"] = "1"  # https://code.claude.com/docs/en/advisor
         e["BASH_MAX_OUTPUT_LENGTH"] = str(QUALIFIER_BASH_MAX_CHARS)
         e["CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS"] = str(QUALIFIER_READ_MAX_TOKENS)

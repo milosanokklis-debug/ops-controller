@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Standard Claude settings for every lane: the `claude-settings` setup step (so every update too) merges into
+  `~/.claude/settings.json` the advisor off (`advisorModel` removed, `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1`) and
+  `modelSettings.<model>.autoCompactWindow` 250000 for Opus, Sonnet and Haiku 5.5. Other keys are kept.
 - Claude usage limits: a Builder, Qualifier, Steven, Devops, QA Kevin or lane console run that stops on the usage or
   session limit (`usage.limit_hit`: a rejected rate-limit event or the limit message) is paused, not dead. Its job
   gets the hub's new usage flag (kind `usage`) and a progress note with the expected resume time; the same session

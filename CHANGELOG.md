@@ -7,6 +7,8 @@
   grows to 5 h to match. devops.md has a playbook per fault (merge conflict incl. `CHANGELOG.md` keep-both, red
   check, flaky rerun, workflow fault via `fix-pr`) and clears its flag after every CI try; bigbosssteven.md routes
   CI/CD questions to Devops through the Builder (`opsctl job flag set --kind devops`), never HELPMEE.
+- Chats (lane console and PLAN Qualifier chat) no longer relay tool calls: only text replies reach the hub, and
+  the status line names the running tool without its command.
 - PLAN jobs merge like AUTO jobs: after approval a PLAN Builder builds and merges by its mode (light: ready PR,
   merge on green CI; critical: draft PR, the gate, `opsctl job done`). `opsctl console allow-merge` is gone and the
   watchdog no longer exempts PLAN review jobs. PLAN jobs already parked in review with draft PRs are merged by the

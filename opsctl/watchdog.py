@@ -58,8 +58,8 @@ def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False, ci_
         if age >= IDLE_SECS:
             return "question open %d min with no BigBossSteven running" % (age // 60)
     if slot:
-        if ci_fixing and slot.get("state") == "dead":
-            return None
+        if slot.get("state") == "dead" and (ci_fixing or "%s:qa-kevin" % job.get("id") in aux):
+            return None  # the listener fixes CI, or QA Kevin reviews the PR: the Builder is dead on purpose
         if slot.get("state") == "dead" and slot.get("dead_at") is not None and now - slot["dead_at"] >= DEAD_SECS:
             return "%s dead for %d min (%s)" % (slot.get("role"), (now - slot["dead_at"]) // 60,
                                                 slot.get("why") or "exited")

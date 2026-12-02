@@ -1209,6 +1209,7 @@ def _handback(hub, jid, role, args, env, out):
 
 ACTIONS = {"board": _board, "show": _show, "chat": _chat, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "imagegen": _imagegen,
            "direction": _direction, "answer": _answer,
-           "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done, "finish": _finish, "mode": _mode, "flag": _flag,
+           "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done,
+           "finish": _finish, "mode": _mode, "flag": _flag,
            "restart": _restart, "attachments": _attachments, "fix-pr": _fix_pr, "ci-push": _ci_push,
            "handback": _handback}

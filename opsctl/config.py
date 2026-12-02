@@ -17,11 +17,16 @@ def logs_dir(state_dir):
     return os.path.join(state_dir, "logs")
 
 
-def context_files(env=os.environ):
-    """The lane's required-context files: the sorted top-level *.md files of the `context` folder next to the
-    settings file (no symlinks, no dotfiles); [] when the folder is missing."""
+def context_dir(env=os.environ):
+    """The lane's required-context folder: `context` next to the settings file (each lane is its own user)."""
     from opsctl import settings
-    d = os.path.join(os.path.dirname(settings.path(env)), "context")
+    return os.path.join(os.path.dirname(settings.path(env)), "context")
+
+
+def context_files(env=os.environ):
+    """The lane's required-context files: the sorted top-level *.md files of context_dir (no symlinks, no
+    dotfiles); [] when the folder is missing."""
+    d = context_dir(env)
     try:
         names = sorted(os.listdir(d))
     except OSError:

@@ -174,7 +174,7 @@ def model_of(cmd):
 
 class QualifierTierTest(Case):
     """The Qualifier's tier comes from the pre-check (agents.qualifier_tier), is named on the hub progress line and is
-    kept when the session resumes, even if the job changed meanwhile."""
+    kept when a later stage starts a fresh session, even if the job changed meanwhile."""
 
     def start(self, scripts):
         self.launcher = ScriptLauncher(self.hub, scripts)
@@ -198,7 +198,7 @@ class QualifierTierTest(Case):
         self.assertEqual(model_of(self.launcher.launched[0][0]), "opus")
         self.assertIn("model opus)", self.started(jid)[0])
 
-    def test_resumed_qualifier_keeps_its_model(self):
+    def test_relaunched_qualifier_keeps_its_model_in_a_fresh_session(self):
         jid = self.qualifying()
         changed = lambda a: self.w.jobs[jid].update(prompt="Rework the security of the login")
         self.start([("qualifier", ask("Wait for the UI job or go first?"), 3),
@@ -207,9 +207,9 @@ class QualifierTierTest(Case):
         self.run_for(200)
         self.assertEqual(agents_of(self.launcher), ["qualifier", "bigbosssteven", "qualifier"])
         q2 = self.launcher.launched[2][0]
-        self.assertIn("--resume", q2.argv)
+        self.assertNotIn("--resume", q2.argv)
         self.assertEqual(model_of(q2), "sonnet")
-        self.assertIn("qualifier resumed on this device (session %s, model sonnet)" % SIDS[0], self.started(jid))
+        self.assertIn("qualifier started on this device (session %s, model sonnet)" % SIDS[2], self.started(jid))
 
     def test_builder_line_unchanged(self):
         jid = self.w.create_job("personal", "me/app", "Dark mode", "Add a toggle", agent="ops-builder", tier="sonnet")

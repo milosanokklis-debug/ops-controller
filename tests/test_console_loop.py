@@ -4,6 +4,8 @@ import threading
 import unittest
 
 from tests.fakes import tmpdir
+from opsctl import usage
+from tests.test_console import SIDS, Case as ConsoleCase
 
 try:
     from opsctl import console
@@ -90,6 +92,48 @@ class TestBuild(unittest.TestCase):
             stop.set()
             th.join(5)
         self.assertFalse(th.is_alive())
+
+
+class TestUsagePause(ConsoleCase):
+    """Job 202e8ebc step 8: a console turn that stops on the Claude usage limit pauses and continues its session."""
+
+    def statuses(self):
+        return [m["body"]["text"] for _, m in self.hub.appended if m["kind"] == "status"]
+
+    def test_S8_owner_turn_on_the_limit_pauses_then_resumes_the_same_session(self):
+        p = self.start_owner_turn("Fix the build")
+        sid = SIDS[0]
+        reset = self.now + 600
+        p.write({"type": "system", "subtype": "init", "session_id": sid},
+                {"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": reset,
+                                                                 "rateLimitType": "five_hour"}})
+        p.result(sid, error=True, text="You've hit your limit · resets 3pm")
+        p.exit(1)
+        self.run_for(5)
+        about = usage.utc(reset + 120)
+        self.assertIn("Paused for the Claude usage limit; continues about %s." % about, self.statuses())
+        self.assertEqual(self.hub.finished, [])
+        self.hub.owner("Anything new?")
+        self.run_for(reset + 119 - self.now)
+        self.assertEqual(len(self.launcher.procs), 1)
+        self.run_for(2)
+        self.assertEqual(len(self.launcher.procs), 2)
+        argv = self.argv()
+        self.assertEqual(argv[argv.index("--resume") + 1], sid)
+        self.assertIn("The Claude usage limit reset; continue the owner's last request.",
+                      self.launcher.launched[-1][0].stdin)
+        self.assertIn("Resumed after the Claude usage limit.", self.statuses())
+        self.proc().result(sid)
+        self.proc().exit(0)
+        self.run_for(5)
+        self.assertEqual(self.hub.finished[0][1:3], ("done", sid))
+
+    def test_S8_an_ordinary_error_still_finishes_the_turn(self):
+        p = self.start_owner_turn()
+        p.result(SIDS[0], error=True, text="API Error: 500")
+        p.exit(1)
+        self.run_for(5)
+        self.assertEqual(self.hub.finished[0][1], "error")
 
 
 if __name__ == "__main__":

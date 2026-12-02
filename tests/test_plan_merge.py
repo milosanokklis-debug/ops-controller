@@ -118,9 +118,10 @@ class ListenerMergeTest(MergeCase):
 
     def test_AC_2_a_queued_restart_or_handback_holds_the_merge(self):
         jid = self.plan_job()
+        self.usage.near = True  # the request is kept until usage is ok again
         os.makedirs(os.path.join(self.sd, "requests"), exist_ok=True)
         with open(os.path.join(self.sd, "requests", "%s.json" % jid), "w") as f:
-            f.write("{}")
+            f.write('{"job_id": "%s"}' % jid)
         self.run_for(300)
         self.assertEqual(self.gh_writes("merge"), [])
 

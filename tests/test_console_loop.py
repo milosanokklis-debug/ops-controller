@@ -128,6 +128,18 @@ class TestUsagePause(ConsoleCase):
         self.run_for(5)
         self.assertEqual(self.hub.finished[0][1:3], ("done", sid))
 
+    def test_S8_a_stop_ends_a_paused_turn_without_a_resume(self):
+        p = self.start_owner_turn()
+        p.write({"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": self.now + 600}})
+        p.result(SIDS[0], error=True, text="You've hit your limit · resets 3pm")
+        p.exit(1)
+        self.run_for(5)
+        self.hub.stop()
+        self.run_for(900)
+        self.assertEqual(self.hub.finished[0][1], "stopped")
+        self.assertEqual(len(self.launcher.procs), 1)
+        self.assertEqual(self.kills, [])
+
     def test_S8_an_ordinary_error_still_finishes_the_turn(self):
         p = self.start_owner_turn()
         p.result(SIDS[0], error=True, text="API Error: 500")

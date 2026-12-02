@@ -138,7 +138,7 @@ class CliHub:
 
     def set_usage(self, state, ttl_min=None, hit=False):
         """PUT /usage (contract v2.6). True when the hub took it; False for any other status (a v1 hub has no
-        such route). Latest state wins, so it never goes through the ordered outbox. hit (v3.27): a run stopped on
+        such route). Latest state wins, so it never goes through the ordered outbox. hit (v3.28): a run stopped on
         the limit; the hub emails the owner once per lane per limit period (an older hub answers 422: False)."""
         body = {"state": state}
         if ttl_min is not None:

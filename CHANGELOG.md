@@ -6,7 +6,7 @@
   gets the hub's new usage flag (kind `usage`) and a progress note with the expected resume time; the same session
   continues about 2 minutes after the reset, ahead of new work. Pauses never cost attempts or aux tries and never
   raise stalled, Devops or HELPMEE. The listener sends `hit: true` with `near_limit`, so the hub emails the owner once
-  per lane per limit period (needs ops-hub contract v3.27).
+  per lane per limit period (needs ops-hub contract v3.28).
 - `opsctl update` posts a "Kit update started" and a completion notice (completed successfully, partial, failed or
   skipped, with repo path, result and fix lines) as devops flags on one `update notices` job, so the owner sees them
   even when the restart ends the console turn. The console notice shows up to 400 characters of a flag reason.

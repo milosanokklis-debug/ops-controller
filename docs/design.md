@@ -306,7 +306,7 @@ A local usage reading (stream-json rate-limit events, statusline, `opsctl usage 
 the limit stops Builder claims and resumes; the listener PUTs `near_limit` to the hub, which pauses every stage's
 claims in the lane until it resets.
 
-A run that stops on the limit itself is paused, never dead (hub contract v3.27). `usage.limit_hit` reads the run's
+A run that stops on the limit itself is paused, never dead (hub contract v3.28). `usage.limit_hit` reads the run's
 stream-json log: a last `rate_limit_event` with status `rejected` (its `resetsAt`), or a last error result or
 Claude Code error message saying the limit was reached or hit ("Claude AI usage limit reached|<epoch>", "... limit
 reached ∙ resets 3pm", "You've hit your limit · resets 3pm (Zone)"; the next such time, local or in the zone). No

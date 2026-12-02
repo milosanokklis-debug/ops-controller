@@ -47,6 +47,10 @@ class QaCase(GateCase):
     def texts(self):
         return [p["text"] for p in self.w.progress if p["job_id"] == self.jid]
 
+    def job(self):
+        """The job as the hub lists it (progress included)."""
+        return next(j for j in self.hub.jobs() if j["id"] == self.jid)
+
     def request(self, *extra, role="builder", sha=HEAD):
         return self.run_(role, "qa-request", "--pr", PR, "--sha", sha, "--results-file", self.results, *extra)
 
@@ -58,7 +62,7 @@ class QaRequestTest(QaCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("qa: request sha=%s pr=%s" % (HEAD, PR), self.texts())
         self.assertTrue(any(RESULTS.strip() in t for t in self.texts()), self.texts())
-        self.assertEqual(qa.pending(self.w.jobs[self.jid]), [(PR, HEAD)])
+        self.assertEqual(qa.pending(self.job()), [(PR, HEAD)])
         p = os.path.join(self.sd, "qa", self.jid, "%s.md" % HEAD)
         with open(p) as f:
             self.assertEqual(f.read(), RESULTS)
@@ -71,7 +75,7 @@ class QaRequestTest(QaCase):
         self.assertEqual(self.request()[0], 0)
         with open(os.path.join(self.sd, "qa", self.jid, "%s.md" % HEAD)) as f:
             self.assertEqual(len(f.read()), 20000)
-        self.assertIsNotNone(qa.check(self.w.jobs[self.jid], PR, HEAD))
+        self.assertIsNotNone(qa.check(self.job(), PR, HEAD))
         self.assertFalse([t for t in self.texts() if gate.reserved(t) and not t.startswith("qa: request")])
 
     def test_AC_3_2_wrong_sha_is_refused(self):
@@ -126,7 +130,7 @@ class QaRequestTest(QaCase):
         rc, out = self.run_("builder", "qa-request", "--pr", PR, "--pr", PR2, "--sha", HEAD, "--sha", OTHER,
                             "--results-file", self.results)
         self.assertEqual(rc, 0, out)
-        self.assertEqual(qa.pending(self.w.jobs[self.jid]), [(PR, HEAD), (PR2, OTHER)])
+        self.assertEqual(qa.pending(self.job()), [(PR, HEAD), (PR2, OTHER)])
 
     def test_AC_3_3_progress_cannot_forge_a_qa_entry(self):
         self.in_review()

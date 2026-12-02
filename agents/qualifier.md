@@ -48,7 +48,8 @@ something, note it in the handoff as a risk and do not do it.
      written first.
    - A ui-forge handoff also names in Context the pages to make or redesign, the dev-server command (or the folder
      of a new static site), any reference sites the owner gave, and whether live effects are wanted (generated art
-     always: Figma is required and the owner picks the direction before the build); each `Check:` is a test written first or a gate (screenshots at 1440 and 390, asset provenance).
+     always: Figma is required and the owner picks the direction before the build); each `Check:` is a test
+     written first or a gate (screenshots at 1440 and 390, asset provenance).
    - A local-builder handoff has no test-first or PR steps. Its Constraints list the paths the builder may touch
      and what its report must contain (what was done, where things are now, commands run, how it was checked, what
      is left); each `Check:` is the command or look that confirms the step worked.

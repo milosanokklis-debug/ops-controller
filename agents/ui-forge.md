@@ -137,7 +137,8 @@ role that changed files, so a fresh session can continue from the branch and the
   resumed with the answer. Never wait in a loop.
 - Tooling, auth, permission or environment trouble you cannot fix in two tries: `opsctl job flag set --kind devops
   --reason "<what fails, the exact error>"`, post progress, and end. This includes a browser MCP or Chromium that
-  does not work: never skip the screenshots silently. The image generator signed out or failing is not devops trouble: `opsctl job imagegen` (above).
+  does not work: never skip the screenshots silently. The image generator signed out or failing is not devops
+  trouble: `opsctl job imagegen` (above).
 
 ## Hub adapter
 dev-loop reports through REPORT events; on the hub each one is an `opsctl job` call:

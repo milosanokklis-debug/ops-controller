@@ -22,11 +22,16 @@ class QaCase(GateCase):
         patch = mock.patch.dict(os.environ, {"HOME": self.home.name})
         patch.start()
         self.addCleanup(patch.stop)
-        self.w.jobs[self.jid]["lane"] = "work"
+        self.lane("work")
         self.prs[PR]["draft"] = True
         self.results = os.path.join(self.sd, "results.md")
         with open(self.results, "w") as f:
             f.write(RESULTS)
+
+    def lane(self, lane):
+        """The job's lane, seen from a device of that lane."""
+        self.w.jobs[self.jid]["lane"] = lane
+        self.hub = self.w.device("d-" + lane, lane)
 
     def settings(self, **s):
         d = os.path.join(self.home.name, ".config", "opsctl")
@@ -75,7 +80,7 @@ class QaRequestTest(QaCase):
         self.assertIn(HEAD, out)
 
     def test_AC_3_2_personal_job_without_the_setting_is_refused(self):
-        self.w.jobs[self.jid]["lane"] = "personal"
+        self.lane("personal")
         self.in_review()
         self.assertIn("not required", self.refused("builder", "qa-request", "--pr", PR, "--sha", HEAD,
                                                    "--results-file", self.results))

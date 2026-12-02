@@ -230,6 +230,6 @@ class TestDrive(Case):
                 self.assertEqual(self.hub.calls, [(TOKEN, "POST", path, body)])
 
     def test_AC_3_allow_merge_is_gone(self):
-        with self.assertRaises(SystemExit):
-            self.run_cli("allow-merge", "J1")
+        rc, _ = self.run_cli("allow-merge", "J1")
+        self.assertEqual(rc, 2)
         self.assertEqual(self.hub.calls, [])

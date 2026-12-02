@@ -3,8 +3,8 @@
 ## Unreleased
 - Devops owns every CI/CD failure. The listener no longer raises a HELPMEE after `ci_fix_attempts` tries on a red or
   conflicting job PR: it re-flags Devops every time, with a back-off of 15 min * 2^(tries // `ci_fix_attempts`),
-  capped at 4 h, reset when the PR goes green; each re-flag note names the next wait. The watchdog's CI quiet window
-  grows to 5 h to match. devops.md has a playbook per fault (merge conflict incl. `CHANGELOG.md` keep-both, red
+  capped at 4 h, reset when the PR goes green; a backed-off re-flag note names the next wait. The watchdog's CI quiet
+  window grows to 5 h to match. devops.md has a playbook per fault (merge conflict incl. `CHANGELOG.md` keep-both, red
   check, flaky rerun, workflow fault via `fix-pr`) and clears its flag after every CI try; bigbosssteven.md routes
   CI/CD questions to Devops through the Builder (`opsctl job flag set --kind devops`), never HELPMEE.
 - Chats (lane console and PLAN Qualifier chat) no longer relay tool calls: only text replies reach the hub, and

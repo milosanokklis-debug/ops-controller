@@ -20,7 +20,7 @@ from opsctl.hub import HubError
 
 ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments",
-                "imagegen"},
+                "imagegen", "direction"},
     "qualifier": {"show", "progress", "ask", "qualify", "attachments", "chat"},
     "steven": {"show", "progress", "helpmee", "answer", "board"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
@@ -62,6 +62,10 @@ def parser():
                        "failing: one HELPMEE to the owner, exit 3; the ui-forge job waits until Figma works and the "
                        "owner answers `done`")
     i.add_argument("--failed", help="Figma failed with this error (no URLs, keys or ids): blocked, one HELPMEE")
+    d = sub.add_parser("direction", help="ui-forge builder: ask the owner to pick an art direction (or send "
+                       "feedback for a new round); end your turn after it")
+    d.add_argument("--round", required=True, type=int)
+    d.add_argument("--text", required=True)
     a = sub.add_parser("answer", help="steven: answer a steven question of this job, or an owner question the "
                        "Qualifier asked (job needs_answers)")
     a.add_argument("--question", required=True)
@@ -266,6 +270,18 @@ def _imagegen(hub, jid, role, args, env, out):
     out.write("blocked: %s; post progress and end your turn; you are resumed when the owner answers\n"
               % ("the owner already has this HELPMEE" if asked else text))
     return 3
+
+
+def _direction(hub, jid, role, args, env, out):
+    if args.round < 1:
+        raise Refused("--round must be 1 or more")
+    if (_find(hub, jid) or {}).get("agent") != "ui-forge":
+        raise Refused("only a ui-forge job asks the owner for an art direction")
+    if hub.ask(jid, "ART DIRECTION (round %d): %s" % (args.round, args.text), audience="owner") is False:
+        out.write("opsctl job: the hub refused the question\n")
+        return 1
+    out.write("asked the owner; post progress and end your turn\n")
+    return 0
 
 
 def _answer(hub, jid, role, args, env, out):
@@ -1037,7 +1053,7 @@ def _handback(hub, jid, role, args, env, out):
 
 
 ACTIONS = {"board": _board, "show": _show, "chat": _chat, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "imagegen": _imagegen,
-           "answer": _answer,
+           "direction": _direction, "answer": _answer,
            "qualify": _qualify, "review": _review, "done": _done, "finish": _finish, "mode": _mode, "flag": _flag,
            "restart": _restart, "attachments": _attachments, "fix-pr": _fix_pr, "ci-push": _ci_push,
            "handback": _handback}

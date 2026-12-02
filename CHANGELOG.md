@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Lane console event turns start only for jobs the console created (`created_by` `console:<lane>`) with drive AUTO
+  and a state up to `awaiting_approval`. Every other hub event shows as a short listener-written notice in the
+  chat (no model run, no usage) and is not carried into the next owner turn.
 - Devops owns every CI/CD failure. The listener no longer raises a HELPMEE after `ci_fix_attempts` tries on a red or
   conflicting job PR: it re-flags Devops every time, with a back-off of 15 min * 2^(tries // `ci_fix_attempts`),
   capped at 4 h, reset when the PR goes green; a backed-off re-flag note names the next wait. The watchdog's CI quiet

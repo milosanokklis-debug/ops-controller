@@ -294,7 +294,7 @@ path or secret (`opsctl/runs.py` builds the body from an allowlist).
 ## Lane console
 One short-lived owner session per lane, the lane console (hub contract v3.16 and v3.22, `agents/lane-console.md`).
 The owner talks to it from the hub's work screen; the hub also wakes it with event batches when a job of the lane
-needs a judgment (v3.22: `awaiting_approval`, a `needs_answers` question, `helpmee`, `failed`, `dead` within about
+needs a judgment (the listener filters them, see the wake rules below) (v3.22: `awaiting_approval`, a `needs_answers` question, `helpmee`, `failed`, `dead` within about
 2 min; other job events batched for 15 min; device `devops`/`stalled`/`question` flags never). It has the full job board of its lane and every tool as the lane's OS user (no
 sudo, no deny list).
   The console never runs `git push`, `gh pr create` or commits in the owner's repos: a repo change is a job
@@ -308,6 +308,11 @@ sudo, no deny list).
 - Drive (v3.25): `opsctl console create --drive plan|auto` and `opsctl console drive <id> plan|auto` (owner turns
   only; the hub refuses them, and approving or answering for a PLAN job, in an event turn). Event turns approve an
   AUTO handoff that matches the task and never act for a PLAN job.
+- Wake rules: on an event claim the listener reads `GET /console/jobs` once. An event starts a model run only when
+  its job has `created_by` `console:<lane>`, `drive` auto and a current state of draft, qualifying, needs_answers or
+  awaiting_approval. Any other event gets a one-line `status` notice in the chat written by the listener (no usage;
+  at most 20 per claim, then "and N more") and is dropped: it is not carried into the next owner turn. A claim with
+  nothing left ends `done` without starting claude; a `jobs` failure makes every event notice-only.
 - Event turns (no owner message) run `--agent lane-console-events --model sonnet` (`EVENT_MODEL`, one constant
   plus the agent's frontmatter) in a fresh `--session-id` that is never resumed and never sent to `/console/state`
   or `/console/finish`, so the owner's session stays as it was. They report in one or two lines.

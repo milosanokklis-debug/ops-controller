@@ -114,6 +114,14 @@ class GenFrameTest(Case):
         self.assertFalse(os.path.exists(self.manifest))
 
 
+    def test_AC_4_3_frame_needs_a_dir(self):
+        for tail in ([], [""], ["--model"]):
+            rc, out = self.tool("gen-import.mjs", self.site, "--id", "dir-a", "--url", "https://example.com/a.png",
+                                "--model", "m1", "--prompt-file", self.prompt, "--frame", *tail, timeout=20)
+            self.assertEqual(rc, 2, out)
+            self.assertIn("--frame", out)
+
+
 class GenCheckTest(Case):
     """The validators gen-import runs, called directly: no network needed for the content rules."""
     def call(self, fn, *args):

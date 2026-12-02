@@ -121,6 +121,13 @@ class JobTest(Need, test_jobcli.Case):
         self.assertEqual(qs[0].get("audience"), "owner")
         self.assertEqual(self.helpmees(), [])
 
+    def test_AC_2_2_failed_refuses_figma_ids_and_empty_errors(self):
+        self.building()
+        for err in ("403 https://www.figma.com/design/AbC123/x", "bad node-id=1-2", ""):
+            rc, out = self.run_("builder", "imagegen", "--failed", err)
+            self.assertEqual(rc, 2, out)
+        self.assertEqual(self.failing(), [])
+
     def test_AC_2_4_signed_in_asks_nothing(self):
         n = len(self.sent())
         rc, out = self.run_check(SIGNED_IN)

@@ -37,6 +37,20 @@ class DirectionTest(test_jobcli.Case):
         self.assertEqual(rc, 2, out)
         self.assertEqual(self.asks(), [])
 
+    def test_AC_3_4_figma_ids_never_reach_the_owner(self):
+        self.forge()
+        for text in ("A https://www.figma.com/design/AbC123/x | B | C", "A node-id=1-2 | B | C"):
+            rc, out = self.run_("builder", "direction", "--round", "1", "--text", text)
+            self.assertEqual(rc, 2, out)
+        self.assertEqual(self.asks(), [])
+
+    def test_AC_3_5_no_duplicate_while_the_round_is_open(self):
+        self.forge()
+        self.assertEqual(self.run_("builder", "direction", "--round", "1", "--text", "A")[0], 0)
+        rc, out = self.run_("builder", "direction", "--round", "1", "--text", "A")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.asks()), 1)
+
     def test_AC_3_3_steven_may_not_ask_or_answer_it(self):
         self.forge()
         rc, out = self.run_("steven", "direction", "--round", "1", "--text", "A")

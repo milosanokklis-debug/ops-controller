@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Required context: `.md` files in `~/.config/opsctl/context/` (per lane user) are listed in the Qualifier and Builder
+  prompts; the Qualifier reads them and the Builder has its reviewers and verifier read them and reports the files.
 - Lane console event turns start only for jobs the console created (`created_by` `console:<lane>`) with drive AUTO
   and a state up to `awaiting_approval`. Every other hub event shows as a short listener-written notice in the
   chat (no model run, no usage) and is not carried into the next owner turn.

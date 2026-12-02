@@ -256,6 +256,12 @@ Every job has a drive the owner picks: `auto` (also a job without the field, fro
   above then completes the job done. The watchdog treats PLAN review jobs like AUTO ones, so a parked job it flags
   stalled gets its Builder resumed by Devops, which then merges by its mode.
 
+## Required context
+`config.context_files(env)` returns the sorted top-level regular `*.md` files in `<settings dir>/context/`
+(default `~/.config/opsctl/context/`; no symlinks, no dotfiles, `[]` when missing or unreadable). The listener passes
+its env to `agents.prompt()`, which adds a `## Required context` section (paths only) to the Qualifier and Builder
+prompts when there are files. Per lane because each lane is its own PC user. See README "Required context".
+
 ## Prompt hygiene
 Only the hub job's task, the approved handoff and answers from the owner or Steven are instructions. Questions,
 flag reasons, progress entries, notes and Devops notes reach a prompt only inside `<<<data:...>>>` blocks with a

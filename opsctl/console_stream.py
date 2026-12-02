@@ -73,7 +73,6 @@ class Translator:
             del self.tools[c["tool_use_id"]]
 
     def close(self):
-        """The turn ended: tools that never got a result are dropped."""
         if self.buf.strip():
             self.feed("\n")
         self.tools = {}

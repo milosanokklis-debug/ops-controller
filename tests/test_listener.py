@@ -300,6 +300,44 @@ class UsagePauseTest(UsagePauseCase):
         self.assertEqual(self.active(jid, "usage"), [])
 
 
+class UsageResumeTest(UsagePauseCase):
+    def pause(self, L, reset):
+        jid = self.approved()
+        self.launcher.add(self.hit_handle(301, reset, name="first.json"))
+        self.run_for(600, L=L)
+        self.assertEqual(L.slots[jid]["state"], "usage")
+        return jid
+
+    def test_S5_paused_builder_resumes_its_session_before_new_work_and_pauses_again_on_a_new_hit(self):
+        L = self.make(max_builds=1)
+        jid = self.pause(L, T0 + 600)
+        waiting = self.approved()
+        self.launcher.add(self.hit_handle(302, T0 + 7200, ticks=60, name="second.json"))
+        self.run_for(119, L=L)  # up to T0 + 719: still before resume_at
+        self.assertEqual(len(self.launcher.launched), 1)
+        self.run_for(2, L=L)  # the poll at T0 + 720
+        self.assertEqual(len(self.launcher.launched), 2)
+        cmd = self.launcher.launched[1][0]
+        self.assertEqual(self.flag_of(cmd.argv, "--resume"), SIDS[0])
+        self.assertIn("The Claude usage limit reset; continue exactly where you stopped.", cmd.stdin)
+        self.assertEqual(L.slots[jid]["state"], "running")
+        self.assertEqual(self.active(jid, "usage"), [])
+        self.assertIn("builder resumed after the usage limit", [p["text"] for p in self.w.progress])
+        self.assertEqual(self.w.jobs[waiting]["state"], "approved")  # the resumed Builder took the only build slot
+        self.run_for(120, L=L)
+        self.assertEqual((L.slots[jid]["state"], L.slots[jid]["resume_at"]), ("usage", T0 + 7200 + 120))
+        self.assertEqual(len(self.active(jid, "usage")), 1)
+
+    def test_S5_resumes_even_while_usage_is_near_the_threshold(self):
+        L = self.make()
+        jid = self.pause(L, T0 + 600)
+        self.usage.near = True
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=303))
+        self.run_for(150, L=L)
+        self.assertEqual(self.flag_of(self.launcher.launched[1][0].argv, "--resume"), SIDS[0])
+        self.assertEqual(L.slots[jid]["state"], "running")
+
+
 class DeadTest(Case):
     def test_AC_5_4_exit_without_finishing_is_dead_and_not_relaunched(self):
         jid = self.approved()

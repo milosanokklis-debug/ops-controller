@@ -171,7 +171,6 @@ def local_deny(job, cwd, env=None):
     return [r for p in paths for r in _deny_path(p)]
 
 
-# the Qualifier's tool-output caps: large tool results were half its Opus cost (cache writes)
 QUALIFIER_BASH_MAX_CHARS = 12000
 QUALIFIER_READ_MAX_TOKENS = 8000
 

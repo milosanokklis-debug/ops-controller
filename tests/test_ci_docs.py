@@ -18,6 +18,14 @@ class AgentsTest(unittest.TestCase):
         self.assertIn("opsctl job handback", t)
         self.assertIn("CI", t)
 
+    def test_devops_has_a_playbook_for_every_ci_fault(self):
+        t = text("agents", "devops.md")
+        for want in ("git merge origin/<base>", "CHANGELOG.md", "keep both", "gh run rerun --failed",
+                     "gh run view <id> --log-failed", "workflow", "back-off", "fixed or not"):
+            self.assertIn(want, t)
+        self.assertIn("never hand ci to the owner", t.lower())
+        self.assertNotIn("after `ci_fix_attempts`", t)
+
     def test_AC_4_1_builder_fixes_a_handback_on_its_existing_branch(self):
         t = text("agents", "builder.md").lower()
         self.assertIn("hand-back", t)

@@ -12,6 +12,11 @@ def state_dir(env=os.environ):
     return d
 
 
+def logs_dir(state_dir):
+    """Where the listener's launcher writes the agents' run logs."""
+    return os.path.join(state_dir, "logs")
+
+
 def hub_cli(env=os.environ):
     """The ops-hub CLI: OPS_HUB_CLI, else ops-hub on PATH, else this repo's node_modules/.bin/ops-hub."""
     if env.get("OPS_HUB_CLI"):

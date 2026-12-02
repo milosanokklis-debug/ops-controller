@@ -589,3 +589,66 @@ class HubLoadTest(Case):
         self.L.tick(self.L.next_poll)
         self.assertGreater(self.L.next_poll - (T0 + first), first)
         self.assertLessEqual(self.L.next_poll - T0, 600)
+
+
+class FreshQualifierTest(Case):
+    """A later Qualifier stage (answers in, a restart) starts a new session seeded from the job, never --resume;
+    a waiting Builder still resumes its session."""
+
+    def script(self, scripts):
+        from tests.agentsim import ScriptLauncher
+        self.launcher = ScriptLauncher(self.hub, scripts)
+        self.L = self.make(launcher=self.launcher)
+
+    def answer_open(self, jid, text):
+        for q in self.w.questions:
+            if q["job_id"] == jid and q["answer"] is None:
+                self.w.person_answer(q["id"], text)
+
+    def test_answered_qualifier_starts_fresh(self):
+        jid = self.qualifying()
+        self.w.jobs[jid]["handoff"] = "# Earlier handoff\nStep A."
+        self.script([("qualifier", lambda a: a.job("ask", "--text", "Should we buy the $20/month pro plan?"), 3),
+                     ("qualifier", None, 3)])
+        self.run_for(60)
+        self.answer_open(jid, "No, stay on the free plan.")
+        self.run_for(60)
+        self.assertEqual(len(self.launcher.launched), 2)
+        first, second = self.argv(0), self.argv(1)
+        self.assertNotIn("--resume", second)
+        self.assertNotEqual(self.flag_of(second, "--session-id"), self.flag_of(first, "--session-id"))
+        text = self.launcher.launched[1][0].stdin
+        self.assertIn("No, stay on the free plan.", text)
+        self.assertIn("This is a fresh session", text)
+        self.assertIn("Step A.", text)
+        self.assertEqual(self.flag_of(second, "--model"), self.flag_of(first, "--model"))
+        lines = [p["text"] for p in self.w.progress if p["job_id"] == jid]
+        self.assertIn("qualifier started on this device (session %s, model %s)"
+                      % (self.flag_of(second, "--session-id"), self.flag_of(second, "--model")), lines)
+
+    def test_restarted_qualifier_starts_fresh(self):
+        jid = self.qualifying()
+        old = SIDS[40]
+        self.w.jobs[jid].update(session_ref=old)
+        self.w.progress.append({"job_id": jid, "text": "qualifier started on this device (session %s, model opus)"
+                                % old, "step": None, "of": None})
+        self.script([("qualifier", None, 3)])
+        self.run_for(20)
+        argv = self.argv(0)
+        self.assertNotIn("--resume", argv)
+        self.assertNotEqual(self.flag_of(argv, "--session-id"), old)
+        self.assertEqual(self.flag_of(argv, "--model"), "opus")
+        self.assertIn("This is a fresh session", self.launcher.launched[0][0].stdin)
+
+    def test_answered_builder_still_resumes(self):
+        jid = self.approved()
+
+        def answers(a):
+            q = [q for q in json.loads(a.job("show"))["questions"] if q["answer"] is None][0]
+            a.job("answer", "--question", q["id"], "--text", "Use the blue one.")
+
+        self.script([("ops-builder", lambda a: a.job("ask", "--text", "Blue or green toggle?"), 3),
+                     ("bigbosssteven", answers, 3), ("ops-builder", None, 3)])
+        self.run_for(200)
+        self.assertEqual(len(self.launcher.launched), 3)
+        self.assertEqual(self.flag_of(self.argv(2), "--resume"), self.flag_of(self.argv(0), "--session-id"))

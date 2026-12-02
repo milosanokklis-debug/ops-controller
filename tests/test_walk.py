@@ -72,8 +72,8 @@ class WalkTest(Case):
         self.assertEqual(j["pr_url"], PR)
         self.assertEqual(self.launcher.scripts, [])
         argvs = [c.argv for c, _ in self.launcher.launched]
-        self.assertIn("--resume", argvs[2])  # the qualifier resumed its own session
-        self.assertEqual(argvs[2][argvs[2].index("--resume") + 1], SIDS[0])
+        self.assertNotIn("--resume", argvs[2])  # the answered qualifier starts a fresh session
+        self.assertNotEqual(argvs[2][argvs[2].index("--session-id") + 1], SIDS[0])
         self.assertIn("--resume", argvs[5])  # the builder resumed with Steven's answer
         self.assertEqual(argvs[5][argvs[5].index("--resume") + 1], argvs[3][argvs[3].index("--session-id") + 1])
         later = [e for e in w.events[events_before:] if e["actor"].startswith("person")]

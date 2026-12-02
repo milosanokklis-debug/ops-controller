@@ -43,6 +43,8 @@ KIT_INSTALL = {"kit-code@agent-kit": ("agent-skills@addy-agent-skills", "kit-cor
                                         "design-and-refine@design-plugins", "taste-skill@agent-kit"),
                "vercel-react-skills@agent-kit": ()}
 PROBE_TIMEOUT = 20
+AUTOCOMPACT_WINDOW = 250000
+AUTOCOMPACT_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
 
 
 class Stop(Exception):
@@ -183,7 +185,7 @@ class Setup:
         try:
             self.check_lane()
             self.check_checkout()
-            for step in (self.prereqs, self.checkout, self.client, self.agents, self.skills, self.claude, self.claude_token,
+            for step in (self.prereqs, self.checkout, self.client, self.agents, self.skills, self.claude, self.claude_settings, self.claude_token,
                          self.github, self.plugins, self.imagegen, self.config, self.secrets, self.migrate, self.units, self.linger, self.device):
                 step()
         except Stop as e:
@@ -391,6 +393,37 @@ class Setup:
             self.say("claude", "ok: Claude Code signed in as %s" % who)
         else:
             self.owner("claude", "run `claude`, then type /login and sign in with this user's Claude account")
+
+    def claude_settings(self):
+        """The standard Claude settings for every lane user, merged into ~/.claude/settings.json: advisor off, one
+        auto-compact window. Every other key stays; an unreadable or oddly shaped file is left for the owner."""
+        path = os.path.join(self.home, ".claude", "settings.json")
+        mode = 0o600
+        try:
+            with open(path) as f:
+                d = json.load(f)
+            mode = stat.S_IMODE(os.stat(path).st_mode)
+        except FileNotFoundError:
+            d = {}
+        except (OSError, ValueError):
+            d = None
+        old = json.dumps(d)
+        if isinstance(d, dict):
+            d.pop("advisorModel", None)
+            env = d.setdefault("env", {})
+            ms = d.setdefault("modelSettings", {})
+            entries = [ms.setdefault(m, {}) for m in AUTOCOMPACT_MODELS] if isinstance(ms, dict) else []
+            if all(isinstance(x, dict) for x in (env, ms, *entries)):
+                env["CLAUDE_CODE_DISABLE_ADVISOR_TOOL"] = "1"
+                for e in entries:
+                    e["autoCompactWindow"] = AUTOCOMPACT_WINDOW
+                if json.dumps(d) == old:
+                    self.say("claude-settings", "ok: " + path)
+                else:
+                    self.write("claude-settings", path, json.dumps(d, indent=2) + "\n", mode)
+                return
+        self.owner("claude-settings", "fix %s (not valid JSON, or env/modelSettings is not an object), then run setup "
+                                      "again" % path)
 
     def has_token(self):
         """True: stored; False: none (exit 1); None: the keychain did not answer (a locked keyring hangs)."""

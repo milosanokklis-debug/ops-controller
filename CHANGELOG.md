@@ -3,6 +3,14 @@
 ## Unreleased
 - Required context: `.md` files in `~/.config/opsctl/context/` (per lane user) are listed in the Qualifier and Builder
   prompts; the Qualifier reads them and the Builder has its reviewers and verifier read them and reports the files.
+- QA Kevin, a mandatory Opus final reviewer for every work-lane PR job (personal lane: new setting `qa_kevin`,
+  default false). The Builder opens a draft PR, never merges by hand, and after green CI (and the critical gate)
+  runs the new `opsctl job qa-request --pr --sha --results-file`. The listener starts `agents/qa-kevin.md` on the
+  parked job; he reviews the whole diff for security, the lane's required-context files
+  (`~/.config/opsctl/context/*.md`) and the test results, and records `opsctl job qa --verdict PASS|FAIL --pr --sha
+  --findings-file` to the job and as a PR comment. A FAIL resumes the Builder with his findings; a PASS resumes it to
+  run `opsctl job done`, which merges only with his PASS at the head (the listener's merge check and PLAN merge too;
+  merged without it: one HELPMEE). New reserved progress entries `qa: request ...` and `qa: verdict=...`.
 - Lane console event turns start only for jobs the console created (`created_by` `console:<lane>`) with drive AUTO
   and a state up to `awaiting_approval`. Every other hub event shows as a short listener-written notice in the
   chat (no model run, no usage) and is not carried into the next owner turn.

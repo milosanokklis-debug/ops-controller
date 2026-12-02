@@ -1,10 +1,13 @@
-"""BigBossSteven and Devops runs for a job, HELPMEE escalation, and restart requests."""
+"""BigBossSteven and Devops runs for a job, HELPMEE escalation, and restart requests (CI and QA Kevin hand-backs
+included)."""
 import os
 import re
 
 from opsctl import agents, rules
 from opsctl.hub import HubError
-from opsctl.listen.common import AUX_TRIES, CI_HANDBACK, ESCALATED, _add_dirs, _open_questions
+from opsctl.jobcli import QA_TEXT_MAX
+from opsctl.listen.common import (AUX_TRIES, CI_HANDBACK, ESCALATED, QA_HANDBACK, QA_PASS, _add_dirs,
+                                  _open_questions)
 
 
 class AuxMixin:
@@ -152,12 +155,21 @@ class AuxMixin:
                 # _relaunch replaces the slot, so this run's final row goes now (v3.18)
                 self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), now, alive)
             os.remove(p)
+            text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f]", "", str(rq.get("note") or ""))
             if rq.get("kind") == "ci-handback":  # check output keeps its lines
                 branch = agents._fact("branch", job.get("branch") or "ops/%s" % jid)
                 self._ci_note(jid, "CI: the Builder is resumed to fix the failing check on %s" % branch)
-                text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f]", "", str(rq.get("note") or ""))
                 self._relaunch(jid, s, job, now, note=CI_HANDBACK % (branch, agents.data_block(
                     "ci-handback", text[:4000])))
+                continue
+            if rq.get("kind") == "qa-handback":
+                self._relaunch(jid, s, job, now, note=QA_HANDBACK % (
+                    agents._fact("pr_url", str(rq.get("pr"))), agents._one(rq.get("sha"), 64),
+                    agents.data_block("qa-findings", text[:QA_TEXT_MAX])))
+                continue
+            if rq.get("kind") == "qa-pass":
+                prs = [u for u in rq.get("prs") or [] if agents.PR_URL.fullmatch(str(u))]
+                self._relaunch(jid, s, job, now, note=QA_PASS % (", ".join(prs), " ".join("--pr " + u for u in prs)))
                 continue
             note = " ".join(str(rq.get("note") or "").split())[:500]
             self._relaunch(jid, s, job, now, note="Devops restarted you. Its note:\n%s"

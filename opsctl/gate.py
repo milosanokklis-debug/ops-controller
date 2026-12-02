@@ -18,8 +18,9 @@ def entry(review, verdict, pr, sha=None):
 
 
 def reserved(text):
-    """True for text that would read as a gate entry; only `review` may post those."""
-    return str(text).lstrip().lower().startswith("gate:")
+    """True for text that would read as a gate or QA entry (opsctl/qa.py); only `review`, `qa-request` and `qa`
+    may post those."""
+    return str(text).lstrip().lower().startswith(("gate:", "qa:"))
 
 
 def mode(job):

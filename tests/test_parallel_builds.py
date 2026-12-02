@@ -190,6 +190,8 @@ class RestartTest(ParallelCase):
 
 
 class PerJobWatchTest(MergeCase):
+    qa_passed = (PR1, PR2)
+
     def two_in_review(self, view1, view2, ticks2=60):
         self.L = self.make(systemctl=self.sc, device="me@pc", max_builds=3, max_builds_per_repo=3)
         a, b = self.approved(path="p1"), self.approved(path="p2")

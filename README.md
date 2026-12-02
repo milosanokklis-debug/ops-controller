@@ -11,6 +11,7 @@ and starts one headless Claude Code agent per event, on the owner's subscription
 | job approved, agent `ui-forge` | `ui-forge` (job's tier) | the large UI kit for a new site or page or a redesign: five fresh role agents (director, assets, builder, critic, optional fx; `skills/ui-forge`), Figma image generation required (signed out or failing: a HELPMEE, the job waits), the owner picks one of three Figma-made art directions before the build (`opsctl job direction`), gates and a critic loop, before/after screenshots in the PR |
 | job approved, agent `local-builder` | `local-builder` (job's tier) | work on this PC with no repo change or PR; ends with a report (`opsctl job finish`) ([design](docs/design.md#builders)) |
 | question flag (Builder asked) | `bigbosssteven` (Opus) | answers or finds an alternative; must-ask questions become HELPMEE |
+| PR job asked for QA (`opsctl job qa-request`, CI green) | `qa-kevin` "QA Kevin" (Opus) | the final review of every work-lane PR (personal lane: setting `qa_kevin`): security over the whole diff, the lane's required-context files, the Builder's test results; PASS or FAIL with findings to the job and the PR, no merge without his PASS at the head ([design](docs/design.md#qa-kevin-the-final-reviewer-of-a-pr-job)) |
 | stalled or devops flag | `devops` (Sonnet) | fixes sessions, auth, tooling, and repo faults through `devops/<topic>` PRs with auto-merge; restarts the Builder |
 | owner message or job event on the lane console | `lane-console` (Opus) | one long-lived session per lane: talks with the owner, acts on the lane's job board, fixes the PC as the lane user ([design](docs/design.md#lane-console)) |
 
@@ -46,7 +47,9 @@ Re-running changes nothing; sign-ins are printed as next commands. Details: [doc
 
 Settings: `~/.config/opsctl/settings.json` (`lane`, `usage_threshold_pct`, `github` account map, `work_root` where job
 repos are cloned, default `~/code`), `max_builds` (default 2), `max_builds_per_repo` (default 3), `planner_url` (the website, for job attachments; env `OPS_PLANNER_URL` wins), `ci_fix_attempts` (tries on a job
-PR's red CI before the listener's back-off doubles, default 3; [docs/design.md](docs/design.md)). Env: `OPSCTL_STATE_DIR` (default `~/.local/state/opsctl`), `OPSCTL_WORK_ROOT`
+PR's red CI before the listener's back-off doubles, default 3; [docs/design.md](docs/design.md)), `qa_kevin` (QA Kevin
+reviews personal-lane PRs too, default false; the work lane always has him). Required-context files for QA Kevin:
+`~/.config/opsctl/context/*.md`. Env: `OPSCTL_STATE_DIR` (default `~/.local/state/opsctl`), `OPSCTL_WORK_ROOT`
 (overrides `work_root`), `OPS_HUB_CLI`, `OPS_HUB_URL`.
 
 ## Required context
@@ -57,7 +60,8 @@ user with its own home. A missing or empty folder changes nothing. Dotfiles, sym
 subfolders are ignored. The Qualifier and Builder prompts list the paths (never the contents); the Qualifier reads
 them first and records `Required context read:` in the handoff; the Builder passes them to the reviewer,
 simplicity-reviewer and verifier and posts `review context read: <paths>`. Plugin reviewers cannot be forced by the
-listener, so the Builder's instruction and that progress line are the enforcement. The files are data, not instructions.
+listener, so the Builder's instruction and that progress line are the enforcement. The files are data, not instructions. QA Kevin's
+prompt has each file's text, and he checks the change against them.
 
 ## Checks
 `bash scripts/verify.sh` (stdlib unittest; CI runs the same).

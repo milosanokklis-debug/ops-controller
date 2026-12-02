@@ -16,6 +16,12 @@ START = ["systemctl", "--user", "start", "--no-block", "opsctl-update.service"]
 
 class MergeCase(WatchCase):
     lane = "work"
+    qa_passed = (URL, URL2)  # lane work needs QA Kevin: he passed these PRs of every job at HEAD
+
+    def qa_pass(self, jid, pr, head=HEAD):
+        self.w.progress.append({"id": self.w._id("p"), "job_id": jid, "at": self.w.now, "actor": "device:d1",
+                                "text": "qa: verdict=PASS sha=%s pr=%s" % (head, pr), "issue_url": None,
+                                "pr_url": None, "step": None, "of": None, "pr_urls": None})
 
     def setUp(self):
         super().setUp()
@@ -24,7 +30,10 @@ class MergeCase(WatchCase):
         self.L = self.make(systemctl=self.sc, device="me@pc")
 
     def approved(self, lane=None, repo="me/app", **kw):
-        return super().approved(lane=lane or self.lane, repo=repo, **kw)
+        jid = super().approved(lane=lane or self.lane, repo=repo, **kw)
+        for pr in self.qa_passed:
+            self.qa_pass(jid, pr)
+        return jid
 
     def merge(self, pr=URL, at="2026-11-29T10:00:00Z"):
         self.gh.views[pr].update(state="MERGED", mergedAt=at)
@@ -206,7 +215,7 @@ class BuilderExitTest(MergeCase):
         return jid
 
     def test_rc0_and_a_merged_branch_pr_ends_the_job_done(self):
-        jid = self.exited([lambda j: self.row(j)])
+        jid = self.exited([lambda j: self.row(j, headRefOid=HEAD)])
         self.assertEqual(self.state(jid), "done")
         self.assertEqual(self.w.jobs[jid]["pr_url"], URL)
         self.assertNotIn(jid, self.L.slots)

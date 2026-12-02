@@ -17,6 +17,12 @@ def logs_dir(state_dir):
     return os.path.join(state_dir, "logs")
 
 
+def context_dir(env=os.environ):
+    """The lane's required-context folder: `context` next to the settings file (each lane is its own user)."""
+    from opsctl import settings
+    return os.path.join(os.path.dirname(settings.path(env)), "context")
+
+
 def hub_cli(env=os.environ):
     """The ops-hub CLI: OPS_HUB_CLI, else ops-hub on PATH, else this repo's node_modules/.bin/ops-hub."""
     if env.get("OPS_HUB_CLI"):
@@ -30,8 +36,7 @@ def hub_cli(env=os.environ):
 
 def context_files(env=os.environ):
     """The lane's required-context files: top-level regular *.md in <settings dir>/context, sorted. [] on any trouble."""
-    from opsctl import settings
-    d = os.path.join(os.path.dirname(settings.path(env)), "context")
+    d = context_dir(env)
     try:
         names = sorted(os.listdir(d))
     except OSError:

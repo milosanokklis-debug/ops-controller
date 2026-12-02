@@ -24,6 +24,11 @@ CI_HANDBACK = ("Devops handed CI back to you: a check on your PR fails because o
                "existing branch %s (the same PR): pull first (the listener may have updated the branch on GitHub), "
                "fix the failing check test first, push (never force, hooks on), watch CI until it is green, then "
                "merge and finish as usual. Devops' note with the failing check output:\n%s")
+QA_HANDBACK = ("QA Kevin failed your PR %s at %s. Fix each finding on the same branch and PR: test first, push (never "
+               "force, hooks on), wait for green CI, record the critical gate again at the new head if the job is "
+               "critical, then run `opsctl job qa-request` again and end your turn. His findings:\n%s")
+QA_PASS = ("QA Kevin passed every PR at its head: %s. Run `opsctl job done %s` now; it marks each PR ready and merges "
+           "it at that head.")
 
 
 def _utc(t):

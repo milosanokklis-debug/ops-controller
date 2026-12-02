@@ -47,6 +47,8 @@ class GateCase(Case):
                 self.merges.append(a)
                 self.prs[a[2]]["state"] = "MERGED"
                 return 0, ""
+            if a[:2] == ["pr", "comment"] and a[2] in self.prs:
+                return 0, ""
             if a[:2] == ["pr", "ready"] and a[2] in self.prs:
                 if "ready" in self.gh_fail:
                     return 1, "ready refused"

@@ -13,18 +13,19 @@ import subprocess
 import sys
 import time
 
-from opsctl import gate
+from opsctl import gate, qa
 from opsctl.agents import BUILDERS
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
 
 ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments",
-                "imagegen", "direction"},
+                "imagegen", "direction", "qa-request"},
     "qualifier": {"show", "progress", "ask", "qualify", "attachments", "chat"},
     "steven": {"show", "progress", "helpmee", "answer", "board"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments"},
+    "qa-kevin": {"show", "progress", "qa"},
 }
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _FIGMA_ID = re.compile(r"figma\.com/|node-id=", re.I)
@@ -89,6 +90,17 @@ def parser():
     r.add_argument("--review", choices=gate.VALUES, help="the reviewers' result")
     r.add_argument("--verdict", choices=gate.VALUES, help="the independent verifier's result")
     r.add_argument("--sha", action="append", help="the PR head both checked (one per --pr, same order)")
+    r = sub.add_parser("qa-request", help="builder, QA Kevin required: CI is green (and the critical gate recorded) at "
+                       "each PR's head; QA Kevin reviews it next. End your turn after it")
+    r.add_argument("--pr", required=True, action="append")
+    r.add_argument("--sha", required=True, action="append", help="the PR's head (one per --pr, same order)")
+    r.add_argument("--results-file", required=True, help="the local test command(s) you ran and their output")
+    r = sub.add_parser("qa", help="qa-kevin: record your verdict on a PR at its head; it goes to the job and the PR, "
+                       "and the listener resumes the Builder with it")
+    r.add_argument("--verdict", required=True, choices=gate.VALUES)
+    r.add_argument("--pr", required=True)
+    r.add_argument("--sha", required=True, help="the PR head you reviewed")
+    r.add_argument("--findings-file", required=True, help="your findings: file:line, what is wrong, the fix")
     sub.add_parser("done", help="builder: every PR is merged; the job is done").add_argument(
         "--pr", required=True, action="append")
     sub.add_parser("finish", help="local-builder: post the report and end the job done (no PR)").add_argument(
@@ -187,8 +199,8 @@ def _attachments(hub, jid, role, args, env, out):
 
 def _progress(hub, jid, role, args, env, out):
     if gate.reserved(args.text):
-        raise Refused("progress text may not start with `gate:`; record the gate with `opsctl job review --review "
-                      "--verdict --sha`")
+        raise Refused("progress text may not start with `gate:` or `qa:`; record the gate with `opsctl job review "
+                      "--review --verdict --sha` and ask QA Kevin with `opsctl job qa-request`")
     for kind, v in (("pr_url", args.pr_url), ("branch", args.branch), ("session_ref", args.session_ref)):
         _valid(kind, v)
     hub.progress(jid, args.text, issue_url=args.issue_url, pr_url=args.pr_url, branch=args.branch,
@@ -514,13 +526,22 @@ def _check_gate(hub, jid, prs, shas, gh, env):
 
 
 def _check_drafts(prs, gh):
-    """A critical job's open PRs are drafts: a repo's own auto-merge (armed on ready PRs) never merges before the
-    gate; `opsctl job done` marks them ready."""
+    """A critical or QA Kevin job's open PRs are drafts: a repo's own auto-merge (armed on ready PRs) never merges
+    before the gate; `opsctl job done` marks them ready."""
     for pr in prs:
         st = _pr_view(gh, pr)
         if st["open"] and not st["draft"]:
-            raise Refused("%s is not a draft: a critical job's PR stays a draft until `opsctl job done` merges it "
-                          "(`gh pr ready --undo %s`)" % (pr, pr))
+            raise Refused("%s is not a draft: a critical or QA Kevin job's PR stays a draft until `opsctl job done` "
+                          "merges it (`gh pr ready --undo %s`)" % (pr, pr))
+
+
+def _qa_required(job, env):
+    """qa.required for the job with this device's settings; unreadable settings are refused, never guessed."""
+    from opsctl import settings
+    try:
+        return qa.required(job, settings.load(env))
+    except settings.SettingsError as e:
+        raise Refused(str(e))
 
 
 def _review(hub, jid, role, args, env, out):
@@ -539,7 +560,8 @@ def _review(hub, jid, role, args, env, out):
         return 0
     if not prs:
         raise Refused("--pr is required")
-    if gate.mode(_find(hub, jid)) == "critical":
+    j = _find(hub, jid) or {}
+    if gate.mode(j) == "critical" or _qa_required(j, env):
         _check_drafts(prs, args.gh)
     shas = args.sha or []
     if recording:
@@ -557,6 +579,125 @@ def _review(hub, jid, role, args, env, out):
     return 0
 
 
+QA_TEXT_MAX = 20000
+
+
+def _qa_dir(env, jid):
+    sd = env.get("OPSCTL_STATE_DIR")
+    if not sd:
+        raise Refused("OPSCTL_STATE_DIR is unset")
+    return os.path.join(sd, "qa", jid)
+
+
+def _read_text(path, what):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError as e:
+        raise Refused("cannot read the %s file: %s" % (what, e))
+    if not text.strip():
+        raise Refused("the %s file is empty" % what)
+    return text
+
+
+def _post_chunks(hub, jid, title, text):
+    """text as progress entries that fit the client's text cap, each starting with title (never a reserved entry)."""
+    from opsctl.hub import MAX_TEXT
+    size = MAX_TEXT - 80
+    parts = [text[i:i + size] for i in range(0, len(text), size)]
+    for i, part in enumerate(parts, 1):
+        hub.progress(jid, "%s%s:\n%s" % (title, " (%d/%d)" % (i, len(parts)) if len(parts) > 1 else "", part))
+
+
+def _qa_request(hub, jid, role, args, env, out):
+    """The Builder asks QA Kevin to review its PRs at their heads: each its own draft PR, CI green and, for a critical
+    job, the gate PASS there. The results go to $OPSCTL_STATE_DIR/qa/<job>/<sha>.md and to progress."""
+    from opsctl import settings
+    j = _find(hub, jid)
+    if j is None:
+        raise Refused("job %s not found in this device's lane" % jid)
+    _not_local(hub, jid)
+    if not _qa_required(j, env):
+        raise Refused("QA Kevin is not required for job %s (personal lane, qa_kevin off): merge as your mode says" % jid)
+    if j.get("state") != "review":
+        raise Refused("job %s is not in review: open the PR and run `opsctl job review --pr <url>` first" % jid)
+    prs = _prs(hub, jid, args, env)
+    if len(args.sha) != len(prs):
+        raise Refused("one --sha per --pr, in the same order")
+    results = _read_text(args.results_file, "results")[:QA_TEXT_MAX]
+    for pr, sha in zip(prs, args.sha):
+        if not gate.SHA.fullmatch(sha):
+            raise Refused("not a full commit sha: %r" % sha[:80])
+        st = _pr_view(args.gh, pr)
+        why = _own_pr(j, jid, pr, st, env)
+        if why:
+            raise Refused(why)
+        if st["head"] != sha:
+            raise Refused("the head of %s is %s, not %s: ask QA Kevin at the head" % (pr, st["head"], sha))
+        if not (st["open"] and st["draft"]):
+            raise Refused("%s is not an open draft: QA Kevin reviews a draft PR (`gh pr ready --undo %s`)" % (pr, pr))
+        if st["status"] != "green":
+            raise Refused("CI of %s is %s: ask QA Kevin once it is green" % (pr, st["status"]))
+        why = gate.check(j, pr, sha) if gate.mode(j) == "critical" else None
+        if why:
+            raise Refused("critical job: %s; record the gate at the head first" % why)
+    d = _qa_dir(env, jid)
+    for pr, sha in zip(prs, args.sha):
+        settings.write_atomic(os.path.join(d, "%s.md" % sha), results)
+        hub.progress(jid, qa.request_entry(pr, sha))
+    _post_chunks(hub, jid, "QA Kevin test results for %s" % ", ".join(s[:12] for s in args.sha), results)
+    out.write("QA Kevin requested; end your turn now: the listener starts him and resumes you with his verdict\n")
+    return 0
+
+
+def _kevin_running(env, jid):
+    """The listener's state shows a QA Kevin run for this job (a guard rail: OPSCTL_ROLE is only an env var)."""
+    from opsctl import state
+    aux = (state.load(env["OPSCTL_STATE_DIR"]).get("listener") or {}).get("aux") or {}
+    return isinstance(aux, dict) and "%s:qa-kevin" % jid in aux
+
+
+def _qa(hub, jid, role, args, env, out):
+    """QA Kevin's verdict at the PR head: the reserved entry, his findings as progress and a PR comment, and a request
+    file so the listener resumes the Builder (qa-handback on FAIL; qa-pass once every requested PR passed)."""
+    from opsctl import settings
+    d = _qa_dir(env, jid)
+    if not _kevin_running(env, jid):
+        raise Refused("no QA Kevin run of job %s is in the listener's state" % jid)
+    if os.path.exists(os.path.join(env["OPSCTL_STATE_DIR"], "requests", "%s.json" % jid)):
+        raise Refused("a request for job %s is pending; end, the listener acts on it first" % jid)
+    pr, sha = _valid("pr_url", args.pr), args.sha
+    if not gate.SHA.fullmatch(sha):
+        raise Refused("not a full commit sha: %r" % sha[:80])
+    j = _find(hub, jid)
+    if j is None:
+        raise Refused("job %s not found in this device's lane" % jid)
+    if qa.requests(j).get(pr) != sha:
+        raise Refused("the Builder's latest QA request for %s is not at %s" % (pr, sha))
+    st = _pr_view(args.gh, pr)
+    if st["head"] != sha:
+        raise Refused("the head of %s is %s, not %s: the Builder pushed; end, a new request starts a new review"
+                      % (pr, st["head"], sha))
+    findings = _read_text(args.findings_file, "findings")[:QA_TEXT_MAX]
+    title = "QA Kevin: %s at %s" % (args.verdict, sha[:12])
+    hub.progress(jid, qa.verdict_entry(args.verdict, pr, sha))
+    j["progress"] = list(j.get("progress") or []) + [{"text": qa.verdict_entry(args.verdict, pr, sha)}]
+    if args.verdict == "FAIL":  # the request first: a hub error on the findings below must not strand the Builder
+        _request(env, jid, role, findings, kind="qa-handback", pr=pr, sha=sha)
+    elif all(qa.check(j, p, s) is None for p, s in qa.requests(j).items()):
+        _request(env, jid, role, "", kind="qa-pass", prs=list(qa.requests(j)))
+    _post_chunks(hub, jid, "%s (%s)" % (title, pr), findings)
+    body = os.path.join(d, "%s-verdict.md" % sha)
+    settings.write_atomic(body, "%s\n\n%s" % (title, findings))
+    rc, said = args.gh(["pr", "comment", pr, "--body-file", body])
+    if rc != 0:
+        note = "QA Kevin's verdict on %s was not posted as a PR comment: %s" % (pr, _short(said))
+        out.write("opsctl job: %s\n" % note)
+        hub.progress(jid, note)
+    out.write("verdict %s recorded for %s at %s; end now\n" % (args.verdict, pr, sha[:12]))
+    return 0
+
+
 def _done(hub, jid, role, args, env, out):
     prs = _prs(hub, jid, args, env)
     _not_local(hub, jid)
@@ -564,12 +705,14 @@ def _done(hub, jid, role, args, env, out):
     if j.get("state") == "done":  # the listener saw the merge first
         out.write("job done (already done: the listener saw the merge)\n")
         return 0
-    if gate.mode(j) == "critical":
-        held = _merge_prs(j, jid, prs, args.gh, env)
+    critical, qa_on = gate.mode(j) == "critical", _qa_required(j, env)
+    if critical or qa_on:
+        held = _merge_prs(j, jid, prs, args.gh, env, gated=critical, qa_gated=qa_on)
         if held:
-            out.write("opsctl job: not done; the critical gate holds: %s\n" % "; ".join(held))
+            what = "the critical gate" if critical else "QA Kevin's gate"
+            out.write("opsctl job: not done; %s holds: %s\n" % (what, "; ".join(held)))
             try:
-                hub.progress(jid, "not done, the critical gate holds: %s" % "; ".join(held))
+                hub.progress(jid, "not done, %s holds: %s" % (what, "; ".join(held)))
             except HubError:
                 pass
             return 1
@@ -603,11 +746,12 @@ def _done(hub, jid, role, args, env, out):
     return 0
 
 
-def _merge_prs(job, jid, prs, gh, env, gated=True):
-    """The job's PRs: each needs green CI and, when gated (a critical job), review and verdict PASS at its head; then
-    the open ones are marked ready and merged, each pinned to its checked head (`--match-head-commit`), stopping at
-    the first failure (a retry re-checks each PR at its own head). Returns why it holds ([] = all merged). Used by
-    `opsctl job done` (critical) and the listener (a PLAN job left in review by the old merge gate)."""
+def _merge_prs(job, jid, prs, gh, env, gated=True, qa_gated=False):
+    """The job's PRs: each needs green CI and, when gated (a critical job), review and verdict PASS at its head, and
+    when qa_gated (qa.required), QA Kevin's PASS there; then the open ones are marked ready and merged, each pinned
+    to its checked head (`--match-head-commit`), stopping at the first failure (a retry re-checks each PR at its own
+    head). Returns why it holds ([] = all merged). Used by `opsctl job done` (critical or QA Kevin) and the listener
+    (a PLAN job left in review by the old merge gate)."""
     held, to_merge = [], []
     for pr in prs:
         try:
@@ -615,7 +759,8 @@ def _merge_prs(job, jid, prs, gh, env, gated=True):
         except Refused as e:
             held.append(str(e))
             continue
-        why = _own_pr(job, jid, pr, st, env) or (gate.check(job, pr, st["head"]) if gated else None)
+        why = (_own_pr(job, jid, pr, st, env) or (gate.check(job, pr, st["head"]) if gated else None)
+               or (qa.check(job, pr, st["head"]) if qa_gated else None))
         if why:
             held.append(why)
         elif not st["merged"] and st["status"] != "green":
@@ -722,7 +867,7 @@ def _flag(hub, jid, role, args, env, out):
     return 0
 
 
-def _request(env, jid, role, note, kind=None):
+def _request(env, jid, role, note, kind=None, **extra):
     """The request file the listener acts on: $OPSCTL_STATE_DIR/requests/<job>.json."""
     sd = env.get("OPSCTL_STATE_DIR")
     if not sd:
@@ -733,6 +878,7 @@ def _request(env, jid, role, note, kind=None):
     rq = {"job_id": jid, "note": note, "at": time.time(), "by": role}
     if kind:
         rq["kind"] = kind
+    rq.update(extra)
     with open(tmp, "w") as f:
         json.dump(rq, f)
     os.replace(tmp, os.path.join(d, "%s.json" % jid))
@@ -1063,6 +1209,7 @@ def _handback(hub, jid, role, args, env, out):
 
 ACTIONS = {"board": _board, "show": _show, "chat": _chat, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "imagegen": _imagegen,
            "direction": _direction, "answer": _answer,
-           "qualify": _qualify, "review": _review, "done": _done, "finish": _finish, "mode": _mode, "flag": _flag,
+           "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done,
+           "finish": _finish, "mode": _mode, "flag": _flag,
            "restart": _restart, "attachments": _attachments, "fix-pr": _fix_pr, "ci-push": _ci_push,
            "handback": _handback}

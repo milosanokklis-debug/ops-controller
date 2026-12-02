@@ -53,4 +53,3 @@ def open_helpmee(questions, prefix):
     """An unanswered owner question whose text starts with prefix."""
     return any(q.get("answer") is None and q.get("audience") == "owner" and str(q.get("text") or "").startswith(prefix)
                for q in questions or [])
-

@@ -111,17 +111,20 @@ class CiWatchMixin:
         return True
 
     def _gate_holds(self, jid, job, heads):
-        """A critical job whose merged PRs [(url, head)] lack review and verdict PASS at their head is not completed;
-        the owner gets one HELPMEE. True when the gate holds."""
-        from opsctl import gate
-        if gate.mode(job) != "critical":
-            return False
-        why = [w for w in (gate.check(job, pr, head) for pr, head in heads) if w]
+        """A critical job whose merged PRs [(url, head)] lack review and verdict PASS at their head, or a QA Kevin job
+        (qa.required) whose merged PRs lack his PASS there, is not completed; the owner gets one HELPMEE. True when
+        the gate holds."""
+        from opsctl import gate, qa
+        critical, qa_on = gate.mode(job) == "critical", self._qa_on(job)
+        why = [w for pr, head in heads for w in (gate.check(job, pr, head) if critical else None,
+                                                 qa.check(job, pr, head) if qa_on else None) if w]
         if not why:
             return False
         key = "gate:%s" % jid
         if not self.tries.get(key):
-            reason = "critical job merged without a passing gate, not marked done: %s" % "; ".join(why)
+            missing = " and ".join(n for n, on in (("a passing critical gate", critical), ("QA Kevin's PASS", qa_on))
+                                   if on)
+            reason = "job merged without %s, not marked done: %s" % (missing, "; ".join(why))
             try:
                 self.hub.set_flag(jid, "helpmee", reason[:2000])
                 self.tries[key] = 1
@@ -147,7 +150,8 @@ class CiWatchMixin:
 
         def gh(argv):
             return self.gh(next((agents.pr_repo(a) for a in argv if agents.PR_URL.fullmatch(str(a))), None), argv)
-        held = jobcli._merge_prs(j, jid, prs, gh, self.env, gated=gate.mode(j) == "critical")
+        held = jobcli._merge_prs(j, jid, prs, gh, self.env, gated=gate.mode(j) == "critical",
+                                 qa_gated=self._qa_on(j))
         if held:
             self.log("job %s: PLAN legacy merge waiting: %s" % (jid, "; ".join(held)))
             return

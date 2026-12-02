@@ -705,12 +705,14 @@ def _done(hub, jid, role, args, env, out):
     if j.get("state") == "done":  # the listener saw the merge first
         out.write("job done (already done: the listener saw the merge)\n")
         return 0
-    if gate.mode(j) == "critical":
-        held = _merge_prs(j, jid, prs, args.gh, env)
+    critical, qa_on = gate.mode(j) == "critical", _qa_required(j, env)
+    if critical or qa_on:
+        held = _merge_prs(j, jid, prs, args.gh, env, gated=critical, qa_gated=qa_on)
         if held:
-            out.write("opsctl job: not done; the critical gate holds: %s\n" % "; ".join(held))
+            what = "the critical gate" if critical else "QA Kevin's gate"
+            out.write("opsctl job: not done; %s holds: %s\n" % (what, "; ".join(held)))
             try:
-                hub.progress(jid, "not done, the critical gate holds: %s" % "; ".join(held))
+                hub.progress(jid, "not done, %s holds: %s" % (what, "; ".join(held)))
             except HubError:
                 pass
             return 1
@@ -744,11 +746,12 @@ def _done(hub, jid, role, args, env, out):
     return 0
 
 
-def _merge_prs(job, jid, prs, gh, env, gated=True):
-    """The job's PRs: each needs green CI and, when gated (a critical job), review and verdict PASS at its head; then
-    the open ones are marked ready and merged, each pinned to its checked head (`--match-head-commit`), stopping at
-    the first failure (a retry re-checks each PR at its own head). Returns why it holds ([] = all merged). Used by
-    `opsctl job done` (critical) and the listener (a PLAN job left in review by the old merge gate)."""
+def _merge_prs(job, jid, prs, gh, env, gated=True, qa_gated=False):
+    """The job's PRs: each needs green CI and, when gated (a critical job), review and verdict PASS at its head, and
+    when qa_gated (qa.required), QA Kevin's PASS there; then the open ones are marked ready and merged, each pinned
+    to its checked head (`--match-head-commit`), stopping at the first failure (a retry re-checks each PR at its own
+    head). Returns why it holds ([] = all merged). Used by `opsctl job done` (critical or QA Kevin) and the listener
+    (a PLAN job left in review by the old merge gate)."""
     held, to_merge = [], []
     for pr in prs:
         try:
@@ -756,7 +759,8 @@ def _merge_prs(job, jid, prs, gh, env, gated=True):
         except Refused as e:
             held.append(str(e))
             continue
-        why = _own_pr(job, jid, pr, st, env) or (gate.check(job, pr, st["head"]) if gated else None)
+        why = (_own_pr(job, jid, pr, st, env) or (gate.check(job, pr, st["head"]) if gated else None)
+               or (qa.check(job, pr, st["head"]) if qa_gated else None))
         if why:
             held.append(why)
         elif not st["merged"] and st["status"] != "green":

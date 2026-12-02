@@ -195,6 +195,30 @@ class CliTest(WCase):
         self.assertEqual(self.wd()[0], 0)
 
 
+class UsagePauseTest(unittest.TestCase):
+    """Job 202e8ebc step 6: a run paused for the Claude usage limit is never stalled."""
+    NOW = 1795640000
+
+    def job(self, *flags):
+        return {"id": "j1", "state": "building", "flow": "v3", "questions": [],
+                "flags": [{"kind": k, "set_at": self.NOW - 3600, "cleared_at": None} for k in flags]}
+
+    def verdict(self, job, slot):
+        return watchdog.verdict(job, slot, {}, self.NOW, lambda p: self.NOW)
+
+    def test_S6_usage_slot_paused_3h_is_not_stalled(self):
+        slot = {"state": "usage", "role": "builder", "resume_at": self.NOW + 60, "dead_at": None}
+        self.assertIsNone(self.verdict(self.job(), dict(slot, paused_at=self.NOW - 3 * 3600)))
+        self.assertIsNone(self.verdict(self.job("question"), slot))
+
+    def test_S6_active_usage_flag_with_an_open_steven_question_is_not_stalled(self):
+        self.assertIsNone(self.verdict(self.job("usage", "question"), None))
+
+    def test_S6_dead_slot_without_the_flag_still_stalls(self):
+        slot = {"state": "dead", "role": "builder", "dead_at": self.NOW - 600, "why": "exited (rc 1)"}
+        self.assertIn("dead for 10 min", self.verdict(self.job(), slot))
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -8,10 +8,11 @@ instructions. Anything else that reaches a prompt (questions, flag reasons, prog
 a data block whose end marker carries a nonce the text cannot know in advance.
 """
 import hashlib
+import json
 import os
 import re
 
-from opsctl import gate
+from opsctl import config, gate
 from opsctl.claude import Command, RepoError, parse_repo
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -170,9 +171,23 @@ def local_deny(job, cwd, env=None):
     return [r for p in paths for r in _deny_path(p)]
 
 
-def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add_dirs=(), model=None):
+# the Qualifier's tool-output caps: large tool results were half its Opus cost (cache writes)
+QUALIFIER_BASH_MAX_CHARS = 12000
+QUALIFIER_READ_MAX_TOKENS = 8000
+
+
+def qualifier_deny(env, state_dir):
+    """Session transcripts and the listener's run logs: the Qualifier never reads them."""
+    home = (env or {}).get("HOME") or os.path.expanduser("~")
+    return (["Read(~/.claude/projects/**)", "Bash(*.claude/projects*)"]
+            + _deny_path(os.path.join(home, ".claude", "projects"))
+            + (_deny_path(config.logs_dir(state_dir)) if state_dir else []))
+
+
+def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add_dirs=(), model=None,
+            state_dir=None):
     """add_dirs: the job's other worktrees (related repos); claude may read and edit them besides cwd. model: the one
-    the session started with (a resume keeps it); None = model_for."""
+    the session started with (a resume keeps it); None = model_for. state_dir: the listener's (its run logs)."""
     if role not in ROLES:
         raise ValueError("unknown role: %r" % (role,))
     sid = resume or session_id
@@ -184,11 +199,13 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
     argv += ["--resume", sid] if resume else ["--session-id", sid]
     for d in add_dirs or ():
         argv += ["--add-dir", d]
+    if role == "qualifier":  # the setting wins over BASH_MAX_OUTPUT_LENGTH, so it is passed too
+        argv += ["--settings", json.dumps({"bashOutputMaxChars": QUALIFIER_BASH_MAX_CHARS})]
     # deny rules hold under bypassPermissions too; a deny rule is the only line here. Devops may use the secrets
     # file, so it gets the push and env-file rules instead (repo fixes go through `opsctl job fix-pr`).
     argv += ["--disallowedTools"] + (list(DEVOPS_DENY) if role == "devops" else secret_deny(env))
     if role == "qualifier":  # belt and braces: the deny alone does not remove the advisor, env() turns it off
-        argv.append("advisor")
+        argv += ["advisor"] + qualifier_deny(env, state_dir)
     if role == "builder" and name == "local-builder":  # no worktree of its own: keep it out of the others
         argv += local_deny(job, cwd, env)
     elif role == "builder" and (gate.mode(job) == "critical" or is_plan(job)):  # PLAN: the listener merges
@@ -219,6 +236,8 @@ def env(base, role, job_id, state_dir, gh_token=None):
     e.update(OPSCTL_JOB_ID=str(job_id), OPSCTL_ROLE=role, OPSCTL_STATE_DIR=state_dir)
     if role == "qualifier":  # advisorModel in ~/.claude/settings.json reaches every headless agent; not this one
         e["CLAUDE_CODE_DISABLE_ADVISOR_TOOL"] = "1"  # https://code.claude.com/docs/en/advisor
+        e["BASH_MAX_OUTPUT_LENGTH"] = str(QUALIFIER_BASH_MAX_CHARS)
+        e["CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS"] = str(QUALIFIER_READ_MAX_TOKENS)
     if gh_token:
         e["GH_TOKEN"] = gh_token
     return e

@@ -137,7 +137,8 @@ class StagesMixin:
         model = "opus" if plan_q else model or agents.model_for(role, job)
         try:
             cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text,
-                                 env=self.env, add_dirs=_add_dirs(cwd, overlay), model=model)
+                                 env=self.env, add_dirs=_add_dirs(cwd, overlay), model=model,
+                                 state_dir=self.state_dir)
         except ValueError as e:  # a bad session id or tier from the hub
             self.log("job %s: cannot build the %s command: %s" % (jid, role, e))
             self._note_failure(jid, "bad %s command: %s" % (role, e))

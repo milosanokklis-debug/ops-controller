@@ -95,6 +95,12 @@ def parser():
     r.add_argument("--pr", required=True, action="append")
     r.add_argument("--sha", required=True, action="append", help="the PR's head (one per --pr, same order)")
     r.add_argument("--results-file", required=True, help="the local test command(s) you ran and their output")
+    r = sub.add_parser("qa", help="qa-kevin: record your verdict on a PR at its head; it goes to the job and the PR, "
+                       "and the listener resumes the Builder with it")
+    r.add_argument("--verdict", required=True, choices=gate.VALUES)
+    r.add_argument("--pr", required=True)
+    r.add_argument("--sha", required=True, help="the PR head you reviewed")
+    r.add_argument("--findings-file", required=True, help="your findings: file:line, what is wrong, the fix")
     sub.add_parser("done", help="builder: every PR is merged; the job is done").add_argument(
         "--pr", required=True, action="append")
     sub.add_parser("finish", help="local-builder: post the report and end the job done (no PR)").add_argument(
@@ -644,6 +650,54 @@ def _qa_request(hub, jid, role, args, env, out):
     return 0
 
 
+def _kevin_running(env, jid):
+    """The listener's state shows a QA Kevin run for this job (a guard rail: OPSCTL_ROLE is only an env var)."""
+    from opsctl import state
+    aux = (state.load(env["OPSCTL_STATE_DIR"]).get("listener") or {}).get("aux") or {}
+    return isinstance(aux, dict) and "%s:qa-kevin" % jid in aux
+
+
+def _qa(hub, jid, role, args, env, out):
+    """QA Kevin's verdict at the PR head: the reserved entry, his findings as progress and a PR comment, and a request
+    file so the listener resumes the Builder (qa-handback on FAIL; qa-pass once every requested PR passed)."""
+    from opsctl import settings
+    d = _qa_dir(env, jid)
+    if not _kevin_running(env, jid):
+        raise Refused("no QA Kevin run of job %s is in the listener's state" % jid)
+    if os.path.exists(os.path.join(env["OPSCTL_STATE_DIR"], "requests", "%s.json" % jid)):
+        raise Refused("a request for job %s is pending; end, the listener acts on it first" % jid)
+    pr, sha = _valid("pr_url", args.pr), args.sha
+    if not gate.SHA.fullmatch(sha):
+        raise Refused("not a full commit sha: %r" % sha[:80])
+    j = _find(hub, jid)
+    if j is None:
+        raise Refused("job %s not found in this device's lane" % jid)
+    if qa.requests(j).get(pr) != sha:
+        raise Refused("the Builder's latest QA request for %s is not at %s" % (pr, sha))
+    st = _pr_view(args.gh, pr)
+    if st["head"] != sha:
+        raise Refused("the head of %s is %s, not %s: the Builder pushed; end, a new request starts a new review"
+                      % (pr, st["head"], sha))
+    findings = _read_text(args.findings_file, "findings")[:QA_RESULTS_MAX]
+    title = "QA Kevin: %s at %s" % (args.verdict, sha[:12])
+    hub.progress(jid, qa.verdict_entry(args.verdict, pr, sha))
+    _post_chunks(hub, jid, "%s (%s)" % (title, pr), findings)
+    j["progress"] = list(j.get("progress") or []) + [{"text": qa.verdict_entry(args.verdict, pr, sha)}]
+    if args.verdict == "FAIL":
+        _request(env, jid, role, findings, kind="qa-handback", pr=pr, sha=sha)
+    elif all(qa.check(j, p, s) is None for p, s in qa.requests(j).items()):
+        _request(env, jid, role, " ".join(qa.requests(j)), kind="qa-pass", pr=pr, sha=sha)
+    body = os.path.join(d, "%s-verdict.md" % sha)
+    settings.write_atomic(body, "%s\n\n%s" % (title, findings))
+    rc, said = args.gh(["pr", "comment", pr, "--body-file", body])
+    if rc != 0:
+        note = "QA Kevin's verdict on %s was not posted as a PR comment: %s" % (pr, _short(said))
+        out.write("opsctl job: %s\n" % note)
+        hub.progress(jid, note)
+    out.write("verdict %s recorded for %s at %s; end now\n" % (args.verdict, pr, sha[:12]))
+    return 0
+
+
 def _done(hub, jid, role, args, env, out):
     prs = _prs(hub, jid, args, env)
     _not_local(hub, jid)
@@ -809,7 +863,7 @@ def _flag(hub, jid, role, args, env, out):
     return 0
 
 
-def _request(env, jid, role, note, kind=None):
+def _request(env, jid, role, note, kind=None, **extra):
     """The request file the listener acts on: $OPSCTL_STATE_DIR/requests/<job>.json."""
     sd = env.get("OPSCTL_STATE_DIR")
     if not sd:
@@ -820,6 +874,7 @@ def _request(env, jid, role, note, kind=None):
     rq = {"job_id": jid, "note": note, "at": time.time(), "by": role}
     if kind:
         rq["kind"] = kind
+    rq.update(extra)
     with open(tmp, "w") as f:
         json.dump(rq, f)
     os.replace(tmp, os.path.join(d, "%s.json" % jid))
@@ -1150,6 +1205,6 @@ def _handback(hub, jid, role, args, env, out):
 
 ACTIONS = {"board": _board, "show": _show, "chat": _chat, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "imagegen": _imagegen,
            "direction": _direction, "answer": _answer,
-           "qualify": _qualify, "review": _review, "qa-request": _qa_request, "done": _done, "finish": _finish, "mode": _mode, "flag": _flag,
+           "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done, "finish": _finish, "mode": _mode, "flag": _flag,
            "restart": _restart, "attachments": _attachments, "fix-pr": _fix_pr, "ci-push": _ci_push,
            "handback": _handback}

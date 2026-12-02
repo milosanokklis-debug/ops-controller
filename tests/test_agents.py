@@ -810,3 +810,19 @@ class PlanDriveTest(unittest.TestCase):
         self.assertIn("Drive: plan", a.prompt("qualifier", j))
         self.assertNotIn("Drive:", a.prompt("builder", dict(j, drive=None)))
         self.assertIn("withheld", a.prompt("builder", dict(j, drive="x")))
+
+
+class RequiredContextDefs(unittest.TestCase):
+    def read(self, n):
+        with open(os.path.join(ROOT, "agents", n)) as f:
+            return f.read()
+
+    def test_mention_required_context(self):
+        for n in ("qualifier", "builder", "local-builder", "ui-builder", "ui-forge"):
+            self.assertIn("Required context", self.read(n + ".md"), n)
+
+    def test_builder_names_reviewers(self):
+        t = self.read("builder.md")
+        i = t.index("Required context")
+        for w in ("kit-code:reviewer", "kit-code:simplicity-reviewer", "kit-code:verifier"):
+            self.assertIn(w, t[i:i + 600])

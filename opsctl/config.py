@@ -26,3 +26,15 @@ def hub_cli(env=os.environ):
         return "ops-hub"
     local = os.path.join(HERE, "node_modules", ".bin", "ops-hub")
     return local if os.path.exists(local) else "ops-hub"
+
+
+def context_files(env=os.environ):
+    """The lane's required-context files: top-level regular *.md in <settings dir>/context, sorted. [] on any trouble."""
+    from opsctl import settings
+    d = os.path.join(os.path.dirname(settings.path(env)), "context")
+    try:
+        names = sorted(os.listdir(d))
+    except OSError:
+        return []
+    paths = [os.path.abspath(os.path.join(d, n)) for n in names if n.endswith(".md") and not n.startswith(".")]
+    return [p for p in paths if os.path.isfile(p) and not os.path.islink(p)]

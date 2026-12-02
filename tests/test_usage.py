@@ -220,6 +220,12 @@ class LimitHitTest(unittest.TestCase):
         self.assertEqual(self.hit("normal_end.json"), (False, None))
         self.assertEqual(usage.limit_hit(os.path.join(self.FIX, "missing.json"), self.NOW), (False, None))
 
+    def test_S3_1_only_a_rejected_event_counts_not_a_rejected_window_under_an_allowed_status(self):
+        self.assertEqual(self.hit("window_rejected_allowed.json"), (False, None))
+
+    def test_S3_1_a_context_limit_is_no_usage_limit(self):
+        self.assertEqual(self.hit("context_limit.json"), (False, None))
+
 
 if __name__ == "__main__":
     unittest.main()

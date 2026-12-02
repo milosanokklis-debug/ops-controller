@@ -38,7 +38,15 @@ QUALIFIER_HARD = {
 }
 _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
-SECRET_DENY = ["Read(~/.config/ops/**)", "Edit(~/.config/ops/**)", "Bash(*secrets.env*)", "Bash(*.config/ops*)"]
+_PATH_END = ("/", " ", "\t", "\n", '"', "'", ";", "|", "&", ")", ">", "<", "`")
+
+
+def _bash_folder(d):
+    """Bash deny rules for a folder, matched only where its name ends, so `.config/opsctl` is not hit."""
+    return ["Bash(*%s)" % d] + ["Bash(*%s%s*)" % (d, end) for end in _PATH_END]
+
+
+SECRET_DENY = ["Read(~/.config/ops/**)", "Edit(~/.config/ops/**)", "Bash(*secrets.env*)"] + _bash_folder(".config/ops")
 # A guard rail over the agent's own git calls (prefix and wildcard forms); `opsctl job fix-pr` and the repos' branch
 # protection are what actually hold the line.
 DEVOPS_DENY = ["Bash(git push --force*)", "Bash(git push -f*)", "Bash(git*push*--force*)", "Bash(git*push* -f*)",
@@ -127,7 +135,7 @@ def secret_deny(env=None):
     if not xdg:
         return list(SECRET_DENY)
     d = xdg.rstrip("/") + "/ops"
-    return SECRET_DENY + ["Read(%s/**)" % d, "Edit(%s/**)" % d, "Bash(*%s*)" % d]
+    return SECRET_DENY + ["Read(%s/**)" % d, "Edit(%s/**)" % d] + _bash_folder(d)
 
 
 def _deny_path(p):
@@ -135,11 +143,7 @@ def _deny_path(p):
     The Bash rules match the path only where it ends (end of command, `/`, whitespace, a quote or a shell operator),
     so the rules for job j1 never hit a command naming j12. A relative path or a `cd` first is not matched."""
     p = os.path.abspath(p)
-    return (["Read(/%s/**)" % p, "Edit(/%s/**)" % p, "Read(/%s)" % p, "Edit(/%s)" % p, "Bash(*%s)" % p]
-            + ["Bash(*%s%s*)" % (p, end) for end in _PATH_END])
-
-
-_PATH_END = ("/", " ", "\t", "\n", '"', "'", ";", "|", "&", ")", ">", "<", "`")
+    return ["Read(/%s/**)" % p, "Edit(/%s/**)" % p, "Read(/%s)" % p, "Edit(/%s)" % p] + _bash_folder(p)
 
 
 def local_deny(job, cwd, env=None):

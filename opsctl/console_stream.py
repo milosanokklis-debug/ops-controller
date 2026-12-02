@@ -20,7 +20,7 @@ class Translator:
     def __init__(self):
         self.buf = ""
         self.out = []
-        self.tools = {}  # tool_use id -> name, oldest first
+        self.tools = {}
         self.session_id = None
         self.outcome = None
         self.result = ""

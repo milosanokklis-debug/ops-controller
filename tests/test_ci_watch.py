@@ -221,17 +221,48 @@ class LimitTest(WatchCase):
     def test_AC_2_4_back_off_is_capped_at_16x(self):
         self.reflags(1, [1800, 3600, 7200, 14400, 14400])
 
-    def test_AC_2_4_branch_updates_count_as_attempts(self):
+    def test_AC_2_4_branch_update_then_still_red_goes_to_devops_not_helpmee(self):
         from opsctl import listener
         self.L = self.make(ci_attempts=1)
         jid = self.review_job(RED)
         self.gh.behind = 3
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=920))
         self.run_for(300)
         self.gh.views[URL]["statusCheckRollup"] = RED  # still red after the update
-        self.run_for(listener.CI_SETTLE + 300)
+        self.run_for(2 * listener.CI_SETTLE + 300)
         self.assertEqual(len(self.gh.writes()), 1)
-        self.assertEqual(self.flags(jid, "devops"), [])
-        self.assertEqual(len(self.flags(jid, "helpmee")), 1)
+        self.assertEqual(len(self.flags(jid, "devops")), 1)
+        self.assertEqual(self.flags(jid, "helpmee"), [])
+
+    def test_AC_2_4_conflict_again_after_main_moves_goes_to_devops_every_round(self):
+        jid = self.review_job(GREEN, mergeable="CONFLICTING")
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=930 + i) for i in range(7)])
+        self.run_for(200)
+        for i in range(5):  # Devops merged main and pushed; main moved again: a new head that conflicts again
+            self.assertEqual(len(self.flags(jid, "devops")), i + 1)
+            self.devops_done(jid)
+            self.gh.views[URL]["headRefOid"] = "%x" % i * 40
+            self.run_for(2000)
+        self.assertEqual(len(self.flags(jid, "devops")), 6)
+        self.assertIn("conflict", self.flags(jid, "devops")[-1]["reason"])
+        self.assertEqual(self.flags(jid, "helpmee"), [])
+        self.assertEqual(self.gh.writes(), [])
+
+    def test_AC_2_4_green_resets_the_back_off(self):
+        self.L = self.make(ci_attempts=1)
+        jid = self.review_job(RED)
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=940 + i) for i in range(2)])
+        self.run_for(200)
+        self.assertEqual(len(self.flags(jid, "devops")), 1)
+        acted = self.L.ci[URL]["acted_at"]
+        self.devops_done(jid)
+        self.gh.views[URL].update(headRefOid=NEW, statusCheckRollup=GREEN)
+        self.run_for(200)
+        self.assertEqual(self.L.ci[URL]["attempts"], 0)
+        self.gh.views[URL].update(headRefOid="c" * 40, statusCheckRollup=RED)
+        self.run_for(200)
+        self.assertLess(self.w.now - acted, 900)
+        self.assertEqual(len(self.flags(jid, "devops")), 2, "a red after green waited for the old back-off")
 
 
 class ScopeTest(WatchCase):

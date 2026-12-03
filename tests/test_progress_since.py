@@ -111,6 +111,20 @@ class ListenerTest(Case):
         self.poll()
         self.assertEqual([c[1] for c in self.full_reads()], [b])
 
+    def test_step4a_a_job_ahead_of_the_smallest_cursor_gets_no_repeated_entry(self):
+        a = self.w.create_job("personal", "me/app", "A", "p")
+        b = self.w.create_job("personal", "me/app", "B", "p")
+        for jid, t in ((a, "a1"), (b, "b1"), (b, "b2")):
+            entry(self.w, jid, t)
+        self.L.started = True
+        self.poll()
+        self.L.progress[a]["cursor"] = 1  # a is behind: the poll sends 1, and b's b1 and b2 come back again
+        entry(self.w, a, "a2")
+        got = self.poll()
+        self.assertEqual(self.lists()[-1][-1], 1)
+        self.assertEqual(self.texts(got[b]), ["b1", "b2"])
+        self.assertEqual(self.texts(got[a]), ["a1", "a2"])
+
     def test_step4d_an_old_hub_gets_open_1_without_the_cursor_and_is_logged_once(self):
         self.w.no_progress_since = True
         jid = self.approved()

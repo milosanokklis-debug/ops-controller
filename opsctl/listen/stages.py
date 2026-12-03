@@ -158,7 +158,8 @@ class StagesMixin:
 
     def _unfinished(self, jid, job, now):
         """The job's next move is its Builder's, and no flag says someone else is on it: building, or review with a
-        PR unmerged, no QA Kevin request pending and no auto-merge armed (the listener sees that merge itself)."""
+        PR unmerged (gh read it), no QA Kevin request pending and no auto-merge armed (the listener sees that merge
+        itself)."""
         if any(_active(job, k) for k in CI_HOLD + ("usage",)):
             return False
         if job.get("state") == "building":
@@ -166,14 +167,13 @@ class StagesMixin:
         if job.get("state") != "review" or (self._qa_on(job) and qa.pending(job)):
             return False
         seen = self._branch_prs(jid, job, now)
-        if seen and all(m for _, m, _, _ in seen):
+        if seen is None or (seen and all(m for _, m, _, _ in seen)):
             return False
-        return self.gh is None or not any((self._read_pr(jid, pr, now) or {}).get("auto_merge")
-                                          for pr in self._job_prs(job))
+        return not any((self._read_pr(jid, pr, now) or {}).get("auto_merge") for pr in self._job_prs(job))
 
-    def _resume_unfinished(self, jid, s, job, now, n):
+    def _resume_unfinished(self, jid, s, job, now, n, answered=()):
         """Relaunch the slot's session with AUTO_NOTE; n: this resume's number, kept on the new slot."""
-        self._relaunch(jid, s, job, now, note=AUTO_NOTE, fail_job=False)
+        self._relaunch(jid, s, job, now, answered=answered, note=AUTO_NOTE, fail_job=False)
         new = self.slots.get(jid)
         if new is s or (new or {}).get("state") != "running":
             return False

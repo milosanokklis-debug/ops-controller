@@ -108,10 +108,11 @@ class LeaseMixin:
             return
         if s["role"] == "builder" and (self._near_now(now) or not self._build_room(jid)):
             return
-        if s["state"] == "resume":
-            if not (self._unfinished(jid, job, now) and self._resume_unfinished(jid, s, job, now, s["auto_resumes"])):
-                s.update(state="dead", dead_at=now)
-            return
         seen = set(s.get("seen_q") or [])
         answered = [q for q in job.get("questions") or [] if q.get("answer") is not None and q.get("id") not in seen]
+        if s["state"] == "resume":
+            if not (self._unfinished(jid, job, now)
+                    and self._resume_unfinished(jid, s, job, now, s["auto_resumes"], answered=answered)):
+                s.update(state="dead", dead_at=now)
+            return
         self._relaunch(jid, s, job, now, answered=answered)

@@ -9,6 +9,7 @@ import argparse
 import json
 import os
 import re
+import statistics
 import subprocess
 import sys
 import time
@@ -21,12 +22,13 @@ from opsctl.hub import HubError
 ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments",
                 "imagegen", "direction", "qa-request"},
-    "qualifier": {"show", "progress", "ask", "qualify", "attachments", "chat"},
+    "qualifier": {"show", "progress", "ask", "qualify", "attachments", "chat", "history"},
     "steven": {"show", "progress", "helpmee", "answer", "board"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments"},
     "qa-kevin": {"show", "progress", "qa"},
 }
+BUCKETS = ("S", "M", "L", "XL")
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _FIGMA_ID = re.compile(r"figma\.com/|node-id=", re.I)
 ASK_AUDIENCE = {"builder": "steven", "qualifier": "owner"}
@@ -60,6 +62,9 @@ def parser():
     c = sub.add_parser("chat", help="qualifier, PLAN job: print the owner's unread chat messages (instructions) and "
                        "mark them read; --all: the whole chat history, nothing marked read")
     c.add_argument("--all", "--history", dest="all", action="store_true")
+    h = sub.add_parser("history", help="qualifier: the lane's done jobs (one line each) and the quartiles of their "
+                       "minutes, to size this job against")
+    h.add_argument("--repo", help="owner/name: only this repo's jobs")
     sub.add_parser("helpmee", help="steven: ask the owner (HELPMEE)").add_argument("--text", required=True)
     i = sub.add_parser("imagegen", help="builder: does the image generator work? Signed in: exit 0. Signed out or "
                        "failing: one HELPMEE to the owner, exit 3; the ui-forge job waits until Figma works and the "
@@ -83,6 +88,11 @@ def parser():
     q.add_argument("--reasoning", required=True)
     q.add_argument("--agent", required=True, choices=list(BUILDERS),
                    help="the Builder definition that runs the job (required; say why in --reasoning)")
+    q.add_argument("--estimate", required=True, choices=BUCKETS,
+                   help="the job's size against past done jobs (`opsctl job history`): S bottom quarter .. XL top")
+    q.add_argument("--estimate-reason", required=True, help="one line: which past jobs it is like and why")
+    q.add_argument("--estimate-basis", default="", help="comma-separated ids of the past jobs compared with (at most 10)")
+    q.add_argument("--estimate-low-confidence", action="store_true", help="fewer than 5 comparable done jobs")
     q.add_argument("--related-repo", action="append", default=[], dest="related",
                    help="owner/name of another repo the job changes (repeat, at most %d)" % MAX_RELATED)
     r = sub.add_parser("review", help="builder: the PR is open (one --pr per repo changed); with --review, --verdict "
@@ -397,18 +407,80 @@ def _qualify(hub, jid, role, args, env, out):
     related = _related(args.related, env)
     kw = dict(handoff=handoff, brief=args.brief, agent=args.agent, tier=args.tier, mode=args.mode,
               reasoning=" ".join(args.reasoning.split()))
-    try:
-        hub.qualify(jid, related_repos=related or None, **kw)
-    except HubError as e:
-        if e.status == 409 and _unread(hub, jid):
-            out.write(UNREAD)
-            return 1
-        if not related or e.status != 422:
-            raise
-        hub.qualify(jid, **kw)  # a hub before multi-repo jobs: the handoff still names them
-        out.write("opsctl job: this hub does not take related_repos yet; the job is single-repo (name the related "
-                  "repos in the handoff)\n")
+    opt = {"estimate": _estimate(args), "related_repos": related or None}
+    while True:
+        try:
+            hub.qualify(jid, **kw, **opt)
+            break
+        except HubError as e:
+            if e.status == 409 and _unread(hub, jid):
+                out.write(UNREAD)
+                return 1
+            drop = _old_hub_field(e, opt)
+            if drop is None:
+                raise
+            opt[drop] = None
+            out.write(OLD_HUB[drop])
     out.write("qualified; the job waits for the owner's approval\n")
+    return 0
+
+
+OLD_HUB = {
+    "estimate": "opsctl job: this hub does not take the estimate yet (before v3.30); qualified without it (say the "
+                "bucket in the brief)\n",
+    "related_repos": "opsctl job: this hub does not take related_repos yet; the job is single-repo (name the related "
+                     "repos in the handoff)\n",
+}
+
+
+def _old_hub_field(e, opt):
+    """The optional field a 422 refused (an older hub): the one it names, else related_repos, else the estimate."""
+    if e.status != 422:
+        return None
+    named = [k for k in opt if opt[k] is not None and k in json.dumps(e.body)]
+    rest = [k for k in ("related_repos", "estimate") if opt[k] is not None]
+    return (named + rest + [None])[0]
+
+
+def _estimate(args):
+    reason = " ".join(args.estimate_reason.split())
+    if not reason or len(reason) > 300:
+        raise Refused("--estimate-reason must be one line of 1 to 300 characters")
+    basis = [b.strip() for b in args.estimate_basis.split(",") if b.strip()]
+    if len(basis) > 10 or not all(_ID.match(b) for b in basis):
+        raise Refused("--estimate-basis takes at most 10 comma-separated job ids")
+    return {"bucket": args.estimate, "reason": reason, "basis_job_ids": basis,
+            "low_confidence": args.estimate_low_confidence}
+
+
+def _history(hub, jid, role, args, env, out):
+    """Done jobs of the lane, one line each, then the cut points of their minutes (builder, else wall)."""
+    from opsctl import claude
+    from opsctl.agents import _one
+    repo = None
+    if args.repo is not None:
+        try:
+            repo = claude.parse_repo(args.repo, owner=_owner(env))
+        except claude.RepoError as e:
+            raise Refused(str(e))
+    rows = [r for r in hub.job_history(repo=repo) or [] if isinstance(r, dict)]
+    if not rows:
+        out.write("no history\n")
+        return 0
+    val = lambda v: "-" if v is None else "%g" % v
+    for r in rows:
+        out.write("%s %s agent=%s tier=%s steps=%s builder=%s wall=%s rejects=%s estimate=%s\n" % (
+            _one(r.get("id"), 64), _one(r.get("repo"), 200), _one(r.get("agent") or "-", 30), _one(r.get("tier") or "-", 10),
+            val(r.get("steps")), val(r.get("builder_minutes")), val(r.get("wall_minutes")), val(r.get("rejects") or 0),
+            _one((r.get("estimate") or {}).get("bucket") or "-", 4)))
+    mins = sorted(m for m in (r.get("builder_minutes") if r.get("builder_minutes") is not None else r.get("wall_minutes")
+                              for r in rows) if m is not None)
+    counts = "(%d jobs, %d with minutes)" % (len(rows), len(mins))
+    if not mins:
+        out.write("quartiles of minutes: none %s\n" % counts)
+        return 0
+    q1, q2, q3 = statistics.quantiles(mins, n=4, method="inclusive") if len(mins) > 1 else mins * 3
+    out.write("quartiles of minutes: S<=%s M<=%s L<=%s XL>%s %s\n" % (val(q1), val(q2), val(q3), val(q3), counts))
     return 0
 
 
@@ -1216,7 +1288,7 @@ def _handback(hub, jid, role, args, env, out):
     return 0
 
 
-ACTIONS = {"board": _board, "show": _show, "chat": _chat, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "imagegen": _imagegen,
+ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "imagegen": _imagegen,
            "direction": _direction, "answer": _answer,
            "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done,
            "finish": _finish, "mode": _mode, "flag": _flag,

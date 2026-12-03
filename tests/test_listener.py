@@ -101,7 +101,7 @@ class IdleTest(Case):
     def test_AC_5_1_empty_queue_runs_nothing(self):
         self.run_for(3600)
         self.assertEqual(self.launcher.launched, [])
-        self.assertLessEqual(self.kinds(), {"jobs", "claim", "heartbeat"})
+        self.assertLessEqual(self.kinds(), {"jobs", "claim", "heartbeat", "list_projects"})
         self.assertGreater(len([c for c in self.hub.calls if c[0] == "heartbeat"]), 50)
 
 

@@ -435,7 +435,36 @@ class AutoResumeReviewTest(WatchCase):
         self.assertEqual(len(self.builders()), 1)
         self.assertEqual(self.L.slots[jid]["state"], "dead")
 
-    def test_no_build_room_waits_in_resume_then_resumes(self):
+    def test_unreadable_pr_is_parked(self):
+        jid = self.review_job(GREEN, rc=0)
+        self.gh.fail = True
+        self.run_for(60)
+        self.assertEqual(len(self.builders()), 1)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+
+    def test_three_exits_in_review_set_stalled(self):
+        jid = self.review_job(GREEN, rc=0)
+        self.launcher.add(*[FakeHandle(ticks=30, rc=0, pid=910 + i) for i in range(2)])
+        self.run_for(600)
+        self.assertEqual(len(self.builders()), 3)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        stalled = [f["reason"] for f in self.flags(jid, "stalled")]
+        self.assertEqual(len(stalled), 1)
+        self.assertIn("cap", stalled[0])
+        self.assertIn("review", stalled[0])
+
+    def test_an_answer_given_while_waiting_in_resume_reaches_the_builder(self):
+        jid, busy = self.waiting_for_room()
+        self.w.questions.append({"id": "q9", "job_id": jid, "text": "Blue or green?", "answer": "Use blue.",
+                                 "asked_at": self.w.now, "answered_at": self.w.now, "audience": "steven",
+                                 "answered_by": "steven"})
+        busy.kill()
+        self.run_for(60)
+        self.assertEqual(self.L.slots[jid]["state"], "running")
+        self.assertIn("Use blue.", self.builders()[2].stdin)
+
+    def waiting_for_room(self):
+        """A review Builder exited rc 0 while another job's Builder takes the only build slot: its slot is `resume`."""
         self.L = self.make(max_builds=2, hold_dead=60)
         jid = self.approved()
         other = self.approved(repo="me/other")
@@ -450,10 +479,14 @@ class AutoResumeReviewTest(WatchCase):
                               "statusCheckRollup": GREEN}
         self.run_for(300)
         self.assertEqual(self.L.slots[jid]["state"], "resume")
+        self.hub.complete(other, "done", pr_url="https://github.com/me/other/pull/1")
+        return jid, busy
+
+    def test_no_build_room_waits_in_resume_then_resumes(self):
+        jid, busy = self.waiting_for_room()
         self.assertEqual(len(self.builders()), 2)
         self.assertNotIn(("complete", jid, "failed"), self.hub.calls)
         self.assertFalse(self.L._parked(self.w.view(self.w.jobs[jid])))
-        self.hub.complete(other, "done", pr_url="https://github.com/me/other/pull/1")
         busy.kill()
         self.run_for(60)
         b = self.builders()

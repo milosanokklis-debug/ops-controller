@@ -622,17 +622,6 @@ class AutoResumeCapTest(Case):
         self.assertIn("cap", self.stalled(jid)[0])
         self.assertIn("building", self.stalled(jid)[0])
 
-    def test_three_exits_in_review_set_stalled(self):
-        jid = self.approved()
-        self.launcher.add(*[FakeHandle(ticks=30, rc=0, pid=150 + i) for i in range(3)])
-        self.run_for(10)
-        self.hub.report(jid, "PR open", state="review", pr_url="https://github.com/me/app/pull/3")
-        self.run_for(600)
-        self.assertEqual(self.builders(), 3)
-        self.assertEqual(self.L.slots[jid]["state"], "dead")
-        self.assertEqual(len(self.stalled(jid)), 1)
-        self.assertIn("review", self.stalled(jid)[0])
-
 
 class UsageTest(Case):
     def test_AC_5_5_failed_usage_put_is_retried(self):

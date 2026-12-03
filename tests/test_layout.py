@@ -102,8 +102,8 @@ class RootTest(Case):
         os.makedirs(root)
         git(root, "clone", "-q", self.url("me/app"), os.path.join(root, "app"))
         self.assertEqual(self.prep(root)(self.job(), "builder")[0], os.path.join(root, ".wt", "app", "j1"))
-        # the owner's own clone is used but never marked: the cleaner leaves it alone
-        self.assertEqual(out(os.path.join(root, "app"), "config", "--get", "opsctl.managed"), "")
+        # a clone that holds job worktrees is marked, so the cleaner cleans them
+        self.assertEqual(out(os.path.join(root, "app"), "config", "--get", "opsctl.managed"), "true")
         fresh = os.path.join(self.r, "fresh")
         self.prep(fresh)(self.job(), "builder")
         self.assertEqual(out(os.path.join(fresh, "app"), "config", "--get", "opsctl.managed"), "true")

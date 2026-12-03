@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Projects phase 2 (hub contract v3.30, client 0.14.0): a project's plan job runs the new `project-planner` (Opus) in
+  the Qualifier's slot, a section or change job runs `project-qualifier`, any other job the `qualifier` as before.
+  New `opsctl project` (show, doc, put-doc, put-sections, change), scoped to the caller's job's project and role.
+  New `project-scribe` (Sonnet) runs once per trigger: a merged project job, a failed section, an owner's sections
+  edit. The owner starts the project with Start project in personal-planner; the hub then closes the plan job done.
 - Qualifier pre-check: "design" is no longer a hard word. A prompt or title saying "Small UI change" stays Sonnet
   unless the job has related repos or a reject note; "system design", "ui-forge" and "redesign" give Opus.
 - Standard Claude settings for every lane: the `claude-settings` setup step (so every update too) merges into

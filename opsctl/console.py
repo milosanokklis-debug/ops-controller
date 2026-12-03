@@ -35,6 +35,7 @@ from opsctl import agents, runs, usage
 from opsctl.claude import Command
 from opsctl.console_hub import TurnGone
 from opsctl.hub import HubError, Unreachable
+from opsctl.listen.common import update_job_device, update_notice
 
 POLL = 2           # seconds between pending reads while the console is active (and finish retries)
 IDLE_POLL = 30     # ... and when nothing has happened for FAST_FOR (Workers Free allows 100k hub requests a day)
@@ -105,7 +106,7 @@ def _notice(m):
     b = _body(m)
     job = _short(b.get("job_id"))[:8] or "?"
     data = b.get("data") if isinstance(b.get("data"), dict) else {}
-    flag = _short(data.get("flag"), FLAG_NOTICE)
+    flag = _short(data.get("flag") or (b.get("text") if b.get("type") == "flag.set" else None), FLAG_NOTICE)
     if flag:
         return "Job %s flagged: %s" % (job, flag)
     return "Job %s: %s" % (job, _short(b.get("state")) or _short(b.get("type")) or "event")
@@ -416,7 +417,8 @@ class Console:
 
     def _filter_events(self, c, hub_turn):
         """Keep owner messages and the events of AUTO jobs this console created that are still before approval;
-        every other event becomes a plain notice row, no model run. False when nothing is left to run."""
+        every other event becomes a plain notice row, no model run (a kit update job shows only its notice flags and
+        a HELPMEE). False when nothing is left to run."""
         msgs = c.get("messages") or []
         events = [m for m in msgs if m.get("role") == "event"]
         if not events:
@@ -432,11 +434,20 @@ class Console:
             return (r.get("created_by") == "console:" + self.lane and r.get("drive") == "auto"
                     and r.get("state") in QUALIFYING)
 
+        def shown(m):
+            b = _body(m)
+            job = {"title": b.get("title") or (rows.get(b.get("job_id")) or {}).get("title")}
+            if not (update_notice(job) or update_job_device(job)):
+                return True
+            kind = b["data"].get("kind") if isinstance(b.get("data"), dict) else None
+            return b.get("type") == "flag.set" and (kind == "helpmee" or kind == "devops" and update_notice(job))
+
         kept = [m for m in msgs if m.get("role") != "event" or passes(m)]
         dropped = [m for m in events if m not in kept]
-        lines = [_notice(m) for m in dropped[:MAX_NOTICES]]
-        if len(dropped) > MAX_NOTICES:
-            lines.append("and %d more" % (len(dropped) - MAX_NOTICES))
+        rows_out = [m for m in dropped if shown(m)]
+        lines = [_notice(m) for m in rows_out[:MAX_NOTICES]]
+        if len(rows_out) > MAX_NOTICES:
+            lines.append("and %d more" % (len(rows_out) - MAX_NOTICES))
         if lines:
             try:
                 hub_turn.append([{"id": "%s:n%d" % (c["turn_id"], i), "kind": "status", "body": {"text": t}}

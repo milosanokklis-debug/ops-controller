@@ -336,6 +336,23 @@ class EstimateTest(Case):
         self.assertIn("does not take the estimate", out)
         self.assertEqual([c[0] for c in self.hub.calls].count("qualify"), 2)
 
+    def test_a_new_hub_refusing_the_estimate_is_no_old_hub(self):
+        from opsctl.hub import HubError
+
+        def refuse(jid, **kw):
+            self.hub.calls.append(("qualify", jid))
+            raise HubError("bad_body", 422, {"error": "bad_body", "detail": "estimate.reason is too long"})
+        self.hub.qualify = refuse
+        rc, out = self.qualify("--estimate", "L", "--estimate-reason", "like x")
+        self.assertNotEqual(rc, 0, out)
+        self.assertNotIn("does not take the estimate", out)
+        self.assertEqual([c[0] for c in self.hub.calls].count("qualify"), 1)
+
+    def test_reason_is_capped_in_utf16_units_like_the_hub(self):
+        rc, out = self.qualify("--estimate", "L", "--estimate-reason", "\U0001F600" * 151)
+        self.assertEqual(rc, 2, out)
+        self.assertNotIn("qualify", [c[0] for c in self.hub.calls])
+
     def row(self, i, builder=None, wall=None, **kw):
         r = {"id": "job%d" % i, "repo": "o/r", "title": "t%d" % i, "agent": "ops-builder", "tier": "sonnet",
              "mode": "light", "steps": 3, "builder_minutes": builder, "wall_minutes": wall, "rejects": 0,

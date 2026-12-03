@@ -404,5 +404,29 @@ class ProtectTest(WorkRootCase):
         self.assertIn("busy", text)
 
 
+class SessionSweepTest(WorkRootCase):
+    def session(self, path, age_days):
+        d = os.path.join(self.projects, cleaner.session_dir_name(path))
+        os.makedirs(d)
+        f = os.path.join(d, "s.jsonl")
+        open(f, "w").close()
+        for p in (f, d):
+            os.utime(p, (self.now - age_days * DAY, self.now - age_days * DAY))
+        return d
+
+    def test_only_old_sessions_of_gone_wt_worktrees_go(self):
+        wt = lambda jid: os.path.join(self.wr, ".wt", "app", jid)
+        os.makedirs(wt("j3"))
+        gone = self.session(wt("j1"), 8)
+        kept = [self.session(wt("j3"), 8), self.session(os.path.join(wt("j3"), "sub"), 8),
+                self.session(wt("j4"), 2), self.session(wt("j5"), 8), self.session(self.app, 8),
+                self.session("/home/x/elsewhere", 8)]
+        state.update(self.sd, listener={"slots": {"j5": {"role": "builder", "state": "running"}}})
+        _, text = self.clean()
+        self.assertFalse(os.path.exists(gone), text)
+        for d in kept:
+            self.assertTrue(os.path.exists(d), d)
+
+
 if __name__ == "__main__":
     unittest.main()

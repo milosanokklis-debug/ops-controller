@@ -777,7 +777,16 @@ class QualifierTierTest(Need):
             ({"prompt": "an ARCHITECTURE change"}, "opus"),
             ({"prompt": "DB migration for users"}, "opus"),
             ({"title": "multi-repo rename"}, "opus"),
-            ({"prompt": "design the page"}, "opus"),
+            ({"prompt": "design the page"}, "sonnet"),
+            ({"prompt": "Small UI change: restyle the table. Styling reference: match the design of the settings page"}, "sonnet"),
+            ({"title": "Small UI change", "prompt": "fix the auth button colour"}, "sonnet"),
+            ({"prompt": "Small UI change", "related_repos": ["me/api"]}, "opus"),
+            ({"prompt": "Small UI change", "decision_note": "redo"}, "opus"),
+            ({"prompt": "Small UI change " + "x" * 1600}, "sonnet"),
+            ({"prompt": "Use ui-forge for a new landing page"}, "opus"),
+            ({"prompt": "a full redesign of the site"}, "opus"),
+            ({"prompt": "system design for the queue"}, "opus"),
+            ({"prompt": "move login to OAuth: auth and security"}, "opus"),
             ({"prompt": "the author name in the footer"}, "sonnet"),  # word match: author is not auth
             ({"prompt": None, "title": None}, "sonnet"),
         ]

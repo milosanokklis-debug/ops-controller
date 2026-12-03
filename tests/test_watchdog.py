@@ -211,6 +211,10 @@ class UsagePauseTest(unittest.TestCase):
         self.assertIsNone(self.verdict(self.job(), dict(slot, paused_at=self.NOW - 3 * 3600)))
         self.assertIsNone(self.verdict(self.job("question"), slot))
 
+    def test_a_builder_waiting_for_build_room_to_auto_resume_is_not_stalled(self):
+        slot = {"state": "resume", "role": "builder", "dead_at": None, "why": "exited rc 0 with the job still review"}
+        self.assertIsNone(self.verdict(dict(self.job(), state="review"), slot))
+
     def test_S6_active_usage_flag_with_an_open_steven_question_is_not_stalled(self):
         self.assertIsNone(self.verdict(self.job("usage", "question"), None))
 

@@ -166,6 +166,12 @@ class RepoLockTest(SlotCase):
         self.assertEqual(builders(self.L, "queued"), [])
         self.assertEqual(len(self.launcher.launched), 2)
 
+    def test_a_builder_waiting_for_its_auto_resume_keeps_its_branch(self):
+        self.L.slots = {"j1": {"job_id": "j1", "role": "builder", "state": "resume", "repos": ["me/app"],
+                               "branch": "ops/j1"}}
+        self.assertFalse(self.L._repo_room("j2", ["me/app"], "ops/j1"))
+        self.assertTrue(self.L._repo_room("j2", ["me/app"], "ops/j2"))
+
     def test_only_running_and_waiting_slots_lock_their_repos(self):
         self.L = self.make(max_builds=2)
         for st, locked in (("running", True), ("waiting", True), ("dead", False), ("queued", False), ("resume", False)):

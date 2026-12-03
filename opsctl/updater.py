@@ -26,7 +26,7 @@ TRIGGERS = ("manual", "timer", "command", "merge")
 WAIT, WAIT_MAX = 300, 2 * 3600   # the busy gate: re-check every 5 min for up to 2 h
 SETTLE = 60                      # the website container settles this long before its check
 DETAIL, SUMMARY = 500, 2000
-FLAG_MAX = 400                   # the console shows this much of a flag (console.FLAG_NOTICE)
+FLAG_MAX = 400
 LISTENER, CONCIERGE = "opsctl-listen.service", "ops-pc-concierge.service"
 CONTAINER, ROLLBACK_TAG = "personal-planner-planner-1", "planner-rollback"
 OWNER_LABEL = "concierge"  # the first user's concierge host is concierge.<domain>; later users get concierge-<user>.<domain> (ops-pc-agents setup.ts)
@@ -34,7 +34,7 @@ CONTROLLER, AGENTS, PLANNER = "controller", "agents", "planner"
 HUB_SLUG, HUB_DB = "milosanokklis-debug/ops-hub", "ops-hub"
 HEALTH_TRIES = 3
 ATTENTION = ("skipped_dirty", "skipped_branch", "failed", "rolled_back")
-OWNER_FIX = ("skipped_dirty", "skipped_branch")  # the owner's files: no Devops, the notice names the fix
+OWNER_FIX = ("skipped_dirty", "skipped_branch")
 
 
 def _utc(t):
@@ -757,8 +757,7 @@ class Updater:
             settings.write_atomic(causes_file(self.sd), "{}\n", 0o600)
         else:
             more = " (+%d more)" % (len(items) - 1) if items[1:] else ""
-            reason = _cap(items[0], FLAG_MAX - 120) + more
-            tail = self.board(res, reason)
+            tail = self.board(res, items[0] + more)
             head = "Kit update failed on %s: " % self.device
             text = head + _cap(items[0], FLAG_MAX - len(head) - len(more) - len(tail)) + more + tail
         self.announce(text, clear=True)
@@ -776,12 +775,16 @@ class Updater:
             return ""
         cid = hashlib.sha1("\n".join(keys).encode()).hexdigest()[:10]
         known = _read_json(causes_file(self.sd))
-        try:
-            if cid in known:
-                self.hub.set_flag(str(known[cid]["board_job"]), "helpmee", _cap(
+        board_job = known[cid].get("board_job") if isinstance(known.get(cid), dict) else None
+        if board_job:
+            try:
+                self.hub.set_flag(str(board_job), "helpmee", _cap(
                     "kit update on %s still fails after a devops fix: %s" % (self.device, reason), FLAG_MAX))
-                self.say("cause %s failed again after devops: HELPMEE on job %s" % (cid, known[cid]["board_job"]))
-                return "; devops already tried, owner needed"
+                self.say("cause %s failed again after devops: HELPMEE on job %s" % (cid, board_job))
+            except HubError as e:
+                self.say("could not set HELPMEE on job %s: %s" % (board_job, e))
+            return "; devops already tried, owner needed"
+        try:
             lines = ["- repo %s (%s): %s: %s%s" % (r["name"], r["path"], r["result"], r["detail"],
                                                    "; fix: %s" % r["fix"] if r.get("fix") else "") for r in left]
             lines += ["- step %s: %s" % (s["name"], s["detail"]) for s in bad]
@@ -798,9 +801,10 @@ class Updater:
             known[cid] = {"at": res["finished_at"], "board_job": str(j["id"])}
             settings.write_atomic(causes_file(self.sd), json.dumps(known, indent=1) + "\n", 0o600)
             self.say("posted to the board (job %s, cause %s)" % (j["id"], cid))
-        except (HubError, KeyError, TypeError) as e:
+        except (HubError, KeyError, TypeError, OSError) as e:
             self.say("could not post to the board: %s" % e)
         return ""
+
 
 def lock(state_dir):
     d = update_dir(state_dir)

@@ -15,7 +15,7 @@ from opsctl.hub import HubError
 
 BATCH = 50
 SEED_OWNER_CHARS, SEED_CHARS = 4000, 24000
-PAGE = 200  # the hub's default chat page
+PAGE = 200
 FINAL_TRIES = 60  # ticks (about a minute) a finished run's last entries are retried before they are dropped
 # GitHub token formats (https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-authentication-to-github#githubs-token-formats):
 # an adopted run's token is not known to a restarted listener (it is never saved), so tokens are masked by shape too.
@@ -50,7 +50,7 @@ def chat_seed(msgs, read_seq):
     """A fresh PLAN Qualifier's view of the chat so far, in order: the owner's read messages (instructions;
     launch() adds the unread ones) and each run of its own text replies joined whole, as data. Entries before the
     last read owner message are dropped oldest-first past SEED_CHARS."""
-    entries, run = [], None  # each: {"owner", "a", "b", "text", "n"}
+    entries, run = [], None
     for m in sorted((m for m in msgs or [] if isinstance(m, dict) and m.get("kind") == "text"),
                     key=lambda m: int(m.get("seq") or 0)):
         seq = int(m.get("seq") or 0)

@@ -658,6 +658,12 @@ class NoticeTest(Case):
         self.go(dry=True)
         self.assertEqual((self.hub.flags, self.hub.notice_jobs), ([], []))
 
+    def test_busy_gate_skip_posts_no_notice(self):
+        self.hub.jobs_list = [{"id": "j9", "state": "building"}]
+        self.go()
+        self.assertEqual(self.result()["status"], "skipped")
+        self.assertEqual((self.hub.flags, self.hub.notice_jobs), ([], []))
+
     def test_ok_pass_posts_one_start_and_one_completed_on_one_job(self):
         self.advance("tool")
         self.go()
@@ -665,9 +671,8 @@ class NoticeTest(Case):
         n = self.hub.notice_jobs[0]
         self.assertEqual((n["title"], n["lane"], n["path"]), ("update notices: me@pc", "personal", "."))
         self.assertEqual(n["idempotency_key"], "update-notice-me@pc-" + self.result()["started_at"])
-        self.assertEqual([f[0] for f in self.hub.flags], ["b1", "b1"])
-        self.assertTrue(self.hub.flags[0][2].startswith("Kit update started"))
-        self.assertTrue(self.last().startswith("Kit update completed successfully on me@pc"))
+        self.assertEqual(self.hub.flags, [("b1", "devops", "Kit update started on me@pc (trigger manual)"),
+                                          ("b1", "devops", "Kit update completed on me@pc")])
         self.assertEqual(self.hub.cleared, [("b1", "devops")] * 2)
         self.assertEqual(self.hub.cancelled, ["b1"])
 
@@ -691,8 +696,9 @@ class NoticeTest(Case):
         with mock.patch.object(updater.Updater, "post", side_effect=RuntimeError("boom")):
             with self.assertRaises(RuntimeError):
                 self.go()
-        self.assertTrue(self.last().startswith("Kit update crashed on me@pc"))
-        self.assertIn("boom", self.last())
+        self.assertTrue(self.last().startswith("Kit update failed on me@pc: crashed in post: RuntimeError: boom"),
+                        self.last())
+        self.assertEqual(len([f for f in self.hub.flags if f[0] == "b1"]), 2)
         self.assertEqual(self.hub.cancelled, ["b1"])
 
     def test_dirty_repo_notice_names_path_result_and_fix(self):
@@ -701,10 +707,19 @@ class NoticeTest(Case):
             f.write("local edit\n")
         self.go()
         t = self.last()
-        self.assertTrue(t.startswith("Kit update partial on me@pc"))
-        self.assertIn(self.repos["tool"], t)
-        self.assertIn("skipped_dirty", t)
+        self.assertTrue(t.startswith("Kit update failed on me@pc: %s skipped_dirty: " % self.repos["tool"]), t)
         self.assertIn("fix:", t)
+        self.assertNotIn("\n", t)
+        self.assertLessEqual(len(t), 400)
+
+    def test_long_reason_is_capped_and_counts_the_rest(self):
+        for n in ("tool", "ops-pc-agents", "personal-planner"):
+            with open(os.path.join(self.repos[n], "README"), "a") as f:
+                f.write("local edit\n")
+        self.go()
+        t = self.last()
+        self.assertLessEqual(len(t), 400)
+        self.assertIn("(+2 more)", t)
 
     def test_off_branch_notice(self):
         git(self.repos["tool"], "checkout", "-qb", "feature")
@@ -717,7 +732,8 @@ class NoticeTest(Case):
         self.run.rc[("./install.sh",)] = 1
         rc = self.go()
         self.assertEqual(rc, 1)
-        self.assertTrue(self.last().startswith("Kit update failed on me@pc"), self.last())
+        self.assertTrue(self.last().startswith("Kit update failed on me@pc: step install ops-pc-agents failed: "),
+                        self.last())
 
     def test_hub_error_does_not_change_the_result(self):
         self.advance("tool")
@@ -731,7 +747,7 @@ class NoticeTest(Case):
         self.hub.clear_flag = lambda jid, kind: (_ for _ in ()).throw(HubError("404"))
         self.advance("tool")
         self.go()
-        self.assertTrue(self.last().startswith("Kit update completed successfully"))
+        self.assertEqual(self.last(), "Kit update completed on me@pc")
 
     def test_post_phase_reuses_the_notice_job(self):
         st = os.path.join(self.tmp.name, "post.json")

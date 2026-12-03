@@ -1,7 +1,9 @@
 """Projects phase 2: the listener starts one project-scribe run per trigger: a merged section or change job, a failed
 section of an active project, and an owner's sections edit on an active project. Memhub3 and a fake launcher."""
+import os
+
 from tests.fakes import FakeHandle
-from tests.test_listener import Case
+from tests.test_listener import Case, limit_log
 
 PR = "https://github.com/me/app/pull/5"
 SECS = [{"key": "a", "title": "A", "summary": "do a", "repo": "me/app"},
@@ -77,3 +79,17 @@ class ScribeCase(Case):
         self.hub.put_project_sections(self.pid, SECS[:1])
         self.run_for(400, start=self.w.now + 200)
         self.assertEqual(self.scribes(), [])
+
+    def test_a_scribe_stopped_by_the_usage_limit_runs_again_after_the_reset(self):
+        jid = self.section_job()
+        reset = self.w.now + 3600
+        hit = FakeHandle(ticks=5, rc=1, pid=40)
+        hit.out_path = limit_log(os.path.join(self.tmp.name, "logs", "40.json"), reset)
+        self.launcher.add(hit, FakeHandle(ticks=5, rc=0, pid=41), FakeHandle(ticks=5, rc=0, pid=42))
+        self.L._merged(jid, dict(self.w.jobs[jid], state="done"), self.w.now)
+        self.run_for(100)
+        self.assertEqual(len(self.scribes()), 1)
+        self.run_for(reset + 300 - self.w.now)
+        self.assertEqual(len(self.scribes()), 2, "the trigger runs again once the limit resets")
+        self.run_for(400)
+        self.assertEqual(len(self.scribes()), 2)

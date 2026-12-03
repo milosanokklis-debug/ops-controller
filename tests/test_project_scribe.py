@@ -86,6 +86,7 @@ class ScribeCase(Case):
         hit = FakeHandle(ticks=5, rc=1, pid=40)
         hit.out_path = limit_log(os.path.join(self.tmp.name, "logs", "40.json"), reset)
         self.launcher.add(hit, FakeHandle(ticks=5, rc=0, pid=41), FakeHandle(ticks=5, rc=0, pid=42))
+        self.run_for(1)  # the listener has started (its first tick adopts the saved state)
         self.L._merged(jid, dict(self.w.jobs[jid], state="done"), self.w.now)
         self.run_for(100)
         self.assertEqual(len(self.scribes()), 1)

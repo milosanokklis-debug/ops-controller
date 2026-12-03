@@ -429,7 +429,7 @@ class DeadTest(Case):
         self.launcher.add(*[FakeHandle(ticks=30, rc=0, pid=107 + 1000 * i) for i in range(3)])
         self.run_for(600)
         self.assertEqual(self.L.slots[jid]["state"], "dead")
-        self.assertEqual(len(self.launcher.launched), 3)
+        self.assertEqual([self.flag_of(c.argv, "--agent") for c, _ in self.launcher.launched].count("ops-builder"), 3)
         self.assertEqual(self.w.jobs[jid]["state"], "building")
 
     def test_AC_5_4_killed_is_dead(self):
@@ -506,6 +506,36 @@ class AutoResumeTest(Case):
         self.run_for(100)
         self.assertEqual([self.flag_of(c.argv, "--agent") for c, _ in self.launcher.launched].count("ops-builder"), 1)
         self.assertEqual(self.L.slots[jid]["state"], "dead")
+
+
+class AutoResumeCapTest(Case):
+    def builders(self):
+        return [self.flag_of(c.argv, "--agent") for c, _ in self.launcher.launched].count("ops-builder")
+
+    def stalled(self, jid):
+        return [f["reason"] for f in self.w.flags if f["job_id"] == jid and f["kind"] == "stalled"]
+
+    def test_three_exits_building_set_stalled(self):
+        jid = self.approved()
+        self.launcher.add(*[FakeHandle(ticks=30, rc=0, pid=140 + i) for i in range(3)])
+        self.run_for(600)
+        self.assertEqual(self.builders(), 3)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        self.assertIn(("set_flag", jid, "stalled"), self.hub.calls)
+        self.assertEqual(len(self.stalled(jid)), 1)
+        self.assertIn("cap", self.stalled(jid)[0])
+        self.assertIn("building", self.stalled(jid)[0])
+
+    def test_three_exits_in_review_set_stalled(self):
+        jid = self.approved()
+        self.launcher.add(*[FakeHandle(ticks=30, rc=0, pid=150 + i) for i in range(3)])
+        self.run_for(10)
+        self.hub.report(jid, "PR open", state="review", pr_url="https://github.com/me/app/pull/3")
+        self.run_for(600)
+        self.assertEqual(self.builders(), 3)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        self.assertEqual(len(self.stalled(jid)), 1)
+        self.assertIn("review", self.stalled(jid)[0])
 
 
 class UsageTest(Case):

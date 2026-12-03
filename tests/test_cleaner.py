@@ -145,11 +145,11 @@ class SkipTest(Case):
     def test_AC_9_3_a_building_job_elsewhere_does_not_stop_the_run(self):
         jid = self.w.create_job("personal", "me/other", "t", "p")
         self.w.jobs[jid]["state"] = "building"
-        wt = self.worktree("j1")
-        self.merge("ops/j1")
+        wt = self.worktree("x1")
+        self.merge("ops/x1")
         self.clean()
         self.assertFalse(os.path.exists(wt))
-        self.assertFalse(self.remote_has("refs/heads/ops/j1"))
+        self.assertFalse(self.remote_has("refs/heads/ops/x1"))
 
     def test_AC_9_3_a_live_slot_protects_only_its_job(self):
         state.update(self.sd, listener={"slots": {"j9": {"role": "builder", "state": "running"}}})

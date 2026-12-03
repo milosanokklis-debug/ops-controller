@@ -43,7 +43,8 @@ Re-running changes nothing; sign-ins are printed as next commands. Details: [doc
 ## Commands
 - `opsctl listen` (`--dry-run` prints what it would start): the listener and the lane console; a systemd user service.
 - `opsctl watchdog`: one pass that marks stuck jobs stalled (timer, every 30 min).
-- `opsctl clean`: one pass that removes merged branches, landed worktrees and old logs (timer, 04:00).
+- `opsctl clean`: one pass that removes merged branches, landed worktrees, old logs and old session folders of
+  gone job worktrees, protecting only the jobs that are building or held (timer, 04:00).
 - `opsctl job ...`: the hub calls an agent may make, scoped to its job and role (`opsctl job --help`).
 - `opsctl project ...`: the project calls of the Project-Planner, Project Qualifier and project-scribe (show, doc, put-doc, put-sections, change), always on the project of their own job, never a project id (`opsctl project --help`).
 - `opsctl console ...`: the lane console's job board (jobs, job, create, submit, approve, reject, cancel, flag, clear, answer); works only inside a console turn (`OPS_CONSOLE_TOKEN`).

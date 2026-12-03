@@ -462,8 +462,14 @@ session store and systemd --user units. Nothing is shared between users and noth
 `opsctl setup` (install.sh) sets up one user; the hub needs no change.
 
 ## Cleaner
-Daily, only when no job builds and the device holds none: ops/ and job branches merged, done or stale (14 days)
-go, each side judged by its own tip; a tip that is not merged is tagged `deleted/<branch>/<date>` on origin first.
+Daily: ops/ and job branches merged, done or stale (14 days) go, each side judged by its own tip; a tip that is not
+merged is tagged `deleted/<branch>/<date>` on origin first. A building job, or one held by a slot or aux agent of
+this device, keeps its branch and worktree; the rest is cleaned in the same run (only an unreachable hub skips the
+run). A clone whose repo lock (`.wt/.locks/<repo>`) stays busy is skipped. Clones opsctl uses for jobs carry
+`opsctl.managed`; an unmarked `<work_root>/<repo>` holding worktrees under `<work_root>/.wt/<repo>` is marked and
+cleaned (its checked-out branch and working files never change). Claude session folders of gone
+`<work_root>/.wt/<repo>/<id>` worktrees go after 7 days untouched; owner sessions outside `.wt` stay. A `.wt/<repo>`
+without a clone is logged as orphan and left.
 Dirty worktrees, failed tags and anything else it cannot remove go to the board as a draft job with the devops flag.
 
 ## Claude settings

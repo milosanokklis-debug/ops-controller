@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- `opsctl clean` frees the disk of finished jobs: it no longer skips the night while a job builds or a slot is
+  held; such a job (slot, aux agent or `building` on the hub) keeps only its own branch and worktree, and a clone
+  whose repo lock is busy is skipped (`busy`). Every clone a job uses gets `opsctl.managed`, and an unmarked
+  `<work_root>/<repo>` that holds `.wt/<repo>` worktrees is marked and cleaned. This includes the controller
+  checkout (e.g. ~/code/ops-controller): its local `ops/` branches now follow the usual rules (merged, done, or 14
+  days stale after tagging); its checked-out branch and working files never change. Claude session folders of gone
+  `<work_root>/.wt` worktrees go after 7 days untouched (owner sessions stay). A `.wt/<repo>` without a clone is
+  logged as `orphan` and left.
 - Job estimate (hub contract v3.32, client 0.16.0): `opsctl job qualify` and `opsctl project put-sections` require
   `--estimate S|M|L|XL` and `--estimate-reason` (with `--estimate-basis` and `--estimate-low-confidence`); on an older
   hub's unknown-field 422 they retry once without it and print a note. New `opsctl job history` lists past jobs.

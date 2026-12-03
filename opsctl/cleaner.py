@@ -1,7 +1,8 @@
 """`opsctl clean`: one pass, no model (a systemd timer runs it daily at 04:00).
 
-In the clones opsctl uses (<work_root>/<repo> marked opsctl.managed, and <legacy_root>/<owner>/<repo> from earlier
-versions; the owner's own checkouts are never looked at) it looks only at ops/ branches and job branches. Each side (local, origin) is
+In the clones opsctl uses (<work_root>/<repo> marked opsctl.managed, an unmarked one that holds a worktree under
+<work_root>/.wt/<repo> is marked then, and <legacy_root>/<owner>/<repo> from earlier versions; other checkouts of
+the owner are never looked at; a clone's checked-out branch and working files never change) it looks only at ops/ branches and job branches. Each side (local, origin) is
 judged by its own tip: it goes when that tip is merged into origin's default branch, when its job is done or dead,
 or (ops/ only) when it has had no commit for 14 days. A tip that is not an ancestor of the default is first tagged
 deleted/<branch>/<YYYY-MM-DD> on origin and goes only once origin has that tag. A local branch's job worktree
@@ -9,9 +10,13 @@ deleted/<branch>/<YYYY-MM-DD> on origin and goes only once origin has that tag. 
 uncommitted work is lost. The default branch, other branches, branches of jobs in any non-final state and worktrees
 outside .wt are never touched. Git runs with the repo's mapped GitHub account.
 
-Nothing changes (logs included) while any job of the lane is building, this device holds a job, or the hub cannot
-say; the check is repeated before every clone. Agent logs older than 7 days go, except those of running Steven or
-Devops agents. What it cannot remove goes to the board: one v3 draft job "cleaner: could not clean" per day with
+Nothing changes while the hub cannot say which jobs are building. A job that is building, or held by a listener
+slot or aux agent of this device, keeps its ops/<id> branch, its job branch and its .wt/<repo>/<id> worktree;
+everything else is cleaned in the same run. The check is repeated before every clone, and a clone whose repo lock
+(<.wt>/.locks/<repo>, held while a worktree is set up) stays busy is skipped. Agent logs older than 7 days go, except
+those of held slots and running Steven, Devops or QA agents. Claude session folders of <work_root>/.wt/<repo>/<id>
+worktrees that no longer exist go once untouched for 7 days (no other session folder is looked at). A
+<work_root>/.wt/<repo> with no clone at <work_root>/<repo> is reported as orphan and left. What it cannot remove goes to the board: one v3 draft job "cleaner: could not clean" per day with
 the devops flag set.
 """
 import fcntl

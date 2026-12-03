@@ -84,7 +84,7 @@ class ListenerTest(Case):
         self.assertEqual(self.texts(self.poll()[jid]), ["one", "two", "three"])
 
     def test_step4b_a_restarted_listener_sends_its_stored_cursor_and_reads_nothing_in_full(self):
-        jid = self.approved()
+        jid = self.w.create_job("personal", "me/app", "Draft", "p")  # open, and nothing claims it
         entry(self.w, jid, "one")
         self.run_for(2)
         entry(self.w, jid, "two")

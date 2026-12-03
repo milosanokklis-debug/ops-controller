@@ -7,12 +7,17 @@ reads last_activity_at. A job waiting on the owner (needs_answers, awaiting_appr
 never stalled, nor one that already has an active stalled or devops flag, nor one paused for the Claude usage
 limit (a usage slot or an active usage flag: the listener resumes it after the reset). While a run of the lane
 is stopped on the limit (state.json listener.usage_until) the pass flags nothing.
+
+It lists open jobs only (hub v3.19 open=1): closed jobs (done, failed, dead, cancelled) are in OWNER_WAIT and never
+flagged, so open=1 loses no check. It sends its stored progress cursor (hub v3.32) and keeps, per listed job, the
+cursor and the newest progress time it has seen in state.json key `watchdog` (never `listener`).
 """
 import os
 import sys
 import time
+from types import SimpleNamespace
 
-from opsctl import state
+from opsctl import progress, state
 from opsctl.hub import HubError
 from opsctl.usage import utc
 
@@ -86,10 +91,30 @@ def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False, ci_
     return None
 
 
+def _seen(hub, jobs, known, sent):
+    """v3.32: {job id: {cursor, last_progress_at}} of the listed jobs; a job with no stored cursor is read in full once."""
+    seen = {}
+    for j in jobs if sent is not None else []:
+        if not isinstance(j, dict):
+            continue
+        jid = str(j.get("id"))
+        rec = known.get(jid)
+        entries, cur = progress.merged(j, rec, sent, lambda i: hub.job(i, progress_since=0))
+        if cur is None:
+            continue
+        ats = [e["at"] for e in entries if _t(e.get("at")) is not None]
+        if isinstance(rec, dict) and _t(rec.get("last_progress_at")) is not None:
+            ats.append(rec["last_progress_at"])
+        seen[jid] = {"cursor": cur, "last_progress_at": max(ats, key=_t, default=None)}
+    return seen
+
+
 def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None):
     """One pass. Returns how many jobs it flagged."""
     out = out or sys.stdout
-    li = state.load(state_dir).get("listener") or {}
+    saved = state.load(state_dir)
+    li = saved.get("listener") or {}
+    known = (saved.get("watchdog") or {}).get("progress") or {}
     slots, aux = li.get("slots") or {}, li.get("aux") or {}
     if not li.get("lane"):
         try:
@@ -98,10 +123,13 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None):
         except Exception:
             pass
     try:
-        jobs = hub.jobs()
+        jobs, sent = progress.list_jobs(hub, SimpleNamespace(open_ok=True, progress_ok=True), progress.since(known),
+                                        lambda m: out.write("watchdog: %s\n" % m))
+        seen = _seen(hub, jobs, known, sent)
     except HubError as e:
         out.write("watchdog: cannot list jobs: %s\n" % e)
         return 0
+    state.update(state_dir, watchdog={"progress": seen})
     stale = now - (_t(li.get("saved_at")) or now) >= DEAD_SECS  # the listener saves at least once a minute
     if pid_alive is None:
         from opsctl.listener import _pid_alive as pid_alive

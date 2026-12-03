@@ -96,7 +96,7 @@ class LocalJobTest(BuildersCase):
         L = self.make(launcher=self.launcher, gh=self.gh)
         self.run_for(60, L=L)
         self.assertEqual(L.slots[jid]["state"], "dead")
-        self.assertEqual(len(self.launcher.launched), 3)
+        self.assertEqual([self.agent_of(i) for i in range(len(self.launcher.launched))].count("local-builder"), 3)
         self.assertEqual(self.w.jobs[jid]["state"], "building")
 
 

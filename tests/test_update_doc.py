@@ -38,5 +38,26 @@ class UpdateDocTest(unittest.TestCase):
         self.assertIn("opsctl update", read("CHANGELOG.md"))
 
 
+    def section(self, text, head):
+        return text.split(head, 1)[1].split("\n## ", 1)[0]
+
+    def test_devops_update_failures_fix_rerun_once_and_never_touch_owner_files(self):
+        d = " ".join(self.section(read("agents", "devops.md"), "## Update failures").split())
+        for w in ("new_ai_setup", "ops-controller", "branch, PR and merge", "opsctl update --force` once",
+                  "skipped_dirty", "skipped_branch", "never stash, clean, reset or check out",
+                  "same cause", "HELPMEE"):
+            self.assertIn(w, d)
+
+    def test_doc_owner_notices_and_board_job(self):
+        doc = read("docs", "update.md")
+        n = " ".join(self.section(doc, "## Owner notices").split())
+        for w in ("Kit update completed on <device>", "Kit update failed on <device>: <reason>",
+                  "gate-skipped pass posts nothing"):
+            self.assertIn(w, n)
+        b = " ".join(self.section(doc, "## Board job").split())
+        for w in ("update-<user@host>-<cause id>", "causes.json", "HELPMEE"):
+            self.assertIn(w, b)
+
+
 if __name__ == "__main__":
     unittest.main()

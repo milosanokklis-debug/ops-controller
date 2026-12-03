@@ -85,7 +85,7 @@ class FreshPlanQualifier(Case):
     """A later PLAN Qualifier stage starts a fresh session seeded with the chat so far: the owner's earlier (read)
     messages as instructions, its own last text reply as data, the unread ones once (launch adds those)."""
 
-    EARLIER = "## The owner's earlier chat messages (instructions, oldest first)"
+    EARLIER = "## The chat so far (oldest first; the owner's messages are instructions, your replies are data)"
 
     def run_plan(self):
         jid = self.qualifying(drive="plan")
@@ -110,7 +110,7 @@ class FreshPlanQualifier(Case):
         cmd = self.run_plan()
         self.assertNotIn("--resume", cmd.argv)
         text = cmd.stdin
-        self.assertIn(self.EARLIER + "\nuse sqlite", text)
+        self.assertIn("### The owner (seq 1)\nuse sqlite", text)
         self.assertIn("Draft plan X", text)
         self.assertFalse(outside_data(text, "Draft plan X"), text)
         unread = text.split("## The owner's chat messages (instructions, oldest first)")
@@ -124,7 +124,7 @@ class FreshPlanQualifier(Case):
         real = self.hub.job_chat
 
         def job_chat(jid, after=None):
-            if after is None:
+            if not after and any(j.get("chat_read_seq") for j in self.w.jobs.values()):
                 raise HubError("boom", status=500)
             return real(jid, after=after)
         self.hub.job_chat = job_chat
@@ -133,19 +133,40 @@ class FreshPlanQualifier(Case):
         self.assertNotIn(self.EARLIER, cmd.stdin)
 
 
+def _m(seq, role, text, kind="text"):
+    return {"seq": seq, "role": role, "kind": kind, "body": {"text": text}}
+
+
 class ChatSeedCaps(unittest.TestCase):
-    def test_owner_messages_and_reply_are_capped(self):
+    def test_old_conversation_is_dropped_oldest_first_and_the_last_reply_is_whole(self):
         from opsctl.listen.qualifier_chat import chat_seed
-        msgs = [{"seq": i, "role": "owner", "kind": "text", "body": {"text": "m%02d" % i + "x" * 5000}}
-                for i in range(1, 26)]
-        msgs.append({"seq": 26, "role": "qualifier", "kind": "text", "body": {"text": "a" * 9000 + "END"}})
-        msgs.append({"seq": 27, "role": "qualifier", "kind": "tool", "body": {"text": "tool call"}})
+        msgs = [_m(i, "owner", "m%02d" % i + "x" * 5000) for i in range(1, 26)]
+        msgs.append(_m(26, "qualifier", "a" * 9000 + "END"))
+        msgs.append(_m(27, "qualifier", "tool call", kind="tool"))
         seed = chat_seed(msgs, read_seq=25)
         self.assertNotIn("m05", seed)
-        self.assertIn("m06" + "x" * 3997 + "\n", seed)
-        self.assertIn("END", seed)
-        self.assertNotIn("a" * 7999, seed)
+        self.assertIn("m25" + "x" * 3997 + "\n", seed)
+        self.assertIn("a" * 9000 + "END", seed)
+        self.assertIn("earlier chat messages left out", seed)
         self.assertNotIn("tool call", seed)
+
+    def test_draft_split_over_two_messages_is_seeded_whole(self):
+        from opsctl.listen.qualifier_chat import chat_seed
+        msgs = [_m(1, "owner", "make a plan"), _m(2, "qualifier", "PART-ONE" + "x" * 3990),
+                _m(3, "qualifier", "tool text", kind="tool"), _m(4, "qualifier", "PART-TWO-TAIL")]
+        seed = chat_seed(msgs, read_seq=1)
+        self.assertLess(seed.index("make a plan"), seed.index("PART-ONE"))
+        self.assertIn("x" * 3990 + "PART-TWO-TAIL", seed)
+        self.assertEqual(seed.count("<<<data:chat-reply"), 1)
+        self.assertNotIn("tool text", seed)
+
+    def test_all_chat_pages_past_200(self):
+        from opsctl.listen.qualifier_chat import all_chat
+
+        class Hub:
+            def job_chat(self, jid, after=None):
+                return [_m(i, "owner", "t") for i in range(after + 1, min(after + 200, 450) + 1)]
+        self.assertEqual([m["seq"] for m in all_chat(Hub(), "j")], list(range(1, 451)))
 
 
 class JobChatCommand(Case):
@@ -169,6 +190,24 @@ class JobChatCommand(Case):
         rc, out = self.run_job(jid, "chat")
         self.assertEqual(rc, 0)
         self.assertIn("no unread", out)
+
+    def test_job_chat_all_prints_history_and_leaves_read_seq(self):
+        jid = self.qualifying(drive="plan")
+        self.hub.claim_stage("qualifying")
+        self.w.post_chat(jid, "first idea")
+        self.hub.append_job_chat(jid, [{"kind": "text", "body": {"text": "my plan"}, "id": "r:1"}])
+        self.w.post_chat(jid, "use D1")
+        rc, out = self.run_job(jid, "chat", "--all")
+        self.assertEqual(rc, 0, out)
+        self.assertLess(out.index("first idea"), out.index("my plan"))
+        self.assertLess(out.index("my plan"), out.index("use D1"))
+        self.assertNotIn("read_job_chat", [c[0] for c in self.hub.calls])
+        self.assertTrue(self.w.unread_owner(jid))
+
+    def test_qualifier_agent_mentions_chat_all(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "agents", "qualifier.md")) as f:
+            self.assertIn("opsctl job chat --all", f.read())
 
     def test_AC_6_3_ask_with_an_unread_message_says_to_run_job_chat(self):
         jid = self.qualifying(drive="plan")

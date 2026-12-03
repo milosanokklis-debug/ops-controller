@@ -384,7 +384,8 @@ class DeviceHub:
     def job_chat(self, jid, after=None):
         self._log("job_chat", jid, after)
         self._chat_job(jid)
-        return [copy.deepcopy(m) for m in self.w.chat if m["job_id"] == jid and (after is None or m["seq"] > after)]
+        msgs = [copy.deepcopy(m) for m in self.w.chat if m["job_id"] == jid and (after is None or m["seq"] > after)]
+        return msgs[-200:] if after is None else msgs[:200]
 
     def append_job_chat(self, jid, messages):
         self._log("append_job_chat", jid, [m.get("id") for m in messages])

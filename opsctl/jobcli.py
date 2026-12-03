@@ -57,8 +57,9 @@ def parser():
     g.add_argument("--of", type=int)
     sub.add_parser("ask", help="ask a question (builder: BigBossSteven; qualifier: the owner)").add_argument(
         "--text", required=True)
-    sub.add_parser("chat", help="qualifier, PLAN job: print the owner's unread chat messages (instructions) and mark "
-                   "them read")
+    c = sub.add_parser("chat", help="qualifier, PLAN job: print the owner's unread chat messages (instructions) and "
+                       "mark them read; --all: the whole chat history, nothing marked read")
+    c.add_argument("--all", "--history", dest="all", action="store_true")
     sub.add_parser("helpmee", help="steven: ask the owner (HELPMEE)").add_argument("--text", required=True)
     i = sub.add_parser("imagegen", help="builder: does the image generator work? Signed in: exit 0. Signed out or "
                        "failing: one HELPMEE to the owner, exit 3; the ui-forge job waits until Figma works and the "
@@ -234,9 +235,17 @@ def _ask(hub, jid, role, args, env, out):
 
 
 def _chat(hub, jid, role, args, env, out):
-    """A PLAN job's unread owner messages, then marked read. They are the owner's instructions, whoever posted them
+    """A PLAN job's unread owner messages, then marked read (--all: the whole history, nothing marked). They are the owner's instructions, whoever posted them
     (the website posts as service:...)."""
-    from opsctl.listen.qualifier_chat import owner_section, unread_owner
+    from opsctl.listen.qualifier_chat import all_chat, owner_section, unread_owner
+    if args.all:
+        texts = [m for m in all_chat(hub, jid) if m.get("kind") == "text"]
+        for m in texts:
+            out.write("[seq %s] %s:\n%s\n\n" % (m.get("seq"), "owner" if m.get("role") == "owner" else "you",
+                                                 (m.get("body") or {}).get("text") or ""))
+        if not texts:
+            out.write("no chat messages\n")
+        return 0
     msgs = unread_owner(hub, _find(hub, jid) or {})
     if not msgs:
         out.write("no unread owner chat messages\n")

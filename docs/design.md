@@ -270,7 +270,7 @@ Every job has a drive the owner picks: `auto` (also a job without the field, fro
   (`GET /d/v1/jobs/:id/chat?after=<chat.read_seq>`) go into its prompt as "The owner's chat messages
   (instructions)": by role, not by actor (the website posts as `service:...`, which `_answers` treats as data). Then
   the listener posts `/queue/:id/chat/read`. While the Qualifier holds the job, the hub refuses its `ask` and
-  `qualify` with an unread owner message (409); `opsctl job chat` prints them and marks them read.
+  `qualify` with an unread owner message (409); `opsctl job chat` prints them and marks them read (`--all` prints the whole chat history and marks nothing).
 - While it runs, the listener tails its stream-json log into the chat (`opsctl/listen/qualifier_chat.py`, the
   console's Translator and line reader): about once a second, ids `<log name>:<n>` (a retried batch is stored once),
   the GitHub token in the log replaced by `[token]`. The lines left when it exits, its final reply among them, are

@@ -104,7 +104,7 @@ def update_job_device(job):
     m = re.match(r"^update: (\S+) needs attention", str(job.get("title") or ""))
     if m:
         return m.group(1)
-    m = re.match(r"^update-(.+)-\d{4}-\d{2}-\d{2}$", str(job.get("idempotency_key") or ""))
+    m = re.match(r"^update-(.+)-(?:\d{4}-\d{2}-\d{2}|[0-9a-f]{10})$", str(job.get("idempotency_key") or ""))
     return m.group(1) if m else None
 
 

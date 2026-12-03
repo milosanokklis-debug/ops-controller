@@ -51,7 +51,7 @@ import sys
 import time
 import uuid
 
-from opsctl import agents, claude, rules, state
+from opsctl import agents, claude, projectcap, rules, state
 from opsctl.usage import WINDOWS, _num, utc
 from opsctl.hub import HubError, LeaseLost
 from opsctl.listen.common import (  # re-exported: the old module surface
@@ -122,6 +122,8 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.scribe_q = {}     # trigger key -> {job, trigger}: a project-scribe run waiting to start (saved)
         self.project_seen = {}  # project id -> hash of its sections when last seen active (saved)
         self.project_next = 0  # next project poll (memory only)
+        self.cap = None        # the lane's last project cap check, projectcap.check() (memory only)
+        self.cap_next = 0
 
     def tick(self, now):
         if not self.started:
@@ -216,6 +218,32 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
             self.log("usage %s: Builders %s" % ("near the limit" if self.near else "ok",
                                                 "paused" if self.near else "resume"))
 
+    def _projects_capped(self, now):
+        """Over the lane's project usage cap (settings project_usage_cap_pct, _work for the work lane)? Re-read at
+        most every 5 min. A read error keeps the last state; with none yet, nothing is capped."""
+        blocked = bool(self.cap and self.cap["blocked"])
+        if now < self.cap_next:
+            return blocked
+        self.cap_next = now + 300
+        key = "project_usage_cap_pct" if self.lane == "personal" else "project_usage_cap_pct_work"
+        try:
+            weekly = self.usage.weekly(now) if self.usage is not None else None
+            cap = summary = None
+            if weekly:
+                cap = self.hub.get_settings().get(key)
+                summary = self.hub.runs_summary(utc(weekly["resets_at"] - 7 * 86400))
+            cur = projectcap.check(weekly, summary, cap)
+        except Exception as e:  # noqa: BLE001  # must never stop the claims
+            self.log("cannot read the project cap: %s" % e)
+            return blocked
+        if cur["blocked"] and not blocked:
+            share = "?" if cur["share"] is None else "%d%%" % round(cur["share"])
+            self.log("project cap %s >= %d%% (%s lane) until %s" % (share, cap, self.lane, utc(cur["until"])))
+        elif blocked and not cur["blocked"]:
+            self.log("project cap lifted (%s lane)" % self.lane)
+        self.cap = cur
+        return cur["blocked"]
+
     def _list_jobs(self):
         """The lane's open jobs (hub v3.19 open=1: no done, failed or dead history, which is most of the rows the hub
         reads per poll), plus any slot's job that closed since (a Builder held after its PR merged): one GET each.
@@ -270,7 +298,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
                                       or len(self._of("builder", "queued")) >= self.max_builds):
                 continue
             try:
-                job = self.hub.claim_stage(stage)
+                job = self.hub.claim_stage(stage, exclude_projects=self._projects_capped(now))
             except HubError as e:
                 self.log("claim %s failed: %s" % (stage, e))
                 continue

@@ -6,6 +6,19 @@
   its session by the listener, at most 2 times in a row (slot state `resume` while it waits for build room); the
   third such exit leaves a dead slot and a `stalled` flag naming the cap. The builder kits now run the verifier,
   runner, reviewers, `verify.sh` and CI waits in the foreground and never end the turn with background work pending.
+- Projects phase 3 (hub contract v3.31, client 0.15.0): a per-lane project usage cap. The personal lane reads
+  `project_usage_cap_pct`, the work lane the new `project_usage_cap_pct_work` (both default 50). When the lane's
+  `plan` and `section` runs reach that share of this PC's weekly (`seven_day`) Claude usage, the listener claims
+  with `exclude_projects` until the weekly reset (logged once, and once when lifted); `change` and non-project jobs
+  keep flowing. New `Usage.weekly`, `opsctl/projectcap.py`, and hub client `claim_stage(exclude_projects=)`,
+  `get_settings`, `runs_summary(since)`. Needs the hub at v3.31 first.
+- `opsctl update` posts exactly two owner notices: `Kit update started on <device> (trigger <t>)`, then `Kit update
+  completed on <device>` or `Kit update failed on <device>: <reason>` (the first failing item, one line, 400
+  characters at most). A gate-skipped pass posts none, and a crash still closes as failed. A new fixable failure
+  cause gets one devops board job (key `update-<user@host>-<cause id>`, recorded in `$STATE/update/causes.json`);
+  Devops fixes it and re-runs `opsctl update --force` once. The same cause again sets HELPMEE, with no new job.
+  Dirty or off-branch repos alone get no Devops. The listener runs Devops once per update board flag, and the
+  console shows only the notices and a HELPMEE for update jobs.
 - Projects phase 2 (hub contract v3.30, client 0.14.0): a project's plan job runs the new `project-planner` (Opus) in
   the Qualifier's slot, a section or change job runs `project-qualifier`, any other job the `qualifier` as before.
   New `opsctl project` (show, doc, put-doc, put-sections, change), scoped to the caller's job's project and role.

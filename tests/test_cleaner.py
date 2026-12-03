@@ -307,5 +307,61 @@ class ReviewFixTest(Case):
         self.assertIn("j9", self.clean()[1])
 
 
+class WorkRootCase(Case):
+    """The work_root layout: the clone at <work_root>/app, job worktrees at <work_root>/.wt/app/<job id>."""
+
+    def setUp(self):
+        super().setUp()
+        self.wr = os.path.join(self.tmp.name, "code")
+        self.app = os.path.join(self.wr, "app")
+        git(self.tmp.name, "clone", "-q", self.origin, self.app)
+
+    def wr_worktree(self, jid):
+        wt = os.path.join(self.wr, ".wt", "app", jid)
+        os.makedirs(os.path.dirname(wt), exist_ok=True)
+        git(self.app, "worktree", "add", "-q", "-b", "ops/%s" % jid, wt, "origin/main")
+        self.commit(wt, "work on %s" % jid)
+        git(wt, "push", "-q", "origin", "ops/%s" % jid)
+        return wt
+
+    def land(self, jid):
+        git(self.app, "push", "-q", "origin", "ops/%s:main" % jid)
+
+    def marked(self):
+        return out(self.app, "config", "--default", "unset", "--get", "opsctl.managed")
+
+
+class AdoptTest(WorkRootCase):
+    def test_unmarked_clone_with_job_worktrees_is_cleaned_and_marked(self):
+        git(self.app, "checkout", "-q", "-b", "mine")
+        with open(os.path.join(self.app, "wip.txt"), "w") as f:
+            f.write("owner's work")
+        wt = self.wr_worktree("j1")
+        self.land("j1")
+        _, text = self.clean()
+        self.assertFalse(os.path.exists(wt), text)
+        self.assertEqual(out(self.app, "branch", "--list", "ops/j1"), "")
+        self.assertEqual(self.marked(), "true")
+        self.assertIn("marked", text)
+        self.assertEqual(out(self.app, "rev-parse", "--abbrev-ref", "HEAD"), "mine")
+        with open(os.path.join(self.app, "wip.txt")) as f:
+            self.assertEqual(f.read(), "owner's work")
+
+    def test_unmarked_clone_without_job_worktrees_untouched(self):
+        git(self.app, "branch", "ops/old")
+        self.clean()
+        self.assertTrue(out(self.app, "branch", "--list", "ops/old"))
+        self.assertEqual(self.marked(), "unset")
+
+    def test_wt_dir_without_a_clone_is_reported_and_kept(self):
+        orphan = os.path.join(self.wr, ".wt", "devops", "x")
+        os.makedirs(orphan)
+        os.makedirs(os.path.join(self.wr, ".wt", ".locks"))
+        _, text = self.clean()
+        self.assertIn("orphan %s" % os.path.join(self.wr, ".wt", "devops"), text)
+        self.assertNotIn(".locks", text)
+        self.assertTrue(os.path.isdir(orphan))
+
+
 if __name__ == "__main__":
     unittest.main()

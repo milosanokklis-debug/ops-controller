@@ -24,6 +24,7 @@ TRIGGERS = ("manual", "timer", "command", "merge")
 WAIT, WAIT_MAX = 300, 2 * 3600   # the busy gate: re-check every 5 min for up to 2 h
 SETTLE = 60                      # the website container settles this long before its check
 DETAIL, SUMMARY = 500, 2000
+FLAG_MAX = 400                   # the console shows this much of a flag (console.FLAG_NOTICE)
 LISTENER, CONCIERGE = "opsctl-listen.service", "ops-pc-concierge.service"
 CONTAINER, ROLLBACK_TAG = "personal-planner-planner-1", "planner-rollback"
 OWNER_LABEL = "concierge"  # the first user's concierge host is concierge.<domain>; later users get concierge-<user>.<domain> (ops-pc-agents setup.ts)
@@ -673,9 +674,7 @@ class Updater:
                 pass
         self.board(res)
         self.notify(res)
-        if not self.dry:
-            self.announce(self.finished_text(res), clear=True)
-            self.close_notice()
+        self.finish(res)
         return 1 if res["status"] == "failed" else 0
 
     def notify(self, res):
@@ -730,15 +729,29 @@ class Updater:
         except HubError as e:
             self.say("could not close the notice: %s" % e)
 
-    def finished_text(self, res):
-        if res["status"] == "skipped":
-            return "Kit update skipped: %s" % self.st["skipped"]
-        head = "Kit update %s on %s: %s" % ("completed successfully" if res["status"] == "ok" else res["status"],
-                                            self.device, res["summary"])
-        lines = ["- %s %s: %s%s" % (r["path"], r["result"], r["detail"], "; fix: %s" % r["fix"] if r.get("fix") else "")
-                 for r in res["repos"] if r["result"] in ATTENTION]
-        lines += ["- step %s failed: %s" % (x["name"], x["detail"]) for x in res["steps"] if x["result"] == "failed"]
-        return "\n".join([head] + lines)
+    def failures(self, res):
+        """The failing items of a pass, the crash first, each one short line."""
+        crash = self.st.get("crash")
+        out = ["crashed in %s: %s" % (crash["phase"], crash["error"])] if crash else []
+        out += ["%s %s: %s%s" % (r["path"], r["result"], r["detail"], "; fix: %s" % r["fix"] if r.get("fix") else "")
+                for r in res["repos"] if r["result"] in ATTENTION]
+        out += ["step %s failed: %s" % (x["name"], x["detail"]) for x in res["steps"] if x["result"] == "failed"]
+        if not out and res["status"] not in ("ok", "partial"):
+            out = [res["summary"]]
+        return out
+
+    def finish(self, res):
+        """The final owner notice, once per real pass: completed, or failed with the first failing item."""
+        if self.dry or self.st.get("gate_skipped") or self.st.get("notice_closed"):
+            return
+        items = self.failures(res)
+        if not items:
+            text = "Kit update completed on %s" % self.device
+        else:
+            head, more = "Kit update failed on %s: " % self.device, " (+%d more)" % (len(items) - 1) if items[1:] else ""
+            text = head + _cap(items[0], FLAG_MAX - len(head) - len(more)) + more
+        self.announce(text, clear=True)
+        self.close_notice()
 
     def board(self, res):
         left = [r for r in res["repos"] if r["result"] in ATTENTION]
@@ -778,14 +791,14 @@ def lock(state_dir):
     return h
 
 
-def _closing(u, step):
-    """Run a pass step; a crash after the start notice posts it and closes the notice job, then propagates."""
+def _closing(u, phase, step):
+    """Run a pass step; a crash after the start notice closes it as failed, then propagates."""
     try:
         return step()
     except Exception as e:
         if u.st.get("notice_job") and not u.st.get("notice_closed"):
-            u.announce("Kit update crashed on %s: %s" % (u.device, e), clear=True)
-            u.close_notice()
+            u.st["crash"] = {"phase": phase, "error": "%s: %s" % (type(e).__name__, e)}
+            u.finish(u.result())
         raise
 
 
@@ -801,7 +814,7 @@ def run(u, phase=None, state_file=None):
         u.st.setdefault("steps", [])
         u.here = d.get("here") or u.here
         u.force = bool(d.get("force"))
-        return _closing(u, u.post)
+        return u.post()  # a crash here exits non-zero: the first process reports it and closes the notice
     live = live_controller(u.home, u.env)
     if live and os.path.realpath(live) != os.path.realpath(u.here):  # e.g. run from a builder's worktree
         u.st.update(ran_from=u.here, here=live)
@@ -832,8 +845,8 @@ def run(u, phase=None, state_file=None):
             u.st["repo_filter"] = [str(x).lower() for x in repos] if isinstance(repos, list) and repos else None
         if not jid:
             u.st["merge_jobs"] = sorted(queued) if u.st.get("repo_filter") is None else []
-        rc = _closing(u, u.pre)
-        return _closing(u, u.post) if rc is None else rc
+        rc = _closing(u, "pre", u.pre)
+        return _closing(u, "post", u.post) if rc is None else rc
 
 
 def main(argv_args, env=None, out=None):

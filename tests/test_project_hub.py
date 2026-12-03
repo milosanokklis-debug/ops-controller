@@ -35,6 +35,12 @@ class CliProjectCalls(unittest.TestCase):
             ("POST", "/projects/p%2F1/changes", {"kind": "job", "text": "merged", "job_id": "j1", "section_key": "a"}),
         ])
 
+    def test_put_sections_sends_the_estimate_only_when_given(self):
+        est = {"bucket": "M", "reason": "r", "basis_job_ids": [], "low_confidence": False}
+        self.hub.put_project_sections("p1", [{"key": "a"}], estimate=est)
+        self.hub.put_project_sections("p1", [{"key": "a"}])
+        self.assertEqual([b for _, _, b in self.sent()], [{"sections": [{"key": "a"}], "estimate": est}, {"sections": [{"key": "a"}]}])
+
     def test_stale_base_version_raises_version_conflict(self):
         self.fake.respond("PUT", "/projects/p1/doc", [409, {"error": "version_conflict"}])
         with self.assertRaises(HubError) as e:

@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Job estimate (hub contract v3.32, client 0.16.0): `opsctl job qualify` and `opsctl project put-sections` require
+  `--estimate S|M|L|XL` and `--estimate-reason` (with `--estimate-basis` and `--estimate-low-confidence`); on an older
+  hub's unknown-field 422 they retry once without it and print a note. New `opsctl job history` lists past jobs.
+  The Qualifier, Project Qualifier and Project-Planner size every job; a project's planning job's bucket stands for
+  the whole project. Needs the hub at v3.32 first.
 - Projects phase 3 (hub contract v3.31, client 0.15.0): a per-lane project usage cap. The personal lane reads
   `project_usage_cap_pct`, the work lane the new `project_usage_cap_pct_work` (both default 50). When the lane's
   `plan` and `section` runs reach that share of this PC's weekly (`seven_day`) Claude usage, the listener claims

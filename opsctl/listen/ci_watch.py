@@ -220,6 +220,7 @@ class CiWatchMixin:
         if note:
             self._ci_note(jid, note)  # a hub before v3.14 refuses progress on a done job: logged only
         self._queue_merge(jid, job, now, merged_at)
+        self._scribe_merged(jid, job or {}, now)
         self.merge_wait.discard(jid)
         h = self.handles.get(jid)
         if jid in self.slots and not (h is not None and h.poll() is None):

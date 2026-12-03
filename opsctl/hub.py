@@ -259,6 +259,29 @@ class CliHub:
     def create_job(self, body):
         return self._ok("POST", "/jobs", body)[1]
 
+    # ---- contract v3.27 projects (docs/contract.md "v3.27 Projects"). A stale doc base_version is HubError 409
+    # with body {"error": "version_conflict"}.
+    def get_project(self, project_id):
+        return self._ok("GET", "/projects/%s" % _jid(project_id))[1]
+
+    def list_projects(self, lane=None, state=None):
+        q = "&".join("%s=%s" % (k, quote(v, safe="")) for k, v in (("lane", lane), ("state", state)) if v)
+        return self._ok("GET", "/projects" + ("?" + q if q else ""))[1] or []
+
+    def put_project_doc(self, project_id, doc, base_version, note=None):
+        body = {"doc": doc, "base_version": int(base_version)}
+        if note:
+            body["note"] = _cap(note)
+        return self._ok("PUT", "/projects/%s/doc" % _jid(project_id), body)[1]
+
+    def put_project_sections(self, project_id, sections):
+        return self._ok("PUT", "/projects/%s/sections" % _jid(project_id), {"sections": list(sections)})[1]
+
+    def add_project_change(self, project_id, kind, text, job_id=None, section_key=None):
+        body = {"kind": kind, "text": _cap(text)}
+        body.update({k: v for k, v in (("job_id", job_id), ("section_key", section_key)) if v})
+        return self._ok("POST", "/projects/%s/changes" % _jid(project_id), body)[1]
+
     # ---- contract v3.11 device commands (docs/update.md). A hub without the routes answers 404: never raise.
     def claim_command(self):
         """The oldest pending command of this device (now running); None when there is none or the hub could not

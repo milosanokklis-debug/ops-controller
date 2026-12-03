@@ -62,11 +62,12 @@ from opsctl.listen.slots import SlotsMixin
 from opsctl.listen.stages import StagesMixin
 from opsctl.listen.qualifier_chat import ChatMixin
 from opsctl.listen.qa_watch import QaWatchMixin
+from opsctl.listen.project_scribe import ScribeMixin
 from opsctl.listen.updates import UpdatesMixin, _systemctl
 
 
 class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWatchMixin, ChatMixin,
-               QaWatchMixin):
+               QaWatchMixin, ScribeMixin):
     def __init__(self, hub, launcher, state_dir, lane, env, prepare, usage=None, threshold=90, poll=30, beat=60,
                  max_builds=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
                  session_exists=session_exists, device="this device", systemctl=None, owner=None, gh=None,
@@ -115,6 +116,9 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.qsteven = {}      # job id -> {questions: [owner question ids], at}: this device's Qualifier asked (saved)
         self.chat_tails = {}   # job id -> a PLAN Qualifier's log tail into the job's chat (memory only)
         self.plan_next = {}    # job id -> next legacy-merge check of a parked PLAN job's PRs (memory only)
+        self.scribe_q = {}     # trigger key -> {job, trigger}: a project-scribe run waiting to start (saved)
+        self.project_seen = {}  # project id -> hash of its sections when last seen active (saved)
+        self.project_next = 0  # next project poll (memory only)
 
     def tick(self, now):
         if not self.started:
@@ -284,6 +288,8 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
 
     def on_poll(self, jobs, now):
         self._restarts(now)
+        self._scribe_projects(now)
+        self._scribe_start(now)
         for j in jobs:  # a held job the webhook (or a queued complete) marked done
             jid = str(j.get("id")) if isinstance(j, dict) else None
             if jid in self.slots and j.get("state") == "done" and self.slots[jid].get("role") == "builder":

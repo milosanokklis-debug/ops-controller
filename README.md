@@ -6,6 +6,9 @@ and starts one headless Claude Code agent per event, on the owner's subscription
 | Event on the hub | Agent (agents/) | What it does |
 |---|---|---|
 | job qualifying, nobody holds it | `qualifier` (Opus) | reads the repos, asks the owner, stores handoff + spoken brief + Builder agent + tier |
+| project plan job qualifying (`project_role` plan) | `project-planner` "Project-Planner" (Opus) | in the Qualifier's slot: drafts the project doc and the ordered sections with the owner in the job chat, stores them (`opsctl project`), asks the owner to press Start project; never stores a handoff or starts the project ([design](docs/design.md#projects-hub-contract-v327)) |
+| project section or change job qualifying | `project-qualifier` (Opus) | the Qualifier, reading the project doc and the section first |
+| project job merged, section failed, owner edited the sections | `project-scribe` (Sonnet) | updates the project doc on top of the version it read and logs one change ([design](docs/design.md#projects-hub-contract-v327)) |
 | job approved | `ops-builder` "Builder" (job's tier, Sonnet default) | issue, test-first build, progress to hub + issue, PR, done |
 | job approved, agent `ui-builder` | `ui-builder` (job's tier) | the small UI change kit: the Builder flow for a change to part of an existing UI, reusing its tokens and components (`skills/ui-change`), with before/after screenshots (desktop and phone) and health checks in the PR |
 | job approved, agent `ui-forge` | `ui-forge` (job's tier) | the large UI kit for a new site or page or a redesign: five fresh role agents (director, assets, builder, critic, optional fx; `skills/ui-forge`), Figma image generation required (signed out or failing: a HELPMEE, the job waits), the owner picks one of three Figma-made art directions before the build (`opsctl job direction`), gates and a critic loop, before/after screenshots in the PR |
@@ -42,6 +45,7 @@ Re-running changes nothing; sign-ins are printed as next commands. Details: [doc
 - `opsctl watchdog`: one pass that marks stuck jobs stalled (timer, every 30 min).
 - `opsctl clean`: one pass that removes merged branches, landed worktrees and old logs (timer, 04:00).
 - `opsctl job ...`: the hub calls an agent may make, scoped to its job and role (`opsctl job --help`).
+- `opsctl project ...`: the project calls of the Project-Planner, Project Qualifier and project-scribe (show, doc, put-doc, put-sections, change), always on the project of their own job, never a project id (`opsctl project --help`).
 - `opsctl console ...`: the lane console's job board (jobs, job, create, submit, approve, reject, cancel, flag, clear, answer); works only inside a console turn (`OPS_CONSOLE_TOKEN`).
 - `opsctl setup` (install.sh): set up this OS user. `opsctl status`: one read-only view (under 2 s, always rc 0): lane, device, accounts, units, listener state, slots (repo, pid liveness), live builders, last update, dropped reports, controller HEAD. `--json` prints one JSON document; `--hub` adds one read-only hub GET.
 - `opsctl usage [near|ok]`, `opsctl init`.

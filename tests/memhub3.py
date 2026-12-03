@@ -14,10 +14,10 @@ LEASE = 600
 KINDS = ("stalled", "question", "helpmee", "devops", "usage")
 
 
-def _err(status, code):
+def _err(status, code, detail=None):
     if status == 409 and code == "lease_lost":
         raise LeaseLost(code, status, {"error": code})
-    raise HubError(code, status, {"error": code})
+    raise HubError(code, status, {"error": code, **({"detail": detail} if detail else {})})
 
 
 class World:
@@ -40,6 +40,8 @@ class World:
         self.queued = []
         self.seq = itertools.count(1)
         self.chat = []             # v3.25: job chat messages (seq, job_id, role, kind, body, actor, client_id)
+        self.estimates = True      # False: a hub before v3.30, qualify answers 422 to the estimate key
+        self.history = []          # GET /jobs/history rows (v3.30), newest first
         self.chat_routes = True    # False: a hub before v3.25, the chat routes answer 404
 
     # ---- helpers
@@ -354,8 +356,10 @@ class DeviceHub:
         self._touch(j)
         return True
 
-    def qualify(self, jid, handoff, brief, agent, tier, reasoning, related_repos=None, mode=None):
+    def qualify(self, jid, handoff, brief, agent, tier, reasoning, related_repos=None, mode=None, estimate=None):
         self._log("qualify", jid)
+        if estimate is not None and not self.w.estimates:
+            _err(422, "bad_body", "unknown field(s): estimate")
         if related_repos is not None and not self.w.multi_repo:
             _err(422, "bad_body")
         j = self._job(jid)
@@ -368,12 +372,16 @@ class DeviceHub:
         if mode not in (None, "light", "critical"):
             _err(422, "bad_body")
         j.update(state="awaiting_approval", holder=None, lease_expires_at=None, handoff=handoff, brief=brief,
-                 agent=agent, tier=tier, reasoning=reasoning, mode=mode or "light")
+                 agent=agent, tier=tier, reasoning=reasoning, mode=mode or "light", estimate=estimate)
         if related_repos is not None:
             j["related_repos"] = list(related_repos)
         self._touch(j)
         self.w.event(self.actor, "job.qualified", jid)
         return self.w.view(j)
+
+    def job_history(self, repo=None, limit=None):
+        self._log("job_history", repo, limit)
+        return [r for r in self.w.history if repo in (None, r["repo"])][:limit or 50]
 
     # ---- v3.25 job chat
     def _chat_job(self, jid):

@@ -13,6 +13,9 @@ except ImportError:  # red: the module does not exist yet
     jobcli = None
 
 
+EST = ("--estimate", "M", "--estimate-reason", "like x")
+
+
 def merged_gh(argv):
     """gh for `done`: every PR is merged."""
     return 0, "MERGED\n"
@@ -144,7 +147,7 @@ class RolesTest(Case):
                      "--reasoning", "r")
         self.assertEqual(self.run_("qualifier", "qualify", "--handoff-file", hf, "--brief", "Short brief",
                                    "--tier", "sonnet", "--agent", "ops-builder", "--mode", "light",
-                                   "--reasoning", "one module")[0], 0)
+                                   "--reasoning", "one module", *EST)[0], 0)
         j = self.w.jobs[self.jid]
         self.assertEqual((j["state"], j["handoff"], j["agent"], j["tier"]),
                          ("awaiting_approval", "# Handoff\n", "ops-builder", "sonnet"))
@@ -290,6 +293,89 @@ class QualifierStevenTest(Case):
         self.refused("steven", "board", "--job", "../x")
 
 
+class EstimateTest(Case):
+    """v3.30: the Qualifier sizes every job against past done jobs; `opsctl job history` is what it sizes against."""
+
+    def qualify(self, *extra):
+        self.qualifying()
+        hf = os.path.join(self.sd, "h.md")
+        with open(hf, "w") as f:
+            f.write("# Handoff\n")
+        return self.run_("qualifier", "qualify", "--handoff-file", hf, "--brief", "b", "--tier", "sonnet",
+                         "--agent", "ops-builder", "--mode", "light", "--reasoning", "r", *extra)
+
+    def test_qualify_without_estimate_is_refused(self):
+        for extra in ((), ("--estimate-reason", "like x"), ("--estimate", "M"), ("--estimate", "XXL", "--estimate-reason", "x"),
+                      ("--estimate", "M", "--estimate-reason", "x" * 301),
+                      ("--estimate", "M", "--estimate-reason", "x", "--estimate-basis", ",".join("j%d" % i for i in range(11))),
+                      ("--estimate", "M", "--estimate-reason", "x", "--estimate-basis", "a,b c")):
+            self.w.jobs[self.jid]["state"] = "draft"
+            rc, out = self.qualify(*extra)
+            self.assertEqual(rc, 2, (extra, out))
+            self.assertNotIn("qualify", [c[0] for c in self.hub.calls], extra)
+            self.assertEqual(self.w.jobs[self.jid]["state"], "qualifying")
+
+    def test_qualify_sends_the_estimate(self):
+        rc, out = self.qualify("--estimate", "M", "--estimate-reason", "like  x", "--estimate-basis", "a,b",
+                               "--estimate-low-confidence")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.jobs[self.jid]["estimate"],
+                         {"bucket": "M", "reason": "like x", "basis_job_ids": ["a", "b"], "low_confidence": True})
+        self.w.jobs[self.jid]["state"] = "draft"
+        rc, out = self.qualify("--estimate", "S", "--estimate-reason", "tiny")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.jobs[self.jid]["estimate"],
+                         {"bucket": "S", "reason": "tiny", "basis_job_ids": [], "low_confidence": False})
+
+    def test_old_hub_without_estimate_retries_once_with_a_note(self):
+        self.w.estimates = False
+        rc, out = self.qualify("--estimate", "L", "--estimate-reason", "like x")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "awaiting_approval")
+        self.assertIsNone(self.w.jobs[self.jid]["estimate"])
+        self.assertIn("does not take the estimate", out)
+        self.assertEqual([c[0] for c in self.hub.calls].count("qualify"), 2)
+
+    def row(self, i, builder=None, wall=None, **kw):
+        r = {"id": "job%d" % i, "repo": "o/r", "title": "t%d" % i, "agent": "ops-builder", "tier": "sonnet",
+             "mode": "light", "steps": 3, "builder_minutes": builder, "wall_minutes": wall, "rejects": 0,
+             "retries": 0, "estimate": None, "project_role": None}
+        r.update(kw)
+        return r
+
+    def test_history_lines_and_quartiles(self):
+        self.w.history = [self.row(1, 10, 30, estimate={"bucket": "M"}, rejects=1), self.row(2, None, 40),
+                          self.row(3, 20, 25), self.row(4, None, None), self.row(5, 30, 50, repo="o/other"),
+                          self.row(6, 5, 9, steps=None, agent="ui-builder")]
+        rc, out = self.run_("qualifier", "history", "--repo", "o/r")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(("job_history", "o/r", None), self.hub.calls)
+        lines = out.strip().splitlines()
+        self.assertEqual(len(lines), 6, out)
+        self.assertEqual(lines[0], "job1 o/r agent=ops-builder tier=sonnet steps=3 builder=10 wall=30 rejects=1 estimate=M")
+        self.assertEqual(lines[1], "job2 o/r agent=ops-builder tier=sonnet steps=3 builder=- wall=40 rejects=0 estimate=-")
+        self.assertIn("job6 o/r agent=ui-builder tier=sonnet steps=- builder=5 wall=9", lines[4])
+        # sized by builder minutes, else wall minutes: 10, 40, 20, 5 (job4 has neither)
+        self.assertEqual(lines[5], "quartiles of minutes: S<=8.75 M<=15 L<=25 XL>25 (5 jobs, 4 with minutes)")
+
+    def test_history_empty_and_single(self):
+        rc, out = self.run_("qualifier", "history")
+        self.assertEqual((rc, out), (0, "no history\n"))
+        self.w.history = [self.row(1, 12, 20)]
+        rc, out = self.run_("qualifier", "history")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(out.strip().splitlines()[-1], "quartiles of minutes: S<=12 M<=12 L<=12 XL>12 (1 jobs, 1 with minutes)")
+        self.w.history = [self.row(1)]
+        rc, out = self.run_("qualifier", "history")
+        self.assertEqual(out.strip().splitlines()[-1], "quartiles of minutes: none (1 jobs, 0 with minutes)")
+
+    def test_history_is_for_the_qualifier(self):
+        self.building()
+        rc, _ = self.run_("builder", "history")
+        self.assertEqual(rc, 2)
+        self.assertEqual(self.run_("qualifier", "history", "--repo", "a b")[0], 2)
+
+
 class RestartTest(Case):
     def test_AC_4_4_restart_request(self):
         self.building()
@@ -332,6 +418,15 @@ class RealHubTest(unittest.TestCase):
                                  ("POST", "/queue/j1/report", {"note": "PR open: %s" % pr, "state": "review",
                                                                "pr_url": pr}),
                                  ("POST", "/queue/j1/complete", {"result": "done", "pr_url": pr})])
+
+    def test_cli_hub_sends_estimate_and_reads_history(self):
+        self.hub.qualify("j1", "h", "b", "ops-builder", "sonnet", "r", mode="light",
+                         estimate={"bucket": "M", "reason": "x", "basis_job_ids": [], "low_confidence": False})
+        self.fake.respond("GET", "/jobs/history?repo=o%2Fr&limit=20", [200, [{"id": "a"}]])
+        self.assertEqual(self.hub.job_history(repo="o/r", limit=20), [{"id": "a"}])
+        calls = [(c[1], c[2], json.loads(c[3]) if len(c) > 3 else None) for c in self.fake.calls()]
+        self.assertEqual(calls[0][2]["estimate"], {"bucket": "M", "reason": "x", "basis_job_ids": [], "low_confidence": False})
+        self.assertEqual(calls[1][:2], ("GET", "/jobs/history?repo=o%2Fr&limit=20"))
 
     def test_AC_4_1_refused_ask_exits_1(self):
         self.fake.respond("POST", "/queue/j1/ask", [409, {"error": "bad_state"}])
@@ -433,7 +528,7 @@ class BuildersTest(Case):
         self.qualifying()
         hf = self.report("# Handoff\n")
         base = ("qualify", "--handoff-file", hf, "--brief", "b", "--tier", "sonnet", "--mode", "light", "--reasoning",
-                "ui work")
+                "ui work", *EST)
         self.refused("qualifier", *base, "--agent", "evil")
         self.assertEqual(self.run_("qualifier", *base, "--agent", "ui-builder")[0], 0)
         self.assertEqual(self.w.jobs[self.jid]["agent"], "ui-builder")
@@ -442,7 +537,7 @@ class BuildersTest(Case):
         if self.w.jobs[self.jid]["state"] != "qualifying":
             self.qualifying()
         hf = self.report("# Handoff\n")
-        base = ["qualify", "--handoff-file", hf, "--brief", "b", "--reasoning", "r"]
+        base = ["qualify", "--handoff-file", hf, "--brief", "b", "--reasoning", "r", *EST]
         n = len(self.sent())
         rc, out = self.run_("qualifier", *(base + list(extra)))
         self.assertEqual(rc, 2, out)
@@ -466,7 +561,7 @@ class BuildersTest(Case):
         hf = self.report("# Handoff\n")
         for agent, tier in (("local-builder", "opus"),):
             rc, out = self.run_("qualifier", "qualify", "--handoff-file", hf, "--brief", "b", "--reasoning", "r",
-                                "--agent", agent, "--tier", tier, "--mode", "light")
+                                "--agent", agent, "--tier", tier, "--mode", "light", *EST)
             self.assertEqual(rc, 0, out)
             j = self.w.jobs[self.jid]
             self.assertEqual((j["agent"], j["tier"]), (agent, tier))
@@ -480,7 +575,7 @@ class BuildersTest(Case):
         self.qualifying()
         hf = self.report("# Handoff\n")
         rc, out = self.run_("qualifier", "qualify", "--handoff-file", hf, "--brief", "b", "--reasoning", "r",
-                            "--agent", "ops-builder", "--tier", "opus", "--mode", "critical")
+                            "--agent", "ops-builder", "--tier", "opus", "--mode", "critical", *EST)
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.w.jobs[self.jid]["mode"], "critical")
 

@@ -1,7 +1,7 @@
 """Starting, reaping and relaunching a job's Qualifier or Builder."""
 import re
 
-from opsctl import agents, runs, usage
+from opsctl import agents, qa, runs, usage
 from opsctl.hub import HubError
 from opsctl.listen.common import AUTO_NOTE, AUTO_RESUMES, AUX_MAX, CI_HOLD, _active, _add_dirs, _open_questions
 from opsctl.listen.qualifier_chat import owner_section
@@ -131,16 +131,33 @@ class StagesMixin:
         self.log("job %s: %s %s; slot dead, waiting for the watchdog and Devops" % (jid, s["role"], s["why"]))
 
     def _auto_resume(self, jid, s, job, rc, now):
-        """A Builder that exited rc 0 with the job still building, nobody else on it, is resumed in its session, at
-        most AUTO_RESUMES times in a row. True when it was."""
-        st = job.get("state")
-        if s.get("role") != "builder" or rc != 0 or st != "building" \
-                or any(_active(job, k) for k in CI_HOLD + ("usage",)):
+        """A Builder that exited rc 0 with its work unfinished is resumed in its session, at most AUTO_RESUMES times
+        in a row; without build room its slot waits in `resume` (lease.after_renew resumes it). True for either."""
+        if s.get("role") != "builder" or rc != 0 or not self._unfinished(jid, job, now):
             return False
         n = s.get("auto_resumes") or 0
         if n >= AUTO_RESUMES:
             return False
+        if self._near_now(now) or not self._build_room(jid):
+            s.update(state="resume", auto_resumes=n + 1, why="exited rc 0 with the job still %s" % job.get("state"))
+            self.log("job %s: Builder %s; resumed once a build slot is free" % (jid, s["why"]))
+            return True
         return self._resume_unfinished(jid, s, job, now, n + 1)
+
+    def _unfinished(self, jid, job, now):
+        """The job's next move is its Builder's, and no flag says someone else is on it: building, or review with a
+        PR unmerged, no QA Kevin request pending and no auto-merge armed (the listener sees that merge itself)."""
+        if any(_active(job, k) for k in CI_HOLD + ("usage",)):
+            return False
+        if job.get("state") == "building":
+            return True
+        if job.get("state") != "review" or (self._qa_on(job) and qa.pending(job)):
+            return False
+        seen = self._branch_prs(jid, job, now)
+        if seen and all(m for _, m, _, _ in seen):
+            return False
+        return self.gh is None or not any((self._read_pr(jid, pr, now) or {}).get("auto_merge")
+                                          for pr in self._job_prs(job))
 
     def _resume_unfinished(self, jid, s, job, now, n):
         """Relaunch the slot's session with AUTO_NOTE; n: this resume's number, kept on the new slot."""

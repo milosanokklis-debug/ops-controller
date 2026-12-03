@@ -464,7 +464,7 @@ class DeadTest(Case):
 
     def test_AC_5_4_exit_in_review_is_dead_not_dropped(self):
         jid = self.approved()
-        self.launcher.add(FakeHandle(ticks=40, rc=0, pid=115))
+        self.launcher.add(FakeHandle(ticks=40, rc=1, pid=115))  # rc 0 would auto-resume it (AutoResumeTest)
         self.run_for(10)
         self.hub.report(jid, "PR open", state="review", pr_url="https://github.com/me/app/pull/2")
         self.run_for(300)

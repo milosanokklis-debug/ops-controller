@@ -68,9 +68,10 @@ class WatchCase(Case):
         kw.setdefault("gh", self.gh)
         return super().make(**kw)
 
-    def review_job(self, checks=RED, pr=URL, builder_ticks=20, **view):
+    def review_job(self, checks=RED, pr=URL, builder_ticks=20, rc=1, **view):
+        """rc 1: the Builder's slot goes dead (parked); rc 0 would auto-resume it (AutoResumeReviewTest)."""
         jid = self.approved()
-        self.launcher.add(FakeHandle(ticks=builder_ticks, rc=0, pid=900))
+        self.launcher.add(FakeHandle(ticks=builder_ticks, rc=rc, pid=900))
         self.run_for(10)
         self.hub.report(jid, "PR open", state="review", pr_url=pr)
         v = {"state": "OPEN", "headRefName": "ops/%s" % jid, "headRefOid": HEAD, "baseRefName": "main",
@@ -401,6 +402,98 @@ class HoldDeadTest(WatchCase):
         self.assertEqual(self.L.slots[jid]["state"], "dead")
         self.assertNotIn(("complete", jid, "failed"), self.hub.calls)
         self.assertEqual(self.w.jobs[jid]["state"], "review")
+
+
+class AutoResumeReviewTest(WatchCase):
+    """A Builder that exits rc 0 with its job in review and the next move its own is resumed in its session."""
+
+    def builders(self):
+        return [c for c, e in self.launcher.launched if c.argv[c.argv.index("--agent") + 1] == "ops-builder"]
+
+    def test_review_with_an_open_pr_resumes_the_builder(self):
+        jid = self.review_job(GREEN, rc=0)
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=901))
+        self.run_for(60)
+        b = self.builders()
+        self.assertEqual(len(b), 2)
+        self.assertEqual(b[1].argv[b[1].argv.index("--resume") + 1], b[0].argv[b[0].argv.index("--session-id") + 1])
+        self.assertEqual(self.L.slots[jid]["state"], "running")
+
+    def test_review_waiting_on_qa_kevin_is_parked(self):
+        from opsctl import qa
+        self.L = self.make(qa_kevin=True)
+        jid = self.review_job(GREEN, rc=0, isDraft=True)
+        self.hub.progress(jid, qa.request_entry(URL, HEAD))
+        self.run_for(60)
+        self.assertEqual(len(self.builders()), 1)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        self.assertTrue(self.L._parked(self.w.view(self.w.jobs[jid])))
+
+    def test_review_with_auto_merge_armed_is_parked(self):
+        jid = self.review_job(GREEN, rc=0, autoMergeRequest={"mergeMethod": "SQUASH"})
+        self.run_for(60)
+        self.assertEqual(len(self.builders()), 1)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+
+    def test_unreadable_pr_is_parked(self):
+        jid = self.review_job(GREEN, rc=0)
+        self.gh.fail = True
+        self.run_for(60)
+        self.assertEqual(len(self.builders()), 1)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+
+    def test_three_exits_in_review_set_stalled(self):
+        jid = self.review_job(GREEN, rc=0)
+        self.launcher.add(*[FakeHandle(ticks=30, rc=0, pid=910 + i) for i in range(2)])
+        self.run_for(600)
+        self.assertEqual(len(self.builders()), 3)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        stalled = [f["reason"] for f in self.flags(jid, "stalled")]
+        self.assertEqual(len(stalled), 1)
+        self.assertIn("cap", stalled[0])
+        self.assertIn("review", stalled[0])
+
+    def test_an_answer_given_while_waiting_in_resume_reaches_the_builder(self):
+        jid, busy = self.waiting_for_room()
+        self.w.questions.append({"id": "q9", "job_id": jid, "text": "Blue or green?", "answer": "Use blue.",
+                                 "asked_at": self.w.now, "answered_at": self.w.now, "audience": "steven",
+                                 "answered_by": "steven"})
+        self.run_for(30)  # a poll reads the answer
+        busy.kill()
+        self.run_for(60)
+        self.assertEqual(self.L.slots[jid]["state"], "running")
+        self.assertIn("Use blue.", self.builders()[2].stdin)
+
+    def waiting_for_room(self):
+        """A review Builder exited rc 0 while another job's Builder takes the only build slot: its slot is `resume`."""
+        self.L = self.make(max_builds=2, hold_dead=60)
+        jid = self.approved()
+        other = self.approved(repo="me/other")
+        busy = FakeHandle(ticks=10 ** 6, pid=903)
+        self.launcher.add(FakeHandle(ticks=200, rc=0, pid=902), busy, FakeHandle(ticks=10 ** 6, pid=904))
+        self.run_for(100)
+        self.assertEqual(sorted(j for j, s in self.L.slots.items() if s["state"] == "running"), sorted([jid, other]))
+        self.L.max_builds = 1
+        self.hub.report(jid, "PR open", state="review", pr_url=URL)
+        self.gh.views[URL] = {"state": "OPEN", "headRefName": "ops/%s" % jid, "headRefOid": HEAD,
+                              "baseRefName": "main", "isCrossRepository": False, "mergeable": "MERGEABLE",
+                              "statusCheckRollup": GREEN}
+        self.run_for(300)
+        self.assertEqual(self.L.slots[jid]["state"], "resume")
+        self.hub.complete(other, "done", pr_url="https://github.com/me/other/pull/1")
+        return jid, busy
+
+    def test_no_build_room_waits_in_resume_then_resumes(self):
+        jid, busy = self.waiting_for_room()
+        self.assertEqual(len(self.builders()), 2)
+        self.assertNotIn(("complete", jid, "failed"), self.hub.calls)
+        self.assertFalse(self.L._parked(self.w.view(self.w.jobs[jid])))
+        busy.kill()
+        self.run_for(60)
+        b = self.builders()
+        self.assertEqual(len(b), 3)
+        self.assertEqual(b[2].argv[b[2].argv.index("--resume") + 1], b[0].argv[b[0].argv.index("--session-id") + 1])
+        self.assertEqual(self.L.slots[jid]["state"], "running")
 
 
 class RobustTest(WatchCase):

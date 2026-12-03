@@ -9,6 +9,11 @@
   days stale after tagging); its checked-out branch and working files never change. Claude session folders of gone
   `<work_root>/.wt` worktrees go after 7 days untouched (owner sessions stay). A `.wt/<repo>` without a clone is
   logged as `orphan` and left.
+- Builder auto-resume: a Builder that exits rc 0 with its work unfinished (job `building`, or `review` with a PR
+  unmerged, no QA Kevin request pending and no auto-merge armed; no flag, open question or usage pause) is resumed in
+  its session by the listener, at most 2 times in a row (slot state `resume` while it waits for build room); the
+  third such exit leaves a dead slot and a `stalled` flag naming the cap. The builder kits now run the verifier,
+  runner, reviewers, `verify.sh` and CI waits in the foreground and never end the turn with background work pending.
 - Job estimate (hub contract v3.32, client 0.16.0): `opsctl job qualify` and `opsctl project put-sections` require
   `--estimate S|M|L|XL` and `--estimate-reason` (with `--estimate-basis` and `--estimate-low-confidence`); on an older
   hub's unknown-field 422 they retry once without it and print a note. New `opsctl job history` lists past jobs.

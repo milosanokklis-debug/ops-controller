@@ -3,10 +3,14 @@
 It polls the hub for its lane's jobs and starts the agent a job needs: a Qualifier for a qualifying job nobody holds,
 a Builder for an approved one. It holds the lease of every job it claimed and renews it every `beat` seconds while
 the job's slot exists, whether the agent runs, waits for an answer (it exited after asking) or is dead (it exited
-without finishing, or was killed). A dead agent is never relaunched by the listener on its own: the watchdog marks
-the job stalled and Devops asks for a restart. A dead slot held longer than `hold_dead` is completed failed, so the
-hub retries the job. An agent that stopped on the Claude usage limit is not dead: its slot waits in state `usage`
-and resumes its session after the reset (docs/design.md "Usage limit").
+without finishing, or was killed). A Builder that exits rc 0 with its work unfinished (job building, or review
+with a PR unmerged, no QA Kevin request pending and no auto-merge armed; no flag, question or usage pause) gets an
+auto-resume of its session, at most AUTO_RESUMES (2) in a row, in slot state `resume` while it waits for build room;
+past the cap its slot is dead and the job gets a stalled flag. Not after a listener restart. Any other dead agent is
+never relaunched by the listener on its own: the watchdog marks the job stalled and Devops asks for a restart. A
+dead slot held longer than `hold_dead` is completed failed, so the hub retries the job. An agent that stopped on the
+Claude usage limit is not dead: its slot waits in state `usage` and resumes its session after the reset
+(docs/design.md "Usage limit").
 
 State: state.json key "listener" holds the slots (job id -> role, pid, session id, cwd, state ...). A restarted
 listener adopts them: a live agent is kept, a gone one is dead. Stopping the listener leaves agents running.
@@ -48,7 +52,7 @@ import sys
 import time
 import uuid
 
-from opsctl import agents, claude, projectcap, rules, state
+from opsctl import agents, claude, progress, projectcap, rules, state
 from opsctl.usage import WINDOWS, _num, utc
 from opsctl.hub import HubError, LeaseLost
 from opsctl.listen.common import (  # re-exported: the old module surface
@@ -121,6 +125,9 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.project_next = 0  # next project poll (memory only)
         self.cap = None        # the lane's last project cap check, projectcap.check() (memory only)
         self.cap_next = 0
+        self.open_ok = True    # False: the hub answered 422 to open=1 (before v3.19)
+        self.progress_ok = True  # False: the hub answered 422 to progress_since (before v3.33)
+        self.progress = {}     # job id -> {cursor, entries}: v3.33 progress of the listed and slot jobs (saved)
 
     def tick(self, now):
         if not self.started:
@@ -244,25 +251,37 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
     def _list_jobs(self):
         """The lane's open jobs (hub v3.19 open=1: no done, failed or dead history, which is most of the rows the hub
         reads per poll), plus any slot's job that closed since (a Builder held after its PR merged): one GET each.
-        A hub older than v3.19 answers 422 to open=1: the full list, and not asked again."""
-        if getattr(self, "open_ok", True):
-            try:
-                jobs = self.hub.jobs(open_only=True)
-            except HubError as e:
-                if e.status != 422:
-                    raise
-                self.open_ok = False
-                self.log("hub has no open=1 filter: listing every job")
-                return self.hub.jobs()
-            listed = {str(j.get("id")) for j in jobs or [] if isinstance(j, dict)}
-            jobs = list(jobs or [])
+        A hub older than v3.19 answers 422 to open=1: the full list, and not asked again.
+        v3.33: each poll sends the smallest stored progress cursor and gets only the new progress entries; every job
+        handed on still carries its full progress log, merged from the stored entries (progress.py)."""
+        jobs, sent = progress.list_jobs(self.hub, self, progress.since(self.progress) if self.progress_ok else None,
+                                        self.log)
+        pairs = [(j, sent) for j in jobs]
+        if self.open_ok:
+            listed = {str(j.get("id")) for j in jobs if isinstance(j, dict)}
             for jid, sl in list(self.slots.items()):
                 if jid not in listed and isinstance(sl, dict) and sl.get("role") == "builder":
-                    j = self.hub.job(jid)
-                    if isinstance(j, dict):
-                        jobs.append(j)
-            return jobs
-        return self.hub.jobs()
+                    own = None if sent is None else progress.cursor(self.progress.get(jid)) or 0
+                    pairs.append((self.hub.job(jid, progress_since=own), own))
+        return self._absorb(pairs)
+
+    def _absorb(self, pairs):
+        """v3.33: sets each job's progress to its full merged log and keeps the cursors of the listed and slot jobs."""
+        keep = {jid: r for jid, r in self.progress.items() if jid in self.slots}
+        out = []
+        for j, sent in pairs:
+            if not isinstance(j, dict):
+                continue
+            out.append(j)
+            if sent is None:
+                continue
+            jid = str(j.get("id"))
+            entries, cur = progress.merged(self.hub, j, self.progress.get(jid), sent)
+            if cur is not None:
+                j["progress"] = entries
+                keep[jid] = {"cursor": cur, "entries": entries}
+        self.progress = keep
+        return out
 
     def _poll(self, now):
         self._check_usage(now)

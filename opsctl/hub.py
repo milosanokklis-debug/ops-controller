@@ -226,9 +226,11 @@ class CliHub:
     def answer(self, question_id, text):
         return self._ok("POST", "/questions/%s/answer" % _jid(question_id), {"answer": _cap(text)})[1]
 
-    def jobs(self, flag=None, state=None, open_only=False):
-        """open_only (hub v3.19): leave out done, failed and dead jobs, so a poll does not read the whole history."""
-        q = "&".join("%s=%s" % (k, quote(v, safe="")) for k, v in (("flag", flag), ("state", state), ("open", "1" if open_only else None)) if v)
+    def jobs(self, flag=None, state=None, open_only=False, progress_since=None):
+        """open_only (hub v3.19): leave out done, failed and dead jobs, so a poll does not read the whole history.
+        progress_since (hub v3.33): only the progress entries after that cursor, with seq and progress_cursor."""
+        since = None if progress_since is None else "%d" % progress_since
+        q = "&".join("%s=%s" % (k, quote(v, safe="")) for k, v in (("flag", flag), ("state", state), ("open", "1" if open_only else None), ("progress_since", since)) if v)
         return self._ok("GET", "/jobs" + ("?" + q if q else ""))[1] or []
 
     def job_history(self, repo=None, limit=None):
@@ -236,10 +238,11 @@ class CliHub:
         q = "&".join("%s=%s" % (k, quote(str(v), safe="")) for k, v in (("repo", repo), ("limit", limit)) if v)
         return self._ok("GET", "/jobs/history" + ("?" + q if q else ""))[1] or []
 
-    def job(self, job_id):
-        """One job by id (any state), or None when the hub does not know it."""
+    def job(self, job_id, progress_since=None):
+        """One job by id (any state), or None when the hub does not know it. progress_since: as in jobs()."""
+        q = "" if progress_since is None else "?progress_since=%d" % progress_since
         try:
-            return self._ok("GET", "/jobs/%s" % _jid(job_id))[1]
+            return self._ok("GET", "/jobs/%s%s" % (_jid(job_id), q))[1]
         except HubError as e:
             if e.status == 404:
                 return None

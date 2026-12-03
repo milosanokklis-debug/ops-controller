@@ -211,6 +211,10 @@ class UsagePauseTest(unittest.TestCase):
         self.assertIsNone(self.verdict(self.job(), dict(slot, paused_at=self.NOW - 3 * 3600)))
         self.assertIsNone(self.verdict(self.job("question"), slot))
 
+    def test_a_builder_waiting_for_build_room_to_auto_resume_is_not_stalled(self):
+        slot = {"state": "resume", "role": "builder", "dead_at": None, "why": "exited rc 0 with the job still review"}
+        self.assertIsNone(self.verdict(dict(self.job(), state="review"), slot))
+
     def test_S6_active_usage_flag_with_an_open_steven_question_is_not_stalled(self):
         self.assertIsNone(self.verdict(self.job("usage", "question"), None))
 
@@ -241,7 +245,7 @@ class ReviewFixTest(WCase):
         self.hub.lane = "personal"
         self.assertEqual(self.wd()[0], 0)
         jobs = [dict(self.w.view(self.w.jobs[jid]))]
-        n = watchdog.run(type("H", (), {"jobs": lambda s: jobs, "set_flag": lambda s, *a: None})(), self.sd,
+        n = watchdog.run(type("H", (), {"jobs": lambda s, **k: jobs, "set_flag": lambda s, *a: None})(), self.sd,
                          self.w.now, out=__import__("io").StringIO())
         self.assertEqual(n, 0)
 
@@ -250,3 +254,77 @@ class ReviewFixTest(WCase):
         self.w.jobs[jid]["last_activity_at"] = __import__("time").strftime(
             "%Y-%m-%dT%H:%M:%S+00:00", __import__("time").gmtime(self.w.now - 1900))
         self.assertEqual(self.wd()[0], 1)
+
+
+class ProgressCursorTest(WCase):
+    """v3.33: the watchdog lists open jobs only, with its stored progress cursor (state.json key `watchdog`)."""
+
+    def setUp(self):
+        super().setUp()
+        self.job = self.approved()
+        self.w.jobs[self.job]["last_activity_at"] = self.w.now - 1900
+        self.done = self.approved(repo="me/done")
+        self.w.jobs[self.done].update(state="done", last_activity_at=self.w.now - 1900)
+        for jid, t in ((self.job, "one"), (self.done, "d"), (self.job, "two")):
+            self.w.progress.append({"id": self.w._id("p"), "job_id": jid, "at": self.w.now - 1900, "actor": "x",
+                                    "text": t})
+
+    def lists(self):
+        return [c for c in self.hub.calls if c[0] == "jobs"]
+
+    def stored(self):
+        from opsctl import state
+        return (state.load(self.sd).get("watchdog") or {}).get("progress") or {}
+
+    def test_step5_open_jobs_with_the_cursor_and_flags_only_the_open_job(self):
+        self.assertEqual(self.wd()[0], 1)
+        self.assertTrue(self.stalled(self.job))
+        self.assertFalse(self.stalled(self.done))
+        self.assertEqual(self.lists(), [("jobs", None, None, True, 0)])
+        self.assertEqual(self.stored(), {self.job: {"cursor": 3, "last_progress_at": self.w.now - 1900}})
+        self.w.progress.append({"id": "p-new", "job_id": self.job, "at": self.w.now, "actor": "x", "text": "three"})
+        self.wd()
+        self.assertEqual(self.lists()[-1], ("jobs", None, None, True, 3))
+        self.assertEqual(self.stored()[self.job], {"cursor": 4, "last_progress_at": self.w.now})
+        self.assertEqual([c for c in self.hub.calls if c[0] == "job"], [])
+
+    def test_step5_a_job_with_no_cursor_is_read_in_full_once_and_closed_jobs_are_pruned(self):
+        self.wd()
+        other = self.w.create_job("personal", "me/x", "X", "p")
+        self.wd()
+        self.wd()
+        self.assertEqual([c for c in self.hub.calls if c[0] == "job"], [("job", other, 0)])
+        self.w.jobs[other]["state"] = "done"
+        self.wd()
+        self.assertEqual(set(self.stored()), {self.job})
+
+    def test_step5_an_old_hub_still_gets_the_job_flagged(self):
+        from opsctl.hub import HubError
+        real = self.hub.jobs
+        calls = []
+
+        def old(flag=None, state=None, open_only=False, progress_since=None):
+            calls.append((open_only, progress_since))
+            if open_only or progress_since is not None:
+                raise HubError("422", 422, {})
+            return real(flag, state)
+        self.hub.jobs = old
+        self.assertEqual(self.wd()[0], 1)
+        self.assertEqual(calls, [(True, 0), (True, None), (False, None)])
+
+    def test_review_a_failing_full_read_or_a_corrupt_watchdog_key_still_flags(self):
+        from opsctl import state
+        from opsctl.hub import HubError
+
+        def boom(*a, **k):
+            raise HubError("500", 500, {})
+        state.update(self.sd, watchdog={"progress": {self.job: {"cursor": "x"}}})
+        self.wd()  # the corrupt cursor costs one full read (a list from 0)
+        self.hub.job = boom
+        self.w.create_job("personal", "me/x", "New", "p")  # no cursor: its full read fails
+        self.w.flags.clear()
+        self.assertEqual(self.wd()[0], 1)
+        for bad in ("junk", {"progress": ["x"]}):
+            state.update(self.sd, watchdog=bad)
+            self.w.flags.clear()
+            self.assertEqual(self.wd()[0], 1)

@@ -82,8 +82,8 @@ restarts, questions (to Steven) and flags are the same for all four. Only the `-
   entries that fit the client's text cap; a longer one says where the full file is) and the job is completed `done`
   with the report's start as the note and no `pr_url` (the hub allows that already). `finish` refuses any other
   agent; `review`, `done` and Devops' `handback` refuse a local job. With no PR, no merge update is queued; a local
-  Builder that exits without finishing leaves a dead slot (the watchdog and Devops path). Its command also carries
-  deny rules (`agents.local_deny`) for `<work_root>/.wt`, the legacy work root and everything in the state dir but
+  Builder that exits rc 0 without finishing is auto-resumed (Leases and liveness), then leaves a dead slot (the
+  watchdog and Devops path). Its command also carries deny rules (`agents.local_deny`) for `<work_root>/.wt`, the legacy work root and everything in the state dir but
   its own `local/<job>` and `attachments/<job>` (the other jobs' folders, listed at launch, `qualify/`, state files).
   A guard rail like the secret rules: a glob cannot spare one folder in a denied tree, so a job folder made after
   the launch has no rule; and a Bash rule matches the absolute path only as written (it ends at the path, so job
@@ -173,10 +173,21 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
 - The listener holds the lease of every job it claimed and renews it every 60 s while the job has a slot, with no
   model running: the agent runs, waits (it asked and exited), or is dead (exited unfinished or killed).
 - A Builder that exits rc 0 with the job still building and all its job-branch PRs merged is completed `done` by the
-  listener (no dead slot). Any other exit leaves a dead slot.
-- A dead Builder is never relaunched by the listener alone. The watchdog marks the job stalled (dead slot 5 min, or
-  agent log idle 30 min, or a question with no Steven 30 min, or an unheld job idle 30 min); the listener starts
-  Devops; Devops runs `opsctl job restart`; the listener resumes the session (or starts a fresh one from the
+  listener (no dead slot). An unfinished rc 0 exit is auto-resumed (below); any other exit leaves a dead slot.
+- Builder auto-resume (jobs b54bbc28, 10bdbd58: a Builder backgrounded its verifier and ended the turn, and headless
+  `-p` exited rc 0). A Builder that exits rc 0 with its work unfinished is resumed in the same session by the
+  listener (`stages._auto_resume`, note "builder auto-resumed by the listener (n/2)"): the job is `building`, or
+  `review` with a PR unmerged, no QA Kevin request pending and no auto-merge armed; no usage-limit hit, no open
+  question and no active stalled, devops, helpmee, question or usage flag. At most `AUTO_RESUMES` (2) in a row: the
+  count lives on the slot and any other launch starts at 0. The next such exit leaves a dead slot and sets a
+  `stalled` flag naming the cap. Without build room the slot waits in state `resume` (branch held, no room taken,
+  never completed failed, not parked for CI watch or QA Kevin) until `lease.after_renew` resumes it. No auto-resume
+  for Qualifiers, aux agents, killed runs, rc != 0 exits, or a run that ended while the listener was down.
+- Builder kits (`agents/builder.md`, `ui-builder.md`, `ui-forge.md`, `local-builder.md`) run the verifier, runner,
+  reviewers, `verify.sh` and CI waits in the foreground and never end the turn with a background task pending.
+- Any other dead Builder is not relaunched by the listener alone. The watchdog marks the job stalled (dead slot 5
+  min, or agent log idle 30 min, or a question with no Steven 30 min, or an unheld job idle 30 min); the listener
+  starts Devops; Devops runs `opsctl job restart`; the listener resumes the session (or starts a fresh one from the
   progress log and branch). A dead slot held 6 h is completed failed: the hub retries the job.
 - A restarted listener adopts its agents from `state.json` (pid + session id); stopping it leaves agents running.
 

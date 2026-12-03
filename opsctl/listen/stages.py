@@ -1,9 +1,9 @@
 """Starting, reaping and relaunching a job's Qualifier or Builder."""
 import re
 
-from opsctl import agents, runs, usage
+from opsctl import agents, qa, runs, usage
 from opsctl.hub import HubError
-from opsctl.listen.common import AUX_MAX, _add_dirs, _open_questions
+from opsctl.listen.common import AUTO_NOTE, AUTO_RESUMES, AUX_MAX, CI_HOLD, _active, _add_dirs, _open_questions
 from opsctl.listen.qualifier_chat import owner_section
 
 RETRY_RESUME = 300  # a resume after the usage limit that failed to launch is tried again this much later
@@ -104,6 +104,7 @@ class StagesMixin:
 
     def _ended(self, jid, s, rc, now):
         job = self._fresh(jid)
+        known = job is not False
         if job is False:
             job = dict(self.jobs.get(jid) or {}, state="building")
         st = (job or {}).get("state")
@@ -124,8 +125,65 @@ class StagesMixin:
         if resume_at:
             self._pause(jid, s, resume_at, now)
             return
+        if known and self._auto_resume(jid, s, job, rc, now):
+            return
         s.update(state="dead", dead_at=now, why="exited (rc %s) with the job still %s" % (rc, st))
         self.log("job %s: %s %s; slot dead, waiting for the watchdog and Devops" % (jid, s["role"], s["why"]))
+
+    def _auto_resume(self, jid, s, job, rc, now):
+        """A Builder that exited rc 0 with its work unfinished is resumed in its session, at most AUTO_RESUMES times
+        in a row; without build room its slot waits in `resume` (lease.after_renew resumes it). True for either."""
+        if s.get("role") != "builder" or rc != 0 or not self._unfinished(jid, job, now):
+            return False
+        n = s.get("auto_resumes") or 0
+        if n >= AUTO_RESUMES:
+            self._stalled(jid, job, n + 1)
+            return False
+        if self._near_now(now) or not self._build_room(jid):
+            s.update(state="resume", auto_resumes=n + 1, why="exited rc 0 with the job still %s" % job.get("state"))
+            self.log("job %s: Builder %s; resumed once a build slot is free" % (jid, s["why"]))
+            return True
+        return self._resume_unfinished(jid, s, job, now, n + 1)
+
+    def _stalled(self, jid, job, times):
+        last = [p.get("text") for p in job.get("progress") or [] if isinstance(p, dict) and p.get("text")]
+        reason = ("Builder exited rc 0 %d times with the job still %s (auto-resume cap reached): last progress: %s"
+                  % (times, job.get("state"), last[-1] if last else "none"))[:2000]
+        self.log("job %s: %s" % (jid, reason))
+        for call in (lambda: self.hub.set_flag(jid, "stalled", reason), lambda: self.hub.progress(jid, reason)):
+            try:
+                call()
+            except HubError as e:
+                self.log("job %s: stalled flag not posted: %s" % (jid, e))
+
+    def _unfinished(self, jid, job, now):
+        """The job's next move is its Builder's, and no flag says someone else is on it: building, or review with a
+        PR unmerged (gh read it), no QA Kevin request pending and no auto-merge armed (the listener sees that merge
+        itself)."""
+        if any(_active(job, k) for k in CI_HOLD + ("usage",)):
+            return False
+        if job.get("state") == "building":
+            return True
+        if job.get("state") != "review" or (self._qa_on(job) and qa.pending(job)):
+            return False
+        seen = self._branch_prs(jid, job, now)
+        if seen is None or (seen and all(m for _, m, _, _ in seen)):
+            return False
+        return not any((self._read_pr(jid, pr, now) or {}).get("auto_merge") for pr in self._job_prs(job))
+
+    def _resume_unfinished(self, jid, s, job, now, n, answered=()):
+        """Relaunch the slot's session with AUTO_NOTE; n: this resume's number, kept on the new slot."""
+        self._relaunch(jid, s, job, now, answered=answered, note=AUTO_NOTE, fail_job=False)
+        new = self.slots.get(jid)
+        if new is s or (new or {}).get("state") != "running":
+            return False
+        new["auto_resumes"] = n
+        try:
+            self.hub.progress(jid, "builder auto-resumed by the listener (%d/%d): exited rc 0 with the job still %s"
+                              % (n, AUTO_RESUMES, job.get("state")))
+        except HubError as e:
+            self.log("job %s: auto-resume note not posted: %s" % (jid, e))
+        return True
 
     def _limit_hit(self, log, now):
         """When the run whose log is at log stopped on the Claude usage limit: records the hit here and on the hub

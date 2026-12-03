@@ -48,6 +48,7 @@ class World:
         self.summary = None        # v3.31 GET /runs/summary?since= (None: a hub without it)
         self.summary_since = []
         self.hub_errors = set()    # calls that raise HubError 500, e.g. {"get_settings"}
+        self.no_progress_since = False  # True: a hub before v3.33, progress_since is 422
 
     # ---- helpers
     def _id(self, p):
@@ -59,11 +60,17 @@ class World:
     def device(self, device_id, lane):
         return DeviceHub(self, device_id, lane)
 
-    def view(self, j):
+    def view(self, j, since=None):
+        """since (v3.33): only progress with seq > since; seq is the entry's place in the append-only log."""
         out = copy.deepcopy(j)
         out["questions"] = [copy.deepcopy(q) for q in self.questions if q["job_id"] == j["id"]]
         out["flags"] = [copy.deepcopy(f) for f in self.flags if f["job_id"] == j["id"]]
-        out["progress"] = [copy.deepcopy(p) for p in self.progress if p["job_id"] == j["id"]]
+        if since is None:
+            out["progress"] = [copy.deepcopy(p) for p in self.progress if p["job_id"] == j["id"]]
+        else:
+            out["progress"] = [dict(copy.deepcopy(p), seq=n) for n, p in enumerate(self.progress, 1)
+                               if p["job_id"] == j["id"] and n > since]
+            out["progress_cursor"] = len(self.progress)
         if self.chat_routes:
             mine = [m for m in self.chat if m["job_id"] == j["id"]]
             read = j.get("chat_read_seq") or 0
@@ -282,13 +289,19 @@ class DeviceHub:
         self.w.heartbeats.append((self.id, self.w.now, running_jobs))
         return True
 
-    def job(self, job_id):
-        self._log("job", job_id)
-        j = self.w.jobs.get(job_id)
-        return self.w.view(j) if j and j["lane"] == self.lane else None
+    def _since(self, progress_since):
+        if progress_since is not None and self.w.no_progress_since:
+            _err(422, "bad_body")
 
-    def jobs(self, flag=None, state=None, open_only=False):
-        self._log("jobs", flag, state)
+    def job(self, job_id, progress_since=None):
+        self._log(*(("job", job_id) if progress_since is None else ("job", job_id, progress_since)))
+        self._since(progress_since)
+        j = self.w.jobs.get(job_id)
+        return self.w.view(j, progress_since) if j and j["lane"] == self.lane else None
+
+    def jobs(self, flag=None, state=None, open_only=False, progress_since=None):
+        self._log(*(("jobs", flag, state) if progress_since is None else ("jobs", flag, state, open_only, progress_since)))
+        self._since(progress_since)
         out = []
         for j in self.w.jobs.values():
             if j["lane"] != self.lane:
@@ -299,7 +312,7 @@ class DeviceHub:
                 continue
             if flag and not self.w.active_flag(j["id"], flag):
                 continue
-            out.append(self.w.view(j))
+            out.append(self.w.view(j, progress_since))
         return out
 
     list_jobs = jobs

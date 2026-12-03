@@ -138,6 +138,7 @@ class RestartTest(Step6):
 
     def test_AC_6_5_restart_resumes_dead_builder(self):
         jid = self.approved()
+        self.w._set_flag(jid, "helpmee", "stuck", "owner")  # a flagged Builder is not auto-resumed: its slot goes dead
         self.launcher.add(FakeHandle(ticks=5, rc=0, pid=601), FakeHandle(ticks=10 ** 6, pid=602))
         self.run_for(60)
         self.assertEqual(self.L.slots[jid]["state"], "dead")
@@ -151,6 +152,7 @@ class RestartTest(Step6):
 
     def test_AC_6_5_restart_without_session_starts_fresh_with_the_log(self):
         jid = self.approved()
+        self.w._set_flag(jid, "helpmee", "stuck", "owner")  # a flagged Builder is not auto-resumed: its slot goes dead
         self.launcher.add(FakeHandle(ticks=5, rc=0, pid=603), FakeHandle(ticks=10 ** 6, pid=604))
         L = self.make(session_exists=lambda cwd, sid: False)
         self.run_for(60, L=L)
@@ -272,8 +274,8 @@ class FreshJobTest(Step6):
 
     def listing(self, reply):
         full = self.hub.jobs
-        self.hub.jobs = lambda flag=None, state=None, open_only=False: (
-            full(flag, state, open_only) if open_only else reply)
+        self.hub.jobs = lambda flag=None, state=None, open_only=False, progress_since=None: (
+            full(flag, state, open_only, progress_since) if open_only else reply)
 
     def asks_and_exits(self, reply):
         jid = self.approved()

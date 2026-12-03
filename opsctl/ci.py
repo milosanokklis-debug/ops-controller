@@ -8,7 +8,8 @@ never a force). Design: docs/design.md, "CI of a job's PR".
 import subprocess
 import time
 
-VIEW_FIELDS = "state,mergedAt,headRefName,headRefOid,baseRefName,isCrossRepository,isDraft,mergeable,statusCheckRollup"
+VIEW_FIELDS = ("state,mergedAt,headRefName,headRefOid,baseRefName,isCrossRepository,isDraft,mergeable,statusCheckRollup,"
+               "autoMergeRequest")
 FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR", "STALE"}
 PASSED = {"SUCCESS", "SKIPPED", "NEUTRAL"}
 TIMEOUT = 20  # gh runs inside the listener's tick: a hung call must not hold the queue long
@@ -16,8 +17,8 @@ TOKEN_TTL = 600
 
 
 def read(view):
-    """{open, merged, merged_at, cross, draft, head, branch, base, status: green|pending|red|conflict, failing: [{name, url}]}.
-    Raises ValueError for anything that is not a PR view with a check list."""
+    """{open, merged, merged_at, cross, draft, head, branch, base, status: green|pending|red|conflict, failing: [{name, url}],
+    auto_merge}. Raises ValueError for anything that is not a PR view with a check list."""
     if not isinstance(view, dict) or not isinstance(view.get("statusCheckRollup"), list):
         raise ValueError("not a PR view with statusCheckRollup")
     failing, pending = [], False
@@ -46,7 +47,8 @@ def read(view):
     return {"open": view.get("state") == "OPEN", "merged": merged, "merged_at": str(view.get("mergedAt") or ""),
             "cross": bool(view.get("isCrossRepository")), "draft": bool(view.get("isDraft")),
             "head": str(view.get("headRefOid") or ""), "branch": str(view.get("headRefName") or ""),
-            "base": str(view.get("baseRefName") or ""), "status": status, "failing": failing}
+            "base": str(view.get("baseRefName") or ""), "status": status, "failing": failing,
+            "auto_merge": bool(view.get("autoMergeRequest"))}
 
 
 def view_argv(pr):

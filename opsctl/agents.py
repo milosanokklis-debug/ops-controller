@@ -35,7 +35,8 @@ DEFAULT_TIER = "sonnet"
 # The Qualifier's pre-check (qualifier_tier): Opus when the job looks hard, Sonnet otherwise. Tune here.
 QUALIFIER_HARD = {
     "prompt_chars": 1500,
-    "words": re.compile(r"\b(security|auth|architecture|migration|multi-repo|design)\b", re.I),
+    "small_ui": re.compile(r"\bsmall ui change\b", re.I),
+    "words": re.compile(r"\b(security|auth|architecture|migration|multi-repo|system design|ui-forge|redesign)\b", re.I),
 }
 _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
@@ -75,11 +76,15 @@ DRIVES = ("plan", "auto")
 
 
 def qualifier_tier(job):
-    """opus for a job that looks hard (related repos, a reject note, a long prompt, a hard topic), else sonnet."""
+    """opus for a job with related repos or a reject note; else sonnet when the title or prompt says "Small UI
+    change"; else opus for a long prompt or a hard topic; else sonnet."""
     j = job or {}
+    if j.get("related_repos") or j.get("decision_note"):
+        return "opus"
     text = "%s\n%s" % (j.get("title") or "", j.get("prompt") or "")
-    hard = (j.get("related_repos") or j.get("decision_note") or len(j.get("prompt") or "") >= QUALIFIER_HARD["prompt_chars"]
-            or QUALIFIER_HARD["words"].search(text))
+    if QUALIFIER_HARD["small_ui"].search(text):
+        return "sonnet"
+    hard = len(j.get("prompt") or "") >= QUALIFIER_HARD["prompt_chars"] or QUALIFIER_HARD["words"].search(text)
     return "opus" if hard else "sonnet"
 
 

@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Qualifier pre-check: "design" is no longer a hard word. A prompt or title saying "Small UI change" stays Sonnet
+  unless the job has related repos or a reject note; "system design", "ui-forge" and "redesign" give Opus.
 - Standard Claude settings for every lane: the `claude-settings` setup step (so every update too) merges into
   `~/.claude/settings.json` the advisor off (`advisorModel` removed, `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1`) and
   `modelSettings.<model>.autoCompactWindow` 250000 for Opus, Sonnet and Haiku 5.5. Other keys are kept.

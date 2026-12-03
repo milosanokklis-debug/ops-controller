@@ -316,6 +316,18 @@ class Usage:
         until = max(u for u, _ in near)
         return {"state": "near_limit", "until": int(until), "why": "; ".join(w for _, w in near)}
 
+    def weekly(self, now):
+        """{pct, resets_at} of the newest stored seven_day reading whose reset is ahead; None when there is none."""
+        d, best = self._load() or {}, None
+        for src in ("stream", "statusline"):
+            r = d.get(src)
+            ws = r.get("windows") if isinstance(r, dict) else None
+            x = ws.get("seven_day") if isinstance(ws, dict) else None
+            if (isinstance(x, dict) and _num(x.get("pct")) and _num(x.get("resets_at")) and x["resets_at"] > now
+                    and (best is None or (r.get("at") or 0) > best[0])):
+                best = (r.get("at") or 0, {"pct": x["pct"], "resets_at": x["resets_at"]})
+        return best[1] if best else None
+
 
 def summary(windows):
     parts = ["%s %d%%" % ({"five_hour": "5h", "seven_day": "7d"}[w], round(windows[w]["pct"]))

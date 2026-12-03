@@ -174,9 +174,13 @@ class CliHub:
         except (HubError, OSError, ValueError):
             return False
 
-    def claim_stage(self, stage):
-        """Claim the oldest qualifying (held, state unchanged) or approved (moves to building) job, or None."""
-        status, data = self._ok("POST", "/queue/claim", {"stage": stage})
+    def claim_stage(self, stage, exclude_projects=False):
+        """Claim the oldest qualifying (held, state unchanged) or approved (moves to building) job, or None.
+        exclude_projects (v3.31): skip project plan and section jobs, while the lane is over its project cap."""
+        body = {"stage": stage}
+        if exclude_projects:
+            body["exclude_projects"] = True
+        status, data = self._ok("POST", "/queue/claim", body)
         return None if status == 204 or not data else data
 
     def _held(self, path, body):
@@ -245,6 +249,18 @@ class CliHub:
 
     def read_job_chat(self, job_id, seq):
         return self._ok("POST", "/queue/%s/chat/read" % _jid(job_id), {"seq": int(seq)})[1]
+
+    def get_settings(self):
+        return self._ok("GET", "/settings")[1] or {}
+
+    def runs_summary(self, since):
+        """v3.31: the lane's run sums (with `projects`) since an ISO time; None from a hub without `since` (404/422)."""
+        try:
+            return self._ok("GET", "/runs/summary?since=%s" % quote(since, safe=""))[1]
+        except HubError as e:
+            if e.status in (404, 422):
+                return None
+            raise
 
     def usage_get(self):
         return self._ok("GET", "/usage")[1] or []

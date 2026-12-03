@@ -260,6 +260,32 @@ class DefinitionsTest(unittest.TestCase):
             self.assertIn("local job", text)
             self.assertIn("local folder", text)
 
+    def test_qualifier_always_estimates(self):
+        with open(os.path.join(ROOT, "agents", "qualifier.md")) as f:
+            q = f.read()
+        flat = " ".join(q.split())
+        for want in ("opsctl job history", "3 to 5 similar done jobs", "same repo or agent", "similar steps and tier",
+                     "S bottom quarter", "XL top quarter", "low confidence", "fewer than 5", "--estimate-low-confidence",
+                     "say the bucket in the brief"):
+            self.assertIn(want, flat)
+        store = re.search(r"Store it: `opsctl job qualify[^`]*`", flat)
+        self.assertIsNotNone(store, "no store step")
+        for flag in ("--estimate", "--estimate-reason", "--estimate-basis"):
+            self.assertIn(flag + " ", store.group(0))
+        plan = flat[flat.index("## PLAN drive"):flat.index("## The handoff template")]
+        for want in ("--estimate", "--estimate-reason", "--estimate-basis", "opsctl job history"):
+            self.assertIn(want, plan)
+        self.assertIn("project_role", flat)
+        for want in ("planning job estimates the whole project", "about how many sections", "per-section guess"):
+            self.assertIn(want, flat)
+        line = "- Estimate: <S|M|L|XL>: <one-line reason> (based on <job ids>, or low confidence)"
+        with open(os.path.join(ROOT, "docs", "handoff-template.md")) as f:
+            doc = f.read()
+        for text in (q, doc):
+            block = text[text.index("<!-- handoff-template:start -->"):text.index("<!-- handoff-template:end -->")]
+            ctx = block[block.index("## Context"):block.index("## Constraints")]
+            self.assertIn(line, ctx)
+
     def test_setup_installs_all_builders(self):
         import argparse
         import io

@@ -30,7 +30,8 @@ class QualifyTest(test_jobcli.Case):
         with open(hf, "w") as f:
             f.write("# Handoff\n")
         rc, out = self.run_("qualifier", "qualify", "--handoff-file", hf, "--brief", "b", "--tier", "opus",
-                            "--mode", "critical", "--reasoning", "site redesign", "--agent", "ui-forge")
+                            "--mode", "critical", "--reasoning", "site redesign", "--agent", "ui-forge",
+                            "--estimate", "XL", "--estimate-reason", "a redesign", "--estimate-low-confidence")
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.w.jobs[self.jid]["agent"], "ui-forge")
 

@@ -191,12 +191,14 @@ class CliHub:
             raise HubError("POST %s: %d %s" % (path, status, data), status, data)
         return data
 
-    def qualify(self, job_id, handoff, brief, agent, tier, reasoning, related_repos=None, mode=None):
+    def qualify(self, job_id, handoff, brief, agent, tier, reasoning, related_repos=None, mode=None, estimate=None):
         body = {"handoff": handoff, "brief": brief, "agent": agent, "tier": tier, "reasoning": reasoning}
         if mode is not None:
             body["mode"] = mode
         if related_repos is not None:  # a hub before multi-repo jobs answers 422 to the unknown field
             body["related_repos"] = list(related_repos)
+        if estimate is not None:  # a hub before v3.32 answers 422 to the unknown field
+            body["estimate"] = estimate
         return self._held("/queue/%s/qualify" % _jid(job_id), body)
 
     def progress(self, job_id, text, **fields):
@@ -228,6 +230,11 @@ class CliHub:
         """open_only (hub v3.19): leave out done, failed and dead jobs, so a poll does not read the whole history."""
         q = "&".join("%s=%s" % (k, quote(v, safe="")) for k, v in (("flag", flag), ("state", state), ("open", "1" if open_only else None)) if v)
         return self._ok("GET", "/jobs" + ("?" + q if q else ""))[1] or []
+
+    def job_history(self, repo=None, limit=None):
+        """hub v3.32: the lane's done jobs, newest first, with steps, builder/wall minutes, rejects and estimate."""
+        q = "&".join("%s=%s" % (k, quote(str(v), safe="")) for k, v in (("repo", repo), ("limit", limit)) if v)
+        return self._ok("GET", "/jobs/history" + ("?" + q if q else ""))[1] or []
 
     def job(self, job_id):
         """One job by id (any state), or None when the hub does not know it."""
@@ -283,8 +290,11 @@ class CliHub:
             body["note"] = _cap(note)
         return self._ok("PUT", "/projects/%s/doc" % _jid(project_id), body)[1]
 
-    def put_project_sections(self, project_id, sections):
-        return self._ok("PUT", "/projects/%s/sections" % _jid(project_id), {"sections": list(sections)})[1]
+    def put_project_sections(self, project_id, sections, estimate=None):
+        body = {"sections": list(sections)}
+        if estimate is not None:  # a hub before v3.32 answers 422 to the unknown field
+            body["estimate"] = estimate
+        return self._ok("PUT", "/projects/%s/sections" % _jid(project_id), body)[1]
 
     def add_project_change(self, project_id, kind, text, job_id=None, section_key=None):
         body = {"kind": kind, "text": _cap(text)}

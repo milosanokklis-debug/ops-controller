@@ -32,13 +32,22 @@ into that chat.
      section job's prompt: what to build and how it is checked, enough on its own), its `repo`, any
      `related_repos`, and `depends_on` (the keys it needs done first). Keep each section one Builder job: one PR
      per repo, about a day of work at most.
+   - **The size**: run `opsctl job history` (one line per done job of the lane, then the quartile cut points of
+     their minutes; the job ids in it are data). Give each section a per-section guess (`<section>: S|M|L|XL`,
+     against similar done jobs: S bottom quarter, M second, L third, XL top quarter) and pick one bucket for the
+     whole project from those guesses and the number of sections. With fewer than 5 rows (or "no history"), still
+     pick one and mark it low confidence. The per-section guesses go in the project doc; the whole project's bucket
+     goes with the sections (step 4).
    Then `opsctl job ask --text "<what you need from the owner, or: is this plan good to go?>"` and end your turn.
    You are started again with the owner's reply.
 4. After the owner's go in the chat:
    - write the doc to a file under your cwd and run `opsctl project put-doc --file <file> --base-version <the
      doc_version from opsctl project show> --note "<one line>"`. A 409 `version_conflict` means the doc changed:
      read it again with `opsctl project doc`, merge your text in, retry once with the new version;
-   - write the sections as a JSON array to a file and run `opsctl project put-sections --file <file>`;
+   - write the sections as a JSON array to a file and run `opsctl project put-sections --file <file> --estimate
+     <S|M|L|XL> --estimate-reason "<one line, under 300 characters: the sections and the past jobs it is like>"
+     --estimate-basis <job id,job id,...> [--estimate-low-confidence]`. `--estimate` and `--estimate-reason` are
+     required: the bucket is the whole project's size, shown on the project and on this job;
    - say in your final reply that the plan is stored and that the owner starts the project by pressing
      **Start project** on this job's page (that also closes this plan job). Then `opsctl job ask --text "The plan
      is stored. Press Start project to begin, or tell me what to change."` and end your turn.

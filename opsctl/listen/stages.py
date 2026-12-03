@@ -137,12 +137,24 @@ class StagesMixin:
             return False
         n = s.get("auto_resumes") or 0
         if n >= AUTO_RESUMES:
+            self._stalled(jid, job, n + 1)
             return False
         if self._near_now(now) or not self._build_room(jid):
             s.update(state="resume", auto_resumes=n + 1, why="exited rc 0 with the job still %s" % job.get("state"))
             self.log("job %s: Builder %s; resumed once a build slot is free" % (jid, s["why"]))
             return True
         return self._resume_unfinished(jid, s, job, now, n + 1)
+
+    def _stalled(self, jid, job, times):
+        last = [p.get("text") for p in job.get("progress") or [] if isinstance(p, dict) and p.get("text")]
+        reason = ("Builder exited rc 0 %d times with the job still %s (auto-resume cap reached): last progress: %s"
+                  % (times, job.get("state"), last[-1] if last else "none"))[:2000]
+        self.log("job %s: %s" % (jid, reason))
+        for call in (lambda: self.hub.set_flag(jid, "stalled", reason), lambda: self.hub.progress(jid, reason)):
+            try:
+                call()
+            except HubError as e:
+                self.log("job %s: stalled flag not posted: %s" % (jid, e))
 
     def _unfinished(self, jid, job, now):
         """The job's next move is its Builder's, and no flag says someone else is on it: building, or review with a

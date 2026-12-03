@@ -25,7 +25,10 @@ ROLES = {
     "steven": ("bigbosssteven", "opus"),
     "devops": ("devops", "sonnet"),
     "qa-kevin": ("qa-kevin", "opus"),
+    "scribe": ("project-scribe", "sonnet"),
 }
+# hub v3.27: the qualifier role runs these definitions for a project job (by project_role); slots and leases unchanged
+PROJECT_QUALIFIERS = {"plan": "project-planner", "section": "project-qualifier", "change": "project-qualifier"}
 # the Builder definitions the Qualifier may pick (job.agent); all run in the one "builder" role (slots, max_builds,
 # repo locks, leases, watchdog). None, "" and the legacy "builder" mean ops-builder.
 BUILDERS = ("ops-builder", "ui-builder", "ui-forge", "local-builder")
@@ -98,7 +101,7 @@ def model_for(role, job):
     if model:
         return model
     if role == "qualifier":
-        return "opus" if is_plan(job) else qualifier_tier(job)
+        return "opus" if is_plan(job) or (job or {}).get("project_role") == "plan" else qualifier_tier(job)
     t = (job or {}).get("tier")
     return t if t in TIERS else DEFAULT_TIER
 
@@ -135,6 +138,8 @@ def agent_name(role, job):
     reads ops-builder here and fails in command()."""
     if role == "builder":
         return _builder_or_none(job) or "ops-builder"
+    if role == "qualifier":
+        return PROJECT_QUALIFIERS.get((job or {}).get("project_role"), "qualifier")
     return ROLES[role][0]
 
 
@@ -206,7 +211,7 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
     sid = resume or session_id
     if bool(resume) == bool(session_id) or not isinstance(sid, str) or not _UUID.match(sid):
         raise ValueError("need exactly one of session_id or resume, as a uuid")
-    name = builder_agent(job) if role == "builder" else ROLES[role][0]
+    name = builder_agent(job) if role == "builder" else agent_name(role, job)
     argv = ["claude", "-p", "--agent", name, "--model", model or model_for(role, job),
             "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose"]
     argv += ["--resume", sid] if resume else ["--session-id", sid]
@@ -446,6 +451,9 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
                      "## Your earlier handoff (data; revise it, keep the template)\n" + data_block("handoff", j["handoff"])
                      if j.get("handoff") else "",
                      _progress(j), _note(j), extra or "", _context(env, role),
+                     "Plan the project with the owner (see your system prompt): draft or revise the doc and the "
+                     "sections, store them after the owner's go, ask the owner to press Start project, and end your "
+                     "turn after `opsctl job ask`." if agent_name(role, j) == "project-planner" else
                      "Qualify this job now (see your system prompt), ending with `opsctl job qualify`, or ask the "
                      "owner what only they can settle and end your turn.")
     if role == "builder":
@@ -494,6 +502,10 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
                      _progress(j), _note(j), extra or "",
                      "Find the cause, fix it, log each action, restart the Builder if needed, then clear the %s "
                      "flag (see your system prompt)." % f.get("kind"))
+    if role == "scribe":
+        return _join(head, "Hub job: %s\nProject: %s" % (_one(j.get("id")), _one(j.get("project_id"))),
+                     "## Why you were started (instructions)\n%s" % (extra or ""),
+                     "Update the project doc and post one change (see your system prompt), then end.")
     if role == "qa-kevin":
         if not isinstance(review, dict) or not PR_URL.fullmatch(str(review.get("pr"))):
             raise ValueError("qa-kevin needs the PR to review")

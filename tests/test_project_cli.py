@@ -1,0 +1,96 @@
+"""`opsctl project`: the doc and sections calls of the agent's own job's project, guarded by role and project_role."""
+import io
+import json
+import os
+import unittest
+
+from tests.fakes import tmpdir
+from tests.memhub3 import World
+
+try:
+    from opsctl import projectcli
+except ImportError:
+    projectcli = None
+
+
+class ProjectCli(unittest.TestCase):
+    def setUp(self):
+        self.assertIsNotNone(projectcli, "opsctl.projectcli is missing")
+        self.tmp = tmpdir()
+        self.w = World()
+        self.pid = self.w.create_project("work", "Big", ["o/main"], doc="v1", doc_version=1)
+        self.other = self.w.create_project("work", "Other", ["o/main"], doc="other", doc_version=4)
+        self.hub = self.w.device("d1", "work")
+        job = lambda role, **kw: self.w.create_job("work", "o/main", role, "p", project_id=self.pid, project_role=role, **kw)
+        self.plan, self.section, self.change = job("plan"), job("section", section_key="a"), job("change")
+        self.plain = self.w.create_job("work", "o/main", "plain", "p")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_(self, role, job, *argv):
+        env = {k: v for k, v in (("OPSCTL_ROLE", role), ("OPSCTL_JOB_ID", job)) if v}
+        out = io.StringIO()
+        return projectcli.main(list(argv), env=env, hub=self.hub, out=out), out.getvalue()
+
+    def file(self, text):
+        f = os.path.join(self.tmp.name, "in-%d" % len(os.listdir(self.tmp.name)))
+        with open(f, "w") as fh:
+            fh.write(text)
+        return f
+
+    def doc(self):
+        return self.w.projects[self.pid]["doc"]
+
+    def test_qualifier_on_a_section_job_may_not_write_the_doc(self):
+        rc, out = self.run_("qualifier", self.section, "put-doc", "--file", self.file("new"), "--base-version", "1")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("refused", out)
+        self.assertEqual(self.doc(), "v1")
+        rc, _ = self.run_("qualifier", self.change, "put-sections", "--file", self.file("[]"))
+        self.assertEqual(rc, 2)
+
+    def test_qualifier_on_a_plan_job_writes_its_own_projects_doc_and_sections(self):
+        rc, out = self.run_("qualifier", self.plan, "put-doc", "--file", self.file("# Plan"), "--base-version", "1",
+                            "--note", "draft")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((self.doc(), self.w.projects[self.pid]["doc_version"]), ("# Plan", 2))
+        self.assertEqual(self.w.projects[self.other]["doc"], "other")
+        secs = [{"key": "a", "title": "A", "summary": "do a", "repo": "o/main"}]
+        rc, out = self.run_("qualifier", self.plan, "put-sections", "--file", self.file(json.dumps(secs)))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([s["key"] for s in self.w.projects[self.pid]["sections"]], ["a"])
+
+    def test_reads(self):
+        rc, out = self.run_("qualifier", self.section, "doc")
+        self.assertEqual((rc, out), (0, "v1"))
+        rc, out = self.run_("qualifier", self.section, "show")
+        self.assertEqual(rc, 0)
+        shown = json.loads(out)
+        self.assertEqual((shown["id"], shown["doc_version"]), (self.pid, 1))
+        self.assertNotIn("doc", shown)
+
+    def test_stale_base_version_is_a_hub_error(self):
+        rc, out = self.run_("scribe", self.section, "put-doc", "--file", self.file("x"), "--base-version", "0")
+        self.assertEqual(rc, 1)
+        self.assertIn("version_conflict", out)
+
+    def test_scribe_writes_the_doc_and_posts_a_change_for_its_job(self):
+        rc, _ = self.run_("scribe", self.section, "put-doc", "--file", self.file("v2"), "--base-version", "1")
+        self.assertEqual(rc, 0)
+        rc, out = self.run_("scribe", self.section, "change", "--kind", "job", "--text", "merged", "--section-key", "a")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.projects[self.pid]["changes"][-1],
+                         {"kind": "job", "text": "merged", "job_id": self.section, "section_key": "a"})
+        self.assertEqual(self.run_("scribe", self.section, "put-sections", "--file", self.file("[]"))[0], 2)
+
+    def test_other_roles_jobs_and_ids_are_refused(self):
+        for role, job, argv in (("builder", self.section, ["show"]), ("qualifier", self.plain, ["show"]),
+                                ("scribe", self.plain, ["doc"]), (None, self.plan, ["show"]), ("qualifier", None, ["show"]),
+                                ("qualifier", self.plan, ["show", self.other]), ("qualifier", self.plan, ["change", "--kind", "job", "--text", "x"])):
+            rc, out = self.run_(role, job, *argv)
+            self.assertEqual(rc, 2, (role, job, argv, out))
+
+
+if __name__ == "__main__":
+    unittest.main()

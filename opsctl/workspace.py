@@ -218,6 +218,10 @@ class Preparer:
             d = os.path.join(self.state_dir, "qualify", jid, *(["steven"] if role == "steven" else []))
             os.makedirs(d, mode=0o700, exist_ok=True)
             return d, overlay
+        if role == "scribe":  # the project doc only: a scratch dir, no worktree
+            d = os.path.join(self.state_dir, "scribe", jid)
+            os.makedirs(d, mode=0o700, exist_ok=True)
+            return d, overlay
         if job.get("agent") == "local-builder" and role in ("builder", "steven", "devops"):
             # a local job changes no repo: its own folder, the same on every relaunch (resume needs the same cwd);
             # kept after the job, the full report stays there

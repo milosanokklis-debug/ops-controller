@@ -250,3 +250,60 @@ class ReviewFixTest(WCase):
         self.w.jobs[jid]["last_activity_at"] = __import__("time").strftime(
             "%Y-%m-%dT%H:%M:%S+00:00", __import__("time").gmtime(self.w.now - 1900))
         self.assertEqual(self.wd()[0], 1)
+
+
+class ProgressCursorTest(WCase):
+    """v3.32: the watchdog lists open jobs only, with its stored progress cursor (state.json key `watchdog`)."""
+
+    def setUp(self):
+        super().setUp()
+        self.job = self.approved()
+        self.w.jobs[self.job]["last_activity_at"] = self.w.now - 1900
+        self.done = self.approved(repo="me/done")
+        self.w.jobs[self.done].update(state="done", last_activity_at=self.w.now - 1900)
+        for jid, t in ((self.job, "one"), (self.done, "d"), (self.job, "two")):
+            self.w.progress.append({"id": self.w._id("p"), "job_id": jid, "at": self.w.now - 1900, "actor": "x",
+                                    "text": t})
+
+    def lists(self):
+        return [c for c in self.hub.calls if c[0] == "jobs"]
+
+    def stored(self):
+        from opsctl import state
+        return (state.load(self.sd).get("watchdog") or {}).get("progress") or {}
+
+    def test_step5_open_jobs_with_the_cursor_and_flags_only_the_open_job(self):
+        self.assertEqual(self.wd()[0], 1)
+        self.assertTrue(self.stalled(self.job))
+        self.assertFalse(self.stalled(self.done))
+        self.assertEqual(self.lists(), [("jobs", None, None, True, 0)])
+        self.assertEqual(self.stored(), {self.job: {"cursor": 3, "last_progress_at": self.w.now - 1900}})
+        self.w.progress.append({"id": "p-new", "job_id": self.job, "at": self.w.now, "actor": "x", "text": "three"})
+        self.wd()
+        self.assertEqual(self.lists()[-1], ("jobs", None, None, True, 3))
+        self.assertEqual(self.stored()[self.job], {"cursor": 4, "last_progress_at": self.w.now})
+        self.assertEqual([c for c in self.hub.calls if c[0] == "job"], [])
+
+    def test_step5_a_job_with_no_cursor_is_read_in_full_once_and_closed_jobs_are_pruned(self):
+        self.wd()
+        other = self.w.create_job("personal", "me/x", "X", "p")
+        self.wd()
+        self.wd()
+        self.assertEqual([c for c in self.hub.calls if c[0] == "job"], [("job", other, 0)])
+        self.w.jobs[other]["state"] = "done"
+        self.wd()
+        self.assertEqual(set(self.stored()), {self.job})
+
+    def test_step5_an_old_hub_still_gets_the_job_flagged(self):
+        from opsctl.hub import HubError
+        real = self.hub.jobs
+        calls = []
+
+        def old(flag=None, state=None, open_only=False, progress_since=None):
+            calls.append((open_only, progress_since))
+            if open_only or progress_since is not None:
+                raise HubError("422", 422, {})
+            return real(flag, state)
+        self.hub.jobs = old
+        self.assertEqual(self.wd()[0], 1)
+        self.assertEqual(calls, [(True, 0), (True, None), (False, None)])

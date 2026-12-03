@@ -154,7 +154,7 @@ class RepoLockTest(SlotCase):
     def test_dead_builder_of_a_review_job_does_not_lock_its_repo(self):
         self.L = self.make(max_builds=2)
         a = self.approved(repo="me/app")
-        self.launcher.add(FakeHandle(ticks=40, rc=0, pid=101))
+        self.launcher.add(FakeHandle(ticks=40, rc=1, pid=101))  # rc 0 would auto-resume it
         self.run_for(10)
         self.hub.report(a, "PR open", state="review", pr_url="https://github.com/me/app/pull/2")
         self.run_for(100)
@@ -168,7 +168,7 @@ class RepoLockTest(SlotCase):
 
     def test_only_running_and_waiting_slots_lock_their_repos(self):
         self.L = self.make(max_builds=2)
-        for st, locked in (("running", True), ("waiting", True), ("dead", False), ("queued", False)):
+        for st, locked in (("running", True), ("waiting", True), ("dead", False), ("queued", False), ("resume", False)):
             self.L.slots = {"j1": {"job_id": "j1", "role": "builder", "state": st, "repos": ["me/app"]}}
             self.assertEqual(self.L._busy_repos(), {"me/app"} if locked else set(), st)
 

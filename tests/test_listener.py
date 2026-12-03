@@ -425,11 +425,11 @@ class UsageGateFixTest(UsagePauseCase):
 
 class DeadTest(Case):
     def test_AC_5_4_exit_without_finishing_is_dead_and_not_relaunched(self):
-        jid = self.approved()
-        self.launcher.add(FakeHandle(ticks=30, rc=0, pid=107))
+        jid = self.approved()  # past the auto-resume cap: 1 start + 2 resumes, then dead
+        self.launcher.add(*[FakeHandle(ticks=30, rc=0, pid=107 + 1000 * i) for i in range(3)])
         self.run_for(600)
         self.assertEqual(self.L.slots[jid]["state"], "dead")
-        self.assertEqual(len(self.launcher.launched), 1)
+        self.assertEqual(len(self.launcher.launched), 3)
         self.assertEqual(self.w.jobs[jid]["state"], "building")
 
     def test_AC_5_4_killed_is_dead(self):
@@ -455,6 +455,8 @@ class DeadTest(Case):
         jid = self.approved()
         self.launcher.add(FakeHandle(ticks=5, rc=0, pid=110), FakeHandle(ticks=10 ** 6, pid=111))
         L = self.make(hold_dead=1800)
+        self.run_for(3, L=L)
+        self.w._set_flag(jid, "helpmee", "stuck", "owner")  # a flagged Builder is not auto-resumed
         self.run_for(1800 + 200, L=L)
         self.assertEqual(self.w.jobs[jid]["attempts"], 1)
         self.assertIn(("complete", jid, "failed"), self.hub.calls)
@@ -479,6 +481,31 @@ class DeadTest(Case):
         self.L._poll(self.w.now)
         self.assertTrue(old.killed)
         self.assertIs(self.L.handles.get(jid), new)
+
+
+class AutoResumeTest(Case):
+    """Jobs b54bbc28, 10bdbd58: a Builder ended its turn with background work pending and headless -p exited rc 0."""
+
+    def progress_texts(self, jid):
+        return [p["text"] for p in self.w.progress if p["job_id"] == jid]
+
+    def test_exit_rc0_building_resumes_the_same_session(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=30, rc=0, pid=130), FakeHandle(ticks=10 ** 6, pid=131))
+        self.run_for(100)
+        self.assertEqual(len(self.launcher.launched), 2)
+        self.assertEqual(self.flag_of(self.argv(1), "--resume"), self.flag_of(self.argv(0), "--session-id"))
+        self.assertTrue(any("auto-resumed" in t for t in self.progress_texts(jid)), self.progress_texts(jid))
+        self.assertEqual(self.L.slots[jid]["state"], "running")
+
+    def test_exit_rc0_with_a_devops_flag_is_dead(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=30, rc=0, pid=132))
+        self.run_for(10)
+        self.hub.set_flag(jid, "devops", "gh auth fails")
+        self.run_for(100)
+        self.assertEqual([self.flag_of(c.argv, "--agent") for c, _ in self.launcher.launched].count("ops-builder"), 1)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
 
 
 class UsageTest(Case):

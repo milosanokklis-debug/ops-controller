@@ -92,10 +92,11 @@ class LocalJobTest(BuildersCase):
 
     def test_local_job_exiting_without_finish_is_a_dead_slot(self):
         jid = self.approved(agent="local-builder")
-        self.launcher = ScriptLauncher(self.hub, [("local-builder", None, 3)])
+        self.launcher = ScriptLauncher(self.hub, [("local-builder", None, 3)] * 3)  # 1 start + 2 auto-resumes
         L = self.make(launcher=self.launcher, gh=self.gh)
         self.run_for(60, L=L)
         self.assertEqual(L.slots[jid]["state"], "dead")
+        self.assertEqual(len(self.launcher.launched), 3)
         self.assertEqual(self.w.jobs[jid]["state"], "building")
 
 

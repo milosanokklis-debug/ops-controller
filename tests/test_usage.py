@@ -126,6 +126,28 @@ class StatuslineTest(UsageCase):
         self.assertEqual(usage.Usage(self.sd).current(NOW, threshold=90)["state"], "near_limit")
 
 
+class WeeklyTest(UsageCase):
+    """Projects phase 3 step 4: the seven_day reading the project cap divides by."""
+    def test_P3_4_newest_reading_wins(self):
+        self.u.record_statusline({"rate_limits": {"seven_day": {"used_percentage": 10, "resets_at": RESET_7D + 60}}},
+                                 NOW - 500)
+        self.log("1-1.json", event(u7=0.40), RESULT, mtime=NOW - 10)
+        self.u.scan(NOW)
+        self.assertEqual(self.u.weekly(NOW), {"pct": 40, "resets_at": RESET_7D})
+
+    def test_P3_4_newer_statusline_wins_over_older_stream(self):
+        self.log("1-1.json", event(u7=0.40), RESULT, mtime=NOW - 500)
+        self.u.scan(NOW)
+        self.u.record_statusline({"rate_limits": {"seven_day": {"used_percentage": 55, "resets_at": RESET_7D}}}, NOW - 10)
+        self.assertEqual(self.u.weekly(NOW), {"pct": 55, "resets_at": RESET_7D})
+
+    def test_P3_4_no_reading_or_a_passed_reset_is_none(self):
+        self.assertIsNone(self.u.weekly(NOW))
+        self.log("1-1.json", event(u7=0.40), RESULT, mtime=NOW - 10)
+        self.u.scan(NOW)
+        self.assertIsNone(self.u.weekly(RESET_7D))
+
+
 class ForceTest(UsageCase):
     def cli(self, *args):
         env = {"OPSCTL_STATE_DIR": self.sd, "XDG_CONFIG_HOME": self.tmp.name, "PATH": "/nonexistent"}

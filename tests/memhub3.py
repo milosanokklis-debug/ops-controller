@@ -40,8 +40,8 @@ class World:
         self.queued = []
         self.seq = itertools.count(1)
         self.chat = []             # v3.25: job chat messages (seq, job_id, role, kind, body, actor, client_id)
-        self.estimates = True      # False: a hub before v3.30, qualify answers 422 to the estimate key
-        self.history = []          # GET /jobs/history rows (v3.30), newest first
+        self.estimates = True      # False: a hub before v3.31, qualify answers 422 to the estimate key
+        self.history = []          # GET /jobs/history rows (v3.31), newest first
         self.chat_routes = True    # False: a hub before v3.25, the chat routes answer 404
         self.projects = {}         # v3.27 projects (sections and changes inside)
 

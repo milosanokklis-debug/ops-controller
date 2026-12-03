@@ -196,6 +196,27 @@ class Cleaner:
                     self.remove_remote(clone, b, tips["remote"], merged)
         self.git(clone, "worktree", "prune")
 
+    def sessions_pass(self, wt_root, protected):
+        """Claude session folders of job worktrees under wt_root that are gone, untouched for LOG_DAYS, go. The
+        folder name is lossy (session_dir_name), so any doubt keeps it."""
+        pre = session_dir_name(wt_root) + "-"
+        live = [session_dir_name(d) for d in glob.glob(os.path.join(wt_root, "*", "*")) if os.path.isdir(d)]
+        held = ["-%s-" % re.sub(r"[^A-Za-z0-9-]", "-", p) for p in protected]
+        cut, n = self.now - LOG_DAYS * 86400, 0
+        for name in sorted(os.listdir(self.projects)) if os.path.isdir(self.projects) else []:
+            d = os.path.join(self.projects, name)
+            if not name.startswith(pre) or any(name == x or name.startswith(x + "-") for x in live) or any(
+                    h in name[len(pre) - 1:] + "-" for h in held):
+                continue
+            try:
+                if max([os.path.getmtime(d)] + [e.stat(follow_symlinks=False).st_mtime for e in os.scandir(d)]) < cut:
+                    shutil.rmtree(d)
+                    n += 1
+            except OSError as e:
+                self.failed.append("%s: session folder not removed (%s)" % (d, e))
+        if n:
+            self.say("removed %d session folder(s) of gone worktrees" % n)
+
     # ---- logs
     def logs_pass(self, held_logs):
         cut = self.now - LOG_DAYS * 86400
@@ -338,6 +359,8 @@ def run(hub, state_dir, work_root, now, out=None, claude_projects=None, run=subp
             os.close(fd)
         if len(c.failed) > n:
             c.repo = c.repo or here
+    if not why and work_root:
+        c.sessions_pass(os.path.join(work_root, ".wt"), protected)
     c.board(li.get("lane"))
     return 1 if c.failed else 0
 

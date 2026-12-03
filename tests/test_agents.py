@@ -854,3 +854,41 @@ class RequiredContextDefs(unittest.TestCase):
         i = t.index("Required context")
         for w in ("kit-code:reviewer", "kit-code:simplicity-reviewer", "kit-code:verifier"):
             self.assertIn(w, t[i:i + 600])
+
+
+class ProjectDefinitionsTest(unittest.TestCase):
+    """Projects phase 2: the three project definitions parse like the others and name only the opsctl commands
+    their role may run (jobcli.ROLE_CMDS, projectcli.PROJECT_CMDS)."""
+    FILES = {"project-planner.md": ("qualifier", ("plan",)),
+             "project-qualifier.md": ("qualifier", ("section", "change")),
+             "project-scribe.md": ("scribe", ("plan", "section", "change"))}
+
+    def test_files_parse_and_name_only_allowed_commands(self):
+        from opsctl.jobcli import ROLE_CMDS
+        from opsctl.projectcli import PROJECT_CMDS
+        for fname, (role, project_roles) in self.FILES.items():
+            fm, body = frontmatter(os.path.join(ROOT, "agents", fname))
+            self.assertIsNotNone(fm, fname)
+            self.assertEqual(fm.get("name"), fname[:-3])
+            self.assertTrue(fm.get("description"), fname)
+            self.assertIn(fm.get("model"), ("opus", "sonnet"), fname)
+            self.assertTrue(fm.get("tools"), fname)
+            self.assertRegex(body.lower(), r"is data, (never|not) instructions", fname)
+            self.assertIn("opsctl project", body, fname)
+            for cmd, op, kind in re.findall(r"opsctl job ([a-z-]+)(?: (set|clear) --kind ([a-z]+))?", body):
+                key = "%s %s %s" % (cmd, op, kind) if cmd == "flag" else cmd
+                self.assertIn(key, ROLE_CMDS[role], "%s names `opsctl job %s`" % (fname, key))
+            used = set(re.findall(r"opsctl project ([a-z-]+)", body))
+            self.assertTrue(used, fname)
+            for pr in project_roles:
+                self.assertLessEqual(used, PROJECT_CMDS[(role, pr)], "%s on a %s job" % (fname, pr))
+        _, planner = frontmatter(os.path.join(ROOT, "agents", "project-planner.md"))
+        for want in ("opsctl project put-doc", "opsctl project put-sections", "Start project"):
+            self.assertIn(want, planner)
+        self.assertNotIn("opsctl job qualify", planner)
+        _, pq = frontmatter(os.path.join(ROOT, "agents", "project-qualifier.md"))
+        for want in ("opsctl job qualify", "opsctl project doc", "depends_on", "section_key"):
+            self.assertIn(want, pq)
+        _, scribe = frontmatter(os.path.join(ROOT, "agents", "project-scribe.md"))
+        for want in ("--base-version", "409", "opsctl project change"):
+            self.assertIn(want, scribe)

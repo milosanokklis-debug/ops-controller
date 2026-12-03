@@ -79,7 +79,7 @@ class FakeHub:
         self.cancelled = []
         self.down = False
 
-    def jobs(self):
+    def jobs(self, open_only=False):
         if self.down:
             raise HubError("hub unreachable")
         return self.jobs_list
@@ -480,11 +480,11 @@ class GateTest(Case):
         calls = []
         real = self.hub.jobs
 
-        def jobs():
+        def jobs(**q):
             calls.append(1)
             if len(calls) > 2:
                 self.hub.jobs_list = []
-            return real()
+            return real(**q)
         self.hub.jobs = jobs
         new = self.advance("tool")
         self.go()

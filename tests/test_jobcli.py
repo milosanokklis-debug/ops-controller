@@ -429,8 +429,8 @@ class RealHubTest(unittest.TestCase):
         for argv in (["ask", "--text", "q?"], ["review", "--pr", pr], ["done", "--pr", pr]):
             out = io.StringIO()
             self.assertEqual(jobcli.main(argv, env=self.env, hub=self.hub, out=out, gh=merged_gh), 0, out.getvalue())
-        # review and done also read the job (GET /jobs: a local job is refused)
-        paths = [(c[1], c[2], json.loads(c[3])) for c in self.fake.calls() if c[1:3] != ["GET", "/jobs"]]
+        # review and done also read the job (GET /jobs/j1: a local job is refused)
+        paths = [(c[1], c[2], json.loads(c[3])) for c in self.fake.calls() if c[1] != "GET"]
         self.assertEqual(paths, [("POST", "/queue/j1/ask", {"text": "q?", "audience": "steven"}),
                                  ("POST", "/queue/j1/report", {"note": "PR open: %s" % pr, "state": "review",
                                                                "pr_url": pr}),

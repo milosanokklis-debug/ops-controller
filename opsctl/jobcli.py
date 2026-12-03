@@ -422,7 +422,7 @@ def _qualify(hub, jid, role, args, env, out):
 
 
 OLD_HUB = {
-    "estimate": "opsctl job: this hub does not take the estimate yet (before v3.31); qualified without it (say the "
+    "estimate": "opsctl job: this hub does not take the estimate yet (before v3.32); qualified without it (say the "
                 "bucket in the brief)\n",
     "related_repos": "opsctl job: this hub does not take related_repos yet; the job is single-repo (name the related "
                      "repos in the handoff)\n",

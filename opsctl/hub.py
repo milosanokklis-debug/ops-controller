@@ -197,7 +197,7 @@ class CliHub:
             body["mode"] = mode
         if related_repos is not None:  # a hub before multi-repo jobs answers 422 to the unknown field
             body["related_repos"] = list(related_repos)
-        if estimate is not None:  # a hub before v3.31 answers 422 to the unknown field
+        if estimate is not None:  # a hub before v3.32 answers 422 to the unknown field
             body["estimate"] = estimate
         return self._held("/queue/%s/qualify" % _jid(job_id), body)
 
@@ -232,7 +232,7 @@ class CliHub:
         return self._ok("GET", "/jobs" + ("?" + q if q else ""))[1] or []
 
     def job_history(self, repo=None, limit=None):
-        """hub v3.31: the lane's done jobs, newest first, with steps, builder/wall minutes, rejects and estimate."""
+        """hub v3.32: the lane's done jobs, newest first, with steps, builder/wall minutes, rejects and estimate."""
         q = "&".join("%s=%s" % (k, quote(str(v), safe="")) for k, v in (("repo", repo), ("limit", limit)) if v)
         return self._ok("GET", "/jobs/history" + ("?" + q if q else ""))[1] or []
 
@@ -292,7 +292,7 @@ class CliHub:
 
     def put_project_sections(self, project_id, sections, estimate=None):
         body = {"sections": list(sections)}
-        if estimate is not None:  # a hub before v3.31 answers 422 to the unknown field
+        if estimate is not None:  # a hub before v3.32 answers 422 to the unknown field
             body["estimate"] = estimate
         return self._ok("PUT", "/projects/%s/sections" % _jid(project_id), body)[1]
 

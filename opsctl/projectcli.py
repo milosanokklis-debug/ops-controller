@@ -102,7 +102,7 @@ def _run(argv, env, hub, out):
         except HubError as e:
             if _old_hub_field(e, {"estimate": estimate, "related_repos": None}) != "estimate":
                 raise
-            out.write("opsctl project: this hub does not take the estimate yet (before v3.31); sections set without it "
+            out.write("opsctl project: this hub does not take the estimate yet (before v3.32); sections set without it "
                       "(put the bucket in the project doc)\n")
             p = hub.put_project_sections(pid, sections)
         out.write("sections %s\n" % " ".join(s["key"] for s in p["sections"]))

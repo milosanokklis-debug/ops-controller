@@ -294,7 +294,7 @@ class QualifierStevenTest(Case):
 
 
 class EstimateTest(Case):
-    """v3.31: the Qualifier sizes every job against past done jobs; `opsctl job history` is what it sizes against."""
+    """v3.32: the Qualifier sizes every job against past done jobs; `opsctl job history` is what it sizes against."""
 
     def qualify(self, *extra):
         self.qualifying()

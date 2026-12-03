@@ -311,6 +311,7 @@ class ProjectCapTest(Case):
         self.run_for(1200)
         self.assertLessEqual(len(self.w.summary_since), 5)
         self.assertGreaterEqual(len(self.w.summary_since), 2)
+        self.assertEqual(len(self.cap_lines()), 1)
 
     def test_P3_7_a_hub_error_keeps_the_last_state(self):
         self.jobs()

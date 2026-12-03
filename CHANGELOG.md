@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Builder auto-resume: a Builder that exits rc 0 with its work unfinished (job `building`, or `review` with a PR
+  unmerged, no QA Kevin request pending and no auto-merge armed; no flag, open question or usage pause) is resumed in
+  its session by the listener, at most 2 times in a row (slot state `resume` while it waits for build room); the
+  third such exit leaves a dead slot and a `stalled` flag naming the cap. The builder kits now run the verifier,
+  runner, reviewers, `verify.sh` and CI waits in the foreground and never end the turn with background work pending.
 - Projects phase 2 (hub contract v3.30, client 0.14.0): a project's plan job runs the new `project-planner` (Opus) in
   the Qualifier's slot, a section or change job runs `project-qualifier`, any other job the `qualifier` as before.
   New `opsctl project` (show, doc, put-doc, put-sections, change), scoped to the caller's job's project and role.

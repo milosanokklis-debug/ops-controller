@@ -1,8 +1,9 @@
 """project-scribe runs (hub v3.27 projects): one per trigger, keyed in the saved tries so none runs twice.
 
 Triggers: a merged `section` or `change` job this device held (_merged), and, on a slower project poll, a `failed`
-section of an active project and an owner's edit of an active project's sections. A trigger waits in scribe_q
-(saved) until its run can start: usage limit, or another scribe of the same job still running.
+section of an active project and an owner's edit of an active project's sections. A trigger stays in scribe_q
+(saved) until its run ends: it waits out the usage limit or another scribe of the same job, and a run the limit
+stopped runs again after the reset.
 shortcut: every device of the lane runs the project poll (b, c); one device per lane today, a hub claim when not.
 """
 import hashlib
@@ -36,9 +37,10 @@ class ScribeMixin:
             jid = str(e["job"]["id"])
             if self._aux_running(jid, "scribe"):
                 continue
-            self._launch_aux(jid, "scribe", e["job"], now, key, agents.prompt("scribe", e["job"], extra=e["trigger"]))
-            if key in self.tries:  # tried (a failed prepare or launch is logged and not retried)
+            if self.tries.get(key):  # it ran, or failed to prepare or launch (logged, not retried); a usage-limit stop gave the try back
                 del self.scribe_q[key]
+                continue
+            self._launch_aux(jid, "scribe", e["job"], now, key, agents.prompt("scribe", e["job"], extra=e["trigger"]))
 
     def _scribe_merged(self, jid, job, now):
         if job.get("project_id") and job.get("project_role") in ("section", "change"):

@@ -122,6 +122,17 @@ class BuilderToolsTest(unittest.TestCase):
 
 DESIGN_SKILLS = ("ui-change", "kit-design:emil-design-eng", "vercel-react-skills:web-design-guidelines",
                  "agent-skills:frontend-ui-engineering", "agent-skills:accessibility-engineering", "kit-design:shadcn")
+class ForegroundTest(unittest.TestCase):
+    def test_builder_kits_keep_checks_in_the_foreground(self):
+        """Jobs b54bbc28, 10bdbd58: a Builder backgrounded the verifier and ended its turn; headless -p exited."""
+        for fname in ("builder.md", "ui-builder.md", "ui-forge.md", "local-builder.md"):
+            with open(os.path.join(ROOT, "agents", fname)) as f:
+                body = f.read()
+            with self.subTest(kit=fname):
+                self.assertIn("run_in_background: false", body)
+                self.assertIn("Never end the turn while a background task or subagent is pending", body)
+
+
 UI_CHANGE = os.path.join(ROOT, "skills", "ui-change", "SKILL.md")
 
 

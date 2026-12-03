@@ -44,6 +44,10 @@ class World:
         self.history = []          # GET /jobs/history rows (v3.31), newest first
         self.chat_routes = True    # False: a hub before v3.25, the chat routes answer 404
         self.projects = {}         # v3.27 projects (sections and changes inside)
+        self.settings = {}         # GET /settings
+        self.summary = None        # v3.31 GET /runs/summary?since= (None: a hub without it)
+        self.summary_since = []
+        self.hub_errors = set()    # calls that raise HubError 500, e.g. {"get_settings"}
 
     # ---- helpers
     def _id(self, p):
@@ -303,8 +307,8 @@ class DeviceHub:
     def claim(self):
         return self.claim_stage(None)
 
-    def claim_stage(self, stage):
-        self._log("claim", stage)
+    def claim_stage(self, stage, exclude_projects=False):
+        self._log(*(("claim", stage, "exclude_projects") if exclude_projects else ("claim", stage)))
         u = self.w.usage.get(self.lane)
         if u == "near_limit":
             return None
@@ -314,6 +318,8 @@ class DeviceHub:
             if j["lane"] != self.lane or j["state"] != want:
                 continue
             if stage == "qualifying" and j["holder"]:
+                continue
+            if exclude_projects and j.get("project_role") in ("plan", "section"):
                 continue
             if stage != "qualifying" and (j["repo"], j["path"]) in busy:
                 continue
@@ -607,6 +613,17 @@ class DeviceHub:
         self._log("put_usage_windows", source)
         self.windows = getattr(self, "windows", []) + [(windows, source, observed_at)]
         return True
+
+    def get_settings(self):
+        if "get_settings" in self.w.hub_errors:
+            raise HubError("GET /settings: 500", 500)
+        return dict(self.w.settings)
+
+    def runs_summary(self, since):
+        if "runs_summary" in self.w.hub_errors:
+            raise HubError("GET /runs/summary: 500", 500)
+        self.w.summary_since.append(since)
+        return self.w.summary
 
     def usage_get(self):
         return [{"lane": self.lane, "state": self.w.usage.get(self.lane, "ok")}]

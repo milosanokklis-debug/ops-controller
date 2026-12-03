@@ -313,6 +313,24 @@ qualifier on section or change show, doc; scribe show, doc, put-doc, change.
   sections (`scribe:sections:<project>:<hash>`, the first look only records the hash), from a project poll every
   120 s. shortcut: every device of the lane runs that poll; one device per lane today, a hub claim when not.
 
+### Project usage cap (hub contract v3.31)
+Each lane has its own cap: hub Setting `project_usage_cap_pct` for the personal lane, `project_usage_cap_pct_work`
+for the work lane (0 to 100, default 50, set by the owner with `PUT /settings`). At most every 5 minutes, when about
+to claim, the listener (`Listener._projects_capped`) reads:
+- the weekly % from this PC's own stored `seven_day` reading (`Usage.weekly`: the newest stream or statusline
+  reading whose reset is ahead);
+- the lane's run costs since that week began (`GET /runs/summary?since=<resets_at - 7 days>`): `totals.cost_usd`
+  and `projects.cost_usd` (runs of `plan` and `section` jobs).
+
+`projectcap.check`: share = weekly % x projects / totals. At or over the cap (or a cap of 0 with a weekly reading),
+both claims go out with `exclude_projects: true` until a re-read after the reset finds it under, so the hub hands
+out no `plan` or `section` job; a project's `change` jobs and every other job are claimed as usual. One log line
+when it starts (`project cap 60% >= 50% (work lane) until <UTC>`) and one when it lifts (`project cap lifted`).
+No weekly reading, no runs, an older hub (404/422 on `since`) or no cap: nothing is blocked. A read error keeps
+the last state. Limits: the weekly % is the PC's own Claude account, so two PCs of one lane on different accounts can
+see different shares; run costs are known only when a run ends, so a long project run can overshoot the cap a little.
+The hub must have v3.31 first: an older hub ignores `exclude_projects`.
+
 ## Required context
 `config.context_files(env)` returns the sorted top-level regular `*.md` files in `<settings dir>/context/`
 (default `~/.config/opsctl/context/`; no symlinks, no dotfiles, `[]` when missing or unreadable). The listener passes

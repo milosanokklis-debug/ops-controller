@@ -70,6 +70,28 @@ class CallsTest(Cli3Case):
                                           "pr_url": "https://github.com/o/r/pull/2"}),
         ])
 
+    def test_P3_6_claim_exclude_projects_settings_and_runs_summary(self):
+        self.fake.respond("POST", "/queue/claim", [204, None])
+        self.assertIsNone(self.hub.claim_stage("approved", exclude_projects=True))
+        self.assertIsNone(self.hub.claim_stage("approved"))
+        self.fake.respond("GET", "/settings", [200, {"project_usage_cap_pct_work": 40}])
+        self.assertEqual(self.hub.get_settings(), {"project_usage_cap_pct_work": 40})
+        path = "/runs/summary?since=2026-12-01T00%3A00%3A00Z"
+        summ = {"totals": {"cost_usd": 4}, "projects": {"cost_usd": 3}}
+        self.fake.respond("GET", path, [200, summ], [404, {"error": "not_found"}], [422, {"error": "bad_body"}],
+                          [500, {"error": "boom"}])
+        self.assertEqual(self.hub.runs_summary("2026-12-01T00:00:00Z"), summ)
+        self.assertIsNone(self.hub.runs_summary("2026-12-01T00:00:00Z"))
+        self.assertIsNone(self.hub.runs_summary("2026-12-01T00:00:00Z"))
+        with self.assertRaises(HubError):
+            self.hub.runs_summary("2026-12-01T00:00:00Z")
+        self.assertEqual(self.sent()[:4], [
+            ("POST", "/queue/claim", {"stage": "approved", "exclude_projects": True}),
+            ("POST", "/queue/claim", {"stage": "approved"}),
+            ("GET", "/settings", None),
+            ("GET", path, None),
+        ])
+
     def test_AC_2_1_jobs_without_filters(self):
         self.fake.respond("GET", "/jobs", [200, []])
         self.assertEqual(self.hub.jobs(), [])

@@ -88,11 +88,7 @@ def parser():
     q.add_argument("--reasoning", required=True)
     q.add_argument("--agent", required=True, choices=list(BUILDERS),
                    help="the Builder definition that runs the job (required; say why in --reasoning)")
-    q.add_argument("--estimate", required=True, choices=BUCKETS,
-                   help="the job's size against past done jobs (`opsctl job history`): S bottom quarter .. XL top")
-    q.add_argument("--estimate-reason", required=True, help="one line: which past jobs it is like and why")
-    q.add_argument("--estimate-basis", default="", help="comma-separated ids of the past jobs compared with (at most 10)")
-    q.add_argument("--estimate-low-confidence", action="store_true", help="fewer than 5 comparable done jobs")
+    estimate_args(q)
     q.add_argument("--related-repo", action="append", default=[], dest="related",
                    help="owner/name of another repo the job changes (repeat, at most %d)" % MAX_RELATED)
     r = sub.add_parser("review", help="builder: the PR is open (one --pr per repo changed); with --review, --verdict "
@@ -442,6 +438,15 @@ def _old_hub_field(e, opt):
     if opt["estimate"] is not None and "unknown field" in body and "estimate" in body:
         return "estimate"
     return "related_repos" if opt["related_repos"] is not None else None
+
+
+def estimate_args(p):
+    """The required size flags of `job qualify` and `project put-sections` (read back with _estimate)."""
+    p.add_argument("--estimate", required=True, choices=BUCKETS,
+                   help="the size against past done jobs (`opsctl job history`): S bottom quarter .. XL top")
+    p.add_argument("--estimate-reason", required=True, help="one line: which past jobs it is like and why")
+    p.add_argument("--estimate-basis", default="", help="comma-separated ids of the past jobs compared with (at most 10)")
+    p.add_argument("--estimate-low-confidence", action="store_true", help="fewer than 5 comparable done jobs")
 
 
 def _estimate(args):

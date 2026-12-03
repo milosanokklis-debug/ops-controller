@@ -274,8 +274,11 @@ class CliHub:
             body["note"] = _cap(note)
         return self._ok("PUT", "/projects/%s/doc" % _jid(project_id), body)[1]
 
-    def put_project_sections(self, project_id, sections):
-        return self._ok("PUT", "/projects/%s/sections" % _jid(project_id), {"sections": list(sections)})[1]
+    def put_project_sections(self, project_id, sections, estimate=None):
+        body = {"sections": list(sections)}
+        if estimate is not None:  # a hub before v3.31 answers 422 to the unknown field
+            body["estimate"] = estimate
+        return self._ok("PUT", "/projects/%s/sections" % _jid(project_id), body)[1]
 
     def add_project_change(self, project_id, kind, text, job_id=None, section_key=None):
         body = {"kind": kind, "text": _cap(text)}

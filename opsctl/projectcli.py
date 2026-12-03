@@ -8,7 +8,7 @@ import os
 import sys
 
 from opsctl.hub import HubError
-from opsctl.jobcli import _ID, Refused, _Parser
+from opsctl.jobcli import _ID, Refused, _Parser, _estimate, _old_hub_field, estimate_args
 
 READ = {"show", "doc"}
 PROJECT_CMDS = {
@@ -34,6 +34,7 @@ def parser():
     s = sub.add_parser("put-sections", help="replace the ordered sections: a JSON array of "
                        "{key, title, summary, repo, related_repos?, depends_on?}")
     s.add_argument("--file", required=True)
+    estimate_args(s)
     c = sub.add_parser("change", help="append a change to the project's log, for this job")
     c.add_argument("--kind", required=True, choices=CHANGE_KINDS)
     c.add_argument("--text", required=True)
@@ -95,7 +96,15 @@ def _run(argv, env, hub, out):
             raise Refused("%s is not JSON: %s" % (args.file, e))
         if not isinstance(sections, list):
             raise Refused("%s must hold a JSON array of sections" % args.file)
-        p = hub.put_project_sections(pid, sections)
+        estimate = _estimate(args)
+        try:
+            p = hub.put_project_sections(pid, sections, estimate=estimate)
+        except HubError as e:
+            if _old_hub_field(e, {"estimate": estimate, "related_repos": None}) != "estimate":
+                raise
+            out.write("opsctl project: this hub does not take the estimate yet (before v3.31); sections set without it "
+                      "(put the bucket in the project doc)\n")
+            p = hub.put_project_sections(pid, sections)
         out.write("sections %s\n" % " ".join(s["key"] for s in p["sections"]))
     else:
         hub.add_project_change(pid, args.kind, args.text, job_id=jid, section_key=args.section_key)

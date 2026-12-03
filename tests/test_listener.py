@@ -889,7 +889,7 @@ class HubLoadTest(Case):
         self.approved()
         self.assertEqual(len(self.L._list_jobs()), 1)
         self.assertEqual(len(self.L._list_jobs()), 1)
-        # open=1 with progress_since (v3.32), open=1 alone, then every job; the next poll asks for every job only
+        # open=1 with progress_since (v3.33), open=1 alone, then every job; the next poll asks for every job only
         self.assertEqual(calls, [True, True, False, False])
 
     def test_a_failing_hub_is_polled_less_and_less(self):

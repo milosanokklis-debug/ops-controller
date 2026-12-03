@@ -13,6 +13,9 @@ except ImportError:
     projectcli = None
 
 
+EST = ("--estimate", "L", "--estimate-reason", "like the last two")
+
+
 class ProjectCli(unittest.TestCase):
     def setUp(self):
         self.assertIsNotNone(projectcli, "opsctl.projectcli is missing")
@@ -57,9 +60,30 @@ class ProjectCli(unittest.TestCase):
         self.assertEqual((self.doc(), self.w.projects[self.pid]["doc_version"]), ("# Plan", 2))
         self.assertEqual(self.w.projects[self.other]["doc"], "other")
         secs = [{"key": "a", "title": "A", "summary": "do a", "repo": "o/main"}]
-        rc, out = self.run_("qualifier", self.plan, "put-sections", "--file", self.file(json.dumps(secs)))
+        rc, out = self.run_("qualifier", self.plan, "put-sections", "--file", self.file(json.dumps(secs)), *EST)
         self.assertEqual(rc, 0, out)
         self.assertEqual([s["key"] for s in self.w.projects[self.pid]["sections"]], ["a"])
+
+    def test_put_sections_requires_the_whole_projects_estimate_and_sends_it(self):
+        secs = json.dumps([{"key": "a", "title": "A", "summary": "do a", "repo": "o/main"}])
+        for extra in ((), ("--estimate", "M"), ("--estimate-reason", "x"), ("--estimate", "XXL", "--estimate-reason", "x")):
+            rc, out = self.run_("qualifier", self.plan, "put-sections", "--file", self.file(secs), *extra)
+            self.assertEqual(rc, 2, (extra, out))
+            self.assertEqual(self.w.projects[self.pid]["sections"], [], extra)
+        rc, out = self.run_("qualifier", self.plan, "put-sections", "--file", self.file(secs), "--estimate", "XL",
+                            "--estimate-reason", "like  a and b", "--estimate-basis", "a,b", "--estimate-low-confidence")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.jobs[self.plan]["estimate"],
+                         {"bucket": "XL", "reason": "like a and b", "basis_job_ids": ["a", "b"], "low_confidence": True})
+
+    def test_put_sections_on_an_old_hub_retries_without_the_estimate_with_a_note(self):
+        self.w.estimates = False
+        secs = json.dumps([{"key": "a", "title": "A", "summary": "do a", "repo": "o/main"}])
+        rc, out = self.run_("qualifier", self.plan, "put-sections", "--file", self.file(secs), *EST)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("does not take the estimate", out)
+        self.assertEqual([s["key"] for s in self.w.projects[self.pid]["sections"]], ["a"])
+        self.assertEqual([c[0] for c in self.hub.calls].count("put_project_sections"), 2)
 
     def test_reads(self):
         rc, out = self.run_("qualifier", self.section, "doc")

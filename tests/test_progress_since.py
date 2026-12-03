@@ -1,4 +1,4 @@
-"""Contract v3.32: incremental progress reads (GET /jobs?progress_since=<cursor>)."""
+"""Contract v3.33: incremental progress reads (GET /jobs?progress_since=<cursor>)."""
 import unittest
 from unittest import mock
 

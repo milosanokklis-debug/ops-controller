@@ -14,10 +14,10 @@ LEASE = 600
 KINDS = ("stalled", "question", "helpmee", "devops", "usage")
 
 
-def _err(status, code):
+def _err(status, code, detail=None):
     if status == 409 and code == "lease_lost":
         raise LeaseLost(code, status, {"error": code})
-    raise HubError(code, status, {"error": code})
+    raise HubError(code, status, {"error": code, **({"detail": detail} if detail else {})})
 
 
 class World:
@@ -40,13 +40,15 @@ class World:
         self.queued = []
         self.seq = itertools.count(1)
         self.chat = []             # v3.25: job chat messages (seq, job_id, role, kind, body, actor, client_id)
+        self.estimates = True      # False: a hub before v3.32, qualify answers 422 to the estimate key
+        self.history = []          # GET /jobs/history rows (v3.32), newest first
         self.chat_routes = True    # False: a hub before v3.25, the chat routes answer 404
         self.projects = {}         # v3.27 projects (sections and changes inside)
         self.settings = {}         # GET /settings
         self.summary = None        # v3.31 GET /runs/summary?since= (None: a hub without it)
         self.summary_since = []
         self.hub_errors = set()    # calls that raise HubError 500, e.g. {"get_settings"}
-        self.no_progress_since = False  # True: a hub before v3.32, progress_since is 422
+        self.no_progress_since = False  # True: a hub before v3.33, progress_since is 422
 
     # ---- helpers
     def _id(self, p):
@@ -59,7 +61,7 @@ class World:
         return DeviceHub(self, device_id, lane)
 
     def view(self, j, since=None):
-        """since (v3.32): only progress with seq > since; seq is the entry's place in the append-only log."""
+        """since (v3.33): only progress with seq > since; seq is the entry's place in the append-only log."""
         out = copy.deepcopy(j)
         out["questions"] = [copy.deepcopy(q) for q in self.questions if q["job_id"] == j["id"]]
         out["flags"] = [copy.deepcopy(f) for f in self.flags if f["job_id"] == j["id"]]
@@ -401,8 +403,10 @@ class DeviceHub:
         self._touch(j)
         return True
 
-    def qualify(self, jid, handoff, brief, agent, tier, reasoning, related_repos=None, mode=None):
+    def qualify(self, jid, handoff, brief, agent, tier, reasoning, related_repos=None, mode=None, estimate=None):
         self._log("qualify", jid)
+        if estimate is not None and not self.w.estimates:
+            _err(422, "bad_body", "unknown field(s): estimate")
         if related_repos is not None and not self.w.multi_repo:
             _err(422, "bad_body")
         j = self._job(jid)
@@ -415,12 +419,16 @@ class DeviceHub:
         if mode not in (None, "light", "critical"):
             _err(422, "bad_body")
         j.update(state="awaiting_approval", holder=None, lease_expires_at=None, handoff=handoff, brief=brief,
-                 agent=agent, tier=tier, reasoning=reasoning, mode=mode or "light")
+                 agent=agent, tier=tier, reasoning=reasoning, mode=mode or "light", estimate=estimate)
         if related_repos is not None:
             j["related_repos"] = list(related_repos)
         self._touch(j)
         self.w.event(self.actor, "job.qualified", jid)
         return self.w.view(j)
+
+    def job_history(self, repo=None, limit=None):
+        self._log("job_history", repo, limit)
+        return [r for r in self.w.history if repo in (None, r["repo"])][:limit or 50]
 
     # ---- v3.25 job chat
     def _chat_job(self, jid):
@@ -582,9 +590,15 @@ class DeviceHub:
         p["changes"].append({"kind": "doc", "text": note or "doc updated", "job_id": None, "section_key": None})
         return self.w.project_view(p)
 
-    def put_project_sections(self, pid, sections):
+    def put_project_sections(self, pid, sections, estimate=None):
         self._log("put_project_sections", pid)
+        if estimate is not None and not self.w.estimates:
+            _err(422, "bad_body", "unknown field(s): estimate")
         p = self._project(pid)
+        if estimate is not None:
+            for j in self.w.jobs.values():
+                if j.get("project_id") == pid and j.get("project_role") == "plan":
+                    j["estimate"] = estimate
         old = {s["key"]: s.get("job_id") for s in p["sections"]}
         p["sections"] = [dict(copy.deepcopy(s), job_id=old.get(s["key"])) for s in sections]
         p["changes"].append({"kind": "plan", "text": "sections set (%d)" % len(sections), "job_id": None, "section_key": None})

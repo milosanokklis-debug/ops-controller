@@ -23,6 +23,7 @@ identical, and `tests/handoff_check.py` reads the required sections from this bl
 - Repo: <owner/name>; related repos: <owner/name, or none>
 - Files: `<path>`: <what it does and how it fits the change>
 - Attachments: `$OPSCTL_ATTACHMENTS/<name>`: <what it shows> (or none)
+- Estimate: <S|M|L|XL>: <one-line reason> (based on <job ids>, or low confidence)
 - Run the checks with: `<the command that runs the repo's tests and linters>`
 
 ## Constraints
@@ -59,6 +60,12 @@ identical, and `tests/handoff_check.py` reads the required sections from this bl
 - Good: the step 1 example in the block. It names the test file, the setup, the action, the result, and that it
   fails before the change, so the builder knows what to write and when the step is done.
 - Bad: "Check: it works" or "tests pass". Neither says what to write first nor what proves this step.
+
+## The Estimate line
+Every handoff carries the Qualifier's size of the job against past done jobs (`opsctl job history`): the bucket
+(S bottom quarter of their minutes .. XL top quarter), one line on which jobs it is like, and their ids, or "low
+confidence" under 5 comparable jobs. The same goes to the hub with `opsctl job qualify --estimate`. A project's
+planning job sizes the whole project and adds about how many sections and a short per-section guess.
 
 ## Filling it per builder
 - ops-builder: each `Check:` is a test written first that fails before the change.

@@ -253,7 +253,7 @@ class ReviewFixTest(WCase):
 
 
 class ProgressCursorTest(WCase):
-    """v3.32: the watchdog lists open jobs only, with its stored progress cursor (state.json key `watchdog`)."""
+    """v3.33: the watchdog lists open jobs only, with its stored progress cursor (state.json key `watchdog`)."""
 
     def setUp(self):
         super().setUp()

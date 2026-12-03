@@ -1,4 +1,4 @@
-"""Incremental progress reads (hub contract v3.32), shared by the listener and the watchdog.
+"""Incremental progress reads (hub contract v3.33), shared by the listener and the watchdog.
 
 `GET /jobs?progress_since=<n>` returns each v3 job's progress entries with seq > n, each with its `seq`, and the job's
 `progress_cursor`: the client now has every entry of that job up to it. A client keeps a cursor per job, sends the
@@ -20,7 +20,7 @@ def since(store):
 
 
 def list_jobs(hub, ok, since, log):
-    """GET /jobs with open=1 and progress_since while `ok` (open_ok, progress_ok) allows them. A hub before v3.32
+    """GET /jobs with open=1 and progress_since while `ok` (open_ok, progress_ok) allows them. A hub before v3.33
     answers 422 to progress_since: progress_ok goes False (logged once) and the same list is asked without it. A hub
     before v3.19 then answers 422 to open=1: open_ok goes False and every job is listed.
     Returns (jobs, the progress_since sent or None)."""
@@ -31,7 +31,7 @@ def list_jobs(hub, ok, since, log):
             if e.status != 422:
                 raise
             ok.progress_ok = False
-            log("hub has no progress_since (v3.32): reading full progress logs")
+            log("hub has no progress_since (v3.33): reading full progress logs")
     if ok.open_ok:
         try:
             return hub.jobs(open_only=True) or [], None

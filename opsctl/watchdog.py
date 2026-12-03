@@ -9,7 +9,7 @@ limit (a usage slot or an active usage flag: the listener resumes it after the r
 is stopped on the limit (state.json listener.usage_until) the pass flags nothing.
 
 It lists open jobs only (hub v3.19 open=1): closed jobs (done, failed, dead, cancelled) are in OWNER_WAIT and never
-flagged, so open=1 loses no check. It sends its stored progress cursor (hub v3.32) and keeps, per listed job, the
+flagged, so open=1 loses no check. It sends its stored progress cursor (hub v3.33) and keeps, per listed job, the
 cursor and the newest progress time it has seen in state.json key `watchdog` (never `listener`).
 """
 import os
@@ -92,7 +92,7 @@ def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False, ci_
 
 
 def _seen(hub, jobs, known, sent):
-    """v3.32: {job id: {cursor, last_progress_at}} of the listed jobs; a job with no stored cursor is read in full once."""
+    """v3.33: {job id: {cursor, last_progress_at}} of the listed jobs; a job with no stored cursor is read in full once."""
     seen = {}
     for j in jobs if sent is not None else []:
         if not isinstance(j, dict):

@@ -307,3 +307,20 @@ class ProgressCursorTest(WCase):
         self.hub.jobs = old
         self.assertEqual(self.wd()[0], 1)
         self.assertEqual(calls, [(True, 0), (True, None), (False, None)])
+
+    def test_review_a_failing_full_read_or_a_corrupt_watchdog_key_still_flags(self):
+        from opsctl import state
+        from opsctl.hub import HubError
+
+        def boom(*a, **k):
+            raise HubError("500", 500, {})
+        state.update(self.sd, watchdog={"progress": {self.job: {"cursor": "x"}}})
+        self.wd()  # the corrupt cursor costs one full read (a list from 0)
+        self.hub.job = boom
+        self.w.create_job("personal", "me/x", "New", "p")  # no cursor: its full read fails
+        self.w.flags.clear()
+        self.assertEqual(self.wd()[0], 1)
+        for bad in ("junk", {"progress": ["x"]}):
+            state.update(self.sd, watchdog=bad)
+            self.w.flags.clear()
+            self.assertEqual(self.wd()[0], 1)

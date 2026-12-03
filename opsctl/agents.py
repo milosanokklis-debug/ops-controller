@@ -502,6 +502,10 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
                      _progress(j), _note(j), extra or "",
                      "Find the cause, fix it, log each action, restart the Builder if needed, then clear the %s "
                      "flag (see your system prompt)." % f.get("kind"))
+    if role == "scribe":
+        return _join(head, "Hub job: %s\nProject: %s" % (_one(j.get("id")), _one(j.get("project_id"))),
+                     "## Why you were started (instructions)\n%s" % (extra or ""),
+                     "Update the project doc and post one change (see your system prompt), then end.")
     if role == "qa-kevin":
         if not isinstance(review, dict) or not PR_URL.fullmatch(str(review.get("pr"))):
             raise ValueError("qa-kevin needs the PR to review")

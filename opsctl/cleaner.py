@@ -223,9 +223,9 @@ def _repos_of(job):
         return {"*"} if job.get("state") not in FINAL else set()
 
 
-def _clones(work_root, legacy_root, env, run):
-    """(clone, owner/repo, worktrees dir) for each clone opsctl uses: <work_root>/<repo> marked opsctl.managed,
-    and every <legacy_root>/<owner>/<repo> (the layout of earlier versions, all opsctl's own)."""
+def _clones(work_root, legacy_root, env, run, say):
+    """(clone, owner/repo, worktrees dir) for each clone opsctl uses: <work_root>/<repo> marked opsctl.managed (an
+    unmarked one holding a worktree under <work_root>/.wt/<repo> is marked now), and every <legacy_root>/<owner>/<repo> (the layout of earlier versions, all opsctl's own)."""
     found = []
     for git_dir in sorted(glob.glob(os.path.join(work_root or "", "*", ".git"))) if work_root else []:
         clone = os.path.dirname(git_dir)
@@ -234,15 +234,28 @@ def _clones(work_root, legacy_root, env, run):
             continue
         g = lambda *a: run(["git", "-C", clone, *a], env=env, stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=60)
+        wts = os.path.join(work_root, ".wt", name)
         try:
-            if os.path.islink(clone) or g("config", "--get", "opsctl.managed").stdout.strip() != "true":
-                continue  # the owner's own checkout: never touched
+            if os.path.islink(clone):
+                continue
+            if g("config", "--get", "opsctl.managed").stdout.strip() != "true":
+                top = os.path.realpath(wts) + os.sep
+                if not any(line.startswith("worktree ") and os.path.realpath(line[9:]).startswith(top)
+                           for line in g("worktree", "list", "--porcelain").stdout.splitlines()):
+                    continue  # the owner's own checkout, no job worktree in it: never touched
+                p = g("config", "opsctl.managed", "true")
+                say("marked %s as managed" % clone if p.returncode == 0 else
+                    "could not mark %s as managed (%s)" % (clone, (p.stderr or "").strip()))
             repo = claude.parse_repo(g("remote", "get-url", "origin").stdout.strip())
         except (OSError, subprocess.SubprocessError):
             continue
         except claude.RepoError:
             repo = None  # not a GitHub origin: every job's branches are kept, no account is used
-        found.append((clone, repo, os.path.join(work_root, ".wt", name)))
+        found.append((clone, repo, wts))
+    for d in sorted(glob.glob(os.path.join(work_root, ".wt", "*"))) if work_root else []:
+        name = os.path.basename(d)
+        if os.path.isdir(d) and not os.path.isdir(os.path.join(work_root, name, ".git")):
+            say("orphan %s: no clone at %s, left as is" % (d, os.path.join(work_root, name)))
     for git_dir in sorted(glob.glob(os.path.join(legacy_root, "*", "*", ".git"))) if legacy_root else []:
         clone = os.path.dirname(git_dir)
         owner, repo = os.path.basename(os.path.dirname(clone)), os.path.basename(clone)
@@ -278,7 +291,7 @@ def run(hub, state_dir, work_root, now, out=None, claude_projects=None, run=subp
         return 0
     c.logs_pass([a.get("log") for a in (li.get("aux") or {}).values()])
     c.attachments_pass(jobs)
-    for clone, here, wts in _clones(work_root, legacy_root, c.base_env, run):
+    for clone, here, wts in _clones(work_root, legacy_root, c.base_env, run, c.say):
         why, jobs, li = blocked()  # a job may have started since the last clone
         if why:
             c.say("stopped: " + why)

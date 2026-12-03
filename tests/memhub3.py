@@ -571,9 +571,15 @@ class DeviceHub:
         p["changes"].append({"kind": "doc", "text": note or "doc updated", "job_id": None, "section_key": None})
         return self.w.project_view(p)
 
-    def put_project_sections(self, pid, sections):
+    def put_project_sections(self, pid, sections, estimate=None):
         self._log("put_project_sections", pid)
+        if estimate is not None and not self.w.estimates:
+            _err(422, "bad_body", "unknown field(s): estimate")
         p = self._project(pid)
+        if estimate is not None:
+            for j in self.w.jobs.values():
+                if j.get("project_id") == pid and j.get("project_role") == "plan":
+                    j["estimate"] = estimate
         old = {s["key"]: s.get("job_id") for s in p["sections"]}
         p["sections"] = [dict(copy.deepcopy(s), job_id=old.get(s["key"])) for s in sections]
         p["changes"].append({"kind": "plan", "text": "sections set (%d)" % len(sections), "job_id": None, "section_key": None})

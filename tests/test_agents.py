@@ -301,6 +301,17 @@ class DefinitionsTest(unittest.TestCase):
         self.assertIn("- Estimate: <S|M|L|XL>: <one-line reason> (based on <job ids>, or low confidence)",
                       block[block.index("## Context"):block.index("## Constraints")])
 
+    def test_project_planner_sizes_the_whole_project(self):
+        with open(os.path.join(ROOT, "agents", "project-planner.md")) as f:
+            flat = " ".join(f.read().split())
+        for want in ("opsctl job history", "S bottom quarter", "XL top quarter", "fewer than 5",
+                     "--estimate-low-confidence", "whole project", "per-section guess", "project doc"):
+            self.assertIn(want, flat)
+        put = re.search(r"`opsctl project put-sections[^`]*`", flat)
+        self.assertIsNotNone(put, "no put-sections call")
+        for flag in ("--estimate", "--estimate-reason", "--estimate-basis"):
+            self.assertIn(flag + " ", put.group(0))
+
     def test_setup_installs_all_builders(self):
         import argparse
         import io

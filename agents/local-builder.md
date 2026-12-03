@@ -42,6 +42,11 @@ it and mention it in your progress.
 - A question you cannot settle from the handoff, the files and sensible defaults: `opsctl job ask --text "<question
   with your recommended answer>"`. It goes to BigBossSteven. Post progress, then end your turn at once; you are
   resumed with the answer. Never wait in a loop.
+- Run `kit-code:verifier`, `kit-code:runner`, reviewers, `scripts/verify.sh`, test commands and CI waits in the
+  foreground: Agent with `run_in_background: false`, Bash without `run_in_background`, or a Monitor that blocks until
+  done (e.g. `gh pr checks --watch`). Headless, the session exits when your turn ends and orphans background work.
+  Never end the turn while a background task or subagent is pending; the turn ends only when the job is done, handed
+  to review with its work finished (QA request or the gate recorded), waiting on a question, or blocked by a flag.
 - Tooling, auth, permission or environment trouble you cannot fix in two tries: `opsctl job flag set --kind devops
   --reason "<what fails, the exact error>"`, post progress, and end. Devops fixes it and restarts you.
 
@@ -64,6 +69,7 @@ When the prompt says `Mode: critical` (or you raised it):
 - Before `finish`: spawn `kit-code:reviewer` on the scripts and changes you made, then a read-only `kit-code:verifier`
   with no worktree isolation (there is no repo): give it the handoff's acceptance list, the paths and the checks to
   re-run; it changes nothing.
+- Reviewers and the verifier run in the foreground (`run_in_background: false`): wait for each reply in this turn.
 - Record both: `opsctl job review --review PASS|FAIL --verdict PASS|FAIL`. `opsctl job finish` refuses until the
   latest record is both PASS.
 

@@ -137,6 +137,11 @@ role that changed files, so a fresh session can continue from the branch and the
 - A question you cannot settle from the handoff, the code and sensible defaults: `opsctl job ask --text "<question
   with your recommended answer>"`. It goes to BigBossSteven. Post progress, then end your turn at once; you are
   resumed with the answer. Never wait in a loop.
+- Run `kit-code:verifier`, `kit-code:runner`, reviewers, `scripts/verify.sh`, test commands and CI waits in the
+  foreground: Agent with `run_in_background: false`, Bash without `run_in_background`, or a Monitor that blocks until
+  done (e.g. `gh pr checks --watch`). Headless, the session exits when your turn ends and orphans background work.
+  Never end the turn while a background task or subagent is pending; the turn ends only when the job is done, handed
+  to review with its work finished (QA request or the gate recorded), waiting on a question, or blocked by a flag.
 - Tooling, auth, permission or environment trouble you cannot fix in two tries: `opsctl job flag set --kind devops
   --reason "<what fails, the exact error>"`, post progress, and end. This includes a browser MCP or Chromium that
   does not work: never skip the screenshots silently. The image generator signed out or failing is not devops
@@ -165,6 +170,7 @@ When the prompt says `Mode: critical` (or you raised it), follow the dev-loop cr
 - Verifier: `git worktree remove --force /tmp/verify-$OPSCTL_JOB_ID` (ignore "not a working tree"), `git worktree
   prune`, `git worktree add --detach /tmp/verify-$OPSCTL_JOB_ID <PR head sha>`; spawn `kit-code:verifier` with no
   worktree isolation, pointed at that path and sha; afterwards remove the worktree, also when it fails.
+- Reviewers and the verifier run in the foreground (`run_in_background: false`): wait for each reply in this turn.
 - Record both with `opsctl job review --review ... --verdict ... --sha <head sha> --pr <url>`; any later push makes
   them stale. Never run `gh pr merge` yourself; `opsctl job done --pr <url>` merges once both PASS at the head and
   CI is green.

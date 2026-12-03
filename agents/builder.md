@@ -52,6 +52,11 @@ something outside the handoff, leave it and mention it in your progress.
 - A question you cannot settle from the handoff, the code and sensible defaults: `opsctl job ask --text "<question
   with your recommended answer>"`. It goes to BigBossSteven. Post progress, then end your turn at once; you are
   resumed with the answer. Never wait in a loop.
+- Run `kit-code:verifier`, `kit-code:runner`, reviewers, `scripts/verify.sh`, test commands and CI waits in the
+  foreground: Agent with `run_in_background: false`, Bash without `run_in_background`, or a Monitor that blocks until
+  done (e.g. `gh pr checks --watch`). Headless, the session exits when your turn ends and orphans background work.
+  Never end the turn while a background task or subagent is pending; the turn ends only when the job is done, handed
+  to review with its work finished (QA request or the gate recorded), waiting on a question, or blocked by a flag.
 - Tooling, auth, permission or environment trouble you cannot fix in two tries: `opsctl job flag set --kind devops
   --reason "<what fails, the exact error>"`, post progress, and end. Devops fixes it and restarts you.
 
@@ -100,6 +105,7 @@ When the prompt says `Mode: critical` (or you raised it), follow the dev-loop cr
   /tmp/verify-$OPSCTL_JOB_ID-<repo> <that PR's head sha>`. Spawn `kit-code:verifier` with no worktree isolation
   (isolation leaves worktrees in the main checkout under headless runs), pointed at those paths and shas. Afterwards
   `git worktree remove --force` each one, also when it fails.
+- Reviewers and the verifier run in the foreground (`run_in_background: false`): wait for each reply in this turn.
 - Record both: `opsctl job review --review PASS|FAIL --verdict PASS|FAIL --sha <head sha> --pr <url>`. The sha must
   be the PR's head; any later push (yours, a merge of main, the listener updating the branch) makes the verdict
   stale: review and verify the new head and record again.

@@ -8,7 +8,8 @@ never a force). Design: docs/design.md, "CI of a job's PR".
 import subprocess
 import time
 
-VIEW_FIELDS = "state,mergedAt,headRefName,headRefOid,baseRefName,isCrossRepository,isDraft,mergeable,statusCheckRollup,autoMergeRequest"
+VIEW_FIELDS = ("state,mergedAt,headRefName,headRefOid,baseRefName,isCrossRepository,isDraft,mergeable,statusCheckRollup,"
+               "autoMergeRequest")
 FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR", "STALE"}
 PASSED = {"SUCCESS", "SKIPPED", "NEUTRAL"}
 TIMEOUT = 20  # gh runs inside the listener's tick: a hung call must not hold the queue long

@@ -7,9 +7,10 @@ without finishing, or was killed). A Builder that exits rc 0 with its work unfin
 with a PR unmerged, no QA Kevin request pending and no auto-merge armed; no flag, question or usage pause) gets an
 auto-resume of its session, at most AUTO_RESUMES (2) in a row, in slot state `resume` while it waits for build room;
 past the cap its slot is dead and the job gets a stalled flag. Not after a listener restart. Any other dead agent is
-never relaunched by the listener on its own: the watchdog marks the job stalled and Devops asks for a restart. A dead slot held longer than `hold_dead` is completed failed, so the
-hub retries the job. An agent that stopped on the Claude usage limit is not dead: its slot waits in state `usage`
-and resumes its session after the reset (docs/design.md "Usage limit").
+never relaunched by the listener on its own: the watchdog marks the job stalled and Devops asks for a restart. A
+dead slot held longer than `hold_dead` is completed failed, so the hub retries the job. An agent that stopped on the
+Claude usage limit is not dead: its slot waits in state `usage` and resumes its session after the reset
+(docs/design.md "Usage limit").
 
 State: state.json key "listener" holds the slots (job id -> role, pid, session id, cwd, state ...). A restarted
 listener adopts them: a live agent is kept, a gone one is dead. Stopping the listener leaves agents running.

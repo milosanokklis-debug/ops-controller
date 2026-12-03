@@ -878,7 +878,7 @@ class FreshQualifierTest(Case):
             a.job("answer", "--question", q["id"], "--text", "Use the blue one.")
 
         self.script([("ops-builder", lambda a: a.job("ask", "--text", "Blue or green toggle?"), 3),
-                     ("bigbosssteven", answers, 3), ("ops-builder", None, 3)])
+                     ("bigbosssteven", answers, 3), ("ops-builder", None, 10 ** 6)])
         self.run_for(200)
         self.assertEqual(len(self.launcher.launched), 3)
         self.assertEqual(self.flag_of(self.argv(2), "--resume"), self.flag_of(self.argv(0), "--session-id"))

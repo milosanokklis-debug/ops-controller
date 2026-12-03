@@ -427,6 +427,16 @@ class SessionSweepTest(WorkRootCase):
         for d in kept:
             self.assertTrue(os.path.exists(d), d)
 
+    def test_lookalike_paths_outside_wt_are_kept(self):
+        os.makedirs(os.path.join(self.wr, ".wt", "app"))
+        os.makedirs(os.path.join(self.wr, ".wt-app", "x"))
+        kept = [self.session(os.path.join(self.wr, ".wt-old", "x"), 8),
+                self.session(os.path.join(self.wr, ".wt-app", "x"), 8),
+                self.session(os.path.join(self.wr, ".wt", "app"), 8)]
+        _, text = self.clean()
+        for d in kept:
+            self.assertTrue(os.path.exists(d), d + text)
+
 
 if __name__ == "__main__":
     unittest.main()

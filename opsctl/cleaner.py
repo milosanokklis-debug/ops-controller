@@ -141,7 +141,7 @@ class Cleaner:
             return
         self.say("removed origin/%s of %s" % (b, clone))
 
-    def lock(self, path, tries=5):
+    def lock(self, path):
         """The flock workspace.Preparer holds while it clones, fetches or adds a worktree; None when it stays busy."""
         try:
             os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
@@ -149,7 +149,7 @@ class Cleaner:
         except OSError as e:
             self.failed.append("%s: lock: %s" % (path, e))
             return None
-        for n in range(tries):
+        for _ in range(5):
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 return fd
@@ -204,14 +204,17 @@ class Cleaner:
     def sessions_pass(self, wt_root, protected):
         """Claude session folders of job worktrees under wt_root that are gone, untouched for LOG_DAYS, go. The
         folder name is lossy (session_dir_name), so any doubt keeps it."""
-        pre = session_dir_name(wt_root) + "-"
-        live = [session_dir_name(d) for d in glob.glob(os.path.join(wt_root, "*", "*")) if os.path.isdir(d)]
+        pres = [session_dir_name(d) + "-" for d in glob.glob(os.path.join(wt_root, "*")) if os.path.isdir(d)]
+        parent = os.path.dirname(os.path.abspath(wt_root))
+        others = [d for d in glob.glob(os.path.join(parent, "*")) + glob.glob(os.path.join(parent, ".*"))
+                  if os.path.isdir(d) and os.path.abspath(d) != os.path.abspath(wt_root)]
+        live = [session_dir_name(d) for d in glob.glob(os.path.join(wt_root, "*", "*")) + others if os.path.isdir(d)]
         held = ["-%s-" % re.sub(r"[^A-Za-z0-9-]", "-", p) for p in protected]
         cut, n = self.now - LOG_DAYS * 86400, 0
         for name in sorted(os.listdir(self.projects)) if os.path.isdir(self.projects) else []:
             d = os.path.join(self.projects, name)
-            if not name.startswith(pre) or any(name == x or name.startswith(x + "-") for x in live) or any(
-                    h in name[len(pre) - 1:] + "-" for h in held):
+            if not any(name.startswith(p) for p in pres) or any(
+                    name == x or name.startswith(x + "-") for x in live) or any(h in name + "-" for h in held):
                 continue
             try:
                 if max([os.path.getmtime(d)] + [e.stat(follow_symlinks=False).st_mtime for e in os.scandir(d)]) < cut:
@@ -291,8 +294,10 @@ def _clones(work_root, legacy_root, env, run, say):
                            for line in g("worktree", "list", "--porcelain").stdout.splitlines()):
                     continue  # the owner's own checkout, no job worktree in it: never touched
                 p = g("config", "opsctl.managed", "true")
-                say("marked %s as managed" % clone if p.returncode == 0 else
-                    "could not mark %s as managed (%s)" % (clone, (p.stderr or "").strip()))
+                if p.returncode != 0:
+                    say("could not mark %s as managed, skipped (%s)" % (clone, (p.stderr or "").strip()))
+                    continue
+                say("marked %s as managed" % clone)
             repo = claude.parse_repo(g("remote", "get-url", "origin").stdout.strip())
         except (OSError, subprocess.SubprocessError):
             continue

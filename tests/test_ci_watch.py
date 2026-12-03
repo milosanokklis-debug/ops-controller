@@ -458,6 +458,7 @@ class AutoResumeReviewTest(WatchCase):
         self.w.questions.append({"id": "q9", "job_id": jid, "text": "Blue or green?", "answer": "Use blue.",
                                  "asked_at": self.w.now, "answered_at": self.w.now, "audience": "steven",
                                  "answered_by": "steven"})
+        self.run_for(30)  # a poll reads the answer
         busy.kill()
         self.run_for(60)
         self.assertEqual(self.L.slots[jid]["state"], "running")

@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- `opsctl update` posts exactly two owner notices: `Kit update started on <device> (trigger <t>)`, then `Kit update
+  completed on <device>` or `Kit update failed on <device>: <reason>` (the first failing item, one line, 400
+  characters at most). A gate-skipped pass posts none, and a crash still closes as failed. A new fixable failure
+  cause gets one devops board job (key `update-<user@host>-<cause id>`, recorded in `$STATE/update/causes.json`);
+  Devops fixes it and re-runs `opsctl update --force` once. The same cause again sets HELPMEE, with no new job.
+  Dirty or off-branch repos alone get no Devops. The listener runs Devops once per update board flag, and the
+  console shows only the notices and a HELPMEE for update jobs.
 - Qualifier pre-check: "design" is no longer a hard word. A prompt or title saying "Small UI change" stays Sonnet
   unless the job has related repos or a reject note; "system design", "ui-forge" and "redesign" give Opus.
 - Standard Claude settings for every lane: the `claude-settings` setup step (so every update too) merges into

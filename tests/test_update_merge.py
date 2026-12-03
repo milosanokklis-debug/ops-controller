@@ -199,10 +199,19 @@ class SkipFixTest(MergeCase):
                          "commit or stash the changes in %s (git -C %s status), then run opsctl update" % (p, p))
         self.assertEqual(r["ops-pc-agents"]["fix"], "git -C %s switch main" % self.repos["ops-pc-agents"])
         self.assertIn("skipped: ops-pc-agents (skipped_branch), tool (skipped_dirty)", res["summary"])
+        self.assertEqual(self.hub.board, [])  # the owner's work: no Devops
+        self.assertIn("fix: git -C %s switch main" % self.repos["ops-pc-agents"], self.hub.flags[-1][2])
+        self.assertIn("(+1 more)", self.hub.flags[-1][2])
+
+    def test_skipped_repos_stay_in_a_devops_prompt_as_the_owners_work(self):
+        with open(os.path.join(self.repos["tool"], "README"), "a") as f:
+            f.write("local edit\n")
+        self.advance("ops-pc-agents")
+        self.run.rc[("./install.sh",)] = 1
+        self.go()
         self.assertEqual(len(self.hub.board), 1)
         prompt = self.hub.board[0]["prompt"]
-        self.assertIn("skipped_branch", prompt)
-        self.assertIn("fix: git -C %s switch main" % self.repos["ops-pc-agents"], prompt)
+        self.assertIn("skipped_dirty", prompt)
         self.assertIn("fix: commit or stash", prompt)
         self.assertIn("never discard, stash or switch", prompt)
 

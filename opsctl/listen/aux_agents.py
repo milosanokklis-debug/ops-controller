@@ -7,7 +7,7 @@ from opsctl import agents, rules
 from opsctl.hub import HubError
 from opsctl.jobcli import QA_TEXT_MAX
 from opsctl.listen.common import (AUX_TRIES, CI_HANDBACK, ESCALATED, QA_HANDBACK, QA_PASS, _add_dirs,
-                                  _open_questions)
+                                  _open_questions, update_job_device)
 
 
 class AuxMixin:
@@ -98,11 +98,12 @@ class AuxMixin:
         if self._aux_running(jid, "devops"):
             return
         key = "devops:%s" % (f.get("id") or "%s-%s" % (f.get("kind"), f.get("set_at")))
-        if self.tries.get(key, 0) >= AUX_TRIES:
+        tries = 1 if update_job_device(job) is not None else AUX_TRIES
+        if self.tries.get(key, 0) >= tries:
             if not self.tries.get(key + ":helpmee"):
                 try:
                     self.hub.set_flag(jid, "helpmee", "devops could not clear %s in %d tries: %s"
-                                      % (f.get("kind"), AUX_TRIES, " ".join(str(f.get("reason") or "").split())[:300]))
+                                      % (f.get("kind"), tries, " ".join(str(f.get("reason") or "").split())[:300]))
                     self.tries[key + ":helpmee"] = 1
                 except HubError as e:
                     self.log("job %s: helpmee not set: %s" % (jid, e))

@@ -694,6 +694,17 @@ class UpdateCommandTest(Case):
         self.assertEqual(len(self.launcher.launched), 1)
         self.assertEqual(self.launcher.launched[0][1]["OPSCTL_JOB_ID"], mine)
 
+    def test_update_board_flag_gets_one_devops_then_helpmee(self):
+        jid = self.w.create_job("personal", "milosanokklis-debug/ops-controller", "update: me@pc needs attention",
+                                "step install ops-pc-agents failed", idempotency_key="update-me@pc-0123456789")
+        self.hub.set_flag(jid, "devops", "kit update fix: step install ops-pc-agents failed")
+        self.launcher.add(FakeHandle(ticks=5, rc=0, pid=780), FakeHandle(ticks=5, rc=0, pid=781))
+        self.run_for(900)
+        self.assertEqual([env["OPSCTL_ROLE"] for _, env in self.launcher.launched], ["devops"])
+        f = self.w.active_flag(jid, "helpmee")
+        self.assertTrue(f)
+        self.assertIn("devops could not clear devops", f["reason"])
+
     def test_update_notice_job_runs_no_agent(self):
         jid = self.w.create_job("personal", "milosanokklis-debug/ops-controller", "update notices: me@pc",
                                 "status notice", idempotency_key="update-notice-me@pc-2026-11-25T10:00:00Z")
@@ -705,6 +716,8 @@ class UpdateCommandTest(Case):
     def test_update_job_device_parse(self):
         self.assertEqual(listener.update_job_device({"title": "update: a@b needs attention"}), "a@b")
         self.assertEqual(listener.update_job_device({"idempotency_key": "update-a-b@c-d-2026-11-25"}), "a-b@c-d")
+        self.assertEqual(listener.update_job_device({"idempotency_key": "update-a-b@c-d-0123456789"}), "a-b@c-d")
+        self.assertIsNone(listener.update_job_device({"idempotency_key": "update-notice-a@b-2026-11-25T10:00:00Z"}))
         self.assertIsNone(listener.update_job_device({"title": "Dark mode"}))
 
 

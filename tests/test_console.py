@@ -382,6 +382,32 @@ class TestEventFilter(Case):
         self.assertEqual(len(t), 21)
         self.assertEqual(t[-1], "and 5 more")
 
+    def test_update_jobs_show_only_the_two_notices_and_a_helpmee(self):
+        def ev(jid, title, type_, kind=None, text=None, state="draft"):
+            self.hub.n += 1
+            self.hub.waiting.append({"seq": self.hub.n, "role": "event", "kind": "event", "body": {
+                "type": type_, "job_id": jid, "repo": "milosanokklis-debug/ops-controller", "title": title,
+                "state": state, "actor": "device:d1", "data": {"job_id": jid, "kind": kind} if kind else {},
+                "text": text}})
+        n, b = "notice-1", "board-1"
+        self.hub.jobs = [{"id": n, "state": "draft", "created_by": "device:d1", "title": "update notices: me@pc"},
+                         {"id": b, "state": "draft", "created_by": "device:d1",
+                          "title": "update: me@pc needs attention"}]
+        ev(n, "update notices: me@pc", "job.created")
+        ev(n, "update notices: me@pc", "flag.set", "devops", "Kit update started on me@pc (trigger manual)")
+        ev(n, "update notices: me@pc", "flag.cleared", "devops")
+        ev(n, "update notices: me@pc", "flag.set", "devops", "Kit update failed on me@pc: step x failed: boom")
+        ev(n, "update notices: me@pc", "flag.cleared", "devops")
+        ev(n, "update notices: me@pc", "job.cancelled", state="cancelled")
+        ev(b, "update: me@pc needs attention", "job.created")
+        ev(b, "update: me@pc needs attention", "flag.set", "devops", "kit update fix: step x failed: boom")
+        ev(b, "update: me@pc needs attention", "flag.set", "helpmee", "kit update on me@pc still fails")
+        self.run_for(4)
+        self.assertEqual(self.launcher.procs, [])
+        self.assertEqual(self.notices(), ["Job notice-1 flagged: Kit update started on me@pc (trigger manual)",
+                                          "Job notice-1 flagged: Kit update failed on me@pc: step x failed: boom",
+                                          "Job board-1 flagged: kit update on me@pc still fails"])
+
     def test_flag_notice_keeps_a_long_reason_but_cuts_other_fields(self):
         m = {"body": {"job_id": "j" * 70, "data": {"flag": "x" * 300}}}
         self.assertEqual(console._notice(m), "Job %s flagged: %s" % ("j" * 8, "x" * 300))

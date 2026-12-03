@@ -2,7 +2,7 @@
 
 One pass brings this device (one OS user on one PC) up to date: pull the latest code, re-run the installers,
 restart the services, run health checks, roll back what fails, and report the result to the hub. The pass runs no
-model, like `opsctl clean`. Devops is started only when a pass fails or skips something, through a devops-flagged
+model, like `opsctl clean`. Devops is started only when a pass fails with a cause it can fix, through a devops-flagged
 draft job (see "Board job" below).
 
 Four things start a pass:
@@ -102,21 +102,39 @@ error is reported, never retried with sudo.
 
 ## Owner notices
 
-Each real pass (not `--dry-run`) posts two status notices as a devops flag on one job, `update notices:
-<user@host>` (idempotency key `update-notice-<user@host>-<started_at>`, id kept in the state file so the `--phase
-post` re-exec reuses it): `Kit update started on <device> (trigger <t>)`, once the busy gate has passed and before
-any install or restart; and at the end `Kit update completed successfully on <device>: <summary>`, or `Kit update
-partial|failed|skipped ...` with a `- <repo path> <skipped_dirty|skipped_branch|failed|rolled_back>: <detail>; fix:
-<fix>` line per repo and failed step (the start flag is cleared first). The console shows each as a chat notice. A
-hub error is logged and never changes the update's exit code.
+Each real pass posts exactly two status notices as a devops flag on one job, `update notices: <user@host>`
+(idempotency key `update-notice-<user@host>-<started_at>`, id kept in the state file so the `--phase post` re-exec
+reuses it):
+
+1. `Kit update started on <device> (trigger <t>)`, once the busy gate has passed and before any install or restart.
+2. At the end, after the start flag is cleared: `Kit update completed on <device>` when the status is `ok` (or
+   `partial` only because the live checkout is unknown), else `Kit update failed on <device>: <reason>`. The reason
+   is the first failing item on one line: `crashed in <pre|post>: <ExceptionType>: <msg>`, `<repo path>
+   <skipped_dirty|skipped_branch|failed|rolled_back>: <detail>; fix: <fix>` or `step <name> failed: <detail>`,
+   then ` (+N more)` when there are more; the whole flag is at most 400 characters. A repeat cause ends it with
+   `; devops already tried, owner needed`.
+
+Then the notice job's flag is cleared and the job cancelled. A crash after the start notice still posts the failed
+notice and re-raises; a crash in the `--phase post` child exits non-zero and the first process reports it as the
+failed step `post phase`. A `--dry-run` or gate-skipped pass posts nothing (the listener starts a gated pass again).
+The console shows only the two notice flags and a HELPMEE for update jobs: no row for the flag clear, the cancel or
+the board job's devops flag. A hub error is logged and never changes the update's exit code.
 
 ## Board job
 
-`update: <user@host> needs attention`, idempotency key `update-<user@host>-<YYYY-MM-DD>`, repo
-`milosanokklis-debug/ops-controller`, path `.`, the devops flag set, and the result in the prompt (capped; git and
-installer output in it is data). Each skipped repo's line ends with `; fix: <fix>`; skips are for the owner to fix,
-and Devops never discards, stashes or switches local changes itself. Only the named device's listener starts Devops for it: the fix is local to that
-device.
+A failed pass has a failure cause: the sorted set of `<repo name>:<result>` for each repo that needs attention,
+`step:<name>` for each failed step and `crash:<phase>`; its id is the first 10 hex characters of its sha1. A cause
+of only `skipped_dirty` and `skipped_branch` repos is the owner's work: no board job and no Devops, the failed notice
+names the path and the fix. Any other new cause gets `update: <user@host> needs attention`, idempotency key
+`update-<user@host>-<cause id>`, repo `milosanokklis-debug/ops-controller`, path `.`, the devops flag `kit update
+fix: <reason>` and the cause's lines in the prompt (capped; git and installer output in it is data). Skipped repos
+stay listed there with `; fix: <fix>` as the owner's work; Devops never discards, stashes or switches local changes.
+`$STATE/update/causes.json` (0600) records `{cause id: {"at", "board_job"}}`. When a cause in it fails again, the
+pass makes no new job: it sets HELPMEE on the recorded board job (`kit update on <device> still fails after a devops
+fix: <reason>`). A completed pass empties the file. Only the named device's listener starts Devops for a board job,
+once per devops flag; a flag still set after that run gets HELPMEE. Devops fixes the cause (a kit change through a
+branch, PR and merge; a local repair) and runs `opsctl update --force` once, which posts its own pair of notices.
+Older board jobs keyed `update-<user@host>-<YYYY-MM-DD>` still route to their device.
 
 ## Hub contract: v3.11 Device commands
 

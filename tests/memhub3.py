@@ -41,6 +41,7 @@ class World:
         self.seq = itertools.count(1)
         self.chat = []             # v3.25: job chat messages (seq, job_id, role, kind, body, actor, client_id)
         self.chat_routes = True    # False: a hub before v3.25, the chat routes answer 404
+        self.projects = {}         # v3.27 projects (sections and changes inside)
 
     # ---- helpers
     def _id(self, p):
@@ -111,6 +112,33 @@ class World:
     def open_questions(self, jid, audience=None):
         return [q for q in self.questions if q["job_id"] == jid and q["answer"] is None
                 and (audience is None or q["audience"] == audience)]
+
+    def create_project(self, lane, title, repos, doc="", doc_version=0, state="planning", sections=()):
+        pid = self._id("p")
+        self.projects[pid] = {"id": pid, "lane": lane, "title": title, "repos": list(repos), "doc": doc,
+                              "doc_version": doc_version, "state": state, "drive": "plan",
+                              "sections": [dict(s, job_id=s.get("job_id")) for s in sections], "changes": []}
+        return pid
+
+    def project_view(self, p):
+        """GET /projects/:id: section state derived from its job (contract v3.27), jobs and changes."""
+        out = copy.deepcopy(p)
+        done = set()
+        for s in out["sections"]:
+            j = self.jobs.get(s.get("job_id") or "")
+            if j:
+                st = j["state"]
+                s["state"] = "done" if st == "done" else "failed" if st in ("failed", "dead", "cancelled") else "active"
+                s["job"] = {"id": j["id"], "state": st}
+            else:
+                s["state"] = "ready" if all(d in done for d in s.get("depends_on") or []) else "blocked"
+                s["job"] = None
+            if s["state"] == "done":
+                done.add(s["key"])
+            s.pop("job_id", None)
+        out["jobs"] = [{"id": j["id"], "state": j["state"], "project_role": j.get("project_role")}
+                       for j in self.jobs.values() if j.get("project_id") == p["id"]]
+        return out
 
     # ---- person routes
     def create_job(self, lane, repo, title, prompt, flow="v3", path="", **extra):
@@ -507,6 +535,49 @@ class DeviceHub:
         jid = self.w.create_job(self.lane, body["repo"], body["title"], body["prompt"], flow="v3",
                                 idempotency_key=body.get("idempotency_key"))
         return self.w.view(self.w.jobs[jid])
+
+    # ---- v3.27 projects
+    def _project(self, pid):
+        p = self.w.projects.get(str(pid))
+        if p is None:
+            _err(404, "not_found")
+        if p["lane"] != self.lane:
+            _err(403, "wrong_lane")
+        return p
+
+    def get_project(self, pid):
+        self._log("get_project", pid)
+        return self.w.project_view(self._project(pid))
+
+    def list_projects(self, lane=None, state=None):
+        self._log("list_projects", state)
+        return [{k: p[k] for k in ("id", "lane", "title", "state", "drive", "doc_version")}
+                for p in self.w.projects.values() if p["lane"] == self.lane and (state is None or p["state"] == state)]
+
+    def put_project_doc(self, pid, doc, base_version, note=None):
+        self._log("put_project_doc", pid, base_version)
+        p = self._project(pid)
+        if base_version != p["doc_version"]:
+            _err(409, "version_conflict")
+        p.update(doc=doc, doc_version=p["doc_version"] + 1)
+        p["changes"].append({"kind": "doc", "text": note or "doc updated", "job_id": None, "section_key": None})
+        return self.w.project_view(p)
+
+    def put_project_sections(self, pid, sections):
+        self._log("put_project_sections", pid)
+        p = self._project(pid)
+        old = {s["key"]: s.get("job_id") for s in p["sections"]}
+        p["sections"] = [dict(copy.deepcopy(s), job_id=old.get(s["key"])) for s in sections]
+        p["changes"].append({"kind": "plan", "text": "sections set (%d)" % len(sections), "job_id": None, "section_key": None})
+        return self.w.project_view(p)
+
+    def add_project_change(self, pid, kind, text, job_id=None, section_key=None):
+        self._log("add_project_change", pid, kind)
+        p = self._project(pid)
+        if kind not in ("note", "scope", "job"):
+            _err(422, "bad_body")
+        p["changes"].append({"kind": kind, "text": text, "job_id": job_id, "section_key": section_key})
+        return self.w.project_view(p)
 
     def set_usage(self, state, ttl_min=None, hit=False):
         self._log("set_usage", state, *(("hit",) if hit else ()))

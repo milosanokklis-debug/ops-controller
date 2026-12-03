@@ -362,6 +362,14 @@ class LiveCheckoutTest(Case):
                       "listener not updated" % wt, res["summary"])
         self.assertEqual(res["status"], "partial")
 
+    def test_partial_only_from_an_unknown_live_checkout_is_completed(self):
+        u = self.make()
+        u.st["live_unknown"] = True
+        os.makedirs(updater.update_dir(self.sd))
+        u.finish(u.result())
+        self.assertEqual(u.result()["status"], "partial")
+        self.assertEqual(self.hub.flags[-1][2], "Kit update completed on me@pc")
+
 
 class SafetyTest(Case):
     def test_setup_sh_never_runs_and_no_env_file_is_opened(self):
@@ -812,6 +820,40 @@ class CauseTest(Case):
         self.fail_install()
         self.assertEqual(len([f for f in self.hub.flags if f[2].startswith("kit update fix:")]), 2)
         self.assertEqual([f for f in self.hub.flags if f[1] == "helpmee"], [])
+
+    def test_failed_helpmee_still_tells_the_owner(self):
+        self.fail_install()
+        real = self.hub.set_flag
+
+        def refuse(jid, kind, reason):
+            if kind == "helpmee":
+                raise HubError("409 job closed")
+            real(jid, kind, reason)
+        self.hub.set_flag = refuse
+        self.fail_install()
+        self.assertEqual(len(self.hub.board), 1)
+        self.assertTrue(self.hub.flags[-1][2].endswith("; devops already tried, owner needed"), self.hub.flags[-1])
+
+    def test_malformed_cause_entry_counts_as_new(self):
+        self.fail_install()
+        cid = self.hub.board[0]["idempotency_key"][len("update-me@pc-"):]
+        with open(os.path.join(updater.update_dir(self.sd), "causes.json"), "w") as f:
+            json.dump({cid: {"at": "x"}}, f)
+        self.fail_install()
+        self.assertEqual(len(self.hub.board), 2)
+        self.assertEqual(self.causes()[cid]["board_job"], "b4")
+
+    def test_crash_in_pre_closes_failed(self):
+        self.advance("tool")
+
+        def boom(u):
+            raise OSError("disk gone")
+        with mock.patch.object(updater.Updater, "repo_list", boom):
+            with self.assertRaises(OSError):
+                self.go()
+        self.assertTrue(self.hub.flags[-1][2].startswith("Kit update failed on me@pc: crashed in pre: OSError: "
+                                                         "disk gone"), self.hub.flags[-1])
+        self.assertEqual(len(self.hub.board), 1)
 
     def test_crash_counts_as_a_cause(self):
         self.advance("tool")

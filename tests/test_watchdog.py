@@ -241,7 +241,7 @@ class ReviewFixTest(WCase):
         self.hub.lane = "personal"
         self.assertEqual(self.wd()[0], 0)
         jobs = [dict(self.w.view(self.w.jobs[jid]))]
-        n = watchdog.run(type("H", (), {"jobs": lambda s: jobs, "set_flag": lambda s, *a: None})(), self.sd,
+        n = watchdog.run(type("H", (), {"jobs": lambda s, **k: jobs, "set_flag": lambda s, *a: None})(), self.sd,
                          self.w.now, out=__import__("io").StringIO())
         self.assertEqual(n, 0)
 

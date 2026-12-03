@@ -6,7 +6,7 @@ import json
 import os
 import unittest
 
-from opsctl import state
+from opsctl import state, usage
 from tests.fakes import FakeHandle, FakeLauncher, tmpdir
 from tests.memhub3 import World
 
@@ -34,6 +34,11 @@ class StubUsage:
         if self.near:
             return {"state": "near_limit", "until": now + 3600, "why": "test"}
         return {"state": "ok"}
+
+    weekly_reading = None
+
+    def weekly(self, now):
+        return self.weekly_reading
 
 
 class Case(unittest.TestCase):
@@ -230,6 +235,96 @@ class WorkRepoTest(Case):
         self.assertEqual(len([c for c in self.hub.calls if c[:3] == ("complete", jid, "failed")]), 3)
         self.assertEqual(run.clones(), [])
         self.assertEqual(self.launcher.launched, [])
+
+
+class ProjectCapTest(Case):
+    """Projects phase 3 step 7: a lane over its project usage cap claims with exclude_projects until the reset."""
+    lane = "work"
+    RESET = T0 + 3 * 86400
+
+    def setUp(self):
+        super().setUp()
+        self.logs = []
+        self.hub = self.w.device("d1", self.lane)
+        self.w.settings = {"project_usage_cap_pct": 90, "project_usage_cap_pct_work": 50}
+        self.w.summary = {"totals": {"cost_usd": 4}, "projects": {"cost_usd": 3}}
+        self.usage.weekly_reading = {"pct": 80, "resets_at": self.RESET}
+        self.L = self.make(log=self.logs.append)
+
+    def jobs(self):
+        section = self.approved(lane=self.lane, repo="o/a", project_id="p1", project_role="section")
+        change = self.approved(lane=self.lane, repo="o/b", project_id="p1", project_role="change")
+        plan = self.w.create_job(self.lane, "o/c", "Plan", "p", project_id="p1", project_role="plan")
+        self.w.submit(plan)
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=200 + i) for i in range(5)])
+        return section, change, plan
+
+    def claims(self):
+        return [c for c in self.hub.calls if c[0] == "claim"]
+
+    def cap_lines(self):
+        return [m for m in self.logs if m.startswith("project cap")]
+
+    def test_P3_7_work_lane_over_its_cap_excludes_projects_and_logs_once(self):
+        section, change, plan = self.jobs()
+        self.run_for(120)
+        self.assertIn(("claim", "approved", "exclude_projects"), self.claims())
+        self.assertIn(("claim", "qualifying", "exclude_projects"), self.claims())
+        self.assertNotIn(("claim", "approved"), self.claims())
+        self.assertEqual((self.w.jobs[section]["state"], self.w.jobs[change]["state"]), ("approved", "building"))
+        self.assertIsNone(self.w.jobs[plan]["holder"])
+        self.assertEqual(self.cap_lines(), ["project cap 60%% >= 50%% (work lane) until %s" % usage.utc(self.RESET)])
+        self.assertEqual(self.w.summary_since[0], usage.utc(self.RESET - 7 * 86400))
+
+    def test_P3_7_personal_lane_reads_its_own_cap(self):
+        self.lane = "personal"
+        self.hub = self.w.device("d2", "personal")
+        self.w.settings = {"project_usage_cap_pct": 50, "project_usage_cap_pct_work": 90}
+        self.L = self.make(log=self.logs.append)
+        self.jobs()
+        self.run_for(60)
+        self.assertIn(("claim", "approved", "exclude_projects"), self.claims())
+        self.assertEqual(len(self.cap_lines()), 1)
+        self.assertIn("(personal lane)", self.cap_lines()[0])
+
+    def test_P3_7_under_the_cap_claims_without_the_flag(self):
+        self.w.settings["project_usage_cap_pct_work"] = 70
+        section, _, _ = self.jobs()
+        self.run_for(60)
+        self.assertNotIn(("claim", "approved", "exclude_projects"), self.claims())
+        self.assertEqual(self.w.jobs[section]["state"], "building")
+        self.assertEqual(self.cap_lines(), [])
+
+    def test_P3_7_cap_lifts_after_the_reset(self):
+        self.usage.weekly_reading = {"pct": 80, "resets_at": T0 + 100}
+        section, _, _ = self.jobs()
+        self.run_for(60)
+        self.assertEqual(self.w.jobs[section]["state"], "approved")
+        self.usage.weekly_reading = {"pct": 4, "resets_at": T0 + 7 * 86400}
+        self.run_for(300, start=T0 + 60)
+        self.assertEqual(self.w.jobs[section]["state"], "building")
+        self.assertEqual(self.cap_lines()[1:], ["project cap lifted (work lane)"])
+        self.assertEqual(self.claims()[-1], ("claim", "approved"))
+
+    def test_P3_7_cap_is_read_at_most_every_5_minutes(self):
+        self.jobs()
+        self.run_for(1200)
+        self.assertLessEqual(len(self.w.summary_since), 5)
+        self.assertGreaterEqual(len(self.w.summary_since), 2)
+
+    def test_P3_7_a_hub_error_keeps_the_last_state(self):
+        self.jobs()
+        self.run_for(60)
+        self.w.hub_errors = {"get_settings", "runs_summary"}
+        self.run_for(700, start=T0 + 60)
+        self.assertEqual(self.claims()[-1][2:], ("exclude_projects",))
+        self.assertEqual(len(self.cap_lines()), 1)
+
+    def test_P3_7_no_state_yet_and_a_hub_error_does_not_block(self):
+        self.w.hub_errors = {"get_settings", "runs_summary"}
+        section, _, _ = self.jobs()
+        self.run_for(60)
+        self.assertEqual(self.w.jobs[section]["state"], "building")
 
 
 def limit_log(path, reset):

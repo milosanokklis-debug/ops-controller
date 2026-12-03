@@ -912,7 +912,8 @@ class HubLoadTest(Case):
     def test_poll_asks_for_open_jobs_and_still_sees_a_closed_job_a_slot_holds(self):
         asked = []
         real = self.hub.jobs
-        self.hub.jobs = lambda flag=None, state=None, open_only=False: (asked.append(open_only), real(flag, state, open_only))[1]
+        self.hub.jobs = lambda flag=None, state=None, open_only=False, progress_since=None: (
+            asked.append(open_only), real(flag, state, open_only, progress_since))[1]
         done = self.approved()
         self.w.jobs[done]["state"] = "done"
         self.assertEqual(self.L._list_jobs(), [])
@@ -925,16 +926,17 @@ class HubLoadTest(Case):
         calls = []
         real = self.hub.jobs
 
-        def old(flag=None, state=None, open_only=False):
+        def old(flag=None, state=None, open_only=False, progress_since=None):
             calls.append(open_only)
-            if open_only:
+            if open_only or progress_since is not None:
                 raise HubError("422", 422, {})
             return real(flag, state, open_only)
         self.hub.jobs = old
         self.approved()
         self.assertEqual(len(self.L._list_jobs()), 1)
         self.assertEqual(len(self.L._list_jobs()), 1)
-        self.assertEqual(calls, [True, False, False])
+        # open=1 with progress_since (v3.33), open=1 alone, then every job; the next poll asks for every job only
+        self.assertEqual(calls, [True, True, False, False])
 
     def test_a_failing_hub_is_polled_less_and_less(self):
         from opsctl.hub import HubError

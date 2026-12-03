@@ -274,8 +274,8 @@ class FreshJobTest(Step6):
 
     def listing(self, reply):
         full = self.hub.jobs
-        self.hub.jobs = lambda flag=None, state=None, open_only=False: (
-            full(flag, state, open_only) if open_only else reply)
+        self.hub.jobs = lambda flag=None, state=None, open_only=False, progress_since=None: (
+            full(flag, state, open_only, progress_since) if open_only else reply)
 
     def asks_and_exits(self, reply):
         jid = self.approved()

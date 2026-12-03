@@ -892,3 +892,32 @@ class ProjectDefinitionsTest(unittest.TestCase):
         _, scribe = frontmatter(os.path.join(ROOT, "agents", "project-scribe.md"))
         for want in ("--base-version", "409", "opsctl project change"):
             self.assertIn(want, scribe)
+
+
+class ProjectRoutingTest(Need):
+    """Projects phase 2: the qualifier role runs the project definitions by project_role; scribe is its own role."""
+
+    def argv(self, role, j):
+        a = agents.command(role, j, cwd="/w", session_id=SID).argv
+        return a[a.index("--agent") + 1], a[a.index("--model") + 1]
+
+    def test_definition_and_model_by_project_role(self):
+        self.assertEqual(agents.agent_name("qualifier", {"project_role": "plan"}), "project-planner")
+        self.assertEqual(agents.model_for("qualifier", {"project_role": "plan"}), "opus")
+        self.assertEqual(self.argv("qualifier", job(project_role="plan", drive="auto")), ("project-planner", "opus"))
+        for pr in ("section", "change"):
+            self.assertEqual(agents.agent_name("qualifier", {"project_role": pr}), "project-qualifier")
+            self.assertEqual(self.argv("qualifier", job(project_role=pr))[0], "project-qualifier")
+        self.assertEqual(agents.agent_name("qualifier", {}), "qualifier")
+        self.assertEqual(agents.agent_name("qualifier", job(project_role=None)), "qualifier")
+        self.assertEqual(self.argv("qualifier", job()), ("qualifier", "sonnet"))
+        self.assertEqual(agents.agent_name("scribe", job(project_role="section")), "project-scribe")
+        self.assertEqual(agents.model_for("scribe", job(tier="opus")), "sonnet")
+        self.assertEqual(self.argv("scribe", job(project_role="section")), ("project-scribe", "sonnet"))
+
+    def test_planner_prompt_never_asks_it_to_qualify(self):
+        p = agents.prompt("qualifier", job(project_role="plan", drive="plan", state="qualifying"))
+        self.assertIn("You are the project-planner", p)
+        self.assertNotIn("opsctl job qualify", p)
+        self.assertIn("Start project", p)
+        self.assertIn("opsctl job qualify", agents.prompt("qualifier", job(project_role="section", state="qualifying")))

@@ -49,15 +49,15 @@ def merge(old, new):
     return sorted(by.values(), key=lambda e: (str(e.get("at") or ""), e["seq"]))
 
 
-def merged(job, rec, sent, full_read):
+def merged(hub, job, rec, sent):
     """(entries, cursor) of a job listed with progress_since=sent: the stored record's entries plus the new ones.
-    A job with no stored cursor is read in full once with full_read(job id), unless sent was 0 (already full).
+    A job with no stored cursor is read in full once (GET /jobs/:id?progress_since=0), unless sent was 0.
     (None, None) when the hub gave no cursor (a v1 job, or the full read found nothing)."""
     if type(job.get("progress_cursor")) is not int:
         return None, None
     old = (rec.get("entries") or []) if cursor(rec) is not None else None
     if old is None and sent != 0:
-        job = full_read(str(job["id"])) or {}
+        job = hub.job(str(job["id"]), progress_since=0) or {}
         if type(job.get("progress_cursor")) is not int:
             return None, None
         old = []

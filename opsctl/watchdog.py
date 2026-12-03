@@ -92,14 +92,18 @@ def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False, ci_
 
 
 def _seen(hub, jobs, known, sent):
-    """v3.33: {job id: {cursor, last_progress_at}} of the listed jobs; a job with no stored cursor is read in full once."""
+    """v3.33: {job id: {cursor, last_progress_at}} of the listed jobs; a job with no stored cursor is read in full once.
+    A failed full read only leaves that job without a cursor: progress never decides a flag."""
     seen = {}
     for j in jobs if sent is not None else []:
         if not isinstance(j, dict):
             continue
         jid = str(j.get("id"))
         rec = known.get(jid)
-        entries, cur = progress.merged(j, rec, sent, lambda i: hub.job(i, progress_since=0))
+        try:
+            entries, cur = progress.merged(hub, j, rec, sent)
+        except HubError:
+            continue
         if cur is None:
             continue
         ats = [e["at"] for e in entries if _t(e.get("at")) is not None]
@@ -114,7 +118,9 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None):
     out = out or sys.stdout
     saved = state.load(state_dir)
     li = saved.get("listener") or {}
-    known = (saved.get("watchdog") or {}).get("progress") or {}
+    wd = saved.get("watchdog")
+    known = wd.get("progress") if isinstance(wd, dict) else None
+    known = known if isinstance(known, dict) else {}
     slots, aux = li.get("slots") or {}, li.get("aux") or {}
     if not li.get("lane"):
         try:

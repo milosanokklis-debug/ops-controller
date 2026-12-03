@@ -272,8 +272,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
             if sent is None:
                 continue
             jid = str(j.get("id"))
-            entries, cur = progress.merged(j, self.progress.get(jid), sent,
-                                           lambda i: self.hub.job(i, progress_since=0))
+            entries, cur = progress.merged(self.hub, j, self.progress.get(jid), sent)
             if cur is not None:
                 j["progress"] = entries
                 keep[jid] = {"cursor": cur, "entries": entries}

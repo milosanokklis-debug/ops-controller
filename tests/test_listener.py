@@ -705,6 +705,8 @@ class UpdateCommandTest(Case):
     def test_update_job_device_parse(self):
         self.assertEqual(listener.update_job_device({"title": "update: a@b needs attention"}), "a@b")
         self.assertEqual(listener.update_job_device({"idempotency_key": "update-a-b@c-d-2026-11-25"}), "a-b@c-d")
+        self.assertEqual(listener.update_job_device({"idempotency_key": "update-a-b@c-d-0123456789"}), "a-b@c-d")
+        self.assertIsNone(listener.update_job_device({"idempotency_key": "update-notice-a@b-2026-11-25T10:00:00Z"}))
         self.assertIsNone(listener.update_job_device({"title": "Dark mode"}))
 
 

@@ -286,6 +286,21 @@ class DefinitionsTest(unittest.TestCase):
             ctx = block[block.index("## Context"):block.index("## Constraints")]
             self.assertIn(line, ctx)
 
+    def test_project_qualifier_always_estimates(self):
+        with open(os.path.join(ROOT, "agents", "project-qualifier.md")) as f:
+            q = f.read()
+        flat = " ".join(q.split())
+        for want in ("opsctl job history", "3 to 5 similar done jobs", "S bottom quarter", "XL top quarter",
+                     "fewer than 5", "--estimate-low-confidence", "say the bucket in the brief"):
+            self.assertIn(want, flat)
+        store = re.search(r"Store it: `opsctl job qualify[^`]*`", flat)
+        self.assertIsNotNone(store, "no store step")
+        for flag in ("--estimate", "--estimate-reason", "--estimate-basis"):
+            self.assertIn(flag + " ", store.group(0))
+        block = q[q.index("<!-- handoff-template:start -->"):q.index("<!-- handoff-template:end -->")]
+        self.assertIn("- Estimate: <S|M|L|XL>: <one-line reason> (based on <job ids>, or low confidence)",
+                      block[block.index("## Context"):block.index("## Constraints")])
+
     def test_setup_installs_all_builders(self):
         import argparse
         import io

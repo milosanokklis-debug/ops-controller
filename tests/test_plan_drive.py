@@ -124,7 +124,7 @@ class FreshPlanQualifier(Case):
         real = self.hub.job_chat
 
         def job_chat(jid, after=None):
-            if not after:
+            if not after and any(j.get("chat_read_seq") for j in self.w.jobs.values()):
                 raise HubError("boom", status=500)
             return real(jid, after=after)
         self.hub.job_chat = job_chat

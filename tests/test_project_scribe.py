@@ -1,0 +1,79 @@
+"""Projects phase 2: the listener starts one project-scribe run per trigger: a merged section or change job, a failed
+section of an active project, and an owner's sections edit on an active project. Memhub3 and a fake launcher."""
+from tests.fakes import FakeHandle
+from tests.test_listener import Case
+
+PR = "https://github.com/me/app/pull/5"
+SECS = [{"key": "a", "title": "A", "summary": "do a", "repo": "me/app"},
+        {"key": "b", "title": "B", "summary": "do b", "repo": "me/app", "depends_on": ["a"]}]
+
+
+class ScribeCase(Case):
+    def setUp(self):
+        super().setUp()
+        self.pid = self.w.create_project("personal", "Big", ["me/app"], doc="d", doc_version=3, state="active",
+                                         sections=SECS)
+        self.plan = self.w.create_job("personal", "me/app", "Plan", "p", project_id=self.pid, project_role="plan",
+                                      state="done")
+
+    def section_job(self, key="a", state="review"):
+        jid = self.w.create_job("personal", "me/app", "Sec", "p", project_id=self.pid, project_role="section",
+                                section_key=key, state=state, pr_url=PR)
+        for s in self.w.projects[self.pid]["sections"]:
+            if s["key"] == key:
+                s["job_id"] = jid
+        return jid
+
+    def scribes(self):
+        return [(c, e) for c, e in self.launcher.launched if c.argv[c.argv.index("--agent") + 1] == "project-scribe"]
+
+    def test_a_merged_section_job_starts_one_scribe(self):
+        jid = self.section_job()
+        self.launcher.add(FakeHandle(ticks=5, rc=0, pid=1), FakeHandle(ticks=5, rc=0, pid=2))
+        job = dict(self.w.jobs[jid], state="done")
+        self.L._merged(jid, job, self.w.now)
+        runs = self.scribes()
+        self.assertEqual(len(runs), 1)
+        cmd, env = runs[0]
+        self.assertEqual((env["OPSCTL_JOB_ID"], env["OPSCTL_ROLE"]), (jid, "scribe"))
+        self.assertEqual(cmd.argv[cmd.argv.index("--model") + 1], "sonnet")
+        self.assertIn(jid, cmd.stdin)
+        self.assertIn("section a", cmd.stdin)
+        self.assertIn(PR, cmd.stdin)
+        self.L._merged(jid, job, self.w.now + 100)
+        self.assertEqual(len(self.scribes()), 1)
+
+    def test_a_merged_job_outside_a_project_starts_none(self):
+        jid = self.w.create_job("personal", "me/app", "Plain", "p", state="done", pr_url=PR)
+        self.L._merged(jid, self.w.jobs[jid], self.w.now)
+        self.assertEqual(self.scribes(), [])
+
+    def test_a_failed_section_starts_one_scribe(self):
+        self.launcher.add(*[FakeHandle(ticks=5, rc=0, pid=10 + i) for i in range(3)])
+        jid = self.section_job(state="failed")
+        self.run_for(400)
+        runs = self.scribes()
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0][1]["OPSCTL_JOB_ID"], jid)
+        self.assertIn("failed", runs[0][0].stdin)
+        self.assertIn("section a", runs[0][0].stdin)
+
+    def test_a_sections_edit_on_an_active_project_starts_one_scribe(self):
+        self.launcher.add(*[FakeHandle(ticks=5, rc=0, pid=20 + i) for i in range(3)])
+        self.run_for(200)
+        self.assertEqual(self.scribes(), [], "the first look only records the sections")
+        self.hub.put_project_sections(self.pid, SECS + [{"key": "c", "title": "C", "summary": "do c", "repo": "me/app"}])
+        self.run_for(400, start=self.w.now + 200)
+        runs = self.scribes()
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0][1]["OPSCTL_JOB_ID"], self.plan)
+        self.assertIn("sections", runs[0][0].stdin)
+
+    def test_a_planning_project_starts_none(self):
+        self.w.projects[self.pid]["state"] = "planning"
+        self.launcher.add(FakeHandle(ticks=5, rc=0, pid=30))
+        self.section_job(state="failed")
+        self.run_for(200)
+        self.hub.put_project_sections(self.pid, SECS[:1])
+        self.run_for(400, start=self.w.now + 200)
+        self.assertEqual(self.scribes(), [])

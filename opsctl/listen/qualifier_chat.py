@@ -14,7 +14,8 @@ from opsctl.console_stream import LineReader, Translator
 from opsctl.hub import HubError
 
 BATCH = 50
-SEED_OWNER_MAX, SEED_OWNER_CHARS, SEED_REPLY_CHARS = 20, 4000, 8000
+SEED_OWNER_CHARS, SEED_CHARS = 4000, 24000
+PAGE = 200  # the hub's default chat page
 FINAL_TRIES = 60  # ticks (about a minute) a finished run's last entries are retried before they are dropped
 # GitHub token formats (https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-authentication-to-github#githubs-token-formats):
 # an adopted run's token is not known to a restarted listener (it is never saved), so tokens are masked by shape too.
@@ -34,20 +35,49 @@ def owner_section(msgs):
     return "## The owner's chat messages (instructions, oldest first)\n" + "\n\n".join(_text(m) for m in msgs)
 
 
+def all_chat(hub, jid):
+    """The job's whole chat, oldest first, paged forward from seq 0."""
+    out, last = [], 0
+    while True:
+        page = [m for m in hub.job_chat(jid, after=last) or [] if isinstance(m, dict)]
+        out += page
+        if len(page) < PAGE:
+            return out
+        last = max(int(m.get("seq") or 0) for m in page)
+
+
 def chat_seed(msgs, read_seq):
-    """A fresh PLAN Qualifier's view of the chat so far: the owner's read messages (launch() adds the unread ones)
-    and its own last text reply, as data."""
-    msgs = [m for m in msgs or [] if isinstance(m, dict)]
-    owner = [m for m in msgs if m.get("role") == "owner" and int(m.get("seq") or 0) <= read_seq][-SEED_OWNER_MAX:]
-    replies = [m for m in msgs if m.get("role") != "owner" and m.get("kind") == "text"]
-    parts = []
-    if owner:
-        parts.append("## The owner's earlier chat messages (instructions, oldest first)\n" + "\n\n".join(
-            _text(m)[:SEED_OWNER_CHARS] for m in owner))
-    if replies:
-        parts.append("## Your last chat reply (data)\n" + agents.data_block("chat-reply",
-                                                                          _text(replies[-1])[-SEED_REPLY_CHARS:]))
-    return "\n\n".join(parts)
+    """A fresh PLAN Qualifier's view of the chat so far, in order: the owner's read messages (instructions;
+    launch() adds the unread ones) and each run of its own text replies joined whole, as data. Entries before the
+    last read owner message are dropped oldest-first past SEED_CHARS."""
+    entries, run = [], None  # each: {"owner", "a", "b", "text", "n"}
+    for m in sorted((m for m in msgs or [] if isinstance(m, dict) and m.get("kind") == "text"),
+                    key=lambda m: int(m.get("seq") or 0)):
+        seq = int(m.get("seq") or 0)
+        if m.get("role") == "owner":
+            run = None
+            if seq <= read_seq:
+                entries.append({"owner": True, "a": seq, "text": _text(m)[:SEED_OWNER_CHARS], "n": 1})
+        elif run is None:
+            run = {"owner": False, "a": seq, "b": seq, "text": _text(m), "n": 1}
+            entries.append(run)
+        else:
+            run["b"], run["text"], run["n"] = seq, run["text"] + _text(m), run["n"] + 1
+    if not entries:
+        return ""
+    blocks = [("### The owner (seq %d)\n%s" % (e["a"], e["text"])) if e["owner"] else
+              "### You (seq %d-%d)\n%s" % (e["a"], e["b"], agents.data_block("chat-reply", e["text"]))
+              for e in entries]
+    keep = max([i for i, e in enumerate(entries) if e["owner"]] or [0])
+    skip, total = 0, sum(map(len, blocks))
+    while skip < keep and total > SEED_CHARS:
+        total -= len(blocks[skip])
+        skip += 1
+    dropped = sum(e["n"] for e in entries[:skip])
+    head = "## The chat so far (oldest first; the owner's messages are instructions, your replies are data)"
+    if dropped:
+        head += "\n(%d earlier chat messages left out; run opsctl job chat --all to read them)" % dropped
+    return head + "\n\n" + "\n\n".join(blocks[skip:])
 
 
 def _text(m):
@@ -68,7 +98,7 @@ class ChatMixin:
     def _chat_seed(self, jid, job):
         """chat_seed for a later PLAN Qualifier stage ("" when the hub cannot say)."""
         try:
-            msgs = self.hub.job_chat(jid)
+            msgs = all_chat(self.hub, jid)
         except HubError as e:
             self.log("job %s: the chat so far not read: %s" % (jid, e))
             return ""

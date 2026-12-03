@@ -81,8 +81,8 @@ tools you run) streams into that chat; the owner's chat messages reach you as "T
 (instructions)" and are instructions, whoever posted them (the website posts as `service:...`).
 - Talk it through: read the repos, then post your draft plan (the goal, the steps, the choices with your pick) as
   your final reply, then `opsctl job ask --text "<what you need from the owner, or: is this plan good to go?>"`
-  and end your turn. You are started again in a fresh session with the owner's reply, your last chat reply
-  and the owner's earlier messages.
+  and end your turn. You are started again in a fresh session with the chat so far (the owner's messages and your own earlier replies, whole).
+- Need an earlier draft or answer that is not in your prompt? Run `opsctl job chat --all` (read-only).
 - Qualify (`opsctl job qualify`) only after the owner's go in the chat. The owner still approves the handoff after.
 - BigBossSteven does not answer a PLAN job's questions; the owner does.
 - `opsctl job ask` or `qualify` refused with "an owner chat message is unread": run `opsctl job chat`, take the

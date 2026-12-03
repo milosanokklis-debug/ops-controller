@@ -14,6 +14,7 @@ say; the check is repeated before every clone. Agent logs older than 7 days go, 
 Devops agents. What it cannot remove goes to the board: one v3 draft job "cleaner: could not clean" per day with
 the devops flag set.
 """
+import fcntl
 import glob
 import os
 import re
@@ -135,7 +136,24 @@ class Cleaner:
             return
         self.say("removed origin/%s of %s" % (b, clone))
 
-    def clone_pass(self, clone, jobs, wt_root):
+    def lock(self, path, tries=5):
+        """The flock workspace.Preparer holds while it clones, fetches or adds a worktree; None when it stays busy."""
+        try:
+            os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+            fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+        except OSError as e:
+            self.failed.append("%s: lock: %s" % (path, e))
+            return None
+        for n in range(tries):
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return fd
+            except BlockingIOError:
+                time.sleep(0.2)
+        os.close(fd)
+        return None
+
+    def clone_pass(self, clone, jobs, wt_root, protected=frozenset()):
         from opsctl.workspace import WorkspaceError, check_branch
         if not self.ok(clone, "fetch", "-q", "--prune", "origin"):
             self.failed.append("%s: git fetch failed" % clone)
@@ -148,7 +166,9 @@ class Cleaner:
         keep = {base, "main", "master"} | {(j.get("branch") or "ops/%s" % j.get("id")) for j in jobs
                                            if j.get("state") not in FINAL}  # any live job on a branch keeps it
         keep.add(self.git(clone, "rev-parse", "--abbrev-ref", "HEAD")[1])
+        keep |= {"ops/%s" % p for p in protected} | {j.get("branch") for j in jobs if str(j.get("id")) in protected}
         wts = self.worktrees(clone, wt_root)
+        keep |= {b for b, p in wts.items() if p and os.path.basename(p) in protected}
         sides = {}
         text = self.git(clone, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads",
                         "refs/remotes/origin")[1]
@@ -272,27 +292,27 @@ def run(hub, state_dir, work_root, now, out=None, claude_projects=None, run=subp
     c = Cleaner(hub, state_dir, work_root, now, out, claude_projects or os.path.expanduser("~/.claude/projects"),
                 run=run, env=env)
 
-    def blocked():
+    def look():
+        """(why the run stops, jobs, listener state, protected job ids)."""
         li = state.load(state_dir).get("listener") or {}
-        if li.get("slots"):
-            return "this device holds job(s) %s" % ", ".join(sorted(li["slots"])), None, li
         try:
             jobs = [j for j in hub.jobs() or [] if isinstance(j, dict)]
         except HubError as e:
-            return "the hub cannot say whether a job is building (%s)" % e, None, li
-        building = [str(j["id"]) for j in jobs if j.get("state") == "building"]
-        if building:
-            return "job(s) building: %s" % ", ".join(building), None, li
-        return None, jobs, li
+            return "the hub cannot say whether a job is building (%s)" % e, None, li, None
+        protected = set(li.get("slots") or {}) | {k.split(":")[0] for k in li.get("aux") or {}}
+        protected |= {str(j["id"]) for j in jobs if j.get("state") == "building"}
+        return None, jobs, li, protected
 
-    why, jobs, li = blocked()
+    why, jobs, li, protected = look()
     if why:
         c.say("skipped: " + why)
         return 0
-    c.logs_pass([a.get("log") for a in (li.get("aux") or {}).values()])
+    if protected:
+        c.say("protected job(s) %s" % ", ".join(sorted(protected)))
+    c.logs_pass([a.get("log") for a in list((li.get("slots") or {}).values()) + list((li.get("aux") or {}).values())])
     c.attachments_pass(jobs)
     for clone, here, wts in _clones(work_root, legacy_root, c.base_env, run, c.say):
-        why, jobs, li = blocked()  # a job may have started since the last clone
+        why, jobs, li, protected = look()  # a job may have started since the last clone
         if why:
             c.say("stopped: " + why)
             break
@@ -308,7 +328,14 @@ def run(hub, state_dir, work_root, now, out=None, claude_projects=None, run=subp
                 c.repo = c.repo or here
                 continue
         mine = jobs if here is None else [j for j in jobs if _repos_of(j) & {here, "*"}]
-        c.clone_pass(clone, mine, wts)  # another repo's branches mean nothing here
+        fd = c.lock(os.path.join(os.path.dirname(wts), ".locks", os.path.basename(clone)))
+        if fd is None:
+            c.say("%s busy, skipped" % clone)
+            continue
+        try:
+            c.clone_pass(clone, mine, wts, protected)  # another repo's branches mean nothing here
+        finally:
+            os.close(fd)
         if len(c.failed) > n:
             c.repo = c.repo or here
     c.board(li.get("lane"))

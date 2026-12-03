@@ -434,17 +434,19 @@ OLD_HUB = {
 
 
 def _old_hub_field(e, opt):
-    """The optional field a 422 refused (an older hub): the one it names, else related_repos, else the estimate."""
+    """The optional field an older hub refused: the estimate only when the 422 calls it an unknown field;
+    related_repos on any 422 (hubs before multi-repo jobs gave no detail)."""
     if e.status != 422:
         return None
-    named = [k for k in opt if opt[k] is not None and k in json.dumps(e.body)]
-    rest = [k for k in ("related_repos", "estimate") if opt[k] is not None]
-    return (named + rest + [None])[0]
+    body = json.dumps(e.body)
+    if opt["estimate"] is not None and "unknown field" in body and "estimate" in body:
+        return "estimate"
+    return "related_repos" if opt["related_repos"] is not None else None
 
 
 def _estimate(args):
     reason = " ".join(args.estimate_reason.split())
-    if not reason or len(reason) > 300:
+    if not reason or len(reason.encode("utf-16-le")) > 600:
         raise Refused("--estimate-reason must be one line of 1 to 300 characters")
     basis = [b.strip() for b in args.estimate_basis.split(",") if b.strip()]
     if len(basis) > 10 or not all(_ID.match(b) for b in basis):

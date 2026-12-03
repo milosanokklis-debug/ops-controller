@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Projects phase 3 (hub contract v3.31, client 0.15.0): a per-lane project usage cap. The personal lane reads
+  `project_usage_cap_pct`, the work lane the new `project_usage_cap_pct_work` (both default 50). When the lane's
+  `plan` and `section` runs reach that share of this PC's weekly (`seven_day`) Claude usage, the listener claims
+  with `exclude_projects` until the weekly reset (logged once, and once when lifted); `change` and non-project jobs
+  keep flowing. New `Usage.weekly`, `opsctl/projectcap.py`, and hub client `claim_stage(exclude_projects=)`,
+  `get_settings`, `runs_summary(since)`. Needs the hub at v3.31 first.
 - `opsctl update` posts exactly two owner notices: `Kit update started on <device> (trigger <t>)`, then `Kit update
   completed on <device>` or `Kit update failed on <device>: <reason>` (the first failing item, one line, 400
   characters at most). A gate-skipped pass posts none, and a crash still closes as failed. A new fixable failure

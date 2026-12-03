@@ -1,0 +1,103 @@
+"""`opsctl project ...`: the project of the agent's own job (OPSCTL_JOB_ID -> project_id), hub contract v3.27.
+
+There is no project id argument: an agent only ever reaches its own job's project. What it may do depends on its
+role (OPSCTL_ROLE) and its job's project_role (PROJECT_CMDS). Exit 0 done, 1 hub error, 2 refused (nothing written).
+"""
+import json
+import os
+import sys
+
+from opsctl.hub import HubError
+from opsctl.jobcli import _ID, Refused, _Parser
+
+READ = {"show", "doc"}
+PROJECT_CMDS = {
+    ("qualifier", "plan"): READ | {"put-doc", "put-sections"},
+    ("qualifier", "section"): READ,
+    ("qualifier", "change"): READ,
+    ("scribe", "plan"): READ | {"put-doc", "change"},
+    ("scribe", "section"): READ | {"put-doc", "change"},
+    ("scribe", "change"): READ | {"put-doc", "change"},
+}
+CHANGE_KINDS = ("note", "scope", "job")
+
+
+def parser():
+    p = _Parser(prog="opsctl project", description="the project of this agent's own job")
+    sub = p.add_subparsers(dest="action", parser_class=_Parser)
+    sub.add_parser("show", help="the project as JSON without the doc: doc_version, sections, jobs, changes")
+    sub.add_parser("doc", help="print the project doc (markdown); its version is doc_version in `show`")
+    d = sub.add_parser("put-doc", help="write the doc on top of the version you read (409 version_conflict if stale)")
+    d.add_argument("--file", required=True)
+    d.add_argument("--base-version", required=True, type=int)
+    d.add_argument("--note")
+    s = sub.add_parser("put-sections", help="replace the ordered sections: a JSON array of "
+                       "{key, title, summary, repo, related_repos?, depends_on?}")
+    s.add_argument("--file", required=True)
+    c = sub.add_parser("change", help="append a change to the project's log, for this job")
+    c.add_argument("--kind", required=True, choices=CHANGE_KINDS)
+    c.add_argument("--text", required=True)
+    c.add_argument("--section-key")
+    return p
+
+
+def main(argv, env=None, hub=None, out=None):
+    env = os.environ if env is None else env
+    out = out or sys.stdout
+    try:
+        return _run(argv, env, hub, out)
+    except Refused as e:
+        out.write("opsctl project: refused: %s\n" % e)
+        return 2
+    except HubError as e:
+        out.write("opsctl project: hub said: %s\n" % e)
+        return 1
+
+
+def _read(path):
+    try:
+        with open(path) as f:
+            return f.read()
+    except OSError as e:
+        raise Refused("cannot read %s: %s" % (path, e))
+
+
+def _run(argv, env, hub, out):
+    jid, role = env.get("OPSCTL_JOB_ID"), env.get("OPSCTL_ROLE")
+    if not jid or not _ID.match(jid) or role not in {r for r, _ in PROJECT_CMDS}:
+        raise Refused("only for project agents the listener started (OPSCTL_JOB_ID and OPSCTL_ROLE)")
+    args = parser().parse_args(list(argv))
+    if not args.action:
+        raise Refused("no command")
+    if hub is None:
+        from opsctl import config
+        from opsctl.hub import CliHub
+        hub = CliHub(cli=config.hub_cli(), env=dict(env))
+    job = hub.job(jid)
+    if not job or not job.get("project_id"):
+        raise Refused("job %s is not a project job" % jid)
+    if args.action not in PROJECT_CMDS.get((role, job.get("project_role")), ()):
+        raise Refused("%s on a %s job may not run `%s`" % (role, job.get("project_role"), args.action))
+    pid = job["project_id"]
+    if args.action == "show":
+        p = hub.get_project(pid)
+        p.pop("doc", None)
+        out.write(json.dumps(p, indent=1, sort_keys=True) + "\n")
+    elif args.action == "doc":
+        out.write(hub.get_project(pid)["doc"])
+    elif args.action == "put-doc":
+        p = hub.put_project_doc(pid, _read(args.file), args.base_version, note=args.note)
+        out.write("doc_version %s\n" % p["doc_version"])
+    elif args.action == "put-sections":
+        try:
+            sections = json.loads(_read(args.file))
+        except ValueError as e:
+            raise Refused("%s is not JSON: %s" % (args.file, e))
+        if not isinstance(sections, list):
+            raise Refused("%s must hold a JSON array of sections" % args.file)
+        p = hub.put_project_sections(pid, sections)
+        out.write("sections %s\n" % " ".join(s["key"] for s in p["sections"]))
+    else:
+        hub.add_project_change(pid, args.kind, args.text, job_id=jid, section_key=args.section_key)
+        out.write("change posted\n")
+    return 0

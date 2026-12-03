@@ -288,6 +288,31 @@ Every job has a drive the owner picks: `auto` (also a job without the field, fro
   above then completes the job done. The watchdog treats PLAN review jobs like AUTO ones, so a parked job it flags
   stalled gets its Builder resumed by Devops, which then merges by its mode.
 
+## Projects (hub contract v3.27)
+A hub project is a shared doc plus ordered sections; each section runs as its own job (`project_role` section), a
+`change` job adds work to a started project, and the `plan` job plans it. The listener picks the Qualifier slot's
+agent by `project_role` (`agents.PROJECT_QUALIFIERS`); both keep the `qualifier` role and its `opsctl job` calls:
+- `plan`: `project-planner` (always Opus, PLAN drive). It drafts the doc and the sections in the job chat, writes
+  them after the owner's go (`opsctl project put-doc --base-version`, `put-sections`) and ends each turn with
+  `opsctl job ask`. It never stores a handoff and never sets the project state: the owner presses **Start project**
+  on the plan job's page (personal-planner), the hub sets the project active and closes the plan job as done with
+  note "project started" in the same batch (contract v3.30).
+- `section` and `change`: `project-qualifier`, the Qualifier with a project section (read the doc and the section,
+  `opsctl project show`/`doc` read-only).
+- anything else: `qualifier`, unchanged.
+
+`opsctl project` (opsctl/projectcli.py) resolves the project from the caller's own job (`OPSCTL_JOB_ID`), never from
+an argument, and allows per role and `project_role` only: qualifier on plan show, doc, put-doc, put-sections;
+qualifier on section or change show, doc; scribe show, doc, put-doc, change.
+
+`project-scribe` (Sonnet, role `scribe`, a scratch dir and no worktree) keeps the doc current. The listener
+(opsctl/listen/project_scribe.py) starts one run per trigger, deduped by a key in the saved tries and queued in
+`scribe_q` (saved) while another scribe of that job runs:
+- a merged `section` or `change` job this device held (`scribe:merged:<job>`), from the merge check;
+- a `failed` section of an active project (`scribe:failed:<job>`), and an owner's edit of an active project's
+  sections (`scribe:sections:<project>:<hash>`, the first look only records the hash), from a project poll every
+  120 s. shortcut: every device of the lane runs that poll; one device per lane today, a hub claim when not.
+
 ## Required context
 `config.context_files(env)` returns the sorted top-level regular `*.md` files in `<settings dir>/context/`
 (default `~/.config/opsctl/context/`; no symlinks, no dotfiles, `[]` when missing or unreadable). The listener passes

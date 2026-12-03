@@ -1,7 +1,7 @@
 """The hub lease of each slot (heartbeat, renew, drop) and the listener's state.json key (save, adopt)."""
 import time
 
-from opsctl import state
+from opsctl import progress, state
 from opsctl.hub import HubError, LeaseLost
 from opsctl.listen.common import GONE, MAIN, PidHandle, _open_questions, _utc
 
@@ -14,7 +14,7 @@ class LeaseMixin:
         snap = {"slots": self.slots, "aux": self.aux, "tries": self.tries, "lane": self.lane, "near": self.near,
                 "paused": self.paused, "ci": self.ci, "closed_noted": self.closed_noted,
                 "qsteven": self.qsteven, "usage_until": self.usage_until, "scribe_q": self.scribe_q,
-                "project_seen": self.project_seen}
+                "project_seen": self.project_seen, "progress": self.progress}
         key = repr(snap)
         if key != self._saved or now - self._saved_at >= 60:
             self._saved, self._saved_at = key, now
@@ -28,6 +28,8 @@ class LeaseMixin:
         self.scribe_q = {k: v for k, v in (d.get("scribe_q") or {}).items() if isinstance(v, dict) and isinstance(v.get("job"), dict)}
         self.project_seen = {k: v for k, v in (d.get("project_seen") or {}).items() if isinstance(v, str)}
         self.ci = {k: v for k, v in (d.get("ci") or {}).items() if isinstance(v, dict)}
+        self.progress = {k: v for k, v in (d.get("progress") or {}).items()
+                         if progress.cursor(v) is not None and isinstance(v.get("entries"), list)}
         self.closed_noted = [u for u in d.get("closed_noted") or [] if isinstance(u, str)][-200:]
         for k, a in (d.get("aux") or {}).items():
             if isinstance(a, dict) and isinstance(a.get("pid"), int) and self.pid_alive(a["pid"], a.get("session_id")):

@@ -1,4 +1,4 @@
-"""Command line: opsctl setup | listen | watchdog | clean | update | job | console | status | init | usage."""
+"""Command line: opsctl setup | listen | watchdog | clean | update | job | project | console | status | init | usage."""
 import argparse
 import json
 import os
@@ -54,6 +54,9 @@ def main(argv):
     if argv and argv[0] == "job":  # the per-event agents' hub calls (opsctl/jobcli.py)
         from opsctl import jobcli
         return jobcli.main(argv[1:])
+    if argv and argv[0] == "project":  # a project agent's doc and sections calls (opsctl/projectcli.py)
+        from opsctl import projectcli
+        return projectcli.main(argv[1:])
     if argv and argv[0] == "console":  # the lane console's job board (opsctl/console_cli.py)
         from opsctl import console_cli
         return console_cli.main(argv[1:])

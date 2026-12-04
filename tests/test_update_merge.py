@@ -91,6 +91,28 @@ class ScopedPassTest(MergeCase):
         self.assertEqual(len(self.hub.notes), 1)
         self.assertEqual(len(self.hub.sent), 1)
 
+    def test_a_batch_marker_runs_one_pass_and_posts_one_result_naming_every_job(self):
+        self.advance("tool")
+        self.advance("personal-planner")
+        other = self.advance("ops-pc-agents")
+        self.entry("j1")
+        self.entry("j2", repos=["me/personal-planner"])
+        self.entry("j3", repos=["me/tool"])
+        self.entry("j4", repos=["me/ops-pc-agents"])  # queued after the listener wrote the marker: next batch
+        os.makedirs(updater.update_dir(self.sd), exist_ok=True)
+        with open(updater.marker_file(self.sd), "w") as f:
+            json.dump({"job_id": "j1", "job_ids": ["j1", "j2", "j3", "gone"],
+                       "repos": ["me/tool", "me/personal-planner"], "merged_at": "x"}, f)
+        self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())
+        self.assertEqual(sorted(self.pulled()), ["personal-planner", "tool"])
+        self.assertNotEqual(self.head("ops-pc-agents"), other)
+        self.assertEqual(len(self.hub.sent), 1)
+        self.assertEqual([j for j, _ in self.hub.notes], ["j1", "j2", "j3"])
+        for _, text in self.hub.notes:
+            for jid in ("j1", "j2", "j3"):
+                self.assertIn(jid, text.splitlines()[0])
+        self.assertEqual([e["job_id"] for e in updater.merge_queue(self.sd)], ["j4"])
+
     def test_repo_not_cloned_here_is_skipped_and_still_posted(self):
         self.entry(repos=["me/nowhere"])
         self.marker(repos=["me/nowhere"])

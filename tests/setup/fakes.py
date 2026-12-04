@@ -10,6 +10,7 @@ Knobs, as files in $FAKE_DIR:
   hidden.json   repos (OWNER/NAME) the gh account can't see
   token         what `claude setup-token` prints (default TOKEN_TEXT)
   env_example   the personal-planner .env.example a clone gets (default ENV_EXAMPLE)
+  units.json    the enabled units, user and system alike (default: the PC's SYSTEM_UNITS)
 Stubs read stdin one byte at a time, so each one takes only its own line.
 The Cloudflare API is not a PATH tool: tests/setup/cfstub.py serves it, and make() points the script at a dead
 local port so nothing can reach the live API.
@@ -32,6 +33,7 @@ SYS = ("bash", "sh", "env", "cat", "grep", "sed", "mkdir", "chmod", "stat", "dat
        "uname", "mktemp", "mv", "rm", "cp", "touch", "timeout", "dirname", "basename", "ls", "wc", "sort", "id",
        "printf", "awk", "sleep", "true", "false", "test", "[", "tee", "paste", "readlink", "realpath", "sha256sum",
        "od", "openssl", "xargs", "cmp", "base64", "kill", "uniq", "comm", "find", "ln")
+SYSTEM_UNITS = ["containerd.service", "cloudflared.service", "docker.service"]
 TOKEN_TEXT = "sk-ant-oat01-SENTINELclaude" + "x" * 80
 PUBKEY = "PUBKEY-FAKE-0001"
 SHA = "1" * 40
@@ -71,6 +73,8 @@ def make(tmp, user="tester"):
             os.symlink(p, os.path.join(sysdir, t))
     if not os.path.exists(os.path.join(sysdir, "python3")):
         os.symlink(sys.executable, os.path.join(sysdir, "python3"))
+    if not os.path.exists(os.path.join(fake, "units.json")):
+        _save(fake, "units.json", SYSTEM_UNITS)
     return {"HOME": home, "USER": user, "LOGNAME": user, "PATH": bindir + os.pathsep + sysdir, "LANG": "C.UTF-8",
             "FAKE_DIR": fake, "FAKE_LOG": os.path.join(tmp, "calls.jsonl"), "TERM": "dumb",
             "OPS_SETUP_CF_API": "http://127.0.0.1:9/client/v4", "OPS_SETUP_KEYRING_TIMEOUT": "2"}
@@ -273,10 +277,11 @@ def _git(a, d):
 
 def _make_repo(name, dest):
     os.makedirs(os.path.join(dest, ".git"), exist_ok=True)
-    scripts = {"ops-controller": ["install.sh", "bin/opsctl"],
-               "ops-pc-agents": ["install.sh", "bin/ops-pc"]}.get(name, [])
-    for s in scripts:
-        _shim(os.path.join(dest, s), name + "-install" if s == "install.sh" else os.path.basename(s))
+    scripts = {"ops-controller": {"install.sh": name + "-install", "bin/opsctl": "opsctl"},
+               "ops-pc-agents": {"install.sh": name + "-install", "bin/ops-pc": "ops-pc"},
+               "ops-hub": {"scripts/install-backup-timer.sh": "ops-hub-backup-install"}}.get(name, {})
+    for s, tool in scripts.items():
+        _shim(os.path.join(dest, s), tool)
     if name == "personal-planner":
         ex = _knob(os.environ["FAKE_DIR"], "env_example") or ENV_EXAMPLE
         with open(os.path.join(dest, ".env.example"), "w") as f:
@@ -458,6 +463,10 @@ def _ops_hub(a, d):
     if a[:1] == ["set-device"]:
         with open(os.path.join(d, "device_id"), "w") as f:
             f.write(a[1])
+
+
+def _ops_hub_backup_install(a, d):
+    _systemctl(["enable", "--now", "ops-hub-backup.timer"], d)
 
 
 def _ops_controller_install(a, d):

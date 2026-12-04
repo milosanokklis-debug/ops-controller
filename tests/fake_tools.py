@@ -342,7 +342,8 @@ def _ops_hub(a):
             return 1
         os.makedirs(cfg, exist_ok=True)
         fd = os.open(key, os.O_WRONLY | os.O_CREAT, 0o600)
-        os.write(fd, b"FAKE-PRIVATE-KEY")
+        os.write(fd, b"FAKE-PRIVATE-KEY" + (b" store=" + os.environ["OPS_HUB_KEY_STORE"].encode()
+                                            if os.environ.get("OPS_HUB_KEY_STORE") else b""))
         os.close(fd)
         print("public key: PUB" + hashlib.sha256(os.environ["HOME"].encode()).hexdigest()[:16])
         print("private key stored in: " + key)

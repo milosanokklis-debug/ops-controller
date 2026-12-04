@@ -162,6 +162,32 @@ it needs, in its own repo (a separate part changes it; not this one):
   tunnel hostname per user, or only one user on a PC runs the concierge and Kokoro
 - Kokoro (docker) and cloudflared stay machine-wide: the PC's first user installs them once
 
+## After a reboot
+Everything local comes back by itself; nothing needs a manual start. What starts each part:
+
+| Part | Started by |
+|---|---|
+| opsctl-listen, opsctl-watchdog/clean/update timers | `systemctl --user` units, enabled by `opsctl setup`; linger keeps them running without a login |
+| ops-pc-concierge, ops-pc-canvas/email/scholarships timers | `systemctl --user` units, enabled by ops-pc-agents' `install.sh` |
+| ops-hub-backup.timer (nightly local backup) | `systemctl --user` unit, installed by ops-hub's `scripts/install-backup-timer.sh` (setup.sh's `hub` step) |
+| website container `personal-planner-planner-1`, `kokoro` | docker, with restart `unless-stopped` |
+| docker.service, containerd.service, cloudflared.service (the tunnel) | system units, enabled once with sudo |
+| network-online.target | NetworkManager-wait-online.service (system) |
+
+The listener's unit has `Restart=always` and `StartLimitIntervalSec=0`: network-online.target is a no-op in the user
+manager, so when the network is slow at boot it simply retries every 30 s until it is up. The hub itself runs on
+Cloudflare and needs nothing here.
+
+Check it any time with `opsctl doctor` (read-only): one line per part, `ok`, `gap`, `unknown` or `info` (a unit that
+failed its last run but still starts at boot), with a `fix:` line for each gap; it exits 1 when there is a gap.
+`opsctl status` shows the same as one `autostart:` line. On a fresh PC, the root steps (setup.sh prints each one when
+it is missing and never runs sudo itself):
+```bash
+sudo loginctl enable-linger <user>
+sudo systemctl enable --now docker.service containerd.service cloudflared.service
+sudo systemctl enable NetworkManager-wait-online.service
+```
+
 ## Hub (once)
 - Apply the v3 migrations and deploy ops-hub (ops-hub docs/owner-steps.md v3.1). Until then the listener's stage
   claims get 404 and it starts nothing.

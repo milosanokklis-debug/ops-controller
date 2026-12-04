@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- Auto-start after a reboot: a new read-only `opsctl doctor` lists every local part of the stack (linger, the opsctl
+  and ops-pc user units, ops-hub-backup.timer, docker/containerd/cloudflared, a wait-online service, the website and
+  kokoro containers' restart policy) as `ok`, `gap`, `unknown` or `info` (a failed unit), with the exact fix for each
+  gap (`sudo ...` when it needs root), and exits 1 on a gap. `opsctl status` adds one `autostart:` line and an
+  `autostart` JSON key. setup.sh's `hub` step runs ops-hub's `scripts/install-backup-timer.sh` when the timer is off;
+  the `website` and `pc-agents` steps fail with `sudo systemctl enable --now ...` when docker, containerd or
+  cloudflared does not start at boot. The listener unit gets `StartLimitIntervalSec=0`. docs/owner-steps.md has an
+  "After a reboot" section.
 - The agent kit moved here: `.claude-plugin/marketplace.json` (marketplace `agent-kit`) and `plugins/kit-core`,
   `kit-code`, `kit-design`, `kit-stack`, copied from new_ai_setup ded6a716c091 and bumped to 0.21.0 (docs/kit.md).
   Setup's plugins step repoints `agent-kit` at this checkout when it points elsewhere (`claude plugin marketplace add

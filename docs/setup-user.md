@@ -78,7 +78,8 @@ The hostnames below use `example.com`. Set your own Cloudflare zone first: `expo
       `journalctl --user -u ops-pc-concierge`. If an earlier hand-made workaround is still there
       (`~/.config/systemd/user/ops-pc-concierge.service.d/token.conf` and `~/.config/ops/claude-token.env`), it asks once
       **Remove them? [y/N]**: on `y` it deletes those two files and reloads systemd; on anything else it keeps them
-      and does not ask again.
+      and does not ask again. Last, it checks that `cloudflared.service` (the tunnel) starts at boot; when it does
+      not, the step fails with `sudo systemctl enable --now cloudflared.service` for you to run.
    10. `website`: fills personal-planner's `.env` from the names in its `.env.example`. Values already there are
        kept; APP_URL, ACCESS_TEAM_DOMAIN, ACCESS_AUD, CONCIERGE_URL, OPS_HUB_URL (`https://hub.example.com`), the concierge and hub tokens and REPLAN_SECRET are filled even when `.env.example` does not list them, and come from
        Cloudflare and your secrets; TOKEN_ENCRYPTION_KEY is made. Any other empty name is asked at a hidden prompt
@@ -86,10 +87,14 @@ The hostnames below use `example.com`. Set your own Cloudflare zone first: `expo
        `planner-rollback`, and rebuilds with `docker compose up -d --build` only when `.env` changed. After a rebuild it
        checks that https://golem.example.com answers the Cloudflare Access redirect (302) and that the container's
        `http://127.0.0.1:3000/api/health` answers 200 (a 404 means that build has no health route yet: noted, not an
-       error). A failed check is retried on the next run without another rebuild.
+       error). A failed check is retried on the next run without another rebuild. Last, it checks that
+       `docker.service` and `containerd.service` start at boot (the container comes back with `restart:
+       unless-stopped`); when one does not, the step fails with the `sudo systemctl enable --now ...` command to run.
    11. `hub`: asks **Do you own and deploy the ops-hub?** once, signs wrangler in to Cloudflare (browser), sends each
        hub secret and ACCESS_AUD with `wrangler secret put`, backs up the database to `~/.local/state/ops/`, applies
-       the migrations, deploys and checks https://hub.example.com/health.
+       the migrations, deploys and checks https://hub.example.com/health. Then, when `ops-hub-backup.timer` is not
+       enabled, it runs ops-hub's `scripts/install-backup-timer.sh` (the nightly local backup); an older ops-hub
+       without that script gets a note, not a failure.
    12. `webhook`: adds the GitHub webhook `https://hub.example.com/p/github` (pull requests, the generated secret)
        to each cloned repo. By hand, if your account lacks admin on a repo: repo → Settings → Webhooks → Add webhook,
        content type `application/json`, the `GITHUB_WEBHOOK_SECRET` from your secrets file, only **Pull requests**.

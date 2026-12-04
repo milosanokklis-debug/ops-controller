@@ -31,12 +31,12 @@ OTHER = ("docker", "cloudflared")  # the other PC pieces (ops-pc-agents: Kokoro,
 ENABLE = ("opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer", "opsctl-update.timer")
 # The hub Builders load and call the kit's skills, subagents and MCP servers (agents/*builder.md), so the kit's
 # plugins are enabled at user scope: headless `claude -p` in a job's worktree sees no project plugins.
-KIT_MARKETPLACES = (("addy-agent-skills", "addyosmani/agent-skills"), ("agent-kit", "milosanokklis-debug/new_ai_setup"),
-                    ("hallmark", "Nutlope/hallmark"), ("design-plugins", "0xdesign/design-plugin"))
+KIT_MARKET = "agent-kit"  # this checkout's own marketplace (.claude-plugin/marketplace.json, docs/kit.md)
+KIT_MARKETPLACES = (("addy-agent-skills", "addyosmani/agent-skills"), ("hallmark", "Nutlope/hallmark"),
+                    ("design-plugins", "0xdesign/design-plugin"))
 KIT_PLUGINS = ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "kit-code@agent-kit", "kit-design@agent-kit",
                "hallmark@hallmark", "design-and-refine@design-plugins", "taste-skill@agent-kit",
                "vercel-react-skills@agent-kit")
-KIT_PRIVATE = "agent-kit"  # a failed `marketplace add` of it is a missing read grant; the others are public
 # what installing each root pulls in (its dependencies in the kit's marketplace.json)
 KIT_INSTALL = {"kit-code@agent-kit": ("agent-skills@addy-agent-skills", "kit-core@agent-kit"),
                "kit-design@agent-kit": ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "hallmark@hallmark",
@@ -329,37 +329,44 @@ class Setup:
         except ValueError:
             return None
 
+    def is_here(self, market):
+        """True when a `marketplace list` entry is a directory source at this checkout."""
+        return bool(market) and market.get("source") == "directory" and \
+            os.path.realpath(market.get("path") or "/") == os.path.realpath(self.here)
+
     def plugins(self):
-        """The kit's plugins enabled at user scope. A marketplace already known (any source) is never added again:
-        `marketplace add` would repoint it."""
+        """The kit's plugins enabled at user scope, with agent-kit registered from this checkout. Any other
+        marketplace already known (any source) is never added again: `marketplace add` would repoint it."""
         rows = self._plugin_json("list")
         if not isinstance(rows, list):
             self.owner("plugins", "`claude plugin list` did not answer; check that `claude` runs, then run setup again")
-            return
-        have = {r.get("id"): bool(r.get("enabled")) for r in rows if isinstance(r, dict) and r.get("scope") == "user"}
-        if all(have.get(p) for p in KIT_PLUGINS):
-            self.say("plugins", "ok: %s enabled for this user" % ", ".join(KIT_PLUGINS))
             return
         markets = self._plugin_json("marketplace", "list")
         if not isinstance(markets, list):  # unknown: adding could repoint a marketplace the user already has
             self.owner("plugins", "`claude plugin marketplace list` did not answer; check that `claude` runs, then "
                                   "run setup again")
             return
-        known = {m.get("name") for m in markets if isinstance(m, dict)}
+        known = {m.get("name"): m for m in markets if isinstance(m, dict)}
+        kit = known.get(KIT_MARKET)
+        if not self.is_here(kit):
+            if kit:
+                self.say("plugins", "%s points at %s, not this checkout" % (
+                    KIT_MARKET, kit.get("path") or kit.get("repo") or kit.get("url") or kit.get("source")))
+            if not (self.run("plugins", ["claude", "plugin", "marketplace", "add", self.here]) and
+                    self.run("plugins", ["claude", "plugin", "marketplace", "update", KIT_MARKET])):
+                return
         for name, repo in KIT_MARKETPLACES:
             if name in known:
                 continue
             if not self.run("plugins", ["claude", "plugin", "marketplace", "add", repo]):
-                self.failed.remove("plugins")  # access or network, not a fault in setup: the owner's step
-                if name != KIT_PRIVATE:
-                    self.owner("plugins", "github.com/%s (a public marketplace) could not be added; check the network "
-                                          "and GitHub, then run setup again" % repo)
-                    return
-                who = self.gh_user()
-                self.owner("plugins", "%s read access to github.com/%s (the kit's plugins for the Builders), then "
-                                      "run setup again" % ("give this user's GitHub login %s" % who if who else
-                                                           "sign in to gh (above) with a login that has", repo))
+                self.failed.remove("plugins")  # network or GitHub, not a fault in setup: the owner's step
+                self.owner("plugins", "github.com/%s (a public marketplace) could not be added; check the network "
+                                      "and GitHub, then run setup again" % repo)
                 return
+        have = {r.get("id"): bool(r.get("enabled")) for r in rows if isinstance(r, dict) and r.get("scope") == "user"}
+        if all(have.get(p) for p in KIT_PLUGINS):
+            self.say("plugins", "ok: %s enabled for this user" % ", ".join(KIT_PLUGINS))
+            return
         missing = [p for p in KIT_PLUGINS if p not in have]
         roots = [p for p in missing if p in KIT_INSTALL]
         pulled = {d for r in roots for d in KIT_INSTALL[r]}

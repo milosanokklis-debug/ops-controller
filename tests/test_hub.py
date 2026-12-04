@@ -46,6 +46,7 @@ class CallsTest(HubCase):
         self.fake.respond("POST", "/queue/claim", [204, None])
         self.assertIsNone(self.hub.claim())
 
+
 class OutboxTest(HubCase):
     def test_AC_6_2_unreachable_calls_wait_in_fifo_order(self):
         self.fake.down()

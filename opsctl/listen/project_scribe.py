@@ -23,7 +23,7 @@ def row_signature(summary):
     The section counts catch a section whose job failed, which logs no change."""
     if "change_seq" not in summary:
         return None
-    return json.dumps([summary.get(k) for k in ("updated_at", "doc_version", "change_seq", "sections")], sort_keys=True)
+    return [summary.get(k) for k in ("updated_at", "doc_version", "change_seq", "sections")]
 
 
 def sections_hash(sections):

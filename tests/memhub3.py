@@ -315,8 +315,6 @@ class DeviceHub:
             out.append(self.w.view(j, progress_since))
         return out
 
-    list_jobs = jobs
-
     def claim(self):
         return self.claim_stage(None)
 

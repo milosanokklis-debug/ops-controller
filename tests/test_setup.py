@@ -17,7 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UNITS = ("opsctl-listen.service", "opsctl-watchdog.service", "opsctl-watchdog.timer", "opsctl-clean.service",
          "opsctl-clean.timer", "opsctl-update.service", "opsctl-update.timer")
 STEPS = ("[prereqs]", "[checkout]", "[client]", "[agents]", "[plugins]", "[claude]", "[claude-settings]", "[claude-token]",
-         "[github]", "[settings]", "[secrets]", "[migrate]", "[units]", "[linger]", "[device]")
+         "[github]", "[tools]", "[settings]", "[secrets]", "[migrate]", "[units]", "[linger]", "[device]")
 OLD_STEPS = ("[kit]", "[kit-setup]")
 
 
@@ -151,7 +151,7 @@ class DryRunTest(Case):
         prereqs = [line for line in out.splitlines() if line.startswith("[prereqs]")]
         for line in prereqs:
             self.assertNotRegex(line, r"\bsudo\b|apt|install ")
-        for step in ("[claude]", "[github]", "[settings]", "[units]", "[device]"):
+        for step in ("[claude]", "[github]", "[tools]", "[settings]", "[units]", "[device]"):
             self.assertIn(step, out)
         self.assertIn("ops-hub keygen", out)
         self.assert_no_kit(out)
@@ -739,6 +739,50 @@ class PluginsTest(Case):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ToolsTest(Case):
+    """Step 5: the kit's CLI tools (semgrep for the reviewer's MCP server, graphify for code-graph) at their pins."""
+
+    def uv_calls(self, n=0):
+        return [c[2:] for c in self.calls()[n:] if c[0] == "uv"]
+
+    def test_step5_missing_tools_are_installed_with_uv_then_ok(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.uv_calls(), [["tool", "install", "semgrep==1.183.0"],
+                                           ["tool", "install", "--force", "graphifyy==0.9.108"]])
+        self.assertIn("[tools] run: uv tool install semgrep==1.183.0", out)
+        n = len(self.calls())
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.uv_calls(n), [])
+        self.assertIn("[tools] ok: semgrep 1.183.0, graphify 0.9.108", out)
+
+    def test_step5_a_wrong_version_is_reinstalled(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        fake_tools.make_cli(b.bin, "semgrep", "1.183.0")
+        fake_tools.make_cli(b.bin, "graphify", "graphify 0.9.1")
+        self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.uv_calls(), [["tool", "install", "--force", "graphifyy==0.9.108"]])
+
+    def test_step5_no_uv_is_an_owner_step(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        os.remove(os.path.join(b.bin, "uv"))
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.uv_calls(), [])
+        line = [x for x in out.splitlines() if x.startswith("[tools] next:")]
+        self.assertEqual(len(line), 1, out)
+        self.assertIn("uv", line[0])
+
+    def test_step5_dry_run_only_plans(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        out = self.ok(b.run("--lane", "personal", "--dry-run"))
+        self.assertIn("[tools] would run: uv tool install semgrep==1.183.0", out)
+        self.assertEqual(self.uv_calls(), [])
 
 
 class ClaudeSettingsTest(Case):

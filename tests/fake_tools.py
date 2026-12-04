@@ -1,4 +1,4 @@
-"""Fake PC tools for the per-user setup tests: git, gh, claude, npm, secret-tool, systemctl, loginctl, ops-hub.
+"""Fake PC tools for the per-user setup tests: git, gh, claude, npm, secret-tool, systemctl, loginctl, ops-hub, uv.
 
 make_bin(dir) writes one script per tool (this file, run by name). Every call is logged to $FAKE_LOG as a JSON line
 [tool, user, args...]. State lives in $HOME/.fake (so two temp HOMEs are two users):
@@ -17,13 +17,13 @@ import os
 import sys
 import time
 
-TOOLS = ("git", "gh", "claude", "npm", "secret-tool", "systemctl", "loginctl", "ops-hub")
+TOOLS = ("git", "gh", "claude", "npm", "secret-tool", "systemctl", "loginctl", "ops-hub", "uv")
 SHA = "1" * 40
 CHANGING = (("git", "clone"), ("gh", "repo"), ("gh", "release"), ("npm",), ("claude", "plugin", "install"),
             ("claude", "plugin", "marketplace", "add"), ("claude", "plugin", "marketplace", "update"),
             ("claude", "plugin", "update"), ("claude", "plugin", "enable"),
             ("setup.sh",), ("ops-hub", "keygen"), ("ops-hub", "set-device"), ("systemctl", "daemon-reload"),
-            ("systemctl", "enable"), ("systemctl", "try-restart"), ("loginctl", "enable-linger"))
+            ("systemctl", "enable"), ("systemctl", "try-restart"), ("loginctl", "enable-linger"), ("uv", "tool", "install"))
 
 
 def make_bin(d):
@@ -241,6 +241,29 @@ def _claude(a):
     else:
         return 2
     return 0
+
+
+def make_cli(d, name, version_line):
+    """A CLI in d whose --version prints version_line."""
+    p = os.path.join(d, name)
+    with open(p, "w") as f:
+        f.write("#!/bin/sh\necho %s\n" % version_line)
+    os.chmod(p, 0o755)
+
+
+def _uv(a):
+    """`uv tool install [--force] <pkg>==<version>` puts the tool's CLI next to the fakes (semgrep prints its version,
+    graphify (PyPI graphifyy) prints `graphify <version>`)."""
+    if a[:2] != ["tool", "install"]:
+        return 2
+    pkg, _, ver = a[-1].partition("==")
+    d = os.path.dirname(os.path.abspath(sys.argv[0]))
+    if pkg == "semgrep":
+        make_cli(d, "semgrep", ver)
+    elif pkg == "graphifyy":
+        make_cli(d, "graphify", "graphify " + ver)
+    else:
+        return 2
 
 
 def _npm(a):

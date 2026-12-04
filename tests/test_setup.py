@@ -543,10 +543,10 @@ class ClientVersionTest(unittest.TestCase):
             self.assertNotEqual("0.4.0", S.CLIENT_VERSION)
 
 
-USER_KIT = [{"id": p, "scope": "user", "enabled": True} for p in fake_tools.KIT]
-ALL_MARKETS = "addy-agent-skills\nagent-kit\nhallmark\ndesign-plugins"
-ADD = {"addy-agent-skills": ["plugin", "marketplace", "add", "addyosmani/agent-skills"],
-       "agent-kit": ["plugin", "marketplace", "add", "milosanokklis-debug/new_ai_setup"],
+USER_KIT = [{"id": p, "scope": "user", "enabled": True, "version": fake_tools._kit_version(fake_tools.ALL_SOURCES, p)}
+            for p in fake_tools.KIT]
+ADD = {"agent-kit": ["plugin", "marketplace", "add", ROOT],
+       "addy-agent-skills": ["plugin", "marketplace", "add", "addyosmani/agent-skills"],
        "hallmark": ["plugin", "marketplace", "add", "Nutlope/hallmark"],
        "design-plugins": ["plugin", "marketplace", "add", "0xdesign/design-plugin"]}
 
@@ -555,6 +555,7 @@ def install(p):
     return ["plugin", "install", p, "--scope", "user"]
 
 
+KIT_UPDATE = ["plugin", "marketplace", "update", "agent-kit"]
 ROOTS = [install("kit-code@agent-kit"), install("kit-design@agent-kit"), install("vercel-react-skills@agent-kit")]
 
 
@@ -565,7 +566,11 @@ class PluginsTest(Case):
         return [c[2:] for c in self.calls()[n:] if c[0] == "claude" and c[2:3] == ["plugin"]]
 
     def changes(self, n=0):
-        return [c for c in self.plugin_calls(n) if c[1] in ("install", "enable") or c[1:3] == ["marketplace", "add"]]
+        return [c for c in self.plugin_calls(n) if c[1] in ("install", "enable", "update") or
+                c[1:3] in (["marketplace", "add"], ["marketplace", "update"])]
+
+    def markets(self, b, *names):
+        fake_tools.set_markets(b.home, {n: fake_tools.ALL_SOURCES[n] for n in names or fake_tools.ALL_SOURCES})
 
     def enabled(self, b):
         return {p["id"] for p in json.loads(b.read(".fake", "plugins.json")) if p["scope"] == "user" and p["enabled"]}
@@ -574,7 +579,7 @@ class PluginsTest(Case):
         b = self.box()
         b.sign_in("alice@example.com")
         out = self.ok(b.run("--lane", "personal"))
-        self.assertEqual(self.changes(), list(ADD.values()) + ROOTS)
+        self.assertEqual(self.changes(), [ADD["agent-kit"], KIT_UPDATE] + list(ADD.values())[1:] + ROOTS)
         self.assertIn("[plugins] run: claude plugin install kit-code@agent-kit --scope user", out)
         self.assertIn("[plugins] run: claude plugin install kit-design@agent-kit --scope user", out)
         self.assertEqual(self.enabled(b), set(fake_tools.KIT))
@@ -586,7 +591,7 @@ class PluginsTest(Case):
         b = self.box()
         b.sign_in("alice@example.com")
         b.fake("plugins.json", json.dumps([{"id": p, "scope": "user", "enabled": True} for p in fake_tools.CODE_KIT]))
-        b.fake("marketplaces", "addy-agent-skills\nagent-kit")
+        self.markets(b, "addy-agent-skills", "agent-kit")
         self.ok(b.run("--lane", "personal"))
         self.assertEqual(self.changes(), [ADD["hallmark"], ADD["design-plugins"], install("kit-design@agent-kit"),
                                           install("vercel-react-skills@agent-kit")])
@@ -600,7 +605,7 @@ class PluginsTest(Case):
         b = self.box()
         b.sign_in("alice@example.com")
         b.fake("plugins.json", json.dumps([dict(p, enabled=p["id"] != "taste-skill@agent-kit") for p in USER_KIT]))
-        b.fake("marketplaces", ALL_MARKETS)
+        self.markets(b)
         self.ok(b.run("--lane", "personal"))
         self.assertEqual(self.changes(), [["plugin", "enable", "taste-skill@agent-kit", "--scope", "user"]])
 
@@ -608,7 +613,7 @@ class PluginsTest(Case):
         b = self.box()
         b.sign_in("alice@example.com")
         b.fake("plugins.json", json.dumps([p for p in USER_KIT if p["id"] != "hallmark@hallmark"]))
-        b.fake("marketplaces", ALL_MARKETS)
+        self.markets(b)
         self.ok(b.run("--lane", "personal"))
         self.assertEqual(self.changes(), [install("hallmark@hallmark")])
 
@@ -622,6 +627,7 @@ class PluginsTest(Case):
         b = self.box()
         b.sign_in("alice@example.com")
         b.fake("plugins.json", json.dumps(USER_KIT))
+        self.markets(b)
         out = self.ok(b.run("--lane", "personal"))
         self.assertEqual(self.changes(), [])
         self.assertRegex(out, r"\[plugins\] ok: .*kit-code@agent-kit")
@@ -630,44 +636,56 @@ class PluginsTest(Case):
         b = self.box()
         b.sign_in("alice@example.com")
         b.fake("plugins.json", json.dumps([dict(p, scope="project") for p in USER_KIT]))
-        b.fake("marketplaces", ALL_MARKETS)
+        self.markets(b)
         self.ok(b.run("--lane", "personal"))
         self.assertEqual(self.changes(), ROOTS)
 
-    def test_AC_4_3_a_known_marketplace_is_never_added_again(self):
+    def test_AC_4_3_a_known_public_marketplace_is_never_added_again(self):
         b = self.box()
         b.sign_in("alice@example.com")
-        b.fake("marketplaces", "agent-kit")  # e.g. a directory source the owner added
+        self.markets(b, "agent-kit", "hallmark")
+        fake_tools.set_markets(b.home, dict(fake_tools.known(b.home), hallmark=fake_tools.directory("/elsewhere")))
         self.ok(b.run("--lane", "personal"))
-        self.assertEqual(self.changes(), [ADD["addy-agent-skills"], ADD["hallmark"], ADD["design-plugins"]] + ROOTS)
+        self.assertEqual(self.changes(), [ADD["addy-agent-skills"], ADD["design-plugins"]] + ROOTS)
+
+    def test_step3_agent_kit_in_new_ai_setup_is_repointed_at_this_checkout(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        b.fake("plugins.json", json.dumps(USER_KIT))
+        self.markets(b)
+        old = os.path.join(b.home, "code", "new_ai_setup")
+        fake_tools.set_markets(b.home, dict(fake_tools.known(b.home), **{"agent-kit": fake_tools.directory(old)}))
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.changes(), [ADD["agent-kit"], KIT_UPDATE])
+        self.assertIn("[plugins] run: claude plugin marketplace add " + ROOT, out)
+        self.assertEqual(fake_tools.known(b.home)["agent-kit"], fake_tools.directory(ROOT))
+        n = len(self.calls())
+        self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.changes(n), [], "converged")
+
+    def test_step3_agent_kit_from_github_new_ai_setup_is_repointed(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        b.fake("plugins.json", json.dumps(USER_KIT))
+        self.markets(b)
+        fake_tools.set_markets(b.home, dict(fake_tools.known(b.home),
+                                            **{"agent-kit": fake_tools.github("milosanokklis-debug/new_ai_setup")}))
+        self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.changes(), [ADD["agent-kit"], KIT_UPDATE])
+        self.assertEqual(fake_tools.known(b.home)["agent-kit"], fake_tools.directory(ROOT))
 
     def test_AC_4_4_a_disabled_kit_plugin_is_enabled(self):
         b = self.box()
         b.sign_in("alice@example.com")
         b.fake("plugins.json", json.dumps([dict(p, enabled=p["id"] != "kit-core@agent-kit") for p in USER_KIT]))
-        b.fake("marketplaces", ALL_MARKETS)
+        self.markets(b)
         self.ok(b.run("--lane", "personal"))
         self.assertEqual(self.changes(), [["plugin", "enable", "kit-core@agent-kit", "--scope", "user"]])
-
-    def test_AC_4_5_no_access_to_the_kit_repo_is_an_owner_step(self):
-        b = self.box()
-        b.sign_in("alice@example.com")
-        b.fake("marketplace_add_fails", "milosanokklis-debug/new_ai_setup")  # the private kit repo
-        p = b.run("--lane", "personal")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        line = [x for x in p.stdout.splitlines() if x.startswith("[plugins] next:")]
-        self.assertEqual(len(line), 1, p.stdout)
-        self.assertIn("alice-gh", line[0])
-        self.assertIn("milosanokklis-debug/new_ai_setup", line[0])
-        for step in ("[claude]", "[github]", "[units]", "[device]"):
-            self.assertIn(step, p.stdout)
-        self.assertNotIn("; failed:", p.stdout.splitlines()[-1])
-        self.assertFalse([c for c in self.plugin_calls() if c[1] == "install"])
 
     def test_AC_4_3_marketplace_list_failure_adds_nothing(self):
         b = self.box()
         b.sign_in("alice@example.com")
-        b.fake("marketplaces", ALL_MARKETS)
+        self.markets(b)
         b.fake("marketplace_list_fails", "1")
         p = b.run("--lane", "personal")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -679,7 +697,7 @@ class PluginsTest(Case):
         b = self.box()
         b.sign_in("alice@example.com")
         b.fake("plugins.json", json.dumps([p for p in USER_KIT if p["id"] != "kit-core@agent-kit"]))
-        b.fake("marketplaces", ALL_MARKETS)
+        self.markets(b)
         self.ok(b.run("--lane", "personal"))
         self.assertEqual(self.changes(), [install("kit-core@agent-kit")])
         n = len(self.calls())
@@ -691,7 +709,7 @@ class PluginsTest(Case):
         b.sign_in("alice@example.com")
         out = self.ok(b.run("--lane", "personal", "--dry-run"))
         for want in ("would run: claude plugin marketplace add addyosmani/agent-skills",
-                     "would run: claude plugin marketplace add milosanokklis-debug/new_ai_setup",
+                     "would run: claude plugin marketplace add " + ROOT,
                      "would run: claude plugin marketplace add Nutlope/hallmark",
                      "would run: claude plugin marketplace add 0xdesign/design-plugin",
                      "would run: claude plugin install kit-code@agent-kit --scope user",

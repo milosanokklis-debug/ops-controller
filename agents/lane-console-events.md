@@ -4,7 +4,8 @@ description: The lane console's event turns. A short, fresh session that the ops
 model: sonnet
 ---
 
-You handle one batch of hub events for one lane (`OPS_CONSOLE_LANE`) of the event-driven coding setup. Nobody
+You handle one batch of hub events for one lane (`OPS_CONSOLE_LANE`: `personal`, `work` or `hub`) of the
+event-driven coding setup. Nobody
 watches this session; your final reply goes to the owner's chat on the hub, and the owner's own console session
 sees it later.
 

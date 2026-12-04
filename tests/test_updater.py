@@ -325,6 +325,39 @@ class LiveCheckoutTest(Case):
         self.assertIn("ran from %s, updated the live checkout %s" % (wt, live), res["summary"])
         self.assertEqual(res["status"], "ok")
 
+    def wants(self, *units):
+        d = os.path.join(self.home, ".config", "systemd", "user", "default.target.wants")
+        os.makedirs(d, exist_ok=True)
+        for u in units:
+            os.symlink(os.path.join("..", u.split("@")[0] + ("@.service" if "@" in u else ".service")),
+                       os.path.join(d, u))
+
+    def test_live_controller_falls_back_to_the_hub_instance_unit(self):
+        d = os.path.join(self.home, ".config", "systemd", "user")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "opsctl-listen@.service"), "w") as f:
+            f.write("[Service]\nEnvironment=OPSCTL_INSTANCE=%%i\nExecStart=%s/bin/opsctl listen\n"
+                    % self.repos["ops-controller"])
+        self.assertEqual(updater.live_controller(self.home, {}), self.repos["ops-controller"])
+
+    def test_an_update_restarts_every_instances_listener(self):
+        live = self.repos["ops-controller"]
+        self.unit(live)
+        self.wants("opsctl-listen.service", "opsctl-listen@hub.service")
+        self.advance("ops-controller")
+        opsctl = os.path.join(live, "bin", "opsctl")
+
+        def child(argv):
+            if argv[:4] == [opsctl, "update", "--phase", "post"]:
+                updater.run(self.make(), phase="post", state_file=argv[-1])
+        self.run.hook = child
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        cmds = self.run.cmds()
+        self.assertIn([opsctl, "setup", "--lane", "personal", "--no-pull"], cmds)  # restarts opsctl-listen.service
+        self.assertIn(["systemctl", "--user", "try-restart", "opsctl-listen@hub.service"], cmds)
+        self.assertLess(cmds.index([opsctl, "setup", "--lane", "personal", "--no-pull"]),
+                        cmds.index(["systemctl", "--user", "try-restart", "opsctl-listen@hub.service"]))
+
     def test_live_controller_reads_the_unit_setup_writes(self):
         with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "systemd",
                                "opsctl-listen.service")) as f:

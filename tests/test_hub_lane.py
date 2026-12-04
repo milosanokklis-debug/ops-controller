@@ -39,5 +39,25 @@ class HubLaneTest(unittest.TestCase):
         self.assertFalse(qa.required({"lane": "personal"}, {"lane": "personal", "qa_kevin": False}))
 
 
+class HubPromptTest(unittest.TestCase):
+    def test_hub_prompt_limits_the_console_to_hub_repos(self):
+        from opsctl import footprint
+        p = console.prompt("hub", {"kind": "owner", "messages": []})
+        self.assertIn("not_hub_repo", p)
+        for name in footprint.HUB_REPOS:
+            self.assertIn(name, p)
+
+    def test_other_lanes_have_no_hub_rule(self):
+        for lane in ("personal", "work"):
+            p = console.prompt(lane, {"kind": "owner", "messages": []})
+            self.assertNotIn("not_hub_repo", p)
+
+    def test_lane_console_agent_lists_the_hub_lane(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for name in ("lane-console.md", "lane-console-events.md"):
+            with open(os.path.join(root, "agents", name)) as f:
+                self.assertIn("`hub`", f.read(), name)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -500,7 +500,8 @@ def _pc_file(acct):
 
 def _pc_get(d, acct):
     if os.environ.get("OPS_PC_SECRET_STORE") != "file" and not _knob(d, "keyring"):
-        v = _load(d, "keychain.json", {}).get("service/ops-qol-agents/account/" + acct)
+        kc = _load(d, "keychain.json", {})  # like the real ops-pc: the pre-rename service is read too
+        v = kc.get("service/ops-qol-agents/account/" + acct) or kc.get("service/ops-pc-agents/account/" + acct)
         if v:
             return v
     try:

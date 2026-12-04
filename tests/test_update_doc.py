@@ -61,3 +61,28 @@ class UpdateDocTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NoOldKitSourceTest(unittest.TestCase):
+    """Job 514e0d06 step 4: code, agents and the design doc no longer name new_ai_setup as a source. The setup guard's
+    own name for the former repo stays; owner-steps' migration note and CHANGELOG history may name it."""
+
+    def test_step4_no_new_ai_setup_in_code_agents_and_design(self):
+        hits = []
+        files = [os.path.join(ROOT, "docs", "design.md")] + [
+            os.path.join(d, n) for top in ("opsctl", "agents") for d, _, ns in os.walk(os.path.join(ROOT, top))
+            for n in ns if n.endswith((".py", ".md"))]
+        for p in files:
+            with open(p) as f:
+                hits += ["%s:%d" % (os.path.relpath(p, ROOT), i) for i, line in enumerate(f, 1)
+                         if "new_ai_setup" in line and line.strip() != OLD_KIT_LINE]
+        self.assertEqual(hits, [])
+
+    def test_step4_changelog_names_the_gate_in_this_repo(self):
+        log = read("CHANGELOG.md")
+        self.assertNotIn("in new_ai_setup and a listener restart", log)
+        self.assertNotIn("(new_ai_setup 0.20.1", log)
+        self.assertIn("agents/Explore.md", log.split("\n## ", 2)[1])
+
+
+OLD_KIT_LINE = 'OLD_KIT = "new_ai_setup"  # the kit\'s former repo (docs/kit.md): nothing the hub uses may point into it'

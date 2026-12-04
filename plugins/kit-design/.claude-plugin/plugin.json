@@ -1,0 +1,9 @@
+{
+  "name": "kit-design",
+  "version": "0.21.0",
+  "description": "kit-design for agent-kit",
+  "license": "MIT",
+  "author": {
+    "name": "Computer Agent"
+  }
+}

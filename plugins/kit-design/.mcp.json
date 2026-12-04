@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "shadcn": {
+      "command": "sh",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/scripts/mcp-gate.sh",
+        "shadcn",
+        "npx",
+        "-y",
+        "shadcn@4.23.0",
+        "mcp"
+      ]
+    },
+    "motion": {
+      "type": "http",
+      "url": "https://mcp.motion.dev"
+    }
+  }
+}

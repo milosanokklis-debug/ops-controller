@@ -1,0 +1,61 @@
+---
+name: code-principles
+description: >
+  The kit's code rules, the single source for every agent that writes or reviews code: smallest complete change,
+  reuse first, shape before logic, errors and tests, the comment policy with its keep-list, and the self-review
+  checklist. Preloaded by the builder, coder, coder-lite, designer, reviewer and verifier.
+---
+
+# code-principles
+
+Rules for writing code and for judging it. Each rule is short on purpose: apply it, don't recite it. When a rule
+and the repo's own conventions disagree, the repo wins, and say so in the report.
+
+## Rules
+
+1. **Smallest complete change.** Do what the task needs and all of it: callers, tests, fixtures, config. Nothing
+   it does not need: no options, flags, wrappers or "for later" code. Name what you skipped in one line.
+2. **Reuse before writing.** Look for a helper, component or pattern in this repo first, then the standard library
+   or platform, then an installed dependency. Never add a dependency for a few lines.
+3. **Shape before logic.** Pick the data shape and the caller-side interface first. Prefer a table, a typed model
+   or a state machine over conditionals spread across the code.
+4. **No abstraction before the second caller.** One implementation gets no interface, base class, factory or
+   config. Inline a wrapper that has one caller.
+5. **Validate at the edge, trust inside.** Check input where it enters (user, network, file, CLI). Code inside the
+   boundary does not re-check what the edge already checked.
+6. **Never swallow errors.** No empty catch, no default that hides a failure, no `|| true` on a step that matters.
+   An error message says what failed and with which value.
+7. **Fix the root cause.** Find every caller of what you change. Fix the shared code once, not one caller.
+8. **Migrate and delete in one change.** When you replace a path, move every caller and remove the old path in the
+   same change. No parallel old and new code.
+9. **No lint suppressions for correctness rules.** Fix the code. A suppression for a false positive names the rule
+   and the reason on the same line.
+10. **Tests assert observable behaviour.** Test what a caller sees (output, exit code, state, response), not
+    internals. One good test per risky branch beats coverage. A failing test means fix the code, unless the test
+    is wrong.
+11. **Split by job, not by line count.** A function or file that does two unrelated jobs splits. Never split into
+    helpers that exist only to make something shorter.
+12. **A correction made twice becomes a check.** When the same mistake is fixed a second time, add a lint rule, a
+    type or a test so it cannot come back.
+
+## Comments
+
+None by default. The code, its names and its types say what it does. Keep only:
+- a license header;
+- a public API doc comment (an exported function, a CLI's usage text, a module docstring);
+- a constraint imposed by an external system, with a link (`# GitHub caps this at 100: <url>`);
+- a known shortcut, in exactly this form: `shortcut: <the limit>, <when to upgrade>`.
+
+A comment that explains our own surprising code means the code should change instead: rename, extract or type it.
+Commented-out code is deleted.
+
+## Self-review checklist
+
+Read the whole diff once, top to bottom, against this list. Record `Checklist: pass` or what you changed.
+- [ ] Scope: every changed line serves the task; nothing extra; every caller updated.
+- [ ] Reuse: no new helper that duplicates one in the repo; no new dependency for a few lines.
+- [ ] Abstraction: no one-caller wrapper, interface or option.
+- [ ] Errors: none swallowed; messages name the failure; no default hides a failure.
+- [ ] Tests: assert behaviour a caller sees; none always-true, mocked away or hard-coded to the answer.
+- [ ] Comments: only the keep-list; no commented-out code; no lint suppression without rule and reason.
+- [ ] Old paths: the replaced code is deleted, not left beside the new one.

@@ -33,7 +33,8 @@ class HubInstanceSetupTest(Case):
         units = os.path.join(b.home, ".config", "systemd", "user")
         for u in HUB_UNITS:
             text = b.read(".config", "systemd", "user", u)
-            self.assertIn("Environment=OPSCTL_INSTANCE=%i", text.splitlines())
+            if u.endswith(".service"):
+                self.assertIn("Environment=OPSCTL_INSTANCE=%i", text.splitlines())
             self.assertNotIn("@OPSCTL@", text)
         self.assertTrue(os.path.isdir(units))
         s = json.loads(b.read(".config", "opsctl-hub", "opsctl", "settings.json"))

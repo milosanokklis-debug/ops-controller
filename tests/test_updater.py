@@ -130,10 +130,10 @@ class Case(unittest.TestCase):
         os.makedirs(self.code)
         os.makedirs(self.sd)
         self.repos = {}
-        for name in ("ops-controller", "ops-pc-agents", "personal-planner", "tool"):
+        for name in ("ops-controller", "ops-qol-agents", "personal-planner", "tool"):
             self.repos[name] = self.make_repo(name, os.path.join(self.code, name))
         self.wt = self.make_repo("wtrepo", os.path.join(self.code, ".wt", "ops-controller", "job1"))
-        cfg = os.path.join(self.home, ".config", "ops-pc-agents")
+        cfg = os.path.join(self.home, ".config", "ops-qol-agents")
         os.makedirs(cfg)
         with open(os.path.join(cfg, "config.json"), "w") as f:
             json.dump({"lane": "personal", "concierge_host": "concierge.example.com"}, f)
@@ -202,7 +202,7 @@ class PullTest(Case):
         r = self.by_name(self.result())
         self.assertEqual(r["tool"]["result"], "updated")
         self.assertEqual(r["tool"]["after"], new)
-        self.assertEqual(r["ops-pc-agents"]["result"], "current")
+        self.assertEqual(r["ops-qol-agents"]["result"], "current")
         self.assertEqual(self.result()["status"], "ok")
         self.assertEqual([s[0] for s in self.hub.sent], ["update"])
         self.assertEqual(self.hub.board, [])
@@ -222,7 +222,7 @@ class PullTest(Case):
         self.assertEqual(self.hub.board, [])  # the owner's work: the failed notice names the path and the fix
 
     def test_board_lane_follows_the_updaters_lane(self):
-        self.advance("ops-pc-agents")
+        self.advance("ops-qol-agents")
         self.run.rc[("./install.sh",)] = 1
         self.go(lane="work")
         self.assertEqual(self.hub.board[0]["lane"], "work")
@@ -243,16 +243,16 @@ class PullTest(Case):
         self.assertNotIn(".wt", json.dumps(self.result()))
 
     def test_ops_pc_agents_moved_runs_installer_and_restart(self):
-        self.advance("ops-pc-agents")
+        self.advance("ops-qol-agents")
         self.assertEqual(self.go(), 0, self.out.getvalue())
         cmds = self.run.log
-        self.assertIn((["./install.sh", "--lane", "personal"], self.repos["ops-pc-agents"]), cmds)
+        self.assertIn((["./install.sh", "--lane", "personal"], self.repos["ops-qol-agents"]), cmds)
         self.assertIn(["systemctl", "--user", "try-restart", "ops-pc-concierge.service"], self.run.cmds())
 
     def test_second_user_gets_user_only(self):
-        with open(os.path.join(self.home, ".config", "ops-pc-agents", "config.json"), "w") as f:
+        with open(os.path.join(self.home, ".config", "ops-qol-agents", "config.json"), "w") as f:
             json.dump({"concierge_host": "concierge-bob.example.com"}, f)
-        self.advance("ops-pc-agents")
+        self.advance("ops-qol-agents")
         self.go()
         self.assertIn(["./install.sh", "--lane", "personal", "--user-only"], self.run.cmds())
 
@@ -373,13 +373,13 @@ class LiveCheckoutTest(Case):
 
 class SafetyTest(Case):
     def test_setup_sh_never_runs_and_no_env_file_is_opened(self):
-        for n in ("ops-pc-agents", "personal-planner", "tool"):  # ops-controller runs its installer by --force
+        for n in ("ops-qol-agents", "personal-planner", "tool"):  # ops-controller runs its installer by --force
             self.advance(n)
-        for n in ("ops-pc-agents", "personal-planner"):
+        for n in ("ops-qol-agents", "personal-planner"):
             with open(os.path.join(self.repos[n], ".env"), "w") as f:
                 f.write("SECRET=x\n")
         git(self.repos["personal-planner"], "rm", "-q", "--cached", "--ignore-unmatch", ".env")
-        for n in ("ops-pc-agents", "personal-planner"):
+        for n in ("ops-qol-agents", "personal-planner"):
             with open(os.path.join(self.repos[n], ".git", "info", "exclude"), "a") as f:
                 f.write(".env\n")
         self.run.container = {"image": "sha256:" + "a" * 64, "name": "personal-planner-planner",
@@ -518,8 +518,8 @@ class GateTest(Case):
 
 class RollbackTest(Case):
     def test_failed_concierge_check_resets_to_before(self):
-        before = self.head("ops-pc-agents")
-        self.advance("ops-pc-agents")
+        before = self.head("ops-qol-agents")
+        self.advance("ops-qol-agents")
         n = []
 
         def hook(argv):
@@ -531,8 +531,8 @@ class RollbackTest(Case):
                     self.run.active["ops-pc-concierge.service"] = True
         self.run.hook = hook
         self.assertEqual(self.go(), 1, self.out.getvalue())
-        self.assertEqual(self.head("ops-pc-agents"), before)
-        r = self.by_name(self.result())["ops-pc-agents"]
+        self.assertEqual(self.head("ops-qol-agents"), before)
+        r = self.by_name(self.result())["ops-qol-agents"]
         self.assertEqual(r["result"], "rolled_back")
         self.assertEqual(r["after"], before)
         installs = [c for c in self.run.cmds() if c[0] == "./install.sh"]
@@ -541,10 +541,10 @@ class RollbackTest(Case):
 
     def test_already_failing_check_is_not_rolled_back(self):
         self.run.active["ops-pc-concierge.service"] = False
-        new = self.advance("ops-pc-agents")
+        new = self.advance("ops-qol-agents")
         self.go()
-        self.assertEqual(self.head("ops-pc-agents"), new)
-        self.assertEqual(self.by_name(self.result())["ops-pc-agents"]["result"], "updated")
+        self.assertEqual(self.head("ops-qol-agents"), new)
+        self.assertEqual(self.by_name(self.result())["ops-qol-agents"]["result"], "updated")
         step = [s for s in self.result()["steps"] if s["name"] == "check concierge"][0]
         self.assertIn("already failed", step["detail"])
 
@@ -646,7 +646,7 @@ class NoticeTest(Case):
         return self.hub.flags[-1][2]
 
     def test_start_notice_posts_before_any_install(self):
-        self.advance("ops-pc-agents")
+        self.advance("ops-qol-agents")
         seen = {}
         self.run.hook = lambda argv: seen.setdefault("flags", list(self.hub.flags))
         self.go()
@@ -677,7 +677,7 @@ class NoticeTest(Case):
         self.assertEqual(self.hub.cancelled, ["b1"])
 
     def test_failed_pass_closes_the_notice(self):
-        self.advance("ops-pc-agents")
+        self.advance("ops-qol-agents")
         self.run.rc[("./install.sh",)] = 1
         self.go()
         self.assertEqual(self.hub.cleared[-1], ("b1", "devops"))
@@ -713,7 +713,7 @@ class NoticeTest(Case):
         self.assertLessEqual(len(t), 400)
 
     def test_long_reason_is_capped_and_counts_the_rest(self):
-        for n in ("tool", "ops-pc-agents", "personal-planner"):
+        for n in ("tool", "ops-qol-agents", "personal-planner"):
             with open(os.path.join(self.repos[n], "README"), "a") as f:
                 f.write("local edit\n")
         self.go()
@@ -728,11 +728,11 @@ class NoticeTest(Case):
         self.assertIn("skipped_branch", self.last())
 
     def test_failed_step_notice(self):
-        self.advance("ops-pc-agents")
+        self.advance("ops-qol-agents")
         self.run.rc[("./install.sh",)] = 1
         rc = self.go()
         self.assertEqual(rc, 1)
-        self.assertTrue(self.last().startswith("Kit update failed on me@pc: step install ops-pc-agents failed: "),
+        self.assertTrue(self.last().startswith("Kit update failed on me@pc: step install ops-qol-agents failed: "),
                         self.last())
 
     def test_hub_error_does_not_change_the_result(self):
@@ -763,7 +763,7 @@ class NoticeTest(Case):
 
 class CauseTest(Case):
     def fail_install(self):
-        self.advance("ops-pc-agents")
+        self.advance("ops-qol-agents")
         self.run.rc[("./install.sh",)] = 1
         return self.go()
 
@@ -782,7 +782,7 @@ class CauseTest(Case):
         devops = [f for f in self.hub.flags if f[0] == "b2"]
         self.assertEqual(len(devops), 1)
         self.assertEqual(devops[0][1], "devops")
-        self.assertTrue(devops[0][2].startswith("kit update fix: step install ops-pc-agents failed"), devops[0][2])
+        self.assertTrue(devops[0][2].startswith("kit update fix: step install ops-qol-agents failed"), devops[0][2])
         cid = b["idempotency_key"][len("update-me@pc-"):]
         self.assertEqual(self.causes()[cid]["board_job"], "b2")
         st = os.stat(os.path.join(updater.update_dir(self.sd), "causes.json"))
@@ -805,7 +805,7 @@ class CauseTest(Case):
     def test_dirty_or_branch_only_makes_no_devops(self):
         with open(os.path.join(self.repos["tool"], "README"), "a") as f:
             f.write("local edit\n")
-        git(self.repos["ops-pc-agents"], "checkout", "-qb", "feature")
+        git(self.repos["ops-qol-agents"], "checkout", "-qb", "feature")
         self.go()
         self.assertEqual(self.hub.board, [])
         self.assertEqual([f for f in self.hub.flags if f[0] != "b1"], [])
@@ -862,6 +862,61 @@ class CauseTest(Case):
                 self.go()
         self.assertEqual(len(self.hub.board), 1)
         self.assertEqual(len(self.causes()), 1)
+
+
+class MigrateCheckoutTest(Case):
+    """The pre-rename ~/code/ops-pc-agents checkout moves to ~/code/ops-qol-agents (origin rewritten to local)."""
+
+    def legacy(self, url):
+        new, old = self.repos.pop("ops-qol-agents"), os.path.join(self.code, "ops-pc-agents")
+        os.rename(new, old)
+        bare = os.path.join(self.origins, "ops-qol-agents.git")
+        git(old, "config", "remote.origin.url", url)
+        for u in (url, url.replace("ops-pc-agents", "ops-qol-agents")):
+            git(old, "config", "--add", "url.%s.insteadOf" % bare, u)
+        return old, new
+
+    def agents(self):
+        return [r["name"] for r in self.result()["repos"] if r["name"].startswith("ops-") and "agents" in r["name"]]
+
+    def test_update_moves_the_checkout_symlinks_the_old_path_and_points_origin_at_the_new_name(self):
+        old, new = self.legacy("https://github.com/milosanokklis-debug/ops-pc-agents.git")
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertTrue(os.path.isdir(new) and not os.path.islink(new))
+        self.assertTrue(os.path.islink(old))
+        self.assertEqual(os.path.realpath(old), os.path.realpath(new))
+        self.assertEqual(git(new, "config", "--get", "remote.origin.url"),
+                         "https://github.com/milosanokklis-debug/ops-qol-agents.git")
+        self.assertEqual(self.agents(), ["ops-qol-agents"])
+        steps = [s for s in self.result()["steps"] if s["name"] == "migrate ops-qol-agents checkout"]
+        self.assertEqual([s["result"] for s in steps], ["ok"], self.out.getvalue())
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertNotIn("migrate ops-qol-agents checkout", [s["name"] for s in self.result()["steps"]])
+        self.assertTrue(os.path.islink(old))
+        self.assertEqual(self.agents(), ["ops-qol-agents"])
+
+    def test_an_ssh_origin_stays_ssh(self):
+        old, new = self.legacy("git@github.com:milosanokklis-debug/ops-pc-agents.git")
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual(git(new, "config", "--get", "remote.origin.url"),
+                         "git@github.com:milosanokklis-debug/ops-qol-agents.git")
+
+    def test_when_both_checkouts_exist_nothing_moves_and_one_warning_names_both(self):
+        old, new = self.legacy("https://github.com/milosanokklis-debug/ops-pc-agents.git")
+        os.makedirs(new)
+        self.go()
+        self.assertTrue(os.path.isdir(old) and not os.path.islink(old))
+        self.assertEqual(git(old, "config", "--get", "remote.origin.url"),
+                         "https://github.com/milosanokklis-debug/ops-pc-agents.git")
+        steps = [s for s in self.result()["steps"] if s["name"] == "migrate ops-qol-agents checkout"]
+        self.assertEqual(len(steps), 1)
+        self.assertIn(old, steps[0]["detail"])
+        self.assertIn(new, steps[0]["detail"])
+
+    def test_agents_config_falls_back_to_the_legacy_dir(self):
+        cfg = os.path.join(self.home, ".config")
+        os.rename(os.path.join(cfg, "ops-qol-agents"), os.path.join(cfg, "ops-pc-agents"))
+        self.assertTrue(self.make().agents_user_only() is False)
 
 
 if __name__ == "__main__":

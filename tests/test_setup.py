@@ -1024,3 +1024,54 @@ class PruneTest(Case):
         with open(p) as f:
             self.assertEqual(f.read(), '{"plugins": ["/tmp/kit-smoke"]}')
         self.assertRegex(out, r"\[prune\] next: .*installed_plugins.json")
+
+
+class FootprintTest(Case):
+    """Job 514e0d06 step 3: `opsctl status` lists what the hub uses from outside its repos, and the personal
+    marketplaces apart."""
+
+    def lines(self, b):
+        from opsctl.setup import user_status
+        out = user_status(b.env)
+        return {k: v for k, _, v in (ln.partition(": ") for ln in out.splitlines())}
+
+    def test_step3_outside_and_personal_lines(self):
+        b = self.box()
+        c = os.path.join(b.home, ".claude")
+        os.makedirs(os.path.join(c, "agents"))
+        for n in ("stray.md", "Explore.md", "ops-builder.md"):
+            with open(os.path.join(c, "agents", n), "w") as f:
+                f.write("---\nname: x\n---\n")
+        for n in ("synced", "ui-change"):
+            os.makedirs(os.path.join(c, "skills", n))
+        fake_tools.set_markets(b.home, {
+            "old-kit": fake_tools.directory(os.path.join(b.home, "code", "new_ai_setup")),
+            "agent-kit": fake_tools.directory(ROOT),
+            "hallmark": fake_tools.github("Nutlope/hallmark"),
+            "superpowers-marketplace": fake_tools.github("obra/superpowers-marketplace")})
+        with open(os.path.join(c, "settings.json")) as f:
+            s = json.load(f)
+        s["enabledPlugins"] = {"hallmark@hallmark": True, "kit-code@agent-kit": True, "figma@synced": False,
+                               "superpowers@superpowers-marketplace": True}
+        s["hooks"] = {"SessionStart": [{"hooks": [{"type": "command", "command": "/opt/hooks/start.sh --x"},
+                                                  {"type": "command", "command": ROOT + "/bin/opsctl hook"}]}]}
+        with open(os.path.join(c, "settings.json"), "w") as f:
+            json.dump(s, f)
+        u = os.path.join(b.home, ".config", "systemd", "user")
+        os.makedirs(u)
+        for n, cmd in (("opsctl-listen.service", ROOT + "/bin/opsctl listen"), ("other.service", "/opt/other/run")):
+            with open(os.path.join(u, n), "w") as f:
+                f.write("[Service]\nExecStart=%s\n" % cmd)
+        got = self.lines(b)
+        outside, personal = got["outside"], got["personal"]
+        for want in ("stray.md", "synced", "old-kit", "new_ai_setup", "/opt/hooks/start.sh", "other.service"):
+            self.assertIn(want, outside)
+        for no in ("hallmark", "Explore", "ops-builder", "ui-change", "agent-kit", "kit-code", "figma",
+                   "opsctl-listen", "superpowers"):
+            self.assertNotIn(no, outside)
+        self.assertIn("superpowers-marketplace", personal)
+
+    def test_step3_a_clean_home_lists_nothing(self):
+        b = self.box()
+        got = self.lines(b)
+        self.assertEqual((got["outside"], got["personal"]), ("none", "none"))

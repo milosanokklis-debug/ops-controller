@@ -756,10 +756,11 @@ class AdvisorTest(Need):
     def test_other_roles_keep_their_env(self):
         for role in ("builder", "steven", "devops"):
             with self.subTest(role=role):
+                mcp = {"builder": {"OPS_MCP_SERVERS": "context7,semgrep"}, "steven": {"OPS_MCP_SERVERS": ""}}
                 self.assertEqual(agents.env(self.BASE, role, "j1", "/st", gh_token="t"),
                                  {"PATH": agents.BIN + os.pathsep + "/usr/bin", "HOME": "/home/u",
                                   "OPSCTL_JOB_ID": "j1", "OPSCTL_ROLE": role, "OPSCTL_STATE_DIR": "/st",
-                                  "GH_TOKEN": "t"})
+                                  "GH_TOKEN": "t", **mcp.get(role, {})})
 
     def denied(self, role, **kw):
         argv = agents.command(role, job(), cwd="/w", **kw).argv

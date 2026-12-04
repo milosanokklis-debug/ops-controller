@@ -1,10 +1,11 @@
 # Changelog
 
 ## Unreleased
-- Start several sections at once (hub contract v3.38): `opsctl project start-sections --key a --key b` (the
+- Start several sections at once (hub contract v3.39): `opsctl project start-sections --key a --key b` (the
   Project-Planner on its plan job only) marks ready sections to start together; the hub starts them as ordinary jobs,
-  so `max_builds`, `max_builds_per_repo` and one Builder per branch queue the extra ones. A hub before v3.38 gets a
+  so `max_builds`, `max_builds_per_repo` and one Builder per branch queue the extra ones. A hub before v3.39 gets a
   clear "hub too old for start-sections" refusal (exit 2). Needs the ops-hub change deployed first.
+- `opsctl clean`: the "could not clean" board job now sends the device lane (the hub answered 422 without it; settings `lane` is the fallback, none at all says so and posts nothing). The worktree of a done or dead job that holds only untracked files, with its tip on origin (merged, or pushed with its PR closed), is archived to `<state dir>/wt-archive/<job id>.tgz` and removed instead of failing every night; tracked changes or unpushed commits still block it.
 - Auto-start after a reboot: a new read-only `opsctl doctor` lists every local part of the stack (linger, the opsctl
   and ops-pc user units, ops-hub-backup.timer, docker/containerd/cloudflared, a wait-online service, the website and
   kokoro containers' restart policy) as `ok`, `gap`, `unknown` or `info` (a failed unit), with the exact fix for each

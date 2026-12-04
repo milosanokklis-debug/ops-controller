@@ -114,7 +114,7 @@ def _run(argv, env, hub, out):
             hub.start_project_sections(pid, args.key)
         except HubError as e:
             if e.status == 404 and isinstance(e.body, dict) and e.body.get("detail") == "no such route":
-                raise Refused("hub too old for start-sections (needs contract v3.38); name the sections that start "
+                raise Refused("hub too old for start-sections (needs contract v3.39); name the sections that start "
                               "together in the project doc instead")
             raise
         out.write("marked to start together: %s\n" % " ".join(args.key))

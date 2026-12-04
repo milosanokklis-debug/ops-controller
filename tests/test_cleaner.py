@@ -3,10 +3,13 @@ tagged then removed, old agent logs out, skipped while a job builds, the rest po
 import io
 import os
 import subprocess
+import tarfile
 import time
 import unittest
+from unittest import mock
 
 from opsctl import state
+from opsctl.hub import HubError
 from tests.fakes import git, tmpdir
 from tests.memhub3 import World
 
@@ -57,10 +60,17 @@ class Case(unittest.TestCase):
         wt = os.path.join(self.root, "me", ".wt", "app", jid)
         os.makedirs(os.path.dirname(wt), exist_ok=True)
         git(self.clone, "worktree", "add", "-q", "-b", "ops/%s" % jid, wt, "origin/main")
+        with open(os.path.join(wt, "tracked.txt"), "w") as f:
+            f.write("v1")
+        git(wt, "add", "tracked.txt")
         self.commit(wt, "work on %s" % jid, age_days)
         if push:
             git(wt, "push", "-q", "origin", "ops/%s" % jid)
         return wt
+
+    def dirty_tracked(self, wt):
+        with open(os.path.join(wt, "tracked.txt"), "w") as f:
+            f.write("uncommitted")
 
     def merge(self, branch):
         git(self.clone, "fetch", "-q", "origin")
@@ -173,10 +183,10 @@ class SkipTest(Case):
 
 class BoardTest(Case):
     def test_AC_9_4_leftovers_go_to_the_board(self):
+        state.update(self.sd, listener={"lane": "personal"})
         wt = self.worktree("j1")
         self.merge("ops/j1")
-        with open(os.path.join(wt, "dirty.txt"), "w") as f:
-            f.write("uncommitted")
+        self.dirty_tracked(wt)
         self.clean()
         self.assertTrue(os.path.exists(wt))
         drafts = [j for j in self.w.jobs.values() if j["title"] == "cleaner: could not clean"]
@@ -185,6 +195,197 @@ class BoardTest(Case):
         self.assertTrue(self.w.active_flag(drafts[0]["id"], "devops"))
         self.clean()  # same day: no second draft
         self.assertEqual(len([j for j in self.w.jobs.values() if j["title"] == "cleaner: could not clean"]), 1)
+
+
+class LaneTest(Case):
+    def leftover(self):
+        wt = self.worktree("j1")
+        self.merge("ops/j1")
+        self.dirty_tracked(wt)
+
+    def strict_hub(self):
+        bodies, real = [], self.hub.create_job
+
+        def create_job(body):
+            bodies.append(body)
+            if body.get("lane") not in ("personal", "work"):
+                raise HubError("lane must be one of personal, work", 422)
+            return real(body)
+        self.hub.create_job = create_job
+        return bodies
+
+    def test_board_job_sends_the_listener_lane(self):
+        bodies = self.strict_hub()
+        self.leftover()
+        state.update(self.sd, listener={"lane": "personal"})
+        self.clean()
+        self.assertEqual([b["lane"] for b in bodies], ["personal"])
+        job = [j for j in self.w.jobs.values() if j["title"] == "cleaner: could not clean"][0]
+        self.assertTrue(self.w.active_flag(job["id"], "devops"))
+
+    def test_board_job_falls_back_to_the_settings_lane(self):
+        bodies = self.strict_hub()
+        self.leftover()
+        o = io.StringIO()
+        cleaner.run(self.hub, self.sd, os.path.join(self.tmp.name, "code"), self.now, out=o,
+                    claude_projects=self.projects, legacy_root=self.root, lane="work")
+        self.assertEqual([b["lane"] for b in bodies], ["work"])
+
+    def test_no_lane_at_all_posts_nothing_and_says_so(self):
+        bodies = self.strict_hub()
+        self.leftover()
+        r, text = self.clean()
+        self.assertEqual(r, 1)
+        self.assertEqual(bodies, [])
+        self.assertIn("no lane", text)
+
+
+class ArchiveTest(Case):
+    def setUp(self):
+        super().setUp()
+        state.update(self.sd, listener={"lane": "personal"})
+
+    def done_job(self):
+        jid = self.w.create_job("personal", "me/app", "t", "p")
+        self.w.jobs[jid]["state"] = "done"
+        return jid
+
+    def untracked(self, wt):
+        for rel in ("docs/screenshots/a.png", "node_modules/x/y.js"):
+            os.makedirs(os.path.dirname(os.path.join(wt, rel)), exist_ok=True)
+            with open(os.path.join(wt, rel), "w") as f:
+                f.write(rel)
+
+    def archive(self, jid):
+        return os.path.join(self.sd, "wt-archive", "%s.tgz" % jid)
+
+    def board_jobs(self):
+        return [j for j in self.w.jobs.values() if j["title"] == "cleaner: could not clean"]
+
+    def test_untracked_only_worktree_of_a_done_merged_job_is_archived_and_removed(self):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.merge("ops/%s" % jid)
+        self.untracked(wt)
+        r, _ = self.clean()
+        self.assertEqual(r, 0)
+        self.assertFalse(os.path.exists(wt))
+        self.assertEqual(out(self.clone, "branch", "--list", "ops/%s" % jid), "")
+        with tarfile.open(self.archive(jid)) as t:
+            self.assertEqual(sorted(t.getnames()), ["docs/screenshots/a.png", "node_modules/x/y.js"])
+        self.assertEqual(self.board_jobs(), [])
+
+    def test_an_untracked_nested_repo_is_archived_with_its_files(self):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.merge("ops/%s" % jid)
+        os.makedirs(os.path.join(wt, "sub"))
+        git(os.path.join(wt, "sub"), "init", "-q")
+        with open(os.path.join(wt, "sub", "f.txt"), "w") as f:
+            f.write("x")
+        self.clean()
+        self.assertFalse(os.path.exists(wt))
+        with tarfile.open(self.archive(jid)) as t:
+            self.assertIn("sub/f.txt", t.getnames())
+
+    def test_an_existing_archive_is_never_overwritten(self):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.merge("ops/%s" % jid)
+        self.untracked(wt)
+        os.makedirs(os.path.dirname(self.archive(jid)))
+        with open(self.archive(jid), "w") as f:
+            f.write("old")
+        self.clean()
+        self.assertEqual(open(self.archive(jid)).read(), "old")
+        self.assertTrue(os.path.getsize(os.path.join(self.sd, "wt-archive", "%s-1.tgz" % jid)) > 0)
+        self.assertFalse(os.path.exists(wt))
+
+    def test_a_tracked_change_blocks_removal(self):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.merge("ops/%s" % jid)
+        self.untracked(wt)
+        self.dirty_tracked(wt)
+        r, _ = self.clean()
+        self.assertEqual(r, 1)
+        self.assertTrue(os.path.exists(wt))
+        self.assertFalse(os.path.exists(self.archive(jid)))
+        self.assertEqual(len(self.board_jobs()), 1)
+
+    def test_an_unpushed_unmerged_commit_blocks_removal(self):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.merge("ops/%s" % jid)
+        self.commit(wt, "unpushed")
+        self.untracked(wt)
+        with mock.patch.object(cleaner.Cleaner, "pr_states", return_value=["CLOSED"]):
+            r, _ = self.clean()
+        self.assertEqual(r, 1)
+        self.assertTrue(os.path.exists(wt))
+        self.assertFalse(os.path.exists(self.archive(jid)))
+        self.assertEqual(len(self.board_jobs()), 1)
+
+    def test_a_pushed_branch_with_a_closed_pr_is_archived_and_removed(self):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.untracked(wt)
+        with mock.patch.object(cleaner.Cleaner, "pr_states", return_value=["CLOSED"]):
+            r, _ = self.clean()
+        self.assertEqual(r, 0)
+        self.assertFalse(os.path.exists(wt))
+        self.assertTrue(os.path.getsize(self.archive(jid)) > 0)
+
+    def test_an_open_pr_keeps_the_worktree(self):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.untracked(wt)
+        with mock.patch.object(cleaner.Cleaner, "pr_states", return_value=["CLOSED", "OPEN"]):
+            r, _ = self.clean()
+        self.assertEqual(r, 1)
+        self.assertTrue(os.path.exists(wt))
+        self.assertEqual(len(self.board_jobs()), 1)
+
+    def test_pr_states_reads_gh_json_and_gives_none_when_it_cannot(self):
+        def runner(stdout, rc=0):
+            return lambda argv, **kw: subprocess.CompletedProcess(argv, rc, stdout, "")
+        c = cleaner.Cleaner(self.hub, self.sd, self.root, self.now, io.StringIO(), self.projects,
+                            run=runner('[{"state": "CLOSED"}, {"state": "MERGED"}]'))
+        self.assertEqual(c.pr_states(self.clone, "b"), ["CLOSED", "MERGED"])
+        for bad in (runner("", 1), runner("not json"), runner('[{"x": 1}]')):
+            c.run = bad
+            self.assertIsNone(c.pr_states(self.clone, "b"))
+
+    def test_a_failed_archive_keeps_the_worktree_and_leaves_no_archive(self):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.merge("ops/%s" % jid)
+        self.untracked(wt)
+        with mock.patch.object(cleaner.tarfile, "open", side_effect=tarfile.TarError("boom")):
+            r, _ = self.clean()
+        self.assertEqual(r, 1)
+        self.assertTrue(os.path.exists(os.path.join(wt, "docs/screenshots/a.png")))
+        self.assertFalse(os.path.exists(self.archive(jid)))
+        self.assertEqual(len(self.board_jobs()), 1)
+
+    def test_an_unreadable_pr_state_keeps_the_worktree(self):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.untracked(wt)
+        with mock.patch.object(cleaner.Cleaner, "pr_states", return_value=None):
+            r, _ = self.clean()
+        self.assertEqual(r, 1)
+        self.assertTrue(os.path.exists(wt))
+        self.assertEqual(len(self.board_jobs()), 1)
+
+    def test_a_job_not_done_keeps_its_untracked_only_worktree(self):
+        jid = self.w.create_job("personal", "me/app", "t", "p")
+        wt = self.worktree(jid)
+        self.merge("ops/%s" % jid)
+        self.untracked(wt)
+        self.clean()
+        self.assertTrue(os.path.exists(wt))
+        self.assertFalse(os.path.exists(self.archive(jid)))
 
 
 class LogsTest(Case):

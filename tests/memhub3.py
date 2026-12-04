@@ -44,7 +44,7 @@ class World:
         self.history = []          # GET /jobs/history rows (v3.32), newest first
         self.chat_routes = True    # False: a hub before v3.25, the chat routes answer 404
         self.projects = {}         # v3.27 projects (sections and changes inside)
-        self.section_start = True  # False: a hub before v3.38, POST /projects/:id/sections/start answers 404
+        self.section_start = True  # False: a hub before v3.39, POST /projects/:id/sections/start answers 404
         self.settings = {}         # GET /settings
         self.summary = None        # v3.31 GET /runs/summary?since= (None: a hub without it)
         self.summary_since = []

@@ -308,7 +308,7 @@ agent by `project_role` (`agents.PROJECT_QUALIFIERS`); both keep the `qualifier`
   `opsctl job ask`. It never stores a handoff and never sets the project state: the owner presses **Start project**
   on the plan job's page (personal-planner), the hub sets the project active and closes the plan job as done with
   note "project started" in the same batch (contract v3.30). When the owner names sections that start together,
-  it marks them with `opsctl project start-sections --key ...` (contract v3.38); the hub starts them together once
+  it marks them with `opsctl project start-sections --key ...` (contract v3.39); the hub starts them together once
   the project is active, and the listener's build limits queue the extra jobs.
 - `section` and `change`: `project-qualifier`, the Qualifier with a project section (read the doc and the section,
   `opsctl project show`/`doc` read-only).

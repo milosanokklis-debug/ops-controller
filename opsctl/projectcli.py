@@ -111,13 +111,13 @@ def _run(argv, env, hub, out):
         out.write("sections %s\n" % " ".join(s["key"] for s in p["sections"]))
     elif args.action == "start-sections":
         try:
-            p = hub.start_project_sections(pid, args.key)
+            hub.start_project_sections(pid, args.key)
         except HubError as e:
             if e.status == 404 and isinstance(e.body, dict) and e.body.get("detail") == "no such route":
                 raise Refused("hub too old for start-sections (needs contract v3.38); name the sections that start "
                               "together in the project doc instead")
             raise
-        out.write("marked to start together: %s\n" % " ".join(s["key"] for s in p["sections"] if s.get("start_requested_at")))
+        out.write("marked to start together: %s\n" % " ".join(args.key))
     else:
         hub.add_project_change(pid, args.kind, args.text, job_id=jid, section_key=args.section_key)
         out.write("change posted\n")

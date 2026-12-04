@@ -20,7 +20,7 @@ Four things start a pass:
 
 1. **Gate.** Nothing changes while any job of the lane is `building` or an agent of this device is live (a running or
    waiting slot). A held (`queued`) or dead slot does not count, nor does a `building` job whose slot here is held or
-   dead: nothing runs for it. The pass re-checks every 5 min for up to 2 h, then reports `skipped` ("busy"). When
+   dead: nothing runs for it. The pass re-checks every 5 min for up to 2 h, then reports `skipped` ("busy"). While a pass is waiting or running, the listener claims no new Builder (qualifiers and running Builders go on), so the gate opens as the live Builders finish; claims resume when the pass ends or gives up. When
    the hub cannot say, it waits only on live slots and otherwise reports `skipped` at once (it never guesses). A lock file (`$STATE/update/lock`) keeps two passes apart.
 2. **Repos.** The ops-controller checkout, `~/code/ops-pc-agents`, `~/code/personal-planner` and `~/code/ops-hub`
    when they exist,

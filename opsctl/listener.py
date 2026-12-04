@@ -23,7 +23,7 @@ approved job a claim returns, so a job without room here is held as a "queued" s
 runs, and it starts (oldest first) once its repos have room, its branch is free, a build slot is open and usage is
 not near the limit. A restart or resume waits for room on its repos too. Qualifiers have their own limit (QUALIFIERS) and never count toward max_builds. A held slot runs nothing, so it takes no build slot: only
 running Builders count toward max_builds (held slots have their own cap of `max_builds`, so claims on a busy repo
-cannot pile up).
+cannot pile up). While an update waits for builders (a pending update command or queued merge, or its pass running) no new Builder is claimed.
 Driven by tick(now), once a second in production and with a fake clock in tests.
 
 Hub "update" commands (docs/update.md): each poll claims one (never while opsctl-update.service is active or an
@@ -92,6 +92,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.device = device
         self.systemctl = systemctl  # argv -> (rc, stdout); None: no update commands (tests that do not need them)
         self.next_cmd, self.cmd_off = 0, False
+        self.update_hold = False
         self.gh, self.ci_attempts = gh, ci_attempts  # gh(repo, argv) -> (rc, stdout); None: no CI watch
         self.ci = {}           # PR url -> {job_id, attempts, acted_at, fp, busy, ...} (saved)
         self.ci_next = {}      # PR url -> next time its checks may be read (memory only)
@@ -305,12 +306,13 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self._resume_paused(now)
         self._start_queued(now)
         acts = dict(plan(jobs, self.lane))
+        hold = self._hold_builders(now)
         for stage, role in (("qualifying", "qualifier"), ("approved", "builder")):
             if role not in acts.values():
                 continue
             if role == "qualifier" and len(self._of("qualifier", "running")) >= QUALIFIERS:
                 continue
-            if role == "builder" and (self.near or len(self._of("builder", "running")) >= self.max_builds
+            if role == "builder" and (hold or self.near or len(self._of("builder", "running")) >= self.max_builds
                                       or len(self._of("builder", "queued")) >= self.max_builds):
                 continue
             try:

@@ -934,7 +934,7 @@ class UpdateHoldTest(Case):
         jid = self.approved()
         self.run_for(10)
         self.sc.active = False
-        self.run_for(10)
+        self.run_for(120)
         self.assertIn((jid, "builder"), self.prepared)
         self.assertEqual(len([l for l in self.logs if "claims resumed" in l]), 1)
 

@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Merge-triggered updates are coalesced: merges seen within 120 s of each other, queued while a pass runs, or caught
+  up after a listener restart get one `opsctl-update.service` run over all their repos, and its result is posted to
+  every merged job, naming them all. The marker `merge-run.json` gains `job_ids` (an older `job_id`-only marker still
+  works). A merge pass posts no start notice, and no owner notice at all when every repo is `current` and every check
+  is ok (log only); an update, `skipped_dirty`, `skipped_branch`, `failed`, `rolled_back` or a crash still notify.
+  Timer, manual and command passes are unchanged.
 - Fewer hub reads (hub contract v3.34): the project scribe's poll fetches a project only when its GET /projects row
   changed (`updated_at`, `doc_version`, `change_seq`, section counts), at least every 30 minutes, and on every poll
   from a hub without `change_seq`. The updater gate, `opsctl status` and `opsctl listen --dry-run` list open jobs only

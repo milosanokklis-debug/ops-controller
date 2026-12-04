@@ -368,13 +368,13 @@ class RunTest(unittest.TestCase):
     def test_AC_4_3_golem_without_the_access_redirect_fails(self):
         self.website_ready()
         fakes.set_knob(self.env, "http.json", {"golem.example.com": 200})
-        p = self.only("website", WEB_STDIN, rc=1)
+        p = self.only("website", "cid-1\n" + WEB_STDIN, rc=1)
         self.assertIn("Access", p.stdout + p.stderr)
 
     def test_AC_4_3_unhealthy_container_fails(self):
         self.website_ready()
         fakes.set_knob(self.env, "http.json", {"/api/health": 500})
-        p = self.only("website", WEB_STDIN, rc=1)
+        p = self.only("website", "cid-1\n" + WEB_STDIN, rc=1)
         self.assertIn("/api/health", p.stdout + p.stderr)
 
     def test_AC_4_4_unchanged_env_is_not_rebuilt_or_rechecked(self):
@@ -443,7 +443,7 @@ class RunTest(unittest.TestCase):
     def test_website_needs_docker_enabled_at_boot(self):
         fakes.set_knob(self.env, "units.json", ["cloudflared.service"])
         self.prep("store", "secrets", "cloudflare")
-        p = self.only("website", WEB_STDIN, rc=1)
+        p = self.only("website", "cid-1\n" + WEB_STDIN, rc=1)
         self.assertIn("fix: run: sudo systemctl enable --now docker.service containerd.service", p.stdout)
 
     TOML = ('name = "ops-hub"\n\n# Morning summary email: uncomment, then deploy.\n# [[send_email]]\n'

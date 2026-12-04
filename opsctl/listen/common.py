@@ -18,6 +18,7 @@ CI_EVERY = 60     # a job PR's checks are read at most this often
 CI_SETTLE = 900   # after a fix, the same red result counts again only after this long (CI needs time to restart)
 CI_BACKOFF_MAX = 4  # the wait after a try doubles every ci_attempts tries, up to CI_SETTLE * 2**4 (4h)
 CI_QUIET = CI_SETTLE * 2 ** CI_BACKOFF_MAX + 3600  # watchdog: a CI fix this recent keeps a dead review slot unstalled
+MERGE_SETTLE = 120  # a queued merge waits this long for more merges to join its update pass
 MERGE_REFUSED = 3600  # a merged review job whose complete the hub refused (another device's): asked again after this
 CI_HOLD = ("stalled", "devops", "helpmee", "question")  # flags that mean someone else is on the job
 AUTO_RESUMES = 2  # a Builder that exits rc 0 with its work unfinished is resumed this often in a row; then stalled

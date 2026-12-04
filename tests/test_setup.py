@@ -799,6 +799,18 @@ class GuardTest(Case):
         self.assertNotIn(os.path.join(old, "plugins", "kit-core"), guard)  # project scope: not the hub's
         self.assertIn(os.path.join(b.home, ".claude", "skills", "x"), guard)
 
+    def test_step6_dry_run_promises_the_repoint_only_for_the_agent_kit_source(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        old = self.old_kit(b)
+        os.makedirs(os.path.join(old, "skills", "x"))
+        os.makedirs(os.path.join(b.home, ".claude", "skills"), exist_ok=True)
+        os.symlink(os.path.join(old, "skills", "x"), os.path.join(b.home, ".claude", "skills", "x"))
+        out = self.ok(b.run("--lane", "personal", "--dry-run"))
+        guard = [x for x in out.splitlines() if x.startswith("[guard]")]
+        self.assertTrue([x for x in guard if "known_marketplaces.json" in x and "repoints agent-kit first" in x], out)
+        self.assertTrue([x for x in guard if "symlink" in x and "repoints" not in x], out)
+
     def test_step6_another_marketplace_there_is_info_only(self):
         b = self.box()
         b.sign_in("alice@example.com")

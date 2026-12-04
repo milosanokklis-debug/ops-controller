@@ -87,6 +87,16 @@ class DoctorTest(unittest.TestCase):
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         self.assertIn("fix: ~/code/ops-hub/scripts/install-backup-timer.sh", p.stdout)
 
+    def test_missing_ops_pc_unit_points_at_the_qol_agents_install(self):
+        p = self.doctor(enabled={"ops-pc-canvas.timer": "not-found"})
+        self.assertIn("fix: cd ~/code/ops-qol-agents && ./install.sh --lane personal", p.stdout)
+
+    def test_work_lane_without_wait_online_units_skips_it(self):
+        p = self.doctor(enabled={n: "not-found" for n in ("NetworkManager-wait-online.service",
+                                                          "systemd-networkd-wait-online.service")}, lane="work")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertNotIn("network-online", p.stdout)
+
     def test_no_docker_access_is_unknown_not_a_gap(self):
         bindir = os.path.join(self.tmp.name, "bin")
         with open(os.path.join(bindir, "docker"), "w") as f:

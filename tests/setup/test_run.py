@@ -435,7 +435,7 @@ class RunTest(unittest.TestCase):
     def test_system_units_off_fail_with_the_sudo_command(self):
         self.prep("store", "cloudflare")
         fakes.set_knob(self.env, "units.json", ["docker.service", "containerd.service"])
-        p = self.only("pc-agents", PC_STDIN, rc=1)
+        p = self.only("qol-agents", PC_STDIN, rc=1)
         self.assertIn("fix: run: sudo systemctl enable --now cloudflared.service", p.stdout)
         self.assertFalse([c for c in self.argvs() if c[0] == "sudo" or c[1:2] == ["enable"] and
                           "cloudflared.service" in c])

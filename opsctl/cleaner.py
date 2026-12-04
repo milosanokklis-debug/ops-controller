@@ -8,8 +8,8 @@ origin's default branch, when its job is done or dead, or (ops/ only) when it ha
 that is not an ancestor of the default is first tagged deleted/<branch>/<YYYY-MM-DD> on origin and goes only once
 origin has that tag. A local branch's job worktree (.wt/<repo>/<job id>) and its Claude session folder go with it;
 git refuses a dirty worktree, so no uncommitted work is lost, with one exception: the worktree of a done or dead
-job whose only changes are untracked files, whose tip is on origin (merged, or pushed with its PR closed), is packed
-into <state dir>/wt-archive/<job id>.tgz (never overwritten: -1, -2 ... added) and then removed. The default branch, other branches, branches of jobs
+job whose only changes are untracked files, whose tip is on origin (merged, or pushed with its PR closed), is
+packed into <state dir>/wt-archive/<job id>.tgz (never overwritten: -1, -2 ... added) and then removed. The default branch, other branches, branches of jobs
 in any non-final state and worktrees outside .wt are never touched. Git runs with the repo's mapped GitHub account.
 
 Nothing changes while the hub cannot say which jobs are building. A job that is building, or held by a listener

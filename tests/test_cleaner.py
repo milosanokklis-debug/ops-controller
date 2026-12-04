@@ -336,6 +336,38 @@ class ArchiveTest(Case):
         self.assertFalse(os.path.exists(wt))
         self.assertTrue(os.path.getsize(self.archive(jid)) > 0)
 
+    def test_an_open_pr_keeps_the_worktree(self):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.untracked(wt)
+        with mock.patch.object(cleaner.Cleaner, "pr_states", return_value=["CLOSED", "OPEN"]):
+            r, _ = self.clean()
+        self.assertEqual(r, 1)
+        self.assertTrue(os.path.exists(wt))
+        self.assertEqual(len(self.board_jobs()), 1)
+
+    def test_pr_states_reads_gh_json_and_gives_none_when_it_cannot(self):
+        def runner(stdout, rc=0):
+            return lambda argv, **kw: subprocess.CompletedProcess(argv, rc, stdout, "")
+        c = cleaner.Cleaner(self.hub, self.sd, self.root, self.now, io.StringIO(), self.projects,
+                            run=runner('[{"state": "CLOSED"}, {"state": "MERGED"}]'))
+        self.assertEqual(c.pr_states(self.clone, "b"), ["CLOSED", "MERGED"])
+        for bad in (runner("", 1), runner("not json"), runner('[{"x": 1}]')):
+            c.run = bad
+            self.assertIsNone(c.pr_states(self.clone, "b"))
+
+    def test_a_failed_archive_keeps_the_worktree_and_leaves_no_archive(self):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.merge("ops/%s" % jid)
+        self.untracked(wt)
+        with mock.patch.object(cleaner.tarfile, "open", side_effect=tarfile.TarError("boom")):
+            r, _ = self.clean()
+        self.assertEqual(r, 1)
+        self.assertTrue(os.path.exists(os.path.join(wt, "docs/screenshots/a.png")))
+        self.assertFalse(os.path.exists(self.archive(jid)))
+        self.assertEqual(len(self.board_jobs()), 1)
+
     def test_an_unreadable_pr_state_keeps_the_worktree(self):
         jid = self.done_job()
         wt = self.worktree(jid)
@@ -344,6 +376,7 @@ class ArchiveTest(Case):
             r, _ = self.clean()
         self.assertEqual(r, 1)
         self.assertTrue(os.path.exists(wt))
+        self.assertEqual(len(self.board_jobs()), 1)
 
     def test_a_job_not_done_keeps_its_untracked_only_worktree(self):
         jid = self.w.create_job("personal", "me/app", "t", "p")

@@ -34,6 +34,7 @@ ENABLE = ("opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer"
 KIT_MARKET = "agent-kit"  # this checkout's own marketplace (.claude-plugin/marketplace.json, docs/kit.md)
 KIT_MARKETPLACES = (("addy-agent-skills", "addyosmani/agent-skills"), ("hallmark", "Nutlope/hallmark"),
                     ("design-plugins", "0xdesign/design-plugin"))
+KIT_LOCAL = ("kit-core", "kit-code", "kit-design")  # plugins/<name>/ in this checkout; updated when its version moves
 KIT_PLUGINS = ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "kit-code@agent-kit", "kit-design@agent-kit",
                "hallmark@hallmark", "design-and-refine@design-plugins", "taste-skill@agent-kit",
                "vercel-react-skills@agent-kit")
@@ -363,7 +364,15 @@ class Setup:
                 self.owner("plugins", "github.com/%s (a public marketplace) could not be added; check the network "
                                       "and GitHub, then run setup again" % repo)
                 return
-        have = {r.get("id"): bool(r.get("enabled")) for r in rows if isinstance(r, dict) and r.get("scope") == "user"}
+        user = [r for r in rows if isinstance(r, dict) and r.get("scope") == "user"]
+        have = {r.get("id"): bool(r.get("enabled")) for r in user}
+        installed = {r.get("id"): r.get("version") for r in user}
+        for name in KIT_LOCAL:
+            pid = "%s@%s" % (name, KIT_MARKET)
+            want = self._json(os.path.join(self.here, "plugins", name, ".claude-plugin", "plugin.json")).get("version")
+            if installed.get(pid) and installed[pid] != want:
+                self.say("plugins", "%s %s, this checkout has %s" % (pid, installed[pid], want))
+                self.run("plugins", ["claude", "plugin", "update", pid, "--scope", "user"])
         if all(have.get(p) for p in KIT_PLUGINS):
             self.say("plugins", "ok: %s enabled for this user" % ", ".join(KIT_PLUGINS))
             return

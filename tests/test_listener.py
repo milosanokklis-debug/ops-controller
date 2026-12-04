@@ -867,6 +867,90 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class UpdateHoldTest(Case):
+    def setUp(self):
+        super().setUp()
+        self.sc = FakeSystemctl()
+        self.logs = []
+        self.L = self.make(systemctl=self.sc, device="me@pc", log=self.logs.append)
+        self.pending = os.path.join(self.sd, "update", "pending.json")
+
+    def write_pending(self):
+        os.makedirs(os.path.dirname(self.pending), exist_ok=True)
+        with open(self.pending, "w") as f:
+            json.dump({"command_id": "c1"}, f)
+
+    def queue(self, tried=None):
+        from opsctl.updater import merge_queue
+        merge_queue(self.sd, add={"job_id": "j1", "repos": ["me/app"], "merged_at": "2026-12-03T00:00:00Z"})
+        if tried is not None:
+            self.L.merge_tried["j1"] = tried
+
+    def test_unit_active_is_pending(self):
+        self.sc.active = True
+        self.assertTrue(self.L._update_pending(T0))
+
+    def test_pending_file_is_pending_once_the_retry_is_due(self):
+        self.write_pending()
+        self.assertTrue(self.L._update_pending(T0))
+        self.L.next_cmd = T0 + 100
+        self.assertFalse(self.L._update_pending(T0))
+        self.assertTrue(self.L._update_pending(T0 + 100))
+
+    def test_merge_queue_head_is_pending_when_due_only(self):
+        self.queue()
+        self.assertTrue(self.L._update_pending(T0))
+        self.L.merge_tried["j1"] = T0
+        self.assertFalse(self.L._update_pending(T0 + 10))
+        self.assertTrue(self.L._update_pending(T0 + 3600))
+
+    def test_marker_file_is_pending(self):
+        from opsctl.updater import marker_file
+        os.makedirs(os.path.dirname(marker_file(self.sd)), exist_ok=True)
+        with open(marker_file(self.sd), "w") as f:
+            f.write("{}")
+        self.assertTrue(self.L._update_pending(T0))
+
+    def test_nothing_pending(self):
+        self.assertFalse(self.L._update_pending(T0))
+
+    def test_no_systemctl_no_pending(self):
+        L = self.make()
+        self.queue()
+        self.write_pending()
+        self.assertFalse(L._update_pending(T0))
+
+    def test_builder_claim_held_while_unit_active_but_qualifier_claimed(self):
+        self.sc.active = True
+        self.approved()
+        q = self.qualifying()
+        self.run_for(10)
+        self.assertNotIn(("claim", "approved"), [c[:2] for c in self.hub.calls])
+        self.assertIn((q, "qualifier"), self.prepared)
+        self.assertEqual(len([l for l in self.logs if "claims held" in l]), 1)
+
+    def test_claims_resume_after_the_unit_ends(self):
+        self.sc.active = True
+        jid = self.approved()
+        self.run_for(10)
+        self.sc.active = False
+        self.run_for(120)
+        self.assertIn((jid, "builder"), self.prepared)
+        self.assertEqual(len([l for l in self.logs if "claims resumed" in l]), 1)
+
+    def test_claims_resume_after_a_gave_up_pass(self):
+        self.queue(tried=T0)
+        jid = self.approved()
+        self.run_for(10)
+        self.assertIn((jid, "builder"), self.prepared)
+
+    def test_no_update_pending_claims_as_before(self):
+        jid = self.approved()
+        self.run_for(10)
+        self.assertIn((jid, "builder"), self.prepared)
+        self.assertEqual([l for l in self.logs if "claims" in l], [])
+
+
 class BrokenLauncher:
     def __init__(self):
         self.launched = []

@@ -2,6 +2,7 @@
 import json
 import os
 
+from opsctl.updater import marker_file, merge_queue
 from opsctl.listen.common import CMD_BACKOFF, RUNNING, UPDATE_UNIT, _utc
 
 
@@ -10,6 +11,26 @@ class UpdatesMixin:
 
     def _update_active(self):
         return self.systemctl(["systemctl", "--user", "is-active", UPDATE_UNIT])[1] in RUNNING
+
+    def _update_pending(self, now):
+        """An update is waiting for builders or running: the unit, a claimed command whose retry is due, a
+        marker, or a queued merge whose retry is due. Entries a gave-up pass left behind lapse between retries."""
+        if self.systemctl is None:
+            return False
+        if self._update_active() or os.path.exists(marker_file(self.state_dir)):
+            return True
+        if os.path.exists(self._pending()) and now >= self.next_cmd:
+            return True
+        q = merge_queue(self.state_dir)
+        return bool(q) and now - self.merge_tried.get(str(q[0]["job_id"]), -CMD_BACKOFF) >= CMD_BACKOFF
+
+    def _hold_builders(self, now):
+        """True while no new Builder may be claimed; logs when the hold starts and when it lifts."""
+        hold = self._update_pending(now)
+        if hold != self.update_hold:
+            self.update_hold = hold
+            self.log("update pending: new Builder claims held" if hold else "update done or gave up: Builder claims resumed")
+        return hold
 
     def _start_update(self, why):
         # --no-block: a oneshot start would wait for the whole pass (up to hours)

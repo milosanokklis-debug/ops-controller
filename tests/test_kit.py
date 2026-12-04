@@ -50,6 +50,25 @@ class MarketplaceTest(unittest.TestCase):
                             "%s:%s does not resolve in plugins/" % (plugin, name))
 
 
+class NoOldKitTest(unittest.TestCase):
+    def test_step6_only_the_changelog_kit_doc_tests_and_the_guard_constant_name_the_old_repo(self):
+        old = "new" + "_ai_setup"
+        files = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, text=True,
+                               check=True).stdout.split("\0")
+        bad = []
+        for rel in filter(None, files):
+            if rel in ("CHANGELOG.md", "docs/kit.md") or rel.startswith("tests/"):
+                continue
+            path = os.path.join(ROOT, rel)
+            if not os.path.isfile(path):
+                continue
+            with open(path, "rb") as f:
+                lines = f.read().decode("utf-8", "replace").splitlines()
+            bad += ["%s:%d" % (rel, i) for i, ln in enumerate(lines, 1) if old in ln and
+                    not (rel == "opsctl/setup.py" and ln.startswith("OLD_KIT = "))]
+        self.assertEqual(bad, [])
+
+
 class SuperviseHookTest(unittest.TestCase):
     """Step 2: hub sessions (OPSCTL_JOB_ID set) get no agent-kit.sh line; interactive sessions still do."""
 

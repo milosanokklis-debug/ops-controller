@@ -113,6 +113,9 @@ class Case(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         return p.stdout
 
+    def markets(self, b, *names):
+        fake_tools.set_markets(b.home, {n: fake_tools.ALL_SOURCES[n] for n in names or fake_tools.ALL_SOURCES})
+
 
 class DryRunTest(Case):
     def test_AC_2_1_full_dry_run_is_a_per_user_plan(self):
@@ -569,8 +572,6 @@ class PluginsTest(Case):
         return [c for c in self.plugin_calls(n) if c[1] in ("install", "enable", "update") or
                 c[1:3] in (["marketplace", "add"], ["marketplace", "update"])]
 
-    def markets(self, b, *names):
-        fake_tools.set_markets(b.home, {n: fake_tools.ALL_SOURCES[n] for n in names or fake_tools.ALL_SOURCES})
 
     def enabled(self, b):
         return {p["id"] for p in json.loads(b.read(".fake", "plugins.json")) if p["scope"] == "user" and p["enabled"]}
@@ -739,6 +740,75 @@ class PluginsTest(Case):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GuardTest(Case):
+    """Step 6: after the plugins step nothing the hub uses points into the kit's former repo."""
+
+    def old_kit(self, b):
+        self.markets(b)
+        old = os.path.join(b.home, "code", "new_ai_setup")
+        fake_tools.set_markets(b.home, dict(fake_tools.known(b.home), **{"agent-kit": fake_tools.directory(old)}))
+        b.fake("plugins.json", json.dumps(USER_KIT))
+        return old
+
+    def test_step6_guard_passes_after_the_repoint(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        self.old_kit(b)
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertIn("[guard] ok:", out)
+
+    def test_step6_repoint_failing_fails_setup_and_names_the_path(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        old = self.old_kit(b)
+        b.fake("marketplace_add_fails", ROOT)
+        p = b.run("--lane", "personal")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        guard = [x for x in p.stdout.splitlines() if x.startswith("[guard]")]
+        self.assertTrue([x for x in guard if old in x and "known_marketplaces.json" in x], p.stdout)
+        self.assertTrue([x for x in guard if old in x and "settings.json" in x], p.stdout)
+        self.assertIn("guard", p.stdout.splitlines()[-1])
+
+    def test_step6_dry_run_names_the_current_source_and_changes_nothing(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        old = self.old_kit(b)
+        out = self.ok(b.run("--lane", "personal", "--dry-run"))
+        self.assertIn("would run: claude plugin marketplace add " + ROOT, out)
+        self.assertTrue([x for x in out.splitlines() if x.startswith("[guard]") and old in x], out)
+
+    def test_step6_install_path_and_symlinks_into_the_old_repo_fail(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        self.markets(b)
+        b.fake("plugins.json", json.dumps(USER_KIT))
+        old = os.path.join(self.root, "new_ai_setup")
+        os.makedirs(os.path.join(old, "skills", "x"))
+        os.makedirs(os.path.join(b.home, ".claude", "skills"), exist_ok=True)
+        os.symlink(os.path.join(old, "skills", "x"), os.path.join(b.home, ".claude", "skills", "x"))
+        with open(os.path.join(b.home, ".claude", "plugins", "installed_plugins.json"), "w") as f:
+            json.dump({"version": 2, "plugins": {
+                "kit-code@agent-kit": [{"scope": "user", "installPath": os.path.join(old, "plugins", "kit-code")}],
+                "kit-core@agent-kit": [{"scope": "project", "installPath": os.path.join(old, "plugins", "kit-core")}]}}, f)
+        p = b.run("--lane", "personal")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        guard = "\n".join(x for x in p.stdout.splitlines() if x.startswith("[guard]"))
+        self.assertIn(os.path.join(old, "plugins", "kit-code"), guard)
+        self.assertNotIn(os.path.join(old, "plugins", "kit-core"), guard)  # project scope: not the hub's
+        self.assertIn(os.path.join(b.home, ".claude", "skills", "x"), guard)
+
+    def test_step6_another_marketplace_there_is_info_only(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        self.markets(b)
+        b.fake("plugins.json", json.dumps(USER_KIT))
+        old = os.path.join(self.root, "new_ai_setup")
+        fake_tools.set_markets(b.home, dict(fake_tools.known(b.home), **{"agent-kit-ab": fake_tools.directory(old)}))
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertIn("[guard] info: marketplace agent-kit-ab", out)
+        self.assertIn("[guard] ok:", out)
 
 
 class ToolsTest(Case):

@@ -120,6 +120,19 @@ class GatherTest(Base):
         self.assertFalse(os.path.exists(os.path.join(self.state, "outbox")))
 
 
+    def test_autostart_line(self):
+        d = self.gather()
+        self.assertIn("autostart", d)
+        gap = {"state": "gap", "detail": "disabled", "fix": "x"}
+        d["autostart"] = [dict(gap, part="ops-hub-backup.timer"), dict(gap, part="kokoro"),
+                          {"part": "linger", "state": "ok", "detail": "on", "fix": None}]
+        self.assertIn("autostart: 2 gaps (ops-hub-backup.timer, kokoro): run opsctl doctor", status.text(d))
+        d["autostart"] = [{"part": "linger", "state": "ok", "detail": "on", "fix": None}]
+        self.assertIn("autostart: ok", status.text(d).splitlines())
+        d["autostart"] = None
+        self.assertIn("autostart: unknown", status.text(d).splitlines())
+        self.assertIn('"autostart"', status.as_json(self.gather()))
+
 class CliTest(Base):
     def test_text_lines(self):
         self.fake_state()

@@ -674,6 +674,19 @@ class PluginsTest(Case):
         self.assertEqual(self.changes(), [ADD["agent-kit"], KIT_UPDATE])
         self.assertEqual(fake_tools.known(b.home)["agent-kit"], fake_tools.directory(ROOT))
 
+    def test_step4_a_kit_plugin_behind_the_checkout_is_updated(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        b.fake("plugins.json", json.dumps([dict(p, version="0.20.1") if p["id"] == "kit-code@agent-kit" else p
+                                           for p in USER_KIT]))
+        self.markets(b)
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.changes(), [["plugin", "update", "kit-code@agent-kit", "--scope", "user"]])
+        self.assertIn("kit-code@agent-kit 0.20.1, this checkout has 0.21.0", out)
+        n = len(self.calls())
+        self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.changes(n), [], "same version: no update")
+
     def test_AC_4_4_a_disabled_kit_plugin_is_enabled(self):
         b = self.box()
         b.sign_in("alice@example.com")

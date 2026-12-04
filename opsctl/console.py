@@ -78,7 +78,7 @@ def console_env(base, lane, state_dir, token):
     e = {k: v for k, v in base.items() if agents._keep(k, v)}
     e["PATH"] = agents.BIN + os.pathsep + e.get("PATH", "")
     e.update(OPSCTL_ROLE="console", OPSCTL_STATE_DIR=state_dir, OPS_CONSOLE_LANE=lane, OPS_CONSOLE_TOKEN=token,
-             OPS_MCP_SERVERS="")  # lane-console and lane-console-events use no plugin MCP server
+             OPS_MCP_SERVERS="")
     return e
 
 NO_TOUCH_RULE = ("Never stash, clean, reset, checkout, restore or switch away the owner's uncommitted files (no git "

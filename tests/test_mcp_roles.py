@@ -62,7 +62,7 @@ class McpServersTest(unittest.TestCase):
                 self.assertLessEqual(set(SERVER.findall(tools)), got)
                 sub = re.search(r"Agent\(([^)]*)\)", tools)
                 for s in [x.strip() for x in sub.group(1).split(",")] if sub else []:
-                    if s in defs:  # a local subagent's servers reach its parent's set
+                    if s in defs:
                         self.assertLessEqual(set(SERVER.findall(defs[s] or "")), got, s)
                     else:
                         self.assertLessEqual(agents.mcp_servers(s), got, s)

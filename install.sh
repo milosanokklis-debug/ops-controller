@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Set up this OS user for the event-driven coding setup (a new PC is just its first user).
 #
-#   ./install.sh --lane personal|work [--user-only] [--github OWNER/*=LOGIN] [--dry-run]
+#   ./install.sh --lane personal|work|hub [--user-only] [--github OWNER/*=LOGIN] [--dry-run]
 #
 # The same as `bin/opsctl setup` (opsctl/setup.py). Each step is skipped when already done: this checkout (pulled),
 # the ops-hub client, the agents (agents/*.md to ~/.claude/agents), this repo's skills (skills/*/ to ~/.claude/skills),

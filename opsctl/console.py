@@ -31,7 +31,7 @@ import os
 import signal
 import sys
 
-from opsctl import agents, runs, usage
+from opsctl import agents, runs, settings, usage
 from opsctl.claude import Command
 from opsctl.console_hub import TurnGone
 from opsctl.hub import HubError, Unreachable
@@ -167,8 +167,8 @@ class _Turn:
 class Console:
     def __init__(self, hub, launcher, home, env, state_dir, lane, new_sid=None, session_exists=None,
                  pid_alive=None, killpg=None, near=None, log=None):
-        if lane not in ("personal", "work"):
-            raise ValueError("the console needs the device's lane (personal or work)")
+        if lane not in settings.LANES:
+            raise ValueError("the console needs the device's lane (personal, work or hub)")
         from opsctl.listen.common import _pid_alive, _sid, session_exists as _exists
         self.hub, self.launcher, self.home, self.env = hub, launcher, home, env
         self.state_dir, self.lane = state_dir, lane

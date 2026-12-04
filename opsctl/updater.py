@@ -939,8 +939,8 @@ def main(argv_args, env=None, out=None):
     except settings.SettingsError as e:
         out.write("update: %s\n" % e)
         return 1
-    if conf["lane"] not in ("personal", "work"):
-        out.write("update: set the device's lane first (opsctl setup --lane personal|work)\n")
+    if conf["lane"] not in settings.LANES:
+        out.write("update: set the device's lane first (opsctl setup --lane personal|work|hub)\n")
         return 1
     sd = config.state_dir(env)
     a = argv_args

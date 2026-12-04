@@ -52,7 +52,7 @@ import sys
 import time
 import uuid
 
-from opsctl import agents, claude, progress, projectcap, rules, state
+from opsctl import agents, claude, progress, projectcap, rules, settings, state
 from opsctl.usage import WINDOWS, _num, utc
 from opsctl.hub import HubError, LeaseLost
 from opsctl.listen.common import (  # re-exported: the old module surface
@@ -76,8 +76,8 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
                  max_builds=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
                  session_exists=session_exists, device="this device", systemctl=None, owner=None, gh=None,
                  ci_attempts=3, max_builds_per_repo=3, qa_kevin=False):
-        if lane not in ("personal", "work"):
-            raise ValueError("the listener needs the device's lane (personal or work) in the settings")
+        if lane not in settings.LANES:
+            raise ValueError("the listener needs the device's lane (personal, work or hub) in the settings")
         self.hub, self.launcher, self.state_dir, self.lane = hub, launcher, state_dir, lane
         self.env, self.prepare, self.usage, self.threshold = dict(env), prepare, usage, threshold
         self.poll, self.beat, self.max_builds, self.hold_dead = poll, beat, max_builds, hold_dead
@@ -395,8 +395,8 @@ def main(env=None, out=None, dry=False):
     except settings.SettingsError as e:
         out.write("opsctl listen: %s\n" % e)
         return 1
-    if conf["lane"] not in ("personal", "work"):
-        out.write("opsctl listen: set the device's lane first (settings.json \"lane\": personal or work)\n")
+    if conf["lane"] not in settings.LANES:
+        out.write("opsctl listen: set the device's lane first (settings.json \"lane\": personal, work or hub)\n")
         return 1
     sd = config.state_dir(env)
     token = claude.take_token(env)  # from here on only claude children see it

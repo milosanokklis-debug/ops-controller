@@ -2,7 +2,7 @@
 
 One XDG_CONFIG_HOME is one device profile: the ops-hub CLI keeps its device id and key under it too.
 
-    {"lane": "personal" | "work",            the lane this device is registered to; null = any (old behaviour)
+    {"lane": "personal" | "work" | "hub", the lane this device is registered to; null = any (old behaviour)
      "usage_threshold_pct": 90,              claims pause when a Claude usage window is this full (1-100)
      "github": {"default": "<login>" | null, the account for repos with no entry below
                 "accounts": {"owner/repo": "<login>", "owner/*": "<login>"}},
@@ -24,7 +24,7 @@ import os
 import re
 import tempfile
 
-LANES = ("personal", "work")
+LANES = ("personal", "work", "hub")
 DEFAULTS = {"lane": None, "usage_threshold_pct": 90, "github": {"default": None, "accounts": {}}, "work_root": None, "max_builds": 2,
             "max_builds_per_repo": 3, "ci_fix_attempts": 3, "planner_url": None, "hub_deploy": False,
             "qa_kevin": False}
@@ -58,7 +58,7 @@ def _read(p):
 
 def _check(p, s):
     if s["lane"] is not None and s["lane"] not in LANES:
-        raise SettingsError("%s: lane must be personal or work, not %r" % (p, s["lane"]))
+        raise SettingsError("%s: lane must be personal, work or hub, not %r" % (p, s["lane"]))
     t = s["usage_threshold_pct"]
     if isinstance(t, bool) or not isinstance(t, int) or not 1 <= t <= 100:
         raise SettingsError("%s: usage_threshold_pct must be an integer 1-100, not %r" % (p, t))

@@ -1,7 +1,7 @@
 """`opsctl setup` (and install.sh): set up this OS user for the coding setup. The unit is a user, not a PC: one PC
 can hold several users, each with its own Claude and GitHub logins, lane and device key. A new PC is its first user.
 
-    opsctl setup --lane personal|work [--user-only] [--github owner/*=login ...] [--dry-run]
+    opsctl setup --lane personal|work|hub [--user-only] [--github owner/*=login ...] [--dry-run]
 
 Each step checks first and is skipped when already done, so a re-run changes nothing. Everything is written under
 this user's home (config, keychain, systemd --user units, checkouts); the one system-wide change is

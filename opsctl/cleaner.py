@@ -35,7 +35,7 @@ import sys
 import tarfile
 import time
 
-from opsctl import claude, state
+from opsctl import claude, settings, state
 from opsctl.hub import HubError
 
 STALE_DAYS = 14
@@ -331,7 +331,7 @@ class Cleaner:
         text = "The nightly cleaner could not clean these (%s):\n" % self.today + "\n".join(
             "- " + f for f in self.failed)
         repo = self.repo
-        if lane not in ("personal", "work"):
+        if lane not in settings.LANES:
             self.say("no lane (listener state and settings have none): board job not posted")
             for f in self.failed:
                 self.say("left: " + f)

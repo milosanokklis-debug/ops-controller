@@ -57,6 +57,6 @@ def init(cli, env, out):
         return 1
     out.write("public key: %s\n" % pub)
     out.write("device name: %s\n" % name)
-    out.write("Register this device on the website (name above, lane personal or work, this public key).\n")
+    out.write("Register this device on the website (name above, lane personal, work or hub, this public key).\n")
     out.write("Then: ops-hub set-device <device id> --url <hub url>\n")
     return 0

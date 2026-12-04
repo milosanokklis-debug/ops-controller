@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Lane console starts projects (hub contract v3.36): `opsctl console project create --title --brief --repo ...` starts
+  a PLAN-drive project in the console's lane and `opsctl console projects [--state S]` lists them. Needs the ops-hub
+  change deployed first (POST/GET /console/projects).
 - Merge-triggered updates are coalesced: merges seen within 120 s of each other, queued while a pass runs, or caught
   up after a listener restart get one `opsctl-update.service` run over all their repos, and its result is posted to
   every merged job, naming them all. The marker `merge-run.json` gains `job_ids` (an older `job_id`-only marker still

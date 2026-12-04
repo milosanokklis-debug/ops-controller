@@ -77,7 +77,7 @@ def merge_file(state_dir):
 
 
 def marker_file(state_dir):
-    """Written by the listener when it starts a pass for a merge: {job_id, repos, merged_at}."""
+    """Written by the listener when it starts a pass for merges: {job_ids, job_id (the first), repos, merged_at}."""
     return os.path.join(update_dir(state_dir), "merge-run.json")
 
 
@@ -689,10 +689,11 @@ class Updater:
         A pass the busy gate skipped answers none: the listener starts it again."""
         if self.st.get("gate_skipped"):
             return
-        jids = [self.st["job_id"]] if self.st.get("job_id") else list(self.st.get("merge_jobs") or [])
+        jids = list(self.st.get("merge_jobs") or ([self.st["job_id"]] if self.st.get("job_id") else []))
         if not jids:
             return
-        lines = ["update on %s after the merge (trigger %s): %s" % (self.device, res["trigger"], res["summary"])]
+        lines = ["update on %s after the merge of job%s %s (trigger %s): %s" % (
+            self.device, "s" if jids[1:] else "", ", ".join(jids), res["trigger"], res["summary"])]
         lines += ["- %s: %s%s%s" % (r["name"], r["result"], " (%s)" % r["detail"] if r["detail"] else "",
                                      "; fix: %s" % r["fix"] if r.get("fix") else "") for r in res["repos"]]
         lines += ["- step %s: %s%s" % (s["name"], s["result"], " (%s)" % s["detail"] if s["detail"] else "")
@@ -861,16 +862,19 @@ def run(u, phase=None, state_file=None):
                 u.st.update(command_id=str(cid), trigger="command", job_id=None)
         queued = {str(e["job_id"]): e for e in merge_queue(u.sd)}
         if not u.st["command_id"] and not u.st.get("job_id"):
-            m = _read_json(marker_file(u.sd))  # the listener started this pass for a merge: it wins over --trigger
-            if str(m.get("job_id")) in queued:
-                u.st.update(trigger="merge", job_id=str(m["job_id"]))
+            m = _read_json(marker_file(u.sd))  # the listener started this pass for merges: it wins over --trigger
+            ids = [str(x) for x in m.get("job_ids") or [m.get("job_id")] if str(x) in queued]
+            if ids:
+                u.st.update(trigger="merge", job_id=ids[0], merge_jobs=ids)
         if os.path.exists(marker_file(u.sd)):
             os.remove(marker_file(u.sd))
         jid = u.st.get("job_id")
-        if jid and u.st.get("repo_filter") is None:
-            repos = (queued.get(jid) or {}).get("repos")
-            u.st["repo_filter"] = [str(x).lower() for x in repos] if isinstance(repos, list) and repos else None
-        if not jid:
+        if jid:
+            u.st.setdefault("merge_jobs", [jid])
+            repos = [(queued.get(i) or {}).get("repos") for i in u.st["merge_jobs"]]
+            if u.st.get("repo_filter") is None and all(isinstance(r, list) and r for r in repos):
+                u.st["repo_filter"] = [str(x).lower() for x in dict.fromkeys(x for r in repos for x in r)]
+        else:
             u.st["merge_jobs"] = sorted(queued) if u.st.get("repo_filter") is None else []
         rc = _closing(u, "pre", u.pre)
         return _closing(u, "post", u.post) if rc is None else rc

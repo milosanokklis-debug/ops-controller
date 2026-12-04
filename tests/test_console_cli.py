@@ -233,3 +233,37 @@ class TestDrive(Case):
         rc, _ = self.run_cli("allow-merge", "J1")
         self.assertEqual(rc, 2)
         self.assertEqual(self.hub.calls, [])
+
+
+class TestProjects(Case):
+    """Hub v3.35: start and list the lane's projects."""
+    CREATE = ("project", "create", "--title", "T", "--brief", "B", "--repo", "a/b", "--repo", "c/d")
+
+    def test_project_create_posts_the_proposal_with_a_stable_key(self):
+        rc, out = self.run_cli(*self.CREATE)
+        self.assertEqual(rc, 0, out)
+        tok, method, path, body = self.hub.calls[-1]
+        self.assertEqual((tok, method, path), (TOKEN, "POST", "/console/projects"))
+        key = body.pop("idempotency_key")
+        self.assertTrue(key.startswith("console-project-personal-"), key)
+        self.assertEqual(body, {"lane": "personal", "title": "T", "proposal": "B", "repos": ["a/b", "c/d"]})
+        self.run_cli(*self.CREATE)
+        self.assertEqual(self.hub.calls[-1][3]["idempotency_key"], key)
+
+    def test_project_create_bad_usage_sends_nothing(self):
+        for argv in (("project", "create", "--brief", "B", "--repo", "a/b"),
+                     ("project", "create", "--title", "T", "--repo", "a/b"),
+                     ("project", "create", "--title", "T", "--brief", "B"), ("project",)):
+            with self.subTest(argv=argv):
+                rc, _ = self.run_cli(*argv)
+                self.assertEqual(rc, 2)
+        rc, _ = self.run_cli(*self.CREATE, env={"PATH": "/bin", "OPS_CONSOLE_TOKEN": TOKEN})
+        self.assertEqual(rc, 2)
+        self.assertEqual(self.hub.calls, [])
+
+    def test_projects_lists_the_lane_with_an_optional_state(self):
+        for argv, path in ((("projects",), "/console/projects"),
+                           (("projects", "--state", "planning"), "/console/projects?state=planning")):
+            rc, out = self.run_cli(*argv)
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(self.hub.calls[-1], (TOKEN, "GET", path, None))

@@ -7,7 +7,9 @@ branches and job branches. Each side (local, origin) is judged by its own tip: i
 origin's default branch, when its job is done or dead, or (ops/ only) when it has had no commit for 14 days. A tip
 that is not an ancestor of the default is first tagged deleted/<branch>/<YYYY-MM-DD> on origin and goes only once
 origin has that tag. A local branch's job worktree (.wt/<repo>/<job id>) and its Claude session folder go with it;
-git refuses a dirty worktree, so no uncommitted work is lost. The default branch, other branches, branches of jobs
+git refuses a dirty worktree, so no uncommitted work is lost, with one exception: the worktree of a done or dead
+job whose only changes are untracked files, whose tip is on origin (merged, or pushed with its PR closed), is packed
+into <state dir>/wt-archive/<job id>.tgz (never overwritten: -1, -2 ... added) and then removed. The default branch, other branches, branches of jobs
 in any non-final state and worktrees outside .wt are never touched. Git runs with the repo's mapped GitHub account.
 
 Nothing changes while the hub cannot say which jobs are building. A job that is building, or held by a listener
@@ -21,11 +23,13 @@ goes to the board: one v3 draft job "cleaner: could not clean" per day with the 
 """
 import fcntl
 import glob
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
 
 from opsctl import claude, state
@@ -110,15 +114,71 @@ class Cleaner:
         rc, ts, _ = self.git(clone, "log", "-1", "--format=%ct", sha)
         return rc == 0 and ts.isdigit() and self.now - int(ts) >= STALE_DAYS * 86400, False
 
-    def remove_local(self, clone, b, sha, merged, wt):
+    def pr_states(self, clone, b):
+        """The states of the PRs headed at branch b (gh, run in the clone), or None when they cannot be read."""
+        try:
+            p = self.run(["gh", "pr", "list", "--head", b, "--state", "all", "--json", "state"], cwd=clone,
+                         stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, env=self.env)
+            if p.returncode != 0:
+                return None
+            return [x["state"] for x in json.loads(p.stdout)]
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+            return None
+
+    def archive_untracked(self, clone, b, sha, merged, wt):
+        """Pack the untracked files of a done job's worktree. True when it holds nothing but untracked files, its
+        tip is on origin and, unless merged, its PR is closed, and the archive is written and non-empty."""
+        rc, status, _ = self.git(wt, "status", "--porcelain")
+        if rc != 0 or not status or any(not line.startswith("?? ") for line in status.splitlines()):
+            return False
+        if not (merged or self.ok(clone, "merge-base", "--is-ancestor", sha, "refs/remotes/origin/" + b)):
+            return False
+        if not merged:
+            states = self.pr_states(clone, b)
+            if not states or "OPEN" in states:
+                return False
+        rc, files, _ = self.git(wt, "ls-files", "--others", "--exclude-standard", "-z")
+        names = [n for n in files.split("\0") if n] if rc == 0 else []
+        if not names:
+            return False
+        folder = os.path.join(self.sd, "wt-archive")
+        job = os.path.basename(wt)
+        try:
+            os.makedirs(folder, exist_ok=True)
+            for n in range(1000):
+                path = os.path.join(folder, "%s%s.tgz" % (job, "-%d" % n if n else ""))
+                try:
+                    f = open(path, "xb")
+                    break
+                except FileExistsError:
+                    continue
+            else:
+                raise OSError("no free archive name for %s" % job)
+            with f, tarfile.open(fileobj=f, mode="w:gz") as t:
+                for name in names:
+                    t.add(os.path.join(wt, name), arcname=name, recursive=False)
+            if os.path.getsize(path) == 0:
+                raise OSError("%s is empty" % path)
+        except (OSError, tarfile.TarError) as e:
+            self.failed.append("%s: untracked files not archived (%s)" % (wt, e))
+            return None
+        self.say("archived untracked files of %s to %s" % (wt, path))
+        return True
+
+    def remove_local(self, clone, b, sha, merged, wt, done=False):
         if not merged and not self.tag_tip(clone, b, sha):
             self.failed.append("%s: could not push tag deleted/%s/%s; branch %s kept" % (clone, b, self.today, b))
             return
         if wt:
             rc, _, err = self.git(clone, "worktree", "remove", wt)  # git refuses a dirty worktree
             if rc != 0:
-                self.failed.append("%s: worktree not removed (%s)" % (wt, err))
-                return
+                packed = done and self.archive_untracked(clone, b, sha, merged, wt)
+                if packed:
+                    rc, _, err = self.git(clone, "worktree", "remove", "--force", wt)
+                if rc != 0:
+                    if packed is not None:  # None: the failed archive already said why
+                        self.failed.append("%s: worktree not removed (%s)" % (wt, err))
+                    return
             sess = os.path.join(self.projects, session_dir_name(wt))
             if os.path.isdir(sess):
                 shutil.rmtree(sess, ignore_errors=True)
@@ -194,7 +254,7 @@ class Cleaner:
             if "local" in tips and not (b in wts and wts[b] is None):  # skip a worktree outside the root
                 go, merged = self.judge(clone, base, tips["local"], done, ops)
                 if go:
-                    self.remove_local(clone, b, tips["local"], merged, wts.get(b))
+                    self.remove_local(clone, b, tips["local"], merged, wts.get(b), done)
             if "remote" in tips:
                 go, merged = self.judge(clone, base, tips["remote"], done, ops)
                 if go:
@@ -251,10 +311,15 @@ class Cleaner:
         text = "The nightly cleaner could not clean these (%s):\n" % self.today + "\n".join(
             "- " + f for f in self.failed)
         repo = self.repo
+        if lane not in ("personal", "work"):
+            self.say("no lane (listener state and settings have none): board job not posted")
+            for f in self.failed:
+                self.say("left: " + f)
+            return
         try:
-            j = self.hub.create_job({"flow": "v3", "repo": repo or "ops/cleaner", "path": "",
+            j = self.hub.create_job({"flow": "v3", "lane": lane, "repo": repo or "ops/cleaner", "path": "",
                                      "title": "cleaner: could not clean", "prompt": text,
-                                     "idempotency_key": "cleaner-%s-%s" % (lane or "lane", self.today)})
+                                     "idempotency_key": "cleaner-%s-%s" % (lane, self.today)})
             self.hub.set_flag(str(j["id"]), "devops", "cleaner: %d item(s) left, see the job's prompt" % len(self.failed))
             self.say("posted %d item(s) to the board (job %s)" % (len(self.failed), j["id"]))
         except (HubError, KeyError, TypeError) as e:
@@ -319,7 +384,7 @@ def _clones(work_root, legacy_root, env, run, say):
 
 
 def run(hub, state_dir, work_root, now, out=None, claude_projects=None, run=subprocess.run, github=None, env=None,
-        legacy_root=None):
+        legacy_root=None, lane=None):
     out = out or sys.stdout
     c = Cleaner(hub, state_dir, work_root, now, out, claude_projects or os.path.expanduser("~/.claude/projects"),
                 run=run, env=env)
@@ -372,7 +437,7 @@ def run(hub, state_dir, work_root, now, out=None, claude_projects=None, run=subp
             c.repo = c.repo or here
     if not why and work_root:
         c.sessions_pass(os.path.join(work_root, ".wt"), protected)
-    c.board(li.get("lane"))
+    c.board(li.get("lane") or lane)
     return 1 if c.failed else 0
 
 
@@ -389,4 +454,4 @@ def main(env=None, out=None):
         return 1
     return run(CliHub(cli=config.hub_cli(env), env=env), config.state_dir(env), workspace.work_root(env, conf),
                time.time(), out=out, github=GitHub(conf["github"], env), env=env,
-               legacy_root=workspace.legacy_root(env))
+               legacy_root=workspace.legacy_root(env), lane=conf.get("lane"))

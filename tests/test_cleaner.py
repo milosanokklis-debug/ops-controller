@@ -183,6 +183,7 @@ class SkipTest(Case):
 
 class BoardTest(Case):
     def test_AC_9_4_leftovers_go_to_the_board(self):
+        state.update(self.sd, listener={"lane": "personal"})
         wt = self.worktree("j1")
         self.merge("ops/j1")
         self.dirty_tracked(wt)
@@ -240,6 +241,10 @@ class LaneTest(Case):
 
 
 class ArchiveTest(Case):
+    def setUp(self):
+        super().setUp()
+        state.update(self.sd, listener={"lane": "personal"})
+
     def done_job(self):
         jid = self.w.create_job("personal", "me/app", "t", "p")
         self.w.jobs[jid]["state"] = "done"

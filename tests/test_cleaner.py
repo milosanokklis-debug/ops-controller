@@ -376,6 +376,18 @@ class ArchiveTest(Case):
         self.assertNotEqual(out(self.clone, "branch", "--list", "ops/%s" % jid), "")
         self.assertFalse(os.path.exists(self.archive(jid)))
 
+    def test_merged_pr_with_an_unpushed_commit_on_a_live_origin_branch_is_kept(self):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.squash()
+        self.commit(wt, "after the merge, unpushed")
+        tip = out(wt, "rev-parse", "HEAD")
+        with mock.patch.object(cleaner.Cleaner, "pr_states", return_value=["MERGED"]):
+            self.clean()
+        kept = out(self.clone, "rev-parse", "-q", "--verify", "refs/heads/ops/%s" % jid) == tip
+        tagged = tip in out(self.origin, "for-each-ref", "--format=%(objectname)", "refs/tags/deleted/")
+        self.assertTrue(kept or tagged, "unpushed commit lost")
+
     def test_an_ops_branch_without_a_done_job_never_asks_gh(self):
         wt = self.worktree("nojob")
         self.squash()

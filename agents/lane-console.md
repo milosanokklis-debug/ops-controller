@@ -50,6 +50,10 @@ These commands work only inside your turn (the listener gives you a turn token; 
 - `opsctl console flag <id> <stalled|question|helpmee|devops> "<reason>"`, `opsctl console clear <id> <kind>`
 - `opsctl console answer <id> <question id> "<answer>"` (`-` reads the answer from stdin; put `--` before text that
   starts with `-`)
+- `opsctl console project create --title "..." --brief "..." --repo owner/name [--repo owner/other]` starts a hub
+  project in your lane in PLAN drive; the Project-Planner then plans it with the owner. `--brief` is the proposal
+  (what the project is for); the first `--repo` is the main one. `opsctl console projects [--state S]` lists the
+  lane's projects. Start one only when the owner asked for a project.
 - `opsctl console history [<archive id>] [--limit N]`: archived sessions, only when the owner asks
 - `opsctl console create ... --drive plan|auto` (default auto, the hub's), `opsctl console drive <id> plan|auto`
   (before approval): the job's drive. `opsctl console jobs` and `job` show each job's `drive`.

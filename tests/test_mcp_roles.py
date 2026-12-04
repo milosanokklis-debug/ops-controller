@@ -5,7 +5,9 @@ import os
 import re
 import unittest
 
-from opsctl import agents
+from opsctl import agents, console
+from tests import test_listener
+from tests.fakes import FakeHandle
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SERVER = re.compile(r"mcp__plugin_[a-z0-9-]+_([a-z0-9-]+)__")
@@ -87,6 +89,80 @@ class McpServersTest(unittest.TestCase):
             agents.mcp_servers("no-such-agent")
         with self.assertRaises(ValueError):
             agents.mcp_servers("kit-code:no-such-agent")
+
+
+def listed(e):
+    return set(filter(None, e["OPS_MCP_SERVERS"].split(",")))
+
+
+class EnvTest(unittest.TestCase):
+    BASE = {"PATH": "/usr/bin", "HOME": "/h", "OPS_MCP_SERVERS": "context7"}  # the listener's own value never leaks
+
+    def jobs(self):
+        yield "qualifier", {"id": "j"}
+        for pr in agents.PROJECT_QUALIFIERS:
+            yield "qualifier", {"id": "j", "project_role": pr}
+        for a in agents.BUILDERS + (None, "builder"):
+            yield "builder", {"id": "j", "agent": a}
+        for role in agents.ROLES:
+            if role not in ("qualifier", "builder"):
+                yield role, {"id": "j"}
+
+    def test_each_role_gets_its_agents_servers(self):
+        defs = definitions()
+        for role, job in self.jobs():
+            name = agents.agent_name(role, job)
+            with self.subTest(role=role, agent=name):
+                e = agents.env(self.BASE, role, "j", "/st", job=job)
+                want = agents.mcp_servers(name)
+                if want is None:
+                    self.assertNotIn("OPS_MCP_SERVERS", e)
+                    continue
+                self.assertEqual(e["OPS_MCP_SERVERS"], ",".join(sorted(want)))
+                self.assertLessEqual(set(SERVER.findall(defs[name] or "")), listed(e))
+
+    def test_known_sets_in_env(self):
+        env = lambda role, **job: agents.env(self.BASE, role, "j", "/st", job=dict(job, id="j"))
+        self.assertEqual(env("qualifier")["OPS_MCP_SERVERS"], "")
+        self.assertEqual(env("builder", agent="ops-builder")["OPS_MCP_SERVERS"], "context7,semgrep")
+        self.assertEqual(env("builder", agent="local-builder")["OPS_MCP_SERVERS"], "context7,semgrep")
+        self.assertTrue({"playwright", "chrome-devtools"} <= listed(env("builder", agent="ui-builder")))
+        self.assertTrue({"playwright", "chrome-devtools"} <= listed(env("builder", agent="ui-forge")))
+        self.assertEqual(env("qa-kevin")["OPS_MCP_SERVERS"], "semgrep")
+        self.assertEqual(env("scribe")["OPS_MCP_SERVERS"], "")
+        self.assertNotIn("OPS_MCP_SERVERS", env("devops"))
+
+    def test_console_turns_get_none(self):
+        e = console.console_env(self.BASE, "personal", "/st", "tok")
+        self.assertEqual(e["OPS_MCP_SERVERS"], "")
+        self.assertEqual(agents.mcp_servers("lane-console"), set())
+        self.assertEqual(agents.mcp_servers("lane-console-events"), set())
+
+
+class ListenerLaunchTest(test_listener.Case):
+    """The listener's own launches carry the variable: the stage agents and the aux agents (Steven, Devops)."""
+
+    def envs(self):
+        return [(env["OPSCTL_ROLE"], env.get("OPS_MCP_SERVERS")) for _, env in self.launcher.launched]
+
+    def test_qualifier(self):
+        self.qualifying()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=101))
+        self.run_for(5)
+        self.assertEqual(self.envs(), [("qualifier", "")])
+
+    def test_ui_builder_then_steven_and_devops(self):
+        jid = self.approved(agent="ui-builder")
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=102))
+        self.run_for(10)
+        self.hub.ask(jid, "stdlib json or a new dep?")
+        self.launcher.add(FakeHandle(ticks=20, rc=0, pid=103))
+        self.run_for(60)
+        self.hub.set_flag(jid, "devops", "auth broken")
+        self.launcher.add(FakeHandle(ticks=20, rc=0, pid=104))
+        self.run_for(60)
+        ui = ",".join(sorted(agents.mcp_servers("ui-builder")))
+        self.assertEqual(self.envs()[:3], [("builder", ui), ("steven", ""), ("devops", None)])
 
 
 if __name__ == "__main__":

@@ -24,9 +24,10 @@ ROLES = ("qualifier", "builder", "steven", "devops", "console")
 OUTCOMES = ("done", "error", "killed", "unknown")
 KEYS = frozenset(("run_key", "role", "job_id", "started_at", "ended_at", "outcome", "model", "input_tokens",
                   "output_tokens", "cache_read_tokens", "cache_write_tokens", "num_turns", "duration_ms",
-                  "cost_usd"))
+                  "cost_usd", "agent"))
 _KEY = re.compile(r"^[A-Za-z0-9._:-]{1,100}$")
 _MODEL = re.compile(r"^[\x21-\x7e]{1,64}$")
+_AGENT = re.compile(r"^[a-z0-9][a-z0-9._:-]{0,63}$")  # contract v3.41
 _TOKENS = (("input_tokens", "input_tokens"), ("output_tokens", "output_tokens"),
            ("cache_read_input_tokens", "cache_read_tokens"), ("cache_creation_input_tokens", "cache_write_tokens"))
 
@@ -90,9 +91,10 @@ def _outcome(results, killed):
     return "error" if r.get("is_error") is True or str(r.get("subtype") or "").startswith("error") else "done"
 
 
-def run_report(role, job_id, log_path, started_at, ended_at=None, outcome=None, killed=False):
+def run_report(role, job_id, log_path, started_at, ended_at=None, outcome=None, killed=False, agent=None):
     """The body for POST /runs, or None when there is nothing valid to send (no log, bad role).
-    ended_at None gives the start row: no counts. Times are epoch seconds."""
+    ended_at None gives the start row: no counts and no agent. The end row names the agent definition that ran
+    (v3.41), left out when it is not a valid name; the hub keeps it on the run. Times are epoch seconds."""
     if role not in ROLES or not log_path or started_at is None:
         return None
     key = os.path.splitext(os.path.basename(str(log_path)))[0]
@@ -107,5 +109,7 @@ def run_report(role, job_id, log_path, started_at, ended_at=None, outcome=None, 
         body.update(ended_at=utc(ended_at), outcome=outcome if outcome in OUTCOMES else _outcome(results, killed))
         if model:
             body["model"] = model
+        if isinstance(agent, str) and _AGENT.fullmatch(agent):
+            body["agent"] = agent
     assert set(body) <= KEYS
     return body

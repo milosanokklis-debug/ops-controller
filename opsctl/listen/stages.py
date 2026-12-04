@@ -46,7 +46,9 @@ class StagesMixin:
     def _run_row(self, role, jid, log, started, ended=None, killed=False):
         """Tell the hub about a run (v3.18, counts only). Never raises; no log path, no row."""
         try:
-            body = runs.run_report(role, jid, log, started, ended, None, killed)
+            job = self.jobs.get(jid)
+            agent = agents.agent_name(role, job) if job is not None and role in agents.ROLES else None
+            body = runs.run_report(role, jid, log, started, ended, None, killed, agent=agent)
             if body is not None and self.hub.post_run(body) is False:
                 self.log("job %s: run row for the %s refused by the hub (an old hub has no /runs)" % (jid, role))
         except Exception as e:  # noqa: BLE001  # a report must never stop the poll

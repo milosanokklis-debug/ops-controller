@@ -79,7 +79,7 @@ KIT_NAMES = ["new" + "_ai_setup", "agent" + "-kit", "kit" + "-core", "kit" + "-c
 
 # The kit's plugins are enabled by `opsctl setup` and named by the agent definitions; the runtime (listener, jobs,
 # workspaces) still runs with no kit checkout.
-KIT_OK = ("agents/", "docs/", "tests/", "README.md", "CHANGELOG.md", "install.sh", "opsctl/setup.py",
+KIT_OK = ("agents/", "plugins/", ".claude-plugin/", "docs/", "tests/", "README.md", "CHANGELOG.md", "install.sh", "opsctl/setup.py",
           "opsctl/agents.py")
 
 

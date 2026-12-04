@@ -751,8 +751,8 @@ class ClaudeSettingsTest(Case):
         b = self.box()
         b.sign_in("alice@example.com")
         self.path = os.path.join(b.home, ".claude", "settings.json")
+        fake_tools.set_markets(b.home, fake_tools.ALL_SOURCES, settings=False)  # the plugins step adds nothing
         if text is not None:
-            os.makedirs(os.path.dirname(self.path))
             with open(self.path, "w") as f:
                 f.write(text if isinstance(text, str) else json.dumps(text))
         return b

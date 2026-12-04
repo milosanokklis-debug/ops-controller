@@ -151,13 +151,15 @@ def known(home=None):
         return {}
 
 
-def set_markets(home, sources):
-    """Write ~/.claude/plugins/known_marketplaces.json and the user settings' extraKnownMarketplaces, as
+def set_markets(home, sources, settings=True):
+    """Write ~/.claude/plugins/known_marketplaces.json and (settings) the user settings' extraKnownMarketplaces, as
     `claude plugin marketplace add --scope user` leaves them."""
     p = _known_path(home)
     os.makedirs(os.path.dirname(p), exist_ok=True)
     with open(p, "w") as f:
         json.dump({k: {"source": v, "installLocation": v.get("path") or "/cache/" + k} for k, v in sources.items()}, f)
+    if not settings:
+        return
     sp = os.path.join(home, ".claude", "settings.json")
     try:
         with open(sp) as f:

@@ -120,6 +120,13 @@ class ProjectCli(unittest.TestCase):
         self.assertEqual([bool(s.get("start_requested_at")) for s in self.w.projects[self.pid]["sections"]], [True, True, False])
         self.assertIn("a b", out)
 
+    def test_start_sections_on_an_active_project_names_the_sections_the_hub_started_at_once(self):
+        self.sections(("a", []), ("b", []))
+        self.w.projects[self.pid]["state"] = "active"
+        rc, out = self.run_("qualifier", self.plan, "start-sections", "--key", "a", "--key", "b")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("a b", out)
+
     def test_start_sections_is_refused_off_the_plan_job_or_without_a_key(self):
         self.sections(("a", []))
         for role, job, argv in (("qualifier", self.section, ["--key", "a"]), ("scribe", self.plan, ["--key", "a"]),

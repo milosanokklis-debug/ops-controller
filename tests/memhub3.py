@@ -615,7 +615,9 @@ class DeviceHub:
             if view[k]["state"] != "ready":
                 _err(409, "bad_state", "only ready sections start; %s is %s" % (k, view[k]["state"]))
         for s in p["sections"]:
-            if s["key"] in keys:
+            if s["key"] in keys and p.get("state") == "active":
+                s["job_id"] = "job-%s" % s["key"]
+            elif s["key"] in keys:
                 s["start_requested_at"] = self.w.now
         p["changes"].append({"kind": "section", "text": "sections %s marked to start together" % ", ".join(keys),
                              "job_id": None, "section_key": None})

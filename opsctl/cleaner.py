@@ -104,9 +104,30 @@ class Cleaner:
         rc, remote, _ = self.git(clone, "ls-remote", "origin", "refs/tags/%s" % tag)
         return rc == 0 and remote.split()[:1] == [tip]
 
-    def judge(self, clone, base, sha, done, ops):
+    def landed(self, clone, b, sha, base, done):
+        """(landed?, merged?) for tip sha of branch b. Merged: an ancestor of origin's default, or (done job) a PR of
+        b is MERGED, as a squash merge leaves no ancestry. Landed, not merged (the tip still gets a deleted/ tag): a
+        done job with a PR, none open, whose tip is pushed or whose origin branch is gone."""
+        if self.ok(clone, "merge-base", "--is-ancestor", sha, "refs/remotes/origin/" + base):
+            return True, True
+        if not done:
+            return False, False
+        states = self.pr_states(clone, b)
+        if not states:
+            return False, False
+        if "MERGED" in states:
+            return True, True
+        if "OPEN" in states:
+            return False, False
+        remote = "refs/remotes/origin/" + b
+        if not self.ok(clone, "rev-parse", "--verify", "-q", remote) or self.ok(
+                clone, "merge-base", "--is-ancestor", sha, remote):
+            return True, False
+        return False, False
+
+    def judge(self, clone, base, sha, done, ops, b):
         """(remove?, merged?) for one side's tip."""
-        merged = self.ok(clone, "merge-base", "--is-ancestor", sha, "refs/remotes/origin/" + base)
+        merged = self.landed(clone, b, sha, base, done)[1]
         if merged or done:
             return True, merged
         if not ops:
@@ -255,11 +276,11 @@ class Cleaner:
                 continue
             done = state_of.get(b) in FINAL
             if "local" in tips and not (b in wts and wts[b] is None):  # skip a worktree outside the root
-                go, merged = self.judge(clone, base, tips["local"], done, ops)
+                go, merged = self.judge(clone, base, tips["local"], done, ops, b)
                 if go:
                     self.remove_local(clone, b, tips["local"], merged, wts.get(b), done)
             if "remote" in tips:
-                go, merged = self.judge(clone, base, tips["remote"], done, ops)
+                go, merged = self.judge(clone, base, tips["remote"], done, ops, b)
                 if go:
                     self.remove_remote(clone, b, tips["remote"], merged)
         self.git(clone, "worktree", "prune")

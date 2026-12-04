@@ -223,6 +223,22 @@ class LaneTest(Case):
         job = [j for j in self.w.jobs.values() if j["title"] == "cleaner: could not clean"][0]
         self.assertTrue(self.w.active_flag(job["id"], "devops"))
 
+    def test_board_job_sends_every_field_the_hub_requires(self):
+        bodies, real = [], self.hub.create_job
+
+        def create_job(body):
+            bodies.append(body)
+            for k in ("lane", "repo", "path", "title", "prompt"):
+                if not (isinstance(body.get(k), str) and body[k]):
+                    raise HubError("%s must be a non-empty string" % k, 422)
+            return real(body)
+        self.hub.create_job = create_job
+        self.leftover()
+        state.update(self.sd, listener={"lane": "personal"})
+        self.clean()
+        self.assertEqual([b["path"] for b in bodies], ["."])
+        self.assertEqual(len([j for j in self.w.jobs.values() if j["title"] == "cleaner: could not clean"]), 1)
+
     def test_board_job_falls_back_to_the_settings_lane(self):
         bodies = self.strict_hub()
         self.leftover()

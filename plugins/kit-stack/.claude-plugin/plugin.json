@@ -1,0 +1,10 @@
+{
+  "name": "kit-stack",
+  "version": "0.21.0",
+  "description": "Agent stack pane: supervised runs per project, with a /stack command",
+  "license": "MIT",
+  "author": {
+    "name": "Computer Agent"
+  },
+  "types": "./types/index.d.ts"
+}

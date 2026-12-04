@@ -1,4 +1,4 @@
-"""Fake PC tools for the per-user setup tests: git, gh, claude, npm, secret-tool, systemctl, loginctl, ops-hub.
+"""Fake PC tools for the per-user setup tests: git, gh, claude, npm, secret-tool, systemctl, loginctl, ops-hub, uv.
 
 make_bin(dir) writes one script per tool (this file, run by name). Every call is logged to $FAKE_LOG as a JSON line
 [tool, user, args...]. State lives in $HOME/.fake (so two temp HOMEs are two users):
@@ -17,12 +17,13 @@ import os
 import sys
 import time
 
-TOOLS = ("git", "gh", "claude", "npm", "secret-tool", "systemctl", "loginctl", "ops-hub")
+TOOLS = ("git", "gh", "claude", "npm", "secret-tool", "systemctl", "loginctl", "ops-hub", "uv")
 SHA = "1" * 40
 CHANGING = (("git", "clone"), ("gh", "repo"), ("gh", "release"), ("npm",), ("claude", "plugin", "install"),
-            ("claude", "plugin", "marketplace", "add"), ("claude", "plugin", "enable"),
+            ("claude", "plugin", "marketplace", "add"), ("claude", "plugin", "marketplace", "update"),
+            ("claude", "plugin", "update"), ("claude", "plugin", "enable"),
             ("setup.sh",), ("ops-hub", "keygen"), ("ops-hub", "set-device"), ("systemctl", "daemon-reload"),
-            ("systemctl", "enable"), ("systemctl", "try-restart"), ("loginctl", "enable-linger"))
+            ("systemctl", "enable"), ("systemctl", "try-restart"), ("loginctl", "enable-linger"), ("uv", "tool", "install"))
 
 
 def make_bin(d):
@@ -114,8 +115,9 @@ def _gh(a):
         print("gho_FAKE")
 
 
-MARKETPLACES = {"addyosmani/agent-skills": "addy-agent-skills", "milosanokklis-debug/new_ai_setup": "agent-kit",
-                "Nutlope/hallmark": "hallmark", "0xdesign/design-plugin": "design-plugins"}
+MARKETPLACES = {"addyosmani/agent-skills": "addy-agent-skills", "Nutlope/hallmark": "hallmark",
+                "0xdesign/design-plugin": "design-plugins"}
+KIT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # this checkout: agent-kit's home
 CODE_KIT = ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "kit-code@agent-kit")
 DESIGN_KIT = ("kit-design@agent-kit", "hallmark@hallmark", "design-and-refine@design-plugins", "taste-skill@agent-kit",
               "vercel-react-skills@agent-kit")
@@ -125,11 +127,67 @@ PULLS_IN = {"kit-code@agent-kit": CODE_KIT,
                                      "hallmark@hallmark", "design-and-refine@design-plugins", "taste-skill@agent-kit")}
 
 
+def github(repo):
+    return {"source": "github", "repo": repo}
+
+
+def directory(path):
+    return {"source": "directory", "path": path}
+
+
+ALL_SOURCES = dict({n: github(r) for r, n in MARKETPLACES.items()}, **{"agent-kit": directory(KIT_ROOT)})
+
+
+def _known_path(home=None):
+    return os.path.join(home or os.environ["HOME"], ".claude", "plugins", "known_marketplaces.json")
+
+
+def known(home=None):
+    """name -> source dict, as Claude Code keeps them in ~/.claude/plugins/known_marketplaces.json."""
+    try:
+        with open(_known_path(home)) as f:
+            return {k: v["source"] for k, v in json.load(f).items()}
+    except FileNotFoundError:
+        return {}
+
+
+def set_markets(home, sources, settings=True):
+    """Write ~/.claude/plugins/known_marketplaces.json and (settings) the user settings' extraKnownMarketplaces, as
+    `claude plugin marketplace add --scope user` leaves them."""
+    p = _known_path(home)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w") as f:
+        json.dump({k: {"source": v, "installLocation": v.get("path") or "/cache/" + k} for k, v in sources.items()}, f)
+    if not settings:
+        return
+    sp = os.path.join(home, ".claude", "settings.json")
+    try:
+        with open(sp) as f:
+            d = json.load(f)
+    except FileNotFoundError:
+        d = {}
+    d["extraKnownMarketplaces"] = {k: {"source": v} for k, v in sources.items()}
+    with open(sp, "w") as f:
+        json.dump(d, f, indent=2)
+
+
+def _kit_version(sources, plugin):
+    """A local kit plugin's version in the agent-kit directory source (what an install or update caches)."""
+    name, _, market = plugin.partition("@")
+    src = sources.get(market) or {}
+    try:
+        with open(os.path.join(src.get("path", ""), "plugins", name, ".claude-plugin", "plugin.json")) as f:
+            return json.load(f)["version"]
+    except (OSError, ValueError, KeyError):
+        return "1.0.0"
+
+
 def _claude(a):
-    """`claude plugin ...` against $HOME/.fake: plugins.json (user-scope [{id, scope, enabled}]), marketplaces (names,
-    one per line), marketplace_add_fails (repos, one per line, whose `marketplace add` exits 1; "*" = every repo),
-    marketplace_list_fails (any content: `marketplace list` exits 1). As the real CLI: `marketplace add` of a known
-    name repoints it (logged in marketplace_repointed), and installing an installed plugin is a no-op (exit 0)."""
+    """`claude plugin ...` against the fake home: $HOME/.fake/plugins.json (user-scope [{id, scope, enabled,
+    version}]), the marketplaces in ~/.claude/plugins/known_marketplaces.json (set_markets), marketplace_add_fails
+    (sources, one per line, whose `marketplace add` exits 1; "*" = every source), marketplace_list_fails (any content:
+    `marketplace list` exits 1). As the real CLI: `marketplace add` of a known name repoints it (logged in
+    marketplace_repointed), and installing an installed plugin is a no-op (exit 0)."""
     if a[:2] == ["mcp", "list"]:  # $HOME/.fake/mcp_list, default: the Figma connector signed in
         out = _read("mcp_list")
         print(out if out is not None else "claude.ai Figma: https://mcp.figma.com/mcp - \u2714 Connected")
@@ -137,32 +195,43 @@ def _claude(a):
     if a[:1] != ["plugin"]:
         return 0
     plugins = json.loads(_read("plugins.json") or "[]")
-    markets = (_read("marketplaces") or "").split()
+    markets = known()
     if a[1:3] == ["list", "--json"]:
         print(json.dumps(plugins))
     elif a[1:4] == ["marketplace", "list", "--json"]:
         if _read("marketplace_list_fails") is not None:
             return 1
-        print(json.dumps([{"name": m} for m in markets]))
+        print(json.dumps([dict(v, name=k) for k, v in markets.items()]))
     elif a[1:3] == ["marketplace", "add"]:
         fails = (_read("marketplace_add_fails") or "").split()
         if a[3] in fails or "*" in fails:
             sys.stderr.write("git clone failed: repository not found\n")
             return 1
-        name = MARKETPLACES[a[3]]
+        if a[3] in MARKETPLACES:
+            name, src = MARKETPLACES[a[3]], github(a[3])
+        else:
+            with open(os.path.join(a[3], ".claude-plugin", "marketplace.json")) as f:
+                name, src = json.load(f)["name"], directory(a[3])
         if name in markets:
             _write("marketplace_repointed", name)
-        else:
-            _write("marketplaces", "\n".join(markets + [name]))
+        set_markets(os.environ["HOME"], dict(markets, **{name: src}))
+    elif a[1:3] == ["marketplace", "update"]:
+        return 0 if a[3] in markets else 1
     elif a[1:2] == ["install"] and a[3:] == ["--scope", "user"] and a[2] in KIT:
-        if not set(MARKETPLACES.values()) <= set(markets):
+        if not set(ALL_SOURCES) <= set(markets):
             return 1
         have = {p["id"] for p in plugins if p.get("scope") == "user"}
         if a[2] in have:
             print("already installed")
             return 0
         want = PULLS_IN.get(a[2], (a[2],))  # kit-code and kit-design pull in their dependencies
-        plugins += [{"id": p, "scope": "user", "enabled": True} for p in want if p not in have]
+        plugins += [{"id": p, "scope": "user", "enabled": True, "version": _kit_version(markets, p)}
+                    for p in want if p not in have]
+        _write("plugins.json", json.dumps(plugins))
+    elif a[1:2] == ["update"] and a[3:] == ["--scope", "user"]:
+        for p in plugins:
+            if p["id"] == a[2] and p.get("scope") == "user":
+                p["version"] = _kit_version(markets, a[2])
         _write("plugins.json", json.dumps(plugins))
     elif a[1:2] == ["enable"] and a[3:] == ["--scope", "user"]:
         for p in plugins:
@@ -172,6 +241,29 @@ def _claude(a):
     else:
         return 2
     return 0
+
+
+def make_cli(d, name, version_line):
+    """A CLI in d whose --version prints version_line."""
+    p = os.path.join(d, name)
+    with open(p, "w") as f:
+        f.write("#!/bin/sh\necho %s\n" % version_line)
+    os.chmod(p, 0o755)
+
+
+def _uv(a):
+    """`uv tool install [--force] <pkg>==<version>` puts the tool's CLI next to the fakes (semgrep prints its version,
+    graphify (PyPI graphifyy) prints `graphify <version>`)."""
+    if a[:2] != ["tool", "install"]:
+        return 2
+    pkg, _, ver = a[-1].partition("==")
+    d = os.path.dirname(os.path.abspath(sys.argv[0]))
+    if pkg == "semgrep":
+        make_cli(d, "semgrep", ver)
+    elif pkg == "graphifyy":
+        make_cli(d, "graphify", "graphify " + ver)
+    else:
+        return 2
 
 
 def _npm(a):

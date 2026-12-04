@@ -43,7 +43,7 @@ class UpdateDocTest(unittest.TestCase):
 
     def test_devops_update_failures_fix_rerun_once_and_never_touch_owner_files(self):
         d = " ".join(self.section(read("agents", "devops.md"), "## Update failures").split())
-        for w in ("new_ai_setup", "ops-controller", "branch, PR and merge", "opsctl update --force` once",
+        for w in ("ops-controller", "branch, PR and merge", "opsctl update --force` once",
                   "skipped_dirty", "skipped_branch", "never stash, clean, reset or check out",
                   "same cause", "HELPMEE"):
             self.assertIn(w, d)

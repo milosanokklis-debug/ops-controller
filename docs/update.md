@@ -38,6 +38,8 @@ Four things start a pass:
    lock and waits.
 4. **Installers**, only for a repo that moved (or with `--force`):
    - ops-controller: `bin/opsctl setup --lane <lane> --no-pull` (rewrites the units, try-restarts the listener).
+     Its plugins step also registers the agent kit from this checkout and updates a kit plugin whose version moved
+     (docs/kit.md).
    - ops-pc-agents: `./install.sh --lane <lane>`, with `--user-only` when its saved config names a concierge host
      other than the first user's. With no saved config the installer is skipped (no first-time install here).
    - `setup.sh` is never run: its website step asks for and writes the website's secrets.

@@ -1,0 +1,58 @@
+# The agent kit (marketplace `agent-kit`)
+
+The hub's Builders, the Qualifier and the other roles load the kit's plugins: `kit-code` (dev-loop, code-principles,
+ponytail, caveman-report, code-graph; the runner, reviewer, simplicity-reviewer, verifier, coder and coder-lite
+agents; Semgrep MCP), `kit-core` (hooks, devops, Context7, Playwright, Chrome DevTools), `kit-design` (designer,
+design-auditor, shadcn, emil-design-eng, ui-references; shadcn and Motion MCP) and the pinned `taste-skill` and
+`vercel-react-skills` entries. Names stay as they were (`kit-code:runner` etc.).
+
+## Where it lives
+This checkout is the kit's only home: `.claude-plugin/marketplace.json` (marketplace `agent-kit`, every entry with
+its pinned upstream source) and `plugins/kit-core`, `plugins/kit-code`, `plugins/kit-design`, `plugins/kit-stack`.
+Vendored skills and their licences: `plugins/VENDORED.md`. It moved here from milosanokklis-debug/new_ai_setup at
+commit ded6a716c091 (0.20.1), byte for byte apart from the 0.21.0 version bump and the kit-core supervise hook, which
+no longer puts the `agent-kit.sh` line into hub job sessions (`OPSCTL_JOB_ID` set).
+
+## How install and update register and refresh it
+`./install.sh` and `opsctl update` (setup `--no-pull`) run these setup steps (opsctl/setup.py):
+- **plugins**: reads `claude plugin marketplace list --json`. When `agent-kit` is missing or is not a directory
+  source at this checkout (a directory elsewhere, or GitHub new_ai_setup), it runs `claude plugin marketplace add
+  <this checkout>` and `claude plugin marketplace update agent-kit`. The other marketplaces (addy-agent-skills,
+  hallmark, design-plugins) are added only when missing. A user-scope `kit-core`, `kit-code` or `kit-design` whose
+  installed version differs from `plugins/<name>/.claude-plugin/plugin.json` gets `claude plugin update <id> --scope
+  user`. Missing plugins are installed and disabled ones enabled, at user scope.
+- **guard**: fails setup and names the path when anything the hub uses still points into new_ai_setup: the
+  `agent-kit` source in `~/.claude/plugins/known_marketplaces.json` or in `extraKnownMarketplaces` in
+  `~/.claude/settings.json`, the `installPath` of a user-scope kit plugin in `installed_plugins.json`, or a symlink in
+  `~/.claude/agents` or `~/.claude/skills`. Another marketplace that points there is listed as info only.
+- **tools**: semgrep 1.183.0 (the reviewer's and verifier's MCP server) and graphify 0.9.108 (PyPI `graphifyy`,
+  kit-code's code-graph) as uv tools. Without `uv` it is a `next:` line for the owner.
+
+The npx MCP servers and the Playwright browser download on first use.
+
+## Changing a kit plugin
+Edit it under `plugins/`, then bump its version in `plugins/<name>/.claude-plugin/plugin.json` and the same entry
+(and `metadata.version`) in `.claude-plugin/marketplace.json`. Installed caches only refresh on a version change: the
+plugins step compares versions and runs `claude plugin update`. Keep `EXTERNAL_AGENT_SERVERS` in opsctl/agents.py in
+step with an agent's `tools:` line. `tests/test_kit.py` checks the layout and that every kit name the roles use
+resolves.
+
+## Left in new_ai_setup, not used by the hub
+Nothing here deletes them; a later clean-up can.
+- `agent-kit.sh` and the controller flow (controller, supervisor, orchestrator, lead, solo, ui-guide in
+  `.claude/agents`), `templates/`, `scripts/`, `tests/` and `docs/`.
+- The frozen `plugins/` and `.claude-plugin/` copy (0.20.1). Its `setup.sh` now points `agent-kit` at
+  ops-controller (`$OPS_CONTROLLER_DIR`, default `~/code/ops-controller`) and uses the frozen copy only when that is
+  missing. Its other steps (the npx MCP pre-fetch, the two guideline skills, bypassPermissions as the default) serve
+  its own sessions only.
+- The `~/.local/state/agent-kit/kit-dir` file (written by its `setup.sh`; the kit-core hook reads it only outside
+  hub jobs).
+- The local `projects/` folder, including the stale clone `projects/ops-controller`.
+- The user marketplaces `agent-kit-ab` and `agent-kit-v2` (scratch directory sources). The owner's other user
+  marketplaces (mattpocock, superpowers-marketplace, basicmachines-co, claude-plugins-official) are not the kit's.
+- Entries in `marketplace.json` the hub does not use (kit-stack, typescript-lsp, pyright-lsp, session-report,
+  differential-review, gsap-skills) moved too, so new_ai_setup's own sessions keep resolving `@agent-kit`.
+
+Order when both changes land: merge ops-controller first, then new_ai_setup. If the old `./setup.sh` runs before
+the new_ai_setup change, `agent-kit` points back at new_ai_setup; the guard fails the next setup and names the path,
+and running setup again (or `opsctl update --force`) repoints it.

@@ -79,7 +79,7 @@ KIT_NAMES = ["new" + "_ai_setup", "agent" + "-kit", "kit" + "-core", "kit" + "-c
 
 # The kit's plugins are enabled by `opsctl setup` and named by the agent definitions; the runtime (listener, jobs,
 # workspaces) still runs with no kit checkout.
-KIT_OK = ("agents/", "docs/", "tests/", "README.md", "CHANGELOG.md", "install.sh", "opsctl/setup.py",
+KIT_OK = ("agents/", "plugins/", ".claude-plugin/", "docs/", "tests/", "README.md", "CHANGELOG.md", "install.sh", "opsctl/setup.py",
           "opsctl/agents.py")
 
 
@@ -113,11 +113,11 @@ class DocsGrepTest(unittest.TestCase):
         steps = read("docs", "owner-steps.md")
         self.assertIn("plugins: enables the agent kit's Claude plugins", steps)
         self.assertIn("claude plugin install kit-code@agent-kit --scope user", steps)
-        self.assertIn("The kit repo is private", steps)
+        self.assertIn("claude plugin marketplace add <this checkout>", steps)
         user = read("docs", "setup-user.md")
         self.assertIn("plugins step", user)
-        self.assertIn("private GitHub repo", user)
-        self.assertIn("needs read access", user)
+        self.assertIn("no extra repo access is needed", user)
+        self.assertIn("tools step", user)
 
     def test_AC_7_2_owner_steps_this_pc(self):
         with open(os.path.join(ROOT, "docs", "owner-steps.md")) as f:

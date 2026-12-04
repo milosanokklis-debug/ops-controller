@@ -8,8 +8,10 @@ this user's home (config, keychain, systemd --user units, checkouts); the one sy
 `loginctl enable-linger <user>`. Interactive sign-ins (Claude, GitHub) and the device registration are printed as
 the exact next command for the user to run: setup never handles a password or a token.
 --user-only adds a user to a PC that is already set up: machine prerequisites are only checked.
-The plugins step enables the kit's Claude plugins the hub Builders use (kit-code, with kit-core and agent-skills, and
-the design plugins for ui-builder) at user scope; the skills step copies this repo's skills/<name>/ to
+The plugins step registers the kit's marketplace (agent-kit, this checkout's plugins/) and enables the kit's Claude
+plugins the hub Builders use (kit-code, with kit-core and agent-skills, and the design plugins for ui-builder) at user
+scope; the guard step checks that nothing the hub uses still points into the kit's former repo; the tools step
+installs the kit's CLI tools (semgrep, graphify) as uv tools; the skills step copies this repo's skills/<name>/ to
 ~/.claude/skills/<name>/. Nothing else needs to be installed or cloned: opsctl clones each job's repo itself when the
 job starts. A home set up by an earlier version is migrated (the `migrate` step): the listener is stopped, the old
 state is moved, and the units step starts it again; the old setup's folder is left as it is.
@@ -31,17 +33,23 @@ OTHER = ("docker", "cloudflared")  # the other PC pieces (ops-pc-agents: Kokoro,
 ENABLE = ("opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer", "opsctl-update.timer")
 # The hub Builders load and call the kit's skills, subagents and MCP servers (agents/*builder.md), so the kit's
 # plugins are enabled at user scope: headless `claude -p` in a job's worktree sees no project plugins.
-KIT_MARKETPLACES = (("addy-agent-skills", "addyosmani/agent-skills"), ("agent-kit", "milosanokklis-debug/new_ai_setup"),
-                    ("hallmark", "Nutlope/hallmark"), ("design-plugins", "0xdesign/design-plugin"))
+KIT_MARKET = "agent-kit"  # this checkout's own marketplace (.claude-plugin/marketplace.json, docs/kit.md)
+KIT_MARKETPLACES = (("addy-agent-skills", "addyosmani/agent-skills"), ("hallmark", "Nutlope/hallmark"),
+                    ("design-plugins", "0xdesign/design-plugin"))
+KIT_LOCAL = ("kit-core", "kit-code", "kit-design")  # plugins/<name>/ in this checkout; updated when its version moves
 KIT_PLUGINS = ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "kit-code@agent-kit", "kit-design@agent-kit",
                "hallmark@hallmark", "design-and-refine@design-plugins", "taste-skill@agent-kit",
                "vercel-react-skills@agent-kit")
-KIT_PRIVATE = "agent-kit"  # a failed `marketplace add` of it is a missing read grant; the others are public
 # what installing each root pulls in (its dependencies in the kit's marketplace.json)
 KIT_INSTALL = {"kit-code@agent-kit": ("agent-skills@addy-agent-skills", "kit-core@agent-kit"),
                "kit-design@agent-kit": ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "hallmark@hallmark",
                                         "design-and-refine@design-plugins", "taste-skill@agent-kit"),
                "vercel-react-skills@agent-kit": ()}
+OLD_KIT = "new_ai_setup"  # the kit's former repo (docs/kit.md): nothing the hub uses may point into it
+OLD_KIT_REPO = "milosanokklis-debug/" + OLD_KIT
+# the kit's CLI tools, as uv tools: (command, PyPI package, pinned version, uv install flags)
+KIT_TOOLS = (("semgrep", "semgrep", "1.183.0", ()),  # the reviewer's and verifier's MCP server; update on purpose
+             ("graphify", "graphifyy", "0.9.108", ("--force",)))  # kit-code's code-graph skill; CLI only
 PROBE_TIMEOUT = 20
 AUTOCOMPACT_WINDOW = 250000
 AUTOCOMPACT_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
@@ -186,7 +194,7 @@ class Setup:
             self.check_lane()
             self.check_checkout()
             for step in (self.prereqs, self.checkout, self.client, self.agents, self.skills, self.claude, self.claude_settings, self.claude_token,
-                         self.github, self.plugins, self.imagegen, self.config, self.secrets, self.migrate, self.units, self.linger, self.device):
+                         self.github, self.plugins, self.guard, self.tools, self.imagegen, self.config, self.secrets, self.migrate, self.units, self.linger, self.device):
                 step()
         except Stop as e:
             self.out.write("setup: %s\n" % e)
@@ -329,37 +337,52 @@ class Setup:
         except ValueError:
             return None
 
+    def is_here(self, market):
+        """True when a `marketplace list` entry is a directory source at this checkout."""
+        return bool(market) and market.get("source") == "directory" and \
+            os.path.realpath(market.get("path") or "/") == os.path.realpath(self.here)
+
     def plugins(self):
-        """The kit's plugins enabled at user scope. A marketplace already known (any source) is never added again:
-        `marketplace add` would repoint it."""
+        """The kit's plugins enabled at user scope, with agent-kit registered from this checkout. Any other
+        marketplace already known (any source) is never added again: `marketplace add` would repoint it."""
         rows = self._plugin_json("list")
         if not isinstance(rows, list):
             self.owner("plugins", "`claude plugin list` did not answer; check that `claude` runs, then run setup again")
-            return
-        have = {r.get("id"): bool(r.get("enabled")) for r in rows if isinstance(r, dict) and r.get("scope") == "user"}
-        if all(have.get(p) for p in KIT_PLUGINS):
-            self.say("plugins", "ok: %s enabled for this user" % ", ".join(KIT_PLUGINS))
             return
         markets = self._plugin_json("marketplace", "list")
         if not isinstance(markets, list):  # unknown: adding could repoint a marketplace the user already has
             self.owner("plugins", "`claude plugin marketplace list` did not answer; check that `claude` runs, then "
                                   "run setup again")
             return
-        known = {m.get("name") for m in markets if isinstance(m, dict)}
+        known = {m.get("name"): m for m in markets if isinstance(m, dict)}
+        kit = known.get(KIT_MARKET)
+        if not self.is_here(kit):
+            if kit:
+                self.say("plugins", "%s points at %s, not this checkout" % (
+                    KIT_MARKET, kit.get("path") or kit.get("repo") or kit.get("url") or kit.get("source")))
+            if not (self.run("plugins", ["claude", "plugin", "marketplace", "add", self.here]) and
+                    self.run("plugins", ["claude", "plugin", "marketplace", "update", KIT_MARKET])):
+                return
         for name, repo in KIT_MARKETPLACES:
             if name in known:
                 continue
             if not self.run("plugins", ["claude", "plugin", "marketplace", "add", repo]):
-                self.failed.remove("plugins")  # access or network, not a fault in setup: the owner's step
-                if name != KIT_PRIVATE:
-                    self.owner("plugins", "github.com/%s (a public marketplace) could not be added; check the network "
-                                          "and GitHub, then run setup again" % repo)
-                    return
-                who = self.gh_user()
-                self.owner("plugins", "%s read access to github.com/%s (the kit's plugins for the Builders), then "
-                                      "run setup again" % ("give this user's GitHub login %s" % who if who else
-                                                           "sign in to gh (above) with a login that has", repo))
+                self.failed.remove("plugins")  # network or GitHub, not a fault in setup: the owner's step
+                self.owner("plugins", "github.com/%s (a public marketplace) could not be added; check the network "
+                                      "and GitHub, then run setup again" % repo)
                 return
+        user = [r for r in rows if isinstance(r, dict) and r.get("scope") == "user"]
+        have = {r.get("id"): bool(r.get("enabled")) for r in user}
+        installed = {r.get("id"): r.get("version") for r in user}
+        for name in KIT_LOCAL:
+            pid = "%s@%s" % (name, KIT_MARKET)
+            want = self._json(os.path.join(self.here, "plugins", name, ".claude-plugin", "plugin.json")).get("version")
+            if installed.get(pid) and installed[pid] != want:
+                self.say("plugins", "%s %s, this checkout has %s" % (pid, installed[pid], want))
+                self.run("plugins", ["claude", "plugin", "update", pid, "--scope", "user"])
+        if all(have.get(p) for p in KIT_PLUGINS):
+            self.say("plugins", "ok: %s enabled for this user" % ", ".join(KIT_PLUGINS))
+            return
         missing = [p for p in KIT_PLUGINS if p not in have]
         roots = [p for p in missing if p in KIT_INSTALL]
         pulled = {d for r in roots for d in KIT_INSTALL[r]}
@@ -369,6 +392,71 @@ class Setup:
         for p in KIT_PLUGINS:
             if p in have and not have[p]:
                 self.run("plugins", ["claude", "plugin", "enable", p, "--scope", "user"])
+
+    def _old_kit(self, src):
+        """The path or repo a marketplace source dict points at when that is in the kit's former repo, else None."""
+        if not isinstance(src, dict):
+            return None
+        if src.get("repo") == OLD_KIT_REPO or OLD_KIT_REPO in (src.get("url") or ""):
+            return src.get("repo") or src["url"]
+        return src.get("path") if self._in_old_kit(src.get("path")) else None
+
+    def _in_old_kit(self, path):
+        return isinstance(path, str) and OLD_KIT in os.path.realpath(path).split(os.sep)
+
+    def guard(self):
+        """Nothing the hub uses points into the kit's former repo: agent-kit's source, the user-scope kit plugins'
+        install paths, and symlinks in ~/.claude/agents and ~/.claude/skills. Other marketplaces there: info only."""
+        d = os.path.join(self.home, ".claude")
+        known_p = os.path.join(d, "plugins", "known_marketplaces.json")
+        settings_p = os.path.join(d, "settings.json")
+        found = []
+        for name, entry in sorted(self._json(known_p).items()):
+            hit = self._old_kit(entry.get("source") if isinstance(entry, dict) else None)
+            if hit and name == KIT_MARKET:
+                found.append("%s source in %s: %s" % (name, known_p, hit))
+            elif hit:
+                self.say("guard", "info: marketplace %s points at %s (not used by the hub)" % (name, hit))
+        extra = self._json(settings_p).get("extraKnownMarketplaces")
+        entry = extra.get(KIT_MARKET) if isinstance(extra, dict) else None
+        hit = self._old_kit(entry.get("source") if isinstance(entry, dict) else None)
+        if hit:
+            found.append("%s in extraKnownMarketplaces in %s: %s" % (KIT_MARKET, settings_p, hit))
+        installed = self._json(os.path.join(d, "plugins", "installed_plugins.json")).get("plugins")
+        for pid in KIT_PLUGINS:
+            for e in (installed.get(pid) if isinstance(installed, dict) else None) or []:
+                if isinstance(e, dict) and e.get("scope") == "user" and self._in_old_kit(e.get("installPath")):
+                    found.append("%s installPath: %s" % (pid, e["installPath"]))
+        for sub in ("agents", "skills"):
+            top = os.path.join(d, sub)
+            links = [top] + [os.path.join(top, n) for n in (sorted(os.listdir(top)) if os.path.isdir(top) else [])]
+            found += ["symlink %s -> %s" % (p, os.path.realpath(p)) for p in links
+                      if os.path.islink(p) and self._in_old_kit(p)]
+        if not found:
+            self.say("guard", "ok: nothing the hub uses points into %s" % OLD_KIT)
+            return
+        for f in found:
+            note = " (a real run repoints agent-kit first)" if self.dry and f.startswith(KIT_MARKET + " ") else ""
+            self.say("guard", "%s points into %s%s" % (f, OLD_KIT, note))
+        if not self.dry:
+            self.failed.append("guard")
+
+    def tools(self):
+        """The kit's CLI tools at their pinned versions (uv tools in ~/.local/bin); without uv, the owner's step."""
+        stale = []
+        for cmd, pkg, want, flags in KIT_TOOLS:
+            rc, out = self.probe([cmd, "--version"], timeout=60)
+            if rc != 0 or want not in out.split():
+                stale.append((pkg, want, flags))
+        if not stale:
+            self.say("tools", "ok: " + ", ".join("%s %s" % (c, v) for c, _, v, _ in KIT_TOOLS))
+            return
+        if not shutil.which("uv", path=self.env.get("PATH")):
+            self.owner("tools", "install uv (https://docs.astral.sh/uv/), then run setup again: it installs %s"
+                       % ", ".join("%s==%s" % (p, v) for p, v, _ in stale))
+            return
+        for pkg, want, flags in stale:
+            self.run("tools", ["uv", "tool", "install", *flags, "%s==%s" % (pkg, want)])
 
     def imagegen(self):
         """ui-forge's hosted image generator (opsctl/imagegen.py), required for ui-forge: the owner's step while signed

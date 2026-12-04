@@ -1,6 +1,15 @@
 # Changelog
 
 ## Unreleased
+- The agent kit moved here: `.claude-plugin/marketplace.json` (marketplace `agent-kit`) and `plugins/kit-core`,
+  `kit-code`, `kit-design`, `kit-stack`, copied from new_ai_setup ded6a716c091 and bumped to 0.21.0 (docs/kit.md).
+  Setup's plugins step repoints `agent-kit` at this checkout when it points elsewhere (`claude plugin marketplace add
+  <checkout>`, then `marketplace update agent-kit`) and runs `claude plugin update` for a user-scope kit plugin whose
+  version differs from the checkout's. A new guard step fails setup and names the path when the `agent-kit` source,
+  a user-scope kit plugin's install path, or a `~/.claude/agents`/`skills` symlink still points into new_ai_setup. A
+  new tools step installs semgrep 1.183.0 and graphify 0.9.108 as uv tools. The kit-core SessionStart hook no longer
+  adds the `agent-kit.sh` line to hub job sessions. The read-access owner step for the private kit repo is gone.
+  new_ai_setup's own `setup.sh` now points `agent-kit` at ops-controller; docs/kit.md lists what is left there.
 - Lane console starts projects (hub contract v3.36): `opsctl console project create --title --brief --repo ...` starts
   a PLAN-drive project in the console's lane and `opsctl console projects [--state S]` lists them. Needs the ops-hub
   change deployed first (POST/GET /console/projects).

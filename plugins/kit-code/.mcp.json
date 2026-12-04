@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "semgrep": {
+      "command": "sh",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/scripts/mcp-gate.sh",
+        "semgrep",
+        "semgrep",
+        "mcp"
+      ]
+    }
+  }
+}

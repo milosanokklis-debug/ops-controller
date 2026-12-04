@@ -29,7 +29,7 @@ from opsctl import claude, config, device, imagegen, revision, settings, state
 CLIENT_VERSION = "0.4.1"  # 0.4.1: the CLI no longer cuts piped output at 64 KiB
 CLIENT_TAG, CLIENT_TGZ = "client-v" + CLIENT_VERSION, "ops-hub-client-%s.tgz" % CLIENT_VERSION
 REQUIRED = ("python3", "git", "gh", "claude", "npm", "secret-tool", "systemctl", "loginctl")
-OTHER = ("docker", "cloudflared")  # the other PC pieces (ops-pc-agents: Kokoro, the tunnel)
+OTHER = ("docker", "cloudflared")  # the other PC pieces (ops-qol-agents: Kokoro, the tunnel)
 ENABLE = ("opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer", "opsctl-update.timer")
 # The hub Builders load and call the kit's skills, subagents and MCP servers (agents/*builder.md), so the kit's
 # plugins are enabled at user scope: headless `claude -p` in a job's worktree sees no project plugins.
@@ -252,7 +252,7 @@ class Setup:
                                     "full setup" % " ".join(missing))
         else:
             if other:
-                self.say("prereqs", "todo: %s not found; the other PC pieces (ops-pc-agents) need them once per PC "
+                self.say("prereqs", "todo: %s not found; the other PC pieces (ops-qol-agents) need them once per PC "
                                     "(docs/owner-steps.md)" % " ".join(other))
             if missing:
                 self.owner("prereqs", "install %s (machine-wide, once per PC; docs/owner-steps.md), then run setup "

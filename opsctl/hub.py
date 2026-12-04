@@ -119,9 +119,6 @@ class CliHub:
         except HubError:
             return False
 
-    def list_jobs(self):
-        return self._ok("GET", "/jobs")[1] or []
-
     def report(self, job_id, note, state=None, pr_url=None):
         body = {"note": _cap(note)}
         if state:

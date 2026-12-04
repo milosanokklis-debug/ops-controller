@@ -132,10 +132,8 @@ def parser():
 
 
 def _find(hub, jid):
-    for j in hub.jobs() or []:
-        if isinstance(j, dict) and str(j.get("id")) == jid:
-            return j
-    return None
+    j = hub.job(jid)
+    return j if isinstance(j, dict) else None
 
 
 def _gh(argv):

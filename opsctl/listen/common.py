@@ -129,7 +129,7 @@ def plan(jobs, lane):
 
 
 def dry_run(hub, lane, out):
-    jobs = hub.jobs()
+    jobs = hub.jobs(open_only=True)
     acts = plan(jobs, lane)
     if not acts:
         out.write("nothing to start\n")

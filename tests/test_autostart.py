@@ -95,7 +95,35 @@ class DoctorTest(unittest.TestCase):
         p = self.doctor()
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn("unknown kokoro", p.stdout)
-        self.assertIn("fix: sudo usermod -aG docker tester", p.stdout)
+        self.assertIn("fix: sudo usermod -aG docker tester\n", p.stdout)
+
+    def test_docker_daemon_down_is_unknown_not_missing_containers(self):
+        with open(os.path.join(self.tmp.name, "bin", "docker"), "w") as f:
+            f.write("#!/bin/sh\necho 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock.' >&2\n"
+                    "exit 1\n")
+        p = self.doctor()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("unknown kokoro: Cannot connect to the Docker daemon", p.stdout)
+        self.assertNotIn("no such container", p.stdout)
+
+    def test_missing_container_is_a_gap_with_its_create_command(self):
+        p = self.doctor(docker={"personal-planner-planner-1": "unless-stopped"})
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn("gap kokoro: no such container", p.stdout)
+        self.assertIn("fix: docker run -d --name kokoro --restart unless-stopped", p.stdout)
+
+    def test_loginctl_failing_is_unknown_not_a_gap(self):
+        with open(os.path.join(self.tmp.name, "bin", "loginctl"), "w") as f:
+            f.write("#!/bin/sh\necho 'Failed to connect to bus' >&2\nexit 1\n")
+        p = self.doctor()
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("unknown linger", p.stdout)
+
+    def test_no_wait_online_service_is_a_gap(self):
+        p = self.doctor(enabled={"NetworkManager-wait-online.service": "disabled",
+                                 "systemd-networkd-wait-online.service": "disabled"})
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn("fix: sudo systemctl enable NetworkManager-wait-online.service", p.stdout)
 
     def test_work_lane_skips_owner_parts_and_missing_system_units(self):
         p = self.doctor(enabled={"docker.service": "not-found", "containerd.service": "not-found",

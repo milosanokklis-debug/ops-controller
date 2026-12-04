@@ -123,9 +123,9 @@ When the work repos use another GitHub account than the one `gh` is signed in wi
 `--github OWNER/*=LOGIN` or `--github OWNER/REPO=LOGIN` (repeatable, also `--github=...`, in either lane): setup passes
 each one to `./install.sh`, which saves it in the opsctl settings. A bad value stops at once (exit 2).
 
-The Builders need the agent kit's Claude plugins. The kit lives in this checkout (`plugins/`, marketplace `agent-kit`,
-docs/kit.md), so no extra repo access is needed: `./install.sh` (its plugins step, also run by `opsctl update`)
-registers `agent-kit` from the checkout and enables the plugins for this user. Its tools step installs the kit's CLI
+The Builders need the agent kit's Claude plugins. The kit lives in this checkout (`plugins/`, docs/kit.md), so no extra
+repo access is needed: `./install.sh` (its plugins step, also run by `opsctl update`) registers the kit's marketplace
+from the checkout and enables the plugins for this user. Its tools step installs the kit's CLI
 tools as uv tools at pinned versions (semgrep for the reviewer's MCP server, graphify for the code graph); without
 `uv` it prints a `next:` line, and the step stays undone until you install uv and run setup again.
 

@@ -813,7 +813,7 @@ def user_status(env=os.environ, deadline=None):
 
     With a deadline (`opsctl status`) the probes run concurrently, each capped at the deadline; one that has not
     answered shows as unknown. Without it (setup) they run one after the other with their usual timeouts."""
-    from opsctl import status
+    from opsctl import footprint, status
     s = Setup(argparse.Namespace(lane=None, user_only=False, github=[], dry_run=True), env, None)
     try:
         conf = settings.load(env)
@@ -828,6 +828,7 @@ def user_status(env=os.environ, deadline=None):
     jobs = [lambda: s.claude_account(), lambda: s.token_text(), lambda: s.gh_user(),
             lambda: s.probe(["loginctl", "show-user", s.user, "--property=Linger", "--value"])]
     jobs += [(lambda u=u: s.probe(["systemctl", "--user", "is-active", u])) for u in ENABLE]
+    jobs.append(lambda: footprint.scan(s))
     if deadline:
         res = status.par(jobs, deadline)
     else:
@@ -835,15 +836,11 @@ def user_status(env=os.environ, deadline=None):
     acct, token, who, linger = res[:4]
     token = token or "keychain did not answer"
     units = []
-    for u, r in zip(ENABLE, res[4:]):
+    for u, r in zip(ENABLE, res[4:-1]):
         rc, st = r or (None, "")
         units.append("%s %s" % (u, st or ("active" if rc == 0 else "unknown")))
     rc, linger = linger or (None, "")
-    from opsctl import footprint
-    try:
-        outside, personal = footprint.scan(s)
-    except OSError as e:
-        outside, personal = ["unknown (%s)" % e], []
+    outside, personal = res[-1] or (["unknown (the scan failed or timed out)"], [])
     return "\n".join([
         "user: %s" % s.user,
         "lane: %s" % lane,

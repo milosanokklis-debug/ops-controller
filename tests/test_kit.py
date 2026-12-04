@@ -69,6 +69,19 @@ class NoOldKitTest(unittest.TestCase):
         self.assertEqual(bad, [])
 
 
+class KitDocTest(unittest.TestCase):
+    def test_step8_kit_doc_lists_the_leftovers_and_update_doc_sends_nobody_to_the_old_setup(self):
+        with open(os.path.join(ROOT, "docs", "kit.md")) as f:
+            doc = f.read()
+        for w in ("agent-kit.sh", "projects/ops-controller", "kit-dir", "plugins/", "agent-kit-ab", "agent-kit-v2",
+                  "ded6a716c091", "bump"):
+            self.assertIn(w, doc)
+        with open(os.path.join(ROOT, "docs", "update.md")) as f:
+            upd = f.read()
+        self.assertNotIn("new" + "_ai_setup", upd)
+        self.assertIn("docs/kit.md", upd)
+
+
 class SuperviseHookTest(unittest.TestCase):
     """Step 2: hub sessions (OPSCTL_JOB_ID set) get no agent-kit.sh line; interactive sessions still do."""
 

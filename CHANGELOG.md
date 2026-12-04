@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Fewer hub reads (hub contract v3.34): the project scribe's poll fetches a project only when its GET /projects row
+  changed (`updated_at`, `doc_version`, `change_seq`, section counts), at least every 30 minutes, and on every poll
+  from a hub without `change_seq`. The updater gate, `opsctl status` and `opsctl listen --dry-run` list open jobs only
+  (`open=1`); `opsctl job` reads its own job with GET /jobs/:id. `Hub.list_jobs` is gone. The cleaner and
+  `opsctl job list` still read every job.
 - Plugin MCP servers per role: every listener and lane-console session gets `OPS_MCP_SERVERS`, the plugin MCP
   servers its agent definition and its subagents name in `tools:` (qualifier, project roles, Steven and the console:
   none; qa-kevin: semgrep; ops-builder and local-builder: context7, semgrep; ui-builder and ui-forge: also

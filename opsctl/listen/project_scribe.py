@@ -13,8 +13,17 @@ from opsctl import agents
 from opsctl.hub import HubError
 
 PROJECT_EVERY = 120  # seconds between project polls
+FULL_EVERY = 1800  # seconds: an unchanged project is still fetched this often (a trigger whose start failed)
 JOB_KEYS = ("id", "lane", "repo", "related_repos", "project_id", "project_role", "section_key", "state")
 SECTION_KEYS = ("key", "title", "summary", "repo", "related_repos", "depends_on")
+
+
+def row_signature(summary):
+    """hub v3.34: what a GET /projects row says changed; None from an older hub (no change_seq), so always fetch.
+    The section counts catch a section whose job failed, which logs no change."""
+    if "change_seq" not in summary:
+        return None
+    return [summary.get(k) for k in ("updated_at", "doc_version", "change_seq", "sections")]
 
 
 def sections_hash(sections):
@@ -24,7 +33,7 @@ def sections_hash(sections):
 
 
 class ScribeMixin:
-    """Methods of Listener (opsctl/listener.py); its state: scribe_q, project_seen, project_next."""
+    """Methods of Listener (opsctl/listener.py); its state: scribe_q, project_seen, project_next, project_rows."""
 
     def _scribe(self, key, job, trigger, now):
         if key in self.tries or key in self.scribe_q:
@@ -59,11 +68,15 @@ class ScribeMixin:
             self.log("projects not read: %s" % e)
             return
         for summary in active:
+            sig, last = row_signature(summary), self.project_rows.get(summary["id"])
+            if sig is not None and last and last[0] == sig and now - last[1] < FULL_EVERY:
+                continue
             try:
                 p = self.hub.get_project(summary["id"])
             except HubError as e:
                 self.log("project %s not read: %s" % (summary.get("id"), e))
                 continue
+            self.project_rows[summary["id"]] = (sig, now)
             self._scribe_failed(p, now)
             self._scribe_edited(p, now)
 

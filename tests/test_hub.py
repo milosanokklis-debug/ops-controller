@@ -46,10 +46,6 @@ class CallsTest(HubCase):
         self.fake.respond("POST", "/queue/claim", [204, None])
         self.assertIsNone(self.hub.claim())
 
-    def test_AC_6_1_list_jobs(self):
-        self.fake.respond("GET", "/jobs", [200, [{"id": "a"}]])
-        self.assertEqual(self.hub.list_jobs(), [{"id": "a"}])
-
 
 class OutboxTest(HubCase):
     def test_AC_6_2_unreachable_calls_wait_in_fifo_order(self):

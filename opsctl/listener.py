@@ -123,6 +123,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.scribe_q = {}     # trigger key -> {job, trigger}: a project-scribe run waiting to start (saved)
         self.project_seen = {}  # project id -> hash of its sections when last seen active (saved)
         self.project_next = 0  # next project poll (memory only)
+        self.project_rows = {}  # project id -> (row_signature, time of its last full fetch) (memory only)
         self.cap = None        # the lane's last project cap check, projectcap.check() (memory only)
         self.cap_next = 0
         self.open_ok = True    # False: the hub answered 422 to open=1 (before v3.19)

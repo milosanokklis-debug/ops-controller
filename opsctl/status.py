@@ -114,7 +114,7 @@ def _update(sd, errors):
 def hub_view(hub):
     """One read-only GET (hub built with outbox=None, so nothing is queued or flushed)."""
     try:
-        jobs = [{"id": j.get("id"), "state": j.get("state")} for j in hub.list_jobs() if isinstance(j, dict)]
+        jobs = [{"id": j.get("id"), "state": j.get("state")} for j in hub.jobs(open_only=True) if isinstance(j, dict)]
         return {"ok": True, "jobs": jobs, "error": None}
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "jobs": None, "error": str(e)[:120]}

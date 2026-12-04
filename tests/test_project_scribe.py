@@ -94,3 +94,65 @@ class ScribeCase(Case):
         self.assertEqual(len(self.scribes()), 2, "the trigger runs again once the limit resets")
         self.run_for(400)
         self.assertEqual(len(self.scribes()), 2)
+
+
+class StubHub:
+    """GET /projects rows set by the test; get_project counted."""
+
+    def __init__(self, project):
+        self.project, self.rows, self.fetched = project, [], 0
+
+    def list_projects(self, state=None):
+        return self.rows
+
+    def get_project(self, pid):
+        self.fetched += 1
+        return self.project
+
+
+class SkipUnchangedTest(Case):
+    """hub v3.34: the poll fetches a project only when its list row changed (or the hub sends no change_seq)."""
+
+    def setUp(self):
+        super().setUp()
+        self.pid = self.w.create_project("personal", "Big", ["me/app"], doc="d", doc_version=3, state="active", sections=SECS)
+        self.stub = StubHub(self.hub.get_project(self.pid))
+        self.L.hub = self.stub
+        self.t = self.w.now
+
+    def row(self, **over):
+        r = {"id": self.pid, "lane": "personal", "state": "active", "doc_version": 3, "updated_at": "2026-12-01T00:00:00Z",
+             "change_seq": 7, "sections": {"total": 2, "done": 0, "active": 0, "failed": 0, "blocked": 0, "ready": 2, "skipped": 0}}
+        r.update(over)
+        return r
+
+    def poll(self, row, gap=120):
+        self.stub.rows = [row]
+        self.t += gap
+        self.L._scribe_projects(self.t)
+
+    def test_AC_6_1_identical_rows_fetch_once(self):
+        self.poll(self.row())
+        self.poll(self.row())
+        self.assertEqual(self.stub.fetched, 1)
+
+    def test_AC_6_1_a_higher_change_seq_or_failed_count_fetches_again(self):
+        self.poll(self.row())
+        self.poll(self.row(change_seq=8))
+        self.assertEqual(self.stub.fetched, 2)
+        failed = self.row(change_seq=8)
+        failed["sections"] = dict(failed["sections"], ready=1, failed=1)
+        self.poll(failed)
+        self.assertEqual(self.stub.fetched, 3)
+
+    def test_AC_6_1_rows_without_change_seq_fetch_every_poll(self):
+        old = self.row()
+        del old["change_seq"]
+        self.poll(old)
+        self.poll(old)
+        self.assertEqual(self.stub.fetched, 2)
+
+    def test_AC_6_1_an_unchanged_row_is_fetched_again_after_30_minutes(self):
+        self.poll(self.row())
+        self.poll(self.row(), gap=1800)
+        self.assertEqual(self.stub.fetched, 2)

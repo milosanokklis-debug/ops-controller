@@ -198,7 +198,7 @@ class Updater:
         """Why the pass must wait (or None), and whether waiting can help."""
         slots = (state.load(self.sd).get("listener") or {}).get("slots") or {}
         try:
-            jobs = [j for j in self.hub.jobs() or [] if isinstance(j, dict)]
+            jobs = [j for j in self.hub.jobs(open_only=True) or [] if isinstance(j, dict)]
         except HubError as e:
             if blocking_slots(slots):
                 return "this device holds job(s) %s" % ", ".join(blocking_slots(slots)), True

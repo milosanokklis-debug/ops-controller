@@ -7,7 +7,7 @@ import unittest
 
 from tests.setup import fakes
 
-EXPECTED_REPOS = {"ops-controller", "ops-hub", "ops-pc-agents", "personal-planner"}
+EXPECTED_REPOS = {"ops-controller", "ops-hub", "ops-qol-agents", "personal-planner"}
 FORBIDDEN = ("new_ai" + "_setup", "agent" + "-kit", "kit" + "-core", "kit" + "-code")
 
 

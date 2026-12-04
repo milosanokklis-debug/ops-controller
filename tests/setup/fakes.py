@@ -3,7 +3,7 @@
 make(tmp) builds tmp/bin (one stub per tool, this file run by name), tmp/sys (symlinks to plain system tools only)
 and returns an env with a temp HOME. Every stub call is logged to $FAKE_LOG as a JSON line [tool, cwd, args...]
 (argv only: what a tool reads on stdin is never logged). Stub state lives in $FAKE_DIR (outside HOME), except what
-the real tool writes under HOME (~/.claude.json, clones, the Canvas session, mailboxes, ops-pc-agents files).
+the real tool writes under HOME (~/.claude.json, clones, the Canvas session, mailboxes, ops-qol-agents files).
 Knobs, as files in $FAKE_DIR:
   keyring       "hang" (secret-tool sleeps), "fail" (no Secret Service, exits 1 at once); absent: a working keyring
   fail.json     list of argv prefixes that exit 1, e.g. [["gh", "repo", "clone"]]
@@ -269,12 +269,23 @@ def _git(a, d):
         _save(d, "gitconfig.json", conf)
     elif a[:1] == ["rev-parse"]:
         print(SHA)
+    elif a[:2] in (["config", "--get"], ["remote", "set-url"]):  # a clone's origin lives in .git/origin_url here
+        cwd = sys.argv[sys.argv.index("-C") + 1] if "-C" in sys.argv else os.getcwd()
+        f = os.path.join(cwd, ".git", "origin_url")
+        if a[0] == "remote":
+            with open(f, "w") as fh:
+                fh.write(a[3] + "\n")
+        elif a[2] == "remote.origin.url" and os.path.exists(f):
+            with open(f) as fh:
+                print(fh.read().strip())
+        else:
+            return 1
 
 
 def _make_repo(name, dest):
     os.makedirs(os.path.join(dest, ".git"), exist_ok=True)
     scripts = {"ops-controller": ["install.sh", "bin/opsctl"],
-               "ops-pc-agents": ["install.sh", "bin/ops-pc"]}.get(name, [])
+               "ops-qol-agents": ["install.sh", "bin/ops-pc"]}.get(name, [])
     for s in scripts:
         _shim(os.path.join(dest, s), name + "-install" if s == "install.sh" else os.path.basename(s))
     if name == "personal-planner":
@@ -484,12 +495,12 @@ def _opsctl(a, d):
 
 
 def _pc_file(acct):
-    return _home(".config", "ops-pc-agents", "secrets", acct)
+    return _home(".config", "ops-qol-agents", "secrets", acct)
 
 
 def _pc_get(d, acct):
     if os.environ.get("OPS_PC_SECRET_STORE") != "file" and not _knob(d, "keyring"):
-        v = _load(d, "keychain.json", {}).get("service/ops-pc-agents/account/" + acct)
+        v = _load(d, "keychain.json", {}).get("service/ops-qol-agents/account/" + acct)
         if v:
             return v
     try:
@@ -502,7 +513,7 @@ def _pc_get(d, acct):
 def _pc_set(d, acct, value):
     if os.environ.get("OPS_PC_SECRET_STORE") != "file" and not _knob(d, "keyring"):
         kc = _load(d, "keychain.json", {})
-        kc["service/ops-pc-agents/account/" + acct] = value
+        kc["service/ops-qol-agents/account/" + acct] = value
         _save(d, "keychain.json", kc)
         return
     os.makedirs(os.path.dirname(_pc_file(acct)), exist_ok=True)
@@ -521,23 +532,23 @@ def _ops_pc(a, d):
         _pc_set(d, "access-client-id", _line())
         _pc_set(d, "access-client-secret", _line())
     elif a[:2] == ["canvas", "login"]:
-        p = _home(".local", "share", "ops-pc-agents", "canvas-session.json")
+        p = _home(".local", "share", "ops-qol-agents", "canvas-session.json")
         os.makedirs(os.path.dirname(p), exist_ok=True)
         open(p, "w").close()
     elif a[:2] == ["email", "setup-client"]:
         _pc_set(d, "google-client", _line() + "/" + _line())
     elif a[:2] == ["email", "login"]:
-        p = _home(".config", "ops-pc-agents", "mailboxes.json")
+        p = _home(".config", "ops-qol-agents", "mailboxes.json")
         os.makedirs(os.path.dirname(p), exist_ok=True)
         boxes = _load(os.path.dirname(p), "mailboxes.json", [])
         boxes.append(a[2])
         _save(os.path.dirname(p), "mailboxes.json", boxes)
 
 
-def _ops_pc_agents_install(a, d):
+def _ops_qol_agents_install(a, d):
     os.makedirs("node_modules", exist_ok=True)
     open(os.path.join(d, "pc_device"), "w").close()
-    p = _home(".config", "ops-pc-agents", "concierge.env")
+    p = _home(".config", "ops-qol-agents", "concierge.env")
     if not os.path.exists(p):
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, "w") as f:

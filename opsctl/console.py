@@ -74,10 +74,11 @@ def _killpg(pid, sig):
 
 def console_env(base, lane, state_dir, token):
     """The console's env: the agents' allowlist of base (the Claude token stays, ambient cloud and GitHub tokens
-    do not), opsctl's bin first on PATH, the lane and the turn token. base is not changed."""
+    do not), opsctl's bin first on PATH, the lane, the turn token and no plugin MCP servers. base is not changed."""
     e = {k: v for k, v in base.items() if agents._keep(k, v)}
     e["PATH"] = agents.BIN + os.pathsep + e.get("PATH", "")
-    e.update(OPSCTL_ROLE="console", OPSCTL_STATE_DIR=state_dir, OPS_CONSOLE_LANE=lane, OPS_CONSOLE_TOKEN=token)
+    e.update(OPSCTL_ROLE="console", OPSCTL_STATE_DIR=state_dir, OPS_CONSOLE_LANE=lane, OPS_CONSOLE_TOKEN=token,
+             OPS_MCP_SERVERS="")  # lane-console and lane-console-events use no plugin MCP server
     return e
 
 NO_TOUCH_RULE = ("Never stash, clean, reset, checkout, restore or switch away the owner's uncommitted files (no git "

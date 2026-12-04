@@ -159,10 +159,12 @@ class ListenerLaunchTest(test_listener.Case):
         self.launcher.add(FakeHandle(ticks=20, rc=0, pid=103))
         self.run_for(60)
         self.hub.set_flag(jid, "devops", "auth broken")
-        self.launcher.add(FakeHandle(ticks=20, rc=0, pid=104))
-        self.run_for(60)
+        for pid in range(104, 110):
+            self.launcher.add(FakeHandle(ticks=20, rc=0, pid=pid))
+        self.run_for(120)
         ui = ",".join(sorted(agents.mcp_servers("ui-builder")))
-        self.assertEqual(self.envs()[:3], [("builder", ui), ("steven", ""), ("devops", None)])
+        self.assertEqual(dict(self.envs()), {"builder": ui, "steven": "", "devops": None})
+        self.assertEqual(len(set(self.envs())), 3)
 
 
 if __name__ == "__main__":

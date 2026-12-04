@@ -48,6 +48,10 @@ into that chat.
      <S|M|L|XL> --estimate-reason "<one line, under 300 characters: the sections and the past jobs it is like>"
      --estimate-basis <job id,job id,...> [--estimate-low-confidence]`. `--estimate` and `--estimate-reason` are
      required: the bucket is the whole project's size, shown on the project and on this job;
+   - when the owner said which sections start together, run `opsctl project start-sections --key <key> --key
+     <key> ...` for those after put-sections, only for ready ones (every `depends_on` section done or skipped; a
+     blocked one is refused with 409). Say in your reply that they start together when the owner presses Start
+     project; the hub's build limits queue the extra jobs;
    - say in your final reply that the plan is stored and that the owner starts the project by pressing
      **Start project** on this job's page (that also closes this plan job). Then `opsctl job ask --text "The plan
      is stored. Press Start project to begin, or tell me what to change."` and end your turn.

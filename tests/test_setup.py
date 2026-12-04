@@ -816,7 +816,7 @@ class GuardTest(Case):
         b.sign_in("alice@example.com")
         self.markets(b)
         b.fake("plugins.json", json.dumps(USER_KIT))
-        old = os.path.join(self.root, "new_ai_setup")
+        old = os.path.join(b.home, "code", "new_ai_setup")  # in the home: a /tmp scratch source is pruned
         fake_tools.set_markets(b.home, dict(fake_tools.known(b.home), **{"agent-kit-ab": fake_tools.directory(old)}))
         out = self.ok(b.run("--lane", "personal"))
         self.assertIn("[guard] info: marketplace agent-kit-ab", out)

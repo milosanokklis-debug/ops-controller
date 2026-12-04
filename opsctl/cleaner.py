@@ -146,18 +146,14 @@ class Cleaner:
         except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
             return None
 
-    def archive_untracked(self, clone, b, sha, merged, wt):
+    def archive_untracked(self, clone, b, sha, base, wt):
         """Pack the untracked files of a done job's worktree. True when it holds nothing but untracked files, its
-        tip is on origin and, unless merged, its PR is closed, and the archive is written and non-empty."""
+        tip has landed (see landed) and the archive is written and non-empty."""
         rc, status, _ = self.git(wt, "status", "--porcelain")
         if rc != 0 or not status or any(not line.startswith("?? ") for line in status.splitlines()):
             return False
-        if not (merged or self.ok(clone, "merge-base", "--is-ancestor", sha, "refs/remotes/origin/" + b)):
+        if not self.landed(clone, b, sha, base, True)[0]:
             return False
-        if not merged:
-            states = self.pr_states(clone, b)
-            if not states or "OPEN" in states:
-                return False
         rc, files, _ = self.git(wt, "ls-files", "--others", "--exclude-standard", "-z")
         names = [n for n in files.split("\0") if n] if rc == 0 else []
         if not names:
@@ -189,14 +185,14 @@ class Cleaner:
         self.say("archived untracked files of %s to %s" % (wt, path))
         return True
 
-    def remove_local(self, clone, b, sha, merged, wt, done=False):
+    def remove_local(self, clone, b, sha, merged, wt, base, done):
         if not merged and not self.tag_tip(clone, b, sha):
             self.failed.append("%s: could not push tag deleted/%s/%s; branch %s kept" % (clone, b, self.today, b))
             return
         if wt:
             rc, _, err = self.git(clone, "worktree", "remove", wt)  # git refuses a dirty worktree
             if rc != 0:
-                packed = done and self.archive_untracked(clone, b, sha, merged, wt)
+                packed = done and self.archive_untracked(clone, b, sha, base, wt)
                 if packed:
                     rc, _, err = self.git(clone, "worktree", "remove", "--force", wt)
                 if rc != 0:
@@ -278,7 +274,7 @@ class Cleaner:
             if "local" in tips and not (b in wts and wts[b] is None):  # skip a worktree outside the root
                 go, merged = self.judge(clone, base, tips["local"], done, ops, b)
                 if go:
-                    self.remove_local(clone, b, tips["local"], merged, wts.get(b), done)
+                    self.remove_local(clone, b, tips["local"], merged, wts.get(b), base, done)
             if "remote" in tips:
                 go, merged = self.judge(clone, base, tips["remote"], done, ops, b)
                 if go:

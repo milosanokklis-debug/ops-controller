@@ -956,3 +956,69 @@ class ExploreTest(Case):
             self.assertEqual(text, f.read())
         self.assertNotIn("Explore", agents.EXTERNAL_AGENT_SERVERS)
         self.assertEqual(agents.mcp_servers("Explore"), set())
+
+
+class PruneTest(Case):
+    """Job 514e0d06 step 2: setup drops the plugin registry entries that point into /tmp scratch dirs, and only those."""
+
+    def scratch_home(self, b):
+        b.sign_in("alice@example.com")
+        b.fake("plugins.json", json.dumps(USER_KIT))
+        self.markets(b)
+        fake_tools.set_markets(b.home, dict(fake_tools.known(b.home),
+                                            **{"agent-kit-ab": fake_tools.directory("/tmp/claude-1002/x/kit-new")}))
+        entry = {"scope": "project", "installPath": "/cache/kit-core/0.18.3", "version": "0.18.3"}
+        keep = dict(entry, projectPath=os.path.join(b.home, "code", "proj"))
+        user = {"scope": "user", "installPath": "/cache/kit-core/0.21.0", "version": "0.21.0"}
+        p = os.path.join(b.home, ".claude", "plugins", "installed_plugins.json")
+        with open(p, "w") as f:
+            json.dump({"version": 2, "plugins": {
+                "kit-core@agent-kit": [dict(entry, projectPath="/tmp/kitwork.ab/t0"), keep, user,
+                                       dict(entry, projectPath="/tmp/kit-smoke")],
+                "hallmark@hallmark": [dict(entry, projectPath="/tmp/kit-smoke")]}}, f, indent=2)
+        os.chmod(p, 0o640)
+        return p, keep, user
+
+    def removes(self, n=0):
+        return [c[2:] for c in self.calls()[n:] if c[0] == "claude" and c[3:5] == ["marketplace", "remove"]]
+
+    def test_step2_only_tmp_entries_are_dropped_and_a_rerun_changes_nothing(self):
+        b = self.box()
+        p, keep, user = self.scratch_home(b)
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.removes(), [["plugin", "marketplace", "remove", "agent-kit-ab"]])
+        self.assertNotIn("agent-kit-ab", fake_tools.known(b.home))
+        self.assertEqual(set(fake_tools.known(b.home)), set(fake_tools.ALL_SOURCES))
+        with open(p) as f:
+            self.assertEqual(json.load(f), {"version": 2, "plugins": {"kit-core@agent-kit": [keep, user]}})
+        self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o640)
+        self.assertIn("/tmp/kitwork.ab/t0", out)
+        before, n = snapshot(b.home), len(self.calls())
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.removes(n), [])
+        self.assertEqual(fake_tools.changing(self.calls()[n:]), [])
+        self.assertEqual(snapshot(b.home)[p], before[p])
+        self.assertIn("[prune] ok:", out)
+
+    def test_step2_dry_run_writes_nothing(self):
+        b = self.box()
+        p, _, _ = self.scratch_home(b)
+        before = snapshot(b.home)
+        out = self.ok(b.run("--lane", "personal", "--dry-run"))
+        self.assertEqual(self.removes(), [])
+        self.assertIn("would run: claude plugin marketplace remove agent-kit-ab", out)
+        self.assertIn("would drop", out)
+        self.assertEqual(snapshot(b.home)[p], before[p])
+        self.assertIn("agent-kit-ab", fake_tools.known(b.home))
+
+    def test_step2_an_oddly_shaped_file_is_left_for_the_owner(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        p = os.path.join(b.home, ".claude", "plugins", "installed_plugins.json")
+        os.makedirs(os.path.dirname(p))
+        with open(p, "w") as f:
+            f.write('{"plugins": ["/tmp/kit-smoke"]}')
+        out = self.ok(b.run("--lane", "personal"))
+        with open(p) as f:
+            self.assertEqual(f.read(), '{"plugins": ["/tmp/kit-smoke"]}')
+        self.assertRegex(out, r"\[prune\] next: .*installed_plugins.json")

@@ -34,6 +34,16 @@ def state_dir(env, n):
     return os.path.join(_home(env), ".local", "state", "opsctl-" + n)
 
 
+def sibling_state_dirs(env=os.environ):
+    """The state dirs of this user's other instances that exist: the default one and each named one, but this
+    instance's own."""
+    home = _home(env)
+    own = env.get("OPSCTL_STATE_DIR") or os.path.join(env.get("XDG_STATE_HOME") or os.path.join(home, ".local", "state"),
+                                                      "opsctl")
+    dirs = [os.path.join(home, ".local", "state", "opsctl")] + [state_dir(env, n) for n in NAMES]
+    return [d for d in dirs if os.path.isdir(d) and os.path.realpath(d) != os.path.realpath(own)]
+
+
 def apply(env=os.environ):
     """Point OPSCTL_SETTINGS, OPSCTL_STATE_DIR and OPSCTL_WORK_ROOT at a named instance's paths, each only when the
     user has not set it. The default instance's env is left as it is."""

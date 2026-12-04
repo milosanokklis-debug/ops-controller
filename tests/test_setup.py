@@ -940,7 +940,7 @@ class ClaudeSettingsTest(Case):
 
 
 class ExploreTest(Case):
-    """Job 514e0d06 step 1: the roles' Explore subagent is installed from this repo's agents/."""
+    """The roles' Explore subagent is installed from this repo's agents/."""
 
     def test_step1_setup_installs_explore_from_the_repo(self):
         from opsctl import agents
@@ -959,7 +959,7 @@ class ExploreTest(Case):
 
 
 class PruneTest(Case):
-    """Job 514e0d06 step 2: setup drops the plugin registry entries that point into /tmp scratch dirs, and only those."""
+    """Setup drops the plugin registry entries that point into /tmp scratch dirs, and only those."""
 
     def scratch_home(self, b):
         b.sign_in("alice@example.com")
@@ -967,7 +967,8 @@ class PruneTest(Case):
         self.markets(b)
         fake_tools.set_markets(b.home, dict(fake_tools.known(b.home),
                                             **{"agent-kit-ab": fake_tools.directory("/tmp/claude-1002/x/kit-new"),
-                                               "local-kit": fake_tools.directory("/opt/kits/local")}))
+                                               "local-kit": fake_tools.directory("/opt/kits/local"),
+                                               "dotdot-kit": fake_tools.directory("/tmp/../opt/kits/x")}))
         entry = {"scope": "project", "installPath": "/cache/kit-core/0.18.3", "version": "0.18.3"}
         keep = dict(entry, projectPath=os.path.join(b.home, "code", "proj"))
         srv = dict(entry, projectPath="/srv/tmp/proj")
@@ -990,7 +991,7 @@ class PruneTest(Case):
         out = self.ok(b.run("--lane", "personal"))
         self.assertEqual(self.removes(), [["plugin", "marketplace", "remove", "agent-kit-ab"]])
         self.assertNotIn("agent-kit-ab", fake_tools.known(b.home))
-        self.assertEqual(set(fake_tools.known(b.home)), set(fake_tools.ALL_SOURCES) | {"local-kit"})
+        self.assertEqual(set(fake_tools.known(b.home)), set(fake_tools.ALL_SOURCES) | {"local-kit", "dotdot-kit"})
         with open(p) as f:
             self.assertEqual(json.load(f), {"version": 2, "plugins": {"kit-core@agent-kit": kept}})
         self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o640)
@@ -1027,7 +1028,7 @@ class PruneTest(Case):
 
 
 class FootprintTest(Case):
-    """Job 514e0d06 step 3: `opsctl status` lists what the hub uses from outside its repos, and the personal
+    """`opsctl status` lists what the hub uses from outside its repos, and the personal
     marketplaces apart."""
 
     def lines(self, b):
@@ -1054,7 +1055,8 @@ class FootprintTest(Case):
         s["enabledPlugins"] = {"hallmark@hallmark": True, "kit-code@agent-kit": True, "figma@synced": False,
                                "superpowers@superpowers-marketplace": True}
         s["hooks"] = {"SessionStart": [{"hooks": [{"type": "command", "command": "/opt/hooks/start.sh --x"},
-                                                  {"type": "command", "command": ROOT + "/bin/opsctl hook"}]}]}
+                                                  {"type": "command", "command": ROOT + "/bin/opsctl hook"},
+                                                  {"type": "command", "command": "true > /dev/null 2>&1"}]}]}
         with open(os.path.join(c, "settings.json"), "w") as f:
             json.dump(s, f)
         u = os.path.join(b.home, ".config", "systemd", "user")
@@ -1062,12 +1064,14 @@ class FootprintTest(Case):
         for n, cmd in (("opsctl-listen.service", ROOT + "/bin/opsctl listen"), ("other.service", "/opt/other/run")):
             with open(os.path.join(u, n), "w") as f:
                 f.write("[Service]\nExecStart=%s\n" % cmd)
+        os.symlink(os.path.join(self.root, "gone.service"), os.path.join(u, "dangling.service"))
         got = self.lines(b)
         outside, personal = got["outside"], got["personal"]
-        for want in ("stray.md", "synced", "old-kit", "new_ai_setup", "/opt/hooks/start.sh", "other.service"):
+        for want in ("stray.md", "synced", "old-kit", "new_ai_setup", "/opt/hooks/start.sh", "other.service",
+                     "dangling.service"):
             self.assertIn(want, outside)
         for no in ("hallmark", "Explore", "ops-builder", "ui-change", "agent-kit", "kit-code", "figma",
-                   "opsctl-listen", "superpowers"):
+                   "opsctl-listen", "superpowers", "/dev/null"):
             self.assertNotIn(no, outside)
         self.assertIn("superpowers-marketplace", personal)
 

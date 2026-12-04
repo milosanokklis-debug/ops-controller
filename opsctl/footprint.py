@@ -18,7 +18,7 @@ PERSONAL = ("superpowers-marketplace", "mattpocock", "basicmachines-co", "claude
 def scan(s):
     """(outside, personal): lists of short descriptions, for the opsctl.setup.Setup s."""
     rc, common = s.probe(["git", "-C", s.here, "rev-parse", "--path-format=absolute", "--git-common-dir"])
-    mains = {s.here} | ({os.path.dirname(common)} if rc == 0 and common else set())  # a job worktree: its clone too
+    mains = {s.here} | ({os.path.dirname(common)} if rc == 0 and common else set())
     checkouts = list(mains) + [os.path.join(os.path.dirname(m), n) for m in mains for n in HUB_REPOS]
 
     def inside(path):

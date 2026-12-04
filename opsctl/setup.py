@@ -8,6 +8,7 @@ this user's home (config, keychain, systemd --user units, checkouts); the one sy
 `loginctl enable-linger <user>`. Interactive sign-ins (Claude, GitHub) and the device registration are printed as
 the exact next command for the user to run: setup never handles a password or a token.
 --user-only adds a user to a PC that is already set up: machine prerequisites are only checked.
+The prune step drops plugin registry entries that point into /tmp scratch dirs.
 The plugins step registers the kit's marketplace (agent-kit, this checkout's plugins/) and enables the kit's Claude
 plugins the hub Builders use (kit-code, with kit-core and agent-skills, and the design plugins for ui-builder) at user
 scope; the guard step checks that nothing the hub uses still points into the kit's former repo; the tools step

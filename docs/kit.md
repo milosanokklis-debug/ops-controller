@@ -15,6 +15,10 @@ no longer puts the `agent-kit.sh` line into hub job sessions (`OPSCTL_JOB_ID` se
 
 ## How install and update register and refresh it
 `./install.sh` and `opsctl update` (setup `--no-pull`) run these setup steps (opsctl/setup.py):
+- **prune**: drops plugin registry entries that point into /tmp scratch dirs (outside this home and checkout): a
+  marketplace whose directory source is under /tmp (`claude plugin marketplace remove <name>`) and the
+  `installed_plugins.json` entries whose `projectPath` is under /tmp (an atomic write that keeps the file mode; an
+  unreadable or oddly shaped file is a `next:` line). Nothing else is removed, and no file under /tmp is deleted.
 - **plugins**: reads `claude plugin marketplace list --json`. When `agent-kit` is missing or is not a directory
   source at this checkout (a directory elsewhere, or GitHub new_ai_setup), it runs `claude plugin marketplace add
   <this checkout>` and `claude plugin marketplace update agent-kit`. The other marketplaces (addy-agent-skills,
@@ -29,6 +33,12 @@ no longer puts the `agent-kit.sh` line into hub job sessions (`OPSCTL_JOB_ID` se
   kit-code's code-graph) as uv tools. Without `uv` it is a `next:` line for the owner.
 
 The npx MCP servers and the Playwright browser download on first use.
+
+`opsctl status` lists, read-only, what this user's sessions load from outside the hub repos (`outside:`): agents and
+skills in `~/.claude` not from `agents/` or `skills/`, marketplaces and enabled plugins not from a hub repo, settings
+hooks and systemd user units whose paths are outside the hub checkouts. Not listed: agent-skills@addy-agent-skills,
+hallmark@hallmark, design-and-refine@design-plugins and figma@synced (the claude.ai Figma connector), which the roles
+use on purpose (`ALLOWED` in opsctl/footprint.py). The owner's own marketplaces are on the `personal:` line.
 
 ## Changing a kit plugin
 Edit it under `plugins/`, then bump its version in `plugins/<name>/.claude-plugin/plugin.json` and the same entry

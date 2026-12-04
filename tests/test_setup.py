@@ -816,7 +816,7 @@ class GuardTest(Case):
         b.sign_in("alice@example.com")
         self.markets(b)
         b.fake("plugins.json", json.dumps(USER_KIT))
-        old = os.path.join(self.root, "new_ai_setup")
+        old = os.path.join(b.home, "code", "new_ai_setup")  # in the home: a /tmp scratch source is pruned
         fake_tools.set_markets(b.home, dict(fake_tools.known(b.home), **{"agent-kit-ab": fake_tools.directory(old)}))
         out = self.ok(b.run("--lane", "personal"))
         self.assertIn("[guard] info: marketplace agent-kit-ab", out)
@@ -937,3 +937,145 @@ class ClaudeSettingsTest(Case):
         out = self.ok(b.run("--lane", "personal", "--dry-run"))
         self.assertIn("[claude-settings] would write: " + self.path, out)
         self.assertEqual(self.bytes(), before)
+
+
+class ExploreTest(Case):
+    """The roles' Explore subagent is installed from this repo's agents/."""
+
+    def test_step1_setup_installs_explore_from_the_repo(self):
+        from opsctl import agents
+        b = self.box()
+        b.sign_in("alice@example.com")
+        self.ok(b.run("--lane", "personal"))
+        text = b.read(".claude", "agents", "Explore.md")
+        head = text.split("\n---\n", 1)[0]
+        self.assertRegex(head, r"(?m)^name: Explore$")
+        self.assertRegex(head, r"(?m)^model: haiku$")
+        self.assertNotIn("agent-kit.sh", text)
+        with open(os.path.join(ROOT, "agents", "Explore.md")) as f:
+            self.assertEqual(text, f.read())
+        self.assertNotIn("Explore", agents.EXTERNAL_AGENT_SERVERS)
+        self.assertEqual(agents.mcp_servers("Explore"), set())
+
+
+class PruneTest(Case):
+    """Setup drops the plugin registry entries that point into /tmp scratch dirs, and only those."""
+
+    def scratch_home(self, b):
+        b.sign_in("alice@example.com")
+        b.fake("plugins.json", json.dumps(USER_KIT))
+        self.markets(b)
+        fake_tools.set_markets(b.home, dict(fake_tools.known(b.home),
+                                            **{"agent-kit-ab": fake_tools.directory("/tmp/claude-1002/x/kit-new"),
+                                               "local-kit": fake_tools.directory("/opt/kits/local"),
+                                               "dotdot-kit": fake_tools.directory("/tmp/../opt/kits/x")}))
+        entry = {"scope": "project", "installPath": "/cache/kit-core/0.18.3", "version": "0.18.3"}
+        keep = dict(entry, projectPath=os.path.join(b.home, "code", "proj"))
+        srv = dict(entry, projectPath="/srv/tmp/proj")
+        user = {"scope": "user", "installPath": "/cache/kit-core/0.21.0", "version": "0.21.0"}
+        p = os.path.join(b.home, ".claude", "plugins", "installed_plugins.json")
+        with open(p, "w") as f:
+            json.dump({"version": 2, "plugins": {
+                "kit-core@agent-kit": [dict(entry, projectPath="/tmp/kitwork.ab/t0"), keep, user,
+                                       dict(entry, projectPath="/tmp/kit-smoke"), srv],
+                "hallmark@hallmark": [dict(entry, projectPath="/tmp/kit-smoke")]}}, f, indent=2)
+        os.chmod(p, 0o640)
+        return p, [keep, user, srv]
+
+    def removes(self, n=0):
+        return [c[2:] for c in self.calls()[n:] if c[0] == "claude" and c[3:5] == ["marketplace", "remove"]]
+
+    def test_step2_only_tmp_entries_are_dropped_and_a_rerun_changes_nothing(self):
+        b = self.box()
+        p, kept = self.scratch_home(b)
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.removes(), [["plugin", "marketplace", "remove", "agent-kit-ab"]])
+        self.assertNotIn("agent-kit-ab", fake_tools.known(b.home))
+        self.assertEqual(set(fake_tools.known(b.home)), set(fake_tools.ALL_SOURCES) | {"local-kit", "dotdot-kit"})
+        with open(p) as f:
+            self.assertEqual(json.load(f), {"version": 2, "plugins": {"kit-core@agent-kit": kept}})
+        self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o640)
+        self.assertIn("/tmp/kitwork.ab/t0", out)
+        before, n = snapshot(b.home), len(self.calls())
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.removes(n), [])
+        self.assertEqual(fake_tools.changing(self.calls()[n:]), [])
+        self.assertEqual(snapshot(b.home)[p], before[p])
+        self.assertIn("[prune] ok:", out)
+
+    def test_step2_dry_run_writes_nothing(self):
+        b = self.box()
+        p, _ = self.scratch_home(b)
+        before = snapshot(b.home)
+        out = self.ok(b.run("--lane", "personal", "--dry-run"))
+        self.assertEqual(self.removes(), [])
+        self.assertIn("would run: claude plugin marketplace remove agent-kit-ab", out)
+        self.assertIn("would drop", out)
+        self.assertEqual(snapshot(b.home)[p], before[p])
+        self.assertIn("agent-kit-ab", fake_tools.known(b.home))
+
+    def test_step2_an_oddly_shaped_file_is_left_for_the_owner(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        p = os.path.join(b.home, ".claude", "plugins", "installed_plugins.json")
+        os.makedirs(os.path.dirname(p))
+        with open(p, "w") as f:
+            f.write('{"plugins": ["/tmp/kit-smoke"]}')
+        out = self.ok(b.run("--lane", "personal"))
+        with open(p) as f:
+            self.assertEqual(f.read(), '{"plugins": ["/tmp/kit-smoke"]}')
+        self.assertRegex(out, r"\[prune\] next: .*installed_plugins.json")
+
+
+class FootprintTest(Case):
+    """`opsctl status` lists what the hub uses from outside its repos, and the personal
+    marketplaces apart."""
+
+    def lines(self, b):
+        from opsctl.setup import user_status
+        out = user_status(b.env)
+        return {k: v for k, _, v in (ln.partition(": ") for ln in out.splitlines())}
+
+    def test_step3_outside_and_personal_lines(self):
+        b = self.box()
+        c = os.path.join(b.home, ".claude")
+        os.makedirs(os.path.join(c, "agents"))
+        for n in ("stray.md", "Explore.md", "ops-builder.md"):
+            with open(os.path.join(c, "agents", n), "w") as f:
+                f.write("---\nname: x\n---\n")
+        for n in ("synced", "ui-change"):
+            os.makedirs(os.path.join(c, "skills", n))
+        fake_tools.set_markets(b.home, {
+            "old-kit": fake_tools.directory(os.path.join(b.home, "code", "new_ai_setup")),
+            "agent-kit": fake_tools.directory(ROOT),
+            "hallmark": fake_tools.github("Nutlope/hallmark"),
+            "superpowers-marketplace": fake_tools.github("obra/superpowers-marketplace")})
+        with open(os.path.join(c, "settings.json")) as f:
+            s = json.load(f)
+        s["enabledPlugins"] = {"hallmark@hallmark": True, "kit-code@agent-kit": True, "figma@synced": False,
+                               "superpowers@superpowers-marketplace": True}
+        s["hooks"] = {"SessionStart": [{"hooks": [{"type": "command", "command": "/opt/hooks/start.sh --x"},
+                                                  {"type": "command", "command": ROOT + "/bin/opsctl hook"},
+                                                  {"type": "command", "command": "true > /dev/null 2>&1"}]}]}
+        with open(os.path.join(c, "settings.json"), "w") as f:
+            json.dump(s, f)
+        u = os.path.join(b.home, ".config", "systemd", "user")
+        os.makedirs(u)
+        for n, cmd in (("opsctl-listen.service", ROOT + "/bin/opsctl listen"), ("other.service", "/opt/other/run")):
+            with open(os.path.join(u, n), "w") as f:
+                f.write("[Service]\nExecStart=%s\n" % cmd)
+        os.symlink(os.path.join(self.root, "gone.service"), os.path.join(u, "dangling.service"))
+        got = self.lines(b)
+        outside, personal = got["outside"], got["personal"]
+        for want in ("stray.md", "synced", "old-kit", "new_ai_setup", "/opt/hooks/start.sh", "other.service",
+                     "dangling.service"):
+            self.assertIn(want, outside)
+        for no in ("hallmark", "Explore", "ops-builder", "ui-change", "agent-kit", "kit-code", "figma",
+                   "opsctl-listen", "superpowers", "/dev/null"):
+            self.assertNotIn(no, outside)
+        self.assertIn("superpowers-marketplace", personal)
+
+    def test_step3_a_clean_home_lists_nothing(self):
+        b = self.box()
+        got = self.lines(b)
+        self.assertEqual((got["outside"], got["personal"]), ("none", "none"))

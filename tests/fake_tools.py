@@ -21,6 +21,7 @@ TOOLS = ("git", "gh", "claude", "npm", "secret-tool", "systemctl", "loginctl", "
 SHA = "1" * 40
 CHANGING = (("git", "clone"), ("gh", "repo"), ("gh", "release"), ("npm",), ("claude", "plugin", "install"),
             ("claude", "plugin", "marketplace", "add"), ("claude", "plugin", "marketplace", "update"),
+            ("claude", "plugin", "marketplace", "remove"),
             ("claude", "plugin", "update"), ("claude", "plugin", "enable"),
             ("setup.sh",), ("ops-hub", "keygen"), ("ops-hub", "set-device"), ("systemctl", "daemon-reload"),
             ("systemctl", "enable"), ("systemctl", "try-restart"), ("loginctl", "enable-linger"), ("uv", "tool", "install"))
@@ -215,6 +216,10 @@ def _claude(a):
         if name in markets:
             _write("marketplace_repointed", name)
         set_markets(os.environ["HOME"], dict(markets, **{name: src}))
+    elif a[1:3] == ["marketplace", "remove"]:
+        if a[3] not in markets:
+            return 1
+        set_markets(os.environ["HOME"], {k: v for k, v in markets.items() if k != a[3]})
     elif a[1:3] == ["marketplace", "update"]:
         return 0 if a[3] in markets else 1
     elif a[1:2] == ["install"] and a[3:] == ["--scope", "user"] and a[2] in KIT:

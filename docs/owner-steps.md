@@ -19,7 +19,7 @@ token: every sign-in is printed as a `next:` line with the exact command for you
 ```bash
 ./install.sh --lane personal --dry-run   # the plan, changes nothing
 ./install.sh --lane personal             # do it; read the next: lines at the end
-bin/opsctl status                        # this user: lane, device, Claude and GitHub accounts, units, linger
+bin/opsctl status                        # this user: lane, device, accounts, units, linger, outside, personal
 ```
 
 What a full setup does, in order:
@@ -31,6 +31,7 @@ What a full setup does, in order:
    `~/.claude/skills/<name>/`; other skills there are left alone)
 4. Claude Code: checks you are signed in (`~/.claude.json`) and that a token is in your keychain (or, with no keyring, in `~/.config/ops/claude-token`, 0600; opsctl and the listener read it, and `opsctl status` says which store it used)
 5. GitHub: checks `gh` is signed in; with no map yet, your gh login becomes the default account
+   - prune: drops plugin registry entries that point into /tmp scratch dirs (docs/kit.md)
    - plugins: enables the agent kit's Claude plugins the Builders use (kit-code, with kit-core and agent-skills, and
      the design plugins for ui-builder and ui-forge: kit-design, hallmark, design-and-refine, taste-skill, vercel-react-skills) at
      user scope: `claude plugin marketplace add <this checkout>` for `agent-kit` (the kit lives in `plugins/`,

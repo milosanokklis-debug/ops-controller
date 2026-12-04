@@ -345,7 +345,8 @@ class Setup:
 
     def scratch(self, path):
         """A path under /tmp, outside this home and this checkout (tests run in a temp home)."""
-        return isinstance(path, str) and (path == "/tmp" or path.startswith("/tmp/")) and \
+        path = os.path.normpath(path) if isinstance(path, str) else ""
+        return (path == "/tmp" or path.startswith("/tmp/")) and \
             not under(path, self.home) and not under(path, self.here)
 
     def prune(self):
@@ -358,7 +359,8 @@ class Setup:
         sources = [(n, (e or {}).get("source")) for n, e in (extra.items() if isinstance(extra, dict) else ())
                    if isinstance(e, dict)]
         sources += [(m.get("name"), m) for m in self._plugin_json("marketplace", "list") or () if isinstance(m, dict)]
-        gone = sorted({n for n, s in sources if isinstance(s, dict) and s.get("source") == "directory" and self.scratch(s.get("path"))})
+        gone = sorted({n for n, s in sources if isinstance(n, str) and isinstance(s, dict) and
+                       s.get("source") == "directory" and self.scratch(s.get("path"))})
         for n in gone:
             self.run("prune", ["claude", "plugin", "marketplace", "remove", n])
         path = os.path.join(d, "plugins", "installed_plugins.json")

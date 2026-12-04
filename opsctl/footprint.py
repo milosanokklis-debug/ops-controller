@@ -1,6 +1,6 @@
-"""What this user's Claude and systemd setup loads from outside the hub repos, for `opsctl status` (outside:, personal:).
-Read-only; it only lists. Inside means this checkout (or the clone a job worktree belongs to), a hub repo's checkout next to it, or a hub
-repo on GitHub."""
+"""What this user's Claude and systemd setup loads from outside the hub repos, for `opsctl status` (outside:,
+personal:). Read-only; it only lists. Inside means this checkout (or the clone a job worktree belongs to), a hub
+repo's checkout next to it, or a hub repo on GitHub."""
 import glob
 import os
 import re
@@ -12,6 +12,7 @@ HUB_REPOS = ("ops-controller", "ops-hub", "ops-pc-agents", "personal-planner")
 HUB_OWNER = "milosanokklis-debug"
 # third-party plugins the roles use on purpose; figma@synced is the claude.ai Figma connector
 ALLOWED = ("agent-skills@addy-agent-skills", "hallmark@hallmark", "design-and-refine@design-plugins", "figma@synced")
+SYSTEM = ("/dev/", "/usr/", "/bin/", "/etc/")  # OS paths in a hook command are not the hub's own files
 PERSONAL = ("superpowers-marketplace", "mattpocock", "basicmachines-co", "claude-plugins-official")
 
 
@@ -42,7 +43,8 @@ def scan(s):
     conf = s._json(os.path.join(c, "settings.json"))
     markets = {}
     for d in (conf.get("extraKnownMarketplaces"), s._json(os.path.join(c, "plugins", "known_marketplaces.json"))):
-        markets.update((k, v.get("source")) for k, v in (d.items() if isinstance(d, dict) else ()) if isinstance(v, dict))
+        markets.update((k, v.get("source")) for k, v in (d.items() if isinstance(d, dict) else ())
+                       if isinstance(v, dict))
     allowed = {p.split("@")[1] for p in ALLOWED}
     for name, src in sorted(markets.items()):
         if name in PERSONAL:
@@ -62,12 +64,17 @@ def scan(s):
         for h in [h for g in (groups if isinstance(groups, list) else ()) if isinstance(g, dict)
                   for h in (g.get("hooks") if isinstance(g.get("hooks"), list) else ())]:
             cmd = h.get("command") if isinstance(h, dict) else None
-            if isinstance(cmd, str) and any(w.startswith("/") and not inside(w) for w in _words(cmd, s.home)):
+            if isinstance(cmd, str) and any(w.startswith("/") and not w.startswith(SYSTEM) and not inside(w)
+                                            for w in _words(cmd, s.home)):
                 outside.append("hook %s: %s" % (event, cmd))
 
     for p in sorted(glob.glob(os.path.join(s.cfg, "systemd", "user", "*.service"))):
-        with open(p) as f:
-            starts = re.findall(r"^ExecStart=[-@:+!]*(.+)$", f.read(), re.M)
+        try:
+            with open(p) as f:
+                starts = re.findall(r"^ExecStart=[-@:+!]*(.+)$", f.read(), re.M)
+        except OSError as e:
+            outside.append("unit %s: unreadable (%s)" % (os.path.basename(p), e.strerror))
+            continue
         for x in starts:
             exe = (_words(x, s.home) or [""])[0]
             if not (exe.startswith("/") and inside(exe)):

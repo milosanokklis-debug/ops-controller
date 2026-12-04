@@ -32,8 +32,8 @@ def reader(files):
 
 
 class HeartbeatMetricsTest(Case):
-    def beat(self, files):
-        with mock.patch("opsctl.metrics._read", reader(files)), mock.patch("os.getloadavg", lambda: (1.234, 1, 1)):
+    def beat(self, files, load=lambda: (1.234, 1, 1)):
+        with mock.patch("opsctl.metrics._read", reader(files)), mock.patch("os.getloadavg", load):
             self.L._heartbeat(self.w.now)
         return self.L.hub.beats[-1]
 
@@ -55,10 +55,9 @@ class HeartbeatMetricsTest(Case):
 
     def test_proc_unreadable_still_beats(self):
         self.L = self.make(hub=Rec(), disk_free=lambda: 7.5)
-        with mock.patch("os.getloadavg", side_effect=OSError):
-            running, disk, m = self.beat({})
+        running, disk, m = self.beat({}, load=mock.Mock(side_effect=OSError))
         self.assertEqual(disk, 7.5)
-        self.assertEqual(m, {"disk_free_gb": 7.5})
+        self.assertFalse(m)
 
 
 class CliHubHeartbeatTest(unittest.TestCase):

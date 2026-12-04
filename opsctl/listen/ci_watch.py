@@ -260,7 +260,7 @@ class CiWatchMixin:
         from opsctl.settings import write_atomic
         ids = [str(e["job_id"]) for e in q]
         repos = [] if not all(e.get("repos") for e in q) else list(dict.fromkeys(r for e in q for r in e["repos"]))
-        write_atomic(marker_file(self.state_dir), json.dumps({  # job_id: the marker an older updater reads
+        write_atomic(marker_file(self.state_dir), json.dumps({
             "job_id": jid, "job_ids": ids, "repos": repos, "merged_at": max(str(e.get("merged_at")) for e in q)}) + "\n")
         for i in ids:
             self.merge_tried[i] = now

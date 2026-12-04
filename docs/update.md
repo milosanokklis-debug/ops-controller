@@ -100,7 +100,8 @@ error is reported, never retried with sudo.
   no repos). An older marker with only `job_id` is read as a batch of one. A pass that ends without clearing its
   oldest entry is started again at most hourly.
 - After the report, the result (summary, then one line per repo and step) is posted as progress to every job of the
-  batch, its first line naming all of them, and their entries are removed, also when the hub refused the note (a hub before v3.14 answers 409 on a done job). A repo of
+  batch, its first line naming all of them, and their entries are removed, also when the hub refused the note (a
+  hub before v3.14 answers 409 on a done job). A repo of
   the job not cloned here gives `skipped` with a summary that names it; that is posted too. A pass the busy gate
   skipped keeps the entry.
 - A weekly or manual pass stays a full pass; it posts its result to every job queued when it started and clears

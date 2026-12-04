@@ -223,3 +223,36 @@ class LogNamesTest(tc.Case):
             from opsctl import runs
             self.assertNotEqual(runs.run_report("builder", "j", a.out_path, T0)["run_key"],
                                 runs.run_report("console", None, b.out_path, T0)["run_key"])
+
+
+class AgentRowsTest(Rows):
+    """hub-lane-controller step 5: a run's final row names the agent that ran (contract v3.41)."""
+
+    def row(self, jid, name):
+        log = logged(self.tmp.name, name, res(7, 1, 0, 0, 9.0, 0.5))
+        self.L._run_row("builder", jid, log, T0, T0 + 10)
+        return self.rows("builder")[-1]
+
+    def test_builder_row_names_the_jobs_agent(self):
+        jid = self.approved(agent="ui-forge")
+        self.L.jobs[jid] = dict(self.w.jobs[jid])
+        self.assertEqual(self.row(jid, "11-1.json")["agent"], "ui-forge")
+
+    def test_a_launched_builder_ends_with_its_agent(self):
+        jid = self.approved()
+        self.launcher.add(self.handle("12-1.json", 107, 5, 0, res(7, 1, 0, 0, 9.0, 0.5)))
+        self.run_for(20)
+        self.assertEqual([(r["job_id"], r.get("agent")) for r in self.rows("builder")],
+                         [(jid, None), (jid, "ops-builder")])
+
+    def test_no_job_no_agent(self):
+        self.assertNotIn("agent", self.row("unknown-job", "13-1.json"))
+
+
+class ConsoleAgentRowsTest(tc.Case):
+    def test_console_row_names_lane_console(self):
+        self.start_owner_turn()
+        self.proc().write(res(7, 1, 0, 0, 9.0, 0.5))
+        self.proc().exit(0)
+        self.run_for(5)
+        self.assertEqual(self.hub.runs[-1]["agent"], "lane-console")

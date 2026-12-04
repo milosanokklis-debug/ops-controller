@@ -123,3 +123,22 @@ class HubCallsTest(unittest.TestCase):
         self.fake.down()
         self.assertIsNone(self.hub.post_run({"run_key": "a"}))
         self.assertEqual(self.hub.outbox.count(), 1)
+
+
+class AgentTest(Base):
+    """hub-lane-controller step 5: each run's row says which agent ran (contract v3.41, optional)."""
+
+    def test_end_row_carries_a_valid_agent(self):
+        body = runs.run_report("builder", "j1", self.log(res(1, 1, 0, 0, 0.1)), 1700000000, 1700000100, None,
+                               agent="ui-forge")
+        self.assertEqual(body["agent"], "ui-forge")
+        self.assertTrue(set(body) <= runs.KEYS)
+
+    def test_invalid_agent_is_dropped(self):
+        p = self.log(res(1, 1, 0, 0, 0.1))
+        for bad in ("UI-Forge", "-x", "", "a" * 65, "a b", 7, None):
+            body = runs.run_report("builder", "j1", p, 1700000000, 1700000100, None, agent=bad)
+            self.assertNotIn("agent", body, bad)
+        self.assertEqual(runs.run_report("builder", "j1", p, 1700000000, 1700000100, None,
+                                         agent="qol:a." + "b" * 58)["agent"], "qol:a." + "b" * 58)
+

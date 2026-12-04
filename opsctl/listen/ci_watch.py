@@ -4,7 +4,7 @@ import os
 
 from opsctl import agents
 from opsctl.hub import HubError, LeaseLost
-from opsctl.listen.common import CI_BACKOFF_MAX, CI_EVERY, CI_HOLD, CI_SETTLE, CMD_BACKOFF, MERGE_REFUSED, _active, _utc
+from opsctl.listen.common import CI_BACKOFF_MAX, CI_EVERY, CI_HOLD, CI_SETTLE, CMD_BACKOFF, MERGE_REFUSED, MERGE_SETTLE, _active, _utc
 
 
 class CiWatchMixin:
@@ -233,21 +233,24 @@ class CiWatchMixin:
         if jid in self.merge_seen or not self._job_prs(job or {}):
             return
         self.merge_seen.add(jid)
-        merge_queue(self.state_dir, add={"job_id": jid, "repos": self._repos(job), "merged_at": merged_at or _utc(now)})
+        merge_queue(self.state_dir, add={"job_id": jid, "repos": self._repos(job), "merged_at": merged_at or _utc(now),
+                                         "queued_at": now})
         self.log("job %s: merged; an update pass for %s is queued" % (jid, ", ".join(self._repos(job))))
 
     def _merge_update(self, jobs, now):
-        """Start one update pass for the oldest queued merge once no job builds, no agent of this device runs, and
-        no other pass or command is on. A pass that ended without clearing its entry is started again hourly."""
+        """Start one update pass for every queued merge once the newest has waited MERGE_SETTLE, no job builds, no
+        agent of this device runs, and no other pass or command is on. Merges queued while a pass runs form the next
+        batch. A pass that ended without clearing its oldest entry is started again hourly."""
         from opsctl.updater import blocking_slots, held_here, marker_file, merge_queue
         if self.systemctl is None:
             return
         q = merge_queue(self.state_dir)
         if not q:
             return
-        e = q[0]
-        jid = str(e["job_id"])
+        jid = str(q[0]["job_id"])
         if now - self.merge_tried.get(jid, -CMD_BACKOFF) < CMD_BACKOFF:
+            return
+        if now - max(e.get("queued_at") or 0 for e in q) < MERGE_SETTLE:
             return
         skip = held_here(self.slots)
         if any(isinstance(j, dict) and j.get("state") == "building" and str(j.get("id")) not in skip for j in jobs):
@@ -255,10 +258,14 @@ class CiWatchMixin:
         if blocking_slots(self.slots) or os.path.exists(self._pending()) or self._update_active():
             return
         from opsctl.settings import write_atomic
-        write_atomic(marker_file(self.state_dir), json.dumps(e) + "\n")
-        self.merge_tried[jid] = now
+        ids = [str(e["job_id"]) for e in q]
+        repos = [] if not all(e.get("repos") for e in q) else list(dict.fromkeys(r for e in q for r in e["repos"]))
+        write_atomic(marker_file(self.state_dir), json.dumps({
+            "job_id": jid, "job_ids": ids, "repos": repos, "merged_at": max(str(e.get("merged_at")) for e in q)}) + "\n")
+        for i in ids:
+            self.merge_tried[i] = now
         self._save(now)  # the pass reads the slots from the state file
-        self._start_update("job %s merged" % jid)
+        self._start_update("job%s %s merged" % ("s" if ids[1:] else "", ", ".join(ids)))
 
     def _parked(self, j):
         """A review job of this lane whose Builder slot here is dead, with nobody else on it: the listener may act on

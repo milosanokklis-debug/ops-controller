@@ -14,7 +14,7 @@ Four things start a pass:
    and starts `opsctl-update.service`
 4. a merge: when a hub job this device held turns `done` with its PRs merged (the listener saw the merge with gh,
    the webhook marked it, or the Builder ran `opsctl job done`), the listener queues it and later starts one pass
-   scoped to the job's repos (see "After a merge" below)
+   scoped to the repos of every queued job (see "After a merge" below)
 
 ## The pass
 
@@ -87,14 +87,21 @@ error is reported, never retried with sudo.
   webhook. A refusal (the webhook was first, or another device holds the job) is quiet; another device's job is
   asked again at most hourly. A PR closed without a merge leaves the job in review with one note.
 - A held job that turns `done` (by the listener, the webhook or the Builder) goes into
-  `$STATE/update/merge.json`: a queue of `{job_id, repos, merged_at}`, one entry per job, kept across restarts.
-- The listener starts `opsctl-update.service` for the oldest entry once no job of the lane is building, no agent of
-  this device runs (held or dead slots, and building jobs held here, do not count), no pass runs and no command is pending. It
-  first writes the marker `$STATE/update/merge-run.json`; the pass reads and removes it, so the unit's fixed
-  `--trigger timer` becomes `trigger: "merge"` with the entry's `job_id`, and only the checkouts whose origin is one
-  of the job's repos are pulled. A pass that ends without clearing its entry is started again at most hourly.
-- After the report, the result (summary, then one line per repo and step) is posted to the job as progress, and the
-  entry is removed, also when the hub refused the note (a hub before v3.14 answers 409 on a done job). A repo of
+  `$STATE/update/merge.json`: a queue of `{job_id, repos, merged_at, queued_at}`, one entry per job, kept across
+  restarts.
+- Merges are coalesced: the listener starts `opsctl-update.service` once for every queued entry, after the newest
+  entry has waited `MERGE_SETTLE` (120 s) for more merges to join, and once no job of the lane is building, no agent
+  of this device runs (held or dead slots, and building jobs held here, do not count), no pass runs and no command
+  is pending. Merges queued while a pass runs form the next batch; a listener catching up after a restart queues
+  them all in one batch. New Builder claims are held meanwhile. It first writes the marker
+  `$STATE/update/merge-run.json`, `{job_ids, job_id (the first), repos, merged_at}`; the pass reads and removes it,
+  so the unit's fixed `--trigger timer` becomes `trigger: "merge"` with `job_id` the first of the batch's jobs still
+  queued, and only the checkouts whose origin is one of their repos are pulled (every checkout when one of them has
+  no repos). An older marker with only `job_id` is read as a batch of one. A pass that ends without clearing its
+  oldest entry is started again at most hourly.
+- After the report, the result (summary, then one line per repo and step) is posted as progress to every job of the
+  batch, its first line naming all of them, and their entries are removed, also when the hub refused the note (a
+  hub before v3.14 answers 409 on a done job). A repo of
   the job not cloned here gives `skipped` with a summary that names it; that is posted too. A pass the busy gate
   skipped keeps the entry.
 - A weekly or manual pass stays a full pass; it posts its result to every job queued when it started and clears
@@ -103,7 +110,7 @@ error is reported, never retried with sudo.
 
 ## Owner notices
 
-Each real pass posts exactly two status notices as a devops flag on one job, `update notices: <user@host>`
+Each real timer, manual or command pass posts exactly two status notices as a devops flag on one job, `update notices: <user@host>`
 (idempotency key `update-notice-<user@host>-<started_at>`, id kept in the state file so the `--phase post` re-exec
 reuses it):
 
@@ -115,8 +122,12 @@ reuses it):
    then ` (+N more)` when there are more; the whole flag is at most 400 characters. A repeat cause ends it with
    `; devops already tried, owner needed`.
 
-Then the notice job's flag is cleared and the job cancelled. A crash after the start notice still posts the failed
-notice and re-raises; a crash in the `--phase post` child exits non-zero and the first process reports it as the
+A merge pass (trigger `merge`) posts no start notice, only the final one, and none at all when every repo is
+`current`, every check is ok and the status is `ok`: it only logs, and its jobs still get their progress note. An
+updated repo, `skipped_dirty`, `skipped_branch`, `failed`, `rolled_back`, a failed step or a crash always notify.
+
+Then the notice job's flag is cleared and the job cancelled. A crash after the start notice (in a merge pass: any
+crash) still posts the failed notice and re-raises; a crash in the `--phase post` child exits non-zero and the first process reports it as the
 failed step `post phase`. A `--dry-run` or gate-skipped pass posts nothing (the listener starts a gated pass again).
 The console shows only the two notice flags and a HELPMEE for update jobs: no row for the flag clear, the cancel or
 the board job's devops flag. A hub error is logged and never changes the update's exit code.

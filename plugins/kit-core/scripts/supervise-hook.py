@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """agent-kit session hook (SessionStart).
 
-Every session: says where agent-kit.sh is (the controller CLI), when the kit recorded it.
+Every session but a hub job (OPSCTL_JOB_ID set): says where agent-kit.sh is (the controller CLI), when the kit
+recorded it.
 A plain session (no --agent) in the main checkout of a kit project with .claude/agents/controller.md is the
 controller: the hook marks it (<git common dir>/agent-kit/runs/sessions/<session id> = "@controller", which the
 guard reads) and tells it to follow controller.md. Sessions in worktrees are not controllers: a supervisor there
@@ -103,7 +104,7 @@ def main():
         return demote(event)
     if not isinstance(event, dict) or event.get("hook_event_name") != "SessionStart":
         return
-    lines, kit = [], kit_script()
+    lines, kit = [], None if os.environ.get("OPSCTL_JOB_ID") else kit_script()
     if kit:
         lines.append(f"agent-kit.sh (the controller CLI) is at {kit}")
     cwd, sid = event.get("cwd"), event.get("session_id")

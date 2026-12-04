@@ -417,7 +417,7 @@ class RunTest(unittest.TestCase):
         self.prep("store", "secrets", "cloudflare")
         self.only("hub", "y\n")
         self.assertEqual(len([c for c in self.argvs() if c[0] == "ops-hub-backup-install"]), 1)
-        fakes.set_knob(self.env, "units.json", fakes.SYSTEM_UNITS)   # turned off later, the deploy still current
+        fakes.set_knob(self.env, "units.json", fakes.SYSTEM_UNITS)
         n = len(self.argvs())
         self.only("hub")
         self.assertEqual([c for c in self.argvs()[n:] if c[0] == "ops-hub-backup-install"],

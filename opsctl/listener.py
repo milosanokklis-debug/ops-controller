@@ -83,6 +83,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.poll, self.beat, self.max_builds, self.hold_dead = poll, beat, max_builds, hold_dead
         self.max_builds_per_repo = max_builds_per_repo  # Builders at once on one repo; max_builds stays the overall cap
         self.owner = owner  # github.default: the owner a bare repo name resolves to
+        self.cpu_prev = None  # the last heartbeat's /proc/stat cpu sample (opsctl/metrics.py)
         self.siblings = list(siblings)  # other instances' state dirs: their running Builders count to max_builds
         self.qa_kevin = qa_kevin  # settings qa_kevin: QA Kevin in the personal lane too (the work lane always has him)
         self.log = log or (lambda m: sys.stderr.write("opsctl listen: %s\n" % m))

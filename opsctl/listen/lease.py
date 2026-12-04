@@ -1,7 +1,7 @@
 """The hub lease of each slot (heartbeat, renew, drop) and the listener's state.json key (save, adopt)."""
 import time
 
-from opsctl import progress, state
+from opsctl import metrics, progress, state
 from opsctl.hub import HubError, LeaseLost
 from opsctl.listen.common import GONE, MAIN, PidHandle, _open_questions, _utc
 
@@ -58,7 +58,9 @@ class LeaseMixin:
 
     def _heartbeat(self, now):
         running = len([j for j in self.slots.values() if j.get("state") == "running"])
-        ok = self.hub.heartbeat(running, self.disk_free())
+        disk = self.disk_free()
+        m, self.cpu_prev = metrics.sample(self.cpu_prev, disk)
+        ok = self.hub.heartbeat(running, disk, m)
         state.update(self.state_dir, last_heartbeat_at=_utc(now), last_heartbeat_ok=ok)
 
     def _drop(self, jid, why, now=None):

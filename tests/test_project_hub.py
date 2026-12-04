@@ -48,6 +48,11 @@ class CliProjectCalls(unittest.TestCase):
         self.assertEqual((e.exception.status, e.exception.body["error"]), (409, "version_conflict"))
 
 
+    def test_start_project_sections_posts_the_keys(self):
+        self.hub.start_project_sections("p/1", ["a", "b"])
+        self.assertEqual(self.sent(), [("POST", "/projects/p%2F1/sections/start", {"keys": ["a", "b"]})])
+
+
 class MemhubProjects(unittest.TestCase):
     def setUp(self):
         self.w = World()

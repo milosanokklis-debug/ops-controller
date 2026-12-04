@@ -913,6 +913,14 @@ class RequiredContextDefs(unittest.TestCase):
         for n in ("qualifier", "builder", "local-builder", "ui-builder", "ui-forge"):
             self.assertIn("Required context", self.read(n + ".md"), n)
 
+    def test_project_planner_marks_sections_to_start_together(self):
+        with open(os.path.join(ROOT, "agents", "project-planner.md")) as f:
+            flat = " ".join(f.read().split())
+        for want in ("opsctl project start-sections --key", "depends_on", "start together when the owner presses",
+                     "Never set the project state"):
+            self.assertIn(want, flat)
+        self.assertLess(flat.index("opsctl project put-sections"), flat.index("opsctl project start-sections"))
+
     def test_builder_names_reviewers(self):
         t = self.read("builder.md")
         i = t.index("Required context")

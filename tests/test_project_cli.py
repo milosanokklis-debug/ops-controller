@@ -108,6 +108,47 @@ class ProjectCli(unittest.TestCase):
                          {"kind": "job", "text": "merged", "job_id": self.section, "section_key": "a"})
         self.assertEqual(self.run_("scribe", self.section, "put-sections", "--file", self.file("[]"))[0], 2)
 
+    def sections(self, *specs):
+        self.w.projects[self.pid]["sections"] = [{"key": k, "title": k, "summary": k, "repo": "o/main", "depends_on": d,
+                                                  "job_id": None} for k, d in specs]
+
+    def test_planner_marks_sections_to_start_together(self):
+        self.sections(("a", []), ("b", []), ("c", ["a"]))
+        rc, out = self.run_("qualifier", self.plan, "start-sections", "--key", "a", "--key", "b")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(("start_project_sections", self.pid, ["a", "b"]), self.hub.calls)
+        self.assertEqual([bool(s.get("start_requested_at")) for s in self.w.projects[self.pid]["sections"]], [True, True, False])
+        self.assertIn("a b", out)
+
+    def test_start_sections_on_an_active_project_names_the_sections_the_hub_started_at_once(self):
+        self.sections(("a", []), ("b", []))
+        self.w.projects[self.pid]["state"] = "active"
+        rc, out = self.run_("qualifier", self.plan, "start-sections", "--key", "a", "--key", "b")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("a b", out)
+
+    def test_start_sections_is_refused_off_the_plan_job_or_without_a_key(self):
+        self.sections(("a", []))
+        for role, job, argv in (("qualifier", self.section, ["--key", "a"]), ("scribe", self.plan, ["--key", "a"]),
+                                ("qualifier", self.change, ["--key", "a"]), ("qualifier", self.plan, [])):
+            rc, out = self.run_(role, job, "start-sections", *argv)
+            self.assertEqual(rc, 2, (role, argv, out))
+        self.assertNotIn("start_project_sections", [c[0] for c in self.hub.calls])
+
+    def test_start_sections_on_an_old_hub_says_the_hub_is_too_old(self):
+        self.sections(("a", []))
+        self.w.section_start = False
+        rc, out = self.run_("qualifier", self.plan, "start-sections", "--key", "a")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("hub too old for start-sections", out)
+
+    def test_start_sections_of_a_blocked_or_unknown_key_is_a_hub_error(self):
+        self.sections(("a", []), ("c", ["a"]))
+        for key in ("c", "zz"):
+            rc, out = self.run_("qualifier", self.plan, "start-sections", "--key", key)
+            self.assertEqual(rc, 1, (key, out))
+        self.assertFalse(any(s.get("start_requested_at") for s in self.w.projects[self.pid]["sections"]))
+
     def test_other_roles_jobs_and_ids_are_refused(self):
         for role, job, argv in (("builder", self.section, ["show"]), ("qualifier", self.plain, ["show"]),
                                 ("scribe", self.plain, ["doc"]), (None, self.plan, ["show"]), ("qualifier", None, ["show"]),

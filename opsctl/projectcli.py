@@ -12,7 +12,7 @@ from opsctl.jobcli import _ID, Refused, _Parser, _estimate, _old_hub_field, esti
 
 READ = {"show", "doc"}
 PROJECT_CMDS = {
-    ("qualifier", "plan"): READ | {"put-doc", "put-sections"},
+    ("qualifier", "plan"): READ | {"put-doc", "put-sections", "start-sections"},
     ("qualifier", "section"): READ,
     ("qualifier", "change"): READ,
     ("scribe", "plan"): READ | {"put-doc", "change"},
@@ -35,6 +35,9 @@ def parser():
                        "{key, title, summary, repo, related_repos?, depends_on?}")
     s.add_argument("--file", required=True)
     estimate_args(s)
+    t = sub.add_parser("start-sections", help="mark ready sections to start together when the project runs "
+                       "(build limits queue the extra jobs)")
+    t.add_argument("--key", required=True, action="append", help="a section key; repeat for each section")
     c = sub.add_parser("change", help="append a change to the project's log, for this job")
     c.add_argument("--kind", required=True, choices=CHANGE_KINDS)
     c.add_argument("--text", required=True)
@@ -106,6 +109,15 @@ def _run(argv, env, hub, out):
                       "(put the bucket in the project doc)\n")
             p = hub.put_project_sections(pid, sections)
         out.write("sections %s\n" % " ".join(s["key"] for s in p["sections"]))
+    elif args.action == "start-sections":
+        try:
+            hub.start_project_sections(pid, args.key)
+        except HubError as e:
+            if e.status == 404 and isinstance(e.body, dict) and e.body.get("detail") == "no such route":
+                raise Refused("hub too old for start-sections (needs contract v3.39); name the sections that start "
+                              "together in the project doc instead")
+            raise
+        out.write("marked to start together: %s\n" % " ".join(args.key))
     else:
         hub.add_project_change(pid, args.kind, args.text, job_id=jid, section_key=args.section_key)
         out.write("change posted\n")

@@ -296,6 +296,10 @@ class CliHub:
             body["estimate"] = estimate
         return self._ok("PUT", "/projects/%s/sections" % _jid(project_id), body)[1]
 
+    def start_project_sections(self, project_id, keys):
+        """v3.39: marks ready sections to start together (a hub before it answers 404 no such route)."""
+        return self._ok("POST", "/projects/%s/sections/start" % _jid(project_id), {"keys": list(keys)})[1]
+
     def add_project_change(self, project_id, kind, text, job_id=None, section_key=None):
         body = {"kind": kind, "text": _cap(text)}
         body.update({k: v for k, v in (("job_id", job_id), ("section_key", section_key)) if v})

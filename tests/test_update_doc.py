@@ -2,7 +2,7 @@
 import os
 import unittest
 
-from opsctl import hub, updater
+from opsctl import hub, setup, updater
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -57,6 +57,30 @@ class UpdateDocTest(unittest.TestCase):
         b = " ".join(self.section(doc, "## Board job").split())
         for w in ("update-<user@host>-<cause id>", "causes.json", "HELPMEE"):
             self.assertIn(w, b)
+
+
+
+class NoOldKitSourceTest(unittest.TestCase):
+    """Code, agents and the design doc no longer name new_ai_setup as a source. The setup guard's
+    own name for the former repo stays; owner-steps' migration note and CHANGELOG history may name it."""
+
+    def test_step4_no_new_ai_setup_in_code_agents_and_design(self):
+        hits = []
+        files = [os.path.join(ROOT, "docs", "design.md")] + [
+            os.path.join(d, n) for top in ("opsctl", "agents") for d, _, ns in os.walk(os.path.join(ROOT, top))
+            for n in ns if n.endswith((".py", ".md"))]
+        for p in files:
+            with open(p) as f:
+                hits += ["%s:%d" % (os.path.relpath(p, ROOT), i) for i, line in enumerate(f, 1)
+                         if "new_ai_setup" in line and not line.startswith('OLD_KIT = "%s"' % setup.OLD_KIT)]
+        self.assertEqual(hits, [])
+
+    def test_step4_changelog_names_the_gate_in_this_repo(self):
+        log = read("CHANGELOG.md")
+        self.assertNotIn("in new_ai_setup and a listener restart", log)
+        self.assertNotIn("(new_ai_setup 0.20.1", log)
+        self.assertIn("agents/Explore.md", log.split("\n## ", 2)[1])
+
 
 
 if __name__ == "__main__":

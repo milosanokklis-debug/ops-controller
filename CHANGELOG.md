@@ -9,6 +9,13 @@
   the `website` and `pc-agents` steps fail with `sudo systemctl enable --now ...` when docker, containerd or
   cloudflared does not start at boot. The listener unit gets `StartLimitIntervalSec=0`. docs/owner-steps.md has an
   "After a reboot" section.
+- Everything the hub loads comes from the hub repos: the roles' `Explore` subagent is now `agents/Explore.md`
+  (installed by the agents step, no longer a user-level file from the old kit). A new prune step drops plugin registry
+  entries that point into /tmp scratch dirs: marketplaces with a /tmp directory source (`claude plugin marketplace
+  remove`) and `installed_plugins.json` entries whose projectPath is under /tmp; nothing else, and no file on disk.
+  `opsctl status` gains `outside:` (agents, skills, marketplaces, enabled plugins, settings hooks and systemd user
+  units from outside the hub repos, but the allowlisted third-party plugins) and `personal:` (the owner's own
+  marketplaces, not used by the hub). Read-only; it never fails status.
 - The agent kit moved here: `.claude-plugin/marketplace.json` (marketplace `agent-kit`) and `plugins/kit-core`,
   `kit-code`, `kit-design`, `kit-stack`, copied from new_ai_setup ded6a716c091 and bumped to 0.21.0 (docs/kit.md).
   Setup's plugins step repoints `agent-kit` at this checkout when it points elsewhere (`claude plugin marketplace add
@@ -35,9 +42,10 @@
 - Plugin MCP servers per role: every listener and lane-console session gets `OPS_MCP_SERVERS`, the plugin MCP
   servers its agent definition and its subagents name in `tools:` (qualifier, project roles, Steven and the console:
   none; qa-kevin: semgrep; ops-builder and local-builder: context7, semgrep; ui-builder and ui-forge: also
-  playwright and chrome-devtools). Devops stays ungated. The kit's gate (new_ai_setup 0.20.1, `mcp-gate.sh`) starts
-  only those, saving about 350-525 MB of RAM per headless session; unset means every server starts, so the owner's
-  interactive sessions are unchanged. Takes effect after `./setup.sh` in new_ai_setup and a listener restart.
+  playwright and chrome-devtools). Devops stays ungated. The kit's gate (kit 0.20.1, `plugins/*/scripts/mcp-gate.sh`,
+  in this repo since the kit moved here) starts only those, saving about 350-525 MB of RAM per headless session;
+  unset means every server starts, so the owner's interactive sessions are unchanged. Takes effect after setup and a
+  listener restart.
 - `opsctl clean` frees the disk of finished jobs: it no longer skips the night while a job builds or a slot is
   held; such a job (slot, aux agent or `building` on the hub) keeps only its own branch and worktree, and a clone
   whose repo lock is busy is skipped (`busy`). Every clone a job uses gets `opsctl.managed`, and an unmarked

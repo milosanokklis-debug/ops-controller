@@ -44,7 +44,7 @@ The hostnames below use `example.com`. Set your own Cloudflare zone first: `expo
       with the install command to run (for example `sudo apt install -y docker.io`).
    2. `github`: lets git use your GitHub login; asks **Your name for git commits** and **Your email** if git doesn't
       know them.
-   3. `repos`: clones or updates ops-controller, ops-hub, ops-pc-agents and personal-planner under `~/code/`.
+   3. `repos`: clones or updates ops-controller, ops-hub, ops-qol-agents and personal-planner under `~/code/`.
    4. `store`: checks for 5 seconds whether your keyring answers. If it does, secrets go there. If not (my-pc today:
       "Failed to activate service 'org.freedesktop.secrets'"), it prints `sudo apt install gnome-keyring
       libsecret-tools` and asks **Keep this user's secrets in 0600 files under ~/.config/ops instead?** Enter means yes.
@@ -69,8 +69,8 @@ The hostnames below use `example.com`. Set your own Cloudflare zone first: `expo
       into the website's `.env` and the PC agents' store. If a token already exists but its secret is not on this PC, it asks **Rotate it?** (y
       makes a new secret and the old one stops working). An app with an old app-only policy gets a `needs you:` line
       saying which policy to add in the dashboard.
-   9. `pc-agents`: runs ops-pc-agents' `./install.sh --lane personal`, puts the concierge's AUD into
-      `~/.config/ops-pc-agents/concierge.env`, then: a Chrome window for Canvas (sign in, close it); **the planner's
+   9. `qol-agents` (`pc-agents` still works as its old name): runs ops-qol-agents' `./install.sh --lane personal`, puts the concierge's AUD into
+      `~/.config/ops-qol-agents/concierge.env`, then: a Chrome window for Canvas (sign in, close it); **the planner's
       Google client id** and its secret; **Mailbox to sign in** (type `school`, sign in at the link, then `personal`
       or Enter when done; Google or Microsoft); and starts the Kokoro voice container. After the install it restarts
       `ops-pc-concierge` and checks that `127.0.0.1:8788` answers 401 to a request without an Access token (401 = up; the

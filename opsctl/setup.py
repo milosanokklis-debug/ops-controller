@@ -8,6 +8,7 @@ this user's home (config, keychain, systemd --user units, checkouts); the one sy
 `loginctl enable-linger <user>`. Interactive sign-ins (Claude, GitHub) and the device registration are printed as
 the exact next command for the user to run: setup never handles a password or a token.
 --user-only adds a user to a PC that is already set up: machine prerequisites are only checked.
+The prune step drops plugin registry entries that point into /tmp scratch dirs.
 The plugins step registers the kit's marketplace (agent-kit, this checkout's plugins/) and enables the kit's Claude
 plugins the hub Builders use (kit-code, with kit-core and agent-skills, and the design plugins for ui-builder) at user
 scope; the guard step checks that nothing the hub uses still points into the kit's former repo; the tools step
@@ -29,7 +30,7 @@ from opsctl import claude, config, device, imagegen, revision, settings, state
 CLIENT_VERSION = "0.4.1"  # 0.4.1: the CLI no longer cuts piped output at 64 KiB
 CLIENT_TAG, CLIENT_TGZ = "client-v" + CLIENT_VERSION, "ops-hub-client-%s.tgz" % CLIENT_VERSION
 REQUIRED = ("python3", "git", "gh", "claude", "npm", "secret-tool", "systemctl", "loginctl")
-OTHER = ("docker", "cloudflared")  # the other PC pieces (ops-pc-agents: Kokoro, the tunnel)
+OTHER = ("docker", "cloudflared")  # the other PC pieces (ops-qol-agents: Kokoro, the tunnel)
 ENABLE = ("opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer", "opsctl-update.timer")
 # The hub Builders load and call the kit's skills, subagents and MCP servers (agents/*builder.md), so the kit's
 # plugins are enabled at user scope: headless `claude -p` in a job's worktree sees no project plugins.
@@ -194,7 +195,7 @@ class Setup:
             self.check_lane()
             self.check_checkout()
             for step in (self.prereqs, self.checkout, self.client, self.agents, self.skills, self.claude, self.claude_settings, self.claude_token,
-                         self.github, self.plugins, self.guard, self.tools, self.imagegen, self.config, self.secrets, self.migrate, self.units, self.linger, self.device):
+                         self.github, self.prune, self.plugins, self.guard, self.tools, self.imagegen, self.config, self.secrets, self.migrate, self.units, self.linger, self.device):
                 step()
         except Stop as e:
             self.out.write("setup: %s\n" % e)
@@ -252,7 +253,7 @@ class Setup:
                                     "full setup" % " ".join(missing))
         else:
             if other:
-                self.say("prereqs", "todo: %s not found; the other PC pieces (ops-pc-agents) need them once per PC "
+                self.say("prereqs", "todo: %s not found; the other PC pieces (ops-qol-agents) need them once per PC "
                                     "(docs/owner-steps.md)" % " ".join(other))
             if missing:
                 self.owner("prereqs", "install %s (machine-wide, once per PC; docs/owner-steps.md), then run setup "
@@ -341,6 +342,57 @@ class Setup:
         """True when a `marketplace list` entry is a directory source at this checkout."""
         return bool(market) and market.get("source") == "directory" and \
             os.path.realpath(market.get("path") or "/") == os.path.realpath(self.here)
+
+    def scratch(self, path):
+        """A path under /tmp, outside this home and this checkout (tests run in a temp home)."""
+        path = os.path.normpath(path) if isinstance(path, str) else ""
+        return (path == "/tmp" or path.startswith("/tmp/")) and \
+            not under(path, self.home) and not under(path, self.here)
+
+    def prune(self):
+        """Plugin registry entries that point into /tmp scratch dirs are dropped, so no session loads a plugin from
+        one: marketplaces with a /tmp directory source (`claude plugin marketplace remove`) and installed_plugins.json
+        entries whose projectPath is under /tmp (the CLI cannot uninstall for a project dir that is gone). Only the
+        registry entries go; no file under /tmp is deleted."""
+        d = os.path.join(self.home, ".claude")
+        extra = self._json(os.path.join(d, "settings.json")).get("extraKnownMarketplaces")
+        sources = [(n, (e or {}).get("source")) for n, e in (extra.items() if isinstance(extra, dict) else ())
+                   if isinstance(e, dict)]
+        sources += [(m.get("name"), m) for m in self._plugin_json("marketplace", "list") or () if isinstance(m, dict)]
+        gone = sorted({n for n, s in sources if isinstance(n, str) and isinstance(s, dict) and
+                       s.get("source") == "directory" and self.scratch(s.get("path"))})
+        for n in gone:
+            self.run("prune", ["claude", "plugin", "marketplace", "remove", n])
+        path = os.path.join(d, "plugins", "installed_plugins.json")
+        try:
+            with open(path) as f:
+                reg = json.load(f)
+            mode = stat.S_IMODE(os.stat(path).st_mode)
+        except FileNotFoundError:
+            reg, mode = {"plugins": {}}, None
+        except (OSError, ValueError):
+            reg = None
+        plugins = reg.get("plugins") if isinstance(reg, dict) else None
+        if not (isinstance(plugins, dict) and all(isinstance(v, list) for v in plugins.values())):
+            self.owner("prune", "fix %s (not valid JSON, or not a plugins map of lists): setup drops its /tmp entries "
+                                "only from the expected shape" % path)
+            return
+        dropped = []
+        for pid, entries in list(plugins.items()):
+            keep = [e for e in entries if not (isinstance(e, dict) and self.scratch(e.get("projectPath")))]
+            dropped += ["%s %s" % (pid, e["projectPath"]) for e in entries if e not in keep]
+            if not keep:
+                del plugins[pid]
+            elif len(keep) < len(entries):
+                plugins[pid] = keep
+        if dropped and self.dry:
+            self.say("prune", "would drop from %s: %s" % (path, ", ".join(dropped)))
+        elif dropped:
+            settings.write_atomic(path, json.dumps(reg, indent=2) + "\n", mode)
+            self.changes += 1
+            self.say("prune", "dropped from %s: %s" % (path, ", ".join(dropped)))
+        elif not gone:
+            self.say("prune", "ok: no plugin entry points into /tmp")
 
     def plugins(self):
         """The kit's plugins enabled at user scope, with agent-kit registered from this checkout. Any other
@@ -764,7 +816,7 @@ def user_status(env=os.environ, deadline=None):
 
     With a deadline (`opsctl status`) the probes run concurrently, each capped at the deadline; one that has not
     answered shows as unknown. Without it (setup) they run one after the other with their usual timeouts."""
-    from opsctl import status
+    from opsctl import footprint, status
     s = Setup(argparse.Namespace(lane=None, user_only=False, github=[], dry_run=True), env, None)
     try:
         conf = settings.load(env)
@@ -779,6 +831,7 @@ def user_status(env=os.environ, deadline=None):
     jobs = [lambda: s.claude_account(), lambda: s.token_text(), lambda: s.gh_user(),
             lambda: s.probe(["loginctl", "show-user", s.user, "--property=Linger", "--value"])]
     jobs += [(lambda u=u: s.probe(["systemctl", "--user", "is-active", u])) for u in ENABLE]
+    jobs.append(lambda: footprint.scan(s))
     if deadline:
         res = status.par(jobs, deadline)
     else:
@@ -786,10 +839,11 @@ def user_status(env=os.environ, deadline=None):
     acct, token, who, linger = res[:4]
     token = token or "keychain did not answer"
     units = []
-    for u, r in zip(ENABLE, res[4:]):
+    for u, r in zip(ENABLE, res[4:-1]):
         rc, st = r or (None, "")
         units.append("%s %s" % (u, st or ("active" if rc == 0 else "unknown")))
     rc, linger = linger or (None, "")
+    outside, personal = res[-1] or (["unknown (the scan failed or timed out)"], [])
     return "\n".join([
         "user: %s" % s.user,
         "lane: %s" % lane,
@@ -799,4 +853,6 @@ def user_status(env=os.environ, deadline=None):
                                                           "; " + maps if maps else ""),
         "units: %s" % ", ".join(units),
         "linger: %s" % ("on" if rc == 0 and linger == "yes" else "off"),
+        "outside: %s" % ("; ".join(outside) or "none"),
+        "personal: %s (not used by the hub)" % "; ".join(personal) if personal else "personal: none",
     ])

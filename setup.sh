@@ -16,7 +16,7 @@
 # Step by step: docs/setup-user.md.
 set -uo pipefail
 
-STEPS=(tools github repos store claude secrets coding cloudflare pc-agents website hub webhook google device email finish)
+STEPS=(tools github repos store claude secrets coding cloudflare qol-agents website hub webhook google device email finish)
 OWNER=milosanokklis-debug
 DOMAIN=${OPS_DOMAIN:-example.com}   # your Cloudflare zone: export OPS_DOMAIN=<your domain> before running
 export OPS_DOMAIN=$DOMAIN
@@ -26,7 +26,8 @@ WEB_OPS=$WEB_URL/ops
 ME=${USER:-$(id -un)}
 CODE=${OPS_CODE_DIR:-$HOME/code}
 OPSC=$CODE/ops-controller
-PCA=$CODE/ops-pc-agents
+PCA=$CODE/ops-qol-agents
+LEGACY_PCA=$CODE/ops-pc-agents   # the checkout before the rename; the repos step moves it
 PLANNER=$CODE/personal-planner
 HUBREPO=$CODE/ops-hub
 OPSDIR=${XDG_CONFIG_HOME:-$HOME/.config}/ops   # the same base opsctl reads
@@ -64,7 +65,8 @@ while [ $# -gt 0 ]; do
     --dry-run) dry=1 ;;
     --only|--from)
       [ -n "${2:-}" ] || { echo "setup: $1 needs a step name; the steps are: ${STEPS[*]}" >&2; exit 2; }
-      if [ "$1" = --only ]; then only=$2; else from=$2; fi
+      v=$2; [ "$v" = pc-agents ] && v=qol-agents   # the step's name before the rename
+      if [ "$1" = --only ]; then only=$v; else from=$v; fi
       shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "setup: unknown flag $1" >&2; usage >&2; exit 2 ;;
@@ -190,13 +192,14 @@ full_name() { case "$1" in */*) echo "$1" ;; *) echo "$OWNER/$1" ;; esac; }
 repo_list() {  # owner/name dir, one per line
   echo "ops-controller $OPSC"
   if [ "$lane" = personal ]; then
-    echo "ops-hub $HUBREPO"; echo "ops-pc-agents $PCA"; echo "personal-planner $PLANNER"
+    echo "ops-hub $HUBREPO"; echo "ops-qol-agents $PCA"; echo "personal-planner $PLANNER"
   else
     local r; for r in $(state_get work_repos); do echo "$r $CODE/${r##*/}"; done
   fi
 }
 check_repos() {
   [ "$lane" = work ] && [ -z "$(state_get work_repos_asked)" ] && return 1
+  [ "$lane" = personal ] && [ -d "$LEGACY_PCA/.git" ] && [ ! -L "$LEGACY_PCA" ] && [ ! -e "$PCA" ] && return 1
   local name dir hidden; hidden=" $(state_get repos_hidden) "
   while read -r name dir; do
     [ -d "$dir/.git" ] && continue
@@ -206,8 +209,22 @@ check_repos() {
   [ -d "$OPSC/.git" ]
 }
 plan_repos() {
-  if [ "$lane" = personal ]; then echo "clone or update under ~/code: ops-controller ops-hub ops-pc-agents personal-planner"
+  if [ "$lane" = personal ]; then echo "clone or update under ~/code: ops-controller ops-hub ops-qol-agents personal-planner"
   else echo "clone or update under ~/code: ops-controller, plus the work repos you name"; fi
+}
+migrate_pca() {  # moves the checkout from before the rename, leaves a symlink, points a GitHub origin at the new name
+  local url
+  { [ -L "$LEGACY_PCA" ] || [ ! -d "$LEGACY_PCA/.git" ]; } && return 0
+  if [ -e "$PCA" ] || [ -L "$PCA" ]; then echo "  ${Y}warning${N}: both $LEGACY_PCA and $PCA exist; left as they are"; return 0; fi
+  mv "$LEGACY_PCA" "$PCA" || { FIX="move it by hand: mv $LEGACY_PCA $PCA && ln -s $PCA $LEGACY_PCA, then run again"; return 1; }
+  ln -s "$PCA" "$LEGACY_PCA" || { FIX="run: ln -s $PCA $LEGACY_PCA, then run again"; return 1; }
+  echo "  moved $LEGACY_PCA to $PCA (a symlink is left at the old path)"
+  url=$(git -C "$PCA" config --get remote.origin.url </dev/null) || return 0
+  if [[ "$url" =~ ^(.*github\.com[:/][^/]+/)ops-pc-agents(\.git)?/*$ ]]; then
+    git -C "$PCA" remote set-url origin "${BASH_REMATCH[1]}ops-qol-agents.git" </dev/null ||
+      { FIX="point $PCA's origin at the ops-qol-agents repo (git -C $PCA remote set-url origin <its URL>)"; return 1; }
+    echo "  origin now names ops-qol-agents"
+  fi
 }
 do_repos() {
   local v name dir full hidden=""
@@ -221,6 +238,7 @@ do_repos() {
     state_set work_repos "$v"; state_set work_repos_asked yes
   fi
   mkdir -p "$CODE"
+  if [ "$lane" = personal ]; then migrate_pca || return 1; fi
   while read -r name dir; do
     full=$(full_name "$name"); name=${name##*/}
     if [ -d "$dir/.git" ]; then
@@ -403,18 +421,26 @@ do_cloudflare() {
   state_set cf_applied yes
 }
 
-CENV=$HOME/.config/ops-pc-agents/concierge.env
+# ops-qol-agents' dirs, or the ones from before the rename until its first command moves them (and leaves a symlink).
+qol_dir() { local d=$HOME/$1/ops-qol-agents; [ ! -e "$d" ] && [ -d "$HOME/$1/ops-pc-agents" ] && d=$HOME/$1/ops-pc-agents; echo "$d"; }
+QOL_CONFIG=$(qol_dir .config) QOL_DATA=$(qol_dir .local/share)
+CENV=$QOL_CONFIG/concierge.env
 pc_run() { if [ "$(skind)" = file ]; then (cd "$PCA" && OPS_PC_SECRET_STORE="file" ./bin/ops-pc "$@"); else (cd "$PCA" && ./bin/ops-pc "$@"); fi; }
 pc_secret() {
-  if [ "$(skind)" != file ] && timeout -k 1 "$KEYRING_TIMEOUT" secret-tool lookup service ops-pc-agents account "$1" </dev/null 2>/dev/null | grep -q .; then return 0; fi
-  [ -s "$HOME/.config/ops-pc-agents/secrets/$1" ]
+  local svc
+  if [ "$(skind)" != file ]; then
+    for svc in ops-qol-agents ops-pc-agents; do
+      timeout -k 1 "$KEYRING_TIMEOUT" secret-tool lookup service "$svc" account "$1" </dev/null 2>/dev/null | grep -q . && return 0
+    done
+  fi
+  [ -s "$QOL_CONFIG/secrets/$1" ]
 }
 pc_installed() { [ "$(state_get pc_install)" = "personal$uo" ]; }
 pc_aud() { ! owner_pc || helper envfill.py has --file "$CENV" OPS_PC_CONCIERGE_AUD </dev/null; }
 pc_token() { ! owner_pc || pc_token_set; }
-pc_canvas() { [ -f "$HOME/.local/share/ops-pc-agents/canvas-session.json" ]; }
+pc_canvas() { [ -f "$QOL_DATA/canvas-session.json" ]; }
 pc_gclient() { pc_secret google-client; }
-pc_mail() { [ -s "$HOME/.config/ops-pc-agents/mailboxes.json" ]; }
+pc_mail() { [ -s "$QOL_CONFIG/mailboxes.json" ]; }
 pc_kokoro() { [ "$user_only" = 1 ] || docker ps -a --format '{{.Names}}' </dev/null 2>/dev/null | grep -qx kokoro; }
 CONCIERGE_URL=http://127.0.0.1:8788/
 SYSD=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
@@ -426,23 +452,23 @@ pc_concierge() { ! owner_pc || [ "$(concierge_code)" = 401 ]; }
 pc_dropin() { ! owner_pc || ! stale_dropin || [ "$(state_get dropin_offer)" = asked ]; }
 pc_cloudflared() { ! owner_pc || [ -z "$(sys_off cloudflared.service)" ]; }
 PC_PIECES=(installed aud concierge dropin token canvas gclient mail kokoro cloudflared)
-skip_pc_agents() {
+skip_qol_agents() {
   if [ "$lane" = work ]; then echo "work lane"
-  elif [ ! -d "$PCA/.git" ] && [ "$dry" = 0 ]; then echo "ops-pc-agents is not cloned"
+  elif [ ! -d "$PCA/.git" ] && [ "$dry" = 0 ]; then echo "ops-qol-agents is not cloned"
   else return 1; fi
 }
-check_pc_agents() {
+check_qol_agents() {
   [ -d "$PCA/.git" ] && [ -f "$HELP/envfill.py" ] && check_store || return 1
   local p; for p in "${PC_PIECES[@]}"; do "pc_$p" || return 1; done
 }
-plan_pc_agents() { echo "run ops-pc-agents' ./install.sh --lane personal$uo, put the concierge's AUD into its concierge.env, then the Canvas, Google client and mailbox sign-ins and the Kokoro voice, and check that cloudflared.service starts at boot"; }
+plan_qol_agents() { echo "run ops-qol-agents' ./install.sh --lane personal$uo, put the concierge's AUD into its concierge.env, then the Canvas, Google client and mailbox sign-ins and the Kokoro voice, and check that cloudflared.service starts at boot"; }
 pc_install() {
   local args=(--lane personal); [ "$user_only" = 1 ] && args+=(--user-only)
   if [ "$(skind)" = file ]; then (cd "$PCA" && OPS_PC_SECRET_STORE="file" ./install.sh "${args[@]}" </dev/null)
   else (cd "$PCA" && ./install.sh "${args[@]}" </dev/null); fi ||
     { FIX="cd $PCA && ./install.sh ${args[*]}, read its error, then run again"; return 1; }
 }
-do_pc_agents() {
+do_qol_agents() {
   local v aud restart=0
   check_store || { FIX="run this script with --only store first"; return 1; }
   if ! pc_installed; then pc_install || return 1; state_set pc_install "personal$uo"; restart=1; fi
@@ -468,7 +494,7 @@ do_pc_agents() {
     for _ in 1 2 3 4 5 6 7 8 9 10; do pc_concierge && break; sleep 1; done
     pc_concierge || { FIX="the concierge does not answer 401 on 127.0.0.1:8788 (last answer: $(concierge_code)): read journalctl --user -u ops-pc-concierge"; return 1; }
   fi
-  if [ "$user_only" = 1 ]; then echo "  note: this user's concierge needs an Access AUD in $CENV and a service token (ops-pc-agents README)"; fi
+  if [ "$user_only" = 1 ]; then echo "  note: this user's concierge needs an Access AUD in $CENV and a service token (ops-qol-agents README)"; fi
   pc_token || { FIX="the concierge's service token is not stored yet: run this script with --only cloudflare"; return 1; }
   if ! pc_canvas; then
     echo "  A Chrome window opens on Canvas: sign in, then close the window."

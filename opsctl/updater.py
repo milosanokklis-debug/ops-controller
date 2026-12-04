@@ -29,8 +29,9 @@ DETAIL, SUMMARY = 500, 2000
 FLAG_MAX = 400
 LISTENER, CONCIERGE = "opsctl-listen.service", "ops-pc-concierge.service"
 CONTAINER, ROLLBACK_TAG = "personal-planner-planner-1", "planner-rollback"
-OWNER_LABEL = "concierge"  # the first user's concierge host is concierge.<domain>; later users get concierge-<user>.<domain> (ops-pc-agents setup.ts)
+OWNER_LABEL = "concierge"  # the first user's concierge host is concierge.<domain>; later users get concierge-<user>.<domain> (ops-qol-agents setup.ts)
 CONTROLLER, AGENTS, PLANNER = "controller", "agents", "planner"
+AGENTS_REPO, LEGACY_AGENTS_REPO = "ops-qol-agents", "ops-pc-agents"
 HUB_SLUG, HUB_DB = "milosanokklis-debug/ops-hub", "ops-hub"
 HEALTH_TRIES = 3
 ATTENTION = ("skipped_dirty", "skipped_branch", "failed", "rolled_back")
@@ -227,9 +228,44 @@ class Updater:
             self.sleep(WAIT)
 
     # ---- repos
+    def migrate_agents_checkout(self):
+        """Moves ~/code/ops-pc-agents to ~/code/ops-qol-agents, leaves a symlink at the old path and points a GitHub
+        origin at the new name (ssh stays ssh). Never deletes; when both exist nothing moves."""
+        code = os.path.join(self.home, "code")
+        old, new = os.path.join(code, LEGACY_AGENTS_REPO), os.path.join(code, AGENTS_REPO)
+        if os.path.islink(old) or not os.path.isdir(os.path.join(old, ".git")):
+            return
+        name = "migrate %s checkout" % AGENTS_REPO
+        if os.path.lexists(new):
+            self.step(name, "skipped", "both %s and %s exist; left as they are" % (old, new))
+            return
+        if self.dry:
+            self.say("%s: would move %s to %s and point origin at %s" % (name, old, new, AGENTS_REPO))
+            return
+        try:
+            os.rename(old, new)
+            os.symlink(new, old)
+        except OSError as e:
+            self.step(name, False, "move %s to %s: %s" % (old, new, e))
+            return
+        r = {"path": new}
+        rc, url, _ = self.git(r, "config", "--get", "remote.origin.url")
+        try:
+            github = rc == 0 and claude.parse_repo(url).endswith("/" + LEGACY_AGENTS_REPO)
+        except claude.RepoError:
+            github = False
+        if github:
+            url = re.sub(r"%s(\.git)?/*$" % LEGACY_AGENTS_REPO, AGENTS_REPO + ".git", url)
+            rc, _, err = self.git(r, "remote", "set-url", "origin", url)
+            if rc != 0:
+                self.step(name, False, "moved %s to %s, but git remote set-url failed: %s" % (old, new, err))
+                return
+        self.step(name, True, "moved %s to %s (symlink left at the old path)%s" % (
+            old, new, "; origin now names %s" % AGENTS_REPO if github else ""))
+
     def repo_list(self):
         code = os.path.join(self.home, "code")
-        cands = [(self.here, CONTROLLER), (os.path.join(code, "ops-pc-agents"), AGENTS),
+        cands = [(self.here, CONTROLLER), (os.path.join(code, AGENTS_REPO), AGENTS),
                  (os.path.join(code, "personal-planner"), PLANNER), (os.path.join(code, "ops-hub"), None)]
         try:
             names = sorted(os.listdir(self.root)) if self.root else []
@@ -249,7 +285,8 @@ class Updater:
         for r in out:
             r["slug"] = self.slug(r)
         want = self.st.get("repo_filter")
-        if want is not None:  # a merge pass: only the job's repos
+        if want is not None:  # a merge pass: only the job's repos; jobs from before the rename name the old slug
+            want = [re.sub("/%s$" % LEGACY_AGENTS_REPO, "/" + AGENTS_REPO, w) for w in want]
             out = [r for r in out if r["slug"] in want]
             found = {r["slug"] for r in out}
             self.st["missing"] = [w for w in want if w not in found]
@@ -368,8 +405,9 @@ class Updater:
 
     # ---- installers and restarts
     def agents_user_only(self):
-        cfg = _read_json(os.path.join(self.env.get("XDG_CONFIG_HOME") or os.path.join(self.home, ".config"),
-                                      "ops-pc-agents", "config.json"))
+        base = self.env.get("XDG_CONFIG_HOME") or os.path.join(self.home, ".config")
+        cfg = (_read_json(os.path.join(base, AGENTS_REPO, "config.json"))
+               or _read_json(os.path.join(base, LEGACY_AGENTS_REPO, "config.json")))
         if not cfg:
             return None  # never set up here: no first-time install from an update
         host = cfg.get("concierge_host")
@@ -386,10 +424,10 @@ class Updater:
         if kind == AGENTS:
             uo = self.agents_user_only()
             if uo is None:
-                return self.step("install ops-pc-agents", "skipped", "never set up for this user (no config.json)")
+                return self.step("install %s" % AGENTS_REPO, "skipped", "never set up for this user (no config.json)")
             argv = ["./install.sh", "--lane", self.lane] + (["--user-only"] if uo else [])
             rc, out, err = self.sh(argv, cwd=r["path"], timeout=1800)
-            if not self.step("install ops-pc-agents", rc == 0, "exit %d: %s" % (rc, (err or out)[-400:]) if rc
+            if not self.step("install %s" % AGENTS_REPO, rc == 0, "exit %d: %s" % (rc, (err or out)[-400:]) if rc
                              else " ".join(argv)):
                 return False
             rc, _, err = self.sh(["systemctl", "--user", "try-restart", CONCIERGE], timeout=120)
@@ -529,6 +567,7 @@ class Updater:
                 self.announce("Kit update started on %s (trigger %s)" % (self.device, self.st["trigger"]))
             for name, (check, _) in self.checks().items():  # a check failing already is no reason to roll back
                 self.st["baseline"][name] = (check(settle=False) if name == "website" else check())[0]
+        self.migrate_agents_checkout()
         for r in self.repo_list():
             self.st["repos"].append(r)
             self.pull(r)

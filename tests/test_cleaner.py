@@ -210,6 +210,9 @@ class LaneTest(Case):
             bodies.append(body)
             if body.get("lane") not in ("personal", "work"):
                 raise HubError("lane must be one of personal, work", 422)
+            for k in ("repo", "path", "title", "prompt"):
+                if not (isinstance(body.get(k), str) and body[k]):
+                    raise HubError("%s must be a non-empty string" % k, 422)
             return real(body)
         self.hub.create_job = create_job
         return bodies
@@ -222,6 +225,14 @@ class LaneTest(Case):
         self.assertEqual([b["lane"] for b in bodies], ["personal"])
         job = [j for j in self.w.jobs.values() if j["title"] == "cleaner: could not clean"][0]
         self.assertTrue(self.w.active_flag(job["id"], "devops"))
+
+    def test_board_job_sends_every_field_the_hub_requires(self):
+        bodies = self.strict_hub()
+        self.leftover()
+        state.update(self.sd, listener={"lane": "personal"})
+        self.clean()
+        self.assertEqual([b["path"] for b in bodies], ["."])
+        self.assertEqual(len([j for j in self.w.jobs.values() if j["title"] == "cleaner: could not clean"]), 1)
 
     def test_board_job_falls_back_to_the_settings_lane(self):
         bodies = self.strict_hub()
@@ -261,6 +272,154 @@ class ArchiveTest(Case):
 
     def board_jobs(self):
         return [j for j in self.w.jobs.values() if j["title"] == "cleaner: could not clean"]
+
+    def prs(self, *states, head=""):
+        return mock.patch.object(cleaner.Cleaner, "pr_states", return_value=[(s, head) for s in states])
+
+    def squash(self):
+        git(self.clone, "checkout", "-q", "main")
+        self.commit(self.clone, "squash-merged PR")
+        git(self.clone, "push", "-q", "origin", "main")
+
+    def test_a_done_job_with_a_merged_pr_goes_without_a_deleted_tag(self):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.squash()
+        with self.prs("MERGED", head=out(wt, "rev-parse", "HEAD")):
+            r, _ = self.clean()
+        self.assertEqual(r, 0)
+        self.assertFalse(os.path.exists(wt))
+        self.assertEqual(out(self.clone, "branch", "--list", "ops/%s" % jid), "")
+        self.assertFalse(self.remote_has("refs/heads/ops/%s" % jid))
+        self.assertEqual(out(self.origin, "tag", "--list", "deleted/ops/%s/*" % jid), "")
+
+    def test_judge_a_done_job_without_a_pr_is_not_merged(self):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.squash()
+        c = cleaner.Cleaner(self.hub, self.sd, self.root, self.now, io.StringIO(), self.projects)
+        with mock.patch.object(cleaner.Cleaner, "pr_states", return_value=[]):
+            self.assertEqual(c.judge(self.clone, "main", out(wt, "rev-parse", "HEAD"), True, True, "ops/%s" % jid),
+                             (True, False))
+
+    def landed_case(self, rel, states, delete_origin=False):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.squash()
+        if delete_origin:
+            git(self.clone, "push", "-q", "origin", "--delete", "ops/%s" % jid)
+        os.makedirs(os.path.dirname(os.path.join(wt, rel)), exist_ok=True)
+        with open(os.path.join(wt, rel), "w") as f:
+            f.write(rel)
+        with self.prs(*states, head=out(wt, "rev-parse", "HEAD")):
+            r, _ = self.clean()
+        return jid, wt, r
+
+    def assert_archived(self, jid, wt, r, rel):
+        self.assertEqual(r, 0)
+        self.assertFalse(os.path.exists(wt))
+        self.assertEqual(out(self.clone, "branch", "--list", "ops/%s" % jid), "")
+        with tarfile.open(self.archive(jid)) as t:
+            self.assertEqual(t.getnames(), [rel])
+        self.assertEqual(self.board_jobs(), [])
+
+    def test_squash_merged_screenshot_dir_is_archived_and_removed(self):
+        rel = "docs/screenshots/sidebar-jobs/x.png"
+        self.assert_archived(*self.landed_case(rel, ["MERGED"]), rel)
+
+    def test_squash_merged_node_modules_is_archived_and_removed(self):
+        rel = "node_modules/x/y.js"
+        self.assert_archived(*self.landed_case(rel, ["MERGED"]), rel)
+
+    def test_squash_merged_with_origin_branch_present_is_archived_and_removed(self):
+        rel = "docs/a.png"
+        jid, wt, r = self.landed_case(rel, ["MERGED"])
+        self.assert_archived(jid, wt, r, rel)
+        self.assertFalse(self.remote_has("refs/heads/ops/%s" % jid))
+
+    def test_deleted_origin_branch_with_merged_pr_is_archived_and_removed(self):
+        rel = "docs/a.png"
+        self.assert_archived(*self.landed_case(rel, ["MERGED"], delete_origin=True), rel)
+
+    def test_deleted_origin_branch_with_closed_pr_is_tagged_archived_and_removed(self):
+        rel = "docs/a.png"
+        jid, wt, r = self.landed_case(rel, ["CLOSED"], delete_origin=True)
+        self.assert_archived(jid, wt, r, rel)
+        self.assertNotEqual(out(self.origin, "tag", "--list", "deleted/ops/%s/*" % jid), "")
+
+    def test_merged_pr_with_a_tracked_change_keeps_the_worktree(self):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.squash()
+        self.untracked(wt)
+        self.dirty_tracked(wt)
+        with self.prs("MERGED", head=out(wt, "rev-parse", "HEAD")):
+            r, _ = self.clean()
+        self.assertEqual(r, 1)
+        self.assertTrue(os.path.exists(wt))
+        self.assertFalse(os.path.exists(self.archive(jid)))
+        self.assertEqual(len(self.board_jobs()), 1)
+
+    def test_unpushed_commit_without_a_pr_keeps_worktree_and_branch(self):
+        jid = self.done_job()
+        wt = self.worktree(jid, push=False)
+        self.commit(wt, "unpushed")
+        self.untracked(wt)
+        with mock.patch.object(cleaner.Cleaner, "pr_states", return_value=[]):
+            r, _ = self.clean()
+        self.assertEqual(r, 1)
+        self.assertTrue(os.path.exists(wt))
+        self.assertNotEqual(out(self.clone, "branch", "--list", "ops/%s" % jid), "")
+        self.assertFalse(os.path.exists(self.archive(jid)))
+
+    def test_merged_pr_with_an_unpushed_commit_on_a_live_origin_branch_is_kept(self):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.squash()
+        head = out(wt, "rev-parse", "HEAD")
+        self.commit(wt, "after the merge, unpushed")
+        tip = out(wt, "rev-parse", "HEAD")
+        with self.prs("MERGED", head=head):
+            self.clean()
+        self.assert_kept_or_tagged(jid, tip)
+
+    def assert_kept_or_tagged(self, jid, tip):
+        kept = out(self.clone, "rev-parse", "-q", "--verify", "refs/heads/ops/%s" % jid) == tip
+        tagged = tip in out(self.origin, "for-each-ref", "--format=%(objectname)", "refs/tags/deleted/")
+        self.assertTrue(kept or tagged, "commit after the merged head lost")
+
+    def test_merged_pr_with_a_pushed_commit_after_its_head_tags_the_tip(self):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.squash()
+        head = out(wt, "rev-parse", "HEAD")
+        self.commit(wt, "after the merge, pushed")
+        git(wt, "push", "-q", "origin", "ops/%s" % jid)
+        tip = out(wt, "rev-parse", "HEAD")
+        with self.prs("MERGED", head=head):
+            self.clean()
+        self.assert_kept_or_tagged(jid, tip)
+
+    def test_merged_pr_with_origin_gone_and_a_local_commit_after_its_head_tags_the_tip(self):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.squash()
+        head = out(wt, "rev-parse", "HEAD")
+        git(self.clone, "push", "-q", "origin", "--delete", "ops/%s" % jid)
+        self.commit(wt, "after the merge, unpushed")
+        tip = out(wt, "rev-parse", "HEAD")
+        with self.prs("MERGED", head=head):
+            self.clean()
+        self.assert_kept_or_tagged(jid, tip)
+
+    def test_an_ops_branch_without_a_done_job_never_asks_gh(self):
+        wt = self.worktree("nojob")
+        self.squash()
+        with self.prs("MERGED") as states:
+            self.clean()
+        states.assert_not_called()
+        self.assertTrue(os.path.exists(wt))
+        self.assertTrue(self.remote_has("refs/heads/ops/nojob"))
 
     def test_untracked_only_worktree_of_a_done_merged_job_is_archived_and_removed(self):
         jid = self.done_job()
@@ -319,7 +478,7 @@ class ArchiveTest(Case):
         self.merge("ops/%s" % jid)
         self.commit(wt, "unpushed")
         self.untracked(wt)
-        with mock.patch.object(cleaner.Cleaner, "pr_states", return_value=["CLOSED"]):
+        with self.prs("CLOSED"):
             r, _ = self.clean()
         self.assertEqual(r, 1)
         self.assertTrue(os.path.exists(wt))
@@ -330,7 +489,7 @@ class ArchiveTest(Case):
         jid = self.done_job()
         wt = self.worktree(jid)
         self.untracked(wt)
-        with mock.patch.object(cleaner.Cleaner, "pr_states", return_value=["CLOSED"]):
+        with self.prs("CLOSED"):
             r, _ = self.clean()
         self.assertEqual(r, 0)
         self.assertFalse(os.path.exists(wt))
@@ -340,7 +499,7 @@ class ArchiveTest(Case):
         jid = self.done_job()
         wt = self.worktree(jid)
         self.untracked(wt)
-        with mock.patch.object(cleaner.Cleaner, "pr_states", return_value=["CLOSED", "OPEN"]):
+        with self.prs("CLOSED", "OPEN"):
             r, _ = self.clean()
         self.assertEqual(r, 1)
         self.assertTrue(os.path.exists(wt))
@@ -350,9 +509,10 @@ class ArchiveTest(Case):
         def runner(stdout, rc=0):
             return lambda argv, **kw: subprocess.CompletedProcess(argv, rc, stdout, "")
         c = cleaner.Cleaner(self.hub, self.sd, self.root, self.now, io.StringIO(), self.projects,
-                            run=runner('[{"state": "CLOSED"}, {"state": "MERGED"}]'))
-        self.assertEqual(c.pr_states(self.clone, "b"), ["CLOSED", "MERGED"])
-        for bad in (runner("", 1), runner("not json"), runner('[{"x": 1}]')):
+                            run=runner('[{"state": "CLOSED", "headRefOid": "a1"}, '
+                                       '{"state": "MERGED", "headRefOid": "b2"}]'))
+        self.assertEqual(c.pr_states(self.clone, "b"), [("CLOSED", "a1"), ("MERGED", "b2")])
+        for bad in (runner("", 1), runner("not json"), runner('[{"x": 1}]'), runner('[{"state": "MERGED"}]')):
             c.run = bad
             self.assertIsNone(c.pr_states(self.clone, "b"))
 

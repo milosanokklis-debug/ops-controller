@@ -8,9 +8,12 @@ origin's default branch, when its job is done or dead, or (ops/ only) when it ha
 that is not an ancestor of the default is first tagged deleted/<branch>/<YYYY-MM-DD> on origin and goes only once
 origin has that tag. A local branch's job worktree (.wt/<repo>/<job id>) and its Claude session folder go with it;
 git refuses a dirty worktree, so no uncommitted work is lost, with one exception: the worktree of a done or dead
-job whose only changes are untracked files, whose tip is on origin (merged, or pushed with its PR closed), is
-packed into <state dir>/wt-archive/<job id>.tgz (never overwritten: -1, -2 ... added) and then removed. The default branch, other branches, branches of jobs
-in any non-final state and worktrees outside .wt are never touched. Git runs with the repo's mapped GitHub account.
+job whose only changes are untracked files and whose tip has landed is packed into <state dir>/wt-archive/<job
+id>.tgz (never overwritten: -1, -2 ... added) and then removed. A tip has landed when it is an ancestor of the
+default, or (done or dead job only, asked of gh) its tip is pushed or its origin branch is gone, and the branch has
+a PR, all closed or merged. It counts as merged (no deleted/ tag) when a MERGED PR's head is the tip, as a squash
+merge leaves no ancestry; else the tip is tagged first. The default branch, other branches, branches of jobs in
+any non-final state and worktrees outside .wt are never touched. Git runs with the repo's mapped GitHub account.
 
 Nothing changes while the hub cannot say which jobs are building. A job that is building, or held by a listener
 slot or aux agent of this device, keeps its ops/<id> branch, its job branch and its .wt/<repo>/<id> worktree;
@@ -53,6 +56,7 @@ class Cleaner:
         self.base_env = dict(os.environ if env is None else env, GIT_TERMINAL_PROMPT="0")
         self.env = self.base_env
         self.failed = []
+        self.prs = {}
         self.today = time.strftime("%Y-%m-%d", time.gmtime(now))
 
     def say(self, s):
@@ -104,9 +108,26 @@ class Cleaner:
         rc, remote, _ = self.git(clone, "ls-remote", "origin", "refs/tags/%s" % tag)
         return rc == 0 and remote.split()[:1] == [tip]
 
-    def judge(self, clone, base, sha, done, ops):
+    def landed(self, clone, b, sha, base, done):
+        """(landed?, merged?) for tip sha of branch b; the rule is in the module docstring."""
+        if self.ok(clone, "merge-base", "--is-ancestor", sha, "refs/remotes/origin/" + base):
+            return True, True
+        if not done:
+            return False, False
+        remote = "refs/remotes/origin/" + b
+        if self.ok(clone, "rev-parse", "--verify", "-q", remote) and not self.ok(
+                clone, "merge-base", "--is-ancestor", sha, remote):
+            return False, False
+        if (clone, b) not in self.prs:
+            self.prs[clone, b] = self.pr_states(clone, b)
+        prs = self.prs[clone, b]
+        if not prs or {s for s, _ in prs} - {"CLOSED", "MERGED"}:
+            return False, False
+        return True, ("MERGED", sha) in prs
+
+    def judge(self, clone, base, sha, done, ops, b):
         """(remove?, merged?) for one side's tip."""
-        merged = self.ok(clone, "merge-base", "--is-ancestor", sha, "refs/remotes/origin/" + base)
+        merged = self.landed(clone, b, sha, base, done)[1]
         if merged or done:
             return True, merged
         if not ops:
@@ -115,28 +136,24 @@ class Cleaner:
         return rc == 0 and ts.isdigit() and self.now - int(ts) >= STALE_DAYS * 86400, False
 
     def pr_states(self, clone, b):
-        """The states of the PRs headed at branch b (gh, run in the clone), or None when they cannot be read."""
+        """[(state, head sha)] of the PRs headed at branch b (gh, run in the clone), or None when unreadable."""
         try:
-            p = self.run(["gh", "pr", "list", "--head", b, "--state", "all", "--json", "state"], cwd=clone,
+            p = self.run(["gh", "pr", "list", "--head", b, "--state", "all", "--json", "state,headRefOid"], cwd=clone,
                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, env=self.env)
             if p.returncode != 0:
                 return None
-            return [x["state"] for x in json.loads(p.stdout)]
+            return [(x["state"], x["headRefOid"]) for x in json.loads(p.stdout)]
         except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
             return None
 
-    def archive_untracked(self, clone, b, sha, merged, wt):
+    def archive_untracked(self, clone, b, sha, base, wt):
         """Pack the untracked files of a done job's worktree. True when it holds nothing but untracked files, its
-        tip is on origin and, unless merged, its PR is closed, and the archive is written and non-empty."""
+        tip has landed (see landed) and the archive is written and non-empty."""
         rc, status, _ = self.git(wt, "status", "--porcelain")
         if rc != 0 or not status or any(not line.startswith("?? ") for line in status.splitlines()):
             return False
-        if not (merged or self.ok(clone, "merge-base", "--is-ancestor", sha, "refs/remotes/origin/" + b)):
+        if not self.landed(clone, b, sha, base, True)[0]:
             return False
-        if not merged:
-            states = self.pr_states(clone, b)
-            if not states or "OPEN" in states:
-                return False
         rc, files, _ = self.git(wt, "ls-files", "--others", "--exclude-standard", "-z")
         names = [n for n in files.split("\0") if n] if rc == 0 else []
         if not names:
@@ -168,14 +185,14 @@ class Cleaner:
         self.say("archived untracked files of %s to %s" % (wt, path))
         return True
 
-    def remove_local(self, clone, b, sha, merged, wt, done=False):
+    def remove_local(self, clone, b, sha, merged, wt, base, done):
         if not merged and not self.tag_tip(clone, b, sha):
             self.failed.append("%s: could not push tag deleted/%s/%s; branch %s kept" % (clone, b, self.today, b))
             return
         if wt:
             rc, _, err = self.git(clone, "worktree", "remove", wt)  # git refuses a dirty worktree
             if rc != 0:
-                packed = done and self.archive_untracked(clone, b, sha, merged, wt)
+                packed = done and self.archive_untracked(clone, b, sha, base, wt)
                 if packed:
                     rc, _, err = self.git(clone, "worktree", "remove", "--force", wt)
                 if rc != 0:
@@ -255,11 +272,11 @@ class Cleaner:
                 continue
             done = state_of.get(b) in FINAL
             if "local" in tips and not (b in wts and wts[b] is None):  # skip a worktree outside the root
-                go, merged = self.judge(clone, base, tips["local"], done, ops)
+                go, merged = self.judge(clone, base, tips["local"], done, ops, b)
                 if go:
-                    self.remove_local(clone, b, tips["local"], merged, wts.get(b), done)
+                    self.remove_local(clone, b, tips["local"], merged, wts.get(b), base, done)
             if "remote" in tips:
-                go, merged = self.judge(clone, base, tips["remote"], done, ops)
+                go, merged = self.judge(clone, base, tips["remote"], done, ops, b)
                 if go:
                     self.remove_remote(clone, b, tips["remote"], merged)
         self.git(clone, "worktree", "prune")
@@ -320,7 +337,7 @@ class Cleaner:
                 self.say("left: " + f)
             return
         try:
-            j = self.hub.create_job({"flow": "v3", "lane": lane, "repo": repo or "ops/cleaner", "path": "",
+            j = self.hub.create_job({"flow": "v3", "lane": lane, "repo": repo or "ops/cleaner", "path": ".",
                                      "title": "cleaner: could not clean", "prompt": text,
                                      "idempotency_key": "cleaner-%s-%s" % (lane, self.today)})
             self.hub.set_flag(str(j["id"]), "devops", "cleaner: %d item(s) left, see the job's prompt" % len(self.failed))

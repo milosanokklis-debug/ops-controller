@@ -16,7 +16,7 @@ class HubInstanceSetupTest(Case):
         b.sign_in("alice@example.com")
         self.ok(b.run("--lane", "personal"))
         b.register("dev-alice")
-        mine = [os.path.join(b.home, ".config", p) for p in ("opsctl", "ops-hub", "systemd")]
+        mine = [os.path.join(b.home, ".config", p, "") for p in ("opsctl", "ops-hub", "systemd")]
         before = {k: v for k, v in snapshot(b.home).items() if k.startswith(tuple(mine))}
         return b, mine, before
 

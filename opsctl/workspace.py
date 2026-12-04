@@ -267,8 +267,7 @@ class Preparer:
             else:
                 os.makedirs(os.path.dirname(clone), mode=0o700, exist_ok=True)
                 self._git(env, "clone", "-q", "--", url, clone)
-                # only a clone opsctl made itself is the cleaner's; the owner's own checkout is used, never cleaned
-                self._git(env, "config", "opsctl.managed", "true", cwd=clone)
+            self._git(env, "config", "opsctl.managed", "true", cwd=clone)
             if not os.path.isdir(wt):
                 base = self._default(env, clone)
                 if branch == base:

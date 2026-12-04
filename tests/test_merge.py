@@ -305,7 +305,7 @@ class MergeUpdateTest(MergeCase):
         self.run_for(60)
         self.assertEqual(self.L.slots[idle]["state"], "dead")
         self.merge()
-        self.run_for(120)
+        self.run_for(120 + listener.MERGE_SETTLE)
         self.assertEqual(self.state(jid), "done")
         self.assertEqual(self.sc.starts(), [START])
 
@@ -318,7 +318,7 @@ class MergeUpdateTest(MergeCase):
                               "repos": ["me/other"], "seen_q": []}
         self.w.jobs[held].update(state="building", holder="d1", lease_expires_at=self.w.now + 600)
         self.merge()
-        self.run_for(120)
+        self.run_for(120 + listener.MERGE_SETTLE)
         self.assertEqual(self.state(jid), "done")
         self.assertEqual(self.state(held), "building")
         self.assertEqual(self.sc.starts(), [START])

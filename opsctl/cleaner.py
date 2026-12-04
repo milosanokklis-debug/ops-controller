@@ -320,7 +320,7 @@ class Cleaner:
                 self.say("left: " + f)
             return
         try:
-            j = self.hub.create_job({"flow": "v3", "lane": lane, "repo": repo or "ops/cleaner", "path": "",
+            j = self.hub.create_job({"flow": "v3", "lane": lane, "repo": repo or "ops/cleaner", "path": ".",
                                      "title": "cleaner: could not clean", "prompt": text,
                                      "idempotency_key": "cleaner-%s-%s" % (lane, self.today)})
             self.hub.set_flag(str(j["id"]), "devops", "cleaner: %d item(s) left, see the job's prompt" % len(self.failed))

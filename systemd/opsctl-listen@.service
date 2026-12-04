@@ -1,0 +1,21 @@
+[Unit]
+Description=opsctl listener, instance %i: starts per-event coding agents for its lane
+# network-online.target is a no-op in the systemd --user manager (it lives in the system manager:
+# https://systemd.io/NETWORK_ONLINE/), so at boot the listener may start before the network is up. Restart=always
+# retries it, and StartLimitIntervalSec=0 keeps systemd from giving up after a burst of early failures.
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+Environment="PATH=@PATH@"
+Environment=OPSCTL_INSTANCE=%i
+ExecStart=@OPSCTL@ listen
+Restart=always
+RestartSec=30
+# Stopping the listener leaves running agents alone; a restarted listener adopts them.
+KillMode=process
+
+[Install]
+WantedBy=default.target

@@ -413,6 +413,39 @@ class RunTest(unittest.TestCase):
                 self.assertEqual(len(c), 5, c)   # npx wrangler secret put NAME: the value only on stdin
         self.assert_rerun_changes_nothing("--only", "hub")
 
+    def test_hub_installs_the_backup_timer_when_it_is_off(self):
+        self.prep("store", "secrets", "cloudflare")
+        self.only("hub", "y\n")
+        self.assertEqual(len([c for c in self.argvs() if c[0] == "ops-hub-backup-install"]), 1)
+        fakes.set_knob(self.env, "units.json", fakes.SYSTEM_UNITS)
+        n = len(self.argvs())
+        self.only("hub")
+        self.assertEqual([c for c in self.argvs()[n:] if c[0] == "ops-hub-backup-install"],
+                         [["ops-hub-backup-install"]])
+        self.assertNotIn(["npx", "wrangler", "deploy"], self.argvs()[n:])
+        self.assert_rerun_changes_nothing("--only", "hub")
+
+    def test_hub_without_the_install_script_is_a_note_not_a_failure(self):
+        self.prep("store", "secrets", "cloudflare")
+        os.remove(fakes.code(self.env, "ops-hub", "scripts", "install-backup-timer.sh"))
+        p = self.only("hub", "y\n")
+        self.assertIn("install-backup-timer.sh is missing", p.stdout)
+        self.assertFalse([c for c in self.argvs() if c[0] == "ops-hub-backup-install"])
+
+    def test_system_units_off_fail_with_the_sudo_command(self):
+        self.prep("store", "cloudflare")
+        fakes.set_knob(self.env, "units.json", ["docker.service", "containerd.service"])
+        p = self.only("qol-agents", PC_STDIN, rc=1)
+        self.assertIn("fix: run: sudo systemctl enable --now cloudflared.service", p.stdout)
+        self.assertFalse([c for c in self.argvs() if c[0] == "sudo" or c[1:2] == ["enable"] and
+                          "cloudflared.service" in c])
+
+    def test_website_needs_docker_enabled_at_boot(self):
+        fakes.set_knob(self.env, "units.json", ["cloudflared.service"])
+        self.prep("store", "secrets", "cloudflare")
+        p = self.only("website", "cid-1\n" + WEB_STDIN, rc=1)
+        self.assertIn("fix: run: sudo systemctl enable --now docker.service containerd.service", p.stdout)
+
     TOML = ('name = "ops-hub"\n\n# Morning summary email: uncomment, then deploy.\n# [[send_email]]\n'
             '# name = "SUMMARY"\n# destination_address = "me@example.com"\n\n[vars]\nA = "1"\n')
 

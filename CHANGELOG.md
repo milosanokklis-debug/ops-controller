@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- Auto-start after a reboot: a new read-only `opsctl doctor` lists every local part of the stack (linger, the opsctl
+  and ops-pc user units, ops-hub-backup.timer, docker/containerd/cloudflared, a wait-online service, the website and
+  kokoro containers' restart policy) as `ok`, `gap`, `unknown` or `info` (a failed unit), with the exact fix for each
+  gap (`sudo ...` when it needs root), and exits 1 on a gap. `opsctl status` adds one `autostart:` line and an
+  `autostart` JSON key. setup.sh's `hub` step runs ops-hub's `scripts/install-backup-timer.sh` when the timer is off;
+  the `website` and `qol-agents` steps fail with `sudo systemctl enable --now ...` when docker, containerd or
+  cloudflared does not start at boot. The listener unit gets `StartLimitIntervalSec=0`. docs/owner-steps.md has an
+  "After a reboot" section.
 - Everything the hub loads comes from the hub repos: the roles' `Explore` subagent is now `agents/Explore.md`
   (installed by the agents step, no longer a user-level file from the old kit). A new prune step drops plugin registry
   entries that point into /tmp scratch dirs: marketplaces with a /tmp directory source (`claude plugin marketplace

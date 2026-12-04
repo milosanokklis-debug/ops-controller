@@ -1,4 +1,5 @@
-"""Command line: opsctl setup | listen | watchdog | clean | update | job | project | console | status | init | usage."""
+"""Command line: opsctl setup | listen | watchdog | clean | update | job | project | console | status | doctor | init |
+usage."""
 import argparse
 import json
 import os
@@ -13,7 +14,8 @@ GONE = ("opsctl run (the old controller loop) is gone: coding jobs run through `
 
 def parser():
     p = argparse.ArgumentParser(prog="opsctl", description="the PC side of the event-driven coding setup")
-    sub = p.add_subparsers(dest="cmd", metavar="{setup,listen,watchdog,clean,update,status,init,usage,job,planner-token}")
+    sub = p.add_subparsers(dest="cmd",
+                           metavar="{setup,listen,watchdog,clean,update,status,doctor,init,usage,job,planner-token}")
     sub.add_parser("setup", help="set up this OS user: lane, logins, units, device (opsctl setup --help)")
     li = sub.add_parser("listen", help="the event-driven listener: start per-event agents for this lane's jobs")
     li.add_argument("--dry-run", action="store_true", help="print what it would start for each job, then exit")
@@ -35,6 +37,8 @@ def parser():
                                        "liveness), live builders, last update, dropped reports, controller HEAD")
     st.add_argument("--json", action="store_true", help="one JSON document instead of text")
     st.add_argument("--hub", action="store_true", help="also make one read-only GET of the hub's jobs")
+    sub.add_parser("doctor", help="read-only: which parts of the stack do not start at boot, with the fix for each "
+                                  "(exit 1 when one does not)")
     sub.add_parser("init", help="make the device key (via ops-hub keygen) and print what to register")
     u = sub.add_parser("usage", help="Claude usage as opsctl sees it; near/ok force it by hand; record reads a "
                                      "statusLine JSON on stdin")
@@ -87,6 +91,9 @@ def main(argv):
         return usage_cmd(args, sys.stdin, sys.stdout)
     if args.cmd == "status":
         return status_cmd(args, sys.stdout)
+    if args.cmd == "doctor":
+        from opsctl import autostart
+        return autostart.main(sys.stdout)
     return 2
 
 
@@ -103,13 +110,13 @@ def status_cmd(args, out):
     sd = config.state_dir()
     from opsctl.setup import user_status
     # both are bounded by their own 1.5 s deadline; run side by side so the whole command stays under 2 s
-    d, who = status.par([lambda: status.gather(sd, env), lambda: user_status(deadline=1.5) if not args.json else None],
-                        10)
+    d, who = status.par([lambda: status.gather(sd, env, lane=conf["lane"]),
+                         lambda: user_status(deadline=1.5) if not args.json else None], 10)
     if d is None:  # gather never raises; this is a belt for a thread that died
         d = {"listener": {"unit": status.UNIT, "state": "unknown", "saved_at": None}, "slots": [], "aux": [],
              "builders_live": [], "update": {"status": None, "finished_at": None, "skipped": 0},
              "outbox": {"pending": 0, "dropped": 0, "dropped_last": None},
-             "controller": {"path": config.HERE, "head": None, "branch": None}, "hub": None,
+             "controller": {"path": config.HERE, "head": None, "branch": None}, "autostart": None, "hub": None,
              "errors": ["status could not be gathered"]}
     if args.hub:
         d["hub"] = status.hub_view(hubmod.CliHub(cli=config.hub_cli(env), env=env, outbox=None, timeout=5))

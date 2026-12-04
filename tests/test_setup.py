@@ -195,6 +195,14 @@ class SetupTest(Case):
         self.assertTrue(any(c[0] == "systemctl" and "enable" in c for c in cs))
         self.assertTrue(any(c[0] == "loginctl" and "enable-linger" in c for c in cs))
 
+    def test_installed_listener_unit_never_gives_up_at_boot(self):
+        b = self.box()
+        self.ok(b.run("--lane", "personal"))
+        text = b.read(".config", "systemd", "user", "opsctl-listen.service")
+        unit = text.split("[Service]")[0]
+        self.assertIn("StartLimitIntervalSec=0", unit.splitlines())
+        self.assertIn("Restart=always", text.splitlines())
+
     def test_AC_2_3_no_token_value_is_printed(self):
         b = self.box()
         b.sign_in("alice@example.com")

@@ -21,11 +21,9 @@ CONTAINERS = {"personal-planner-planner-1": "cd ~/code/personal-planner && docke
               "kokoro": "docker run -d --name kokoro --restart unless-stopped -p 127.0.0.1:8880:8880 "
                         "ghcr.io/remsky/kokoro-fastapi-cpu:latest"}
 RESTART_OK = ("unless-stopped", "always")
-FORMAT = "{{.Name}} {{.HostConfig.RestartPolicy.Name}}"
 
 
 def installer(unit, lane):
-    """The command that installs a user unit that is missing."""
     if unit == "ops-hub-backup.timer":
         return "~/code/ops-hub/scripts/install-backup-timer.sh"
     if unit.startswith("ops-pc-"):
@@ -53,7 +51,7 @@ def check(run, user, lane, env=None, timeout=5, deadline=10):
               ["systemctl", "is-enabled"] + list(system + WAIT_ONLINE),
               ["systemctl", "--user", "is-failed"] + services]
     if owner:
-        probes.append(["docker", "inspect", "-f", FORMAT] + list(CONTAINERS))
+        probes.append(["docker", "inspect", "-f", "{{.Name}} {{.HostConfig.RestartPolicy.Name}}"] + list(CONTAINERS))
     res = par([lambda a=a: probe(a) for a in probes], deadline) + [None]
     linger, user_on, sys_on, failed, docker = res[:5]
     rows = [_linger(linger, user)]
@@ -69,13 +67,12 @@ def check(run, user, lane, env=None, timeout=5, deadline=10):
 
 
 def _lines(names, res):
-    """(name, state) pairs from a one-line-per-name probe; state None when the probe did not answer."""
     out = res[1] if res else []
     return [(n, out[i].strip() if i < len(out) else None) for i, n in enumerate(names)]
 
 
 def _linger(res, user):
-    if res is None:
+    if res is None or res[0] != 0:
         return row("linger", "unknown", "loginctl did not answer")
     if res[1][0].strip() == "yes":
         return row("linger", "ok", "on for %s" % user)
@@ -116,9 +113,13 @@ def _wait_online(states):
 
 
 def _containers(res, user):
-    if res is None or "permission denied" in res[2]:
-        why = "docker did not answer" if res is None else "no access to the docker socket"
-        return [row(n, "unknown", why, "sudo usermod -aG docker %s (then log out and in)" % user)
+    if res is None:
+        return [row(n, "unknown", "docker did not answer") for n in CONTAINERS]
+    if "permission denied" in res[2]:
+        return [row(n, "unknown", "no access to the docker socket (after the fix, log out and in)",
+                    "sudo usermod -aG docker %s" % user) for n in CONTAINERS]
+    if res[0] != 0 and "no such object" not in res[2].lower():
+        return [row(n, "unknown", res[2].strip().splitlines()[0] if res[2].strip() else "docker inspect failed")
                 for n in CONTAINERS]
     seen = dict(ln.lstrip("/").split(" ", 1) for ln in res[1] if " " in ln)
     rows = []

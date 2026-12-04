@@ -176,7 +176,7 @@ class Cleaner:
                 if packed:
                     rc, _, err = self.git(clone, "worktree", "remove", "--force", wt)
                 if rc != 0:
-                    if packed is not None:  # None: the failed archive already said why
+                    if packed is not None:
                         self.failed.append("%s: worktree not removed (%s)" % (wt, err))
                     return
             sess = os.path.join(self.projects, session_dir_name(wt))

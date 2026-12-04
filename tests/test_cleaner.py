@@ -315,7 +315,7 @@ class ArchiveTest(Case):
 
     def test_a_pushed_branch_with_a_closed_pr_is_archived_and_removed(self):
         jid = self.done_job()
-        wt = self.worktree(jid)  # pushed, never merged
+        wt = self.worktree(jid)
         self.untracked(wt)
         with mock.patch.object(cleaner.Cleaner, "pr_states", return_value=["CLOSED"]):
             r, _ = self.clean()
@@ -332,8 +332,8 @@ class ArchiveTest(Case):
         self.assertEqual(r, 1)
         self.assertTrue(os.path.exists(wt))
 
-    def test_a_dead_job_untracked_only_worktree_not_final_is_kept(self):
-        jid = self.w.create_job("personal", "me/app", "t", "p")  # draft: not final, branch merged
+    def test_a_job_not_done_keeps_its_untracked_only_worktree(self):
+        jid = self.w.create_job("personal", "me/app", "t", "p")
         wt = self.worktree(jid)
         self.merge("ops/%s" % jid)
         self.untracked(wt)

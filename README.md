@@ -48,7 +48,7 @@ Re-running changes nothing; sign-ins are printed as next commands. Details: [doc
 - `opsctl clean`: one pass that removes merged branches, landed worktrees, old logs and old session folders of
   gone job worktrees, protecting only the jobs that are building or held (timer, 04:00).
 - `opsctl job ...`: the hub calls an agent may make, scoped to its job and role (`opsctl job --help`).
-- `opsctl project ...`: the project calls of the Project-Planner, Project Qualifier and project-scribe (show, doc, put-doc, put-sections, change), always on the project of their own job, never a project id (`opsctl project --help`).
+- `opsctl project ...`: the project calls of the Project-Planner, Project Qualifier and project-scribe (show, doc, put-doc, put-sections, start-sections, change), always on the project of their own job, never a project id (`opsctl project --help`).
 - `opsctl console ...`: the lane console's job board (jobs, job, create, submit, approve, reject, cancel, flag, clear, answer); works only inside a console turn (`OPS_CONSOLE_TOKEN`).
 - `opsctl setup` (install.sh): set up this OS user. `opsctl status`: one read-only view (under 2 s, always rc 0): lane, device, accounts, units, listener state, slots (repo, pid liveness), live builders, last update, dropped reports, controller HEAD. `--json` prints one JSON document; `--hub` adds one read-only hub GET.
 - `opsctl usage [near|ok]`, `opsctl init`.

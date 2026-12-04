@@ -307,13 +307,15 @@ agent by `project_role` (`agents.PROJECT_QUALIFIERS`); both keep the `qualifier`
   them after the owner's go (`opsctl project put-doc --base-version`, `put-sections`) and ends each turn with
   `opsctl job ask`. It never stores a handoff and never sets the project state: the owner presses **Start project**
   on the plan job's page (personal-planner), the hub sets the project active and closes the plan job as done with
-  note "project started" in the same batch (contract v3.30).
+  note "project started" in the same batch (contract v3.30). When the owner names sections that start together,
+  it marks them with `opsctl project start-sections --key ...` (contract v3.38); the hub starts them together once
+  the project is active, and the listener's build limits queue the extra jobs.
 - `section` and `change`: `project-qualifier`, the Qualifier with a project section (read the doc and the section,
   `opsctl project show`/`doc` read-only).
 - anything else: `qualifier`, unchanged.
 
 `opsctl project` (opsctl/projectcli.py) resolves the project from the caller's own job (`OPSCTL_JOB_ID`), never from
-an argument, and allows per role and `project_role` only: qualifier on plan show, doc, put-doc, put-sections;
+an argument, and allows per role and `project_role` only: qualifier on plan show, doc, put-doc, put-sections, start-sections;
 qualifier on section or change show, doc; scribe show, doc, put-doc, change.
 
 `project-scribe` (Sonnet, role `scribe`, a scratch dir and no worktree) keeps the doc current. The listener

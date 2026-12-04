@@ -16,7 +16,7 @@ Adapted (kit-owned, derived from an upstream skill):
 
 Pinned or fetched instead of vendored (not synced by `sync`):
 
-- **graphify** CLI (kit-code's `code-graph` skill): PyPI `graphifyy==0.9.108` ([Graphify-Labs/graphify@52cb282](https://github.com/Graphify-Labs/graphify/tree/52cb28218eea0c68d80a9f4b2ae102d2fa63e267)), Apache-2.0, installed by `opsctl setup`'s tools step as a uv tool (`GRAPHIFY_VERSION` in opsctl/setup.py). The CLI only: its `graphify install` skill and hooks are not used. The former repo's `.claude/settings.json` set `GRAPHIFY_BACKEND=none` for its own sessions.
+- **graphify** CLI (kit-code's `code-graph` skill): PyPI `graphifyy==0.9.108` ([Graphify-Labs/graphify@52cb282](https://github.com/Graphify-Labs/graphify/tree/52cb28218eea0c68d80a9f4b2ae102d2fa63e267)), Apache-2.0, installed by `opsctl setup`'s tools step as a uv tool (`KIT_TOOLS` in opsctl/setup.py). The CLI only: its `graphify install` skill and hooks are not used. The former repo's `.claude/settings.json` set `GRAPHIFY_BACKEND=none` for its own sessions.
 - **session-report**: pinned in `.claude-plugin/marketplace.json` to [anthropics/claude-plugins-official@a7ba5b9](https://github.com/anthropics/claude-plugins-official/tree/a7ba5b93db0c7c8d17f3f1d25853adca79598a1a/plugins/session-report), Apache-2.0. No hooks.
 - **differential-review**: pinned in `.claude-plugin/marketplace.json` to [trailofbits/skills@149d7b2](https://github.com/trailofbits/skills/tree/149d7b21f4067765b82e67029730b42d228ef4b4/plugins/differential-review), CC-BY-SA-4.0 (installed from upstream, not copied). No hooks.
 

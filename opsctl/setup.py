@@ -436,8 +436,8 @@ class Setup:
             self.say("guard", "ok: nothing the hub uses points into %s" % OLD_KIT)
             return
         for f in found:
-            self.say("guard", "%s points into %s%s" % (f, OLD_KIT, " (a real run repoints agent-kit first)"
-                                                       if self.dry else ""))
+            note = " (a real run repoints agent-kit first)" if self.dry and f.startswith(KIT_MARKET + " ") else ""
+            self.say("guard", "%s points into %s%s" % (f, OLD_KIT, note))
         if not self.dry:
             self.failed.append("guard")
 

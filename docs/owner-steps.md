@@ -33,11 +33,16 @@ What a full setup does, in order:
 5. GitHub: checks `gh` is signed in; with no map yet, your gh login becomes the default account
    - plugins: enables the agent kit's Claude plugins the Builders use (kit-code, with kit-core and agent-skills, and
      the design plugins for ui-builder and ui-forge: kit-design, hallmark, design-and-refine, taste-skill, vercel-react-skills) at
-     user scope: `claude plugin marketplace add` for any of addyosmani/agent-skills,
-     milosanokklis-debug/new_ai_setup, Nutlope/hallmark and 0xdesign/design-plugin this user does not know yet, then
+     user scope: `claude plugin marketplace add <this checkout>` for `agent-kit` (the kit lives in `plugins/`,
+     docs/kit.md) when it is missing or points elsewhere, then `claude plugin marketplace update agent-kit`;
+     `claude plugin marketplace add` for any of addyosmani/agent-skills, Nutlope/hallmark and 0xdesign/design-plugin
+     this user does not know yet; then
      `claude plugin install kit-code@agent-kit --scope user`, `kit-design@agent-kit` and
-     `vercel-react-skills@agent-kit` (each pulls in its dependencies). The kit repo is private: when this user's gh login cannot read it, setup prints a `next:` line;
-     give that login access and run setup again. A marketplace this user already has is left as it is.
+     `vercel-react-skills@agent-kit` (each pulls in its dependencies). A kit plugin whose installed version differs from `plugins/<name>/` gets
+     `claude plugin update <id> --scope user`. Any other marketplace this user already has is left as it is.
+   - guard: fails setup and names the path when `agent-kit`'s source, a user-scope kit plugin's install path, or a
+     symlink in `~/.claude/agents` or `~/.claude/skills` still points into the kit's former repo (docs/kit.md).
+   - tools: semgrep and graphify as uv tools at their pinned versions (without `uv`, a `next:` line).
    - imagegen: checks (`claude mcp list`) that the claude.ai Figma connector ui-forge generates art with is connected;
      while it is not, a `next:` line with the sign-in link (below; required for ui-forge)
 6. settings `~/.config/opsctl/settings.json` (lane, the repo-to-account map), and `~/.config/ops/secrets.env`
@@ -61,7 +66,7 @@ git pull
 ./install.sh --lane personal
 ```
 
-Migration note: the old folder `~/code/new_ai_setup` is no longer needed; setup leaves it as it is and says so.
+Migration note: the kit's former folder is no longer needed (docs/kit.md lists what is left there); setup leaves it as it is.
 Setup stops the listener, migrates its state and starts it again, so a running job is not broken: an agent that is
 running keeps running and the listener adopts it again. A run of the removed `opsctl run` loop is parked: its hub
 lease runs out; to finish that work, create it again as a coding job on the website. Jobs already in progress keep

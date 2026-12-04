@@ -8,8 +8,10 @@ this user's home (config, keychain, systemd --user units, checkouts); the one sy
 `loginctl enable-linger <user>`. Interactive sign-ins (Claude, GitHub) and the device registration are printed as
 the exact next command for the user to run: setup never handles a password or a token.
 --user-only adds a user to a PC that is already set up: machine prerequisites are only checked.
-The plugins step enables the kit's Claude plugins the hub Builders use (kit-code, with kit-core and agent-skills, and
-the design plugins for ui-builder) at user scope; the skills step copies this repo's skills/<name>/ to
+The plugins step registers the kit's marketplace (agent-kit, this checkout's plugins/) and enables the kit's Claude
+plugins the hub Builders use (kit-code, with kit-core and agent-skills, and the design plugins for ui-builder) at user
+scope; the guard step checks that nothing the hub uses still points into the kit's former repo; the tools step
+installs the kit's CLI tools (semgrep, graphify) as uv tools; the skills step copies this repo's skills/<name>/ to
 ~/.claude/skills/<name>/. Nothing else needs to be installed or cloned: opsctl clones each job's repo itself when the
 job starts. A home set up by an earlier version is migrated (the `migrate` step): the listener is stopped, the old
 state is moved, and the units step starts it again; the old setup's folder is left as it is.
@@ -43,6 +45,8 @@ KIT_INSTALL = {"kit-code@agent-kit": ("agent-skills@addy-agent-skills", "kit-cor
                "kit-design@agent-kit": ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "hallmark@hallmark",
                                         "design-and-refine@design-plugins", "taste-skill@agent-kit"),
                "vercel-react-skills@agent-kit": ()}
+OLD_KIT = "new_ai_setup"  # the kit's former repo (docs/kit.md): nothing the hub uses may point into it
+OLD_KIT_REPO = "milosanokklis-debug/" + OLD_KIT
 # the kit's CLI tools, as uv tools: (command, PyPI package, pinned version, uv install flags)
 KIT_TOOLS = (("semgrep", "semgrep", "1.183.0", ()),  # the reviewer's and verifier's MCP server; update on purpose
              ("graphify", "graphifyy", "0.9.108", ("--force",)))  # kit-code's code-graph skill; CLI only
@@ -190,7 +194,7 @@ class Setup:
             self.check_lane()
             self.check_checkout()
             for step in (self.prereqs, self.checkout, self.client, self.agents, self.skills, self.claude, self.claude_settings, self.claude_token,
-                         self.github, self.plugins, self.tools, self.imagegen, self.config, self.secrets, self.migrate, self.units, self.linger, self.device):
+                         self.github, self.plugins, self.guard, self.tools, self.imagegen, self.config, self.secrets, self.migrate, self.units, self.linger, self.device):
                 step()
         except Stop as e:
             self.out.write("setup: %s\n" % e)
@@ -388,6 +392,54 @@ class Setup:
         for p in KIT_PLUGINS:
             if p in have and not have[p]:
                 self.run("plugins", ["claude", "plugin", "enable", p, "--scope", "user"])
+
+    def _old_kit(self, src):
+        """The path or repo a marketplace source dict points at when that is in the kit's former repo, else None."""
+        if not isinstance(src, dict):
+            return None
+        if src.get("repo") == OLD_KIT_REPO or OLD_KIT_REPO in (src.get("url") or ""):
+            return src.get("repo") or src["url"]
+        return src.get("path") if self._in_old_kit(src.get("path")) else None
+
+    def _in_old_kit(self, path):
+        return isinstance(path, str) and OLD_KIT in os.path.realpath(path).split(os.sep)
+
+    def guard(self):
+        """Nothing the hub uses points into the kit's former repo: agent-kit's source, the user-scope kit plugins'
+        install paths, and symlinks in ~/.claude/agents and ~/.claude/skills. Other marketplaces there: info only."""
+        d = os.path.join(self.home, ".claude")
+        known_p = os.path.join(d, "plugins", "known_marketplaces.json")
+        settings_p = os.path.join(d, "settings.json")
+        found = []
+        for name, entry in sorted(self._json(known_p).items()):
+            hit = self._old_kit(entry.get("source") if isinstance(entry, dict) else None)
+            if hit and name == KIT_MARKET:
+                found.append("%s source in %s: %s" % (name, known_p, hit))
+            elif hit:
+                self.say("guard", "info: marketplace %s points at %s (not used by the hub)" % (name, hit))
+        extra = self._json(settings_p).get("extraKnownMarketplaces")
+        entry = extra.get(KIT_MARKET) if isinstance(extra, dict) else None
+        hit = self._old_kit(entry.get("source") if isinstance(entry, dict) else None)
+        if hit:
+            found.append("%s in extraKnownMarketplaces in %s: %s" % (KIT_MARKET, settings_p, hit))
+        installed = self._json(os.path.join(d, "plugins", "installed_plugins.json")).get("plugins")
+        for pid in KIT_PLUGINS:
+            for e in (installed.get(pid) if isinstance(installed, dict) else None) or []:
+                if isinstance(e, dict) and e.get("scope") == "user" and self._in_old_kit(e.get("installPath")):
+                    found.append("%s installPath: %s" % (pid, e["installPath"]))
+        for sub in ("agents", "skills"):
+            top = os.path.join(d, sub)
+            links = [top] + [os.path.join(top, n) for n in (sorted(os.listdir(top)) if os.path.isdir(top) else [])]
+            found += ["symlink %s -> %s" % (p, os.path.realpath(p)) for p in links
+                      if os.path.islink(p) and self._in_old_kit(p)]
+        if not found:
+            self.say("guard", "ok: nothing the hub uses points into %s" % OLD_KIT)
+            return
+        for f in found:
+            self.say("guard", "%s points into %s%s" % (f, OLD_KIT, " (a real run repoints agent-kit first)"
+                                                       if self.dry else ""))
+        if not self.dry:
+            self.failed.append("guard")
 
     def tools(self):
         """The kit's CLI tools at their pinned versions (uv tools in ~/.local/bin); without uv, the owner's step."""

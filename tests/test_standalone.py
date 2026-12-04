@@ -113,7 +113,7 @@ class DocsGrepTest(unittest.TestCase):
         steps = read("docs", "owner-steps.md")
         self.assertIn("plugins: enables the agent kit's Claude plugins", steps)
         self.assertIn("claude plugin install kit-code@agent-kit --scope user", steps)
-        self.assertIn("The kit repo is private", steps)
+        self.assertIn("claude plugin marketplace add <this checkout>", steps)
         user = read("docs", "setup-user.md")
         self.assertIn("plugins step", user)
         self.assertIn("no extra repo access is needed", user)

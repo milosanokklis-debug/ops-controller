@@ -79,13 +79,13 @@ DRIVES = ("plan", "auto")
 
 
 # ---- plugin MCP servers per agent: the kit plugins start each stdio server through a gate that reads
-# OPS_MCP_SERVERS (unset = all, comma list = only those, "" = none; new_ai_setup plugins/*/scripts/mcp-gate.sh).
+# OPS_MCP_SERVERS (unset = all, comma list = only those, "" = none; this checkout's plugins/*/scripts/mcp-gate.sh).
 # A session's servers are shared with its subagents, so an agent's set is the union over its own tools: line and
 # every subagent its Agent(...) names.
 AGENTS_DIR = os.path.join(HERE, "agents")
 # Definitions without a tools: line. None = no gate: Devops fixes MCP servers and runs `claude mcp list`.
 MCP_FIXED = {"devops": None, "lane-console": set(), "lane-console-events": set()}
-# Subagents not in agents/: the kit's plugin agents (mirror new_ai_setup plugins/*/agents/*.md tools:) and Claude
+# Subagents not in agents/: the kit's plugin agents (mirror plugins/*/agents/*.md tools:) and Claude
 # Code's built-in Explore.
 EXTERNAL_AGENT_SERVERS = {
     "kit-code:reviewer": {"context7", "semgrep"},

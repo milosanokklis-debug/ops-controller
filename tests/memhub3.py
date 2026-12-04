@@ -44,6 +44,7 @@ class World:
         self.history = []          # GET /jobs/history rows (v3.32), newest first
         self.chat_routes = True    # False: a hub before v3.25, the chat routes answer 404
         self.projects = {}         # v3.27 projects (sections and changes inside)
+        self.section_start = True  # False: a hub before v3.38, POST /projects/:id/sections/start answers 404
         self.settings = {}         # GET /settings
         self.summary = None        # v3.31 GET /runs/summary?since= (None: a hub without it)
         self.summary_since = []
@@ -600,6 +601,24 @@ class DeviceHub:
         old = {s["key"]: s.get("job_id") for s in p["sections"]}
         p["sections"] = [dict(copy.deepcopy(s), job_id=old.get(s["key"])) for s in sections]
         p["changes"].append({"kind": "plan", "text": "sections set (%d)" % len(sections), "job_id": None, "section_key": None})
+        return self.w.project_view(p)
+
+    def start_project_sections(self, pid, keys):
+        self._log("start_project_sections", pid, list(keys))
+        if not self.w.section_start:
+            _err(404, "not_found", "no such route")
+        p = self._project(pid)
+        view = {s["key"]: s for s in self.w.project_view(p)["sections"]}
+        for k in keys:
+            if k not in view:
+                _err(404, "not_found", "no such section: %s" % k)
+            if view[k]["state"] != "ready":
+                _err(409, "bad_state", "only ready sections start; %s is %s" % (k, view[k]["state"]))
+        for s in p["sections"]:
+            if s["key"] in keys:
+                s["start_requested_at"] = self.w.now
+        p["changes"].append({"kind": "section", "text": "sections %s marked to start together" % ", ".join(keys),
+                             "job_id": None, "section_key": None})
         return self.w.project_view(p)
 
     def add_project_change(self, pid, kind, text, job_id=None, section_key=None):

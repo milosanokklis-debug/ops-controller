@@ -78,6 +78,64 @@ MODES = ("light", "critical")
 DRIVES = ("plan", "auto")
 
 
+# ---- plugin MCP servers per agent: the kit plugins start each stdio server through a gate that reads
+# OPS_MCP_SERVERS (unset = all, comma list = only those, "" = none; new_ai_setup plugins/*/scripts/mcp-gate.sh).
+# A session's servers are shared with its subagents, so an agent's set is the union over its own tools: line and
+# every subagent its Agent(...) names.
+AGENTS_DIR = os.path.join(HERE, "agents")
+# Definitions without a tools: line. None = no gate: Devops fixes MCP servers and runs `claude mcp list`.
+MCP_FIXED = {"devops": None, "lane-console": set(), "lane-console-events": set()}
+# Subagents not in agents/: the kit's plugin agents (mirror new_ai_setup plugins/*/agents/*.md tools:) and Claude
+# Code's built-in Explore.
+EXTERNAL_AGENT_SERVERS = {
+    "kit-code:reviewer": {"context7", "semgrep"},
+    "kit-code:verifier": {"semgrep"},
+    "kit-code:simplicity-reviewer": set(),
+    "kit-code:runner": set(),
+    "kit-code:coder": {"playwright", "context7"},
+    "kit-code:coder-lite": set(),
+    "kit-design:design-auditor": {"playwright", "chrome-devtools"},
+    "Explore": set(),
+}
+_MCP_SERVER = re.compile(r"mcp__plugin_[a-z0-9-]+_([a-z0-9-]+)__")
+
+
+def _tools_lines():
+    """agent name -> its tools: line, or None when the definition has none."""
+    out = {}
+    for f in sorted(os.listdir(AGENTS_DIR)):
+        if f.endswith(".md"):
+            with open(os.path.join(AGENTS_DIR, f)) as fh:
+                head = fh.read().split("\n---\n", 1)[0]
+            name = re.search(r"^name:\s*(\S+)", head, re.M)
+            tools = re.search(r"^tools:(.*)$", head, re.M)
+            if name:
+                out[name.group(1)] = tools.group(1) if tools else None
+    return out
+
+
+def mcp_servers(name, _lines=None):
+    """The plugin MCP server names the agent and its subagents use, or None for no gate (all servers start).
+    ValueError for an agent this repo cannot resolve."""
+    fixed = {**MCP_FIXED, **EXTERNAL_AGENT_SERVERS}
+    if name in fixed:
+        return None if fixed[name] is None else set(fixed[name])
+    lines = _tools_lines() if _lines is None else _lines
+    if lines.get(name) is None:
+        raise ValueError("no tools: line or MCP entry for agent %r" % name)
+    tools = lines[name]
+    out = set(_MCP_SERVER.findall(tools))
+    if re.search(r"(^|[\s,])Agent($|[\s,])", tools):  # any subagent, so any server
+        return None
+    sub = re.search(r"Agent\(([^)]*)\)", tools)
+    for s in sub.group(1).split(",") if sub else ():
+        got = mcp_servers(s.strip(), lines)
+        if got is None:
+            return None
+        out |= got
+    return out
+
+
 def qualifier_tier(job):
     """opus for a job with related repos or a reject note; else sonnet when the title or prompt says "Small UI
     change"; else opus for a long prompt or a hard topic; else sonnet."""
@@ -248,12 +306,16 @@ def _keep(k, v):
     return k in KEEP or k.startswith(KEEP_PREFIX)
 
 
-def env(base, role, job_id, state_dir, gh_token=None):
+def env(base, role, job_id, state_dir, gh_token=None, job=None):
     """The agent's env: an allowlist of base (no model API settings, no ambient GitHub or cloud token, nothing that
-    names the secrets file), plus the job, the role and the mapped account's GH_TOKEN when given."""
+    names the secrets file), plus the job, the role, the plugin MCP servers the job's agent uses (OPS_MCP_SERVERS;
+    unset for Devops) and the mapped account's GH_TOKEN when given."""
     e = {k: v for k, v in base.items() if _keep(k, v)}
     e["PATH"] = BIN + os.pathsep + e.get("PATH", "")
     e.update(OPSCTL_JOB_ID=str(job_id), OPSCTL_ROLE=role, OPSCTL_STATE_DIR=state_dir)
+    servers = mcp_servers(agent_name(role, job))
+    if servers is not None:
+        e["OPS_MCP_SERVERS"] = ",".join(sorted(servers))
     if role == "qualifier":  # setup turns the advisor off for every role; the qualifier also sets it here
         e["CLAUDE_CODE_DISABLE_ADVISOR_TOOL"] = "1"  # https://code.claude.com/docs/en/advisor
         e["BASH_MAX_OUTPUT_LENGTH"] = str(QUALIFIER_BASH_MAX_CHARS)

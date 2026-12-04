@@ -6,6 +6,12 @@
   from a hub without `change_seq`. The updater gate, `opsctl status` and `opsctl listen --dry-run` list open jobs only
   (`open=1`); `opsctl job` reads its own job with GET /jobs/:id. `Hub.list_jobs` is gone. The cleaner and
   `opsctl job list` still read every job.
+- Plugin MCP servers per role: every listener and lane-console session gets `OPS_MCP_SERVERS`, the plugin MCP
+  servers its agent definition and its subagents name in `tools:` (qualifier, project roles, Steven and the console:
+  none; qa-kevin: semgrep; ops-builder and local-builder: context7, semgrep; ui-builder and ui-forge: also
+  playwright and chrome-devtools). Devops stays ungated. The kit's gate (new_ai_setup 0.20.1, `mcp-gate.sh`) starts
+  only those, saving about 350-525 MB of RAM per headless session; unset means every server starts, so the owner's
+  interactive sessions are unchanged. Takes effect after `./setup.sh` in new_ai_setup and a listener restart.
 - `opsctl clean` frees the disk of finished jobs: it no longer skips the night while a job builds or a slot is
   held; such a job (slot, aux agent or `building` on the hub) keeps only its own branch and worktree, and a clone
   whose repo lock is busy is skipped (`busy`). Every clone a job uses gets `opsctl.managed`, and an unmarked

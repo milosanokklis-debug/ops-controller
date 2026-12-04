@@ -355,6 +355,25 @@ flag reasons, progress entries, notes and Devops notes reach a prompt only insid
 nonce end marker; one-line fields are flattened. Agents get an allowlisted env (no API keys, no ambient tokens),
 deny rules for `~/.config/ops/**` (all but Devops), and `opsctl job` refuses other jobs and other roles' calls.
 
+## Plugin MCP servers per role
+Every Claude session starts its own copies of the kit plugins' stdio MCP servers (context7, semgrep, playwright,
+chrome-devtools, shadcn: about 525 MB together). `--strict-mcp-config`, `--mcp-config` and `enabledPlugins`,
+`deniedMcpServers` or `disabledMcpServers` in `--settings` do not stop plugin servers (measured on Claude Code
+2.1.328), so the kit gates them by env: each one starts through its plugin's `scripts/mcp-gate.sh`
+(new_ai_setup), which reads `OPS_MCP_SERVERS`. The contract: unset = every server starts (the owner's interactive
+sessions); a comma-separated list of server names = only those start; empty = none. A server left out exits at
+once and shows as failed in `/mcp` and the stream-json init; nothing here reads that.
+
+`agents.env()` sets it to the sorted servers that `agents.mcp_servers(<the job's agent>)` finds: every
+`mcp__plugin_<plugin>_<server>__*` in the definition's `tools:` line, plus those of every subagent its `Agent(...)`
+names (a subagent uses its parent session's servers). Local subagents are read from `agents/`; the kit's plugin
+agents and Explore come from `EXTERNAL_AGENT_SERVERS`, a copy of new_ai_setup `plugins/*/agents/*.md` `tools:`
+kept by hand. `MCP_FIXED` covers the definitions with no `tools:` line: Devops is ungated (it fixes MCP servers and
+runs `claude mcp list`, and its Bash children inherit the env), and the lane console's turns (`console_env()`) get
+none. `tests/test_mcp_roles.py` fails when a role's env leaves out a server its definition names. The gate takes
+effect once the kit with it (0.20.1) is installed (`./setup.sh` in new_ai_setup, then a listener restart); with an
+older kit the variable is ignored and every server starts.
+
 ## Usage limit
 A local usage reading (stream-json rate-limit events, statusline, `opsctl usage near`) or the hub's lane flag near
 the limit stops Builder claims and resumes; the listener PUTs `near_limit` to the hub, which pauses every stage's

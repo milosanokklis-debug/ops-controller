@@ -278,6 +278,32 @@ class ArchiveTest(Case):
     def board_jobs(self):
         return [j for j in self.w.jobs.values() if j["title"] == "cleaner: could not clean"]
 
+    def squash(self):
+        git(self.clone, "checkout", "-q", "main")
+        self.commit(self.clone, "squash-merged PR")
+        git(self.clone, "push", "-q", "origin", "main")
+
+    def test_a_done_job_with_a_merged_pr_goes_without_a_deleted_tag(self):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.squash()
+        with mock.patch.object(cleaner.Cleaner, "pr_states", return_value=["MERGED"]):
+            r, _ = self.clean()
+        self.assertEqual(r, 0)
+        self.assertFalse(os.path.exists(wt))
+        self.assertEqual(out(self.clone, "branch", "--list", "ops/%s" % jid), "")
+        self.assertFalse(self.remote_has("refs/heads/ops/%s" % jid))
+        self.assertEqual(out(self.origin, "tag", "--list", "deleted/ops/%s/*" % jid), "")
+
+    def test_judge_a_done_job_without_a_pr_is_not_merged(self):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.squash()
+        c = cleaner.Cleaner(self.hub, self.sd, self.root, self.now, io.StringIO(), self.projects)
+        with mock.patch.object(cleaner.Cleaner, "pr_states", return_value=[]):
+            self.assertEqual(c.judge(self.clone, "main", out(wt, "rev-parse", "HEAD"), True, True, "ops/%s" % jid),
+                             (True, False))
+
     def test_untracked_only_worktree_of_a_done_merged_job_is_archived_and_removed(self):
         jid = self.done_job()
         wt = self.worktree(jid)

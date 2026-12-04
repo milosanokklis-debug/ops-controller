@@ -214,6 +214,14 @@ class ReviewFixTest(Case):
         self.assertNotIn("clone", verbs)
         self.assertIn("fetch", verbs)
 
+    def test_reused_unmarked_clone_is_marked_and_its_head_kept(self):
+        clone = os.path.join(self.root, "app")
+        git(self.tmp.name, "clone", "-q", self.origin, clone)
+        git(clone, "checkout", "-q", "-b", "mine")
+        self.P(self.job(), "builder")
+        self.assertEqual(out(clone, "config", "--default", "unset", "--get", "opsctl.managed"), "true")
+        self.assertEqual(out(clone, "rev-parse", "--abbrev-ref", "HEAD"), "mine")
+
     def test_AC_7_4_token_only_in_env(self):
         calls = []
         real = subprocess.run

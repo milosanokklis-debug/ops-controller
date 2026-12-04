@@ -1,19 +1,25 @@
 """`opsctl clean`: one pass, no model (a systemd timer runs it daily at 04:00).
 
-In the clones opsctl uses (<work_root>/<repo> marked opsctl.managed, and <legacy_root>/<owner>/<repo> from earlier
-versions; the owner's own checkouts are never looked at) it looks only at ops/ branches and job branches. Each side (local, origin) is
-judged by its own tip: it goes when that tip is merged into origin's default branch, when its job is done or dead,
-or (ops/ only) when it has had no commit for 14 days. A tip that is not an ancestor of the default is first tagged
-deleted/<branch>/<YYYY-MM-DD> on origin and goes only once origin has that tag. A local branch's job worktree
-(.wt/<repo>/<job id>) and its Claude session folder go with it; git refuses a dirty worktree, so no
-uncommitted work is lost. The default branch, other branches, branches of jobs in any non-final state and worktrees
-outside .wt are never touched. Git runs with the repo's mapped GitHub account.
+In the clones opsctl uses (<work_root>/<repo> marked opsctl.managed, an unmarked one that holds a worktree under
+<work_root>/.wt/<repo> is marked then, and <legacy_root>/<owner>/<repo> from earlier versions; other checkouts of
+the owner are never looked at; a clone's checked-out branch and working files never change) it looks only at ops/
+branches and job branches. Each side (local, origin) is judged by its own tip: it goes when that tip is merged into
+origin's default branch, when its job is done or dead, or (ops/ only) when it has had no commit for 14 days. A tip
+that is not an ancestor of the default is first tagged deleted/<branch>/<YYYY-MM-DD> on origin and goes only once
+origin has that tag. A local branch's job worktree (.wt/<repo>/<job id>) and its Claude session folder go with it;
+git refuses a dirty worktree, so no uncommitted work is lost. The default branch, other branches, branches of jobs
+in any non-final state and worktrees outside .wt are never touched. Git runs with the repo's mapped GitHub account.
 
-Nothing changes (logs included) while any job of the lane is building, this device holds a job, or the hub cannot
-say; the check is repeated before every clone. Agent logs older than 7 days go, except those of running Steven or
-Devops agents. What it cannot remove goes to the board: one v3 draft job "cleaner: could not clean" per day with
-the devops flag set.
+Nothing changes while the hub cannot say which jobs are building. A job that is building, or held by a listener
+slot or aux agent of this device, keeps its ops/<id> branch, its job branch and its .wt/<repo>/<id> worktree;
+everything else is cleaned in the same run. The check is repeated before every clone, and a clone whose repo lock
+(<.wt>/.locks/<repo>, held while a worktree is set up) stays busy is skipped. Agent logs older than 7 days go, except
+those of held slots and running Steven, Devops or QA agents. Claude session folders of <work_root>/.wt/<repo>/<id>
+worktrees that no longer exist go once untouched for 7 days (no other session folder is looked at). A
+<work_root>/.wt/<repo> with no clone at <work_root>/<repo> is reported as orphan and left. What it cannot remove
+goes to the board: one v3 draft job "cleaner: could not clean" per day with the devops flag set.
 """
+import fcntl
 import glob
 import os
 import re
@@ -135,7 +141,24 @@ class Cleaner:
             return
         self.say("removed origin/%s of %s" % (b, clone))
 
-    def clone_pass(self, clone, jobs, wt_root):
+    def lock(self, path):
+        """The flock workspace.Preparer holds while it clones, fetches or adds a worktree; None when it stays busy."""
+        try:
+            os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+            fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+        except OSError as e:
+            self.failed.append("%s: lock: %s" % (path, e))
+            return None
+        for _ in range(5):
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return fd
+            except BlockingIOError:
+                time.sleep(0.2)
+        os.close(fd)
+        return None
+
+    def clone_pass(self, clone, jobs, wt_root, protected=frozenset()):
         from opsctl.workspace import WorkspaceError, check_branch
         if not self.ok(clone, "fetch", "-q", "--prune", "origin"):
             self.failed.append("%s: git fetch failed" % clone)
@@ -148,7 +171,9 @@ class Cleaner:
         keep = {base, "main", "master"} | {(j.get("branch") or "ops/%s" % j.get("id")) for j in jobs
                                            if j.get("state") not in FINAL}  # any live job on a branch keeps it
         keep.add(self.git(clone, "rev-parse", "--abbrev-ref", "HEAD")[1])
+        keep |= {"ops/%s" % p for p in protected} | {j.get("branch") for j in jobs if str(j.get("id")) in protected}
         wts = self.worktrees(clone, wt_root)
+        keep |= {b for b, p in wts.items() if p and os.path.basename(p) in protected}
         sides = {}
         text = self.git(clone, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads",
                         "refs/remotes/origin")[1]
@@ -175,6 +200,30 @@ class Cleaner:
                 if go:
                     self.remove_remote(clone, b, tips["remote"], merged)
         self.git(clone, "worktree", "prune")
+
+    def sessions_pass(self, wt_root, protected):
+        """Claude session folders of job worktrees under wt_root that are gone, untouched for LOG_DAYS, go. The
+        folder name is lossy (session_dir_name), so any doubt keeps it."""
+        pres = [session_dir_name(d) + "-" for d in glob.glob(os.path.join(wt_root, "*")) if os.path.isdir(d)]
+        parent = os.path.dirname(os.path.abspath(wt_root))
+        others = [d for d in glob.glob(os.path.join(parent, "*")) + glob.glob(os.path.join(parent, ".*"))
+                  if os.path.isdir(d) and os.path.abspath(d) != os.path.abspath(wt_root)]
+        live = [session_dir_name(d) for d in glob.glob(os.path.join(wt_root, "*", "*")) + others if os.path.isdir(d)]
+        held = ["-%s-" % re.sub(r"[^A-Za-z0-9-]", "-", p) for p in protected]
+        cut, n = self.now - LOG_DAYS * 86400, 0
+        for name in sorted(os.listdir(self.projects)) if os.path.isdir(self.projects) else []:
+            d = os.path.join(self.projects, name)
+            if not any(name.startswith(p) for p in pres) or any(
+                    name == x or name.startswith(x + "-") for x in live) or any(h in name + "-" for h in held):
+                continue
+            try:
+                if max([os.path.getmtime(d)] + [e.stat(follow_symlinks=False).st_mtime for e in os.scandir(d)]) < cut:
+                    shutil.rmtree(d)
+                    n += 1
+            except OSError as e:
+                self.failed.append("%s: session folder not removed (%s)" % (d, e))
+        if n:
+            self.say("removed %d session folder(s) of gone worktrees" % n)
 
     # ---- logs
     def logs_pass(self, held_logs):
@@ -223,9 +272,10 @@ def _repos_of(job):
         return {"*"} if job.get("state") not in FINAL else set()
 
 
-def _clones(work_root, legacy_root, env, run):
-    """(clone, owner/repo, worktrees dir) for each clone opsctl uses: <work_root>/<repo> marked opsctl.managed,
-    and every <legacy_root>/<owner>/<repo> (the layout of earlier versions, all opsctl's own)."""
+def _clones(work_root, legacy_root, env, run, say):
+    """(clone, owner/repo, worktrees dir) for each clone opsctl uses: <work_root>/<repo> marked opsctl.managed (an
+    unmarked one holding a worktree under <work_root>/.wt/<repo> is marked now), and every
+    <legacy_root>/<owner>/<repo> (the layout of earlier versions, all opsctl's own)."""
     found = []
     for git_dir in sorted(glob.glob(os.path.join(work_root or "", "*", ".git"))) if work_root else []:
         clone = os.path.dirname(git_dir)
@@ -234,15 +284,30 @@ def _clones(work_root, legacy_root, env, run):
             continue
         g = lambda *a: run(["git", "-C", clone, *a], env=env, stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=60)
+        wts = os.path.join(work_root, ".wt", name)
         try:
-            if os.path.islink(clone) or g("config", "--get", "opsctl.managed").stdout.strip() != "true":
-                continue  # the owner's own checkout: never touched
+            if os.path.islink(clone):
+                continue
+            if g("config", "--get", "opsctl.managed").stdout.strip() != "true":
+                top = os.path.realpath(wts) + os.sep
+                if not any(line.startswith("worktree ") and os.path.realpath(line[9:]).startswith(top)
+                           for line in g("worktree", "list", "--porcelain").stdout.splitlines()):
+                    continue  # the owner's own checkout, no job worktree in it: never touched
+                p = g("config", "opsctl.managed", "true")
+                if p.returncode != 0:
+                    say("could not mark %s as managed, skipped (%s)" % (clone, (p.stderr or "").strip()))
+                    continue
+                say("marked %s as managed" % clone)
             repo = claude.parse_repo(g("remote", "get-url", "origin").stdout.strip())
         except (OSError, subprocess.SubprocessError):
             continue
         except claude.RepoError:
             repo = None  # not a GitHub origin: every job's branches are kept, no account is used
-        found.append((clone, repo, os.path.join(work_root, ".wt", name)))
+        found.append((clone, repo, wts))
+    for d in sorted(glob.glob(os.path.join(work_root, ".wt", "*"))) if work_root else []:
+        name = os.path.basename(d)
+        if os.path.isdir(d) and not os.path.isdir(os.path.join(work_root, name, ".git")):
+            say("orphan %s: no clone at %s, left as is" % (d, os.path.join(work_root, name)))
     for git_dir in sorted(glob.glob(os.path.join(legacy_root, "*", "*", ".git"))) if legacy_root else []:
         clone = os.path.dirname(git_dir)
         owner, repo = os.path.basename(os.path.dirname(clone)), os.path.basename(clone)
@@ -259,27 +324,27 @@ def run(hub, state_dir, work_root, now, out=None, claude_projects=None, run=subp
     c = Cleaner(hub, state_dir, work_root, now, out, claude_projects or os.path.expanduser("~/.claude/projects"),
                 run=run, env=env)
 
-    def blocked():
+    def look():
+        """(why the run stops, jobs, listener state, protected job ids)."""
         li = state.load(state_dir).get("listener") or {}
-        if li.get("slots"):
-            return "this device holds job(s) %s" % ", ".join(sorted(li["slots"])), None, li
         try:
             jobs = [j for j in hub.jobs() or [] if isinstance(j, dict)]
         except HubError as e:
-            return "the hub cannot say whether a job is building (%s)" % e, None, li
-        building = [str(j["id"]) for j in jobs if j.get("state") == "building"]
-        if building:
-            return "job(s) building: %s" % ", ".join(building), None, li
-        return None, jobs, li
+            return "the hub cannot say whether a job is building (%s)" % e, None, li, None
+        protected = set(li.get("slots") or {}) | {k.split(":")[0] for k in li.get("aux") or {}}
+        protected |= {str(j["id"]) for j in jobs if j.get("state") == "building"}
+        return None, jobs, li, protected
 
-    why, jobs, li = blocked()
+    why, jobs, li, protected = look()
     if why:
         c.say("skipped: " + why)
         return 0
-    c.logs_pass([a.get("log") for a in (li.get("aux") or {}).values()])
+    if protected:
+        c.say("protected job(s) %s" % ", ".join(sorted(protected)))
+    c.logs_pass([a.get("log") for a in list((li.get("slots") or {}).values()) + list((li.get("aux") or {}).values())])
     c.attachments_pass(jobs)
-    for clone, here, wts in _clones(work_root, legacy_root, c.base_env, run):
-        why, jobs, li = blocked()  # a job may have started since the last clone
+    for clone, here, wts in _clones(work_root, legacy_root, c.base_env, run, c.say):
+        why, jobs, li, protected = look()  # a job may have started since the last clone
         if why:
             c.say("stopped: " + why)
             break
@@ -295,9 +360,18 @@ def run(hub, state_dir, work_root, now, out=None, claude_projects=None, run=subp
                 c.repo = c.repo or here
                 continue
         mine = jobs if here is None else [j for j in jobs if _repos_of(j) & {here, "*"}]
-        c.clone_pass(clone, mine, wts)  # another repo's branches mean nothing here
+        fd = c.lock(os.path.join(os.path.dirname(wts), ".locks", os.path.basename(clone)))
+        if fd is None:
+            c.say("%s busy, skipped" % clone)
+            continue
+        try:
+            c.clone_pass(clone, mine, wts, protected)  # another repo's branches mean nothing here
+        finally:
+            os.close(fd)
         if len(c.failed) > n:
             c.repo = c.repo or here
+    if not why and work_root:
+        c.sessions_pass(os.path.join(work_root, ".wt"), protected)
     c.board(li.get("lane"))
     return 1 if c.failed else 0
 

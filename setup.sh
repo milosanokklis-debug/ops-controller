@@ -117,6 +117,11 @@ not_owner_pc() {  # why the PC owner's pieces do not apply to this user; 1 when 
   else return 1; fi
 }
 linger_on() { [ "$(loginctl show-user "$ME" --property=Linger --value 2>/dev/null)" = yes ]; }
+sys_off() { local u; for u in "$@"; do systemctl is-enabled "$u" </dev/null >/dev/null 2>&1 || printf ' %s' "$u"; done; }
+need_sys() {  # the system units that start the stack at boot; enabling them needs root, so the owner runs it
+  local off; off=$(sys_off "$@")
+  [ -z "$off" ] || { FIX="run: sudo systemctl enable --now${off} (so the stack starts after a reboot), then run again"; return 1; }
+}
 dev_name() {
   local u h
   u=$(printf '%s' "$ME" | tr 'A-Z' 'a-z' | sed 's/[^a-z0-9._-]\{1,\}/-/g; s/^-*//; s/-*$//')
@@ -419,7 +424,8 @@ stale_dropin() { local f; for f in "${STALE_TOKEN_FILES[@]}"; do [ -e "$f" ] && 
 concierge_code() { curl -s -o /dev/null -m 5 -w '%{http_code}' "$CONCIERGE_URL" </dev/null 2>/dev/null; }
 pc_concierge() { ! owner_pc || [ "$(concierge_code)" = 401 ]; }
 pc_dropin() { ! owner_pc || ! stale_dropin || [ "$(state_get dropin_offer)" = asked ]; }
-PC_PIECES=(installed aud concierge dropin token canvas gclient mail kokoro)
+pc_cloudflared() { ! owner_pc || [ -z "$(sys_off cloudflared.service)" ]; }
+PC_PIECES=(installed aud concierge dropin token canvas gclient mail kokoro cloudflared)
 skip_pc_agents() {
   if [ "$lane" = work ]; then echo "work lane"
   elif [ ! -d "$PCA/.git" ] && [ "$dry" = 0 ]; then echo "ops-pc-agents is not cloned"
@@ -429,7 +435,7 @@ check_pc_agents() {
   [ -d "$PCA/.git" ] && [ -f "$HELP/envfill.py" ] && check_store || return 1
   local p; for p in "${PC_PIECES[@]}"; do "pc_$p" || return 1; done
 }
-plan_pc_agents() { echo "run ops-pc-agents' ./install.sh --lane personal$uo, put the concierge's AUD into its concierge.env, then the Canvas, Google client and mailbox sign-ins and the Kokoro voice"; }
+plan_pc_agents() { echo "run ops-pc-agents' ./install.sh --lane personal$uo, put the concierge's AUD into its concierge.env, then the Canvas, Google client and mailbox sign-ins and the Kokoro voice, and check that cloudflared.service starts at boot"; }
 pc_install() {
   local args=(--lane personal); [ "$user_only" = 1 ] && args+=(--user-only)
   if [ "$(skind)" = file ]; then (cd "$PCA" && OPS_PC_SECRET_STORE="file" ./install.sh "${args[@]}" </dev/null)
@@ -487,6 +493,7 @@ do_pc_agents() {
     docker run -d --name kokoro --restart unless-stopped -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest </dev/null >/dev/null ||
       { FIX="run: docker run -d --name kokoro --restart unless-stopped -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest (not in the docker group? sudo usermod -aG docker $ME, then log out and in)"; return 1; }
   fi
+  ! owner_pc || need_sys cloudflared.service
 }
 
 WEB_APPLIED=$OPSDIR/website.applied
@@ -504,7 +511,8 @@ HEALTH_URL=http://127.0.0.1:3000/api/health   # the container's own port (person
 http_code() { curl -s -o /dev/null -m 10 -w '%{http_code}' "$1" </dev/null 2>/dev/null; }
 check_website() {
   [ -f "$PLANNER/.env.example" ] && [ -f "$HELP/envfill.py" ] && [ -z "$(web_missing --all 2>/dev/null)" ] &&
-    [ "$(web_sha)" = "$(cat "$WEB_APPLIED" 2>/dev/null)" ] && [ "$(state_get website_verified)" = "$(web_sha)" ]
+    [ "$(web_sha)" = "$(cat "$WEB_APPLIED" 2>/dev/null)" ] && [ "$(state_get website_verified)" = "$(web_sha)" ] &&
+    [ -z "$(sys_off docker.service containerd.service)" ]
 }
 # After a rebuild: golem through the tunnel must send the Access login redirect and the container must be healthy.
 website_verify() {
@@ -522,7 +530,7 @@ website_verify() {
     *) FIX="$HEALTH_URL answered $c: read docker compose logs in $PLANNER, then run again"; return 1 ;;
   esac
 }
-plan_website() { echo "fill the website's .env from the names in its .env.example plus the ones setup always fills (APP_URL, ACCESS_*, CONCIERGE_*, OPS_HUB_*, REPLAN_SECRET) (existing values kept, Cloudflare values read, the rest asked hidden), back it up first, keep the rollback image and rebuild it"; }
+plan_website() { echo "fill the website's .env from the names in its .env.example plus the ones setup always fills (APP_URL, ACCESS_*, CONCIERGE_*, OPS_HUB_*, REPLAN_SECRET) (existing values kept, Cloudflare values read, the rest asked hidden), back it up first, keep the rollback image and rebuild it, and check that docker starts at boot"; }
 do_website() {
   local n kind v vals="" skip need="" img
   [ -f "$PLANNER/.env.example" ] || { FIX="$PLANNER/.env.example is missing: run this script with --only repos"; return 1; }
@@ -564,12 +572,17 @@ do_website() {
     website_verify || return 1
     state_set website_verified "$(web_sha)"
   fi
+  need_sys docker.service containerd.service
 }
 
 HUB_NAMES=(LINK_SECRET GITHUB_WEBHOOK_SECRET MCP_TOKEN_PERSONAL MCP_TOKEN_WORK REPLAN_SECRET ACCESS_AUD)
 SENT=$OPSDIR/hub-sent
 hub_pending() { helper envfill.py pending --file "$SECRETS" --cache "$CACHE" --sent "$SENT" "${HUB_NAMES[@]}" </dev/null; }
 hub_head() { git -C "$HUBREPO" rev-parse HEAD </dev/null 2>/dev/null; }
+BACKUP_INSTALL=$HUBREPO/scripts/install-backup-timer.sh
+backup_timer() {  # the nightly backup timer is on, or this ops-hub checkout has no install script yet
+  [ ! -f "$BACKUP_INSTALL" ] || systemctl --user is-enabled ops-hub-backup.timer </dev/null >/dev/null 2>&1
+}
 hub_owner_no() { [ "$(state_get hub_owner)" = no ] && echo "this user does not own the hub"; }
 skip_hub() {
   not_owner_pc && return 0
@@ -584,9 +597,9 @@ pre_hub() {  # ask once, outside the skip check's subshell
 }
 check_hub() {
   [ -f "$HELP/envfill.py" ] && [ -f "$CACHE" ] && [ -z "$(hub_pending 2>/dev/null)" ] &&
-    [ -n "$(state_get hub_deployed)" ] && [ "$(state_get hub_deployed)" = "$(hub_head)" ]
+    [ -n "$(state_get hub_deployed)" ] && [ "$(state_get hub_deployed)" = "$(hub_head)" ] && backup_timer
 }
-plan_hub() { echo "sign in to Cloudflare for wrangler, wrangler secret put each hub secret from secrets.env and ACCESS_AUD, back up the database, apply migrations, deploy and check /health"; }
+plan_hub() { echo "sign in to Cloudflare for wrangler, wrangler secret put each hub secret from secrets.env and ACCESS_AUD, back up the database, apply migrations, deploy and check /health, then install the nightly backup timer"; }
 do_hub() {
   local n st backup
   helper cf.py cached --cache "$CACHE" </dev/null || { FIX="run this script with --only cloudflare first"; return 1; }
@@ -617,6 +630,12 @@ do_hub() {
     curl -fsS "$HUB_URL/health" </dev/null 2>/dev/null | grep -q '"ok":true' ||
       { FIX="the deploy finished but $HUB_URL/health did not answer ok: check it with curl -s $HUB_URL/health"; return 1; }
     state_set hub_deployed "$(hub_head)"
+  fi
+  if [ ! -f "$BACKUP_INSTALL" ]; then
+    echo "  note: $BACKUP_INSTALL is missing (an older ops-hub): the nightly backup timer is not installed; pull ops-hub and run again"
+  elif ! backup_timer; then
+    echo "  installing the nightly backup timer (ops-hub-backup.timer)"
+    "$BACKUP_INSTALL" </dev/null || { FIX="run: $BACKUP_INSTALL"; return 1; }
   fi
 }
 

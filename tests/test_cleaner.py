@@ -509,7 +509,8 @@ class ArchiveTest(Case):
         def runner(stdout, rc=0):
             return lambda argv, **kw: subprocess.CompletedProcess(argv, rc, stdout, "")
         c = cleaner.Cleaner(self.hub, self.sd, self.root, self.now, io.StringIO(), self.projects,
-                            run=runner('[{"state": "CLOSED", "headRefOid": "a1"}, {"state": "MERGED", "headRefOid": "b2"}]'))
+                            run=runner('[{"state": "CLOSED", "headRefOid": "a1"}, '
+                                       '{"state": "MERGED", "headRefOid": "b2"}]'))
         self.assertEqual(c.pr_states(self.clone, "b"), [("CLOSED", "a1"), ("MERGED", "b2")])
         for bad in (runner("", 1), runner("not json"), runner('[{"x": 1}]'), runner('[{"state": "MERGED"}]')):
             c.run = bad

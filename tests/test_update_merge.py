@@ -3,6 +3,7 @@ with their fix. Real temp git repos with GitHub-style origins rewritten to local
 import json
 import os
 import unittest
+from unittest import mock
 
 from opsctl import state, updater
 from opsctl.hub import HubError
@@ -206,6 +207,64 @@ class ScopedPassTest(MergeCase):
         self.assertEqual(self.pulled(), ["ops-controller"])
         self.assertEqual(self.result()["job_id"], "j1")
         self.assertEqual([j for j, _ in self.hub.notes], ["j1"])
+
+
+class QuietMergeTest(MergeCase):
+    def merge_pass(self):
+        self.entry("j1")
+        self.entry("j2", repos=["me/ops-pc-agents"])
+        os.makedirs(updater.update_dir(self.sd), exist_ok=True)
+        with open(updater.marker_file(self.sd), "w") as f:
+            json.dump({"job_id": "j1", "job_ids": ["j1", "j2"], "repos": [], "merged_at": "x"}, f)
+        return self.go(trigger="timer")
+
+    def test_an_all_current_merge_pass_posts_no_owner_notice(self):
+        self.assertEqual(self.merge_pass(), 0, self.out.getvalue())
+        res = self.result()
+        self.assertEqual((res["trigger"], res["status"]), ("merge", "ok"))
+        self.assertEqual((self.hub.flags, self.hub.notice_jobs, self.hub.board), ([], [], []))
+        self.assertEqual(len(self.hub.sent), 1)
+        self.assertEqual([j for j, _ in self.hub.notes], ["j1", "j2"])
+        self.assertIn("no owner notice", self.out.getvalue())
+        self.assertEqual(updater.merge_queue(self.sd), [])
+
+    def test_a_merge_pass_that_needs_attention_or_updated_still_notifies(self):
+        pull = updater.Updater.pull
+        for result in ("skipped_dirty", "skipped_branch", "failed", "rolled_back", "updated"):
+            with self.subTest(result=result):
+                self.hub.flags, self.hub.notice_jobs = [], []
+
+                def forced(u, r, result=result):
+                    pull(u, r)
+                    if r["name"] == "tool":
+                        r["result"] = result
+                with mock.patch.object(updater.Updater, "pull", forced):
+                    self.merge_pass()
+                flags = [f[2] for f in self.hub.flags if f[2].startswith("Kit update")]
+                self.assertEqual(len(self.hub.notice_jobs), 1, flags)
+                self.assertEqual(len(flags), 1, flags)  # no start notice: the final one only
+                want = "Kit update completed" if result == "updated" else "Kit update failed"
+                self.assertTrue(flags[0].startswith(want), flags)
+
+    def test_a_failed_check_in_an_all_current_merge_pass_notifies(self):
+        self.run.active["ops-pc-concierge.service"] = False
+        self.merge_pass()
+        self.assertTrue(self.hub.flags[-1][2].startswith("Kit update failed"), self.hub.flags)
+
+    def test_a_crash_in_a_merge_pass_notifies(self):
+        with mock.patch.object(updater.Updater, "post", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                self.merge_pass()
+        self.assertTrue(self.hub.flags[-1][2].startswith("Kit update failed on me@pc: crashed in post"),
+                        self.hub.flags)
+
+    def test_an_all_current_timer_or_manual_pass_still_notifies(self):
+        for trigger in ("timer", "manual"):
+            with self.subTest(trigger=trigger):
+                self.hub.flags = []
+                self.go(trigger=trigger)
+                self.assertEqual([f[2] for f in self.hub.flags],
+                                 ["Kit update started on me@pc (trigger %s)" % trigger, "Kit update completed on me@pc"])
 
 
 class SkipFixTest(MergeCase):

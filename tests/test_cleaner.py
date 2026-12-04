@@ -304,6 +304,78 @@ class ArchiveTest(Case):
             self.assertEqual(c.judge(self.clone, "main", out(wt, "rev-parse", "HEAD"), True, True, "ops/%s" % jid),
                              (True, False))
 
+    def landed_case(self, rel, states, delete_origin=False):
+        """A done job's worktree holding only the untracked file rel, its PR squash-merged; cleaned with pr_states
+        mocked to states. Returns (jid, wt, rc)."""
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.squash()
+        if delete_origin:
+            git(self.clone, "push", "-q", "origin", "--delete", "ops/%s" % jid)
+        os.makedirs(os.path.dirname(os.path.join(wt, rel)), exist_ok=True)
+        with open(os.path.join(wt, rel), "w") as f:
+            f.write(rel)
+        with mock.patch.object(cleaner.Cleaner, "pr_states", return_value=states):
+            r, _ = self.clean()
+        return jid, wt, r
+
+    def assert_archived(self, jid, wt, r, rel):
+        self.assertEqual(r, 0)
+        self.assertFalse(os.path.exists(wt))
+        self.assertEqual(out(self.clone, "branch", "--list", "ops/%s" % jid), "")
+        with tarfile.open(self.archive(jid)) as t:
+            self.assertEqual(t.getnames(), [rel])
+        self.assertEqual(self.board_jobs(), [])
+
+    def test_squash_merged_screenshot_dir_is_archived_and_removed(self):
+        rel = "docs/screenshots/sidebar-jobs/x.png"
+        self.assert_archived(*self.landed_case(rel, ["MERGED"]), rel)
+
+    def test_squash_merged_node_modules_is_archived_and_removed(self):
+        rel = "node_modules/x/y.js"
+        self.assert_archived(*self.landed_case(rel, ["MERGED"]), rel)
+
+    def test_squash_merged_with_origin_branch_present_is_archived_and_removed(self):
+        rel = "docs/a.png"
+        jid, wt, r = self.landed_case(rel, ["MERGED"])
+        self.assert_archived(jid, wt, r, rel)
+        self.assertFalse(self.remote_has("refs/heads/ops/%s" % jid))
+
+    def test_deleted_origin_branch_with_merged_pr_is_archived_and_removed(self):
+        rel = "docs/a.png"
+        self.assert_archived(*self.landed_case(rel, ["MERGED"], delete_origin=True), rel)
+
+    def test_deleted_origin_branch_with_closed_pr_is_tagged_archived_and_removed(self):
+        rel = "docs/a.png"
+        jid, wt, r = self.landed_case(rel, ["CLOSED"], delete_origin=True)
+        self.assert_archived(jid, wt, r, rel)
+        self.assertNotEqual(out(self.origin, "tag", "--list", "deleted/ops/%s/*" % jid), "")
+
+    def test_merged_pr_with_a_tracked_change_keeps_the_worktree(self):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.squash()
+        self.untracked(wt)
+        self.dirty_tracked(wt)
+        with mock.patch.object(cleaner.Cleaner, "pr_states", return_value=["MERGED"]):
+            r, _ = self.clean()
+        self.assertEqual(r, 1)
+        self.assertTrue(os.path.exists(wt))
+        self.assertFalse(os.path.exists(self.archive(jid)))
+        self.assertEqual(len(self.board_jobs()), 1)
+
+    def test_unpushed_commit_without_a_pr_keeps_worktree_and_branch(self):
+        jid = self.done_job()
+        wt = self.worktree(jid, push=False)
+        self.commit(wt, "unpushed")
+        self.untracked(wt)
+        with mock.patch.object(cleaner.Cleaner, "pr_states", return_value=[]):
+            r, _ = self.clean()
+        self.assertEqual(r, 1)
+        self.assertTrue(os.path.exists(wt))
+        self.assertNotEqual(out(self.clone, "branch", "--list", "ops/%s" % jid), "")
+        self.assertFalse(os.path.exists(self.archive(jid)))
+
     def test_untracked_only_worktree_of_a_done_merged_job_is_archived_and_removed(self):
         jid = self.done_job()
         wt = self.worktree(jid)

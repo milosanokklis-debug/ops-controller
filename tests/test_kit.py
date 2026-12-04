@@ -4,6 +4,9 @@ import glob
 import json
 import os
 import re
+import subprocess
+import sys
+import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -45,6 +48,32 @@ class MarketplaceTest(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(base, "agents", name + ".md")) or
                             os.path.isfile(os.path.join(base, "skills", name, "SKILL.md")),
                             "%s:%s does not resolve in plugins/" % (plugin, name))
+
+
+class SuperviseHookTest(unittest.TestCase):
+    """Step 2: hub sessions (OPSCTL_JOB_ID set) get no agent-kit.sh line; interactive sessions still do."""
+
+    def hook(self, **env):
+        with tempfile.TemporaryDirectory() as t:
+            kit = os.path.join(t, "kit")
+            os.makedirs(kit)
+            open(os.path.join(kit, "agent-kit.sh"), "w").close()
+            os.makedirs(os.path.join(t, "state", "agent-kit"))
+            with open(os.path.join(t, "state", "agent-kit", "kit-dir"), "w") as f:
+                f.write(kit + "\n")
+            e = {k: v for k, v in os.environ.items() if k != "OPSCTL_JOB_ID"}
+            e.update(XDG_STATE_HOME=os.path.join(t, "state"), **env)
+            event = {"hook_event_name": "SessionStart", "cwd": t, "session_id": "s1", "agent_type": "ops-builder"}
+            p = subprocess.run([sys.executable, os.path.join(ROOT, "plugins", "kit-core", "scripts", "supervise-hook.py")],
+                               input=json.dumps(event), env=e, capture_output=True, text=True, timeout=30)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            return p.stdout
+
+    def test_step2_hub_session_gets_no_controller_line(self):
+        self.assertNotIn("agent-kit.sh", self.hook(OPSCTL_JOB_ID="x"))
+
+    def test_step2_interactive_session_keeps_the_controller_line(self):
+        self.assertIn("agent-kit.sh", self.hook())
 
 
 if __name__ == "__main__":

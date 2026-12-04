@@ -116,8 +116,8 @@ class DocsGrepTest(unittest.TestCase):
         self.assertIn("The kit repo is private", steps)
         user = read("docs", "setup-user.md")
         self.assertIn("plugins step", user)
-        self.assertIn("private GitHub repo", user)
-        self.assertIn("needs read access", user)
+        self.assertIn("no extra repo access is needed", user)
+        self.assertIn("tools step", user)
 
     def test_AC_7_2_owner_steps_this_pc(self):
         with open(os.path.join(ROOT, "docs", "owner-steps.md")) as f:

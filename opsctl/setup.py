@@ -43,6 +43,9 @@ KIT_INSTALL = {"kit-code@agent-kit": ("agent-skills@addy-agent-skills", "kit-cor
                "kit-design@agent-kit": ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "hallmark@hallmark",
                                         "design-and-refine@design-plugins", "taste-skill@agent-kit"),
                "vercel-react-skills@agent-kit": ()}
+# the kit's CLI tools, as uv tools: (command, PyPI package, pinned version, uv install flags)
+KIT_TOOLS = (("semgrep", "semgrep", "1.183.0", ()),  # the reviewer's and verifier's MCP server; update on purpose
+             ("graphify", "graphifyy", "0.9.108", ("--force",)))  # kit-code's code-graph skill; CLI only
 PROBE_TIMEOUT = 20
 AUTOCOMPACT_WINDOW = 250000
 AUTOCOMPACT_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
@@ -187,7 +190,7 @@ class Setup:
             self.check_lane()
             self.check_checkout()
             for step in (self.prereqs, self.checkout, self.client, self.agents, self.skills, self.claude, self.claude_settings, self.claude_token,
-                         self.github, self.plugins, self.imagegen, self.config, self.secrets, self.migrate, self.units, self.linger, self.device):
+                         self.github, self.plugins, self.tools, self.imagegen, self.config, self.secrets, self.migrate, self.units, self.linger, self.device):
                 step()
         except Stop as e:
             self.out.write("setup: %s\n" % e)
@@ -385,6 +388,23 @@ class Setup:
         for p in KIT_PLUGINS:
             if p in have and not have[p]:
                 self.run("plugins", ["claude", "plugin", "enable", p, "--scope", "user"])
+
+    def tools(self):
+        """The kit's CLI tools at their pinned versions (uv tools in ~/.local/bin); without uv, the owner's step."""
+        stale = []
+        for cmd, pkg, want, flags in KIT_TOOLS:
+            rc, out = self.probe([cmd, "--version"], timeout=60)
+            if rc != 0 or want not in out.split():
+                stale.append((pkg, want, flags))
+        if not stale:
+            self.say("tools", "ok: " + ", ".join("%s %s" % (c, v) for c, _, v, _ in KIT_TOOLS))
+            return
+        if not shutil.which("uv", path=self.env.get("PATH")):
+            self.owner("tools", "install uv (https://docs.astral.sh/uv/), then run setup again: it installs %s"
+                       % ", ".join("%s==%s" % (p, v) for p, v, _ in stale))
+            return
+        for pkg, want, flags in stale:
+            self.run("tools", ["uv", "tool", "install", *flags, "%s==%s" % (pkg, want)])
 
     def imagegen(self):
         """ui-forge's hosted image generator (opsctl/imagegen.py), required for ui-forge: the owner's step while signed

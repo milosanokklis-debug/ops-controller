@@ -211,13 +211,13 @@ migrate_pca() {  # moves the checkout from before the rename, leaves a symlink, 
   local url
   { [ -L "$LEGACY_PCA" ] || [ ! -d "$LEGACY_PCA/.git" ]; } && return 0
   if [ -e "$PCA" ] || [ -L "$PCA" ]; then echo "  ${Y}warning${N}: both $LEGACY_PCA and $PCA exist; left as they are"; return 0; fi
-  mv "$LEGACY_PCA" "$PCA" && ln -s "$PCA" "$LEGACY_PCA" ||
-    { FIX="move it by hand: mv $LEGACY_PCA $PCA && ln -s $PCA $LEGACY_PCA, then run again"; return 1; }
+  mv "$LEGACY_PCA" "$PCA" || { FIX="move it by hand: mv $LEGACY_PCA $PCA && ln -s $PCA $LEGACY_PCA, then run again"; return 1; }
+  ln -s "$PCA" "$LEGACY_PCA" || { FIX="run: ln -s $PCA $LEGACY_PCA, then run again"; return 1; }
   echo "  moved $LEGACY_PCA to $PCA (a symlink is left at the old path)"
   url=$(git -C "$PCA" config --get remote.origin.url </dev/null) || return 0
   if [[ "$url" =~ ^(.*github\.com[:/][^/]+/)ops-pc-agents(\.git)?/*$ ]]; then
     git -C "$PCA" remote set-url origin "${BASH_REMATCH[1]}ops-qol-agents.git" </dev/null ||
-      { FIX="run: git -C $PCA remote set-url origin ${BASH_REMATCH[1]}ops-qol-agents.git"; return 1; }
+      { FIX="point $PCA's origin at the ops-qol-agents repo (git -C $PCA remote set-url origin <its URL>)"; return 1; }
     echo "  origin now names ops-qol-agents"
   fi
 }

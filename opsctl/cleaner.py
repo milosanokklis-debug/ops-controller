@@ -10,9 +10,10 @@ origin has that tag. A local branch's job worktree (.wt/<repo>/<job id>) and its
 git refuses a dirty worktree, so no uncommitted work is lost, with one exception: the worktree of a done or dead
 job whose only changes are untracked files and whose tip has landed is packed into <state dir>/wt-archive/<job
 id>.tgz (never overwritten: -1, -2 ... added) and then removed. A tip has landed when it is an ancestor of the
-default, or (done or dead job only, asked of gh) a PR of the branch is MERGED (a squash merge: counts as merged, no
-deleted/ tag), or it has a PR, none open, and its tip is pushed or its origin branch is gone (tagged first). The
-default branch, other branches, branches of jobs in any non-final state and worktrees outside .wt are never touched. Git runs with the repo's mapped GitHub account.
+default, or (done or dead job only, asked of gh) its tip is pushed or its origin branch is gone, and the branch has
+a PR, none open. A MERGED PR (a squash merge leaves no ancestry) counts as merged: no deleted/ tag; else the tip
+is tagged first. The default branch, other branches, branches of jobs in any non-final state and worktrees outside
+.wt are never touched. Git runs with the repo's mapped GitHub account.
 
 Nothing changes while the hub cannot say which jobs are building. A job that is building, or held by a listener
 slot or aux agent of this device, keeps its ops/<id> branch, its job branch and its .wt/<repo>/<id> worktree;
@@ -107,25 +108,23 @@ class Cleaner:
         return rc == 0 and remote.split()[:1] == [tip]
 
     def landed(self, clone, b, sha, base, done):
-        """(landed?, merged?) for tip sha of branch b. Merged: an ancestor of origin's default, or (done job) a PR of
-        b is MERGED, as a squash merge leaves no ancestry. Landed, not merged (the tip still gets a deleted/ tag): a
-        done job with a PR, none open, whose tip is pushed or whose origin branch is gone."""
+        """(landed?, merged?) for tip sha of branch b. Only a done job's tip that is not an ancestor of origin's
+        default asks gh; it lands when b has a PR, none open, and the tip is pushed or origin's b is gone. It is
+        merged when a PR is MERGED (a squash merge leaves no ancestry); otherwise it still gets a deleted/ tag."""
         if self.ok(clone, "merge-base", "--is-ancestor", sha, "refs/remotes/origin/" + base):
             return True, True
         if not done:
+            return False, False
+        remote = "refs/remotes/origin/" + b
+        if self.ok(clone, "rev-parse", "--verify", "-q", remote) and not self.ok(
+                clone, "merge-base", "--is-ancestor", sha, remote):
             return False, False
         states = self.pr_states(clone, b)
         if not states:
             return False, False
         if "MERGED" in states:
             return True, True
-        if "OPEN" in states:
-            return False, False
-        remote = "refs/remotes/origin/" + b
-        if not self.ok(clone, "rev-parse", "--verify", "-q", remote) or self.ok(
-                clone, "merge-base", "--is-ancestor", sha, remote):
-            return True, False
-        return False, False
+        return "OPEN" not in states, False
 
     def judge(self, clone, base, sha, done, ops, b):
         """(remove?, merged?) for one side's tip."""

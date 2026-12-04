@@ -76,6 +76,12 @@ class McpServersTest(unittest.TestCase):
                 with self.subTest(name=name):
                     self.assertIn(name, agents.MCP_FIXED)
 
+    def test_subagent_servers_reach_the_parent(self):
+        lines = {"p": " Read, Agent(kit-code:reviewer, c), mcp__plugin_kit-core_playwright__*",
+                 "c": " Read, mcp__plugin_kit-design_shadcn__*", "any": " Read, Agent"}
+        self.assertEqual(agents.mcp_servers("p", lines), {"playwright", "context7", "semgrep", "shadcn"})
+        self.assertIsNone(agents.mcp_servers("any", lines))
+
     def test_unknown_agent_raises(self):
         with self.assertRaises(ValueError):
             agents.mcp_servers("no-such-agent")

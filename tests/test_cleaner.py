@@ -376,6 +376,15 @@ class ArchiveTest(Case):
         self.assertNotEqual(out(self.clone, "branch", "--list", "ops/%s" % jid), "")
         self.assertFalse(os.path.exists(self.archive(jid)))
 
+    def test_an_ops_branch_without_a_done_job_never_asks_gh(self):
+        wt = self.worktree("nojob")
+        self.squash()
+        with mock.patch.object(cleaner.Cleaner, "pr_states", return_value=["MERGED"]) as states:
+            self.clean()
+        states.assert_not_called()
+        self.assertTrue(os.path.exists(wt))
+        self.assertTrue(self.remote_has("refs/heads/ops/nojob"))
+
     def test_untracked_only_worktree_of_a_done_merged_job_is_archived_and_removed(self):
         jid = self.done_job()
         wt = self.worktree(jid)

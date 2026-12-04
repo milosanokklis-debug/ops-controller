@@ -937,3 +937,22 @@ class ClaudeSettingsTest(Case):
         out = self.ok(b.run("--lane", "personal", "--dry-run"))
         self.assertIn("[claude-settings] would write: " + self.path, out)
         self.assertEqual(self.bytes(), before)
+
+
+class ExploreTest(Case):
+    """Job 514e0d06 step 1: the roles' Explore subagent is installed from this repo's agents/."""
+
+    def test_step1_setup_installs_explore_from_the_repo(self):
+        from opsctl import agents
+        b = self.box()
+        b.sign_in("alice@example.com")
+        self.ok(b.run("--lane", "personal"))
+        text = b.read(".claude", "agents", "Explore.md")
+        head = text.split("\n---\n", 1)[0]
+        self.assertRegex(head, r"(?m)^name: Explore$")
+        self.assertRegex(head, r"(?m)^model: haiku$")
+        self.assertNotIn("agent-kit.sh", text)
+        with open(os.path.join(ROOT, "agents", "Explore.md")) as f:
+            self.assertEqual(text, f.read())
+        self.assertNotIn("Explore", agents.EXTERNAL_AGENT_SERVERS)
+        self.assertEqual(agents.mcp_servers("Explore"), set())

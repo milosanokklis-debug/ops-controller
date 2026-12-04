@@ -142,7 +142,7 @@ class Cleaner:
         if not names:
             return False
         folder = os.path.join(self.sd, "wt-archive")
-        job = os.path.basename(wt)
+        job, path = os.path.basename(wt), None
         try:
             os.makedirs(folder, exist_ok=True)
             for n in range(1000):
@@ -156,10 +156,13 @@ class Cleaner:
                 raise OSError("no free archive name for %s" % job)
             with f, tarfile.open(fileobj=f, mode="w:gz") as t:
                 for name in names:
-                    t.add(os.path.join(wt, name), arcname=name, recursive=False)
-            if os.path.getsize(path) == 0:
-                raise OSError("%s is empty" % path)
+                    t.add(os.path.join(wt, name), arcname=name)
+            with tarfile.open(path) as t:
+                if len(t.getnames()) < len(names):
+                    raise OSError("%s lacks files" % path)
         except (OSError, tarfile.TarError) as e:
+            if path and os.path.exists(path):
+                os.unlink(path)
             self.failed.append("%s: untracked files not archived (%s)" % (wt, e))
             return None
         self.say("archived untracked files of %s to %s" % (wt, path))

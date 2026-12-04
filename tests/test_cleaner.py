@@ -275,6 +275,19 @@ class ArchiveTest(Case):
             self.assertEqual(sorted(t.getnames()), ["docs/screenshots/a.png", "node_modules/x/y.js"])
         self.assertEqual(self.board_jobs(), [])
 
+    def test_an_untracked_nested_repo_is_archived_with_its_files(self):
+        jid = self.done_job()
+        wt = self.worktree(jid)
+        self.merge("ops/%s" % jid)
+        os.makedirs(os.path.join(wt, "sub"))
+        git(os.path.join(wt, "sub"), "init", "-q")
+        with open(os.path.join(wt, "sub", "f.txt"), "w") as f:
+            f.write("x")
+        self.clean()
+        self.assertFalse(os.path.exists(wt))
+        with tarfile.open(self.archive(jid)) as t:
+            self.assertIn("sub/f.txt", t.getnames())
+
     def test_an_existing_archive_is_never_overwritten(self):
         jid = self.done_job()
         wt = self.worktree(jid)

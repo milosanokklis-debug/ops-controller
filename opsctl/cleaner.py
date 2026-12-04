@@ -11,9 +11,9 @@ git refuses a dirty worktree, so no uncommitted work is lost, with one exception
 job whose only changes are untracked files and whose tip has landed is packed into <state dir>/wt-archive/<job
 id>.tgz (never overwritten: -1, -2 ... added) and then removed. A tip has landed when it is an ancestor of the
 default, or (done or dead job only, asked of gh) its tip is pushed or its origin branch is gone, and the branch has
-a PR, none open. A MERGED PR (a squash merge leaves no ancestry) counts as merged: no deleted/ tag; else the tip
-is tagged first. The default branch, other branches, branches of jobs in any non-final state and worktrees outside
-.wt are never touched. Git runs with the repo's mapped GitHub account.
+a PR, all closed or merged. It counts as merged (no deleted/ tag) when a MERGED PR's head is the tip, as a squash
+merge leaves no ancestry; else the tip is tagged first. The default branch, other branches, branches of jobs in
+any non-final state and worktrees outside .wt are never touched. Git runs with the repo's mapped GitHub account.
 
 Nothing changes while the hub cannot say which jobs are building. A job that is building, or held by a listener
 slot or aux agent of this device, keeps its ops/<id> branch, its job branch and its .wt/<repo>/<id> worktree;
@@ -56,6 +56,7 @@ class Cleaner:
         self.base_env = dict(os.environ if env is None else env, GIT_TERMINAL_PROMPT="0")
         self.env = self.base_env
         self.failed = []
+        self.prs = {}
         self.today = time.strftime("%Y-%m-%d", time.gmtime(now))
 
     def say(self, s):
@@ -108,9 +109,7 @@ class Cleaner:
         return rc == 0 and remote.split()[:1] == [tip]
 
     def landed(self, clone, b, sha, base, done):
-        """(landed?, merged?) for tip sha of branch b. Only a done job's tip that is not an ancestor of origin's
-        default asks gh; it lands when b has a PR, none open, and the tip is pushed or origin's b is gone. It is
-        merged when a PR is MERGED (a squash merge leaves no ancestry); otherwise it still gets a deleted/ tag."""
+        """(landed?, merged?) for tip sha of branch b; the rule is in the module docstring."""
         if self.ok(clone, "merge-base", "--is-ancestor", sha, "refs/remotes/origin/" + base):
             return True, True
         if not done:
@@ -119,12 +118,12 @@ class Cleaner:
         if self.ok(clone, "rev-parse", "--verify", "-q", remote) and not self.ok(
                 clone, "merge-base", "--is-ancestor", sha, remote):
             return False, False
-        states = self.pr_states(clone, b)
-        if not states:
+        if (clone, b) not in self.prs:
+            self.prs[clone, b] = self.pr_states(clone, b)
+        prs = self.prs[clone, b]
+        if not prs or {s for s, _ in prs} - {"CLOSED", "MERGED"}:
             return False, False
-        if "MERGED" in states:
-            return True, True
-        return "OPEN" not in states, False
+        return True, ("MERGED", sha) in prs
 
     def judge(self, clone, base, sha, done, ops, b):
         """(remove?, merged?) for one side's tip."""
@@ -137,13 +136,13 @@ class Cleaner:
         return rc == 0 and ts.isdigit() and self.now - int(ts) >= STALE_DAYS * 86400, False
 
     def pr_states(self, clone, b):
-        """The states of the PRs headed at branch b (gh, run in the clone), or None when they cannot be read."""
+        """[(state, head sha)] of the PRs headed at branch b (gh, run in the clone), or None when unreadable."""
         try:
-            p = self.run(["gh", "pr", "list", "--head", b, "--state", "all", "--json", "state"], cwd=clone,
+            p = self.run(["gh", "pr", "list", "--head", b, "--state", "all", "--json", "state,headRefOid"], cwd=clone,
                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, env=self.env)
             if p.returncode != 0:
                 return None
-            return [x["state"] for x in json.loads(p.stdout)]
+            return [(x["state"], x["headRefOid"]) for x in json.loads(p.stdout)]
         except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
             return None
 

@@ -6,10 +6,10 @@
   so `max_builds`, `max_builds_per_repo` and one Builder per branch queue the extra ones. A hub before v3.39 gets a
   clear "hub too old for start-sections" refusal (exit 2). Needs the ops-hub change deployed first.
 - `opsctl clean`: the "could not clean" board job sends `path: "."` (the hub answered 422 to an empty path). A done
-  or dead job whose PR was squash-merged (gh says MERGED) now counts as merged, so its branches go without a
-  deleted/ tag; its untracked-only worktree is archived and removed, as is one whose origin branch is gone and whose
-  PR is closed (its tip tagged first). No PR, an open PR, unpushed commits on a live origin branch or tracked changes
-  still keep it.
+  or dead job whose PR was squash-merged (gh says MERGED with the tip as its head) now counts as merged, so its
+  branches go without a deleted/ tag; its untracked-only worktree is archived and removed, as is one whose PRs are
+  closed or merged at an older head and whose tip is pushed or whose origin branch is gone (its tip tagged first).
+  No PR, an open PR, unpushed commits on a live origin branch or tracked changes still keep it.
 - `opsctl clean`: the "could not clean" board job now sends the device lane (the hub answered 422 without it; settings `lane` is the fallback, none at all says so and posts nothing). The worktree of a done or dead job that holds only untracked files, with its tip on origin (merged, or pushed with its PR closed), is archived to `<state dir>/wt-archive/<job id>.tgz` and removed instead of failing every night; tracked changes or unpushed commits still block it.
 - Auto-start after a reboot: a new read-only `opsctl doctor` lists every local part of the stack (linger, the opsctl
   and ops-pc user units, ops-hub-backup.timer, docker/containerd/cloudflared, a wait-online service, the website and

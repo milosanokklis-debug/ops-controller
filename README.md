@@ -27,7 +27,9 @@ A waiting agent exits; when the answers arrive the listener resumes a Builder's 
 Qualifier in a fresh session seeded from the job (answers, progress, stored handoff, PLAN chat). Nothing runs a
 model while the queue is empty. Design and rules: [docs/design.md](docs/design.md). Owner steps: [docs/owner-steps.md](docs/owner-steps.md).
 ops-controller needs nothing else installed or cloned: it clones each job's repo itself into `~/code/<repo>`, with
-one worktree per job under `~/code/.wt/<repo>/<job id>`. Changes: [CHANGELOG.md](CHANGELOG.md).
+one worktree per job under `~/code/.wt/<repo>/<job id>`. The agent kit the roles load (marketplace `agent-kit`:
+kit-core, kit-code, kit-design) lives in this repo's `plugins/`; setup registers and updates it
+([docs/kit.md](docs/kit.md)). Changes: [CHANGELOG.md](CHANGELOG.md).
 
 Python 3 standard library only; hub calls go through the `ops-hub` CLI (client 0.4.1, contract v3).
 

@@ -50,14 +50,14 @@ class MergeCase(Case):
 class ScopedPassTest(MergeCase):
     def test_marker_scopes_the_pass_to_the_job_repo_and_posts_to_the_job(self):
         new = self.advance("tool")
-        other = self.advance("ops-pc-agents")
+        other = self.advance("ops-qol-agents")
         self.entry()
         self.marker()
         self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())
         res = self.result()
         self.assertEqual(self.pulled(), ["tool"])
         self.assertEqual(self.head("tool"), new)
-        self.assertNotEqual(self.head("ops-pc-agents"), other)
+        self.assertNotEqual(self.head("ops-qol-agents"), other)
         self.assertEqual((res["trigger"], res["job_id"]), ("merge", "j1"))
         self.assertEqual(self.hub.sent[0][2]["trigger"], "merge")
         self.assertEqual(len(self.hub.notes), 1)
@@ -70,7 +70,7 @@ class ScopedPassTest(MergeCase):
 
     def test_merge_job_flag_scopes_a_manual_run(self):
         self.advance("tool")
-        self.advance("ops-pc-agents")
+        self.advance("ops-qol-agents")
         self.entry()
         self.go(merge_job="j1")
         self.assertEqual(self.pulled(), ["tool"])
@@ -95,18 +95,18 @@ class ScopedPassTest(MergeCase):
     def test_a_batch_marker_runs_one_pass_and_posts_one_result_naming_every_job(self):
         self.advance("tool")
         self.advance("personal-planner")
-        other = self.advance("ops-pc-agents")
+        other = self.advance("ops-qol-agents")
         self.entry("j1")
         self.entry("j2", repos=["me/personal-planner"])
         self.entry("j3", repos=["me/tool"])
-        self.entry("j4", repos=["me/ops-pc-agents"])  # queued after the listener wrote the marker: next batch
+        self.entry("j4", repos=["me/ops-qol-agents"])  # queued after the listener wrote the marker: next batch
         os.makedirs(updater.update_dir(self.sd), exist_ok=True)
         with open(updater.marker_file(self.sd), "w") as f:
             json.dump({"job_id": "j1", "job_ids": ["j1", "j2", "j3", "gone"],
                        "repos": ["me/tool", "me/personal-planner"], "merged_at": "x"}, f)
         self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())
         self.assertEqual(sorted(self.pulled()), ["personal-planner", "tool"])
-        self.assertNotEqual(self.head("ops-pc-agents"), other)
+        self.assertNotEqual(self.head("ops-qol-agents"), other)
         self.assertEqual(len(self.hub.sent), 1)
         self.assertEqual([j for j, _ in self.hub.notes], ["j1", "j2", "j3"])
         for _, text in self.hub.notes:
@@ -135,15 +135,23 @@ class ScopedPassTest(MergeCase):
         self.assertTrue(os.path.exists(updater.last_file(self.sd)))
         self.assertEqual(updater.merge_queue(self.sd), [])
 
+    def test_a_job_naming_the_old_ops_pc_agents_slug_scopes_the_pass_to_ops_qol_agents(self):
+        new = self.advance("ops-qol-agents")
+        self.entry(repos=["me/ops-pc-agents"])
+        self.marker(repos=["me/ops-pc-agents"])
+        self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())
+        self.assertEqual(self.pulled(), ["ops-qol-agents"])
+        self.assertEqual(self.head("ops-qol-agents"), new)
+
     def test_timer_pass_without_a_marker_is_a_full_pass_and_posts_to_queued_jobs(self):
         self.entry("j1")
-        self.entry("j2", repos=["me/ops-pc-agents"])
+        self.entry("j2", repos=["me/ops-qol-agents"])
         self.go(trigger="timer")
         res = self.result()
         self.assertEqual(res["trigger"], "timer")
         self.assertNotIn("job_id", res)
         self.assertIn("tool", self.pulled())
-        self.assertIn("ops-pc-agents", self.pulled())
+        self.assertIn("ops-qol-agents", self.pulled())
         self.assertEqual(sorted(j for j, _ in self.hub.notes), ["j1", "j2"])
         self.assertEqual(updater.merge_queue(self.sd), [])
 
@@ -212,7 +220,7 @@ class ScopedPassTest(MergeCase):
 class QuietMergeTest(MergeCase):
     def merge_pass(self):
         self.entry("j1")
-        self.entry("j2", repos=["me/ops-pc-agents"])
+        self.entry("j2", repos=["me/ops-qol-agents"])
         os.makedirs(updater.update_dir(self.sd), exist_ok=True)
         with open(updater.marker_file(self.sd), "w") as f:
             json.dump({"job_id": "j1", "job_ids": ["j1", "j2"], "repos": [], "merged_at": "x"}, f)
@@ -271,23 +279,23 @@ class SkipFixTest(MergeCase):
     def test_dirty_and_off_branch_repos_carry_a_fix_on_the_board_and_in_the_summary(self):
         with open(os.path.join(self.repos["tool"], "README"), "a") as f:
             f.write("local edit\n")
-        git(self.repos["ops-pc-agents"], "checkout", "-qb", "feature")
+        git(self.repos["ops-qol-agents"], "checkout", "-qb", "feature")
         self.go()
         res = self.result()
         r = self.by_name(res)
         p = self.repos["tool"]
         self.assertEqual(r["tool"]["fix"],
                          "commit or stash the changes in %s (git -C %s status), then run opsctl update" % (p, p))
-        self.assertEqual(r["ops-pc-agents"]["fix"], "git -C %s switch main" % self.repos["ops-pc-agents"])
-        self.assertIn("skipped: ops-pc-agents (skipped_branch), tool (skipped_dirty)", res["summary"])
+        self.assertEqual(r["ops-qol-agents"]["fix"], "git -C %s switch main" % self.repos["ops-qol-agents"])
+        self.assertIn("skipped: ops-qol-agents (skipped_branch), tool (skipped_dirty)", res["summary"])
         self.assertEqual(self.hub.board, [])  # the owner's work: no Devops
-        self.assertIn("fix: git -C %s switch main" % self.repos["ops-pc-agents"], self.hub.flags[-1][2])
+        self.assertIn("fix: git -C %s switch main" % self.repos["ops-qol-agents"], self.hub.flags[-1][2])
         self.assertIn("(+1 more)", self.hub.flags[-1][2])
 
     def test_skipped_repos_stay_in_a_devops_prompt_as_the_owners_work(self):
         with open(os.path.join(self.repos["tool"], "README"), "a") as f:
             f.write("local edit\n")
-        self.advance("ops-pc-agents")
+        self.advance("ops-qol-agents")
         self.run.rc[("./install.sh",)] = 1
         self.go()
         self.assertEqual(len(self.hub.board), 1)

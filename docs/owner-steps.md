@@ -151,10 +151,10 @@ Put this user's secrets in `~/.config/ops/secrets.env` (setup made it empty, `ch
 use it (every other agent is started with the tools that read it denied); it copies values into each project's own secret store. Each user
 has their own file.
 
-## The other PC pieces (ops-pc-agents) per user
-ops-pc-agents (the Canvas, email and scout feeds, and the concierge) is set up per PC today. For one device per user
+## The other PC pieces (ops-qol-agents) per user
+ops-qol-agents (the Canvas, email and scout feeds, and the concierge) is set up per PC today. For one device per user
 it needs, in its own repo (a separate part changes it; not this one):
-- its device name with the user: `ops-pc-agents:<user>@<host>` instead of `ops-pc-agents@<host>`, and its lane
+- its device name with the user, `ops-qol-agents:<user>@<host>`, and its lane
   chosen at setup instead of fixed
 - its config, keychain entries (device key, Gmail refresh tokens, ElevenLabs key) and `ops-pc timers install` units
   under that user's home and `systemctl --user` (they already are), plus linger for that user
@@ -182,7 +182,7 @@ it needs, in its own repo (a separate part changes it; not this one):
 
 ## Updates (weekly)
 `opsctl-update.timer` runs `opsctl update` on each user every Sunday at 05:00 (docs/update.md): it pulls every repo
-(ops-controller, ops-pc-agents, personal-planner and the other clones in `~/code`) with `--ff-only`, re-runs the
+(ops-controller, ops-qol-agents, personal-planner and the other clones in `~/code`) with `--ff-only`, re-runs the
 installers of the repos that moved, restarts the listener, the concierge and the website container (where it runs),
 checks them and rolls back a repo whose check fails. Repos with local changes or on another branch are skipped and
 reported; env files, secrets and setup.sh are never touched. It waits while a job builds. Run it by hand with

@@ -16,6 +16,14 @@ Four things start a pass:
    the webhook marked it, or the Builder ran `opsctl job done`), the listener queues it and later starts one pass
    scoped to the repos of every queued job (see "After a merge" below)
 
+## ops-pc-agents was renamed
+The PC agents repo is now ops-qol-agents. A pass moves an old `~/code/ops-pc-agents` checkout to
+`~/code/ops-qol-agents` before it pulls (step `migrate ops-qol-agents checkout`), leaves a symlink at the old path
+and points a GitHub `origin` at the new name (ssh stays ssh; the old URL also redirects). When both paths exist it
+moves nothing and the step says `skipped`, naming both. A merge pass for a job that names the old slug
+`<owner>/ops-pc-agents` pulls ops-qol-agents. ops-qol-agents moves its own config, data and keychain entries on its
+first command (its README).
+
 ## The pass
 
 1. **Gate.** Nothing changes while any job of the lane is `building` or an agent of this device is live (a running or
@@ -23,7 +31,7 @@ Four things start a pass:
    dead: nothing runs for it. The pass re-checks every 5 min for up to 2 h, then reports `skipped` ("busy"). While a pass is waiting or running, the listener claims no new Builder (qualifiers and running
    Builders go on), so the gate opens as the live Builders finish; claims resume when the pass ends or gives up. When
    the hub cannot say, it waits only on live slots and otherwise reports `skipped` at once (it never guesses). A lock file (`$STATE/update/lock`) keeps two passes apart.
-2. **Repos.** The ops-controller checkout, `~/code/ops-pc-agents`, `~/code/personal-planner` and `~/code/ops-hub`
+2. **Repos.** The ops-controller checkout, `~/code/ops-qol-agents`, `~/code/personal-planner` and `~/code/ops-hub`
    when they exist,
    and every other git clone directly under the work root (`.wt` and other dot folders are never looked at). For
    each: `before` = HEAD; a repo with local changes is `skipped_dirty`, one not on its default branch (or on a
@@ -40,10 +48,10 @@ Four things start a pass:
    - ops-controller: `bin/opsctl setup --lane <lane> --no-pull` (rewrites the units, try-restarts the listener).
      Its plugins step also registers the agent kit from this checkout and updates a kit plugin whose version moved
      (docs/kit.md).
-   - ops-pc-agents: `./install.sh --lane <lane>`, with `--user-only` when its saved config names a concierge host
+   - ops-qol-agents: `./install.sh --lane <lane>`, with `--user-only` when its saved config names a concierge host
      other than the first user's. With no saved config the installer is skipped (no first-time install here).
    - `setup.sh` is never run: its website step asks for and writes the website's secrets.
-5. **Services.** Setup restarts the listener; `ops-pc-concierge.service` is try-restarted when ops-pc-agents
+5. **Services.** Setup restarts the listener; `ops-pc-concierge.service` is try-restarted when ops-qol-agents
    moved. The website, only when the container `personal-planner-planner-1` exists on this device and
    personal-planner moved: the running image is tagged `planner-rollback`, then `docker compose up -d --build`.
    **The listener's code.** The live ops-controller checkout is the one in opsctl-listen's `ExecStart=` (the unit

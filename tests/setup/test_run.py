@@ -52,7 +52,7 @@ class RunTest(unittest.TestCase):
 
     def prep(self, *steps):
         feeds = {"github": NAME_EMAIL, "claude": fakes.TOKEN_TEXT + "\n", "cloudflare": cfstub.TOKEN + "\n",
-                 "pc-agents": PC_STDIN}
+                 "qol-agents": PC_STDIN}
         for s in ("github", "repos") + steps:
             self.only(s, feeds.get(s, ""))
 
@@ -178,7 +178,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(self.planner_env()["CONCIERGE_ACCESS_CLIENT_ID"], tok["client_id"])
         self.assertEqual(self.planner_env()["CONCIERGE_ACCESS_CLIENT_SECRET"], tok["secret"])
         pc = fakes.keychain(self.env)
-        self.assertEqual(pc["service/ops-pc-agents/account/access-client-secret"],
+        self.assertEqual(pc["service/ops-qol-agents/account/access-client-secret"],
                          self.stub.token_by_name("ops-pc-concierge")["secret"])
         hub = self.stub.token_by_name("planner-hub")
         self.assertEqual(self.planner_env()["OPS_HUB_ACCESS_CLIENT_ID"], hub["client_id"])   # AC-2.1
@@ -503,16 +503,68 @@ class RunTest(unittest.TestCase):
         self.assertEqual(self.d1_writes(n), [])
         self.assert_rerun_changes_nothing("--only", "email")
 
+    def legacy_checkout(self, url):
+        old, new = fakes.code(self.env, "ops-pc-agents"), fakes.code(self.env, "ops-qol-agents")
+        fakes._make_repo("ops-qol-agents", old)
+        with open(os.path.join(old, ".git", "origin_url"), "w") as f:
+            f.write(url + "\n")
+        return old, new
+
+    def origin(self, path):
+        with open(os.path.join(path, ".git", "origin_url")) as f:
+            return f.read().strip()
+
+    def test_repos_moves_the_old_ops_pc_agents_checkout_and_pc_agents_still_names_the_step(self):
+        self.only("github", NAME_EMAIL)
+        old, new = self.legacy_checkout("git@github.com:%s/ops-pc-agents.git" % fakes.OWNER)
+        self.only("repos")
+        self.assertTrue(os.path.isdir(new) and not os.path.islink(new))
+        self.assertTrue(os.path.islink(old))
+        self.assertEqual(os.path.realpath(old), os.path.realpath(new))
+        self.assertEqual(self.origin(new), "git@github.com:%s/ops-qol-agents.git" % fakes.OWNER)
+        self.assertFalse([c for c in self.argvs() if c[:3] == ["gh", "repo", "clone"] and "ops-qol-agents" in c[3]])
+        self.assert_rerun_changes_nothing("--only", "repos")
+        for old_name in ("--only", "--from"):
+            p = self.run_setup(old_name, "pc-agents", "--dry-run")
+            self.assertRegex(p.stdout, r"\] qol-agents: ")
+
+    def test_repos_leaves_both_checkouts_when_both_exist_and_warns_naming_both(self):
+        self.only("github", NAME_EMAIL)
+        old, new = self.legacy_checkout("https://github.com/%s/ops-pc-agents.git" % fakes.OWNER)
+        fakes._make_repo("ops-qol-agents", new)
+        p = self.only("repos")
+        self.assertTrue(os.path.isdir(old) and not os.path.islink(old))
+        self.assertEqual(self.origin(old), "https://github.com/%s/ops-pc-agents.git" % fakes.OWNER)
+        warn = [ln for ln in p.stdout.splitlines() if "warning" in ln]
+        self.assertEqual(len(warn), 1, p.stdout)
+        self.assertIn(old, warn[0])
+        self.assertIn(new, warn[0])
+
+    def test_pc_checks_fall_back_to_the_legacy_dirs_and_keychain_service(self):
+        self.prep("store", "cloudflare", "qol-agents")
+        home = self.env["HOME"]
+        for base in (".config", os.path.join(".local", "share")):
+            os.rename(os.path.join(home, base, "ops-qol-agents"), os.path.join(home, base, "ops-pc-agents"))
+        kc = os.path.join(self.env["FAKE_DIR"], "keychain.json")
+        with open(kc) as f:
+            data = json.load(f)
+        data = {k.replace("service/ops-qol-agents/", "service/ops-pc-agents/"): v for k, v in data.items()}
+        with open(kc, "w") as f:
+            json.dump(data, f)
+        p = self.run_setup("--only", "qol-agents", "--dry-run")
+        self.assertRegex(p.stdout, r"\] qol-agents: .*done", p.stdout)
+        self.assertFalse(os.path.exists(os.path.join(home, ".config", "ops-qol-agents")))
+
     def test_AC_2_7_pc_agents_install_aud_and_signins(self):
         self.prep("store", "cloudflare")
-        self.only("pc-agents", PC_STDIN)
-        ce = read_env(os.path.join(self.env["HOME"], ".config", "ops-pc-agents", "concierge.env"))
+        self.only("qol-agents", PC_STDIN)
+        ce = read_env(os.path.join(self.env["HOME"], ".config", "ops-qol-agents", "concierge.env"))
         self.assertEqual(ce["OPS_PC_CONCIERGE_AUD"], cfstub.aud("ops-pc concierge"))
         self.assertEqual(ce["OPS_PC_ACCESS_TEAM"], "team-test")
-        installs = [c for c in self.argvs() if c[0] == "ops-pc-agents-install"]
+        installs = [c for c in self.argvs() if c[0] == "ops-qol-agents-install"]
         self.assertEqual(len(installs), 2, installs)
         self.assertEqual(installs[0][1:3], ["--lane", "personal"])
-        self.assert_rerun_changes_nothing("--only", "pc-agents")
+        self.assert_rerun_changes_nothing("--only", "qol-agents")
 
     def dropin(self):
         home = self.env["HOME"]
@@ -521,9 +573,9 @@ class RunTest(unittest.TestCase):
 
     def test_AC_3_1_concierge_restarted_after_install_and_answers_401(self):
         self.prep("store", "cloudflare")
-        self.only("pc-agents", PC_STDIN)
+        self.only("qol-agents", PC_STDIN)
         cs = self.argvs()
-        inst = [i for i, c in enumerate(cs) if c[0] == "ops-pc-agents-install"]
+        inst = [i for i, c in enumerate(cs) if c[0] == "ops-qol-agents-install"]
         rst = [i for i, c in enumerate(cs) if c[:2] == ["systemctl", "restart"] and "ops-pc-concierge" in c]
         self.assertTrue(rst, cs)
         self.assertGreater(rst[0], inst[-1])
@@ -534,7 +586,7 @@ class RunTest(unittest.TestCase):
     def test_AC_3_2_concierge_not_answering_401_fails_with_a_fix(self):
         self.prep("store", "cloudflare")
         fakes.set_knob(self.env, "http.json", {"127.0.0.1:8788": 500})
-        p = self.only("pc-agents", PC_STDIN, rc=1)
+        p = self.only("qol-agents", PC_STDIN, rc=1)
         self.assertIn("journalctl --user -u ops-pc-concierge", p.stdout + p.stderr)
 
     def test_AC_3_3_stale_dropin_removed_on_yes_and_asked_once(self):
@@ -545,7 +597,7 @@ class RunTest(unittest.TestCase):
             with open(f, "w") as fh:
                 fh.write("CLAUDE_CODE_OAUTH_TOKEN=sk-ant-SENTINELdropin\n")
         n = len(self.argvs())
-        p = self.only("pc-agents", "y\n" + PC_STDIN)
+        p = self.only("qol-agents", "y\n" + PC_STDIN)
         self.assertFalse(os.path.exists(conf))
         self.assertFalse(os.path.exists(envf))
         self.assertIn(["systemctl", "daemon-reload"], self.argvs()[n:])
@@ -561,17 +613,17 @@ class RunTest(unittest.TestCase):
             os.makedirs(os.path.dirname(f), exist_ok=True)
             with open(f, "w") as fh:
                 fh.write("x\n")
-        self.only("pc-agents", "n\n" + PC_STDIN)
+        self.only("qol-agents", "n\n" + PC_STDIN)
         self.assertTrue(os.path.exists(conf) and os.path.exists(envf))
-        p = self.assert_rerun_changes_nothing("--only", "pc-agents")
+        p = self.assert_rerun_changes_nothing("--only", "qol-agents")
         self.assertNotIn("Remove", p.stdout)
         self.assertTrue(os.path.exists(conf) and os.path.exists(envf))
 
     def test_AC_3_4_done_pc_agents_is_not_restarted_again(self):
         self.prep("store", "cloudflare")
-        self.only("pc-agents", PC_STDIN)
+        self.only("qol-agents", PC_STDIN)
         n = len(self.argvs())
-        self.assert_rerun_changes_nothing("--only", "pc-agents")
+        self.assert_rerun_changes_nothing("--only", "qol-agents")
         self.assertFalse([c for c in self.argvs()[n:] if c[:2] == ["systemctl", "restart"]])
 
     def test_AC_2_7_coding_runs_install_without_kit_and_linger(self):
@@ -590,7 +642,7 @@ class RunTest(unittest.TestCase):
         self.only("webhook")
         hs = fakes.hooks(self.env)
         secret = self.secrets_env()["GITHUB_WEBHOOK_SECRET"]
-        for r in ("ops-controller", "ops-hub", "ops-pc-agents", "personal-planner"):
+        for r in ("ops-controller", "ops-hub", "ops-qol-agents", "personal-planner"):
             got = hs.get(fakes.OWNER + "/" + r, [])
             self.assertEqual(len(got), 1, r)
             self.assertEqual(got[0]["config"]["url"], "https://hub.example.com/p/github")
@@ -612,7 +664,7 @@ class RunTest(unittest.TestCase):
         self.assertFalse(os.path.exists(fakes.code(self.env, "ops-hub")))
         self.assertFalse([r for r in self.stub.requests])
         self.assertEqual(fakes.keychain(self.env)[CLAUDE_KEY], fakes.TOKEN_TEXT)
-        for s in ("cloudflare", "pc-agents", "website", "hub", "webhook", "google", "email", "secrets"):
+        for s in ("cloudflare", "qol-agents", "website", "hub", "webhook", "google", "email", "secrets"):
             self.assertRegex(p.stdout, r"(?m)^\[\s*\d+/\d+\] %s: skipped" % s)
         self.outs += [p.stdout, p.stderr]
         self.assert_rerun_changes_nothing("--lane", "work", "--user-only")

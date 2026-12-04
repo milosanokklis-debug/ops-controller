@@ -206,7 +206,7 @@ def deliver(name, client_id, secret, a):
         return
     pca = a["pca"]
     if not os.path.exists(os.path.join(pca, "bin", "ops-pc")):
-        raise CFError("ops-pc-agents is not cloned at %s, so %s has nowhere to go; run setup with --only repos" % (pca, name))
+        raise CFError("ops-qol-agents is not cloned at %s, so %s has nowhere to go; run setup with --only repos" % (pca, name))
     if os.path.exists(os.path.join(pca, "package.json")) and not os.path.isdir(os.path.join(pca, "node_modules")):
         if subprocess.run(["npm", "ci"], cwd=pca, stdin=subprocess.DEVNULL, stdout=sys.stderr).returncode != 0:
             raise CFError("npm ci failed in %s, so %s was not stored; run cd %s && npm ci, then run setup again"

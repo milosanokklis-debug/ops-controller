@@ -6,6 +6,8 @@ import re
 import socket
 import subprocess
 
+from opsctl import instance
+
 
 def user_name(env=os.environ):
     """This OS user's name: USER, else the login name of this uid."""
@@ -34,7 +36,7 @@ def _clean(s, n=300):
 
 def init(cli, env, out):
     try:
-        p = subprocess.run([cli, "keygen"], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+        p = subprocess.run([cli, "keygen"], env=instance.hub_env(env), stdin=subprocess.DEVNULL, capture_output=True, text=True,
                            timeout=60)
     except (OSError, subprocess.TimeoutExpired) as e:
         out.write("ops-hub keygen failed: %s\n" % _clean(str(e)))

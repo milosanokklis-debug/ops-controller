@@ -226,7 +226,7 @@ def local_deny(job, cwd, env=None):
         conf = settings.load(e)
     except Exception:  # unreadable settings: the default work root still gets its rules
         conf = None
-    paths = [os.path.join(workspace.work_root(e, conf), ".wt"), workspace.legacy_root(e)]
+    paths = [p for p in (os.path.join(workspace.work_root(e, conf), ".wt"), workspace.legacy_root(e)) if p]
     jid = str((job or {}).get("id"))
     state = os.path.dirname(os.path.dirname(os.path.abspath(cwd)))
     if os.path.basename(os.path.dirname(os.path.abspath(cwd))) == "local":

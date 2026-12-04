@@ -13,6 +13,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlencode
 
+from opsctl import instance
 from opsctl.hub import CliHub, HubError, Unreachable
 
 TOKEN_HEADER = "X-Console-Token"
@@ -42,7 +43,7 @@ def _parse(text):
 
 class ConsoleHub:
     def __init__(self, cli="ops-hub", env=None, timeout=30):
-        self.cli, self.env, self.timeout = cli, env, timeout
+        self.cli, self.env, self.timeout = cli, instance.hub_env(env), timeout
         self.plain = CliHub(cli=cli, env=env, timeout=timeout)
 
     def pending(self):

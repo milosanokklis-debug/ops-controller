@@ -1,0 +1,56 @@
+"""Several opsctl instances on one OS user. OPSCTL_INSTANCE unset is the default instance: every path as before.
+OPSCTL_INSTANCE=hub (the opsctl-*@hub units set it) gets its own paths:
+
+    settings      ~/.config/opsctl-hub/opsctl/settings.json
+    state         ~/.local/state/opsctl-hub
+    work root     ~/code-hub
+    ops-hub CLI   config home ~/.config/opsctl-hub, key in a 0600 file there (its keychain entry is one per user)
+
+Claude (~/.claude), gh, git and the systemd unit dir keep the user's own paths, so the instances share those logins:
+XDG_CONFIG_HOME is only ever changed in the env given to the ops-hub CLI.
+"""
+import os
+
+NAMES = ("hub",)
+
+
+def name(env=os.environ):
+    """None for the default instance, else the instance name; ValueError for one opsctl does not know."""
+    n = env.get("OPSCTL_INSTANCE") or None
+    if n is not None and n not in NAMES:
+        raise ValueError("OPSCTL_INSTANCE must be one of %s or unset, not %r" % (", ".join(NAMES), n))
+    return n
+
+
+def _home(env):
+    return env.get("HOME") or os.path.expanduser("~")
+
+
+def config_home(env, n):
+    return os.path.join(_home(env), ".config", "opsctl-" + n)
+
+
+def state_dir(env, n):
+    return os.path.join(_home(env), ".local", "state", "opsctl-" + n)
+
+
+def apply(env=os.environ):
+    """Point OPSCTL_SETTINGS, OPSCTL_STATE_DIR and OPSCTL_WORK_ROOT at a named instance's paths, each only when the
+    user has not set it. The default instance's env is left as it is."""
+    n = name(env)
+    if n is None:
+        return
+    env.setdefault("OPSCTL_SETTINGS", os.path.join(config_home(env, n), "opsctl", "settings.json"))
+    env.setdefault("OPSCTL_STATE_DIR", state_dir(env, n))
+    env.setdefault("OPSCTL_WORK_ROOT", os.path.join(_home(env), "code-" + n))
+
+
+def hub_env(env=None):
+    """The env for the ops-hub CLI: env itself for the default instance, else a copy with the instance's config home
+    and the file key store."""
+    n = name(os.environ if env is None else env)
+    if n is None:
+        return env
+    out = dict(os.environ if env is None else env)
+    out.update(XDG_CONFIG_HOME=config_home(out, n), OPS_HUB_KEY_STORE="file")
+    return out

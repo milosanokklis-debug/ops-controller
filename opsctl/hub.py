@@ -10,6 +10,8 @@ import re
 import subprocess
 from urllib.parse import quote
 
+from opsctl import instance
+
 _STATUS = re.compile(r"^(\d{3})\b", re.M)
 
 
@@ -46,7 +48,7 @@ def _cap(s):
 
 class CliHub:
     def __init__(self, cli="ops-hub", env=None, outbox=None, timeout=30):
-        self.cli, self.env, self.outbox, self.timeout = cli, env, outbox, timeout
+        self.cli, self.env, self.outbox, self.timeout = cli, instance.hub_env(env), outbox, timeout
 
     def call(self, method, path, body=None):
         """(status, parsed body or None). Raises Unreachable when no status came back."""

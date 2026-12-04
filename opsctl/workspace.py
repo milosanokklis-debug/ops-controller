@@ -31,7 +31,7 @@ import re
 import subprocess
 import time
 
-from opsctl import attachments, claude
+from opsctl import attachments, claude, instance
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _PART = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$")
@@ -52,7 +52,10 @@ def _home(env):
 
 
 def legacy_root(env=os.environ):
-    """The work root of earlier versions (<owner>/<repo> layout); only its existing worktrees are still used."""
+    """The work root of earlier versions (<owner>/<repo> layout); only its existing worktrees are still used. None for
+    a named instance (opsctl/instance.py): the legacy root belongs to the default one."""
+    if instance.name(env):
+        return None
     return os.path.join(env.get("XDG_DATA_HOME") or os.path.join(_home(env), ".local", "share"), "opsctl", "work")
 
 

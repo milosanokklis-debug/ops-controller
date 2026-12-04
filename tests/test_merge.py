@@ -5,7 +5,7 @@ import json
 import os
 import unittest
 
-from opsctl import updater
+from opsctl import listener, updater
 from tests.fakes import FakeHandle
 from tests.test_ci_watch import GREEN, HEAD, URL, WatchCase
 from tests.test_listener import FakeSystemctl
@@ -344,6 +344,41 @@ class MergeUpdateTest(MergeCase):
         self.assertEqual(self.sc.starts(), [START])
         with open(self.marker()) as f:
             self.assertEqual(json.load(f)["job_id"], "j-old")
+
+    def queue3(self, at):
+        for jid, repos in (("j-1", ["me/app"]), ("j-2", ["me/lib"]), ("j-3", ["me/app", "me/web"])):
+            updater.merge_queue(self.sd, add={"job_id": jid, "repos": repos, "merged_at": "x", "queued_at": at})
+
+    def test_merges_within_the_settle_window_start_one_pass_for_all_of_them(self):
+        self.queue3(self.w.now)
+        self.L._merge_update([], self.w.now + 60)
+        self.assertEqual(self.sc.starts(), [], "started inside the settle window")
+        self.assertTrue(self.L._update_pending(self.w.now + 60), "a settling batch holds new builders")
+        self.L._merge_update([], self.w.now + listener.MERGE_SETTLE)
+        self.assertEqual(self.sc.starts(), [START])
+        with open(self.marker()) as f:
+            m = json.load(f)
+        self.assertEqual(m["job_ids"], ["j-1", "j-2", "j-3"])
+        self.assertEqual(m["job_id"], "j-1")
+        self.assertEqual(sorted(m["repos"]), ["me/app", "me/lib", "me/web"])
+        self.L._merge_update([], self.w.now + listener.MERGE_SETTLE + 60)
+        self.assertEqual(self.sc.starts(), [START])
+
+    def test_a_running_pass_holds_the_batch(self):
+        self.queue3(self.w.now - listener.MERGE_SETTLE)
+        self.sc.active = True
+        self.L._merge_update([], self.w.now)
+        self.assertEqual(self.sc.starts(), [])
+        self.assertFalse(os.path.exists(self.marker()))
+
+    def test_an_entry_with_no_repos_widens_the_batch_to_every_repo(self):
+        self.queue3(self.w.now - listener.MERGE_SETTLE)
+        updater.merge_queue(self.sd, add={"job_id": "j-4", "repos": [], "merged_at": "x"})
+        self.L._merge_update([], self.w.now)
+        with open(self.marker()) as f:
+            m = json.load(f)
+        self.assertEqual(m["job_ids"], ["j-1", "j-2", "j-3", "j-4"])
+        self.assertEqual(m["repos"], [])
 
     def test_a_pass_that_died_is_retried_at_most_hourly(self):
         updater.merge_queue(self.sd, add={"job_id": "j-1", "repos": ["me/app"], "merged_at": "x"})

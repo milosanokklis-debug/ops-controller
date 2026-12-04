@@ -34,6 +34,14 @@ def parser():
     c.add_argument("--json", help="the whole JobInput as JSON; - reads stdin")
     c.add_argument("--drive", choices=("plan", "auto"), help="plan: the owner shapes the plan with the Qualifier and "
                    "allows the merge; auto (the hub's default): the agents run it end to end")
+    pr = sub.add_parser("project", help="start a hub project in this lane (PLAN drive)").add_subparsers(
+        dest="action", parser_class=_Parser)
+    pc = pr.add_parser("create", help="the Project-Planner then plans it with the owner")
+    pc.add_argument("--title")
+    pc.add_argument("--brief", help="the proposal: what the project is for")
+    pc.add_argument("--repo", action="append", help="owner/name, repeatable, the first is the main repo")
+    ps = sub.add_parser("projects", help="the lane's projects")
+    ps.add_argument("--state")
     sub.add_parser("submit", help="draft -> qualifying").add_argument("id")
     for name, need in (("approve", False), ("reject", True), ("cancel", False)):
         a = sub.add_parser(name, help="%s a job of this lane" % name)
@@ -105,6 +113,17 @@ def route(a, stdin, lane):
         digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()[:24]
         body.setdefault("idempotency_key", "console-%s-%s" % (lane, digest))
         return "POST", "/console/jobs", body
+    if a.cmd == "projects":
+        return "GET", "/console/projects" + ("?" + urlencode({"state": a.state}) if a.state else ""), None
+    if a.cmd == "project":
+        if lane not in LANES:
+            raise Refused("no OPS_CONSOLE_LANE: project create works only inside a lane console turn")
+        if a.action != "create" or not (a.title and a.brief and a.repo):
+            raise Refused("project create needs --title, --brief and at least one --repo")
+        body = {"lane": lane, "title": a.title, "proposal": a.brief, "repos": list(a.repo)}
+        digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()[:24]
+        body["idempotency_key"] = "console-project-%s-%s" % (lane, digest)
+        return "POST", "/console/projects", body
     base = "/console/jobs/%s" % _q(a.id)
     if a.cmd == "submit":
         return "POST", base + "/submit", {}

@@ -53,6 +53,11 @@ class TestDefinition(unittest.TestCase):
             with self.subTest(needle=needle):
                 self.assertIn(needle, self.body)
 
+    def test_lists_the_project_commands(self):
+        for needle in ("opsctl console project create", "opsctl console projects", "PLAN drive", "Project-Planner", "--brief"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, self.body)
+
     def test_short_lived_session_history_on_request_and_dispatcher_rule(self):
         for needle in ("opsctl console history", "Explore", "kit-code:runner", "5 idle minutes", "summary"):
             with self.subTest(needle=needle):

@@ -839,6 +839,11 @@ def user_status(env=os.environ, deadline=None):
         rc, st = r or (None, "")
         units.append("%s %s" % (u, st or ("active" if rc == 0 else "unknown")))
     rc, linger = linger or (None, "")
+    from opsctl import footprint
+    try:
+        outside, personal = footprint.scan(s)
+    except OSError as e:
+        outside, personal = ["unknown (%s)" % e], []
     return "\n".join([
         "user: %s" % s.user,
         "lane: %s" % lane,
@@ -848,4 +853,6 @@ def user_status(env=os.environ, deadline=None):
                                                           "; " + maps if maps else ""),
         "units: %s" % ", ".join(units),
         "linger: %s" % ("on" if rc == 0 and linger == "yes" else "off"),
+        "outside: %s" % ("; ".join(outside) or "none"),
+        "personal: %s (not used by the hub)" % "; ".join(personal) if personal else "personal: none",
     ])

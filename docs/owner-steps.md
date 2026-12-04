@@ -169,7 +169,7 @@ Everything local comes back by itself; nothing needs a manual start. What starts
 | Part | Started by |
 |---|---|
 | opsctl-listen, opsctl-watchdog/clean/update timers | `systemctl --user` units, enabled by `opsctl setup`; linger keeps them running without a login |
-| ops-pc-concierge, ops-pc-canvas/email/scholarships timers | `systemctl --user` units, enabled by ops-pc-agents' `install.sh` |
+| ops-pc-concierge, ops-pc-canvas/email/scholarships timers | `systemctl --user` units, enabled by ops-qol-agents' `install.sh` |
 | ops-hub-backup.timer (nightly local backup) | `systemctl --user` unit, installed by ops-hub's `scripts/install-backup-timer.sh` (setup.sh's `hub` step) |
 | website container `personal-planner-planner-1`, `kokoro` | docker, with restart `unless-stopped` |
 | docker.service, containerd.service, cloudflared.service (the tunnel) | system units, enabled once with sudo |

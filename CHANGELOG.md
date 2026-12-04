@@ -6,7 +6,7 @@
   kokoro containers' restart policy) as `ok`, `gap`, `unknown` or `info` (a failed unit), with the exact fix for each
   gap (`sudo ...` when it needs root), and exits 1 on a gap. `opsctl status` adds one `autostart:` line and an
   `autostart` JSON key. setup.sh's `hub` step runs ops-hub's `scripts/install-backup-timer.sh` when the timer is off;
-  the `website` and `pc-agents` steps fail with `sudo systemctl enable --now ...` when docker, containerd or
+  the `website` and `qol-agents` steps fail with `sudo systemctl enable --now ...` when docker, containerd or
   cloudflared does not start at boot. The listener unit gets `StartLimitIntervalSec=0`. docs/owner-steps.md has an
   "After a reboot" section.
 - Everything the hub loads comes from the hub repos: the roles' `Explore` subagent is now `agents/Explore.md`

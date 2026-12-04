@@ -27,7 +27,7 @@ def installer(unit, lane):
     if unit == "ops-hub-backup.timer":
         return "~/code/ops-hub/scripts/install-backup-timer.sh"
     if unit.startswith("ops-pc-"):
-        return "cd ~/code/ops-pc-agents && ./install.sh --lane personal"
+        return "cd ~/code/ops-qol-agents && ./install.sh --lane personal"
     return "opsctl setup --lane %s" % lane
 
 
@@ -58,7 +58,7 @@ def check(run, user, lane, env=None, timeout=5, deadline=10):
     rows += [_user_unit(u, s, lane) for u, s in _lines(units, user_on)]
     sys_states = _lines(system + WAIT_ONLINE, sys_on)
     rows += [r for u, s in sys_states[:len(system)] for r in _system_unit(u, s, owner)]
-    rows.append(_wait_online(dict(sys_states[len(system):])))
+    rows += _wait_online(dict(sys_states[len(system):]), owner)
     rows += [row(u, "info", "failed now (it still starts at boot): journalctl --user -u %s" % u)
              for u, s in _lines(services, failed) if s == "failed"]
     if owner:
@@ -101,15 +101,17 @@ def _system_unit(unit, state, owner):
                 "sudo systemctl enable --now %s" % unit)]
 
 
-def _wait_online(states):
+def _wait_online(states, owner):
     if not any(states.values()):
-        return row("network-online", "unknown", "systemctl did not answer")
+        return [row("network-online", "unknown", "systemctl did not answer")]
     on = [u for u, s in states.items() if s == "enabled"]
     if on:
-        return row("network-online", "ok", "%s enabled" % on[0])
-    pick = next((u for u, s in states.items() if s != "not-found"), WAIT_ONLINE[0])
-    return row("network-online", "gap", "no wait-online service enabled: network-online.target is reached at once",
-               "sudo systemctl enable %s" % pick)
+        return [row("network-online", "ok", "%s enabled" % on[0])]
+    installed = [u for u, s in states.items() if s != "not-found"]
+    if not installed and not owner:
+        return []
+    return [row("network-online", "gap", "no wait-online service enabled: network-online.target is reached at once",
+                "sudo systemctl enable %s" % (installed or WAIT_ONLINE)[0])]
 
 
 def _containers(res, user):

@@ -110,13 +110,13 @@ def status_cmd(args, out):
     sd = config.state_dir()
     from opsctl.setup import user_status
     # both are bounded by their own 1.5 s deadline; run side by side so the whole command stays under 2 s
-    d, who = status.par([lambda: status.gather(sd, env), lambda: user_status(deadline=1.5) if not args.json else None],
-                        10)
+    d, who = status.par([lambda: status.gather(sd, env, lane=conf["lane"]),
+                         lambda: user_status(deadline=1.5) if not args.json else None], 10)
     if d is None:  # gather never raises; this is a belt for a thread that died
         d = {"listener": {"unit": status.UNIT, "state": "unknown", "saved_at": None}, "slots": [], "aux": [],
              "builders_live": [], "update": {"status": None, "finished_at": None, "skipped": 0},
              "outbox": {"pending": 0, "dropped": 0, "dropped_last": None},
-             "controller": {"path": config.HERE, "head": None, "branch": None}, "hub": None,
+             "controller": {"path": config.HERE, "head": None, "branch": None}, "autostart": None, "hub": None,
              "errors": ["status could not be gathered"]}
     if args.hub:
         d["hub"] = status.hub_view(hubmod.CliHub(cli=config.hub_cli(env), env=env, outbox=None, timeout=5))

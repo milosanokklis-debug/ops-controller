@@ -9,7 +9,7 @@ import subprocess
 import threading
 import time
 
-from opsctl import config, proc, state, updater
+from opsctl import autostart, config, device, proc, state, updater
 from opsctl.outbox import Outbox
 
 UNIT = "opsctl-listen.service"
@@ -120,7 +120,8 @@ def hub_view(hub):
         return {"ok": False, "jobs": None, "error": str(e)[:120]}
 
 
-def gather(state_dir, env, here=config.HERE, run=subprocess.run, alive=proc.is_ours, hub=None, deadline=1.5):
+def gather(state_dir, env, here=config.HERE, run=subprocess.run, alive=proc.is_ours, hub=None, deadline=1.5,
+           lane=None):
     errors = []
     try:
         d = state.load(state_dir)
@@ -134,9 +135,12 @@ def gather(state_dir, env, here=config.HERE, run=subprocess.run, alive=proc.is_o
         p = run(argv, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=PROBE)
         return (p.stdout or "").strip() if any_rc or p.returncode == 0 else None
 
-    unit, sha, br = par([lambda: cmd(["systemctl", "--user", "is-active", UNIT], True),
-                         lambda: cmd(["git", "-C", here, "rev-parse", "--short", "HEAD"]),
-                         lambda: cmd(["git", "-C", here, "rev-parse", "--abbrev-ref", "HEAD"])], deadline)
+    unit, sha, br, auto = par([
+        lambda: cmd(["systemctl", "--user", "is-active", UNIT], True),
+        lambda: cmd(["git", "-C", here, "rev-parse", "--short", "HEAD"]),
+        lambda: cmd(["git", "-C", here, "rev-parse", "--abbrev-ref", "HEAD"]),
+        lambda: autostart.check(run, device.user_name(env), lane, env=env, timeout=PROBE, deadline=deadline)],
+        deadline)
     unit = unit if unit in ("active", "inactive", "failed") else "unknown"
     slots, aux, saved = _slots(d, alive, errors)
     dn, dlast = _dropped(state_dir, errors)
@@ -147,7 +151,7 @@ def gather(state_dir, env, here=config.HERE, run=subprocess.run, alive=proc.is_o
            "outbox": {"pending": Outbox(os.path.join(state_dir, "outbox")).count(), "dropped": dn,
                       "dropped_last": dlast},
            "controller": {"path": here, "head": sha or None, "branch": br or None},
-           "hub": None, "errors": errors}
+           "autostart": auto, "hub": None, "errors": errors}
     out["hub"] = hub_view(hub) if hub is not None else None
     return out
 
@@ -171,7 +175,7 @@ def job_lines(d):
 
 
 def text(d):
-    """The lines after the existing ones: listener, aux, builders, dropped, controller, hub, errors."""
+    """The lines after the existing ones: listener, aux, builders, dropped, controller, autostart, hub, errors."""
     c = d["controller"]
     o = d["outbox"]
     b = d["builders_live"]
@@ -183,6 +187,7 @@ def text(d):
     lines.append("builders live: %s" % (", ".join(str(p) for p in b) if b else "none"))
     lines.append("dropped: %d, last: %s" % (o["dropped"], o["dropped_last"]) if o["dropped"] else "dropped: none")
     lines.append("controller: %s (%s) at %s" % (c["head"] or "unknown", c["branch"] or "unknown", c["path"]))
+    lines.append(autostart_line(d.get("autostart")))
     h = d["hub"]
     if h is not None:
         if h["ok"]:
@@ -192,6 +197,15 @@ def text(d):
             lines.append("hub: unreachable (%s)" % h["error"])
     lines += ["warning: %s" % e for e in d["errors"]]
     return "\n".join(lines)
+
+
+def autostart_line(rows):
+    if rows is None:
+        return "autostart: unknown"
+    gaps = autostart.gaps(rows)
+    if not gaps:
+        return "autostart: ok"
+    return "autostart: %d gap%s (%s): run opsctl doctor" % (len(gaps), "" if len(gaps) == 1 else "s", ", ".join(gaps))
 
 
 def as_json(d):

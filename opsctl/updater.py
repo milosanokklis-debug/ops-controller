@@ -525,7 +525,8 @@ class Updater:
             self.st.update(skipped=why, gate_skipped=True)
             return self.report()
         if not self.dry:
-            self.announce("Kit update started on %s (trigger %s)" % (self.device, self.st["trigger"]))
+            if self.st["trigger"] != "merge":  # a merge pass notifies only at its end, and only with news
+                self.announce("Kit update started on %s (trigger %s)" % (self.device, self.st["trigger"]))
             for name, (check, _) in self.checks().items():  # a check failing already is no reason to roll back
                 self.st["baseline"][name] = (check(settle=False) if name == "website" else check())[0]
         for r in self.repo_list():
@@ -749,13 +750,18 @@ class Updater:
         return out
 
     def finish(self, res):
-        """The final owner notice, once per real pass: completed, or failed with the first failing item."""
+        """The final owner notice, once per real pass: completed, or failed with the first failing item. A merge
+        pass that found every repo current and every check ok only logs."""
         if self.dry or self.st.get("gate_skipped") or self.st.get("notice_closed"):
             return
         items = self.failures(res)
         if not items:
-            text = "Kit update completed on %s" % self.device
             settings.write_atomic(causes_file(self.sd), "{}\n", 0o600)
+            if self.st["trigger"] == "merge" and res["status"] == "ok" and \
+                    all(r["result"] == "current" for r in res["repos"]):
+                self.say("every repo current and every check ok after the merge: no owner notice")
+                return
+            text = "Kit update completed on %s" % self.device
         else:
             more = " (+%d more)" % (len(items) - 1) if items[1:] else ""
             tail = self.board(res, items[0] + more)
@@ -820,11 +826,12 @@ def lock(state_dir):
 
 
 def _closing(u, phase, step):
-    """Run a pass step; a crash after the start notice closes it as failed, then propagates."""
+    """Run a pass step; a crash after the start notice (a merge pass has none) closes it as failed, then
+    propagates."""
     try:
         return step()
     except Exception as e:
-        if u.st.get("notice_job") and not u.st.get("notice_closed"):
+        if (u.st.get("notice_job") or u.st.get("trigger") == "merge") and not u.st.get("notice_closed"):
             u.st["crash"] = {"phase": phase, "error": "%s: %s" % (type(e).__name__, e)}
             u.finish(u.result())
         raise

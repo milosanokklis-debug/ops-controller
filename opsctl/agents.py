@@ -85,8 +85,7 @@ DRIVES = ("plan", "auto")
 AGENTS_DIR = os.path.join(HERE, "agents")
 # Definitions without a tools: line. None = no gate: Devops fixes MCP servers and runs `claude mcp list`.
 MCP_FIXED = {"devops": None, "lane-console": set(), "lane-console-events": set()}
-# Subagents not in agents/: the kit's plugin agents (mirror plugins/*/agents/*.md tools:) and Claude
-# Code's built-in Explore.
+# Subagents not in agents/: the kit's plugin agents (mirror plugins/*/agents/*.md tools:).
 EXTERNAL_AGENT_SERVERS = {
     "kit-code:reviewer": {"context7", "semgrep"},
     "kit-code:verifier": {"semgrep"},
@@ -95,7 +94,6 @@ EXTERNAL_AGENT_SERVERS = {
     "kit-code:coder": {"playwright", "context7"},
     "kit-code:coder-lite": set(),
     "kit-design:design-auditor": {"playwright", "chrome-devtools"},
-    "Explore": set(),
 }
 _MCP_SERVER = re.compile(r"mcp__plugin_[a-z0-9-]+_([a-z0-9-]+)__")
 

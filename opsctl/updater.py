@@ -525,7 +525,7 @@ class Updater:
             self.st.update(skipped=why, gate_skipped=True)
             return self.report()
         if not self.dry:
-            if self.st["trigger"] != "merge":  # a merge pass notifies only at its end, and only with news
+            if self.st["trigger"] != "merge":
                 self.announce("Kit update started on %s (trigger %s)" % (self.device, self.st["trigger"]))
             for name, (check, _) in self.checks().items():  # a check failing already is no reason to roll back
                 self.st["baseline"][name] = (check(settle=False) if name == "website" else check())[0]

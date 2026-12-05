@@ -172,6 +172,23 @@ class CycleTest(Case):
         self.assertEqual(self.job()["state"], "done")
         self.assertIn("kill switch", self.job()["note"])
 
+    def test_a_cycle_that_cannot_start_fails_the_job_and_removes_its_clones(self):
+        self.w.jobs[self.jid]["auditor"] = "no-such-audit"
+        self.run_for(120)
+        self.assertEqual(self.job()["state"], "dead")  # failed, retried by the hub, failed again
+        self.assertIn("audit cycle", self.job()["note"])
+        self.assertFalse(os.path.exists(self.repo))
+        self.assertEqual(self.launcher.launched, [])
+
+    def test_a_lost_lease_drops_the_cycle_and_its_clones(self):
+        self.run_for(10)
+        self.assertEqual(len(self.launcher.launched), 1)
+        self.w.jobs[self.jid]["holder"] = "someone-else"
+        self.run_for(120)
+        self.assertIsNone(self.L.audit)
+        self.assertFalse(os.path.exists(self.repo))
+        self.assertEqual(len(self.launcher.launched), 1)
+
     def test_other_lanes_never_claim_audit_jobs(self):
         self.w.jobs[self.jid]["lane"] = "personal"
         L = listener.Listener(hub=self.w.device("d2", "personal"), launcher=self.launcher, state_dir=self.sd + "2",

@@ -647,8 +647,18 @@ class Updater:
             self.step("check " + name, False, d + ("; it already failed before the pass" if was is False else ""))
             if was is not False and self.moved(kind) and self.repo(kind)["result"] == "updated":
                 self.rollback(kind, check)
+        self.start_stopped()
         self.deploy_hub()
         return self.report()
+
+    def start_stopped(self):
+        """Start the units that were active before the pass and are inactive after it (checks and rollbacks done)."""
+        for name, unit in (("listener", LISTENER), ("concierge", CONCIERGE)):
+            if self.st["baseline"].get(name) is not True or self.active(unit, tries=1)[0]:
+                continue
+            rc, _, err = self.sh(["systemctl", "--user", "start", unit], timeout=60)
+            ok, d = self.active(unit, tries=1)
+            self.step("start " + unit, ok, d if ok else "systemctl start exit %d: %s" % (rc, err or d))
 
     def plan(self):
         """--dry-run: what a real run would do after the pull. Nothing is written or sent."""

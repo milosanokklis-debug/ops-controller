@@ -28,7 +28,11 @@ Kinds:
 A folder's age is its newest mtime down to two levels.
 
 Only reported, never removed: workflows of a hub repo with no run in WORKFLOW_IDLE_DAYS (or never run), sent as
-findings (auditor lane-sweep) from a hub-lane device after a real run.
+findings (auditor lane-sweep) from a hub-lane device after a real run; unit files in the user's systemd dir that are
+not opsctl's or ops-pc's; folders in ~/.cache and ~/.npm over CACHE_MB.
+
+Every run ends with a report to POST /admin/sweeps (contract v3.42): what it freed (count, MB), memory and swap use
+(percent) before and after, and details {planned (the first PLAN_CAP), skipped, failed, reported, units: "pct"}.
 
 The live set is the hub's open jobs plus the listener's slots, aux agents and audit job (with their pids). When the
 hub cannot answer, nothing is removed or stopped. It is read again before each kind, and each kind is planned again
@@ -68,6 +72,10 @@ DAYS = {"qualify": QUALIFY_DAYS, "tmp": TMP_DAYS, "session": SESSION_DAYS, "run"
 MAX_ITEMS = 1000
 FINISHED = ("done", "failed", "dead")
 KEEP_PLANS = 10
+PLAN_CAP = 200
+NOTE_CAP = 100
+CACHE_MB = 1024
+KNOWN_UNITS = ("opsctl-", "ops-pc-")
 STOP_WAIT = 10
 TMP_PREFIXES = ("opsctl-", "claude-", "playwright")
 DEV = ("claude", "node", "npm", "npx", "next", "next-server", "vite")
@@ -543,11 +551,38 @@ class Sweep:
     def plan(self):
         live = self.live()
         if live is None:
+            self.skipped.append("everything: " + self.why)
             return []
         items = []
         for kind in LOCAL:
             items += getattr(self, "plan_" + kind)(live)
         return items + self.plan_github(live)
+
+    # ---- only reported
+    def report_local(self):
+        units = os.path.join(self.home, ".config", "systemd", "user")
+        self.reported["unknown_units"] = [os.path.basename(p) for p in self.entries(units) if not os.path.isdir(p)
+                                          and not os.path.basename(p).startswith(KNOWN_UNITS)]
+        cache = os.path.join(self.home, ".cache")
+        for p in self.entries(cache) + [os.path.join(self.home, ".npm")]:
+            if os.path.isdir(p) and not os.path.islink(p):
+                mb = size_mb(p)
+                if mb > CACHE_MB:
+                    self.reported["large_caches"].append({"path": p, "size_mb": round(mb, 1)})
+
+    def report(self, plan, dry_run, command_id, before, after):
+        body = {"dry_run": dry_run, "freed_count": self.freed_count, "freed_mb": round(self.freed_mb, 1),
+                "details": {"planned": [{k: i[k] for k in ("kind", "target", "size_mb", "reason")}
+                                        for i in plan[:PLAN_CAP]],
+                            "planned_count": len(plan), "skipped": self.skipped[:NOTE_CAP],
+                            "failed": self.failed[:NOTE_CAP], "reported": self.reported, "units": "pct"}}
+        if command_id:
+            body["command_id"] = command_id
+        for k, m, key in (("mem_before", before, "mem_pct"), ("mem_after", after, "mem_pct"),
+                          ("swap_before", before, "swap_pct"), ("swap_after", after, "swap_pct")):
+            if key in m:
+                body[k] = m[key]
+        return body
 
     # ---- acting
     def remove(self, path):
@@ -638,8 +673,9 @@ def write_plan(state_dir, now, items):
     return p
 
 
-def run(hub, state_dir, work_root, now, dry_run=False, out=None, **kw):
-    """One sweep; rc 0 when it went through (or another sweep is running): what failed is in the report."""
+def run(hub, state_dir, work_root, now, dry_run=False, command_id=None, out=None, **kw):
+    """One sweep; rc 0 when its report reached the hub (or another sweep is running): what failed is in the
+    report."""
     out = out or sys.stdout
     d = os.path.join(state_dir, "sweep")
     os.makedirs(d, mode=0o700, exist_ok=True)
@@ -652,6 +688,7 @@ def run(hub, state_dir, work_root, now, dry_run=False, out=None, **kw):
             return 0
         s = Sweep(hub, state_dir, work_root, now, out=out, **kw)
         before = metrics.sample(None)[0]
+        s.report_local()
         plan = s.plan()
         if s.why:
             s.say("nothing removed: " + s.why)
@@ -669,6 +706,54 @@ def run(hub, state_dir, work_root, now, dry_run=False, out=None, **kw):
                                                   pct(before, "swap_pct"), pct(after, "swap_pct")))
         for f in s.failed:
             s.say("failed: " + f)
+        if dry_run:
+            s.say("dry run: would free %d item(s), %.1f MB" % (len(plan), sum(i["size_mb"] for i in plan)))
+        else:
+            s.say("freed %d item(s), %.1f MB" % (s.freed_count, s.freed_mb))
+        try:
+            hub.post_sweep(s.report(plan, dry_run, command_id, before, after))
+        except HubError as e:
+            s.say("report not posted: %s" % e)
+            return 1
         return 0
     finally:
         os.close(fd)
+
+
+def other_roots(env):
+    """The work roots and state dirs of this user's other opsctl instances (opsctl/instance.py)."""
+    from opsctl import instance, settings, workspace
+    me = instance.name(env)
+    out = list(instance.sibling_state_dirs(env))
+    for n in (None,) + instance.NAMES:
+        if n == me:
+            continue
+        e = {k: v for k, v in env.items() if k not in ("OPSCTL_INSTANCE", "OPSCTL_SETTINGS", "OPSCTL_STATE_DIR",
+                                                       "OPSCTL_WORK_ROOT")}
+        if n:
+            e["OPSCTL_INSTANCE"] = n
+            instance.apply(e)
+        try:
+            conf = settings.load(e)
+        except settings.SettingsError:
+            conf = None  # its default work root still counts
+        out.append(workspace.work_root(e, conf))
+    return out
+
+
+def main(args, env=None, out=None):
+    from opsctl import config, settings, workspace
+    from opsctl.accounts import GitHub
+    from opsctl.hub import CliHub
+    env = dict(os.environ if env is None else env)
+    env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
+    out = out or sys.stdout
+    try:
+        conf = settings.load(env)
+    except settings.SettingsError as e:
+        out.write("sweep: %s\n" % e)
+        return 1
+    return run(CliHub(cli=config.hub_cli(env), env=env), config.state_dir(env), workspace.work_root(env, conf),
+               time.time(), dry_run=args.dry_run, command_id=args.command_id, out=out,
+               github=GitHub(conf["github"], env), env=env, legacy_root=workspace.legacy_root(env),
+               lane=conf.get("lane"), other_roots=other_roots(env), home=env.get("HOME"))

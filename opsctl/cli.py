@@ -15,12 +15,16 @@ GONE = ("opsctl run (the old controller loop) is gone: coding jobs run through `
 def parser():
     p = argparse.ArgumentParser(prog="opsctl", description="the PC side of the event-driven coding setup")
     sub = p.add_subparsers(dest="cmd",
-                           metavar="{setup,listen,watchdog,clean,update,status,doctor,init,usage,job,planner-token}")
+                           metavar="{setup,listen,watchdog,clean,sweep,update,status,doctor,init,usage,job,planner-token}")
     sub.add_parser("setup", help="set up this OS user: lane, logins, units, device (opsctl setup --help)")
     li = sub.add_parser("listen", help="the event-driven listener: start per-event agents for this lane's jobs")
     li.add_argument("--dry-run", action="store_true", help="print what it would start for each job, then exit")
     sub.add_parser("watchdog", help="one pass: mark this lane's stuck jobs stalled (no model)")
     sub.add_parser("clean", help="one pass: remove merged branches, landed worktrees and old logs (no model)")
+    sw = sub.add_parser("sweep", help="one pass: remove old job folders, GitHub leftovers and leftover processes of "
+                                      "finished jobs, then report to the hub (no model)")
+    sw.add_argument("--dry-run", action="store_true", help="plan and report only; remove and stop nothing")
+    sw.add_argument("--command-id", help="the hub sweep command this run answers")
     up = sub.add_parser("update", help="one pass: pull every repo (--ff-only), re-run installers, restart, check, "
                                        "roll back what fails, report (no model; docs/update.md)")
     up.add_argument("--dry-run", action="store_true", help="print each step it would take and change nothing")
@@ -84,6 +88,9 @@ def main(argv):
     if args.cmd == "clean":
         from opsctl import cleaner
         return cleaner.main()
+    if args.cmd == "sweep":
+        from opsctl import sweep
+        return sweep.main(args)
     if args.cmd == "update":
         from opsctl import updater
         return updater.main(args)

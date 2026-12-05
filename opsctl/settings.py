@@ -27,7 +27,10 @@ import tempfile
 LANES = ("personal", "work", "hub")
 DEFAULTS = {"lane": None, "usage_threshold_pct": 90, "github": {"default": None, "accounts": {}}, "work_root": None, "max_builds": 2,
             "max_builds_per_repo": 3, "ci_fix_attempts": 3, "planner_url": None, "hub_deploy": False,
-            "qa_kevin": False}
+            "qa_kevin": False, "agent_limits": True, "agent_memory_max_pct": 40, "agent_cpu_quota_pct": 50,
+            "agents_memory_max_pct": 75, "agents_cpu_quota_pct": 75}
+_PCT = {"agent_memory_max_pct": (5, 90), "agent_cpu_quota_pct": (5, 100), "agents_memory_max_pct": (5, 95),
+        "agents_cpu_quota_pct": (5, 100)}
 _LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 _REPO_KEY = re.compile(r"^[A-Za-z0-9_.-]+/(?:\*|[A-Za-z0-9_.-]+)$")
 
@@ -66,7 +69,11 @@ def _check(p, s):
         m = s[k]
         if isinstance(m, bool) or not isinstance(m, int) or not 1 <= m <= 10:
             raise SettingsError("%s: %s must be an integer 1-10, not %r" % (p, k, m))
-    for k in ("hub_deploy", "qa_kevin"):
+    for k, (lo, hi) in _PCT.items():
+        m = s[k]
+        if isinstance(m, bool) or not isinstance(m, int) or not lo <= m <= hi:
+            raise SettingsError("%s: %s must be an integer %d-%d, not %r" % (p, k, lo, hi, m))
+    for k in ("hub_deploy", "qa_kevin", "agent_limits"):
         if not isinstance(s[k], bool):
             raise SettingsError("%s: %s must be true or false, not %r" % (p, k, s[k]))
     u = s["planner_url"]
@@ -95,7 +102,7 @@ def load(env=os.environ):
     data = _read(p)
     s = copy.deepcopy(DEFAULTS)
     for k in ("lane", "usage_threshold_pct", "work_root", "max_builds", "max_builds_per_repo", "ci_fix_attempts",
-              "planner_url", "hub_deploy", "qa_kevin"):
+              "planner_url", "hub_deploy", "qa_kevin", "agent_limits", *_PCT):
         if k in data:
             s[k] = data[k]
     if "github" in data:
@@ -120,6 +127,18 @@ def save(env=os.environ, **updates):
     _check(p, merged)
     write_atomic(p, json.dumps(data, indent=1, sort_keys=True) + "\n")
     return load(env)
+
+
+def limits(s, total_mem=None, cores=None):
+    """The RAM/CPU caps for listener-started agents, from settings s and this PC's totals (or the ones given).
+    cpu_quota_pct is systemd's CPUQuota (100 = one core); check_jobs is the parallelism a check (tests, build) gets."""
+    mem = total_mem if total_mem is not None else os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    n = cores if cores is not None else os.cpu_count() or 1
+    return {"memory_max_bytes": mem * s["agent_memory_max_pct"] // 100,
+            "cpu_quota_pct": s["agent_cpu_quota_pct"] * n,
+            "slice_memory_max_bytes": mem * s["agents_memory_max_pct"] // 100,
+            "slice_cpu_quota_pct": s["agents_cpu_quota_pct"] * n,
+            "check_jobs": max(1, n // (s["max_builds"] + 1))}
 
 
 def write_atomic(p, text, mode=0o600):

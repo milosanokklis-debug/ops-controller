@@ -5,7 +5,9 @@ State `audit` (saved): {job, dir, checkouts, targets, index, outcomes, tries, st
 started_at}; a restarted listener goes on at the saved target. Each target gets a new claude session (never
 --resume) with the target's files, its usage stats and its memory from the hub. Its outcome is what `opsctl job
 target-note` wrote to $OPSCTL_AUDIT_OUTCOME; none: the target runs once more in a new session, then counts
-`failed`. Before each target: the kill switch or a disabled auditor ends the job `done`; the usage hold (or a
+`failed`. A test job (hub v3.48, `test_target` set) runs only that target, also while its auditor is disabled; an
+unknown target fails it with the valid targets. Before each target: the kill switch or a disabled auditor (not for a
+test job) ends the job `done`; the usage hold (or a
 session stopped on the limit) pauses the cycle (lease kept, usage flag) and the target runs fresh after it.
 The hub has no write route for the auditor's current target (v3.42): progress says `target i/n: <target>`.
 """
@@ -18,7 +20,7 @@ from opsctl.hub import HubError, LeaseLost
 from opsctl.listen.common import GONE, PidHandle
 
 TRIES = 2  # sessions per target without an outcome before it counts failed
-JOB_KEYS = ("id", "lane", "repo", "related_repos", "auditor", "agent", "tier", "mode", "state")
+JOB_KEYS = ("id", "lane", "repo", "related_repos", "auditor", "agent", "tier", "mode", "state", "test_target")
 
 
 class AuditMixin:
@@ -53,6 +55,11 @@ class AuditMixin:
             d, overlay = self.prepare(job, "auditor")
             checkouts = {r.split("/", 1)[1]: p for r, p in json.loads(overlay["OPSCTL_WORKTREES"]).items()}
             targets = audit.targets(job.get("auditor"), checkouts)
+            test = job.get("test_target")
+            if test:
+                if test not in targets:
+                    raise ValueError("test target %s is not one of: %s" % (test, ", ".join(targets)))
+                targets = [test]
         except Exception as e:  # workspace, clone or an unknown auditor: the job fails
             self.log("job %s: cannot start the audit cycle: %s" % (jid, e))
             self._note_failure(jid, "audit cycle: %s" % e)
@@ -98,7 +105,7 @@ class AuditMixin:
             self._audit_read_failed("the auditors", e)
             return
         me = next((x for x in reg.get("auditors") or [] if x.get("key") == a["job"].get("auditor")), {})
-        if reg.get("kill_switch") or not me.get("enabled"):
+        if reg.get("kill_switch") or not (me.get("enabled") or a["job"].get("test_target")):
             self._audit_finish("audit cycle stopped: %s" % ("the kill switch is on" if reg.get("kill_switch")
                                                             else "%s is disabled" % a["job"].get("auditor")))
             return

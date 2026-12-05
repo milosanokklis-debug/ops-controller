@@ -1,7 +1,7 @@
 """`opsctl setup` (and install.sh): set up this OS user for the coding setup. The unit is a user, not a PC: one PC
 can hold several users, each with its own Claude and GitHub logins, lane and device key. A new PC is its first user.
 
-    opsctl setup --lane personal|work [--user-only] [--github owner/*=login ...] [--dry-run]
+    opsctl setup --lane personal|work|hub [--user-only] [--github owner/*=login ...] [--dry-run]
 
 Each step checks first and is skipped when already done, so a re-run changes nothing. Everything is written under
 this user's home (config, keychain, systemd --user units, checkouts); the one system-wide change is
@@ -25,13 +25,15 @@ import shutil
 import stat
 import subprocess
 
-from opsctl import claude, config, device, imagegen, revision, settings, state
+from opsctl import claude, config, device, imagegen, instance, revision, settings, state
 
 CLIENT_VERSION = "0.4.1"  # 0.4.1: the CLI no longer cuts piped output at 64 KiB
 CLIENT_TAG, CLIENT_TGZ = "client-v" + CLIENT_VERSION, "ops-hub-client-%s.tgz" % CLIENT_VERSION
 REQUIRED = ("python3", "git", "gh", "claude", "npm", "secret-tool", "systemctl", "loginctl")
 OTHER = ("docker", "cloudflared")  # the other PC pieces (ops-qol-agents: Kokoro, the tunnel)
 ENABLE = ("opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer", "opsctl-update.timer")
+# a named instance (opsctl/instance.py) runs the template units; the update timer is one per user (shared checkout)
+INSTANCE_ENABLE = ("opsctl-listen@%s.service", "opsctl-watchdog@%s.timer", "opsctl-clean@%s.timer")
 # The hub Builders load and call the kit's skills, subagents and MCP servers (agents/*builder.md), so the kit's
 # plugins are enabled at user scope: headless `claude -p` in a job's worktree sees no project plugins.
 KIT_MARKET = "agent-kit"  # this checkout's own marketplace (.claude-plugin/marketplace.json, docs/kit.md)
@@ -87,11 +89,16 @@ class Setup:
         self.a, self.env, self.out, self.here = args, dict(env), out, here
         # git and gh must never ask for a password: sign-ins are the user's own next commands
         self.env.update(GIT_TERMINAL_PROMPT="0", GH_PROMPT_DISABLED="1")
+        if getattr(args, "lane", None) == "hub":  # the hub lane is always the second instance `hub`
+            self.env["OPSCTL_INSTANCE"] = "hub"
+        instance.apply(self.env)
+        self.inst = instance.name(self.env)
+        self.enable = tuple(u % self.inst for u in INSTANCE_ENABLE) + ENABLE[3:] if self.inst else ENABLE
         self.dry = args.dry_run
         self.home = env.get("HOME") or os.path.expanduser("~")
         self.user = device.user_name(env)
         self.cfg = env.get("XDG_CONFIG_HOME") or os.path.join(self.home, ".config")
-        self.state = env.get("OPSCTL_STATE_DIR") or os.path.join(
+        self.state = self.env.get("OPSCTL_STATE_DIR") or os.path.join(
             env.get("XDG_STATE_HOME") or os.path.join(self.home, ".local", "state"), "opsctl")
         self.changes, self.todo, self.failed = 0, 0, []
         self.stopped = False  # the migrate step stopped the listener; the units step starts it again
@@ -167,7 +174,11 @@ class Setup:
         return os.path.join(os.path.dirname(settings.path(self.env)), "device.json")
 
     def hub_config(self):
-        return self._json(os.path.join(self.cfg, "ops-hub", "config.json"))
+        return self._json(os.path.join(self.hub_home(), "ops-hub", "config.json"))
+
+    def hub_home(self):
+        """The ops-hub CLI's config home: the instance's own, else this user's."""
+        return instance.hub_env(self.env).get("XDG_CONFIG_HOME") or self.cfg
 
     def stamp(self, key, value=None):
         p = os.path.join(self.state, "setup.json")
@@ -619,8 +630,10 @@ class Setup:
             k, v = m.split("=", 1)
             gh["accounts"][k.strip()] = v.strip()
         want = {"lane": self.a.lane, "github": gh}
+        if self.inst:
+            want["work_root"] = "~/code-" + self.inst
         p = settings.path(self.env)
-        if cur["lane"] == want["lane"] and cur["github"] == gh and os.path.exists(p):
+        if all(cur[k] == v for k, v in want.items()) and os.path.exists(p):
             self.say("settings", "ok: %s (lane %s, github default %s)" % (p, self.a.lane, gh["default"] or "none"))
         elif self.dry:
             self.say("settings", "would write: %s (lane %s, github default %s)"
@@ -678,10 +691,10 @@ class Setup:
             self.say("migrate", "would stop opsctl-listen.service, drop the old setup stamps%s, then start it again"
                      % (" and park the v1 run of job %s" % (v1.get("job") or {}).get("id") if v1 else ""))
             return
-        if self.probe(["systemctl", "--user", "is-active", ENABLE[0]])[1] in ("active", "activating", "reloading"):
-            if not self.run("migrate", ["systemctl", "--user", "stop", ENABLE[0]]):
+        if self.probe(["systemctl", "--user", "is-active", self.enable[0]])[1] in ("active", "activating", "reloading"):
+            if not self.run("migrate", ["systemctl", "--user", "stop", self.enable[0]]):
                 raise Stop(1, "could not stop %s, so nothing was migrated (it writes state.json too); stop it "
-                              "with `systemctl --user stop %s`, then run setup again" % (ENABLE[0], ENABLE[0]))
+                              "with `systemctl --user stop %s`, then run setup again" % (self.enable[0], self.enable[0]))
             self.stopped = True
         if old_stamps:
             for k in old_stamps:
@@ -703,20 +716,22 @@ class Setup:
         written = False
         src = os.path.join(self.here, "systemd")
         for n in sorted(os.listdir(src)):
+            if ("@" in n) != bool(self.inst) and not (n.startswith("opsctl-update.") and not os.path.exists(os.path.join(d, n))):
+                continue  # each instance writes its own units; a named one also the update units when missing
             with open(os.path.join(src, n)) as f:
                 text = f.read().replace("@OPSCTL@", opsctl).replace("@PATH@", self.env.get("PATH", ""))
             written |= self.write("units", os.path.join(d, n), text)
         sha = self.checkout_sha()
         new_code = bool(sha) and self.stamp("checkout") != sha
-        was_on = self.probe(["systemctl", "--user", "is-active", ENABLE[0]])[0] == 0
+        was_on = self.probe(["systemctl", "--user", "is-active", self.enable[0]])[0] == 0
         stale, why = False, ""
         if was_on and sha and not (written or new_code):  # the stamp is no proof: the process may predate HEAD
             stale, why = revision.stale(self.state, sha, revision.head(self.here, self._run)[1], self._run)
         ok = True
         if written:
             self.run("units", ["systemctl", "--user", "daemon-reload"])
-        off = list(ENABLE) if written else [
-            u for u in ENABLE if self.probe(["systemctl", "--user", "is-enabled", u])[0] != 0]
+        off = list(self.enable) if written else [
+            u for u in self.enable if self.probe(["systemctl", "--user", "is-enabled", u])[0] != 0]
         if off:
             ok = self.run("units", ["systemctl", "--user", "enable", "--now"] + off)
         if self.stopped:
@@ -724,16 +739,16 @@ class Setup:
         elif was_on and (written or new_code or stale):
             if stale:
                 self.say("units", "restart: opsctl-listen runs %s, HEAD is %s" % (why, sha[:12]))
-            ok = self.run("units", ["systemctl", "--user", "try-restart", ENABLE[0]]) and ok  # agents keep running
+            ok = self.run("units", ["systemctl", "--user", "try-restart", self.enable[0]]) and ok  # agents keep running
         elif not off:
-            self.say("units", "ok: %s enabled in %s" % (" ".join(ENABLE), d))
+            self.say("units", "ok: %s enabled in %s" % (" ".join(self.enable), d))
         if new_code and ok and not self.dry:
             self.stamp("checkout", sha)
 
     def start_listener(self):
         """Start the listener the migrate step stopped (also when a later step failed)."""
         self.stopped = False
-        return self.run("units", ["systemctl", "--user", "start", ENABLE[0]])
+        return self.run("units", ["systemctl", "--user", "start", self.enable[0]])
 
     def linger(self):
         rc, v = self.probe(["loginctl", "show-user", self.user, "--property=Linger", "--value"])
@@ -768,7 +783,8 @@ class Setup:
         if not pub:
             cli = config.hub_cli(self.env)
             if self.dry:
-                self.say("device", "would run: ops-hub keygen (the private key goes to this user's keychain)")
+                self.say("device", "would run: ops-hub keygen (the private key goes to %s)" % (
+                    "a 0600 file under " + self.hub_home() if self.inst else "this user's keychain"))
             else:
                 self.say("device", "run: ops-hub keygen")
                 self.changes += 1
@@ -791,13 +807,14 @@ class Setup:
             text = json.dumps({"name": name, "lane": self.a.lane, "public_key": pub}, indent=1, sort_keys=True)
             self.write("device", df, text + "\n", 0o600)
         url = self.env.get("OPS_HUB_URL") or self.hub_config().get("url") or "<hub url>"
+        prefix = "XDG_CONFIG_HOME=%s OPS_HUB_KEY_STORE=file " % self.hub_home() if self.inst else ""
         self.owner("device", "register this user's device on the website (Devices): name %s, lane %s, public key %s; "
-                            "then run `ops-hub set-device <device id> --url %s`"
-                  % (name, self.a.lane, pub or "<from ops-hub keygen>", url))
+                            "then run `%sops-hub set-device <device id> --url %s`"
+                  % (name, self.a.lane, pub or "<from ops-hub keygen>", prefix, url))
 
     def _keygen(self, cli):
         try:
-            p = subprocess.run([cli, "keygen"], env=self.env, stdin=subprocess.DEVNULL, capture_output=True,
+            p = subprocess.run([cli, "keygen"], env=instance.hub_env(self.env), stdin=subprocess.DEVNULL, capture_output=True,
                                text=True, timeout=60)
         except (OSError, subprocess.SubprocessError) as e:
             return 127, "", str(e)
@@ -830,7 +847,7 @@ def user_status(env=os.environ, deadline=None):
         s.cap = deadline
     jobs = [lambda: s.claude_account(), lambda: s.token_text(), lambda: s.gh_user(),
             lambda: s.probe(["loginctl", "show-user", s.user, "--property=Linger", "--value"])]
-    jobs += [(lambda u=u: s.probe(["systemctl", "--user", "is-active", u])) for u in ENABLE]
+    jobs += [(lambda u=u: s.probe(["systemctl", "--user", "is-active", u])) for u in s.enable]
     jobs.append(lambda: footprint.scan(s))
     if deadline:
         res = status.par(jobs, deadline)
@@ -839,7 +856,7 @@ def user_status(env=os.environ, deadline=None):
     acct, token, who, linger = res[:4]
     token = token or "keychain did not answer"
     units = []
-    for u, r in zip(ENABLE, res[4:-1]):
+    for u, r in zip(s.enable, res[4:-1]):
         rc, st = r or (None, "")
         units.append("%s %s" % (u, st or ("active" if rc == 0 else "unknown")))
     rc, linger = linger or (None, "")

@@ -1,5 +1,5 @@
 """Build slots and the queue of held Builder jobs (max_builds, max_builds_per_repo, one Builder per branch)."""
-from opsctl import claude
+from opsctl import claude, state
 
 
 class SlotsMixin:
@@ -11,10 +11,23 @@ class SlotsMixin:
     def _build_room(self, jid=None):
         """A Builder may run (start, resume or restart) without going over max_builds, nor, for a slot's restart or
         resume, without room on its repos or with its branch in use by another slot."""
-        if len([j for j in self._of("builder", "running") if j != jid]) >= self.max_builds:
+        if len([j for j in self._of("builder", "running") if j != jid]) + self._sibling_builders() >= self.max_builds:
             return False
         s = self.slots.get(jid) if jid is not None else None
         return s is None or self._repo_room(jid, self._slot_repos(jid, s), self._slot_branch(jid, s))
+
+    def _sibling_builders(self):
+        """Running Builders of this user's other opsctl instances, from their state files (best effort: two
+        listeners can race for the last slot). A missing or unreadable file counts 0."""
+        n = 0
+        for d in self.siblings:
+            listener = state.load(d).get("listener")
+            slots = listener.get("slots") if isinstance(listener, dict) else None
+            for s in (slots or {}).values() if isinstance(slots, dict) else ():
+                if (isinstance(s, dict) and s.get("role") == "builder" and s.get("state") == "running"
+                        and isinstance(s.get("pid"), int) and self.pid_alive(s["pid"], s.get("session_id"))):
+                    n += 1
+        return n
 
     def _repos(self, job):
         """The repos a job locks: its repo and related_repos, normalised; raw names when they do not parse."""

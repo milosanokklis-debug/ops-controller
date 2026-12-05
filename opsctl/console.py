@@ -31,7 +31,7 @@ import os
 import signal
 import sys
 
-from opsctl import agents, runs, usage
+from opsctl import agents, footprint, runs, settings, usage
 from opsctl.claude import Command
 from opsctl.console_hub import TurnGone
 from opsctl.hub import HubError, Unreachable
@@ -81,6 +81,10 @@ def console_env(base, lane, state_dir, token):
              OPS_MCP_SERVERS="")
     return e
 
+HUB_RULE = ("This is the hub lane: hub work only, that is auditing, statistics and improvements to the hub repos "
+            "(the hub's `hub_repos` setting; by default %s). You may propose a new hub repo to the owner, but you "
+            "never add one and never create a job for a repo outside that list: the hub refuses it with 403 "
+            "`not_hub_repo`." % ", ".join(footprint.HUB_REPOS))
 NO_TOUCH_RULE = ("Never stash, clean, reset, checkout, restore or switch away the owner's uncommitted files (no git "
                  "stash, git clean, git reset --hard, git restore). When opsctl update reports skipped_dirty or "
                  "skipped_branch, report the repo path and fix line to the owner and leave the repo alone. "
@@ -129,6 +133,8 @@ def prompt(lane, claim, note=None):
                    "state (`opsctl console job <id>`) before you act, then report what you did in a line or two.")
         out.append(agents.data_block("events", "\n".join(json.dumps(m.get("body"), ensure_ascii=False)
                                                          for m in events)))
+    if lane == "hub":
+        out.append(HUB_RULE)
     out.append(NO_TOUCH_RULE)
     return "\n".join(out) + "\n"
 
@@ -136,6 +142,11 @@ def prompt(lane, claim, note=None):
 def _refused(status):
     """A 4xx other than 401 and 429: the hub will never take it, so retrying is pointless."""
     return isinstance(status, int) and 400 <= status < 500 and status not in (401, 429)
+
+
+def _agent(kind):
+    """The definition a turn of this kind runs."""
+    return EVENT_AGENT if kind == "event" else AGENT
 
 
 class _Turn:
@@ -167,8 +178,8 @@ class _Turn:
 class Console:
     def __init__(self, hub, launcher, home, env, state_dir, lane, new_sid=None, session_exists=None,
                  pid_alive=None, killpg=None, near=None, log=None):
-        if lane not in ("personal", "work"):
-            raise ValueError("the console needs the device's lane (personal or work)")
+        if lane not in settings.LANES:
+            raise ValueError("the console needs the device's lane (personal, work or hub)")
         from opsctl.listen.common import _pid_alive, _sid, session_exists as _exists
         self.hub, self.launcher, self.home, self.env = hub, launcher, home, env
         self.state_dir, self.lane = state_dir, lane
@@ -191,7 +202,7 @@ class Console:
         """Queue the console turn's run row (counts only, role console, no turn token); never raises."""
         try:
             body = runs.run_report("console", None, getattr(t.h, "out_path", None), t.started, ended, None,
-                                   killed=t.kill_at is not None)
+                                   killed=t.kill_at is not None, agent=_agent(t.kind))
             if body is not None:
                 self.rows = (self.rows + [body])[-ROWS:]
         except Exception as e:  # noqa: BLE001
@@ -293,7 +304,7 @@ class Console:
         with open(tmp, "w") as f:
             # log and started: a restarted runner still sends this turn's final run row (v3.18); local only
             json.dump({"pid": t.h.pid, "sid": t.sid, "turn_id": t.id, "log": getattr(t.h, "out_path", None),
-                       "started": t.started}, f)
+                       "started": t.started, "kind": t.kind}, f)
         os.replace(tmp, self._path())
 
     def _clear(self):
@@ -322,7 +333,8 @@ class Console:
         if not isinstance(d, dict):
             return
         try:  # the turn left from before the restart never reached _end: its final row goes now
-            body = runs.run_report("console", None, d.get("log"), d.get("started"), now, None, killed=True)
+            body = runs.run_report("console", None, d.get("log"), d.get("started"), now, None, killed=True,
+                                   agent=_agent(d.get("kind")))
             if body is not None:
                 self.rows = (self.rows + [body])[-ROWS:]
         except Exception as e:  # noqa: BLE001

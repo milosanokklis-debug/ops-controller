@@ -285,7 +285,7 @@ class DeviceHub:
                 pass
         return len(q)
 
-    def heartbeat(self, running_jobs, disk_free_gb):
+    def heartbeat(self, running_jobs, disk_free_gb, metrics=None):
         self._log("heartbeat", running_jobs)
         self.w.heartbeats.append((self.id, self.w.now, running_jobs))
         return True

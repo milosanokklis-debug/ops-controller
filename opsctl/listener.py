@@ -52,7 +52,7 @@ import sys
 import time
 import uuid
 
-from opsctl import agents, claude, progress, projectcap, rules, state
+from opsctl import agents, claude, progress, projectcap, rules, settings, state
 from opsctl.usage import WINDOWS, _num, utc
 from opsctl.hub import HubError, LeaseLost
 from opsctl.listen.common import (  # re-exported: the old module surface
@@ -75,14 +75,16 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
     def __init__(self, hub, launcher, state_dir, lane, env, prepare, usage=None, threshold=90, poll=30, beat=60,
                  max_builds=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
                  session_exists=session_exists, device="this device", systemctl=None, owner=None, gh=None,
-                 ci_attempts=3, max_builds_per_repo=3, qa_kevin=False):
-        if lane not in ("personal", "work"):
-            raise ValueError("the listener needs the device's lane (personal or work) in the settings")
+                 ci_attempts=3, max_builds_per_repo=3, qa_kevin=False, siblings=()):
+        if lane not in settings.LANES:
+            raise ValueError("the listener needs the device's lane (personal, work or hub) in the settings")
         self.hub, self.launcher, self.state_dir, self.lane = hub, launcher, state_dir, lane
         self.env, self.prepare, self.usage, self.threshold = dict(env), prepare, usage, threshold
         self.poll, self.beat, self.max_builds, self.hold_dead = poll, beat, max_builds, hold_dead
         self.max_builds_per_repo = max_builds_per_repo  # Builders at once on one repo; max_builds stays the overall cap
         self.owner = owner  # github.default: the owner a bare repo name resolves to
+        self.cpu_prev = None  # the last heartbeat's /proc/stat cpu sample (opsctl/metrics.py)
+        self.siblings = list(siblings)  # other instances' state dirs: their running Builders count to max_builds
         self.qa_kevin = qa_kevin  # settings qa_kevin: QA Kevin in the personal lane too (the work lane always has him)
         self.log = log or (lambda m: sys.stderr.write("opsctl listen: %s\n" % m))
         self.new_sid = new_sid or _sid
@@ -381,7 +383,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
 def main(env=None, out=None, dry=False):
     """`opsctl listen`: the loop until SIGTERM or Ctrl-C. Agents keep running when it stops."""
     import signal
-    from opsctl import ci, claude, config, settings
+    from opsctl import ci, claude, config, instance, settings
     from opsctl.state import acquire_lock
     from opsctl.device import device_name
     from opsctl.hub import CliHub
@@ -395,8 +397,8 @@ def main(env=None, out=None, dry=False):
     except settings.SettingsError as e:
         out.write("opsctl listen: %s\n" % e)
         return 1
-    if conf["lane"] not in ("personal", "work"):
-        out.write("opsctl listen: set the device's lane first (settings.json \"lane\": personal or work)\n")
+    if conf["lane"] not in settings.LANES:
+        out.write("opsctl listen: set the device's lane first (settings.json \"lane\": personal, work or hub)\n")
         return 1
     sd = config.state_dir(env)
     token = claude.take_token(env)  # from here on only claude children see it
@@ -423,7 +425,7 @@ def main(env=None, out=None, dry=False):
                  device=device_name(env), systemctl=_systemctl, max_builds=conf["max_builds"],
                  max_builds_per_repo=conf["max_builds_per_repo"],
                  owner=conf["github"]["default"], ci_attempts=conf["ci_fix_attempts"], qa_kevin=conf["qa_kevin"],
-                 gh=ci.Gh(GitHub(conf["github"], env), env))
+                 gh=ci.Gh(GitHub(conf["github"], env), env), siblings=instance.sibling_state_dirs(env))
     import threading
     from opsctl import console
     say = lambda m: (out.write("opsctl listen: console: %s\n" % m), out.flush())  # noqa: E731

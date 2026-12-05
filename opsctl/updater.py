@@ -9,6 +9,7 @@ When ops-controller itself moved, the rest of the pass runs from the new code (`
 Env files and secrets are never opened; setup.sh is never run.
 """
 import fcntl
+import glob
 import hashlib
 import json
 import os
@@ -28,6 +29,7 @@ SETTLE = 60                      # the website container settles this long befor
 DETAIL, SUMMARY = 500, 2000
 FLAG_MAX = 400
 LISTENER, CONCIERGE = "opsctl-listen.service", "ops-pc-concierge.service"
+INSTANCE_LISTENER = "opsctl-listen@.service"  # the template of the named instances' listeners (opsctl-listen@hub)
 CONTAINER, ROLLBACK_TAG = "personal-planner-planner-1", "planner-rollback"
 OWNER_LABEL = "concierge"  # the first user's concierge host is concierge.<domain>; later users get concierge-<user>.<domain> (ops-qol-agents setup.ts)
 CONTROLLER, AGENTS, PLANNER = "controller", "agents", "planner"
@@ -127,12 +129,17 @@ def status_line(state_dir):
 
 def live_controller(home, env):
     """The live ops-controller checkout: the one opsctl-listen's unit runs (ExecStart=<path>/bin/opsctl listen),
-    when it is a git checkout; else None."""
-    unit = os.path.join(env.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"), "systemd", "user", LISTENER)
-    try:
-        with open(unit) as f:
-            lines = f.read().splitlines()
-    except OSError:
+    when it is a git checkout; else None. Without that unit, the hub instance's template unit (opsctl/instance.py)."""
+    units = os.path.join(env.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"), "systemd", "user")
+    lines = None
+    for name in (LISTENER, INSTANCE_LISTENER):
+        try:
+            with open(os.path.join(units, name)) as f:
+                lines = f.read().splitlines()
+            break
+        except OSError:
+            continue
+    if lines is None:
         return None
     for line in lines:
         words = line[len("ExecStart="):].split() if line.startswith("ExecStart=") else []
@@ -413,14 +420,24 @@ class Updater:
         host = cfg.get("concierge_host")
         return host is not None and host.split(".")[0] != OWNER_LABEL
 
+    def instance_listeners(self):
+        """The enabled listeners of the named instances (opsctl-listen@<name>.service), from default.target.wants."""
+        wants = os.path.join(self.env.get("XDG_CONFIG_HOME") or os.path.join(self.home, ".config"), "systemd", "user",
+                             "default.target.wants")
+        return sorted(os.path.basename(p) for p in glob.glob(os.path.join(wants, "opsctl-listen@?*.service")))
+
     def install(self, kind):
         """Run kind's installer and restart; True when it worked (nothing to do counts as worked)."""
         r = self.repo(kind)
         if kind == CONTROLLER:
             argv = [os.path.join(self.here, "bin", "opsctl"), "setup", "--lane", self.lane, "--no-pull"]
             rc, out, err = self.sh(argv, cwd=self.here, timeout=1800)
-            return self.step("install ops-controller", rc == 0, "exit %d: %s" % (rc, (err or out)[-400:]) if rc else
-                             "opsctl setup --lane %s --no-pull" % self.lane)
+            ok = self.step("install ops-controller", rc == 0, "exit %d: %s" % (rc, (err or out)[-400:]) if rc else
+                           "opsctl setup --lane %s --no-pull" % self.lane)
+            for unit in self.instance_listeners():  # setup restarted this instance's listener; the others now
+                rc, _, err = self.sh(["systemctl", "--user", "try-restart", unit], timeout=120)
+                ok = self.step("restart %s" % unit, rc == 0, err) and ok
+            return ok
         if kind == AGENTS:
             uo = self.agents_user_only()
             if uo is None:
@@ -939,8 +956,8 @@ def main(argv_args, env=None, out=None):
     except settings.SettingsError as e:
         out.write("update: %s\n" % e)
         return 1
-    if conf["lane"] not in ("personal", "work"):
-        out.write("update: set the device's lane first (opsctl setup --lane personal|work)\n")
+    if conf["lane"] not in settings.LANES:
+        out.write("update: set the device's lane first (opsctl setup --lane personal|work|hub)\n")
         return 1
     sd = config.state_dir(env)
     a = argv_args

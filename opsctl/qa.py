@@ -5,7 +5,7 @@ The Builder asks for him with `opsctl job qa-request --pr <url> --sha <head>`, w
 and Kevin answers with `opsctl job qa --verdict PASS|FAIL --pr <url> --sha <head>`, which posts
     qa: verdict=PASS|FAIL sha=<head sha> pr=<PR url>
 The latest verdict for a PR counts, only while the PR's head is still that sha. `opsctl job progress` refuses any
-text starting with `qa:` (gate.reserved). He is required for every PR job of the work lane, and in the personal lane
+text starting with `qa:` (gate.reserved). He is required for every PR job of the work and hub lanes, and in the personal lane
 when the `qa_kevin` setting is true.
 """
 import re
@@ -24,11 +24,11 @@ def verdict_entry(verdict, pr, sha):
 
 def required(job, s):
     """True when the job's PRs need QA Kevin's PASS: not a local job, and the job's lane (else the settings lane) is
-    work, or the qa_kevin setting is on. s: the settings (lane, qa_kevin)."""
+    work or hub, or the qa_kevin setting is on. s: the settings (lane, qa_kevin)."""
     j = job or {}
     if j.get("agent") == "local-builder":
         return False
-    return (j.get("lane") or s.get("lane")) == "work" or s.get("qa_kevin") is True
+    return (j.get("lane") or s.get("lane")) in ("work", "hub") or s.get("qa_kevin") is True
 
 
 def _texts(job):

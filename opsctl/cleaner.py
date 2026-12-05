@@ -23,6 +23,8 @@ those of held slots and running Steven, Devops or QA agents. Claude session fold
 worktrees that no longer exist go once untouched for 7 days (no other session folder is looked at). A
 <work_root>/.wt/<repo> with no clone at <work_root>/<repo> is reported as orphan and left. What it cannot remove
 goes to the board: one v3 draft job "cleaner: could not clean" per day with the devops flag set.
+Each opsctl instance (opsctl/instance.py) cleans only its own folders: nothing is removed that resolves (realpath)
+outside its work root, its legacy root (the default instance only), its state dir or ~/.claude/projects.
 """
 import fcntl
 import glob
@@ -35,7 +37,7 @@ import sys
 import tarfile
 import time
 
-from opsctl import claude, state
+from opsctl import claude, settings, state
 from opsctl.hub import HubError
 
 STALE_DAYS = 14
@@ -49,8 +51,11 @@ def session_dir_name(path):
 
 
 class Cleaner:
-    def __init__(self, hub, state_dir, work_root, now, out, claude_projects, run=subprocess.run, env=None):
+    def __init__(self, hub, state_dir, work_root, now, out, claude_projects, run=subprocess.run, env=None,
+                 legacy_root=None):
         self.hub, self.sd, self.root, self.now, self.out = hub, state_dir, work_root, now, out
+        # the folders this instance may remove things in; anything resolving elsewhere is skipped (opsctl/instance.py)
+        self.roots = [os.path.realpath(p) for p in (work_root, legacy_root, state_dir, claude_projects) if p]
         self.repo = None  # the repo of the first item left, for the board job
         self.projects, self.run = claude_projects, run
         self.base_env = dict(os.environ if env is None else env, GIT_TERMINAL_PROMPT="0")
@@ -61,6 +66,14 @@ class Cleaner:
 
     def say(self, s):
         self.out.write("clean: %s\n" % s)
+
+    def own(self, path):
+        """True when path resolves inside this instance's own folders; else it is skipped, with a line."""
+        rp = os.path.realpath(path)
+        if any(rp.startswith(r + os.sep) for r in self.roots):
+            return True
+        self.say("skipped %s: it resolves to %s, outside this instance's folders" % (path, rp))
+        return False
 
     def git(self, cwd, *args):
         try:
@@ -190,6 +203,8 @@ class Cleaner:
             self.failed.append("%s: could not push tag deleted/%s/%s; branch %s kept" % (clone, b, self.today, b))
             return
         if wt:
+            if not self.own(wt):
+                return
             rc, _, err = self.git(clone, "worktree", "remove", wt)  # git refuses a dirty worktree
             if rc != 0:
                 packed = done and self.archive_untracked(clone, b, sha, base, wt)
@@ -200,7 +215,7 @@ class Cleaner:
                         self.failed.append("%s: worktree not removed (%s)" % (wt, err))
                     return
             sess = os.path.join(self.projects, session_dir_name(wt))
-            if os.path.isdir(sess):
+            if os.path.isdir(sess) and self.own(sess):
                 shutil.rmtree(sess, ignore_errors=True)
         rc, _, err = self.git(clone, "branch", "-D", b)
         if rc != 0:
@@ -296,6 +311,8 @@ class Cleaner:
             if not any(name.startswith(p) for p in pres) or any(
                     name == x or name.startswith(x + "-") for x in live) or any(h in name + "-" for h in held):
                 continue
+            if not self.own(d):
+                continue
             try:
                 if max([os.path.getmtime(d)] + [e.stat(follow_symlinks=False).st_mtime for e in os.scandir(d)]) < cut:
                     shutil.rmtree(d)
@@ -313,7 +330,7 @@ class Cleaner:
             if os.path.splitext(p)[0] in held:
                 continue
             try:
-                if os.path.getmtime(p) < cut:
+                if os.path.getmtime(p) < cut and self.own(p):
                     os.remove(p)
             except OSError:
                 pass
@@ -322,8 +339,10 @@ class Cleaner:
         """A final job's downloaded attachments go; a live job's stay for the agent that resumes."""
         for j in jobs:
             jid = str(j.get("id"))
-            if j.get("state") in FINAL and re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", jid) and ".." not in jid:
-                shutil.rmtree(os.path.join(self.sd, "attachments", jid), ignore_errors=True)
+            d = os.path.join(self.sd, "attachments", jid)
+            if (j.get("state") in FINAL and re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", jid) and ".." not in jid
+                    and os.path.lexists(d) and self.own(d)):
+                shutil.rmtree(d, ignore_errors=True)
 
     def board(self, lane):
         if not self.failed:
@@ -331,7 +350,7 @@ class Cleaner:
         text = "The nightly cleaner could not clean these (%s):\n" % self.today + "\n".join(
             "- " + f for f in self.failed)
         repo = self.repo
-        if lane not in ("personal", "work"):
+        if lane not in settings.LANES:
             self.say("no lane (listener state and settings have none): board job not posted")
             for f in self.failed:
                 self.say("left: " + f)
@@ -407,7 +426,7 @@ def run(hub, state_dir, work_root, now, out=None, claude_projects=None, run=subp
         legacy_root=None, lane=None):
     out = out or sys.stdout
     c = Cleaner(hub, state_dir, work_root, now, out, claude_projects or os.path.expanduser("~/.claude/projects"),
-                run=run, env=env)
+                run=run, env=env, legacy_root=legacy_root)
 
     def look():
         """(why the run stops, jobs, listener state, protected job ids)."""
@@ -474,4 +493,5 @@ def main(env=None, out=None):
         return 1
     return run(CliHub(cli=config.hub_cli(env), env=env), config.state_dir(env), workspace.work_root(env, conf),
                time.time(), out=out, github=GitHub(conf["github"], env), env=env,
+               claude_projects=os.path.join(env.get("HOME") or os.path.expanduser("~"), ".claude", "projects"),
                legacy_root=workspace.legacy_root(env), lane=conf.get("lane"))

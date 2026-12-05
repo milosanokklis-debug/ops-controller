@@ -285,3 +285,29 @@ class WorkspaceTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRunTest(Case):
+    def test_a_test_job_runs_only_its_target_even_when_the_auditor_is_disabled(self):
+        self.w.jobs[self.jid]["test_target"] = TARGETS[1]
+        self.w.auditors_on["agent-audit"] = False
+        self.run_for(600)
+        self.assertEqual(self.targets_run(), [TARGETS[1]])
+        self.assertEqual(self.job()["state"], "done")
+        self.assertIn("%s: nothing" % TARGETS[1], self.job()["note"])
+
+    def test_an_unknown_test_target_fails_the_job_listing_the_valid_targets(self):
+        self.w.jobs[self.jid]["test_target"] = "agents/nope.md"
+        self.run_for(20)
+        self.assertEqual(self.launcher.launched, [])
+        self.assertIsNone(self.L.audit)
+        self.assertIn("agents/nope.md", self.job()["note"])
+        for t in TARGETS:
+            self.assertIn(t, self.job()["note"])
+        self.assertFalse(os.path.exists(self.repo))
+
+    def test_a_scheduled_job_of_a_disabled_auditor_still_stops(self):
+        self.w.auditors_on["agent-audit"] = False
+        self.run_for(600)
+        self.assertEqual(self.targets_run(), [])
+        self.assertIn("agent-audit is disabled", self.job()["note"])

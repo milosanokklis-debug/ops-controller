@@ -248,5 +248,78 @@ class WorktreeSessionTest(Base):
             self.assertTrue(os.path.isdir(p), p)
 
 
+OWNER = "milosanokklis-debug"
+REPO = OWNER + "/ops-controller"
+
+
+class GitHubTest(Base):
+    def setUp(self):
+        super().setUp()
+        from tests.test_accounts import FakeGh
+        self.gh = FakeGh(self.h + "/g", {})
+        self.tools = subprocess.run
+        self.env = dict(os.environ, **self.gh.env)
+        iso = lambda days: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.now - days * DAY))
+        empty = {"/actions/runs": {"workflow_runs": []}, "/actions/artifacts": {"artifacts": []},
+                 "/actions/caches": {"actions_caches": []}, "/actions/workflows": {"workflows": []}, "/branches": []}
+        api = {"repos/%s/%s%s" % (OWNER, n, k): v for n in ("ops-controller", "ops-hub", "ops-pc-agents",
+                                                             "personal-planner") for k, v in empty.items()}
+        r = "repos/" + REPO
+        api[r + "/actions/runs"] = {"workflow_runs": [
+            {"id": 1, "status": "completed", "created_at": iso(31), "workflow_id": 10},
+            {"id": 2, "status": "completed", "created_at": iso(29), "workflow_id": 10},
+            {"id": 3, "status": "in_progress", "created_at": iso(40), "workflow_id": 10},
+            {"id": 4, "status": "queued", "created_at": iso(40), "workflow_id": 10}]}
+        api[r + "/actions/artifacts"] = {"artifacts": [
+            {"id": 11, "created_at": iso(8), "size_in_bytes": 2 * 1048576},
+            {"id": 12, "created_at": iso(6), "size_in_bytes": 2 * 1048576}]}
+        api[r + "/actions/caches"] = {"actions_caches": [
+            {"id": 21, "last_accessed_at": iso(8), "size_in_bytes": 3 * 1048576},
+            {"id": 22, "last_accessed_at": iso(6), "size_in_bytes": 3 * 1048576}]}
+        api[r + "/actions/workflows"] = {"workflows": [
+            {"id": 10, "path": ".github/workflows/ci.yml", "created_at": iso(200)},
+            {"id": 30, "path": ".github/workflows/never.yml", "created_at": iso(200)},
+            {"id": 31, "path": ".github/workflows/new.yml", "created_at": iso(10)}]}
+        api[r + "/branches"] = [{"name": n, "commit": {"sha": "sha-" + n}} for n in (
+            "main", "ops/" + DONE, "ops/" + LIVE, "feat-x", "ops/99999999-pr", "ops/12345678-unknown")]
+        self.gh.set("api.json", json.dumps(api))
+        self.gh.set("prs.json", json.dumps({REPO + ":ops/99999999-pr": [{"number": 7}]}))
+        self.hub.all += [{"id": DONE2 + "b", "state": "dead", "branch": "feat-x"},
+                         {"id": "99999999-pr", "state": "done"}]
+
+    def writes(self):
+        return [c["argv"][2:4] for c in self.gh.calls() if c["argv"][:2] == ["api", "-X"]]
+
+    def test_only_over_limit_finished_items_are_deleted(self):
+        self.sweep(env=self.env)
+        r = "repos/" + REPO
+        self.assertEqual(sorted(p for m, p in self.writes() if m == "DELETE"), sorted([
+            r + "/actions/runs/1", r + "/actions/artifacts/11", r + "/actions/caches/21",
+            r + "/git/refs/heads/ops/" + DONE, r + "/git/refs/heads/feat-x"]))
+        tags = [c["argv"] for c in self.gh.calls() if c["argv"][:4] == ["api", "-X", "POST", r + "/git/refs"]]
+        self.assertEqual(len(tags), 1)
+        self.assertIn("sha=sha-feat-x", tags[0])
+        self.assertTrue(any(a.startswith("ref=refs/tags/deleted/feat-x/") for a in tags[0]))
+
+    def test_dry_run_calls_no_delete(self):
+        self.sweep(dry_run=True, env=self.env, lane="hub")
+        self.assertEqual(self.writes(), [])
+        self.assertEqual(self.hub.findings, [])
+
+    def test_unused_workflow_is_a_finding_on_the_hub_lane(self):
+        self.sweep(env=self.env, lane="hub")
+        self.assertEqual([f["fingerprint"] for f in self.hub.findings],
+                         ["lane-sweep:unused_workflow:%s:.github/workflows/never.yml" % REPO])
+        f = self.hub.findings[0]
+        self.assertEqual((f["auditor"], f["target"], f["kind"]), ("lane-sweep", REPO, "unused_workflow"))
+        self.assertTrue(f["summary"])
+
+    def test_unused_workflow_is_only_reported_elsewhere(self):
+        self.sweep(env=self.env, lane="personal")
+        self.assertEqual(self.hub.findings, [])
+        self.assertIn(".github/workflows/never.yml", self.out.getvalue())
+        self.assertNotIn("new.yml", self.out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

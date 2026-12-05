@@ -1,0 +1,219 @@
+"""The audit cycle (hub v3.42): a hub-lane listener claims an `audit` job and runs it target by target.
+
+One audit job per device at a time, outside the slots: it counts toward neither max_builds nor the Qualifier limit.
+State `audit` (saved): {job, dir, checkouts, targets, index, outcomes, tries, state, paused, pid, session_id, log,
+started_at}; a restarted listener goes on at the saved target. Each target gets a new claude session (never
+--resume) with the target's files, its usage stats and its memory from the hub. Its outcome is what `opsctl job
+target-note` wrote to $OPSCTL_AUDIT_OUTCOME; none: the target runs once more in a new session, then counts
+`failed`. Before each target: the kill switch or a disabled auditor ends the job `done`; the usage hold (or a
+session stopped on the limit) pauses the cycle (lease kept, usage flag) and the target runs fresh after it.
+The hub has no write route for the auditor's current target (v3.42): progress says `target i/n: <target>`.
+"""
+import json
+import os
+import shutil
+
+from opsctl import agents, audit
+from opsctl.hub import HubError, LeaseLost
+from opsctl.listen.common import GONE, PidHandle
+
+TRIES = 2  # sessions per target without an outcome before it counts failed
+JOB_KEYS = ("id", "lane", "repo", "related_repos", "auditor", "agent", "tier", "mode", "state")
+
+
+class AuditMixin:
+    """Methods of Listener (opsctl/listener.py); its state: audit (saved) and audit_handle."""
+
+    def _audit_hold(self, now):
+        return self.near or now < self.usage_until
+
+    def _audit_poll(self, jobs, now):
+        if self.lane != "hub":
+            return
+        if self.audit is None:
+            if (any(isinstance(j, dict) and j.get("auditor") and j.get("state") == "approved" for j in jobs)
+                    and not self._audit_hold(now) and not self._hold_builders(now)):
+                self._audit_claim(now)
+            return
+        self._audit_step(now)
+
+    def _audit_claim(self, now):
+        try:
+            job = self.hub.claim_stage("audit")
+        except HubError as e:
+            self.log("claim audit failed: %s" % e)
+            return
+        if not job:
+            return
+        jid = str(job.get("id"))
+        job = {k: job.get(k) for k in JOB_KEYS}
+        self.jobs[jid] = job
+        d = os.path.join(self.state_dir, "audit", jid)
+        try:
+            d, overlay = self.prepare(job, "auditor")
+            checkouts = {r.split("/", 1)[1]: p for r, p in json.loads(overlay["OPSCTL_WORKTREES"]).items()}
+            targets = audit.targets(job.get("auditor"), checkouts)
+        except Exception as e:  # workspace, clone or an unknown auditor: the job fails
+            self.log("job %s: cannot start the audit cycle: %s" % (jid, e))
+            self._note_failure(jid, "audit cycle: %s" % e)
+            shutil.rmtree(d, ignore_errors=True)
+            self.jobs.pop(jid, None)
+            return
+        self.audit = {"job": job, "dir": d, "checkouts": checkouts, "targets": targets, "index": 0, "outcomes": {},
+                      "tries": 0, "state": "ready", "paused": False}
+        self._audit_note("audit cycle started on %s: %d targets" % (self.device, len(targets)))
+        self._audit_step(now)
+
+    def _audit_note(self, text):
+        try:
+            self.hub.progress(self.audit["job"]["id"], text)
+        except HubError as e:
+            self.log("job %s: progress not posted: %s" % (self.audit["job"]["id"], e))
+
+    def _audit_step(self, now):
+        a = self.audit
+        if a["state"] == "running":
+            h = self.audit_handle
+            rc = h.poll() if h is not None else -1
+            if rc is not None:
+                self._audit_ended(rc, now)
+            return  # the next target starts on the next poll, after its fresh usage reading
+        if a["index"] >= len(a["targets"]):
+            self._audit_finish("audit cycle done")
+            return
+        if self._hold_builders(now):  # the update waits for building jobs: stop here, the next cycle starts over
+            self._audit_finish("audit cycle stopped: an update is pending")
+            return
+        if self._audit_hold(now):
+            if not a["paused"]:
+                a["paused"] = True
+                self._audit_flag(lambda jid: self.hub.set_flag(jid, "usage", "Claude usage hold; the audit cycle "
+                                                                "goes on after it"))
+                self._audit_note("audit paused for the usage hold before target %d/%d" % (a["index"] + 1,
+                                                                                         len(a["targets"])))
+            return
+        try:
+            reg = self.hub.auditors()
+        except HubError as e:
+            self._audit_read_failed("the auditors", e)
+            return
+        me = next((x for x in reg.get("auditors") or [] if x.get("key") == a["job"].get("auditor")), {})
+        if reg.get("kill_switch") or not me.get("enabled"):
+            self._audit_finish("audit cycle stopped: %s" % ("the kill switch is on" if reg.get("kill_switch")
+                                                            else "%s is disabled" % a["job"].get("auditor")))
+            return
+        if a["paused"]:
+            a["paused"] = False
+            self._audit_flag(lambda jid: self.hub.clear_flag(jid, "usage"))
+            self._audit_note("audit resumed after the usage hold")
+        self._audit_launch(now)
+
+    def _audit_read_failed(self, what, e):
+        """A hub that refuses the read fails the job; any other error is tried again next poll."""
+        jid = self.audit["job"]["id"]
+        self.log("job %s: cannot read %s: %s" % (jid, what, e))
+        if e.status in (401, 403, 404):
+            self._note_failure(jid, "audit cycle: cannot read %s: %s" % (what, e))
+            shutil.rmtree(self.audit["dir"], ignore_errors=True)
+            self.audit = None
+
+    def _audit_flag(self, call):
+        try:
+            call(self.audit["job"]["id"])
+        except HubError as e:
+            self.log("job %s: usage flag not changed: %s" % (self.audit["job"]["id"], e))
+
+    def _audit_launch(self, now):
+        a, job = self.audit, self.audit["job"]
+        jid, auditor, target = job["id"], job.get("auditor"), a["targets"][a["index"]]
+        files, cut = audit.target_files(auditor, target, a["checkouts"])
+        try:
+            rows = (self.hub.admin_usage("agent" if auditor == "agent-audit" else "repo") or {}).get("rows") or []
+            memory = self.hub.findings(target, auditor)
+        except HubError as e:
+            self._audit_read_failed("the stats or memory of %s" % target, e)
+            return
+        position = "target %d/%d" % (a["index"] + 1, len(a["targets"]))
+        text = audit.session_prompt(job, target, files, audit.stats_rows(auditor, files, rows), memory, cut=cut,
+                                    position=position)
+        outcome = os.path.join(a["dir"], "outcome")
+        if os.path.exists(outcome):
+            os.remove(outcome)
+        sid = self.new_sid()
+        env = agents.env(self.env, "auditor", jid, self.state_dir, job=job)
+        env.update(OPSCTL_AUDIT_TARGET=target, OPSCTL_AUDIT_OUTCOME=outcome)
+        try:
+            cmd = agents.command("auditor", job, cwd=a["dir"], session_id=sid, text=text, env=self.env,
+                                 state_dir=self.state_dir)
+            h = self.launcher.launch(cmd, env)
+        except Exception as e:  # claude missing or a bad command: counts as a try without an outcome
+            self.log("job %s: launch of the auditor on %s failed: %s" % (jid, target, e))
+            self._audit_ended(None, now)
+            return
+        self.audit_handle = h
+        a.update(state="running", pid=getattr(h, "pid", None), session_id=sid, log=getattr(h, "out_path", None),
+                 started_at=now)
+        self._run_row("auditor", jid, a["log"], now)
+        self._audit_note("%s: %s" % (position, target))
+        self.log("job %s: auditor on %s (session %s)" % (jid, target, sid))
+
+    def _audit_ended(self, rc, now):
+        """Record the target's outcome and move on; a session stopped on the usage limit runs again after it."""
+        a = self.audit
+        self.audit_handle = None
+        a["state"] = "ready"
+        if rc is not None:
+            self._run_row("auditor", a["job"]["id"], a.get("log"), a.get("started_at"), now, rc < 0)
+            if self._limit_hit(a.get("log"), now):
+                return  # usage_until is set: the hold pauses the cycle and the target runs fresh after it
+        target = a["targets"][a["index"]]
+        got = audit.read_outcome(os.path.join(a["dir"], "outcome"))
+        a["tries"] += 1
+        if got is None and a["tries"] < TRIES:
+            return
+        a["outcomes"][target] = got or "failed"
+        a["index"] += 1
+        a["tries"] = 0
+
+    def _audit_finish(self, why):
+        a = self.audit
+        lines = ["%s: %s" % (t, a["outcomes"].get(t, "not run")) for t in a["targets"]]
+        try:
+            self.hub.complete(a["job"]["id"], "done", note="%s.\n%s" % (why, "\n".join(lines)))
+        except HubError as e:
+            self.log("job %s: audit complete not sent: %s" % (a["job"]["id"], e))
+            return  # tried again next poll
+        self.log("job %s: %s" % (a["job"]["id"], why))
+        shutil.rmtree(a["dir"], ignore_errors=True)
+        self.audit = None
+
+    def _audit_renew(self, now):
+        if self.audit is None:
+            return
+        jid = self.audit["job"]["id"]
+        try:
+            self.hub.renew(jid)
+        except LeaseLost:
+            self._audit_drop("lease lost")
+        except HubError as e:
+            if e.status in GONE:
+                self._audit_drop("job gone (%s)" % e.status)
+            else:
+                self.log("renew of audit job %s failed: %s" % (jid, e))
+
+    def _audit_drop(self, why):
+        h = self.audit_handle
+        if h is not None and h.poll() is None:
+            h.kill()
+        self.log("job %s: %s; audit cycle dropped" % (self.audit["job"]["id"], why))
+        shutil.rmtree(self.audit["dir"], ignore_errors=True)
+        self.audit, self.audit_handle = None, None
+
+    def _audit_adopt(self, saved):
+        """The saved cycle after a restart: a running session is adopted by pid (a gone one ends at the next poll)."""
+        if not isinstance(saved, dict) or not isinstance(saved.get("job"), dict):
+            return
+        self.audit = saved
+        self.jobs[str(saved["job"]["id"])] = saved["job"]
+        if saved.get("state") == "running":
+            self.audit_handle = PidHandle(saved.get("pid"), saved.get("session_id"), self.pid_alive, saved.get("log"))

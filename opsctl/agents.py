@@ -26,7 +26,9 @@ ROLES = {
     "devops": ("devops", "sonnet"),
     "qa-kevin": ("qa-kevin", "opus"),
     "scribe": ("project-scribe", "sonnet"),
+    "auditor": ("agent-audit", None),  # hub v3.42: the definition is job.auditor (AUDITORS), the model its tier
 }
+AUDITORS = ("agent-audit", "hub-audit")
 # hub v3.27: the qualifier role runs these definitions for a project job (by project_role); slots and leases unchanged
 PROJECT_QUALIFIERS = {"plan": "project-planner", "section": "project-qualifier", "change": "project-qualifier"}
 # the Builder definitions the Qualifier may pick (job.agent); all run in the one "builder" role (slots, max_builds,
@@ -67,6 +69,8 @@ QA_DENY = MERGE_DENY + ["Bash(git push*)", "Bash(*git push*)", "Bash(*gh pr revi
                         "Bash(*gh pr close*)", "Bash(*gh pr edit*)"]
 # ui-forge's clean-room roles get no web tools (their tools: lists); a subagent cannot deny a Bash pattern, so the
 # whole ui-forge session goes without curl and wget (image downloads go through gen-import's host allow-list).
+# An auditor reads scratch clones and files findings; fixes go through fix jobs, so it never edits or pushes.
+AUDIT_DENY = ["Edit", "Write", "NotebookEdit", "Bash(git push*)", "Bash(*git push*)"] + MERGE_DENY
 FORGE_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
 TRUSTED = ("person:", "mcp:", "device:")  # answered_by prefixes whose answers are instructions (not "hub", "github")
 
@@ -196,6 +200,8 @@ def agent_name(role, job):
         return _builder_or_none(job) or "ops-builder"
     if role == "qualifier":
         return PROJECT_QUALIFIERS.get((job or {}).get("project_role"), "qualifier")
+    if role == "auditor" and (job or {}).get("auditor") in AUDITORS:
+        return job["auditor"]
     return ROLES[role][0]
 
 
@@ -267,6 +273,8 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
     sid = resume or session_id
     if bool(resume) == bool(session_id) or not isinstance(sid, str) or not _UUID.match(sid):
         raise ValueError("need exactly one of session_id or resume, as a uuid")
+    if role == "auditor" and (job or {}).get("auditor") not in AUDITORS:
+        raise ValueError("unknown auditor: %r" % _one((job or {}).get("auditor"), 60))
     name = builder_agent(job) if role == "builder" else agent_name(role, job)
     argv = ["claude", "-p", "--agent", name, "--model", model or model_for(role, job),
             "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose"]
@@ -286,6 +294,8 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
         argv += list(MERGE_DENY)
     if role == "qa-kevin":
         argv += list(QA_DENY)
+    if role == "auditor":
+        argv += list(AUDIT_DENY)
     if role == "builder" and name == "ui-forge":
         argv += list(FORGE_DENY)
     return Command(argv=argv, cwd=cwd, stdin=text)

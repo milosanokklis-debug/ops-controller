@@ -15,7 +15,7 @@ import sys
 import time
 
 from opsctl import gate, qa
-from opsctl.agents import BUILDERS
+from opsctl.agents import BUILDERS, TIERS
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
 
@@ -27,7 +27,10 @@ ROLE_CMDS = {
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments"},
     "qa-kevin": {"show", "progress", "qa"},
+    "auditor": {"show", "progress", "finding", "spawn-fix", "target-note"},
 }
+METRICS = ("cost_usd", "num_turns", "duration_ms", "tokens", "failure_rate")  # hub v3.42 finding metric names
+OUTCOMES = {"fixed": "fixed", "nothing": "nothing to do"}  # target-note --outcome -> the note's [tag]
 BUCKETS = ("S", "M", "L", "XL")
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _FIGMA_ID = re.compile(r"figma\.com/|node-id=", re.I)
@@ -128,6 +131,29 @@ def parser():
     c.add_argument("--dir", required=True, help="the job's checkout, on the job's branch with the fix committed")
     sub.add_parser("handback", help="devops: the red CI is the job's own code; the Builder fixes it on its branch"
                    ).add_argument("--note", required=True, help="the failing check output")
+    a = sub.add_parser("finding", help="auditor: file a finding on the current target (the job's auditor, "
+                       "$OPSCTL_AUDIT_TARGET); a duplicate of open or merged work prints `duplicate: skipped`")
+    a.add_argument("--kind", required=True)
+    a.add_argument("--fingerprint", required=True, help="stable id of the problem, the same on every run")
+    a.add_argument("--summary", required=True)
+    a.add_argument("--metric", choices=METRICS, help="what the fix should lower")
+    a.add_argument("--metric-agent")
+    a.add_argument("--metric-repo")
+    a.add_argument("--baseline", type=float, help="the metric's value now, from the stats")
+    a = sub.add_parser("spawn-fix", help="auditor: start an approved fix job for a finding with your handoff; does "
+                       "not wait for it")
+    a.add_argument("--finding", required=True)
+    a.add_argument("--handoff-file", required=True)
+    a.add_argument("--title", required=True)
+    a.add_argument("--agent", required=True, choices=list(BUILDERS))
+    a.add_argument("--tier", required=True, choices=list(TIERS))
+    a.add_argument("--mode", required=True, choices=["light", "critical"])
+    a.add_argument("--brief")
+    a.add_argument("--repo", help="owner/name (default: this job's repo)")
+    a.add_argument("--related-repo", action="append", default=[], dest="related")
+    a = sub.add_parser("target-note", help="auditor: end the current target with its outcome")
+    a.add_argument("--outcome", required=True, choices=list(OUTCOMES))
+    a.add_argument("--text", required=True)
     return p
 
 
@@ -1293,9 +1319,63 @@ def _handback(hub, jid, role, args, env, out):
     return 0
 
 
+def _audit(hub, jid, env):
+    """(auditor, target): from the job and the session env the listener set, never from a flag, so a session
+    cannot file for another auditor or target."""
+    target = env.get("OPSCTL_AUDIT_TARGET")
+    if not target:
+        raise Refused("no OPSCTL_AUDIT_TARGET: only an audit session the listener started may do this")
+    auditor = (_find(hub, jid) or {}).get("auditor")
+    if not auditor:
+        raise Refused("job %s is not an audit job" % jid)
+    return auditor, target
+
+
+def _finding(hub, jid, role, args, env, out):
+    auditor, target = _audit(hub, jid, env)
+    body = {"auditor": auditor, "target": target, "kind": args.kind, "fingerprint": args.fingerprint,
+            "summary": args.summary}
+    if args.metric:
+        body["metric"] = {k: v for k, v in (("name", args.metric), ("agent", args.metric_agent),
+                                            ("repo", args.metric_repo)) if v}
+    if args.baseline is not None:
+        body["baseline"] = args.baseline
+    status, f = hub.post_finding(body)
+    if status == 409:
+        out.write("duplicate: skipped\n")
+    else:
+        out.write("finding %s %s\n" % ((f or {}).get("id"), "filed" if status == 201 else "exists (open)"))
+    return 0
+
+
+def _spawn_fix(hub, jid, role, args, env, out):
+    if not _ID.match(args.finding):
+        raise Refused("bad finding id: %r" % args.finding)
+    handoff = _read_text(args.handoff_file, "handoff")
+    repo = _related([args.repo], env)[0] if args.repo else (_find(hub, jid) or {}).get("repo")
+    body = {"repo": repo, "title": args.title, "prompt": args.brief or args.title, "handoff": handoff,
+            "brief": args.brief or args.title, "agent": args.agent, "tier": args.tier, "mode": args.mode}
+    if args.related:
+        body["related_repos"] = _related(args.related, env)
+    job = (hub.spawn_fix(args.finding, body) or {}).get("job") or {}
+    out.write("fix job %s started (approved); go on with the target\n" % job.get("id"))
+    return 0
+
+
+def _target_note(hub, jid, role, args, env, out):
+    auditor, target = _audit(hub, jid, env)
+    hub.post_target_note(auditor, target, "[%s] %s" % (OUTCOMES[args.outcome], args.text))
+    path = env.get("OPSCTL_AUDIT_OUTCOME")
+    if path:
+        with open(path, "w") as f:
+            f.write(args.outcome)
+    out.write("target note posted (%s)\n" % args.outcome)
+    return 0
+
+
 ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "imagegen": _imagegen,
            "direction": _direction, "answer": _answer,
            "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done,
            "finish": _finish, "mode": _mode, "flag": _flag,
            "restart": _restart, "attachments": _attachments, "fix-pr": _fix_pr, "ci-push": _ci_push,
-           "handback": _handback}
+           "handback": _handback, "finding": _finding, "spawn-fix": _spawn_fix, "target-note": _target_note}

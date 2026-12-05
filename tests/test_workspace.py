@@ -437,3 +437,10 @@ class RenamedCloneTest(Case):
         self.prep()
         self.prep()
         self.assertEqual(len(self.gh_calls), 2)
+
+    def test_a_failed_gh_answer_is_not_cached(self):
+        del self.names["me/new"]
+        with self.assertRaises(workspace.CloneMismatch):
+            self.prep()
+        self.names["me/new"] = "me/canon"
+        self.assertTrue(os.path.isdir(self.prep()[0]))

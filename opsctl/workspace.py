@@ -269,9 +269,11 @@ class Preparer:
             try:
                 r = self.run(["gh", "api", "repos/%s" % repo, "--jq", ".full_name"], env=env, capture_output=True,
                              text=True, timeout=30)
-                self._canon[key] = r.stdout.strip().lower() if r.returncode == 0 and r.stdout.strip() else None
             except (OSError, subprocess.SubprocessError):
-                self._canon[key] = None
+                return None
+            if r.returncode != 0 or not r.stdout.strip():
+                return None  # not cached: a blip must not refuse the repo until a restart
+            self._canon[key] = r.stdout.strip().lower()
         return self._canon[key]
 
     def _renamed(self, got, repo, env):

@@ -5,7 +5,7 @@ State `audit` (saved): {job, dir, checkouts, targets, index, outcomes, tries, st
 started_at}; a restarted listener goes on at the saved target. Each target gets a new claude session (never
 --resume) with the target's files, its usage stats and its memory from the hub. Its outcome is what `opsctl job
 target-note` wrote to $OPSCTL_AUDIT_OUTCOME; none: the target runs once more in a new session, then counts
-`failed`. A test job (hub v3.48, `test_target` set) runs only that target, also while its auditor is disabled; an
+`failed`. A test job (hub v3.49, `test_target` set) runs only that target, also while its auditor is disabled; an
 unknown target fails it with the valid targets. Before each target: the kill switch or a disabled auditor (not for a
 test job) ends the job `done`; the usage hold (or a
 session stopped on the limit) pauses the cycle (lease kept, usage flag) and the target runs fresh after it.

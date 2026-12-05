@@ -39,6 +39,10 @@ class TestDefinition(unittest.TestCase):
         self.front = dict(l.split(": ", 1) for l in m.group(1).splitlines() if ": " in l)
         self.body = self.text[m.end():]
 
+    def test_AC_5_retry_is_listed(self):
+        self.assertIn("opsctl console retry <id>", self.body)
+        self.assertIn("retry", self.front["description"])
+
     def test_AC_6_1_frontmatter_names_the_agent_the_runner_starts(self):
         from opsctl import console
         self.assertEqual(self.front.get("name"), console.AGENT)

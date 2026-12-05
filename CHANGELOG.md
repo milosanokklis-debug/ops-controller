@@ -1,10 +1,13 @@
 # Changelog
 
 ## Unreleased
-- Auditor test run (hub contract v3.48). An audit job with `test_target` (opened from the Hub page's Test run) runs
+- Auditor test run (hub contract v3.49). An audit job with `test_target` (opened from the Hub page's Test run) runs
   only that target, also while its auditor is switched off; a target the auditor does not have fails the job with
   the list of valid targets. Scheduled audit jobs run every target as before. Deploy order: hub, then this
   controller, then the planner (an older controller would run every target and stop on a disabled auditor).
+- `opsctl console retry <id> [--note]` (hub contract v3.48): the lane console restarts a dead or failed job of its
+  lane from its start state (POST /console/jobs/:id/retry); a cancelled job is refused. The lane-console agent docs
+  list it.
 - Resource budget. Listener-started agents (Builders, Qualifiers, QA Kevin, the console and the rest) run in a
   systemd user scope under `opsctl-agents.slice` with MemoryMax and CPUQuota from five new settings.json keys:
   `agent_limits`, `agent_memory_max_pct` (40), `agent_cpu_quota_pct` (50), `agents_memory_max_pct` (75) and

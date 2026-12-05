@@ -115,6 +115,18 @@ class ContextFilesTest(unittest.TestCase):
             open(os.path.join(ctx, "rules.md"), "w").close()
             self.assertEqual(config.context_files({"XDG_CONFIG_HOME": d}), [os.path.join(ctx, "rules.md")])
 
+    def test_context_sources_follow_the_context_folder(self):
+        with tmpdir() as d:
+            env = {"OPSCTL_SETTINGS": os.path.join(d, "settings.json")}
+            ctx = os.path.join(d, "context")
+            os.makedirs(ctx)
+            open(os.path.join(ctx, "a.md"), "w").close()
+            src = os.path.join(d, "src.md")
+            open(src, "w").close()
+            with open(env["OPSCTL_SETTINGS"], "w") as f:
+                f.write('{"context_sources": ["%s"]}' % src)
+            self.assertEqual(config.context_files(env), [os.path.join(ctx, "a.md"), src])
+
 
 if __name__ == "__main__":
     unittest.main()

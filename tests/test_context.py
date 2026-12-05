@@ -1,9 +1,12 @@
 """Lane required-context folder: <opsctl config dir>/context/*.md."""
+import contextlib
+import io
+import json
 import os
 import tempfile
 import unittest
 
-from opsctl import agents, config
+from opsctl import agents, config, settings
 
 JOB = {"id": "j1", "title": "t", "prompt": "p", "state": "building", "repo": "o/r", "handoff": "h", "mode": "critical"}
 
@@ -44,6 +47,99 @@ class ContextFiles(unittest.TestCase):
         open(os.path.join(self.t.name, "context", "a.md"), "w").close()
         env = {"OPSCTL_SETTINGS": os.path.join(self.t.name, "s.json")}
         self.assertEqual(config.context_files(env), [os.path.join(self.t.name, "context", "a.md")])
+
+
+def put(path, text="x"):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(text)
+    return path
+
+
+class ContextSources(unittest.TestCase):
+    def setUp(self):
+        self.t = tempfile.TemporaryDirectory()
+        self.addCleanup(self.t.cleanup)
+        self.r = self.t.name
+        self.env = {"OPSCTL_SETTINGS": os.path.join(self.r, "s.json"), "HOME": self.r}
+        config._warned.clear()
+
+    def sources(self, *s):
+        put(self.env["OPSCTL_SETTINGS"], json.dumps({"context_sources": list(s)}))
+
+    def files(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            out = config.context_files(self.env)
+        return out, err.getvalue()
+
+    def test_settings_load(self):
+        self.assertEqual(settings.load({"OPSCTL_SETTINGS": os.path.join(self.r, "none.json")})["context_sources"], [])
+        self.sources("~/a.md", "/b")
+        self.assertEqual(settings.load(self.env)["context_sources"], ["~/a.md", "/b"])
+        for bad in ("x", [1], [""], ["a\nb"]):
+            put(self.env["OPSCTL_SETTINGS"], json.dumps({"context_sources": bad}))
+            with self.assertRaises(settings.SettingsError):
+                settings.load(self.env)
+
+    def test_file_folder_order_and_filters(self):
+        a = put(os.path.join(self.r, "context", "a.md"))
+        x = put(os.path.join(self.r, "src", "x.txt"))
+        f = os.path.join(self.r, "folder")
+        put(os.path.join(f, "c.md"))
+        put(os.path.join(f, "b.md"))
+        put(os.path.join(f, ".h.md"))
+        put(os.path.join(f, "sub", "d.md"))
+        put(os.path.join(self.r, "elsewhere.md"))
+        os.symlink(os.path.join(self.r, "elsewhere.md"), os.path.join(f, "link.md"))
+        self.sources(x, f)
+        self.assertEqual(self.files()[0], [a, x, os.path.join(f, "b.md"), os.path.join(f, "c.md")])
+
+    def test_tilde_expands(self):
+        x = put(os.path.join(self.r, "x.md"))
+        self.sources("~/x.md")
+        self.assertEqual(self.files()[0], [x])
+
+    def test_missing_warned_once(self):
+        a = put(os.path.join(self.r, "context", "a.md"))
+        self.sources(os.path.join(self.r, "gone.md"))
+        out, err = self.files()
+        self.assertEqual(out, [a])
+        self.assertIn("opsctl: context_sources: skipped %s: " % os.path.join(self.r, "gone.md"), err)
+        self.assertEqual(self.files()[1], "")
+
+    def test_bad_settings_keep_context_folder(self):
+        a = put(os.path.join(self.r, "context", "a.md"))
+        put(self.env["OPSCTL_SETTINGS"], json.dumps({"context_sources": "x"}))
+        out, err = self.files()
+        self.assertEqual(out, [a])
+        self.assertIn("skipped settings", err)
+
+    def test_duplicates_dropped_by_real_path(self):
+        a = put(os.path.join(self.r, "context", "a.md"))
+        x = put(os.path.join(self.r, "f", "x.md"))
+        self.sources(x, x, os.path.join(self.r, "f"), os.path.join(self.r, "context"), os.path.join(self.r, "f", "..", "f", "x.md"))
+        self.assertEqual(self.files()[0], [a, x])
+
+    def test_symlink_entry_to_file_followed_to_folder_refused(self):
+        real = put(os.path.join(self.r, "real", "r.md"))
+        ln = os.path.join(self.r, "ln.md")
+        os.symlink(real, ln)
+        dl = os.path.join(self.r, "dl")
+        os.symlink(os.path.join(self.r, "real"), dl)
+        self.sources(ln, dl, dl + "/", dl + "/.")
+        out, err = self.files()
+        self.assertEqual(out, [ln])
+        self.assertIn("skipped %s" % dl, err)
+        self.assertIn("skipped %s/" % dl, err)
+        self.assertIn("skipped %s/." % dl, err)
+
+    def test_qualifier_prompt_lists_source_after_context(self):
+        a = put(os.path.join(self.r, "context", "a.md"))
+        x = put(os.path.join(self.r, "x.md"))
+        self.sources(x)
+        p = agents.prompt("qualifier", JOB, env=self.env)
+        self.assertIn("- %s\n- %s" % (a, x), p)
 
 
 class Prompts(unittest.TestCase):

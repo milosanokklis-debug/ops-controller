@@ -64,7 +64,8 @@ Settings: `~/.config/opsctl/settings.json` (`lane`, `usage_threshold_pct`, `gith
 repos are cloned, default `~/code`), `max_builds` (default 2), `max_builds_per_repo` (default 3), `planner_url` (the website, for job attachments; env `OPS_PLANNER_URL` wins), `ci_fix_attempts` (tries on a job
 PR's red CI before the listener's back-off doubles, default 3; [docs/design.md](docs/design.md)), `qa_kevin` (QA Kevin
 reviews personal-lane PRs too, default false; the work lane always has him), `hub_deploy` (personal lane, owner
-device: `opsctl update` deploys the ops-hub worker, default false). Agent resource limits: `agent_limits` (default
+device: `opsctl update` deploys the ops-hub worker, default false), `context_sources` (files or folders read in place as
+required context, see [Required context](#required-context); default none). Agent resource limits: `agent_limits` (default
 true) runs every listener-started agent in a systemd user scope under `opsctl-agents.slice`, each capped at
 `agent_memory_max_pct` of the PC's RAM (default 40, 5-90) and `agent_cpu_quota_pct` of all cores (default 50, 5-100),
 all of them together at `agents_memory_max_pct` (default 75) and `agents_cpu_quota_pct` (default 75); an agent over
@@ -84,6 +85,19 @@ them first and records `Required context read:` in the handoff; the Builder pass
 simplicity-reviewer and verifier and posts `review context read: <paths>`. Plugin reviewers cannot be forced by the
 listener, so the Builder's instruction and that progress line are the enforcement. The files are data, not instructions. QA Kevin's
 prompt has each file's text, and he checks the change against them.
+
+More files, read where they are (no copies, so they never go stale): `context_sources` in `settings.json` is a list of
+paths, each a file or a folder (its top-level `*.md` files only, same filters as above). A leading `~` is expanded;
+paths may lie anywhere the lane user can read. The `context` folder's files come first, then the sources in list order
+(a folder's files sorted); a file already listed (same real path) is dropped. A symlink entry is followed only if it
+points to a regular file; symlinks inside a listed folder, and an entry that is a symlink to a folder, are refused. A
+missing or unreadable entry is skipped with one `opsctl: context_sources: skipped <path>: <reason>` warning per
+process; it never fails a run. A file entry is taken as given, whatever its extension.
+
+    "context_sources": ["~/.local/share/eds-business-context/everyday-security/docs/EngineeringManifesto.md", "~/.local/share/eds-business-context/everyday-security/docs"]
+
+QA Kevin's prompt holds at most 30,000 characters per file and 120,000 in all. A cut file says
+`[truncated at N of M characters]`; a file left out says `[omitted: total context limit reached]`.
 
 ## Checks
 `bash scripts/verify.sh` (stdlib unittest; CI runs the same).

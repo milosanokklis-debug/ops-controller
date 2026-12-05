@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Required context: new settings.json key `context_sources`, a list of files or folders (top-level `*.md`) read in
+  place after the `context` folder, with `~` expanded, duplicates dropped by real path and a missing entry skipped
+  with one warning. QA Kevin's prompt now allows 30,000 characters per file and 120,000 in all, and says
+  `[truncated at N of M characters]` or `[omitted: total context limit reached]` instead of cutting silently.
+  Example: `"context_sources": ["~/.local/share/eds-business-context/everyday-security/docs/EngineeringManifesto.md", "~/.local/share/eds-business-context/everyday-security/docs"]`.
 - Auditor test run (hub contract v3.49). An audit job with `test_target` (opened from the Hub page's Test run) runs
   only that target, also while its auditor is switched off; a target the auditor does not have fails the job with
   the list of valid targets. Scheduled audit jobs run every target as before. Deploy order: hub, then this

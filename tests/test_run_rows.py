@@ -301,3 +301,25 @@ class EveryReporterHasAnAgentTest(Rows):
                 self.assertEqual(len(bodies), 2, role)
             for b in bodies:
                 self.assertTrue(runs._AGENT.fullmatch(b.get("agent") or ""), (role, b))
+
+
+class RealAgentKeptTest(Rows):
+    """A run's later rows name the agent its start row named, also when the job is no longer in self.jobs."""
+
+    def agents_of(self, jid):
+        return [r.get("agent") for r in self.rows("builder") if r["job_id"] == jid]
+
+    def test_adopted_run_that_ended_while_down(self):
+        jid = self.approved(agent="ui-forge")
+        self.launcher.add(self.handle("40-1.json", 401, 10 ** 6, 0, res(7, 1, 0, 0, 9.0, 0.5)))
+        self.run_for(10)
+        self.run_for(5, L=self.make())  # pid 401 is not alive: it ended while the listener was down
+        self.assertEqual(self.agents_of(jid), ["ui-forge", "ui-forge"])
+
+    def test_dropped_run_whose_job_is_gone(self):
+        jid = self.approved(agent="ui-forge")
+        self.launcher.add(self.handle("41-1.json", 402, 10 ** 6, 0, res(7, 1, 0, 0, 9.0, 0.5)))
+        self.run_for(10)
+        self.L.jobs.pop(jid, None)
+        self.L._drop(jid, "job gone", T0 + 50)
+        self.assertEqual(self.agents_of(jid), ["ui-forge", "ui-forge"])

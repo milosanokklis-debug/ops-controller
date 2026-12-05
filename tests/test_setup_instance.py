@@ -7,7 +7,7 @@ from tests import fake_tools
 from tests.test_setup import Case, snapshot
 
 HUB_UNITS = ("opsctl-listen@.service", "opsctl-clean@.service", "opsctl-clean@.timer", "opsctl-watchdog@.service",
-             "opsctl-watchdog@.timer")
+             "opsctl-watchdog@.timer", "opsctl-sweep@.service")
 
 
 class HubInstanceSetupTest(Case):

@@ -357,6 +357,10 @@ class CliHub:
             raise HubError("POST /admin/findings: %d %s" % (status, data), status, data)
         return status, data
 
+    def post_sweep(self, body):
+        """A sweep's report (any lane); a command_id of this device's running sweep command finishes it."""
+        return self._ok("POST", "/admin/sweeps", body)[1]
+
     def spawn_fix(self, finding_id, body):
         """201 {finding, job}: an approved AUTO fix job; 403 not_hub_repo and 409 duplicate raise HubError."""
         return self._ok("POST", "/admin/findings/%s/fix" % _jid(finding_id), body)[1]

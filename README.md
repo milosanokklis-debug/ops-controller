@@ -48,6 +48,12 @@ Re-running changes nothing; sign-ins are printed as next commands. Details: [doc
 - `opsctl watchdog`: one pass that marks stuck jobs stalled (timer, every 30 min).
 - `opsctl clean`: one pass that removes merged branches, landed worktrees, old logs and old session folders of
   gone job worktrees, protecting only the jobs that are building or held (timer, 04:00).
+- `opsctl sweep [--dry-run]`: the advanced cleaner, started by the hub's `sweep` command (lane-sweep, daily or early
+  on low disk or high swap) through `opsctl-sweep.service`: it plans, then removes old qualify and tmp folders,
+  orphan `.wt` folders, old session folders of gone job folders, old Actions runs, artifacts and caches and finished
+  jobs' branches in the hub repos, and stops leftover processes and tmux sessions of finished jobs; it reports what it
+  freed and memory and swap before and after to the hub. Live jobs, the other instance's folders and the owner's own
+  apps are never touched. `--dry-run` only plans and reports. Details: [docs/design.md](docs/design.md#sweep).
 - `opsctl job ...`: the hub calls an agent may make, scoped to its job and role (`opsctl job --help`).
 - `opsctl project ...`: the project calls of the Project-Planner, Project Qualifier and project-scribe (show, doc, put-doc, put-sections, start-sections, change), always on the project of their own job, never a project id (`opsctl project --help`).
 - `opsctl console ...`: the lane console's job board (jobs, job, create, submit, approve, reject, cancel, flag, clear, answer); works only inside a console turn (`OPS_CONSOLE_TOKEN`).

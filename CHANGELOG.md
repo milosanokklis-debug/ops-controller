@@ -9,6 +9,13 @@
   warning. Every agent gets `OPSCTL_CHECK_JOBS`, `MAKEFLAGS`, `CARGO_BUILD_JOBS` and `UV_CONCURRENT_BUILDS` (cores /
   (max_builds + 1)). The kit's code-principles (rule 13), dev-loop, the Qualifier and QA Kevin (check 5) require
   each new loop, poll, cron or query to state its reads per day against the hub's 5M rows/day D1 budget.
+- `opsctl sweep [--dry-run]` (lane-sweep, hub contract v3.42): the hub's `sweep` command now starts
+  `opsctl-sweep.service`, which plans and removes old qualify and tmp folders, orphan `.wt` folders, old session
+  folders, old Actions runs, artifacts and caches and finished jobs' branches in the hub repos, stops leftover
+  processes and tmux sessions of finished jobs, and posts what it freed with memory and swap before and after to
+  `/admin/sweeps`, finishing the command. Unused workflows become findings (hub lane); unknown units and large caches
+  are only reported. Before this, a `sweep` command stayed `running` for 6 hours and blocked updates: enable
+  lane-sweep only once every device runs this version. `opsctl clean` is unchanged.
 - Stay under the hub's D1 free-tier daily read limit (hub contract v3.43). The listener reads `GET /changes` each
   poll and the full open-job list only when the hub changed, at least every 300 s (and every poll from a hub without
   the route). The lane console's idle poll goes from 30 s to 60 s. On a 503 `d1_quota` the listener, console,

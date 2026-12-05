@@ -3,7 +3,7 @@
 Status line "<code> <text>" on stderr, body on stdout, exit 0 on 2xx and 1 otherwise. Hub down (a file `down`
 in FAKE_HUB_DIR): "ops-hub: fetch failed" on stderr, exit 1, no status line. Every call is logged to calls.jsonl.
 Responses: FAKE_HUB_DIR/responses.json maps "METHOD /path" to a list of [status, body]; the first is used and
-removed (the last one stays). Default: 200 {}.
+removed (the last one stays). Default: 200 {}. A third element is a Retry-After value, printed as the client does.
 """
 import json
 import os
@@ -28,14 +28,16 @@ if os.path.exists(rp):
     with open(rp) as f:
         resp = json.load(f)
 key = "%s %s" % (method, path)
-status, body = 200, {}
+status, body, retry_after = 200, {}, None
 if resp.get(key):
-    status, body = resp[key][0]
+    status, body, retry_after = (resp[key][0] + [None])[:3]
     if len(resp[key]) > 1:
         resp[key].pop(0)
         with open(rp, "w") as f:
             json.dump(resp, f)
 sys.stderr.write("%d X\n" % status)
+if retry_after is not None:
+    sys.stderr.write("retry-after: %s\n" % retry_after)
 if body is not None and status != 204:
     sys.stdout.write(json.dumps(body))
 sys.exit(0 if 200 <= status < 300 else 1)

@@ -52,6 +52,6 @@ class QaWatchMixin:
 def _read(p):
     try:
         with open(p, encoding="utf-8", errors="replace") as f:
-            return f.read(agents.CONTEXT_MAX)
+            return f.read()
     except OSError as e:
         return "(cannot read: %s)" % e

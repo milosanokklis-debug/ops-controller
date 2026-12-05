@@ -1,5 +1,6 @@
 """Where things live. Env: OPSCTL_STATE_DIR, OPS_HUB_CLI."""
 import os
+import sys
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -34,12 +35,57 @@ def hub_cli(env=os.environ):
     return local if os.path.exists(local) else "ops-hub"
 
 
-def context_files(env=os.environ):
-    """The lane's required-context files: top-level regular *.md in <settings dir>/context, sorted. [] on any trouble."""
-    d = context_dir(env)
-    try:
-        names = sorted(os.listdir(d))
-    except OSError:
-        return []
-    paths = [os.path.abspath(os.path.join(d, n)) for n in names if n.endswith(".md") and not n.startswith(".") and n.isprintable()]
+_warned = set()
+
+
+def _warn(path, reason):
+    if (path, reason) not in _warned:
+        _warned.add((path, reason))
+        print("opsctl: context_sources: skipped %s: %s" % (path, reason), file=sys.stderr)
+
+
+def _md_files(d):
+    """Top-level regular *.md in folder d, sorted: no dotfiles, no control characters, no symlinks."""
+    paths = [os.path.abspath(os.path.join(d, n)) for n in sorted(os.listdir(d))
+             if n.endswith(".md") and not n.startswith(".") and n.isprintable()]
     return [p for p in paths if os.path.isfile(p) and not os.path.islink(p)]
+
+
+def _source_files(entry):
+    """The files one context_sources entry names: a file (a symlink only to a regular file) or a folder's *.md."""
+    if os.path.isdir(entry):
+        if os.path.islink(entry):
+            raise OSError("a symlink to a folder")
+        return _md_files(entry)
+    if os.path.isfile(entry):
+        return [os.path.abspath(entry)]
+    raise OSError("not a file or folder" if os.path.lexists(entry) else "does not exist")
+
+
+def context_files(env=os.environ):
+    """The lane's required-context files: top-level regular *.md in <settings dir>/context, sorted, then the files of
+    settings `context_sources` in list order, each read in place. Duplicates (by real path) dropped. Never raises."""
+    from opsctl import settings
+    try:
+        files = _md_files(context_dir(env))
+    except OSError:
+        files = []
+    try:
+        sources = settings.load(env)["context_sources"]
+    except (settings.SettingsError, OSError) as e:
+        _warn("settings", str(e))
+        sources = []
+    home = env.get("HOME") or os.path.expanduser("~")
+    for src in sources:
+        entry = home + src[1:] if src == "~" or src.startswith("~/") else os.path.expanduser(src)
+        try:
+            files += _source_files(entry)
+        except OSError as e:
+            _warn(entry, e.strerror or str(e))
+    seen, out = set(), []
+    for p in files:
+        r = os.path.realpath(p)
+        if r not in seen:
+            seen.add(r)
+            out.append(p)
+    return out

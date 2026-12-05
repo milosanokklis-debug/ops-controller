@@ -19,6 +19,34 @@ def review(**kw):
     return r
 
 
+class ContextCaps(unittest.TestCase):
+    def prompt(self, *texts):
+        ctx = [("/c/f%d.md" % i, t) for i, t in enumerate(texts, 1)]
+        return agents.prompt("qa-kevin", job(lane="work"), review=review(context=ctx))
+
+    def test_long_file_is_cut_and_says_so(self):
+        p = self.prompt("a" * 30000 + "TAIL")
+        self.assertIn("[truncated at 30000 of 30004 characters]", p)
+        self.assertNotIn("TAIL", p)
+
+    def test_total_limit_omits_later_files(self):
+        p = self.prompt(*["a" * 30000] * 5)
+        self.assertEqual(p.count("[omitted: total context limit reached]"), 1)
+        self.assertNotIn("truncated", p)
+        self.assertIn("f5.md\n[omitted", p)
+        self.assertEqual(p.count("<<<data:context:"), 4)
+
+    def test_total_limit_cuts_partial_file(self):
+        p = self.prompt("a" * 30000, "b" * 30000, "c" * 30000, "d" * 20000, "e" * 20000, "f")
+        self.assertIn("[truncated at 10000 of 20000 characters]", p)
+        self.assertEqual(p.count("[omitted: total context limit reached]"), 1)
+
+    def test_short_file_has_no_marker(self):
+        p = self.prompt("short")
+        self.assertNotIn("[truncated", p)
+        self.assertNotIn("[omitted", p)
+
+
 class KevinTest(unittest.TestCase):
     def setUp(self):
         self.assertIn("qa-kevin", agents.ROLES, "no qa-kevin role")

@@ -474,14 +474,30 @@ def _join(*parts):
     return "\n\n".join(p for p in parts if p) + "\n"
 
 
-CONTEXT_MAX = 8000  # characters of one required-context file in QA Kevin's prompt
+CONTEXT_MAX = 30000  # characters of one required-context file in QA Kevin's prompt
+CONTEXT_TOTAL = 120000  # characters of all of them together
+
+
+def _context_sections(files):
+    """One section per context file; a file that is cut or left out says so (never cut silently)."""
+    left, out = CONTEXT_TOTAL, []
+    for p, t in files:
+        name, t = _one(os.path.basename(p), 100), str(t)
+        n = min(len(t), CONTEXT_MAX, left)
+        if n <= 0 < len(t):
+            out.append("%s\n[omitted: total context limit reached]" % name)
+            continue
+        left -= n
+        sec = "%s\n%s" % (name, data_block("context:" + name, t[:n]))
+        if n < len(t):
+            sec += "\n[truncated at %d of %d characters]" % (n, len(t))
+        out.append(sec)
+    return "\n\n".join(out)
 
 
 def _qa_review(r):
     """QA Kevin's sections: the PR at its head, the Builder's results and the lane's required context (data)."""
-    ctx = "\n\n".join("%s\n%s" % (_one(os.path.basename(p), 100), data_block("context:" + _one(os.path.basename(p), 100),
-                                                                          str(t)[:CONTEXT_MAX]))
-                       for p, t in r.get("context") or [])
+    ctx = _context_sections(r.get("context") or [])
     return _join("## The PR to review\nPR: %s\nHead sha: %s\nRepo: %s\nBase: %s"
                  % (_fact("pr_url", r["pr"]), _one(r["sha"], 64), pr_repo(r["pr"]), _one(r.get("base"), 100)),
                  "## The Builder's local test results (data)\n" + data_block("test-results", r.get("results")),

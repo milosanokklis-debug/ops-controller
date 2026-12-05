@@ -19,7 +19,9 @@ One XDG_CONFIG_HOME is one device profile: the ops-hub CLI keeps its device id a
      "agent_memory_max_pct": 40,             one agent's MemoryMax, % of the PC's RAM (5-90)
      "agent_cpu_quota_pct": 50,              one agent's CPUQuota, % of all cores (5-100)
      "agents_memory_max_pct": 75,            all agents together (opsctl-agents.slice), % of RAM (5-95)
-     "agents_cpu_quota_pct": 75}             all agents together, % of all cores (5-100)
+     "agents_cpu_quota_pct": 75,             all agents together, % of all cores (5-100)
+     "context_sources": []}                  files or folders (top-level *.md) read in place as required context,
+                                             after <settings dir>/context; "~" is expanded
 
 Only account names live here, never tokens. A missing file means all defaults.
 """
@@ -33,7 +35,8 @@ LANES = ("personal", "work", "hub")
 DEFAULTS = {"lane": None, "usage_threshold_pct": 90, "github": {"default": None, "accounts": {}}, "work_root": None, "max_builds": 2,
             "max_builds_per_repo": 3, "ci_fix_attempts": 3, "planner_url": None, "hub_deploy": False,
             "qa_kevin": False, "agent_limits": True, "agent_memory_max_pct": 40, "agent_cpu_quota_pct": 50,
-            "agents_memory_max_pct": 75, "agents_cpu_quota_pct": 75}
+            "agents_memory_max_pct": 75, "agents_cpu_quota_pct": 75,
+            "context_sources": []}
 _PCT = {"agent_memory_max_pct": (5, 90), "agent_cpu_quota_pct": (5, 100), "agents_memory_max_pct": (5, 95),
         "agents_cpu_quota_pct": (5, 100)}
 _LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
@@ -74,6 +77,9 @@ def _check(p, s):
         m = s[k]
         if isinstance(m, bool) or not isinstance(m, int) or not 1 <= m <= 10:
             raise SettingsError("%s: %s must be an integer 1-10, not %r" % (p, k, m))
+    cs = s["context_sources"]
+    if not isinstance(cs, list) or not all(isinstance(x, str) and x and x.isprintable() for x in cs):
+        raise SettingsError("%s: context_sources must be a list of non-empty paths without control characters, not %r" % (p, cs))
     for k, (lo, hi) in _PCT.items():
         m = s[k]
         if isinstance(m, bool) or not isinstance(m, int) or not lo <= m <= hi:
@@ -107,7 +113,7 @@ def load(env=os.environ):
     data = _read(p)
     s = copy.deepcopy(DEFAULTS)
     for k in ("lane", "usage_threshold_pct", "work_root", "max_builds", "max_builds_per_repo", "ci_fix_attempts",
-              "planner_url", "hub_deploy", "qa_kevin", "agent_limits", *_PCT):
+              "planner_url", "hub_deploy", "qa_kevin", "agent_limits", "context_sources", *_PCT):
         if k in data:
             s[k] = data[k]
     if "github" in data:

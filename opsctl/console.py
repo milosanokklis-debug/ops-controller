@@ -723,14 +723,15 @@ def run_loop(c, stop, clock=None, sleep=None, log=None):
         sleep(1)
 
 
-def build(env, lane, state_dir, child_env, near=None, log=None):
+def build(env, lane, state_dir, child_env, near=None, log=None, limits=None, scope=True):
     """The listener's console: its own hub client (no outbox; the hub CLI gets env, which has no Claude token),
-    claude children get child_env, cwd is the lane user's home, logs go to $STATE/logs."""
+    claude children get child_env, cwd is the lane user's home, logs go to $STATE/logs; limits and scope as in
+    ProcLauncher."""
     from opsctl import config
     from opsctl.console_hub import ConsoleHub
     from opsctl.proc import ProcLauncher
     home = env.get("HOME") or os.path.expanduser("~")
-    return Console(ConsoleHub(cli=config.hub_cli(env), env=env), ProcLauncher(os.path.join(state_dir, "logs"), prefix="console-"),
+    return Console(ConsoleHub(cli=config.hub_cli(env), env=env), ProcLauncher(os.path.join(state_dir, "logs"), prefix="console-", limits=limits, scope=scope, log=log),
                    home=home, env=child_env, state_dir=state_dir, lane=lane, near=near, log=log)
 
 

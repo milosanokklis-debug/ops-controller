@@ -63,7 +63,14 @@ Re-running changes nothing; sign-ins are printed as next commands. Details: [doc
 Settings: `~/.config/opsctl/settings.json` (`lane`, `usage_threshold_pct`, `github` account map, `work_root` where job
 repos are cloned, default `~/code`), `max_builds` (default 2), `max_builds_per_repo` (default 3), `planner_url` (the website, for job attachments; env `OPS_PLANNER_URL` wins), `ci_fix_attempts` (tries on a job
 PR's red CI before the listener's back-off doubles, default 3; [docs/design.md](docs/design.md)), `qa_kevin` (QA Kevin
-reviews personal-lane PRs too, default false; the work lane always has him). Required-context files for QA Kevin:
+reviews personal-lane PRs too, default false; the work lane always has him), `hub_deploy` (personal lane, owner
+device: `opsctl update` deploys the ops-hub worker, default false). Agent resource limits: `agent_limits` (default
+true) runs every listener-started agent in a systemd user scope under `opsctl-agents.slice`, each capped at
+`agent_memory_max_pct` of the PC's RAM (default 40, 5-90) and `agent_cpu_quota_pct` of all cores (default 50, 5-100),
+all of them together at `agents_memory_max_pct` (default 75) and `agents_cpu_quota_pct` (default 75); an agent over
+its MemoryMax is killed and its run counts as failed. Without a working `systemd-run --user` they start unlimited and
+the listener logs one warning. Every agent gets `OPSCTL_CHECK_JOBS` (cores / (max_builds + 1)) for its test and
+build parallelism. Required-context files for QA Kevin:
 `~/.config/opsctl/context/*.md`. Env: `OPSCTL_STATE_DIR` (default `~/.local/state/opsctl`), `OPSCTL_WORK_ROOT`
 (overrides `work_root`), `OPS_HUB_CLI`, `OPS_HUB_URL`.
 

@@ -4,11 +4,14 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import time
 
 from opsctl import usage
 
 PID_MAX = 2 ** 22  # Linux's highest pid_max
+SLICE = "opsctl-agents.slice"
+SCOPE = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=" + SLICE]
 
 
 def _cmdline(pid):
@@ -73,18 +76,54 @@ class ProcHandle:
             pass
 
 
+def _run(argv, env):
+    """None when argv exits 0, else why it failed."""
+    try:
+        p = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as e:
+        return str(e)
+    return None if p.returncode == 0 else (p.stderr.strip() or "exit %d" % p.returncode)
+
+
 class ProcLauncher:
-    def __init__(self, log_dir, prefix=""):
-        """prefix keeps another launcher's logs in the same dir apart (the console's), since both count from 1."""
-        self.log_dir, self.prefix = log_dir, prefix
+    def __init__(self, log_dir, prefix="", limits=None, scope=True, log=None):
+        """prefix keeps another launcher's logs in the same dir apart (the console's), since both count from 1.
+        limits (settings.limits()): every agent gets OPSCTL_CHECK_JOBS and the build tools' job caps, and with scope
+        runs in a systemd user scope under opsctl-agents.slice with MemoryMax/CPUQuota. When systemd-run --user does
+        not work (probed once), agents start plainly and log says so once."""
+        self.log_dir, self.prefix, self.limits, self.log = log_dir, prefix, limits, log or (
+            lambda m: sys.stderr.write("opsctl: %s\n" % m))
+        self.scoped = None if limits and scope else False
         self.seq = itertools.count(1)
 
+    def _probe(self, env):
+        """True when a systemd user scope starts here; then caps the slice all agents share."""
+        lim = self.limits
+        why = _run(SCOPE + ["--", "true"], env)
+        if why is not None:
+            self.log("systemd-run --user failed (%s): agents start without RAM/CPU limits" % why)
+            return False
+        why = _run(["systemctl", "--user", "set-property", "--runtime", SLICE, "MemoryMax=%d" % lim["slice_memory_max_bytes"],
+                    "CPUQuota=%d%%" % lim["slice_cpu_quota_pct"]], env)
+        if why is not None:
+            self.log("%s limits not set: %s" % (SLICE, why))
+        return True
+
     def launch(self, cmd, env):
+        argv = cmd.argv
+        if self.limits:
+            n = str(self.limits["check_jobs"])
+            env = dict(env, OPSCTL_CHECK_JOBS=n, MAKEFLAGS="-j" + n, CARGO_BUILD_JOBS=n, UV_CONCURRENT_BUILDS=n)
+            if self.scoped is None:
+                self.scoped = self._probe(env)
+            if self.scoped:
+                argv = SCOPE + ["-p", "MemoryMax=%d" % self.limits["memory_max_bytes"],
+                                "-p", "CPUQuota=%d%%" % self.limits["cpu_quota_pct"], "--"] + list(argv)
         os.makedirs(self.log_dir, mode=0o700, exist_ok=True)
         base = os.path.join(self.log_dir, "%s%d-%d" % (self.prefix, int(time.time()), next(self.seq)))
         out, err = open(base + ".json", "w"), open(base + ".err", "w")
         try:
-            p = subprocess.Popen(cmd.argv, cwd=cmd.cwd, env=env, stdin=subprocess.PIPE, stdout=out, stderr=err,
+            p = subprocess.Popen(argv, cwd=cmd.cwd, env=env, stdin=subprocess.PIPE, stdout=out, stderr=err,
                                  start_new_session=True, text=True)
         finally:
             out.close()

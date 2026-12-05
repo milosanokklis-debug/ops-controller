@@ -446,7 +446,9 @@ def main(env=None, out=None, dry=False):
                               env=env, github=GitHub(conf["github"], env),  # git and gh never see the oauth token
                               lane=conf["lane"],
                               attach=attachments.Fetcher(env, conf, hub=hub, log=lambda m: out.write("opsctl listen: %s\n" % m)))
-    L = Listener(hub, ProcLauncher(config.logs_dir(sd)), sd, conf["lane"], child, prep,
+    lim, scope = settings.limits(conf), conf["agent_limits"]
+    warn = lambda m: (out.write("opsctl listen: %s\n" % m), out.flush())  # noqa: E731
+    L = Listener(hub, ProcLauncher(config.logs_dir(sd), limits=lim, scope=scope, log=warn), sd, conf["lane"], child, prep,
                  usage=Usage(sd, logs_dir=config.logs_dir(sd)), threshold=conf["usage_threshold_pct"],
                  device=device_name(env), systemctl=_systemctl, max_builds=conf["max_builds"],
                  max_builds_per_repo=conf["max_builds_per_repo"],
@@ -456,7 +458,8 @@ def main(env=None, out=None, dry=False):
     from opsctl import console
     say = lambda m: (out.write("opsctl listen: console: %s\n" % m), out.flush())  # noqa: E731
     console_stop = threading.Event()  # the lane console: its own thread, polls every 2 s (docs/design.md)
-    console.start(console.build(env, conf["lane"], sd, child, near=lambda: L.near, log=say), console_stop, log=say)
+    console.start(console.build(env, conf["lane"], sd, child, near=lambda: L.near, log=say, limits=lim,
+                                scope=scope), console_stop, log=say)
     stop = []
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: (stop.append(1), console_stop.set()))

@@ -560,7 +560,7 @@ class StartStoppedTest(Case):
         def hook(argv):
             if argv[:4] == ["systemctl", "--user", "is-active", self.UNIT]:
                 n.append(1)
-                if len(n) == 2:  # the baseline check saw it up; it is down after the pass
+                if len(n) == 2:
                     self.run.active[self.UNIT] = False
         self.run.hook = hook
 

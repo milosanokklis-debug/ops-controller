@@ -12,7 +12,16 @@ Kinds:
   clean` and the Preparer), then `git worktree prune`.
 - session: ~/.claude/projects/<name> untouched for SESSION_DAYS whose name is the session folder of a job folder
   (<work root>/.wt/<repo>/<id> or <state dir>/qualify/<id>) that is gone and not live.
+- run, artifact, cache (each hub repo, through gh with the repo's mapped account): completed Actions runs created
+  RUN_DAYS ago, artifacts created ARTIFACT_DAYS ago, caches last used CACHE_DAYS ago; a run that is not completed
+  never goes. At most MAX_ITEMS of each are read per repo.
+- branch: a hub repo's ops/<id> or a job's `branch` on origin whose job the hub lists as done, failed or dead (so an
+  unknown or other lane's job keeps it), that is not live and has no open PR; the tip of a job not done is first
+  tagged deleted/<branch>/<YYYY-MM-DD>, as `opsctl clean` does.
 A folder's age is its newest mtime down to two levels.
+
+Only reported, never removed: workflows of a hub repo with no run in WORKFLOW_IDLE_DAYS (or never run), sent as
+findings (auditor lane-sweep) from a hub-lane device after a real run.
 
 The live set is the hub's open jobs plus the listener's slots, aux agents and audit job (with their pids). When the
 hub cannot answer, nothing is removed or stopped. It is read again before each kind, and each kind is planned again
@@ -29,9 +38,13 @@ import shutil
 import subprocess
 import sys
 import time
+from calendar import timegm
+from urllib.parse import quote
 
 from opsctl import state
+from opsctl.accounts import AccountError
 from opsctl.cleaner import repo_lock, session_dir_name
+from opsctl.footprint import HUB_OWNER, HUB_REPOS
 from opsctl.hub import HubError
 
 DAY = 86400
@@ -44,10 +57,25 @@ CACHE_DAYS = 7
 WORKFLOW_IDLE_DAYS = 90
 DAYS = {"qualify": QUALIFY_DAYS, "tmp": TMP_DAYS, "session": SESSION_DAYS, "run": RUN_DAYS,
         "artifact": ARTIFACT_DAYS, "cache": CACHE_DAYS, "workflow": WORKFLOW_IDLE_DAYS}
+MAX_ITEMS = 1000
+FINISHED = ("done", "failed", "dead")
 KEEP_PLANS = 10
 STOP_WAIT = 10
 TMP_PREFIXES = ("opsctl-", "claude-", "playwright")
-ORDER = ("qualify", "tmp", "wt", "session")
+LOCAL = ("qualify", "tmp", "wt", "session")
+ORDER = LOCAL + ("run", "artifact", "cache", "branch")
+
+
+class SweepError(Exception):
+    pass
+
+
+def _ts(iso):
+    return timegm(time.strptime(iso, "%Y-%m-%dT%H:%M:%SZ"))
+
+
+def _mb(n):
+    return round((n or 0) / 1048576.0, 3)
 
 
 def newest(path):
@@ -95,6 +123,8 @@ class Sweep:
         self.why = None  # why nothing is removed: the hub could not say which jobs are live
         self.skipped, self.failed = [], []
         self.freed_count, self.freed_mb = 0, 0.0
+        self.reported = {"unknown_units": [], "large_caches": [], "workflows": []}
+        self.gh_envs = {}
 
     def say(self, s):
         self.out.write("sweep: %s\n" % s)
@@ -235,14 +265,145 @@ class Sweep:
                                      % self.days["session"]))
         return out
 
+    # ---- GitHub kinds
+    def gh(self, repo, *args):
+        """gh's stdout, run with the repo's GitHub account; SweepError when it fails."""
+        if repo not in self.gh_envs:
+            env = self.env
+            if self.github is not None:
+                try:
+                    _, overlay = self.github.env_for(repo, self.env)
+                except AccountError as e:
+                    raise SweepError("GitHub account: %s" % e)
+                env = dict({k: v for k, v in env.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}, **overlay)
+            self.gh_envs[repo] = env
+        try:
+            p = self.run(["gh", *args], env=self.gh_envs[repo], stdin=subprocess.DEVNULL, capture_output=True,
+                         text=True, timeout=120)
+        except (OSError, subprocess.SubprocessError) as e:
+            raise SweepError("gh %s: %s" % (" ".join(args[:4]), e))
+        if p.returncode != 0:
+            raise SweepError("gh %s: %s" % (" ".join(args[:4]), " ".join((p.stderr or "").split())[:300]))
+        return p.stdout
+
+    def pages(self, repo, path, key):
+        """(items, truncated): the list under key (None: the body) of repos/<repo>/<path>, MAX_ITEMS at most."""
+        out = []
+        for page in range(1, MAX_ITEMS // 100 + 1):
+            data = json.loads(self.gh(repo, "api", "repos/%s/%s?per_page=100&page=%d" % (repo, path, page)))
+            got = data.get(key) if key and isinstance(data, dict) else data
+            if not isinstance(got, list):
+                raise SweepError("repos/%s/%s: no %s list" % (repo, path, key or "top-level"))
+            out += got
+            if len(got) < 100:
+                return out, False
+        return out, True
+
+    def plan_repo(self, repo, live, jobs):
+        cut = lambda kind: self.now - self.days[kind] * DAY
+        api = "repos/%s/actions/" % repo
+        out = []
+        runs, more = self.pages(repo, "actions/runs", "workflow_runs")
+        for r in runs:
+            if r.get("status") == "completed" and _ts(r["created_at"]) < cut("run"):
+                out.append(self.item("run", "%s run %s" % (repo, r["id"]), "completed run older than %d days"
+                                     % self.days["run"], 0.0, repo=repo, api=api + "runs/%s" % r["id"]))
+        for a in self.pages(repo, "actions/artifacts", "artifacts")[0]:
+            if _ts(a["created_at"]) < cut("artifact"):
+                out.append(self.item("artifact", "%s artifact %s" % (repo, a["id"]), "older than %d days"
+                                     % self.days["artifact"], _mb(a.get("size_in_bytes")), repo=repo,
+                                     api=api + "artifacts/%s" % a["id"]))
+        for c in self.pages(repo, "actions/caches", "actions_caches")[0]:
+            if _ts(c["last_accessed_at"]) < cut("cache"):
+                out.append(self.item("cache", "%s cache %s" % (repo, c["id"]), "unused for %d days"
+                                     % self.days["cache"], _mb(c.get("size_in_bytes")), repo=repo,
+                                     api=api + "caches/%s" % c["id"]))
+        last = {}
+        for r in runs:
+            last[r.get("workflow_id")] = max(last.get(r.get("workflow_id"), 0), _ts(r["created_at"]))
+        for w in self.pages(repo, "actions/workflows", "workflows")[0]:
+            seen = last.get(w["id"])
+            if (seen or _ts(w["created_at"])) >= cut("workflow") or (seen is None and more):
+                continue  # used lately, new, or its runs were not all read
+            when = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seen)) if seen else None
+            self.reported["workflows"].append({"repo": repo, "path": w["path"], "last_run": when})
+            self.say("unused workflow %s %s (last run: %s)" % (repo, w["path"], when or "never"))
+        if jobs is not None:
+            out += self.plan_branches(repo, live, jobs)
+        return out
+
+    def plan_branches(self, repo, live, jobs):
+        fin = {str(j.get("id")): j for j in jobs if j.get("state") in FINISHED}
+        by_branch = {j["branch"]: jid for jid, j in fin.items() if j.get("branch")}
+        out = []
+        for b in self.pages(repo, "branches", None)[0]:
+            name = b["name"]
+            jid = name[len("ops/"):] if name.startswith("ops/") else by_branch.get(name)
+            if name in ("main", "master") or jid not in fin or jid in live[0]:
+                continue
+            try:
+                if json.loads(self.gh(repo, "pr", "list", "-R", repo, "--head", name, "--state", "open", "--json",
+                                      "number")):
+                    continue
+            except (SweepError, ValueError) as e:
+                self.failed.append("%s %s: open PRs unknown (%s)" % (repo, name, e))
+                continue
+            st = fin[jid]["state"]
+            out.append(self.item("branch", "%s %s" % (repo, name), "job %s is %s, no open PR" % (jid, st), 0.0,
+                                 repo=repo, job=jid, branch=name, sha=b["commit"]["sha"], tag=st != "done",
+                                 api="repos/%s/git/refs/heads/%s" % (repo, quote(name, safe="/"))))
+        return out
+
+    def plan_github(self, live):
+        try:
+            jobs = [j for j in self.hub.jobs() or [] if isinstance(j, dict)]
+        except HubError as e:
+            self.failed.append("remote branches: the hub's job list failed (%s)" % e)
+            jobs = None
+        out = []
+        for name in HUB_REPOS:
+            repo = "%s/%s" % (HUB_OWNER, name)
+            try:
+                out += self.plan_repo(repo, live, jobs)
+            except (SweepError, ValueError, KeyError, TypeError) as e:
+                self.failed.append("%s: %s" % (repo, e))
+        return out
+
+    def delete(self, it):
+        try:
+            if it.get("tag"):
+                ref = "refs/tags/deleted/%s/%s" % (it["branch"], time.strftime("%Y-%m-%d", time.gmtime(self.now)))
+                try:
+                    self.gh(it["repo"], "api", "-X", "POST", "repos/%s/git/refs" % it["repo"], "-f", "ref=" + ref,
+                            "-f", "sha=" + it["sha"])
+                except SweepError as e:
+                    if "Reference already exists" not in str(e):
+                        raise
+            self.gh(it["repo"], "api", "-X", "DELETE", it["api"])
+            return True
+        except SweepError as e:
+            self.failed.append("%s: not removed (%s)" % (it["target"], e))
+            return False
+
+    def post_findings(self):
+        for w in self.reported["workflows"]:
+            body = {"auditor": "lane-sweep", "target": w["repo"], "kind": "unused_workflow",
+                    "fingerprint": "lane-sweep:unused_workflow:%s:%s" % (w["repo"], w["path"]),
+                    "summary": "%s: workflow %s has had no run in %d days (last run: %s)"
+                               % (w["repo"], w["path"], self.days["workflow"], w["last_run"] or "never")}
+            try:
+                self.hub.post_finding(body)
+            except HubError as e:
+                self.failed.append("finding %s: %s" % (body["fingerprint"], e))
+
     def plan(self):
         live = self.live()
         if live is None:
             return []
         items = []
-        for kind in ORDER:
+        for kind in LOCAL:
             items += getattr(self, "plan_" + kind)(live)
-        return items
+        return items + self.plan_github(live)
 
     # ---- acting
     def remove(self, path):
@@ -301,6 +462,12 @@ class Sweep:
                 return
             if kind == "wt":
                 self.act_wt(items, live)
+            elif kind not in LOCAL:
+                for it in items:
+                    if it.get("job") in live[0]:
+                        self.skipped.append("%s: job %s is live again" % (it["target"], it["job"]))
+                    elif self.delete(it):
+                        self.done(it)
             else:
                 self.apply(items, getattr(self, "plan_" + kind)(live))
 
@@ -317,7 +484,7 @@ def write_plan(state_dir, now, items):
 
 
 def run(hub, state_dir, work_root, now, dry_run=False, out=None, **kw):
-    """One sweep; rc 0 when it went through (or another sweep is running)."""
+    """One sweep; rc 0 when it went through (or another sweep is running): what failed is in the report."""
     out = out or sys.stdout
     d = os.path.join(state_dir, "sweep")
     os.makedirs(d, mode=0o700, exist_ok=True)
@@ -338,8 +505,10 @@ def run(hub, state_dir, work_root, now, dry_run=False, out=None, **kw):
                                               it["size_mb"], it["reason"]))
         if not dry_run:
             s.act(plan)
+            if s.lane == "hub":
+                s.post_findings()
         for f in s.failed:
             s.say("failed: " + f)
-        return 1 if s.failed else 0
+        return 0
     finally:
         os.close(fd)

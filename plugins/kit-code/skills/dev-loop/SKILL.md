@@ -66,7 +66,9 @@ variable shows unexpanded (you read this file by path), the folder is `../../scr
      condition, drop a call), confirm a test fails, revert. Record the result in the run file.
 5. **Self-clean.** Run the repo's formatter, linter, typecheck and tests (kit: `scripts/verify.sh` when it exists).
    Run `check-diff.py <base>`. Remove or reshape each finding, or keep it with its keep-list reason
-   (code-principles). Critical: the check-diff output goes to the reviewers.
+   (code-principles). Critical: the check-diff output goes to the reviewers. Run tests and builds under
+   `nice -n 10` with `OPSCTL_CHECK_JOBS` workers (opsctl sets it; vitest, make and cargo read it) and never start
+   extra parallel test runs. A new loop, poll, cron or query: state its reads per day (code-principles rule 13).
 6. **Self-review.** Read the whole diff once against code-principles' checklist. Record `Checklist: pass` or what you
    changed, in the run file. Light: this is the review. Critical: it is not the gate.
 7. **Verify on the real surface** when there is one: run the CLI, load the page, call the endpoint. Record the

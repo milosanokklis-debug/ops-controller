@@ -59,7 +59,7 @@ something, note it in the handoff as a risk and do not do it.
      and why; there is no default.
    - Mode: `critical` when any of these hold, else `light`: security boundaries, auth, permissions, secrets; money,
      billing, data deletion, migrations, backups; deploy, CI, infra, systemd units; guards, hooks, agent
-     definitions; concurrency, locks, leases, queues; a contract between repos or services (API shape, job states,
+     definitions; concurrency, locks, leases, queues; a new or changed loop, poll, cron or hub DB query; a contract between repos or services (API shape, job states,
      CLI flags others call); an expected diff over about 400 changed lines outside tests, or more than one module;
      the owner says so. When unsure, pick critical and say why. Light: one Builder checks its own work against a
      checklist. Critical: two reviewers and a verifier must pass at the PR's head before it merges. Mode and tier
@@ -122,6 +122,7 @@ Its source is docs/handoff-template.md in ops-controller. Replace each `<...>`; 
 - Files: `<path>`: <what it does and how it fits the change>
 - Attachments: `$OPSCTL_ATTACHMENTS/<name>`: <what it shows> (or none)
 - Estimate: <S|M|L|XL>: <one-line reason> (based on <job ids>, or low confidence)
+- Budget: <expected reads per day of each new or changed loop, poll, cron or query> (or none)
 - Run the checks with: `<the command that runs the repo's tests and linters>`
 
 ## Constraints

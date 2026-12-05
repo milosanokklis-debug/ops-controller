@@ -37,6 +37,9 @@ and the repo's own conventions disagree, the repo wins, and say so in the report
     helpers that exist only to make something shorter.
 12. **A correction made twice becomes a check.** When the same mistake is fixed a second time, add a lint rule, a
     type or a test so it cannot come back.
+13. **Resource budget.** A new or changed loop, poll, cron or DB query states its expected reads per day (rows read x
+    runs per day) in the plan and the PR. The hub's D1 stays under 5M rows read per day: a hub loop or endpoint gets
+    an entry in ops-hub's `budget/d1-budget.json`. A frontend poll pauses while the tab is hidden.
 
 ## Comments
 
@@ -59,3 +62,4 @@ Read the whole diff once, top to bottom, against this list. Record `Checklist: p
 - [ ] Tests: assert behaviour a caller sees; none always-true, mocked away or hard-coded to the answer.
 - [ ] Comments: only the keep-list; no commented-out code; no lint suppression without rule and reason.
 - [ ] Old paths: the replaced code is deleted, not left beside the new one.
+- [ ] Budget: each new loop, poll, cron or query has its reads per day stated (rule 13).

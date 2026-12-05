@@ -6,6 +6,7 @@ import os
 import unittest
 
 from opsctl import jobcli, listener, workspace
+from opsctl.hub import HubError
 from tests.fakes import tmpdir
 from tests.memhub3 import World
 
@@ -188,6 +189,29 @@ class CycleTest(Case):
         self.assertIsNone(self.L.audit)
         self.assertFalse(os.path.exists(self.repo))
         self.assertEqual(len(self.launcher.launched), 1)
+
+    def test_a_pending_update_stops_the_cycle_at_a_target_boundary(self):
+        def first(env):
+            self.L._update_pending = lambda now: True
+            self.note("nothing")(env)
+
+        self.acts = [first]
+        self.run_for(600)
+        self.assertEqual(self.targets_run(), [TARGETS[0]])
+        self.assertEqual(self.job()["state"], "done")
+        self.assertIn("update", self.job()["note"])
+        self.assertIn("agents/b.md: not run", self.job()["note"])
+
+    def test_a_refused_admin_read_fails_the_job(self):
+        def refused():
+            raise HubError("forbidden", status=403)
+
+        self.hub.auditors = refused
+        self.run_for(120)
+        self.assertEqual(self.launcher.launched, [])
+        self.assertIsNone(self.L.audit)
+        self.assertIn("forbidden", self.job()["note"])
+        self.assertFalse(os.path.exists(self.repo))
 
     def test_other_lanes_never_claim_audit_jobs(self):
         self.w.jobs[self.jid]["lane"] = "personal"

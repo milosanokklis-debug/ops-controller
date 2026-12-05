@@ -32,6 +32,13 @@ class Tree(unittest.TestCase):
 
 
 class TargetsTest(Tree):
+    def test_a_symlinked_file_is_not_read_into_the_prompt(self):
+        touch(self.tmp.name, "outside/secrets.env", "SECRET=1\n")
+        os.symlink(os.path.join(self.tmp.name, "outside", "secrets.env"),
+                   os.path.join(self.ctl, "plugins", "kit-code", "link.md"))
+        files, _ = audit.target_files("agent-audit", "plugins/kit-code", self.checkouts)
+        self.assertNotIn("SECRET", "".join(t for _, t in files))
+
     def test_agent_audit_targets_every_agent_kit_and_skill(self):
         got = audit.targets("agent-audit", self.checkouts)
         self.assertEqual(got, sorted(got))

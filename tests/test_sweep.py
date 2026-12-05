@@ -5,6 +5,9 @@ import glob
 import io
 import json
 import os
+import re
+import shutil
+import signal
 import subprocess
 import time
 import unittest
@@ -314,11 +317,99 @@ class GitHubTest(Base):
         self.assertEqual((f["auditor"], f["target"], f["kind"]), ("lane-sweep", REPO, "unused_workflow"))
         self.assertTrue(f["summary"])
 
+    def test_a_listener_slot_keeps_the_branch_of_a_job_the_hub_calls_done(self):
+        state.save(self.sd, {"listener": {"slots": {DONE: {"role": "builder", "pid": None}}}})
+        self.sweep(env=self.env)
+        self.assertNotIn("repos/%s/git/refs/heads/ops/%s" % (REPO, DONE), [p for _, p in self.writes()])
+
     def test_unused_workflow_is_only_reported_elsewhere(self):
         self.sweep(env=self.env, lane="personal")
         self.assertEqual(self.hub.findings, [])
         self.assertIn(".github/workflows/never.yml", self.out.getvalue())
         self.assertNotIn("new.yml", self.out.getvalue())
+
+
+class ProcTest(Base):
+    """A fake /proc: pid -> (comm, ppid, uid, argv, cwd)."""
+
+    def setUp(self):
+        super().setUp()
+        self.uid = os.getuid()
+        wt = os.path.join(self.root, ".wt", "r")
+        self.done_wt, self.live_wt = os.path.join(wt, DONE), os.path.join(wt, LIVE)
+        self.app = os.path.join(self.root, "app")
+        self.projects = os.path.join(self.h, "projects")
+        for d in (self.done_wt, self.live_wt, self.app, self.projects, os.path.join(wt, DONE2)):
+            os.makedirs(d)
+        state.save(self.sd, {"listener": {"slots": {LIVE: {"role": "builder", "pid": 200}}}})
+        self.tmux = []
+
+        def tools(argv, **_):
+            if argv[:2] == ["tmux", "list-sessions"]:
+                return subprocess.CompletedProcess(argv, 0, "s1 %s\ns2 %s\ns3 %s\n" % (
+                    self.done_wt, self.live_wt, self.projects), "")
+            if argv[:2] == ["tmux", "kill-session"]:
+                self.tmux.append(argv)
+                return subprocess.CompletedProcess(argv, 0, "", "")
+            return no_tools(argv)
+        self.tools = tools
+
+    def process(self, pid, comm, ppid, cwd, argv=None, uid=None):
+        d = os.path.join(self.proc, str(pid))
+        os.makedirs(d)
+        with open(os.path.join(d, "stat"), "w") as f:
+            f.write("%d (%s) S %d %s %d 0 0\n" % (pid, comm, ppid, " ".join(["0"] * 17), 1000 + pid))
+        with open(os.path.join(d, "cmdline"), "w") as f:
+            f.write("\0".join(argv or [comm]) + "\0")
+        with open(os.path.join(d, "status"), "w") as f:
+            u = self.uid if uid is None else uid
+            f.write("Name:\t%s\nUid:\t%d\t%d\t%d\t%d\n" % (comm, u, u, u, u))
+        os.symlink(cwd, os.path.join(d, "cwd"))
+
+    def world(self):
+        self.process(5, "systemd", 1, "/", ["/lib/systemd/systemd", "--user"])
+        self.process(50, "bash", 5, self.projects)
+        self.process(100, "node", 50, self.done_wt, ["node", "server.js"])           # a done job's worktree
+        self.process(101, "claude", 1, self.app, ["claude", "-p"])                    # orphan in the work root
+        self.process(107, "chrome", 5, self.app, ["/opt/chrome", "--headless=new"])  # orphan under user systemd
+        self.process(150, "python3", 5, self.root, ["python3", "/x/bin/opsctl", "listen"])  # the listener
+        self.process(200, "claude", 150, self.live_wt, ["claude"])                    # a live slot
+        self.process(102, "chrome", 200, self.app, ["chrome", "--headless"])          # a live slot's child
+        self.process(103, "node", 1, self.live_wt, ["node"])                          # in a live worktree
+        self.process(104, "vim", 1, self.projects, ["vim"])                           # the owner's editor
+        self.process(105, "node", 1, self.projects, ["node", "dev.js"])               # the owner's dev server
+        self.process(106, "node", 1, self.app, ["node"], uid=self.uid + 1)            # another user's
+        self.process(108, "bash", 1, self.app, ["bash"])                              # not a dev process
+        self.process(109, "chrome", 1, self.app, ["chrome"])                          # not headless
+        self.process(301, "node", 50, os.path.join(self.root, ".wt", "r", DONE2))     # the sweep's parent
+        self.process(300, "python3", 301, os.path.join(self.root, ".wt", "r", DONE2), ["python3", "-m", "x"])
+
+    def kill(self, pid, sig):
+        self.kills.append((pid, sig))
+        if sig == signal.SIGTERM:
+            shutil.rmtree(os.path.join(self.proc, str(pid)))
+
+    def test_only_leftover_processes_and_sessions_are_stopped(self):
+        self.world()
+        self.sweep(kill=self.kill, me=300)
+        self.assertEqual(sorted(self.kills), [(100, signal.SIGTERM), (101, signal.SIGTERM), (107, signal.SIGTERM)])
+        self.assertEqual(self.tmux, [["tmux", "kill-session", "-t", "=s1"]])
+
+    def test_a_process_that_ignores_sigterm_gets_sigkill(self):
+        self.process(101, "claude", 1, self.app, ["claude"])
+        self.sweep(me=300)
+        self.assertEqual(self.kills, [(101, signal.SIGTERM), (101, signal.SIGKILL)])
+
+    def test_dry_run_stops_nothing(self):
+        self.world()
+        self.sweep(dry_run=True, kill=self.kill, me=300)
+        self.assertEqual(self.kills, [])
+        self.assertEqual(self.tmux, [])
+        self.assertIn("pid 100", self.out.getvalue())
+
+    def test_memory_and_swap_before_and_after(self):
+        self.sweep(me=300)
+        self.assertRegex(self.out.getvalue(), r"memory [\d.]+% -> [\d.]+%, swap [\d.]+% -> [\d.]+%")
 
 
 if __name__ == "__main__":

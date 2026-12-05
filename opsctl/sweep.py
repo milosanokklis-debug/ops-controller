@@ -158,7 +158,6 @@ class Sweep:
     def say(self, s):
         self.out.write("sweep: %s\n" % s)
 
-    # ---- the live set and the path guard
     def live(self):
         """(live job ids, live agent pids), or None when the hub cannot say (self.why says why)."""
         li = state.load(self.sd).get("listener") or {}
@@ -211,7 +210,6 @@ class Sweep:
     def entries(d):
         return sorted(os.path.join(d, n) for n in os.listdir(d)) if os.path.isdir(d) else []
 
-    # ---- kinds: plan_<kind>(live) -> [item]
     def plan_qualify(self, live):
         out = []
         for d in self.entries(os.path.join(self.sd, "qualify")):
@@ -299,7 +297,6 @@ class Sweep:
                                      % self.days["session"]))
         return out
 
-    # ---- processes
     def procs(self):
         """{pid: {comm, ppid, start, uid, argv, cwd}} of every readable process (cwd None when unreadable)."""
         t = {}
@@ -439,7 +436,6 @@ class Sweep:
             self.failed.append("%s: not stopped (%s)" % (it["target"], (err or "").strip()[:300]))
         return ok
 
-    # ---- GitHub kinds
     def gh(self, repo, *args):
         """gh's stdout, run with the repo's GitHub account; SweepError when it fails."""
         if repo not in self.gh_envs:
@@ -580,7 +576,6 @@ class Sweep:
             items += getattr(self, "plan_" + kind)(live)
         return items + self.plan_github(live)
 
-    # ---- only reported
     def report_local(self):
         units = os.path.join(self.home, ".config", "systemd", "user")
         self.reported["unknown_units"] = [os.path.basename(p) for p in self.entries(units) if not os.path.isdir(p)
@@ -606,7 +601,6 @@ class Sweep:
                 body[k] = m[key]
         return body
 
-    # ---- acting
     def remove(self, path):
         try:
             if os.path.isdir(path) and not os.path.islink(path):

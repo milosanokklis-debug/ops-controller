@@ -207,7 +207,7 @@ class CycleTest(Case):
             raise HubError("forbidden", status=403)
 
         self.hub.auditors = refused
-        self.run_for(120)
+        self.run_for(20)  # before the hub's retry claims it again
         self.assertEqual(self.launcher.launched, [])
         self.assertIsNone(self.L.audit)
         self.assertIn("forbidden", self.job()["note"])

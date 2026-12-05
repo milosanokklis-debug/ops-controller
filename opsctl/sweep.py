@@ -18,6 +18,13 @@ Kinds:
 - branch: a hub repo's ops/<id> or a job's `branch` on origin whose job the hub lists as done, failed or dead (so an
   unknown or other lane's job keeps it), that is not live and has no open PR; the tip of a job not done is first
   tagged deleted/<branch>/<YYYY-MM-DD>, as `opsctl clean` does.
+- proc: this user's processes whose cwd is inside a job folder (<work root>/.wt/<repo>/<id>, <state dir>/qualify/<id>)
+  of a job that is not live, and orphans (parent pid 1 or this user's systemd) that are claude, node or a dev server,
+  or a headless Chrome, Chromium or Playwright browser, with their cwd inside this instance's folders. Never: the
+  sweep and its ancestors, any opsctl process (the listener), a live agent pid and its descendants, a process whose
+  cwd or an ancestor's cwd is a live job's folder, a process whose cwd is outside this instance's folders (the
+  owner's own apps). SIGTERM, then SIGKILL after STOP_WAIT seconds; a screen session's server is such a process.
+- tmux: tmux sessions whose pane path is inside the folder of a job that is not live (`tmux kill-session`).
 A folder's age is its newest mtime down to two levels.
 
 Only reported, never removed: workflows of a hub repo with no run in WORKFLOW_IDLE_DAYS (or never run), sent as
@@ -35,13 +42,14 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
 from calendar import timegm
 from urllib.parse import quote
 
-from opsctl import state
+from opsctl import metrics, state
 from opsctl.accounts import AccountError
 from opsctl.cleaner import repo_lock, session_dir_name
 from opsctl.footprint import HUB_OWNER, HUB_REPOS
@@ -62,7 +70,9 @@ FINISHED = ("done", "failed", "dead")
 KEEP_PLANS = 10
 STOP_WAIT = 10
 TMP_PREFIXES = ("opsctl-", "claude-", "playwright")
-LOCAL = ("qualify", "tmp", "wt", "session")
+DEV = ("claude", "node", "npm", "npx", "next", "next-server", "vite")
+BROWSERS = ("chrome", "chromium", "chromium-browser", "headless_shell", "chrome-headless-shell")
+LOCAL = ("proc", "tmux", "qualify", "tmp", "wt", "session")
 ORDER = LOCAL + ("run", "artifact", "cache", "branch")
 
 
@@ -265,6 +275,140 @@ class Sweep:
                                      % self.days["session"]))
         return out
 
+    # ---- processes
+    def procs(self):
+        """{pid: {comm, ppid, start, uid, argv, cwd}} of every readable process (cwd None when unreadable)."""
+        t = {}
+        for n in os.listdir(self.proc_root) if os.path.isdir(self.proc_root) else []:
+            if not n.isdigit():
+                continue
+            d = os.path.join(self.proc_root, n)
+            try:
+                with open(os.path.join(d, "stat")) as f:
+                    st = f.read()
+                rest = st[st.rindex(")") + 2:].split()
+                with open(os.path.join(d, "status")) as f:
+                    uid = int(re.search(r"^Uid:\s+(\d+)", f.read(), re.M).group(1))
+                with open(os.path.join(d, "cmdline"), "rb") as f:
+                    argv = [a.decode(errors="replace") for a in f.read().split(b"\0") if a]
+                p = {"comm": st[st.index("(") + 1:st.rindex(")")], "ppid": int(rest[1]), "start": rest[19],
+                     "uid": uid, "argv": argv, "cwd": None}
+            except (OSError, ValueError, AttributeError, IndexError):
+                continue
+            try:
+                cwd = os.readlink(os.path.join(d, "cwd"))
+                p["cwd"] = cwd[:-len(" (deleted)")] if cwd.endswith(" (deleted)") else cwd
+            except OSError:
+                pass
+            t[int(n)] = p
+        return t
+
+    def job_of(self, path):
+        """The job id of the job folder path lies in, or None."""
+        if not path:
+            return None
+        rp = os.path.realpath(path)
+        for base, depth in ((os.path.join(self.root, ".wt"), 2), (os.path.join(self.sd, "qualify"), 1)):
+            rel = os.path.relpath(rp, os.path.realpath(base)).split(os.sep)
+            if rel[0] not in ("..", ".") and len(rel) >= depth:
+                return rel[depth - 1]
+        return None
+
+    @staticmethod
+    def leftover(p):
+        names = {p["comm"]} | ({os.path.basename(p["argv"][0])} if p["argv"] else set())
+        headless = any(a.startswith("--headless") for a in p["argv"])
+        return bool(names & set(DEV)) or headless and bool(
+            names & set(BROWSERS) or any("playwright" in a for a in p["argv"]))
+
+    def plan_proc(self, live):
+        ids, pids = live
+        t = self.procs()
+
+        def chain(pid):
+            seen = []
+            while pid in t and pid not in seen:
+                seen.append(pid)
+                pid = t[pid]["ppid"]
+            return seen
+
+        mine = set(chain(self.me)) | {self.me}
+        out = []
+        for pid, p in sorted(t.items()):
+            anc = chain(pid)
+            parent = t.get(p["ppid"]) or {}
+            if (p["uid"] != self.uid or pid in mine or any(a in pids for a in anc)
+                    or any(os.path.basename(a) == "opsctl" for a in p["argv"][:3]) or p["argv"][1:3] == ["-m", "opsctl"]
+                    or any(self.job_of(t[a]["cwd"]) in ids for a in anc)
+                    or not p["cwd"] or not self.inside(p["cwd"])):
+                continue
+            jid = self.job_of(p["cwd"])
+            name = os.path.basename(p["argv"][0]) if p["argv"] else p["comm"]
+            if jid:
+                why = "cwd in the folder of job %s, which is not live" % jid
+            elif self.leftover(p) and (p["ppid"] == 1 or (parent.get("comm") == "systemd"
+                                                          and parent.get("uid") == self.uid)):
+                why = "orphan %s (parent pid %d)" % (name, p["ppid"])
+            else:
+                continue
+            out.append(self.item("proc", "pid %d %s in %s" % (pid, name, p["cwd"]), why, 0.0, pid=pid,
+                                 start=p["start"], job=jid))
+        return out
+
+    def plan_tmux(self, live):
+        try:
+            p = self.run(["tmux", "list-sessions", "-F", "#{session_name} #{pane_current_path}"],
+                         stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, env=self.env)
+        except (OSError, subprocess.SubprocessError):
+            return []
+        out = []
+        for line in p.stdout.splitlines() if p.returncode == 0 else []:  # rc 1: no tmux server
+            name, _, path = line.partition(" ")
+            jid = self.job_of(path)
+            if jid and jid not in live[0] and self.inside(path):
+                out.append(self.item("tmux", "tmux session %s in %s" % (name, path),
+                                     "in the folder of job %s, which is not live" % jid, 0.0, session=name, job=jid))
+        return out
+
+    def alive(self, it):
+        try:
+            with open(os.path.join(self.proc_root, str(it["pid"]), "stat")) as f:
+                st = f.read()
+            return st[st.rindex(")") + 2:].split()[19] == it["start"]
+        except (OSError, ValueError, IndexError):
+            return False
+
+    def send(self, it, sig):
+        try:
+            self.kill(it["pid"], sig)
+            return True
+        except ProcessLookupError:
+            return False
+        except OSError as e:
+            self.failed.append("%s: %s not sent (%s)" % (it["target"], sig.name, e))
+            return False
+
+    def stop(self, items):
+        sent = [it for it in items if self.alive(it) and self.send(it, signal.SIGTERM)]
+        deadline = time.time() + self.stop_wait
+        while any(self.alive(it) for it in sent) and time.time() < deadline:
+            time.sleep(0.2)
+        for it in sent:
+            if not self.alive(it) or self.send(it, signal.SIGKILL):
+                self.done(it)
+
+    def kill_tmux(self, it):
+        try:
+            p = self.run(["tmux", "kill-session", "-t", "=" + it["session"]], stdin=subprocess.DEVNULL,
+                         capture_output=True, text=True, timeout=30, env=self.env)
+            ok = p.returncode == 0
+            err = p.stderr
+        except (OSError, subprocess.SubprocessError) as e:
+            ok, err = False, str(e)
+        if not ok:
+            self.failed.append("%s: not stopped (%s)" % (it["target"], (err or "").strip()[:300]))
+        return ok
+
     # ---- GitHub kinds
     def gh(self, repo, *args):
         """gh's stdout, run with the repo's GitHub account; SweepError when it fails."""
@@ -420,15 +564,20 @@ class Sweep:
     def done(self, it):
         self.freed_count += 1
         self.freed_mb += it["size_mb"]
-        self.say("removed %s %s (%.1f MB)" % (it["kind"], it["target"], it["size_mb"]))
+        self.say("%s %s %s (%.1f MB)" % ("stopped" if it["kind"] in ("proc", "tmux") else "removed", it["kind"],
+                                          it["target"], it["size_mb"]))
 
-    def apply(self, items, fresh):
-        """Remove the items still in the fresh plan of their kind."""
+    def still(self, items, fresh):
+        """The items that are still in the fresh plan of their kind; the others are noted as skipped."""
         keys = {(i["target"], i.get("start")) for i in fresh}
         for it in items:
             if (it["target"], it.get("start")) not in keys:
-                self.skipped.append("%s: no longer safe to remove" % it["target"])
-            elif self.remove(it["target"]):
+                self.skipped.append("%s: no longer safe to act on" % it["target"])
+        return [it for it in items if (it["target"], it.get("start")) in keys]
+
+    def apply(self, items, fresh):
+        for it in self.still(items, fresh):
+            if self.remove(it["target"]):
                 self.done(it)
 
     def act_wt(self, items, live):
@@ -462,6 +611,12 @@ class Sweep:
                 return
             if kind == "wt":
                 self.act_wt(items, live)
+            elif kind == "proc":
+                self.stop(self.still(items, self.plan_proc(live)))
+            elif kind == "tmux":
+                for it in self.still(items, self.plan_tmux(live)):
+                    if self.kill_tmux(it):
+                        self.done(it)
             elif kind not in LOCAL:
                 for it in items:
                     if it.get("job") in live[0]:
@@ -496,6 +651,7 @@ def run(hub, state_dir, work_root, now, dry_run=False, out=None, **kw):
             out.write("sweep: busy, another sweep is running\n")
             return 0
         s = Sweep(hub, state_dir, work_root, now, out=out, **kw)
+        before = metrics.sample(None)[0]
         plan = s.plan()
         if s.why:
             s.say("nothing removed: " + s.why)
@@ -507,6 +663,10 @@ def run(hub, state_dir, work_root, now, dry_run=False, out=None, **kw):
             s.act(plan)
             if s.lane == "hub":
                 s.post_findings()
+        after = metrics.sample(None)[0]
+        pct = lambda m, k: "%s%%" % m[k] if k in m else "unknown"
+        s.say("memory %s -> %s, swap %s -> %s" % (pct(before, "mem_pct"), pct(after, "mem_pct"),
+                                                  pct(before, "swap_pct"), pct(after, "swap_pct")))
         for f in s.failed:
             s.say("failed: " + f)
         return 0

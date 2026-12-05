@@ -142,3 +142,20 @@ class AgentTest(Base):
         self.assertEqual(runs.run_report("builder", "j1", p, 1700000000, 1700000100, None,
                                          agent="qol:a." + "b" * 58)["agent"], "qol:a." + "b" * 58)
 
+
+
+class AgentOnEveryRowTest(Base):
+    """Job 839dfb2e step 1: the start row carries the agent; qa-kevin and scribe runs are reported."""
+
+    def test_start_row_carries_the_agent(self):
+        b = runs.run_report("builder", "j1", self.log(), 1700000000, None, agent="ops-builder")
+        self.assertEqual(b["agent"], "ops-builder")
+
+    def test_qa_kevin_reports_as_the_hub_role_qa(self):
+        b = runs.run_report("qa-kevin", "j1", self.log(), 1700000000, agent="qa-kevin")
+        self.assertIsNotNone(b)
+        self.assertEqual(b["role"], "qa")
+
+    def test_scribe_reports_as_scribe(self):
+        self.assertEqual(runs.run_report("scribe", "j1", self.log(), 1700000000, agent="project-scribe")["role"],
+                         "scribe")

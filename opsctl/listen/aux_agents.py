@@ -36,9 +36,10 @@ class AuxMixin:
             return None
         k = "%s:%s" % (jid, role)
         self.aux[k] = {"job_id": jid, "role": role, "pid": getattr(h, "pid", None), "session_id": sid, "key": key,
-                       "started_at": now, "cwd": cwd, "log": getattr(h, "out_path", None)}
+                       "started_at": now, "cwd": cwd, "log": getattr(h, "out_path", None),
+                       "agent": agents.agent_name(role, job)}
         self.aux_handles[k] = h
-        self._run_row(role, jid, self.aux[k]["log"], now)
+        self._run_row(role, jid, self.aux[k]["log"], now, agent=self.aux[k]["agent"])
         self.log("job %s: %s started (%s, try %d)" % (jid, role, key, self.tries[key]))
         return h
 
@@ -156,7 +157,7 @@ class AuxMixin:
                 if alive:
                     h.kill()
                 # _relaunch replaces the slot, so this run's final row goes now (v3.18)
-                self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), now, alive)
+                self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), now, alive, s.get("agent"))
             os.remove(p)
             text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f]", "", str(rq.get("note") or ""))
             if rq.get("kind") == "ci-handback":  # check output keeps its lines

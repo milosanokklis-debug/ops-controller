@@ -20,7 +20,8 @@ import re
 
 from opsctl.usage import utc
 
-ROLES = ("qualifier", "builder", "steven", "devops", "console", "auditor")
+ROLES = ("qualifier", "builder", "steven", "devops", "console", "auditor", "qa-kevin", "scribe")
+HUB_ROLE = {"qa-kevin": "qa"}  # the hub's RUN_ROLES name for a listener role, where they differ
 OUTCOMES = ("done", "error", "killed", "unknown")
 KEYS = frozenset(("run_key", "role", "job_id", "started_at", "ended_at", "outcome", "model", "input_tokens",
                   "output_tokens", "cache_read_tokens", "cache_write_tokens", "num_turns", "duration_ms",
@@ -93,14 +94,14 @@ def _outcome(results, killed):
 
 def run_report(role, job_id, log_path, started_at, ended_at=None, outcome=None, killed=False, agent=None):
     """The body for POST /runs, or None when there is nothing valid to send (no log, bad role).
-    ended_at None gives the start row: no counts and no agent. The end row names the agent definition that ran
-    (v3.41), left out when it is not a valid name; the hub keeps it on the run. Times are epoch seconds."""
+    ended_at None gives the start row: no counts. Both rows name the agent definition that runs (v3.41), left out
+    when it is not a valid name; the hub keeps it on the run. Times are epoch seconds."""
     if role not in ROLES or not log_path or started_at is None:
         return None
     key = os.path.splitext(os.path.basename(str(log_path)))[0]
     if not _KEY.match(key):
         return None
-    body = {"run_key": key, "role": role, "job_id": None if job_id is None else str(job_id),
+    body = {"run_key": key, "role": HUB_ROLE.get(role, role), "job_id": None if job_id is None else str(job_id),
             "started_at": utc(started_at)}
     if ended_at is not None:
         results = _results(log_path)
@@ -109,7 +110,7 @@ def run_report(role, job_id, log_path, started_at, ended_at=None, outcome=None, 
         body.update(ended_at=utc(ended_at), outcome=outcome if outcome in OUTCOMES else _outcome(results, killed))
         if model:
             body["model"] = model
-        if isinstance(agent, str) and _AGENT.fullmatch(agent):
-            body["agent"] = agent
+    if isinstance(agent, str) and _AGENT.fullmatch(agent):
+        body["agent"] = agent
     assert set(body) <= KEYS
     return body

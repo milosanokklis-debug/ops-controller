@@ -159,8 +159,8 @@ class AuditMixin:
             return
         self.audit_handle = h
         a.update(state="running", pid=getattr(h, "pid", None), session_id=sid, log=getattr(h, "out_path", None),
-                 started_at=now)
-        self._run_row("auditor", jid, a["log"], now)
+                 started_at=now, agent=agents.agent_name("auditor", job))
+        self._run_row("auditor", jid, a["log"], now, agent=a["agent"])
         self._audit_note("%s: %s" % (position, target))
         self.log("job %s: auditor on %s (session %s)" % (jid, target, sid))
 
@@ -170,7 +170,7 @@ class AuditMixin:
         self.audit_handle = None
         a["state"] = "ready"
         if rc is not None:
-            self._run_row("auditor", a["job"]["id"], a.get("log"), a.get("started_at"), now, rc < 0)
+            self._run_row("auditor", a["job"]["id"], a.get("log"), a.get("started_at"), now, rc < 0, a.get("agent"))
             if self._limit_hit(a.get("log"), now):
                 return  # usage_until is set: the hold pauses the cycle and the target runs fresh after it
         target = a["targets"][a["index"]]

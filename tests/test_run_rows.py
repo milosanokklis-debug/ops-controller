@@ -31,7 +31,8 @@ class Rows(Case):
         self.assertEqual([r["run_key"] for r in rows], [key, key])
         self.assertEqual([r["role"] for r in rows], [role, role])
         self.assertEqual([r["job_id"] for r in rows], [jid, jid])
-        self.assertEqual(set(rows[0]), {"run_key", "role", "job_id", "started_at"})  # the start row has no counts
+        self.assertEqual(set(rows[0]), {"run_key", "role", "job_id", "started_at", "agent"})  # the start row has no counts
+        self.assertEqual(rows[0]["agent"], rows[1]["agent"])
         self.assertEqual((rows[1]["outcome"], rows[1]["input_tokens"], rows[1]["cost_usd"]), ("done", 7, 0.5))
 
 
@@ -172,7 +173,8 @@ class ConsoleRowsTest(tc.Case):
         self.finish_turn()
         a, b = self.hub.runs
         self.assertEqual((a["role"], a["job_id"], a["run_key"]), ("console", None, "claude-1"))
-        self.assertEqual(set(a), {"run_key", "role", "job_id", "started_at"})
+        self.assertEqual(set(a), {"run_key", "role", "job_id", "started_at", "agent"})
+        self.assertEqual(a["agent"], "lane-console")
         self.assertEqual((b["run_key"], b["outcome"], b["input_tokens"], b["cost_usd"]), ("claude-1", "done", 7, 0.5))
         self.assertNotIn(("post_run", "tok-1"), self.hub.calls)
         self.assertNotIn("tok-1", json.dumps(self.hub.runs))
@@ -243,10 +245,33 @@ class AgentRowsTest(Rows):
         self.launcher.add(self.handle("12-1.json", 107, 5, 0, res(7, 1, 0, 0, 9.0, 0.5)))
         self.run_for(20)
         self.assertEqual([(r["job_id"], r.get("agent")) for r in self.rows("builder")],
-                         [(jid, None), (jid, "ops-builder")])
+                         [(jid, "ops-builder"), (jid, "ops-builder")])
 
-    def test_no_job_no_agent(self):
-        self.assertNotIn("agent", self.row("unknown-job", "13-1.json"))
+    def test_no_job_reads_the_roles_default_agent(self):
+        self.assertEqual(self.row("unknown-job", "13-1.json")["agent"], "ops-builder")
+
+
+class JobLookupMissTest(Rows):
+    """Job 839dfb2e step 2: a run row names the role's default agent when the job is not in self.jobs."""
+
+    def post(self, role, name, ended=None, killed=False):
+        log = logged(self.tmp.name, name, res(7, 1, 0, 0, 9.0, 0.5))
+        self.L._run_row(role, "missing-job", log, T0, ended, killed)
+        return self.hub.runs[-1]
+
+    def test_start_row_of_every_listener_role(self):
+        want = {"builder": "ops-builder", "qualifier": "qualifier", "steven": "bigbosssteven", "devops": "devops",
+                "auditor": "agent-audit"}
+        for i, (role, agent) in enumerate(want.items()):
+            self.assertEqual(self.post(role, "20-%d.json" % i)["agent"], agent, role)
+
+    def test_killed_end_row(self):
+        b = self.post("builder", "21-1.json", T0 + 10, killed=True)
+        self.assertEqual((b["agent"], "ended_at" in b), ("ops-builder", True))
+
+    def test_qa_kevin_start_and_end_rows(self):
+        rows = [self.post("qa-kevin", "22-1.json"), self.post("qa-kevin", "22-1.json", T0 + 10)]
+        self.assertEqual([(r["role"], r["agent"]) for r in rows], [("qa", "qa-kevin"), ("qa", "qa-kevin")])
 
 
 class ConsoleAgentRowsTest(tc.Case):
@@ -256,3 +281,45 @@ class ConsoleAgentRowsTest(tc.Case):
         self.proc().exit(0)
         self.run_for(5)
         self.assertEqual(self.hub.runs[-1]["agent"], "lane-console")
+
+
+class EveryReporterHasAnAgentTest(Rows):
+    """Job 839dfb2e step 3: no reporter path posts a row without a valid agent."""
+
+    def test_every_role_start_and_end_with_a_job_lookup_miss(self):
+        from opsctl import console, runs
+        for i, role in enumerate(runs.ROLES):
+            log = logged(self.tmp.name, "30-%d.json" % i, res(7, 1, 0, 0, 9.0, 0.5))
+            if role == "console":
+                bodies = [runs.run_report(role, None, log, T0, end, agent=console._agent(kind))
+                          for kind in ("owner", "event") for end in (None, T0 + 10)]
+            else:
+                n = len(self.rows())
+                self.L._run_row(role, "missing-job", log, T0)
+                self.L._run_row(role, "missing-job", log, T0, T0 + 10, True)
+                bodies = self.rows()[n:]
+                self.assertEqual(len(bodies), 2, role)
+            for b in bodies:
+                self.assertTrue(runs._AGENT.fullmatch(b.get("agent") or ""), (role, b))
+
+
+class RealAgentKeptTest(Rows):
+    """A run's later rows name the agent its start row named, also when the job is no longer in self.jobs."""
+
+    def agents_of(self, jid):
+        return [r.get("agent") for r in self.rows("builder") if r["job_id"] == jid]
+
+    def test_adopted_run_that_ended_while_down(self):
+        jid = self.approved(agent="ui-forge")
+        self.launcher.add(self.handle("40-1.json", 401, 10 ** 6, 0, res(7, 1, 0, 0, 9.0, 0.5)))
+        self.run_for(10)
+        self.run_for(5, L=self.make())  # pid 401 is not alive: it ended while the listener was down
+        self.assertEqual(self.agents_of(jid), ["ui-forge", "ui-forge"])
+
+    def test_dropped_run_whose_job_is_gone(self):
+        jid = self.approved(agent="ui-forge")
+        self.launcher.add(self.handle("41-1.json", 402, 10 ** 6, 0, res(7, 1, 0, 0, 9.0, 0.5)))
+        self.run_for(10)
+        self.L.jobs.pop(jid, None)
+        self.L._drop(jid, "job gone", T0 + 50)
+        self.assertEqual(self.agents_of(jid), ["ui-forge", "ui-forge"])

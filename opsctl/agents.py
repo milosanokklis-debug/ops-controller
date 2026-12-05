@@ -474,8 +474,8 @@ def _join(*parts):
     return "\n\n".join(p for p in parts if p) + "\n"
 
 
-CONTEXT_MAX = 30000  # characters of one required-context file in QA Kevin's prompt
-CONTEXT_TOTAL = 120000  # characters of all of them together
+CONTEXT_MAX = 30000
+CONTEXT_TOTAL = 120000
 
 
 def _context_sections(files):

@@ -272,7 +272,7 @@ class StagesMixin:
         fail_job False: a failure only logs (a usage pause tries again later) instead of completing the job failed."""
         try:
             cwd, overlay = self.prepare(job, role)
-        except workspace.CloneMismatch as e:  # Devops can move the clone: flag it, keep the attempts
+        except workspace.CloneMismatch as e:
             self.log("job %s: cannot prepare the workspace: %s" % (jid, e))
             self._flag_devops(jid, job, "workspace: %s" % e)
             return None

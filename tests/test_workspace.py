@@ -395,7 +395,7 @@ class RenamedCloneTest(Case):
         self.gh_calls = []
 
         def run(argv, **kw):
-            if argv[0] == "git" and "fetch" in argv:  # the origin URL is not reachable; the clone has the refs
+            if argv[0] == "git" and "fetch" in argv:
                 return subprocess.CompletedProcess(argv, 0, "", "")
             if argv[0] != "gh":
                 return subprocess.run(argv, **kw)

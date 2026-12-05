@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Auditor test run (hub contract v3.49). An audit job with `test_target` (opened from the Hub page's Test run) runs
+  only that target, also while its auditor is switched off; a target the auditor does not have fails the job with
+  the list of valid targets. Scheduled audit jobs run every target as before. Deploy order: hub, then this
+  controller, then the planner (an older controller would run every target and stop on a disabled auditor).
 - `opsctl console retry <id> [--note]` (hub contract v3.48): the lane console restarts a dead or failed job of its
   lane from its start state (POST /console/jobs/:id/retry); a cancelled job is refused. The lane-console agent docs
   list it.

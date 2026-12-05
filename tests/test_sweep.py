@@ -303,7 +303,7 @@ class GitHubTest(Base):
             "main", "ops/" + DONE, "ops/" + LIVE, "feat-x", "ops/99999999-pr", "ops/12345678-unknown")]
         self.gh.set("api.json", json.dumps(api))
         self.gh.set("prs.json", json.dumps({REPO + ":ops/99999999-pr": [{"number": 7}]}))
-        self.hub.all += [{"id": DONE2 + "b", "state": "dead", "branch": "feat-x"},
+        self.hub.all += [{"id": DONE2 + "b", "state": "dead", "branch": "feat-x", "repo": REPO},
                          {"id": "99999999-pr", "state": "done"}]
 
     def writes(self):
@@ -354,6 +354,14 @@ class GitHubTest(Base):
         deleted = [p for _, p in self.writes()]
         self.assertIn(r + "/actions/runs/5", deleted)
         self.assertNotIn(r + "/actions/runs/6", deleted)
+
+    def test_a_finished_job_of_another_repo_keeps_a_same_named_branch(self):
+        self.hub.all.append({"id": "44444444-other", "state": "done", "branch": "feat-y", "repo": "ops-hub"})
+        api = json.load(open(os.path.join(self.gh.dir, "api.json")))
+        api["repos/%s/branches" % REPO].append({"name": "feat-y", "commit": {"sha": "sha-feat-y"}})
+        self.gh.set("api.json", json.dumps(api))
+        self.sweep(env=self.env)
+        self.assertNotIn("repos/%s/git/refs/heads/feat-y" % REPO, [p for _, p in self.writes()])
 
     def test_a_branch_a_running_job_reuses_is_kept(self):
         self.hub.all.append({"id": "retry-1", "state": "building", "branch": "feat-x"})
@@ -467,6 +475,18 @@ class ProcTest(Base):
         self.process(118, "claude", 5, self.root, ["claude"])
         self.sweep(kill=self.kill, me=300)
         self.assertEqual(sorted(p for p, _ in self.kills), [100, 101, 107])
+
+    def test_a_worktree_of_another_clone_is_no_job_folder(self):
+        self.world()
+        pp = os.path.join(self.root, ".wt", "r", "pp-poll")
+        gitdir = os.path.join(self.h, "planner", ".git", "worktrees", "pp-poll")
+        os.makedirs(pp)
+        os.makedirs(gitdir)
+        with open(os.path.join(pp, ".git"), "w") as f:
+            f.write("gitdir: %s\n" % gitdir)
+        self.process(119, "node", 1, pp, ["node", "poll.js"])
+        self.sweep(kill=self.kill, me=300)
+        self.assertNotIn(119, [p for p, _ in self.kills])
 
     def test_a_process_that_ignores_sigterm_gets_sigkill(self):
         self.process(101, "claude", 1, self.app, ["claude"])

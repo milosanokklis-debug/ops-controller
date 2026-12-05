@@ -11,7 +11,7 @@ import unittest
 
 from opsctl import state
 from opsctl.hub import HubError
-from tests.fakes import tmpdir
+from tests.fakes import git, tmpdir
 
 try:
     from opsctl import sweep
@@ -184,6 +184,68 @@ class QualifyTmpTest(Base):
         self.assertEqual(self.sweep(), 0)
         self.assertIn("busy", self.out.getvalue())
         self.assertTrue(os.path.isdir(d))
+
+
+def git_only(argv, **kw):
+    return subprocess.run(argv, **kw) if argv[0] == "git" else no_tools(argv)
+
+
+class WorktreeSessionTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.tools = git_only
+        seed = os.path.join(self.h, "seed")
+        os.makedirs(seed)
+        git(seed, "init", "-q", "-b", "main")
+        git(seed, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "init")
+        self.clone = os.path.join(self.root, "r")
+        git(self.h, "clone", "-q", seed, self.clone)
+        self.wt = os.path.join(self.root, ".wt", "r")
+        self.registered = os.path.join(self.wt, DONE)
+        git(self.clone, "worktree", "add", "-q", "-b", "ops/" + DONE, self.registered)
+        self.unreg_done = self.folder(os.path.join(self.wt, DONE2), 10)
+        self.unreg_live = self.folder(os.path.join(self.wt, LIVE), 10)
+        self.orphan = self.folder(os.path.join(self.root, ".wt", "foo", "55555555-x"), 10)
+        self.projects = os.path.join(self.h, ".claude", "projects")
+
+    def session(self, path, days):
+        return self.folder(os.path.join(self.projects, sweep.session_dir_name(path)), days, files=("s.jsonl",))
+
+    def test_only_unregistered_and_orphan_worktree_folders_go(self):
+        self.sweep()
+        self.assertFalse(os.path.exists(self.unreg_done))
+        self.assertFalse(os.path.exists(os.path.dirname(self.orphan)))
+        self.assertTrue(os.path.isdir(self.registered))
+        self.assertTrue(os.path.isdir(self.unreg_live))
+        self.assertTrue(os.path.isdir(self.clone))
+
+    def test_a_busy_repo_lock_keeps_its_worktree_folders(self):
+        os.makedirs(os.path.join(self.root, ".wt", ".locks"), exist_ok=True)
+        fd = os.open(os.path.join(self.root, ".wt", ".locks", "r"), os.O_RDWR | os.O_CREAT)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        self.sweep()
+        self.assertTrue(os.path.isdir(self.unreg_done))
+
+    def test_dry_run_keeps_worktree_folders(self):
+        self.sweep(dry_run=True)
+        self.assertTrue(os.path.isdir(self.unreg_done))
+        self.assertTrue(os.path.isdir(self.orphan))
+
+    def test_only_old_sessions_of_gone_job_folders_go(self):
+        gone = self.session(os.path.join(self.wt, "66666666-gone"), 8)
+        gone_q = self.session(os.path.join(self.sd, "qualify", "77777777-gone"), 8)
+        state.save(self.sd, {"listener": {"aux": {"99999999-slot:steven": {"pid": None}}}})
+        keep = [self.session(os.path.join(self.wt, "99999999-slot"), 8),
+                self.session(os.path.join(self.wt, "88888888-new"), 3),
+                self.session(self.registered, 8),
+                self.session(os.path.join(self.other_root, ".wt", "r", "66666666-gone"), 8),
+                self.session(os.path.join(self.root, "my-own-project"), 30)]
+        self.sweep()
+        self.assertFalse(os.path.exists(gone))
+        self.assertFalse(os.path.exists(gone_q))
+        for p in keep:
+            self.assertTrue(os.path.isdir(p), p)
 
 
 if __name__ == "__main__":

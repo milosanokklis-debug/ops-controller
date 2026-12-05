@@ -342,6 +342,24 @@ class GitHubTest(Base):
         self.assertEqual((f["auditor"], f["target"], f["kind"]), ("lane-sweep", REPO, "unused_workflow"))
         self.assertTrue(f["summary"])
 
+    def test_the_last_run_of_each_workflow_is_kept(self):
+        api = json.load(open(os.path.join(self.gh.dir, "api.json")))
+        r = "repos/%s/ops-hub" % OWNER
+        old = lambda d: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.now - d * DAY))
+        api[r + "/actions/runs"] = {"workflow_runs": [
+            {"id": 5, "status": "completed", "created_at": old(60), "workflow_id": 40},
+            {"id": 6, "status": "completed", "created_at": old(50), "workflow_id": 40}]}
+        self.gh.set("api.json", json.dumps(api))
+        self.sweep(env=self.env)
+        deleted = [p for _, p in self.writes()]
+        self.assertIn(r + "/actions/runs/5", deleted)
+        self.assertNotIn(r + "/actions/runs/6", deleted)
+
+    def test_a_branch_a_running_job_reuses_is_kept(self):
+        self.hub.all.append({"id": "retry-1", "state": "building", "branch": "feat-x"})
+        self.sweep(env=self.env)
+        self.assertNotIn("repos/%s/git/refs/heads/feat-x" % REPO, [p for _, p in self.writes()])
+
     def test_a_listener_slot_keeps_the_branch_of_a_job_the_hub_calls_done(self):
         state.save(self.sd, {"listener": {"slots": {DONE: {"role": "builder", "pid": None}}}})
         self.sweep(env=self.env)
@@ -364,9 +382,10 @@ class ProcTest(Base):
         self.uid = os.getuid()
         wt = os.path.join(self.root, ".wt", "r")
         self.done_wt, self.live_wt = os.path.join(wt, DONE), os.path.join(wt, LIVE)
-        self.app = os.path.join(self.root, "app")
+        self.app = os.path.join(self.sd, "app")
+        self.clone = os.path.join(self.root, "app")
         self.projects = os.path.join(self.h, "projects")
-        for d in (self.done_wt, self.live_wt, self.app, self.projects, os.path.join(wt, DONE2)):
+        for d in (self.done_wt, self.live_wt, self.app, self.clone, self.projects, os.path.join(wt, DONE2)):
             os.makedirs(d)
         state.save(self.sd, {"listener": {"slots": {LIVE: {"role": "builder", "pid": 200}}}})
         self.tmux = []
@@ -441,6 +460,13 @@ class ProcTest(Base):
         self.process(116, "chrome", 5, self.app, ["chrome", "--headless"], unit="app-org.chromium.Chromium-1.scope")
         self.sweep(kill=self.kill, me=300)
         self.assertEqual(sorted(p for p, _ in self.kills), [100, 101, 107, 115, 116])
+
+    def test_an_orphan_in_a_clone_or_the_work_root_is_the_owners_and_kept(self):
+        self.world()
+        self.process(117, "node", 1, self.clone, ["node", "dev.js"])
+        self.process(118, "claude", 5, self.root, ["claude"])
+        self.sweep(kill=self.kill, me=300)
+        self.assertEqual(sorted(p for p, _ in self.kills), [100, 101, 107])
 
     def test_a_process_that_ignores_sigterm_gets_sigkill(self):
         self.process(101, "claude", 1, self.app, ["claude"])
@@ -550,6 +576,27 @@ class ReportTest(Base):
         self.sweep(dry_run=True)
         self.assertNotIn("command_id", self.hub.sweeps[0])
         self.assertTrue(os.path.exists(p))
+
+    def test_a_command_claimed_during_the_run_stays_pending(self):
+        p = self.pending()
+        post = self.hub.post_sweep
+
+        def newer(body):
+            with open(p, "w") as f:
+                json.dump({"command_id": "c8", "claimed_at": "2026-12-05T01:00:00Z"}, f)
+            return post(body)
+        self.hub.post_sweep = newer
+        self.sweep()
+        self.assertEqual(self.hub.sweeps[0]["command_id"], "c7")
+        with open(p) as f:
+            self.assertEqual(json.load(f)["command_id"], "c8")
+
+    def test_an_error_mid_run_is_reported_not_fatal(self):
+        os.makedirs(os.path.join(self.sd, "sweep", "plan-%s.json" % time.strftime("%Y%m%dT%H%M%SZ",
+                                                                               time.gmtime(self.now))))
+        self.assertEqual(self.sweep(), 0)
+        self.assertEqual(len(self.hub.sweeps), 1)
+        self.assertTrue(any("plan-" in f for f in self.hub.sweeps[0]["details"]["failed"]))
 
     def test_a_failed_report_keeps_the_claimed_command(self):
         p = self.pending()

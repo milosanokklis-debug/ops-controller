@@ -47,10 +47,6 @@ class UpdateCliTest(unittest.TestCase):
 
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SweepCliTest(unittest.TestCase):
     def test_sweep_dry_run_posts_a_dry_run_report(self):
         from tests.fakes import FakeHubCli
@@ -77,3 +73,7 @@ class SweepCliTest(unittest.TestCase):
             self.assertEqual(len(posts), 1)
             body = json.loads(posts[0][3])
             self.assertEqual((body["dry_run"], body["freed_count"]), (True, 0))
+
+
+if __name__ == "__main__":
+    unittest.main()

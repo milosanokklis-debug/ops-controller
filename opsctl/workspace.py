@@ -28,6 +28,7 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 
@@ -235,6 +236,16 @@ class Preparer:
         env = {k: v for k, v in self.env.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
         env.update(overlay)
         env["GIT_TERMINAL_PROMPT"] = "0"
+        if role == "auditor":  # a fresh read-only snapshot per audit cycle: no branch, no worktree, nothing pushed
+            d = os.path.join(self.state_dir, "audit", jid)
+            shutil.rmtree(d, ignore_errors=True)
+            os.makedirs(d, mode=0o700)
+            paths = {}
+            for r in [primary] + related:
+                paths[r] = os.path.join(d, r.split("/", 1)[1])
+                self._git(env, "clone", "-q", "--depth", "1", "--", self.url_for(r), paths[r])
+            overlay["OPSCTL_WORKTREES"] = json.dumps(paths, sort_keys=True)
+            return d, overlay
         branch = job.get("branch") or "ops/%s" % jid
         wt = self._worktree(env, owner, name, jid, branch, role)
         if related:

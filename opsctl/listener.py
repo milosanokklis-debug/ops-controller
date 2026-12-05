@@ -59,6 +59,7 @@ from opsctl.listen.common import (  # re-exported: the old module surface
     AUX_MAX, AUX_TRIES, CI_EVERY, CI_HANDBACK, CI_HOLD, CI_QUIET, CI_SETTLE, CMD_BACKOFF, ESCALATED, GONE, MAIN,
     MERGE_REFUSED, MERGE_SETTLE, QUALIFIERS, RUNNING, UPDATE_UNIT, PidHandle, _active, _add_dirs, _open_questions, _pid_alive,
     _sid, _unheld_qualifying, _utc, dry_run, plan, session_exists, update_job_device, update_notice)
+from opsctl.listen.audit import AuditMixin
 from opsctl.listen.aux_agents import AuxMixin
 from opsctl.listen.ci_watch import CiWatchMixin
 from opsctl.listen.lease import LeaseMixin
@@ -71,7 +72,7 @@ from opsctl.listen.updates import UpdatesMixin, _systemctl
 
 
 class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWatchMixin, ChatMixin,
-               QaWatchMixin, ScribeMixin):
+               QaWatchMixin, ScribeMixin, AuditMixin):
     def __init__(self, hub, launcher, state_dir, lane, env, prepare, usage=None, threshold=90, poll=30, beat=60,
                  max_builds=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
                  session_exists=session_exists, device="this device", systemctl=None, owner=None, gh=None,
@@ -132,6 +133,8 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.open_ok = True    # False: the hub answered 422 to open=1 (before v3.19)
         self.progress_ok = True  # False: the hub answered 422 to progress_since (before v3.33)
         self.progress = {}     # job id -> {cursor, entries}: v3.33 progress of the listed and slot jobs (saved)
+        self.audit = None      # the claimed audit job's cycle, opsctl/listen/audit.py (saved)
+        self.audit_handle = None
 
     def tick(self, now):
         if not self.started:
@@ -146,6 +149,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
             self.next_beat = now + self.beat
             self._heartbeat(now)
             self._renew_all(now)
+            self._audit_renew(now)
         if now >= self.next_poll:
             self.next_poll = now + self.poll
             self._poll(now)
@@ -308,6 +312,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
             return
         self._resume_paused(now)
         self._start_queued(now)
+        self._audit_poll(jobs or [], now)
         acts = dict(plan(jobs, self.lane))
         hold = self._hold_builders(now)
         for stage, role in (("qualifying", "qualifier"), ("approved", "builder")):

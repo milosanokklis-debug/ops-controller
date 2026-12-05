@@ -464,7 +464,7 @@ sudo, no deny list).
   The console never runs `git push`, `gh pr create` or commits in the owner's repos: a repo change is a job
   (`opsctl console create` + `submit`) for a Qualifier and a Builder. The rule is prompt-only, not enforced in code.
 - Runner: `opsctl/console.py`, a thread of the listener (`opsctl listen`) with its own hub client, so the 30 s job
-  poll never delays it. It reads `GET /console/pending` every 2 s for 5 minutes after the listener starts, after a pending turn and after a turn ends, and every 30 s when nothing happened (Workers Free allows 100k hub requests a day, and two listeners at 2 s were about 86k); when work is due it claims the turn and
+  poll never delays it. It reads `GET /console/pending` every 2 s for 5 minutes after the listener starts, after a pending turn and after a turn ends, and every 60 s when nothing happened (Workers Free allows 100k hub requests a day, and two listeners at 2 s were about 86k; hub v3.43 cut D1 reads further); when work is due it claims the turn and
   runs `claude -p --agent lane-console --permission-mode bypassPermissions --output-format stream-json --verbose`,
   `--resume <session>` when the hub has a session whose transcript exists, else `--session-id <new>` (posted to
   `/console/state` at once). cwd is the lane user's home, never the kit root; the prompt goes on stdin, with hub

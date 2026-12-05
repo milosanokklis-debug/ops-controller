@@ -49,7 +49,7 @@ class ConsoleHub:
     def pending(self):
         status, data = self.plain.call("GET", "/console/pending")
         if status != 200 or not isinstance(data, dict):
-            raise HubError("GET /console/pending: %d %s" % (status, data), status, data)
+            raise HubError("GET /console/pending: %d %s" % (status, data), status, data, self.plain.retry_after)
         return data
 
     def claim(self):
@@ -57,7 +57,7 @@ class ConsoleHub:
         if status == 204:
             return None
         if status != 200 or not isinstance(data, dict):
-            raise HubError("POST /console/claim: %d %s" % (status, data), status, data)
+            raise HubError("POST /console/claim: %d %s" % (status, data), status, data, self.plain.retry_after)
         return data
 
     def send(self, method, path, text, extra=None):

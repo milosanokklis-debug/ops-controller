@@ -305,6 +305,10 @@ class DeviceHub:
         j = self.w.jobs.get(job_id)
         return self.w.view(j, progress_since) if j and j["lane"] == self.lane else None
 
+    def changes(self, since):
+        """A hub before v3.43 (no GET /changes): the listener lists every poll."""
+        return None
+
     def jobs(self, flag=None, state=None, open_only=False, progress_since=None):
         self._log(*(("jobs", flag, state) if progress_since is None else ("jobs", flag, state, open_only, progress_since)))
         self._since(progress_since)

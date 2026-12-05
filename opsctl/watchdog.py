@@ -18,7 +18,7 @@ import time
 from types import SimpleNamespace
 
 from opsctl import progress, state
-from opsctl.hub import HubError
+from opsctl.hub import HubError, quota_line
 from opsctl.usage import utc
 
 DEAD_SECS = 300
@@ -121,6 +121,8 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None):
     wd = saved.get("watchdog")
     known = wd.get("progress") if isinstance(wd, dict) else None
     known = known if isinstance(known, dict) else {}
+    if isinstance(wd, dict) and isinstance(wd.get("quota_until"), (int, float)) and now < wd["quota_until"]:
+        return 0
     slots, aux = li.get("slots") or {}, li.get("aux") or {}
     if not li.get("lane"):
         try:
@@ -133,7 +135,12 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None):
                                         lambda m: out.write("watchdog: %s\n" % m))
         seen = _seen(hub, jobs, known, sent)
     except HubError as e:
-        out.write("watchdog: cannot list jobs: %s\n" % e)
+        if e.quota:
+            wait = e.quota_wait(now)
+            state.update(state_dir, watchdog={"progress": known, "quota_until": now + wait})
+            out.write("watchdog: %s\n" % quota_line(wait))
+        else:
+            out.write("watchdog: cannot list jobs: %s\n" % e)
         return 0
     state.update(state_dir, watchdog={"progress": seen})
     stale = now - (_t(li.get("saved_at")) or now) >= DEAD_SECS  # the listener saves at least once a minute

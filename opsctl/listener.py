@@ -54,7 +54,7 @@ import uuid
 
 from opsctl import agents, claude, progress, projectcap, rules, settings, state
 from opsctl.usage import WINDOWS, _num, utc
-from opsctl.hub import HubError, LeaseLost
+from opsctl.hub import HubError, LeaseLost, quota_line
 from opsctl.listen.common import (  # re-exported: the old module surface
     AUX_MAX, AUX_TRIES, CI_EVERY, CI_HANDBACK, CI_HOLD, CI_QUIET, CI_SETTLE, CMD_BACKOFF, ESCALATED, GONE, MAIN,
     MERGE_REFUSED, MERGE_SETTLE, QUALIFIERS, RUNNING, UPDATE_UNIT, PidHandle, _active, _add_dirs, _open_questions, _pid_alive,
@@ -69,6 +69,8 @@ from opsctl.listen.qualifier_chat import ChatMixin
 from opsctl.listen.qa_watch import QaWatchMixin
 from opsctl.listen.project_scribe import ScribeMixin
 from opsctl.listen.updates import UpdatesMixin, _systemctl
+
+FULL_POLL = 300  # hub v3.43: seconds between full job lists while GET /changes says nothing changed
 
 
 class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWatchMixin, ChatMixin,
@@ -133,6 +135,9 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.open_ok = True    # False: the hub answered 422 to open=1 (before v3.19)
         self.progress_ok = True  # False: the hub answered 422 to progress_since (before v3.33)
         self.progress = {}     # job id -> {cursor, entries}: v3.33 progress of the listed and slot jobs (saved)
+        self.changes_ok = True  # False: the hub answered 404 to GET /changes (before v3.43)
+        self.change_seq = None  # hub v3.43: the change stamp at the last full list (memory only)
+        self.listed, self.listed_at = [], 0  # that list and when it was read (memory only)
         self.audit = None      # the claimed audit job's cycle, opsctl/listen/audit.py (saved)
         self.audit_handle = None
 
@@ -256,6 +261,18 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.cap = cur
         return cur["blocked"]
 
+    def _changed_jobs(self, now):
+        """hub v3.43: GET /changes each poll; the full list only when the hub changed since the last list, at least
+        every FULL_POLL s (a change the stamp missed), and every poll from a hub without /changes (404, asked once)."""
+        c = self.hub.changes(self.change_seq) if self.changes_ok else None
+        self.changes_ok = c is not None
+        if isinstance(c, dict) and not c.get("changed") and now - self.listed_at < FULL_POLL:
+            return self.listed
+        self.listed = self._list_jobs()
+        self.listed_at = now
+        self.change_seq = c.get("seq") if isinstance(c, dict) else None
+        return self.listed
+
     def _list_jobs(self):
         """The lane's open jobs (hub v3.19 open=1: no done, failed or dead history, which is most of the rows the hub
         reads per poll), plus any slot's job that closed since (a Builder held after its PR merged): one GET each.
@@ -295,9 +312,13 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self._check_usage(now)
         self._commands(now)
         try:
-            jobs = self._list_jobs()
+            jobs = self._changed_jobs(now)
         except HubError as e:
-            # Backoff: a hub failing (D1 over its daily limit answers 5xx) must not be hit every 30 s.
+            if e.quota:
+                self.next_poll = now + e.quota_wait(now)
+                self.log(quota_line(self.next_poll - now))
+                return
+            # Backoff: a hub failing with a 5xx must not be hit every 30 s.
             self.fails = getattr(self, "fails", 0) + 1
             self.next_poll = now + min(300, self.poll * 2 ** min(self.fails, 4))
             self.log("cannot list jobs: %s (next poll in %ds)" % (e, self.next_poll - now))

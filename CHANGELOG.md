@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Stay under the hub's D1 free-tier daily read limit (hub contract v3.43). The listener reads `GET /changes` each
+  poll and the full open-job list only when the hub changed, at least every 300 s (and every poll from a hub without
+  the route). The lane console's idle poll goes from 30 s to 60 s. On a 503 `d1_quota` the listener, console,
+  watchdog and project poll wait max(300 s, Retry-After) (until 00:00 UTC when the CLI prints no Retry-After) and log
+  one line: `hub D1 daily read limit reached (503 d1_quota); next try in N s`.
 - Audit cycle (hub contract v3.42): two new auditors, `agent-audit` and `hub-audit` (role `auditor`). A hub-lane
   listener claims one audit job per device (outside `max_builds`) and runs it target by target, one fresh session
   each, with the target's files, usage stats and memory; it pauses under the usage hold and resumes at the same

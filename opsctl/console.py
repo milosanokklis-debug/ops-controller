@@ -34,11 +34,11 @@ import sys
 from opsctl import agents, footprint, runs, settings, usage
 from opsctl.claude import Command
 from opsctl.console_hub import TurnGone
-from opsctl.hub import HubError, Unreachable
+from opsctl.hub import HubError, Unreachable, quota_line
 from opsctl.listen.common import update_job_device, update_notice
 
 POLL = 2           # seconds between pending reads while the console is active (and finish retries)
-IDLE_POLL = 30     # ... and when nothing has happened for FAST_FOR (Workers Free allows 100k hub requests a day)
+IDLE_POLL = 60     # ... and when nothing has happened for FAST_FOR (Workers Free allows 100k hub requests a day)
 FAST_FOR = 300     # seconds of fast polling after a start, a pending turn or a turn's end
 FLUSH = 1          # seconds between appends
 RENEW = 600        # the token lives 30 min after the claim or the last renew
@@ -367,7 +367,7 @@ class Console:
             try:
                 p = self.hub.pending()
             except HubError as e:
-                self.log("pending: %s" % e)
+                self._hub_failed("pending", e, now)
                 return
             kind = p.get("turn")
             if kind:
@@ -377,11 +377,19 @@ class Console:
         try:
             c = self.hub.claim()
         except HubError as e:
-            self.log("claim: %s" % e)
+            self._hub_failed("claim", e, now)
             return
         self.claim_now = False
         if c:
             self._start(c, now)
+
+    def _hub_failed(self, what, e, now):
+        if e.quota:  # hub v3.43: out of D1 reads until 00:00 UTC
+            self.claim_now = False
+            self.next_poll = now + e.quota_wait(now)
+            self.log(quota_line(self.next_poll - now))
+        else:
+            self.log("%s: %s" % (what, e))
 
     def _start(self, c, now):
         if not isinstance(c.get("token"), str) or not c.get("turn_id"):

@@ -281,3 +281,23 @@ class ConsoleAgentRowsTest(tc.Case):
         self.proc().exit(0)
         self.run_for(5)
         self.assertEqual(self.hub.runs[-1]["agent"], "lane-console")
+
+
+class EveryReporterHasAnAgentTest(Rows):
+    """Job 839dfb2e step 3: no reporter path posts a row without a valid agent."""
+
+    def test_every_role_start_and_end_with_a_job_lookup_miss(self):
+        from opsctl import console, runs
+        for i, role in enumerate(runs.ROLES):
+            log = logged(self.tmp.name, "30-%d.json" % i, res(7, 1, 0, 0, 9.0, 0.5))
+            if role == "console":
+                bodies = [runs.run_report(role, None, log, T0, end, agent=console._agent(kind))
+                          for kind in ("owner", "event") for end in (None, T0 + 10)]
+            else:
+                n = len(self.rows())
+                self.L._run_row(role, "missing-job", log, T0)
+                self.L._run_row(role, "missing-job", log, T0, T0 + 10, True)
+                bodies = self.rows()[n:]
+                self.assertEqual(len(bodies), 2, role)
+            for b in bodies:
+                self.assertTrue(runs._AGENT.fullmatch(b.get("agent") or ""), (role, b))

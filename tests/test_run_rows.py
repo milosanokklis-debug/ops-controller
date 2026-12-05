@@ -31,7 +31,8 @@ class Rows(Case):
         self.assertEqual([r["run_key"] for r in rows], [key, key])
         self.assertEqual([r["role"] for r in rows], [role, role])
         self.assertEqual([r["job_id"] for r in rows], [jid, jid])
-        self.assertEqual(set(rows[0]), {"run_key", "role", "job_id", "started_at"})  # the start row has no counts
+        self.assertEqual(set(rows[0]), {"run_key", "role", "job_id", "started_at", "agent"})  # the start row has no counts
+        self.assertEqual(rows[0]["agent"], rows[1]["agent"])
         self.assertEqual((rows[1]["outcome"], rows[1]["input_tokens"], rows[1]["cost_usd"]), ("done", 7, 0.5))
 
 
@@ -172,7 +173,8 @@ class ConsoleRowsTest(tc.Case):
         self.finish_turn()
         a, b = self.hub.runs
         self.assertEqual((a["role"], a["job_id"], a["run_key"]), ("console", None, "claude-1"))
-        self.assertEqual(set(a), {"run_key", "role", "job_id", "started_at"})
+        self.assertEqual(set(a), {"run_key", "role", "job_id", "started_at", "agent"})
+        self.assertEqual(a["agent"], "lane-console")
         self.assertEqual((b["run_key"], b["outcome"], b["input_tokens"], b["cost_usd"]), ("claude-1", "done", 7, 0.5))
         self.assertNotIn(("post_run", "tok-1"), self.hub.calls)
         self.assertNotIn("tok-1", json.dumps(self.hub.runs))
@@ -243,7 +245,7 @@ class AgentRowsTest(Rows):
         self.launcher.add(self.handle("12-1.json", 107, 5, 0, res(7, 1, 0, 0, 9.0, 0.5)))
         self.run_for(20)
         self.assertEqual([(r["job_id"], r.get("agent")) for r in self.rows("builder")],
-                         [(jid, None), (jid, "ops-builder")])
+                         [(jid, "ops-builder"), (jid, "ops-builder")])
 
     def test_no_job_no_agent(self):
         self.assertNotIn("agent", self.row("unknown-job", "13-1.json"))

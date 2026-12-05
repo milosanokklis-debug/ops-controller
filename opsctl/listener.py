@@ -69,6 +69,8 @@ from opsctl.listen.qa_watch import QaWatchMixin
 from opsctl.listen.project_scribe import ScribeMixin
 from opsctl.listen.updates import UpdatesMixin, _systemctl
 
+FULL_POLL = 300  # hub v3.43: seconds between full job lists while GET /changes says nothing changed
+
 
 class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWatchMixin, ChatMixin,
                QaWatchMixin, ScribeMixin):
@@ -132,6 +134,8 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.open_ok = True    # False: the hub answered 422 to open=1 (before v3.19)
         self.progress_ok = True  # False: the hub answered 422 to progress_since (before v3.33)
         self.progress = {}     # job id -> {cursor, entries}: v3.33 progress of the listed and slot jobs (saved)
+        self.change_seq = None  # hub v3.43: the change stamp at the last full list (memory only)
+        self.listed, self.listed_at = [], 0  # that list and when it was read (memory only)
 
     def tick(self, now):
         if not self.started:
@@ -252,6 +256,17 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.cap = cur
         return cur["blocked"]
 
+    def _changed_jobs(self, now):
+        """hub v3.43: GET /changes each poll; the full list only when the hub changed since the last list, at least
+        every FULL_POLL s (a change the stamp missed), and every poll from a hub without /changes (404)."""
+        c = self.hub.changes(self.change_seq)
+        if isinstance(c, dict) and not c.get("changed") and now - self.listed_at < FULL_POLL:
+            return self.listed
+        self.listed = self._list_jobs()
+        self.listed_at = now
+        self.change_seq = c.get("seq") if isinstance(c, dict) else None
+        return self.listed
+
     def _list_jobs(self):
         """The lane's open jobs (hub v3.19 open=1: no done, failed or dead history, which is most of the rows the hub
         reads per poll), plus any slot's job that closed since (a Builder held after its PR merged): one GET each.
@@ -291,7 +306,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self._check_usage(now)
         self._commands(now)
         try:
-            jobs = self._list_jobs()
+            jobs = self._changed_jobs(now)
         except HubError as e:
             if e.quota:
                 self.next_poll = now + e.quota_wait(now)

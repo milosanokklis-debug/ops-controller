@@ -38,7 +38,7 @@ from opsctl.hub import HubError, Unreachable, quota_line
 from opsctl.listen.common import update_job_device, update_notice
 
 POLL = 2           # seconds between pending reads while the console is active (and finish retries)
-IDLE_POLL = 30     # ... and when nothing has happened for FAST_FOR (Workers Free allows 100k hub requests a day)
+IDLE_POLL = 60     # ... and when nothing has happened for FAST_FOR (Workers Free allows 100k hub requests a day)
 FAST_FOR = 300     # seconds of fast polling after a start, a pending turn or a turn's end
 FLUSH = 1          # seconds between appends
 RENEW = 600        # the token lives 30 min after the claim or the last renew

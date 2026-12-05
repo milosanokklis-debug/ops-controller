@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Stay under the hub's D1 free-tier daily read limit (hub contract v3.43). The listener reads `GET /changes` each
+  poll and the full open-job list only when the hub changed, at least every 300 s (and every poll from a hub without
+  the route). The lane console's idle poll goes from 30 s to 60 s. On a 503 `d1_quota` the listener, console,
+  watchdog and project poll wait max(300 s, Retry-After) (until 00:00 UTC when the CLI prints no Retry-After) and log
+  one line: `hub D1 daily read limit reached (503 d1_quota); next try in N s`.
 - Start several sections at once (hub contract v3.39): `opsctl project start-sections --key a --key b` (the
   Project-Planner on its plan job only) marks ready sections to start together; the hub starts them as ordinary jobs,
   so `max_builds`, `max_builds_per_repo` and one Builder per branch queue the extra ones. A hub before v3.39 gets a

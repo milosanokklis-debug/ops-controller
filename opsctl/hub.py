@@ -254,6 +254,15 @@ class CliHub:
         q = "&".join("%s=%s" % (k, quote(v, safe="")) for k, v in (("flag", flag), ("state", state), ("open", "1" if open_only else None), ("progress_since", since)) if v)
         return self._ok("GET", "/jobs" + ("?" + q if q else ""))[1] or []
 
+    def changes(self, since):
+        """hub v3.43: {seq, changed} since the last seq seen (None: changed); None from a hub before it (404)."""
+        try:
+            return self._ok("GET", "/changes" + ("" if since is None else "?since=%d" % since))[1]
+        except HubError as e:
+            if e.status == 404:
+                return None
+            raise
+
     def job_history(self, repo=None, limit=None):
         """hub v3.32: the lane's done jobs, newest first, with steps, builder/wall minutes, rejects and estimate."""
         q = "&".join("%s=%s" % (k, quote(str(v), safe="")) for k, v in (("repo", repo), ("limit", limit)) if v)

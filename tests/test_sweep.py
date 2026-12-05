@@ -327,6 +327,8 @@ class GitHubTest(Base):
         self.assertEqual(self.hub.findings, [])
         self.assertIn(".github/workflows/never.yml", self.out.getvalue())
         self.assertNotIn("new.yml", self.out.getvalue())
+        self.assertEqual([w["path"] for w in self.hub.sweeps[-1]["details"]["reported"]["workflows"]],
+                         [".github/workflows/never.yml"])
 
 
 class ProcTest(Base):
@@ -395,6 +397,14 @@ class ProcTest(Base):
         self.assertEqual(sorted(self.kills), [(100, signal.SIGTERM), (101, signal.SIGTERM), (107, signal.SIGTERM)])
         self.assertEqual(self.tmux, [["tmux", "kill-session", "-t", "=s1"]])
 
+    def test_a_live_agent_child_and_opsctl_are_never_stopped_even_in_a_done_job_folder(self):
+        self.world()
+        self.process(110, "node", 200, self.done_wt, ["node"])                   # a live slot's child
+        self.process(111, "node", 103, self.done_wt, ["node"])                   # its parent's cwd is live
+        self.process(112, "python3", 1, self.done_wt, ["python3", "/x/bin/opsctl", "clean"])
+        self.sweep(kill=self.kill, me=300)
+        self.assertEqual(sorted(p for p, _ in self.kills), [100, 101, 107])
+
     def test_a_process_that_ignores_sigterm_gets_sigkill(self):
         self.process(101, "claude", 1, self.app, ["claude"])
         self.sweep(me=300)
@@ -410,6 +420,96 @@ class ProcTest(Base):
     def test_memory_and_swap_before_and_after(self):
         self.sweep(me=300)
         self.assertRegex(self.out.getvalue(), r"memory [\d.]+% -> [\d.]+%, swap [\d.]+% -> [\d.]+%")
+
+
+CONTRACT = {"command_id", "dry_run", "freed_count", "freed_mb", "mem_before", "mem_after", "swap_before", "swap_after",
+            "details"}
+
+
+class ReportTest(Base):
+    def three(self):
+        jobs = ["a%d-done" % n for n in range(3)]
+        self.hub.all += [{"id": j, "state": "done"} for j in jobs]
+        for j in jobs:
+            d = os.path.join(self.sd, "qualify", j)
+            os.makedirs(d)
+            with open(os.path.join(d, "f"), "wb") as f:
+                f.write(b"x" * (2 * 1048576 - 4096))
+            age(d, 3, self.now)
+
+    def test_the_report_says_what_was_freed(self):
+        self.three()
+        self.assertEqual(self.sweep(command_id="c1"), 0)
+        self.assertEqual(len(self.hub.sweeps), 1)
+        b = self.hub.sweeps[0]
+        self.assertLessEqual(set(b), CONTRACT)
+        self.assertEqual((b["command_id"], b["dry_run"], b["freed_count"], b["freed_mb"]), ("c1", False, 3, 6))
+        for k in ("mem_before", "mem_after", "swap_before", "swap_after"):
+            self.assertIsInstance(b[k], (int, float))
+            self.assertGreaterEqual(b[k], 0)
+        d = b["details"]
+        self.assertEqual(d["units"], "pct")
+        self.assertEqual(len(d["planned"]), 3)
+        self.assertEqual(set(d["planned"][0]), {"kind", "target", "size_mb", "reason"})
+        for k in ("skipped", "failed"):
+            self.assertIsInstance(d[k], list)
+        self.assertEqual(set(d["reported"]), {"unknown_units", "large_caches", "workflows"})
+
+    def test_a_dry_run_reports_nothing_freed(self):
+        self.three()
+        self.sweep(dry_run=True)
+        b = self.hub.sweeps[0]
+        self.assertEqual((b["dry_run"], b["freed_count"], b["freed_mb"]), (True, 0, 0))
+        self.assertNotIn("command_id", b)
+        self.assertEqual(len(b["details"]["planned"]), 3)
+
+    def test_the_hub_down_still_reports_why(self):
+        self.three()
+        self.hub.down = True
+        sweeps = []
+        self.hub.post_sweep = sweeps.append
+        self.sweep()
+        self.assertEqual(sweeps[0]["freed_count"], 0)
+        self.assertIn("hub", " ".join(sweeps[0]["details"]["skipped"]))
+
+    def test_the_plan_in_the_report_is_capped(self):
+        for n in range(205):
+            self.folder(os.path.join(self.sd, "tmp", "t%03d" % n), 3)
+        self.sweep(dry_run=True)
+        self.assertEqual(len(self.hub.sweeps[0]["details"]["planned"]), 200)
+
+    def test_unknown_units_and_large_caches_are_only_reported(self):
+        units = os.path.join(self.h, ".config", "systemd", "user")
+        os.makedirs(os.path.join(units, "default.target.wants"))
+        for n in ("opsctl-listen.service", "ops-pc-email.timer", "mystery.service"):
+            open(os.path.join(units, n), "w").close()
+        big = os.path.join(self.h, ".cache", "ms-playwright")
+        os.makedirs(big)
+        with open(os.path.join(big, "chrome.zip"), "wb") as f:
+            f.truncate(2 * 1024 * 1048576)
+        os.makedirs(os.path.join(self.h, ".cache", "small"))
+        self.sweep()
+        r = self.hub.sweeps[0]["details"]["reported"]
+        self.assertEqual(r["unknown_units"], ["mystery.service"])
+        self.assertEqual([c["path"] for c in r["large_caches"]], [big])
+        self.assertGreater(r["large_caches"][0]["size_mb"], 2000)
+        self.assertTrue(os.path.exists(os.path.join(big, "chrome.zip")))
+
+
+class OtherRootsTest(unittest.TestCase):
+    def test_each_instance_names_the_other(self):
+        self.assertIsNotNone(sweep, "opsctl.sweep is missing")
+        with tmpdir() as h:
+            base = {"HOME": h, "PATH": os.environ.get("PATH", "")}
+            mine = sweep.other_roots(base)
+            self.assertIn(os.path.join(h, ".local", "state", "opsctl-hub"), mine)
+            self.assertIn(os.path.join(h, "code-hub"), mine)
+            self.assertNotIn(os.path.join(h, "code"), mine)
+            hub = sweep.other_roots(dict(base, OPSCTL_INSTANCE="hub", OPSCTL_STATE_DIR=h + "/.local/state/opsctl-hub",
+                                         OPSCTL_WORK_ROOT=h + "/code-hub"))
+            self.assertIn(os.path.join(h, ".local", "state", "opsctl"), hub)
+            self.assertIn(os.path.join(h, "code"), hub)
+            self.assertNotIn(os.path.join(h, "code-hub"), hub)
 
 
 if __name__ == "__main__":

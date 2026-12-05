@@ -49,3 +49,31 @@ class UpdateCliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SweepCliTest(unittest.TestCase):
+    def test_sweep_dry_run_posts_a_dry_run_report(self):
+        from tests.fakes import FakeHubCli
+        from tests.test_accounts import FakeGh
+        with tempfile.TemporaryDirectory() as t:
+            hub, gh = FakeHubCli(t), FakeGh(t, {})
+            hub.respond("GET", "/jobs?open=1", [200, []])
+            hub.respond("GET", "/jobs", [200, []])
+            home, sd = os.path.join(t, "home"), os.path.join(t, "state")
+            q = os.path.join(sd, "qualify", "gone")
+            os.makedirs(q)
+            os.utime(q, (1, 1))
+            env = dict(hub.env, HOME=home, OPSCTL_STATE_DIR=sd, OPSCTL_WORK_ROOT=os.path.join(home, "code"),
+                       OPS_HUB_CLI=hub.path, FAKE_GH_DIR=gh.dir,
+                       PATH=os.pathsep.join([hub.bin, gh.env["PATH"]]))
+            env.pop("OPSCTL_INSTANCE", None)
+            env.pop("OPSCTL_SETTINGS", None)
+            p = subprocess.run([sys.executable, "-m", "opsctl", "sweep", "--dry-run"], cwd=ROOT, env=env,
+                               capture_output=True, text=True, timeout=120)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertIn("would remove qualify " + q, p.stdout)
+            self.assertTrue(os.path.isdir(q))
+            posts = [c for c in hub.calls() if c[1:3] == ["POST", "/admin/sweeps"]]
+            self.assertEqual(len(posts), 1)
+            body = json.loads(posts[0][3])
+            self.assertEqual((body["dry_run"], body["freed_count"]), (True, 0))

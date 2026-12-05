@@ -43,7 +43,7 @@ def parser():
     ps = sub.add_parser("projects", help="the lane's projects")
     ps.add_argument("--state")
     sub.add_parser("submit", help="draft -> qualifying").add_argument("id")
-    for name, need in (("approve", False), ("reject", True), ("cancel", False)):
+    for name, need in (("approve", False), ("reject", True), ("cancel", False), ("retry", False)):
         a = sub.add_parser(name, help="%s a job of this lane" % name)
         a.add_argument("id")
         a.add_argument("--note", required=need)
@@ -127,7 +127,7 @@ def route(a, stdin, lane):
     base = "/console/jobs/%s" % _q(a.id)
     if a.cmd == "submit":
         return "POST", base + "/submit", {}
-    if a.cmd in ("approve", "reject", "cancel"):
+    if a.cmd in ("approve", "reject", "cancel", "retry"):
         return "POST", "%s/%s" % (base, a.cmd), ({"note": a.note} if a.note else {})
     if a.cmd == "drive":
         return "POST", base + "/drive", {"drive": a.drive}

@@ -1,9 +1,11 @@
-"""Hub "update" commands and the opsctl-update.service unit (docs/update.md)."""
+"""Hub "update" commands and the opsctl-update.service unit (docs/update.md); hub "sweep" commands start
+opsctl-sweep.service (opsctl/sweep.py), which answers the command with its report."""
 import json
 import os
 
+from opsctl import instance
 from opsctl.updater import marker_file, merge_queue
-from opsctl.listen.common import CMD_BACKOFF, RUNNING, UPDATE_UNIT, _utc
+from opsctl.listen.common import CMD_BACKOFF, RUNNING, SWEEP_UNIT, SWEEP_UNIT_OF, UPDATE_UNIT, _utc
 
 
 class UpdatesMixin:
@@ -61,10 +63,19 @@ class UpdatesMixin:
         self.cmd_off = False
         if not isinstance(c, dict) or not c.get("id"):
             return
+        from opsctl.settings import write_atomic
+        if c.get("kind") == "sweep":
+            from opsctl.sweep import pending_file
+            write_atomic(pending_file(self.state_dir), json.dumps({"command_id": str(c["id"]),
+                                                                   "claimed_at": _utc(now)}) + "\n")
+            n = instance.name(self.env)
+            unit = SWEEP_UNIT_OF % n if n else SWEEP_UNIT
+            rc = self.systemctl(["systemctl", "--user", "start", "--no-block", unit])[0]
+            self.log("sweep: command %s; %s %s" % (c["id"], unit, "started" if rc == 0 else "did not start (rc %s)" % rc))
+            return
         if c.get("kind") != "update":
             self.log("update: command %s of unknown kind %r ignored" % (c.get("id"), c.get("kind")))
             return
-        from opsctl.settings import write_atomic
         write_atomic(self._pending(), json.dumps({"command_id": str(c["id"]), "claimed_at": _utc(now)}) + "\n")
         self._start_update("command %s" % c["id"])
 

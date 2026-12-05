@@ -662,6 +662,11 @@ class Sweep:
                 self.apply(items, getattr(self, "plan_" + kind)(live))
 
 
+def pending_file(state_dir):
+    """The hub sweep command the listener claimed for the next run: {command_id, claimed_at}."""
+    return os.path.join(state_dir, "sweep", "pending.json")
+
+
 def write_plan(state_dir, now, items):
     d = os.path.join(state_dir, "sweep")
     os.makedirs(d, mode=0o700, exist_ok=True)
@@ -687,6 +692,14 @@ def run(hub, state_dir, work_root, now, dry_run=False, command_id=None, out=None
             out.write("sweep: busy, another sweep is running\n")
             return 0
         s = Sweep(hub, state_dir, work_root, now, out=out, **kw)
+        pending = None
+        if command_id is None and not dry_run and os.path.exists(pending_file(state_dir)):
+            pending = pending_file(state_dir)
+            try:
+                with open(pending) as f:
+                    command_id = str(json.load(f)["command_id"])
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                s.say("%s unreadable, no command answered: %s" % (pending, e))
         before = metrics.sample(None)[0]
         s.report_local()
         plan = s.plan()
@@ -715,6 +728,8 @@ def run(hub, state_dir, work_root, now, dry_run=False, command_id=None, out=None
         except HubError as e:
             s.say("report not posted: %s" % e)
             return 1
+        if pending:
+            os.remove(pending)
         return 0
     finally:
         os.close(fd)

@@ -54,7 +54,7 @@ def _md_files(d):
 def _source_files(entry):
     """The files one context_sources entry names: a file (a symlink only to a regular file) or a folder's *.md."""
     if os.path.isdir(entry):
-        if os.path.islink(entry):
+        if os.path.islink(entry.rstrip(os.sep) or entry):
             raise OSError("a symlink to a folder")
         return _md_files(entry)
     if os.path.isfile(entry):

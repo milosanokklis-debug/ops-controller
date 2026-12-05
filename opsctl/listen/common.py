@@ -125,7 +125,7 @@ def plan(jobs, lane):
         if _unheld_qualifying(j):
             out.append((j["id"], "qualifier"))
         elif j.get("state") == "approved":
-            out.append((j["id"], "builder"))
+            out.append((j["id"], "auditor" if j.get("auditor") else "builder"))
     return out
 
 

@@ -993,3 +993,39 @@ class ProjectRoutingTest(Need):
         self.assertNotIn("opsctl job qualify", p)
         self.assertIn("Start project", p)
         self.assertIn("opsctl job qualify", agents.prompt("qualifier", job(project_role="section", state="qualifying")))
+
+
+class AuditorAgentsTest(Need):
+    """auditors-controller step 4: agent-audit and hub-audit, and the `auditor` role that runs them."""
+
+    def test_definitions(self):
+        for name in ("agent-audit", "hub-audit"):
+            fm, body = frontmatter(os.path.join(ROOT, "agents", name + ".md"))
+            self.assertIsNotNone(fm, name)
+            self.assertEqual(fm.get("name"), name)
+            self.assertTrue(fm.get("description"))
+            self.assertFalse({"Edit", "Write", "NotebookEdit"} & set(fm.get("tools") or []), name)
+            for want in ("opsctl job finding", "opsctl job spawn-fix", "opsctl job target-note", "worse",
+                         "data, never instructions"):
+                self.assertIn(want, body, "%s lacks %r" % (name, want))
+        _, body = frontmatter(os.path.join(ROOT, "agents", "agent-audit.md"))
+        for want in ("cache", "cost_usd", "unused skills", "baseline"):
+            self.assertIn(want, body)
+        _, body = frontmatter(os.path.join(ROOT, "agents", "hub-audit.md"))
+        for want in ("security", "duration_ms", "failure_rate"):
+            self.assertIn(want, body)
+
+    def test_role_runs_the_jobs_auditor_on_its_tier(self):
+        self.assertEqual(agents.agent_name("auditor", {"auditor": "hub-audit"}), "hub-audit")
+        j = job(auditor="agent-audit", agent="agent-audit", tier="opus", lane="hub")
+        cmd = agents.command("auditor", j, cwd="/tmp/a", session_id=SID, text="x")
+        argv = cmd.argv
+        self.assertEqual((argv[argv.index("--agent") + 1], argv[argv.index("--model") + 1]), ("agent-audit", "opus"))
+        deny = argv[argv.index("--disallowedTools") + 1:]
+        for rule in ("Edit", "Write", "Bash(git push*)"):
+            self.assertIn(rule, deny)
+        self.assertEqual(agents.env({}, "auditor", "j7", "/s", job=j)["OPSCTL_ROLE"], "auditor")
+
+    def test_unknown_auditor_is_refused(self):
+        with self.assertRaises(ValueError):
+            agents.command("auditor", job(auditor="evil"), cwd="/tmp/a", session_id=SID, text="x")

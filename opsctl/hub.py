@@ -338,6 +338,32 @@ class CliHub:
         body.update({k: v for k, v in (("job_id", job_id), ("section_key", section_key)) if v})
         return self._ok("POST", "/projects/%s/changes" % _jid(project_id), body)[1]
 
+    # ---- contract v3.41/v3.42 admin reads and auditor writes (a hub-lane device; others get 403)
+    def admin_usage(self, by, range_="30d"):
+        return self._ok("GET", "/admin/usage?by=%s&range=%s" % (quote(by, safe=""), quote(range_, safe="")))[1] or {}
+
+    def auditors(self):
+        return self._ok("GET", "/admin/auditors")[1] or {}
+
+    def findings(self, target, auditor):
+        """The auditor's memory of a target: {findings: [... notes, fix_job], target_notes: [...]}."""
+        return self._ok("GET", "/admin/findings?target=%s&auditor=%s" % (quote(target, safe=""),
+                                                                         quote(auditor, safe="")))[1] or {}
+
+    def post_finding(self, body):
+        """(status, body): 201 new, 200 the open finding, 409 a duplicate of open or merged work (not an error)."""
+        status, data = self.call("POST", "/admin/findings", body)
+        if status != 409 and not 200 <= status < 300:
+            raise HubError("POST /admin/findings: %d %s" % (status, data), status, data)
+        return status, data
+
+    def spawn_fix(self, finding_id, body):
+        """201 {finding, job}: an approved AUTO fix job; 403 not_hub_repo and 409 duplicate raise HubError."""
+        return self._ok("POST", "/admin/findings/%s/fix" % _jid(finding_id), body)[1]
+
+    def post_target_note(self, auditor, target, text):
+        return self._ok("POST", "/admin/target-notes", {"auditor": auditor, "target": target, "text": _cap(text)})[1]
+
     # ---- contract v3.11 device commands (docs/update.md). A hub without the routes answers 404: never raise.
     def claim_command(self):
         """The oldest pending command of this device (now running); None when there is none or the hub could not

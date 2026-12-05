@@ -50,6 +50,11 @@ class World:
         self.summary_since = []
         self.hub_errors = set()    # calls that raise HubError 500, e.g. {"get_settings"}
         self.no_progress_since = False  # True: a hub before v3.33, progress_since is 422
+        self.findings = []         # v3.42 findings (fix_job_id set by spawn_fix)
+        self.target_notes = []
+        self.kill_switch = False   # v3.42 GET /admin/auditors
+        self.auditors_on = {"agent-audit": True, "hub-audit": True}
+        self.usage_rows = {}       # GET /admin/usage rows by `by`
 
     # ---- helpers
     def _id(self, p):
@@ -329,9 +334,11 @@ class DeviceHub:
         if u == "near_limit":
             return None
         busy = {(j["repo"], j["path"]) for j in self.w.jobs.values() if j["state"] in ("building", "claimed", "running")}
-        want = {"qualifying": "qualifying", "approved": "approved", None: "ready"}[stage]
+        want = {"qualifying": "qualifying", "approved": "approved", "audit": "approved", None: "ready"}[stage]
         for j in self.w.jobs.values():
             if j["lane"] != self.lane or j["state"] != want:
+                continue
+            if stage in ("approved", "audit") and bool(j.get("auditor")) != (stage == "audit"):
                 continue
             if stage == "qualifying" and j["holder"]:
                 continue
@@ -341,7 +348,7 @@ class DeviceHub:
                 continue
             j["holder"], j["lease_expires_at"] = self.id, self.w.now + LEASE
             j["chat_device"] = self.id if stage == "qualifying" else None
-            j["state"] = {"approved": "building", None: "claimed"}.get(stage, j["state"])
+            j["state"] = {"approved": "building", "audit": "building", None: "claimed"}.get(stage, j["state"])
             self._touch(j)
             self.w.event(self.actor, "job.claimed", j["id"])
             return self.w.view(j)
@@ -691,3 +698,68 @@ class DeviceHub:
             return False
         self.w.updates.append((self.id, copy.deepcopy(result)))
         return True
+
+    # ---- v3.42 auditors (admin routes a hub-lane device may call)
+    def _admin(self):
+        if self.lane != "hub":
+            _err(403, "forbidden")
+
+    def admin_usage(self, by, range_="30d"):
+        self._log("admin_usage", by, range_)
+        self._admin()
+        rows = copy.deepcopy(self.w.usage_rows.get(by, []))
+        return {"by": by, "range": range_, "totals": {"runs": sum(r.get("runs", 0) for r in rows)}, "rows": rows}
+
+    def auditors(self):
+        self._log("auditors")
+        self._admin()
+        return {"kill_switch": self.w.kill_switch,
+                "auditors": [{"key": k, "enabled": v} for k, v in sorted(self.w.auditors_on.items())]}
+
+    def _fix_job(self, f):
+        j = self.w.jobs.get(f.get("fix_job_id") or "")
+        return {"id": j["id"], "state": j["state"], "pr_url": j["pr_url"], "pr_urls": None} if j else None
+
+    def findings(self, target, auditor):
+        self._log("findings", target, auditor)
+        self._admin()
+        fs = [dict(copy.deepcopy(f), notes=[], fix_job=self._fix_job(f)) for f in reversed(self.w.findings)
+              if f["target"] == target and f["auditor"] == auditor]
+        notes = [copy.deepcopy(n) for n in reversed(self.w.target_notes)
+                 if n["target"] == target and n["auditor"] == auditor]
+        return {"findings": fs, "target_notes": notes}
+
+    def post_finding(self, body):
+        self._log("post_finding", body.get("fingerprint"))
+        self._admin()
+        same = [f for f in self.w.findings if f["fingerprint"] == body["fingerprint"]]
+        if any(f["fix_job_id"] and self.w.jobs[f["fix_job_id"]]["state"] not in ("dead", "failed") for f in same):
+            return 409, {"error": "duplicate"}
+        for f in same:
+            if f["state"] == "open" and not f["fix_job_id"]:
+                return 200, copy.deepcopy(f)
+        f = dict(body, id=self.w._id("F"), state="open", fix_job_id=None, after_fix=None, created_by=self.actor)
+        self.w.findings.append(f)
+        return 201, copy.deepcopy(f)
+
+    def spawn_fix(self, fid, body):
+        self._log("spawn_fix", fid)
+        self._admin()
+        f = next((f for f in self.w.findings if f["id"] == fid), None)
+        if f is None:
+            _err(404, "not_found")
+        if f["fix_job_id"] and self.w.jobs[f["fix_job_id"]]["state"] not in ("dead", "failed"):
+            _err(409, "duplicate")
+        jid = self.w.create_job("hub", body["repo"], body["title"], body["prompt"], drive="auto",
+                                related_repos=body.get("related_repos"))
+        self.w.jobs[jid].update(state="approved", handoff=body["handoff"], brief=body.get("brief") or body["title"],
+                                agent=body["agent"], tier=body["tier"], mode=body.get("mode") or "light")
+        f.update(fix_job_id=jid, state="fixing")
+        return {"finding": copy.deepcopy(f), "job": self.w.view(self.w.jobs[jid])}
+
+    def post_target_note(self, auditor, target, text):
+        self._log("post_target_note", target)
+        self._admin()
+        n = {"id": self.w._id("n"), "auditor": auditor, "target": target, "text": text, "actor": self.actor}
+        self.w.target_notes.append(n)
+        return copy.deepcopy(n)

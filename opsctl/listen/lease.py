@@ -14,7 +14,7 @@ class LeaseMixin:
         snap = {"slots": self.slots, "aux": self.aux, "tries": self.tries, "lane": self.lane, "near": self.near,
                 "paused": self.paused, "ci": self.ci, "closed_noted": self.closed_noted,
                 "qsteven": self.qsteven, "usage_until": self.usage_until, "scribe_q": self.scribe_q,
-                "project_seen": self.project_seen, "progress": self.progress}
+                "project_seen": self.project_seen, "progress": self.progress, "audit": self.audit}
         key = repr(snap)
         if key != self._saved or now - self._saved_at >= 60:
             self._saved, self._saved_at = key, now
@@ -37,6 +37,7 @@ class LeaseMixin:
                 self.aux_handles[k] = PidHandle(a["pid"], a.get("session_id"), self.pid_alive, a.get("log"))
             elif isinstance(a, dict):  # ended while the listener was down: its final row (v3.18)
                 self._run_row(a.get("role"), a.get("job_id"), a.get("log"), a.get("started_at"), now)
+        self._audit_adopt(d.get("audit"))
         saved = d.get("slots") or {}
         for jid, s in saved.items():
             if not isinstance(s, dict) or s.get("role") not in MAIN:

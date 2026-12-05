@@ -247,8 +247,31 @@ class AgentRowsTest(Rows):
         self.assertEqual([(r["job_id"], r.get("agent")) for r in self.rows("builder")],
                          [(jid, "ops-builder"), (jid, "ops-builder")])
 
-    def test_no_job_no_agent(self):
-        self.assertNotIn("agent", self.row("unknown-job", "13-1.json"))
+    def test_no_job_reads_the_roles_default_agent(self):
+        self.assertEqual(self.row("unknown-job", "13-1.json")["agent"], "ops-builder")
+
+
+class JobLookupMissTest(Rows):
+    """Job 839dfb2e step 2: a run row names the role's default agent when the job is not in self.jobs."""
+
+    def post(self, role, name, ended=None, killed=False):
+        log = logged(self.tmp.name, name, res(7, 1, 0, 0, 9.0, 0.5))
+        self.L._run_row(role, "missing-job", log, T0, ended, killed)
+        return self.hub.runs[-1]
+
+    def test_start_row_of_every_listener_role(self):
+        want = {"builder": "ops-builder", "qualifier": "qualifier", "steven": "bigbosssteven", "devops": "devops",
+                "auditor": "agent-audit"}
+        for i, (role, agent) in enumerate(want.items()):
+            self.assertEqual(self.post(role, "20-%d.json" % i)["agent"], agent, role)
+
+    def test_killed_end_row(self):
+        b = self.post("builder", "21-1.json", T0 + 10, killed=True)
+        self.assertEqual((b["agent"], "ended_at" in b), ("ops-builder", True))
+
+    def test_qa_kevin_start_and_end_rows(self):
+        rows = [self.post("qa-kevin", "22-1.json"), self.post("qa-kevin", "22-1.json", T0 + 10)]
+        self.assertEqual([(r["role"], r["agent"]) for r in rows], [("qa", "qa-kevin"), ("qa", "qa-kevin")])
 
 
 class ConsoleAgentRowsTest(tc.Case):

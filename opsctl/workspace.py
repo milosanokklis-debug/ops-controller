@@ -48,6 +48,10 @@ class WorkspaceError(Exception):
     pass
 
 
+class CloneMismatch(WorkspaceError):
+    """The local clone's origin is a different repo than the job's."""
+
+
 def _home(env):
     return env.get("HOME") or os.path.expanduser("~")
 
@@ -98,6 +102,7 @@ class Preparer:
         self.root, self.state_dir, self.env, self.legacy = work_root, state_dir, dict(env), legacy_root
         self.github, self.url_for, self.run, self.attach, self.lane = github, url_for, run, attach, lane
         self.sleep = time.sleep
+        self._canon = {}
 
     @contextlib.contextmanager
     def _repo_lock(self, wt_root, name):
@@ -257,6 +262,28 @@ class Preparer:
         overlay["OPSCTL_BRANCH"] = branch
         return wt, overlay
 
+    def _canonical(self, repo, env):
+        """GitHub's lower-cased full_name for repo (it follows a rename), or None when gh cannot say."""
+        key = repo.lower()
+        if key not in self._canon:
+            try:
+                r = self.run(["gh", "api", "repos/%s" % repo, "--jq", ".full_name"], env=env, capture_output=True,
+                             text=True, timeout=30)
+            except (OSError, subprocess.SubprocessError):
+                return None
+            if r.returncode != 0 or not r.stdout.strip():
+                return None  # not cached: a blip must not refuse the repo until a restart
+            self._canon[key] = r.stdout.strip().lower()
+        return self._canon[key]
+
+    def _renamed(self, got, repo, env):
+        """got (an origin URL) and repo name the same GitHub repo under different names."""
+        try:
+            a = self._canonical(claude.parse_repo(got), env)
+        except claude.RepoError:
+            return False
+        return a is not None and a == self._canonical(repo, env)
+
     def _worktree(self, env, owner, name, jid, branch, role):
         """The job's worktree in owner/name, cloned and added when missing; Steven, Devops and QA Kevin use an
         existing one."""
@@ -271,8 +298,9 @@ class Preparer:
             url = self.url_for("%s/%s" % (owner, name))
             if os.path.isdir(os.path.join(clone, ".git")):
                 got = self._git(env, "remote", "get-url", "origin", cwd=clone, check=False).stdout.strip()
-                if got != url and not same_repo(got, "%s/%s" % (owner, name)):
-                    raise WorkspaceError("%s is a clone of %s, not %s/%s (same repo name): jobs for %s/%s can't run "
+                if got != url and not same_repo(got, "%s/%s" % (owner, name)) \
+                        and not self._renamed(got, "%s/%s" % (owner, name), env):
+                    raise CloneMismatch("%s is a clone of %s, not %s/%s (same repo name): jobs for %s/%s can't run "
                                          "here until it moves, or set work_root in the settings to another folder"
                                          % (clone, _redact(got) or "nothing", owner, name, owner, name))
                 self._git(env, "fetch", "-q", "--prune", "origin", cwd=clone)

@@ -237,6 +237,31 @@ class WorkRepoTest(Case):
         self.assertEqual(self.launcher.launched, [])
 
 
+class CloneMismatchTest(Case):
+    def test_a_clone_mismatch_flags_devops_once_and_does_not_fail_the_job(self):
+        from opsctl import workspace
+
+        def prepare(job, role):
+            raise workspace.CloneMismatch("clone of x, not y")
+        self.L = self.make(prepare=prepare)
+        jid = self.approved()
+        self.run_for(60)
+        self.assertEqual([c for c in self.hub.calls if c[:3] == ("complete", jid, "failed")], [])
+        flags = [f for f in self.w.flags if f["job_id"] == jid and f["kind"] == "devops"]
+        self.assertEqual(len(flags), 1)
+        self.assertIn("clone of x, not y", flags[0]["reason"])
+
+    def test_a_plain_workspace_error_still_fails_the_job(self):
+        from opsctl import workspace
+
+        def prepare(job, role):
+            raise workspace.WorkspaceError("boom")
+        self.L = self.make(prepare=prepare)
+        jid = self.approved()
+        self.run_for(60)
+        self.assertTrue([c for c in self.hub.calls if c[:3] == ("complete", jid, "failed")])
+
+
 class ProjectCapTest(Case):
     """Projects phase 3 step 7: a lane over its project usage cap claims with exclude_projects until the reset."""
     lane = "work"

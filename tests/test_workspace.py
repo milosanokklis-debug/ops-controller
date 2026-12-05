@@ -384,3 +384,63 @@ class LocalJobTest(Case):
             cwd, overlay = self.P(self.job(agent=a), "builder")
             self.assertEqual(cwd, os.path.join(self.root, ".wt", "app", "j1"))
             self.assertEqual(overlay["OPSCTL_BRANCH"], "ops/j1")
+
+
+class RenamedCloneTest(Case):
+    """A GitHub rename: the job names me/old, the clone's origin names me/new."""
+
+    def setUp(self):
+        super().setUp()
+        self.names = {"me/old": "me/Canon", "me/new": "me/canon"}
+        self.gh_calls = []
+
+        def run(argv, **kw):
+            if argv[0] == "git" and "fetch" in argv:
+                return subprocess.CompletedProcess(argv, 0, "", "")
+            if argv[0] != "gh":
+                return subprocess.run(argv, **kw)
+            self.gh_calls.append(argv[2])
+            n = self.names.get(argv[2][len("repos/"):])
+            return subprocess.CompletedProcess(argv, 0 if n else 1, (n or "") + "\n", "" if n else "Not Found")
+
+        self.P.run = run
+        self.clone = os.path.join(self.root, "old")
+        os.makedirs(self.root)
+        git(self.root, "clone", "-q", self.origin, self.clone)
+        git(self.clone, "remote", "set-url", "origin", "https://github.com/me/new.git")
+
+    def prep(self, repo="me/old"):
+        return self.P(self.job(repo=repo), "builder")
+
+    def test_exact_match_asks_gh_nothing(self):
+        git(self.clone, "remote", "set-url", "origin", self.origin)
+        self.P.url_for = lambda repo: self.origin
+        self.prep()
+        self.assertEqual(self.gh_calls, [])
+
+    def test_renamed_repo_is_accepted(self):
+        cwd, _ = self.prep()
+        self.assertTrue(os.path.isdir(cwd))
+        self.assertEqual(sorted(self.gh_calls), ["repos/me/new", "repos/me/old"])
+
+    def test_different_repo_is_refused(self):
+        self.names["me/new"] = "me/other"
+        with self.assertRaises(workspace.CloneMismatch):
+            self.prep()
+
+    def test_gh_failure_is_refused(self):
+        del self.names["me/new"]
+        with self.assertRaises(workspace.CloneMismatch):
+            self.prep()
+
+    def test_gh_answers_are_cached(self):
+        self.prep()
+        self.prep()
+        self.assertEqual(len(self.gh_calls), 2)
+
+    def test_a_failed_gh_answer_is_not_cached(self):
+        del self.names["me/new"]
+        with self.assertRaises(workspace.CloneMismatch):
+            self.prep()
+        self.names["me/new"] = "me/canon"
+        self.assertTrue(os.path.isdir(self.prep()[0]))

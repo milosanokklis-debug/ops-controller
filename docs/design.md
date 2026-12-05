@@ -428,6 +428,32 @@ path or secret (`opsctl/runs.py` builds the body from an allowlist).
   pct, resets_at, status) when it changed and every 5 minutes anyway; the hub keeps the newest `observed_at`. A
   failure or an old hub's 404 is logged and changes nothing else; the near-limit flag logic is untouched.
 
+## Audit cycle (hub contract v3.42)
+Two auditors, `agents/agent-audit.md` (the setup's agent files, kits and skills) and `agents/hub-audit.md` (the
+opsctl modules and the ops-hub routes and loops; never UI), run as the `auditor` role. Only a hub-lane listener
+claims audit jobs (`POST /queue/claim {stage:"audit"}`), one per device, outside the slots: it counts toward
+neither `max_builds` nor the Qualifier limit (`opsctl/listen/audit.py`).
+- **Workspace:** fresh `--depth 1` clones of the job's repos in `<state dir>/audit/<job id>`; no branch, nothing
+  pushed, removed when the job ends. The auditor's deny list blocks Edit, Write, push and merge.
+- **Targets** (`opsctl/audit.py`): agent-audit: `agents/*.md`, each `plugins/<kit>` without its skills, each kit
+  skill and each `skills/<name>`. hub-audit: opsctl module groups (listener, cli, hub-client, ...), the other
+  opsctl modules, each ops-hub route file and the ops-hub loops. Sorted; the files of one target are cut at 150k
+  characters and the prompt says so.
+- **One fresh session per target**, never `--resume`: the prompt holds the target's files, its usage rows (`GET
+  /admin/usage?by=agent` for agent-audit, `by=repo` for hub-audit) and its memory (`GET /admin/findings?target=&auditor=`:
+  findings with their fix job and `after_fix`, target notes), all in `<<<data:...>>>` blocks. The target comes from
+  `OPSCTL_AUDIT_TARGET` and the auditor from the job, never from flags.
+- **Commands** (role `auditor`): `opsctl job finding` (409 duplicate prints `duplicate: skipped`, exit 0),
+  `opsctl job spawn-fix` (the auditor writes the fix job's handoff and picks Builder, tier and mode; the job starts
+  approved), `opsctl job target-note --outcome fixed|nothing` (ends the target; the outcome goes to
+  `OPSCTL_AUDIT_OUTCOME`).
+- **Outcome:** a session that ends without a target note runs once more in a new session, then the target counts
+  `failed`. The job ends `done` with one `<target>: <outcome>` line per target.
+- **Stops:** before each target the listener reads `GET /admin/auditors`; the kill switch or a disabled auditor ends
+  the job `done` with the outcomes so far. The usage hold (or a session stopped on the limit) pauses the cycle with
+  the lease kept and the usage flag set; after it the same target runs in a new session. The cycle is saved in
+  state.json (`listener.audit`), so a restarted listener resumes at the saved target.
+
 ## Lane console
 One short-lived owner session per lane, the lane console (hub contract v3.16 and v3.22, `agents/lane-console.md`).
 The owner talks to it from the hub's work screen; the hub also wakes it with event batches when a job of the lane

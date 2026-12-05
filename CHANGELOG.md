@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Audit cycle (hub contract v3.42): two new auditors, `agent-audit` and `hub-audit` (role `auditor`). A hub-lane
+  listener claims one audit job per device (outside `max_builds`) and runs it target by target, one fresh session
+  each, with the target's files, usage stats and memory; it pauses under the usage hold and resumes at the same
+  target, also after a restart. New `opsctl job finding`, `spawn-fix` and `target-note` (auditor only; a duplicate
+  finding prints `duplicate: skipped`). The job ends `done` with per-target outcomes; the kill switch or a disabled
+  auditor stops it. Needs the ops-hub v3.42 deploy.
 - Start several sections at once (hub contract v3.39): `opsctl project start-sections --key a --key b` (the
   Project-Planner on its plan job only) marks ready sections to start together; the hub starts them as ordinary jobs,
   so `max_builds`, `max_builds_per_repo` and one Builder per branch queue the extra ones. A hub before v3.39 gets a

@@ -8,7 +8,8 @@ Kinds:
 - tmp: <state dir>/tmp/* and this user's $TMPDIR entries named opsctl-*, claude-* or playwright*, untouched for
   TMP_DAYS (Claude Code's own claude-<uid> folder and names holding a live job id are kept).
 - wt: <work root>/.wt/<repo> with no clone at <work root>/<repo>, and <work root>/.wt/<repo>/<id> that is not in
-  its clone's `git worktree list` and whose job is not live; under the clone's .wt/.locks/<repo> lock (as `opsctl
+  its clone's `git worktree list` and whose job is not live; a worktree another clone still has is never removed.
+  Under the clone's .wt/.locks/<repo> lock (as `opsctl
   clean` and the Preparer), then `git worktree prune`.
 - session: ~/.claude/projects/<name> untouched for SESSION_DAYS whose name is the session folder of a job folder
   (<work root>/.wt/<repo>/<id> or <state dir>/qualify/<id>) that is gone and not live.
@@ -22,8 +23,8 @@ Kinds:
   of a job that is not live, and orphans (parent pid 1 or this user's systemd) that are claude, node or a dev server,
   or a headless Chrome, Chromium or Playwright browser, with their cwd inside this instance's folders. Never: the
   sweep and its ancestors, any opsctl process (the listener), a live agent pid and its descendants, a process whose
-  cwd or an ancestor's cwd is a live job's folder, a process whose cwd is outside this instance's folders (the
-  owner's own apps). SIGTERM, then SIGKILL after STOP_WAIT seconds; a screen session's server is such a process.
+  cwd or an ancestor's cwd is a live job's folder, a process of a systemd service other than opsctl's (its own
+  unit runs it), a process whose cwd is outside this instance's folders (the owner's own apps). SIGTERM, then SIGKILL after STOP_WAIT seconds; a screen session's server is such a process.
 - tmux: tmux sessions whose pane path is inside the folder of a job that is not live (`tmux kill-session`).
 A folder's age is its newest mtime down to two levels.
 
@@ -89,7 +90,17 @@ class SweepError(Exception):
 
 
 def _ts(iso):
-    return timegm(time.strptime(iso, "%Y-%m-%dT%H:%M:%SZ"))
+    return timegm(time.strptime(re.sub(r"\.\d+Z$", "Z", iso), "%Y-%m-%dT%H:%M:%SZ"))  # caches carry microseconds
+
+
+def linked(path):
+    """True when path is a git worktree whose clone still has it (a .git file naming an existing gitdir)."""
+    try:
+        with open(os.path.join(path, ".git")) as f:
+            line = f.readline()
+    except OSError:
+        return False
+    return line.startswith("gitdir: ") and os.path.isdir(line[len("gitdir: "):].strip())
 
 
 def _mb(n):
@@ -252,16 +263,21 @@ class Sweep:
             clone = os.path.join(self.root, name)
             subs = self.entries(d)
             if not os.path.isdir(os.path.join(clone, ".git")):
-                held = sorted(os.path.basename(w) for w in subs if os.path.basename(w) in live[0])
+                held = sorted(os.path.basename(w) for w in subs if os.path.basename(w) in live[0] or linked(w))
                 if held:
-                    self.skipped.append("%s: no clone, but holds live job folder(s) %s" % (d, ", ".join(held)))
+                    self.skipped.append("%s: no clone, but holds live job folder(s) or worktrees of another clone: "
+                                        "%s" % (d, ", ".join(held)))
                 elif self.own(d):
                     out.append(self.item("wt", d, "orphan: no clone at %s" % clone, repo=name))
                 continue
             reg = self.registered(clone)
             for w in subs if reg is not None else []:
                 jid = os.path.basename(w)
-                if jid not in live[0] and os.path.realpath(w) not in reg and self.own(w):
+                if os.path.realpath(w) in reg or jid in live[0]:
+                    continue
+                if linked(w):
+                    self.skipped.append("%s: a worktree of another clone" % w)
+                elif self.own(w):
                     out.append(self.item("wt", w, "not a worktree of %s, job %s not live" % (clone, jid),
                                          repo=name, job=jid))
         return out
@@ -300,9 +316,14 @@ class Sweep:
                 with open(os.path.join(d, "cmdline"), "rb") as f:
                     argv = [a.decode(errors="replace") for a in f.read().split(b"\0") if a]
                 p = {"comm": st[st.index("(") + 1:st.rindex(")")], "ppid": int(rest[1]), "start": rest[19],
-                     "uid": uid, "argv": argv, "cwd": None}
+                     "uid": uid, "argv": argv, "cwd": None, "unit": None}
             except (OSError, ValueError, AttributeError, IndexError):
                 continue
+            try:
+                with open(os.path.join(d, "cgroup")) as f:
+                    p["unit"] = f.read().strip().splitlines()[-1].rsplit("/", 1)[-1]
+            except (OSError, IndexError):
+                pass
             try:
                 cwd = os.readlink(os.path.join(d, "cwd"))
                 p["cwd"] = cwd[:-len(" (deleted)")] if cwd.endswith(" (deleted)") else cwd
@@ -345,7 +366,8 @@ class Sweep:
         for pid, p in sorted(t.items()):
             anc = chain(pid)
             parent = t.get(p["ppid"]) or {}
-            if (p["uid"] != self.uid or pid in mine or any(a in pids for a in anc)
+            service = (p["unit"] or "").endswith(".service") and not p["unit"].startswith("opsctl-")
+            if (p["uid"] != self.uid or pid in mine or service or any(a in pids for a in anc)
                     or any(os.path.basename(a) == "opsctl" for a in p["argv"][:3]) or p["argv"][1:3] == ["-m", "opsctl"]
                     or any(self.job_of(t[a]["cwd"]) in ids for a in anc)
                     or not p["cwd"] or not self.inside(p["cwd"])):

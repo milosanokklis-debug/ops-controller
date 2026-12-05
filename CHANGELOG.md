@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- `opsctl console retry <id> [--note]` (hub contract v3.48): the lane console restarts a dead or failed job of its
+  lane from its start state (POST /console/jobs/:id/retry); a cancelled job is refused. The lane-console agent docs
+  list it.
 - Resource budget. Listener-started agents (Builders, Qualifiers, QA Kevin, the console and the rest) run in a
   systemd user scope under `opsctl-agents.slice` with MemoryMax and CPUQuota from five new settings.json keys:
   `agent_limits`, `agent_memory_max_pct` (40), `agent_cpu_quota_pct` (50), `agents_memory_max_pct` (75) and

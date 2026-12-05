@@ -58,6 +58,8 @@ class TestRoutes(Case):
         (("reject", "j-1", "--note", "wrong repo"), "POST", "/console/jobs/j-1/reject", {"note": "wrong repo"}),
         (("cancel", "j-1"), "POST", "/console/jobs/j-1/cancel", {}),
         (("cancel", "j-1", "--note", "dup"), "POST", "/console/jobs/j-1/cancel", {"note": "dup"}),
+        (("retry", "j-1"), "POST", "/console/jobs/j-1/retry", {}),
+        (("retry", "j-1", "--note", "pc fixed"), "POST", "/console/jobs/j-1/retry", {"note": "pc fixed"}),
         (("flag", "j-1", "devops", "CI is red"), "POST", "/console/jobs/j-1/flags",
          {"kind": "devops", "reason": "CI is red"}),
         (("clear", "j-1", "helpmee"), "POST", "/console/jobs/j-1/flags/helpmee/clear", {}),

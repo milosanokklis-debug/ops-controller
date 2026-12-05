@@ -7,6 +7,11 @@ Kinds:
 - qualify: <state dir>/qualify/<id> of a job that is not live, untouched for QUALIFY_DAYS.
 - tmp: <state dir>/tmp/* and this user's $TMPDIR entries named opsctl-*, claude-* or playwright*, untouched for
   TMP_DAYS (Claude Code's own claude-<uid> folder and names holding a live job id are kept).
+- wt: <work root>/.wt/<repo> with no clone at <work root>/<repo>, and <work root>/.wt/<repo>/<id> that is not in
+  its clone's `git worktree list` and whose job is not live; under the clone's .wt/.locks/<repo> lock (as `opsctl
+  clean` and the Preparer), then `git worktree prune`.
+- session: ~/.claude/projects/<name> untouched for SESSION_DAYS whose name is the session folder of a job folder
+  (<work root>/.wt/<repo>/<id> or <state dir>/qualify/<id>) that is gone and not live.
 A folder's age is its newest mtime down to two levels.
 
 The live set is the hub's open jobs plus the listener's slots, aux agents and audit job (with their pids). When the
@@ -19,12 +24,14 @@ import fcntl
 import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import time
 
 from opsctl import state
+from opsctl.cleaner import repo_lock, session_dir_name
 from opsctl.hub import HubError
 
 DAY = 86400
@@ -40,7 +47,7 @@ DAYS = {"qualify": QUALIFY_DAYS, "tmp": TMP_DAYS, "session": SESSION_DAYS, "run"
 KEEP_PLANS = 10
 STOP_WAIT = 10
 TMP_PREFIXES = ("opsctl-", "claude-", "playwright")
-ORDER = ("qualify", "tmp")
+ORDER = ("qualify", "tmp", "wt", "session")
 
 
 def newest(path):
@@ -175,6 +182,59 @@ class Sweep:
                 out.append(self.item("tmp", p, why))
         return out
 
+    def registered(self, clone):
+        """The realpaths of the clone's worktrees, or None when git cannot say."""
+        try:
+            p = self.run(["git", "worktree", "list", "--porcelain"], cwd=clone, stdin=subprocess.DEVNULL,
+                         capture_output=True, text=True, timeout=60, env=self.env)
+        except (OSError, subprocess.SubprocessError) as e:
+            p = subprocess.CompletedProcess([], 1, "", str(e))
+        if p.returncode != 0:
+            self.failed.append("%s: git worktree list failed (%s)" % (clone, (p.stderr or "").strip()[:300]))
+            return None
+        return {os.path.realpath(line[len("worktree "):]) for line in p.stdout.splitlines()
+                if line.startswith("worktree ")}
+
+    def plan_wt(self, live, only=None):
+        out = []
+        for d in self.entries(os.path.join(self.root, ".wt")):
+            name = os.path.basename(d)
+            if name.startswith(".") or only not in (None, name) or os.path.islink(d):
+                continue
+            clone = os.path.join(self.root, name)
+            subs = self.entries(d)
+            if not os.path.isdir(os.path.join(clone, ".git")):
+                held = sorted(os.path.basename(w) for w in subs if os.path.basename(w) in live[0])
+                if held:
+                    self.skipped.append("%s: no clone, but holds live job folder(s) %s" % (d, ", ".join(held)))
+                elif self.own(d):
+                    out.append(self.item("wt", d, "orphan: no clone at %s" % clone, repo=name))
+                continue
+            reg = self.registered(clone)
+            for w in subs if reg is not None else []:
+                jid = os.path.basename(w)
+                if jid not in live[0] and os.path.realpath(w) not in reg and self.own(w):
+                    out.append(self.item("wt", w, "not a worktree of %s, job %s not live" % (clone, jid),
+                                         repo=name, job=jid))
+        return out
+
+    def plan_session(self, live):
+        projects = os.path.join(self.home, ".claude", "projects")
+        wt, q = os.path.join(self.root, ".wt"), os.path.join(self.sd, "qualify")
+        prefixes = (session_dir_name(wt) + "-", session_dir_name(q) + "-")
+        here = [session_dir_name(d) for d in glob.glob(os.path.join(wt, "*", "*")) + glob.glob(os.path.join(q, "*"))]
+        held = ["-%s-" % re.sub(r"[^A-Za-z0-9-]", "-", j) for j in live[0]]
+        out = []
+        for d in self.entries(projects):
+            n = os.path.basename(d)
+            if (not n.startswith(prefixes) or any(n == x or n.startswith(x + "-") for x in here)
+                    or any(h in n + "-" for h in held)):
+                continue  # the name is lossy (session_dir_name): any doubt keeps it
+            if self.old(d, "session") and self.own(d, extra=[os.path.realpath(projects)]):
+                out.append(self.item("session", d, "sessions of a gone job folder, untouched %d+ days"
+                                     % self.days["session"]))
+        return out
+
     def plan(self):
         live = self.live()
         if live is None:
@@ -201,6 +261,35 @@ class Sweep:
         self.freed_mb += it["size_mb"]
         self.say("removed %s %s (%.1f MB)" % (it["kind"], it["target"], it["size_mb"]))
 
+    def apply(self, items, fresh):
+        """Remove the items still in the fresh plan of their kind."""
+        keys = {(i["target"], i.get("start")) for i in fresh}
+        for it in items:
+            if (it["target"], it.get("start")) not in keys:
+                self.skipped.append("%s: no longer safe to remove" % it["target"])
+            elif self.remove(it["target"]):
+                self.done(it)
+
+    def act_wt(self, items, live):
+        for repo in sorted({i["repo"] for i in items}):
+            path = os.path.join(self.root, ".wt", ".locks", repo)
+            try:
+                fd = repo_lock(path)
+            except OSError as e:
+                self.failed.append("%s: lock: %s" % (path, e))
+                continue
+            if fd is None:
+                self.skipped.append("%s: repo busy (a worktree is being set up)" % repo)
+                continue
+            try:
+                self.apply([i for i in items if i["repo"] == repo], self.plan_wt(live, only=repo))
+                clone = os.path.join(self.root, repo)
+                if os.path.isdir(os.path.join(clone, ".git")):
+                    self.run(["git", "worktree", "prune"], cwd=clone, stdin=subprocess.DEVNULL, capture_output=True,
+                             text=True, timeout=60, env=self.env)
+            finally:
+                os.close(fd)
+
     def act(self, plan):
         for kind in ORDER:
             items = [i for i in plan if i["kind"] == kind]
@@ -210,12 +299,10 @@ class Sweep:
             if live is None:
                 self.skipped.append("%d item(s) of kind %s and later: %s" % (len(items), kind, self.why))
                 return
-            fresh = {i["target"] for i in getattr(self, "plan_" + kind)(live)}
-            for it in items:
-                if it["target"] not in fresh:
-                    self.skipped.append("%s: no longer safe to remove" % it["target"])
-                elif self.remove(it["target"]):
-                    self.done(it)
+            if kind == "wt":
+                self.act_wt(items, live)
+            else:
+                self.apply(items, getattr(self, "plan_" + kind)(live))
 
 
 def write_plan(state_dir, now, items):

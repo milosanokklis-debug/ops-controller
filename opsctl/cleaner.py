@@ -50,6 +50,21 @@ def session_dir_name(path):
     return re.sub(r"[^A-Za-z0-9-]", "-", os.path.abspath(path))
 
 
+def repo_lock(path):
+    """The flock workspace.Preparer holds while it clones, fetches or adds a worktree (<.wt>/.locks/<repo>): the fd,
+    or None when it stays busy for a second. OSError when the lock file cannot be opened."""
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    for _ in range(5):
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+        except BlockingIOError:
+            time.sleep(0.2)
+    os.close(fd)
+    return None
+
+
 class Cleaner:
     def __init__(self, hub, state_dir, work_root, now, out, claude_projects, run=subprocess.run, env=None,
                  legacy_root=None):
@@ -237,21 +252,11 @@ class Cleaner:
         self.say("removed origin/%s of %s" % (b, clone))
 
     def lock(self, path):
-        """The flock workspace.Preparer holds while it clones, fetches or adds a worktree; None when it stays busy."""
         try:
-            os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-            fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+            return repo_lock(path)
         except OSError as e:
             self.failed.append("%s: lock: %s" % (path, e))
             return None
-        for _ in range(5):
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                return fd
-            except BlockingIOError:
-                time.sleep(0.2)
-        os.close(fd)
-        return None
 
     def clone_pass(self, clone, jobs, wt_root, protected=frozenset()):
         from opsctl.workspace import WorkspaceError, check_branch

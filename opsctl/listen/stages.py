@@ -43,11 +43,12 @@ class StagesMixin:
         if h is not None:
             self.slots[jid]["seen_q"] = sorted(set(seen) | set(self.slots[jid].get("seen_q") or []))
 
-    def _run_row(self, role, jid, log, started, ended=None, killed=False):
-        """Tell the hub about a run (v3.18, counts only). Never raises; no log path, no row."""
+    def _run_row(self, role, jid, log, started, ended=None, killed=False, agent=None):
+        """Tell the hub about a run (v3.18, counts only). Never raises; no log path, no row. agent: the one the run's
+        record keeps from its start; without it the job's, or the role's default when the job is not known."""
         try:
-            job = self.jobs.get(jid)
-            agent = agents.agent_name(role, job) if role in agents.ROLES else None
+            if not agent and role in agents.ROLES:
+                agent = agents.agent_name(role, self.jobs.get(jid))
             body = runs.run_report(role, jid, log, started, ended, None, killed, agent=agent)
             if body is not None and self.hub.post_run(body) is False:
                 self.log("job %s: run row for the %s refused by the hub (an old hub has no /runs)" % (jid, role))
@@ -65,7 +66,7 @@ class StagesMixin:
             if h.poll() is not None:
                 del self.aux_handles[k]
                 a = self.aux.pop(k, {})
-                self._run_row(a.get("role"), a.get("job_id"), a.get("log"), a.get("started_at"), now, killed)
+                self._run_row(a.get("role"), a.get("job_id"), a.get("log"), a.get("started_at"), now, killed, a.get("agent"))
                 self.log("job %s: %s ended" % (a.get("job_id"), a.get("role")))
                 if not killed and self._limit_hit(a.get("log"), now) and a.get("key") in self.tries:
                     self.tries[a["key"]] -= 1  # the limit stopped it: the try comes back, the trigger runs it again
@@ -77,7 +78,7 @@ class StagesMixin:
             s = self.slots.get(jid)
             if s is None:
                 continue
-            self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), now, rc < 0)
+            self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), now, rc < 0, s.get("agent"))
             self._ended(jid, s, rc, now)
 
     def _fresh(self, jid):
@@ -305,12 +306,12 @@ class StagesMixin:
         chat = plan_q and self._chat_watch(jid, job, h, (overlay or {}).get("GH_TOKEN"))
         self.slots[jid] = {"job_id": jid, "role": role, "pid": getattr(h, "pid", None), "session_id": sid,
                            "cwd": cwd, "model": model, "state": "running", "started_at": now, "dead_at": None,
-                           "repos": self._repos(job), "branch": self._branch(jid, job),
+                           "repos": self._repos(job), "branch": self._branch(jid, job), "agent": agents.agent_name(role, job),
                            "log": getattr(h, "out_path", None), "seen_q": [q.get("id") for q in job.get("questions") or []
                                                                          if q.get("answer") is not None]}
         if chat:
             self.slots[jid]["chat"] = True
-        self._run_row(role, jid, self.slots[jid]["log"], now)
+        self._run_row(role, jid, self.slots[jid]["log"], now, agent=self.slots[jid]["agent"])
         try:
             repo = (overlay or {}).get("OPSCTL_REPO")
             self.hub.progress(jid, "%s %s on %s (session %s%s)%s" % (role, "resumed" if resume else "started",

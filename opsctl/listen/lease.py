@@ -36,7 +36,7 @@ class LeaseMixin:
                 self.aux[k] = a
                 self.aux_handles[k] = PidHandle(a["pid"], a.get("session_id"), self.pid_alive, a.get("log"))
             elif isinstance(a, dict):  # ended while the listener was down: its final row (v3.18)
-                self._run_row(a.get("role"), a.get("job_id"), a.get("log"), a.get("started_at"), now)
+                self._run_row(a.get("role"), a.get("job_id"), a.get("log"), a.get("started_at"), now, agent=a.get("agent"))
         self._audit_adopt(d.get("audit"))
         saved = d.get("slots") or {}
         for jid, s in saved.items():
@@ -52,7 +52,7 @@ class LeaseMixin:
                 else:
                     self.slots[jid] = s
                     self.log("job %s: its %s ended while the listener was down" % (jid, s["role"]))
-                    self._run_row(s["role"], jid, s.get("log"), s.get("started_at"), now)
+                    self._run_row(s["role"], jid, s.get("log"), s.get("started_at"), now, agent=s.get("agent"))
                     self._ended(jid, s, -1, now)
                 continue
             self.slots[jid] = s
@@ -72,7 +72,8 @@ class LeaseMixin:
             if alive:
                 h.kill()
             # its reap never comes: the run's final row goes now (v3.18)
-            self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), time.time() if now is None else now, alive)
+            self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), time.time() if now is None else now, alive,
+                          s.get("agent"))
         self.slots.pop(jid, None)
         self.log("job %s: %s; slot dropped" % (jid, why))
 

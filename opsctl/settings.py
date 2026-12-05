@@ -13,8 +13,13 @@ One XDG_CONFIG_HOME is one device profile: the ops-hub CLI keeps its device id a
      "ci_fix_attempts": 3,                   tries on a job PR's red CI before the back-off doubles (1-10)
      "hub_deploy": false,                    personal lane, owner device: `opsctl update` deploys the ops-hub worker
                                              when its checkout moved (D1 backup, migrations, deploy, /health)
-     "qa_kevin": false}                      QA Kevin reviews this lane's PR jobs too (opsctl/qa.py); the work lane
+     "qa_kevin": false,                      QA Kevin reviews this lane's PR jobs too (opsctl/qa.py); the work lane
                                              always needs him, so false there changes nothing
+     "agent_limits": true,                   listener-started agents run in a systemd user scope (opsctl/proc.py)
+     "agent_memory_max_pct": 40,             one agent's MemoryMax, % of the PC's RAM (5-90)
+     "agent_cpu_quota_pct": 50,              one agent's CPUQuota, % of all cores (5-100)
+     "agents_memory_max_pct": 75,            all agents together (opsctl-agents.slice), % of RAM (5-95)
+     "agents_cpu_quota_pct": 75}             all agents together, % of all cores (5-100)
 
 Only account names live here, never tokens. A missing file means all defaults.
 """

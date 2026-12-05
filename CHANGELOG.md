@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- Resource budget. Listener-started agents (Builders, Qualifiers, QA Kevin, the console and the rest) run in a
+  systemd user scope under `opsctl-agents.slice` with MemoryMax and CPUQuota from five new settings.json keys:
+  `agent_limits`, `agent_memory_max_pct` (40), `agent_cpu_quota_pct` (50), `agents_memory_max_pct` (75) and
+  `agents_cpu_quota_pct` (75), as percentages of the PC's RAM and cores. An agent over its MemoryMax is killed and
+  its run counts as failed. Where `systemd-run --user` does not work they start as before and the listener logs one
+  warning. Every agent gets `OPSCTL_CHECK_JOBS`, `MAKEFLAGS`, `CARGO_BUILD_JOBS` and `UV_CONCURRENT_BUILDS` (cores /
+  (max_builds + 1)). The kit's code-principles (rule 13), dev-loop, the Qualifier and QA Kevin (check 5) require
+  each new loop, poll, cron or query to state its reads per day against the hub's 5M rows/day D1 budget.
 - Stay under the hub's D1 free-tier daily read limit (hub contract v3.43). The listener reads `GET /changes` each
   poll and the full open-job list only when the hub changed, at least every 300 s (and every poll from a hub without
   the route). The lane console's idle poll goes from 30 s to 60 s. On a 503 `d1_quota` the listener, console,

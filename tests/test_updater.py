@@ -54,6 +54,8 @@ class FakeRun:
                 out, rc = ("active", 0) if up else ("inactive", 3)
             elif a[0] == "cat":
                 rc = 0 if a[1] in self.units else 1
+            elif a[0] == "start" and rc == 0:
+                self.active[a[1]] = True
             elif a[0] == "show":
                 out = self.show.get(a[2], "")
         elif argv[0] == "docker":
@@ -547,6 +549,43 @@ class GateTest(Case):
         finally:
             h.close()
         self.assertEqual(self.hub.sent, [])
+
+
+class StartStoppedTest(Case):
+    UNIT = "ops-pc-concierge.service"
+
+    def stop_after_baseline(self):
+        n = []
+
+        def hook(argv):
+            if argv[:4] == ["systemctl", "--user", "is-active", self.UNIT]:
+                n.append(1)
+                if len(n) == 2:  # the baseline check saw it up; it is down after the pass
+                    self.run.active[self.UNIT] = False
+        self.run.hook = hook
+
+    def starts(self):
+        return [c for c in self.run.cmds() if c[:3] == ["systemctl", "--user", "start"]]
+
+    def start_step(self):
+        return [s for s in self.result()["steps"] if s["name"] == "start " + self.UNIT]
+
+    def test_unit_active_at_baseline_and_down_after_is_started(self):
+        self.stop_after_baseline()
+        self.go()
+        self.assertEqual(self.starts(), [["systemctl", "--user", "start", self.UNIT]])
+        self.assertEqual([s["result"] for s in self.start_step()], ["ok"])
+
+    def test_failed_start_is_a_failed_step(self):
+        self.stop_after_baseline()
+        self.run.rc[("systemctl", "--user", "start")] = 1
+        self.assertEqual(self.go(), 1)
+        self.assertEqual([s["result"] for s in self.start_step()], ["failed"])
+
+    def test_unit_down_at_baseline_is_not_started(self):
+        self.run.active[self.UNIT] = False
+        self.go()
+        self.assertEqual(self.starts(), [])
 
 
 class RollbackTest(Case):

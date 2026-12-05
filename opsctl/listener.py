@@ -134,6 +134,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.open_ok = True    # False: the hub answered 422 to open=1 (before v3.19)
         self.progress_ok = True  # False: the hub answered 422 to progress_since (before v3.33)
         self.progress = {}     # job id -> {cursor, entries}: v3.33 progress of the listed and slot jobs (saved)
+        self.changes_ok = True  # False: the hub answered 404 to GET /changes (before v3.43)
         self.change_seq = None  # hub v3.43: the change stamp at the last full list (memory only)
         self.listed, self.listed_at = [], 0  # that list and when it was read (memory only)
 
@@ -258,8 +259,9 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
 
     def _changed_jobs(self, now):
         """hub v3.43: GET /changes each poll; the full list only when the hub changed since the last list, at least
-        every FULL_POLL s (a change the stamp missed), and every poll from a hub without /changes (404)."""
-        c = self.hub.changes(self.change_seq)
+        every FULL_POLL s (a change the stamp missed), and every poll from a hub without /changes (404, asked once)."""
+        c = self.hub.changes(self.change_seq) if self.changes_ok else None
+        self.changes_ok = c is not None
         if isinstance(c, dict) and not c.get("changed") and now - self.listed_at < FULL_POLL:
             return self.listed
         self.listed = self._list_jobs()

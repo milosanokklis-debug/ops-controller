@@ -1,7 +1,7 @@
 """Starting, reaping and relaunching a job's Qualifier or Builder."""
 import re
 
-from opsctl import agents, qa, runs, usage
+from opsctl import agents, qa, runs, usage, workspace
 from opsctl.hub import HubError
 from opsctl.listen.common import AUTO_NOTE, AUTO_RESUMES, AUX_MAX, CI_HOLD, _active, _add_dirs, _open_questions
 from opsctl.listen.qualifier_chat import owner_section
@@ -250,12 +250,16 @@ class StagesMixin:
 
     def _refuse_builder(self, jid, job, gap):
         """A job at the builder stage without a valid agent and tier is not started with a default: Devops gets it."""
-        reason = "Builder not started: the job has %s. Set the agent and tier (re-qualify it)." % gap
+        self._flag_devops(jid, job, "Builder not started: the job has %s. Set the agent and tier (re-qualify it)."
+                          % gap)
+
+    def _flag_devops(self, jid, job, reason):
+        """One devops flag and note per job and reason; the job is not failed."""
         if any(f.get("kind") == "devops" and f.get("cleared_at") is None and f.get("reason") == reason
                for f in job.get("flags") or []) or (jid, reason) in self.refused:
             return  # already said; the lease lapsing hands the job out again
         self.refused.add((jid, reason))
-        self.log("job %s: Builder not started: %s" % (jid, gap))
+        self.log("job %s: %s" % (jid, reason))
         for call in (lambda: self.hub.set_flag(jid, "devops", reason),  # first: the flag stops a repeat of the note
                      lambda: self.hub.progress(jid, reason)):
             try:
@@ -268,6 +272,10 @@ class StagesMixin:
         fail_job False: a failure only logs (a usage pause tries again later) instead of completing the job failed."""
         try:
             cwd, overlay = self.prepare(job, role)
+        except workspace.CloneMismatch as e:  # Devops can move the clone: flag it, keep the attempts
+            self.log("job %s: cannot prepare the workspace: %s" % (jid, e))
+            self._flag_devops(jid, job, "workspace: %s" % e)
+            return None
         except Exception as e:  # workspace or account trouble: leave a note, let the lease lapse
             self.log("job %s: cannot prepare the workspace: %s" % (jid, e))
             if fail_job:

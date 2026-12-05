@@ -395,6 +395,8 @@ class RenamedCloneTest(Case):
         self.gh_calls = []
 
         def run(argv, **kw):
+            if argv[0] == "git" and "fetch" in argv:  # the origin URL is not reachable; the clone has the refs
+                return subprocess.CompletedProcess(argv, 0, "", "")
             if argv[0] != "gh":
                 return subprocess.run(argv, **kw)
             self.gh_calls.append(argv[2])
@@ -406,7 +408,6 @@ class RenamedCloneTest(Case):
         os.makedirs(self.root)
         git(self.root, "clone", "-q", self.origin, self.clone)
         git(self.clone, "remote", "set-url", "origin", "https://github.com/me/new.git")
-        git(self.clone, "config", "url.%s.insteadOf" % self.origin, "https://github.com/me/new.git")
 
     def prep(self, repo="me/old"):
         return self.P(self.job(repo=repo), "builder")

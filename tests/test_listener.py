@@ -247,7 +247,7 @@ class CloneMismatchTest(Case):
         jid = self.approved()
         self.run_for(60)
         self.assertEqual([c for c in self.hub.calls if c[:3] == ("complete", jid, "failed")], [])
-        flags = [f for f in self.w.jobs[jid].get("flags") or [] if f["kind"] == "devops"]
+        flags = [f for f in self.w.flags if f["job_id"] == jid and f["kind"] == "devops"]
         self.assertEqual(len(flags), 1)
         self.assertIn("clone of x, not y", flags[0]["reason"])
 

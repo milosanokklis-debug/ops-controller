@@ -222,6 +222,22 @@ class WorktreeSessionTest(Base):
         self.assertTrue(os.path.isdir(self.unreg_live))
         self.assertTrue(os.path.isdir(self.clone))
 
+    def test_a_worktree_of_another_clone_is_never_removed(self):
+        other = os.path.join(self.root, ".wt", "devops", "pp-poll")
+        git(self.clone, "worktree", "add", "-q", "-b", "pp", other)
+        foreign = os.path.join(self.wt, "66666666-foreign")
+        git(self.clone, "worktree", "add", "-q", "-b", "fx", foreign)
+        os.rename(os.path.join(self.root, "r"), os.path.join(self.root, "r2"))  # its clone moves away
+        os.makedirs(self.clone)
+        git(self.clone, "init", "-q")
+        git(os.path.join(self.root, "r2"), "worktree", "repair", other, foreign)
+        self.sweep()
+        self.assertTrue(os.path.isdir(other))
+        self.assertTrue(os.path.isdir(foreign))
+        with open(self.plans()[-1]) as f:
+            targets = [i["target"] for i in json.load(f)["items"]]
+        self.assertFalse([t for t in targets if t in (other, foreign, os.path.dirname(other))], targets)
+
     def test_a_busy_repo_lock_keeps_its_worktree_folders(self):
         os.makedirs(os.path.join(self.root, ".wt", ".locks"), exist_ok=True)
         fd = os.open(os.path.join(self.root, ".wt", ".locks", "r"), os.O_RDWR | os.O_CREAT)
@@ -304,6 +320,15 @@ class GitHubTest(Base):
         self.assertIn("sha=sha-feat-x", tags[0])
         self.assertTrue(any(a.startswith("ref=refs/tags/deleted/feat-x/") for a in tags[0]))
 
+    def test_timestamps_with_fractions_are_read(self):
+        api = json.load(open(os.path.join(self.gh.dir, "api.json")))
+        old = time.strftime("%Y-%m-%dT%H:%M:%S.123456Z", time.gmtime(self.now - 8 * DAY))
+        api["repos/%s/ops-hub/actions/caches" % OWNER] = {"actions_caches": [{"id": 23, "last_accessed_at": old}]}
+        self.gh.set("api.json", json.dumps(api))
+        self.sweep(env=self.env)
+        self.assertIn("repos/%s/ops-hub/actions/caches/23" % OWNER, [p for _, p in self.writes()])
+        self.assertNotIn("does not match format", self.out.getvalue())
+
     def test_dry_run_calls_no_delete(self):
         self.sweep(dry_run=True, env=self.env, lane="hub")
         self.assertEqual(self.writes(), [])
@@ -356,9 +381,12 @@ class ProcTest(Base):
             return no_tools(argv)
         self.tools = tools
 
-    def process(self, pid, comm, ppid, cwd, argv=None, uid=None):
+    def process(self, pid, comm, ppid, cwd, argv=None, uid=None, unit=None):
         d = os.path.join(self.proc, str(pid))
         os.makedirs(d)
+        if unit:
+            with open(os.path.join(d, "cgroup"), "w") as f:
+                f.write("0::/user.slice/user-1.slice/user@1.service/app.slice/%s\n" % unit)
         with open(os.path.join(d, "stat"), "w") as f:
             f.write("%d (%s) S %d %s %d 0 0\n" % (pid, comm, ppid, " ".join(["0"] * 17), 1000 + pid))
         with open(os.path.join(d, "cmdline"), "w") as f:
@@ -404,6 +432,15 @@ class ProcTest(Base):
         self.process(112, "python3", 1, self.done_wt, ["python3", "/x/bin/opsctl", "clean"])
         self.sweep(kill=self.kill, me=300)
         self.assertEqual(sorted(p for p, _ in self.kills), [100, 101, 107])
+
+    def test_a_service_of_another_unit_is_never_an_orphan(self):
+        self.world()
+        self.process(113, "node", 5, self.app, ["node", "cli.ts", "serve"], unit="ops-pc-concierge.service")
+        self.process(114, "node", 5, self.done_wt, ["node"], unit="mine.service")
+        self.process(115, "claude", 5, self.app, ["claude"], unit="opsctl-listen.service")
+        self.process(116, "chrome", 5, self.app, ["chrome", "--headless"], unit="app-org.chromium.Chromium-1.scope")
+        self.sweep(kill=self.kill, me=300)
+        self.assertEqual(sorted(p for p, _ in self.kills), [100, 101, 107, 115, 116])
 
     def test_a_process_that_ignores_sigterm_gets_sigkill(self):
         self.process(101, "claude", 1, self.app, ["claude"])

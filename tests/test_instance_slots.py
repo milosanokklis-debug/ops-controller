@@ -23,10 +23,9 @@ class SiblingDirsTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.h = self.tmp.name
 
-    def test_default_sees_existing_hub_dir(self):
+    def test_default_lists_the_hub_dir_before_it_exists(self):
+        # the listener reads the list once at start; a hub set up later must still count
         hub = os.path.join(self.h, ".local", "state", "opsctl-hub")
-        self.assertEqual(instance.sibling_state_dirs({"HOME": self.h}), [])
-        os.makedirs(hub)
         self.assertEqual(instance.sibling_state_dirs({"HOME": self.h}), [hub])
 
     def test_hub_sees_the_default_dir(self):

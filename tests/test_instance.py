@@ -76,3 +76,15 @@ class InstanceTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AgentEnvTest(unittest.TestCase):
+    def test_agents_keep_the_instance(self):
+        # a hub Builder's `opsctl job ...` must reach the hub's ops-hub config, not the default one
+        from opsctl import agents, console
+        base = {"HOME": "/h", "PATH": "/bin", "OPSCTL_INSTANCE": "hub", "OPSCTL_WORK_ROOT": "/h/code-hub",
+                "OPSCTL_SETTINGS": "/h/.config/opsctl-hub/opsctl/settings.json"}
+        for e in (agents.env(base, "builder", "j1", "/h/.local/state/opsctl-hub"),
+                  console.console_env(base, "hub", "/h/.local/state/opsctl-hub", "t")):
+            self.assertEqual(e.get("OPSCTL_INSTANCE"), "hub")
+            self.assertEqual(e.get("OPSCTL_WORK_ROOT"), "/h/code-hub")

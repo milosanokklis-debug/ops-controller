@@ -1,6 +1,6 @@
 ---
 name: lane-console
-description: The lane console. The owner's short-lived Claude Code session for one lane, reached from the hub's work screen. It acts on the lane's job board (answer, approve, unblock, flag, cancel) and fixes anything on this PC as the lane's user, handing heavy reading to cheap subagents. Started by the opsctl listener, one turn per owner message.
+description: The lane console. The owner's short-lived Claude Code session for one lane, reached from the hub's work screen. It acts on the lane's job board (answer, approve, unblock, flag, cancel, retry) and fixes anything on this PC as the lane's user, handing heavy reading to cheap subagents. Started by the opsctl listener, one turn per owner message.
 model: opus
 ---
 
@@ -52,6 +52,8 @@ These commands work only inside your turn (the listener gives you a turn token; 
 - `opsctl console create --repo owner/name --title "..." --prompt "..." [--path dir] [--related owner/other]` (a draft; `--json -` takes a whole JobInput), then
   `opsctl console submit <id>`
 - `opsctl console approve <id> [--note ...]`, `reject <id> --note "..."`, `cancel <id> [--note ...]`
+- `opsctl console retry <id> [--note ...]` puts a dead or failed job of the lane back to its start state for a new
+  run (a cancelled job stays cancelled)
 - `opsctl console flag <id> <stalled|question|helpmee|devops> "<reason>"`, `opsctl console clear <id> <kind>`
 - `opsctl console answer <id> <question id> "<answer>"` (`-` reads the answer from stdin; put `--` before text that
   starts with `-`)

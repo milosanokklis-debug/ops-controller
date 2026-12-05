@@ -13,12 +13,28 @@ from urllib.parse import quote
 from opsctl import instance
 
 _STATUS = re.compile(r"^(\d{3})\b", re.M)
+_RETRY_AFTER = re.compile(r"^retry-after:\s*(\d+)\s*$", re.M | re.I)
+QUOTA_MIN_WAIT = 300  # hub v3.43: never ask a hub out of D1 reads again sooner than this
 
 
 class HubError(Exception):
-    def __init__(self, msg, status=None, body=None):
+    def __init__(self, msg, status=None, body=None, retry_after=None):
         super().__init__(msg)
-        self.status, self.body = status, body
+        self.status, self.body, self.retry_after = status, body, retry_after
+
+    @property
+    def quota(self):
+        """hub v3.43: 503 d1_quota, the hub's D1 daily read limit is used up until 00:00 UTC."""
+        return self.status == 503 and isinstance(self.body, dict) and self.body.get("error") == "d1_quota"
+
+    def quota_wait(self, now):
+        """Seconds to wait after a quota error: Retry-After (else the time to 00:00 UTC), at least QUOTA_MIN_WAIT."""
+        after = self.retry_after if self.retry_after is not None else 86400 - int(now) % 86400
+        return max(QUOTA_MIN_WAIT, after)
+
+
+def quota_line(wait):
+    return "hub D1 daily read limit reached (503 d1_quota); next try in %d s" % wait
 
 
 class Unreachable(HubError):
@@ -49,6 +65,7 @@ def _cap(s):
 class CliHub:
     def __init__(self, cli="ops-hub", env=None, outbox=None, timeout=30):
         self.cli, self.env, self.outbox, self.timeout = cli, instance.hub_env(env), outbox, timeout
+        self.retry_after = None  # the last answer's Retry-After (a client from hub v3.43 prints it)
 
     def call(self, method, path, body=None):
         """(status, parsed body or None). Raises Unreachable when no status came back."""
@@ -62,6 +79,8 @@ class CliHub:
         if not m:
             raise Unreachable("hub unreachable: %s" % " ".join((p.stderr or "").split())[:200])
         status = int(m.group(1))
+        ra = _RETRY_AFTER.search(p.stderr or "")
+        self.retry_after = int(ra.group(1)) if ra else None
         out = (p.stdout or "").strip()
         try:
             data = json.loads(out) if out else None
@@ -72,7 +91,7 @@ class CliHub:
     def _ok(self, method, path, body=None):
         status, data = self.call(method, path, body)
         if not 200 <= status < 300:
-            raise HubError("%s %s: %d %s" % (method, path, status, data), status, data)
+            raise HubError("%s %s: %d %s" % (method, path, status, data), status, data, self.retry_after)
         return status, data
 
     def _send_status(self, method, path, body):

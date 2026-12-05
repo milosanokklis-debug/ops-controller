@@ -10,7 +10,7 @@ import hashlib
 import json
 
 from opsctl import agents
-from opsctl.hub import HubError
+from opsctl.hub import HubError, quota_line
 
 PROJECT_EVERY = 120  # seconds between project polls
 FULL_EVERY = 1800  # seconds: an unchanged project is still fetched this often (a trigger whose start failed)
@@ -65,7 +65,11 @@ class ScribeMixin:
         try:
             active = self.hub.list_projects(state="active")
         except HubError as e:  # a hub before v3.27 has no projects: nothing to watch
-            self.log("projects not read: %s" % e)
+            if e.quota:
+                self.project_next = now + e.quota_wait(now)
+                self.log(quota_line(self.project_next - now))
+            else:
+                self.log("projects not read: %s" % e)
             return
         for summary in active:
             sig, last = row_signature(summary), self.project_rows.get(summary["id"])

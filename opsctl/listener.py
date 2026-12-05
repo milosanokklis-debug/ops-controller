@@ -54,7 +54,7 @@ import uuid
 
 from opsctl import agents, claude, progress, projectcap, rules, settings, state
 from opsctl.usage import WINDOWS, _num, utc
-from opsctl.hub import HubError, LeaseLost
+from opsctl.hub import HubError, LeaseLost, quota_line
 from opsctl.listen.common import (  # re-exported: the old module surface
     AUX_MAX, AUX_TRIES, CI_EVERY, CI_HANDBACK, CI_HOLD, CI_QUIET, CI_SETTLE, CMD_BACKOFF, ESCALATED, GONE, MAIN,
     MERGE_REFUSED, MERGE_SETTLE, QUALIFIERS, RUNNING, UPDATE_UNIT, PidHandle, _active, _add_dirs, _open_questions, _pid_alive,
@@ -293,7 +293,11 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         try:
             jobs = self._list_jobs()
         except HubError as e:
-            # Backoff: a hub failing (D1 over its daily limit answers 5xx) must not be hit every 30 s.
+            if e.quota:
+                self.next_poll = now + e.quota_wait(now)
+                self.log(quota_line(self.next_poll - now))
+                return
+            # Backoff: a hub failing with a 5xx must not be hit every 30 s.
             self.fails = getattr(self, "fails", 0) + 1
             self.next_poll = now + min(300, self.poll * 2 ** min(self.fails, 4))
             self.log("cannot list jobs: %s (next poll in %ds)" % (e, self.next_poll - now))

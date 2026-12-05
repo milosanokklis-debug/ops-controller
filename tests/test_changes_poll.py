@@ -60,10 +60,11 @@ class ChangesPollTest(Case):
         self.poll(12)  # T0 .. T0 + 330
         self.assertEqual(len(self.lists), 2)
 
-    def test_an_old_hub_without_changes_is_listed_every_poll(self):
+    def test_an_old_hub_without_changes_is_listed_every_poll_and_asked_once(self):
         self.answer(lambda since: None)  # CliHub.changes: None for a 404
         self.poll(5)
         self.assertEqual(len(self.lists), 5)
+        self.assertEqual(len(self.changes), 1)
 
     def test_a_failed_list_is_tried_again_next_poll(self):
         self.answer(lambda since: {"seq": 7, "changed": since != 7})

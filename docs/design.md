@@ -542,8 +542,9 @@ its report with that `command_id` to `POST /admin/sweeps`, then removes the file
 
 Every run plans first and writes the plan to `<state dir>/sweep/plan-<UTC stamp>.json` (the last 10 are kept); a
 dry run stops there. The live set is the hub's open jobs plus the listener's slots, aux agents and audit job, with
-their pids; when the hub cannot answer nothing is removed or stopped. Before each kind the live set is read again
-and the kind is planned again; only items still in that fresh plan are acted on. A path counts only when it
+their pids; when the hub cannot answer nothing is removed or stopped. Before each kind the live set is read again;
+a local kind is also planned again and only items still in that fresh plan are acted on, while a GitHub item is
+dropped when its job is live again. A path counts only when it
 resolves (realpath, no symlink followed) inside this instance's work root, legacy root or state dir (plus
 `~/.claude/projects` for sessions and `$TMPDIR` for tmp) and not inside the other instance's work root or state dir.
 

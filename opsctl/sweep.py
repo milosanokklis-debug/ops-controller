@@ -94,14 +94,15 @@ def _ts(iso):
     return timegm(time.strptime(re.sub(r"\.\d+Z$", "Z", iso), "%Y-%m-%dT%H:%M:%SZ"))  # caches carry microseconds
 
 
-def linked(path):
-    """True when path is a git worktree whose clone still has it (a .git file naming an existing gitdir)."""
+def gitdir(path):
+    """The gitdir path names when it is a git worktree whose clone still has it, else None."""
     try:
         with open(os.path.join(path, ".git")) as f:
             line = f.readline()
     except OSError:
-        return False
-    return line.startswith("gitdir: ") and os.path.isdir(line[len("gitdir: "):].strip())
+        return None
+    d = line[len("gitdir: "):].strip()
+    return d if line.startswith("gitdir: ") and os.path.isdir(d) else None
 
 
 def _mb(n):
@@ -262,7 +263,7 @@ class Sweep:
             clone = os.path.join(self.root, name)
             subs = self.entries(d)
             if not os.path.isdir(os.path.join(clone, ".git")):
-                held = sorted(os.path.basename(w) for w in subs if os.path.basename(w) in live[0] or linked(w))
+                held = sorted(os.path.basename(w) for w in subs if os.path.basename(w) in live[0] or gitdir(w))
                 if held:
                     self.skipped.append("%s: no clone, but holds live job folder(s) or worktrees of another clone: "
                                         "%s" % (d, ", ".join(held)))
@@ -274,7 +275,7 @@ class Sweep:
                 jid = os.path.basename(w)
                 if os.path.realpath(w) in reg or jid in live[0]:
                     continue
-                if linked(w):
+                if gitdir(w):
                     self.skipped.append("%s: a worktree of another clone" % w)
                 elif self.own(w):
                     out.append(self.item("wt", w, "not a worktree of %s, job %s not live" % (clone, jid),
@@ -341,6 +342,16 @@ class Sweep:
                 return rel[depth - 1]
         return None
 
+    def foreign(self, path):
+        """True when path lies in <work root>/.wt/<repo>/<name> that is a worktree of a clone other than <repo>'s."""
+        wt = os.path.realpath(os.path.join(self.root, ".wt"))
+        rel = os.path.relpath(os.path.realpath(path), wt).split(os.sep)
+        if rel[0] in ("..", ".") or len(rel) < 2:
+            return False
+        g = gitdir(os.path.join(wt, rel[0], rel[1]))
+        own = os.path.realpath(os.path.join(self.root, rel[0], ".git"))
+        return bool(g) and not os.path.realpath(g).startswith(own + os.sep)
+
     @staticmethod
     def leftover(p):
         names = {p["comm"]} | ({os.path.basename(p["argv"][0])} if p["argv"] else set())
@@ -369,7 +380,7 @@ class Sweep:
             if (p["uid"] != self.uid or pid in mine or service or any(a in pids for a in anc)
                     or any(os.path.basename(a) == "opsctl" for a in p["argv"][:3]) or p["argv"][1:3] == ["-m", "opsctl"]
                     or any(self.job_of(t[a]["cwd"]) in ids for a in anc)
-                    or not p["cwd"] or not self.inside(p["cwd"])):
+                    or not p["cwd"] or not self.inside(p["cwd"]) or self.foreign(p["cwd"])):
                 continue
             jid = self.job_of(p["cwd"])
             name = os.path.basename(p["argv"][0]) if p["argv"] else p["comm"]
@@ -395,7 +406,7 @@ class Sweep:
         for line in p.stdout.splitlines() if p.returncode == 0 else []:  # rc 1: no tmux server
             name, _, path = line.partition(" ")
             jid = self.job_of(path)
-            if jid and jid not in live[0] and self.inside(path):
+            if jid and jid not in live[0] and self.inside(path) and not self.foreign(path):
                 out.append(self.item("tmux", "tmux session %s in %s" % (name, path),
                                      "in the folder of job %s, which is not live" % jid, 0.0, session=name, job=jid))
         return out
@@ -508,7 +519,8 @@ class Sweep:
 
     def plan_branches(self, repo, live, jobs):
         fin = {str(j.get("id")): j for j in jobs if j.get("state") in FINISHED}
-        by_branch = {j["branch"]: jid for jid, j in fin.items() if j.get("branch")}
+        mine = lambda j: str(j.get("repo") or "").rsplit("/", 1)[-1] == repo.rsplit("/", 1)[-1]
+        by_branch = {j["branch"]: jid for jid, j in fin.items() if j.get("branch") and mine(j)}
         busy = {j.get("branch") for j in jobs if j.get("state") not in FINISHED}
         out = []
         for b in self.pages(repo, "branches", None)[0]:

@@ -282,11 +282,6 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual([c[:5] for c in calls], [["git", "clone", "-q", "--depth", "1"]] * 2)
         self.assertNotIn("OPSCTL_BRANCH", overlay)
 
-
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestRunTest(Case):
     def test_a_test_job_runs_only_its_target_even_when_the_auditor_is_disabled(self):
         self.w.jobs[self.jid]["test_target"] = TARGETS[1]
@@ -311,3 +306,7 @@ class TestRunTest(Case):
         self.run_for(600)
         self.assertEqual(self.targets_run(), [])
         self.assertIn("agent-audit is disabled", self.job()["note"])
+
+
+if __name__ == "__main__":
+    unittest.main()

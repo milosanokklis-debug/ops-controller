@@ -450,7 +450,8 @@ neither `max_builds` nor the Qualifier limit (`opsctl/listen/audit.py`).
 - **Outcome:** a session that ends without a target note runs once more in a new session, then the target counts
   `failed`. The job ends `done` with one `<target>: <outcome>` line per target.
 - **Stops:** before each target the listener reads `GET /admin/auditors`; the kill switch or a disabled auditor ends
-  the job `done` with the outcomes so far. The usage hold (or a session stopped on the limit) pauses the cycle with
+  the job `done` with the outcomes so far, as does a pending update (it waits for building jobs). A hub that
+  refuses a read (401, 403, 404) fails the job; other errors are tried again next poll. The usage hold (or a session stopped on the limit) pauses the cycle with
   the lease kept and the usage flag set; after it the same target runs in a new session. The cycle is saved in
   state.json (`listener.audit`), so a restarted listener resumes at the saved target.
 

@@ -57,6 +57,7 @@ class AuditMixin:
             self.log("job %s: cannot start the audit cycle: %s" % (jid, e))
             self._note_failure(jid, "audit cycle: %s" % e)
             shutil.rmtree(d, ignore_errors=True)
+            self.jobs.pop(jid, None)
             return
         self.audit = {"job": job, "dir": d, "checkouts": checkouts, "targets": targets, "index": 0, "outcomes": {},
                       "tries": 0, "state": "ready", "paused": False}
@@ -80,6 +81,9 @@ class AuditMixin:
         if a["index"] >= len(a["targets"]):
             self._audit_finish("audit cycle done")
             return
+        if self._hold_builders(now):  # the update waits for building jobs: stop here, the next cycle starts over
+            self._audit_finish("audit cycle stopped: an update is pending")
+            return
         if self._audit_hold(now):
             if not a["paused"]:
                 a["paused"] = True
@@ -91,7 +95,7 @@ class AuditMixin:
         try:
             reg = self.hub.auditors()
         except HubError as e:
-            self.log("job %s: cannot read the auditors: %s" % (a["job"]["id"], e))
+            self._audit_read_failed("the auditors", e)
             return
         me = next((x for x in reg.get("auditors") or [] if x.get("key") == a["job"].get("auditor")), {})
         if reg.get("kill_switch") or not me.get("enabled"):
@@ -103,6 +107,15 @@ class AuditMixin:
             self._audit_flag(lambda jid: self.hub.clear_flag(jid, "usage"))
             self._audit_note("audit resumed after the usage hold")
         self._audit_launch(now)
+
+    def _audit_read_failed(self, what, e):
+        """A hub that refuses the read fails the job; any other error is tried again next poll."""
+        jid = self.audit["job"]["id"]
+        self.log("job %s: cannot read %s: %s" % (jid, what, e))
+        if e.status in (401, 403, 404):
+            self._note_failure(jid, "audit cycle: cannot read %s: %s" % (what, e))
+            shutil.rmtree(self.audit["dir"], ignore_errors=True)
+            self.audit = None
 
     def _audit_flag(self, call):
         try:
@@ -118,7 +131,7 @@ class AuditMixin:
             rows = (self.hub.admin_usage("agent" if auditor == "agent-audit" else "repo") or {}).get("rows") or []
             memory = self.hub.findings(target, auditor)
         except HubError as e:
-            self.log("job %s: cannot read the stats or memory of %s: %s" % (jid, target, e))
+            self._audit_read_failed("the stats or memory of %s" % target, e)
             return
         position = "target %d/%d" % (a["index"] + 1, len(a["targets"]))
         text = audit.session_prompt(job, target, files, audit.stats_rows(auditor, files, rows), memory, cut=cut,

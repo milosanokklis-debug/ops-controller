@@ -127,11 +127,12 @@ class ContextSources(unittest.TestCase):
         os.symlink(real, ln)
         dl = os.path.join(self.r, "dl")
         os.symlink(os.path.join(self.r, "real"), dl)
-        self.sources(ln, dl, dl + "/")
+        self.sources(ln, dl, dl + "/", dl + "/.")
         out, err = self.files()
         self.assertEqual(out, [ln])
         self.assertIn("skipped %s" % dl, err)
         self.assertIn("skipped %s/" % dl, err)
+        self.assertIn("skipped %s/." % dl, err)
 
     def test_qualifier_prompt_lists_source_after_context(self):
         a = put(os.path.join(self.r, "context", "a.md"))

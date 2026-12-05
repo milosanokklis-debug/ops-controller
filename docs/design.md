@@ -153,8 +153,8 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   key `qa:<pr>:<sha>`, and one HELPMEE after `AUX_TRIES` runs without a verdict. His prompt has the PR, head, repo
   and base, the results and each required-context file in data blocks, or the line that the folder is missing or
   empty. The watchdog leaves the dead Builder slot alone while he runs.
-- Required context: `config.context_files` ("Required context" below), each file's text capped at 8000
-  characters. A missing or empty folder is noted, never a FAIL by itself.
+- Required context: `config.context_files` ("Required context" below), each file's text capped at 30000
+  characters and all together at 120000, a cut or omitted file says so in its section. A missing or empty folder is noted, never a FAIL by itself.
 - Kevin reviews the whole diff for security, checks it against the context files, the results and the handoff, and
   records `opsctl job qa --verdict PASS|FAIL --pr <url> --sha <head> --findings-file <file>` (qa-kevin only). It
   posts `qa: verdict=PASS|FAIL sha=<head> pr=<url>`, the findings as progress and as a PR comment ("QA Kevin:
@@ -346,7 +346,8 @@ The hub must have v3.31 first: an older hub ignores `exclude_projects`.
 
 ## Required context
 `config.context_files(env)` returns the sorted top-level regular `*.md` files in `<settings dir>/context/`
-(default `~/.config/opsctl/context/`; no symlinks, no dotfiles, `[]` when missing or unreadable). The listener passes
+(default `~/.config/opsctl/context/`; no symlinks, no dotfiles, `[]` when missing or unreadable), then the files of the `context_sources` setting (files or
+folders read in place, in list order, deduplicated by real path, a missing entry skipped with one warning). The listener passes
 its env to `agents.prompt()`, which adds a `## Required context` section (paths only) to the Qualifier and Builder
 prompts when there are files. Per lane because each lane is its own PC user. See README "Required context". QA Kevin
 gets each file's text (data blocks) instead ("QA Kevin" above).

@@ -1,0 +1,8 @@
+[Unit]
+Description=opsctl sweep, instance %i: old job folders, GitHub leftovers, leftover processes; started by the hub's sweep command (no model)
+
+[Service]
+Type=oneshot
+Environment="PATH=@PATH@"
+Environment=OPSCTL_INSTANCE=%i
+ExecStart=@OPSCTL@ sweep

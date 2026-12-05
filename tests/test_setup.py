@@ -15,7 +15,7 @@ from tests import fake_tools
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UNITS = ("opsctl-listen.service", "opsctl-watchdog.service", "opsctl-watchdog.timer", "opsctl-clean.service",
-         "opsctl-clean.timer", "opsctl-update.service", "opsctl-update.timer")
+         "opsctl-clean.timer", "opsctl-update.service", "opsctl-update.timer", "opsctl-sweep.service")
 STEPS = ("[prereqs]", "[checkout]", "[client]", "[agents]", "[plugins]", "[claude]", "[claude-settings]", "[claude-token]",
          "[github]", "[tools]", "[settings]", "[secrets]", "[migrate]", "[units]", "[linger]", "[device]")
 OLD_STEPS = ("[kit]", "[kit-setup]")

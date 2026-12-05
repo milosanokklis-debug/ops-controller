@@ -531,6 +531,41 @@ cleaned (its checked-out branch and working files never change). Claude session 
 without a clone is logged as orphan and left.
 Dirty worktrees, failed tags and anything else it cannot remove go to the board as a draft job with the devops flag.
 
+## Sweep
+`opsctl sweep` (opsctl/sweep.py, no model) is the advanced cleaner next to the quick daily `opsctl clean`. The hub's
+lane-sweep auditor sends each device a `sweep` command daily, and early when a heartbeat shows `disk_free_gb < 15` or
+`swap_pct > 50` (ops-hub `earlySweeps`, contract v3.42). The listener writes `<state dir>/sweep/pending.json`
+`{command_id, claimed_at}` and starts `opsctl-sweep.service` (`opsctl-sweep@<instance>.service` for a named
+instance) with `--no-block`; a running sweep does not hold Builder claims. The sweep answers the command by posting
+its report with that `command_id` to `POST /admin/sweeps`, then removes the file. One sweep at a time (a flock on
+`<state dir>/sweep/.lock`; a second run says busy and exits 0).
+
+Every run plans first and writes the plan to `<state dir>/sweep/plan-<UTC stamp>.json` (the last 10 are kept); a
+dry run stops there. The live set is the hub's open jobs plus the listener's slots, aux agents and audit job, with
+their pids; when the hub cannot answer nothing is removed or stopped. Before each kind the live set is read again;
+a local kind is also planned again and only items still in that fresh plan are acted on, while a GitHub item is
+dropped when its job is live again. A path counts only when it
+resolves (realpath, no symlink followed) inside this instance's work root, legacy root or state dir (plus
+`~/.claude/projects` for sessions and `$TMPDIR` for tmp) and not inside the other instance's work root or state dir.
+
+| Kind | What goes | Age |
+|---|---|---|
+| qualify | `<state dir>/qualify/<id>` of a job not live | 2 days |
+| tmp | `<state dir>/tmp/*`; this user's `$TMPDIR/{opsctl-,claude-,playwright}*` (not `claude-<uid>`, not a live id) | 1 day |
+| wt | `.wt/<repo>` with no clone; `.wt/<repo>/<id>` not in `git worktree list`, job not live (repo lock held) | - |
+| session | `~/.claude/projects/<name>` of a gone `.wt/<repo>/<id>` or `qualify/<id>`, job not live | 7 days |
+| run, artifact, cache | completed Actions runs (each workflow's newest kept), artifacts, caches (last use) in the hub repos, via gh | 30, 7, 7 days |
+| branch | a hub repo's `ops/<id>` or job branch of a done, failed or dead job, not live, no open PR (tagged `deleted/...` first unless done) | - |
+| proc | processes of this user with cwd in a job folder of a job not live; orphan (parent 1 or user systemd) claude, node, dev servers and headless browsers with cwd under `.wt` or the state dir (not a clone: may be the owner's). Never the sweep and its ancestors, opsctl, a live agent pid or its children, a process whose or whose ancestor's cwd is a live job's folder, or one whose cwd is elsewhere (the owner's apps). SIGTERM, SIGKILL after 10 s | - |
+| tmux | tmux sessions whose pane path is in a job folder of a job not live | - |
+
+Only reported, never removed: hub-repo workflows with no run in 90 days (posted as `unused_workflow` findings of
+auditor `lane-sweep` from a hub-lane device, since `/admin/findings` is admin-only), unit files in
+`~/.config/systemd/user` that are not `opsctl-*` or `ops-pc-*`, and `~/.cache/*` or `~/.npm` folders over 1 GB.
+The report is `{command_id?, dry_run, freed_count, freed_mb, mem_before, mem_after, swap_before, swap_after,
+details}` with memory and swap in percent and `details` = `{planned (first 200), planned_count, skipped, failed,
+reported: {unknown_units, large_caches, workflows}, units: "pct"}`.
+
 ## Claude settings
 The `claude-settings` setup step merges the standard into each lane user's `~/.claude/settings.json`, on first setup
 and again on every update pass (which runs `setup --no-pull`): `advisorModel` is removed, `env.CLAUDE_CODE_DISABLE_ADVISOR_TOOL`

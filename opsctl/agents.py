@@ -294,7 +294,8 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
 # ---- env: an allowlist, so no credential in the listener's env reaches an agent by accident
 KEEP = {"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "TZ", "TMPDIR", "DISPLAY", "WAYLAND_DISPLAY",
         "DBUS_SESSION_BUS_ADDRESS", "SSH_AUTH_SOCK", "CLAUDE_CODE_OAUTH_TOKEN", "OPS_HUB_URL", "OPS_HUB_CLI",
-        "OPS_HUB_KEY_STORE", "OPSCTL_SETTINGS", "OPSCTL_KEYCHAIN", "OPS_PLANNER_URL"}
+        "OPS_HUB_KEY_STORE", "OPSCTL_SETTINGS", "OPSCTL_KEYCHAIN", "OPS_PLANNER_URL", "OPSCTL_INSTANCE",
+        "OPSCTL_WORK_ROOT"}
 KEEP_PREFIX = ("LC_", "XDG_", "GIT_CONFIG_")
 
 

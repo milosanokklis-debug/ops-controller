@@ -35,13 +35,13 @@ def state_dir(env, n):
 
 
 def sibling_state_dirs(env=os.environ):
-    """The state dirs of this user's other instances that exist: the default one and each named one, but this
-    instance's own."""
+    """The state dirs of this user's other instances, also those not made yet: the default one and each named one,
+    but this instance's own."""
     home = _home(env)
     own = env.get("OPSCTL_STATE_DIR") or os.path.join(env.get("XDG_STATE_HOME") or os.path.join(home, ".local", "state"),
                                                       "opsctl")
     dirs = [os.path.join(home, ".local", "state", "opsctl")] + [state_dir(env, n) for n in NAMES]
-    return [d for d in dirs if os.path.isdir(d) and os.path.realpath(d) != os.path.realpath(own)]
+    return [d for d in dirs if os.path.realpath(d) != os.path.realpath(own)]
 
 
 def apply(env=os.environ):

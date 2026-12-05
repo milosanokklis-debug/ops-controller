@@ -32,7 +32,7 @@ class Case(unittest.TestCase):
         return rc, out.getvalue()
 
     def finding(self, fp="fp1", role="auditor"):
-        return self.run_(role, "finding", "--kind", "cost", "--fingerprint", fp, "--summary", "prompt too long", **kw)
+        return self.run_(role, "finding", "--kind", "cost", "--fingerprint", fp, "--summary", "prompt too long")
 
 
 class FindingTest(Case):

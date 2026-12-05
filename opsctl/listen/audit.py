@@ -48,13 +48,15 @@ class AuditMixin:
         jid = str(job.get("id"))
         job = {k: job.get(k) for k in JOB_KEYS}
         self.jobs[jid] = job
+        d = os.path.join(self.state_dir, "audit", jid)
         try:
             d, overlay = self.prepare(job, "auditor")
             checkouts = {r.split("/", 1)[1]: p for r, p in json.loads(overlay["OPSCTL_WORKTREES"]).items()}
             targets = audit.targets(job.get("auditor"), checkouts)
-        except Exception as e:  # workspace, clone or an unknown auditor: the hub retries the job
+        except Exception as e:  # workspace, clone or an unknown auditor: the job fails
             self.log("job %s: cannot start the audit cycle: %s" % (jid, e))
             self._note_failure(jid, "audit cycle: %s" % e)
+            shutil.rmtree(d, ignore_errors=True)
             return
         self.audit = {"job": job, "dir": d, "checkouts": checkouts, "targets": targets, "index": 0, "outcomes": {},
                       "tries": 0, "state": "ready", "paused": False}
@@ -191,6 +193,7 @@ class AuditMixin:
         if h is not None and h.poll() is None:
             h.kill()
         self.log("job %s: %s; audit cycle dropped" % (self.audit["job"]["id"], why))
+        shutil.rmtree(self.audit["dir"], ignore_errors=True)
         self.audit, self.audit_handle = None, None
 
     def _audit_adopt(self, saved):

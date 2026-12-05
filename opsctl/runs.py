@@ -20,7 +20,7 @@ import re
 
 from opsctl.usage import utc
 
-ROLES = ("qualifier", "builder", "steven", "devops", "console")
+ROLES = ("qualifier", "builder", "steven", "devops", "console", "auditor")
 OUTCOMES = ("done", "error", "killed", "unknown")
 KEYS = frozenset(("run_key", "role", "job_id", "started_at", "ended_at", "outcome", "model", "input_tokens",
                   "output_tokens", "cache_read_tokens", "cache_write_tokens", "num_turns", "duration_ms",

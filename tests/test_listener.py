@@ -749,6 +749,27 @@ class FakeSystemctl:
         return [c for c in self.calls if "start" in c]
 
 
+class SweepCommandTest(Case):
+    def claim(self, env=None):
+        self.sc = FakeSystemctl()
+        self.L = self.make(systemctl=self.sc, device="me@pc", **({"env": env} if env else {}))
+        c = self.w.create_commands(["d1"], kind="sweep")[0]
+        self.run_for(120)
+        return c
+
+    def test_a_sweep_command_starts_the_sweep_unit(self):
+        c = self.claim()
+        self.assertEqual(self.sc.starts(), [["systemctl", "--user", "start", "--no-block", "opsctl-sweep.service"]])
+        with open(os.path.join(self.sd, "sweep", "pending.json")) as f:
+            self.assertEqual(json.load(f)["command_id"], c["id"])
+        self.assertFalse(os.path.exists(os.path.join(self.sd, "update", "pending.json")))
+        self.assertEqual(self.w.commands[0]["state"], "running")
+
+    def test_the_hub_instance_starts_its_own_sweep_unit(self):
+        self.claim(env={"PATH": "/bin", "OPSCTL_INSTANCE": "hub"})
+        self.assertEqual(self.sc.starts(), [["systemctl", "--user", "start", "--no-block", "opsctl-sweep@hub.service"]])
+
+
 class UpdateCommandTest(Case):
     def setUp(self):
         super().setUp()

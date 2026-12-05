@@ -495,6 +495,52 @@ class ReportTest(Base):
         self.assertGreater(r["large_caches"][0]["size_mb"], 2000)
         self.assertTrue(os.path.exists(os.path.join(big, "chrome.zip")))
 
+    def pending(self):
+        p = os.path.join(self.sd, "sweep", "pending.json")
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w") as f:
+            json.dump({"command_id": "c7", "claimed_at": "2026-12-05T00:00:00Z"}, f)
+        return p
+
+    def test_the_claimed_command_is_answered_and_its_file_removed(self):
+        p = self.pending()
+        self.sweep()
+        self.assertEqual(self.hub.sweeps[0]["command_id"], "c7")
+        self.assertFalse(os.path.exists(p))
+
+    def test_a_dry_run_leaves_the_claimed_command_alone(self):
+        p = self.pending()
+        self.sweep(dry_run=True)
+        self.assertNotIn("command_id", self.hub.sweeps[0])
+        self.assertTrue(os.path.exists(p))
+
+    def test_a_failed_report_keeps_the_claimed_command(self):
+        p = self.pending()
+
+        def fail(body):
+            raise HubError("POST /admin/sweeps: 500", 500)
+        self.hub.post_sweep = fail
+        self.assertEqual(self.sweep(), 1)
+        self.assertTrue(os.path.exists(p))
+
+
+class GuardTest(ProcTest):
+    def test_a_live_agent_pid_guards_its_children_wherever_it_runs(self):
+        audit = os.path.join(self.sd, "audit", "a1")
+        os.makedirs(audit)
+        state.save(self.sd, {"listener": {"audit": {"job": {"id": "a1"}, "pid": 400}}})
+        self.process(400, "claude", 1, audit, ["claude"])
+        self.process(401, "node", 400, self.done_wt, ["node"])
+        self.sweep(kill=self.kill, me=300)
+        self.assertNotIn(401, [p for p, _ in self.kills])
+
+    def test_the_other_instance_inside_this_ones_root_is_never_touched(self):
+        other = os.path.join(self.root, ".wt", "r", DONE2)
+        self.process(120, "node", 50, other, ["node"])
+        self.sweep(kill=self.kill, me=300, other_roots=[other])
+        self.assertEqual(self.kills, [])
+        self.assertTrue(os.path.isdir(other))
+
 
 class OtherRootsTest(unittest.TestCase):
     def test_each_instance_names_the_other(self):

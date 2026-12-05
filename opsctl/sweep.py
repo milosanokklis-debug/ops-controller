@@ -14,14 +14,15 @@ Kinds:
 - session: ~/.claude/projects/<name> untouched for SESSION_DAYS whose name is the session folder of a job folder
   (<work root>/.wt/<repo>/<id> or <state dir>/qualify/<id>) that is gone and not live.
 - run, artifact, cache (each hub repo, through gh with the repo's mapped account): completed Actions runs created
-  RUN_DAYS ago, artifacts created ARTIFACT_DAYS ago, caches last used CACHE_DAYS ago; a run that is not completed
-  never goes. At most MAX_ITEMS of each are read per repo.
+  RUN_DAYS ago, artifacts created ARTIFACT_DAYS ago, caches last used CACHE_DAYS ago; a run that is not completed,
+  and each workflow's newest run (its last-use date for the unused-workflow finding), never goes. At most MAX_ITEMS of each are read per repo.
 - branch: a hub repo's ops/<id> or a job's `branch` on origin whose job the hub lists as done, failed or dead (so an
   unknown or other lane's job keeps it), that is not live and has no open PR; the tip of a job not done is first
   tagged deleted/<branch>/<YYYY-MM-DD>, as `opsctl clean` does.
 - proc: this user's processes whose cwd is inside a job folder (<work root>/.wt/<repo>/<id>, <state dir>/qualify/<id>)
   of a job that is not live, and orphans (parent pid 1 or this user's systemd) that are claude, node or a dev server,
-  or a headless Chrome, Chromium or Playwright browser, with their cwd inside this instance's folders. Never: the
+  or a headless Chrome, Chromium or Playwright browser, with their cwd under <work root>/.wt or the state dir (an
+  orphan in a clone or the work root itself may be the owner's). Never: the
   sweep and its ancestors, any opsctl process (the listener), a live agent pid and its descendants, a process whose
   cwd or an ancestor's cwd is a live job's folder, a process of a systemd service other than opsctl's (its own
   unit runs it), a process whose cwd is outside this instance's folders (the owner's own apps). SIGTERM, then SIGKILL after STOP_WAIT seconds; a screen session's server is such a process.
@@ -359,6 +360,7 @@ class Sweep:
             return seen
 
         mine = set(chain(self.me)) | {self.me}
+        job_dirs = [os.path.realpath(os.path.join(self.root, ".wt")), os.path.realpath(self.sd)]
         out = []
         for pid, p in sorted(t.items()):
             anc = chain(pid)
@@ -373,7 +375,8 @@ class Sweep:
             name = os.path.basename(p["argv"][0]) if p["argv"] else p["comm"]
             if jid:
                 why = "cwd in the folder of job %s, which is not live" % jid
-            elif self.leftover(p) and (p["ppid"] == 1 or (parent.get("comm") == "systemd"
+            elif self.leftover(p) and any(os.path.realpath(p["cwd"]).startswith(d + os.sep) for d in job_dirs) and (
+                    p["ppid"] == 1 or (parent.get("comm") == "systemd"
                                                           and parent.get("uid") == self.uid)):
                 why = "orphan %s (parent pid %d)" % (name, p["ppid"])
             else:
@@ -474,8 +477,12 @@ class Sweep:
         api = "repos/%s/actions/" % repo
         out = []
         runs, more = self.pages(repo, "actions/runs", "workflow_runs")
+        last = {}
         for r in runs:
-            if r.get("status") == "completed" and _ts(r["created_at"]) < cut("run"):
+            last[r.get("workflow_id")] = max(last.get(r.get("workflow_id"), 0), _ts(r["created_at"]))
+        for r in runs:
+            t = _ts(r["created_at"])
+            if r.get("status") == "completed" and t < cut("run") and t < last[r.get("workflow_id")]:
                 out.append(self.item("run", "%s run %s" % (repo, r["id"]), "completed run older than %d days"
                                      % self.days["run"], 0.0, repo=repo, api=api + "runs/%s" % r["id"]))
         for a in self.pages(repo, "actions/artifacts", "artifacts")[0]:
@@ -488,9 +495,6 @@ class Sweep:
                 out.append(self.item("cache", "%s cache %s" % (repo, c["id"]), "unused for %d days"
                                      % self.days["cache"], _mb(c.get("size_in_bytes")), repo=repo,
                                      api=api + "caches/%s" % c["id"]))
-        last = {}
-        for r in runs:
-            last[r.get("workflow_id")] = max(last.get(r.get("workflow_id"), 0), _ts(r["created_at"]))
         for w in self.pages(repo, "actions/workflows", "workflows")[0]:
             seen = last.get(w["id"])
             if (seen or _ts(w["created_at"])) >= cut("workflow") or (seen is None and more):
@@ -505,11 +509,12 @@ class Sweep:
     def plan_branches(self, repo, live, jobs):
         fin = {str(j.get("id")): j for j in jobs if j.get("state") in FINISHED}
         by_branch = {j["branch"]: jid for jid, j in fin.items() if j.get("branch")}
+        busy = {j.get("branch") for j in jobs if j.get("state") not in FINISHED}
         out = []
         for b in self.pages(repo, "branches", None)[0]:
             name = b["name"]
             jid = name[len("ops/"):] if name.startswith("ops/") else by_branch.get(name)
-            if name in ("main", "master") or jid not in fin or jid in live[0]:
+            if name in ("main", "master") or name in busy or jid not in fin or jid in live[0]:
                 continue
             try:
                 if json.loads(self.gh(repo, "pr", "list", "-R", repo, "--head", name, "--state", "open", "--json",
@@ -717,18 +722,22 @@ def run(hub, state_dir, work_root, now, dry_run=False, command_id=None, out=None
             except (OSError, ValueError, KeyError, TypeError) as e:
                 s.say("%s unreadable, no command answered: %s" % (pending, e))
         before = metrics.sample(None)[0]
-        s.report_local()
-        plan = s.plan()
-        if s.why:
-            s.say("nothing removed: " + s.why)
-        s.say("plan %s: %d item(s)" % (write_plan(state_dir, now, plan), len(plan)))
-        for it in plan:
-            s.say("%s %s %s (%.1f MB): %s" % ("would remove" if dry_run else "plan", it["kind"], it["target"],
-                                              it["size_mb"], it["reason"]))
-        if not dry_run:
-            s.act(plan)
-            if s.lane == "hub":
-                s.post_findings()
+        plan = []
+        try:
+            s.report_local()
+            plan = s.plan()
+            if s.why:
+                s.say("nothing removed: " + s.why)
+            for it in plan:
+                s.say("%s %s %s (%.1f MB): %s" % ("would remove" if dry_run else "plan", it["kind"], it["target"],
+                                                  it["size_mb"], it["reason"]))
+            s.say("plan %s: %d item(s)" % (write_plan(state_dir, now, plan), len(plan)))
+            if not dry_run:
+                s.act(plan)
+                if s.lane == "hub":
+                    s.post_findings()
+        except Exception as e:  # the report still goes out, so the hub's command ends and the owner sees why
+            s.failed.append("sweep stopped early: %s: %s" % (type(e).__name__, e))
         after = metrics.sample(None)[0]
         pct = lambda m, k: "%s%%" % m[k] if k in m else "unknown"
         s.say("memory %s -> %s, swap %s -> %s" % (pct(before, "mem_pct"), pct(after, "mem_pct"),
@@ -745,7 +754,13 @@ def run(hub, state_dir, work_root, now, dry_run=False, command_id=None, out=None
             s.say("report not posted: %s" % e)
             return 1
         if pending:
-            os.remove(pending)
+            try:
+                with open(pending) as f:
+                    newer = str(json.load(f)["command_id"]) != command_id
+            except (OSError, ValueError, KeyError, TypeError):
+                newer = False
+            if not newer and os.path.exists(pending):
+                os.remove(pending)
         return 0
     finally:
         os.close(fd)

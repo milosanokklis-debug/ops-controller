@@ -553,9 +553,9 @@ resolves (realpath, no symlink followed) inside this instance's work root, legac
 | tmp | `<state dir>/tmp/*`; this user's `$TMPDIR/{opsctl-,claude-,playwright}*` (not `claude-<uid>`, not a live id) | 1 day |
 | wt | `.wt/<repo>` with no clone; `.wt/<repo>/<id>` not in `git worktree list`, job not live (repo lock held) | - |
 | session | `~/.claude/projects/<name>` of a gone `.wt/<repo>/<id>` or `qualify/<id>`, job not live | 7 days |
-| run, artifact, cache | completed Actions runs, artifacts, caches (last use) in the hub repos, via gh | 30, 7, 7 days |
+| run, artifact, cache | completed Actions runs (each workflow's newest kept), artifacts, caches (last use) in the hub repos, via gh | 30, 7, 7 days |
 | branch | a hub repo's `ops/<id>` or job branch of a done, failed or dead job, not live, no open PR (tagged `deleted/...` first unless done) | - |
-| proc | processes of this user with cwd in a job folder of a job not live; orphan (parent 1 or user systemd) claude, node, dev servers and headless browsers with cwd in this instance's folders. Never the sweep and its ancestors, opsctl, a live agent pid or its children, a process whose or whose ancestor's cwd is a live job's folder, or one whose cwd is elsewhere (the owner's apps). SIGTERM, SIGKILL after 10 s | - |
+| proc | processes of this user with cwd in a job folder of a job not live; orphan (parent 1 or user systemd) claude, node, dev servers and headless browsers with cwd under `.wt` or the state dir (not a clone: may be the owner's). Never the sweep and its ancestors, opsctl, a live agent pid or its children, a process whose or whose ancestor's cwd is a live job's folder, or one whose cwd is elsewhere (the owner's apps). SIGTERM, SIGKILL after 10 s | - |
 | tmux | tmux sessions whose pane path is in a job folder of a job not live | - |
 
 Only reported, never removed: hub-repo workflows with no run in 90 days (posted as `unused_workflow` findings of

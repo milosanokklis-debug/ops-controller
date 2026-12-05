@@ -65,8 +65,8 @@ class Case(unittest.TestCase):
         self.w.jobs[self.jid]["state"] = "approved"
         self.L = self.make()
 
-    def make(self):
-        return listener.Listener(hub=self.hub, launcher=self.launcher, state_dir=self.sd, lane="hub",
+    def make(self):  # max_builds=0: no Builder takes the fix jobs, and the audit cycle runs outside the build slots
+        return listener.Listener(hub=self.hub, launcher=self.launcher, state_dir=self.sd, lane="hub", max_builds=0,
                                  env={"PATH": "/bin"}, prepare=self.prepare, new_sid=lambda: next(self.sids),
                                  pid_alive=lambda pid, sid: self.alive.get(pid, False), log=lambda m: None,
                                  disk_free=lambda: 50.0, session_exists=lambda cwd, sid: True)

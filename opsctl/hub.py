@@ -48,6 +48,7 @@ class LeaseLost(HubError):
 FLAGS = ("stalled", "question", "helpmee", "devops", "usage")
 UPDATE_PATHS = {"claim": "/commands/claim", "result": "/commands/%s/result", "updates": "/updates"}  # v3.11
 MAX_TEXT = 4000  # notes and questions are capped, so argv never gets near the OS limit
+SELFTEST_KEYS = ("agent-audit", "hub-audit", "lane-sweep")  # the auditors POST /admin/auditors/:key/selftest knows
 
 
 def _jid(job_id):
@@ -361,9 +362,18 @@ class CliHub:
         """A sweep's report (any lane); a command_id of this device's running sweep command finishes it."""
         return self._ok("POST", "/admin/sweeps", body)[1]
 
-    def spawn_fix(self, finding_id, body):
-        """201 {finding, job}: an approved AUTO fix job; 403 not_hub_repo and 409 duplicate raise HubError."""
+    def spawn_fix(self, finding_id, body, dry_run=False):
+        """201 {finding, job}: an approved AUTO fix job; 403 not_hub_repo and 409 duplicate raise HubError.
+        dry_run: 200 {dry_run, job}, nothing written (v3.51: also for an unknown finding id)."""
+        if dry_run:
+            body = dict(body, dry_run=True)
         return self._ok("POST", "/admin/findings/%s/fix" % _jid(finding_id), body)[1]
+
+    def post_selftest(self, key, passed, details):
+        """v3.42: an auditor's self-test result; a failed one blocks its cycles on the hub."""
+        if key not in SELFTEST_KEYS:
+            raise ValueError("no such auditor: %r" % (key,))
+        return self._ok("POST", "/admin/auditors/%s/selftest" % key, {"passed": bool(passed), "details": details})[1]
 
     def post_target_note(self, auditor, target, text):
         return self._ok("POST", "/admin/target-notes", {"auditor": auditor, "target": target, "text": _cap(text)})[1]

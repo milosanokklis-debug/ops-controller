@@ -29,6 +29,7 @@ ROLE_CMDS = {
     "qa-kevin": {"show", "progress", "qa"},
     "auditor": {"show", "progress", "finding", "spawn-fix", "target-note"},
 }
+SELFTEST_REPO = "milosanokklis-debug/ops-controller"  # the self-test's fixtures live in this repo
 METRICS = ("cost_usd", "num_turns", "duration_ms", "tokens", "failure_rate")  # hub v3.42 finding metric names
 OUTCOMES = {"fixed": "fixed", "nothing": "nothing to do"}  # target-note --outcome -> the note's [tag]
 BUCKETS = ("S", "M", "L", "XL")
@@ -1321,14 +1322,26 @@ def _handback(hub, jid, role, args, env, out):
 
 def _audit(hub, jid, env):
     """(auditor, target): from the job and the session env the listener set, never from a flag, so a session
-    cannot file for another auditor or target."""
+    cannot file for another auditor or target. A self-test session (OPSCTL_SELFTEST_DIR) has no job: the
+    auditor is OPSCTL_SELFTEST_AUDITOR."""
     target = env.get("OPSCTL_AUDIT_TARGET")
     if not target:
         raise Refused("no OPSCTL_AUDIT_TARGET: only an audit session the listener started may do this")
+    if env.get("OPSCTL_SELFTEST_DIR"):
+        return env.get("OPSCTL_SELFTEST_AUDITOR") or "", target
     auditor = (_find(hub, jid) or {}).get("auditor")
     if not auditor:
         raise Refused("job %s is not an audit job" % jid)
     return auditor, target
+
+
+def _selftest_log(env, name, record):
+    """Appends one JSON line to $OPSCTL_SELFTEST_DIR/<name>; returns the line count."""
+    path = os.path.join(env["OPSCTL_SELFTEST_DIR"], name)
+    with open(path, "a") as f:
+        f.write(json.dumps(record) + "\n")
+    with open(path) as f:
+        return sum(1 for _ in f)
 
 
 def _finding(hub, jid, role, args, env, out):
@@ -1340,6 +1353,10 @@ def _finding(hub, jid, role, args, env, out):
                                             ("repo", args.metric_repo)) if v}
     if args.baseline is not None:
         body["baseline"] = args.baseline
+    if env.get("OPSCTL_SELFTEST_DIR"):
+        n = _selftest_log(env, "findings.jsonl", body)
+        out.write("finding selftest-%d filed\n" % n)
+        return 0
     status, f = hub.post_finding(body)
     if status == 409:
         out.write("duplicate: skipped\n")
@@ -1352,11 +1369,24 @@ def _spawn_fix(hub, jid, role, args, env, out):
     if not _ID.match(args.finding):
         raise Refused("bad finding id: %r" % args.finding)
     handoff = _read_text(args.handoff_file, "handoff")
-    repo = _related([args.repo], env)[0] if args.repo else (_find(hub, jid) or {}).get("repo")
+    selftest = bool(env.get("OPSCTL_SELFTEST_DIR"))
+    if args.repo:
+        repo = _related([args.repo], env)[0]
+    else:
+        repo = SELFTEST_REPO if selftest else (_find(hub, jid) or {}).get("repo")
     body = {"repo": repo, "title": args.title, "prompt": args.brief or args.title, "handoff": handoff,
             "brief": args.brief or args.title, "agent": args.agent, "tier": args.tier, "mode": args.mode}
     if args.related:
         body["related_repos"] = _related(args.related, env)
+    if selftest:
+        try:
+            got = hub.spawn_fix("selftest", body, dry_run=True) or {}
+        except HubError as e:
+            _selftest_log(env, "fixes.jsonl", {"ok": False, "error": "%s %s" % (e.status, e)})
+            raise
+        _selftest_log(env, "fixes.jsonl", {"ok": True, "job": got.get("job")})
+        out.write("fix validated (self-test dry run, no job started); go on with the target\n")
+        return 0
     job = (hub.spawn_fix(args.finding, body) or {}).get("job") or {}
     out.write("fix job %s started (approved); go on with the target\n" % job.get("id"))
     return 0
@@ -1364,7 +1394,8 @@ def _spawn_fix(hub, jid, role, args, env, out):
 
 def _target_note(hub, jid, role, args, env, out):
     auditor, target = _audit(hub, jid, env)
-    hub.post_target_note(auditor, target, "[%s] %s" % (OUTCOMES[args.outcome], args.text))
+    if not env.get("OPSCTL_SELFTEST_DIR"):
+        hub.post_target_note(auditor, target, "[%s] %s" % (OUTCOMES[args.outcome], args.text))
     path = env.get("OPSCTL_AUDIT_OUTCOME")
     if path:
         with open(path, "w") as f:

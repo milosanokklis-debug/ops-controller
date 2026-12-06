@@ -140,6 +140,8 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.listed, self.listed_at = [], 0  # that list and when it was read (memory only)
         self.audit = None      # the claimed audit job's cycle, opsctl/listen/audit.py (saved)
         self.audit_handle = None
+        self.selftest_tried = {}  # auditor -> the files hash its self-test last ran on (saved)
+        self.selftest_handle = None
 
     def tick(self, now):
         if not self.started:

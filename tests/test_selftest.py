@@ -74,5 +74,24 @@ class AuditorTest(unittest.TestCase):
         self.assertEqual(got["findings"], [])
 
 
+class SweepTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tmpdir()
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_the_seeded_tree_plans_each_kind_and_removes_nothing(self):
+        got = selftest.run_sweep(self.tmp.name, 1795640000)
+        self.assertTrue(got["passed"], got)
+        self.assertEqual((got["missing"], got["errors"]), ([], []))
+        self.assertEqual(sorted({p.split(" ", 1)[0] for p in got["planned"]}), ["qualify", "tmp", "wt"])
+        for p in got["seeded"]:
+            self.assertTrue(os.path.exists(p), p)
+
+    def test_nothing_old_fails_with_the_missing_kinds(self):
+        got = selftest.run_sweep(self.tmp.name, 1795640000, days={"qualify": 100, "tmp": 100})
+        self.assertFalse(got["passed"])
+        self.assertEqual(got["missing"], ["qualify", "tmp"])
+
+
 if __name__ == "__main__":
     unittest.main()

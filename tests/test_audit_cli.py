@@ -180,6 +180,11 @@ class SelftestModeTest(unittest.TestCase):
         self.assertEqual([c for c in self.hub.calls if c[0] != "view"], [("spawn_fix", "selftest", "dry_run")])
         self.assertEqual((self.w.findings, self.w.target_notes, self.w.jobs), ([], [], {}))
 
+    def test_progress_is_refused_in_self_test_mode(self):
+        rc, out = self.run_("progress", "--text", "working")
+        self.assertEqual(rc, 2, out)
+        self.assertEqual(self.hub.calls, [])
+
     def test_a_refused_dry_run_fix_is_recorded_not_raised(self):
         self.w.auditors_on.clear()
         self.hub.lane = "work"  # the hub answers 403 forbidden

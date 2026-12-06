@@ -1,0 +1,90 @@
+"""`opsctl audit selftest`: each auditor must still find the defects planted in seeded fixtures (hub v3.42 selftest).
+
+agent-audit and hub-audit run one real session each on a fixture copied into a temp tree, in self-test mode
+(OPSCTL_SELFTEST_DIR): their findings and fixes go to local JSON lines, and the only hub call is the dry-run fix
+(v3.51). A run passes when every expected finding matched and at least one dry-run fix validated.
+"""
+import json
+import os
+import re
+import shutil
+import time
+import uuid
+
+from opsctl import agents, audit
+from opsctl.jobcli import SELFTEST_REPO
+
+FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "selftest_fixtures")
+TIMEOUT = 20 * 60  # seconds per auditor session
+JOB_ID = "selftest"
+# (fixture file, its path in the temp tree's ops-controller checkout = the auditor's target)
+FIXTURE = {"agent-audit": ("agent.md.fixture", "agents/selftest-fixture.md"),
+           "hub-audit": ("module.py.fixture", "opsctl/selftest_fixture.py")}
+# (name, pattern): each must match one finding's kind, fingerprint or summary, case-insensitively
+EXPECTED = {"agent-audit": [("cache", r"cache|model"), ("duplicate", r"duplicat|repeat")],
+            "hub-audit": [("bug", r"mean")]}
+
+
+def build_tree(tmp):
+    """Lays out <tmp>/ops-controller with both fixtures at their target paths; returns the checkouts map."""
+    ctl = os.path.join(tmp, audit.CTL)
+    for name, target in FIXTURE.values():
+        dest = os.path.join(ctl, target)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        shutil.copyfile(os.path.join(FIXTURES, name), dest)
+    return {audit.CTL: ctl}
+
+
+def _lines(path):
+    try:
+        with open(path) as f:
+            return [json.loads(l) for l in f if l.strip()]
+    except FileNotFoundError:
+        return []
+
+
+def evaluate(key, d):
+    """{passed, missing, findings, fix_ok, errors} from the session's findings.jsonl and fixes.jsonl in d."""
+    found = _lines(os.path.join(d, "findings.jsonl"))
+    fixes = _lines(os.path.join(d, "fixes.jsonl"))
+    texts = [" ".join(str(f.get(k) or "") for k in ("kind", "fingerprint", "summary")) for f in found]
+    missing = [name for name, pat in EXPECTED[key] if not any(re.search(pat, t, re.I) for t in texts)]
+    fix_ok = any(x.get("ok") for x in fixes)
+    errors = [x["error"] for x in fixes if not x.get("ok") and x.get("error")]
+    if not fixes:
+        errors.append("no dry-run fix")
+    return {"passed": not missing and fix_ok, "missing": missing, "findings": texts, "fix_ok": fix_ok,
+            "errors": errors}
+
+
+def run_auditor(key, launcher, env, tmp, timeout=TIMEOUT, sleep=time.sleep):
+    """One session of auditor `key` on its fixture under tmp, through launcher (the listener's kind); then
+    evaluate. A session still running at timeout is killed and fails with `timeout`."""
+    checkouts = build_tree(tmp)
+    target = FIXTURE[key][1]
+    d = os.path.join(tmp, "out-" + key)
+    os.makedirs(d, exist_ok=True)
+    job = {"id": JOB_ID, "auditor": key, "agent": key, "tier": "opus", "repo": SELFTEST_REPO}
+    files, cut = audit.target_files(key, target, checkouts)
+    text = audit.session_prompt(job, target, files, [], {}, cut=cut)
+    e = agents.env(env, "auditor", JOB_ID, tmp, job=job)
+    e.update(OPSCTL_SELFTEST_DIR=d, OPSCTL_SELFTEST_AUDITOR=key, OPSCTL_AUDIT_TARGET=target,
+             OPSCTL_AUDIT_OUTCOME=os.path.join(d, "outcome"))
+    cmd = agents.command("auditor", job, cwd=checkouts[audit.CTL], session_id=str(uuid.uuid4()), text=text, env=env,
+                         state_dir=tmp)
+    h = launcher.launch(cmd, e)
+    start, rc = time.monotonic(), None
+    while True:
+        rc = h.poll()
+        if rc is not None:
+            break
+        if time.monotonic() - start >= timeout:
+            h.kill()
+            got = evaluate(key, d)
+            got.update(passed=False, errors=["timeout"] + got["errors"])
+            return got
+        sleep(5)
+    got = evaluate(key, d)
+    if rc != 0:
+        got["errors"].append("session exit %s" % rc)
+    return got

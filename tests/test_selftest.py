@@ -2,6 +2,8 @@
 sessions against the in-memory hub) and passes only when the expected findings and a dry-run fix come back."""
 import io
 import os
+import subprocess
+import sys
 import unittest
 
 from opsctl import selftest
@@ -159,6 +161,18 @@ class CommandTest(unittest.TestCase):
         with open(os.path.join(tmp.name, "opsctl/sweep.py"), "w") as f:
             f.write("b")
         self.assertNotEqual(selftest.files_hash("lane-sweep", root=tmp.name), before)
+
+
+class HelpTest(unittest.TestCase):
+    def test_cli_help(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        p = subprocess.run([sys.executable, "-m", "opsctl", "audit", "selftest", "--help"], cwd=root,
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("--if-changed", p.stdout)
+        for doc in ("README.md", "CHANGELOG.md"):
+            with open(os.path.join(root, doc)) as f:
+                self.assertIn("opsctl audit selftest", f.read(), doc)
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ import sys
 import time
 
 from opsctl import claude, config, settings, state
+from opsctl.hub import SELFTEST_KEYS
 
 GONE = ("opsctl run (the old controller loop) is gone: coding jobs run through `opsctl listen` (the opsctl-listen "
         "unit). Re-create an old queue job as a coding job on the website.")
@@ -30,7 +31,7 @@ def parser():
     se = ausub.add_parser("selftest", help="run agent-audit and hub-audit on seeded fixtures (two Claude sessions, "
                                            "spawn-fix as a dry run) and lane-sweep's dry run on a temp tree; post "
                                            "pass or fail per auditor to the hub (exit 1 when one failed)")
-    se.add_argument("--auditor", choices=["agent-audit", "hub-audit", "lane-sweep"], help="only this one (default all)")
+    se.add_argument("--auditor", choices=SELFTEST_KEYS, help="only this one (default all)")
     se.add_argument("--if-changed", action="store_true",
                     help="skip an auditor whose own files are unchanged since its last self-test on the hub")
     se.add_argument("--no-post", action="store_true", help="print the results; post nothing to the hub")

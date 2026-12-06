@@ -29,6 +29,7 @@ ROLE_CMDS = {
     "qa-kevin": {"show", "progress", "qa"},
     "auditor": {"show", "progress", "finding", "spawn-fix", "target-note"},
 }
+SELFTEST_CMDS = {"finding", "spawn-fix", "target-note"}  # OPSCTL_SELFTEST_DIR: the only commands, none posts to a job
 SELFTEST_REPO = "milosanokklis-debug/ops-controller"  # the self-test's fixtures live in this repo
 METRICS = ("cost_usd", "num_turns", "duration_ms", "tokens", "failure_rate")  # hub v3.42 finding metric names
 OUTCOMES = {"fixed": "fixed", "nothing": "nothing to do"}  # target-note --outcome -> the note's [tag]
@@ -202,6 +203,8 @@ def _run(argv, env, hub, out, gh):
     key = args.action + (" %s %s" % (args.op, args.kind) if args.action == "flag" else "")
     if key not in ROLE_CMDS[role]:
         raise Refused("%s may not run `%s`" % (role, key))
+    if env.get("OPSCTL_SELFTEST_DIR") and key not in SELFTEST_CMDS:
+        raise Refused("a self-test session has no hub job: only %s" % ", ".join(sorted(SELFTEST_CMDS)))
     if args.action == "flag" and args.op == "set" and not args.reason:
         raise Refused("flag set needs --reason")
     if hub is None:

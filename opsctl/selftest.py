@@ -19,12 +19,12 @@ import time
 import uuid
 
 from opsctl import agents, audit, sweep
-from opsctl.hub import HubError
+from opsctl.hub import SELFTEST_KEYS, HubError
 from opsctl.jobcli import SELFTEST_REPO
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the installed controller checkout
 FIXTURES = os.path.join(ROOT, "opsctl", "selftest_fixtures")
-KEYS = ("agent-audit", "hub-audit", "lane-sweep")
+KEYS = SELFTEST_KEYS
 _CODE = ("opsctl/audit.py", "opsctl/listen/audit.py", "opsctl/selftest.py", "opsctl/selftest_fixtures/agent.md.fixture",
          "opsctl/selftest_fixtures/module.py.fixture")
 # an auditor's own files: a change to one means its self-test runs again before its next cycle
@@ -89,7 +89,7 @@ def run_auditor(key, launcher, env, tmp, timeout=TIMEOUT, sleep=time.sleep):
     cmd = agents.command("auditor", job, cwd=checkouts[audit.CTL], session_id=str(uuid.uuid4()), text=text, env=env,
                          state_dir=tmp)
     h = launcher.launch(cmd, e)
-    start, rc = time.monotonic(), None
+    start = time.monotonic()
     while True:
         rc = h.poll()
         if rc is not None:
@@ -173,7 +173,7 @@ def stored_hash(reg, key):
     return None
 
 
-def selftest(hub, keys, runners, if_changed=False, post=True, out=None, clock=time.monotonic):
+def selftest(hub, keys, runners, if_changed=False, post=True, out=None):
     """Runs runners[key]() for each key and posts each result; rc 0 only when every one that ran passed.
     if_changed: skip an auditor whose last self-test on the hub has the current files_hash."""
     out = out or sys.stdout
@@ -184,12 +184,12 @@ def selftest(hub, keys, runners, if_changed=False, post=True, out=None, clock=ti
         if if_changed and stored_hash(reg, key) == h:
             out.write("%s: skipped (its files are unchanged since its last self-test)\n" % key)
             continue
-        t0 = clock()
+        t0 = time.monotonic()
         try:
             got = runners[key]()
         except Exception as e:  # the result still goes to the hub, failed, with the reason
             got = {"passed": False, "errors": ["%s: %s" % (type(e).__name__, e)]}
-        details = dict({k: got[k] for k in DETAILS if k in got}, files_hash=h, duration_s=round(clock() - t0))
+        details = dict({k: got[k] for k in DETAILS if k in got}, files_hash=h, duration_s=round(time.monotonic() - t0))
         passed = bool(got.get("passed"))
         out.write("%s: %s%s\n" % (key, "passed" if passed else "failed", "" if passed else " %s" % json.dumps(
             {k: details.get(k) for k in ("missing", "errors", "fix_ok") if k in details})))

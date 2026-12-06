@@ -50,9 +50,11 @@ class AuditMixin:
         that would claim: at most 2880 a day while an audit job waits."""
         h = self.selftest_handle
         if h is not None:
-            if h.poll() is None:
+            rc = h.poll()
+            if rc is None:
                 return True
             self.selftest_handle = None
+            self.log("self-test ended with exit %s (log %s)" % (rc, getattr(h, "out_path", None)))
         try:
             reg = self.hub.auditors()
         except HubError as e:  # the claimed cycle reads them again and fails the job on a refusal

@@ -26,7 +26,7 @@ def parser():
         j.add_argument("--" + k)
     sub.add_parser("job", help="one job: state, handoff, questions, flags, progress").add_argument("id")
     c = sub.add_parser("create", help="a v3 draft job in this lane (then submit it)")
-    c.add_argument("--repo")
+    c.add_argument("--repo", help="owner/name; leave it out and the Qualifier picks the repos")
     c.add_argument("--title")
     c.add_argument("--prompt")
     c.add_argument("--related", action="append", help="a related repo (repeatable)")
@@ -98,9 +98,13 @@ def route(a, stdin, lane):
             if body.get("lane", lane) != lane:
                 raise Refused("this console's lane is %s, not %s" % (lane, body.get("lane")))
         else:
-            if not (a.repo and a.title and a.prompt):
-                raise Refused("create needs --repo, --title and --prompt (or --json)")
-            body = {"repo": a.repo, "path": a.path, "title": a.title, "prompt": a.prompt}
+            if not (a.title and a.prompt):
+                raise Refused("create needs --title and --prompt (or --json)")
+            if a.related and not a.repo:
+                raise Refused("--related needs --repo (without both, the Qualifier picks the repos)")
+            body = {"path": a.path, "title": a.title, "prompt": a.prompt}
+            if a.repo:
+                body["repo"] = a.repo
             if a.related:
                 body["related_repos"] = list(a.related)
         if a.drive:

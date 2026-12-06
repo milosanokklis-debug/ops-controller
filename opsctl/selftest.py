@@ -6,19 +6,31 @@ agent-audit and hub-audit run one real session each on a fixture copied into a t
 runs a dry sweep on a seeded temp tree (no hub, no gh, no real /proc): it passes when the plan holds each seeded kind
 and every seeded path still exists.
 """
+import hashlib
 import io
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
 import time
 import uuid
 
 from opsctl import agents, audit, sweep
+from opsctl.hub import HubError
 from opsctl.jobcli import SELFTEST_REPO
 
-FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "selftest_fixtures")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the installed controller checkout
+FIXTURES = os.path.join(ROOT, "opsctl", "selftest_fixtures")
+KEYS = ("agent-audit", "hub-audit", "lane-sweep")
+_CODE = ("opsctl/audit.py", "opsctl/listen/audit.py", "opsctl/selftest.py", "opsctl/selftest_fixtures/agent.md.fixture",
+         "opsctl/selftest_fixtures/module.py.fixture")
+# an auditor's own files: a change to one means its self-test runs again before its next cycle
+OWN_FILES = {"agent-audit": ("agents/agent-audit.md",) + _CODE, "hub-audit": ("agents/hub-audit.md",) + _CODE,
+             "lane-sweep": ("opsctl/sweep.py", "opsctl/selftest.py")}
+DETAILS = ("missing", "findings", "fix_ok", "errors", "planned")
 TIMEOUT = 20 * 60  # seconds per auditor session
 JOB_ID = "selftest"
 # (fixture file, its path in the temp tree's ops-controller checkout = the auditor's target)
@@ -138,3 +150,78 @@ def run_sweep(tmp, now, days=None):
     missing = [k for k, path in seeded.items() if not any((p["kind"], p["target"]) == (k, path) for p in planned)]
     return {"passed": not missing and not errors, "missing": missing, "errors": errors,
             "planned": ["%s %s" % (p["kind"], p["target"]) for p in planned], "seeded": list(seeded.values())}
+
+
+def files_hash(key, root=ROOT):
+    """sha256 over the auditor's own files (path and content; a missing file counts as such)."""
+    h = hashlib.sha256()
+    for rel in OWN_FILES[key]:
+        try:
+            with open(os.path.join(root, rel), "rb") as f:
+                data = f.read()
+        except FileNotFoundError:
+            data = b"<missing>"
+        h.update(rel.encode() + b"\0" + hashlib.sha256(data).digest())
+    return h.hexdigest()
+
+
+def stored_hash(reg, key):
+    """The files_hash of the auditor's last self-test in GET /admin/auditors, or None."""
+    for a in (reg or {}).get("auditors") or []:
+        if a.get("key") == key:
+            return ((a.get("selftest") or {}).get("details") or {}).get("files_hash")
+    return None
+
+
+def selftest(hub, keys, runners, if_changed=False, post=True, out=None, clock=time.monotonic):
+    """Runs runners[key]() for each key and posts each result; rc 0 only when every one that ran passed.
+    if_changed: skip an auditor whose last self-test on the hub has the current files_hash."""
+    out = out or sys.stdout
+    reg = hub.auditors() if if_changed else None
+    rc = 0
+    for key in keys:
+        h = files_hash(key)
+        if if_changed and stored_hash(reg, key) == h:
+            out.write("%s: skipped (its files are unchanged since its last self-test)\n" % key)
+            continue
+        t0 = clock()
+        try:
+            got = runners[key]()
+        except Exception as e:  # the result still goes to the hub, failed, with the reason
+            got = {"passed": False, "errors": ["%s: %s" % (type(e).__name__, e)]}
+        details = dict({k: got[k] for k in DETAILS if k in got}, files_hash=h, duration_s=round(clock() - t0))
+        passed = bool(got.get("passed"))
+        out.write("%s: %s%s\n" % (key, "passed" if passed else "failed", "" if passed else " %s" % json.dumps(
+            {k: details.get(k) for k in ("missing", "errors", "fix_ok") if k in details})))
+        if post:
+            hub.post_selftest(key, passed, details)
+        rc = rc or (0 if passed else 1)
+    return rc
+
+
+def main(args, env=None, token=None, out=None):
+    """`opsctl audit selftest`: the real hub, claude sessions through the listener's launcher, a temp tree."""
+    from opsctl import claude, config, settings
+    from opsctl.hub import CliHub
+    from opsctl.proc import ProcLauncher
+    env = dict(os.environ if env is None else env)
+    out = out or sys.stdout
+    try:
+        conf = settings.load(env)
+    except settings.SettingsError as e:
+        out.write("audit selftest: %s\n" % e)
+        return 1
+    sd = config.state_dir(env)
+    hub = CliHub(cli=config.hub_cli(env), env=env)
+    launcher = ProcLauncher(config.logs_dir(sd), prefix="selftest-", limits=settings.limits(conf),
+                            scope=conf["agent_limits"], log=lambda m: out.write("audit selftest: %s\n" % m))
+    child = claude.with_oauth_token(env, token=token)
+    keys = [args.auditor] if args.auditor else list(KEYS)
+    with tempfile.TemporaryDirectory(prefix="opsctl-selftest-") as tmp:
+        runners = {k: (lambda k=k: run_auditor(k, launcher, child, os.path.join(tmp, k))) for k in FIXTURE}
+        runners["lane-sweep"] = lambda: run_sweep(os.path.join(tmp, "lane-sweep"), time.time())
+        try:
+            return selftest(hub, keys, runners, if_changed=args.if_changed, post=not args.no_post, out=out)
+        except HubError as e:
+            out.write("audit selftest: hub said: %s\n" % e)
+            return 1

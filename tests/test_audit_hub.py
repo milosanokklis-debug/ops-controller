@@ -54,6 +54,17 @@ class CliAuditTest(unittest.TestCase):
         self.assertEqual(self.sent()[-1], ("POST", "/admin/target-notes",
                                            {"auditor": "hub-audit", "target": "ops-hub:loops", "text": "[fixed] t"}))
 
+    def test_post_selftest_and_dry_run_fix(self):
+        self.fake.respond("POST", "/admin/auditors/hub-audit/selftest", [200, {"key": "hub-audit"}])
+        self.hub.post_selftest("hub-audit", True, {"files_hash": "h1"})
+        self.assertEqual(self.sent()[-1], ("POST", "/admin/auditors/hub-audit/selftest",
+                                           {"passed": True, "details": {"files_hash": "h1"}}))
+        with self.assertRaises(ValueError):
+            self.hub.post_selftest("other", True, {})
+        self.fake.respond("POST", "/admin/findings/selftest/fix", [200, {"dry_run": True, "job": {}}])
+        self.hub.spawn_fix("selftest", {"repo": "me/r"}, dry_run=True)
+        self.assertEqual(self.sent()[-1], ("POST", "/admin/findings/selftest/fix", {"repo": "me/r", "dry_run": True}))
+
 
 class MemAuditTest(unittest.TestCase):
     def setUp(self):
@@ -70,6 +81,20 @@ class MemAuditTest(unittest.TestCase):
                                            "handoff": "# H", "agent": "ops-builder", "tier": "sonnet"})
         self.assertEqual(self.w.jobs[got["job"]["id"]]["state"], "approved")
         self.assertEqual(self.hub.post_finding(self.body), (409, {"error": "duplicate"}))
+
+    def test_selftest_and_dry_run_fix_store_nothing_but_the_selftest(self):
+        body = {"repo": "me/ops-controller", "title": "T", "prompt": "T", "handoff": "# H", "agent": "ops-builder",
+                "tier": "sonnet"}
+        jobs = dict(self.w.jobs)
+        got = self.hub.spawn_fix("selftest", body, dry_run=True)
+        self.assertEqual((got["dry_run"], got["job"]["repo"]), (True, "me/ops-controller"))
+        self.assertEqual((self.w.jobs, self.w.findings), (jobs, []))
+        self.hub.post_selftest("agent-audit", False, {"files_hash": "h"})
+        self.assertEqual(self.w.selftests, [("agent-audit", False, {"files_hash": "h"})])
+        sts = {a["key"]: a["selftest"] for a in self.hub.auditors()["auditors"]}
+        self.assertEqual(sts["agent-audit"]["state"], "failed")
+        self.assertEqual(sts["agent-audit"]["details"], {"files_hash": "h"})
+        self.assertIsNone(sts["hub-audit"])
 
     def test_findings_return_the_target_notes(self):
         self.hub.post_target_note("agent-audit", "agents/builder.md", "[nothing to do] fine")

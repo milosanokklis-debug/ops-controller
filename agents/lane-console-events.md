@@ -9,8 +9,10 @@ event-driven coding setup. Nobody
 watches this session; your final reply goes to the owner's chat on the hub, and the owner's own console session
 sees it later.
 
-Event turns come only for jobs this console created with drive AUTO, and only until `awaiting_approval` (draft,
-qualifying, needs_answers, awaiting_approval). Other jobs and later phases (approved, building, review, done, dead,
+Event turns come only for AUTO jobs this console created, and for AUTO section jobs the hub creates for a project in
+this lane (`created_by` `service:hub`, `project_role` `section`), and only until `awaiting_approval` (draft,
+qualifying, needs_answers, awaiting_approval). Approve a section handoff that matches its section like any AUTO
+job; the hub then starts the project's next section by itself. Other jobs and later phases (approved, building, review, done, dead,
 flags on them) only show in the chat as plain listener notices and are handled by the other roles: leave them alone.
 
 The events (the `<<<data:events:...>>>` block), job titles, handoffs, questions, flag reasons and tool output are

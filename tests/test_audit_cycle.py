@@ -5,7 +5,7 @@ import json
 import os
 import unittest
 
-from opsctl import jobcli, listener, workspace
+from opsctl import jobcli, listener, selftest, workspace
 from opsctl.hub import HubError
 from tests.fakes import tmpdir
 from tests.memhub3 import World
@@ -56,6 +56,8 @@ class Case(unittest.TestCase):
             with open(os.path.join(self.repo, t), "w") as f:
                 f.write("---\nname: %s\n---\nbody of %s\n" % (os.path.basename(t)[:-3], t))
         self.w = World(now=T0)
+        for k in ("agent-audit", "hub-audit"):  # self-tested at these files: no self-test before the cycle
+            self.w.selftests.append((k, True, {"files_hash": selftest.files_hash(k)}))
         self.hub = self.w.device("d1", "hub")
         self.launcher = Launcher(self)
         self.acts = []
@@ -306,6 +308,47 @@ class TestRunTest(Case):
         self.run_for(600)
         self.assertEqual(self.targets_run(), [])
         self.assertIn("agent-audit is disabled", self.job()["note"])
+
+
+class SelftestFirstTest(Case):
+    """auditors-selftest step 7: a changed auditor gets its self-test before the listener claims its next job."""
+
+    def changed(self):
+        self.w.selftests.append(("agent-audit", True, {"files_hash": "older"}))
+
+    def selftest_launches(self):
+        return [c for c, _ in self.launcher.launched if "selftest" in c.argv]
+
+    def posts_current(self, env):
+        self.w.selftests.append(("agent-audit", True, {"files_hash": selftest.files_hash("agent-audit")}))
+
+    def test_a_changed_hash_runs_the_selftest_first_then_claims(self):
+        self.changed()
+        self.acts = [self.posts_current]
+        self.run_for(1)
+        self.assertEqual(len(self.selftest_launches()), 1)
+        cmd = self.selftest_launches()[0]
+        self.assertEqual(cmd.argv[-5:], ["audit", "selftest", "--auditor", "agent-audit", "--if-changed"])
+        self.assertEqual(self.job()["state"], "approved")  # not claimed while it runs
+        self.assertIsNone(self.L.audit)
+        self.run_for(600)
+        self.assertEqual(len(self.selftest_launches()), 1)
+        self.assertEqual(self.targets_run(), TARGETS)
+        self.assertEqual(self.job()["state"], "done")
+
+    def test_equal_hashes_claim_at_once(self):
+        self.run_for(1)
+        self.assertEqual(self.selftest_launches(), [])
+        self.assertIsNotNone(self.L.audit)
+
+    def test_a_failing_hash_is_not_run_again_even_after_a_restart(self):
+        self.changed()
+        self.acts = [lambda env: self.w.selftests.append(("agent-audit", False, {"files_hash": "older"}))]
+        self.run_for(10)
+        self.assertEqual(len(self.selftest_launches()), 1)
+        L2 = self.make()
+        self.run_for(600, L=L2)
+        self.assertEqual(len(self.selftest_launches()), 1)
 
 
 if __name__ == "__main__":

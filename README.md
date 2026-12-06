@@ -24,6 +24,12 @@ Up to `max_builds` Builders run at once (default 2), up to `max_builds_per_repo`
 two on one branch; a job may span up to 5 `related_repos`, with a
 worktree and a PR per repo ([owner steps](docs/owner-steps.md#builds-at-once-multi-repo-jobs-devops-fixes)).
 
+A job may be created without a repo (`opsctl console create --title ... --prompt ...`, no `--repo`; hub contract
+v3.51): its Qualifier starts in a scratch dir with the lane's default GitHub account, picks the main and related
+repos from the lane's repos (on the hub lane only `hub_repos`), records them with `opsctl job qualify --repo ...
+--related-repo ...` and says in the handoff why each is in. Approval of a job with no main repo is refused (hub 409
+`no_repo`), and the listener never starts a Builder for one. `--related` without `--repo` is refused.
+
 A waiting agent exits; when the answers arrive the listener resumes a Builder's session, and starts a waiting
 Qualifier in a fresh session seeded from the job (answers, progress, stored handoff, PLAN chat). Nothing runs a
 model while the queue is empty. Design and rules: [docs/design.md](docs/design.md). Owner steps: [docs/owner-steps.md](docs/owner-steps.md).

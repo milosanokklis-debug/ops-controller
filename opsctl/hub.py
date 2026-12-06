@@ -213,8 +213,11 @@ class CliHub:
             raise HubError("POST %s: %d %s" % (path, status, data), status, data)
         return data
 
-    def qualify(self, job_id, handoff, brief, agent, tier, reasoning, related_repos=None, mode=None, estimate=None):
+    def qualify(self, job_id, handoff, brief, agent, tier, reasoning, related_repos=None, mode=None, estimate=None,
+                repo=None):
         body = {"handoff": handoff, "brief": brief, "agent": agent, "tier": tier, "reasoning": reasoning}
+        if repo is not None:  # hub v3.51: the main repo of a job created without one
+            body["repo"] = repo
         if mode is not None:
             body["mode"] = mode
         if related_repos is not None:  # a hub before multi-repo jobs answers 422 to the unknown field

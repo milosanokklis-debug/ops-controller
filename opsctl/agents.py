@@ -175,14 +175,17 @@ def _builder_or_none(job):
 
 def builder_gap(job):
     """What a Builder job lacks before it may start: None, or a sentence naming the missing or invalid agent and/or
-    tier. No default stands in: the Qualifier (or the hub migration) must have set both."""
+    tier, and a missing main repo. No default stands in: the Qualifier (or the hub migration) must have set them."""
     j = job or {}
     gaps = []
     if j.get("agent") not in BUILDERS:
         gaps.append("agent %r (needs one of %s)" % (_one(j.get("agent"), 60), "|".join(BUILDERS)))
     if j.get("tier") not in TIERS:
         gaps.append("tier %r (needs %s)" % (_one(j.get("tier"), 60), "|".join(TIERS)))
-    return "no valid " + " and ".join(gaps) if gaps else None
+    bad = ["no valid " + " and ".join(gaps)] if gaps else []
+    if not j.get("repo"):
+        bad.append("no main repo")
+    return " and ".join(bad) or None
 
 
 def builder_agent(job):
@@ -373,7 +376,8 @@ def _fact(k, v):
 def _facts(job):
     j = job or {}
     lines = ["Hub job: %s" % _one(j.get("id")),
-             "Repo: %s%s" % (_one(j.get("repo")), " path=%s" % _one(j["path"]) if j.get("path") else ""),
+             "Repo: %s%s" % (_one(j.get("repo")) if j.get("repo") else "(none: the Qualifier picks it)",
+                             " path=%s" % _one(j["path"]) if j.get("path") else ""),
              "State: %s" % _one(j.get("state"))]
     if j.get("agent"):
         lines.append("Agent: %s" % (_builder_or_none(j) or "(withheld: not a valid agent)"))

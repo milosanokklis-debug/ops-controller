@@ -265,6 +265,47 @@ class QualifyTest(unittest.TestCase):
         self.assertEqual(bodies[-1]["related_repos"], ["me/site"])
 
 
+class QualifyNoRepoTest(unittest.TestCase):
+    qualify = QualifyTest.qualify
+    tearDown = QualifyTest.tearDown
+
+    def setUp(self):
+        QualifyTest.setUp(self)
+        self.w.multi_repo = True
+        self.jid = self.w.create_job("personal", None, "t", "p")
+        self.w.submit(self.jid)
+        self.hub.claim_stage("qualifying")
+
+    def test_qualifier_sets_the_main_and_related_repos(self):
+        rc, out = self.qualify("--repo", "me/site", "--related-repo", "me/api")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((self.w.jobs[self.jid]["repo"], self.w.jobs[self.jid]["related_repos"]), ("me/site", ["me/api"]))
+
+    def test_without_repo_it_is_refused_and_nothing_is_sent(self):
+        rc, out = self.qualify("--related-repo", "me/api")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("no main repo", out)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "qualifying")
+        self.assertNotIn("qualify", [c[0] for c in self.hub.calls])
+
+    def test_a_bad_repo_is_refused(self):
+        self.assertEqual(self.qualify("--repo", "a b")[0], 2)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "qualifying")
+
+    def test_repo_is_sent_only_when_given(self):
+        bodies = []
+
+        class Rec(hubmod.CliHub):
+            def call(self, method, path, body=None):
+                bodies.append(body)
+                return 200, {}
+
+        Rec().qualify("j1", "h", "b", "builder", "sonnet", "r")
+        self.assertNotIn("repo", bodies[-1])
+        Rec().qualify("j1", "h", "b", "builder", "sonnet", "r", repo="me/site")
+        self.assertEqual(bodies[-1]["repo"], "me/site")
+
+
 class CleanerTest(test_cleaner.Case):
     def test_AC_2_9_live_multi_repo_job_keeps_its_related_worktree(self):
         jid = self.w.create_job("personal", "me/other", "t", "p", related_repos=["me/app"])

@@ -196,6 +196,8 @@ class World:
         j = self.jobs[jid]
         if j["state"] != "awaiting_approval":
             _err(409, "bad_state")
+        if not j["repo"]:
+            _err(409, "no_repo")
         j.update(state="approved", attempts=0, decision_note=note)
         self.event("person", "job.approved", jid)
 
@@ -413,7 +415,8 @@ class DeviceHub:
         self._touch(j)
         return True
 
-    def qualify(self, jid, handoff, brief, agent, tier, reasoning, related_repos=None, mode=None, estimate=None):
+    def qualify(self, jid, handoff, brief, agent, tier, reasoning, related_repos=None, mode=None, estimate=None,
+                repo=None):
         self._log("qualify", jid)
         if estimate is not None and not self.w.estimates:
             _err(422, "bad_body", "unknown field(s): estimate")
@@ -428,6 +431,10 @@ class DeviceHub:
             _err(422, "bad_tier")
         if mode not in (None, "light", "critical"):
             _err(422, "bad_body")
+        if repo is not None and j["repo"] and j["repo"].lower() != repo.lower():
+            _err(409, "bad_state")
+        if repo is not None and not j["repo"]:
+            j["repo"] = repo
         j.update(state="awaiting_approval", holder=None, lease_expires_at=None, handoff=handoff, brief=brief,
                  agent=agent, tier=tier, reasoning=reasoning, mode=mode or "light", estimate=estimate)
         if related_repos is not None:
@@ -569,7 +576,7 @@ class DeviceHub:
         for j in self.w.jobs.values():
             if body.get("idempotency_key") and j.get("idempotency_key") == body["idempotency_key"]:
                 return self.w.view(j)
-        jid = self.w.create_job(self.lane, body["repo"], body["title"], body["prompt"], flow="v3",
+        jid = self.w.create_job(self.lane, body.get("repo"), body["title"], body["prompt"], flow="v3",
                                 idempotency_key=body.get("idempotency_key"))
         return self.w.view(self.w.jobs[jid])
 

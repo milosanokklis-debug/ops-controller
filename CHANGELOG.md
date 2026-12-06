@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- `opsctl audit selftest [--auditor] [--if-changed] [--no-post]` (hub contract v3.51 for the dry-run fix): runs
+  agent-audit and hub-audit on seeded fixtures (`opsctl/selftest_fixtures/`) in self-test mode (`OPSCTL_SELFTEST_DIR`:
+  findings and target notes stay local, `spawn-fix` is a hub dry run) and lane-sweep's dry run on a temp tree, then
+  posts pass or fail with the auditor's files hash to `/admin/auditors/:key/selftest`. A hub-lane listener runs it
+  before it claims an audit job whose auditor's own files changed since its last self-test (each hash once). Deploy
+  the hub first: an older hub answers the dry-run fix 404 and agent-audit and hub-audit report failed.
 - Required context: new settings.json key `context_sources`, a list of files or folders (top-level `*.md`) read in
   place after the `context` folder, with `~` expanded, duplicates dropped by real path and a missing entry skipped
   with one warning. QA Kevin's prompt now allows 30,000 characters per file and 120,000 in all, and says

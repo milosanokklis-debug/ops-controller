@@ -444,3 +444,24 @@ class RenamedCloneTest(Case):
             self.prep()
         self.names["me/new"] = "me/canon"
         self.assertTrue(os.path.isdir(self.prep()[0]))
+
+
+class NoRepoTest(Case):
+    def test_qualifier_gets_the_scratch_dir_with_the_default_account_and_no_repo(self):
+        for role, state in (("qualifier", "qualifying"), ("steven", "needs_answers")):
+            with self.subTest(role=role):
+                cwd, overlay = self.P(self.job(repo=None, state=state), role)
+                self.assertTrue(cwd.startswith(os.path.join(self.sd, "qualify", "j1")))
+                self.assertTrue(os.path.isdir(cwd))
+                self.assertEqual(overlay.get("GH_TOKEN"), "ghp_mapped")
+                self.assertNotIn("OPSCTL_REPO", overlay)
+                self.assertFalse(os.path.exists(os.path.join(self.root, ".wt")))
+
+    def test_other_roles_are_refused(self):
+        for role in ("builder", "devops", "qa-kevin", "auditor"):
+            with self.subTest(role=role), self.assertRaisesRegex(workspace.WorkspaceError, "no main repo"):
+                self.P(self.job(repo=None, state="approved"), role)
+
+    def test_a_bad_job_id_is_still_refused(self):
+        with self.assertRaisesRegex(workspace.WorkspaceError, "bad job id"):
+            self.P(self.job(id="../x", repo=None), "qualifier")

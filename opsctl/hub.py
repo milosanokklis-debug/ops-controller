@@ -364,7 +364,7 @@ class CliHub:
 
     def spawn_fix(self, finding_id, body, dry_run=False):
         """201 {finding, job}: an approved AUTO fix job; 403 not_hub_repo and 409 duplicate raise HubError.
-        dry_run: 200 {dry_run, job}, nothing written (v3.51: also for an unknown finding id)."""
+        dry_run: 200 {dry_run, job}, nothing written (v3.52: also for an unknown finding id)."""
         if dry_run:
             body = dict(body, dry_run=True)
         return self._ok("POST", "/admin/findings/%s/fix" % _jid(finding_id), body)[1]

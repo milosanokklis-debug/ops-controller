@@ -58,7 +58,7 @@ Re-running changes nothing; sign-ins are printed as next commands. Details: [doc
   auditor still finds known defects. agent-audit and hub-audit each get one Claude session on a seeded fixture (an
   agent file with a cache-breaking model switch and a repeated block; a module with an obvious bug) in self-test
   mode, where `opsctl job finding` and `target-note` write local files and `spawn-fix` is a hub dry run (hub contract
-  v3.51); lane-sweep gets a dry sweep on a temp tree. Each result, with the sha256 of the auditor's own files, goes to
+  v3.52); lane-sweep gets a dry sweep on a temp tree. Each result, with the sha256 of the auditor's own files, goes to
   `POST /admin/auditors/:key/selftest`; the hub skips a failed auditor's cycles. `--if-changed` skips an auditor whose
   files hash is unchanged since its last self-test; `--no-post` only prints (its one hub write is the dry-run fix).
   Exit 0 only when all that ran passed. A hub-lane listener runs it by itself (`--auditor <key> --if-changed`) before

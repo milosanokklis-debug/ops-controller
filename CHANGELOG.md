@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased
-- `opsctl audit selftest [--auditor] [--if-changed] [--no-post]` (hub contract v3.51 for the dry-run fix): runs
+- `opsctl audit selftest [--auditor] [--if-changed] [--no-post]` (hub contract v3.52 for the dry-run fix): runs
   agent-audit and hub-audit on seeded fixtures (`opsctl/selftest_fixtures/`) in self-test mode (`OPSCTL_SELFTEST_DIR`:
   findings and target notes stay local, `spawn-fix` is a hub dry run) and lane-sweep's dry run on a temp tree, then
   posts pass or fail with the auditor's files hash to `/admin/auditors/:key/selftest`. A hub-lane listener runs it

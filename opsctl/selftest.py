@@ -2,7 +2,7 @@
 
 agent-audit and hub-audit run one real session each on a fixture copied into a temp tree, in self-test mode
 (OPSCTL_SELFTEST_DIR): their findings and fixes go to local JSON lines, and the only hub call is the dry-run fix
-(v3.51). A run passes when every expected finding matched and at least one dry-run fix validated. lane-sweep
+(v3.52). A run passes when every expected finding matched and at least one dry-run fix validated. lane-sweep
 runs a dry sweep on a seeded temp tree (no hub, no gh, no real /proc): it passes when the plan holds each seeded kind
 and every seeded path still exists.
 """

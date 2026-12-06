@@ -96,7 +96,7 @@ class Case(unittest.TestCase):
         return lambda env: self.cli(env, "target-note", "--outcome", outcome, "--text", "t")
 
     def targets_run(self):
-        return [env["OPSCTL_AUDIT_TARGET"] for _, env in self.launcher.launched]
+        return [env["OPSCTL_AUDIT_TARGET"] for _, env in self.launcher.launched if "OPSCTL_AUDIT_TARGET" in env]
 
     def job(self):
         return self.w.jobs[self.jid]

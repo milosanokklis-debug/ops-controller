@@ -2,16 +2,20 @@
 
 agent-audit and hub-audit run one real session each on a fixture copied into a temp tree, in self-test mode
 (OPSCTL_SELFTEST_DIR): their findings and fixes go to local JSON lines, and the only hub call is the dry-run fix
-(v3.51). A run passes when every expected finding matched and at least one dry-run fix validated.
+(v3.51). A run passes when every expected finding matched and at least one dry-run fix validated. lane-sweep
+runs a dry sweep on a seeded temp tree (no hub, no gh, no real /proc): it passes when the plan holds each seeded kind
+and every seeded path still exists.
 """
+import io
 import json
 import os
 import re
 import shutil
+import subprocess
 import time
 import uuid
 
-from opsctl import agents, audit
+from opsctl import agents, audit, sweep
 from opsctl.jobcli import SELFTEST_REPO
 
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "selftest_fixtures")
@@ -88,3 +92,49 @@ def run_auditor(key, launcher, env, tmp, timeout=TIMEOUT, sleep=time.sleep):
     if rc != 0:
         got["errors"].append("session exit %s" % rc)
     return got
+
+
+class _SweepHub:
+    """Answers the sweep's reads as empty and keeps its report instead of sending it."""
+
+    def __init__(self):
+        self.reports = []
+
+    def jobs(self, open_only=False):
+        return []
+
+    def post_sweep(self, body):
+        self.reports.append(body)
+
+
+def _no_command(argv, **kw):
+    return subprocess.CompletedProcess(argv, 1, "", "self-test: no commands")
+
+
+def run_sweep(tmp, now, days=None):
+    """A dry sweep on a seeded tree under tmp: an old qualify folder, an old state tmp entry and an orphan .wt
+    folder. days: the sweep's age limits (default its own)."""
+    state, root = os.path.join(tmp, "state"), os.path.join(tmp, "work")
+    seeded = {"qualify": os.path.join(state, "qualify", "11111111-1111-4111-8111-111111111111"),
+              "tmp": os.path.join(state, "tmp", "opsctl-x"),
+              "wt": os.path.join(root, ".wt", "gone-repo")}
+    for p in seeded.values():
+        os.makedirs(p, exist_ok=True)
+    old = now - 30 * sweep.DAY
+    for p in (seeded["qualify"], seeded["tmp"]):
+        os.utime(p, (old, old))
+    empty = {k: os.path.join(tmp, k) for k in ("proc", "systmp", "home")}
+    for p in empty.values():
+        os.makedirs(p, exist_ok=True)
+    hub, buf = _SweepHub(), io.StringIO()
+    rc = sweep.run(hub, state, root, now, dry_run=True, run=_no_command, proc_root=empty["proc"],
+                   tmp_dir=empty["systmp"], home=empty["home"], github=None, lane="hub", other_roots=(), days=days,
+                   env={}, out=buf)
+    planned = [p for r in hub.reports for p in r["details"]["planned"]]
+    errors = ["sweep exit %d" % rc] if rc else []
+    errors += ["%s removed" % p for p in seeded.values() if not os.path.exists(p)]
+    if not hub.reports:
+        errors.append("no sweep report: " + buf.getvalue()[-500:])
+    missing = [k for k, path in seeded.items() if not any((p["kind"], p["target"]) == (k, path) for p in planned)]
+    return {"passed": not missing and not errors, "missing": missing, "errors": errors,
+            "planned": ["%s %s" % (p["kind"], p["target"]) for p in planned], "seeded": list(seeded.values())}

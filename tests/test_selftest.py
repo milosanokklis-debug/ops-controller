@@ -1,5 +1,6 @@
 """auditors-selftest: `opsctl audit selftest` runs each auditor on seeded fixtures (no claude here: scripted
 sessions against the in-memory hub) and passes only when the expected findings and a dry-run fix come back."""
+import io
 import os
 import unittest
 
@@ -91,6 +92,73 @@ class SweepTest(unittest.TestCase):
         got = selftest.run_sweep(self.tmp.name, 1795640000, days={"qualify": 100, "tmp": 100})
         self.assertFalse(got["passed"])
         self.assertEqual(got["missing"], ["qualify", "tmp"])
+
+
+def result(passed, **kw):
+    return dict({"passed": passed, "missing": [], "findings": ["x"], "fix_ok": passed, "errors": []}, **kw)
+
+
+class CommandTest(unittest.TestCase):
+    def setUp(self):
+        self.w = World()
+        self.hub = self.w.device("d1", "hub")
+        self.ran = []
+
+    def runner(self, key, got):
+        return lambda: (self.ran.append(key), got)[1]
+
+    def run_(self, runners, keys=selftest.KEYS, if_changed=False, post=True):
+        out = io.StringIO()
+        rc = selftest.selftest(self.hub, keys, runners, if_changed=if_changed, post=post, out=out)
+        return rc, out.getvalue()
+
+    def test_if_changed_skips_an_auditor_whose_files_hash_the_hub_has(self):
+        self.w.selftests.append(("hub-audit", True, {"files_hash": selftest.files_hash("hub-audit")}))
+        runners = {k: self.runner(k, result(True)) for k in selftest.KEYS}
+        rc, out = self.run_(runners, if_changed=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.ran, ["agent-audit", "lane-sweep"])
+        posted = {k: d for k, _, d in self.w.selftests[1:]}
+        self.assertEqual(sorted(posted), ["agent-audit", "lane-sweep"])
+        self.assertEqual(posted["agent-audit"]["files_hash"], selftest.files_hash("agent-audit"))
+        self.assertIn("duration_s", posted["lane-sweep"])
+        self.assertIn("hub-audit: skipped", out)
+
+    def test_a_failed_auditor_is_posted_failed_and_exits_1(self):
+        runners = {"agent-audit": self.runner("agent-audit", result(False, missing=["duplicate"])),
+                   "lane-sweep": self.runner("lane-sweep", result(True))}
+        rc, out = self.run_(runners, keys=("agent-audit", "lane-sweep"))
+        self.assertEqual(rc, 1)
+        self.assertEqual([(k, p) for k, p, _ in self.w.selftests], [("agent-audit", False), ("lane-sweep", True)])
+        self.assertEqual(self.w.selftests[0][2]["missing"], ["duplicate"])
+        self.assertIn("agent-audit: failed", out)
+
+    def test_a_runner_that_raises_fails_with_the_error(self):
+        def boom():
+            raise OSError("claude not found")
+        rc, out = self.run_({"hub-audit": boom}, keys=("hub-audit",))
+        self.assertEqual(rc, 1)
+        self.assertIn("claude not found", " ".join(self.w.selftests[0][2]["errors"]))
+
+    def test_no_post_writes_nothing_to_the_hub(self):
+        rc, out = self.run_({k: self.runner(k, result(True)) for k in selftest.KEYS}, post=False)
+        self.assertEqual(rc, 0)
+        self.assertEqual((self.hub.calls, self.w.selftests), ([], []))
+        self.assertIn("lane-sweep: passed", out)
+
+    def test_files_hash_follows_the_own_files(self):
+        self.assertEqual(selftest.files_hash("lane-sweep"), selftest.files_hash("lane-sweep"))
+        self.assertNotEqual(selftest.files_hash("agent-audit"), selftest.files_hash("hub-audit"))
+        tmp = tmpdir()
+        self.addCleanup(tmp.cleanup)
+        for rel in selftest.OWN_FILES["lane-sweep"]:
+            os.makedirs(os.path.dirname(os.path.join(tmp.name, rel)), exist_ok=True)
+            with open(os.path.join(tmp.name, rel), "w") as f:
+                f.write("a")
+        before = selftest.files_hash("lane-sweep", root=tmp.name)
+        with open(os.path.join(tmp.name, "opsctl/sweep.py"), "w") as f:
+            f.write("b")
+        self.assertNotEqual(selftest.files_hash("lane-sweep", root=tmp.name), before)
 
 
 if __name__ == "__main__":

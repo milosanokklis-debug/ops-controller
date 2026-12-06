@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- Jobs without a repo (hub contract v3.51). `opsctl console create` takes no `--repo` (the body then has no `repo`;
+  `--related` still needs `--repo`; a body with a repo, and its idempotency key, are unchanged). The Qualifier of such
+  a job starts with the lane's default GitHub account and no `OPSCTL_REPO`, sees `Repo: (none: the Qualifier picks
+  it)`, picks the main and related repos and records them with the new `opsctl job qualify --repo owner/name`
+  (refused locally when the job has no main repo and `--repo` is missing). Approval of a job with no main repo is
+  refused by the hub (409 `no_repo`), and the listener never starts a Builder for one (devops flag "no main repo").
+  Deploy order: hub, then this controller.
 - Required context: new settings.json key `context_sources`, a list of files or folders (top-level `*.md`) read in
   place after the `context` folder, with `~` expanded, duplicates dropped by real path and a missing entry skipped
   with one warning. QA Kevin's prompt now allows 30,000 characters per file and 120,000 in all, and says

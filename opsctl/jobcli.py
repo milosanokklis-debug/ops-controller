@@ -92,6 +92,7 @@ def parser():
     q.add_argument("--agent", required=True, choices=list(BUILDERS),
                    help="the Builder definition that runs the job (required; say why in --reasoning)")
     estimate_args(q)
+    q.add_argument("--repo", help="owner/name of the main repo, for a job created without one")
     q.add_argument("--related-repo", action="append", default=[], dest="related",
                    help="owner/name of another repo the job changes (repeat, at most %d)" % MAX_RELATED)
     r = sub.add_parser("review", help="builder: the PR is open (one --pr per repo changed); with --review, --verdict "
@@ -425,8 +426,11 @@ def _qualify(hub, jid, role, args, env, out):
     if not handoff.strip():
         raise Refused("the handoff file is empty")
     related = _related(args.related, env)
+    repo = _related([args.repo], env)[0] if args.repo else None
+    if repo is None and not hub.job(jid).get("repo"):
+        raise Refused("this job has no main repo: pass --repo owner/name")
     kw = dict(handoff=handoff, brief=args.brief, agent=args.agent, tier=args.tier, mode=args.mode,
-              reasoning=" ".join(args.reasoning.split()))
+              reasoning=" ".join(args.reasoning.split()), repo=repo)
     opt = {"estimate": _estimate(args), "related_repos": related or None}
     while True:
         try:

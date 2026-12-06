@@ -116,6 +116,19 @@ class TestRoutes(Case):
         self.assertEqual(rc, 2)  # another lane: refused here, nothing sent
         self.assertEqual(len(self.hub.calls), 1)
 
+    def test_create_without_a_repo_leaves_it_to_the_qualifier(self):
+        rc, out = self.run_cli("create", "--title", "T", "--prompt", "P")
+        self.assertEqual(rc, 0, out)
+        body = self.hub.calls[-1][3]
+        self.assertNotIn("repo", body)
+        self.assertEqual((body["title"], body["prompt"], body["flow"]), ("T", "P", "v3"))
+
+    def test_create_related_without_a_repo_is_refused(self):
+        rc, out = self.run_cli("create", "--title", "T", "--prompt", "P", "--related", "me/lib")
+        self.assertEqual(rc, 2)
+        self.assertIn("--related needs --repo", out)
+        self.assertEqual(self.hub.calls, [])
+
     def test_AC_5_1_create_related_repos_and_path(self):
         rc, _ = self.run_cli("create", "--repo", "me/app", "--title", "T", "--prompt", "P", "--related", "me/lib",
                              "--related", "me/web", "--path", "packages/ui")

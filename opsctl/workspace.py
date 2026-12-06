@@ -140,10 +140,15 @@ class Preparer:
             raise WorkspaceError("git %s failed: %s" % (args[0], " ".join((p.stderr or "").split())[:300]))
         return p
 
-    def _names(self, job):
+    @staticmethod
+    def _jid(job):
         jid = str(job.get("id") or "")
         if not _ID.match(jid) or ".." in jid:
             raise WorkspaceError("bad job id: %r" % jid)
+        return jid
+
+    def _names(self, job):
+        jid = self._jid(job)
         raw = job.get("repo")
         owner = getattr(self.github, "default_login", None)
         try:
@@ -199,13 +204,19 @@ class Preparer:
                              % (primary, owner, d, alt))
 
     def __call__(self, job, role):
-        jid, owner, name = self._names(job)
-        primary = "%s/%s" % (owner, name)
-        related = self._related(job, primary)
-        if self.lane == "work" and self.github is not None and self.github.default_login:
-            owner, name = self._work_repo(job, owner, name)
+        scratch = role == "qualifier" or (role == "steven" and job.get("state") == "needs_answers")
+        if not job.get("repo"):  # hub v3.51: the Qualifier picks it, with the lane's default account
+            if not scratch:
+                raise WorkspaceError("the job has no main repo")
+            jid, primary, related = self._jid(job), "", []
+        else:
+            jid, owner, name = self._names(job)
             primary = "%s/%s" % (owner, name)
-            related = [r for r in related if r != primary]
+            related = self._related(job, primary)
+            if self.lane == "work" and self.github is not None and self.github.default_login:
+                owner, name = self._work_repo(job, owner, name)
+                primary = "%s/%s" % (owner, name)
+                related = [r for r in related if r != primary]
         overlay = {}
         if self.github is not None:
             login, overlay = self.github.env_for(primary, self.env)  # AccountError: no fallback
@@ -215,13 +226,14 @@ class Preparer:
                 if other != login:
                     raise WorkspaceError("related repo %s uses GitHub account %s and %s uses %s: a job works with "
                                          "one account" % (r, other, primary, login))
-        overlay["OPSCTL_REPO"] = primary  # the repo the job resolved to (a bare name gets the lane's login)
+        if primary:
+            overlay["OPSCTL_REPO"] = primary  # the repo the job resolved to (a bare name gets the lane's login)
         # the job's attachments live in the state dir, never in a worktree; the folder exists even when empty
         folder = attachments.make_folder(self.state_dir, jid)
         if self.attach:
             self.attach(job, folder)
         overlay["OPSCTL_ATTACHMENTS"] = folder
-        if role == "qualifier" or (role == "steven" and job.get("state") == "needs_answers"):
+        if scratch:
             # Steven answering the Qualifier's questions: a steven/ subdir of the scratch dir (no worktree, no
             # branch: the job is not approved yet); it reads repos with gh or shallow clones there
             d = os.path.join(self.state_dir, "qualify", jid, *(["steven"] if role == "steven" else []))

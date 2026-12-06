@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- Jobs without a repo (hub contract v3.51). `opsctl console create` takes no `--repo` (the body then has no `repo`;
+  `--related` still needs `--repo`; a body with a repo, and its idempotency key, are unchanged). The Qualifier of such
+  a job starts with the lane's default GitHub account and no `OPSCTL_REPO`, sees `Repo: (none: the Qualifier picks
+  it)`, picks the main and related repos and records them with the new `opsctl job qualify --repo owner/name`
+  (refused locally when the job has no main repo and `--repo` is missing). Approval of a job with no main repo is
+  refused by the hub (409 `no_repo`), and the listener never starts a Builder for one (devops flag "no main repo").
+  Deploy order: hub, then this controller.
 - Lane console: event turns now also come for AUTO section jobs the hub creates for a project in the lane
   (`created_by` `service:hub`, `project_role` `section`), so the console approves a matching section handoff and the
   project's sections run one after another without the owner. PLAN jobs and other hub jobs stay notice-only.

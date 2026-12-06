@@ -250,8 +250,8 @@ class StagesMixin:
                     self.log("job %s: usage resume not posted: %s" % (jid, e))
 
     def _refuse_builder(self, jid, job, gap):
-        """A job at the builder stage without a valid agent and tier is not started with a default: Devops gets it."""
-        self._flag_devops(jid, job, "Builder not started: the job has %s. Set the agent and tier (re-qualify it)."
+        """A job at the builder stage without a valid agent and tier, or a main repo, is not started: Devops gets it."""
+        self._flag_devops(jid, job, "Builder not started: the job has %s. Re-qualify it."
                           % gap)
 
     def _flag_devops(self, jid, job, reason):

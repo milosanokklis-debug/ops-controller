@@ -94,7 +94,8 @@ class MemAuditTest(unittest.TestCase):
         sts = {a["key"]: a["selftest"] for a in self.hub.auditors()["auditors"]}
         self.assertEqual(sts["agent-audit"]["state"], "failed")
         self.assertEqual(sts["agent-audit"]["details"], {"files_hash": "h"})
-        self.assertIsNone(sts["hub-audit"])
+        self.assertEqual(sts["hub-audit"], {"state": None, "at": None, "details": None})
+        self.assertIn("lane-sweep", sts)
 
     def test_findings_return_the_target_notes(self):
         self.hub.post_target_note("agent-audit", "agents/builder.md", "[nothing to do] fine")

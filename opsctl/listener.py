@@ -98,6 +98,8 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.systemctl = systemctl  # argv -> (rc, stdout); None: no update commands (tests that do not need them)
         self.next_cmd, self.cmd_off = 0, False
         self.update_hold = False
+        self.hold_since, self.hold_why = None, None  # when the current Builder hold began and why (memory only)
+        self.hold_gave = None  # job ids queued when the hold gave up: they hold no more (memory only)
         self.gh, self.ci_attempts = gh, ci_attempts  # gh(repo, argv) -> (rc, stdout); None: no CI watch
         self.ci = {}           # PR url -> {job_id, attempts, acted_at, fp, busy, ...} (saved)
         self.ci_next = {}      # PR url -> next time its checks may be read (memory only)

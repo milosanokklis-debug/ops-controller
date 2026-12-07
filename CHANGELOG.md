@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- BigBossSteven is read-only by deny rule, not only by prompt: `agents.command("steven", ...)` adds `STEVEN_DENY` to
+  `SECRET_DENY` (no Edit, Write or NotebookEdit; no merge, `git push`, `git commit`, `git reset`, `gh pr
+  close|edit|ready|create`, `gh pr review --approve`). Clone, `git log|show|diff`, `gh` and `gh api` reads and
+  `opsctl job ...` stay allowed.
 - Hub instance merge queue: an `opsctl update` pass with status ok (the shared `opsctl-update.service` runs as the
   default instance) also clears the other instances' queued merges for the repos it brought current, and their
   `merge-run.json` marker, so a hub-instance listener no longer holds Builder claims forever after a merge. The

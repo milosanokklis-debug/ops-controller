@@ -75,7 +75,7 @@ class LocalConfineTest(unittest.TestCase):
         base = self.deny("builder", job(agent="ops-builder"), cwd="/wt")
         self.assertEqual(base, agents.secret_deny(self.env))
         self.assertEqual(self.deny("builder", job(agent="ui-builder"), cwd="/wt"), base)
-        self.assertEqual(self.deny("steven", job(), cwd=os.path.join(self.state, "local", "j7")), base)
+        self.assertEqual(self.deny("steven", job(), cwd=os.path.join(self.state, "local", "j7")), base + agents.STEVEN_DENY)
         self.assertEqual(self.deny("devops", job(), cwd=os.path.join(self.state, "local", "j7")),
                          list(agents.DEVOPS_DENY))
         local = self.deny()

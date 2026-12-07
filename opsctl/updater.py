@@ -776,25 +776,27 @@ class Updater:
 
     def drain_siblings(self, res):
         """The shared opsctl-update.service runs as the default instance, so an ok pass also drops the other
-        instances' queued merges whose repos it brought current (a full pass: also those naming none), without a
-        note to their jobs, and their marker once none of its jobs is queued."""
+        instances' merges queued when it started whose repos it brought current (a full pass: also those naming
+        none), without a note to their jobs, and their marker once none of its jobs is queued."""
         if res["status"] != "ok":
             return
         done = {str(r.get("slug")).lower() for r in self.st["repos"] if r.get("result") in ("current", "updated")}
         full = self.st.get("repo_filter") is None
-        for sd in instance.sibling_state_dirs(self.env):
-            if not os.path.isdir(update_dir(sd)):
-                continue
-            q = merge_queue(sd)
-            gone = [str(e["job_id"]) for e in q if (all(str(x).lower() in done for x in e["repos"])
-                                                    if e.get("repos") else full)]
-            if gone:
-                q = merge_queue(sd, remove=gone)
-                self.say("cleared %d entries of %s (jobs %s; no note posted to them)" % (len(gone), sd, ", ".join(gone)))
-            m = _read_json(marker_file(sd))
-            if m and not {str(e["job_id"]) for e in q} & {str(x) for x in m.get("job_ids") or [m.get("job_id")]}:
-                os.remove(marker_file(sd))
-                self.say("removed the merge marker of %s" % sd)
+        for sd, ids in (self.st.get("sibling_jobs") or {}).items():
+            try:
+                q = merge_queue(sd)
+                gone = [str(e["job_id"]) for e in q if str(e["job_id"]) in ids and (
+                    all(str(x).lower() in done for x in e["repos"]) if e.get("repos") else full)]
+                if gone:
+                    q = merge_queue(sd, remove=gone)
+                    self.say("cleared %d entries of %s (jobs %s; no note posted to them)"
+                             % (len(gone), sd, ", ".join(gone)))
+                m = _read_json(marker_file(sd))
+                if m and not {str(e["job_id"]) for e in q} & {str(x) for x in m.get("job_ids") or [m.get("job_id")]}:
+                    os.remove(marker_file(sd))
+                    self.say("removed the merge marker of %s" % sd)
+            except OSError as e:
+                self.say("could not drain the merge queue of %s: %s" % (sd, e))
 
     def announce(self, text, clear=False):
         """A status notice for the owner: a devops flag on this pass's notice job (the console shows it)."""
@@ -957,6 +959,8 @@ def run(u, phase=None, state_file=None):
             if cid:
                 u.st.update(command_id=str(cid), trigger="command", job_id=None)
         queued = {str(e["job_id"]): e for e in merge_queue(u.sd)}
+        u.st["sibling_jobs"] = {sd: [str(e["job_id"]) for e in merge_queue(sd)]
+                                for sd in instance.sibling_state_dirs(u.env) if os.path.isdir(update_dir(sd))}
         if not u.st["command_id"] and not u.st.get("job_id"):
             m = _read_json(marker_file(u.sd))  # the listener started this pass for merges: it wins over --trigger
             ids = [str(x) for x in m.get("job_ids") or [m.get("job_id")] if str(x) in queued]

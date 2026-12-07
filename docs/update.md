@@ -118,7 +118,8 @@ error is reported, never retried with sudo.
   them. By hand: `opsctl update --merge-job <job id>` (its repos from merge.json) and `--repo OWNER/REPO`
   (repeatable) to filter any pass.
 - Two instances (`opsctl-listen@hub`, state `~/.local/state/opsctl-hub`) share the one `opsctl-update.service`,
-  which runs as the default instance. So a pass with status `"ok"` also drains the other instances' `merge.json`:
+  which runs as the default instance. So a pass with status `"ok"` also drains the other instances' `merge.json`
+  (the jobs queued when it started):
   an entry goes when every repo it names came out `current` or `updated` (an entry naming no repos: on a full pass
   only), and that instance's `merge-run.json` goes once none of its jobs is queued. Those jobs get no progress note;
   the pass logs `cleared N entries of <state dir>`.

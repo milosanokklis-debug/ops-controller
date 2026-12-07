@@ -244,7 +244,7 @@ The first time, on each device and user: `git -C ~/code/ops-controller pull --ff
   kit-fault` as one hub-lane job on the right hub repo, with the error, where it was seen and the workaround. When that
   kit fault already has an open job, the new report is added to it as a sighting instead. The job waits on the hub board
   for the Qualifier and your approval like any other; once its fix merges, `opsctl update` (and the weekly timer) brings
-  it to every lane. It needs hub contract v3.51 (migration 0033): an older hub makes the command say `hub too old for
+  it to every lane. It needs hub contract v3.53 (migration 0033): an older hub makes the command say `hub too old for
   kit-fault`, and Devops goes on.
 
 ## Job attachments (screenshots from the website chat)

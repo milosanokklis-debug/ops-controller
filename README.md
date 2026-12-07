@@ -24,6 +24,12 @@ Up to `max_builds` Builders run at once (default 2), up to `max_builds_per_repo`
 two on one branch; a job may span up to 5 `related_repos`, with a
 worktree and a PR per repo ([owner steps](docs/owner-steps.md#builds-at-once-multi-repo-jobs-devops-fixes)).
 
+A job may be created without a repo (`opsctl console create --title ... --prompt ...`, no `--repo`; hub contract
+v3.51): its Qualifier starts in a scratch dir with the lane's default GitHub account, picks the main and related
+repos from the lane's repos (on the hub lane only `hub_repos`), records them with `opsctl job qualify --repo ...
+--related-repo ...` and says in the handoff why each is in. Approval of a job with no main repo is refused (hub 409
+`no_repo`), and the listener never starts a Builder for one. `--related` without `--repo` is refused.
+
 A waiting agent exits; when the answers arrive the listener resumes a Builder's session, and starts a waiting
 Qualifier in a fresh session seeded from the job (answers, progress, stored handoff, PLAN chat). Nothing runs a
 model while the queue is empty. Design and rules: [docs/design.md](docs/design.md). Owner steps: [docs/owner-steps.md](docs/owner-steps.md).
@@ -54,6 +60,15 @@ Re-running changes nothing; sign-ins are printed as next commands. Details: [doc
   jobs' branches in the hub repos, and stops leftover processes and tmux sessions of finished jobs; it reports what it
   freed and memory and swap before and after to the hub. Live jobs, the other instance's folders and the owner's own
   apps are never touched. `--dry-run` only plans and reports. Details: [docs/design.md](docs/design.md#sweep).
+- `opsctl audit selftest [--auditor agent-audit|hub-audit|lane-sweep] [--if-changed] [--no-post]`: proves each
+  auditor still finds known defects. agent-audit and hub-audit each get one Claude session on a seeded fixture (an
+  agent file with a cache-breaking model switch and a repeated block; a module with an obvious bug) in self-test
+  mode, where `opsctl job finding` and `target-note` write local files and `spawn-fix` is a hub dry run (hub contract
+  v3.52); lane-sweep gets a dry sweep on a temp tree. Each result, with the sha256 of the auditor's own files, goes to
+  `POST /admin/auditors/:key/selftest`; the hub skips a failed auditor's cycles. `--if-changed` skips an auditor whose
+  files hash is unchanged since its last self-test; `--no-post` only prints (its one hub write is the dry-run fix).
+  Exit 0 only when all that ran passed. A hub-lane listener runs it by itself (`--auditor <key> --if-changed`) before
+  it claims an audit job whose auditor's files changed, once per files hash.
 - `opsctl job ...`: the hub calls an agent may make, scoped to its job and role (`opsctl job --help`).
 - `opsctl project ...`: the project calls of the Project-Planner, Project Qualifier and project-scribe (show, doc, put-doc, put-sections, start-sections, change), always on the project of their own job, never a project id (`opsctl project --help`).
 - `opsctl console ...`: the lane console's job board (jobs, job, create, submit, approve, reject, cancel, flag, clear, answer); works only inside a console turn (`OPS_CONSOLE_TOKEN`).

@@ -48,6 +48,7 @@ class LeaseLost(HubError):
 FLAGS = ("stalled", "question", "helpmee", "devops", "usage")
 UPDATE_PATHS = {"claim": "/commands/claim", "result": "/commands/%s/result", "updates": "/updates"}  # v3.11
 MAX_TEXT = 4000  # notes and questions are capped, so argv never gets near the OS limit
+SELFTEST_KEYS = ("agent-audit", "hub-audit", "lane-sweep")  # the auditors POST /admin/auditors/:key/selftest knows
 
 
 def _jid(job_id):
@@ -212,8 +213,11 @@ class CliHub:
             raise HubError("POST %s: %d %s" % (path, status, data), status, data)
         return data
 
-    def qualify(self, job_id, handoff, brief, agent, tier, reasoning, related_repos=None, mode=None, estimate=None):
+    def qualify(self, job_id, handoff, brief, agent, tier, reasoning, related_repos=None, mode=None, estimate=None,
+                repo=None):
         body = {"handoff": handoff, "brief": brief, "agent": agent, "tier": tier, "reasoning": reasoning}
+        if repo is not None:  # hub v3.51: the main repo of a job created without one
+            body["repo"] = repo
         if mode is not None:
             body["mode"] = mode
         if related_repos is not None:  # a hub before multi-repo jobs answers 422 to the unknown field
@@ -361,12 +365,21 @@ class CliHub:
         """A sweep's report (any lane); a command_id of this device's running sweep command finishes it."""
         return self._ok("POST", "/admin/sweeps", body)[1]
 
-    def spawn_fix(self, finding_id, body):
-        """201 {finding, job}: an approved AUTO fix job; 403 not_hub_repo and 409 duplicate raise HubError."""
+    def spawn_fix(self, finding_id, body, dry_run=False):
+        """201 {finding, job}: an approved AUTO fix job; 403 not_hub_repo and 409 duplicate raise HubError.
+        dry_run: 200 {dry_run, job}, nothing written (v3.52: also for an unknown finding id)."""
+        if dry_run:
+            body = dict(body, dry_run=True)
         return self._ok("POST", "/admin/findings/%s/fix" % _jid(finding_id), body)[1]
 
+    def post_selftest(self, key, passed, details):
+        """v3.42: an auditor's self-test result; a failed one blocks its cycles on the hub."""
+        if key not in SELFTEST_KEYS:
+            raise ValueError("no such auditor: %r" % (key,))
+        return self._ok("POST", "/admin/auditors/%s/selftest" % key, {"passed": bool(passed), "details": details})[1]
+
     def kit_fault(self, body):
-        """hub v3.51 POST /kit-faults: {sighting, job}, a new hub-lane job (201) or a sighting on the open one (200)."""
+        """hub v3.53 POST /kit-faults: {sighting, job}, a new hub-lane job (201) or a sighting on the open one (200)."""
         return self._ok("POST", "/kit-faults", body)[1]
 
     def post_target_note(self, auditor, target, text):

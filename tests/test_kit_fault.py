@@ -1,4 +1,4 @@
-"""`opsctl job kit-fault`: Devops in any lane files a kit fault as one hub-lane job (hub v3.51 POST /kit-faults);
+"""`opsctl job kit-fault`: Devops in any lane files a kit fault as one hub-lane job (hub v3.53 POST /kit-faults);
 the same fingerprint again is a sighting on it. Token-looking strings never leave the device."""
 import io
 import os

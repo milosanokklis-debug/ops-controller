@@ -53,10 +53,11 @@ class World:
         self.findings = []         # v3.42 findings (fix_job_id set by spawn_fix)
         self.target_notes = []
         self.kill_switch = False   # v3.42 GET /admin/auditors
-        self.auditors_on = {"agent-audit": True, "hub-audit": True}
+        self.auditors_on = {"agent-audit": True, "hub-audit": True, "lane-sweep": True}
+        self.selftests = []        # POST /admin/auditors/:key/selftest as (key, passed, details)
         self.usage_rows = {}       # GET /admin/usage rows by `by`
-        self.kit_faults = []       # v3.51 POST /kit-faults audit rows
-        self.kit_fault_route = True  # False: a hub before v3.51, POST /kit-faults answers 404
+        self.kit_faults = []       # v3.53 POST /kit-faults audit rows
+        self.kit_fault_route = True  # False: a hub before v3.53, POST /kit-faults answers 404
 
     # ---- helpers
     def _id(self, p):
@@ -198,6 +199,8 @@ class World:
         j = self.jobs[jid]
         if j["state"] != "awaiting_approval":
             _err(409, "bad_state")
+        if not j["repo"]:
+            _err(409, "no_repo")
         j.update(state="approved", attempts=0, decision_note=note)
         self.event("person", "job.approved", jid)
 
@@ -415,7 +418,8 @@ class DeviceHub:
         self._touch(j)
         return True
 
-    def qualify(self, jid, handoff, brief, agent, tier, reasoning, related_repos=None, mode=None, estimate=None):
+    def qualify(self, jid, handoff, brief, agent, tier, reasoning, related_repos=None, mode=None, estimate=None,
+                repo=None):
         self._log("qualify", jid)
         if estimate is not None and not self.w.estimates:
             _err(422, "bad_body", "unknown field(s): estimate")
@@ -430,6 +434,10 @@ class DeviceHub:
             _err(422, "bad_tier")
         if mode not in (None, "light", "critical"):
             _err(422, "bad_body")
+        if repo is not None and j["repo"] and j["repo"].lower() != repo.lower():
+            _err(409, "bad_state")
+        if repo is not None and not j["repo"]:
+            j["repo"] = repo
         j.update(state="awaiting_approval", holder=None, lease_expires_at=None, handoff=handoff, brief=brief,
                  agent=agent, tier=tier, reasoning=reasoning, mode=mode or "light", estimate=estimate)
         if related_repos is not None:
@@ -571,7 +579,7 @@ class DeviceHub:
         for j in self.w.jobs.values():
             if body.get("idempotency_key") and j.get("idempotency_key") == body["idempotency_key"]:
                 return self.w.view(j)
-        jid = self.w.create_job(self.lane, body["repo"], body["title"], body["prompt"], flow="v3",
+        jid = self.w.create_job(self.lane, body.get("repo"), body["title"], body["prompt"], flow="v3",
                                 idempotency_key=body.get("idempotency_key"))
         return self.w.view(self.w.jobs[jid])
 
@@ -716,7 +724,19 @@ class DeviceHub:
         self._log("auditors")
         self._admin()
         return {"kill_switch": self.w.kill_switch,
-                "auditors": [{"key": k, "enabled": v} for k, v in sorted(self.w.auditors_on.items())]}
+                "auditors": [{"key": k, "enabled": v, "selftest": self._selftest(k)}
+                             for k, v in sorted(self.w.auditors_on.items())]}
+
+    def _selftest(self, key):
+        last = [(p, d) for k, p, d in self.w.selftests if k == key][-1:]
+        return {"state": ("passed" if last[0][0] else "failed") if last else None, "at": self.w.now if last else None,
+                "details": copy.deepcopy(last[0][1]) if last else None}
+
+    def post_selftest(self, key, passed, details):
+        self._log("post_selftest", key)
+        self._admin()
+        self.w.selftests.append((key, passed, copy.deepcopy(details)))
+        return {"key": key, "selftest": self._selftest(key)}
 
     def _fix_job(self, f):
         j = self.w.jobs.get(f.get("fix_job_id") or "")
@@ -744,9 +764,11 @@ class DeviceHub:
         self.w.findings.append(f)
         return 201, copy.deepcopy(f)
 
-    def spawn_fix(self, fid, body):
-        self._log("spawn_fix", fid)
+    def spawn_fix(self, fid, body, dry_run=False):
+        self._log("spawn_fix", fid, *(["dry_run"] if dry_run else []))
         self._admin()
+        if dry_run:
+            return {"dry_run": True, "job": dict(copy.deepcopy(body), lane="hub", state="approved", drive="auto")}
         f = next((f for f in self.w.findings if f["id"] == fid), None)
         if f is None:
             _err(404, "not_found")
@@ -760,7 +782,7 @@ class DeviceHub:
         return {"finding": copy.deepcopy(f), "job": self.w.view(self.w.jobs[jid])}
 
     def kit_fault(self, body):
-        """v3.51 POST /kit-faults: a hub-lane qualifying job, or a sighting on the open one of the same fingerprint."""
+        """v3.53 POST /kit-faults: a hub-lane qualifying job, or a sighting on the open one of the same fingerprint."""
         self._log("kit_fault", body.get("fingerprint"))
         if not self.w.kit_fault_route:
             _err(404, "not_found")

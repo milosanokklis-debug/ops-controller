@@ -1031,6 +1031,19 @@ class AuditorAgentsTest(Need):
             agents.command("auditor", job(auditor="evil"), cwd="/tmp/a", session_id=SID, text="x")
 
 
+class NoRepoTest(unittest.TestCase):
+    def test_the_qualifier_prompt_says_it_picks_the_repo(self):
+        p = agents.prompt("qualifier", job(repo=None, state="qualifying"))
+        self.assertIn("Repo: (none: the Qualifier picks it)", p)
+        self.assertIn("Repo: me/app\n", agents.prompt("qualifier", job(state="qualifying")))
+
+    def test_builder_gap_names_the_missing_main_repo(self):
+        ok = job(agent="ops-builder", tier="opus")
+        self.assertIsNone(agents.builder_gap(ok))
+        self.assertIn("no main repo", agents.builder_gap(dict(ok, repo=None)))
+        self.assertIn("no main repo", agents.builder_gap(dict(ok, repo=None, tier=None)))
+
+
 class DevopsKitFaults(unittest.TestCase):
     def setUp(self):
         with open(os.path.join(ROOT, "agents", "devops.md")) as f:

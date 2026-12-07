@@ -289,8 +289,8 @@ class Case(unittest.TestCase):
         return self.proc()
 
 
-def row(job_id, state="awaiting_approval", drive="auto", created_by="console:personal"):
-    return {"id": job_id, "state": state, "drive": drive, "created_by": created_by}
+def row(job_id, state="awaiting_approval", drive="auto", created_by="console:personal", project_role=None):
+    return {"id": job_id, "state": state, "drive": drive, "created_by": created_by, "project_role": project_role}
 
 
 class TestEventFilter(Case):
@@ -330,6 +330,20 @@ class TestEventFilter(Case):
         for who in ("service:web", "device:d1", "console:other", None):
             self.setUp()
             self.dropped(row("job-1", created_by=who))
+
+    def test_hub_section_job_gets_an_event_turn(self):
+        self.hub.jobs = [row("job-1", created_by="service:hub", project_role="section")]
+        self.hub.event("job-1")
+        self.run_for(3)
+        self.assertEqual(len(self.launcher.procs), 1)
+        self.assertEqual(self.notices(), [])
+        self.assertIn("job-1", self.launcher.launched[-1][0].stdin)
+
+    def test_hub_job_that_is_not_an_auto_section_gets_a_notice_only(self):
+        for kw in ({"drive": "plan", "project_role": "section"}, {"project_role": None}, {"project_role": "plan"},
+                   {"project_role": "section", "state": "building"}):
+            self.setUp()
+            self.dropped(row("job-1", created_by="service:hub", **kw))
 
     def test_unknown_job_gets_a_notice_only(self):
         self.hub.jobs = []

@@ -437,7 +437,8 @@ class Console:
             t.sid_unsent = False
 
     def _filter_events(self, c, hub_turn):
-        """Keep owner messages and the events of AUTO jobs this console created that are still before approval;
+        """Keep owner messages and the events of AUTO jobs this console created, or section jobs the hub created for a
+        project in this lane, that are still before approval;
         every other event becomes a plain notice row, no model run (a kit update job shows only its notice flags and
         a HELPMEE). False when nothing is left to run."""
         msgs = c.get("messages") or []
@@ -452,8 +453,9 @@ class Console:
 
         def passes(m):
             r = rows.get(_body(m).get("job_id")) or {}
-            return (r.get("created_by") == "console:" + self.lane and r.get("drive") == "auto"
-                    and r.get("state") in QUALIFYING)
+            ours = r.get("created_by") == "console:" + self.lane
+            section = r.get("created_by") == "service:hub" and r.get("project_role") == "section"
+            return (ours or section) and r.get("drive") == "auto" and r.get("state") in QUALIFYING
 
         def shown(m):
             b = _body(m)

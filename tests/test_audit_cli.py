@@ -1,6 +1,7 @@
 """auditors-controller step 2: `opsctl job finding`, `spawn-fix` and `target-note`, for the `auditor` role only. The
 auditor comes from the job and the target from the session env, never from a flag."""
 import io
+import json
 import os
 import unittest
 
@@ -129,6 +130,70 @@ class TargetNoteTest(Case):
         self.assertEqual(self.w.target_notes[0]["text"], "[fixed] fix job started")
         with open(self.outcome) as f:
             self.assertEqual(f.read(), "fixed")
+
+
+class SelftestModeTest(unittest.TestCase):
+    """auditors-selftest step 3: with OPSCTL_SELFTEST_DIR the session's commands write local files; the hub sees
+    only the dry-run fix."""
+
+    def setUp(self):
+        self.tmp = tmpdir()
+        self.addCleanup(self.tmp.cleanup)
+        self.w = World()
+        self.hub = self.w.device("d1", "hub")
+        self.dir = self.tmp.name
+        self.outcome = os.path.join(self.dir, "outcome")
+        self.handoff = os.path.join(self.dir, "h.md")
+        with open(self.handoff, "w") as f:
+            f.write("# Fix\nGoal: x")
+
+    def run_(self, *argv):
+        env = {"OPSCTL_ROLE": "auditor", "OPSCTL_JOB_ID": "selftest", "OPSCTL_SELFTEST_DIR": self.dir,
+               "OPSCTL_SELFTEST_AUDITOR": "agent-audit", "OPSCTL_AUDIT_TARGET": "agents/selftest-fixture.md",
+               "OPSCTL_AUDIT_OUTCOME": self.outcome}
+        out = io.StringIO()
+        return jobcli.main(list(argv), env=env, hub=self.hub, out=out), out.getvalue()
+
+    def lines(self, name):
+        with open(os.path.join(self.dir, name)) as f:
+            return [json.loads(l) for l in f]
+
+    def test_finding_spawn_fix_and_target_note_stay_local_but_the_dry_run_fix(self):
+        rc, out = self.run_("finding", "--kind", "cost", "--fingerprint", "model-switch", "--summary", "breaks cache")
+        self.assertEqual((rc, out.strip()), (0, "finding selftest-1 filed"))
+        rc, out = self.run_("finding", "--kind", "duplicate", "--fingerprint", "dup", "--summary", "repeated")
+        self.assertIn("selftest-2", out)
+        rc, out = self.run_("spawn-fix", "--finding", "selftest-1", "--handoff-file", self.handoff, "--agent",
+                            "ops-builder", "--tier", "sonnet", "--mode", "light", "--title", "T")
+        self.assertEqual(rc, 0, out)
+        rc, out = self.run_("target-note", "--outcome", "fixed", "--text", "fix validated")
+        self.assertEqual(rc, 0, out)
+        got = self.lines("findings.jsonl")
+        self.assertEqual([(f["kind"], f["fingerprint"], f["summary"]) for f in got],
+                         [("cost", "model-switch", "breaks cache"), ("duplicate", "dup", "repeated")])
+        self.assertEqual(got[0]["target"], "agents/selftest-fixture.md")
+        fixes = self.lines("fixes.jsonl")
+        self.assertEqual((len(fixes), fixes[0]["ok"], fixes[0]["job"]["repo"]),
+                         (1, True, "milosanokklis-debug/ops-controller"))
+        with open(self.outcome) as f:
+            self.assertEqual(f.read(), "fixed")
+        self.assertEqual([c for c in self.hub.calls if c[0] != "view"], [("spawn_fix", "selftest", "dry_run")])
+        self.assertEqual((self.w.findings, self.w.target_notes, self.w.jobs), ([], [], {}))
+
+    def test_progress_is_refused_in_self_test_mode(self):
+        rc, out = self.run_("progress", "--text", "working")
+        self.assertEqual(rc, 2, out)
+        self.assertEqual(self.hub.calls, [])
+
+    def test_a_refused_dry_run_fix_is_recorded_not_raised(self):
+        self.w.auditors_on.clear()
+        self.hub.lane = "work"  # the hub answers 403 forbidden
+        rc, out = self.run_("spawn-fix", "--finding", "selftest-1", "--handoff-file", self.handoff, "--agent",
+                            "ops-builder", "--tier", "sonnet", "--mode", "light", "--title", "T")
+        self.assertEqual(rc, 1, out)
+        fixes = self.lines("fixes.jsonl")
+        self.assertEqual(fixes[0]["ok"], False)
+        self.assertIn("403", fixes[0]["error"])
 
 
 if __name__ == "__main__":

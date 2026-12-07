@@ -5,7 +5,9 @@ State `audit` (saved): {job, dir, checkouts, targets, index, outcomes, tries, st
 started_at}; a restarted listener goes on at the saved target. Each target gets a new claude session (never
 --resume) with the target's files, its usage stats and its memory from the hub. Its outcome is what `opsctl job
 target-note` wrote to $OPSCTL_AUDIT_OUTCOME; none: the target runs once more in a new session, then counts
-`failed`. A test job (hub v3.49, `test_target` set) runs only that target, also while its auditor is disabled; an
+`failed`. Before it claims, an auditor whose own files changed since its last self-test gets `opsctl audit
+selftest` first (state `selftest_tried`, saved: the files hash tried per auditor, so a failing one is not re-run).
+A test job (hub v3.49, `test_target` set) runs only that target, also while its auditor is disabled; an
 unknown target fails it with the valid targets. Before each target: the kill switch or a disabled auditor (not for a
 test job) ends the job `done`; the usage hold (or a
 session stopped on the limit) pauses the cycle (lease kept, usage flag) and the target runs fresh after it.
@@ -14,8 +16,10 @@ The hub has no write route for the auditor's current target (v3.42): progress sa
 import json
 import os
 import shutil
+import sys
 
-from opsctl import agents, audit
+from opsctl import agents, audit, selftest
+from opsctl.claude import Command
 from opsctl.hub import HubError, LeaseLost
 from opsctl.listen.common import GONE, PidHandle
 
@@ -33,11 +37,44 @@ class AuditMixin:
         if self.lane != "hub":
             return
         if self.audit is None:
-            if (any(isinstance(j, dict) and j.get("auditor") and j.get("state") == "approved" for j in jobs)
-                    and not self._audit_hold(now) and not self._hold_builders(now)):
+            due = {j.get("auditor") for j in jobs if isinstance(j, dict) and j.get("auditor")
+                   and j.get("state") == "approved"}
+            if due and not self._audit_hold(now) and not self._hold_builders(now) and not self._selftest_first(due):
                 self._audit_claim(now)
             return
         self._audit_step(now)
+
+    def _selftest_first(self, due):
+        """True while a self-test runs, or when one was just started for an auditor in due whose own files changed
+        since its last self-test on the hub (each files hash is tried once). Reads GET /admin/auditors on each poll
+        that would claim: at most 2880 a day while an audit job waits."""
+        h = self.selftest_handle
+        if h is not None:
+            rc = h.poll()
+            if rc is None:
+                return True
+            self.selftest_handle = None
+            self.log("self-test ended with exit %s (log %s)" % (rc, getattr(h, "out_path", None)))
+        try:
+            reg = self.hub.auditors()
+        except HubError as e:  # the claimed cycle reads them again and fails the job on a refusal
+            self.log("cannot read the auditors' self-tests: %s" % e)
+            return False
+        for key in sorted(k for k in due if k in selftest.OWN_FILES):
+            files = selftest.files_hash(key)
+            if files in (selftest.stored_hash(reg, key), self.selftest_tried.get(key)):
+                continue
+            self.selftest_tried[key] = files
+            argv = [sys.executable, "-m", "opsctl", "audit", "selftest", "--auditor", key, "--if-changed"]
+            try:
+                self.selftest_handle = self.launcher.launch(Command(argv=argv, cwd=selftest.ROOT, stdin=""),
+                                                            dict(self.env))
+            except Exception as e:  # not run: the cycle goes on without it, as for a failed one
+                self.log("self-test of %s not started: %s" % (key, e))
+                continue
+            self.log("self-test of %s: its files changed since its last self-test" % key)
+            return True
+        return False
 
     def _audit_claim(self, now):
         try:

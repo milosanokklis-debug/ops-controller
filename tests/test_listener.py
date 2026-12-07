@@ -1142,3 +1142,23 @@ class FreshQualifierTest(Case):
         self.run_for(200)
         self.assertEqual(len(self.launcher.launched), 3)
         self.assertEqual(self.flag_of(self.argv(2), "--resume"), self.flag_of(self.argv(0), "--session-id"))
+
+
+class NoRepoJobTest(Case):
+    def test_a_qualifier_starts_on_a_job_without_a_repo(self):
+        jid = self.w.create_job("personal", None, "Dark mode", "Add a toggle")
+        self.w.submit(jid)
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=101))
+        self.run_for(5)
+        self.assertEqual(self.prepared, [(jid, "qualifier")])
+        self.assertIn("Repo: (none: the Qualifier picks it)", self.launcher.launched[0][0].stdin)
+        notes = [p["text"] for p in self.w.progress if p["job_id"] == jid]
+        self.assertTrue(any(t.startswith("qualifier started") and "repo" not in t for t in notes), notes)
+
+    def test_no_builder_starts_on_an_approved_job_without_a_repo(self):
+        jid = self.approved(repo=None)
+        self.run_for(5)
+        self.assertEqual(self.launcher.launched, [])
+        self.assertEqual(self.prepared, [])
+        flags = [f["reason"] for f in self.w.flags if f["job_id"] == jid and f["kind"] == "devops"]
+        self.assertTrue(any("no main repo" in r for r in flags), flags)

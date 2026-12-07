@@ -1,5 +1,5 @@
-"""Command line: opsctl setup | listen | watchdog | clean | update | job | project | console | status | doctor | init |
-usage."""
+"""Command line: opsctl setup | listen | watchdog | clean | sweep | audit | update | job | project | console | status |
+doctor | init | usage."""
 import argparse
 import json
 import os
@@ -7,6 +7,7 @@ import sys
 import time
 
 from opsctl import claude, config, settings, state
+from opsctl.hub import SELFTEST_KEYS
 
 GONE = ("opsctl run (the old controller loop) is gone: coding jobs run through `opsctl listen` (the opsctl-listen "
         "unit). Re-create an old queue job as a coding job on the website.")
@@ -15,7 +16,7 @@ GONE = ("opsctl run (the old controller loop) is gone: coding jobs run through `
 def parser():
     p = argparse.ArgumentParser(prog="opsctl", description="the PC side of the event-driven coding setup")
     sub = p.add_subparsers(dest="cmd",
-                           metavar="{setup,listen,watchdog,clean,sweep,update,status,doctor,init,usage,job,planner-token}")
+                           metavar="{setup,listen,watchdog,clean,sweep,audit,update,status,doctor,init,usage,job,planner-token}")
     sub.add_parser("setup", help="set up this OS user: lane, logins, units, device (opsctl setup --help)")
     li = sub.add_parser("listen", help="the event-driven listener: start per-event agents for this lane's jobs")
     li.add_argument("--dry-run", action="store_true", help="print what it would start for each job, then exit")
@@ -25,6 +26,15 @@ def parser():
                                       "finished jobs, then report to the hub (no model)")
     sw.add_argument("--dry-run", action="store_true", help="plan and report only; remove and stop nothing")
     sw.add_argument("--command-id", help="the hub sweep command this run answers")
+    au = sub.add_parser("audit", help="the auditors: `audit selftest` checks each still finds known defects")
+    ausub = au.add_subparsers(dest="audit_cmd", required=True)
+    se = ausub.add_parser("selftest", help="run agent-audit and hub-audit on seeded fixtures (two Claude sessions, "
+                                           "spawn-fix as a dry run) and lane-sweep's dry run on a temp tree; post "
+                                           "pass or fail per auditor to the hub (exit 1 when one failed)")
+    se.add_argument("--auditor", choices=SELFTEST_KEYS, help="only this one (default all)")
+    se.add_argument("--if-changed", action="store_true",
+                    help="skip an auditor whose own files are unchanged since its last self-test on the hub")
+    se.add_argument("--no-post", action="store_true", help="print the results; post nothing to the hub")
     up = sub.add_parser("update", help="one pass: pull every repo (--ff-only), re-run installers, restart, check, "
                                        "roll back what fails, report (no model; docs/update.md)")
     up.add_argument("--dry-run", action="store_true", help="print each step it would take and change nothing")
@@ -91,6 +101,9 @@ def main(argv):
     if args.cmd == "sweep":
         from opsctl import sweep
         return sweep.main(args)
+    if args.cmd == "audit":
+        from opsctl import selftest
+        return selftest.main(args, token=token)
     if args.cmd == "update":
         from opsctl import updater
         return updater.main(args)

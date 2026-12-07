@@ -216,7 +216,7 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   plain push, a PR with auto-merge (squash); never main, force, env/key/secret/permission files or foreign repos.
 - Kit faults: after Devops (any lane) unblocks a job whose cause was a kit fault, in the kit itself (opsctl, the
   listener, agent definitions, skills, plugins, the hub, setup settings, update tooling), it runs `opsctl job kit-fault`
-  (devops role only). The hub's `POST /kit-faults` (contract v3.51), the one route a non-hub device may use to write to
+  (devops role only). The hub's `POST /kit-faults` (contract v3.53), the one route a non-hub device may use to write to
   the hub lane, turns it into a hub-lane job in `qualifying` (AUTO drive, never approved) on a hub repo, or into a
   sighting (a progress entry) on the open job with the same fingerprint. It checks the repo against hub_repos and that
   the source job is in the device's lane, allows 10 reports per device per 24 h (429), and records each in `kit_faults`.
@@ -481,8 +481,10 @@ sudo, no deny list).
   only; the hub refuses them, and approving or answering for a PLAN job, in an event turn). Event turns approve an
   AUTO handoff that matches the task and never act for a PLAN job.
 - Wake rules: on an event claim the listener reads `GET /console/jobs` once. An event starts a model run only when
-  its job has `created_by` `console:<lane>`, `drive` auto and a current state of draft, qualifying, needs_answers or
-  awaiting_approval. Any other event gets a one-line `status` notice in the chat written by the listener (no usage;
+  its job has `created_by` `console:<lane>` (or `created_by` `service:hub` with `project_role` `section`: a project
+  section the hub created in the lane), `drive` auto and a current state of draft, qualifying, needs_answers or
+  awaiting_approval. The event turn approves a section handoff that matches its section like any AUTO job, and the
+  hub starts the next ready section once none is active. Any other event gets a one-line `status` notice in the chat written by the listener (no usage;
   at most 20 per claim, then "and N more") and is dropped: it is not carried into the next owner turn. A flag reason in a
   notice is cut at 400 characters (other fields at 60). A claim with
   nothing left ends `done` without starting claude; a `jobs` failure makes every event notice-only.

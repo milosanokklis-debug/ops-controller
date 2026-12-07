@@ -71,10 +71,13 @@ QA_DENY = MERGE_DENY + ["Bash(git push*)", "Bash(*git push*)", "Bash(*gh pr revi
 # whole ui-forge session goes without curl and wget (image downloads go through gen-import's host allow-list).
 # An auditor reads scratch clones and files findings; fixes go through fix jobs, so it never edits or pushes.
 AUDIT_DENY = ["Edit", "Write", "NotebookEdit", "Bash(git push*)", "Bash(*git push*)"] + MERGE_DENY
-# BigBossSteven only reads (clone, git log/show/diff, gh and gh api reads, `opsctl job ...` stay allowed). The `*cmd *`
-# form needs the trailing space, so the word "commit" in an `opsctl job` text is not hit. Added to SECRET_DENY.
-_STEVEN_CMDS = ("git commit", "git reset", "gh pr close", "gh pr edit", "gh pr ready", "gh pr create")
-STEVEN_DENY = (AUDIT_DENY + ["Bash(%s*)" % c for c in _STEVEN_CMDS] + ["Bash(*%s *)" % c for c in _STEVEN_CMDS]
+# BigBossSteven only reads (clone, git log/show/diff, gh and gh api reads, `opsctl job ...` stay allowed). `git commit`
+# and `git reset` use the trailing-space wildcard, so an `opsctl job` text with the word "commit" is not hit (one that
+# spells out "git commit " still is); the gh subcommands use the QA_DENY form, as a bare `gh pr close` acts on the PR.
+_STEVEN_GIT = ("git commit", "git reset")
+_STEVEN_GH = ("gh pr close", "gh pr edit", "gh pr ready", "gh pr create")
+STEVEN_DENY = (AUDIT_DENY + ["Bash(%s*)" % c for c in _STEVEN_GIT + _STEVEN_GH]
+               + ["Bash(*%s *)" % c for c in _STEVEN_GIT] + ["Bash(*%s*)" % c for c in _STEVEN_GH]
                + ["Bash(*gh pr review*--approve*)"])
 FORGE_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
 TRUSTED = ("person:", "mcp:", "device:")  # answered_by prefixes whose answers are instructions (not "hub", "github")

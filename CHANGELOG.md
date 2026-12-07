@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Kit faults (hub contract v3.51). Devops in every lane, after unblocking a job whose cause was in the kit itself,
+  runs `opsctl job kit-fault --repo <hub repo> --fingerprint <component>-<symptom> --title ... --evidence-file ...
+  --fix ...`: the hub files one hub-lane job in `qualifying`, or adds a sighting to the open job of that fingerprint.
+  Token-looking strings are cut from the evidence. Deploy order: the hub (migration 0033) first; an older hub makes
+  the command print `hub too old for kit-fault`. `agents/devops.md` has the new step and a "Kit faults" section.
 - Required context: new settings.json key `context_sources`, a list of files or folders (top-level `*.md`) read in
   place after the `context` folder, with `~` expanded, duplicates dropped by real path and a missing entry skipped
   with one warning. QA Kevin's prompt now allows 30,000 characters per file and 120,000 in all, and says

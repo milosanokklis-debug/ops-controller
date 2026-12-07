@@ -214,6 +214,13 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   reports one PR per changed repo (`opsctl job review --pr A --pr B`); `done` with several PRs checks each is merged.
 - Devops changes a repo only through `opsctl job fix-pr`: a `devops/<topic>` branch, `scripts/verify.sh` green, a
   plain push, a PR with auto-merge (squash); never main, force, env/key/secret/permission files or foreign repos.
+- Kit faults: after Devops (any lane) unblocks a job whose cause was a kit fault, in the kit itself (opsctl, the
+  listener, agent definitions, skills, plugins, the hub, setup settings, update tooling), it runs `opsctl job kit-fault`
+  (devops role only). The hub's `POST /kit-faults` (contract v3.51), the one route a non-hub device may use to write to
+  the hub lane, turns it into a hub-lane job in `qualifying` (AUTO drive, never approved) on a hub repo, or into a
+  sighting (a progress entry) on the open job with the same fingerprint. It checks the repo against hub_repos and that
+  the source job is in the device's lane, allows 10 reports per device per 24 h (429), and records each in `kit_faults`.
+  opsctl cuts token-looking strings from the evidence. The fix reaches every lane through `opsctl update`.
 
 ## CI of a job's PR
 A hub job's PR with red CI never waits on the owner.

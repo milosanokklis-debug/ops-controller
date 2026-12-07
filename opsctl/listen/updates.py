@@ -9,7 +9,7 @@ from opsctl.listen.common import CMD_BACKOFF, HOLD_MAX, RUNNING, SWEEP_UNIT, SWE
 
 
 UNIT_RUNNING = "%s is running" % UPDATE_UNIT
-CMD_CLAIMED = "a claimed update command"  # retried hourly by _commands; never given up on
+CMD_CLAIMED = "a claimed update command"
 
 
 class UpdatesMixin:

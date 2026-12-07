@@ -165,7 +165,8 @@ stay listed there with `; fix: <fix>` as the owner's work; Devops never discards
 makes no new job: it sets HELPMEE on the recorded board job (`kit update on <device> still fails after a devops fix:
 <reason>`). A completed pass empties the file. Only the named device's listener starts Devops for a board job, once
 per devops flag; a flag still set after that run gets HELPMEE. Devops fixes the cause: a kit change goes through
-`opsctl job fix-pr` and Devops ends without waiting for the merge (the next update pass pulls it); a local repair is
+`opsctl job fix-pr` and Devops ends without waiting for the merge (the weekly timer, a manual or hub `opsctl update`,
+or a merge pass for another job on that repo pulls it; merging the fix itself starts no pass); a local repair is
 followed by `opsctl update --force` once, which posts its own pair of notices.
 Older board jobs keyed `update-<user@host>-<YYYY-MM-DD>` still route to their device.
 

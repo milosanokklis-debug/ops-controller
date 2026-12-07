@@ -1,4 +1,5 @@
 """Step 3: agent definitions (agents/*.md) and the claude command, prompt and env the listener launches."""
+import fnmatch
 import json
 import os
 import re
@@ -533,7 +534,6 @@ class HardeningTest(Need):
         self.assertNotIn("Bash(*.config/ops)", agents.command("devops", job(), cwd="/w", session_id=SID).argv)
 
     def _bash_denied(self, cmd, env=None):
-        import fnmatch
         rules = [r[5:-1] for r in agents.secret_deny(env) if r.startswith("Bash(")]
         return any(fnmatch.fnmatchcase(cmd, r) for r in rules)
 
@@ -777,22 +777,18 @@ class AdvisorTest(Need):
         self.assertEqual(self.denied("devops", session_id=SID), agents.DEVOPS_DENY)
 
     def test_steven_is_read_only(self):
-        import fnmatch
         for kw in ({"session_id": SID}, {"resume": SID}):
             denied = self.denied("steven", **kw)
             for rule in agents.SECRET_DENY + agents.MERGE_DENY + ["Edit", "Write", "NotebookEdit"]:
                 self.assertIn(rule, denied)
             rules = [r[5:-1] for r in denied if r.startswith("Bash(")]
-
-            def hit(cmd):
-                return any(fnmatch.fnmatchcase(cmd, r) for r in rules)
             for cmd in ("git push origin x", "cd r && git push", "git commit -m x", "x; git commit -am y",
                         "git reset --hard", "gh pr close 3", "gh pr edit 3 --title x", "gh pr ready 3",
                         "gh pr create --title x", "gh pr review 3 --approve", "gh pr merge 3"):
-                self.assertTrue(hit(cmd), cmd)
+                self.assertTrue(any(fnmatch.fnmatchcase(cmd, r) for r in rules), cmd)
             for cmd in ("git clone --depth 1 u d", "git log -3", "git show HEAD", "git diff", "gh repo view o/r",
                         "gh pr view 3", "gh api repos/o/r/pulls", "opsctl job answer --text 'a commit fixes it'"):
-                self.assertFalse(hit(cmd), cmd)
+                self.assertFalse(any(fnmatch.fnmatchcase(cmd, r) for r in rules), cmd)
 
 
 class QualifierHandoffSeedTest(Need):

@@ -7,7 +7,10 @@ from unittest import mock
 
 from opsctl import state, updater
 from opsctl.hub import HubError
+from tests import test_listener
 from tests.test_updater import Case, FakeHub, git
+
+HOLD_MAX = 3 * 3600  # the Builder-claim hold gives up after this (opsctl/listen/common.py)
 
 
 class Hub(FakeHub):
@@ -372,6 +375,60 @@ class SiblingDrainTest(MergeCase):
     def test_a_missing_sibling_dir_is_not_created(self):
         self.go(trigger="timer")
         self.assertFalse(os.path.exists(os.path.join(self.home, ".local", "state", "opsctl")))
+
+
+class HoldGiveUpTest(test_listener.Case):
+    """A marker or queue entry nothing clears holds Builder claims for HOLD_MAX at most, then the hold lifts with one
+    log line; a running update unit is a real pass and keeps holding."""
+    def setUp(self):
+        super().setUp()
+        self.sc = test_listener.FakeSystemctl()
+        self.logs = []
+        self.L = self.make(systemctl=self.sc, device="me@pc", log=self.logs.append)
+
+    def merged(self, jid):
+        updater.merge_queue(self.sd, add={"job_id": jid, "repos": ["me/app"], "merged_at": "x"})
+        with open(updater.marker_file(self.sd), "w") as f:
+            json.dump({"job_id": jid, "job_ids": [jid], "repos": ["me/app"], "merged_at": "x"}, f)
+
+    def gave_up(self):
+        return [m for m in self.logs if "gave up" in m]
+
+    def test_a_stuck_queue_and_marker_stop_holding_after_hold_max(self):
+        t0 = test_listener.T0
+        self.merged("j1")
+        self.assertTrue(self.L._hold_builders(t0))
+        self.L.merge_tried["j1"] = t0
+        self.assertTrue(self.L._hold_builders(t0 + HOLD_MAX - 1))
+        self.assertFalse(self.L._hold_builders(t0 + HOLD_MAX + 1))
+        self.assertEqual(len(self.gave_up()), 1, self.logs)
+        self.assertIn("update hold gave up after %ds" % (HOLD_MAX + 1), self.gave_up()[0])
+        self.assertIn("j1", self.gave_up()[0])
+        self.assertFalse(os.path.exists(updater.marker_file(self.sd)))
+        self.merged("j1")  # the hourly retry writes the marker again for the same job
+        self.assertFalse(self.L._hold_builders(t0 + HOLD_MAX + 7200))
+        self.assertEqual(len(self.gave_up()), 1, self.logs)
+        self.merged("j2")
+        self.assertTrue(self.L._hold_builders(t0 + HOLD_MAX + 7300))
+
+    def test_a_running_unit_keeps_holding(self):
+        t0 = test_listener.T0
+        self.merged("j1")
+        self.sc.active = True
+        self.assertTrue(self.L._hold_builders(t0))
+        self.assertTrue(self.L._hold_builders(t0 + HOLD_MAX + 1))
+        self.assertEqual(self.gave_up(), [])
+        self.assertTrue(os.path.exists(updater.marker_file(self.sd)))
+
+    def test_the_hold_logs_why_it_starts_and_lifts(self):
+        t0 = test_listener.T0
+        self.merged("j1")
+        self.L._hold_builders(t0)
+        updater.merge_queue(self.sd, remove=["j1"])
+        os.remove(updater.marker_file(self.sd))
+        self.assertFalse(self.L._hold_builders(t0 + 60))
+        self.assertIn("merge-run.json", self.logs[0])
+        self.assertIn("held 60s", self.logs[1])
 
 
 if __name__ == "__main__":

@@ -959,8 +959,13 @@ def run(u, phase=None, state_file=None):
             if cid:
                 u.st.update(command_id=str(cid), trigger="command", job_id=None)
         queued = {str(e["job_id"]): e for e in merge_queue(u.sd)}
-        u.st["sibling_jobs"] = {sd: [str(e["job_id"]) for e in merge_queue(sd)]
-                                for sd in instance.sibling_state_dirs(u.env) if os.path.isdir(update_dir(sd))}
+        u.st["sibling_jobs"] = {}
+        for sd in instance.sibling_state_dirs(u.env):
+            try:
+                if os.path.isdir(update_dir(sd)):
+                    u.st["sibling_jobs"][sd] = [str(e["job_id"]) for e in merge_queue(sd)]
+            except OSError as e:
+                u.say("could not read the merge queue of %s: %s" % (sd, e))
         if not u.st["command_id"] and not u.st.get("job_id"):
             m = _read_json(marker_file(u.sd))  # the listener started this pass for merges: it wins over --trigger
             ids = [str(x) for x in m.get("job_ids") or [m.get("job_id")] if str(x) in queued]

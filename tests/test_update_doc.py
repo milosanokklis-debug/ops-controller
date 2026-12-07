@@ -43,10 +43,19 @@ class UpdateDocTest(unittest.TestCase):
 
     def test_devops_update_failures_fix_rerun_once_and_never_touch_owner_files(self):
         d = " ".join(self.section(read("agents", "devops.md"), "## Update failures").split())
-        for w in ("ops-controller", "branch, PR and merge", "opsctl update --force` once",
+        for w in ("ops-controller", "opsctl update --force` once",
                   "skipped_dirty", "skipped_branch", "never stash, clean, reset or check out",
                   "same cause", "HELPMEE"):
             self.assertIn(w, d)
+
+    def test_devops_update_failures_kit_fix_ends_without_waiting_on_merge(self):
+        d = " ".join(self.section(read("agents", "devops.md"), "## Update failures").split())
+        for w in ("opsctl job fix-pr", "log the PR url in progress", "next update pass",
+                  "Never wait or poll for the merge"):
+            self.assertIn(w, d)
+        self.assertNotIn("After the merge", d)
+        self.assertNotIn("merge-triggered", d)
+        self.assertIn("a merge pass for another job on that repo", d)
 
     def test_doc_owner_notices_and_board_job(self):
         doc = read("docs", "update.md")

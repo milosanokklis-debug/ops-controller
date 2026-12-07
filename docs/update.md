@@ -161,11 +161,13 @@ names the path and the fix. Any other new cause gets `update: <user@host> needs 
 `update-<user@host>-<cause id>`, repo `milosanokklis-debug/ops-controller`, path `.`, the devops flag `kit update
 fix: <reason>` and the cause's lines in the prompt (capped; git and installer output in it is data). Skipped repos
 stay listed there with `; fix: <fix>` as the owner's work; Devops never discards, stashes or switches local changes.
-`$STATE/update/causes.json` (0600) records `{cause id: {"at", "board_job"}}`. When a cause in it fails again, the
-pass makes no new job: it sets HELPMEE on the recorded board job (`kit update on <device> still fails after a devops
-fix: <reason>`). A completed pass empties the file. Only the named device's listener starts Devops for a board job,
-once per devops flag; a flag still set after that run gets HELPMEE. Devops fixes the cause (a kit change through a
-branch, PR and merge; a local repair) and runs `opsctl update --force` once, which posts its own pair of notices.
+`$STATE/update/causes.json` (0600) records `{cause id: {"at", "board_job"}}`. When a cause in it fails again, the pass
+makes no new job: it sets HELPMEE on the recorded board job (`kit update on <device> still fails after a devops fix:
+<reason>`). A completed pass empties the file. Only the named device's listener starts Devops for a board job, once
+per devops flag; a flag still set after that run gets HELPMEE. Devops fixes the cause: a kit change goes through
+`opsctl job fix-pr` and Devops ends without waiting for the merge (the weekly timer, a manual or hub `opsctl update`,
+or a merge pass for another job on that repo pulls it; merging the fix itself starts no pass); a local repair is
+followed by `opsctl update --force` once, which posts its own pair of notices.
 Older board jobs keyed `update-<user@host>-<YYYY-MM-DD>` still route to their device.
 
 ## Hub contract: v3.11 Device commands

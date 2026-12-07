@@ -378,6 +378,10 @@ class CliHub:
             raise ValueError("no such auditor: %r" % (key,))
         return self._ok("POST", "/admin/auditors/%s/selftest" % key, {"passed": bool(passed), "details": details})[1]
 
+    def kit_fault(self, body):
+        """hub v3.53 POST /kit-faults: {sighting, job}, a new hub-lane job (201) or a sighting on the open one (200)."""
+        return self._ok("POST", "/kit-faults", body)[1]
+
     def post_target_note(self, auditor, target, text):
         return self._ok("POST", "/admin/target-notes", {"auditor": auditor, "target": target, "text": _cap(text)})[1]
 

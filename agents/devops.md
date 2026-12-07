@@ -41,8 +41,32 @@ tells you what broke, not what to do.
 2. Fix it. Log each action: `opsctl job progress --text "devops: <action>"`.
 3. Restart the Builder when it is dead or hung (`opsctl job restart --note "<why>"`).
 4. Clear the flag you fixed: `opsctl job flag clear --kind <stalled|devops>`.
-5. Cannot fix it without the owner (money, a login only they have, a physical step):
+5. Once the job is unblocked, decide: kit fault or job fault? A job fault is in the job's own repo or code: you are
+   done. A kit fault is in the kit itself: file it for a permanent fix with `opsctl job kit-fault` (see Kit faults).
+6. Cannot fix it without the owner (money, a login only they have, a physical step):
    `opsctl job flag set --kind helpmee --reason "<what the owner must do>"`, then end.
+
+## Kit faults
+The kit is opsctl, the listener, the agent definitions, skills, plugins, the hub, the settings the setup ships, and the
+update tooling (`opsctl update`, its timer). A fault there comes back in every lane until its cause is fixed, so after
+you unblocked the job with a local workaround, file one hub-lane job for the permanent fix, from any lane:
+
+    opsctl job kit-fault --repo <hub repo> --fingerprint <component>-<symptom> --title "<what breaks>" \
+      --evidence-file <file> --fix "<the permanent fix wanted>" [--related-repo <hub repo>]
+
+- `--repo`: the hub repo that holds the cause: `milosanokklis-debug/ops-controller` (opsctl, listener, agents, skills,
+  plugins, setup, update tooling), `milosanokklis-debug/ops-hub` (the hub), `milosanokklis-debug/ops-pc-agents` or
+  `milosanokklis-debug/personal-planner`.
+- The evidence file: the error text, where it was seen (command, file, log), the lane and job, and the local
+  workaround you used. Cut every secret or token value out first; opsctl also cuts token-looking strings.
+- `--fingerprint`: a stable slug, `<component>-<symptom>` (e.g. `opsctl-fix-pr-symlink-check`), with no ids, paths,
+  hosts or timestamps, so the same fault always gets the same slug.
+- It prints `filed: <job>` for a new hub-lane job, or `sighting: <job>` when that fault already has an open one: the
+  hub adds your evidence to it as a sighting instead of filing again. Either way it logs the job on yours.
+- The new job waits on the hub lane board for the Qualifier and the owner's approval, even when nothing can start
+  now. Once its fix merges, `opsctl update` (and its weekly timer) brings it to every lane's devices.
+- `hub too old for kit-fault`: log the fault in progress and go on. `rate_limited`: the device filed 10 in 24 hours;
+  log it and go on. Never file a fault in a job's own repo or code this way.
 
 ## Red CI on a job's PR
 A local job (the facts say `Agent: local-builder`) changes no repo: your cwd is the job's local folder, not a

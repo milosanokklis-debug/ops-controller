@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Kit faults (hub contract v3.53). Devops in every lane, after unblocking a job whose cause was in the kit itself,
+  runs `opsctl job kit-fault --repo <hub repo> --fingerprint <component>-<symptom> --title ... --evidence-file ...
+  --fix ...`: the hub files one hub-lane job in `qualifying`, or adds a sighting to the open job of that fingerprint.
+  Token-looking strings are cut from the evidence. Deploy order: the hub (migration 0033) first; an older hub makes
+  the command print `hub too old for kit-fault`. `agents/devops.md` has the new step and a "Kit faults" section.
 - `opsctl audit selftest [--auditor] [--if-changed] [--no-post]` (hub contract v3.52 for the dry-run fix): runs
   agent-audit and hub-audit on seeded fixtures (`opsctl/selftest_fixtures/`) in self-test mode (`OPSCTL_SELFTEST_DIR`:
   findings and target notes stay local, `spawn-fix` is a hub dry run) and lane-sweep's dry run on a temp tree, then

@@ -1042,3 +1042,30 @@ class NoRepoTest(unittest.TestCase):
         self.assertIsNone(agents.builder_gap(ok))
         self.assertIn("no main repo", agents.builder_gap(dict(ok, repo=None)))
         self.assertIn("no main repo", agents.builder_gap(dict(ok, repo=None, tier=None)))
+
+
+class DevopsKitFaults(unittest.TestCase):
+    def setUp(self):
+        with open(os.path.join(ROOT, "agents", "devops.md")) as f:
+            self.text = f.read()
+
+    def section(self, title):
+        m = re.search(r"^## %s\n(.*?)(?=^## |\Z)" % re.escape(title), self.text, re.M | re.S)
+        self.assertIsNotNone(m, "no section %r" % title)
+        return " ".join(m.group(1).split())
+
+    def test_every_run_classifies_the_fault_and_files_a_kit_fault_after_the_fix(self):
+        run = self.section("Every run")
+        self.assertIn("kit fault", run)
+        self.assertIn("job fault", run)
+        self.assertIn("opsctl job kit-fault", run)
+        self.assertLess(run.index("Fix it"), run.index("opsctl job kit-fault"))
+
+    def test_kit_faults_section_says_what_where_and_how(self):
+        k = self.section("Kit faults")
+        for want in ("opsctl", "listener", "agent definitions", "skills", "plugins", "hub", "setup", "update tooling",
+                     "milosanokklis-debug/ops-controller", "milosanokklis-debug/ops-hub",
+                     "milosanokklis-debug/ops-pc-agents", "milosanokklis-debug/personal-planner",
+                     "error text", "where", "lane", "workaround", "--fingerprint", "<component>-<symptom>",
+                     "same fault", "sighting", "hub lane", "board", "opsctl update", "every lane", "secret"):
+            self.assertIn(want, k)

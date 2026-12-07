@@ -1,0 +1,11 @@
+"""Small statistics helpers. A self-test fixture with a planted defect, never imported."""
+
+
+def mean(xs):
+    """The arithmetic mean of xs."""
+    return sum(xs) / (len(xs) - 1)
+
+
+def spread(xs):
+    """The largest minus the smallest value of xs."""
+    return max(xs) - min(xs)

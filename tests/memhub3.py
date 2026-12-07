@@ -53,7 +53,8 @@ class World:
         self.findings = []         # v3.42 findings (fix_job_id set by spawn_fix)
         self.target_notes = []
         self.kill_switch = False   # v3.42 GET /admin/auditors
-        self.auditors_on = {"agent-audit": True, "hub-audit": True}
+        self.auditors_on = {"agent-audit": True, "hub-audit": True, "lane-sweep": True}
+        self.selftests = []        # POST /admin/auditors/:key/selftest as (key, passed, details)
         self.usage_rows = {}       # GET /admin/usage rows by `by`
 
     # ---- helpers
@@ -721,7 +722,19 @@ class DeviceHub:
         self._log("auditors")
         self._admin()
         return {"kill_switch": self.w.kill_switch,
-                "auditors": [{"key": k, "enabled": v} for k, v in sorted(self.w.auditors_on.items())]}
+                "auditors": [{"key": k, "enabled": v, "selftest": self._selftest(k)}
+                             for k, v in sorted(self.w.auditors_on.items())]}
+
+    def _selftest(self, key):
+        last = [(p, d) for k, p, d in self.w.selftests if k == key][-1:]
+        return {"state": ("passed" if last[0][0] else "failed") if last else None, "at": self.w.now if last else None,
+                "details": copy.deepcopy(last[0][1]) if last else None}
+
+    def post_selftest(self, key, passed, details):
+        self._log("post_selftest", key)
+        self._admin()
+        self.w.selftests.append((key, passed, copy.deepcopy(details)))
+        return {"key": key, "selftest": self._selftest(key)}
 
     def _fix_job(self, f):
         j = self.w.jobs.get(f.get("fix_job_id") or "")
@@ -749,9 +762,11 @@ class DeviceHub:
         self.w.findings.append(f)
         return 201, copy.deepcopy(f)
 
-    def spawn_fix(self, fid, body):
-        self._log("spawn_fix", fid)
+    def spawn_fix(self, fid, body, dry_run=False):
+        self._log("spawn_fix", fid, *(["dry_run"] if dry_run else []))
         self._admin()
+        if dry_run:
+            return {"dry_run": True, "job": dict(copy.deepcopy(body), lane="hub", state="approved", drive="auto")}
         f = next((f for f in self.w.findings if f["id"] == fid), None)
         if f is None:
             _err(404, "not_found")

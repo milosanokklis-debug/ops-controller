@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- `opsctl audit selftest [--auditor] [--if-changed] [--no-post]` (hub contract v3.52 for the dry-run fix): runs
+  agent-audit and hub-audit on seeded fixtures (`opsctl/selftest_fixtures/`) in self-test mode (`OPSCTL_SELFTEST_DIR`:
+  findings and target notes stay local, `spawn-fix` is a hub dry run) and lane-sweep's dry run on a temp tree, then
+  posts pass or fail with the auditor's files hash to `/admin/auditors/:key/selftest`. A hub-lane listener runs it
+  before it claims an audit job whose auditor's own files changed since its last self-test (each hash once). Deploy
+  the hub first: an older hub answers the dry-run fix 404 and agent-audit and hub-audit report failed.
 - Jobs without a repo (hub contract v3.51). `opsctl console create` takes no `--repo` (the body then has no `repo`;
   `--related` still needs `--repo`; a body with a repo, and its idempotency key, are unchanged). The Qualifier of such
   a job starts with the lane's default GitHub account and no `OPSCTL_REPO`, sees `Repo: (none: the Qualifier picks

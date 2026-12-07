@@ -5,7 +5,11 @@ import os
 
 from opsctl import instance
 from opsctl.updater import marker_file, merge_queue
-from opsctl.listen.common import CMD_BACKOFF, RUNNING, SWEEP_UNIT, SWEEP_UNIT_OF, UPDATE_UNIT, _utc
+from opsctl.listen.common import CMD_BACKOFF, HOLD_MAX, RUNNING, SWEEP_UNIT, SWEEP_UNIT_OF, UPDATE_UNIT, _utc
+
+
+UNIT_RUNNING = "%s is running" % UPDATE_UNIT
+CMD_CLAIMED = "a claimed update command"
 
 
 class UpdatesMixin:
@@ -15,24 +19,49 @@ class UpdatesMixin:
         return self.systemctl(["systemctl", "--user", "is-active", UPDATE_UNIT])[1] in RUNNING
 
     def _update_pending(self, now):
-        """An update is waiting for builders or running: the unit, a claimed command whose retry is due, a
-        marker, or a queued merge whose retry is due. Entries a gave-up pass left behind lapse between retries."""
+        """Why an update is waiting for builders or running, or None: the unit, a claimed command whose retry is due,
+        a marker, or a queued merge whose retry is due. Entries a gave-up pass left behind lapse between retries; the
+        marker and queue a hold gave up on hold again only once a new job is queued."""
         if self.systemctl is None:
-            return False
-        if self._update_active() or os.path.exists(marker_file(self.state_dir)):
-            return True
+            return None
+        if self._update_active():
+            return UNIT_RUNNING
         if os.path.exists(self._pending()) and now >= self.next_cmd:
-            return True
+            return CMD_CLAIMED
         q = merge_queue(self.state_dir)
-        return bool(q) and now - self.merge_tried.get(str(q[0]["job_id"]), -CMD_BACKOFF) >= CMD_BACKOFF
+        ids = [str(e["job_id"]) for e in q]
+        if self.hold_gave is not None:
+            if set(ids) <= self.hold_gave:
+                return None
+            self.hold_gave = None
+        if os.path.exists(marker_file(self.state_dir)):
+            return "%s for job(s) %s" % (marker_file(self.state_dir), ", ".join(ids) or "none queued")
+        if q and now - self.merge_tried.get(ids[0], -CMD_BACKOFF) >= CMD_BACKOFF:
+            return "queued merge(s) %s" % ", ".join(ids)
+        return None
 
     def _hold_builders(self, now):
-        """True while no new Builder may be claimed; logs when the hold starts and when it lifts."""
-        hold = self._update_pending(now)
-        if hold != self.update_hold:
-            self.update_hold = hold
-            self.log("update pending: new Builder claims held" if hold else "update done or gave up: Builder claims resumed")
-        return hold
+        """True while no new Builder may be claimed; logs why the hold starts and lifts. A hold by a marker or queue
+        entry (not a running unit) gives up after HOLD_MAX: it removes the marker and logs it."""
+        why = self._update_pending(now)
+        if why and not self.update_hold:
+            self.hold_since, self.hold_why = now, why
+        if why and self.update_hold and now - self.hold_since > HOLD_MAX and why not in (UNIT_RUNNING, CMD_CLAIMED):
+            self.hold_gave = {str(e["job_id"]) for e in merge_queue(self.state_dir)}
+            try:
+                os.remove(marker_file(self.state_dir))
+            except FileNotFoundError:
+                pass
+            self.log("update hold gave up after %ds: %s; marker removed, Builder claims resumed"
+                     % (now - self.hold_since, why))
+            self.update_hold = False
+            return False
+        if bool(why) != self.update_hold:
+            self.update_hold = bool(why)
+            self.log("update pending (%s): new Builder claims held" % why if why else
+                     "update done or gave up: Builder claims resumed (held %ds for %s)"
+                     % (now - self.hold_since, self.hold_why))
+        return bool(why)
 
     def _start_update(self, why):
         # --no-block: a oneshot start would wait for the whole pass (up to hours)

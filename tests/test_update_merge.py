@@ -5,8 +5,12 @@ import os
 import unittest
 from unittest import mock
 
-from opsctl import state, updater
+from opsctl import listener, state, updater
 from opsctl.hub import HubError
+from opsctl.listen.common import HOLD_MAX
+from tests import test_listener
+from tests.fakes import FakeLauncher
+from tests.memhub3 import World
 from tests.test_updater import Case, FakeHub, git
 
 
@@ -316,6 +320,186 @@ class SkipFixTest(MergeCase):
     def test_a_clean_repo_has_no_fix(self):
         self.go()
         self.assertNotIn("fix", self.by_name(self.result())["tool"])
+
+
+class SiblingDrainTest(MergeCase):
+    """A pass of the default instance clears the hub instance's queue entries and marker for repos it brought
+    current: the shared opsctl-update.service always runs as the default instance."""
+    def setUp(self):
+        super().setUp()
+        self.hub_sd = os.path.join(self.home, ".local", "state", "opsctl-hub")
+        updater.merge_queue(self.hub_sd, add={"job_id": "h1", "repos": ["me/tool"], "merged_at": "x"})
+        with open(updater.marker_file(self.hub_sd), "w") as f:
+            json.dump({"job_id": "h1", "job_ids": ["h1"], "repos": ["me/tool"], "merged_at": "x"}, f)
+
+    def make(self, **kw):
+        kw.setdefault("env", {"PATH": os.environ["PATH"], "HOME": self.home, "OPSCTL_STATE_DIR": self.sd})
+        return super().make(**kw)
+
+    def test_an_ok_pass_clears_the_hub_queue_and_marker(self):
+        self.advance("tool")
+        self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())
+        self.assertEqual(updater.merge_queue(self.hub_sd), [])
+        self.assertFalse(os.path.exists(updater.marker_file(self.hub_sd)))
+        self.assertIn("cleared 1 entries of %s" % self.hub_sd, self.out.getvalue())
+
+    def test_a_failed_repo_leaves_the_hub_queue_and_marker(self):
+        pull = updater.Updater.pull
+
+        def failed(u, r):
+            pull(u, r)
+            if r["name"] == "tool":
+                r["result"] = "failed"
+        with mock.patch.object(updater.Updater, "pull", failed):
+            self.go(trigger="timer")
+        self.assertEqual([e["job_id"] for e in updater.merge_queue(self.hub_sd)], ["h1"])
+        self.assertTrue(os.path.exists(updater.marker_file(self.hub_sd)))
+
+    def test_a_pass_scoped_to_other_repos_leaves_the_entry(self):
+        self.entry("j1", repos=["me/ops-qol-agents"])
+        self.marker("j1", repos=["me/ops-qol-agents"])
+        self.go(trigger="timer")
+        self.assertEqual(self.pulled(), ["ops-qol-agents"])
+        self.assertEqual([e["job_id"] for e in updater.merge_queue(self.hub_sd)], ["h1"])
+        self.assertTrue(os.path.exists(updater.marker_file(self.hub_sd)))
+
+    def test_an_entry_without_repos_clears_only_on_a_full_pass(self):
+        updater.merge_queue(self.hub_sd, add={"job_id": "h2", "repos": [], "merged_at": "x"})
+        self.entry("j1")
+        self.marker("j1")
+        self.go(trigger="timer")
+        self.assertEqual([e["job_id"] for e in updater.merge_queue(self.hub_sd)], ["h2"])
+        self.go(trigger="timer")
+        self.assertEqual(updater.merge_queue(self.hub_sd), [])
+        self.assertFalse(os.path.exists(updater.marker_file(self.hub_sd)))
+
+    def test_the_marker_stays_while_one_of_its_jobs_is_queued(self):
+        updater.merge_queue(self.hub_sd, add={"job_id": "h2", "repos": ["me/nowhere"], "merged_at": "x"})
+        with open(updater.marker_file(self.hub_sd), "w") as f:
+            json.dump({"job_id": "h1", "job_ids": ["h1", "h2"], "repos": [], "merged_at": "x"}, f)
+        self.go(trigger="timer")
+        self.assertEqual([e["job_id"] for e in updater.merge_queue(self.hub_sd)], ["h2"])
+        self.assertTrue(os.path.exists(updater.marker_file(self.hub_sd)))
+
+    def test_a_job_queued_during_the_pass_stays(self):
+        pull = updater.Updater.pull
+
+        def merged_meanwhile(u, r):
+            pull(u, r)
+            if r["name"] == "tool":
+                updater.merge_queue(self.hub_sd, add={"job_id": "h2", "repos": ["me/tool"], "merged_at": "x"})
+        with mock.patch.object(updater.Updater, "pull", merged_meanwhile):
+            self.go(trigger="timer")
+        self.assertEqual([e["job_id"] for e in updater.merge_queue(self.hub_sd)], ["h2"])
+
+    def test_a_marker_already_gone_does_not_break_the_pass(self):
+        remove = os.remove
+
+        def gone_first(p):
+            if p == updater.marker_file(self.hub_sd):
+                remove(p)  # the hub listener's hold gave up in between
+            remove(p)
+        with mock.patch.object(updater.os, "remove", gone_first):
+            self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())
+        self.assertEqual(updater.merge_queue(self.hub_sd), [])
+        self.assertIn("Kit update completed", self.hub.flags[-1][2])
+
+    def test_an_unreadable_sibling_queue_does_not_stop_the_pass(self):
+        real = updater.merge_queue
+
+        def broken(sd, **kw):
+            if sd == self.hub_sd:
+                raise PermissionError(13, "Permission denied", updater.merge_file(sd))
+            return real(sd, **kw)
+        with mock.patch.object(updater, "merge_queue", broken):
+            self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())
+        self.assertEqual(self.result()["status"], "ok")
+        self.assertIn("could not read the merge queue of %s" % self.hub_sd, self.out.getvalue())
+
+    def test_a_missing_sibling_dir_is_not_created(self):
+        self.go(trigger="timer")
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".local", "state", "opsctl")))
+
+
+class HoldGiveUpTest(test_listener.Case):
+    """A marker or queue entry nothing clears holds Builder claims for HOLD_MAX at most, then the hold lifts with one
+    log line; a running update unit is a real pass and keeps holding."""
+    def setUp(self):
+        super().setUp()
+        self.sc = test_listener.FakeSystemctl()
+        self.logs = []
+        self.L = self.make(systemctl=self.sc, device="me@pc", log=self.logs.append)
+
+    def merged(self, jid):
+        updater.merge_queue(self.sd, add={"job_id": jid, "repos": ["me/app"], "merged_at": "x"})
+        with open(updater.marker_file(self.sd), "w") as f:
+            json.dump({"job_id": jid, "job_ids": [jid], "repos": ["me/app"], "merged_at": "x"}, f)
+
+    def gave_up(self):
+        return [m for m in self.logs if "gave up" in m]
+
+    def test_a_stuck_queue_and_marker_stop_holding_after_hold_max(self):
+        t0 = test_listener.T0
+        self.merged("j1")
+        self.assertTrue(self.L._hold_builders(t0))
+        self.L.merge_tried["j1"] = t0
+        self.assertTrue(self.L._hold_builders(t0 + HOLD_MAX - 1))
+        self.assertFalse(self.L._hold_builders(t0 + HOLD_MAX + 1))
+        self.assertEqual(len(self.gave_up()), 1, self.logs)
+        self.assertIn("update hold gave up after %ds" % (HOLD_MAX + 1), self.gave_up()[0])
+        self.assertIn("j1", self.gave_up()[0])
+        self.assertFalse(os.path.exists(updater.marker_file(self.sd)))
+        self.merged("j1")  # the hourly retry writes the marker again for the same job
+        self.assertFalse(self.L._hold_builders(t0 + HOLD_MAX + 7200))
+        self.assertEqual(len(self.gave_up()), 1, self.logs)
+        self.merged("j2")
+        self.assertTrue(self.L._hold_builders(t0 + HOLD_MAX + 7300))
+
+    def test_a_running_unit_keeps_holding(self):
+        t0 = test_listener.T0
+        self.merged("j1")
+        self.sc.active = True
+        self.assertTrue(self.L._hold_builders(t0))
+        self.assertTrue(self.L._hold_builders(t0 + HOLD_MAX + 1))
+        self.assertEqual(self.gave_up(), [])
+        self.assertTrue(os.path.exists(updater.marker_file(self.sd)))
+
+    def test_the_hold_logs_why_it_starts_and_lifts(self):
+        t0 = test_listener.T0
+        self.merged("j1")
+        self.L._hold_builders(t0)
+        updater.merge_queue(self.sd, remove=["j1"])
+        os.remove(updater.marker_file(self.sd))
+        self.assertFalse(self.L._hold_builders(t0 + 60))
+        self.assertIn("merge-run.json", self.logs[0])
+        self.assertIn("held 60s", self.logs[1])
+
+
+class TwoInstanceTest(MergeCase):
+    """The hub instance's listener queues a merge and starts the shared opsctl-update.service; that unit's pass runs
+    as the default instance and still releases the hub listener's Builder claims."""
+    def test_a_hub_listener_merge_is_drained_by_the_default_instance_pass(self):
+        t0 = test_listener.T0
+        hub_sd = os.path.join(self.home, ".local", "state", "opsctl-hub")
+        sc, logs = test_listener.FakeSystemctl(), []
+        L = listener.Listener(
+            hub=World(now=t0).device("d1", "personal"), launcher=FakeLauncher(), state_dir=hub_sd, lane="personal",
+            env={"PATH": "/bin", "HOME": self.home, "OPSCTL_INSTANCE": "hub"}, prepare=lambda job, role: (None, {}),
+            usage=test_listener.StubUsage(), log=logs.append, disk_free=lambda: 50.0, systemctl=sc, device="me@pc",
+            session_exists=lambda cwd, sid: True)
+        updater.merge_queue(hub_sd, add={"job_id": "h1", "repos": ["me/tool"], "merged_at": "x", "queued_at": t0})
+        L._merge_update([], t0 + listener.MERGE_SETTLE)
+        self.assertEqual(sc.starts(), [["systemctl", "--user", "start", "--no-block", "opsctl-update.service"]])
+        self.assertTrue(os.path.exists(updater.marker_file(hub_sd)))
+        self.assertTrue(L._hold_builders(t0 + listener.MERGE_SETTLE))
+        self.advance("tool")
+        self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())  # the unit: the default instance's env
+        sc.active = False
+        self.assertFalse(L._hold_builders(t0 + listener.MERGE_SETTLE + 60))
+        self.assertEqual(updater.merge_queue(hub_sd), [])
+        self.assertFalse(os.path.exists(updater.marker_file(hub_sd)))
+        self.assertEqual([m for m in logs if "gave up" in m and "hold" in m], [])
+        self.assertIn("claims resumed", logs[-1])
 
 
 if __name__ == "__main__":

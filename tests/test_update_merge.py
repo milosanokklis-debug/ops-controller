@@ -5,12 +5,13 @@ import os
 import unittest
 from unittest import mock
 
-from opsctl import state, updater
+from opsctl import listener, state, updater
 from opsctl.hub import HubError
+from opsctl.listen.common import HOLD_MAX
 from tests import test_listener
+from tests.fakes import FakeLauncher
+from tests.memhub3 import World
 from tests.test_updater import Case, FakeHub, git
-
-HOLD_MAX = 3 * 3600  # the Builder-claim hold gives up after this (opsctl/listen/common.py)
 
 
 class Hub(FakeHub):
@@ -372,6 +373,37 @@ class SiblingDrainTest(MergeCase):
         self.assertEqual(updater.merge_queue(self.hub_sd), [])
         self.assertFalse(os.path.exists(updater.marker_file(self.hub_sd)))
 
+    def test_the_marker_stays_while_one_of_its_jobs_is_queued(self):
+        updater.merge_queue(self.hub_sd, add={"job_id": "h2", "repos": ["me/nowhere"], "merged_at": "x"})
+        with open(updater.marker_file(self.hub_sd), "w") as f:
+            json.dump({"job_id": "h1", "job_ids": ["h1", "h2"], "repos": [], "merged_at": "x"}, f)
+        self.go(trigger="timer")
+        self.assertEqual([e["job_id"] for e in updater.merge_queue(self.hub_sd)], ["h2"])
+        self.assertTrue(os.path.exists(updater.marker_file(self.hub_sd)))
+
+    def test_a_job_queued_during_the_pass_stays(self):
+        pull = updater.Updater.pull
+
+        def merged_meanwhile(u, r):
+            pull(u, r)
+            if r["name"] == "tool":
+                updater.merge_queue(self.hub_sd, add={"job_id": "h2", "repos": ["me/tool"], "merged_at": "x"})
+        with mock.patch.object(updater.Updater, "pull", merged_meanwhile):
+            self.go(trigger="timer")
+        self.assertEqual([e["job_id"] for e in updater.merge_queue(self.hub_sd)], ["h2"])
+
+    def test_a_marker_already_gone_does_not_break_the_pass(self):
+        remove = os.remove
+
+        def gone_first(p):
+            if p == updater.marker_file(self.hub_sd):
+                remove(p)  # the hub listener's hold gave up in between
+            remove(p)
+        with mock.patch.object(updater.os, "remove", gone_first):
+            self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())
+        self.assertEqual(updater.merge_queue(self.hub_sd), [])
+        self.assertIn("Kit update completed", self.hub.flags[-1][2])
+
     def test_a_missing_sibling_dir_is_not_created(self):
         self.go(trigger="timer")
         self.assertFalse(os.path.exists(os.path.join(self.home, ".local", "state", "opsctl")))
@@ -435,9 +467,6 @@ class TwoInstanceTest(MergeCase):
     """The hub instance's listener queues a merge and starts the shared opsctl-update.service; that unit's pass runs
     as the default instance and still releases the hub listener's Builder claims."""
     def test_a_hub_listener_merge_is_drained_by_the_default_instance_pass(self):
-        from opsctl import listener
-        from tests.fakes import FakeLauncher
-        from tests.memhub3 import World
         t0 = test_listener.T0
         hub_sd = os.path.join(self.home, ".local", "state", "opsctl-hub")
         sc, logs = test_listener.FakeSystemctl(), []

@@ -63,11 +63,11 @@ class KitFault(unittest.TestCase):
         self.assertEqual(self.hub_jobs(), [])
 
     def test_tokens_are_cut_from_the_evidence(self):
-        self.write("auth: Bearer abc.def-123\ntoken ghp_AAAABBBBCCCCDDDD1234 and gho_x1 key sk-proj-ZZZ999 fine\n")
+        self.write("auth: Bearer abc.def-123\nauthorization: bearer low.er-456\ntoken ghp_AAAABBBBCCCCDDDD1234 and gho_x1 key sk-proj-ZZZ999 fine\n")
         rc, out = self.run_()
         self.assertEqual(rc, 0, out)
         [job] = self.hub_jobs()
-        for secret in ("abc.def-123", "ghp_AAAABBBBCCCCDDDD1234", "gho_x1", "sk-proj-ZZZ999"):
+        for secret in ("abc.def-123", "low.er-456", "ghp_AAAABBBBCCCCDDDD1234", "gho_x1", "sk-proj-ZZZ999"):
             self.assertNotIn(secret, job["prompt"])
         self.assertIn("fine", job["prompt"])
 

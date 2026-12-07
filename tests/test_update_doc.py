@@ -54,6 +54,8 @@ class UpdateDocTest(unittest.TestCase):
                   "Never wait or poll for the merge"):
             self.assertIn(w, d)
         self.assertNotIn("After the merge", d)
+        self.assertNotIn("merge-triggered", d)
+        self.assertIn("a merge pass for another job on that repo", d)
 
     def test_doc_owner_notices_and_board_job(self):
         doc = read("docs", "update.md")

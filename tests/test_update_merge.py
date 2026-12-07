@@ -318,5 +318,61 @@ class SkipFixTest(MergeCase):
         self.assertNotIn("fix", self.by_name(self.result())["tool"])
 
 
+class SiblingDrainTest(MergeCase):
+    """A pass of the default instance clears the hub instance's queue entries and marker for repos it brought
+    current: the shared opsctl-update.service always runs as the default instance."""
+    def setUp(self):
+        super().setUp()
+        self.hub_sd = os.path.join(self.home, ".local", "state", "opsctl-hub")
+        updater.merge_queue(self.hub_sd, add={"job_id": "h1", "repos": ["me/tool"], "merged_at": "x"})
+        with open(updater.marker_file(self.hub_sd), "w") as f:
+            json.dump({"job_id": "h1", "job_ids": ["h1"], "repos": ["me/tool"], "merged_at": "x"}, f)
+
+    def make(self, **kw):
+        kw.setdefault("env", {"PATH": os.environ["PATH"], "HOME": self.home, "OPSCTL_STATE_DIR": self.sd})
+        return super().make(**kw)
+
+    def test_an_ok_pass_clears_the_hub_queue_and_marker(self):
+        self.advance("tool")
+        self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())
+        self.assertEqual(updater.merge_queue(self.hub_sd), [])
+        self.assertFalse(os.path.exists(updater.marker_file(self.hub_sd)))
+        self.assertIn("cleared 1 entries of %s" % self.hub_sd, self.out.getvalue())
+
+    def test_a_failed_repo_leaves_the_hub_queue_and_marker(self):
+        pull = updater.Updater.pull
+
+        def failed(u, r):
+            pull(u, r)
+            if r["name"] == "tool":
+                r["result"] = "failed"
+        with mock.patch.object(updater.Updater, "pull", failed):
+            self.go(trigger="timer")
+        self.assertEqual([e["job_id"] for e in updater.merge_queue(self.hub_sd)], ["h1"])
+        self.assertTrue(os.path.exists(updater.marker_file(self.hub_sd)))
+
+    def test_a_pass_scoped_to_other_repos_leaves_the_entry(self):
+        self.entry("j1", repos=["me/ops-qol-agents"])
+        self.marker("j1", repos=["me/ops-qol-agents"])
+        self.go(trigger="timer")
+        self.assertEqual(self.pulled(), ["ops-qol-agents"])
+        self.assertEqual([e["job_id"] for e in updater.merge_queue(self.hub_sd)], ["h1"])
+        self.assertTrue(os.path.exists(updater.marker_file(self.hub_sd)))
+
+    def test_an_entry_without_repos_clears_only_on_a_full_pass(self):
+        updater.merge_queue(self.hub_sd, add={"job_id": "h2", "repos": [], "merged_at": "x"})
+        self.entry("j1")
+        self.marker("j1")
+        self.go(trigger="timer")
+        self.assertEqual([e["job_id"] for e in updater.merge_queue(self.hub_sd)], ["h2"])
+        self.go(trigger="timer")
+        self.assertEqual(updater.merge_queue(self.hub_sd), [])
+        self.assertFalse(os.path.exists(updater.marker_file(self.hub_sd)))
+
+    def test_a_missing_sibling_dir_is_not_created(self):
+        self.go(trigger="timer")
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".local", "state", "opsctl")))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -117,6 +117,15 @@ error is reported, never retried with sudo.
 - A weekly or manual pass stays a full pass; it posts its result to every job queued when it started and clears
   them. By hand: `opsctl update --merge-job <job id>` (its repos from merge.json) and `--repo OWNER/REPO`
   (repeatable) to filter any pass.
+- Two instances (`opsctl-listen@hub`, state `~/.local/state/opsctl-hub`) share the one `opsctl-update.service`,
+  which runs as the default instance. So a pass with status `"ok"` also drains the other instances' `merge.json`:
+  an entry goes when every repo it names came out `current` or `updated` (an entry naming no repos: on a full pass
+  only), and that instance's `merge-run.json` goes once none of its jobs is queued. Those jobs get no progress note;
+  the pass logs `cleared N entries of <state dir>`.
+- The Builder-claim hold gives up after `HOLD_MAX` (3 h, `opsctl/listen/common.py`) when only a marker or queued
+  entries hold it, never while the unit runs: the listener logs `update hold gave up after <s>s: <what stuck>`,
+  removes its marker and claims again. The entries it gave up on hold no more; a newly queued job holds again. The
+  listener logs why each hold starts and lifts.
 
 ## Owner notices
 

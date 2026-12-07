@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Hub instance merge queue: an `opsctl update` pass with status ok (the shared `opsctl-update.service` runs as the
+  default instance) also clears the other instances' queued merges for the repos it brought current, and their
+  `merge-run.json` marker, so a hub-instance listener no longer holds Builder claims forever after a merge. The
+  Builder-claim hold also gives up after `HOLD_MAX` (3 h) when only a marker or queue entry holds it, logs
+  `update hold gave up after <s>s: <what stuck>`, removes the marker and holds again only for a newly queued job.
 - Kit faults (hub contract v3.53). Devops in every lane, after unblocking a job whose cause was in the kit itself,
   runs `opsctl job kit-fault --repo <hub repo> --fingerprint <component>-<symptom> --title ... --evidence-file ...
   --fix ...`: the hub files one hub-lane job in `qualifying`, or adds a sighting to the open job of that fingerprint.

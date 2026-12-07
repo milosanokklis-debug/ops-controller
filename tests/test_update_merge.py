@@ -431,5 +431,35 @@ class HoldGiveUpTest(test_listener.Case):
         self.assertIn("held 60s", self.logs[1])
 
 
+class TwoInstanceTest(MergeCase):
+    """The hub instance's listener queues a merge and starts the shared opsctl-update.service; that unit's pass runs
+    as the default instance and still releases the hub listener's Builder claims."""
+    def test_a_hub_listener_merge_is_drained_by_the_default_instance_pass(self):
+        from opsctl import listener
+        from tests.fakes import FakeLauncher
+        from tests.memhub3 import World
+        t0 = test_listener.T0
+        hub_sd = os.path.join(self.home, ".local", "state", "opsctl-hub")
+        sc, logs = test_listener.FakeSystemctl(), []
+        L = listener.Listener(
+            hub=World(now=t0).device("d1", "personal"), launcher=FakeLauncher(), state_dir=hub_sd, lane="personal",
+            env={"PATH": "/bin", "HOME": self.home, "OPSCTL_INSTANCE": "hub"}, prepare=lambda job, role: (None, {}),
+            usage=test_listener.StubUsage(), log=logs.append, disk_free=lambda: 50.0, systemctl=sc, device="me@pc",
+            session_exists=lambda cwd, sid: True)
+        updater.merge_queue(hub_sd, add={"job_id": "h1", "repos": ["me/tool"], "merged_at": "x", "queued_at": t0})
+        L._merge_update([], t0 + listener.MERGE_SETTLE)
+        self.assertEqual(sc.starts(), [["systemctl", "--user", "start", "--no-block", "opsctl-update.service"]])
+        self.assertTrue(os.path.exists(updater.marker_file(hub_sd)))
+        self.assertTrue(L._hold_builders(t0 + listener.MERGE_SETTLE))
+        self.advance("tool")
+        self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())  # the unit: the default instance's env
+        sc.active = False
+        self.assertFalse(L._hold_builders(t0 + listener.MERGE_SETTLE + 60))
+        self.assertEqual(updater.merge_queue(hub_sd), [])
+        self.assertFalse(os.path.exists(updater.marker_file(hub_sd)))
+        self.assertEqual([m for m in logs if "gave up" in m and "hold" in m], [])
+        self.assertIn("claims resumed", logs[-1])
+
+
 if __name__ == "__main__":
     unittest.main()

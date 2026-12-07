@@ -41,7 +41,8 @@ something outside the handoff, leave it and mention it in your progress.
   existing branch and the same PR, with no new branch or PR. Pull first (`git merge origin/<branch>`, since the listener may
   have updated the branch on GitHub). Write or fix the test, make it pass, push (never forced), watch CI, and
   once it is green: light mode, merge and finish as usual; Critical mode: review and verify the new head, record it
-  with `opsctl job review --review --verdict --sha <new head> --pr <url>`, then `opsctl job done`. If you stop before
+  with `opsctl job review --review --verdict --sha <new head> --pr <url>`, then `opsctl job done`; with QA Kevin required, `opsctl job qa-request` again instead
+  (see QA Kevin). If you stop before
   CI is green, the listener keeps watching the PR.
 - Multi-repo job (the facts list `Related repos`): `$OPSCTL_WORKTREES` maps every repo of the job to its worktree,
   all on the job's branch; your cwd is the first repo's. Commit and push in each worktree you change. Open one PR per

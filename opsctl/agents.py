@@ -71,6 +71,14 @@ QA_DENY = MERGE_DENY + ["Bash(git push*)", "Bash(*git push*)", "Bash(*gh pr revi
 # whole ui-forge session goes without curl and wget (image downloads go through gen-import's host allow-list).
 # An auditor reads scratch clones and files findings; fixes go through fix jobs, so it never edits or pushes.
 AUDIT_DENY = ["Edit", "Write", "NotebookEdit", "Bash(git push*)", "Bash(*git push*)"] + MERGE_DENY
+# BigBossSteven only reads (clone, git log/show/diff, gh and gh api reads, `opsctl job ...` stay allowed). `git commit`
+# and `git reset` use the trailing-space wildcard, so an `opsctl job` text with the word "commit" is not hit (one that
+# spells out "git commit " still is); the gh subcommands use the QA_DENY form, as a bare `gh pr close` acts on the PR.
+_STEVEN_GIT = ("git commit", "git reset")
+_STEVEN_GH = ("gh pr close", "gh pr edit", "gh pr ready", "gh pr create")
+STEVEN_DENY = (AUDIT_DENY + ["Bash(%s*)" % c for c in _STEVEN_GIT + _STEVEN_GH]
+               + ["Bash(*%s *)" % c for c in _STEVEN_GIT] + ["Bash(*%s*)" % c for c in _STEVEN_GH]
+               + ["Bash(*gh pr review*--approve*)"])
 FORGE_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
 TRUSTED = ("person:", "mcp:", "device:")  # answered_by prefixes whose answers are instructions (not "hub", "github")
 
@@ -299,6 +307,8 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
         argv += list(QA_DENY)
     if role == "auditor":
         argv += list(AUDIT_DENY)
+    if role == "steven":
+        argv += list(STEVEN_DENY)
     if role == "builder" and name == "ui-forge":
         argv += list(FORGE_DENY)
     return Command(argv=argv, cwd=cwd, stdin=text)

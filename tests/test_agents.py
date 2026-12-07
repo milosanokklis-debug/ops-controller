@@ -731,6 +731,11 @@ class BuilderLoopTest(unittest.TestCase):
             self.assertIn("Critical mode:", bullet, fname)
             self.assertIn("--sha", bullet, fname)
 
+    def test_hand_back_routes_qa_required_jobs_through_qa_request(self):
+        body = " ".join(self.body("builder.md")[1].split())
+        bullet = body.split("- Hand-back from Devops", 1)[1].split(" - ", 1)[0]
+        self.assertIn("`opsctl job qa-request` again instead of merging", bullet)
+
     def test_AC_7_4_critical_mode_for_the_local_builder(self):
         sec = self.section(self.body("local-builder.md")[1], "Critical mode")
         for want in ("snapshot or back up", "destructive", "read-only", "kit-code:verifier", "no worktree isolation",

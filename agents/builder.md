@@ -40,7 +40,9 @@ something outside the handoff, leave it and mention it in your progress.
 - Hand-back from Devops (red CI): the listener resumes you with the failing check output. Fix it on your
   existing branch and the same PR, with no new branch or PR. Pull first (`git merge origin/<branch>`, since the listener may
   have updated the branch on GitHub). Write or fix the test, make it pass, push (never forced), watch CI, and
-  once it is green: light mode, merge and finish as usual; Critical mode: review and verify the new head, record it
+  once it is green: with QA Kevin required (see QA Kevin), run `opsctl job qa-request` again instead of merging or
+  `opsctl job done` (critical: after recording the gate at the new head); otherwise light mode, merge and finish as
+  usual; Critical mode: review and verify the new head, record it
   with `opsctl job review --review --verdict --sha <new head> --pr <url>`, then `opsctl job done`. If you stop before
   CI is green, the listener keeps watching the PR.
 - Multi-repo job (the facts list `Related repos`): `$OPSCTL_WORKTREES` maps every repo of the job to its worktree,

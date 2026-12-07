@@ -365,6 +365,10 @@ class CliHub:
         """201 {finding, job}: an approved AUTO fix job; 403 not_hub_repo and 409 duplicate raise HubError."""
         return self._ok("POST", "/admin/findings/%s/fix" % _jid(finding_id), body)[1]
 
+    def kit_fault(self, body):
+        """hub v3.51 POST /kit-faults: {sighting, job}, a new hub-lane job (201) or a sighting on the open one (200)."""
+        return self._ok("POST", "/kit-faults", body)[1]
+
     def post_target_note(self, auditor, target, text):
         return self._ok("POST", "/admin/target-notes", {"auditor": auditor, "target": target, "text": _cap(text)})[1]
 

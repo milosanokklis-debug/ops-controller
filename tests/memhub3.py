@@ -55,6 +55,8 @@ class World:
         self.kill_switch = False   # v3.42 GET /admin/auditors
         self.auditors_on = {"agent-audit": True, "hub-audit": True}
         self.usage_rows = {}       # GET /admin/usage rows by `by`
+        self.kit_faults = []       # v3.51 POST /kit-faults audit rows
+        self.kit_fault_route = True  # False: a hub before v3.51, POST /kit-faults answers 404
 
     # ---- helpers
     def _id(self, p):
@@ -756,6 +758,25 @@ class DeviceHub:
                                 agent=body["agent"], tier=body["tier"], mode=body.get("mode") or "light")
         f.update(fix_job_id=jid, state="fixing")
         return {"finding": copy.deepcopy(f), "job": self.w.view(self.w.jobs[jid])}
+
+    def kit_fault(self, body):
+        """v3.51 POST /kit-faults: a hub-lane qualifying job, or a sighting on the open one of the same fingerprint."""
+        self._log("kit_fault", body.get("fingerprint"))
+        if not self.w.kit_fault_route:
+            _err(404, "not_found")
+        self._job(body["source_job_id"])
+        fp = body["fingerprint"].lower()
+        for f in self.w.kit_faults:
+            j = self.w.jobs[f["job_id"]]
+            if f["fingerprint"] == fp and j["state"] not in ("done", "failed", "dead", "cancelled"):
+                self.w.progress.append({"id": self.w._id("p"), "job_id": j["id"], "at": self.w.now, "actor": self.actor,
+                                        "text": "kit-fault sighting from %s/%s: job %s: %s"
+                                        % (self.lane, self.id, body["source_job_id"], body["evidence"][:2000])})
+                return {"sighting": True, "job": self.w.view(j)}
+        jid = self.w.create_job("hub", body["repo"], body["title"], "%s\n\n%s" % (body["evidence"], body["fix_wanted"]),
+                                path=".", drive="auto", related_repos=body.get("related_repos"), state="qualifying")
+        self.w.kit_faults.append({"fingerprint": fp, "job_id": jid})
+        return {"sighting": False, "job": self.w.view(self.w.jobs[jid])}
 
     def post_target_note(self, auditor, target, text):
         self._log("post_target_note", target)

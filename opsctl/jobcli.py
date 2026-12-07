@@ -25,7 +25,7 @@ ROLE_CMDS = {
     "qualifier": {"show", "progress", "ask", "qualify", "attachments", "chat", "history"},
     "steven": {"show", "progress", "helpmee", "answer", "board"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
-               "flag clear devops", "fix-pr", "ci-push", "handback", "attachments"},
+               "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "kit-fault"},
     "qa-kevin": {"show", "progress", "qa"},
     "auditor": {"show", "progress", "finding", "spawn-fix", "target-note"},
 }
@@ -33,6 +33,8 @@ METRICS = ("cost_usd", "num_turns", "duration_ms", "tokens", "failure_rate")  # 
 OUTCOMES = {"fixed": "fixed", "nothing": "nothing to do"}  # target-note --outcome -> the note's [tag]
 BUCKETS = ("S", "M", "L", "XL")
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_FINGERPRINT = re.compile(r"^[a-z0-9][a-z0-9._-]{0,199}$")
+_TOKEN = re.compile(r"\bgh[pousr]_\w+|\bgithub_pat_\w+|\bsk-[\w-]+|\bBearer\s+\S+")
 _FIGMA_ID = re.compile(r"figma\.com/|node-id=", re.I)
 ASK_AUDIENCE = {"builder": "steven", "qualifier": "owner"}
 
@@ -131,6 +133,14 @@ def parser():
     c.add_argument("--dir", required=True, help="the job's checkout, on the job's branch with the fix committed")
     sub.add_parser("handback", help="devops: the red CI is the job's own code; the Builder fixes it on its branch"
                    ).add_argument("--note", required=True, help="the failing check output")
+    k = sub.add_parser("kit-fault", help="devops: the fault was in the kit itself; file it as one hub-lane job (or a "
+                       "sighting on the open one of the same fingerprint)")
+    k.add_argument("--repo", required=True, help="owner/name of the hub repo the fix belongs in")
+    k.add_argument("--fingerprint", required=True, help="<component>-<symptom> slug, the same for the same fault")
+    k.add_argument("--title", required=True)
+    k.add_argument("--evidence-file", required=True, help="error text, where it was seen, the local workaround")
+    k.add_argument("--fix", required=True, help="the permanent fix wanted")
+    k.add_argument("--related-repo", action="append", default=[], dest="related")
     a = sub.add_parser("finding", help="auditor: file a finding on the current target (the job's auditor, "
                        "$OPSCTL_AUDIT_TARGET); a duplicate of open or merged work prints `duplicate: skipped`")
     a.add_argument("--kind", required=True)
@@ -1362,6 +1372,28 @@ def _spawn_fix(hub, jid, role, args, env, out):
     return 0
 
 
+def _kit_fault(hub, jid, role, args, env, out):
+    fingerprint = args.fingerprint.lower()
+    if not _FINGERPRINT.match(fingerprint):
+        raise Refused("--fingerprint must be a slug of a-z, 0-9, '.', '_', '-' (at most 200): %r" % args.fingerprint)
+    body = {"repo": _related([args.repo], env)[0], "fingerprint": fingerprint, "title": args.title,
+            "evidence": _TOKEN.sub("[cut]", _read_text(args.evidence_file, "evidence"))[:20000],
+            "fix_wanted": args.fix, "source_job_id": jid}
+    if args.related:
+        body["related_repos"] = _related(args.related, env)
+    try:
+        r = hub.kit_fault(body)
+    except HubError as e:
+        if e.status != 404:
+            raise
+        out.write("opsctl job: hub too old for kit-fault (needs hub v3.51); nothing filed\n")
+        return 1
+    kind = "sighting" if r["sighting"] else "filed"
+    out.write("%s: %s\n" % (kind, r["job"]["id"]))
+    hub.progress(jid, "kit fault %s: hub job %s (%s)" % (kind, r["job"]["id"], fingerprint))
+    return 0
+
+
 def _target_note(hub, jid, role, args, env, out):
     auditor, target = _audit(hub, jid, env)
     hub.post_target_note(auditor, target, "[%s] %s" % (OUTCOMES[args.outcome], args.text))
@@ -1378,4 +1410,5 @@ ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "
            "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done,
            "finish": _finish, "mode": _mode, "flag": _flag,
            "restart": _restart, "attachments": _attachments, "fix-pr": _fix_pr, "ci-push": _ci_push,
-           "handback": _handback, "finding": _finding, "spawn-fix": _spawn_fix, "target-note": _target_note}
+           "handback": _handback, "finding": _finding, "spawn-fix": _spawn_fix, "target-note": _target_note,
+           "kit-fault": _kit_fault}

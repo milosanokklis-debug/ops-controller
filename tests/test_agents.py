@@ -784,7 +784,8 @@ class AdvisorTest(Need):
             rules = [r[5:-1] for r in denied if r.startswith("Bash(")]
             for cmd in ("git push origin x", "cd r && git push", "git commit -m x", "x; git commit -am y",
                         "git reset --hard", "gh pr close 3", "gh pr edit 3 --title x", "gh pr ready 3",
-                        "gh pr create --title x", "gh pr review 3 --approve", "gh pr merge 3"):
+                        "gh pr create --title x", "gh pr review 3 --approve", "gh pr merge 3",
+                        "cd r && gh pr close", "cd r && gh pr ready", "cd r && gh pr create", "cd r && gh pr edit"):
                 self.assertTrue(any(fnmatch.fnmatchcase(cmd, r) for r in rules), cmd)
             for cmd in ("git clone --depth 1 u d", "git log -3", "git show HEAD", "git diff", "gh repo view o/r",
                         "gh pr view 3", "gh api repos/o/r/pulls", "opsctl job answer --text 'a commit fixes it'"):

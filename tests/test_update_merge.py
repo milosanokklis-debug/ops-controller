@@ -404,6 +404,18 @@ class SiblingDrainTest(MergeCase):
         self.assertEqual(updater.merge_queue(self.hub_sd), [])
         self.assertIn("Kit update completed", self.hub.flags[-1][2])
 
+    def test_an_unreadable_sibling_queue_does_not_stop_the_pass(self):
+        real = updater.merge_queue
+
+        def broken(sd, **kw):
+            if sd == self.hub_sd:
+                raise PermissionError(13, "Permission denied", updater.merge_file(sd))
+            return real(sd, **kw)
+        with mock.patch.object(updater, "merge_queue", broken):
+            self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())
+        self.assertEqual(self.result()["status"], "ok")
+        self.assertIn("could not read the merge queue of %s" % self.hub_sd, self.out.getvalue())
+
     def test_a_missing_sibling_dir_is_not_created(self):
         self.go(trigger="timer")
         self.assertFalse(os.path.exists(os.path.join(self.home, ".local", "state", "opsctl")))

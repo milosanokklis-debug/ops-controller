@@ -46,7 +46,7 @@ class Case(unittest.TestCase):
         self.hub.claim_stage("qualifying")
 
     def run_(self, role, *argv, job=None):
-        env = {"OPSCTL_STATE_DIR": self.sd}
+        env = {"OPSCTL_STATE_DIR": self.sd, "OPSCTL_SETTINGS": os.path.join(self.sd, "settings.json")}
         if role:
             env["OPSCTL_ROLE"] = role
         if job is not False:
@@ -445,6 +445,15 @@ class RealHubTest(unittest.TestCase):
         self.assertEqual(calls[0][2]["estimate"], {"bucket": "M", "reason": "x", "basis_job_ids": [], "low_confidence": False})
         self.assertEqual(calls[1][:2], ("GET", "/jobs/history?repo=o%2Fr&limit=20"))
 
+    def test_cli_hub_sends_the_infra_estimate_and_reads_grafana_usage(self):
+        self.hub.qualify("j1", "h", "b", "ops-builder", "sonnet", "r", infra_estimate={"cost_usd_month": 1})
+        usage = {"active_series": 1, "logs_gb_month": 0, "traces_gb_month": 0, "jobs": 1}
+        self.fake.respond("GET", "/infra/grafana-usage?exclude=j1", [200, usage])
+        self.assertEqual(self.hub.grafana_usage(exclude="j1"), usage)
+        calls = [(c[1], c[2], json.loads(c[3]) if len(c) > 3 else None) for c in self.fake.calls()]
+        self.assertEqual(calls[0][2]["infra_estimate"], {"cost_usd_month": 1})
+        self.assertEqual(calls[1][:2], ("GET", "/infra/grafana-usage?exclude=j1"))
+
     def test_AC_4_1_refused_ask_exits_1(self):
         self.fake.respond("POST", "/queue/j1/ask", [409, {"error": "bad_state"}])
         out = io.StringIO()
@@ -730,3 +739,108 @@ class ModeTest(Case):
         for role in ("qualifier", "steven", "devops"):
             self.refused(role, "mode", "critical", "--reason", "r")
         self.assertEqual(self.w.jobs[self.jid]["mode"], "light")
+
+
+INFRA = ("--infra-cost", "10", "--infra-cost-basis", "one worker on the free plan",
+         "--infra-grafana-queries", "100", "--infra-grafana-series", "500", "--infra-grafana-logs-gb", "1",
+         "--infra-grafana-traces-gb", "0.5", "--infra-grafana-basis", "one dashboard",
+         "--infra-storage-mb", "20", "--infra-storage-basis", "a row per job",
+         "--infra-latency-ms", "0", "--infra-latency-basis", "None expected: no request path")
+
+
+def infra(**over):
+    """INFRA with some flags replaced (value None drops the flag and its value)."""
+    a = list(INFRA)
+    for flag, v in over.items():
+        i = a.index("--" + flag.replace("_", "-"))
+        if v is None:
+            del a[i:i + 2]
+        else:
+            a[i + 1] = v
+    return tuple(a)
+
+
+class InfraQualifyTest(Case):
+    """Step 4: on the work lane the Qualifier estimates cost, Grafana, storage and latency, each with a basis."""
+
+    def setUp(self):
+        super().setUp()
+        self.hub = self.w.device("dw", "work")
+        self.jid = self.w.create_job("work", "me/app", "Infra", "Build it")
+
+    def qualify(self, *extra):
+        self.w.jobs[self.jid]["state"] = "draft"
+        self.qualifying()
+        hf = os.path.join(self.sd, "h.md")
+        with open(hf, "w") as f:
+            f.write("# Handoff\n")
+        return self.run_("qualifier", "qualify", "--handoff-file", hf, "--brief", "b", "--tier", "sonnet",
+                         "--agent", "ops-builder", "--mode", "light", "--reasoning", "r", *EST, *extra)
+
+    def qualified(self):
+        return [c for c in self.hub.calls if c[0] == "qualify"]
+
+    def test_work_lane_sends_the_estimate_with_caps_and_the_other_jobs_grafana(self):
+        other = self.w.create_job("work", "me/b", "B", "x", state="building", infra_estimate={
+            "grafana_active_series": 300, "grafana_logs_gb_month": 2, "grafana_traces_gb_month": 0})
+        rc, out = self.qualify(*INFRA)
+        self.assertEqual(rc, 0, out)
+        e = self.w.jobs[self.jid]["infra_estimate"]
+        self.assertEqual((e["cost_usd_month"], e["grafana_active_series"], e["grafana_traces_gb_month"],
+                          e["latency_ms_p95"]), (10, 500, 0.5, 0))
+        self.assertEqual(e["basis"], {"cost": "one worker on the free plan", "grafana": "one dashboard",
+                                      "storage": "a row per job", "latency": "None expected: no request path"})
+        self.assertEqual(e["caps"]["cost_usd_month"], 25)
+        self.assertEqual(e["caps"]["grafana_free"]["active_series"], 10000)
+        self.assertEqual(e["grafana_others"], {"active_series": 300, "logs_gb_month": 2, "traces_gb_month": 0})
+        self.assertIn(("grafana_usage", self.jid), self.hub.calls)
+        self.assertIsNotNone(other)
+
+    def test_work_lane_refuses_missing_numbers_or_bases(self):
+        for extra in ((), infra(infra_cost=None), infra(infra_latency_basis=None), infra(infra_storage_basis=""),
+                      infra(infra_grafana_basis="x" * 301), infra(infra_cost="-1"), infra(infra_storage_mb="ten"),
+                      infra(infra_cost="nan"), infra(infra_cost_basis="two\nlines")):
+            rc, out = self.qualify(*extra)
+            self.assertEqual(rc, 2, (extra, out))
+            self.assertEqual(self.qualified(), [], extra)
+
+    def test_grafana_over_the_free_plan_with_the_other_jobs_is_refused_with_the_totals(self):
+        self.w.create_job("work", "me/b", "B", "x", state="review", infra_estimate={
+            "grafana_active_series": 9800, "grafana_logs_gb_month": 0, "grafana_traces_gb_month": 0})
+        rc, out = self.qualify(*INFRA)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("Grafana", out)
+        self.assertIn("10300", out)
+        self.assertIn("10000", out)
+        self.assertEqual(self.qualified(), [])
+
+    def test_cost_over_25_says_the_owner_can_approve_it_now(self):
+        rc, out = self.qualify(*infra(infra_cost="30"))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("owner can approve", out)
+        rc, out = self.qualify(*infra(infra_cost="25"))
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("owner can approve", out)
+
+    def test_old_hub_on_the_work_lane_is_refused_clearly(self):
+        self.w.infra = False
+        rc, out = self.qualify(*INFRA)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("does not take the infra estimate", out)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "qualifying")
+
+    def test_other_lanes_need_no_infra_and_skip_it_on_an_old_hub(self):
+        self.hub = self.w.device("dp", "personal")
+        self.jid = self.w.create_job("personal", "me/app", "P", "x")
+        rc, out = self.qualify()
+        self.assertEqual(rc, 0, out)
+        self.assertIsNone(self.w.jobs[self.jid].get("infra_estimate"))
+        self.w.infra = False
+        rc, out = self.qualify(*INFRA)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("does not take the infra estimate", out)
+        self.assertIsNone(self.w.jobs[self.jid].get("infra_estimate"))
+        self.w.infra = True
+        rc, out = self.qualify(*INFRA)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.jobs[self.jid]["infra_estimate"]["storage_mb_month"], 20)

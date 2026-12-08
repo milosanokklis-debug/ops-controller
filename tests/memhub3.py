@@ -58,6 +58,7 @@ class World:
         self.usage_rows = {}       # GET /admin/usage rows by `by`
         self.kit_faults = []       # v3.53 POST /kit-faults audit rows
         self.kit_fault_route = True  # False: a hub before v3.53, POST /kit-faults answers 404
+        self.infra = True          # False: a hub before v3.58, no infra_estimate on qualify, no grafana usage
 
     # ---- helpers
     def _id(self, p):
@@ -419,8 +420,10 @@ class DeviceHub:
         return True
 
     def qualify(self, jid, handoff, brief, agent, tier, reasoning, related_repos=None, mode=None, estimate=None,
-                repo=None):
+                repo=None, infra_estimate=None):
         self._log("qualify", jid)
+        if infra_estimate is not None and not self.w.infra:
+            _err(422, "bad_body", "unknown field(s): infra_estimate")
         if estimate is not None and not self.w.estimates:
             _err(422, "bad_body", "unknown field(s): estimate")
         if related_repos is not None and not self.w.multi_repo:
@@ -440,11 +443,29 @@ class DeviceHub:
             j["repo"] = repo
         j.update(state="awaiting_approval", holder=None, lease_expires_at=None, handoff=handoff, brief=brief,
                  agent=agent, tier=tier, reasoning=reasoning, mode=mode or "light", estimate=estimate)
+        if infra_estimate is not None:
+            j["infra_estimate"] = dict(copy.deepcopy(infra_estimate), approval=None)
         if related_repos is not None:
             j["related_repos"] = list(related_repos)
         self._touch(j)
         self.w.event(self.actor, "job.qualified", jid)
         return self.w.view(j)
+
+    def grafana_usage(self, exclude=None):
+        """v3.58: the live work-lane jobs' Grafana numbers (the review's final when present, else the estimate's)."""
+        self._log("grafana_usage", exclude)
+        if not self.w.infra:
+            _err(404, "not_found")
+        out = {"active_series": 0, "logs_gb_month": 0, "traces_gb_month": 0, "jobs": 0}
+        for j in self.w.jobs.values():
+            e = j.get("infra_estimate")
+            if j["lane"] != "work" or not e or j["id"] == exclude or j["state"] == "cancelled":
+                continue
+            n = (j.get("infra_review") or {}).get("final") or e
+            for k in ("active_series", "logs_gb_month", "traces_gb_month"):
+                out[k] += n["grafana_" + k]
+            out["jobs"] += 1
+        return out
 
     def job_history(self, repo=None, limit=None):
         self._log("job_history", repo, limit)

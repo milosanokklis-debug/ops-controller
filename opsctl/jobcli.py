@@ -335,6 +335,10 @@ def _infra_approve_from_task(hub, jid, role, args, env, out):
     if len(quote) < 10 or not any(quote in (j.get(k) or "") for k in ("prompt", "handoff")):
         raise Refused("the quote must be at least 10 characters, word for word from the job's prompt or handoff")
     rev = j["infra_review"]
+    rest = infra.not_covered(infra.compare(j["infra_estimate"], rev["final"], rev.get("basis")), {"source": "task"})
+    if rest:
+        raise Refused("the task approves cost only; also over or unexplained: %s. Ask for a cheaper fix, or "
+                      "`opsctl job infra-helpmee`" % ", ".join(sorted(rest)))
     if infra.grafana_over(rev["final"], others, c):
         raise Refused("Grafana over the free plan with every live work-lane job combined: nothing approves that; "
                       "ask for a cheaper fix, or `opsctl job infra-helpmee`")

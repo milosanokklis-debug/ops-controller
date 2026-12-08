@@ -126,10 +126,6 @@ class GateTest(unittest.TestCase):
         self.assertIsNone(blocked(job(est(), rev(basis=dict(BASIS, storage=""), approval=OWNER))))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SettingsTest(unittest.TestCase):
     def load(self, caps):
         import json
@@ -148,3 +144,7 @@ class SettingsTest(unittest.TestCase):
                     {"grafana_baseline": {"logs_gb_month": True}}, {"approve_grafana": True}, []):
             with self.assertRaises(settings.SettingsError, msg=bad):
                 self.load(bad)
+
+
+if __name__ == "__main__":
+    unittest.main()

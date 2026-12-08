@@ -47,6 +47,12 @@ def compare(estimate, final, basis):
             else "over" if final[k] > estimate[k] else "within" for k in NUMBERS}
 
 
+def not_covered(status, approval):
+    """The numbers not within that the approval leaves open: an approval quoted from the task covers cost only."""
+    return {k: v for k, v in status.items() if v != "within" and not (
+        approval and (approval.get("source") != "task" or k == "cost_usd_month"))}
+
+
 def merge_blocked(job, others, c, heads):
     """None when the job may merge as far as infra goes, else why not. others: the other work-lane jobs' Grafana
     total; heads: {pr: head sha} of the PRs being merged."""
@@ -64,8 +70,8 @@ def merge_blocked(job, others, c, heads):
         total = grafana_total(final, others, c)
         return "Grafana over the free plan with all work-lane jobs combined (cannot be approved): %s" % ", ".join(
             "%s %g > %g" % (k, total[k], c["grafana_free"][k]) for k in over)
-    bad = {k: v for k, v in compare(est, final, rev.get("basis")).items() if v != "within"}
-    if bad and not rev.get("approval"):
+    bad = not_covered(compare(est, final, rev.get("basis")), rev.get("approval"))
+    if bad:
         return "final numbers not within the estimate and not approved: %s" % ", ".join(
             "%s %s (%g against %g)" % (k, v, final[k], est[k]) for k, v in bad.items())
     if cost_needs_approval(final, c) and not (est.get("approval") or rev.get("approval")):

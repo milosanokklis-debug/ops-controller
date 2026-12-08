@@ -52,8 +52,9 @@ class ConsoleHub:
             raise HubError("GET /console/pending: %d %s" % (status, data), status, data, self.plain.retry_after)
         return data
 
-    def claim(self):
-        status, data = self.plain.call("POST", "/console/claim", {})
+    def claim(self, terminal=1):
+        """Terminal 1 claims with {} so a hub before v3.58 still takes it."""
+        status, data = self.plain.call("POST", "/console/claim", {} if terminal == 1 else {"terminal": terminal})
         if status == 204:
             return None
         if status != 200 or not isinstance(data, dict):

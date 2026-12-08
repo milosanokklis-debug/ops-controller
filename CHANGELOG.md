@@ -8,6 +8,10 @@
   same time as the others. Event turns stay on terminal 1. `opsctl console history` labels each archive with its
   terminal (1 for an older hub). An older hub (no `terminals` in pending) runs terminal 1 only. Deploy order: the hub
   first, then this controller.
+- Jobs and projects without a repo (hub v3.58): `opsctl console project create` no longer needs `--repo` (the body
+  then has no `repos` and the Qualifier picks them). The Qualifier, the project Qualifier and the Project-Planner,
+  when unsure which repo a job without one needs, ask the owner with a short list of the likely repos (2 to 4) and
+  their pick instead of guessing; the repo is set with `opsctl job qualify --repo`.
 - `opsctl update` pulls with `git fetch --no-write-fetch-head origin
   +refs/heads/<default>:refs/remotes/origin/<default>` and `git merge --ff-only refs/remotes/origin/<default>`
   instead of `git pull --ff-only`: another git fetching in the same checkout during the pull added a second

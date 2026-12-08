@@ -39,7 +39,7 @@ def parser():
     pc = pr.add_parser("create", help="the Project-Planner then plans it with the owner")
     pc.add_argument("--title")
     pc.add_argument("--brief", help="the proposal: what the project is for")
-    pc.add_argument("--repo", action="append", help="owner/name, repeatable, the first is the main repo")
+    pc.add_argument("--repo", action="append", help="owner/name, repeatable, the first is the main repo; leave it out and the Qualifier picks the repos")
     ps = sub.add_parser("projects", help="the lane's projects")
     ps.add_argument("--state")
     sub.add_parser("submit", help="draft -> qualifying").add_argument("id")
@@ -122,9 +122,11 @@ def route(a, stdin, lane):
     if a.cmd == "project":
         if lane not in LANES:
             raise Refused("no OPS_CONSOLE_LANE: project create works only inside a lane console turn")
-        if a.action != "create" or not (a.title and a.brief and a.repo):
-            raise Refused("project create needs --title, --brief and at least one --repo")
-        body = {"lane": lane, "title": a.title, "proposal": a.brief, "repos": list(a.repo)}
+        if a.action != "create" or not (a.title and a.brief):
+            raise Refused("project create needs --title and --brief")
+        body = {"lane": lane, "title": a.title, "proposal": a.brief}
+        if a.repo:
+            body["repos"] = list(a.repo)
         digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()[:24]
         body["idempotency_key"] = "console-project-%s-%s" % (lane, digest)
         return "POST", "/console/projects", body

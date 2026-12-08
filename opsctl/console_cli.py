@@ -33,6 +33,8 @@ def _when_args(p, required=False):
 
 def _when(a):
     """The hub v3.57 schedule fields of --at or --after, {} without either."""
+    if a.at == "" or a.after == "":
+        raise Refused("--at and --after need a value")
     if a.at:
         return {"start_at": a.at}
     if not a.after:

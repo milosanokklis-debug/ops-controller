@@ -309,7 +309,7 @@ class TestScheduled(Case):
 
     def test_at_with_after_or_a_bad_after_is_refused_here(self):
         for argv in (("--at", "03:00", "--after", "abc"), ("--after", "abc+2d"), ("--after", "+5m"),
-                     ("--after", "abc+")):
+                     ("--after", "abc+"), ("--at", ""), ("--after", "")):
             with self.subTest(argv=argv):
                 rc, _ = self.run_cli("create", "--title", "t", "--prompt", "p", *argv)
                 self.assertEqual(rc, 2)

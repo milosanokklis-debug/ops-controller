@@ -44,6 +44,21 @@ def sibling_state_dirs(env=os.environ):
     return [d for d in dirs if os.path.realpath(d) != os.path.realpath(own)]
 
 
+def of_state_dir(env, sd):
+    """The name of the instance whose state dir is sd; None for the default instance."""
+    return next((n for n in NAMES if os.path.realpath(state_dir(env, n)) == os.path.realpath(sd)), None)
+
+
+def env_for(env, n):
+    """A copy of env for instance n (None: the default one): this instance's paths dropped, then n's applied."""
+    out = {k: v for k, v in env.items()
+           if k not in ("OPSCTL_INSTANCE", "OPSCTL_SETTINGS", "OPSCTL_STATE_DIR", "OPSCTL_WORK_ROOT")}
+    if n:
+        out["OPSCTL_INSTANCE"] = n
+        apply(out)
+    return out
+
+
 def apply(env=os.environ):
     """Point OPSCTL_SETTINGS, OPSCTL_STATE_DIR and OPSCTL_WORK_ROOT at a named instance's paths, each only when the
     user has not set it. The default instance's env is left as it is."""

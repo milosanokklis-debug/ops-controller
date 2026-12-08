@@ -72,6 +72,23 @@ class ScopedPassTest(MergeCase):
         self.assertEqual(updater.merge_queue(self.sd), [])
         self.assertFalse(os.path.exists(updater.marker_file(self.sd)))
 
+    def test_a_failed_merge_pass_still_clears_its_own_queue_and_marker(self):
+        p = self.repos["tool"]
+        self.advance("tool")
+        with open(os.path.join(p, "local"), "w") as f:
+            f.write("mine\n")
+        git(p, "add", "local")
+        git(p, "commit", "-qm", "local only")
+        self.entry()
+        self.marker()
+        self.assertEqual(self.go(trigger="timer"), 1, self.out.getvalue())
+        self.assertEqual(self.result()["status"], "failed")
+        self.assertEqual(updater.merge_queue(self.sd), [])
+        self.assertFalse(os.path.exists(updater.marker_file(self.sd)))
+        (jid, text), = self.hub.notes
+        self.assertEqual(jid, "j1")
+        self.assertIn("- tool: failed (git merge --ff-only: ", text)
+
     def test_merge_job_flag_scopes_a_manual_run(self):
         self.advance("tool")
         self.advance("ops-qol-agents")
@@ -323,8 +340,9 @@ class SkipFixTest(MergeCase):
 
 
 class SiblingDrainTest(MergeCase):
-    """A pass of the default instance clears the hub instance's queue entries and marker for repos it brought
-    current: the shared opsctl-update.service always runs as the default instance."""
+    """A pass of the default instance runs the hub instance's queued merges on the hub's own work root (here none of
+    its repos is cloned there) and clears its queue entries and marker: the shared opsctl-update.service always runs
+    as the default instance."""
     def setUp(self):
         super().setUp()
         self.hub_sd = os.path.join(self.home, ".local", "state", "opsctl-hub")
@@ -343,41 +361,36 @@ class SiblingDrainTest(MergeCase):
         self.assertFalse(os.path.exists(updater.marker_file(self.hub_sd)))
         self.assertIn("cleared 1 entries of %s" % self.hub_sd, self.out.getvalue())
 
-    def test_a_failed_repo_leaves_the_hub_queue_and_marker(self):
-        pull = updater.Updater.pull
-
-        def failed(u, r):
-            pull(u, r)
-            if r["name"] == "tool":
-                r["result"] = "failed"
-        with mock.patch.object(updater.Updater, "pull", failed):
-            self.go(trigger="timer")
-        self.assertEqual([e["job_id"] for e in updater.merge_queue(self.hub_sd)], ["h1"])
-        self.assertTrue(os.path.exists(updater.marker_file(self.hub_sd)))
-
-    def test_a_pass_scoped_to_other_repos_leaves_the_entry(self):
+    def test_a_pass_scoped_to_other_repos_still_runs_the_hub_merges(self):
         self.entry("j1", repos=["me/ops-qol-agents"])
         self.marker("j1", repos=["me/ops-qol-agents"])
         self.go(trigger="timer")
         self.assertEqual(self.pulled(), ["ops-qol-agents"])
-        self.assertEqual([e["job_id"] for e in updater.merge_queue(self.hub_sd)], ["h1"])
-        self.assertTrue(os.path.exists(updater.marker_file(self.hub_sd)))
+        self.assertEqual(updater.merge_queue(self.hub_sd), [])
+        self.assertFalse(os.path.exists(updater.marker_file(self.hub_sd)))
+        last = updater._read_json(updater.last_file(self.hub_sd))
+        self.assertEqual((last["status"], last["job_id"]), ("skipped", "h1"))
+        self.assertIn("me/tool not cloned", last["summary"])
 
-    def test_an_entry_without_repos_clears_only_on_a_full_pass(self):
+    def test_an_entry_without_repos_clears_on_any_pass(self):
         updater.merge_queue(self.hub_sd, add={"job_id": "h2", "repos": [], "merged_at": "x"})
         self.entry("j1")
         self.marker("j1")
         self.go(trigger="timer")
-        self.assertEqual([e["job_id"] for e in updater.merge_queue(self.hub_sd)], ["h2"])
-        self.go(trigger="timer")
         self.assertEqual(updater.merge_queue(self.hub_sd), [])
         self.assertFalse(os.path.exists(updater.marker_file(self.hub_sd)))
 
-    def test_the_marker_stays_while_one_of_its_jobs_is_queued(self):
-        updater.merge_queue(self.hub_sd, add={"job_id": "h2", "repos": ["me/nowhere"], "merged_at": "x"})
+    def test_the_marker_stays_while_one_of_its_jobs_queued_during_the_pass_is_queued(self):
         with open(updater.marker_file(self.hub_sd), "w") as f:
             json.dump({"job_id": "h1", "job_ids": ["h1", "h2"], "repos": [], "merged_at": "x"}, f)
-        self.go(trigger="timer")
+        pull = updater.Updater.pull
+
+        def merged_meanwhile(u, r):
+            pull(u, r)
+            if r["name"] == "tool":
+                updater.merge_queue(self.hub_sd, add={"job_id": "h2", "repos": ["me/tool"], "merged_at": "x"})
+        with mock.patch.object(updater.Updater, "pull", merged_meanwhile):
+            self.go(trigger="timer")
         self.assertEqual([e["job_id"] for e in updater.merge_queue(self.hub_sd)], ["h2"])
         self.assertTrue(os.path.exists(updater.marker_file(self.hub_sd)))
 
@@ -500,6 +513,104 @@ class TwoInstanceTest(MergeCase):
         self.assertFalse(os.path.exists(updater.marker_file(hub_sd)))
         self.assertEqual([m for m in logs if "gave up" in m and "hold" in m], [])
         self.assertIn("claims resumed", logs[-1])
+
+    def hub_pass(self, diverge=False):
+        """A hub-instance merge of me/tool queued with its marker, ~/code-hub/tool behind origin (or diverged from
+        it), then the shared unit's pass: the default instance's env."""
+        self.hub_sd = os.path.join(self.home, ".local", "state", "opsctl-hub")
+        updater.merge_queue(self.hub_sd, add={"job_id": "h1", "repos": ["me/tool"], "merged_at": "x"})
+        with open(updater.marker_file(self.hub_sd), "w") as f:
+            json.dump({"job_id": "h1", "job_ids": ["h1"], "repos": ["me/tool"], "merged_at": "x"}, f)
+        self.hub_tool = os.path.join(self.home, "code-hub", "tool")
+        git(self.origins, "clone", "-q", os.path.join(self.origins, "tool.git"), self.hub_tool)
+        self.slug(self.hub_tool, "me/tool")
+        if diverge:
+            with open(os.path.join(self.hub_tool, "local"), "w") as f:
+                f.write("mine\n")
+            git(self.hub_tool, "add", "local")
+            git(self.hub_tool, "commit", "-qm", "local only")
+        self.hub_before = git(self.hub_tool, "rev-parse", "HEAD")
+        new = self.advance("tool")
+        rc = self.go(trigger="timer")
+        return rc, new, updater._read_json(updater.last_file(self.hub_sd))
+
+    def test_the_hub_instances_own_checkout_is_pulled_and_its_result_written(self):
+        rc, new, last = self.hub_pass()
+        self.assertEqual(rc, 0, self.out.getvalue())
+        self.assertEqual(git(self.hub_tool, "rev-parse", "HEAD"), new)
+        self.assertEqual(self.head("tool"), new)
+        self.assertEqual((last["trigger"], last["status"], last["job_id"]), ("merge", "ok", "h1"))
+        self.assertEqual([(r["path"], r["result"]) for r in last["repos"]], [(self.hub_tool, "updated")])
+        self.assertEqual(updater.merge_queue(self.hub_sd), [])
+        self.assertFalse(os.path.exists(updater.marker_file(self.hub_sd)))
+        notes = [t for j, t in self.hub.notes if j == "h1"]
+        self.assertEqual(len(notes), 1)
+        self.assertIn("- tool: updated", notes[0])
+        self.assertIn("cleared 1 entries of %s" % self.hub_sd, self.out.getvalue())
+        self.assertIn("hub instance: ok: 1 updated", self.result()["summary"])
+
+    def test_the_hub_instances_notes_go_through_its_own_hub_client(self):
+        own, made = Hub(), []
+
+        def make_hub(env, sd):
+            made.append((env.get("OPSCTL_INSTANCE"), sd))
+            return own
+        self.hub_sd = os.path.join(self.home, ".local", "state", "opsctl-hub")
+        updater.merge_queue(self.hub_sd, add={"job_id": "h1", "repos": ["me/tool"], "merged_at": "x"})
+        self.assertEqual(self.go(trigger="timer", make_hub=make_hub), 0, self.out.getvalue())
+        self.assertEqual(made, [("hub", self.hub_sd)])
+        self.assertEqual([j for j, _ in own.notes], ["h1"])
+        self.assertNotIn("h1", [j for j, _ in self.hub.notes])
+
+    def test_a_failed_hub_pull_is_reported_and_releases_the_hub_listeners_hold(self):
+        t0 = test_listener.T0
+        logs = []
+        L = listener.Listener(
+            hub=World(now=t0).device("d1", "personal"), launcher=FakeLauncher(),
+            state_dir=os.path.join(self.home, ".local", "state", "opsctl-hub"), lane="personal",
+            env={"PATH": "/bin", "HOME": self.home, "OPSCTL_INSTANCE": "hub"}, prepare=lambda job, role: (None, {}),
+            usage=test_listener.StubUsage(), log=logs.append, disk_free=lambda: 50.0,
+            systemctl=test_listener.FakeSystemctl(), device="me@pc", session_exists=lambda cwd, sid: True)
+        rc, _, last = self.hub_pass(diverge=True)
+        self.assertEqual(rc, 1, self.out.getvalue())
+        self.assertEqual(last["status"], "failed")
+        self.assertEqual([r["result"] for r in last["repos"]], ["failed"])
+        self.assertEqual(git(self.hub_tool, "rev-parse", "HEAD"), self.hub_before)
+        self.assertEqual(git(self.hub_tool, "stash", "list"), "")
+        note = [t for j, t in self.hub.notes if j == "h1"][0]
+        self.assertIn("failed", note.splitlines()[0])
+        self.assertIn("- tool: failed (git merge --ff-only: ", note)
+        self.assertEqual(updater.merge_queue(self.hub_sd), [])
+        self.assertFalse(os.path.exists(updater.marker_file(self.hub_sd)))
+        self.assertFalse(L._hold_builders(t0 + 60))
+        self.assertEqual([m for m in logs if "gave up" in m], [])
+        self.assertEqual(self.result()["status"], "failed")
+
+    def test_a_busy_hub_lock_skips_the_hub_merges_and_keeps_them(self):
+        hub_sd = os.path.join(self.home, ".local", "state", "opsctl-hub")
+        updater.merge_queue(hub_sd, add={"job_id": "h1", "repos": ["me/tool"], "merged_at": "x"})
+        h = updater.lock(hub_sd)
+        try:
+            self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())
+        finally:
+            h.close()
+        self.assertEqual([e["job_id"] for e in updater.merge_queue(hub_sd)], ["h1"])
+        self.assertIn("another update pass is running", self.out.getvalue())
+        self.assertEqual(updater._read_json(updater.last_file(hub_sd)), {})
+
+    def test_unreadable_hub_settings_fail_its_merges_and_still_clear_them(self):
+        hub_sd = os.path.join(self.home, ".local", "state", "opsctl-hub")
+        updater.merge_queue(hub_sd, add={"job_id": "h1", "repos": ["me/tool"], "merged_at": "x"})
+        cfg = os.path.join(self.home, ".config", "opsctl-hub", "opsctl")
+        os.makedirs(cfg)
+        with open(os.path.join(cfg, "settings.json"), "w") as f:
+            f.write('{"github": "nope"}')
+        self.assertEqual(self.go(trigger="timer"), 1, self.out.getvalue())
+        last = updater._read_json(updater.last_file(hub_sd))
+        self.assertEqual(last["status"], "failed")
+        self.assertIn("github must be", last["steps"][0]["detail"])
+        self.assertEqual(updater.merge_queue(hub_sd), [])
+        self.assertIn("h1", [j for j, _ in self.hub.notes])
 
 
 if __name__ == "__main__":

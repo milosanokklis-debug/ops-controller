@@ -329,8 +329,9 @@ class TestScheduled(Case):
         self.assertEqual(self.hub.calls, [])
 
     def test_scheduled_lists_the_held_jobs(self):
+        self.hub.replies.append((200, []))
         rc, out = self.run_cli("scheduled")
-        self.assertEqual(rc, 0, out)
+        self.assertEqual((rc, json.loads(out)), (0, []), out)
         self.assertEqual(self.hub.calls, [(TOKEN, "GET", "/console/jobs?scheduled=1", None)])
 
     def test_scheduled_shows_each_due_time_in_eastern_time(self):

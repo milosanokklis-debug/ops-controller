@@ -107,12 +107,15 @@ def agent_text(name):
 
 
 class TestMergeFollowsQualifiedMode(unittest.TestCase):
-    def test_console_states_the_rule_and_the_interim(self):
+    def test_console_states_the_drive_rule(self):
         text = agent_text("lane-console.md")
         low = text.lower()
-        for needle in ("qualified", "AUTO", "PLAN", "interim"):
+        for needle in ("drive", "AUTO", "PLAN"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, text)
+        for gone in ("interim", "qualified mode", "The listener starts an event turn"):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, text)
         self.assertNotIn("merge mode:", low)
         self.assertNotIn("ask before every job", low)
 

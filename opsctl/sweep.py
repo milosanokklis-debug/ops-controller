@@ -786,11 +786,7 @@ def other_roots(env):
     for n in (None,) + instance.NAMES:
         if n == me:
             continue
-        e = {k: v for k, v in env.items() if k not in ("OPSCTL_INSTANCE", "OPSCTL_SETTINGS", "OPSCTL_STATE_DIR",
-                                                       "OPSCTL_WORK_ROOT")}
-        if n:
-            e["OPSCTL_INSTANCE"] = n
-            instance.apply(e)
+        e = instance.env_for(env, n)
         try:
             conf = settings.load(e)
         except settings.SettingsError:

@@ -5,7 +5,7 @@ import os
 
 from opsctl import instance
 from opsctl.updater import marker_file, merge_queue
-from opsctl.listen.common import CMD_BACKOFF, HOLD_MAX, RUNNING, SWEEP_UNIT, SWEEP_UNIT_OF, UPDATE_UNIT, _utc
+from opsctl.listen.common import CMD_BACKOFF, HOLD_MAX, MARKER_STALE, RUNNING, SWEEP_UNIT, SWEEP_UNIT_OF, UPDATE_UNIT, _utc
 
 
 UNIT_RUNNING = "%s is running" % UPDATE_UNIT
@@ -34,11 +34,22 @@ class UpdatesMixin:
             if set(ids) <= self.hold_gave:
                 return None
             self.hold_gave = None
-        if os.path.exists(marker_file(self.state_dir)):
+        mf = marker_file(self.state_dir)
+        if os.path.exists(mf) and now - os.path.getmtime(mf) > MARKER_STALE:
+            self._drop_marker()
+            self.log("merge marker lapsed: older than %ds and %s is not running; queued merges are retried"
+                     % (MARKER_STALE, UPDATE_UNIT))
+        if os.path.exists(mf):
             return "%s for job(s) %s" % (marker_file(self.state_dir), ", ".join(ids) or "none queued")
         if q and now - self.merge_tried.get(ids[0], -CMD_BACKOFF) >= CMD_BACKOFF:
             return "queued merge(s) %s" % ", ".join(ids)
         return None
+
+    def _drop_marker(self):
+        try:
+            os.remove(marker_file(self.state_dir))
+        except FileNotFoundError:
+            pass
 
     def _hold_builders(self, now):
         """True while no new Builder may be claimed; logs why the hold starts and lifts. A hold by a marker or queue
@@ -48,10 +59,7 @@ class UpdatesMixin:
             self.hold_since, self.hold_why = now, why
         if why and self.update_hold and now - self.hold_since > HOLD_MAX and why not in (UNIT_RUNNING, CMD_CLAIMED):
             self.hold_gave = {str(e["job_id"]) for e in merge_queue(self.state_dir)}
-            try:
-                os.remove(marker_file(self.state_dir))
-            except FileNotFoundError:
-                pass
+            self._drop_marker()
             self.log("update hold gave up after %ds: %s; marker removed, Builder claims resumed"
                      % (now - self.hold_since, why))
             self.update_hold = False

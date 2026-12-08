@@ -272,6 +272,13 @@ class DefinitionsTest(unittest.TestCase):
             self.assertIn("local job", text)
             self.assertIn("local folder", text)
 
+    def test_qualifier_asks_with_a_short_list_of_repos_when_unsure(self):
+        with open(os.path.join(ROOT, "agents", "qualifier.md")) as f:
+            q = " ".join(f.read().split())
+        for want in ("short list of the likely repos (2 to 4)", "the one you would pick", "--repo <owner/name>",
+                     "never leave the repo unset"):
+            self.assertIn(want, q)
+
     def test_qualifier_always_estimates(self):
         with open(os.path.join(ROOT, "agents", "qualifier.md")) as f:
             q = f.read()

@@ -117,6 +117,10 @@ def parser():
     r.add_argument("--pr", required=True)
     r.add_argument("--sha", required=True, help="the PR head you reviewed")
     r.add_argument("--findings-file", required=True, help="your findings: file:line, what is wrong, the fix")
+    infra_args(r)
+    r.add_argument("--infra-agree", choices=["yes", "no"],
+                   help="work lane with an infra estimate: are your final numbers within it and its caps? "
+                   "no records FAIL (infra) and asks BigBossSteven")
     sub.add_parser("done", help="builder: every PR is merged; the job is done").add_argument(
         "--pr", required=True, action="append")
     sub.add_parser("finish", help="local-builder: post the report and end the job done (no PR)").add_argument(
@@ -903,10 +907,19 @@ def _qa(hub, jid, role, args, env, out):
         raise Refused("the head of %s is %s, not %s: the Builder pushed; end, a new request starts a new review"
                       % (pr, st["head"], sha))
     findings = _read_text(args.findings_file, "findings")[:QA_TEXT_MAX]
-    title = "QA Kevin: %s at %s" % (args.verdict, sha[:12])
-    hub.progress(jid, qa.verdict_entry(args.verdict, pr, sha))
-    j["progress"] = list(j.get("progress") or []) + [{"text": qa.verdict_entry(args.verdict, pr, sha)}]
-    if args.verdict == "FAIL":  # the request first: a hub error on the findings below must not strand the Builder
+    verdict, tag, ask = args.verdict, "", None
+    review = _infra_review(hub, jid, j, args, env, pr, sha)
+    if review is not None:
+        rev, table, ask = review
+        if not rev["agree"]:
+            verdict, tag = "FAIL", " (infra)"
+        rev["verdict"] = verdict
+        hub.put_infra_review(jid, rev)
+        findings = "%s\n\n## Infra: final numbers against the estimate\n\n%s" % (findings, table)
+    title = "QA Kevin: %s%s at %s" % (verdict, tag, sha[:12])
+    hub.progress(jid, qa.verdict_entry(verdict, pr, sha))
+    j["progress"] = list(j.get("progress") or []) + [{"text": qa.verdict_entry(verdict, pr, sha)}]
+    if verdict == "FAIL":  # the request first: a hub error on the findings below must not strand the Builder
         _request(env, jid, role, findings, kind="qa-handback", pr=pr, sha=sha)
     elif all(qa.check(j, p, s) is None for p, s in qa.requests(j).items()):
         _request(env, jid, role, "", kind="qa-pass", prs=list(qa.requests(j)))
@@ -918,8 +931,53 @@ def _qa(hub, jid, role, args, env, out):
         note = "QA Kevin's verdict on %s was not posted as a PR comment: %s" % (pr, _short(said))
         out.write("opsctl job: %s\n" % note)
         hub.progress(jid, note)
-    out.write("verdict %s recorded for %s at %s; end now\n" % (args.verdict, pr, sha[:12]))
+    if ask and hub.ask(jid, ask, audience="steven") is False:
+        out.write("opsctl job: the hub refused the infra question to BigBossSteven\n")
+    out.write("verdict %s%s recorded for %s at %s; end now\n" % (verdict, tag, pr, sha[:12]))
     return 0
+
+
+def _infra_review(hub, jid, j, args, env, pr, sha):
+    """Work lane with an infra estimate: (QA Kevin's infra review, the table, the question to BigBossSteven or None).
+    None for other jobs, and for a FAIL without the numbers. A PASS he agrees with must clear the merge gate."""
+    from opsctl import settings
+    est = j.get("infra_estimate")
+    if j.get("lane") != "work" or not est:
+        return None
+    got = _infra(args)
+    if got is None or args.infra_agree is None:
+        if args.verdict == "PASS":
+            raise Refused("this work-lane job has an infra estimate: a PASS needs your final numbers from the diff "
+                          "(every --infra-* number and basis) and --infra-agree yes|no")
+        return None
+    numbers, basis = got
+    c = infra.caps(settings.load(env))
+    try:
+        usage = hub.grafana_usage(exclude=jid) or {}
+    except HubError as e:
+        if e.status == 404:
+            raise Refused("this hub has no infra review yet (before v3.58); flag devops")
+        raise
+    others = {k: usage.get(k, 0) for k in infra.GRAFANA}
+    old = j.get("infra_review") or {}
+    kept = old.get("approval") if old.get("approval") and all(
+        numbers[k] <= (old.get("final") or {}).get(k, -1) for k in numbers) else None
+    rev = {"reviewer": "qa-kevin", "sha": sha, "pr": pr, "final": numbers, "basis": basis,
+           "agree": args.infra_agree == "yes", "verdict": args.verdict, "grafana_others": others}
+    view = dict(j, infra_review=dict(rev, approval=kept))
+    why = infra.merge_blocked(view, others, c, {pr: sha})
+    if rev["agree"] and args.verdict == "PASS" and why:
+        raise Refused("your final numbers do not clear the infra gate: %s. Record --infra-agree no (FAIL (infra), "
+                      "BigBossSteven decides) or FAIL" % why)
+    table = infra.table(view, others, c)
+    if rev["agree"]:
+        return rev, table, None
+    if infra.grafana_over(numbers, others, c):
+        what = "infra overrun: Grafana over the free plan (cannot be approved): cheaper fix or HELPMEE"
+    else:
+        what = "infra overrun: check, approve from task, find a cheaper fix, or HELPMEE"
+    return rev, table, "QA Kevin disagrees with the infra numbers of %s at %s: %s\n\n%s\n\n%s" % (
+        pr, sha[:12], why or "see his findings", table, what)
 
 
 def _done(hub, jid, role, args, env, out):

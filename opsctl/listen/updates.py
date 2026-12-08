@@ -5,7 +5,7 @@ import os
 
 from opsctl import instance
 from opsctl.updater import marker_file, merge_queue
-from opsctl.listen.common import CMD_BACKOFF, HOLD_MAX, RUNNING, SWEEP_UNIT, SWEEP_UNIT_OF, UPDATE_UNIT, _utc
+from opsctl.listen.common import CMD_BACKOFF, HOLD_MAX, MARKER_STALE, RUNNING, SWEEP_UNIT, SWEEP_UNIT_OF, UPDATE_UNIT, _utc
 
 
 UNIT_RUNNING = "%s is running" % UPDATE_UNIT
@@ -34,7 +34,15 @@ class UpdatesMixin:
             if set(ids) <= self.hold_gave:
                 return None
             self.hold_gave = None
-        if os.path.exists(marker_file(self.state_dir)):
+        try:
+            age = now - os.stat(marker_file(self.state_dir)).st_mtime
+        except FileNotFoundError:
+            age = None
+        if age is not None and age > MARKER_STALE:
+            os.remove(marker_file(self.state_dir))
+            self.log("merge marker lapsed: %ds old and %s is not running; queued merges are retried" % (age, UPDATE_UNIT))
+            age = None
+        if age is not None:
             return "%s for job(s) %s" % (marker_file(self.state_dir), ", ".join(ids) or "none queued")
         if q and now - self.merge_tried.get(ids[0], -CMD_BACKOFF) >= CMD_BACKOFF:
             return "queued merge(s) %s" % ", ".join(ids)

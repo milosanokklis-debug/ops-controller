@@ -7,7 +7,7 @@ from unittest import mock
 
 from opsctl import listener, state, updater
 from opsctl.hub import HubError
-from opsctl.listen.common import HOLD_MAX
+from opsctl.listen.common import HOLD_MAX, MARKER_STALE
 from tests import test_listener
 from tests.fakes import FakeLauncher
 from tests.memhub3 import World
@@ -462,6 +462,26 @@ class HoldGiveUpTest(test_listener.Case):
         self.assertTrue(self.L._hold_builders(t0))
         self.assertTrue(self.L._hold_builders(t0 + HOLD_MAX + 1))
         self.assertEqual(self.gave_up(), [])
+        self.assertTrue(os.path.exists(updater.marker_file(self.sd)))
+
+    def test_a_stale_marker_with_an_inactive_unit_lapses_and_the_queue_is_retried(self):
+        t0 = test_listener.T0
+        self.merged("j1")
+        os.utime(updater.marker_file(self.sd), (t0, t0))
+        self.assertTrue(self.L._hold_builders(t0 + MARKER_STALE - 1))
+        self.assertTrue(os.path.exists(updater.marker_file(self.sd)))
+        self.assertIn("queued merge(s) j1", self.L._update_pending(t0 + MARKER_STALE + 1))
+        self.assertFalse(os.path.exists(updater.marker_file(self.sd)))
+        self.assertEqual(len([m for m in self.logs if "lapsed" in m]), 1, self.logs)
+        self.L.merge_tried["j1"] = t0 + MARKER_STALE + 1
+        self.assertFalse(self.L._hold_builders(t0 + MARKER_STALE + 2))
+
+    def test_a_stale_marker_with_a_running_unit_still_holds(self):
+        t0 = test_listener.T0
+        self.merged("j1")
+        os.utime(updater.marker_file(self.sd), (t0, t0))
+        self.sc.active = True
+        self.assertTrue(self.L._hold_builders(t0 + MARKER_STALE + 1))
         self.assertTrue(os.path.exists(updater.marker_file(self.sd)))
 
     def test_the_hold_logs_why_it_starts_and_lifts(self):

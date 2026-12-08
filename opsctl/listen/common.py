@@ -21,6 +21,7 @@ CI_SETTLE = 900   # after a fix, the same red result counts again only after thi
 CI_BACKOFF_MAX = 4  # the wait after a try doubles every ci_attempts tries, up to CI_SETTLE * 2**4 (4h)
 CI_QUIET = CI_SETTLE * 2 ** CI_BACKOFF_MAX + 3600  # watchdog: a CI fix this recent keeps a dead review slot unstalled
 HOLD_MAX = 3 * 3600  # a merge marker or queue entry holds Builder claims this long at most (a running unit: longer)
+MARKER_STALE = 300
 MERGE_SETTLE = 120  # a queued merge waits this long for more merges to join its update pass
 MERGE_REFUSED = 3600  # a merged review job whose complete the hub refused (another device's): asked again after this
 CI_HOLD = ("stalled", "devops", "helpmee", "question")  # flags that mean someone else is on the job

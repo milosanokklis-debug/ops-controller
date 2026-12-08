@@ -453,7 +453,7 @@ class Updater:
             uo = self.agents_user_only()
             if uo is None:
                 return self.step("install %s" % AGENTS_REPO, "skipped", "never set up for this user (no config.json)")
-            argv = ["./install.sh", "--lane", self.lane] + (["--user-only"] if uo else [])
+            argv = ["./install.sh", "--lane", "personal" if self.lane == "hub" else self.lane] + (["--user-only"] if uo else [])
             rc, out, err = self.sh(argv, cwd=r["path"], timeout=1800)
             if not self.step("install %s" % AGENTS_REPO, rc == 0, "exit %d: %s" % (rc, (err or out)[-400:]) if rc
                              else " ".join(argv)):

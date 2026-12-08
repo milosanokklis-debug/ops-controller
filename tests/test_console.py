@@ -43,6 +43,7 @@ class FakeConsoleHub:
         self.reject_text = None   # an append with a text body holding this is refused 422
         self.batches = []  # the ids of every append batch sent, also failed ones  # finish answers 401 (the turn already ended), the other calls still work
         self.down = False
+        self.fail_claim = 0       # the next n claims raise Unreachable
         self.runs, self.run_status = [], 200  # POST /runs bodies (v3.18), and the status the hub answers with
         self.archives, self.archive_status = [], 201  # POST /console/archive (v3.22): (session_id, reason, note)
         self.jobs = []            # GET /console/jobs rows
@@ -85,6 +86,9 @@ class FakeConsoleHub:
         self.calls.append(("claim",) if terminal == 1 else ("claim", terminal))
         if self.down:
             raise Unreachable("down")
+        if self.fail_claim:
+            self.fail_claim -= 1
+            raise Unreachable("claim failed")
         if self.held:  # this device restarted while it held a turn: the old turn ends
             self.held = None
             self.stopping = False
@@ -1150,6 +1154,44 @@ class TestTerminals(Case):
         self.run_for(console.KILL_GRACE + 5, C=C2)
         self.assertFalse(os.path.exists(os.path.join(self.sd, "console-2.json")))
         self.assertNotIn(2, C2.terminals)
+
+    def recovery_claim_fails_once(self, n):
+        h = self.subs_hub(n)
+        h.owner("before restart")
+        self.run_for(3)
+        self.alive[self.proc().pid] = False
+        h.owner("after restart")
+        h.fail_claim = 1
+        C2 = self.make()
+        self.run_for(30, C=C2)
+        self.assertEqual(len(self.launcher.procs), 2)
+        self.assertIn("after restart", self.launcher.launched[-1][0].stdin)
+
+    def test_a_failed_recovery_claim_after_a_restart_is_retried_on_terminal_1(self):
+        self.recovery_claim_fails_once(1)
+
+    def test_a_failed_recovery_claim_after_a_restart_is_retried_on_terminal_2(self):
+        self.recovery_claim_fails_once(2)
+
+    def refused_finish_then_claim_fails_once(self, n):
+        h = self.subs_hub(n)
+        h.owner("first")
+        self.run_for(3)
+        p = self.proc()
+        h.finish_errors = [422]
+        h.owner("second")
+        h.fail_claim = 1
+        p.result(self.sid_of(0))
+        p.exit(0)
+        self.run_for(30)
+        self.assertEqual(len(self.launcher.procs), 2)
+        self.assertIn("second", self.launcher.launched[-1][0].stdin)
+
+    def test_a_failed_claim_after_a_refused_finish_is_retried_on_terminal_1(self):
+        self.refused_finish_then_claim_fails_once(1)
+
+    def test_a_failed_claim_after_a_refused_finish_is_retried_on_terminal_2(self):
+        self.refused_finish_then_claim_fails_once(2)
 
     def test_a_closed_terminal_is_dropped_and_its_session_file_removed(self):
         self.t2.owner("hi two")

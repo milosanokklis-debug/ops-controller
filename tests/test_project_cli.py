@@ -149,6 +149,35 @@ class ProjectCli(unittest.TestCase):
             self.assertEqual(rc, 1, (key, out))
         self.assertFalse(any(s.get("start_requested_at") for s in self.w.projects[self.pid]["sections"]))
 
+    def test_planner_adds_lists_and_stops_a_repeating_schedule(self):
+        rc, out = self.run_("qualifier", self.plan, "schedule", "--daily", "09:00", "--weekday", "mon", "--title", "t",
+                            "--prompt", "p")
+        self.assertEqual(rc, 0, out)
+        [sc] = self.w.projects[self.pid]["schedules"]
+        self.assertEqual({k: sc[k] for k in ("cadence", "at_hhmm", "weekday", "title", "prompt")},
+                         {"cadence": "weekly", "at_hhmm": "09:00", "weekday": "mon", "title": "t", "prompt": "p"})
+        self.assertIn(sc["id"], out)
+        rc, out = self.run_("qualifier", self.plan, "schedule", "--list")
+        self.assertEqual((rc, json.loads(out)[0]["id"]), (0, sc["id"]), out)
+        rc, out = self.run_("qualifier", self.plan, "schedule", "--stop", sc["id"])
+        self.assertEqual(rc, 0, out)
+        self.assertTrue(self.w.projects[self.pid]["schedules"][0]["ended_at"])
+
+    def test_schedule_is_refused_off_the_plan_job_or_with_bad_usage(self):
+        ok = ["--daily", "09:00", "--title", "t", "--prompt", "p"]
+        for role, job, argv in (("qualifier", self.change, ok), ("scribe", self.plan, ok), ("qualifier", self.plan, []),
+                                ("qualifier", self.plan, ["--daily", "9", "--title", "t", "--prompt", "p"]),
+                                ("qualifier", self.plan, ["--list", "--stop", "s"])):
+            rc, out = self.run_(role, job, "schedule", *argv)
+            self.assertEqual(rc, 2, (role, argv, out))
+        self.assertNotIn("schedules", self.w.projects[self.pid])
+
+    def test_schedule_on_an_old_hub_says_the_hub_is_too_old(self):
+        self.w.schedules = False
+        rc, out = self.run_("qualifier", self.plan, "schedule", "--list")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("hub too old for project schedules", out)
+
     def test_other_roles_jobs_and_ids_are_refused(self):
         for role, job, argv in (("builder", self.section, ["show"]), ("qualifier", self.plain, ["show"]),
                                 ("scribe", self.plain, ["doc"]), (None, self.plan, ["show"]), ("qualifier", None, ["show"]),

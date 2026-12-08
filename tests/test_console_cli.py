@@ -282,3 +282,90 @@ class TestProjects(Case):
             rc, out = self.run_cli(*argv)
             self.assertEqual(rc, 0, out)
             self.assertEqual(self.hub.calls[-1], (TOKEN, "GET", path, None))
+
+
+class TestScheduled(Case):
+    """Hub v3.57: create a job held until a time or another job, reschedule it, list held jobs, project schedules."""
+
+    def body(self):
+        return self.hub.calls[-1][3]
+
+    def test_create_after_sends_the_trigger_and_its_delay(self):
+        rc, out = self.run_cli("create", "--title", "t", "--prompt", "p", "--after", "abc+2h")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.hub.calls[-1][1:3], ("POST", "/console/jobs"))
+        self.assertEqual(self.body()["after"], {"job_id": "abc", "delay_min": 120})
+        for spec, want in (("abc", {"job_id": "abc", "delay_min": 0}), ("abc+15m", {"job_id": "abc", "delay_min": 15})):
+            self.run_cli("create", "--title", "t", "--prompt", "p", "--after", spec)
+            self.assertEqual(self.body()["after"], want)
+
+    def test_create_at_sends_start_at_as_given(self):
+        rc, out = self.run_cli("create", "--title", "t", "--prompt", "p", "--at", "03:00")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.body()["start_at"], "03:00")
+        self.assertNotIn("after", self.body())
+        rc, out = self.run_cli("create", "--json", '{"title": "t", "prompt": "p"}', "--at", "2026-12-09T09:00")
+        self.assertEqual(self.body()["start_at"], "2026-12-09T09:00")
+
+    def test_at_with_after_or_a_bad_after_is_refused_here(self):
+        for argv in (("--at", "03:00", "--after", "abc"), ("--after", "abc+2d"), ("--after", "+5m"),
+                     ("--after", "abc+")):
+            with self.subTest(argv=argv):
+                rc, _ = self.run_cli("create", "--title", "t", "--prompt", "p", *argv)
+                self.assertEqual(rc, 2)
+        self.assertEqual(self.hub.calls, [])
+
+    def test_reschedule_patches_the_schedule(self):
+        for argv, body in ((("--at", "03:00"), {"start_at": "03:00"}),
+                           (("--after", "j-2+30m"), {"after": {"job_id": "j-2", "delay_min": 30}})):
+            rc, out = self.run_cli("reschedule", "j-1", *argv)
+            self.assertEqual(rc, 0, out)
+            self.assertEqual(self.hub.calls[-1], (TOKEN, "PATCH", "/console/jobs/j-1/schedule", body))
+
+    def test_reschedule_needs_exactly_one_of_at_and_after(self):
+        for argv in (("reschedule", "j-1"), ("reschedule", "j-1", "--at", "03:00", "--after", "x")):
+            rc, _ = self.run_cli(*argv)
+            self.assertEqual(rc, 2)
+        self.assertEqual(self.hub.calls, [])
+
+    def test_scheduled_lists_the_held_jobs(self):
+        rc, out = self.run_cli("scheduled")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.hub.calls, [(TOKEN, "GET", "/console/jobs?scheduled=1", None)])
+
+    def test_project_schedule_add_list_and_stop(self):
+        for argv, method, path, body in (
+            (("--daily", "09:00", "--title", "t", "--prompt", "p"), "POST", "/console/projects/P1/schedules",
+             {"cadence": "daily", "at_hhmm": "09:00", "title": "t", "prompt": "p"}),
+            (("--daily", "09:00", "--weekday", "mon", "--title", "t", "--prompt", "p"), "POST",
+             "/console/projects/P1/schedules",
+             {"cadence": "weekly", "at_hhmm": "09:00", "weekday": "mon", "title": "t", "prompt": "p"}),
+            (("--list",), "GET", "/console/projects/P1/schedules", None),
+            (("--stop", "s-1"), "DELETE", "/console/projects/P1/schedules/s-1", None),
+        ):
+            with self.subTest(argv=argv):
+                rc, out = self.run_cli("project", "schedule", "P1", *argv)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(self.hub.calls[-1], (TOKEN, method, path, body))
+
+    def test_project_schedule_bad_usage_sends_nothing(self):
+        for argv in ((), ("--daily", "09:00", "--title", "t"), ("--daily", "9am", "--title", "t", "--prompt", "p"),
+                     ("--weekday", "mon", "--title", "t", "--prompt", "p"), ("--list", "--stop", "s-1"),
+                     ("--daily", "09:00", "--weekday", "funday", "--title", "t", "--prompt", "p")):
+            with self.subTest(argv=argv):
+                rc, _ = self.run_cli("project", "schedule", "P1", *argv)
+                self.assertEqual(rc, 2)
+        self.assertEqual(self.hub.calls, [])
+
+    def test_an_old_hub_gets_a_clear_error(self):
+        self.hub.replies.append((422, {"error": "bad_body", "detail": "unknown field(s): after"}))
+        rc, out = self.run_cli("create", "--title", "t", "--prompt", "p", "--after", "abc")
+        self.assertEqual(rc, 1)
+        self.assertIn("hub contract v3.57", out)
+        self.hub.replies.append((404, {"error": "not_found", "detail": "no such route"}))
+        rc, out = self.run_cli("reschedule", "j-1", "--at", "03:00")
+        self.assertEqual(rc, 1)
+        self.assertIn("hub contract v3.57", out)
+        self.hub.replies.append((404, {"error": "not_found", "detail": "no such job"}))
+        rc, out = self.run_cli("reschedule", "j-1", "--at", "03:00")
+        self.assertNotIn("v3.57", out)

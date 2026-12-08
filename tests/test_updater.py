@@ -228,6 +228,22 @@ class PullTest(Case):
         self.assertEqual((r["result"], r["detail"]), ("updated", ""))
         self.assertEqual(self.head("tool"), new)
 
+    def test_diverged_repo_fails_the_pass_and_is_left_as_it_is(self):
+        p = self.repos["tool"]
+        self.advance("tool")
+        with open(os.path.join(p, "local"), "w") as f:
+            f.write("mine\n")
+        git(p, "add", "local")
+        git(p, "commit", "-qm", "local only")
+        before = self.head("tool")
+        self.assertEqual(self.go(), 1, self.out.getvalue())
+        r = self.by_name(self.result())["tool"]
+        self.assertEqual(r["result"], "failed")
+        self.assertTrue(r["detail"].startswith("git merge --ff-only: "), r["detail"])
+        self.assertEqual(self.result()["status"], "failed")
+        self.assertEqual(self.head("tool"), before)
+        self.assertEqual(git(p, "stash", "list"), "")
+
     def test_dirty_repo_is_skipped_and_reported(self):
         self.advance("tool")
         with open(os.path.join(self.repos["tool"], "README"), "a") as f:

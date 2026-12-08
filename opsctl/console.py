@@ -261,12 +261,12 @@ class Console:
             self.terminals[n].tick(now, None if entries is None else entries.get(n, {}))
 
     def _sync(self, entries):
-        """Add the terminals the hub lists; drop an idle one it no longer lists (closed), with its session file."""
+        """Add the terminals the hub lists; drop an idle, recovered one it no longer lists (closed), with its session file."""
         for n in entries:
             if n >= 1:
                 self.terminals.setdefault(n, _Terminal(self, n))
         for n, t in list(self.terminals.items()):
-            if n != 1 and n not in entries and not (t.turn or t.orphan or t.claim_now):
+            if n != 1 and n not in entries and t.started and not (t.turn or t.orphan or t.claim_now):
                 del self.terminals[n]
                 try:
                     os.remove(t._session_path())

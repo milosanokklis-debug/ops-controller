@@ -12,8 +12,12 @@ claude in the lane user's home (never the kit root):
 claude's stream-json goes to a log file that the runner tails, so a listener restart (KillMode=process) does not
 break a pipe. Entries reach the hub at most once per FLUSH seconds.
 
-One turn at a time: nothing is claimed while a turn runs; owner messages posted meanwhile wait in the hub for the
-next turn. Stop (from pending or any turn reply) kills the process group, TERM then KILL after KILL_GRACE, and
+Terminals (hub v3.59): a lane has up to 3 console terminals, each with its own chat, owner session and turn. One
+GET /console/pending read per poll lists them all (an older hub lists none: terminal 1 only); each terminal claims
+and runs its own claude, so turns of different terminals run at the same time. Terminal 1 keeps the file names
+console.json and console-session.json; terminal n >= 2 uses console-<n>.json and console-session-<n>.json. Event
+turns only ever come on terminal 1. Within a terminal, one turn at a time: nothing is claimed while its turn runs;
+owner messages posted meanwhile wait in the hub for its next turn. Stop (from pending or any turn reply) kills the process group, TERM then KILL after KILL_GRACE, and
 finishes `stopped`. The token is renewed every RENEW seconds; a turn longer than MAX_TURN is killed (`error`).
 A 401 bad_turn_token mid-turn means the turn ended elsewhere: the process is killed and the turn dropped.
 
@@ -28,6 +32,7 @@ that says so.
 """
 import json
 import os
+import re
 import signal
 import sys
 
@@ -156,7 +161,6 @@ class _Turn:
         self.paused_until = None   # set while the turn waits for the usage limit to reset
         self.started = self.last_flush = now
         self.next_renew = now + RENEW
-        self.next_pending = now + POLL
         from opsctl.console_stream import LineReader, Translator
         self.tr = Translator()
         self.reader = LineReader(getattr(handle, "out_path", None), mask="[console token]")
@@ -176,6 +180,8 @@ class _Turn:
 
 
 class Console:
+    """The lane's console: its terminals (v3.59), fed by one pending read per poll, and the shared run rows."""
+
     def __init__(self, hub, launcher, home, env, state_dir, lane, new_sid=None, session_exists=None,
                  pid_alive=None, killpg=None, near=None, log=None):
         if lane not in settings.LANES:
@@ -189,10 +195,8 @@ class Console:
         self.killpg = killpg or _killpg
         self.near = near or (lambda: False)
         self.log = log or (lambda m: sys.stderr.write("opsctl console: %s\n" % m))
-        self.turn = None
+        self.terminals = {1: _Terminal(self, 1)}
         self.started = False
-        self.claim_now = False
-        self.orphan = None     # (pid, sid, KILL deadline, killed) of a console process left from before a restart
         self.next_poll = 0
         self.active_at = None  # last start, pending turn or turn end: fast polling for FAST_FOR after it
         self.now = 0
@@ -223,9 +227,82 @@ class Console:
             else:
                 return
 
+    def _saved(self):
+        """Terminals n >= 2 with a saved turn (console-<n>.json): a restart recovers each of them."""
+        try:
+            names = os.listdir(self.state_dir)
+        except OSError:
+            return []
+        return [int(m.group(1)) for m in map(re.compile(r"^console-(\d+)\.json$").match, names) if m and int(m.group(1)) >= 2]
+
+    # ---- the loop
+    def tick(self, now):
+        self.now = now
+        self._send_rows()
+        if not self.started:
+            self.started = True
+            self.active_at = now
+            for n in self._saved():
+                self.terminals.setdefault(n, _Terminal(self, n))
+        entries = None
+        if now >= self.next_poll:
+            busy = any(t.turn for t in self.terminals.values())
+            self.next_poll = now + (POLL if busy or now - self.active_at < FAST_FOR else IDLE_POLL)
+            try:
+                p = self.hub.pending()
+            except HubError as e:
+                self._hub_failed(e, now)
+                p = None
+            if isinstance(p, dict):
+                listed = p.get("terminals") if isinstance(p.get("terminals"), list) else [dict(p, terminal=1)]
+                entries = {e["terminal"]: e for e in listed if isinstance(e, dict) and isinstance(e.get("terminal"), int)}
+                self._sync(entries)
+        for n in sorted(self.terminals):
+            self.terminals[n].tick(now, None if entries is None else entries.get(n, {}))
+
+    def _sync(self, entries):
+        """Add the terminals the hub lists; drop an idle, recovered one it no longer lists (closed), with its session file."""
+        for n in entries:
+            if n >= 1:
+                self.terminals.setdefault(n, _Terminal(self, n))
+        for n, t in list(self.terminals.items()):
+            if n != 1 and n not in entries and t.started and not (t.turn or t.orphan or t.claim_now):
+                del self.terminals[n]
+                try:
+                    os.remove(t._session_path())
+                except OSError:
+                    pass
+
+    def _hub_failed(self, e, now):
+        if e.quota:  # hub v3.43: out of D1 reads until 00:00 UTC
+            for t in self.terminals.values():
+                t.claim_now = False
+            self.next_poll = now + e.quota_wait(now)
+            self.log(quota_line(self.next_poll - now))
+        else:
+            self.log("pending: %s" % e)
+
+
+class _Terminal:
+    """One console terminal: its turn, its owner session record, its restart recovery."""
+
+    def __init__(self, console, n):
+        c = self.c = console
+        self.n = n
+        self.hub, self.launcher, self.home, self.env, self.state_dir, self.lane = (
+            c.hub, c.launcher, c.home, c.env, c.state_dir, c.lane)
+        self.new_sid, self.session_exists, self.pid_alive, self.killpg, self.near = (
+            c.new_sid, c.session_exists, c.pid_alive, c.killpg, c.near)
+        self.log = c.log if n == 1 else (lambda m: c.log("terminal %d: %s" % (n, m)))
+        self._row = c._row
+        self.turn = None
+        self.started = False
+        self.claim_now = False
+        self.orphan = None     # (pid, sid, KILL deadline, killed) of a console process left from before a restart
+
     # ---- the owner session's local record: what the next owner turn needs to resume, reset and carry over
     def _session_path(self):
-        return os.path.join(self.state_dir, SESSION_FILE)
+        return os.path.join(self.state_dir, SESSION_FILE if self.n == 1 else "console-session-%d.json" % self.n)
 
     def _session(self):
         try:
@@ -296,7 +373,7 @@ class Console:
 
     # ---- state file: the running console process, so a restarted runner can kill it (no token here)
     def _path(self):
-        return os.path.join(self.state_dir, STATE_FILE)
+        return os.path.join(self.state_dir, STATE_FILE if self.n == 1 else "console-%d.json" % self.n)
 
     def _save(self, t):
         os.makedirs(self.state_dir, mode=0o700, exist_ok=True)
@@ -336,7 +413,7 @@ class Console:
             body = runs.run_report("console", None, d.get("log"), d.get("started"), now, None, killed=True,
                                    agent=_agent(d.get("kind")))
             if body is not None:
-                self.rows = (self.rows + [body])[-ROWS:]
+                self.c.rows = (self.c.rows + [body])[-ROWS:]
         except Exception as e:  # noqa: BLE001
             self.log("run row: %r" % e)
         if isinstance(d.get("pid"), int) and self.pid_alive(d["pid"], d.get("sid")):
@@ -347,49 +424,37 @@ class Console:
         self.claim_now = True  # pending shows no turn while this device still holds one: claim to end it
 
     # ---- the loop
-    def tick(self, now):
+    def tick(self, now, p):
+        """p: this terminal's pending entry when the console read pending this tick, else None."""
         self.now = now
-        self._send_rows()
         if not self.started:
             self.started = True
-            self.active_at = now
             self._recover(now)
         if self.orphan and not self._orphan_gone(now):
             return
         if self.turn:
-            self.active_at = now
-            self._run(now)
+            self.c.active_at = now
+            self._run(now, p)
             return
-        if not self.claim_now and now < self.next_poll:
-            return
-        self.next_poll = now + (POLL if now - self.active_at < FAST_FOR else IDLE_POLL)
         if not self.claim_now:
-            try:
-                p = self.hub.pending()
-            except HubError as e:
-                self._hub_failed("pending", e, now)
+            if p is None:
                 return
             kind = p.get("turn")
             if kind:
-                self.active_at = now
+                self.c.active_at = now
             if not kind or (kind == "event" and self.near()):
                 return
         try:
-            c = self.hub.claim()
+            c = self.hub.claim(self.n)
         except HubError as e:
-            self._hub_failed("claim", e, now)
+            if e.quota:
+                self.c._hub_failed(e, now)
+            else:
+                self.log("claim: %s" % e)
             return
         self.claim_now = False
         if c:
             self._start(c, now)
-
-    def _hub_failed(self, what, e, now):
-        if e.quota:  # hub v3.43: out of D1 reads until 00:00 UTC
-            self.claim_now = False
-            self.next_poll = now + e.quota_wait(now)
-            self.log(quota_line(self.next_poll - now))
-        else:
-            self.log("%s: %s" % (what, e))
 
     def _start(self, c, now):
         if not isinstance(c.get("token"), str) or not c.get("turn_id"):
@@ -421,6 +486,7 @@ class Console:
                 self.log("finish: %s" % e2)
             return
         t = self.turn = _Turn(c, hub_turn, handle, sid, now)
+        self.c.next_poll = min(self.c.next_poll, now + POLL)  # a running turn reads pending for a stop every POLL
         t.reader.secret = c["token"]
         self._row(t)
         t.sid_unsent = not resume and not event  # an event turn never touches the owner's session on the hub
@@ -546,7 +612,7 @@ class Console:
             del t.queue[:len(batch)]
         return True
 
-    def _run(self, now):
+    def _run(self, now, p):
         t = self.turn
         rc = t.h.poll()
         if t.dropped:
@@ -561,21 +627,14 @@ class Console:
                 self._finish(t, now)
             return
         if t.paused_until is not None:
-            self._paused(t, now)
+            self._paused(t, now, p)
             return
         self._read(t)
         if t.kill_at is None:
             if now - t.started >= MAX_TURN:
                 self._kill(t, now, "error", "the turn ran past %.1f h and was stopped" % (MAX_TURN / 3600))
-            elif now >= t.next_pending:
-                t.next_pending = now + POLL
-                try:
-                    p = self.hub.pending()
-                except HubError as e:
-                    self.log("pending: %s" % e)
-                    p = {}
-                if p.get("stop") and p.get("turn_id") in (None, t.id):
-                    self._kill(t, now, "stopped")
+            elif p and p.get("stop") and p.get("turn_id") in (None, t.id):
+                self._kill(t, now, "stopped")
             if t.kill_at is None and now >= t.next_renew:
                 t.next_renew = now + RENEW
                 self._call(t, now, "renew")
@@ -626,17 +685,9 @@ class Console:
         self.log("turn %s: paused for the usage limit until %s" % (t.id, usage.utc(t.paused_until)))
         self._flush(t, now)
 
-    def _paused(self, t, now):
+    def _paused(self, t, now, p):
         """A paused turn: keep its token, honour a stop, and resume its session once the limit reset."""
-        stop = False
-        if now >= t.next_pending:
-            t.next_pending = now + POLL
-            try:
-                p = self.hub.pending()
-            except HubError as e:
-                self.log("pending: %s" % e)
-                p = {}
-            stop = bool(p.get("stop")) and p.get("turn_id") in (None, t.id)
+        stop = bool(p and p.get("stop")) and p.get("turn_id") in (None, t.id)
         if not stop and now >= t.next_renew:
             t.next_renew = now + RENEW
             stop = bool((self._call(t, now, "renew") or {}).get("stop"))
@@ -705,9 +756,9 @@ class Console:
         if self.turn:
             self._row(self.turn, self.now)
         self.turn = None
-        self.active_at = self.now
+        self.c.active_at = self.now
         self._clear()
-        self.next_poll = 0
+        self.c.next_poll = 0
 
 
 def run_loop(c, stop, clock=None, sleep=None, log=None):

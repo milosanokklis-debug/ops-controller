@@ -179,5 +179,9 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
         d = data if isinstance(data, dict) else {"detail": data}
         out.write("opsctl console: %s %s: %d %s: %s\n" % (method, path, status, d.get("error"), d.get("detail")))
         return 1
+    if a.cmd == "history" and not a.id and isinstance(data, list):
+        for x in data:
+            if isinstance(x, dict):
+                x.setdefault("terminal", 1)  # a hub before v3.59 has terminal 1 only
     out.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
     return 0

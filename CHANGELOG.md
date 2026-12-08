@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- Lane console terminals (hub contract v3.59). The console runner holds one state per terminal (turn, owner session,
+  idle and context resets, carry-over note, restart record): terminal 1 keeps `console.json` and
+  `console-session.json`, terminal n >= 2 uses `console-<n>.json` and `console-session-<n>.json`. One pending read
+  per poll feeds every open terminal; each due terminal claims with `{"terminal": n}` and runs its own claude, at the
+  same time as the others. Event turns stay on terminal 1. `opsctl console history` labels each archive with its
+  terminal (1 for an older hub). An older hub (no `terminals` in pending) runs terminal 1 only. Deploy order: the hub
+  first, then this controller.
 - Jobs and projects without a repo (hub v3.58): `opsctl console project create` no longer needs `--repo` (the body
   then has no `repos` and the Qualifier picks them). The Qualifier, the project Qualifier and the Project-Planner,
   when unsure which repo a job without one needs, ask the owner with a short list of the likely repos (2 to 4) and

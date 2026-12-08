@@ -204,7 +204,7 @@ class ConsoleRowsTest(tc.Case):
         self.run_for(1)  # the next tick sends the start row
         self.assertEqual(len(self.hub.runs), 1)
         self.C.rows = [{"run_key": str(i)} for i in range(30)]
-        self.C._row(self.C.turn)
+        self.C._row(self.C.terminals[1].turn)
         self.assertEqual(len(self.C.rows), 20)
 
 

@@ -216,6 +216,13 @@ class TestPlainCalls(Case):
         self.assertEqual(argvs[1], ["call", "POST", "/console/claim", "{}"])
         self.assertEqual(self.srv.requests, [])
 
+    def test_claim_of_terminal_2_sends_the_terminal_and_terminal_1_sends_none(self):
+        hub = self.make(FAKE_RESP=json.dumps({"POST /console/claim": [204, None]}))
+        hub.claim(2)
+        hub.claim(1)
+        argvs = [c["argv"] for c in self.cli_calls()]
+        self.assertEqual(argvs, [["call", "POST", "/console/claim", '{"terminal": 2}'], ["call", "POST", "/console/claim", "{}"]])
+
     def test_AC_1_3_claim_204_is_none(self):
         hub = self.make(FAKE_RESP=json.dumps({"POST /console/claim": [204, None]}))
         self.assertIsNone(hub.claim())

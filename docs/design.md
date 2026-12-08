@@ -506,8 +506,15 @@ sudo, no deny list).
   and appends at most once a second as `text` and `status` entries, with ids `<turn id>:<n>` so a retried batch is
   stored once. Tool calls are never sent as entries; the running tool's name (no input) is the status line. The
   Qualifier chat of a PLAN job streams the same way.
-- One turn at a time: nothing is claimed while a turn runs; owner messages sent meanwhile wait in the hub for the
-  next turn. Stop (from pending or any turn reply) kills the process group, TERM then KILL after 10 s, and finishes
+- Terminals (hub contract v3.59): a lane has up to 3 open terminals (tabs on the work page). Terminal 1 is the
+  original console and the only one with event messages and event turns. Each terminal has its own chat, turn, owner
+  session record, idle and context resets and carry-over note: terminal 1 keeps `console.json` and
+  `console-session.json`, terminal n >= 2 uses `console-<n>.json` and `console-session-<n>.json`. One
+  `GET /console/pending` per poll lists every open terminal; each due terminal claims with `{"terminal": n}` and runs
+  its own claude process, so terminals run at the same time. A terminal closed on the hub is dropped (its session
+  file removed) once it has no turn. `opsctl console history` shows each archive's terminal.
+- One turn at a time per terminal: nothing is claimed in a terminal while its turn runs; owner messages sent
+  meanwhile wait in the hub for its next turn. Stop (from pending or any turn reply) kills the process group, TERM then KILL after 10 s, and finishes
   `stopped`. The token is renewed every 10 min; a turn longer than 5.5 h is killed and finishes `error`. A 401
   `bad_turn_token` mid-turn means the hub ended the turn: the process is killed and nothing more is sent.
 - Token: the hub issues one per turn. It reaches only the console process, as `OPS_CONSOLE_TOKEN` in its env: not
@@ -516,7 +523,7 @@ sudo, no deny list).
   so `opsctl/console_hub.py` lets `ops-hub call --print` sign the request and sends it itself (no redirects, no
   proxy). Honest limit (contract): another process of the same OS user could read a live token or the device key.
 - Restart: a listener restart (KillMode=process) leaves a running console. `$STATE/console.json` (pid and session
-  id, no token) lets the new runner kill it (KILL after 10 s) before it claims once at once: the hub ends the old
+  id, no token; `console-<n>.json` per terminal n >= 2) lets the new runner kill it (KILL after 10 s) before it claims once at once: the hub ends the old
   turn with a system note and hands back the session to resume, so the conversation continues. The messages of the
   cut turn are not handed out again.
 - Event-only turns wait while usage is near the limit; owner turns still run.

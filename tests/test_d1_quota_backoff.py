@@ -104,7 +104,7 @@ class ConsoleQuotaTest(ConsoleCase):
 
     def test_a_claim_quota_error_waits_retry_after(self):
         self.hub.claim = boom(quota(1500))
-        self.C.claim_now = True
+        self.C.terminals[1].claim_now = True
         self.C.tick(self.now)
         self.assertEqual(self.C.next_poll, self.now + 1500)
 

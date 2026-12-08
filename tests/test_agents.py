@@ -1089,3 +1089,36 @@ class DevopsKitFaults(unittest.TestCase):
                      "error text", "where", "lane", "workaround", "--fingerprint", "<component>-<symptom>",
                      "same fault", "sighting", "hub lane", "board", "opsctl update", "every lane", "secret"):
             self.assertIn(want, k)
+
+
+class AuditRestAgentFixes(unittest.TestCase):
+    """Agent audit 2026-12-07 (rest): drift and contradictions found in the agent definitions."""
+
+    def read(self, n):
+        with open(os.path.join(ROOT, "agents", n)) as f:
+            return f.read()
+
+    def test_project_qualifier_template_matches_the_doc(self):
+        block = re.compile(r"<!-- handoff-template:start -->\n(.*?)<!-- handoff-template:end -->", re.S)
+        with open(os.path.join(ROOT, "docs", "handoff-template.md")) as f:
+            doc = block.search(f.read()).group(1)
+        self.assertEqual(block.search(self.read("project-qualifier.md")).group(1), doc)
+
+    def test_project_qualifier_keeps_the_budget_rule(self):
+        self.assertIn("a new or changed loop, poll, cron or hub DB query", self.read("project-qualifier.md"))
+
+    def test_ui_builders_route_hand_back_through_qa_request(self):
+        for n in ("ui-builder.md", "ui-forge.md"):
+            body = " ".join(self.read(n).split())
+            bullet = body.split("- Hand-back from Devops", 1)[1].split(" - ", 1)[0]
+            self.assertIn("`opsctl job qa-request` again instead of merging", bullet, n)
+
+    def test_ui_builder_loads_emil_only_for_motion(self):
+        body = self.read("ui-builder.md")
+        first = body[body.index("First action"):].split("\n\n", 1)[0]
+        flat = " ".join(first.split())
+        self.assertRegex(flat, r"`kit-design:emil-design-eng` only when the change (adds or )?touches an interaction")
+
+    def test_critic_reads_the_picked_frames_before_the_shots(self):
+        body = " ".join(self.read("ui-forge-critic.md").split())
+        self.assertLess(body.index("picked frames"), body.index("Read every PNG"))

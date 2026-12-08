@@ -1,5 +1,5 @@
-import os
 """No merge and no done without QA Kevin's PASS at the head: `opsctl job done` and the listener both hold."""
+import os
 from opsctl import qa
 from tests.fakes import FakeHandle
 from tests.test_ci_watch import GREEN, HEAD as LHEAD, URL

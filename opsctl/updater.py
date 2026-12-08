@@ -1,7 +1,7 @@
 """`opsctl update`: one pass that brings this device up to date (no model). docs/update.md has the details.
 
-Gate (no building job but those held here, no live agent here), then every repo is fetched and fast-forwarded (dirty or
-off-branch ones are skipped), installers re-run for the repos that moved, services restart, health checks run and a
+Gate (no building job but those held here, no live agent here), then every repo is fetched and fast-forwarded (dirty
+or off-branch ones are skipped), installers re-run for the repos that moved, services restart, health checks run and a
 failed check rolls that repo back. The result goes to $STATE/update/last.json and to the hub through the outbox;
 the owner gets two notices (started, then completed or failed: <reason>), and a new fixable failure cause goes to
 the board as one devops-flagged draft job (a repeat cause raises HELPMEE instead).

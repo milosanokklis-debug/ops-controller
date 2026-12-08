@@ -1146,7 +1146,7 @@ class TestTerminals(Case):
         C2 = self.make()
         C2.tick(self.now)
         self.assertIn((p.pid, signal.SIGTERM), self.kills)
-        self.alive.pop(p.pid)
+        self.alive.pop(p.pid, None)
         self.run_for(console.KILL_GRACE + 5, C=C2)
         self.assertFalse(os.path.exists(os.path.join(self.sd, "console-2.json")))
         self.assertNotIn(2, C2.terminals)

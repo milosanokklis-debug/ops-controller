@@ -295,6 +295,21 @@ class PullTest(Case):
         self.assertIn((["./install.sh", "--lane", "personal"], self.repos["ops-qol-agents"]), cmds)
         self.assertIn(["systemctl", "--user", "try-restart", "ops-pc-concierge.service"], self.run.cmds())
 
+    def test_agents_install_lane_hub_maps_to_personal_work_stays(self):
+        for lane, want in (("hub", "personal"), ("work", "work")):
+            self.run.log.clear()
+            self.advance("ops-qol-agents")
+            self.go(lane=lane)
+            self.assertIn((["./install.sh", "--lane", want], self.repos["ops-qol-agents"]), self.run.log)
+
+    def test_controller_setup_keeps_lane_hub(self):
+        with open(os.path.join(self.sd, "listener-rev.json"), "w") as f:
+            json.dump({"pid": 4242, "sha": "0" * 40, "here": self.repos["ops-controller"], "started_at": None}, f)
+        self.run.show["MainPID"] = "4242"
+        self.go(lane="hub")
+        opsctl = os.path.join(self.repos["ops-controller"], "bin", "opsctl")
+        self.assertIn([opsctl, "setup", "--lane", "hub", "--no-pull"], self.run.cmds())
+
     def test_second_user_gets_user_only(self):
         with open(os.path.join(self.home, ".config", "ops-qol-agents", "config.json"), "w") as f:
             json.dump({"concierge_host": "concierge-bob.example.com"}, f)

@@ -447,7 +447,6 @@ class _Terminal:
         try:
             c = self.hub.claim(self.n)
         except HubError as e:
-            self.claim_now = False
             if e.quota:
                 self.c._hub_failed(e, now)
             else:

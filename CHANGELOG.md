@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- Lane console terminals (hub contract v3.58). The console runner holds one state per terminal (turn, owner session,
+  idle and context resets, carry-over note, restart record): terminal 1 keeps `console.json` and
+  `console-session.json`, terminal n >= 2 uses `console-<n>.json` and `console-session-<n>.json`. One pending read
+  per poll feeds every open terminal; each due terminal claims with `{"terminal": n}` and runs its own claude, at the
+  same time as the others. Event turns stay on terminal 1. `opsctl console history` labels each archive with its
+  terminal (1 for an older hub). An older hub (no `terminals` in pending) runs terminal 1 only. Deploy order: the hub
+  first, then this controller.
 - BigBossSteven is read-only by deny rule, not only by prompt: `agents.command("steven", ...)` adds `STEVEN_DENY` to
   `SECRET_DENY` (no Edit, Write or NotebookEdit; no merge, `git push`, `git commit`, `git reset`, `gh pr
   close|edit|ready|create`, `gh pr review --approve`). Clone, `git log|show|diff`, `gh` and `gh api` reads and

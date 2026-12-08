@@ -124,3 +124,23 @@ class GateTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SettingsTest(unittest.TestCase):
+    def load(self, caps):
+        import json
+        import os
+        import tempfile
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "settings.json")
+        with open(p, "w") as f:
+            json.dump({"infra_caps": caps}, f)
+        return settings.load({"OPSCTL_SETTINGS": p})
+
+    def test_infra_caps_load_and_bad_values_are_refused(self):
+        s = self.load({"grafana_baseline": {"active_series": 2000}})
+        self.assertEqual(infra.caps(s)["grafana_baseline"]["active_series"], 2000)
+        for bad in ({"cost_usd_month": -1}, {"cost_usd_month": "25"}, {"grafana_free": {"series": 1}},
+                    {"grafana_baseline": {"logs_gb_month": True}}, {"approve_grafana": True}, []):
+            with self.assertRaises(settings.SettingsError, msg=bad):
+                self.load(bad)

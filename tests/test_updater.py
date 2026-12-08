@@ -211,6 +211,23 @@ class PullTest(Case):
         # nothing moved that has an installer
         self.assertFalse([c for c in self.run.cmds() if "setup" in c or "./install.sh" in c])
 
+    def test_multiple_merge_heads_in_fetch_head_still_fast_forwards(self):
+        """Another git fetching in the same checkout during the pass (a Builder's workspace prepare, opsctl clean)
+        adds its own for-merge line to FETCH_HEAD: `git pull` then sees two merge heads."""
+        p = self.repos["tool"]
+        git(p, "push", "-q", "origin", "main:other")
+        new = self.advance("tool")
+        upload = os.path.join(self.tmp.name, "upload-pack.sh")
+        with open(upload, "w") as f:
+            f.write("#!/bin/sh\nprintf '%s\\t\\tbranch other of x\\n' >> %s/.git/FETCH_HEAD\n"
+                    "exec git-upload-pack \"$@\"\n" % (self.head("tool"), p))
+        os.chmod(upload, 0o755)
+        git(p, "config", "remote.origin.uploadpack", upload)
+        self.go()
+        r = self.by_name(self.result())["tool"]
+        self.assertEqual((r["result"], r["detail"]), ("updated", ""))
+        self.assertEqual(self.head("tool"), new)
+
     def test_dirty_repo_is_skipped_and_reported(self):
         self.advance("tool")
         with open(os.path.join(self.repos["tool"], "README"), "a") as f:
@@ -449,7 +466,8 @@ class SafetyTest(Case):
         changing = [c for c in changing if not (c[0] == "docker" and c[1] == "inspect")]
         self.assertEqual(changing, [])
         out = self.out.getvalue()
-        for want in ("would run: git pull --ff-only", "setup --lane personal --no-pull", "./install.sh",
+        for want in ("would run: git fetch origin main && git merge --ff-only origin/main",
+                     "setup --lane personal --no-pull", "./install.sh",
                      "docker compose up -d --build", "would check", "would roll back", "/d/v1/updates",
                      "nothing changed"):
             self.assertIn(want, out)

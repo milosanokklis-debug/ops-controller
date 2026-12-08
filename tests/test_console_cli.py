@@ -159,6 +159,14 @@ class TestRoutes(Case):
         self.assertNotIn(TOKEN, json.dumps(self.hub.made_with))
 
 
+class TestHistory(Case):
+    def test_history_labels_each_archive_with_its_terminal(self):
+        self.hub.replies.append((200, [{"id": "a-1", "terminal": 1}, {"id": "a-2", "terminal": 2}, {"id": "a-0"}]))
+        rc, out = self.run_cli("history")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([(x["id"], x["terminal"]) for x in json.loads(out)], [("a-1", 1), ("a-2", 2), ("a-0", 1)])
+
+
 class TestNoToken(Case):
     def test_AC_5_2_without_a_token_nothing_is_sent(self):
         for argv in (("jobs",), ("approve", "j-1"), ("answer", "j-1", "q", "x")):

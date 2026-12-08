@@ -9,6 +9,9 @@ from opsctl import listener, updater
 from tests.fakes import FakeHandle
 from tests.test_ci_watch import GREEN, HEAD, URL, WatchCase
 from tests.test_listener import FakeSystemctl
+from tests.test_qa_request import QaCase
+from tests.test_gate import HEAD as GHEAD, OTHER as GOTHER, PR as GPR
+from opsctl import infra, qa, settings
 
 URL2 = "https://github.com/me/lib/pull/5"
 START = ["systemctl", "--user", "start", "--no-block", "opsctl-update.service"]
@@ -404,3 +407,84 @@ class MergeQueueTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+ICAPS = infra.caps(settings.DEFAULTS)
+INUMS = {"cost_usd_month": 10, "grafana_queries_day": 100, "grafana_active_series": 500, "grafana_logs_gb_month": 1,
+         "grafana_traces_gb_month": 0.5, "storage_mb_month": 20, "latency_ms_p95": 0}
+IBASIS = {"cost": "c", "grafana": "g", "storage": "s", "latency": "None expected: l"}
+IOWNER = {"by": "person:owner@x", "source": "owner", "at": "2026-12-01T00:00:00Z"}
+
+
+def iestimate(**n):
+    return dict(INUMS, **n, basis=dict(IBASIS), caps=ICAPS, approval=None)
+
+
+def ireview(pr, sha, approval=None, **n):
+    return {"reviewer": "qa-kevin", "sha": sha, "pr": pr, "final": dict(INUMS, **n), "basis": dict(IBASIS),
+            "agree": True, "verdict": "PASS", "approval": approval}
+
+
+class InfraDoneTest(QaCase):
+    """Step 6: `opsctl job done` holds a work-lane job with an infra estimate until the infra gate clears."""
+
+    def setUp(self):
+        super().setUp()
+        self.in_review()
+        self.hub.progress(self.jid, qa.verdict_entry("PASS", GPR, GHEAD))
+        self.w.jobs[self.jid]["infra_estimate"] = iestimate()
+
+    def done(self):
+        return self.run_("builder", "done", "--pr", GPR)
+
+    def held(self, *words):
+        rc, out = self.done()
+        self.assertEqual(rc, 1, out)
+        for w in words:
+            self.assertIn(w, out)
+        self.assertEqual(self.merges, [])
+        return out
+
+    def test_no_infra_review_holds(self):
+        self.held("infra review")
+
+    def test_a_stale_infra_review_holds(self):
+        self.w.jobs[self.jid]["infra_review"] = ireview(GPR, GOTHER)
+        self.held("stale")
+
+    def test_cost_over_25_without_approval_holds_and_merges_once_approved(self):
+        self.w.jobs[self.jid]["infra_estimate"] = iestimate(cost_usd_month=30)
+        self.w.jobs[self.jid]["infra_review"] = ireview(GPR, GHEAD, cost_usd_month=30)
+        self.held("approval")
+        self.w.jobs[self.jid]["infra_review"]["approval"] = IOWNER
+        rc, out = self.done()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.merges), 1)
+
+    def test_grafana_over_with_the_other_jobs_holds_whatever_is_approved(self):
+        self.w.jobs[self.jid]["infra_review"] = ireview(GPR, GHEAD, approval=IOWNER)
+        self.w.create_job("work", "me/b", "B", "x", state="building", infra_estimate=dict(INUMS, grafana_active_series=9600))
+        self.held("Grafana", "cannot be approved")
+
+    def test_within_at_the_head_merges(self):
+        self.w.jobs[self.jid]["infra_review"] = ireview(GPR, GHEAD)
+        rc, out = self.done()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "done")
+
+
+class InfraListenerTest(MergeCase):
+    """Step 6: the listener's PLAN legacy merge runs the same infra check."""
+
+    def test_plan_legacy_merge_waits_for_the_infra_review(self):
+        from tests.test_plan_merge import MergeGh
+        self.gh = MergeGh()
+        self.L = self.make(systemctl=self.sc, device="me@pc")
+        jid = self.review_job(GREEN, isDraft=True)
+        self.w.jobs[jid].update(drive="plan", infra_estimate=iestimate())
+        self.run_for(300)
+        self.assertEqual(self.gh.writes(), [])
+        self.assertNotEqual(self.state(jid), "done")
+        self.w.jobs[jid]["infra_review"] = ireview(URL, HEAD)
+        self.run_for(300)
+        self.assertEqual(self.state(jid), "done")

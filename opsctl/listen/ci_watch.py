@@ -150,7 +150,7 @@ class CiWatchMixin:
 
         def gh(argv):
             return self.gh(next((agents.pr_repo(a) for a in argv if agents.PR_URL.fullmatch(str(a))), None), argv)
-        held = jobcli._merge_prs(j, jid, prs, gh, self.env, gated=gate.mode(j) == "critical",
+        held = jobcli._merge_prs(j, jid, prs, gh, self.env, self.hub, gated=gate.mode(j) == "critical",
                                  qa_gated=self._qa_on(j))
         if held:
             self.log("job %s: PLAN legacy merge waiting: %s" % (jid, "; ".join(held)))

@@ -989,7 +989,7 @@ def _done(hub, jid, role, args, env, out):
         return 0
     critical, qa_on = gate.mode(j) == "critical", _qa_required(j, env)
     if critical or qa_on:
-        held = _merge_prs(j, jid, prs, args.gh, env, gated=critical, qa_gated=qa_on)
+        held = _merge_prs(j, jid, prs, args.gh, env, hub, gated=critical, qa_gated=qa_on)
         if held:
             what = "the critical gate" if critical else "QA Kevin's gate"
             out.write("opsctl job: not done; %s holds: %s\n" % (what, "; ".join(held)))
@@ -1028,19 +1028,21 @@ def _done(hub, jid, role, args, env, out):
     return 0
 
 
-def _merge_prs(job, jid, prs, gh, env, gated=True, qa_gated=False):
+def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
     """The job's PRs: each needs green CI and, when gated (a critical job), review and verdict PASS at its head, and
     when qa_gated (qa.required), QA Kevin's PASS there; then the open ones are marked ready and merged, each pinned
     to its checked head (`--match-head-commit`), stopping at the first failure (a retry re-checks each PR at its own
     head). Returns why it holds ([] = all merged). Used by `opsctl job done` (critical or QA Kevin) and the listener
-    (a PLAN job left in review by the old merge gate)."""
-    held, to_merge = [], []
+    (a PLAN job left in review by the old merge gate). A work-lane job with an infra estimate also needs the infra
+    gate (opsctl/infra.py) clear at the PRs' heads."""
+    held, to_merge, heads = [], [], {}
     for pr in prs:
         try:
             st = _pr_view(gh, pr)
         except Refused as e:
             held.append(str(e))
             continue
+        heads[pr] = st["head"]
         why = (_own_pr(job, jid, pr, st, env) or (gate.check(job, pr, st["head"]) if gated else None)
                or (qa.check(job, pr, st["head"]) if qa_gated else None))
         if why:
@@ -1049,6 +1051,9 @@ def _merge_prs(job, jid, prs, gh, env, gated=True, qa_gated=False):
             held.append("CI of %s is %s" % (pr, st["status"]))
         elif not st["merged"]:
             to_merge.append((pr, st["head"], st["draft"]))
+    if not held:
+        why = _infra_held(job, jid, hub, env, heads)
+        held += [why] if why else []
     if held:
         return held
     for pr, head, draft in to_merge:
@@ -1063,6 +1068,19 @@ def _merge_prs(job, jid, prs, gh, env, gated=True, qa_gated=False):
         if why:
             return [why]
     return []
+
+
+def _infra_held(job, jid, hub, env, heads):
+    """infra.merge_blocked against the other live work-lane jobs' Grafana use and this device's caps."""
+    from opsctl import settings
+    if job.get("lane") != "work" or not job.get("infra_estimate"):
+        return None
+    try:
+        usage = hub.grafana_usage(exclude=jid) or {}
+    except HubError as e:
+        return "cannot read the work lane's Grafana use from the hub: %s" % e
+    why = infra.merge_blocked(job, {k: usage.get(k, 0) for k in infra.GRAFANA}, infra.caps(settings.load(env)), heads)
+    return why and "infra: %s" % why
 
 
 def _short(said):

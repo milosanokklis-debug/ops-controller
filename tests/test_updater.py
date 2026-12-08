@@ -197,6 +197,17 @@ class Case(unittest.TestCase):
 
 
 class PullTest(Case):
+    def test_a_marker_written_after_the_pass_read_it_survives_the_pass(self):
+        pull = updater.Updater.pull
+
+        def marker_meanwhile(u, r):
+            pull(u, r)
+            with open(updater.marker_file(self.sd), "w") as f:
+                json.dump({"job_id": "j2", "repos": ["me/tool"], "merged_at": "x"}, f)
+        with mock.patch.object(updater.Updater, "pull", marker_meanwhile):
+            self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())
+        self.assertTrue(os.path.exists(updater.marker_file(self.sd)))
+
     def test_clean_repo_fast_forwards(self):
         new = self.advance("tool")
         self.assertEqual(self.go(), 0, self.out.getvalue())

@@ -80,7 +80,7 @@ repos are cloned, default `~/code`), `max_builds` (default 2), `max_builds_per_r
 PR's red CI before the listener's back-off doubles, default 3; [docs/design.md](docs/design.md)), `qa_kevin` (QA Kevin
 reviews personal-lane PRs too, default false; the work lane always has him), `hub_deploy` (personal lane, owner
 device: `opsctl update` deploys the ops-hub worker, default false), `context_sources` (files or folders read in place as
-required context, see [Required context](#required-context); default none). Agent resource limits: `agent_limits` (default
+required context, see [Required context](#required-context); default none), `infra_caps` (the work lane's infra gate: `cost_usd_month` default 25, over it needs the owner's approval; `grafana_free` the Grafana Cloud free plan, default 10000 active series, 50 GB logs and 50 GB traces a month; `grafana_baseline` what already runs outside the jobs, default 0, set by the owner; see `opsctl/infra.py`). Agent resource limits: `agent_limits` (default
 true) runs every listener-started agent in a systemd user scope under `opsctl-agents.slice`, each capped at
 `agent_memory_max_pct` of the PC's RAM (default 40, 5-90) and `agent_cpu_quota_pct` of all cores (default 50, 5-100),
 all of them together at `agents_memory_max_pct` (default 75) and `agents_cpu_quota_pct` (default 75); an agent over

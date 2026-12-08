@@ -20,8 +20,16 @@ One XDG_CONFIG_HOME is one device profile: the ops-hub CLI keeps its device id a
      "agent_cpu_quota_pct": 50,              one agent's CPUQuota, % of all cores (5-100)
      "agents_memory_max_pct": 75,            all agents together (opsctl-agents.slice), % of RAM (5-95)
      "agents_cpu_quota_pct": 75,             all agents together, % of all cores (5-100)
-     "context_sources": []}                  files or folders (top-level *.md) read in place as required context,
+     "context_sources": [],                  files or folders (top-level *.md) read in place as required context,
                                              after <settings dir>/context; "~" is expanded
+     "infra_caps": {...}}                    the work lane's infra gate (opsctl/infra.py); set any key to override:
+        cost_usd_month: 25                   added cost over this needs the owner's approval
+        grafana_free: {active_series: 10000, logs_gb_month: 50, traces_gb_month: 50}
+                                             the Grafana Cloud free plan, a hard limit on all work-lane jobs combined
+                                             (https://grafana.com/pricing/, checked 2026-12-07)
+        grafana_baseline: {active_series: 0, logs_gb_month: 0, traces_gb_month: 0}
+                                             the owner's Grafana usage outside these jobs; set it from the Grafana
+                                             usage page, or the combined total counts it as 0
 
 Only account names live here, never tokens. A missing file means all defaults.
 """
@@ -36,7 +44,10 @@ DEFAULTS = {"lane": None, "usage_threshold_pct": 90, "github": {"default": None,
             "max_builds_per_repo": 3, "ci_fix_attempts": 3, "planner_url": None, "hub_deploy": False,
             "qa_kevin": False, "agent_limits": True, "agent_memory_max_pct": 40, "agent_cpu_quota_pct": 50,
             "agents_memory_max_pct": 75, "agents_cpu_quota_pct": 75,
-            "context_sources": []}
+            "context_sources": [],
+            "infra_caps": {"cost_usd_month": 25,
+                           "grafana_free": {"active_series": 10000, "logs_gb_month": 50, "traces_gb_month": 50},
+                           "grafana_baseline": {"active_series": 0, "logs_gb_month": 0, "traces_gb_month": 0}}}
 _PCT = {"agent_memory_max_pct": (5, 90), "agent_cpu_quota_pct": (5, 100), "agents_memory_max_pct": (5, 95),
         "agents_cpu_quota_pct": (5, 100)}
 _LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
@@ -95,6 +106,7 @@ def _check(p, s):
                               and not any(ord(c) < 32 for c in w) and ".." not in w.split("/")
                               and os.path.normpath(w) != "/"):
         raise SettingsError("%s: work_root must be an absolute path or ~/path, not %r" % (p, w))
+    _check_caps(p, s["infra_caps"])
     gh = s["github"]
     if not isinstance(gh, dict) or not isinstance(gh.get("accounts", {}), dict):
         raise SettingsError("%s: github must be {default, accounts}" % p)
@@ -108,12 +120,29 @@ def _check(p, s):
             raise SettingsError("%s: github.accounts[%s] must be a GitHub login, not %r" % (p, k, v))
 
 
+def _amount(v):
+    return not isinstance(v, bool) and isinstance(v, (int, float)) and 0 <= v <= 1e9
+
+
+def _check_caps(p, c):
+    bad = "%s: infra_caps must be {cost_usd_month, grafana_free, grafana_baseline} of numbers 0-1e9, not %r" % (p, c)
+    if not isinstance(c, dict) or set(c) - {"cost_usd_month", "grafana_free", "grafana_baseline"}:
+        raise SettingsError(bad)
+    if "cost_usd_month" in c and not _amount(c["cost_usd_month"]):
+        raise SettingsError(bad)
+    for k in ("grafana_free", "grafana_baseline"):
+        g = c.get(k, {})
+        if not isinstance(g, dict) or set(g) - {"active_series", "logs_gb_month", "traces_gb_month"} or \
+                not all(_amount(v) for v in g.values()):
+            raise SettingsError(bad)
+
+
 def load(env=os.environ):
     p = path(env)
     data = _read(p)
     s = copy.deepcopy(DEFAULTS)
     for k in ("lane", "usage_threshold_pct", "work_root", "max_builds", "max_builds_per_repo", "ci_fix_attempts",
-              "planner_url", "hub_deploy", "qa_kevin", "agent_limits", "context_sources", *_PCT):
+              "planner_url", "hub_deploy", "qa_kevin", "agent_limits", "context_sources", "infra_caps", *_PCT):
         if k in data:
             s[k] = data[k]
     if "github" in data:

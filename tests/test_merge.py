@@ -448,6 +448,12 @@ class InfraDoneTest(QaCase):
     def test_no_infra_review_holds(self):
         self.held("infra review")
 
+    def test_budget_no_or_stale_review_holds_without_reading_the_hub_grafana_sum(self):
+        self.held("infra review")
+        self.w.jobs[self.jid]["infra_review"] = ireview(GPR, GOTHER)
+        self.held("stale")
+        self.assertNotIn("grafana_usage", [c[0] for c in self.hub.calls])
+
     def test_a_stale_infra_review_holds(self):
         self.w.jobs[self.jid]["infra_review"] = ireview(GPR, GOTHER)
         self.held("stale")
@@ -488,3 +494,14 @@ class InfraListenerTest(MergeCase):
         self.w.jobs[jid]["infra_review"] = ireview(URL, HEAD)
         self.run_for(300)
         self.assertEqual(self.state(jid), "done")
+
+    def test_budget_an_infra_hold_reads_the_grafana_sum_at_most_once_an_hour(self):
+        from tests.test_plan_merge import MergeGh
+        self.gh = MergeGh()
+        self.L = self.make(systemctl=self.sc, device="me@pc")
+        jid = self.review_job(GREEN, isDraft=True)
+        self.w.jobs[jid].update(drive="plan", infra_estimate=iestimate(), infra_review=ireview(URL, HEAD))
+        self.w.create_job("work", "me/b", "B", "x", state="building", infra_estimate=dict(INUMS, grafana_active_series=9600))
+        self.run_for(1800)
+        self.assertEqual([c[0] for c in self.L.hub.calls].count("grafana_usage"), 1)
+        self.assertNotEqual(self.state(jid), "done")

@@ -1036,7 +1036,7 @@ class MultiHub:
 
     def claim(self, terminal=1):
         self.calls.append(("claim", terminal))
-        c = self.subs[terminal].claim()
+        c = self.subs[terminal].claim() if terminal in self.subs else None  # a closed terminal: the hub's 204
         if c:
             c["terminal"] = terminal
         return c
@@ -1136,6 +1136,20 @@ class TestTerminals(Case):
         C2.tick(self.now)
         self.assertIn((p.pid, signal.SIGTERM), self.kills)
         self.assertIn(("claim", 2), self.hub.calls[-3:])
+
+    def test_a_restart_after_terminal_2_was_closed_still_kills_its_saved_process(self):
+        self.t2.owner("before restart")
+        self.run_for(3)
+        p = self.proc()
+        self.alive[p.pid] = True
+        del self.hub.subs[2]  # its turn expired and the owner closed it while the listener was down
+        C2 = self.make()
+        C2.tick(self.now)
+        self.assertIn((p.pid, signal.SIGTERM), self.kills)
+        self.alive.pop(p.pid)
+        self.run_for(console.KILL_GRACE + 5, C=C2)
+        self.assertFalse(os.path.exists(os.path.join(self.sd, "console-2.json")))
+        self.assertNotIn(2, C2.terminals)
 
     def test_a_closed_terminal_is_dropped_and_its_session_file_removed(self):
         self.t2.owner("hi two")

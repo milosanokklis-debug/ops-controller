@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased
-- Lane console terminals (hub contract v3.58). The console runner holds one state per terminal (turn, owner session,
+- Lane console terminals (hub contract v3.59). The console runner holds one state per terminal (turn, owner session,
   idle and context resets, carry-over note, restart record): terminal 1 keeps `console.json` and
   `console-session.json`, terminal n >= 2 uses `console-<n>.json` and `console-session-<n>.json`. One pending read
   per poll feeds every open terminal; each due terminal claims with `{"terminal": n}` and runs its own claude, at the

@@ -1022,7 +1022,7 @@ if __name__ == "__main__":
 
 
 class MultiHub:
-    """A v3.58 hub: one FakeConsoleHub per terminal behind one pending read that lists them all."""
+    """A v3.59 hub: one FakeConsoleHub per terminal behind one pending read that lists them all."""
 
     def __init__(self, subs):
         self.subs, self.calls, self.runs = subs, [], []
@@ -1053,7 +1053,7 @@ class MultiHub:
 
 
 class TestTerminals(Case):
-    """v3.58: each open terminal runs its own turns, sessions and notes; one pending read feeds them all."""
+    """v3.59: each open terminal runs its own turns, sessions and notes; one pending read feeds them all."""
 
     def setUp(self):
         super().setUp()

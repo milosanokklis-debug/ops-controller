@@ -506,7 +506,7 @@ sudo, no deny list).
   and appends at most once a second as `text` and `status` entries, with ids `<turn id>:<n>` so a retried batch is
   stored once. Tool calls are never sent as entries; the running tool's name (no input) is the status line. The
   Qualifier chat of a PLAN job streams the same way.
-- Terminals (hub contract v3.58): a lane has up to 3 open terminals (tabs on the work page). Terminal 1 is the
+- Terminals (hub contract v3.59): a lane has up to 3 open terminals (tabs on the work page). Terminal 1 is the
   original console and the only one with event messages and event turns. Each terminal has its own chat, turn, owner
   session record, idle and context resets and carry-over note: terminal 1 keeps `console.json` and
   `console-session.json`, terminal n >= 2 uses `console-<n>.json` and `console-session-<n>.json`. One

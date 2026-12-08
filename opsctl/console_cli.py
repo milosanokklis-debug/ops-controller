@@ -180,6 +180,6 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
     if a.cmd == "history" and not a.id and isinstance(data, list):
         for x in data:
             if isinstance(x, dict):
-                x.setdefault("terminal", 1)  # a hub before v3.58 has terminal 1 only
+                x.setdefault("terminal", 1)  # a hub before v3.59 has terminal 1 only
     out.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
     return 0

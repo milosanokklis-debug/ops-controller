@@ -12,7 +12,7 @@ claude in the lane user's home (never the kit root):
 claude's stream-json goes to a log file that the runner tails, so a listener restart (KillMode=process) does not
 break a pipe. Entries reach the hub at most once per FLUSH seconds.
 
-Terminals (hub v3.58): a lane has up to 3 console terminals, each with its own chat, owner session and turn. One
+Terminals (hub v3.59): a lane has up to 3 console terminals, each with its own chat, owner session and turn. One
 GET /console/pending read per poll lists them all (an older hub lists none: terminal 1 only); each terminal claims
 and runs its own claude, so turns of different terminals run at the same time. Terminal 1 keeps the file names
 console.json and console-session.json; terminal n >= 2 uses console-<n>.json and console-session-<n>.json. Event
@@ -180,7 +180,7 @@ class _Turn:
 
 
 class Console:
-    """The lane's console: its terminals (v3.58), fed by one pending read per poll, and the shared run rows."""
+    """The lane's console: its terminals (v3.59), fed by one pending read per poll, and the shared run rows."""
 
     def __init__(self, hub, launcher, home, env, state_dir, lane, new_sid=None, session_exists=None,
                  pid_alive=None, killpg=None, near=None, log=None):

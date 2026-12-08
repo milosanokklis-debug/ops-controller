@@ -126,7 +126,8 @@ error is reported, never retried with sudo.
 - The Builder-claim hold gives up after `HOLD_MAX` (3 h, `opsctl/listen/common.py`) when only a marker or queued
   entries hold it, never while the unit runs: the listener logs `update hold gave up after <s>s: <what stuck>`,
   removes its marker and claims again. The entries it gave up on hold no more; a newly queued job holds again. The
-  listener logs why each hold starts and lifts.
+  listener logs why each hold starts and lifts. A marker older than `MARKER_STALE` (5 min) while the unit is not
+  running lapses at once (`merge marker lapsed`): claims resume and the queue branch retries the merge.
 
 ## Owner notices
 

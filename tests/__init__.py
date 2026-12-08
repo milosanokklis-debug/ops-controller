@@ -14,9 +14,7 @@ for _var in subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_out
                            cwd=os.path.dirname(os.path.abspath(__file__))).stdout.split():
     os.environ.pop(_var, None)
 
-import tempfile
-
 for _var in [k for k in os.environ if k.startswith(("OPSCTL_", "OPS_"))] + ["GH_TOKEN", "GITHUB_TOKEN"]:
     os.environ.pop(_var, None)
-NO_SETTINGS = os.path.join(tempfile.mkdtemp(prefix="opsctl-test-"), "no-settings.json")
+NO_SETTINGS = "/nonexistent/opsctl-test/no-settings.json"
 os.environ["OPSCTL_SETTINGS"] = NO_SETTINGS

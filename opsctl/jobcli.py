@@ -23,7 +23,7 @@ ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments",
                 "imagegen", "direction", "qa-request"},
     "qualifier": {"show", "progress", "ask", "qualify", "attachments", "chat", "history"},
-    "steven": {"show", "progress", "helpmee", "answer", "board"},
+    "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "kit-fault"},
     "qa-kevin": {"show", "progress", "qa"},
@@ -85,6 +85,11 @@ def parser():
                        "Qualifier asked (job needs_answers)")
     a.add_argument("--question", required=True)
     a.add_argument("--text", required=True)
+    sub.add_parser("infra-approve-from-task", help="steven: approve QA Kevin's infra overrun with the owner's words "
+                   "from the task (verbatim in the prompt or handoff); never for Grafana over the free plan"
+                   ).add_argument("--quote", required=True)
+    sub.add_parser("infra-helpmee", help="steven: no cheaper way; ask the owner with the infra table").add_argument(
+        "--reason", required=True)
     sub.add_parser("board", help="steven: the lane's jobs, one line each (read-only); --job <id> shows one in detail")
     q = sub.add_parser("qualify", help="qualifier: store the handoff and brief")
     q.add_argument("--handoff-file", required=True)
@@ -307,6 +312,40 @@ def _chat(hub, jid, role, args, env, out):
 
 def _helpmee(hub, jid, role, args, env, out):
     if hub.ask(jid, args.text, audience="owner") is False:
+        out.write("opsctl job: the hub refused the HELPMEE\n")
+        return 1
+    out.write("HELPMEE raised\n")
+    return 0
+
+
+def _infra_job(hub, jid, env):
+    """(job, other jobs' Grafana use, caps) of a work-lane job with QA Kevin's infra review."""
+    from opsctl import settings
+    j = _find(hub, jid) or {}
+    if j.get("lane") != "work" or not j.get("infra_estimate") or not j.get("infra_review"):
+        raise Refused("job %s has no QA Kevin infra review to act on" % jid)
+    usage = hub.grafana_usage(exclude=jid) or {}
+    return j, {k: usage.get(k, 0) for k in infra.GRAFANA}, infra.caps(settings.load(env))
+
+
+def _infra_approve_from_task(hub, jid, role, args, env, out):
+    j, others, c = _infra_job(hub, jid, env)
+    quote = args.quote.strip()
+    if len(quote) < 10 or not any(quote in (j.get(k) or "") for k in ("prompt", "handoff")):
+        raise Refused("the quote must be at least 10 characters, word for word from the job's prompt or handoff")
+    rev = j["infra_review"]
+    if infra.grafana_over(rev["final"], others, c):
+        raise Refused("Grafana over the free plan with every live work-lane job combined: nothing approves that; "
+                      "ask for a cheaper fix, or `opsctl job infra-helpmee`")
+    body = {k: rev[k] for k in ("reviewer", "sha", "pr", "final", "basis", "agree", "verdict") if k in rev}
+    hub.put_infra_review(jid, dict(body, grafana_others=others, approval={"source": "task", "quote": quote}))
+    out.write("infra overrun approved from the task; the Builder asks QA Kevin again (qa-request)\n")
+    return 0
+
+
+def _infra_helpmee(hub, jid, role, args, env, out):
+    j, others, c = _infra_job(hub, jid, env)
+    if hub.ask(jid, infra.helpmee_text(j, others, c, " ".join(args.reason.split())), audience="owner") is False:
         out.write("opsctl job: the hub refused the HELPMEE\n")
         return 1
     out.write("HELPMEE raised\n")
@@ -1613,7 +1652,8 @@ def _target_note(hub, jid, role, args, env, out):
     return 0
 
 
-ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "imagegen": _imagegen,
+ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "infra-approve-from-task": _infra_approve_from_task,
+           "infra-helpmee": _infra_helpmee, "imagegen": _imagegen,
            "direction": _direction, "answer": _answer,
            "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done,
            "finish": _finish, "mode": _mode, "flag": _flag,

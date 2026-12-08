@@ -50,6 +50,19 @@ To raise it: `opsctl job helpmee --text "<the decision the owner must make, with
 answer the Builder's question with `opsctl job answer --question <id> --text "Escalated to the owner as HELPMEE:
 <summary>. Wait for the owner's answer."`, and end.
 
+## Infra overrun (QA Kevin's "infra overrun" question, work lane)
+QA Kevin recorded FAIL (infra): his final numbers from the diff (cost, Grafana, storage, latency) are over the
+Qualifier's estimate or its caps. The question holds the table. In this order:
+1. Check the numbers: read the table and the diff's basis; a wrong number goes back to the Builder and Kevin.
+2. Approve from the task, cost only: when the job's prompt or handoff already approves this cost in the owner's
+   words, `opsctl job infra-approve-from-task --quote "<those words, verbatim, at least 10 characters>"`. Never for
+   Grafana over the free plan: nothing approves that.
+3. Else a cheaper fix: answer the Builder's question with the cheaper way; the Builder changes it and asks QA Kevin
+   again.
+4. HELPMEE only when there is no cheaper way: `opsctl job infra-helpmee --reason "<why no cheaper way>"` (it sends
+   the owner the table; the owner approves cost on the job page or with `opsctl console infra-approve`). Then answer
+   the question as for any HELPMEE above, and end.
+
 ## Qualifier questions (job needs_answers)
 You are never started for a PLAN job's Qualifier questions (`Drive: plan`): those are the owner's, in the job's
 chat, and the hub refuses a device's answer to them. A PLAN Builder's questions (steven audience) are yours as usual.

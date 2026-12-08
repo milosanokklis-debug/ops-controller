@@ -34,19 +34,22 @@ class UpdatesMixin:
             if set(ids) <= self.hold_gave:
                 return None
             self.hold_gave = None
-        try:
-            age = now - os.stat(marker_file(self.state_dir)).st_mtime
-        except FileNotFoundError:
-            age = None
-        if age is not None and age > MARKER_STALE:
-            os.remove(marker_file(self.state_dir))
-            self.log("merge marker lapsed: %ds old and %s is not running; queued merges are retried" % (age, UPDATE_UNIT))
-            age = None
-        if age is not None:
+        mf = marker_file(self.state_dir)
+        if os.path.exists(mf) and now - os.path.getmtime(mf) > MARKER_STALE:
+            self._drop_marker()
+            self.log("merge marker lapsed: older than %ds and %s is not running; queued merges are retried"
+                     % (MARKER_STALE, UPDATE_UNIT))
+        if os.path.exists(mf):
             return "%s for job(s) %s" % (marker_file(self.state_dir), ", ".join(ids) or "none queued")
         if q and now - self.merge_tried.get(ids[0], -CMD_BACKOFF) >= CMD_BACKOFF:
             return "queued merge(s) %s" % ", ".join(ids)
         return None
+
+    def _drop_marker(self):
+        try:
+            os.remove(marker_file(self.state_dir))
+        except FileNotFoundError:
+            pass
 
     def _hold_builders(self, now):
         """True while no new Builder may be claimed; logs why the hold starts and lifts. A hold by a marker or queue
@@ -56,10 +59,7 @@ class UpdatesMixin:
             self.hold_since, self.hold_why = now, why
         if why and self.update_hold and now - self.hold_since > HOLD_MAX and why not in (UNIT_RUNNING, CMD_CLAIMED):
             self.hold_gave = {str(e["job_id"]) for e in merge_queue(self.state_dir)}
-            try:
-                os.remove(marker_file(self.state_dir))
-            except FileNotFoundError:
-                pass
+            self._drop_marker()
             self.log("update hold gave up after %ds: %s; marker removed, Builder claims resumed"
                      % (now - self.hold_since, why))
             self.update_hold = False

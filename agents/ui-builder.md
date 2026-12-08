@@ -135,9 +135,9 @@ When the prompt says `Mode: critical` (or you raised it), follow the dev-loop cr
 - Record both: `opsctl job review --review PASS|FAIL --verdict PASS|FAIL --sha <head sha> --pr <url>`. The sha must
   be the PR's head; any later push (yours, a merge of main, the listener updating the branch) makes the verdict
   stale: review and verify the new head and record again.
-- Merge: never run `gh pr merge` yourself and never turn on auto-merge. `opsctl job done --pr <url>` checks both PASS
-  at the head and green CI, then merges pinned to that head and ends the job. While it says the gate holds, fix what
-  it names; never work around it.
+- Merge (critical mode only; light mode merges with gh as in How you work): never run `gh pr merge` yourself and never
+  turn on auto-merge. `opsctl job done --pr <url>` checks both PASS at the head and green CI, then merges pinned to
+  that head and ends the job. While it says the gate holds, fix what it names; never work around it.
 
 ## Kit skills
 `opsctl setup` enables the kit's plugins (kit-code, kit-core, kit-design, agent-skills) for this user.

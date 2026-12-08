@@ -7,6 +7,7 @@ the owner).
 """
 import argparse
 import json
+import math
 import os
 import re
 import statistics
@@ -530,7 +531,7 @@ def _amount(v):
         n = float(v)
     except ValueError:
         n = -1
-    if not 0 <= n <= 1e9:  # also false for nan
+    if math.isnan(n) or not 0 <= n <= 1e9:
         raise argparse.ArgumentTypeError("must be a number from 0 to 1e9, not %r" % v)
     return n
 

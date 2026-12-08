@@ -24,6 +24,7 @@ identical, and `tests/handoff_check.py` reads the required sections from this bl
 - Files: `<path>`: <what it does and how it fits the change>
 - Attachments: `$OPSCTL_ATTACHMENTS/<name>`: <what it shows> (or none)
 - Estimate: <S|M|L|XL>: <one-line reason> (based on <job ids>, or low confidence)
+- Infra estimate: <work lane only, else drop the line> cost <n> $/month; Grafana <queries/day>, <active series>, <logs GB/month>, <traces GB/month>; storage <MB/month>; latency p95 <ms>: <one-line basis for each>
 - Budget: <expected reads per day of each new or changed loop, poll, cron or query> (or none)
 - Run the checks with: `<the command that runs the repo's tests and linters>`
 
@@ -67,6 +68,14 @@ Every handoff carries the Qualifier's size of the job against past done jobs (`o
 (S bottom quarter of their minutes .. XL top quarter), one line on which jobs it is like, and their ids, or "low
 confidence" under 5 comparable jobs. The same goes to the hub with `opsctl job qualify --estimate`. A project's
 planning job sizes the whole project and adds about how many sections and a short per-section guess.
+
+## The Infra estimate line
+Work lane only. The Qualifier's estimate of what the change adds to running costs: cost in dollars a month, Grafana
+(queries a day, active series, logs and traces GB a month), storage MB a month and p95 latency in ms, each group with
+a one-line basis ("None expected: <why>" for a 0). The same numbers go to the hub with `opsctl job qualify --infra-*`.
+Cost over 25 dollars a month needs the owner's approval, given from qualifying on; Grafana must stay within the free
+plan with every live work-lane job combined, and that cannot be approved. QA Kevin checks the final numbers against
+it before the merge.
 
 ## Filling it per builder
 - ops-builder: each `Check:` is a test written first that fails before the change.

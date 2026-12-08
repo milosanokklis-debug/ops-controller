@@ -14,7 +14,7 @@ import subprocess
 import sys
 import time
 
-from opsctl import gate, qa
+from opsctl import gate, infra, qa
 from opsctl.agents import BUILDERS, TIERS
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
@@ -96,6 +96,7 @@ def parser():
     q.add_argument("--agent", required=True, choices=list(BUILDERS),
                    help="the Builder definition that runs the job (required; say why in --reasoning)")
     estimate_args(q)
+    infra_args(q)
     q.add_argument("--repo", help="owner/name of the main repo, for a job created without one")
     q.add_argument("--related-repo", action="append", default=[], dest="related",
                    help="owner/name of another repo the job changes (repeat, at most %d)" % MAX_RELATED)
@@ -441,11 +442,14 @@ def _qualify(hub, jid, role, args, env, out):
         raise Refused("the handoff file is empty")
     related = _related(args.related, env)
     repo = _related([args.repo], env)[0] if args.repo else None
-    if repo is None and not hub.job(jid).get("repo"):
+    job = hub.job(jid) or {}
+    if repo is None and not job.get("repo"):
         raise Refused("this job has no main repo: pass --repo owner/name")
     kw = dict(handoff=handoff, brief=args.brief, agent=args.agent, tier=args.tier, mode=args.mode,
               reasoning=" ".join(args.reasoning.split()), repo=repo)
-    opt = {"estimate": _estimate(args), "related_repos": related or None}
+    work = job.get("lane") == "work"
+    opt = {"estimate": _estimate(args), "related_repos": related or None,
+           "infra_estimate": _infra_estimate(hub, jid, args, env, work)}
     while True:
         try:
             hub.qualify(jid, **kw, **opt)
@@ -457,13 +461,101 @@ def _qualify(hub, jid, role, args, env, out):
             drop = _old_hub_field(e, opt)
             if drop is None:
                 raise
+            if drop == "infra_estimate" and work:
+                raise Refused(OLD_HUB_INFRA)
             opt[drop] = None
             out.write(OLD_HUB[drop])
     out.write("qualified; the job waits for the owner's approval\n")
+    est = opt["infra_estimate"]
+    if work and infra.cost_needs_approval(est, est["caps"]):
+        out.write("cost %g $/month is over the %g $/month cap: the owner can approve it now (Approve cost on the job "
+                  "page, or `opsctl console infra-approve %s`); without it QA Kevin cannot pass the job\n" % (
+                      est["cost_usd_month"], est["caps"]["cost_usd_month"], jid))
     return 0
 
 
+OLD_HUB_INFRA = ("this hub does not take the infra estimate yet (before v3.58): a work-lane job cannot be qualified "
+                 "without it; update the hub (flag devops)")
+INFRA_FLAGS = (("cost", "cost_usd_month"), ("grafana-queries", "grafana_queries_day"),
+               ("grafana-series", "grafana_active_series"), ("grafana-logs-gb", "grafana_logs_gb_month"),
+               ("grafana-traces-gb", "grafana_traces_gb_month"), ("storage-mb", "storage_mb_month"),
+               ("latency-ms", "latency_ms_p95"))
+
+
+def _amount(v):
+    try:
+        n = float(v)
+    except ValueError:
+        n = -1
+    if not 0 <= n <= 1e9:  # also false for nan
+        raise argparse.ArgumentTypeError("must be a number from 0 to 1e9, not %r" % v)
+    return n
+
+
+def infra_args(p):
+    """The work lane's infra numbers, each group with a one-line basis (`job qualify`, `job qa`; read with _infra)."""
+    for flag, key in INFRA_FLAGS:
+        p.add_argument("--infra-" + flag, type=_amount, dest="infra_" + key, help=key.replace("_", " "))
+    for b in infra.BASES:
+        p.add_argument("--infra-%s-basis" % b, dest="infra_basis_" + b,
+                       help="one line, 1 to 300 characters: how the %s numbers were worked out" % b)
+
+
+def _infra(args):
+    """(numbers, basis) from infra_args, or None when no infra flag was given; refused when only some are."""
+    numbers = {k: getattr(args, "infra_" + k) for _, k in INFRA_FLAGS}
+    basis = {b: getattr(args, "infra_basis_" + b) for b in infra.BASES}
+    given = [v for v in list(numbers.values()) + list(basis.values()) if v is not None]
+    if not given:
+        return None
+    missing = ["--infra-" + f for f, k in INFRA_FLAGS if numbers[k] is None] + [
+        "--infra-%s-basis" % b for b in infra.BASES if basis[b] is None]
+    if missing:
+        raise Refused("the infra estimate needs every number and basis; missing: %s" % " ".join(missing))
+    for b, v in basis.items():
+        if "\n" in v or "\r" in v or not v.strip() or len(v.strip().encode("utf-16-le")) > 600:
+            raise Refused("--infra-%s-basis must be one line of 1 to 300 characters" % b)
+        basis[b] = v.strip()
+    return numbers, basis
+
+
+def _infra_estimate(hub, jid, args, env, work):
+    """The qualify body's infra_estimate: required on the work lane, where the Grafana total of every live work-lane
+    job with this one must stay within the free plan."""
+    from opsctl import settings
+    got = _infra(args)
+    if got is None:
+        if work:
+            raise Refused("a work-lane job needs the infra estimate: --infra-cost, --infra-grafana-queries, "
+                          "--infra-grafana-series, --infra-grafana-logs-gb, --infra-grafana-traces-gb, "
+                          "--infra-storage-mb and --infra-latency-ms, with --infra-{cost,grafana,storage,latency}-basis "
+                          "(\"None expected: <why>\" when a number is 0)")
+        return None
+    numbers, basis = got
+    c = infra.caps(settings.load(env))
+    est = dict(numbers, basis=basis, caps=c)
+    if not work:
+        return est
+    try:
+        usage = hub.grafana_usage(exclude=jid) or {}
+    except HubError as e:
+        if e.status == 404:
+            raise Refused(OLD_HUB_INFRA)
+        raise
+    others = {k: usage.get(k, 0) for k in infra.GRAFANA}
+    over = infra.grafana_over(numbers, others, c)
+    if over:
+        raise Refused("Grafana over the free plan with every live work-lane job combined (this cannot be approved; "
+                      "find a cheaper design): %s" % ", ".join(
+                          "%s %g > %g (baseline %g + other jobs %g + this job %g)" % (
+                              k, infra.grafana_total(numbers, others, c)[k], c["grafana_free"][k],
+                              c["grafana_baseline"][k], others[k], numbers["grafana_" + k]) for k in over))
+    est["grafana_others"] = others
+    return est
+
+
 OLD_HUB = {
+    "infra_estimate": "opsctl job: this hub does not take the infra estimate yet (before v3.58); qualified without it\n",
     "estimate": "opsctl job: this hub does not take the estimate yet (before v3.32); qualified without it (say the "
                 "bucket in the brief)\n",
     "related_repos": "opsctl job: this hub does not take related_repos yet; the job is single-repo (name the related "
@@ -477,7 +569,9 @@ def _old_hub_field(e, opt):
     if e.status != 422:
         return None
     body = json.dumps(e.body)
-    if opt["estimate"] is not None and "unknown field" in body and "estimate" in body:
+    if opt.get("infra_estimate") is not None and "unknown field" in body and "infra_estimate" in body:
+        return "infra_estimate"
+    if opt["estimate"] is not None and "unknown field" in body and re.search(r"\bestimate\b", body):
         return "estimate"
     return "related_repos" if opt["related_repos"] is not None else None
 

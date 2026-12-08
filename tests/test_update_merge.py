@@ -549,6 +549,19 @@ class TwoInstanceTest(MergeCase):
         self.assertIn("cleared 1 entries of %s" % self.hub_sd, self.out.getvalue())
         self.assertIn("hub instance: ok: 1 updated", self.result()["summary"])
 
+    def test_the_hub_instances_notes_go_through_its_own_hub_client(self):
+        own, made = Hub(), []
+
+        def make_hub(env, sd):
+            made.append((env.get("OPSCTL_INSTANCE"), sd))
+            return own
+        self.hub_sd = os.path.join(self.home, ".local", "state", "opsctl-hub")
+        updater.merge_queue(self.hub_sd, add={"job_id": "h1", "repos": ["me/tool"], "merged_at": "x"})
+        self.assertEqual(self.go(trigger="timer", make_hub=make_hub), 0, self.out.getvalue())
+        self.assertEqual(made, [("hub", self.hub_sd)])
+        self.assertEqual([j for j, _ in own.notes], ["h1"])
+        self.assertNotIn("h1", [j for j, _ in self.hub.notes])
+
     def test_a_failed_hub_pull_is_reported_and_releases_the_hub_listeners_hold(self):
         t0 = test_listener.T0
         logs = []

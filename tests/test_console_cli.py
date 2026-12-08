@@ -333,6 +333,24 @@ class TestScheduled(Case):
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.hub.calls, [(TOKEN, "GET", "/console/jobs?scheduled=1", None)])
 
+    def test_scheduled_shows_each_due_time_in_eastern_time(self):
+        sched = lambda due: {"start_at": due, "after_job_id": None, "after_delay_min": None, "trigger_failed": False,
+                             "released_at": None, "due_at": due}
+        self.hub.replies.append((200, [
+            {"id": "j-1", "title": "winter", "state": "draft", "drive": "auto", "prompt": "long", "questions": [],
+             "scheduled": sched("2026-12-08T08:00:00.000Z")},
+            {"id": "j-2", "title": "summer", "state": "draft", "drive": "plan", "scheduled": sched("2027-07-01T13:00:00.000Z")},
+            {"id": "j-3", "title": "waiting", "state": "draft", "drive": "auto",
+             "scheduled": dict(sched(None), after_job_id="j-1", after_delay_min=120)},
+        ]))
+        rc, out = self.run_cli("scheduled")
+        self.assertEqual(rc, 0, out)
+        rows = json.loads(out)
+        self.assertEqual([r["due_et"] for r in rows], ["2026-12-08 03:00 EST", "2027-07-01 09:00 EDT", None])
+        self.assertEqual(rows[0]["id"], "j-1")
+        self.assertEqual(rows[2]["scheduled"]["after_job_id"], "j-1")
+        self.assertNotIn("prompt", rows[0])
+
     def test_project_schedule_add_list_and_stop(self):
         for argv, method, path, body in (
             (("--daily", "09:00", "--title", "t", "--prompt", "p"), "POST", "/console/projects/P1/schedules",

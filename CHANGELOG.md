@@ -3,7 +3,7 @@
 ## Unreleased
 - Scheduled jobs (hub contract v3.57). `opsctl console create ... --at <time>|--after <job id>[+Nm|+Nh]` (mutually
   exclusive; times are Eastern, `--at` is sent as given and the hub parses it) holds the new draft until it is due;
-  `opsctl console scheduled` lists held jobs; `opsctl console reschedule <id> --at|--after` sends PATCH
+  `opsctl console scheduled` lists held jobs with their Eastern due time (`due_et`); `opsctl console reschedule <id> --at|--after` sends PATCH
   `/console/jobs/:id/schedule`. Repeats live on projects: `opsctl console project schedule <pid> --daily HH:MM
   [--weekday mon] --title --prompt`, `--list`, `--stop <sid>`, and the Project-Planner's `opsctl project schedule`
   (same flags, its own project). `opsctl job create --after` is not added: no planner creates jobs with `opsctl job`.

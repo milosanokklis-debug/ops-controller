@@ -10,13 +10,16 @@ import json
 import os
 import re
 import sys
+from datetime import datetime
 from urllib.parse import quote, urlencode
+from zoneinfo import ZoneInfo
 
 from opsctl.hub import FLAGS, HubError
 from opsctl.jobcli import Refused, _Parser
 from opsctl.settings import LANES
 
 TOKEN_ENV = "OPS_CONSOLE_TOKEN"
+EASTERN = ZoneInfo("America/New_York")  # the hub's timezone setting: every schedule time is Eastern
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 _AFTER = re.compile(r"^([^+]+)(?:\+(\d+)([mh]))?$")
 _HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -213,6 +216,14 @@ def route(a, stdin, lane):
     raise Refused("unknown command")
 
 
+def _held(jobs):
+    """The held jobs of GET ?scheduled=1, short, each with its due time in Eastern time (None until it is known)."""
+    def et(due):
+        return datetime.fromisoformat(due.replace("Z", "+00:00")).astimezone(EASTERN).strftime("%Y-%m-%d %H:%M %Z") if due else None
+    return [{"id": j["id"], "title": j.get("title"), "state": j.get("state"), "drive": j.get("drive"),
+             "due_et": et((j.get("scheduled") or {}).get("due_at")), "scheduled": j.get("scheduled")} for j in jobs]
+
+
 def _scheduling(a):
     return a.cmd in ("reschedule", "scheduled") or getattr(a, "action", None) == "schedule" or bool(
         getattr(a, "at", None) or getattr(a, "after", None))
@@ -255,5 +266,7 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
         if _scheduling(a) and _old_hub(status, d):
             out.write("opsctl console: this hub is too old for scheduled jobs (needs hub contract v3.57)\n")
         return 1
+    if a.cmd == "scheduled":
+        data = _held(data)
     out.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
     return 0

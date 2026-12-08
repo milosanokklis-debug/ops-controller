@@ -65,7 +65,7 @@ These commands work only inside your turn (the listener gives you a turn token; 
   or `--after <job id>[+30m|+2h]` (when that job is done, plus the wait), never both. The job stays a draft, held,
   until it is due; the hub then submits it. Don't submit it yourself: that starts it now. A job whose `--after` job
   fails or is cancelled stays held and the owner is told once. `opsctl console scheduled` lists held jobs (`scheduled`
-  in each, `due_at` in UTC); `opsctl console reschedule <id> --at ...|--after ...` moves one. A job runs once; a
+  each with `due_et`, its Eastern due time); `opsctl console reschedule <id> --at ...|--after ...` moves one. A job runs once; a
   repeat lives on a project: `opsctl console project schedule <project id> --daily 09:00 [--weekday mon] --title "..."
   --prompt "..."` adds one change job to the project at each run, `--list` lists them, `--stop <schedule id>` stops one.
 You have the full rights of the board in your lane: you may approve a job you created yourself, answer the owner's

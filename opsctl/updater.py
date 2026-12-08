@@ -18,7 +18,8 @@ import subprocess
 import sys
 import time
 
-from opsctl import claude, instance, revision, settings, state
+from opsctl import claude, instance, revision, settings, state, workspace
+from opsctl.accounts import GitHub
 from opsctl.hub import HubError
 
 REPO_RESULTS = ("updated", "current", "skipped_dirty", "skipped_branch", "rolled_back", "failed")
@@ -270,10 +271,13 @@ class Updater:
         self.step(name, True, "moved %s to %s (symlink left at the old path)%s" % (
             old, new, "; origin now names %s" % AGENTS_REPO if github else ""))
 
-    def repo_list(self):
+    def repo_list(self, fixed=True):
+        """The checkouts this pass pulls: the fixed ones (fixed=False: none of them), then every clone directly under
+        the work root."""
         code = os.path.join(self.home, "code")
         cands = [(self.here, CONTROLLER), (os.path.join(code, AGENTS_REPO), AGENTS),
                  (os.path.join(code, "personal-planner"), PLANNER), (os.path.join(code, "ops-hub"), None)]
+        cands = cands if fixed else []
         try:
             names = sorted(os.listdir(self.root)) if self.root else []
         except OSError:
@@ -717,6 +721,8 @@ class Updater:
                                         "; skipped: " + ", ".join(skipped) if skipped else "",
                                         "; not cloned here: " + ", ".join(self.st["missing"])
                                         if self.st.get("missing") else "")
+        if self.st.get("siblings"):
+            summary += "; " + "; ".join(self.st["siblings"])
         if self.st.get("ran_from"):
             r = self.repo(CONTROLLER)
             got = "pass skipped" if self.st.get("skipped") else r["result"] if r else "not found"
@@ -734,6 +740,8 @@ class Updater:
         return out
 
     def report(self):
+        if not self.st.get("gate_skipped"):
+            self.sibling_merges()
         res = self.result()
         self.say(res["summary"])
         settings.write_atomic(last_file(self.sd), json.dumps(res, indent=1) + "\n", 0o600)
@@ -753,7 +761,6 @@ class Updater:
             except OSError:
                 pass
         self.notify(res)
-        self.drain_siblings(res)
         self.finish(res)
         return 1 if res["status"] == "failed" else 0
 
@@ -779,29 +786,74 @@ class Updater:
                 self.say("result not posted to job %s: %s" % (jid, e))
         merge_queue(self.sd, remove=jids)
 
-    def drain_siblings(self, res):
-        """The shared opsctl-update.service runs as the default instance, so an ok pass also drops the other
-        instances' merges queued when it started whose repos it brought current (a full pass: also those naming
-        none), without a note to their jobs, and their marker once none of its jobs is queued."""
-        if res["status"] != "ok":
-            return
-        done = {str(r.get("slug")).lower() for r in self.st["repos"] if r.get("result") in ("current", "updated")}
-        full = self.st.get("repo_filter") is None
+    def sibling_merges(self):
+        """The shared opsctl-update.service runs as the default instance, so the other instances' merges queued when
+        the pass started run here too, each on its own instance's work root: only its checkouts of the jobs' repos
+        are pulled (no install, restart, check or hub deploy), its last.json is written, the result goes to its jobs
+        and their entries and its marker go, ok or failed. Its update lock busy: skipped, the entries stay."""
         for sd, ids in (self.st.get("sibling_jobs") or {}).items():
-            try:
-                q = merge_queue(sd)
-                gone = [str(e["job_id"]) for e in q if str(e["job_id"]) in ids and (
-                    all(str(x).lower() in done for x in e["repos"]) if e.get("repos") else full)]
-                if gone:
-                    q = merge_queue(sd, remove=gone)
-                    self.say("cleared %d entries of %s (jobs %s; no note posted to them)"
-                             % (len(gone), sd, ", ".join(gone)))
-                m = _read_json(marker_file(sd))
-                if m and not {str(e["job_id"]) for e in q} & {str(x) for x in m.get("job_ids") or [m.get("job_id")]}:
-                    os.remove(marker_file(sd))
-                    self.say("removed the merge marker of %s" % sd)
-            except OSError as e:
-                self.say("could not drain the merge queue of %s: %s" % (sd, e))
+            n = instance.of_state_dir(self.env, sd)
+            label = "%s instance" % (n or "default")
+            if not ids and not os.path.exists(marker_file(sd)):
+                continue
+            h = lock(sd)
+            if h is None:
+                self.say("%s: another update pass is running; its merges stay queued" % label)
+                continue
+            with h:
+                try:
+                    res = self.sibling_pass(sd, ids, n)
+                    m = _read_json(marker_file(sd))
+                    left = {str(e["job_id"]) for e in merge_queue(sd)}
+                    if m and not left & {str(x) for x in m.get("job_ids") or [m.get("job_id")]}:
+                        try:
+                            os.remove(marker_file(sd))
+                            self.say("removed the merge marker of %s" % sd)
+                        except FileNotFoundError:
+                            pass
+                except OSError as e:
+                    self.say("could not run the merges of %s: %s" % (sd, e))
+                    continue
+            if res:
+                self.st.setdefault("siblings", []).append("%s: %s" % (label, res["summary"]))
+                if res["status"] == "failed":
+                    self.step("merges of " + label, False, res["summary"])
+
+    def sibling_pass(self, sd, ids, n):
+        """Pull instance n's checkouts of its queued jobs ids, write its last.json, post the result to the jobs and
+        drop their entries; the result, or None when none of them is queued any more."""
+        queued = {str(e["job_id"]): e for e in merge_queue(sd)}
+        ids = [i for i in ids if i in queued]
+        if not ids:
+            return None
+        env = instance.env_for(self.env, n)
+        repos = [queued[i].get("repos") for i in ids]
+        want = [x for r in repos for x in r] if all(isinstance(r, list) and r for r in repos) else None
+        try:
+            conf = settings.load(env)
+            root, bad = workspace.work_root(env, conf), None
+        except settings.SettingsError as e:
+            conf, root, bad = None, None, e
+        sub = Updater(self.hub, sd, self.here, root, self.lane, self.device, home=self.home, run=self.run,
+                      now=self.now, sleep=self.sleep, env=env, out=self.out, merge_job=ids[0], repos=want,
+                      github=None if self.github is None or conf is None else GitHub(conf["github"], env))
+        sub.st["merge_jobs"] = ids
+        self.say("merges of the %s instance (job%s %s) on %s" % (n or "default", "s" if ids[1:] else "",
+                                                                 ", ".join(ids), root or "its work root"))
+        if bad:
+            sub.step("settings", False, "%s; nothing pulled" % bad)
+        else:
+            for r in sub.repo_list(fixed=False):
+                sub.st["repos"].append(r)
+                sub.pull(r)
+                sub.say("%s: %s%s" % (r["path"], r["result"], " (%s)" % r["detail"] if r["detail"] else ""))
+            if want is not None and not sub.st["repos"]:
+                sub.st["skipped"] = "%s not cloned in %s" % (", ".join(sub.st.get("missing") or want), root)
+        res = sub.result()
+        settings.write_atomic(last_file(sd), json.dumps(res, indent=1) + "\n", 0o600)
+        sub.notify(res)
+        self.say("cleared %d entries of %s (jobs %s)" % (len(ids), sd, ", ".join(ids)))
+        return res
 
     def announce(self, text, clear=False):
         """A status notice for the owner: a devops flag on this pass's notice job (the console shows it)."""
@@ -991,8 +1043,7 @@ def run(u, phase=None, state_file=None):
 
 
 def main(argv_args, env=None, out=None):
-    from opsctl import config, workspace
-    from opsctl.accounts import GitHub
+    from opsctl import config
     from opsctl.device import device_name
     from opsctl.hub import CliHub
     from opsctl.outbox import Outbox

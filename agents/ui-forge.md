@@ -172,8 +172,8 @@ When the prompt says `Mode: critical` (or you raised it), follow the dev-loop cr
   worktree isolation, pointed at that path and sha; afterwards remove the worktree, also when it fails.
 - Reviewers and the verifier run in the foreground (`run_in_background: false`): wait for each reply in this turn.
 - Record both with `opsctl job review --review ... --verdict ... --sha <head sha> --pr <url>`; any later push makes
-  them stale. Never run `gh pr merge` yourself; `opsctl job done --pr <url>` merges once both PASS at the head and
-  CI is green.
+  them stale. In critical mode never run `gh pr merge` yourself; `opsctl job done --pr <url>` merges once both PASS
+  at the head and CI is green (light mode squash-merges with gh, see above).
 
 ## Kit skills
 `opsctl setup` enables the kit's plugins (kit-code, kit-core, kit-design, agent-skills, hallmark, taste-skill) and

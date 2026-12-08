@@ -522,7 +522,7 @@ def _qualify(hub, jid, role, args, env, out):
     return 0
 
 
-OLD_HUB_INFRA = ("this hub does not take the infra estimate yet (before v3.58): a work-lane job cannot be qualified "
+OLD_HUB_INFRA = ("this hub does not take the infra estimate yet (before v3.59): a work-lane job cannot be qualified "
                  "without it; update the hub (flag devops)")
 INFRA_FLAGS = (("cost", "cost_usd_month"), ("grafana-queries", "grafana_queries_day"),
                ("grafana-series", "grafana_active_series"), ("grafana-logs-gb", "grafana_logs_gb_month"),
@@ -603,7 +603,7 @@ def _infra_estimate(hub, jid, args, env, work):
 
 
 OLD_HUB = {
-    "infra_estimate": "opsctl job: this hub does not take the infra estimate yet (before v3.58); qualified without it\n",
+    "infra_estimate": "opsctl job: this hub does not take the infra estimate yet (before v3.59); qualified without it\n",
     "estimate": "opsctl job: this hub does not take the estimate yet (before v3.32); qualified without it (say the "
                 "bucket in the brief)\n",
     "related_repos": "opsctl job: this hub does not take related_repos yet; the job is single-repo (name the related "
@@ -1000,7 +1000,7 @@ def _infra_review(hub, jid, j, args, env, pr, sha):
         usage = hub.grafana_usage(exclude=jid) or {}
     except HubError as e:
         if e.status == 404:
-            raise Refused("this hub has no infra review yet (before v3.58); flag devops")
+            raise Refused("this hub has no infra review yet (before v3.59); flag devops")
         raise
     others = {k: usage.get(k, 0) for k in infra.GRAFANA}
     old = j.get("infra_review") or {}

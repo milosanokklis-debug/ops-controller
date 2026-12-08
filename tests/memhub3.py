@@ -58,7 +58,7 @@ class World:
         self.usage_rows = {}       # GET /admin/usage rows by `by`
         self.kit_faults = []       # v3.53 POST /kit-faults audit rows
         self.kit_fault_route = True  # False: a hub before v3.53, POST /kit-faults answers 404
-        self.infra = True          # False: a hub before v3.58, no infra_estimate on qualify, no grafana usage
+        self.infra = True          # False: a hub before v3.59, no infra_estimate on qualify, no grafana usage
 
     # ---- helpers
     def _id(self, p):
@@ -452,7 +452,7 @@ class DeviceHub:
         return self.w.view(j)
 
     def grafana_usage(self, exclude=None):
-        """v3.58: the live work-lane jobs' Grafana numbers (the review's final when present, else the estimate's)."""
+        """v3.59: the live work-lane jobs' Grafana numbers (the review's final when present, else the estimate's)."""
         self._log("grafana_usage", exclude)
         if not self.w.infra:
             _err(404, "not_found")
@@ -468,7 +468,7 @@ class DeviceHub:
         return out
 
     def put_infra_review(self, jid, review):
-        """v3.58 PUT /jobs/:id/infra-review: an approval in the body (source task) is taken; else the old review's
+        """v3.59 PUT /jobs/:id/infra-review: an approval in the body (source task) is taken; else the old review's
         stays when no final number is higher."""
         self._log("put_infra_review", jid)
         if not self.w.infra:

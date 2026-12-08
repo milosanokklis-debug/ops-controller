@@ -467,6 +467,26 @@ class DeviceHub:
             out["jobs"] += 1
         return out
 
+    def put_infra_review(self, jid, review):
+        """v3.58 PUT /jobs/:id/infra-review: an approval in the body (source task) is taken; else the old review's
+        stays when no final number is higher."""
+        self._log("put_infra_review", jid)
+        if not self.w.infra:
+            _err(404, "not_found")
+        j = self._job(jid)
+        if j["lane"] != "work" or j["state"] not in ("building", "review"):
+            _err(409, "bad_state")
+        old = j.get("infra_review") or {}
+        r = copy.deepcopy(review)
+        if r.get("approval"):
+            r["approval"] = dict(r["approval"], by=self.actor, at=self.w.now)
+        elif old.get("approval") and all(r["final"][k] <= old["final"][k] for k in r["final"]):
+            r["approval"] = old["approval"]
+        else:
+            r["approval"] = None
+        j["infra_review"] = r
+        return self.w.view(j)
+
     def job_history(self, repo=None, limit=None):
         self._log("job_history", repo, limit)
         return [r for r in self.w.history if repo in (None, r["repo"])][:limit or 50]

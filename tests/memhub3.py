@@ -45,6 +45,7 @@ class World:
         self.chat_routes = True    # False: a hub before v3.25, the chat routes answer 404
         self.projects = {}         # v3.27 projects (sections and changes inside)
         self.section_start = True  # False: a hub before v3.39, POST /projects/:id/sections/start answers 404
+        self.schedules = True      # False: a hub before v3.57, the project schedule routes answer 404
         self.settings = {}         # GET /settings
         self.summary = None        # v3.31 GET /runs/summary?since= (None: a hub without it)
         self.summary_since = []
@@ -643,6 +644,29 @@ class DeviceHub:
         p["changes"].append({"kind": "section", "text": "sections %s marked to start together" % ", ".join(keys),
                              "job_id": None, "section_key": None})
         return self.w.project_view(p)
+
+    def _schedules(self, pid):
+        if not self.w.schedules:
+            _err(404, "not_found", "no such route")
+        return self._project(pid).setdefault("schedules", [])
+
+    def add_project_schedule(self, pid, body):
+        self._log("add_project_schedule", pid)
+        scs = self._schedules(pid)
+        scs.append(dict(body, id=self.w._id("s"), weekday=body.get("weekday"), ended_at=None))
+        return copy.deepcopy(scs[-1])
+
+    def list_project_schedules(self, pid):
+        self._log("list_project_schedules", pid)
+        return copy.deepcopy(self._schedules(pid))
+
+    def stop_project_schedule(self, pid, sid):
+        self._log("stop_project_schedule", pid, sid)
+        for sc in self._schedules(pid):
+            if sc["id"] == sid:
+                sc["ended_at"] = sc["ended_at"] or self.w.now
+                return copy.deepcopy(sc)
+        _err(404, "not_found", "no such schedule")
 
     def add_project_change(self, pid, kind, text, job_id=None, section_key=None):
         self._log("add_project_change", pid, kind)

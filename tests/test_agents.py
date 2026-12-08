@@ -729,6 +729,21 @@ class BuilderLoopTest(unittest.TestCase):
         self.assertIn("kit-design:design-auditor", self.section(body, "Critical mode"))
         self.assertIn(UI_AGENTS, fm.get("tools") or [])
 
+    def test_merge_rule_matches_the_mode(self):
+        for fname in ("builder.md", "ui-builder.md", "ui-forge.md"):
+            body = self.body(fname)[1]
+            crit = body.split("## Critical mode\n", 1)[1].split("\n## ", 1)[0]
+            outside = body.replace(crit, "")
+            for line in body.splitlines():
+                if "`gh pr merge`" in line:
+                    self.assertIn(line, crit, fname)
+                    self.assertIn("critical mode", line.lower(), fname)
+            sec = self.section(body, "Critical mode")
+            for want in ("never run `gh pr merge`", "opsctl job done"):
+                self.assertIn(want, sec, fname)
+            for want in ("Light mode", "squash-merge", "opsctl job done"):
+                self.assertIn(want, outside, fname)
+
     def test_AC_9_4_critical_prs_are_drafts(self):
         for fname in ("builder.md", "ui-builder.md"):
             sec = self.section(self.body(fname)[1], "Critical mode")

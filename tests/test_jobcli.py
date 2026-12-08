@@ -885,6 +885,13 @@ class InfraStevenTest(Case):
         self.assertIn("Grafana", out)
         self.assertIsNone(self.w.jobs[self.jid]["infra_review"]["approval"])
 
+    def test_AC7_approve_from_task_is_refused_when_more_than_cost_is_over(self):
+        self.w.jobs[self.jid]["infra_review"]["final"] = dict(INUMS, latency_ms_p95=INUMS["latency_ms_p95"] + 50)
+        rc, out = self.run_("steven", "infra-approve-from-task", "--quote", QUOTE)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("latency_ms_p95", out)
+        self.assertIsNone(self.w.jobs[self.jid]["infra_review"]["approval"])
+
     def test_infra_helpmee_asks_the_owner_with_the_table(self):
         rc, out = self.run_("steven", "infra-helpmee", "--reason", "no cheaper way: the queue needs a paid worker")
         self.assertEqual(rc, 0, out)

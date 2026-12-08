@@ -74,6 +74,10 @@ class GateTest(unittest.TestCase):
     def test_overrun_approved_in_the_task(self):
         self.assertIsNone(blocked(job(est(), rev(approval=TASK, cost_usd_month=30))))
 
+    def test_AC7_a_task_approval_covers_cost_only(self):
+        self.assertIn("latency_ms_p95", blocked(job(est(), rev(approval=TASK, cost_usd_month=30, latency_ms_p95=50))))
+        self.assertIn("storage", blocked(job(est(), rev(approval=TASK, basis=dict(BASIS, storage=""), cost_usd_month=30))))
+
     def test_overrun_escalated_blocked_and_helpmee_holds_every_pair(self):
         j = job(est(), rev(cost_usd_month=30, latency_ms_p95=50))
         why = blocked(j)

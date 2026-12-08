@@ -266,10 +266,18 @@ class TestProjects(Case):
         self.run_cli(*self.CREATE)
         self.assertEqual(self.hub.calls[-1][3]["idempotency_key"], key)
 
+    def test_project_create_without_repo_leaves_the_repos_to_the_qualifier(self):
+        rc, out = self.run_cli("project", "create", "--title", "T", "--brief", "B")
+        self.assertEqual(rc, 0, out)
+        tok, method, path, body = self.hub.calls[-1]
+        self.assertEqual((method, path), ("POST", "/console/projects"))
+        body.pop("idempotency_key")
+        self.assertEqual(body, {"lane": "personal", "title": "T", "proposal": "B"})
+
     def test_project_create_bad_usage_sends_nothing(self):
         for argv in (("project", "create", "--brief", "B", "--repo", "a/b"),
                      ("project", "create", "--title", "T", "--repo", "a/b"),
-                     ("project", "create", "--title", "T", "--brief", "B"), ("project",)):
+                     ("project",)):
             with self.subTest(argv=argv):
                 rc, _ = self.run_cli(*argv)
                 self.assertEqual(rc, 2)

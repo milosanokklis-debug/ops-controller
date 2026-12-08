@@ -137,7 +137,7 @@ def run(repo, root, dry):
         par["strict_required_status_checks_policy"] = want
         plan = None if new == {k: v for k, v in kit.items() if k in new} else ("PUT", f"{r}/rulesets/{kit['id']}", new)
     settings = not (info.get("allow_auto_merge") and info.get("delete_branch_on_merge"))
-    patch = ["-X", "PATCH", r, "-f", "allow_auto_merge=true", "-f", "delete_branch_on_merge=true"]
+    patch = ["-X", "PATCH", r, "-F", "allow_auto_merge=true", "-F", "delete_branch_on_merge=true"]
     if dry:
         if plan:
             p = plan[2]["rules"][0]["parameters"] if kit is None else \

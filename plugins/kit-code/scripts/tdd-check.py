@@ -4,7 +4,7 @@
 Mechanical red/lock check for a TDD step (builder flow), run in the current git work tree:
   (a) every file changed by the red commit is in the tests list;
   (b) with --run, the command exits non-zero in a temporary detached worktree at the red sha (removed after);
-  (c) the tests are unchanged since red: git diff --quiet <red>..HEAD -- <tests>.
+  (c) the tests are unchanged since red, committed or not: git diff --quiet <red> -- <tests>.
 Prints `ok`, or one `FAIL <reason>` line per failed check. Exit 0 ok, 1 on a failed check, 2 on usage errors.
 Standard library only.
 """
@@ -74,7 +74,7 @@ def main(argv):
             shutil.rmtree(tmp, ignore_errors=True)
             git("worktree", "prune", cwd=top)
     # (c) the tests are locked since red
-    r = git("diff", "--quiet", "%s..HEAD" % sha, "--", *tlist, cwd=top)
+    r = git("diff", "--quiet", sha, "--", *tlist, cwd=top)
     if r.returncode == 1:
         fails.append("tests changed since red %s" % sha[:12])
     elif r.returncode != 0:

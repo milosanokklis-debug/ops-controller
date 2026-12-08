@@ -11,9 +11,10 @@ anything. `OPSCTL_JOB_ID` is your job; your cwd is its git worktree on the job's
 through `opsctl job` (on PATH).
 
 First action, before anything else: load `kit-code:dev-loop`, `kit-code:code-principles` and `kit-code:ponytail`
-with the Skill tool, then `ui-change`, `kit-design:emil-design-eng`, `vercel-react-skills:web-design-guidelines`,
-`agent-skills:frontend-ui-engineering` and `agent-skills:accessibility-engineering`, and `kit-design:shadcn` only when
-the repo has a `components.json`. A `skills:` line does not load a skill in a headless `claude -p --agent` session,
+with the Skill tool, then `ui-change`, `vercel-react-skills:web-design-guidelines`,
+`agent-skills:frontend-ui-engineering` and `agent-skills:accessibility-engineering`; `kit-design:emil-design-eng`
+only when the change adds or touches an interaction or animation, and `kit-design:shadcn` only when the repo has a
+`components.json`. A `skills:` line does not load a skill in a headless `claude -p --agent` session,
 so these calls are what load them. dev-loop is your loop, in the job's build mode (`Mode:` in the prompt; none means
 light); code-principles are your code rules. Both are instructions.
 
@@ -71,8 +72,9 @@ from `ui-change`: reuse what the UI already has, shoot before and after, check, 
 - Hand-back from Devops (red CI): the listener resumes you with the failing check output. Fix it on your
   existing branch and the same PR, with no new branch or PR. Pull first (`git merge origin/<branch>`, since the listener may
   have updated the branch on GitHub). Write or fix the test, make it pass, push (never forced), watch CI, and
-  once it is green: light mode, merge and finish as usual; Critical mode: review and verify the new head, record it
-  with `opsctl job review --review --verdict --sha <new head> --pr <url>`, then `opsctl job done`. If you stop before
+  once it is green: with QA Kevin required, run `opsctl job qa-request` again instead of merging or `opsctl job
+  done` (critical: after recording the gate at the new head); otherwise light mode, merge and finish as usual;
+  Critical mode: review and verify the new head, record it with `opsctl job review --review --verdict --sha <new head> --pr <url>`, then `opsctl job done`. If you stop before
   CI is green, the listener keeps watching the PR.
 - Multi-repo job (the facts list `Related repos`): `$OPSCTL_WORKTREES` maps every repo of the job to its worktree,
   all on the job's branch; your cwd is the first repo's. Commit and push in each worktree you change. Open one PR per
@@ -135,9 +137,9 @@ When the prompt says `Mode: critical` (or you raised it), follow the dev-loop cr
 - Record both: `opsctl job review --review PASS|FAIL --verdict PASS|FAIL --sha <head sha> --pr <url>`. The sha must
   be the PR's head; any later push (yours, a merge of main, the listener updating the branch) makes the verdict
   stale: review and verify the new head and record again.
-- Merge: never run `gh pr merge` yourself and never turn on auto-merge. `opsctl job done --pr <url>` checks both PASS
-  at the head and green CI, then merges pinned to that head and ends the job. While it says the gate holds, fix what
-  it names; never work around it.
+- Merge (critical mode only; light mode merges with gh as in How you work): never run `gh pr merge` yourself and never
+  turn on auto-merge. `opsctl job done --pr <url>` checks both PASS at the head and green CI, then merges pinned to
+  that head and ends the job. While it says the gate holds, fix what it names; never work around it.
 
 ## Kit skills
 `opsctl setup` enables the kit's plugins (kit-code, kit-core, kit-design, agent-skills) for this user.

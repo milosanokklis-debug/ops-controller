@@ -272,6 +272,20 @@ class DefinitionsTest(unittest.TestCase):
             self.assertIn("local job", text)
             self.assertIn("local folder", text)
 
+    def test_qualifier_asks_with_a_short_list_of_repos_when_unsure(self):
+        with open(os.path.join(ROOT, "agents", "qualifier.md")) as f:
+            q = " ".join(f.read().split())
+        for want in ("short list of the likely repos (2 to 4)", "the one you would pick", "--repo <owner/name>",
+                     "never leave the repo unset"):
+            self.assertIn(want, q)
+
+    def test_project_agents_pick_the_repos_of_a_project_without_one(self):
+        for name in ("project-qualifier.md", "project-planner.md"):
+            with open(os.path.join(ROOT, "agents", name)) as f:
+                text = " ".join(f.read().split())
+            with self.subTest(name=name):
+                self.assertIn("short list of the likely repos (2 to 4)", text)
+
     def test_qualifier_always_estimates(self):
         with open(os.path.join(ROOT, "agents", "qualifier.md")) as f:
             q = f.read()
@@ -715,6 +729,21 @@ class BuilderLoopTest(unittest.TestCase):
         self.assertIn("kit-design:design-auditor", self.section(body, "Critical mode"))
         self.assertIn(UI_AGENTS, fm.get("tools") or [])
 
+    def test_merge_rule_matches_the_mode(self):
+        for fname in ("builder.md", "ui-builder.md", "ui-forge.md"):
+            body = self.body(fname)[1]
+            crit = body.split("## Critical mode\n", 1)[1].split("\n## ", 1)[0]
+            outside = body.replace(crit, "")
+            for line in body.splitlines():
+                if "`gh pr merge`" in line:
+                    self.assertIn(line, crit, fname)
+                    self.assertIn("critical mode", line.lower(), fname)
+            sec = self.section(body, "Critical mode")
+            for want in ("never run `gh pr merge`", "opsctl job done"):
+                self.assertIn(want, sec, fname)
+            for want in ("Light mode", "squash-merge", "opsctl job done"):
+                self.assertIn(want, outside, fname)
+
     def test_AC_9_4_critical_prs_are_drafts(self):
         for fname in ("builder.md", "ui-builder.md"):
             sec = self.section(self.body(fname)[1], "Critical mode")
@@ -1089,3 +1118,36 @@ class DevopsKitFaults(unittest.TestCase):
                      "error text", "where", "lane", "workaround", "--fingerprint", "<component>-<symptom>",
                      "same fault", "sighting", "hub lane", "board", "opsctl update", "every lane", "secret"):
             self.assertIn(want, k)
+
+
+class AuditRestAgentFixes(unittest.TestCase):
+    """Agent audit 2026-12-07 (rest): drift and contradictions found in the agent definitions."""
+
+    def read(self, n):
+        with open(os.path.join(ROOT, "agents", n)) as f:
+            return f.read()
+
+    def test_project_qualifier_template_matches_the_doc(self):
+        block = re.compile(r"<!-- handoff-template:start -->\n(.*?)<!-- handoff-template:end -->", re.S)
+        with open(os.path.join(ROOT, "docs", "handoff-template.md")) as f:
+            doc = block.search(f.read()).group(1)
+        self.assertEqual(block.search(self.read("project-qualifier.md")).group(1), doc)
+
+    def test_project_qualifier_keeps_the_budget_rule(self):
+        self.assertIn("a new or changed loop, poll, cron or hub DB query", self.read("project-qualifier.md"))
+
+    def test_ui_builders_route_hand_back_through_qa_request(self):
+        for n in ("ui-builder.md", "ui-forge.md"):
+            body = " ".join(self.read(n).split())
+            bullet = body.split("- Hand-back from Devops", 1)[1].split(" - ", 1)[0]
+            self.assertIn("`opsctl job qa-request` again instead of merging", bullet, n)
+
+    def test_ui_builder_loads_emil_only_for_motion(self):
+        body = self.read("ui-builder.md")
+        first = body[body.index("First action"):].split("\n\n", 1)[0]
+        flat = " ".join(first.split())
+        self.assertRegex(flat, r"`kit-design:emil-design-eng` only when the change (adds or )?touches an interaction")
+
+    def test_critic_reads_the_picked_frames_before_the_shots(self):
+        body = " ".join(self.read("ui-forge-critic.md").split())
+        self.assertLess(body.index("picked frames"), body.index("Read every PNG"))

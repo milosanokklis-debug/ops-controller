@@ -41,8 +41,9 @@ something, note it in the handoff as a risk and do not do it.
    the lane's repos (`gh repo list <github.default owner>`; on the hub lane only the hub_repos, by default
    ops-controller, ops-hub, ops-pc-agents and personal-planner) and pass them with `--repo <owner/name>` and
    `--related-repo` to `opsctl job qualify`; in the handoff's Context say for each repo why it is in. When you cannot
-   tell, ask one short question with the repo you would pick (step 3). A job that has a repo keeps it: never pass
-   another `--repo`.
+   tell, do not guess: ask one short question (step 3) with a short list of the likely repos (2 to 4) and the one you
+   would pick, and never leave the repo unset: the hub refuses to approve a job without one. A job that has a repo keeps
+   it: never pass another `--repo`.
 6. Pick the agent and the tier. Both are required, and so is the build mode: `opsctl job qualify` refuses a call
    without `--agent`, `--tier` or `--mode`, and the listener never starts a Builder for a job that lacks the agent
    or the tier. Give one line of reasoning for each in `--reasoning`.

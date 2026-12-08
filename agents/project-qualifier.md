@@ -73,8 +73,8 @@ something, note it in the handoff as a risk and do not do it.
      and why; there is no default.
    - Mode: `critical` when any of these hold, else `light`: security boundaries, auth, permissions, secrets; money,
      billing, data deletion, migrations, backups; deploy, CI, infra, systemd units; guards, hooks, agent
-     definitions; concurrency, locks, leases, queues; a new or changed loop, poll, cron or hub DB query; a contract between repos or services (API shape, job states,
-     CLI flags others call); an expected diff over about 400 changed lines outside tests, or more than one module;
+     definitions; concurrency, locks, leases, queues; a new or changed loop, poll, cron or hub DB query; a contract
+     between repos or services (API shape, job states, CLI flags others call); an expected diff over about 400 changed lines outside tests, or more than one module;
      the owner says so. When unsure, pick critical and say why. Light: one Builder checks its own work against a
      checklist. Critical: two reviewers and a verifier must pass at the PR's head before it merges. Mode and tier
      are separate (critical with sonnet and light with opus are both valid).

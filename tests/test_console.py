@@ -43,6 +43,7 @@ class FakeConsoleHub:
         self.reject_text = None   # an append with a text body holding this is refused 422
         self.batches = []  # the ids of every append batch sent, also failed ones  # finish answers 401 (the turn already ended), the other calls still work
         self.down = False
+        self.fail_claim = 0       # the next n claims raise Unreachable
         self.runs, self.run_status = [], 200  # POST /runs bodies (v3.18), and the status the hub answers with
         self.archives, self.archive_status = [], 201  # POST /console/archive (v3.22): (session_id, reason, note)
         self.jobs = []            # GET /console/jobs rows
@@ -81,10 +82,13 @@ class FakeConsoleHub:
                 "turn": None if self.held else self._due(), "stop": self.stopping,
                 "turn_id": self.held and self.held["id"], "holder": self.held and "d1"}
 
-    def claim(self):
-        self.calls.append(("claim",))
+    def claim(self, terminal=1):
+        self.calls.append(("claim",) if terminal == 1 else ("claim", terminal))
         if self.down:
             raise Unreachable("down")
+        if self.fail_claim:
+            self.fail_claim -= 1
+            raise Unreachable("claim failed")
         if self.held:  # this device restarted while it held a turn: the old turn ends
             self.held = None
             self.stopping = False
@@ -316,7 +320,7 @@ class TestEventFilter(Case):
             self.assertEqual(len(self.launcher.procs), 1, st)
             self.assertEqual(self.notices(), [])
             self.assertIn("job-1", self.launcher.launched[-1][0].stdin)
-            self.C.turn = None
+            self.C.terminals[1].turn = None
 
     def test_later_states_get_a_notice_only(self):
         for st in ("approved", "building", "review", "done", "dead"):
@@ -646,7 +650,7 @@ class TestFinish(Case):
         p.exit(0)
         self.run_for(5)
         self.assertEqual(self.hub.finished, [])
-        self.assertIsNone(self.C.turn)
+        self.assertIsNone(self.C.terminals[1].turn)
         self.assertEqual(len([c for c in self.hub.calls if c[0] == "finish"]), 1)
 
     def test_AC_3_4_a_5xx_finish_is_retried(self):
@@ -663,7 +667,7 @@ class TestFinish(Case):
         p.result(SIDS[0])
         p.exit(0)
         self.run_for(3)
-        self.assertIsNone(self.C.turn)
+        self.assertIsNone(self.C.terminals[1].turn)
         self.assertIsNone(self.hub.held)  # the next claim ended the hub's turn
         self.assertGreaterEqual(self.hub.calls.count(("claim",)), 2)
 
@@ -849,7 +853,7 @@ class TestLifetime(Case):
         self.hub.held = {"id": "other", "token": "other", "kind": "owner", "resets": 0}
         self.run_for(console.RENEW + 5)
         self.assertIn((p.pid, signal.SIGTERM), self.kills)
-        self.assertIsNone(self.C.turn)
+        self.assertIsNone(self.C.terminals[1].turn)
         self.assertEqual([c for c in self.hub.calls if c[0] == "finish"], [])
 
     def test_AC_3_9_401_on_append_kills_and_drops_without_finish(self):
@@ -858,7 +862,7 @@ class TestLifetime(Case):
         p.text("hello")
         self.run_for(4)
         self.assertIn((p.pid, signal.SIGTERM), self.kills)
-        self.assertIsNone(self.C.turn)
+        self.assertIsNone(self.C.terminals[1].turn)
         self.assertEqual([c for c in self.hub.calls if c[0] == "finish"], [])
 
 
@@ -1019,3 +1023,194 @@ class TestUsage(Case):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MultiHub:
+    """A v3.59 hub: one FakeConsoleHub per terminal behind one pending read that lists them all."""
+
+    def __init__(self, subs):
+        self.subs, self.calls, self.runs = subs, [], []
+
+    def pending(self):
+        self.calls.append(("pending",))
+        ps = {n: h.pending() for n, h in self.subs.items()}
+        out = dict(ps[1])
+        out["terminals"] = [dict(p, terminal=n) for n, p in sorted(ps.items())]
+        return out
+
+    def claim(self, terminal=1):
+        self.calls.append(("claim", terminal))
+        c = self.subs[terminal].claim() if terminal in self.subs else None  # a closed terminal: the hub's 204
+        if c:
+            c["terminal"] = terminal
+        return c
+
+    def post_run(self, body):
+        self.runs.append(body)
+        return 200
+
+    def turn(self, token):
+        for h in self.subs.values():
+            if h.held and h.held["token"] == token:
+                return FakeTurn(h, token)
+        return FakeTurn(self.subs[1], token)
+
+
+class TestTerminals(Case):
+    """v3.59: each open terminal runs its own turns, sessions and notes; one pending read feeds them all."""
+
+    def setUp(self):
+        super().setUp()
+        self.t1, self.t2 = self.hub, FakeConsoleHub()
+        self.t2.n = 1000  # its turn ids and tokens differ from terminal 1's
+        self.hub = MultiHub({1: self.t1, 2: self.t2})
+        self.C = self.make()
+
+    def session_file(self, n):
+        with open(os.path.join(self.sd, "console-session.json" if n == 1 else "console-session-%d.json" % n)) as f:
+            return json.load(f)
+
+    def sid_of(self, i):
+        argv = self.argv(i)
+        return argv[argv.index("--resume" if "--resume" in argv else "--session-id") + 1]
+
+    def test_two_terminals_run_their_turns_at_the_same_time_with_their_own_sessions(self):
+        self.t1.owner("long task")
+        self.t2.owner("quick question")
+        self.run_for(3)
+        self.assertEqual(len(self.launcher.procs), 2)
+        stdins = sorted(c.stdin for c, _ in self.launcher.launched)
+        self.assertIn("long task", stdins[0])
+        self.assertNotIn("quick question", stdins[0])
+        self.assertIn("quick question", stdins[1])
+        self.assertNotEqual(self.sid_of(0), self.sid_of(1))
+        two = [i for i, (c, _) in enumerate(self.launcher.launched) if "quick question" in c.stdin][0]
+        p2, p1 = self.proc(two), self.proc(1 - two)
+        p2.result(self.sid_of(two), text="answer two")
+        p2.exit(0)
+        self.run_for(4)
+        self.assertEqual([f[1] for f in self.t2.finished], ["done"])
+        self.assertEqual(self.t1.finished, [])
+        self.assertIsNone(p1.poll())
+        self.assertEqual(self.session_file(2)["sid"], self.sid_of(two))
+        self.assertFalse(os.path.exists(os.path.join(self.sd, "console-session.json")))
+        p1.result(self.sid_of(1 - two))
+        p1.exit(0)
+        self.run_for(4)
+        self.assertEqual(self.session_file(1)["sid"], self.sid_of(1 - two))
+        self.assertEqual(self.t2.session_id, self.sid_of(two))
+        self.assertEqual(self.t1.session_id, self.sid_of(1 - two))
+
+    def test_one_pending_read_per_poll_for_all_terminals(self):
+        self.run_for(60)
+        n = self.hub.calls.count(("pending",))
+        self.assertGreaterEqual(n, 25)
+        self.assertLessEqual(n, 35)
+
+    def test_an_idle_reset_on_terminal_2_archives_only_its_session_with_its_own_note(self):
+        os.makedirs(self.sd, exist_ok=True)
+        for n, sid, ago, text in ((1, "S1", 10, "one-recent"), (2, "S2", 600, "two-recent")):
+            name = "console-session.json" if n == 1 else "console-session-2.json"
+            with open(os.path.join(self.sd, name), "w") as f:
+                json.dump({"sid": sid, "last_at": self.now - ago, "context": 0,
+                           "recent": [{"owner": text, "reply": "ok"}]}, f)
+            self.subs_hub(n).session_id = sid
+            self.transcripts.add(sid)
+        self.t1.owner("hi one")
+        self.t2.owner("hi two")
+        self.run_for(3)
+        self.assertEqual(self.t1.archives, [])
+        self.assertEqual([(a[0], a[1]) for a in self.t2.archives], [("S2", "idle")])
+        self.assertIn("two-recent", self.t2.archives[0][2])
+        self.assertNotIn("one-recent", self.t2.archives[0][2])
+        resumed = [a[a.index("--resume") + 1] for a in (c.argv for c, _ in self.launcher.launched) if "--resume" in a]
+        self.assertEqual(resumed, ["S1"])
+
+    def subs_hub(self, n):
+        return self.t1 if n == 1 else self.t2
+
+    def test_a_restart_kills_terminal_2s_saved_process_and_claims_terminal_2_at_once(self):
+        self.t2.owner("before restart")
+        self.run_for(3)
+        p = self.proc()
+        self.assertTrue(os.path.exists(os.path.join(self.sd, "console-2.json")))
+        self.assertFalse(os.path.exists(os.path.join(self.sd, "console.json")))
+        self.alive[p.pid] = True
+        C2 = self.make()
+        C2.tick(self.now)
+        self.assertIn((p.pid, signal.SIGTERM), self.kills)
+        self.assertIn(("claim", 2), self.hub.calls[-3:])
+
+    def test_a_restart_after_terminal_2_was_closed_still_kills_its_saved_process(self):
+        self.t2.owner("before restart")
+        self.run_for(3)
+        p = self.proc()
+        self.alive[p.pid] = True
+        del self.hub.subs[2]  # its turn expired and the owner closed it while the listener was down
+        C2 = self.make()
+        C2.tick(self.now)
+        self.assertIn((p.pid, signal.SIGTERM), self.kills)
+        self.alive.pop(p.pid, None)
+        self.run_for(console.KILL_GRACE + 5, C=C2)
+        self.assertFalse(os.path.exists(os.path.join(self.sd, "console-2.json")))
+        self.assertNotIn(2, C2.terminals)
+
+    def recovery_claim_fails_once(self, n):
+        h = self.subs_hub(n)
+        h.owner("before restart")
+        self.run_for(3)
+        self.alive[self.proc().pid] = False
+        h.owner("after restart")
+        h.fail_claim = 1
+        C2 = self.make()
+        self.run_for(30, C=C2)
+        self.assertEqual(len(self.launcher.procs), 2)
+        self.assertIn("after restart", self.launcher.launched[-1][0].stdin)
+
+    def test_a_failed_recovery_claim_after_a_restart_is_retried_on_terminal_1(self):
+        self.recovery_claim_fails_once(1)
+
+    def test_a_failed_recovery_claim_after_a_restart_is_retried_on_terminal_2(self):
+        self.recovery_claim_fails_once(2)
+
+    def refused_finish_then_claim_fails_once(self, n):
+        h = self.subs_hub(n)
+        h.owner("first")
+        self.run_for(3)
+        p = self.proc()
+        h.finish_errors = [422]
+        h.owner("second")
+        h.fail_claim = 1
+        p.result(self.sid_of(0))
+        p.exit(0)
+        self.run_for(30)
+        self.assertEqual(len(self.launcher.procs), 2)
+        self.assertIn("second", self.launcher.launched[-1][0].stdin)
+
+    def test_a_failed_claim_after_a_refused_finish_is_retried_on_terminal_1(self):
+        self.refused_finish_then_claim_fails_once(1)
+
+    def test_a_failed_claim_after_a_refused_finish_is_retried_on_terminal_2(self):
+        self.refused_finish_then_claim_fails_once(2)
+
+    def test_a_closed_terminal_is_dropped_and_its_session_file_removed(self):
+        self.t2.owner("hi two")
+        self.run_for(3)
+        self.proc().result(self.sid_of(0))
+        self.proc().exit(0)
+        self.run_for(4)
+        self.assertTrue(os.path.exists(os.path.join(self.sd, "console-session-2.json")))
+        del self.hub.subs[2]
+        self.run_for(4)
+        self.assertNotIn(2, self.C.terminals)
+        self.assertFalse(os.path.exists(os.path.join(self.sd, "console-session-2.json")))
+
+    def test_an_old_hub_without_terminals_runs_terminal_1(self):
+        self.hub = FakeConsoleHub()
+        self.C = self.make()
+        self.hub.owner("hello")
+        self.run_for(3)
+        self.assertEqual(len(self.launcher.procs), 1)
+        self.assertIn(("claim",), self.hub.calls)
+        self.assertEqual(list(self.C.terminals), [1])
+

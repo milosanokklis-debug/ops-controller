@@ -1,7 +1,14 @@
 # Changelog
 
 ## Unreleased
-- Work-lane infra gate (hub v3.59): the Qualifier records an infra estimate (`opsctl job qualify --infra-*`: cost,
+- Lane console terminals (hub contract v3.59). The console runner holds one state per terminal (turn, owner session,
+  idle and context resets, carry-over note, restart record): terminal 1 keeps `console.json` and
+  `console-session.json`, terminal n >= 2 uses `console-<n>.json` and `console-session-<n>.json`. One pending read
+  per poll feeds every open terminal; each due terminal claims with `{"terminal": n}` and runs its own claude, at the
+  same time as the others. Event turns stay on terminal 1. `opsctl console history` labels each archive with its
+  terminal (1 for an older hub). An older hub (no `terminals` in pending) runs terminal 1 only. Deploy order: the hub
+  first, then this controller.
+- Work-lane infra gate (hub v3.60): the Qualifier records an infra estimate (`opsctl job qualify --infra-*`: cost,
   Grafana, storage, latency, each with a basis); QA Kevin records his final numbers with his verdict; `opsctl job
   done` and the listener hold the merge when a number is over or unexplained without approval, when cost is over
   `infra_caps.cost_usd_month` (25 dollars a month) without the owner's approval, or when Grafana with every live

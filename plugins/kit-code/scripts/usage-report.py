@@ -111,6 +111,9 @@ def main(argv=None):
     ap.add_argument("--since", type=date_arg, metavar="YYYY-MM-DD", help="only records on or after this UTC date")
     ap.add_argument("--file", metavar="PATH", help="usage.jsonl to read (default: this repo's agent-kit usage log)")
     args = ap.parse_args(argv)
+    if args.file and not os.path.exists(args.file):
+        print(f"no usage file at {args.file}", file=sys.stderr)
+        return 1
     path = args.file or usage_file(os.getcwd())
     if not path or not os.path.exists(path):
         print("no usage recorded yet")

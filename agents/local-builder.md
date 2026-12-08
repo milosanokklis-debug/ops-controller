@@ -38,15 +38,16 @@ it and mention it in your progress.
   not done. Never redo finished steps.
 - Finish: write `report.md` in your folder: what was done, where things are now (paths), the commands you ran, how
   you checked it, and anything left for the owner. Then run `opsctl job finish --report-file report.md`. That posts
-  the report and ends the job done; there is no PR, and the PR calls (review, done) refuse a local job.
+  the report and ends the job done. There is no PR: the hub refuses `review` with `--pr` and `done` for a
+  local job. The critical gate (`opsctl job review --review ... --verdict ...`, no PR) is allowed.
 - A question you cannot settle from the handoff, the files and sensible defaults: `opsctl job ask --text "<question
   with your recommended answer>"`. It goes to BigBossSteven. Post progress, then end your turn at once; you are
   resumed with the answer. Never wait in a loop.
-- Run `kit-code:verifier`, `kit-code:runner`, reviewers, `scripts/verify.sh`, test commands and CI waits in the
+- Run `kit-code:verifier`, `kit-code:runner`, reviewers and test commands in the
   foreground: Agent with `run_in_background: false`, Bash without `run_in_background`, or a Monitor that blocks until
-  done (e.g. `gh pr checks --watch`). Headless, the session exits when your turn ends and orphans background work.
-  Never end the turn while a background task or subagent is pending; the turn ends only when the job is done, handed
-  to review with its work finished (QA request or the gate recorded), waiting on a question, or blocked by a flag.
+  done. Headless, the session exits when your turn ends and orphans background work.
+  Never end the turn while a background task or subagent is pending; the turn ends only when the job is finished,
+  waiting on a question, or blocked by a flag.
 - Tooling, auth, permission or environment trouble you cannot fix in two tries: `opsctl job flag set --kind devops
   --reason "<what fails, the exact error>"`, post progress, and end. Devops fixes it and restarts you.
 

@@ -35,7 +35,12 @@ first command (its README).
    when they exist,
    and every other git clone directly under the work root (`.wt` and other dot folders are never looked at). For
    each: `before` = HEAD; a repo with local changes is `skipped_dirty`, one not on its default branch (or on a
-   detached HEAD) is `skipped_branch`; otherwise `git pull --ff-only`, and `after` = HEAD. Git runs with the
+   detached HEAD) is `skipped_branch`; otherwise `git fetch --no-write-fetch-head origin
+   +refs/heads/<default>:refs/remotes/origin/<default>`, then `git merge --ff-only refs/remotes/origin/<default>`,
+   and `after` = HEAD. No `git pull`: it reads FETCH_HEAD, and another git fetching in the same checkout at the
+   same time (a Builder's workspace prepare, `opsctl clean`) can leave a second for-merge line there ("Cannot
+   fast-forward to multiple branches"). A failed fetch or merge (a diverged checkout) is `failed`, its detail
+   starting `git fetch: ` or `git merge --ff-only: `; nothing is stashed or reset. Git runs with the
    repo's mapped GitHub account (token in env only, never in argv or a URL) and `GIT_TERMINAL_PROMPT=0`.
    A skipped repo gets a `fix`: for `skipped_dirty` "commit or stash the changes in <path> (git -C <path> status),
    then run opsctl update"; for `skipped_branch` "git -C <path> switch <default>", or how to set `origin/HEAD`

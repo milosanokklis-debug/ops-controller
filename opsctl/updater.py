@@ -1,6 +1,6 @@
 """`opsctl update`: one pass that brings this device up to date (no model). docs/update.md has the details.
 
-Gate (no building job but those held here, no live agent here), then every repo is pulled with --ff-only (dirty or
+Gate (no building job but those held here, no live agent here), then every repo is fetched and fast-forwarded (dirty or
 off-branch ones are skipped), installers re-run for the repos that moved, services restart, health checks run and a
 failed check rolls that repo back. The result goes to $STATE/update/last.json and to the hub through the outbox;
 the owner gets two notices (started, then completed or failed: <reason>), and a new fixable failure cause goes to
@@ -348,17 +348,22 @@ class Updater:
                         "<that branch> and run opsctl update" % (p, p))
             return
         if self.dry:
-            r["detail"] = "would run: git pull --ff-only origin %s" % base
+            r["detail"] = "would run: git fetch origin %s && git merge --ff-only origin/%s" % (base, base)
             return
         try:
             r["_env"] = self.git_env(r)
         except Exception as e:  # the mapped GitHub account is not logged in
             r.update(result="failed", detail=_cap("GitHub account: %s" % e))
             return
-        rc, _, err = self.git(r, "pull", "--ff-only", "--quiet", "origin", base, timeout=600)
+        rc, _, err = self.git(r, "fetch", "--quiet", "--no-write-fetch-head", "origin",
+                              "+refs/heads/%s:refs/remotes/origin/%s" % (base, base), timeout=600)
+        if rc != 0:
+            r.update(result="failed", detail=_cap("git fetch: " + err))
+            return
+        rc, _, err = self.git(r, "merge", "--ff-only", "--quiet", "refs/remotes/origin/" + base)
         r["after"] = self.git(r, "rev-parse", "HEAD")[1] or r["before"]
         if rc != 0:
-            r.update(result="failed", detail=_cap("git pull --ff-only: " + err))
+            r.update(result="failed", detail=_cap("git merge --ff-only: " + err))
         elif r["after"] != r["before"]:
             r["result"] = "updated"
 

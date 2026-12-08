@@ -7,12 +7,13 @@ import json
 import os
 import sys
 
+from opsctl.console_cli import _schedule_args, schedule_body
 from opsctl.hub import HubError
 from opsctl.jobcli import _ID, Refused, _Parser, _estimate, _old_hub_field, estimate_args
 
 READ = {"show", "doc"}
 PROJECT_CMDS = {
-    ("qualifier", "plan"): READ | {"put-doc", "put-sections", "start-sections"},
+    ("qualifier", "plan"): READ | {"put-doc", "put-sections", "start-sections", "schedule"},
     ("qualifier", "section"): READ,
     ("qualifier", "change"): READ,
     ("scribe", "plan"): READ | {"put-doc", "change"},
@@ -38,6 +39,8 @@ def parser():
     t = sub.add_parser("start-sections", help="mark ready sections to start together when the project runs "
                        "(build limits queue the extra jobs)")
     t.add_argument("--key", required=True, action="append", help="a section key; repeat for each section")
+    _schedule_args(sub.add_parser("schedule", help="a repeating schedule: one change job in the project at each "
+                                  "run (Eastern time)"))
     c = sub.add_parser("change", help="append a change to the project's log, for this job")
     c.add_argument("--kind", required=True, choices=CHANGE_KINDS)
     c.add_argument("--text", required=True)
@@ -118,6 +121,21 @@ def _run(argv, env, hub, out):
                               "together in the project doc instead")
             raise
         out.write("marked to start together: %s\n" % " ".join(args.key))
+    elif args.action == "schedule":
+        body = None if args.list or args.stop else schedule_body(args)
+        try:
+            if args.list:
+                out.write(json.dumps(hub.list_project_schedules(pid), indent=1, sort_keys=True) + "\n")
+            elif args.stop:
+                hub.stop_project_schedule(pid, args.stop)
+                out.write("schedule %s stopped\n" % args.stop)
+            else:
+                sc = hub.add_project_schedule(pid, body)
+                out.write("schedule %s, next run %s\n" % (sc["id"], sc.get("next_run_at")))
+        except HubError as e:
+            if e.status == 404 and isinstance(e.body, dict) and e.body.get("detail") == "no such route":
+                raise Refused("hub too old for project schedules (needs contract v3.57)")
+            raise
     else:
         hub.add_project_change(pid, args.kind, args.text, job_id=jid, section_key=args.section_key)
         out.write("change posted\n")

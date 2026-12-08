@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- Scheduled jobs (hub contract v3.57). `opsctl console create ... --at <time>|--after <job id>[+Nm|+Nh]` (mutually
+  exclusive; times are Eastern, `--at` is sent as given and the hub parses it) holds the new draft until it is due;
+  `opsctl console scheduled` lists held jobs; `opsctl console reschedule <id> --at|--after` sends PATCH
+  `/console/jobs/:id/schedule`. Repeats live on projects: `opsctl console project schedule <pid> --daily HH:MM
+  [--weekday mon] --title --prompt`, `--list`, `--stop <sid>`, and the Project-Planner's `opsctl project schedule`
+  (same flags, its own project). `opsctl job create --after` is not added: no planner creates jobs with `opsctl job`.
+  Deploy order: the hub (migration 0038) first; an older hub makes these commands print `this hub is too old for
+  scheduled jobs` (console) or `hub too old for project schedules` (planner).
 - BigBossSteven is read-only by deny rule, not only by prompt: `agents.command("steven", ...)` adds `STEVEN_DENY` to
   `SECRET_DENY` (no Edit, Write or NotebookEdit; no merge, `git push`, `git commit`, `git reset`, `gh pr
   close|edit|ready|create`, `gh pr review --approve`). Clone, `git log|show|diff`, `gh` and `gh api` reads and

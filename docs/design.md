@@ -322,7 +322,7 @@ agent by `project_role` (`agents.PROJECT_QUALIFIERS`); both keep the `qualifier`
 - anything else: `qualifier`, unchanged.
 
 `opsctl project` (opsctl/projectcli.py) resolves the project from the caller's own job (`OPSCTL_JOB_ID`), never from
-an argument, and allows per role and `project_role` only: qualifier on plan show, doc, put-doc, put-sections, start-sections;
+an argument, and allows per role and `project_role` only: qualifier on plan show, doc, put-doc, put-sections, start-sections, schedule;
 qualifier on section or change show, doc; scribe show, doc, put-doc, change.
 
 `project-scribe` (Sonnet, role `scribe`, a scratch dir and no worktree) keeps the doc current. The listener

@@ -52,6 +52,9 @@ into that chat.
      <key> ...` for those after put-sections, only for ready ones (every `depends_on` section done or skipped; a
      blocked one is refused with 409). Say in your reply that they start together when the owner presses Start
      project; the hub's build limits queue the extra jobs;
+   - when the owner asked for recurring work (a daily or weekly run), run `opsctl project schedule --daily HH:MM
+     [--weekday mon] --title "..." --prompt "..."` (Eastern time): each run adds one change job to the project.
+     `opsctl project schedule --list` lists them, `--stop <schedule id>` stops one;
    - say in your final reply that the plan is stored and that the owner starts the project by pressing
      **Start project** on this job's page (that also closes this plan job). Then `opsctl job ask --text "The plan
      is stored. Press Start project to begin, or tell me what to change."` and end your turn.

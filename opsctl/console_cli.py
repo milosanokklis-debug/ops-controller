@@ -8,6 +8,7 @@ Exit 0 done, 1 hub refusal or hub unreachable, 2 refused here (bad usage or no t
 import hashlib
 import json
 import os
+import re
 import sys
 from urllib.parse import quote, urlencode
 
@@ -16,6 +17,28 @@ from opsctl.jobcli import Refused, _Parser
 from opsctl.settings import LANES
 
 TOKEN_ENV = "OPS_CONSOLE_TOKEN"
+WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+_AFTER = re.compile(r"^([^+]+)(?:\+(\d+)([mh]))?$")
+_HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def _when_args(p, required=False):
+    w = p.add_mutually_exclusive_group(required=required)
+    w.add_argument("--at", help="start at this Eastern time: 03:00 (the next one), 2026-12-09T09:00, or ISO with a zone")
+    w.add_argument("--after", help="start when job ID is done: ID, ID+30m or ID+2h (waits that long after)")
+
+
+def _when(a):
+    """The hub v3.57 schedule fields of --at or --after, {} without either."""
+    if a.at:
+        return {"start_at": a.at}
+    if not a.after:
+        return {}
+    m = _AFTER.match(a.after)
+    if not m:
+        raise Refused("--after must be ID, ID+Nm or ID+Nh, not %r" % a.after)
+    n = int(m.group(2) or 0)
+    return {"after": {"job_id": m.group(1), "delay_min": n * 60 if m.group(3) == "h" else n}}
 
 
 def parser():
@@ -34,12 +57,20 @@ def parser():
     c.add_argument("--json", help="the whole JobInput as JSON; - reads stdin")
     c.add_argument("--drive", choices=("plan", "auto"), help="plan: the owner shapes the plan with the Qualifier and "
                    "allows the merge; auto (the hub's default): the agents run it end to end")
+    _when_args(c)
+    sub.add_parser("scheduled", help="the lane's held jobs: created with --at or --after, not started yet")
+    rs = sub.add_parser("reschedule", help="a new time or trigger for a held job")
+    rs.add_argument("id")
+    _when_args(rs, required=True)
     pr = sub.add_parser("project", help="start a hub project in this lane (PLAN drive)").add_subparsers(
         dest="action", parser_class=_Parser)
     pc = pr.add_parser("create", help="the Project-Planner then plans it with the owner")
     pc.add_argument("--title")
     pc.add_argument("--brief", help="the proposal: what the project is for")
     pc.add_argument("--repo", action="append", help="owner/name, repeatable, the first is the main repo")
+    sc = pr.add_parser("schedule", help="a repeating schedule: one change job in the project at each run")
+    sc.add_argument("pid")
+    _schedule_args(sc)
     ps = sub.add_parser("projects", help="the lane's projects")
     ps.add_argument("--state")
     sub.add_parser("submit", help="draft -> qualifying").add_argument("id")
@@ -65,6 +96,29 @@ def parser():
     h.add_argument("id", nargs="?")
     h.add_argument("--limit", type=int)
     return p
+
+
+def _schedule_args(p):
+    """The project schedule flags, shared with `opsctl project schedule`."""
+    p.add_argument("--daily", metavar="HH:MM", help="run at this Eastern time every day (with --weekday: that day)")
+    p.add_argument("--weekday", choices=WEEKDAYS, help="run weekly on this day")
+    p.add_argument("--title")
+    p.add_argument("--prompt")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--list", action="store_true", help="the project's schedules, stopped ones too")
+    g.add_argument("--stop", metavar="SID", help="stop this schedule")
+
+
+def schedule_body(a):
+    """The ScheduleInput of `--daily HH:MM [--weekday D] --title --prompt`."""
+    if not (a.daily and a.title and a.prompt):
+        raise Refused("a schedule needs --daily HH:MM, --title and --prompt (or --list, --stop SID)")
+    if not _HHMM.match(a.daily):
+        raise Refused("--daily must be HH:MM (24 h), not %r" % a.daily)
+    body = {"cadence": "weekly" if a.weekday else "daily", "at_hhmm": a.daily, "title": a.title, "prompt": a.prompt}
+    if a.weekday:
+        body["weekday"] = a.weekday
+    return body
 
 
 def _q(s):
@@ -109,6 +163,7 @@ def route(a, stdin, lane):
                 body["related_repos"] = list(a.related)
         if a.drive:
             body["drive"] = a.drive
+        body.update(_when(a))
         body.setdefault("flow", "v3")
         body.setdefault("lane", lane)
         if not body.get("path"):
@@ -117,9 +172,18 @@ def route(a, stdin, lane):
         digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()[:24]
         body.setdefault("idempotency_key", "console-%s-%s" % (lane, digest))
         return "POST", "/console/jobs", body
+    if a.cmd == "scheduled":
+        return "GET", "/console/jobs?scheduled=1", None
     if a.cmd == "projects":
         return "GET", "/console/projects" + ("?" + urlencode({"state": a.state}) if a.state else ""), None
     if a.cmd == "project":
+        if a.action == "schedule":
+            base = "/console/projects/%s/schedules" % _q(a.pid)
+            if a.list:
+                return "GET", base, None
+            if a.stop:
+                return "DELETE", "%s/%s" % (base, _q(a.stop)), None
+            return "POST", base, schedule_body(a)
         if lane not in LANES:
             raise Refused("no OPS_CONSOLE_LANE: project create works only inside a lane console turn")
         if a.action != "create" or not (a.title and a.brief and a.repo):
@@ -133,6 +197,8 @@ def route(a, stdin, lane):
         return "POST", base + "/submit", {}
     if a.cmd in ("approve", "reject", "cancel", "retry"):
         return "POST", "%s/%s" % (base, a.cmd), ({"note": a.note} if a.note else {})
+    if a.cmd == "reschedule":
+        return "PATCH", base + "/schedule", _when(a)
     if a.cmd == "drive":
         return "POST", base + "/drive", {"drive": a.drive}
     if a.cmd == "flag":
@@ -145,6 +211,16 @@ def route(a, stdin, lane):
             raise Refused("the answer is empty")
         return "POST", "%s/questions/%s/answer" % (base, _q(a.question)), {"answer": text}
     raise Refused("unknown command")
+
+
+def _scheduling(a):
+    return a.cmd in ("reschedule", "scheduled") or getattr(a, "action", None) == "schedule" or bool(
+        getattr(a, "at", None) or getattr(a, "after", None))
+
+
+def _old_hub(status, d):
+    detail = str(d.get("detail") or "")
+    return (status == 404 and detail == "no such route") or (status == 422 and "unknown field" in detail)
 
 
 def _hub(env):
@@ -176,6 +252,8 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
     if not 200 <= status < 300:
         d = data if isinstance(data, dict) else {"detail": data}
         out.write("opsctl console: %s %s: %d %s: %s\n" % (method, path, status, d.get("error"), d.get("detail")))
+        if _scheduling(a) and _old_hub(status, d):
+            out.write("opsctl console: this hub is too old for scheduled jobs (needs hub contract v3.57)\n")
         return 1
     out.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
     return 0

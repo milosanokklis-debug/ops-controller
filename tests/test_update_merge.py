@@ -578,7 +578,7 @@ class TwoInstanceTest(MergeCase):
         self.assertEqual(self.go(trigger="timer"), 1, self.out.getvalue())
         last = updater._read_json(updater.last_file(hub_sd))
         self.assertEqual(last["status"], "failed")
-        self.assertIn("github must be", last["summary"])
+        self.assertIn("github must be", last["steps"][0]["detail"])
         self.assertEqual(updater.merge_queue(hub_sd), [])
         self.assertIn("h1", [j for j, _ in self.hub.notes])
 

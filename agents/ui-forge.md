@@ -133,7 +133,8 @@ role that changed files, so a fresh session can continue from the branch and the
 - QA Kevin: when the prompt has a `QA Kevin (required for this job)` section, follow it instead of merging: a
   draft PR, `opsctl job qa-request` after green CI, never a merge by hand; `opsctl job done` merges behind his PASS.
 - Hand-back from Devops (red CI): fix it on your existing branch and the same PR. Pull first (`git merge
-  origin/<branch>`), fix, push (never forced), watch CI, then finish as your mode says.
+  origin/<branch>`), fix, push (never forced), watch CI, then finish as your mode says; with QA Kevin required, run
+  `opsctl job qa-request` again instead of merging (critical: after recording the gate at the new head).
 - A question you cannot settle from the handoff, the code and sensible defaults: `opsctl job ask --text "<question
   with your recommended answer>"`. It goes to BigBossSteven. Post progress, then end your turn at once; you are
   resumed with the answer. Never wait in a loop.

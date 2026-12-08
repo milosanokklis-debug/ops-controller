@@ -1,3 +1,4 @@
+import os
 """No merge and no done without QA Kevin's PASS at the head: `opsctl job done` and the listener both hold."""
 from opsctl import qa
 from tests.fakes import FakeHandle
@@ -192,6 +193,21 @@ class InfraQaTest(VerdictCase):
         rc, out = self.qa("PASS", *infra(infra_cost="33"), "--infra-agree", "yes")
         self.assertEqual(rc, 0, out)
         self.assertIn("qa: verdict=PASS sha=%s pr=%s" % (HEAD, PR), self.texts())
+
+    def test_AC6_after_fail_infra_the_owner_approves_and_kevins_new_pass_at_the_same_head_is_accepted(self):
+        self.requested()
+        over = infra(infra_storage_mb="40")
+        rc, out = self.qa("PASS", *over, "--infra-agree", "no")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("qa: verdict=FAIL sha=%s pr=%s" % (HEAD, PR), self.texts())
+        os.remove(os.path.join(self.sd, "requests", "%s.json" % self.jid))
+        self.w.jobs[self.jid]["infra_review"]["approval"] = OWNER
+        self.requested()
+        rc, out = self.qa("PASS", *over, "--infra-agree", "yes")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.jobs[self.jid]["infra_review"]["approval"]["source"], "owner")
+        self.assertEqual([t for t in self.texts() if t.startswith("qa: verdict")][-1],
+                         "qa: verdict=PASS sha=%s pr=%s" % (HEAD, PR))
 
     def test_disagreement_records_fail_infra_and_asks_steven_with_the_table(self):
         self.requested()

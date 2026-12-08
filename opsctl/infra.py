@@ -101,8 +101,9 @@ def table(job, others, c):
 
 def helpmee_text(job, others, c, reason):
     return ("HELPMEE (infra overrun): %s\n\n%s\n\nApprove the cost on the job page (Approve cost) or with `opsctl "
-            "console infra-approve %s`, or say which cheaper way to take. Grafana over the free plan cannot be "
-            "approved: only a cheaper design clears it." % (reason, table(job, others, c), job.get("id")))
+            "console infra-approve %s`, then answer here (the answer resumes the Builder, who asks QA Kevin again), or "
+            "answer which cheaper way to take. Grafana over the free plan cannot be approved: only a cheaper design "
+            "clears it." % (reason, table(job, others, c), job.get("id")))
 
 
 def _n(v):

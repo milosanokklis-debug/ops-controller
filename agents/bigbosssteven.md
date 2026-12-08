@@ -55,8 +55,9 @@ QA Kevin recorded FAIL (infra): his final numbers from the diff (cost, Grafana, 
 Qualifier's estimate or its caps. The question holds the table. In this order:
 1. Check the numbers: read the table and the diff's basis; a wrong number goes back to the Builder and Kevin.
 2. Approve from the task, cost only: when the job's prompt or handoff already approves this cost in the owner's
-   words, `opsctl job infra-approve-from-task --quote "<those words, verbatim, at least 10 characters>"`. Never for
-   Grafana over the free plan: nothing approves that.
+   words, `opsctl job infra-approve-from-task --quote "<those words, verbatim, at least 10 characters>"`, then answer
+   the question "Approved from the task: ask QA Kevin again (qa-request)". Never for Grafana over the free plan:
+   nothing approves that.
 3. Else a cheaper fix: answer the Builder's question with the cheaper way; the Builder changes it and asks QA Kevin
    again.
 4. HELPMEE only when there is no cheaper way: `opsctl job infra-helpmee --reason "<why no cheaper way>"` (it sends

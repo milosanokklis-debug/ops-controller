@@ -344,7 +344,7 @@ def _infra_approve_from_task(hub, jid, role, args, env, out):
                       "ask for a cheaper fix, or `opsctl job infra-helpmee`")
     body = {k: rev[k] for k in ("reviewer", "sha", "pr", "final", "basis", "agree", "verdict") if k in rev}
     hub.put_infra_review(jid, dict(body, grafana_others=others, approval={"source": "task", "quote": quote}))
-    out.write("infra overrun approved from the task; the Builder asks QA Kevin again (qa-request)\n")
+    out.write("infra overrun approved from the task; answer the question so the Builder asks QA Kevin again\n")
     return 0
 
 

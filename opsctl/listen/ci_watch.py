@@ -4,7 +4,7 @@ import os
 
 from opsctl import agents
 from opsctl.hub import HubError, LeaseLost
-from opsctl.listen.common import CI_BACKOFF_MAX, CI_EVERY, CI_HOLD, CI_SETTLE, CMD_BACKOFF, MERGE_REFUSED, MERGE_SETTLE, _active, _utc
+from opsctl.listen.common import CI_BACKOFF_MAX, CI_EVERY, CI_HOLD, CI_SETTLE, CMD_BACKOFF, INFRA_EVERY, MERGE_REFUSED, MERGE_SETTLE, _active, _utc
 
 
 class CiWatchMixin:
@@ -136,14 +136,17 @@ class CiWatchMixin:
     def _plan_legacy_merge(self, j, now):
         """A PLAN job left in review by the old merge gate (draft PRs, its Builder ended): once every PR is CI-green
         (and the gate passes, for a critical job) each is marked ready and merged pinned to its head; _merge_check
-        then completes it done."""
+        then completes it done. An infra hold retries hourly, or sooner when the job's infra review changes: at most 24
+        reads a day of the hub's Grafana sum (one row per work-lane job with an estimate) per held job."""
         from opsctl import gate, jobcli
         if not (self._parked(j) and agents.is_plan(j)):
             return
         jid = str(j.get("id"))
-        if self.plan_next.get(jid, 0) > now:
+        rev = json.dumps(j.get("infra_review"), sort_keys=True)
+        if self.plan_next.get(jid, 0) > now and self.infra_rev.get(jid, rev) == rev:
             return
         self.plan_next[jid] = now + CI_EVERY
+        self.infra_rev.pop(jid, None)
         prs = self._job_prs(j)
         if not prs:
             return
@@ -153,6 +156,8 @@ class CiWatchMixin:
         held = jobcli._merge_prs(j, jid, prs, gh, self.env, self.hub, gated=gate.mode(j) == "critical",
                                  qa_gated=self._qa_on(j))
         if held:
+            if any(h.startswith("infra: ") for h in held):
+                self.plan_next[jid], self.infra_rev[jid] = now + INFRA_EVERY, rev
             self.log("job %s: PLAN legacy merge waiting: %s" % (jid, "; ".join(held)))
             return
         for pr in prs:

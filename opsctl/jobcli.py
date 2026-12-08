@@ -1078,7 +1078,8 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
     to its checked head (`--match-head-commit`), stopping at the first failure (a retry re-checks each PR at its own
     head). Returns why it holds ([] = all merged). Used by `opsctl job done` (critical or QA Kevin) and the listener
     (a PLAN job left in review by the old merge gate). A work-lane job with an infra estimate also needs the infra
-    gate (opsctl/infra.py) clear at the PRs' heads."""
+    gate (opsctl/infra.py) clear at the PRs' heads: one hub read of the Grafana sum per call once its local checks
+    pass (`opsctl job done` once per try; the listener at most hourly per infra-held job, see _plan_legacy_merge)."""
     held, to_merge, heads = [], [], {}
     for pr in prs:
         try:
@@ -1115,10 +1116,14 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
 
 
 def _infra_held(job, jid, hub, env, heads):
-    """infra.merge_blocked against the other live work-lane jobs' Grafana use and this device's caps."""
+    """infra.merge_blocked against the other live work-lane jobs' Grafana use and this device's caps. The hub's
+    Grafana sum (one row per work-lane job with an estimate) is read only once the local checks pass."""
     from opsctl import settings
     if job.get("lane") != "work" or not job.get("infra_estimate"):
         return None
+    why = infra.local_blocked(job, heads)
+    if why:
+        return "infra: %s" % why
     try:
         usage = hub.grafana_usage(exclude=jid) or {}
     except HubError as e:

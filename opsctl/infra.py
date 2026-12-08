@@ -53,17 +53,26 @@ def not_covered(status, approval):
         approval and (approval.get("source") != "task" or k == "cost_usd_month"))}
 
 
+def local_blocked(job, heads):
+    """The holds that need no hub read: no QA Kevin infra review, or one not at the PR head."""
+    rev = job.get("infra_review")
+    if not rev:
+        return "no QA Kevin infra review recorded (his final numbers come with his PASS)"
+    if heads.get(rev.get("pr")) != rev.get("sha"):
+        return "the QA Kevin infra review is stale: recorded at %s of %s, not the PR head (review again)" % (
+            str(rev.get("sha"))[:12], rev.get("pr"))
+    return None
+
+
 def merge_blocked(job, others, c, heads):
     """None when the job may merge as far as infra goes, else why not. others: the other work-lane jobs' Grafana
     total; heads: {pr: head sha} of the PRs being merged."""
     est, rev = job.get("infra_estimate"), job.get("infra_review")
     if job.get("lane") != "work" or not est:
         return None
-    if not rev:
-        return "no QA Kevin infra review recorded (his final numbers come with his PASS)"
-    if heads.get(rev.get("pr")) != rev.get("sha"):
-        return "the QA Kevin infra review is stale: recorded at %s of %s, not the PR head (review again)" % (
-            str(rev.get("sha"))[:12], rev.get("pr"))
+    why = local_blocked(job, heads)
+    if why:
+        return why
     final = rev["final"]
     over = grafana_over(final, others, c)
     if over:

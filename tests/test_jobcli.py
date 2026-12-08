@@ -844,3 +844,56 @@ class InfraQualifyTest(Case):
         rc, out = self.qualify(*INFRA)
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.w.jobs[self.jid]["infra_estimate"]["storage_mb_month"], 20)
+
+
+INUMS = {"cost_usd_month": 30, "grafana_queries_day": 100, "grafana_active_series": 500, "grafana_logs_gb_month": 1,
+         "grafana_traces_gb_month": 0.5, "storage_mb_month": 20, "latency_ms_p95": 0}
+IBASIS = {"cost": "c", "grafana": "g", "storage": "s", "latency": "None expected: l"}
+QUOTE = "the owner approves up to 35 dollars a month"
+
+
+class InfraStevenTest(Case):
+    """Step 7: BigBossSteven approves an infra overrun from the task's own words, or raises HELPMEE with the table."""
+
+    def setUp(self):
+        super().setUp()
+        from opsctl import infra, settings
+        self.hub = self.w.device("dw", "work")
+        caps = infra.caps(settings.DEFAULTS)
+        self.jid = self.w.create_job("work", "me/app", "Infra", "Build it; %s." % QUOTE, state="review",
+                                     handoff="# Handoff\nNo cost words here.",
+                                     infra_estimate=dict(INUMS, cost_usd_month=10, basis=IBASIS, caps=caps, approval=None),
+                                     infra_review={"reviewer": "qa-kevin", "sha": "a" * 40, "pr": "https://github.com/me/app/pull/4",
+                                                   "final": dict(INUMS), "basis": IBASIS, "agree": False, "verdict": "FAIL",
+                                                   "approval": None})
+
+    def test_approve_from_task_needs_the_quote_verbatim_and_puts_it_on_the_review(self):
+        for bad in ("the owner approves everything", "approves", ""):
+            rc, out = self.run_("steven", "infra-approve-from-task", "--quote", bad)
+            self.assertEqual(rc, 2, (bad, out))
+        self.assertIsNone(self.w.jobs[self.jid]["infra_review"]["approval"])
+        rc, out = self.run_("steven", "infra-approve-from-task", "--quote", QUOTE)
+        self.assertEqual(rc, 0, out)
+        r = self.w.jobs[self.jid]["infra_review"]
+        self.assertEqual((r["approval"]["source"], r["approval"]["quote"]), ("task", QUOTE))
+        self.assertEqual((r["sha"], r["final"]), ("a" * 40, INUMS))
+
+    def test_approve_from_task_is_refused_for_a_grafana_block(self):
+        self.w.create_job("work", "me/b", "B", "x", state="building", infra_estimate=dict(INUMS, grafana_active_series=9600))
+        rc, out = self.run_("steven", "infra-approve-from-task", "--quote", QUOTE)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("Grafana", out)
+        self.assertIsNone(self.w.jobs[self.jid]["infra_review"]["approval"])
+
+    def test_infra_helpmee_asks_the_owner_with_the_table(self):
+        rc, out = self.run_("steven", "infra-helpmee", "--reason", "no cheaper way: the queue needs a paid worker")
+        self.assertEqual(rc, 0, out)
+        q = [q for q in self.w.questions if q["job_id"] == self.jid][-1]
+        self.assertEqual(q["audience"], "owner")
+        self.assertTrue(q["text"].startswith("HELPMEE (infra overrun): no cheaper way"), q["text"])
+        self.assertIn("| cost_usd_month | 10 | 30 | over |", q["text"])
+
+    def test_only_steven(self):
+        for role in ("builder", "qualifier", "qa-kevin", "devops"):
+            self.assertEqual(self.run_(role, "infra-approve-from-task", "--quote", QUOTE)[0], 2, role)
+            self.assertEqual(self.run_(role, "infra-helpmee", "--reason", "r")[0], 2, role)

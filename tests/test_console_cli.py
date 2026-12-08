@@ -54,6 +54,7 @@ class TestRoutes(Case):
         (("job", "j-1"), "GET", "/console/jobs/j-1", None),
         (("submit", "j-1"), "POST", "/console/jobs/j-1/submit", {}),
         (("approve", "j-1"), "POST", "/console/jobs/j-1/approve", {}),
+        (("infra-approve", "j-1"), "POST", "/console/jobs/j-1/infra-approve", {}),
         (("approve", "j-1", "--note", "looks right"), "POST", "/console/jobs/j-1/approve", {"note": "looks right"}),
         (("reject", "j-1", "--note", "wrong repo"), "POST", "/console/jobs/j-1/reject", {"note": "wrong repo"}),
         (("cancel", "j-1"), "POST", "/console/jobs/j-1/cancel", {}),

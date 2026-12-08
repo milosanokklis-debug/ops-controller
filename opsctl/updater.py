@@ -157,7 +157,9 @@ def is_worktree(path):
 class Updater:
     def __init__(self, hub, state_dir, here, work_root, lane, device, home=None, run=subprocess.run,
                  now=time.time, sleep=time.sleep, env=None, out=None, github=None, dry=False, force=False,
-                 trigger="manual", command_id=None, merge_job=None, repos=None, hub_deploy=False):
+                 trigger="manual", command_id=None, merge_job=None, repos=None, hub_deploy=False, make_hub=None):
+        """make_hub(env, state_dir): the hub client of another instance (its own ops-hub identity); None: hub."""
+        self.make_hub = make_hub or (lambda env, sd: hub)
         self.hub, self.sd, self.here, self.root, self.lane, self.device = hub, state_dir, here, work_root, lane, device
         env = dict(os.environ if env is None else env)
         self.home = home or env.get("HOME") or os.path.expanduser("~")
@@ -811,8 +813,8 @@ class Updater:
                             self.say("removed the merge marker of %s" % sd)
                         except FileNotFoundError:
                             pass
-                except OSError as e:
-                    self.say("could not run the merges of %s: %s" % (sd, e))
+                except Exception as e:
+                    self.step("merges of " + label, False, "%s: %s" % (type(e).__name__, e))
                     continue
             if res:
                 self.st.setdefault("siblings", []).append("%s: %s" % (label, res["summary"]))
@@ -834,7 +836,7 @@ class Updater:
             root, bad = workspace.work_root(env, conf), None
         except settings.SettingsError as e:
             conf, root, bad = None, None, e
-        sub = Updater(self.hub, sd, self.here, root, self.lane, self.device, home=self.home, run=self.run,
+        sub = Updater(self.make_hub(env, sd), sd, self.here, root, self.lane, self.device, home=self.home, run=self.run,
                       now=self.now, sleep=self.sleep, env=env, out=self.out, merge_job=ids[0], repos=want,
                       github=None if self.github is None or conf is None else GitHub(conf["github"], env))
         sub.st["merge_jobs"] = ids
@@ -1063,5 +1065,6 @@ def main(argv_args, env=None, out=None):
     u = Updater(hub, sd, config.HERE, workspace.work_root(env, conf), conf["lane"], device_name(env), env=env,
                 out=out, github=GitHub(conf["github"], env), dry=a.dry_run, force=a.force, trigger=a.trigger,
                 command_id=a.command_id, merge_job=getattr(a, "merge_job", None), repos=getattr(a, "repo", None),
-                hub_deploy=conf["hub_deploy"])
+                hub_deploy=conf["hub_deploy"],
+                make_hub=lambda e, d: CliHub(cli=config.hub_cli(e), env=e, outbox=Outbox(os.path.join(d, "outbox"))))
     return run(u, phase=a.phase, state_file=a.state_file)

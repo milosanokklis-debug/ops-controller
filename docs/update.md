@@ -130,11 +130,13 @@ error is reported, never retried with sudo.
   listener's hourly retry), fetches and fast-forwards only the clones directly under that work root whose origin is
   one of the jobs' repos (every clone there when an entry names none), with no install, restart, check or hub
   deploy, and writes that instance's `update/last.json` (`trigger: "merge"`, its own status: `failed` when a repo
-  failed, `skipped` when none of the repos is cloned there). The result goes as progress to those jobs, their
+  failed, `skipped` when none of the repos is cloned there). The result goes as progress to those jobs (through that
+  instance's own ops-hub identity, as `CliHub` sets it up for the instance), their
   entries go, ok or failed, and the marker goes once none of its jobs is still queued; the pass logs `cleared N
   entries of <state dir>`. The pass's own summary ends with `<name> instance: <its summary>`, and a failed one adds
   the failed step `merges of <name> instance`, so the pass is `failed` (exit 1) too. Unreadable settings of that
-  instance fail its merges with a `settings` step and still clear them.
+  instance fail its merges with a `settings` step and still clear them; any other error in them is the failed step
+  `merges of <name> instance` with that error, and this pass still reports.
 - The Builder-claim hold gives up after `HOLD_MAX` (3 h, `opsctl/listen/common.py`) when only a marker or queued
   entries hold it, never while the unit runs: the listener logs `update hold gave up after <s>s: <what stuck>`,
   removes its marker and claims again. The entries it gave up on hold no more; a newly queued job holds again. The

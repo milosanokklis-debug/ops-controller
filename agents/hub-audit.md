@@ -30,12 +30,13 @@ Your prompt holds the target's memory: earlier findings with their fix job and `
   `duplicate: skipped` anyway; that is fine, go on.
 - Do not undo an earlier fix unless its result is worse (`after_fix` is `worse`, or the hub filed a `revert`
   finding for it).
+- A finding still `open` with no fix job: decide again whether to fix it now.
 
 ## Findings and fixes
 1. File each real problem once:
    `opsctl job finding --kind <review|simplify|refactor|security|speed> --fingerprint <stable-id> --summary "<one line>"`
-   Use a fingerprint that is the same on every run for the same problem (`<target>:<kind>:<short-slug>`). A speed or
-   reliability finding carries a metric and a baseline from the stats: `--metric duration_ms|failure_rate
+   Use a fingerprint that is the same on every run for the same problem (`<target>:<kind>:<short-slug>`). A speed finding (duration_ms)
+   or a review finding about failures (failure_rate) carries a metric and a baseline from the stats: `--metric duration_ms|failure_rate
    --metric-repo <owner/name> --baseline <the value now>`; lower is better, and the hub checks it after the fix.
 2. For a finding worth fixing now, you are the fix job's Qualifier: write its handoff to a file outside the clones
    (e.g. `/tmp/fix-<fingerprint>.md`, with Bash) in the hub's handoff template (`docs/handoff-template.md` in the

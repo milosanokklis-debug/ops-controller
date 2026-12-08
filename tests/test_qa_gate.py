@@ -1,4 +1,5 @@
 """No merge and no done without QA Kevin's PASS at the head: `opsctl job done` and the listener both hold."""
+import os
 from opsctl import qa
 from tests.fakes import FakeHandle
 from tests.test_ci_watch import GREEN, HEAD as LHEAD, URL
@@ -6,6 +7,9 @@ from tests.test_gate import HEAD, OTHER, PR
 from tests.test_merge import MergeCase
 from tests.test_plan_merge import MergeGh
 from tests.test_qa_request import QaCase
+from tests.test_qa_verdict import VerdictCase
+from tests.test_jobcli import INFRA, infra
+from opsctl import infra as infra_gate, settings
 
 
 class DoneTest(QaCase):
@@ -120,3 +124,116 @@ class PersonalListenerTest(MergeCase):
         self.run_for(300)
         self.assertEqual(self.state(jid), "review")
         self.assertEqual(len(self.flags(jid, "helpmee")), 1)
+
+
+CAPS = infra_gate.caps(settings.DEFAULTS)
+NUMS = {"cost_usd_month": 10, "grafana_queries_day": 100, "grafana_active_series": 500, "grafana_logs_gb_month": 1,
+        "grafana_traces_gb_month": 0.5, "storage_mb_month": 20, "latency_ms_p95": 0}
+BASIS = {"cost": "one worker on the free plan", "grafana": "one dashboard", "storage": "a row per job",
+         "latency": "None expected: no request path"}
+OWNER = {"by": "person:owner@x", "source": "owner", "at": "2026-12-01T00:00:00Z"}
+
+
+class InfraQaTest(VerdictCase):
+    """Step 5: on a work-lane job with an infra estimate QA Kevin gives his final numbers with his verdict."""
+
+    def setUp(self):
+        super().setUp()
+        self.estimate()
+
+    def estimate(self, approval=None, **n):
+        self.w.jobs[self.jid]["infra_estimate"] = dict(NUMS, **n, basis=dict(BASIS), caps=CAPS, approval=approval)
+
+    def qa(self, v, *extra):
+        return self.verdict(v) if not extra else self.run_(
+            "qa-kevin", "qa", "--verdict", v, "--pr", PR, "--sha", HEAD, "--findings-file", self.findings, *extra)
+
+    def body(self):
+        c = self.comments()[-1]
+        with open(c[c.index("--body-file") + 1]) as f:
+            return f.read()
+
+    def steven_questions(self):
+        return [q for q in self.w.questions if q["job_id"] == self.jid and q["audience"] == "steven"]
+
+    def test_a_pass_without_the_infra_numbers_is_refused(self):
+        self.requested()
+        for extra in ((), INFRA, ("--infra-agree", "yes")):
+            rc, out = self.qa("PASS", *extra)
+            self.assertEqual(rc, 2, (extra, out))
+        self.assertNotIn("qa: verdict=PASS sha=%s pr=%s" % (HEAD, PR), self.texts())
+        self.assertIsNone(self.w.jobs[self.jid].get("infra_review"))
+
+    def test_a_pass_within_stores_the_review_and_comments_the_table(self):
+        self.requested()
+        rc, out = self.qa("PASS", *INFRA, "--infra-agree", "yes")
+        self.assertEqual(rc, 0, out)
+        r = self.w.jobs[self.jid]["infra_review"]
+        self.assertEqual((r["reviewer"], r["sha"], r["pr"], r["verdict"], r["agree"]), ("qa-kevin", HEAD, PR, "PASS", True))
+        self.assertEqual(r["final"]["storage_mb_month"], 20)
+        self.assertEqual(r["basis"], BASIS)
+        self.assertIn("qa: verdict=PASS sha=%s pr=%s" % (HEAD, PR), self.texts())
+        self.assertIn("| cost_usd_month | 10 | 10 | within |", self.body())
+        self.assertIn("10000", self.body())
+
+    def test_a_pass_with_agree_yes_is_refused_when_over_unexplained_or_grafana_over(self):
+        self.requested()
+        for extra in (infra(infra_storage_mb="40"), infra(infra_cost="30", infra_cost_basis="None expected: x")):
+            rc, out = self.qa("PASS", *extra, "--infra-agree", "yes")
+            self.assertEqual(rc, 2, (extra, out))
+        self.w.create_job("work", "me/b", "B", "x", state="building", infra_estimate=dict(NUMS, grafana_active_series=9600))
+        rc, out = self.qa("PASS", *INFRA, "--infra-agree", "yes")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("Grafana", out)
+        self.assertNotIn("qa: verdict=PASS sha=%s pr=%s" % (HEAD, PR), self.texts())
+
+    def test_cost_over_25_inside_an_owner_approved_estimate_is_accepted(self):
+        self.estimate(OWNER, cost_usd_month=35)
+        self.requested()
+        rc, out = self.qa("PASS", *infra(infra_cost="33"), "--infra-agree", "yes")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("qa: verdict=PASS sha=%s pr=%s" % (HEAD, PR), self.texts())
+
+    def test_AC6_after_fail_infra_the_owner_approves_and_kevins_new_pass_at_the_same_head_is_accepted(self):
+        self.requested()
+        over = infra(infra_storage_mb="40")
+        rc, out = self.qa("PASS", *over, "--infra-agree", "no")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("qa: verdict=FAIL sha=%s pr=%s" % (HEAD, PR), self.texts())
+        os.remove(os.path.join(self.sd, "requests", "%s.json" % self.jid))
+        self.w.jobs[self.jid]["infra_review"]["approval"] = OWNER
+        self.requested()
+        rc, out = self.qa("PASS", *over, "--infra-agree", "yes")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.jobs[self.jid]["infra_review"]["approval"]["source"], "owner")
+        self.assertEqual([t for t in self.texts() if t.startswith("qa: verdict")][-1],
+                         "qa: verdict=PASS sha=%s pr=%s" % (HEAD, PR))
+
+    def test_disagreement_records_fail_infra_and_asks_steven_with_the_table(self):
+        self.requested()
+        rc, out = self.qa("PASS", *infra(infra_storage_mb="40"), "--infra-agree", "no")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("qa: verdict=FAIL sha=%s pr=%s" % (HEAD, PR), self.texts())
+        self.assertNotIn("qa: verdict=PASS sha=%s pr=%s" % (HEAD, PR), self.texts())
+        r = self.w.jobs[self.jid]["infra_review"]
+        self.assertEqual((r["verdict"], r["agree"]), ("FAIL", False))
+        self.assertTrue(self.body().startswith("QA Kevin: FAIL (infra)"), self.body())
+        q = self.steven_questions()[-1]["text"]
+        self.assertIn("infra overrun: check, approve from task, find a cheaper fix, or HELPMEE", q)
+        self.assertIn("| storage_mb_month | 20 | 40 | over |", q)
+        self.assertEqual(self.rq()["kind"], "qa-handback")
+
+    def test_a_grafana_overrun_asks_for_a_cheaper_fix_or_helpmee_only(self):
+        self.w.create_job("work", "me/b", "B", "x", state="building", infra_estimate=dict(NUMS, grafana_active_series=9600))
+        self.requested()
+        rc, out = self.qa("FAIL", *INFRA, "--infra-agree", "no")
+        self.assertEqual(rc, 0, out)
+        q = self.steven_questions()[-1]["text"]
+        self.assertIn("cheaper fix or HELPMEE", q)
+        self.assertNotIn("approve from task", q)
+
+    def test_a_work_job_without_an_estimate_needs_no_infra_numbers(self):
+        self.w.jobs[self.jid]["infra_estimate"] = None
+        self.requested()
+        rc, out = self.qa("PASS")
+        self.assertEqual(rc, 0, out)

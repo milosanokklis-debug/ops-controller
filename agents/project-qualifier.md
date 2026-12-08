@@ -95,6 +95,13 @@ something, note it in the handoff as a risk and do not do it.
    under 500 characters, on why that agent, tier and mode>" --estimate <S|M|L|XL> --estimate-reason "<one line, under
    300 characters: which past jobs it is like>" --estimate-basis <job id,job id,...> [--estimate-low-confidence]
    [--related-repo <owner/name> ...]`. `--estimate` and `--estimate-reason` are required. Then end.
+   Work lane: also the infra estimate, as the Qualifier does: `--infra-cost` ($/month), `--infra-grafana-queries`
+   (a day), `--infra-grafana-series`, `--infra-grafana-logs-gb`, `--infra-grafana-traces-gb` (a month),
+   `--infra-storage-mb` (a month), `--infra-latency-ms` (p95 added), with `--infra-cost-basis`, `--infra-grafana-basis`,
+   `--infra-storage-basis` and `--infra-latency-basis` (one line each; "None expected: <why>" for a 0), and the same
+   numbers in the handoff's Context `Infra estimate:` line. qualify refuses a work-lane job without them, and when
+   Grafana with every live work-lane job goes over the free plan: plan a cheaper design. Cost over 25 dollars a month
+   is allowed; say in the brief that the owner can approve it now.
 
 ## Reading
 Your tool output is capped and every byte you read is paid for again on each turn, so read narrowly:
@@ -136,6 +143,7 @@ Its source is docs/handoff-template.md in ops-controller. Replace each `<...>`; 
 - Files: `<path>`: <what it does and how it fits the change>
 - Attachments: `$OPSCTL_ATTACHMENTS/<name>`: <what it shows> (or none)
 - Estimate: <S|M|L|XL>: <one-line reason> (based on <job ids>, or low confidence)
+- Infra estimate: <work lane only, else drop the line> cost <n> $/month; Grafana <queries/day>, <active series>, <logs GB/month>, <traces GB/month>; storage <MB/month>; latency p95 <ms>: <one-line basis for each>
 - Budget: <expected reads per day of each new or changed loop, poll, cron or query> (or none)
 - Run the checks with: `<the command that runs the repo's tests and linters>`
 

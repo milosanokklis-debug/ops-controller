@@ -8,6 +8,12 @@
   same time as the others. Event turns stay on terminal 1. `opsctl console history` labels each archive with its
   terminal (1 for an older hub). An older hub (no `terminals` in pending) runs terminal 1 only. Deploy order: the hub
   first, then this controller.
+- Work-lane infra gate (hub v3.60): the Qualifier records an infra estimate (`opsctl job qualify --infra-*`: cost,
+  Grafana, storage, latency, each with a basis); QA Kevin records his final numbers with his verdict; `opsctl job
+  done` and the listener hold the merge when a number is over or unexplained without approval, when cost is over
+  `infra_caps.cost_usd_month` (25 dollars a month) without the owner's approval, or when Grafana with every live
+  work-lane job goes over the free plan (never approvable). BigBossSteven: `opsctl job infra-approve-from-task`
+  (cost only) and `opsctl job infra-helpmee`; the owner: `opsctl console infra-approve <id>`.
 - Jobs and projects without a repo (hub v3.58): `opsctl console project create` no longer needs `--repo` (the body
   then has no `repos` and the Qualifier picks them). The Qualifier, the project Qualifier and the Project-Planner,
   when unsure which repo a job without one needs, ask the owner with a short list of the likely repos (2 to 4) and

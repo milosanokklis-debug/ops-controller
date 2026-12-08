@@ -214,7 +214,7 @@ class CliHub:
         return data
 
     def qualify(self, job_id, handoff, brief, agent, tier, reasoning, related_repos=None, mode=None, estimate=None,
-                repo=None):
+                repo=None, infra_estimate=None):
         body = {"handoff": handoff, "brief": brief, "agent": agent, "tier": tier, "reasoning": reasoning}
         if repo is not None:  # hub v3.51: the main repo of a job created without one
             body["repo"] = repo
@@ -224,7 +224,17 @@ class CliHub:
             body["related_repos"] = list(related_repos)
         if estimate is not None:  # a hub before v3.32 answers 422 to the unknown field
             body["estimate"] = estimate
+        if infra_estimate is not None:  # a hub before v3.60 answers 422 to the unknown field
+            body["infra_estimate"] = infra_estimate
         return self._held("/queue/%s/qualify" % _jid(job_id), body)
+
+    def put_infra_review(self, job_id, review):
+        """hub v3.60: QA Kevin's final infra numbers (or BigBossSteven's task approval) on a work-lane job."""
+        return self._ok("PUT", "/jobs/%s/infra-review" % _jid(job_id), review)[1]
+
+    def grafana_usage(self, exclude=None):
+        """hub v3.60: the live work-lane jobs' combined Grafana numbers, without job `exclude`."""
+        return self._ok("GET", "/infra/grafana-usage" + ("?exclude=%s" % _jid(exclude) if exclude else ""))[1]
 
     def progress(self, job_id, text, **fields):
         body = {"text": _cap(text)}

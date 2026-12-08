@@ -17,6 +17,7 @@ SWEEP_UNIT_OF = "opsctl-sweep@%s.service"  # a named instance's (opsctl/instance
 CMD_BACKOFF = 3600  # a hub without the command routes is asked again after this long; also a stuck pending command
 RUNNING = ("active", "activating", "deactivating", "reloading")  # a running oneshot is "activating" (exit 3)
 CI_EVERY = 60     # a job PR's checks are read at most this often
+INFRA_EVERY = 3600  # a PLAN job held by the infra gate retries this often (or when its infra review changes)
 CI_SETTLE = 900   # after a fix, the same red result counts again only after this long (CI needs time to restart)
 CI_BACKOFF_MAX = 4  # the wait after a try doubles every ci_attempts tries, up to CI_SETTLE * 2**4 (4h)
 CI_QUIET = CI_SETTLE * 2 ** CI_BACKOFF_MAX + 3600  # watchdog: a CI fix this recent keeps a dead review slot unstalled

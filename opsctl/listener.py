@@ -128,6 +128,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.qsteven = {}      # job id -> {questions: [owner question ids], at}: this device's Qualifier asked (saved)
         self.chat_tails = {}   # job id -> a PLAN Qualifier's log tail into the job's chat (memory only)
         self.plan_next = {}    # job id -> next legacy-merge check of a parked PLAN job's PRs (memory only)
+        self.infra_rev = {}    # job id -> its infra review when the infra gate last held it (memory only)
         self.scribe_q = {}     # trigger key -> {job, trigger}: a project-scribe run waiting to start (saved)
         self.project_seen = {}  # project id -> hash of its sections when last seen active (saved)
         self.project_next = 0  # next project poll (memory only)

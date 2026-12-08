@@ -58,6 +58,7 @@ class World:
         self.usage_rows = {}       # GET /admin/usage rows by `by`
         self.kit_faults = []       # v3.53 POST /kit-faults audit rows
         self.kit_fault_route = True  # False: a hub before v3.53, POST /kit-faults answers 404
+        self.infra = True          # False: a hub before v3.60, no infra_estimate on qualify, no grafana usage
 
     # ---- helpers
     def _id(self, p):
@@ -419,8 +420,10 @@ class DeviceHub:
         return True
 
     def qualify(self, jid, handoff, brief, agent, tier, reasoning, related_repos=None, mode=None, estimate=None,
-                repo=None):
+                repo=None, infra_estimate=None):
         self._log("qualify", jid)
+        if infra_estimate is not None and not self.w.infra:
+            _err(422, "bad_body", "unknown field(s): infra_estimate")
         if estimate is not None and not self.w.estimates:
             _err(422, "bad_body", "unknown field(s): estimate")
         if related_repos is not None and not self.w.multi_repo:
@@ -440,10 +443,48 @@ class DeviceHub:
             j["repo"] = repo
         j.update(state="awaiting_approval", holder=None, lease_expires_at=None, handoff=handoff, brief=brief,
                  agent=agent, tier=tier, reasoning=reasoning, mode=mode or "light", estimate=estimate)
+        if infra_estimate is not None:
+            j["infra_estimate"] = dict(copy.deepcopy(infra_estimate), approval=None)
         if related_repos is not None:
             j["related_repos"] = list(related_repos)
         self._touch(j)
         self.w.event(self.actor, "job.qualified", jid)
+        return self.w.view(j)
+
+    def grafana_usage(self, exclude=None):
+        """v3.60: the live work-lane jobs' Grafana numbers (the review's final when present, else the estimate's)."""
+        self._log("grafana_usage", exclude)
+        if not self.w.infra:
+            _err(404, "not_found")
+        out = {"active_series": 0, "logs_gb_month": 0, "traces_gb_month": 0, "jobs": 0}
+        for j in self.w.jobs.values():
+            e = j.get("infra_estimate")
+            if j["lane"] != "work" or not e or j["id"] == exclude or j["state"] == "cancelled":
+                continue
+            n = (j.get("infra_review") or {}).get("final") or e
+            for k in ("active_series", "logs_gb_month", "traces_gb_month"):
+                out[k] += n["grafana_" + k]
+            out["jobs"] += 1
+        return out
+
+    def put_infra_review(self, jid, review):
+        """v3.60 PUT /jobs/:id/infra-review: an approval in the body (source task) is taken; else the old review's
+        stays when no final number is higher."""
+        self._log("put_infra_review", jid)
+        if not self.w.infra:
+            _err(404, "not_found")
+        j = self._job(jid)
+        if j["lane"] != "work" or j["state"] not in ("building", "review"):
+            _err(409, "bad_state")
+        old = j.get("infra_review") or {}
+        r = copy.deepcopy(review)
+        if r.get("approval"):
+            r["approval"] = dict(r["approval"], by=self.actor, at=self.w.now)
+        elif old.get("approval") and all(r["final"][k] <= old["final"][k] for k in r["final"]):
+            r["approval"] = old["approval"]
+        else:
+            r["approval"] = None
+        j["infra_review"] = r
         return self.w.view(j)
 
     def job_history(self, repo=None, limit=None):

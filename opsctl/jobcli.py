@@ -7,6 +7,7 @@ the owner).
 """
 import argparse
 import json
+import math
 import os
 import re
 import statistics
@@ -14,7 +15,7 @@ import subprocess
 import sys
 import time
 
-from opsctl import gate, qa
+from opsctl import gate, infra, qa
 from opsctl.agents import BUILDERS, TIERS
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
@@ -23,7 +24,7 @@ ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments",
                 "imagegen", "direction", "qa-request"},
     "qualifier": {"show", "progress", "ask", "qualify", "attachments", "chat", "history"},
-    "steven": {"show", "progress", "helpmee", "answer", "board"},
+    "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "kit-fault"},
     "qa-kevin": {"show", "progress", "qa"},
@@ -85,6 +86,11 @@ def parser():
                        "Qualifier asked (job needs_answers)")
     a.add_argument("--question", required=True)
     a.add_argument("--text", required=True)
+    sub.add_parser("infra-approve-from-task", help="steven: approve QA Kevin's infra overrun with the owner's words "
+                   "from the task (verbatim in the prompt or handoff); never for Grafana over the free plan"
+                   ).add_argument("--quote", required=True)
+    sub.add_parser("infra-helpmee", help="steven: no cheaper way; ask the owner with the infra table").add_argument(
+        "--reason", required=True)
     sub.add_parser("board", help="steven: the lane's jobs, one line each (read-only); --job <id> shows one in detail")
     q = sub.add_parser("qualify", help="qualifier: store the handoff and brief")
     q.add_argument("--handoff-file", required=True)
@@ -96,6 +102,7 @@ def parser():
     q.add_argument("--agent", required=True, choices=list(BUILDERS),
                    help="the Builder definition that runs the job (required; say why in --reasoning)")
     estimate_args(q)
+    infra_args(q)
     q.add_argument("--repo", help="owner/name of the main repo, for a job created without one")
     q.add_argument("--related-repo", action="append", default=[], dest="related",
                    help="owner/name of another repo the job changes (repeat, at most %d)" % MAX_RELATED)
@@ -116,6 +123,10 @@ def parser():
     r.add_argument("--pr", required=True)
     r.add_argument("--sha", required=True, help="the PR head you reviewed")
     r.add_argument("--findings-file", required=True, help="your findings: file:line, what is wrong, the fix")
+    infra_args(r)
+    r.add_argument("--infra-agree", choices=["yes", "no"],
+                   help="work lane with an infra estimate: are your final numbers within it and its caps? "
+                   "no records FAIL (infra) and asks BigBossSteven")
     sub.add_parser("done", help="builder: every PR is merged; the job is done").add_argument(
         "--pr", required=True, action="append")
     sub.add_parser("finish", help="local-builder: post the report and end the job done (no PR)").add_argument(
@@ -308,6 +319,44 @@ def _helpmee(hub, jid, role, args, env, out):
     return 0
 
 
+def _infra_job(hub, jid, env):
+    """(job, other jobs' Grafana use, caps) of a work-lane job with QA Kevin's infra review."""
+    from opsctl import settings
+    j = _find(hub, jid) or {}
+    if j.get("lane") != "work" or not j.get("infra_estimate") or not j.get("infra_review"):
+        raise Refused("job %s has no QA Kevin infra review to act on" % jid)
+    usage = hub.grafana_usage(exclude=jid) or {}
+    return j, {k: usage.get(k, 0) for k in infra.GRAFANA}, infra.caps(settings.load(env))
+
+
+def _infra_approve_from_task(hub, jid, role, args, env, out):
+    j, others, c = _infra_job(hub, jid, env)
+    quote = args.quote.strip()
+    if len(quote) < 10 or not any(quote in (j.get(k) or "") for k in ("prompt", "handoff")):
+        raise Refused("the quote must be at least 10 characters, word for word from the job's prompt or handoff")
+    rev = j["infra_review"]
+    rest = infra.not_covered(infra.compare(j["infra_estimate"], rev["final"], rev.get("basis")), {"source": "task"})
+    if rest:
+        raise Refused("the task approves cost only; also over or unexplained: %s. Ask for a cheaper fix, or "
+                      "`opsctl job infra-helpmee`" % ", ".join(sorted(rest)))
+    if infra.grafana_over(rev["final"], others, c):
+        raise Refused("Grafana over the free plan with every live work-lane job combined: nothing approves that; "
+                      "ask for a cheaper fix, or `opsctl job infra-helpmee`")
+    body = {k: rev[k] for k in ("reviewer", "sha", "pr", "final", "basis", "agree", "verdict") if k in rev}
+    hub.put_infra_review(jid, dict(body, grafana_others=others, approval={"source": "task", "quote": quote}))
+    out.write("infra overrun approved from the task; answer the question so the Builder asks QA Kevin again\n")
+    return 0
+
+
+def _infra_helpmee(hub, jid, role, args, env, out):
+    j, others, c = _infra_job(hub, jid, env)
+    if hub.ask(jid, infra.helpmee_text(j, others, c, " ".join(args.reason.split())), audience="owner") is False:
+        out.write("opsctl job: the hub refused the HELPMEE\n")
+        return 1
+    out.write("HELPMEE raised\n")
+    return 0
+
+
 def _imagegen(hub, jid, role, args, env, out):
     from opsctl import imagegen
     user = env.get("USER")
@@ -441,11 +490,14 @@ def _qualify(hub, jid, role, args, env, out):
         raise Refused("the handoff file is empty")
     related = _related(args.related, env)
     repo = _related([args.repo], env)[0] if args.repo else None
-    if repo is None and not hub.job(jid).get("repo"):
+    job = hub.job(jid) or {}
+    if repo is None and not job.get("repo"):
         raise Refused("this job has no main repo: pass --repo owner/name")
     kw = dict(handoff=handoff, brief=args.brief, agent=args.agent, tier=args.tier, mode=args.mode,
               reasoning=" ".join(args.reasoning.split()), repo=repo)
-    opt = {"estimate": _estimate(args), "related_repos": related or None}
+    work = job.get("lane") == "work"
+    opt = {"estimate": _estimate(args), "related_repos": related or None,
+           "infra_estimate": _infra_estimate(hub, jid, args, env, work)}
     while True:
         try:
             hub.qualify(jid, **kw, **opt)
@@ -457,13 +509,101 @@ def _qualify(hub, jid, role, args, env, out):
             drop = _old_hub_field(e, opt)
             if drop is None:
                 raise
+            if drop == "infra_estimate" and work:
+                raise Refused(OLD_HUB_INFRA)
             opt[drop] = None
             out.write(OLD_HUB[drop])
     out.write("qualified; the job waits for the owner's approval\n")
+    est = opt["infra_estimate"]
+    if work and infra.cost_needs_approval(est, est["caps"]):
+        out.write("cost %g $/month is over the %g $/month cap: the owner can approve it now (Approve cost on the job "
+                  "page, or `opsctl console infra-approve %s`); without it QA Kevin cannot pass the job\n" % (
+                      est["cost_usd_month"], est["caps"]["cost_usd_month"], jid))
     return 0
 
 
+OLD_HUB_INFRA = ("this hub does not take the infra estimate yet (before v3.60): a work-lane job cannot be qualified "
+                 "without it; update the hub (flag devops)")
+INFRA_FLAGS = (("cost", "cost_usd_month"), ("grafana-queries", "grafana_queries_day"),
+               ("grafana-series", "grafana_active_series"), ("grafana-logs-gb", "grafana_logs_gb_month"),
+               ("grafana-traces-gb", "grafana_traces_gb_month"), ("storage-mb", "storage_mb_month"),
+               ("latency-ms", "latency_ms_p95"))
+
+
+def _amount(v):
+    try:
+        n = float(v)
+    except ValueError:
+        n = -1
+    if math.isnan(n) or not 0 <= n <= 1e9:
+        raise argparse.ArgumentTypeError("must be a number from 0 to 1e9, not %r" % v)
+    return n
+
+
+def infra_args(p):
+    """The work lane's infra numbers, each group with a one-line basis (`job qualify`, `job qa`; read with _infra)."""
+    for flag, key in INFRA_FLAGS:
+        p.add_argument("--infra-" + flag, type=_amount, dest="infra_" + key, help=key.replace("_", " "))
+    for b in infra.BASES:
+        p.add_argument("--infra-%s-basis" % b, dest="infra_basis_" + b,
+                       help="one line, 1 to 300 characters: how the %s numbers were worked out" % b)
+
+
+def _infra(args):
+    """(numbers, basis) from infra_args, or None when no infra flag was given; refused when only some are."""
+    numbers = {k: getattr(args, "infra_" + k) for _, k in INFRA_FLAGS}
+    basis = {b: getattr(args, "infra_basis_" + b) for b in infra.BASES}
+    given = [v for v in list(numbers.values()) + list(basis.values()) if v is not None]
+    if not given:
+        return None
+    missing = ["--infra-" + f for f, k in INFRA_FLAGS if numbers[k] is None] + [
+        "--infra-%s-basis" % b for b in infra.BASES if basis[b] is None]
+    if missing:
+        raise Refused("the infra estimate needs every number and basis; missing: %s" % " ".join(missing))
+    for b, v in basis.items():
+        if "\n" in v or "\r" in v or not v.strip() or len(v.strip().encode("utf-16-le")) > 600:
+            raise Refused("--infra-%s-basis must be one line of 1 to 300 characters" % b)
+        basis[b] = v.strip()
+    return numbers, basis
+
+
+def _infra_estimate(hub, jid, args, env, work):
+    """The qualify body's infra_estimate: required on the work lane, where the Grafana total of every live work-lane
+    job with this one must stay within the free plan."""
+    from opsctl import settings
+    got = _infra(args)
+    if got is None:
+        if work:
+            raise Refused("a work-lane job needs the infra estimate: --infra-cost, --infra-grafana-queries, "
+                          "--infra-grafana-series, --infra-grafana-logs-gb, --infra-grafana-traces-gb, "
+                          "--infra-storage-mb and --infra-latency-ms, with --infra-{cost,grafana,storage,latency}-basis "
+                          "(\"None expected: <why>\" when a number is 0)")
+        return None
+    numbers, basis = got
+    c = infra.caps(settings.load(env))
+    est = dict(numbers, basis=basis, caps=c)
+    if not work:
+        return est
+    try:
+        usage = hub.grafana_usage(exclude=jid) or {}
+    except HubError as e:
+        if e.status == 404:
+            raise Refused(OLD_HUB_INFRA)
+        raise
+    others = {k: usage.get(k, 0) for k in infra.GRAFANA}
+    over = infra.grafana_over(numbers, others, c)
+    if over:
+        raise Refused("Grafana over the free plan with every live work-lane job combined (this cannot be approved; "
+                      "find a cheaper design): %s" % ", ".join(
+                          "%s %g > %g (baseline %g + other jobs %g + this job %g)" % (
+                              k, infra.grafana_total(numbers, others, c)[k], c["grafana_free"][k],
+                              c["grafana_baseline"][k], others[k], numbers["grafana_" + k]) for k in over))
+    est["grafana_others"] = others
+    return est
+
+
 OLD_HUB = {
+    "infra_estimate": "opsctl job: this hub does not take the infra estimate yet (before v3.60); qualified without it\n",
     "estimate": "opsctl job: this hub does not take the estimate yet (before v3.32); qualified without it (say the "
                 "bucket in the brief)\n",
     "related_repos": "opsctl job: this hub does not take related_repos yet; the job is single-repo (name the related "
@@ -477,7 +617,9 @@ def _old_hub_field(e, opt):
     if e.status != 422:
         return None
     body = json.dumps(e.body)
-    if opt["estimate"] is not None and "unknown field" in body and "estimate" in body:
+    if opt.get("infra_estimate") is not None and "unknown field" in body and "infra_estimate" in body:
+        return "infra_estimate"
+    if opt["estimate"] is not None and "unknown field" in body and re.search(r"\bestimate\b", body):
         return "estimate"
     return "related_repos" if opt["related_repos"] is not None else None
 
@@ -809,10 +951,19 @@ def _qa(hub, jid, role, args, env, out):
         raise Refused("the head of %s is %s, not %s: the Builder pushed; end, a new request starts a new review"
                       % (pr, st["head"], sha))
     findings = _read_text(args.findings_file, "findings")[:QA_TEXT_MAX]
-    title = "QA Kevin: %s at %s" % (args.verdict, sha[:12])
-    hub.progress(jid, qa.verdict_entry(args.verdict, pr, sha))
-    j["progress"] = list(j.get("progress") or []) + [{"text": qa.verdict_entry(args.verdict, pr, sha)}]
-    if args.verdict == "FAIL":  # the request first: a hub error on the findings below must not strand the Builder
+    verdict, tag, ask = args.verdict, "", None
+    review = _infra_review(hub, jid, j, args, env, pr, sha)
+    if review is not None:
+        rev, table, ask = review
+        if not rev["agree"]:
+            verdict, tag = "FAIL", " (infra)"
+        rev["verdict"] = verdict
+        hub.put_infra_review(jid, rev)
+        findings = "%s\n\n## Infra: final numbers against the estimate\n\n%s" % (findings, table)
+    title = "QA Kevin: %s%s at %s" % (verdict, tag, sha[:12])
+    hub.progress(jid, qa.verdict_entry(verdict, pr, sha))
+    j["progress"] = list(j.get("progress") or []) + [{"text": qa.verdict_entry(verdict, pr, sha)}]
+    if verdict == "FAIL":  # the request first: a hub error on the findings below must not strand the Builder
         _request(env, jid, role, findings, kind="qa-handback", pr=pr, sha=sha)
     elif all(qa.check(j, p, s) is None for p, s in qa.requests(j).items()):
         _request(env, jid, role, "", kind="qa-pass", prs=list(qa.requests(j)))
@@ -824,8 +975,53 @@ def _qa(hub, jid, role, args, env, out):
         note = "QA Kevin's verdict on %s was not posted as a PR comment: %s" % (pr, _short(said))
         out.write("opsctl job: %s\n" % note)
         hub.progress(jid, note)
-    out.write("verdict %s recorded for %s at %s; end now\n" % (args.verdict, pr, sha[:12]))
+    if ask and hub.ask(jid, ask, audience="steven") is False:
+        out.write("opsctl job: the hub refused the infra question to BigBossSteven\n")
+    out.write("verdict %s%s recorded for %s at %s; end now\n" % (verdict, tag, pr, sha[:12]))
     return 0
+
+
+def _infra_review(hub, jid, j, args, env, pr, sha):
+    """Work lane with an infra estimate: (QA Kevin's infra review, the table, the question to BigBossSteven or None).
+    None for other jobs, and for a FAIL without the numbers. A PASS he agrees with must clear the merge gate."""
+    from opsctl import settings
+    est = j.get("infra_estimate")
+    if j.get("lane") != "work" or not est:
+        return None
+    got = _infra(args)
+    if got is None or args.infra_agree is None:
+        if args.verdict == "PASS":
+            raise Refused("this work-lane job has an infra estimate: a PASS needs your final numbers from the diff "
+                          "(every --infra-* number and basis) and --infra-agree yes|no")
+        return None
+    numbers, basis = got
+    c = infra.caps(settings.load(env))
+    try:
+        usage = hub.grafana_usage(exclude=jid) or {}
+    except HubError as e:
+        if e.status == 404:
+            raise Refused("this hub has no infra review yet (before v3.60); flag devops")
+        raise
+    others = {k: usage.get(k, 0) for k in infra.GRAFANA}
+    old = j.get("infra_review") or {}
+    kept = old.get("approval") if old.get("approval") and all(
+        numbers[k] <= (old.get("final") or {}).get(k, -1) for k in numbers) else None
+    rev = {"reviewer": "qa-kevin", "sha": sha, "pr": pr, "final": numbers, "basis": basis,
+           "agree": args.infra_agree == "yes", "verdict": args.verdict, "grafana_others": others}
+    view = dict(j, infra_review=dict(rev, approval=kept))
+    why = infra.merge_blocked(view, others, c, {pr: sha})
+    if rev["agree"] and args.verdict == "PASS" and why:
+        raise Refused("your final numbers do not clear the infra gate: %s. Record --infra-agree no (FAIL (infra), "
+                      "BigBossSteven decides) or FAIL" % why)
+    table = infra.table(view, others, c)
+    if rev["agree"]:
+        return rev, table, None
+    if infra.grafana_over(numbers, others, c):
+        what = "infra overrun: Grafana over the free plan (cannot be approved): cheaper fix or HELPMEE"
+    else:
+        what = "infra overrun: check, approve from task, find a cheaper fix, or HELPMEE"
+    return rev, table, "QA Kevin disagrees with the infra numbers of %s at %s: %s\n\n%s\n\n%s" % (
+        pr, sha[:12], why or "see his findings", table, what)
 
 
 def _done(hub, jid, role, args, env, out):
@@ -837,7 +1033,7 @@ def _done(hub, jid, role, args, env, out):
         return 0
     critical, qa_on = gate.mode(j) == "critical", _qa_required(j, env)
     if critical or qa_on:
-        held = _merge_prs(j, jid, prs, args.gh, env, gated=critical, qa_gated=qa_on)
+        held = _merge_prs(j, jid, prs, args.gh, env, hub, gated=critical, qa_gated=qa_on)
         if held:
             what = "the critical gate" if critical else "QA Kevin's gate"
             out.write("opsctl job: not done; %s holds: %s\n" % (what, "; ".join(held)))
@@ -876,19 +1072,22 @@ def _done(hub, jid, role, args, env, out):
     return 0
 
 
-def _merge_prs(job, jid, prs, gh, env, gated=True, qa_gated=False):
+def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
     """The job's PRs: each needs green CI and, when gated (a critical job), review and verdict PASS at its head, and
     when qa_gated (qa.required), QA Kevin's PASS there; then the open ones are marked ready and merged, each pinned
     to its checked head (`--match-head-commit`), stopping at the first failure (a retry re-checks each PR at its own
     head). Returns why it holds ([] = all merged). Used by `opsctl job done` (critical or QA Kevin) and the listener
-    (a PLAN job left in review by the old merge gate)."""
-    held, to_merge = [], []
+    (a PLAN job left in review by the old merge gate). A work-lane job with an infra estimate also needs the infra
+    gate (opsctl/infra.py) clear at the PRs' heads: one hub read of the Grafana sum per call once its local checks
+    pass (`opsctl job done` once per try; the listener at most hourly per infra-held job, see _plan_legacy_merge)."""
+    held, to_merge, heads = [], [], {}
     for pr in prs:
         try:
             st = _pr_view(gh, pr)
         except Refused as e:
             held.append(str(e))
             continue
+        heads[pr] = st["head"]
         why = (_own_pr(job, jid, pr, st, env) or (gate.check(job, pr, st["head"]) if gated else None)
                or (qa.check(job, pr, st["head"]) if qa_gated else None))
         if why:
@@ -897,6 +1096,9 @@ def _merge_prs(job, jid, prs, gh, env, gated=True, qa_gated=False):
             held.append("CI of %s is %s" % (pr, st["status"]))
         elif not st["merged"]:
             to_merge.append((pr, st["head"], st["draft"]))
+    if not held:
+        why = _infra_held(job, jid, hub, env, heads)
+        held += [why] if why else []
     if held:
         return held
     for pr, head, draft in to_merge:
@@ -911,6 +1113,23 @@ def _merge_prs(job, jid, prs, gh, env, gated=True, qa_gated=False):
         if why:
             return [why]
     return []
+
+
+def _infra_held(job, jid, hub, env, heads):
+    """infra.merge_blocked against the other live work-lane jobs' Grafana use and this device's caps. The hub's
+    Grafana sum (one row per work-lane job with an estimate) is read only once the local checks pass."""
+    from opsctl import settings
+    if job.get("lane") != "work" or not job.get("infra_estimate"):
+        return None
+    why = infra.local_blocked(job, heads)
+    if why:
+        return "infra: %s" % why
+    try:
+        usage = hub.grafana_usage(exclude=jid) or {}
+    except HubError as e:
+        return "cannot read the work lane's Grafana use from the hub: %s" % e
+    why = infra.merge_blocked(job, {k: usage.get(k, 0) for k in infra.GRAFANA}, infra.caps(settings.load(env)), heads)
+    return why and "infra: %s" % why
 
 
 def _short(said):
@@ -1443,7 +1662,8 @@ def _target_note(hub, jid, role, args, env, out):
     return 0
 
 
-ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "imagegen": _imagegen,
+ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "infra-approve-from-task": _infra_approve_from_task,
+           "infra-helpmee": _infra_helpmee, "imagegen": _imagegen,
            "direction": _direction, "answer": _answer,
            "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done,
            "finish": _finish, "mode": _mode, "flag": _flag,

@@ -81,11 +81,22 @@ something, note it in the handoff as a risk and do not do it.
    - A project's planning job (`project_role` `plan` in `opsctl job show`): the planning job estimates the whole
      project, so its bucket is for all of it. Its handoff's Context also says about how many sections it will take
      and gives a short per-section guess (`<section>: S|M|L|XL`).
-8. Store it: `opsctl job qualify --handoff-file <file> --brief "<spoken brief, under 2000 characters>" --agent
+8. Work lane only (`lane` `work` in `opsctl job show`): estimate what the change adds to running costs, from the
+   handoff and the code: `--infra-cost` (dollars a month), `--infra-grafana-queries` (a day), `--infra-grafana-series`
+   (active series), `--infra-grafana-logs-gb` and `--infra-grafana-traces-gb` (a month), `--infra-storage-mb` (a month)
+   and `--infra-latency-ms` (p95 added), each group with a one-line basis (`--infra-cost-basis`,
+   `--infra-grafana-basis`, `--infra-storage-basis`, `--infra-latency-basis`; for a 0 write "None expected: <why>").
+   qualify refuses a work-lane job without them, and refuses when the Grafana total of every live work-lane job with
+   this one goes over the free plan (it prints the totals): that cannot be approved, so plan a cheaper design (fewer
+   series, sampled logs) and estimate again. Cost over 25 dollars a month is allowed; qualify says the owner can
+   approve it now; say so in the brief. Write the numbers in the handoff's Context `Infra estimate:` line. Other lanes:
+   leave them out.
+9. Store it: `opsctl job qualify --handoff-file <file> --brief "<spoken brief, under 2000 characters>" --agent
    <ops-builder|ui-builder|ui-forge|local-builder> --tier <sonnet|opus> --mode <light|critical> --reasoning "<one line,
    under 500 characters, on why that agent, tier and mode>" --estimate <S|M|L|XL> --estimate-reason "<one line, under
    300 characters: which past jobs it is like>" --estimate-basis <job id,job id,...> [--estimate-low-confidence]
-   [--repo <owner/name>] [--related-repo <owner/name> ...]`. `--estimate` and `--estimate-reason` are required. Then end.
+   [--repo <owner/name>] [--related-repo <owner/name> ...] [the work lane's --infra-* flags]`. `--estimate` and
+   `--estimate-reason` are required. Then end.
 
 ## Reading
 Your tool output is capped and every byte you read is paid for again on each turn, so read narrowly:
@@ -103,7 +114,7 @@ tools you run) streams into that chat; the owner's chat messages reach you as "T
   and end your turn. You are started again in a fresh session with the chat so far (the owner's messages and your own earlier replies, whole).
 - Need an earlier draft or answer that is not in your prompt? Run `opsctl job chat --all` (read-only).
 - Size the job the same way (step 7: `opsctl job history`) and put the bucket in your draft plan. Qualify (`opsctl
-  job qualify` with `--estimate`, `--estimate-reason` and `--estimate-basis`, step 8) only after the owner's go in
+  job qualify` with `--estimate`, `--estimate-reason` and `--estimate-basis`, step 9) only after the owner's go in
   the chat. The owner still approves the handoff after.
 - BigBossSteven does not answer a PLAN job's questions; the owner does.
 - `opsctl job ask` or `qualify` refused with "an owner chat message is unread": run `opsctl job chat`, take the
@@ -129,6 +140,7 @@ Its source is docs/handoff-template.md in ops-controller. Replace each `<...>`; 
 - Files: `<path>`: <what it does and how it fits the change>
 - Attachments: `$OPSCTL_ATTACHMENTS/<name>`: <what it shows> (or none)
 - Estimate: <S|M|L|XL>: <one-line reason> (based on <job ids>, or low confidence)
+- Infra estimate: <work lane only, else drop the line> cost <n> $/month; Grafana <queries/day>, <active series>, <logs GB/month>, <traces GB/month>; storage <MB/month>; latency p95 <ms>: <one-line basis for each>
 - Budget: <expected reads per day of each new or changed loop, poll, cron or query> (or none)
 - Run the checks with: `<the command that runs the repo's tests and linters>`
 

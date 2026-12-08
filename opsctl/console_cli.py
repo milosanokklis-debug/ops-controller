@@ -47,6 +47,8 @@ def parser():
         a = sub.add_parser(name, help="%s a job of this lane" % name)
         a.add_argument("id")
         a.add_argument("--note", required=need)
+    sub.add_parser("infra-approve", help="the owner approves a work-lane job's infra cost over the cap (owner turns "
+                   "only; never Grafana over the free plan)").add_argument("id")
     d = sub.add_parser("drive", help="set a job's drive (owner turns only, before approval)")
     d.add_argument("id")
     d.add_argument("drive", choices=("plan", "auto"))
@@ -135,6 +137,8 @@ def route(a, stdin, lane):
         return "POST", base + "/submit", {}
     if a.cmd in ("approve", "reject", "cancel", "retry"):
         return "POST", "%s/%s" % (base, a.cmd), ({"note": a.note} if a.note else {})
+    if a.cmd == "infra-approve":
+        return "POST", base + "/infra-approve", {}
     if a.cmd == "drive":
         return "POST", base + "/drive", {"drive": a.drive}
     if a.cmd == "flag":

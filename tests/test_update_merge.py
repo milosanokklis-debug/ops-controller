@@ -72,6 +72,23 @@ class ScopedPassTest(MergeCase):
         self.assertEqual(updater.merge_queue(self.sd), [])
         self.assertFalse(os.path.exists(updater.marker_file(self.sd)))
 
+    def test_a_failed_merge_pass_still_clears_its_own_queue_and_marker(self):
+        p = self.repos["tool"]
+        self.advance("tool")
+        with open(os.path.join(p, "local"), "w") as f:
+            f.write("mine\n")
+        git(p, "add", "local")
+        git(p, "commit", "-qm", "local only")
+        self.entry()
+        self.marker()
+        self.assertEqual(self.go(trigger="timer"), 1, self.out.getvalue())
+        self.assertEqual(self.result()["status"], "failed")
+        self.assertEqual(updater.merge_queue(self.sd), [])
+        self.assertFalse(os.path.exists(updater.marker_file(self.sd)))
+        (jid, text), = self.hub.notes
+        self.assertEqual(jid, "j1")
+        self.assertIn("- tool: failed (git merge --ff-only: ", text)
+
     def test_merge_job_flag_scopes_a_manual_run(self):
         self.advance("tool")
         self.advance("ops-qol-agents")
@@ -521,7 +538,7 @@ class TwoInstanceTest(MergeCase):
         rc, new, last = self.hub_pass()
         self.assertEqual(rc, 0, self.out.getvalue())
         self.assertEqual(git(self.hub_tool, "rev-parse", "HEAD"), new)
-        self.assertEqual(self.head("tool"), new)  # ~/code/tool: the default instance's own pass
+        self.assertEqual(self.head("tool"), new)
         self.assertEqual((last["trigger"], last["status"], last["job_id"]), ("merge", "ok", "h1"))
         self.assertEqual([(r["path"], r["result"]) for r in last["repos"]], [(self.hub_tool, "updated")])
         self.assertEqual(updater.merge_queue(self.hub_sd), [])

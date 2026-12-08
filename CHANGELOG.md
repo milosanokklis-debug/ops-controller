@@ -1,6 +1,16 @@
 # Changelog
 
 ## Unreleased
+- `opsctl update` pulls with `git fetch --no-write-fetch-head origin
+  +refs/heads/<default>:refs/remotes/origin/<default>` and `git merge --ff-only refs/remotes/origin/<default>`
+  instead of `git pull --ff-only`: another git fetching in the same checkout during the pull added a second
+  for-merge line to FETCH_HEAD ("Cannot fast-forward to multiple branches"). A failed fetch or merge is `failed`
+  (`git fetch: ` / `git merge --ff-only: `), never stashed or reset.
+- Hub instance merges: the shared `opsctl-update.service` pass (default instance) now runs the other instances'
+  queued merges on their own work root (`~/code-hub`): pulls their checkouts of the jobs' repos, writes their
+  `update/last.json`, posts the result to their jobs and clears their `merge.json` entries and `merge-run.json` on
+  ok and failed alike (a busy sibling lock keeps them). A failed sibling repo fails the pass. This replaces the
+  ok-only drain of #188, which never pulled `~/code-hub` and kept a failed entry holding Builder claims.
 - BigBossSteven is read-only by deny rule, not only by prompt: `agents.command("steven", ...)` adds `STEVEN_DENY` to
   `SECRET_DENY` (no Edit, Write or NotebookEdit; no merge, `git push`, `git commit`, `git reset`, `gh pr
   close|edit|ready|create`, `gh pr review --approve`). Clone, `git log|show|diff`, `gh` and `gh api` reads and

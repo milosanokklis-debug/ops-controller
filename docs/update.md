@@ -123,11 +123,18 @@ error is reported, never retried with sudo.
   them. By hand: `opsctl update --merge-job <job id>` (its repos from merge.json) and `--repo OWNER/REPO`
   (repeatable) to filter any pass.
 - Two instances (`opsctl-listen@hub`, state `~/.local/state/opsctl-hub`) share the one `opsctl-update.service`,
-  which runs as the default instance. So a pass with status `"ok"` also drains the other instances' `merge.json`
-  (the jobs queued when it started):
-  an entry goes when every repo it names came out `current` or `updated` (an entry naming no repos: on a full pass
-  only), and that instance's `merge-run.json` goes once none of its jobs is queued. Those jobs get no progress note;
-  the pass logs `cleared N entries of <state dir>`.
+  which runs as the default instance. So every pass that gets past the busy gate also runs the other instances'
+  merges queued when it started (or their leftover `merge-run.json`), each on that instance's own work root
+  (`~/code-hub` for the hub, from its env and settings as `opsctl/instance.py` applies them): it takes that
+  instance's `update/lock` without waiting (busy: "another update pass is running", the entries stay queued for the
+  listener's hourly retry), fetches and fast-forwards only the clones directly under that work root whose origin is
+  one of the jobs' repos (every clone there when an entry names none), with no install, restart, check or hub
+  deploy, and writes that instance's `update/last.json` (`trigger: "merge"`, its own status: `failed` when a repo
+  failed, `skipped` when none of the repos is cloned there). The result goes as progress to those jobs, their
+  entries go, ok or failed, and the marker goes once none of its jobs is still queued; the pass logs `cleared N
+  entries of <state dir>`. The pass's own summary ends with `<name> instance: <its summary>`, and a failed one adds
+  the failed step `merges of <name> instance`, so the pass is `failed` (exit 1) too. Unreadable settings of that
+  instance fail its merges with a `settings` step and still clear them.
 - The Builder-claim hold gives up after `HOLD_MAX` (3 h, `opsctl/listen/common.py`) when only a marker or queued
   entries hold it, never while the unit runs: the listener logs `update hold gave up after <s>s: <what stuck>`,
   removes its marker and claims again. The entries it gave up on hold no more; a newly queued job holds again. The

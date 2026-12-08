@@ -279,6 +279,13 @@ class DefinitionsTest(unittest.TestCase):
                      "never leave the repo unset"):
             self.assertIn(want, q)
 
+    def test_project_agents_pick_the_repos_of_a_project_without_one(self):
+        for name in ("project-qualifier.md", "project-planner.md"):
+            with open(os.path.join(ROOT, "agents", name)) as f:
+                text = " ".join(f.read().split())
+            with self.subTest(name=name):
+                self.assertIn("short list of the likely repos (2 to 4)", text)
+
     def test_qualifier_always_estimates(self):
         with open(os.path.join(ROOT, "agents", "qualifier.md")) as f:
             q = f.read()

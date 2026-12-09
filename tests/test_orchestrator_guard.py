@@ -92,6 +92,10 @@ class OrchestratorBashWrites(GuardCase):
         "bash <<EOF\necho x > f\nEOF",
         "echo 'echo x > f' | bash",
         'bash <<< "echo x > f"',
+        'echo "echo x > f" | sudo bash',
+        'echo "echo x > f" |& sh',
+        'echo "echo x > f" | bash -s arg',
+        "sh<<EOF\necho x>f\nEOF",
     ]
     ALLOWED = [
         "echo hi >&2",
@@ -102,6 +106,9 @@ class OrchestratorBashWrites(GuardCase):
         "git log --oneline | head -5",
         "sha256sum f | cut -c1-8",
         "bash scripts/verify.sh",
+        'echo "a > b" | bash scripts/x.sh',
+        "bash scripts/x.sh <<EOF\nfoo > bar\nEOF",
+        'echo "a > b" | sh -c cat',
     ]
 
     def test_writes_denied(self):

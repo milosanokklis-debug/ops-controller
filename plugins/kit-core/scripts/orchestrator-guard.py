@@ -15,7 +15,8 @@ Read/Grep/Glob it stays a non-blocking error (exit 1). tests/test_orchestrator_g
 It is a pattern match, so it is a guard rail, not a sandbox. Known limits: commands built at run time
 (variables, $(...) bodies fed to sh -c, base64 or files fed to a shell, `bash <(...)`, xargs sh -c);
 a shell running a script file is not read; shells other than sh/bash/zsh/dash/ksh (tcsh, fish) are not
-read; globs are checked against .env and .env.local only (`*.pe?` is not seen as a .pem);
+read; globs are checked against .env and .env.local only (`*.pe?` is not seen as a .pem), with bash's
+dotfile rule (a Grep glob `*env*` is not seen) and, past 64 brace words, as the literal pattern;
 stdin that is not valid JSON (or too deeply nested to parse) is let through as before.
 """
 import fnmatch
@@ -64,10 +65,11 @@ def split_heredocs(cmd):
     return "\n".join(kept), "\n".join(bodies)
 
 
-QUOTED_TEXT = r"'([^']*)'|\"((?:\\.|[^\"\\])*)\""
 QUOTED = r"'[^']*'|\"(?:\\.|[^\"\\])*\""
-# a shell that reads its code from stdin (`... | sh`, `sudo bash -s x`, `bash <<EOF`): options only, no script or -c operand
-STDIN_SHELL = re.compile(r"(?:^|[|;&(])\s*(?:(?:sudo|env|command|exec|nohup|nice|time|\w+=\S*)\s+(?:-\S+\s+)*)*"
+# a shell that reads its code from stdin (`... | sh`, `sudo -u a bash -s x`, `timeout 5 bash <<EOF`): options only, no
+# script or -c operand; a wrapper's options may take a value (-u a, -n 5) and timeout takes a duration
+STDIN_SHELL = re.compile(r"(?:^|[|;&(])\s*(?:(?:sudo|env|command|exec|nohup|nice|time|timeout|stdbuf|\w+=\S*)\s+"
+                         r"(?:-\S+\s+(?:\w\S*\s+)?|\d[\w.]*\s+)*)*"
                          r"(?:\S*/)?(?:(?:ba|z|da|k)?sh|\$\{?SHELL\}?)"
                          r"(?:(?:\s+-\S*)*\s*(?:$|[|;&)<])|(?:\s+-\S+)*\s+-\w*s\b)", re.M)
 
@@ -1125,7 +1127,7 @@ def push_problem(toks, cwd, gitdir=None, worktree=None, branch=None, plain=False
         return "a force-push (+refspec)"
     if any("*" in r for r in refs):
         return "a push with a glob refspec (it can reach main or many branches; use literal names)"
-    deleting = "-d" in opts or any(_git_long(a, "--delete") for a in opts)
+    deleting = any(re.fullmatch(r"-[a-zA-Z]*d[a-zA-Z]*", a) for a in opts) or any(_git_long(a, "--delete") for a in opts)
     if devops and (deleting or any(r.startswith(":") for r in refs)) and any(o not in DEVOPS_DELETE_OPTS for o in opts):
         return "an option on a Devops branch delete (only -d/--delete, -q, -v, -n); name the remote first, literally"
     literal = "use a literal branch name"
@@ -1288,25 +1290,29 @@ def _walk(cmd, cwd, push_only, depth=0, state=None):
         if what:
             return what
     if depth < 4 and stdin_shell(shell):
-        # a shell reading stdin runs the heredoc bodies and the quoted text piped to it
-        for code in [bodies] + [a or b for a, b in re.findall(QUOTED_TEXT, shell)]:
+        # a shell reading stdin runs the heredoc bodies and the words piped to it (`echo git push -f x | sh`)
+        for code in [bodies] + [" ".join(_words(seg)[1:]) for seg in split_segments(shell)]:
             what = _walk(code, box[0], push_only, depth + 1, state)
             if what:
                 return what
     return None
 
 
-def _seg(seg, box, push_only, depth, state):
-    cwd = box[0]
+def _words(seg):
     seg = seg.strip()
     while seg[:1] in ("(", "{", "!"):
         seg = seg[1:].strip()
     if "(" not in seg and "{" not in seg:
         seg = seg.rstrip(") }").rstrip()
     try:
-        toks = shlex.split(seg)
+        return shlex.split(seg)
     except ValueError:
-        toks = seg.split()
+        return seg.split()
+
+
+def _seg(seg, box, push_only, depth, state):
+    cwd = box[0]
+    toks = _words(seg)
     if not push_only:
         for t in toks:
             if is_secret(re.sub(r"^[<>]+|^\d?>&?", "", t)):
@@ -1571,7 +1577,7 @@ def main():
     TOOL.append(event.get("tool_name"))
     if "tool_name" in event and not isinstance(event["tool_name"], str):
         deny("The guard could not read this tool call (tool_name is not a string); blocked.")
-    if os.environ.get("ORCH_GUARD_TEST_CRASH") == "1":   # test-only: tests/test_orchestrator_guard.py proves a crash fails closed
+    if os.environ.get("ORCH_GUARD_TEST_CRASH") == "1" and event.get("tool_name") in GUARDED_TOOLS:   # test-only: it can only block
         raise RuntimeError("ORCH_GUARD_TEST_CRASH")
     for k in ("file_path", "path", "notebook_path"):
         v = event["tool_input"].get(k)

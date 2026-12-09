@@ -1313,9 +1313,16 @@ TOOL = []      # tool_name of the call being checked
 
 def _walk(cmd, cwd, push_only, depth=0, state=None):
     """state: "branch" (set by an earlier `git checkout/switch` in the same chain: a name, or "?" when unknowable),
-    "env" (GIT_DIR / GIT_WORK_TREE set earlier in the chain), "dyn" (an earlier command word or cd dir was computed)."""
+    "env" (GIT_DIR / GIT_WORK_TREE set earlier in the chain), "dyn" (an earlier command word or cd dir was computed),
+    "left" (characters the nested walks below may still read: each level holds the next, so walking it per level
+    multiplies the work; past the budget the guard fails closed before the hook times out)."""
     state = {} if state is None else state
     state.setdefault("env", {})
+    state.setdefault("left", len(cmd) + 100_000)
+    if depth:
+        state["left"] -= len(cmd)
+        if state["left"] < 0:
+            return "a command with more nested shell code (sh -c, eval, piped to a shell) than can be checked; run a script file"
     shell, bodies = split_heredocs(cmd)
     if not push_only and GATE_SKIP.search(shell):
         return "skipping a gate (--no-verify, SKIP_REVIEW/SKIP_VERIFY/SKIP_TDD, REVIEWER=, kit.reviewer, VERIFY_CHECKS_FILE=, core.hooksPath)"

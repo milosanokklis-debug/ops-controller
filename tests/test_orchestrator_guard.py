@@ -208,7 +208,7 @@ class PushPolicy(GuardCase):
                 self.assertLess(time.monotonic() - start, 5)
 
     def test_long_separator_runs_are_checked_quickly(self):
-        for unit in ("x=;", "|", "a/;", "sh -x;", "&", "\n", "{", "{a,b}", "{ sudo ", "{ x=1 "):
+        for unit in ("x=;", "|", "a/;", "sh -x;", "&", "\n", "{", "{a,b}", "{ sudo ", "{ x=1 ", "{ sudo /a/"):
             for agent in ("", "orchestrator"):
                 with self.subTest(unit=unit, agent=agent):
                     start = time.monotonic()

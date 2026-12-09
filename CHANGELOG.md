@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- `opsctl update` posts no `update notices: <device>` job and no "Kit update started/completed/failed" devops flag:
+  the result sent to the hub is the record, and the work-mode page shows the last update per device (red on a
+  failure, the failing line on hover). A fixable failure still posts its `update: <device> needs attention` board job
+  (HELPMEE on a repeat). A crashed pass now sends a failed result to the hub. Each real pass cancels this device's
+  leftover `update notices:` drafts (one `GET /jobs?state=draft` per pass). The console no longer reads update
+  failures aloud.
 - A queued merge alone (no marker, no running update unit) holds Builder claims for `MERGE_HOLD_MAX` (20 min,
   `opsctl/listen/common.py`) instead of `HOLD_MAX` (3 h), so a running Builder no longer stalls the board; marker
   and running-unit holds are unchanged.

@@ -184,7 +184,7 @@ class SecretFiles(GuardCase):
 
     def test_env_globs_denied(self):
         open(os.path.join(self.home, ".env"), "w").close()
-        for cmd in ("cat .en?", "cat .e*", "cat .env*", "cat .[e]nv", "cat .e*.local"):
+        for cmd in ("cat .en?", "cat .e*", "cat .env*", "cat .[e]nv", "cat .e*.local", "cat .e{nv,x}", "cat .env{,.x}"):
             with self.subTest(cmd=cmd):
                 self.assertDenied(self.guard(self.nogo(cmd)), "Hard no-go")
 
@@ -196,7 +196,8 @@ class SecretFiles(GuardCase):
 
     def test_harmless_still_allowed(self):
         open(os.path.join(self.home, ".env"), "w").close()
-        for cmd in ("cat README.md", "cat .gi*", "ls *.md", "cat .env.example"):
+        for cmd in ("cat README.md", "cat .gi*", "ls *.md", "cat .env.example", "ls *", "ls *.*", "cat *.l*", "ls *v",
+                    "cat {README,CHANGES}.md"):
             with self.subTest(cmd=cmd):
                 self.assertAllowed(self.guard(self.nogo(cmd)))
 

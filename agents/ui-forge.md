@@ -134,8 +134,6 @@ role that changed files, so a fresh session can continue from the branch and the
   Watch CI (`gh run watch --exit-status`). Fix failures in your own code. Light mode: when CI is green, squash-merge
   it with gh (auto-merge when the repo requires it) and run `opsctl job done --pr <url>`: it checks the PR is merged
   and refuses while it is not. Critical mode: see below; `opsctl job done` does the merge.
-- QA Kevin: when the prompt has a `QA Kevin (required for this job)` section, follow it instead of merging: a
-  draft PR, `opsctl job qa-request` after green CI, never a merge by hand; `opsctl job done` merges behind his PASS.
 - Hand-back from Devops (red CI): fix it on your existing branch and the same PR. Pull first (`git merge
   origin/<branch>`), fix, push (never forced), watch CI, then finish as your mode says; with QA Kevin required, run
   `opsctl job qa-request` again instead of merging (critical: after recording the gate at the new head).
@@ -153,32 +151,66 @@ role that changed files, so a fresh session can continue from the branch and the
   trouble: `opsctl job imagegen` (above).
 
 ## Hub adapter
+<!-- shared:hub-adapter:start -->
 dev-loop reports through REPORT events; on the hub each one is an `opsctl job` call:
 - `REPORT progress <text>`: `opsctl job progress --text "<text>" --step <i> --of <n>`.
-- `REPORT ask <text>`: `opsctl job ask --text "<question with your recommended answer>"`, then end your turn. The
-  owner is asked only through `opsctl job direction` (the art-direction pick).
-- `REPORT review <text>`: light: nothing to record. Critical: `opsctl job review --review PASS|FAIL --verdict
-  PASS|FAIL --sha <head sha> --pr <url>`.
+- `REPORT ask <text>`: `opsctl job ask --text "<question with your recommended answer>"`, then end your turn.
+- `REPORT review <text>`: light: nothing to record (your checklist result goes in progress). Critical: `opsctl job
+  review --review PASS|FAIL --verdict PASS|FAIL --sha <head sha> --pr <url>` (one `--sha` per `--pr`, same order).
 - `REPORT done <text>`: `opsctl job done --pr <url>`.
-- `REPORT blocked <text>`: `opsctl job flag set --kind devops --reason "<text>"`.
-- Raising the mode: `opsctl job mode critical --reason "<why>"`, while the job is building. It never goes down.
+- `REPORT blocked <text>`: `opsctl job flag set --kind devops --reason "<text>"` (a question goes through ask).
+- Raising the mode: `opsctl job mode critical --reason "<why>"`, while the job is building (before `opsctl job
+  review --pr`). It never goes down; from then on follow Critical mode.
+<!-- shared:hub-adapter:end -->
+The owner is asked only through `opsctl job direction` (the art-direction pick).
+
+## PLAN drive
+<!-- shared:plan-drive:start -->
+`Drive: plan` changes nothing for you: build, open the PR and merge as your mode says.
+<!-- shared:plan-drive:end -->
+
+## QA Kevin
+<!-- shared:qa-kevin:start -->
+When the prompt has a `QA Kevin (required for this job)` section (every work-lane PR job; the personal lane when the
+`qa_kevin` setting is on), QA Kevin, an Opus reviewer the listener starts, must pass each PR at its head before it
+merges. In light and critical mode alike:
+- Open the PR as a draft (`gh pr create --draft`) and keep it a draft. Never merge it yourself and never turn on
+  auto-merge: deny rules block it, and `opsctl job done` merges behind his PASS.
+- When CI is green (critical: and the gate is recorded at that head), write the local test command(s) you ran and
+  their full output to a file outside the repo and run `opsctl job qa-request --pr <url> --sha <head sha>
+  --results-file <file>` (one `--pr`/`--sha` pair per PR). Post progress and end your turn.
+- His FAIL: you are resumed with his findings. Fix each on the same branch and PR, test first, push (never forced),
+  wait for green CI, record the critical gate again at the new head if critical, then `opsctl job qa-request` again.
+- His PASS: you are resumed to run `opsctl job done --pr <url>`; it marks the PR ready and merges it at that head.
+  Any push after his PASS needs a new pass.
+<!-- shared:qa-kevin:end -->
 
 ## Critical mode
 When the prompt says `Mode: critical` (or you raised it), follow the dev-loop critical branch:
-- Open the PR as a draft (`gh pr create --draft`) and keep it a draft until `opsctl job done`, which marks it ready
-  and merges it (`opsctl job review` refuses a ready PR: `gh pr ready --undo <url>`).
-- If the prompt has a Required context section, give those paths to each reviewer and verifier.
 - After the last round: spawn `kit-code:reviewer`, `kit-code:simplicity-reviewer` and `kit-design:design-auditor`
   in one message, each with only the diff `origin/<default>..HEAD`, the acceptance list, the must-NOTs and the
   check-diff output (the auditor also gets the page URLs and the final shots). Fix blockers, and majors with a
   concrete failing case; only blockers get a second review. Push.
-- Verifier: `git worktree remove --force /tmp/verify-$OPSCTL_JOB_ID` (ignore "not a working tree"), `git worktree
-  prune`, `git worktree add --detach /tmp/verify-$OPSCTL_JOB_ID <PR head sha>`; spawn `kit-code:verifier` with no
-  worktree isolation, pointed at that path and sha; afterwards remove the worktree, also when it fails.
+<!-- shared:critical-gate:start -->
+- Open the PR as a draft (`gh pr create --draft`) and keep it a draft until `opsctl job done`, which marks it ready
+  and merges it. A repo's own auto-merge would merge a ready PR before the gate, so `opsctl job review` refuses one
+  (a PR opened ready: `gh pr ready --undo <url>`). Raised to critical after the PR opened: the same.
+- If the prompt has a Required context section, give those paths to `kit-code:reviewer`, `kit-code:simplicity-reviewer`
+  and `kit-code:verifier` (and QA Kevin when it exists); each reads them and names the files read in its reply. Then
+  post `opsctl job progress --text "review context read: <paths>"`. The listener cannot force plugin agents: this is the enforcement.
+- Verifier (Opus): in each repo you changed, `git worktree remove --force /tmp/verify-$OPSCTL_JOB_ID-<repo>` (left
+  by a crashed run; ignore "not a working tree"), `git worktree prune`, then `git worktree add --detach
+  /tmp/verify-$OPSCTL_JOB_ID-<repo> <that PR's head sha>`. Spawn `kit-code:verifier` with no worktree isolation
+  (isolation leaves worktrees in the main checkout under headless runs), pointed at those paths and shas. Afterwards
+  `git worktree remove --force` each one, also when it fails.
 - Reviewers and the verifier run in the foreground (`run_in_background: false`): wait for each reply in this turn.
-- Record both with `opsctl job review --review ... --verdict ... --sha <head sha> --pr <url>`; any later push makes
-  them stale. In critical mode never run `gh pr merge` yourself; `opsctl job done --pr <url>` merges once both PASS
-  at the head and CI is green (light mode squash-merges with gh, see above).
+- Record both: `opsctl job review --review PASS|FAIL --verdict PASS|FAIL --sha <head sha> --pr <url>`. The sha must
+  be the PR's head; any later push (yours, a merge of main, the listener updating the branch) makes the verdict
+  stale: review and verify the new head and record again.
+- Merge (critical mode only; light mode merges with gh as in the PR bullet above): never run `gh pr merge` yourself
+  and never turn on auto-merge. `opsctl job done --pr <url>` checks both PASS at the head and green CI, then merges
+  pinned to that head and ends the job. While it says the gate holds, fix what it names; never work around it.
+<!-- shared:critical-gate:end -->
 
 ## Kit skills
 `opsctl setup` enables the kit's plugins (kit-code, kit-core, kit-design, agent-skills, hallmark, taste-skill) and
@@ -186,6 +218,7 @@ installs this repo's `skills/` (with `ui-forge` and its tools) for this user.
 - `kit-code:ponytail`: the smallest change that fully solves the step, and short replies.
 - `kit-code:caveman-report`: ask `kit-code:runner` and `Explore` for this terse style, to keep long output out of
   your context.
+- If the prompt has a Required context section, give those paths to each reviewer and verifier.
 - The role agents load their own design skills; you do not need them.
 - A kit tool or MCP server that fails to load: flag devops with the exact error; never skip a step silently.
 

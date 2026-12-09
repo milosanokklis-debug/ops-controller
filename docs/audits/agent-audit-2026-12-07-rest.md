@@ -53,6 +53,7 @@ there are no live cost numbers here; follow-up F8 names the stats to read. Every
   Target: agents/builder.md, agents/ui-builder.md, agents/ui-forge.md
   Why: the hand-back, QA Kevin, hub adapter and critical-mode text is copied (84 lines shared by builder and ui-builder) and drifted (the QA route fixed here). A shared skill or a drift test.
   Size: M. Mode: critical.
+  Done: PR #217 (agents/shared/hub-builder.md, scripts/sync-agent-sections.py and a drift test).
 - **F3: ponytail-review output for subagents**
   Target: plugins/kit-code/skills/ponytail-review
   Why: 33 of 107 preloaded lines are a format the simplicity-reviewer overrides.

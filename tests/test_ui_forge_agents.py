@@ -13,10 +13,10 @@ SKILL = os.path.join(ROOT, "skills", "ui-forge")
 WEB = ("WebFetch", "WebSearch")
 PACKAGES = {p.split("@", 1)[0] for p in KIT_PLUGINS}
 DESIGN = {"director": ("hallmark:hallmark", "taste-skill:design-taste-frontend", "kit-design:ui-references"),
-          "builder": ("kit-design:emil-design-eng", "agent-skills:frontend-ui-engineering",
+          "builder": ("kit-design:emil-design-eng-digest", "agent-skills:frontend-ui-engineering",
                       "agent-skills:accessibility-engineering"),
           "critic": ("agent-skills:accessibility-engineering",),
-          "fx": ("kit-design:emil-design-eng",),
+          "fx": ("kit-design:emil-design-eng-digest",),
           "assets": ()}
 
 

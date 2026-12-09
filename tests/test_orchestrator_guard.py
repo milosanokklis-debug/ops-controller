@@ -214,7 +214,8 @@ class OwnerSecretsFile(GuardCase):
         self.assertDenied(r, "The owner's secrets file")
 
     def test_every_code_string_in_a_command_is_checked(self):
-        for cmd in ("sh -c '\"$@\"' sh sh -c 'cd ~/.config && cat op?/se*'", "sh -c '\"$@\"' sh sh -c 'cd ~/.config; cd o*; cat *'"):
+        for cmd in ("sh -c '\"$@\"' sh sh -c 'cd ~/.config && cat op?/se*'", "sh -c '\"$@\"' sh sh -c 'cd ~/.config; cd o*; cat *'",
+                    "eval eval eval eval eval 'cd ~/.config; cat op?/se*'"):
             with self.subTest(cmd=cmd):
                 self.assertDenied(self.guard(bash(cmd)), "The owner's secrets file")
 

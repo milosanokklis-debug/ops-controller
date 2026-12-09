@@ -168,6 +168,7 @@ class PushPolicy(GuardCase):
         "echo git push -f origin x | setsid bash",
         "echo git push -f origin x | { bash; }",
         "sh -c 'true' sh -c 'git push --force origin x'",
+        "sh -c true eval 'git push --force origin x'",
     ]
     ALLOWED = [
         "git push origin feature-x",

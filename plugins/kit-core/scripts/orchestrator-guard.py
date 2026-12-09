@@ -62,9 +62,13 @@ def bash_write(cmd):
 
 
 def deny(reason):
+    """Block the call: exit 2 with the reason on stderr (what Claude Code reads on exit 2); the JSON on stdout stays for
+    other readers."""
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
                                              "permissionDecision": "deny",
                                              "permissionDecisionReason": reason}}))
+    print(reason, file=sys.stderr)
+    sys.exit(2)
 
 
 HANDOFF_NAME = re.compile(r"^(zsl-)?handoff[\w.-]*\.md$")  # /zsl:handoff writes zsl-handoff-YYYYMMDD-slug.md
@@ -1198,7 +1202,6 @@ DYN = re.compile(r"[$`]")
 ASSIGN = re.compile(r"([A-Za-z_]\w*)=(.*)", re.S)
 TOOL = []      # tool_name of the call being checked
 CMD = []       # the Bash command being checked, for the crash handler below
-ERRORED = []   # set when the analysis itself failed on a push: main() then exits 2
 
 
 def _walk(cmd, cwd, push_only, depth=0, state=None):
@@ -1218,7 +1221,6 @@ def _walk(cmd, cwd, push_only, depth=0, state=None):
         except Exception as e:   # fail closed on a push, stay out of the way of everything else
             if not PUSH_WORD.search(seg):
                 continue
-            ERRORED.append(1)
             return f"an error while checking this push ({type(e).__name__}); use a literal branch name in a plain repo path"
         if what:
             return what
@@ -1509,12 +1511,10 @@ def main():
     TOOL.append(event.get("tool_name"))
     if "tool_name" in event and not isinstance(event["tool_name"], str):
         deny("The guard could not read this tool call (tool_name is not a string); blocked.")
-        sys.exit(2)
     for k in ("file_path", "path", "notebook_path"):
         v = event["tool_input"].get(k)
         if isinstance(v, str) and "\x00" in v:
             deny(f"A path with a NUL byte ({k}) cannot be checked; blocked.")
-            sys.exit(2)
     # Gate on agent_type alone: the rules apply to the main session and to subagents of that type.
     # ASSUMPTION (unverified): a subagent spawned as "orchestrator" reports agent_type == "orchestrator".
     # Kit subagents (coder, runner, ...) have other types and are unaffected.
@@ -1529,8 +1529,6 @@ def main():
             deny(f"Push policy for every agent (blocked: {what}). Force-push, pushes to main, deleting branches "
                  "the kit did not create and pushes from a kit project without its CI are blocked; only the owner can "
                  "override this.")
-            if ERRORED:
-                sys.exit(2)
             return
     what = secrets_problem(event, agent)
     if what:
@@ -1541,8 +1539,6 @@ def main():
         if what:
             deny(f"Hard no-go for agents that run on their own (blocked: {what}). If the work truly needs it, "
                  "stop and report it as a blocker; only the owner can do this.")
-            if ERRORED:
-                sys.exit(2)
             return
     if event.get("tool_name") not in GUARDED_TOOLS:
         return  # Read/Grep/Glob are hooked only for the no-gos above
@@ -1659,8 +1655,6 @@ if __name__ == "__main__":
         # an unexpected crash while a push is being checked blocks it (exit 2) instead of failing open
         if CMD and PUSH_WORD.search(CMD[-1]):
             deny("Push policy for every agent (blocked: the guard failed while checking this push; use a literal branch name).")
-            sys.exit(2)
         if TOOL and TOOL[-1] in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
             deny("The guard failed while checking this file change; blocked.")
-            sys.exit(2)
         raise

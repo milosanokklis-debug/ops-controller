@@ -144,6 +144,7 @@ class PushPolicy(GuardCase):
         "git push --dry-run origin feature-x",
         "git push --pro origin feature-x",
         "git push --follow-tags origin feature-x",
+        "git push -- origin feature-x",
         '$SHELL -c "git push origin feature-x"',
         "cat <<'EOF' | bash\ngit push origin feature-x\nEOF",
         "cat <<'EOF' | grep push\ngit push --force origin x\nEOF",

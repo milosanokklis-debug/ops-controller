@@ -79,5 +79,41 @@ class DenyReachesClaudeCode(GuardCase):
         self.assertDenied(self.guard(bash("git push --force origin x")), "a force-push")
 
 
+class OrchestratorBashWrites(GuardCase):
+    DENIED = [
+        "echo hi >&out.txt",
+        "echo hi >& out.txt",
+        "gsed -i s/a/b/ f",
+        "gperl -pi -e s/a/b/ f",
+        'bash -c "echo x > f"',
+        "sh -c 'sed -i s/a/b/ f'",
+        '$SHELL -c "echo x > f"',
+        "cat <<'EOF' | sh\necho x > f\nEOF",
+        "bash <<EOF\necho x > f\nEOF",
+        "echo 'echo x > f' | bash",
+        'bash <<< "echo x > f"',
+    ]
+    ALLOWED = [
+        "echo hi >&2",
+        "echo hi 2>&1",
+        "echo hi > /dev/null",
+        'bash -c "echo x"',
+        "cat <<'EOF' | grep x\necho x > f\nEOF",
+        "git log --oneline | head -5",
+        "sha256sum f | cut -c1-8",
+        "bash scripts/verify.sh",
+    ]
+
+    def test_writes_denied(self):
+        for cmd in self.DENIED:
+            with self.subTest(cmd=cmd):
+                self.assertDenied(self.guard(bash(cmd, "orchestrator")), "The orchestrator doesn't change files itself")
+
+    def test_harmless_still_allowed(self):
+        for cmd in self.ALLOWED:
+            with self.subTest(cmd=cmd):
+                self.assertAllowed(self.guard(bash(cmd, "orchestrator")))
+
+
 if __name__ == "__main__":
     unittest.main()

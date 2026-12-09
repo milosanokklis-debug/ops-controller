@@ -79,9 +79,10 @@ again, and that score is the result. Keep every round's shots and critique.
 
 ## Gates (machine-checked; all pass before the critic scores)
 ```
-bash $UI_FORGE/tools/gates.sh <site> r<n> [<work>/refs/<ref>/banned-terms]   # every page, in parallel; writes gates.txt
-node $UI_FORGE/tools/similar.mjs <site>/assets <work>/refs/<ref>          # assets vs reference captures, > 0.80 = review
+bash $UI_FORGE/tools/gates.sh <site> r<n> [<work>/refs/<ref>/banned-terms [<work>/refs/<ref>]]   # every page, in parallel; writes gates.txt
 ```
+`similar.mjs` (in `gates.sh` when a refs dir is given) fails on any asset scoring above 0.80 against a reference
+capture (exit 3); the Builder sends it back to the assets role once, then asks with `opsctl job ask`.
 `shoot.mjs` fails on console errors, external requests (blocked and listed) or horizontal overflow at 1440 or 390.
 `asset-check.mjs` fails on unlogged assets, a broken tier rule, an account identifier, external URLs in code,
 fonts outside the manifest and banned terms. A static site needs an `index.html` (the reduced-motion shot). For a page served by a dev server, pass its `http://localhost:<port>`

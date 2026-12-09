@@ -122,5 +122,44 @@ class OrchestratorBashWrites(GuardCase):
                 self.assertAllowed(self.guard(bash(cmd, "orchestrator")))
 
 
+class PushPolicy(GuardCase):
+    DENIED = [
+        '$SHELL -c "git push --force origin x"',
+        '${SHELL} -c "git push --force origin x"',
+        "git push --mirr origin",
+        "git push --delet origin x",
+        "git push --forc origin x",
+        "git push --force-w origin x",
+        "git push --pru origin x",
+        "git push --al origin",
+        "git push origin 'refs/heads/*:refs/heads/*'",
+        "git push origin 'feat*'",
+        "cat <<'EOF' | bash\ngit push --force origin x\nEOF",
+        "bash <<EOF\ngit push origin main\nEOF",
+        "echo 'git push --force origin x' | sh",
+    ]
+    ALLOWED = [
+        "git push origin feature-x",
+        "git push -u origin feature-x",
+        "git push --dry-run origin feature-x",
+        "git push --pro origin feature-x",
+        "git push --follow-tags origin feature-x",
+        '$SHELL -c "git push origin feature-x"',
+        "cat <<'EOF' | bash\ngit push origin feature-x\nEOF",
+        "cat <<'EOF' | grep push\ngit push --force origin x\nEOF",
+    ]
+
+    def test_denied_for_every_agent(self):
+        for agent in ("", "coder"):
+            for cmd in self.DENIED:
+                with self.subTest(cmd=cmd, agent=agent):
+                    self.assertDenied(self.guard(bash(cmd, agent)), "Push policy for every agent")
+
+    def test_ordinary_push_still_allowed(self):
+        for cmd in self.ALLOWED:
+            with self.subTest(cmd=cmd):
+                self.assertAllowed(self.guard(bash(cmd)))
+
+
 if __name__ == "__main__":
     unittest.main()

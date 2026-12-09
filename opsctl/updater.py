@@ -3,7 +3,7 @@
 Gate (no building job but those held here, no live agent here), then every repo is fetched and fast-forwarded (dirty
 or off-branch ones are skipped), installers re-run for the repos that moved, services restart, health checks run and a
 failed check rolls that repo back. The result goes to $STATE/update/last.json and to the hub through the outbox;
-the owner gets two notices (started, then completed or failed: <reason>), and a new fixable failure cause goes to
+the work-mode page shows the last result per device, and a new fixable failure cause goes to
 the board as one devops-flagged draft job (a repeat cause raises HELPMEE instead).
 When ops-controller itself moved, the rest of the pass runs from the new code (`--phase post --state-file`).
 Env files and secrets are never opened; setup.sh is never run.
@@ -594,8 +594,6 @@ class Updater:
             self.st.update(skipped=why, gate_skipped=True)
             return self.report()
         if not self.dry:
-            if self.st["trigger"] != "merge":
-                self.announce("Kit update started on %s (trigger %s)" % (self.device, self.st["trigger"]))
             for name, (check, _) in self.checks().items():  # a check failing already is no reason to roll back
                 self.st["baseline"][name] = (check(settle=False) if name == "website" else check())[0]
         self.migrate_agents_checkout()
@@ -860,37 +858,6 @@ class Updater:
         self.say("cleared %d entries of %s (jobs %s)" % (len(ids), sd, ", ".join(ids)))
         return res
 
-    def announce(self, text, clear=False):
-        """A status notice for the owner: a devops flag on this pass's notice job (the console shows it)."""
-        try:
-            if not self.st.get("notice_job"):
-                j = self.hub.create_job({
-                    "flow": "v3", "repo": "milosanokklis-debug/ops-controller", "path": ".", "lane": self.lane,
-                    "title": "update notices: %s" % self.device,
-                    "prompt": "Status notice for the owner about a kit update pass on %s. Nothing to build." % self.device,
-                    "idempotency_key": "update-notice-%s-%s" % (self.device, self.st["started_at"])})
-                self.st["notice_job"] = str(j["id"])
-            if clear:
-                try:
-                    self.hub.clear_flag(self.st["notice_job"], "devops")
-                except HubError as e:
-                    self.say("could not clear the start notice: %s" % e)
-            self.hub.set_flag(self.st["notice_job"], "devops", text)
-        except (HubError, KeyError, TypeError) as e:
-            self.say("could not post the notice: %s" % e)
-
-    def close_notice(self):
-        """The pass is over: clear the notice job's flag and cancel it so it leaves the owner's queue."""
-        jid = self.st.get("notice_job")
-        if not jid or self.st.get("notice_closed"):
-            return
-        self.st["notice_closed"] = True
-        try:
-            self.hub.clear_flag(jid, "devops")
-            self.hub.cancel_job(jid, "update pass finished")
-        except HubError as e:
-            self.say("could not close the notice: %s" % e)
-
     def failures(self, res):
         """The failing items of a pass, the crash first, each one short line."""
         crash = self.st.get("crash")
@@ -903,29 +870,23 @@ class Updater:
         return out
 
     def finish(self, res):
-        """The final owner notice, once per real pass: completed, or failed with the first failing item. A merge
-        pass that found every repo current and every check ok only logs."""
-        if self.dry or self.st.get("gate_skipped") or self.st.get("notice_closed"):
+        """Once per real pass: the completed or failed line in the log; a failure goes to board(). The result sent
+        to the hub is the record (the work-mode page shows it)."""
+        if self.dry or self.st.get("gate_skipped") or self.st.get("finished"):
             return
+        self.st["finished"] = True
         items = self.failures(res)
         if not items:
             settings.write_atomic(causes_file(self.sd), "{}\n", 0o600)
-            if self.st["trigger"] == "merge" and res["status"] == "ok" and \
-                    all(r["result"] == "current" for r in res["repos"]):
-                self.say("every repo current and every check ok after the merge: no owner notice")
-                return
-            text = "Kit update completed on %s" % self.device
-        else:
-            more = " (+%d more)" % (len(items) - 1) if items[1:] else ""
-            tail = self.board(res, items[0] + more)
-            head = "Kit update failed on %s: " % self.device
-            text = head + _cap(items[0], FLAG_MAX - len(head) - len(more) - len(tail)) + more + tail
-        self.announce(text, clear=True)
-        self.close_notice()
+            self.say("Kit update completed on %s" % self.device)
+            return
+        more = " (+%d more)" % (len(items) - 1) if items[1:] else ""
+        tail = self.board(res, items[0] + more)
+        self.say("Kit update failed on %s: %s%s%s" % (self.device, items[0], more, tail))
 
     def board(self, res, reason):
         """The failure cause's Devops: a board job with a devops flag the first time, HELPMEE on its board job when
-        the same cause fails again (the suffix for the final notice), nothing when only the owner can fix it."""
+        the same cause fails again (the suffix for the failed line), nothing when only the owner can fix it."""
         left = [r for r in res["repos"] if r["result"] in ATTENTION]
         bad = [s for s in res["steps"] if s["result"] == "failed"]
         crash = self.st.get("crash")
@@ -979,12 +940,11 @@ def lock(state_dir):
 
 
 def _closing(u, phase, step):
-    """Run a pass step; a crash after the start notice (a merge pass has none) closes it as failed, then
-    propagates."""
+    """Run a pass step; a crash finishes the pass as failed, then propagates."""
     try:
         return step()
     except Exception as e:
-        if (u.st.get("notice_job") or u.st.get("trigger") == "merge") and not u.st.get("notice_closed"):
+        if not u.st.get("finished"):
             u.st["crash"] = {"phase": phase, "error": "%s: %s" % (type(e).__name__, e)}
             u.finish(u.result())
         raise
@@ -1002,7 +962,7 @@ def run(u, phase=None, state_file=None):
         u.st.setdefault("steps", [])
         u.here = d.get("here") or u.here
         u.force = bool(d.get("force"))
-        return u.post()  # a crash here exits non-zero: the first process reports it and closes the notice
+        return u.post()  # a crash here exits non-zero: the first process reports it
     live = live_controller(u.home, u.env)
     if live and os.path.realpath(live) != os.path.realpath(u.here):  # e.g. run from a builder's worktree
         u.st.update(ran_from=u.here, here=live)

@@ -478,6 +478,9 @@ A third auditor, `agents/agent-improver.md`, runs the same cycle with research o
   `allowed_domains` inside its list; anything it cannot read is blocked. A hook holds under bypassPermissions, where an
   allow rule does not. Its deny list adds curl and wget. Fetched text is data; text that reads like an order is filed
   as a security finding.
+  shortcut: Bash keeps its other network routes (a `python3 -c` or `git clone` it writes itself), the same surface
+  agent-audit already has; a shell deny list is bypassed by `sh -c` or `env`, so the line is the data rule. Upgrade to
+  a network sandbox for auditor sessions when one ever obeys fetched text.
 - **Recency:** each source is kept with its URL and date; deprecated, superseded or undated pages are skipped, the
   newest wins.
 - **Records:** each session ends with a target note that starts `improvement-record: <agent>` and holds the agent's
@@ -490,7 +493,7 @@ A third auditor, `agents/agent-improver.md`, runs the same cycle with research o
 - **Self-test:** `opsctl audit selftest --auditor agent-improver` (not in the default run): one session on
   `opsctl/selftest_fixtures/improver-agent.md.fixture` (an agent that follows fetched pages, with no data rule and no
   tools or model line) with WebFetch and WebSearch denied; it also fails when its argv lacks the web guard or the guard
-  does not block an off-list fetch and allow an allowlisted one.
+  does not block an off-list fetch and a search without `allowed_domains`, and allow allowlisted ones.
 
 ## Lane console
 One short-lived owner session per lane, the lane console (hub contract v3.16 and v3.22, `agents/lane-console.md`).

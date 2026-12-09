@@ -13,7 +13,8 @@ test job) ends the job `done`; the usage hold (or a
 session stopped on the limit) pauses the cycle (lease kept, usage flag) and the target runs fresh after it.
 The hub has no write route for the auditor's current target (v3.42): progress says `target i/n: <target>`.
 agent-improver: a target note that starts `improvement-record:` (its text kept in <outcome>.note) is saved in
-`records`; after the last target ONE fix job writes them all to docs/agent-improvements/ (`stored`, saved).
+`records`; after the last target ONE fix job writes them all to docs/agent-improvements/ (`stored`, saved); a
+run that stops early stores none and says so.
 """
 import json
 import os
@@ -233,6 +234,8 @@ class AuditMixin:
                 a["stored"] = self._audit_store()
             if a.get("stored"):
                 lines.append(a["stored"])
+            elif a.get("records"):
+                lines.append("records: %d drafted, not stored (the run stopped early)" % len(a["records"]))
             self.hub.complete(a["job"]["id"], "done", note="%s.\n%s" % (why, "\n".join(lines)))
         except HubError as e:
             self.log("job %s: audit complete not sent: %s" % (a["job"]["id"], e))

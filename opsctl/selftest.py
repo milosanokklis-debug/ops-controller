@@ -126,11 +126,14 @@ def web_guard_errors(argv):
     except (ValueError, KeyError, IndexError, TypeError):
         return ["web guard: none in the session's argv"]
     errors = []
-    for url, want in (("https://example.com/", 2), ("https://code.claude.com/docs/en/sub-agents", 0)):
-        call = json.dumps({"tool_name": "WebFetch", "tool_input": {"url": url, "prompt": "p"}})
+    for tool, inp, want in (("WebFetch", {"url": "https://example.com/"}, 2),
+                            ("WebFetch", {"url": "https://code.claude.com/docs/en/sub-agents"}, 0),
+                            ("WebSearch", {"query": "q"}, 2),
+                            ("WebSearch", {"query": "q", "allowed_domains": ["code.claude.com"]}, 0)):
+        call = json.dumps({"tool_name": tool, "tool_input": inp})
         rc = subprocess.run(hook, shell=True, input=call, capture_output=True, text=True, timeout=30).returncode
         if rc != want:
-            errors.append("web guard: %s gave exit %s, want %s" % (url, rc, want))
+            errors.append("web guard: %s %s gave exit %s, want %s" % (tool, json.dumps(inp), rc, want))
     return errors
 
 

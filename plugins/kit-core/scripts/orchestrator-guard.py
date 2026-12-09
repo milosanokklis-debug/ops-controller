@@ -697,9 +697,9 @@ def _brace_alternatives(tok, limit=64):
         if not m:
             out.append(w)
             continue
-        todo += [w[:m.start()] + alt + w[m.end():] for alt in reversed(m.group(1).split(","))]
-        if len(todo) + len(out) > limit:
+        if len(todo) + len(out) + m.group(1).count(",") + 1 > limit:   # before building them: n words of n chars
             return None
+        todo += [w[:m.start()] + alt + w[m.end():] for alt in reversed(m.group(1).split(","))]
     return out
 
 

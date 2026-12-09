@@ -81,10 +81,10 @@ class FakeHub:
         self.cancelled = []
         self.down = False
 
-    def jobs(self, open_only=False):
+    def jobs(self, open_only=False, state=None):
         if self.down:
             raise HubError("hub unreachable")
-        return self.jobs_list
+        return [j for j in self.jobs_list if state is None or j.get("state") == state]
 
     def command_result(self, cid, res):
         self.sent.append(("command", cid, res))
@@ -104,7 +104,7 @@ class FakeHub:
         self.cleared.append((jid, kind))
 
     def cancel_job(self, jid, note=None):
-        self.cancelled.append(jid)
+        self.cancelled.append((jid, note))
 
     def set_flag(self, jid, kind, reason):
         self.flags.append((jid, kind, reason))
@@ -894,6 +894,40 @@ class CrashReportTest(Case):
             with self.assertRaises(RuntimeError):
                 self.go(command_id="c7", trigger="command")
         self.assertEqual([(x[0], x[1], x[2]["status"]) for x in self.hub.sent], [("command", "c7", "failed")])
+
+
+class LeftoverNoticeTest(Case):
+    def leftovers(self):
+        self.hub.jobs_list = [
+            {"id": "n1", "state": "draft", "title": "update notices: me@pc", "created_by": "device:d1"},
+            {"id": "n2", "state": "draft", "title": "update notices: other@pc"},
+            {"id": "a1", "state": "draft", "title": "update: me@pc needs attention"},
+            {"id": "n3", "state": "draft", "title": "update notices: me@pc", "created_by": "device:d2"},
+            {"id": "n4", "state": "draft", "title": "update notices: me@pc"}]
+
+    def test_514dc962_leftover_notice_drafts_cancelled(self):
+        self.leftovers()
+        cfg = os.path.join(self.home, ".config", "ops-hub")
+        os.makedirs(cfg)
+        with open(os.path.join(cfg, "config.json"), "w") as f:
+            json.dump({"url": "https://hub.example.com", "device_id": "d1"}, f)
+        self.advance("tool")
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(self.hub.cancelled, [("n1", "kit updates post no notice jobs"),
+                                              ("n4", "kit updates post no notice jobs")])
+
+    def test_failed_pass_cancels_them_too_and_a_hub_error_changes_nothing(self):
+        self.leftovers()
+        self.hub.cancel_job = lambda jid, note=None: (_ for _ in ()).throw(HubError("409"))
+        self.advance("ops-qol-agents")
+        self.run.rc[("./install.sh",)] = 1
+        self.assertEqual(self.go(), 1)
+        self.assertIn("could not cancel the leftover notice job n1: ", self.out.getvalue())
+
+    def test_dry_run_cancels_nothing(self):
+        self.leftovers()
+        self.go(dry=True)
+        self.assertEqual(self.hub.cancelled, [])
 
 
 class CauseTest(Case):

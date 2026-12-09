@@ -95,7 +95,7 @@ def stdin_shell(shell):
 def bash_write(cmd, depth=0):
     shell, _ = split_heredocs(cmd)
     bare = re.sub(QUOTED, "''", shell)  # quoted text isn't shell syntax
-    text = cmd if stdin_shell(shell) else bare   # a shell reading stdin runs the quoted text and heredoc bodies
+    text = cmd if stdin_shell(shell) else bare
     for pattern, name in SHELL_WRITES:
         if pattern.search(text):
             return name

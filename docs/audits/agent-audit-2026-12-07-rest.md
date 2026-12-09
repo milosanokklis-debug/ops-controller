@@ -77,6 +77,7 @@ there are no live cost numbers here; follow-up F8 names the stats to read. Every
 - **F8: Live cost check of the audited agents**
   Target: agents/ui-builder.md, agents/ui-forge.md, agents/qa-kevin.md, agents/qualifier.md
   Why: this audit had no run stats. Read `GET /admin/usage?by=agent` for cost_usd and num_turns per run and the cache read to cache write ratio, and compare ui-builder before and after the emil-design-eng change.
+  Done: see agent-cost-2026-12-08.md
   Size: S. Mode: light.
 - **F9: Harden orchestrator-guard.py, with tests**
   Target: plugins/kit-core/scripts/orchestrator-guard.py

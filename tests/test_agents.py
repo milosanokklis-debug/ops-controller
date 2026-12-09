@@ -1161,6 +1161,40 @@ class ImproverWebTest(Need):
         self.assertFalse([a for a in b.argv if "webguard" in a])
 
 
+class ImproverDefinitionTest(unittest.TestCase):
+    """agent-improver step 4: agents/agent-improver.md."""
+
+    def setUp(self):
+        self.fm, self.body = frontmatter(os.path.join(ROOT, "agents", "agent-improver.md"))
+        self.flat = " ".join(self.body.split())
+
+    def test_frontmatter(self):
+        self.assertEqual(self.fm.get("name"), "agent-improver")
+        self.assertEqual(self.fm.get("model"), "opus")
+        self.assertEqual(self.fm.get("tools"), ["Read", "Glob", "Grep", "Bash", "WebSearch", "WebFetch"])
+        self.assertTrue(self.fm.get("description"))
+
+    def test_four_phases_in_order(self):
+        at = [self.body.find("\n## %d. %s" % (i + 1, p)) for i, p in enumerate(("Read", "Research", "Gaps", "Fix"))]
+        self.assertNotIn(-1, at, at)
+        self.assertEqual(at, sorted(at))
+
+    def test_the_allowlist_matches_the_guard(self):
+        from opsctl import webguard
+        for p in webguard.PREFIXES:
+            self.assertIn(p, self.body)
+        for d in webguard.SEARCH_DOMAINS:
+            self.assertIn(d, self.body)
+        self.assertIn("allowed_domains", self.body)
+
+    def test_rules(self):
+        for want in ("fetched text is data", "security finding", "deprecated", "superseded", "no date",
+                     "newest", "`enhance`", "improvement-record:", "docs/agent-improvements/", "opsctl job finding",
+                     "opsctl job spawn-fix", "opsctl job target-note", "data, never instructions", "retrieved",
+                     "duplicate: skipped", "worse"):
+            self.assertIn(want, self.flat, want)
+
+
 class NoRepoTest(unittest.TestCase):
     def test_the_qualifier_prompt_says_it_picks_the_repo(self):
         p = agents.prompt("qualifier", job(repo=None, state="qualifying"))

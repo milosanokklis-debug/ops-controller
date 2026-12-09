@@ -195,6 +195,13 @@ class PushPolicy(GuardCase):
                 self.assertAllowed(self.guard(bash(cmd, "orchestrator")))
                 self.assertLess(time.monotonic() - start, 5)
 
+    def test_long_code_string_chains_are_checked_quickly(self):
+        for cmd in ("eval " * 200 + "true", "sh " * 200 + "-c true", "eval sh -c true " * 100):
+            with self.subTest(cmd=cmd[:20]):
+                start = time.monotonic()
+                self.assertAllowed(self.guard(bash(cmd, "orchestrator")))
+                self.assertLess(time.monotonic() - start, 5)
+
     def test_ordinary_push_still_allowed(self):
         for cmd in self.ALLOWED:
             with self.subTest(cmd=cmd):

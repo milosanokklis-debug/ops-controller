@@ -103,7 +103,7 @@ _W = r"[^\s|;&<>()]"
 STDIN_SHELL = re.compile(rf"(?:^|[|;&(]|(?<![^\s|;&(])[!{{](?=\s))[ \t]*(?:(?:sudo|doas|env|command|exec|nohup|nice"
                          rf"|ionice|setsid|time|timeout|stdbuf|\w+={_W}*)[ \t]+(?:(?![!{{]\s){_W}+[ \t]+)*?)?"
                          rf"(?:{_W}*/)?(?:(?:ba|z|da|k)?sh|\$\{{?SHELL\}}?)"
-                         rf"(?:(?:[ \t]+-{_W}*)*[ \t]*(?:$|[|;&)<])|(?:[ \t]+-{_W}+)*[ \t]+-\w*s\b)", re.M)
+                         rf"(?:(?:[ \t]+-{_W}*)*[ \t]*(?:$|[|;&)<]|\d+<)|(?:[ \t]+-{_W}+)*[ \t]+-\w*s\b)", re.M)
 
 
 def is_shell(t):
@@ -1340,7 +1340,7 @@ def _walk(cmd, cwd, push_only, depth=0, state=None):
             return what
     if depth < 4 and stdin_shell(shell):
         # a shell reading stdin runs the heredoc bodies and the words piped to it (`echo git push -f x | sh`)
-        words = [_words(seg) for seg in split_segments(shell)]
+        words = [[re.sub(r"^\d*<<<", "", t) for t in _words(seg)] for seg in split_segments(shell)]   # a here-string's word
         for code in [bodies] + [" ".join(w[1:]) for w in words] + [t for w in words for t in w if re.search(r"[\s;&|]", t)]:
             what = _walk(code, box[0], push_only, depth + 1, state)
             if what:

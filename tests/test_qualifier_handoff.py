@@ -73,6 +73,24 @@ class NarrowReadsTest(unittest.TestCase):
         self.assertIn("fresh session", q)
 
 
+
+class EarlierFixesTest(unittest.TestCase):
+    """590398cf: the Qualifier checks the board and the files' history, and the handoff carries what it found."""
+
+    LINES = ("- Overlapping jobs: ", "- Do not undo: ", "- Carry forward: ")
+
+    def test_590398cf_qualifier_checks_overlaps_and_earlier_fixes(self):
+        for name in ("qualifier.md", "project-qualifier.md"):
+            q = flat(read("agents", name))
+            for want in ("opsctl job board", "opsctl job touched", "Overlapping jobs:", "Do not undo:",
+                         "Carry forward:"):
+                self.assertIn(want, q, (name, want))
+
+    def test_590398cf_template_has_the_three_lines(self):
+        block = BLOCK.search(read("docs", "handoff-template.md")).group(1)
+        for want in self.LINES:
+            self.assertIn(want, block)
+
+
 if __name__ == "__main__":
     unittest.main()
-

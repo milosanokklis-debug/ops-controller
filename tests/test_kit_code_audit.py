@@ -46,5 +46,22 @@ class VerifierBrief(unittest.TestCase):
         self.assertIn("git -C <path> status --porcelain", body)
 
 
+class KeepEarlierFixes(unittest.TestCase):
+    """590398cf: no deleted or weakened tests; every Do not undo and Carry forward item is kept."""
+
+    def body(self, *parts):
+        with open(os.path.join(ROOT, "plugins", "kit-code", *parts)) as f:
+            return " ".join(f.read().split())
+
+    def test_590398cf_dev_loop_reviewer_verifier_rules(self):
+        loop = self.body("skills", "dev-loop", "SKILL.md")
+        self.assertIn("test-removed", loop)
+        self.assertIn("Carry forward", loop)
+        self.assertIn("a deleted or weakened existing test is a blocker", self.body("agents", "reviewer.md"))
+        verifier = self.body("agents", "verifier.md")
+        self.assertIn("Do not undo", verifier)
+        self.assertIn("Carry forward", verifier)
+
+
 if __name__ == "__main__":
     unittest.main()

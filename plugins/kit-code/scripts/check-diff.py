@@ -6,6 +6,8 @@ The change is the merge-base of <base> and HEAD against the work tree, plus untr
   comment <file>:<line> <text>        an added comment (Python, shell, YAML, TOML, JS/TS and other C-like files)
   suppression <file>:<line> <text>    an added lint or type suppression (listed instead of a comment)
   dependency <file>: <name>           a dependency new in package.json, requirements*.txt or pyproject.toml
+  test-removed <file>[:<line>] <text> a deleted test file, or a removed assertion or test definition in a test file
+                                      (under test/, tests/ or __tests__/, or named test_*, *_test.*, *.test.*, *.spec.*)
 Prints `ok` when there is none. Exit 0 clean, 1 findings, 2 usage errors. Standard library only.
 """
 import json, os, re, subprocess, sys
@@ -20,6 +22,9 @@ SUPPRESS = re.compile(r"noqa|type:\s*ignore|pylint:\s*disable|pyright:\s*ignore|
                       r"#\[allow\(|@SuppressWarnings|prettier-ignore|biome-ignore|rubocop:disable", re.I)
 STRING = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`')
 REQ_NAME = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
+TEST_DIRS = {"test", "tests", "__tests__"}
+TEST_NAME = re.compile(r"test_.*|.*_test\..*|.*\.(?:test|spec)\..*")
+TEST_LINE = re.compile(r"\bassert|\bexpect\(|\bdef test_|\bit\(|\btest\(")
 
 
 def usage(msg):
@@ -53,36 +58,49 @@ def comment_kind(path, line, lineno):
     return "comment"
 
 
-def added_lines(base):
-    """(path, new line number, text) for every added line between base and the work tree, untracked files included."""
+def is_test(path):
+    parts = path.split("/")
+    return bool(TEST_DIRS.intersection(parts[:-1])) or TEST_NAME.fullmatch(parts[-1]) is not None
+
+
+def diff_lines(base):
+    """(sign, path, line number, text) between base and the work tree: '+' added (untracked files too), '-' removed,
+    'deleted' once per deleted file."""
     r = git("-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-ext-diff", "--src-prefix=a/",
             "--dst-prefix=b/", base)
     if r.returncode != 0:
         usage("git diff failed: %s" % r.stderr.strip())
-    path, n, header = None, 0, False
+    old, path, n, o, header = None, None, 0, 0, False
     for ln in r.stdout.split("\n"):
         if ln.startswith("diff --git "):
-            header = True
+            header, old, path = True, None, None
+        elif header and ln.startswith("--- "):
+            old = ln[6:].rstrip("\t") if ln.startswith("--- a/") else None
         elif header and ln.startswith("+++ "):
             if ln.startswith("+++ b/"):
                 path = ln[6:].rstrip("\t")
             elif ln.rstrip("\t") == "+++ /dev/null":
                 path = None
+                if old:
+                    yield "deleted", old, 0, ""
             else:
                 usage("cannot parse diff header: %s" % ln)
         elif ln.startswith("@@"):
             header = False
-            m = re.match(r"@@ -\S+ \+(\d+)", ln)
-            n = int(m.group(1)) if m else 0
+            m = re.match(r"@@ -(\d+)\S* \+(\d+)", ln)
+            o, n = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
         elif not header and ln.startswith("+") and path:
-            yield path, n, ln[1:]
+            yield "+", path, n, ln[1:]
             n += 1
+        elif not header and ln.startswith("-") and path and old:
+            yield "-", old, o, ln[1:]
+            o += 1
     untracked = git("-c", "core.quotePath=false", "ls-files", "-z", "--others", "--exclude-standard")
     for path in filter(None, untracked.stdout.split("\0")):
         try:
             with open(path, errors="replace") as f:
                 for n, text in enumerate(f.read().split("\n"), 1):
-                    yield path, n, text
+                    yield "+", path, n, text
         except OSError:
             continue
 
@@ -164,7 +182,15 @@ def main(argv):
     os.chdir(top)
 
     found, changed = [], set()
-    for path, n, text in added_lines(base):
+    for sign, path, n, text in diff_lines(base):
+        if sign == "deleted":
+            if is_test(path):
+                found.append("test-removed %s (file deleted)" % path)
+            continue
+        if sign == "-":
+            if is_test(path) and TEST_LINE.search(text):
+                found.append("test-removed %s:%d %s" % (path, n, text.strip()[:100]))
+            continue
         changed.add(path)
         kind = comment_kind(path, text, n)
         if kind:

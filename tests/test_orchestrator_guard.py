@@ -96,6 +96,7 @@ class OrchestratorBashWrites(GuardCase):
         'echo "echo x > f" |& sh',
         'echo "echo x > f" | bash -s arg',
         "sh<<EOF\necho x>f\nEOF",
+        """echo 'echo x > f' | "bash"""",
     ]
     ALLOWED = [
         "echo hi >&2",
@@ -137,6 +138,8 @@ class PushPolicy(GuardCase):
         "cat <<'EOF' | bash\ngit push --force origin x\nEOF",
         "bash <<EOF\ngit push origin main\nEOF",
         "echo 'git push --force origin x' | sh",
+        """echo 'git push --force origin x' | "$SHELL"""",
+        "bash x.sh eval 'git push --force origin x'",
     ]
     ALLOWED = [
         "git push origin feature-x",
@@ -160,6 +163,15 @@ class PushPolicy(GuardCase):
         for cmd in self.ALLOWED:
             with self.subTest(cmd=cmd):
                 self.assertAllowed(self.guard(bash(cmd)))
+
+
+class OwnerSecretsFile(GuardCase):
+    def test_eval_after_a_script_shell_is_checked(self):
+        r = self.guard(bash("bash x.sh eval 'cd ~/.config/ops && cat secrets.env'"))
+        self.assertDenied(r, "The owner's secrets file")
+
+    def test_unrelated_eval_allowed(self):
+        self.assertAllowed(self.guard(bash("bash x.sh eval 'cat README.md'")))
 
 
 if __name__ == "__main__":

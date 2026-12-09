@@ -89,7 +89,10 @@ class EarlierFixesBlockTest(unittest.TestCase):
     def test_590398cf_builders_recheck_fixes_merged_meanwhile(self):
         for fname in AGENTS:
             text = " ".join(read(os.path.join(ROOT, "agents", fname)).split())
-            self.assertIn("opsctl job touched --since $(git merge-base origin/<default> HEAD)", text, fname)
+            self.assertIn("opsctl job touched --since", text, fname)
+            before, after = text.split("opsctl job touched --since", 1)
+            self.assertIn('base=$(git merge-base origin/<default> HEAD)', before[-400:], fname)  # taken before the merge
+            self.assertLess(before.rindex("base=$(git merge-base"), before.rindex("merge the default branch in"), fname)
         r = subprocess.run([sys.executable, SCRIPT, "--check"], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 

@@ -318,7 +318,8 @@ agent by `project_role` (`agents.PROJECT_QUALIFIERS`); both keep the `qualifier`
   it marks them with `opsctl project start-sections --key ...` (contract v3.39); the hub starts them together once
   the project is active, and the listener's build limits queue the extra jobs.
 - `section` and `change`: `project-qualifier`, the Qualifier with a project section (read the doc and the section,
-  `opsctl project show`/`doc` read-only).
+  `opsctl project show`/`doc` read-only); both files are generated from `agents-src/qualifier.md.tmpl`
+  (`scripts/gen_qualifiers.py`).
 - anything else: `qualifier`, unchanged.
 
 `opsctl project` (opsctl/projectcli.py) resolves the project from the caller's own job (`OPSCTL_JOB_ID`), never from

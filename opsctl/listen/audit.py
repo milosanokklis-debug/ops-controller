@@ -243,8 +243,9 @@ class AuditMixin:
 
     def _audit_store(self):
         """agent-improver, after its last target: ONE approved fix job writes the run's records
-        (docs/agent-improvements/) in one PR; returns the line for the job's note, also when the hub refused it (4xx). The finding's
-        fingerprint names the audit job, so a retry after a failed call never starts a second job."""
+        (docs/agent-improvements/) in one PR; returns the line for the job's note, also when the hub refused it
+        (4xx). The finding's fingerprint names the audit job, so a retry after a failed call never starts a second
+        job."""
         job, records = self.audit["job"], self.audit["records"]
         try:
             status, f = self.hub.post_finding({

@@ -3,9 +3,10 @@
 agent-audit, hub-audit and agent-improver run one real session each on a fixture copied into a temp tree, in
 self-test mode (OPSCTL_SELFTEST_DIR): their findings and fixes go to local JSON lines, and the only hub call is the
 dry-run fix (v3.52). agent-improver's session has the web turned off, and its web guard must block an off-list fetch
-and allow an allowlisted one. The default run is KEYS; agent-improver runs only when named (and before its cycles). A run passes when every expected finding matched and at least one dry-run fix validated. lane-sweep
-runs a dry sweep on a seeded temp tree (no hub, no gh, no real /proc): it passes when the plan holds each seeded kind
-and every seeded path still exists.
+and allow an allowlisted one. The default run is KEYS; agent-improver runs only when named (and before its
+cycles). A run passes when every expected finding matched and at least one dry-run fix validated. lane-sweep runs
+a dry sweep on a seeded temp tree (no hub, no gh, no real /proc): it passes when the plan holds each seeded kind and
+every seeded path still exists.
 """
 import hashlib
 import io
@@ -96,7 +97,7 @@ def run_auditor(key, launcher, env, tmp, timeout=TIMEOUT, sleep=time.sleep):
     guard = []
     if key == "agent-improver":
         guard = web_guard_errors(cmd.argv)
-        cmd.argv += ["WebFetch", "WebSearch"]  # onto the --disallowedTools list that ends the argv: no web here
+        cmd.argv += ["WebFetch", "WebSearch"]
     h = launcher.launch(cmd, e)
     start = time.monotonic()
     while True:

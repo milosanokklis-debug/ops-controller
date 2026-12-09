@@ -48,7 +48,8 @@ class LeaseLost(HubError):
 FLAGS = ("stalled", "question", "helpmee", "devops", "usage")
 UPDATE_PATHS = {"claim": "/commands/claim", "result": "/commands/%s/result", "updates": "/updates"}  # v3.11
 MAX_TEXT = 4000  # notes and questions are capped, so argv never gets near the OS limit
-SELFTEST_KEYS = ("agent-audit", "hub-audit", "lane-sweep", "agent-improver")  # the auditors POST /admin/auditors/:key/selftest knows
+# the auditors POST /admin/auditors/:key/selftest knows
+SELFTEST_KEYS = ("agent-audit", "hub-audit", "lane-sweep", "agent-improver")
 
 
 def _jid(job_id):

@@ -172,7 +172,7 @@ class AuditMixin:
         jid, auditor, target = job["id"], job.get("auditor"), a["targets"][a["index"]]
         files, cut = audit.target_files(auditor, target, a["checkouts"])
         try:
-            rows = (self.hub.admin_usage("agent" if auditor == "agent-audit" else "repo") or {}).get("rows") or []
+            rows = (self.hub.admin_usage("agent" if auditor in audit.BY_AGENT else "repo") or {}).get("rows") or []
             memory = self.hub.findings(target, auditor)
         except HubError as e:
             self._audit_read_failed("the stats or memory of %s" % target, e)

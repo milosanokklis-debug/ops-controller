@@ -29,6 +29,7 @@ GROUPS = {
     "opsctl:workspace": ("workspace.py", "cleaner.py", "footprint.py", "attachments.py"),
 }
 SKIP = ("__init__.py", "__main__.py")
+BY_AGENT = ("agent-audit", "agent-improver")  # auditors whose stats are the target agent's usage rows
 
 
 def _rel_files(root, sub, skip_dirs=()):
@@ -51,11 +52,13 @@ def _ts(name):
     return name.endswith(".ts") and not name.endswith((".test.ts", ".spec.ts", ".d.ts"))
 
 
+def _agent_files(ctl):
+    names = sorted(os.listdir(os.path.join(ctl, "agents"))) if os.path.isdir(os.path.join(ctl, "agents")) else []
+    return {"agents/" + f: [(CTL, "agents/" + f)] for f in names if f.endswith(".md")}
+
+
 def _agent_table(ctl):
-    t = {}
-    for f in sorted(os.listdir(os.path.join(ctl, "agents"))) if os.path.isdir(os.path.join(ctl, "agents")) else []:
-        if f.endswith(".md"):
-            t["agents/" + f] = [(CTL, "agents/" + f)]
+    t = _agent_files(ctl)
     for kit in _dirs(ctl, "plugins"):
         skills = ["plugins/%s/skills/%s" % (kit, s) for s in _dirs(ctl, "plugins/%s/skills" % kit)]
         t["plugins/" + kit] = [(CTL, f) for f in _rel_files(ctl, "plugins/" + kit, skills)]
@@ -96,6 +99,8 @@ def _table(auditor, checkouts):
     """{target: [(repo name, path in that repo)]} of an auditor over its checkouts."""
     if auditor == "agent-audit":
         return _agent_table(checkouts[CTL])
+    if auditor == "agent-improver":
+        return _agent_files(checkouts[CTL])
     if auditor == "hub-audit":
         return _hub_table(checkouts.get(CTL), checkouts.get(HUB))
     raise ValueError("unknown auditor: %r" % (auditor,))
@@ -128,8 +133,9 @@ def target_files(auditor, target, checkouts, cap=FILE_CAP):
 
 
 def stats_rows(auditor, files, rows):
-    """agent-audit on an agent file: the usage rows of that agent (by its frontmatter name); else every row."""
-    if auditor == "agent-audit" and len(files) == 1 and files[0][0].startswith("agents/"):
+    """agent-audit or agent-improver on an agent file: the usage rows of that agent (by its frontmatter name); else
+    every row."""
+    if auditor in BY_AGENT and len(files) == 1 and files[0][0].startswith("agents/"):
         head = files[0][1].split("\n---", 1)[0]
         names = [l.split(":", 1)[1].strip() for l in head.splitlines() if l.startswith("name:")]
         if names:

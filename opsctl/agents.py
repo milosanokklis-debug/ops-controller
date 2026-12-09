@@ -28,7 +28,7 @@ ROLES = {
     "scribe": ("project-scribe", "sonnet"),
     "auditor": ("agent-audit", None),  # hub v3.42: the definition is job.auditor (AUDITORS), the model its tier
 }
-AUDITORS = ("agent-audit", "hub-audit")
+AUDITORS = ("agent-audit", "hub-audit", "agent-improver")
 # hub v3.27: the qualifier role runs these definitions for a project job (by project_role); slots and leases unchanged
 PROJECT_QUALIFIERS = {"plan": "project-planner", "section": "project-qualifier", "change": "project-qualifier"}
 # the Builder definitions the Qualifier may pick (job.agent); all run in the one "builder" role (slots, max_builds,

@@ -478,6 +478,18 @@ class HoldGiveUpTest(test_listener.Case):
         self.assertEqual(len(self.gave_up()), 1, self.logs)
         self.assertIn("update hold gave up after %ds" % (MERGE_HOLD_MAX + 1), self.gave_up()[0])
 
+    def test_a_queue_hold_after_a_running_unit_counts_from_when_only_the_queue_holds(self):
+        t0 = test_listener.T0
+        self.sc.active = True
+        self.assertTrue(self.L._hold_builders(t0))
+        self.sc.active = False
+        t1 = t0 + 2 * MERGE_HOLD_MAX
+        updater.merge_queue(self.sd, add={"job_id": "j2", "repos": ["me/app"], "merged_at": "x"})
+        self.assertTrue(self.L._hold_builders(t1))
+        self.assertTrue(self.L._hold_builders(t1 + MERGE_HOLD_MAX - 1))
+        self.assertFalse(self.L._hold_builders(t1 + MERGE_HOLD_MAX + 1))
+        self.assertEqual(len(self.gave_up()), 1, self.logs)
+
     def test_a_running_unit_keeps_holding(self):
         t0 = test_listener.T0
         self.merged("j1")

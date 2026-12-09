@@ -53,17 +53,23 @@ class UpdatesMixin:
 
     def _hold_builders(self, now):
         """True while no new Builder may be claimed; logs why the hold starts and lifts. A hold by a marker or queue
-        entry (not a running unit) gives up after HOLD_MAX (MERGE_HOLD_MAX when the hold began as queue entries alone):
+        entry (not a running unit) gives up after HOLD_MAX (MERGE_HOLD_MAX counted from when queue entries alone hold):
         it removes the marker and logs it."""
         why = self._update_pending(now)
         if why and not self.update_hold:
             self.hold_since, self.hold_why = now, why
-        limit = MERGE_HOLD_MAX if str(self.hold_why).startswith("queued merge(s)") else HOLD_MAX
-        if why and self.update_hold and now - self.hold_since > limit and why not in (UNIT_RUNNING, CMD_CLAIMED):
+        if str(why).startswith("queued merge(s)"):
+            if self.queue_since is None:
+                self.queue_since = now
+            since, limit = self.queue_since, MERGE_HOLD_MAX
+        else:
+            self.queue_since = None
+            since, limit = self.hold_since, HOLD_MAX
+        if why and self.update_hold and now - since > limit and why not in (UNIT_RUNNING, CMD_CLAIMED):
             self.hold_gave = {str(e["job_id"]) for e in merge_queue(self.state_dir)}
             self._drop_marker()
             self.log("update hold gave up after %ds: %s; marker removed, Builder claims resumed"
-                     % (now - self.hold_since, why))
+                     % (now - since, why))
             self.update_hold = False
             return False
         if bool(why) != self.update_hold:

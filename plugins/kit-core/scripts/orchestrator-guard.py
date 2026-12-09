@@ -83,17 +83,18 @@ def is_shell(t):
 def code_strings(toks, every_eval=False):
     """Every code a command runs from a string: eval's words (the first eval's, which hold any later one, or each
     eval's) and each shell's -c argument once (`sh -c '"$@"' sh sh -c X` runs X too)."""
-    out, evals = {}, 0
+    out, evals, shell = [], 0, False
     for j, t in enumerate(toks):
         if os.path.basename(t) == "eval" and j + 1 < len(toks):
             if every_eval or not evals:
-                out[j] = " ".join(toks[j + 1:])
+                out.append(" ".join(toks[j + 1:]))
             evals += 1
         elif is_shell(t):
-            k = next((x for x in range(j + 1, len(toks) - 1) if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", toks[x])), None)
-            if k is not None:
-                out[k] = toks[k + 1]
-    return list(out.values())
+            shell = True
+        elif shell and j + 1 < len(toks) and re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", t):
+            out.append(toks[j + 1])
+            shell = False
+    return out
 
 
 def stdin_shell(shell):

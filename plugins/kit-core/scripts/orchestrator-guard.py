@@ -51,10 +51,10 @@ def split_heredocs(cmd):
     return "\n".join(kept), "\n".join(bodies)
 
 
-# a shell that reads its code from stdin (`... | sh`, `sudo bash -s x`, `bash <<EOF`): no script operand and no -c
+# a shell that reads its code from stdin (`... | sh`, `sudo bash -s x`, `bash <<EOF`): options only, no script or -c operand
 STDIN_SHELL = re.compile(r"(?:^|[|;&(])\s*(?:(?:sudo|env|command|exec|nohup|nice|time|\w+=\S*)\s+(?:-\S+\s+)*)*"
                          r"(?:\S*/)?(?:(?:ba|z|da|k)?sh|\$\{?SHELL\}?)"
-                         r"(?:(?:\s+-(?!\w*c)\S*)*\s*(?:$|[|;&)<])|(?:\s+-\S+)*\s+-\w*s\b)", re.M)
+                         r"(?:(?:\s+-\S*)*\s*(?:$|[|;&)<])|(?:\s+-\S+)*\s+-\w*s\b)", re.M)
 
 
 def is_shell(t):

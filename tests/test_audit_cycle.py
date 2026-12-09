@@ -253,6 +253,66 @@ class ImproverCycleTest(ImproverCase):
         self.assertEqual(self.job()["state"], "done")
 
 
+class ImproverStorageTest(ImproverCase):
+    """agent-improver step 5: the run's improvement-record notes become ONE storage job on ops-controller."""
+
+    def record(self, agent):
+        text = "improvement-record: %s\n# %s\n## Sources\n- https://code.claude.com/docs/en/sub-agents RECORD-%s" % (
+            agent, agent, agent.upper())
+        return lambda env: self.cli(env, "target-note", "--outcome", "fixed", "--text", text)
+
+    def others(self):
+        return [j for jid, j in self.w.jobs.items() if jid != self.jid]
+
+    def test_two_records_and_a_plain_note_make_one_storage_job(self):
+        self.acts = [self.record("a"), self.note("nothing"), self.record("c")]
+        self.run_for(600)
+        self.assertEqual(self.job()["state"], "done")
+        jobs = self.others()
+        self.assertEqual(len(jobs), 1, jobs)
+        j = jobs[0]
+        self.assertEqual((j["repo"], j["state"], j["agent"]), ("me/ops-controller", "approved", "ops-builder"))
+        h = j["handoff"]
+        for want in ("docs/agent-improvements/a.md", "docs/agent-improvements/c.md", "RECORD-A", "RECORD-C",
+                     "docs/agent-improvements/README.md", "<<<data:"):
+            self.assertIn(want, h)
+        self.assertNotIn("docs/agent-improvements/b.md", h)
+        self.assertEqual(len([f for f in self.w.findings if f["fix_job_id"] == j["id"]]), 1)
+
+    def test_no_record_notes_make_no_job(self):
+        self.run_for(600)
+        self.assertEqual(self.job()["state"], "done")
+        self.assertEqual(self.others(), [])
+
+    def test_a_failed_complete_does_not_make_a_second_job(self):
+        complete, fails = self.hub.complete, [1]
+
+        def flaky(*a, **kw):
+            if fails:
+                fails.pop()
+                raise HubError("boom", 500, None)
+            return complete(*a, **kw)
+
+        self.hub.complete = flaky
+        self.acts = [self.record("a")]
+        self.run_for(600)
+        self.assertEqual(self.job()["state"], "done")
+        self.assertEqual(len(self.others()), 1)
+
+    def test_records_are_cut_so_the_handoff_fits_the_hub(self):
+        big = "improvement-record: x\n" + "y" * 60_000
+        self.acts = [lambda env: self.cli(env, "target-note", "--outcome", "fixed", "--text", big)] * 3
+        self.run_for(600)
+        self.assertLess(len(self.others()[0]["handoff"]), 100_000)
+
+    def test_an_agent_audit_run_makes_no_storage_job(self):
+        self.w.jobs[self.jid].update(title="Audit cycle: agent-audit", auditor="agent-audit", agent="agent-audit")
+        self.acts = [self.record("a"), self.record("b"), self.record("c")]
+        self.run_for(600)
+        self.assertEqual(self.job()["state"], "done")
+        self.assertEqual(self.others(), [])
+
+
 class PauseTest(Case):
     def test_usage_hold_before_target_2_then_resume(self):
         def first(env):

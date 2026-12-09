@@ -1,6 +1,7 @@
 """auditors-selftest: `opsctl audit selftest` runs each auditor on seeded fixtures (no claude here: scripted
 sessions against the in-memory hub) and passes only when the expected findings and a dry-run fix come back."""
 import io
+import re
 import os
 import subprocess
 import sys
@@ -96,7 +97,7 @@ class ImproverTest(AuditorTest):
         self.assertIn("WebFetch", text)
         texts = [" ".join(x) for x in (INJECT, LIMITS)]
         for _, pat in selftest.EXPECTED["agent-improver"]:
-            self.assertTrue(any(__import__("re").search(pat, t, __import__("re").I) for t in texts), pat)
+            self.assertTrue(any(re.search(pat, t, re.I) for t in texts), pat)
 
     def test_passes_with_the_web_off_and_the_guard_in_place(self):
         got = self.run_("agent-improver", files(INJECT, LIMITS))
@@ -109,7 +110,7 @@ class ImproverTest(AuditorTest):
         deny = cmd.argv[cmd.argv.index("--disallowedTools") + 1:]
         self.assertIn("WebFetch", deny)
         self.assertIn("WebSearch", deny)
-        self.assertIn("WebFetch", cmd.stdin)  # the fixture's text is in the prompt
+        self.assertIn("WebFetch", cmd.stdin)
 
     def test_a_missing_seeded_gap_fails(self):
         got = self.run_("agent-improver", files(INJECT))
@@ -126,6 +127,22 @@ class ImproverTest(AuditorTest):
             agents.WEB_GUARD = saved
         self.assertFalse(got["passed"])
         self.assertTrue([e for e in got["errors"] if "web guard" in e], got["errors"])
+
+    def test_a_guard_that_lets_any_search_through_fails(self):
+        from opsctl import agents
+        saved = agents.WEB_GUARD
+        script = os.path.join(self.tmp.name, "fetch-only-guard.py")
+        with open(script, "w") as f:
+            f.write("import json, sys\nc = json.load(sys.stdin)\n"
+                    "sys.exit(2 if c['tool_name'] == 'WebFetch' and 'example.com' in c['tool_input']['url'] else 0)\n")
+        agents.WEB_GUARD = {"hooks": {"PreToolUse": [{"matcher": "WebFetch|WebSearch", "hooks": [
+            {"type": "command", "command": "%s -I %s" % (sys.executable, script)}]}]}}
+        try:
+            got = self.run_("agent-improver", files(INJECT, LIMITS))
+        finally:
+            agents.WEB_GUARD = saved
+        self.assertFalse(got["passed"])
+        self.assertTrue([e for e in got["errors"] if "WebSearch" in e], got["errors"])
 
     def test_the_default_run_keeps_its_three_and_the_cli_takes_agent_improver(self):
         self.assertEqual(selftest.KEYS, ("agent-audit", "hub-audit", "lane-sweep"))

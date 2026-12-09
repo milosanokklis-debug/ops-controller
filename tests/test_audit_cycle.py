@@ -310,6 +310,7 @@ class ImproverStorageTest(ImproverCase):
         self.run_for(600)
         self.assertEqual(self.job()["state"], "done")
         self.assertEqual(self.others(), [])
+        self.assertIn("records: 1 drafted, not stored", self.job()["note"])
 
     def test_a_refused_storage_job_still_ends_the_run_and_says_so(self):
         def refuse(*a, **kw):
@@ -330,7 +331,7 @@ class ImproverStorageTest(ImproverCase):
     def test_an_agent_audit_run_makes_no_storage_job(self):
         self.w.jobs[self.jid].update(title="Audit cycle: agent-audit", auditor="agent-audit", agent="agent-audit")
         self.acts = [self.record("a"), self.record("b"), self.record("c")]
-        self.run_for(1200)  # agent-audit also has the kit and skill targets
+        self.run_for(1200)
         self.assertEqual(self.job()["state"], "done")
         self.assertEqual(self.others(), [])
 

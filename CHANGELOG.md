@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- Shared hub-builder sections: the Hub adapter, PLAN drive, QA Kevin and Critical-mode gate text of
+  `agents/builder.md`, `agents/ui-builder.md` and `agents/ui-forge.md` lives once in
+  `agents/shared/hub-builder.md` (between `<!-- shared:<block>:start -->` / `end` markers). Edit it there and run
+  `python3 scripts/sync-agent-sections.py`; `--check` (and tests/test_agent_shared_sections.py) fails on any drift.
+  ui-builder and ui-forge gain the full `## QA Kevin` route and the critical gate's Required-context, auto-merge
+  and multi-repo verifier rules; ui-forge gains `## PLAN drive`. `opsctl setup` installs only top-level agents,
+  so the shared file is not an agent.
 - Lane console terminals (hub contract v3.59). The console runner holds one state per terminal (turn, owner session,
   idle and context resets, carry-over note, restart record): terminal 1 keeps `console.json` and
   `console-session.json`, terminal n >= 2 uses `console-<n>.json` and `console-session-<n>.json`. One pending read

@@ -969,6 +969,34 @@ class TouchedTest(Case):
         self.assertIn("PR #7 | job -", out)
         self.assertIn("PR #8 | job -", out)
 
+    def test_590398cf_touched_shallow_clone_with_a_failing_fetch_lists_local_history(self):
+        import subprocess
+        clone = os.path.join(self.sd, "clone")
+        subprocess.run(["git", "clone", "-q", "--depth", "1", "file://" + self.repo, clone], check=True)
+        subprocess.run(["git", "-C", clone, "remote", "set-url", "origin", os.path.join(self.sd, "gone")], check=True)
+        os.chdir(clone)
+        rc, out = self.run_("qualifier", "touched", "b.py")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("note: shallow clone and the fetch failed", out)
+        self.assertIn("other (#8) | PR #8 | job abc", out)
+
+    def test_590398cf_touched_caps_pr_lookups(self):
+        import subprocess
+        for i in range(jobcli.TOUCHED_PR_LOOKUPS + 2):
+            open(os.path.join(self.repo, "a.py"), "a").write("%d\n" % i)
+            subprocess.run(["git", "-C", self.repo, "commit", "-qam", "fix %d (#%d)" % (i, 100 + i)], check=True)
+        rc, out = self.run_("builder", "touched", "a.py")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.gh_calls), jobcli.TOUCHED_PR_LOOKUPS)
+        self.assertEqual(out.count("| job abc"), jobcli.TOUCHED_PR_LOOKUPS)
+        self.assertIn("PR #7 | job -", out)
+
+    def test_590398cf_touched_refuses_bad_days_and_since(self):
+        for argv in (("--days", "0", "a.py"), ("--since", "--output=x", "a.py")):
+            rc, out = self.run_("builder", "touched", *argv)
+            self.assertEqual(rc, 2, out)
+        self.assertEqual(self.gh_calls, [])
+
     def test_590398cf_touched_refused_for_other_roles(self):
         rc, out = self.run_("steven", "touched", "a.py")
         self.assertEqual(rc, 2, out)

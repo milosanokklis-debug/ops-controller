@@ -189,8 +189,9 @@ class SecretFiles(GuardCase):
                 self.assertDenied(self.guard(self.nogo(cmd)), "Hard no-go")
 
     def test_grep_tool_env_glob_denied(self):
-        r = self.guard({"tool_name": "Grep", "agent_type": "", "permission_mode": "bypassPermissions",
-                        "tool_input": {"pattern": "KEY", "glob": ".e*"}})
+        with tempfile.TemporaryDirectory() as work:   # not HOME: a Grep over HOME hits the owner-secrets rule first
+            r = self.guard({"tool_name": "Grep", "agent_type": "", "permission_mode": "bypassPermissions",
+                            "tool_input": {"pattern": "KEY", "glob": ".e*"}}, cwd=work)
         self.assertDenied(r, "searching secret files")
 
     def test_harmless_still_allowed(self):

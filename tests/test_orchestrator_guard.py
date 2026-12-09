@@ -281,6 +281,15 @@ class SecretFiles(GuardCase):
                             "tool_input": {"pattern": "KEY", "glob": ".e*"}}, cwd=work)
         self.assertDenied(r, "searching secret files")
 
+    def test_long_dot_glob_is_checked_quickly(self):
+        for glob in ("{" + ".[a" * 36000 + ",.env}", "." + "[" * 20000):
+            with self.subTest(glob=glob[:8]), tempfile.TemporaryDirectory() as work:
+                start = time.monotonic()
+                r = self.guard({"tool_name": "Grep", "agent_type": "", "permission_mode": "bypassPermissions",
+                                "tool_input": {"pattern": "KEY", "glob": glob}}, cwd=work)
+                self.assertLess(time.monotonic() - start, 5)
+                self.assertDenied(r, "searching secret files")
+
     def test_harmless_still_allowed(self):
         with tempfile.TemporaryDirectory() as work:   # not HOME: a bare * in HOME reaches ~/.config/ops (owner-secrets rule)
             open(os.path.join(work, ".env"), "w").close()

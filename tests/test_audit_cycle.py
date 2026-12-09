@@ -3,6 +3,7 @@ session each, with the target's memory; it pauses under the usage hold and resum
 import io
 import json
 import os
+import time
 import unittest
 
 from opsctl import jobcli, listener, selftest, workspace
@@ -353,3 +354,65 @@ class SelftestFirstTest(Case):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+DAY = 86400
+
+
+class ImproverCycleTest(Case):
+    """Job 046b069c step 4: run lists, `*`, and the scheduled agent-improver order and 20-day skip."""
+
+    def setUp(self):
+        super().setUp()
+        self.w.auditors_on["agent-improver"] = True
+        self.w.jobs[self.jid].update(auditor="agent-improver", agent="agent-improver")
+
+    def reviewed(self, target, days_ago, auditor="agent-improver"):
+        self.w.target_notes.append({"id": "n-" + target, "auditor": auditor, "target": target, "text": "[fixed] x",
+                                    "created_at": time.strftime("%Y-%m-%dT%H:%M:%S.123Z",
+                                                                time.gmtime(T0 - days_ago * DAY))})
+
+    def test_a_newline_list_runs_those_targets(self):
+        self.w.jobs[self.jid]["test_target"] = "agents/a.md\nagents/b.md"
+        self.run_for(600)
+        self.assertEqual(self.targets_run(), ["agents/a.md", "agents/b.md"])
+        self.assertEqual(self.job()["state"], "done")
+
+    def test_star_runs_every_target_even_reviewed_ones(self):
+        self.reviewed("agents/a.md", 5)
+        self.w.jobs[self.jid]["test_target"] = "*"
+        self.run_for(600)
+        self.assertEqual(self.targets_run(), TARGETS)
+
+    def test_an_unknown_name_in_a_list_fails_the_job(self):
+        self.w.jobs[self.jid]["test_target"] = "agents/a.md\nagents/nope.md"
+        self.run_for(20)
+        self.assertEqual(self.launcher.launched, [])
+        self.assertIsNone(self.L.audit)
+        self.assertIn("agents/nope.md", self.job()["note"] or "")
+
+    def test_scheduled_skips_targets_reviewed_under_20_days(self):
+        self.reviewed("agents/a.md", 5)
+        self.run_for(600)
+        self.assertEqual(self.targets_run(), ["agents/b.md", "agents/c.md"])
+
+    def test_scheduled_runs_oldest_review_first_never_reviewed_first(self):
+        self.reviewed("agents/a.md", 40)
+        self.reviewed("agents/c.md", 30)
+        self.reviewed("agents/b.md", 2, auditor="agent-audit")  # another auditor's note does not count
+        self.run_for(600)
+        self.assertEqual(self.targets_run(), ["agents/b.md", "agents/a.md", "agents/c.md"])
+
+    def test_session_gets_agent_usage_and_the_owner_loop_rule(self):
+        self.w.jobs[self.jid]["test_target"] = "agents/a.md"
+        self.run_for(600)
+        cmd, _ = self.launcher.launched[0]
+        self.assertEqual(cmd.argv[cmd.argv.index("--agent") + 1], "agent-improver")
+        self.assertIn("owner decision, not changed", cmd.stdin)
+        self.assertIn(("admin_usage", "agent", "30d"), self.hub.calls)
+
+    def test_agent_audit_ignores_review_age(self):
+        self.w.jobs[self.jid].update(auditor="agent-audit", agent="agent-audit")
+        self.reviewed("agents/a.md", 5, auditor="agent-audit")
+        self.run_for(600)
+        self.assertEqual(self.targets_run(), TARGETS)

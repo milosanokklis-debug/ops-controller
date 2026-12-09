@@ -1336,9 +1336,10 @@ def _seg(seg, box, push_only, depth, state):
         pi = toks.index("push")
         if state.get("dyn") or any(DYN.search(t) for t in toks[:pi] if not ASSIGN.fullmatch(t) or t.split("=", 1)[0] in ("GIT_DIR", "GIT_WORK_TREE")):
             return "a push whose command or directory is computed by the shell (use a literal command and path)"
-    elif first is not None and DYN.search(first) and not is_shell(first):
+    elif first is not None and DYN.search(first):
         state["dyn"] = True
-        return None
+        if not is_shell(first):   # $SHELL -c '...': its code string is still read below
+            return None
     # code run from a string: sh -c '...', $SHELL -c '...', eval '...' (behind any wrapper)
     sub = code_string(toks) if depth < 4 else None
     if sub is not None:

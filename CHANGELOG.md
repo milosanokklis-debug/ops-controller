@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- kit-design: `emil-design-eng-digest`, a 110-line agent digest of emil-design-eng (upstream text and LICENSE untouched, copy of the LICENSE beside the digest). ui-forge-builder and ui-forge-fx load it instead of the 674-line upstream skill (agent audit follow-up F4).
 - One qualifier prompt: `agents/qualifier.md` and `agents/project-qualifier.md` are generated from
   `agents-src/qualifier.md.tmpl` by `scripts/gen_qualifiers.py` (`--check` exits 1 on a hand-edited file; a test runs
   it). The project file adopts the Qualifier's line wrapping of the budget trigger and step 7 (same words).

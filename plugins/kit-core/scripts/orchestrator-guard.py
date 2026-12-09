@@ -142,7 +142,7 @@ def code_strings(toks, every_eval=False):
 
 def stdin_shell(shell):
     """True when a shell in the command text reads its code from stdin (STDIN_SHELL; a quoted word like "$SHELL" too)."""
-    piece = r"\\[\s\S]|\$'(?:[^'\\]|\\[\s\S])*'|\$?'[^']*'|\$?\"(?:[^\"\\]|\\[\s\S])*\""
+    piece = r"\\[\s\S]|\$?'[^']*'|\$?\"(?:[^\"\\]|\\[\s\S])*\""
 
     def ansi_c(m):   # bash's $'...' escapes: \x62 \u62 \142 are b, \' is ', \n and the like are no name character
         h = m.group(1) or m.group(2) or m.group(3)

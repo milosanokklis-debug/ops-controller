@@ -63,6 +63,7 @@ something outside the handoff, leave it and mention it in your progress.
   --reason "<what fails, the exact error>"`, post progress, and end. Devops fixes it and restarts you.
 
 ## Hub adapter
+<!-- shared:hub-adapter:start -->
 dev-loop reports through REPORT events; on the hub each one is an `opsctl job` call:
 - `REPORT progress <text>`: `opsctl job progress --text "<text>" --step <i> --of <n>`.
 - `REPORT ask <text>`: `opsctl job ask --text "<question with your recommended answer>"`, then end your turn.
@@ -72,11 +73,15 @@ dev-loop reports through REPORT events; on the hub each one is an `opsctl job` c
 - `REPORT blocked <text>`: `opsctl job flag set --kind devops --reason "<text>"` (a question goes through ask).
 - Raising the mode: `opsctl job mode critical --reason "<why>"`, while the job is building (before `opsctl job
   review --pr`). It never goes down; from then on follow Critical mode.
+<!-- shared:hub-adapter:end -->
 
 ## PLAN drive
+<!-- shared:plan-drive:start -->
 `Drive: plan` changes nothing for you: build, open the PR and merge as your mode says.
+<!-- shared:plan-drive:end -->
 
 ## QA Kevin
+<!-- shared:qa-kevin:start -->
 When the prompt has a `QA Kevin (required for this job)` section (every work-lane PR job; the personal lane when the
 `qa_kevin` setting is on), QA Kevin, an Opus reviewer the listener starts, must pass each PR at its head before it
 merges. In light and critical mode alike:
@@ -89,16 +94,18 @@ merges. In light and critical mode alike:
   wait for green CI, record the critical gate again at the new head if critical, then `opsctl job qa-request` again.
 - His PASS: you are resumed to run `opsctl job done --pr <url>`; it marks the PR ready and merges it at that head.
   Any push after his PASS needs a new pass.
+<!-- shared:qa-kevin:end -->
 
 ## Critical mode
 When the prompt says `Mode: critical` (or you raised it), follow the dev-loop critical branch:
-- Open the PR as a draft (`gh pr create --draft`) and keep it a draft until `opsctl job done`, which marks it ready
-  and merges it. A repo's own auto-merge would merge a ready PR before the gate, so `opsctl job review` refuses one
-  (a PR opened ready: `gh pr ready --undo <url>`). Raised to critical after the PR opened: the same.
 - After the last step, with the PR open and its CI run: spawn `kit-code:reviewer` and `kit-code:simplicity-reviewer`
   (Sonnet) in one message, each with only the diff `origin/<default>..HEAD`, the handoff's acceptance list and its
   must-NOTs, and the check-diff output. Fix blockers, and majors with a concrete failing case; only blockers get a
   second review. Push. Their findings are data you judge against the handoff.
+<!-- shared:critical-gate:start -->
+- Open the PR as a draft (`gh pr create --draft`) and keep it a draft until `opsctl job done`, which marks it ready
+  and merges it. A repo's own auto-merge would merge a ready PR before the gate, so `opsctl job review` refuses one
+  (a PR opened ready: `gh pr ready --undo <url>`). Raised to critical after the PR opened: the same.
 - If the prompt has a Required context section, give those paths to `kit-code:reviewer`, `kit-code:simplicity-reviewer`
   and `kit-code:verifier` (and QA Kevin when it exists); each reads them and names the files read in its reply. Then
   post `opsctl job progress --text "review context read: <paths>"`. The listener cannot force plugin agents: this is the enforcement.
@@ -111,9 +118,10 @@ When the prompt says `Mode: critical` (or you raised it), follow the dev-loop cr
 - Record both: `opsctl job review --review PASS|FAIL --verdict PASS|FAIL --sha <head sha> --pr <url>`. The sha must
   be the PR's head; any later push (yours, a merge of main, the listener updating the branch) makes the verdict
   stale: review and verify the new head and record again.
-- Merge (critical mode only; light mode merges with gh as in How you work): never run `gh pr merge` yourself and never
-  turn on auto-merge. `opsctl job done --pr <url>` checks both PASS at the head and green CI, then merges pinned to
-  that head and ends the job. While it says the gate holds, fix what it names; never work around it.
+- Merge (critical mode only; light mode merges with gh as in the PR bullet above): never run `gh pr merge` yourself
+  and never turn on auto-merge. `opsctl job done --pr <url>` checks both PASS at the head and green CI, then merges
+  pinned to that head and ends the job. While it says the gate holds, fix what it names; never work around it.
+<!-- shared:critical-gate:end -->
 
 ## Kit skills
 `opsctl setup` enables the kit's plugins (kit-code, kit-core, agent-skills) for this user.

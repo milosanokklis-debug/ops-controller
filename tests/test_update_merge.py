@@ -247,21 +247,21 @@ class QuietMergeTest(MergeCase):
             json.dump({"job_id": "j1", "job_ids": ["j1", "j2"], "repos": [], "merged_at": "x"}, f)
         return self.go(trigger="timer")
 
-    def test_an_all_current_merge_pass_posts_no_owner_notice(self):
+    def test_an_all_current_merge_pass_posts_no_notice(self):
         self.assertEqual(self.merge_pass(), 0, self.out.getvalue())
         res = self.result()
         self.assertEqual((res["trigger"], res["status"]), ("merge", "ok"))
         self.assertEqual((self.hub.flags, self.hub.notice_jobs, self.hub.board), ([], [], []))
         self.assertEqual(len(self.hub.sent), 1)
         self.assertEqual([j for j, _ in self.hub.notes], ["j1", "j2"])
-        self.assertIn("no owner notice", self.out.getvalue())
+        self.assertEqual(self.line(), "Kit update completed on me@pc")
         self.assertEqual(updater.merge_queue(self.sd), [])
 
-    def test_a_merge_pass_that_needs_attention_or_updated_still_notifies(self):
+    def test_a_merge_pass_that_needs_attention_or_updated_posts_no_notice(self):
         pull = updater.Updater.pull
         for result in ("skipped_dirty", "skipped_branch", "failed", "rolled_back", "updated"):
             with self.subTest(result=result):
-                self.hub.flags, self.hub.notice_jobs = [], []
+                self.hub.notice_jobs = []
 
                 def forced(u, r, result=result):
                     pull(u, r)
@@ -269,31 +269,29 @@ class QuietMergeTest(MergeCase):
                         r["result"] = result
                 with mock.patch.object(updater.Updater, "pull", forced):
                     self.merge_pass()
-                flags = [f[2] for f in self.hub.flags if f[2].startswith("Kit update")]
-                self.assertEqual(len(self.hub.notice_jobs), 1, flags)
-                self.assertEqual(len(flags), 1, flags)  # no start notice: the final one only
+                self.assertEqual(self.hub.notice_jobs, [])
+                self.assertEqual([f for f in self.hub.flags if f[2].startswith("Kit update")], [])
                 want = "Kit update completed" if result == "updated" else "Kit update failed"
-                self.assertTrue(flags[0].startswith(want), flags)
+                self.assertTrue(self.line().startswith(want), self.line())
 
-    def test_a_failed_check_in_an_all_current_merge_pass_notifies(self):
+    def test_a_failed_check_in_an_all_current_merge_pass_fails(self):
         self.run.active["ops-pc-concierge.service"] = False
         self.merge_pass()
-        self.assertTrue(self.hub.flags[-1][2].startswith("Kit update failed"), self.hub.flags)
+        self.assertEqual(self.result()["status"], "failed")
+        self.assertTrue(self.line().startswith("Kit update failed"), self.line())
 
-    def test_a_crash_in_a_merge_pass_notifies(self):
+    def test_a_crash_in_a_merge_pass_fails(self):
         with mock.patch.object(updater.Updater, "post", side_effect=RuntimeError("boom")):
             with self.assertRaises(RuntimeError):
                 self.merge_pass()
-        self.assertTrue(self.hub.flags[-1][2].startswith("Kit update failed on me@pc: crashed in post"),
-                        self.hub.flags)
+        self.assertTrue(self.line().startswith("Kit update failed on me@pc: crashed in post"), self.line())
 
-    def test_an_all_current_timer_or_manual_pass_still_notifies(self):
+    def test_an_all_current_timer_or_manual_pass_posts_no_notice(self):
         for trigger in ("timer", "manual"):
             with self.subTest(trigger=trigger):
-                self.hub.flags = []
                 self.go(trigger=trigger)
-                self.assertEqual([f[2] for f in self.hub.flags],
-                                 ["Kit update started on me@pc (trigger %s)" % trigger, "Kit update completed on me@pc"])
+                self.assertEqual((self.hub.flags, self.hub.notice_jobs), ([], []))
+                self.assertEqual(self.line(), "Kit update completed on me@pc")
 
 
 class SkipFixTest(MergeCase):
@@ -310,8 +308,8 @@ class SkipFixTest(MergeCase):
         self.assertEqual(r["ops-qol-agents"]["fix"], "git -C %s switch main" % self.repos["ops-qol-agents"])
         self.assertIn("skipped: ops-qol-agents (skipped_branch), tool (skipped_dirty)", res["summary"])
         self.assertEqual(self.hub.board, [])  # the owner's work: no Devops
-        self.assertIn("fix: git -C %s switch main" % self.repos["ops-qol-agents"], self.hub.flags[-1][2])
-        self.assertIn("(+1 more)", self.hub.flags[-1][2])
+        self.assertIn("fix: git -C %s switch main" % self.repos["ops-qol-agents"], self.line())
+        self.assertIn("(+1 more)", self.line())
 
     def test_skipped_repos_stay_in_a_devops_prompt_as_the_owners_work(self):
         with open(os.path.join(self.repos["tool"], "README"), "a") as f:
@@ -415,7 +413,7 @@ class SiblingDrainTest(MergeCase):
         with mock.patch.object(updater.os, "remove", gone_first):
             self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())
         self.assertEqual(updater.merge_queue(self.hub_sd), [])
-        self.assertIn("Kit update completed", self.hub.flags[-1][2])
+        self.assertEqual(self.line(), "Kit update completed on me@pc")
 
     def test_an_unreadable_sibling_queue_does_not_stop_the_pass(self):
         real = updater.merge_queue

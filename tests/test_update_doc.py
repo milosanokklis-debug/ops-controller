@@ -60,8 +60,9 @@ class UpdateDocTest(unittest.TestCase):
     def test_doc_owner_notices_and_board_job(self):
         doc = read("docs", "update.md")
         n = " ".join(self.section(doc, "## Owner notices").split())
-        for w in ("Kit update completed on <device>", "Kit update failed on <device>: <reason>",
-                  "gate-skipped pass posts nothing"):
+        for w in ("no notice job and no devops flag", "Kit update completed on <device>",
+                  "Kit update failed on <device>: <reason>", "the work-mode page", "turns red",
+                  "a crash still sends a failed result", "kit updates post no notice jobs"):
             self.assertIn(w, n)
         b = " ".join(self.section(doc, "## Board job").split())
         for w in ("update-<user@host>-<cause id>", "causes.json", "HELPMEE"):

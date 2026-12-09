@@ -98,15 +98,16 @@ def mask_quotes(s):
     return "".join(out)
 
 
-# a shell that reads its code from stdin (`... | sh`, `sudo -u a bash -s x`, `timeout 5 bash <<EOF`, `bash 2>&1 <<<x`):
-# options and output redirects only, no script or -c operand; after a wrapper any words (options, their values, a
-# duration) may come before the shell, and a here-string or heredoc may come first (`<<<x bash`).
+# a shell that reads its code from stdin (`... | sh`, `sudo -u a bash -s x`, `timeout 5 bash <<EOF`): options only, no
+# script or -c operand; after a wrapper any words (options, their values, a duration) may come before the shell.
+# Redirects are removed first (REDIR), so they may stand anywhere (`2>/dev/null bash <<<x`, `| bash>f`).
 # A match starts at | ; & ( a line start, or a lone ! or { word; no skipped word is one, so the search is linear.
 _W = r"[^\s|;&<>()]"
-STDIN_SHELL = re.compile(rf"(?:^|[|;&(]|(?<![^\s|;&(])[!{{](?=\s))[ \t]*(?:\d*<<<?-?[ \t]*{_W}+[ \t]+)?"
-                         rf"(?:(?:sudo|doas|env|command|exec|nohup|nice|ionice|setsid|time|timeout|stdbuf|\w+={_W}*)[ \t]+(?:(?![!{{]\s){_W}+[ \t]+)*?)?"
+REDIR = re.compile(rf"(?:(?<!\w)(?:\{{\w+\}}|\d+))?(?:&>>?|<<<|<<-?|<>|>>|>[|&]?|<&?)(?!\()[ \t]*{_W}*")
+STDIN_SHELL = re.compile(rf"(?:^|[|;&(]|(?<![^\s|;&(])[!{{](?=\s))[ \t]*(?:(?:sudo|doas|env|command|exec|nohup|nice"
+                         rf"|ionice|setsid|time|timeout|stdbuf|\w+={_W}*)[ \t]+(?:(?![!{{]\s){_W}+[ \t]+)*?)?"
                          rf"(?:{_W}*/)?(?:(?:ba|z|da|k)?sh|\$\{{?SHELL\}}?)"
-                         rf"(?:(?:[ \t]+(?:-{_W}*|\d*>>?(?:&[\d-]*|[ \t]*{_W}+)))*[ \t]*(?:$|[|;&)<]|(?<=[ \t])\d+<)|(?:[ \t]+-{_W}+)*[ \t]+-\w*s\b)", re.M)
+                         rf"(?:(?:[ \t]+-{_W}*)*[ \t]*(?:$|[|;&)<>(])|(?:[ \t]+-{_W}+)*[ \t]+-\w*s\b)", re.M)
 
 
 def is_shell(t):
@@ -132,7 +133,7 @@ def code_strings(toks, every_eval=False):
 
 def stdin_shell(shell):
     """True when a shell in the command text reads its code from stdin (STDIN_SHELL; a quoted word like "$SHELL" too)."""
-    return STDIN_SHELL.search(mask_quotes(re.sub(r"(['\"])([\w${}/.-]+)\1", r"\2", shell))) is not None
+    return STDIN_SHELL.search(REDIR.sub(" ", mask_quotes(re.sub(r"(['\"])([\w${}/.-]+)\1", r"\2", shell)))) is not None
 
 
 def bash_write(cmd, depth=0):
@@ -1343,8 +1344,9 @@ def _walk(cmd, cwd, push_only, depth=0, state=None):
             return what
     if depth < 4 and stdin_shell(shell):
         # a shell reading stdin runs the heredoc bodies and the words piped to it (`echo git push -f x | sh`)
-        words = [[t.split("<<<", 1)[-1] for t in _words(seg)] for seg in split_segments(shell)]   # a here-string's word
-        for code in [bodies] + [" ".join(w[1:]) for w in words] + [t for w in words for t in w if re.search(r"[\s;&|]", t)]:
+        words = [_words(seg) for seg in split_segments(shell)]
+        here = [t.split("<<<", 1)[1] for w in words for t in w if "<<<" in t]   # a here-string glued to its word
+        for code in [bodies] + [" ".join(w[1:]) for w in words] + [t for w in words for t in w if re.search(r"[\s;&|]", t)] + here:
             what = _walk(code, box[0], push_only, depth + 1, state)
             if what:
                 return what

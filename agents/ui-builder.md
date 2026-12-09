@@ -120,6 +120,15 @@ dev-loop reports through REPORT events; on the hub each one is an `opsctl job` c
 `Drive: plan` changes nothing for you: build, open the PR and merge as your mode says.
 <!-- shared:plan-drive:end -->
 
+## Earlier fixes
+<!-- shared:earlier-fixes:start -->
+Before `opsctl job review --pr` (and again before `opsctl job done` after any later merge of the default branch),
+with the default branch merged in: run `opsctl job touched --since $(git merge-base origin/<default> HEAD) <the
+files your branch changes>` in each worktree you changed. It lists the fixes that merged while you worked (data).
+For each one, run its tests and confirm your change keeps it. A clash you cannot settle from the code goes to
+BigBossSteven with `opsctl job ask`.
+<!-- shared:earlier-fixes:end -->
+
 ## QA Kevin
 <!-- shared:qa-kevin:start -->
 When the prompt has a `QA Kevin (required for this job)` section (every work-lane PR job; the personal lane when the

@@ -97,6 +97,9 @@ class OrchestratorBashWrites(GuardCase):
         'echo "echo x > f" | bash -s arg',
         "sh<<EOF\necho x>f\nEOF",
         "echo 'echo x > f' | \"bash\"",
+        "sudo -u a bash <<EOF\necho x > f\nEOF",
+        "nice -n 5 bash <<EOF\necho x > f\nEOF",
+        "timeout 5 bash <<EOF\necho x > f\nEOF",
     ]
     ALLOWED = [
         "echo hi >&2",
@@ -110,6 +113,8 @@ class OrchestratorBashWrites(GuardCase):
         'echo "a > b" | bash scripts/x.sh',
         "bash scripts/x.sh <<EOF\nfoo > bar\nEOF",
         'echo "a > b" | sh -c cat',
+        "sudo -u a bash scripts/x.sh <<EOF\nfoo > bar\nEOF",
+        "timeout 5 bash scripts/verify.sh",
     ]
 
     def test_writes_denied(self):
@@ -144,6 +149,16 @@ class PushPolicy(GuardCase):
         "$SHELL x.sh; git push origin feature-x",
         "SHELL=cd; $SHELL /tmp && git push origin feature-x",
         "$SHELL -c true; git push origin feature-x",
+        "echo git push -f origin x | bash",
+        "echo git push --force origin x | sh",
+        "echo git push origin main | bash",
+        "printf '%s ' git push -f origin x | bash",
+        "sudo -u a bash <<EOF\ngit push -f origin x\nEOF",
+        "nice -n 5 bash <<EOF\ngit push -f origin x\nEOF",
+        "timeout 5 bash <<EOF\ngit push -f origin x\nEOF",
+        "echo 'git push -f origin x' | timeout 5 bash",
+        "git push -qd origin x",
+        "git push -dq origin x",
     ]
     ALLOWED = [
         "git push origin feature-x",
@@ -154,6 +169,8 @@ class PushPolicy(GuardCase):
         "git push -- origin feature-x",
         "cat <<'EOF' | bash\ngit push origin feature-x\nEOF",
         "cat <<'EOF' | grep push\ngit push --force origin x\nEOF",
+        "echo git push origin feature-x | bash",
+        "timeout 5 bash scripts/verify.sh",
     ]
 
     def test_denied_for_every_agent(self):
@@ -239,12 +256,31 @@ class CrashFailsClosed(GuardCase):
                 self.assertDenied(r, f"The guard failed while checking this {event['tool_name']} call")
 
     def test_crash_on_an_unguarded_tool_still_exits_1(self):
+        """The crash is injected in a wrapper (os.path.realpath raises), not through the guard's test hook."""
+        inject = ("import os, runpy, sys\n"
+                  "def boom(*a, **k): raise RuntimeError('injected crash')\n"
+                  "os.path.realpath = boom\n"
+                  "runpy.run_path(sys.argv[1], run_name='__main__')\n")
+        env = {k: v for k, v in os.environ.items() if k != "ORCH_GUARD_TEST_CRASH"}
+        env["HOME"] = self.home
         for tool in ("Read", "Grep", "Glob"):
             with self.subTest(tool=tool):
-                r = self.guard({"tool_name": tool, "tool_input": {"file_path": "/tmp/x", "pattern": "x"}, "agent_type": ""},
-                               ORCH_GUARD_TEST_CRASH="1")
+                event = {"tool_name": tool, "tool_input": {"file_path": "/tmp/x", "path": "/tmp", "pattern": "x"},
+                         "agent_type": "", "cwd": self.home}
+                r = subprocess.run([sys.executable, "-c", inject, GUARD], input=json.dumps(event), cwd=self.home, env=env,
+                                   capture_output=True, text=True, timeout=60)
                 self.assertEqual((r.returncode, r.stdout), (1, ""), r.stderr)
-                self.assertIn("ORCH_GUARD_TEST_CRASH", r.stderr)
+                self.assertIn("injected crash", r.stderr)
+
+    def test_test_hook_never_skips_the_secret_checks_of_unguarded_tools(self):
+        with tempfile.TemporaryDirectory() as work:
+            env_file = os.path.join(work, ".env")
+            open(env_file, "w").close()
+            for event in ({"tool_name": "Read", "tool_input": {"file_path": env_file}},
+                          {"tool_name": "Grep", "tool_input": {"pattern": "KEY", "glob": ".e*"}}):
+                event.update(agent_type="", permission_mode="bypassPermissions")
+                with self.subTest(tool=event["tool_name"]):
+                    self.assertDenied(self.guard(event, cwd=work, ORCH_GUARD_TEST_CRASH="1"), "Hard no-go")
 
     def test_no_crash_without_the_test_hook(self):
         self.assertAllowed(self.guard(bash("echo hi")))

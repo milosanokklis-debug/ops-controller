@@ -710,7 +710,7 @@ def _touched(hub, jid, role, args, env, out):
     top = os.getcwd()
     note = ""
     rc, shallow, _ = _git(top, "rev-parse", "--is-shallow-repository")
-    if rc == 0 and shallow == "true":
+    if rc == 0 and shallow == "true" and not args.since:
         rc, _, err = _git(top, "fetch", "-q", "--shallow-since=%d days ago" % (args.days + 1), "origin")
         if rc:
             note = "note: shallow clone and the fetch failed (%s); only the local history is listed\n" % err

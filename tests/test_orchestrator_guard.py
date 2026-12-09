@@ -105,6 +105,7 @@ class OrchestratorBashWrites(GuardCase):
         "sudo -u ${USER} bash <<EOF\necho x > f\nEOF",
         "cat <<E |{ bash; }\necho x > f\nE",
         "sudo -u {x} bash <<E\necho x > f\nE",
+        "sudo -u a!b bash <<E\necho x > f\nE",
     ]
     ALLOWED = [
         "echo hi >&2",
@@ -173,6 +174,7 @@ class PushPolicy(GuardCase):
         "echo git push -f origin x |{ bash; }",
         "cat <<E |{ bash; }\ngit push -f origin x\nE",
         "sudo -u {x} bash <<E\ngit push -f origin x\nE",
+        "echo git push -f origin x | env X=a!b sh",
         "sh -c 'true' sh -c 'git push --force origin x'",
         "sh -c true eval 'git push --force origin x'",
     ]
@@ -213,7 +215,7 @@ class PushPolicy(GuardCase):
                 self.assertLess(time.monotonic() - start, 5)
 
     def test_long_separator_runs_are_checked_quickly(self):
-        for unit in ("x=;", "|", "a/;", "sh -x;", "&", "\n", "{", "{a,b}", "{ sudo ", "{ x=1 ", "{ sudo /a/", "x=1 !{ ", "x=1 -s !{ ", "env a!{ "):
+        for unit in ("x=;", "|", "a/;", "sh -x;", "&", "\n", "{", "{a,b}", "{ sudo ", "{ x=1 ", "{ sudo /a/", "x=1 !{ ", "x=1 -s !{ ", "env a!{ ", "x=1 a! ", "env !a "):
             for agent in ("", "orchestrator"):
                 with self.subTest(unit=unit, agent=agent):
                     start = time.monotonic()

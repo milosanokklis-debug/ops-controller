@@ -152,6 +152,18 @@ class PushPolicy(GuardCase):
         "echo git push -f origin x | bash 2>&1",
         "cat <<EOF | bash 2> /dev/null\ngit push -f origin x\nEOF",
         "<<<'git push -f origin x' bash",
+        "echo 'git push -f origin main <<<x' | sh",
+        "echo 'git push --mirror origin 0<<<x' | bash -s",
+        "bash>f<<<'git push -f origin x'",
+        "echo 'git push -f origin x' | bash>/dev/null",
+        "bash >| f <<<'git push -f origin x'",
+        "bash >&f <<<'git push -f origin x'",
+        "bash {fd}>f <<<'git push -f origin x'",
+        "2>/dev/null bash <<<'git push -f origin x'",
+        "echo 'git push -f origin x' | 2>&1 bash",
+        "<<<'git push -f origin x' 2>&1 bash",
+        "< /dev/stdin bash <<<'git push -f origin x'",
+        "echo 'git push -f origin x' | bash &>/dev/null",
         '${SHELL} -c "git push --force origin x"',
         "git push --mirr origin",
         "git push --delet origin x",
@@ -253,7 +265,7 @@ class PushPolicy(GuardCase):
                 self.assertDenied(self.guard(bash(cmd, agent)), "more nested shell code")
 
     def test_long_separator_runs_are_checked_quickly(self):
-        for unit in ("x=;", "|", "a/;", "sh -x;", "&", "\n", "{", "{a,b}", "{ sudo ", "{ x=1 ", "{ sudo /a/", "x=1 !{ ", "x=1 -s !{ ", "env a!{ ", "x=1 a! ", "env !a ", '\\" ', '\\"&eval &', "gsed ", "gperl ", "sed "):
+        for unit in ("x=;", "|", "a/;", "sh -x;", "&", "\n", "{", "{a,b}", "{ sudo ", "{ x=1 ", "{ sudo /a/", "x=1 !{ ", "x=1 -s !{ ", "env a!{ ", "x=1 a! ", "env !a ", '\\" ', '\\"&eval &', "gsed ", "gperl ", "sed ", "1", "{a", "2>&1 ", "<<<", "sh 2>"):
             for agent in ("", "orchestrator"):
                 with self.subTest(unit=unit, agent=agent):
                     start = time.monotonic()

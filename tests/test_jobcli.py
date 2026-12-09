@@ -980,6 +980,17 @@ class TouchedTest(Case):
         self.assertIn("note: shallow clone and the fetch failed", out)
         self.assertIn("other (#8) | PR #8 | job abc", out)
 
+    def test_590398cf_touched_since_never_refetches_a_shallow_clone(self):
+        import subprocess
+        clone = os.path.join(self.sd, "clone")
+        subprocess.run(["git", "clone", "-q", "--depth", "2", "file://" + self.repo, clone], check=True)
+        subprocess.run(["git", "-C", clone, "remote", "set-url", "origin", os.path.join(self.sd, "gone")], check=True)
+        os.chdir(clone)
+        rc, out = self.run_("builder", "touched", "--since", self.sha, "b.py")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("note:", out)
+        self.assertIn("other (#8) | PR #8 | job abc", out)
+
     def test_590398cf_touched_caps_pr_lookups(self):
         import subprocess
         for i in range(jobcli.TOUCHED_PR_LOOKUPS + 2):

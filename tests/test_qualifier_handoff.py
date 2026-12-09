@@ -73,10 +73,6 @@ class NarrowReadsTest(unittest.TestCase):
         self.assertIn("fresh session", q)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 
 class EarlierFixesTest(unittest.TestCase):
     """590398cf: the Qualifier checks the board and the files' history, and the handoff carries what it found."""
@@ -94,3 +90,7 @@ class EarlierFixesTest(unittest.TestCase):
         block = BLOCK.search(read("docs", "handoff-template.md")).group(1)
         for want in self.LINES:
             self.assertIn(want, block)
+
+
+if __name__ == "__main__":
+    unittest.main()

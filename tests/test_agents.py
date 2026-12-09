@@ -1087,6 +1087,80 @@ class AuditorAgentsTest(Need):
             agents.command("auditor", job(auditor="evil"), cwd="/tmp/a", session_id=SID, text="x")
 
 
+class ImproverWebTest(Need):
+    """agent-improver step 3: web access for this auditor only, limited to the allowlist by a PreToolUse hook."""
+
+    def argv(self, auditor):
+        j = job(auditor=auditor, agent=auditor, tier="opus", lane="hub")
+        return agents.command("auditor", j, cwd="/tmp/a", session_id=SID, text="x").argv
+
+    def hook(self, payload):
+        """(exit code, stderr) of the hook command agent-improver's argv carries, fed payload on stdin."""
+        import subprocess
+        argv = self.argv("agent-improver")
+        hooks = json.loads(argv[argv.index("--settings") + 1])["hooks"]["PreToolUse"]
+        self.assertEqual(len(hooks), 1)
+        self.assertEqual(hooks[0]["matcher"], "WebFetch|WebSearch")
+        h = hooks[0]["hooks"][0]
+        self.assertEqual((h["type"], h["onFailure"]), ("command", "block"))
+        stdin = payload if isinstance(payload, str) else json.dumps(payload)
+        r = subprocess.run(h["command"], shell=True, input=stdin, capture_output=True, text=True, timeout=30)
+        return r.returncode, r.stderr
+
+    def fetch(self, url):
+        return self.hook({"tool_name": "WebFetch", "tool_input": {"url": url, "prompt": "p"}})[0]
+
+    def search(self, **inp):
+        return self.hook({"tool_name": "WebSearch", "tool_input": dict({"query": "q"}, **inp)})[0]
+
+    def test_webfetch_only_on_the_allowlist(self):
+        for url in ("https://docs.claude.com/en/docs/agents", "https://code.claude.com/docs/en/sub-agents",
+                    "https://docs.anthropic.com/en/docs/x", "https://www.anthropic.com/engineering/x",
+                    "https://github.com/anthropics/claude-code", "https://github.com/anthropics/claude-code/blob/main/x.md",
+                    "https://github.com/affaan-m/everything-claude-code", "https://github.com/affaan-m/ECC/tree/main/agents",
+                    "https://raw.githubusercontent.com/affaan-m/everything-claude-code/main/agents/planner.md",
+                    "https://api.github.com/repos/affaan-m/everything-claude-code/commits?path=agents",
+                    "https://github.com/wshobson/agents", "https://github.com/VoltAgent/awesome-claude-code-subagents",
+                    "http://docs.claude.com/en/x"):
+            self.assertEqual(self.fetch(url), 0, url)
+        for url in ("https://example.com/", "https://github.com/someone/everything-claude-code",
+                    "https://github.com/affaan-m/everything-claude-code-mirror", "https://github.com/anthropics-evil/x",
+                    "https://github.com/wshobson/agents2", "https://docs.claude.com.evil.io/x",
+                    "https://evil.io/docs.claude.com/", "https://user@docs.claude.com/x", "https://docs.claude.com:8443/x",
+                    "https://github.com/anthropics/../evil/x", "https://github.com/anthropics/%2e%2e/evil/x",
+                    "ftp://docs.claude.com/x", "https://gist.github.com/anthropics/x", "not a url", ""):
+            self.assertEqual(self.fetch(url), 2, url)
+
+    def test_websearch_must_pass_allowed_domains_inside_the_list(self):
+        self.assertEqual(self.search(allowed_domains=["docs.claude.com", "github.com"]), 0)
+        self.assertEqual(self.search(), 2)
+        self.assertEqual(self.search(allowed_domains=[]), 2)
+        self.assertEqual(self.search(allowed_domains=["docs.claude.com", "example.com"]), 2)
+        self.assertEqual(self.search(allowed_domains="docs.claude.com"), 2)
+
+    def test_a_bad_payload_is_blocked_with_a_reason(self):
+        rc, err = self.hook("{not json")
+        self.assertEqual(rc, 2)
+        self.assertTrue(err.strip())
+        self.assertEqual(self.hook({"tool_name": "WebFetch", "tool_input": {}})[0], 2)
+
+    def test_still_read_only_with_the_secret_rules_and_no_curl(self):
+        argv = self.argv("agent-improver")
+        deny = argv[argv.index("--disallowedTools") + 1:]
+        for rule in agents.secret_deny() + ["Edit", "Write", "NotebookEdit", "Bash(git push*)", "Bash(curl*)",
+                                            "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]:
+            self.assertIn(rule, deny)
+
+    def test_other_agents_get_no_web_settings(self):
+        for auditor in ("agent-audit", "hub-audit"):
+            argv = self.argv(auditor)
+            self.assertNotIn("--settings", argv)
+            self.assertFalse([a for a in argv if "WebFetch" in a or "WebSearch" in a or "webguard" in a], auditor)
+            self.assertNotIn("Bash(curl*)", argv)
+        b = agents.command("builder", job(agent="ops-builder", tier="opus"), cwd="/tmp/a", session_id=SID, text="x")
+        self.assertFalse([a for a in b.argv if "webguard" in a])
+
+
 class NoRepoTest(unittest.TestCase):
     def test_the_qualifier_prompt_says_it_picks_the_repo(self):
         p = agents.prompt("qualifier", job(repo=None, state="qualifying"))

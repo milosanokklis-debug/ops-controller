@@ -48,6 +48,7 @@ class LeaseLost(HubError):
 FLAGS = ("stalled", "question", "helpmee", "devops", "usage")
 UPDATE_PATHS = {"claim": "/commands/claim", "result": "/commands/%s/result", "updates": "/updates"}  # v3.11
 MAX_TEXT = 4000  # notes and questions are capped, so argv never gets near the OS limit
+TARGET_NOTE_MAX = 10_000  # the hub's own cap on a target note
 SELFTEST_KEYS = ("agent-audit", "hub-audit", "lane-sweep")  # the auditors POST /admin/auditors/:key/selftest knows
 
 
@@ -58,9 +59,9 @@ def _jid(job_id):
     return quote(s, safe="")
 
 
-def _cap(s):
+def _cap(s, cap=MAX_TEXT):
     s = str(s if s is not None else "")
-    return s if len(s) <= MAX_TEXT else s[:MAX_TEXT - 3] + "..."
+    return s if len(s) <= cap else s[:cap - 3] + "..."
 
 
 class CliHub:
@@ -393,7 +394,8 @@ class CliHub:
         return self._ok("POST", "/kit-faults", body)[1]
 
     def post_target_note(self, auditor, target, text):
-        return self._ok("POST", "/admin/target-notes", {"auditor": auditor, "target": target, "text": _cap(text)})[1]
+        return self._ok("POST", "/admin/target-notes", {"auditor": auditor, "target": target,
+                                                         "text": _cap(text, TARGET_NOTE_MAX)})[1]
 
     # ---- contract v3.11 device commands (docs/update.md). A hub without the routes answers 404: never raise.
     def claim_command(self):

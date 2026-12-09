@@ -183,7 +183,9 @@ def parser():
     a.add_argument("--related-repo", action="append", default=[], dest="related")
     a = sub.add_parser("target-note", help="auditor: end the current target with its outcome")
     a.add_argument("--outcome", required=True, choices=list(OUTCOMES))
-    a.add_argument("--text", required=True)
+    t = a.add_mutually_exclusive_group(required=True)
+    t.add_argument("--text")
+    t.add_argument("--text-file", help="read the note from this file (up to 10,000 characters)")
     return p
 
 
@@ -1718,7 +1720,8 @@ def _kit_fault(hub, jid, role, args, env, out):
 def _target_note(hub, jid, role, args, env, out):
     auditor, target = _audit(hub, jid, env)
     if not env.get("OPSCTL_SELFTEST_DIR"):
-        hub.post_target_note(auditor, target, "[%s] %s" % (OUTCOMES[args.outcome], args.text))
+        text = args.text if args.text_file is None else _read_text(args.text_file, "note")
+        hub.post_target_note(auditor, target, "[%s] %s" % (OUTCOMES[args.outcome], text))
     path = env.get("OPSCTL_AUDIT_OUTCOME")
     if path:
         with open(path, "w") as f:

@@ -174,5 +174,42 @@ class OwnerSecretsFile(GuardCase):
         self.assertAllowed(self.guard(bash("bash x.sh eval 'cat README.md'")))
 
 
+class SecretFiles(GuardCase):
+    BRACES = "{a,b}" * 1500
+
+    def nogo(self, cmd):
+        event = bash(cmd)
+        event["permission_mode"] = "bypassPermissions"
+        return event
+
+    def test_env_globs_denied(self):
+        open(os.path.join(self.home, ".env"), "w").close()
+        for cmd in ("cat .en?", "cat .e*", "cat .env*", "cat .[e]nv"):
+            with self.subTest(cmd=cmd):
+                self.assertDenied(self.guard(self.nogo(cmd)), "Hard no-go")
+
+    def test_grep_tool_env_glob_denied(self):
+        r = self.guard({"tool_name": "Grep", "agent_type": "", "permission_mode": "bypassPermissions",
+                        "tool_input": {"pattern": "KEY", "glob": ".e*"}})
+        self.assertDenied(r, "searching secret files")
+
+    def test_harmless_still_allowed(self):
+        open(os.path.join(self.home, ".env"), "w").close()
+        for cmd in ("cat README.md", "cat .gi*", "ls *.md", "cat .env.example"):
+            with self.subTest(cmd=cmd):
+                self.assertAllowed(self.guard(self.nogo(cmd)))
+
+    def test_brace_explosion_naming_the_secrets_file_denied(self):
+        r = self.guard(bash("cat " + self.BRACES + " .config/ops/secrets.env"))
+        self.assertDenied(r, "The owner's secrets file")
+
+    def test_brace_explosion_never_crashes(self):
+        for event in (bash("echo " + self.BRACES), bash("echo " + self.BRACES, "orchestrator"), self.nogo("echo " + self.BRACES)):
+            with self.subTest(agent=event["agent_type"], mode=event.get("permission_mode")):
+                r = self.guard(event)
+                self.assertIn(r.returncode, (0, 2), r.stderr[-500:])
+                self.assertNotIn("Traceback", r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

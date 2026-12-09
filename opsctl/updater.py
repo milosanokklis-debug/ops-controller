@@ -751,7 +751,8 @@ class Updater:
         self.send(res)
         self.notify(res)
         self.finish(res)
-        self.cancel_notices()
+        if not self.st.get("gate_skipped"):
+            self.cancel_notices()
         return 1 if res["status"] == "failed" else 0
 
     def cancel_notices(self):
@@ -766,7 +767,8 @@ class Updater:
             self.say("could not list the leftover notice jobs: %s" % e)
             return
         for j in drafts:
-            if j.get("title") != "update notices: %s" % self.device or j.get("created_by", me) != me:
+            by = j.get("created_by")
+            if j.get("title") != "update notices: %s" % self.device or by and by != me:
                 continue
             try:
                 self.hub.cancel_job(str(j["id"]), "kit updates post no notice jobs")

@@ -924,6 +924,13 @@ class LeftoverNoticeTest(Case):
         self.assertEqual(self.go(), 1)
         self.assertIn("could not cancel the leftover notice job n4: ", self.out.getvalue())
 
+    def test_gate_skipped_pass_cancels_nothing(self):
+        self.leftovers()
+        self.hub.jobs_list.append({"id": "j9", "state": "building"})
+        self.go()
+        self.assertEqual(self.result()["status"], "skipped")
+        self.assertEqual(self.hub.cancelled, [])
+
     def test_dry_run_cancels_nothing(self):
         self.leftovers()
         self.go(dry=True)

@@ -7,7 +7,7 @@ and starts one headless Claude Code agent per event, on the owner's subscription
 |---|---|---|
 | job qualifying, nobody holds it | `qualifier` (Opus) | reads the repos, asks the owner, stores handoff + spoken brief + Builder agent + tier |
 | project plan job qualifying (`project_role` plan) | `project-planner` "Project-Planner" (Opus) | in the Qualifier's slot: drafts the project doc and the ordered sections with the owner in the job chat, stores them (`opsctl project`), asks the owner to press Start project; never stores a handoff or starts the project ([design](docs/design.md#projects-hub-contract-v327)) |
-| project section or change job qualifying | `project-qualifier` (Opus) | the Qualifier, reading the project doc and the section first |
+| project section or change job qualifying | `project-qualifier` (Opus) | the Qualifier, reading the project doc and the section first (both agent files are generated from `agents-src/qualifier.md.tmpl` by `scripts/gen_qualifiers.py`; edit the template) |
 | project job merged, section failed, owner edited the sections | `project-scribe` (Sonnet) | updates the project doc on top of the version it read and logs one change ([design](docs/design.md#projects-hub-contract-v327)) |
 | job approved | `ops-builder` "Builder" (job's tier, Sonnet default) | issue, test-first build, progress to hub + issue, PR, done |
 | job approved, agent `ui-builder` | `ui-builder` (job's tier) | the small UI change kit: the Builder flow for a change to part of an existing UI, reusing its tokens and components (`skills/ui-change`), with before/after screenshots (desktop and phone) and health checks in the PR |

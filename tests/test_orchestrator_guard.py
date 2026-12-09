@@ -140,6 +140,10 @@ class PushPolicy(GuardCase):
         "echo 'git push --force origin x' | sh",
         "echo 'git push --force origin x' | \"$SHELL\"",
         "bash x.sh eval 'git push --force origin x'",
+        '$SHELL -c "git push origin feature-x"',
+        "$SHELL x.sh; git push origin feature-x",
+        "SHELL=cd; $SHELL /tmp && git push origin feature-x",
+        "$SHELL -c true; git push origin feature-x",
     ]
     ALLOWED = [
         "git push origin feature-x",
@@ -148,7 +152,6 @@ class PushPolicy(GuardCase):
         "git push --pro origin feature-x",
         "git push --follow-tags origin feature-x",
         "git push -- origin feature-x",
-        '$SHELL -c "git push origin feature-x"',
         "cat <<'EOF' | bash\ngit push origin feature-x\nEOF",
         "cat <<'EOF' | grep push\ngit push --force origin x\nEOF",
     ]

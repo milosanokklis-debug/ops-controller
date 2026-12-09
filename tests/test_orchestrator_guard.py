@@ -103,6 +103,8 @@ class OrchestratorBashWrites(GuardCase):
         "nice -n 5 bash <<EOF\necho x > f\nEOF",
         "timeout 5 bash <<EOF\necho x > f\nEOF",
         "sudo -u ${USER} bash <<EOF\necho x > f\nEOF",
+        "cat <<E |{ bash; }\necho x > f\nE",
+        "sudo -u {x} bash <<E\necho x > f\nE",
     ]
     ALLOWED = [
         "echo hi >&2",
@@ -168,6 +170,9 @@ class PushPolicy(GuardCase):
         "echo git push -f origin x | doas bash",
         "echo git push -f origin x | setsid bash",
         "echo git push -f origin x | { bash; }",
+        "echo git push -f origin x |{ bash; }",
+        "cat <<E |{ bash; }\ngit push -f origin x\nE",
+        "sudo -u {x} bash <<E\ngit push -f origin x\nE",
         "sh -c 'true' sh -c 'git push --force origin x'",
         "sh -c true eval 'git push --force origin x'",
     ]

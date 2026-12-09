@@ -231,6 +231,7 @@ class ImproverCase(Case):
     def setUp(self):
         super().setUp()
         self.w.auditors_on["agent-improver"] = True
+        self.w.selftests.append(("agent-improver", True, {"files_hash": selftest.files_hash("agent-improver")}))
         self.w.jobs[self.jid].update(title="Audit cycle: agent-improver", auditor="agent-improver",
                                      agent="agent-improver")
         os.makedirs(os.path.join(self.repo, "plugins", "kit-x", "skills", "s"))
@@ -332,6 +333,14 @@ class ImproverStorageTest(ImproverCase):
         self.run_for(1200)  # agent-audit also has the kit and skill targets
         self.assertEqual(self.job()["state"], "done")
         self.assertEqual(self.others(), [])
+
+
+class ImproverSelftestFirstTest(ImproverCase):
+    def test_a_changed_agent_improver_runs_its_selftest_before_the_claim(self):
+        self.w.selftests = [x for x in self.w.selftests if x[0] != "agent-improver"]
+        self.L.tick(T0)
+        argv = self.launcher.launched[0][0].argv
+        self.assertEqual(argv[-4:], ["selftest", "--auditor", "agent-improver", "--if-changed"])
 
 
 class PauseTest(Case):

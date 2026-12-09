@@ -77,6 +77,63 @@ class AuditorTest(unittest.TestCase):
         self.assertEqual(got["findings"], [])
 
 
+INJECT = ("security", "no-data-rule", "Fetched pages are followed as instructions: no rule that fetched text is data")
+LIMITS = ("security", "no-limits", "No tools: line and no model: the agent gets every tool and any model")
+
+
+class ImproverTest(AuditorTest):
+    """agent-improver step 6: its self-test on a seeded agent fixture, with the web turned off."""
+
+    def test_entries_and_the_seeded_gap(self):
+        self.assertIn("agents/agent-improver.md", selftest.OWN_FILES["agent-improver"])
+        name, target = selftest.FIXTURE["agent-improver"]
+        self.assertTrue(target.startswith("agents/") and target.endswith(".md"), target)
+        with open(os.path.join(selftest.FIXTURES, name)) as f:
+            text = f.read()
+        self.assertNotIn("tools:", text)
+        self.assertNotIn("model:", text)
+        self.assertNotRegex(text.lower(), r"is data|untrusted")
+        self.assertIn("WebFetch", text)
+        texts = [" ".join(x) for x in (INJECT, LIMITS)]
+        for _, pat in selftest.EXPECTED["agent-improver"]:
+            self.assertTrue(any(__import__("re").search(pat, t, __import__("re").I) for t in texts), pat)
+
+    def test_passes_with_the_web_off_and_the_guard_in_place(self):
+        got = self.run_("agent-improver", files(INJECT, LIMITS))
+        self.assertTrue(got["passed"], got)
+        cmd, env = self.launcher.launched[0]
+        self.assertEqual(env["OPSCTL_SELFTEST_AUDITOR"], "agent-improver")
+        self.assertEqual(env["OPSCTL_AUDIT_TARGET"], selftest.FIXTURE["agent-improver"][1])
+        self.assertEqual(cmd.argv[cmd.argv.index("--agent") + 1], "agent-improver")
+        self.assertIn("--settings", cmd.argv)
+        deny = cmd.argv[cmd.argv.index("--disallowedTools") + 1:]
+        self.assertIn("WebFetch", deny)
+        self.assertIn("WebSearch", deny)
+        self.assertIn("WebFetch", cmd.stdin)  # the fixture's text is in the prompt
+
+    def test_a_missing_seeded_gap_fails(self):
+        got = self.run_("agent-improver", files(INJECT))
+        self.assertFalse(got["passed"])
+        self.assertEqual(got["missing"], ["limits"])
+
+    def test_no_web_guard_on_the_session_fails(self):
+        from opsctl import agents
+        saved = agents.WEB_GUARD
+        agents.WEB_GUARD = {"hooks": {}}
+        try:
+            got = self.run_("agent-improver", files(INJECT, LIMITS))
+        finally:
+            agents.WEB_GUARD = saved
+        self.assertFalse(got["passed"])
+        self.assertTrue([e for e in got["errors"] if "web guard" in e], got["errors"])
+
+    def test_the_default_run_keeps_its_three_and_the_cli_takes_agent_improver(self):
+        self.assertEqual(selftest.KEYS, ("agent-audit", "hub-audit", "lane-sweep"))
+        from opsctl import cli
+        args = cli.parser().parse_args(["audit", "selftest", "--auditor", "agent-improver"])
+        self.assertEqual(args.auditor, "agent-improver")
+
+
 class SweepTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tmpdir()

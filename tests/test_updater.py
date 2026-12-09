@@ -922,7 +922,7 @@ class LeftoverNoticeTest(Case):
         self.advance("ops-qol-agents")
         self.run.rc[("./install.sh",)] = 1
         self.assertEqual(self.go(), 1)
-        self.assertIn("could not cancel the leftover notice job n1: ", self.out.getvalue())
+        self.assertIn("could not cancel the leftover notice job n4: ", self.out.getvalue())
 
     def test_dry_run_cancels_nothing(self):
         self.leftovers()

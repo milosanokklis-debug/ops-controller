@@ -72,9 +72,13 @@ def code_string(toks):
     return None
 
 
+QUOTED_TEXT = r"'([^']*)'|\"((?:\\.|[^\"\\])*)\""
+QUOTED = r"'[^']*'|\"(?:\\.|[^\"\\])*\""
+
+
 def bash_write(cmd, depth=0):
     shell, _ = split_heredocs(cmd)
-    bare = re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", "''", shell)  # quoted text isn't shell syntax
+    bare = re.sub(QUOTED, "''", shell)  # quoted text isn't shell syntax
     text = cmd if STDIN_SHELL.search(bare) else bare   # a shell reading stdin runs the quoted text and heredoc bodies
     for pattern, name in SHELL_WRITES:
         if pattern.search(text):
@@ -683,17 +687,9 @@ def secret_touch(cmd, cwd, sec, depth=0):
             if d:
                 box = _abs(d[0], box)
             continue
-        if depth < 4:
-            for j, t in enumerate(toks):
-                b = os.path.basename(t)
-                sub = None
-                if b == "eval" and j + 1 < len(toks):
-                    sub = " ".join(toks[j + 1:])
-                elif b in SHELLS:
-                    k = next((x for x in range(j + 1, len(toks) - 1) if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", toks[x])), None)
-                    sub = toks[k + 1] if k is not None else None
-                if sub is not None and secret_touch(sub, box, sec, depth + 1):
-                    return True
+        sub = code_string(toks) if depth < 4 else None
+        if sub is not None and secret_touch(sub, box, sec, depth + 1):
+            return True
         if any(names_secret(t, box, sec) for t in toks) or _tree_read(toks, box, sec):
             return True
     return False
@@ -1077,6 +1073,13 @@ def devops_delete_problem(cwd, branch, remote, gitdir=None, worktree=None):
     return f"deleting branch {branch!r} before a tag deleted/{branch}/<date> {where}points at its tip ({hint})"
 
 
+def _git_long(a, *full):
+    """True when option `a` is one of the long options `full` (with or without =value) or an abbreviation of one:
+    git takes any unique prefix (--mirr is --mirror). An ambiguous prefix counts too; git rejects it anyway."""
+    name = a.split("=", 1)[0]
+    return len(name) > 2 and name.startswith("--") and any(f.startswith(name) or name.startswith(f) for f in full)
+
+
 def push_problem(toks, cwd, gitdir=None, worktree=None, branch=None, plain=False, devops=False):
     """branch: the branch an earlier `git checkout -b` in the same command will leave checked out, "?" when an earlier
     checkout/switch makes it unknowable, None to ask git. plain: the whole command is a plain push
@@ -1085,17 +1088,19 @@ def push_problem(toks, cwd, gitdir=None, worktree=None, branch=None, plain=False
     args = toks[i + 1:]
     opts = [a for a in args if a.startswith("-")]
     pos = [a for a in args if not a.startswith("-")]
-    if any(a in ("-f", "--force", "--mirror") or a.startswith(("--force-with-lease", "--force-if-includes"))
+    if any(_git_long(a, "--force", "--force-with-lease", "--force-if-includes", "--mirror")
            or (re.fullmatch(r"-[a-zA-Z]*f[a-zA-Z]*", a) is not None) for a in opts):
         return "a force-push"
-    if "--all" in opts or "--branches" in opts:
+    if any(_git_long(a, "--all", "--branches") for a in opts):
         return "a push of every local branch (that includes main)"
-    if "--prune" in opts:
+    if any(_git_long(a, "--prune") for a in opts):
         return "a push with --prune (it deletes remote branches the command does not name)"
     refs = pos[1:]
     if any(r.startswith("+") for r in refs):
         return "a force-push (+refspec)"
-    deleting = "--delete" in opts or "-d" in opts
+    if any("*" in r for r in refs):
+        return "a push with a glob refspec (it can reach main or many branches; use literal names)"
+    deleting = "-d" in opts or any(_git_long(a, "--delete") for a in opts)
     if devops and (deleting or any(r.startswith(":") for r in refs)) and any(o not in DEVOPS_DELETE_OPTS for o in opts):
         return "an option on a Devops branch delete (only -d/--delete, -q, -v, -n); name the remote first, literally"
     literal = "use a literal branch name"
@@ -1243,7 +1248,7 @@ def _walk(cmd, cwd, push_only, depth=0, state=None):
     "env" (GIT_DIR / GIT_WORK_TREE set earlier in the chain), "dyn" (an earlier command word or cd dir was computed)."""
     state = {} if state is None else state
     state.setdefault("env", {})
-    shell, _ = split_heredocs(cmd)
+    shell, bodies = split_heredocs(cmd)
     if not push_only and GATE_SKIP.search(shell):
         return "skipping a gate (--no-verify, SKIP_REVIEW/SKIP_VERIFY/SKIP_TDD, REVIEWER=, kit.reviewer, VERIFY_CHECKS_FILE=, core.hooksPath)"
     box = [cwd]
@@ -1258,6 +1263,12 @@ def _walk(cmd, cwd, push_only, depth=0, state=None):
             return f"an error while checking this push ({type(e).__name__}); use a literal branch name in a plain repo path"
         if what:
             return what
+    if depth < 4 and STDIN_SHELL.search(re.sub(QUOTED, "''", shell)):
+        # a shell reading stdin runs the heredoc bodies and the quoted text piped to it
+        for code in [bodies] + [a or b for a, b in re.findall(QUOTED_TEXT, shell)]:
+            what = _walk(code, box[0], push_only, depth + 1, state)
+            if what:
+                return what
     return None
 
 
@@ -1301,25 +1312,15 @@ def _seg(seg, box, push_only, depth, state):
         pi = toks.index("push")
         if state.get("dyn") or any(DYN.search(t) for t in toks[:pi] if not ASSIGN.fullmatch(t) or t.split("=", 1)[0] in ("GIT_DIR", "GIT_WORK_TREE")):
             return "a push whose command or directory is computed by the shell (use a literal command and path)"
-    elif first is not None and DYN.search(first):
+    elif first is not None and DYN.search(first) and not is_shell(first):
         state["dyn"] = True
         return None
-    # code run from a string: sh -c '...', eval '...' (behind any wrapper)
-    if depth < 4:
-        for j, t in enumerate(toks):
-            b = os.path.basename(t)
-            if b == "eval" and j + 1 < len(toks):
-                sub = " ".join(toks[j + 1:])
-            elif b in SHELLS:
-                k = next((x for x in range(j + 1, len(toks) - 1) if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", toks[x])), None)
-                sub = toks[k + 1] if k is not None else None
-            else:
-                continue
-            if sub is not None:
-                what = _walk(sub, cwd, push_only, depth + 1, state)
-                if what:
-                    return what
-            break
+    # code run from a string: sh -c '...', $SHELL -c '...', eval '...' (behind any wrapper)
+    sub = code_string(toks) if depth < 4 else None
+    if sub is not None:
+        what = _walk(sub, cwd, push_only, depth + 1, state)
+        if what:
+            return what
     # a git command anywhere in the segment, behind any wrapper: the first `git` token
     gi = next((i for i, t in enumerate(toks) if _is_git(t)), None)
     if first is not None and os.path.basename(first) in INERT and not DYN.search(seg):

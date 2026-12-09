@@ -278,6 +278,7 @@ class ImproverStorageTest(ImproverCase):
             self.assertIn(want, h)
         self.assertNotIn("docs/agent-improvements/b.md", h)
         self.assertEqual(len([f for f in self.w.findings if f["fix_job_id"] == j["id"]]), 1)
+        self.assertIn("records: storage job started for 2 agents", self.job()["note"])
 
     def test_no_record_notes_make_no_job(self):
         self.run_for(600)
@@ -298,6 +299,26 @@ class ImproverStorageTest(ImproverCase):
         self.run_for(600)
         self.assertEqual(self.job()["state"], "done")
         self.assertEqual(len(self.others()), 1)
+
+    def test_a_stopped_run_makes_no_storage_job(self):
+        def first(env):
+            self.record("a")(env)
+            self.w.kill_switch = True
+
+        self.acts = [first]
+        self.run_for(600)
+        self.assertEqual(self.job()["state"], "done")
+        self.assertEqual(self.others(), [])
+
+    def test_a_refused_storage_job_still_ends_the_run_and_says_so(self):
+        def refuse(*a, **kw):
+            raise HubError("not_hub_repo", 403, None)
+
+        self.hub.spawn_fix = refuse
+        self.acts = [self.record("a")]
+        self.run_for(600)
+        self.assertEqual(self.job()["state"], "done")
+        self.assertIn("records: not stored", self.job()["note"])
 
     def test_records_are_cut_so_the_handoff_fits_the_hub(self):
         big = "improvement-record: x\n" + "y" * 60_000

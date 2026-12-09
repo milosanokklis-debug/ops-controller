@@ -40,7 +40,8 @@ variable shows unexpanded (you read this file by path), the folder is `../../scr
   `--run` the tests fail at red (in a temporary worktree); the tests are unchanged since red. Prints `ok` or
   `FAIL <reason>` lines.
 - `check-diff.py <base>`: lists what the work tree adds since its merge-base with `<base>` (untracked files too) that needs a decision: `comment <file>:<line>`,
-  `suppression <file>:<line>`, `dependency <file>: <name>`. Prints `ok` when there is none. Exit 0 clean, 1
+  `suppression <file>:<line>`, `dependency <file>: <name>`, and what it removes from tests: `test-removed
+  <file>[:<line>]` (a deleted test file, or a removed assertion or test definition). Prints `ok` when there is none. Exit 0 clean, 1
   findings, 2 usage.
 
 ## The loop (both modes)
@@ -66,7 +67,9 @@ variable shows unexpanded (you read this file by path), the folder is `../../scr
      condition, drop a call), confirm a test fails, revert. Record the result in the run file.
 5. **Self-clean.** Run the repo's formatter, linter, typecheck and tests (kit: `scripts/verify.sh` when it exists).
    Run `check-diff.py <base>`. Remove or reshape each finding, or keep it with its keep-list reason
-   (code-principles). Critical: the check-diff output goes to the reviewers. Run tests and builds under
+   (code-principles). Never delete or weaken an existing test: undo each `test-removed` finding, or keep it only
+   when the brief's `Do not undo` or `Carry forward` line names that test as ported, and write the new test's name
+   next to it in the run file. Critical: the check-diff output goes to the reviewers. Run tests and builds under
    `nice -n 10` with `OPSCTL_CHECK_JOBS` workers (opsctl sets it; vitest, make and cargo read it) and never start
    extra parallel test runs. A new loop, poll, cron or query: state its reads per day (code-principles rule 13).
 6. **Self-review.** Read the whole diff once against code-principles' checklist. Record `Checklist: pass` or what you

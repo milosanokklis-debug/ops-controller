@@ -19,6 +19,8 @@ If the diff touches *.md files and the writing-guidelines skill is present, add 
 
 If a code graph exists (code-graph skill), query it for the callers of each changed function before judging the blast radius.
 
+Tests the diff deletes or weakens (check-diff `test-removed` lines, a loosened assertion, a new skip): a deleted or weakened existing test is a blocker, unless the brief's `Do not undo` or `Carry forward` line names that test as ported and the port exists in the diff and asserts the same behaviour.
+
 When given `AC-` acceptance lines, also check: every AC has a test carrying its id, the tests assert the observable result, and the code does not hard-code or special-case to pass the tests. Report a gap as a finding.
 
 Write the report's prose in the caveman-report style.

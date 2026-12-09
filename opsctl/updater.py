@@ -709,7 +709,8 @@ class Updater:
         if self.st.get("skipped"):
             status, summary = "skipped", "skipped: %s" % self.st["skipped"]
         else:
-            if "failed" in res or any(s["result"] == "failed" for s in steps):
+            crash = self.st.get("crash")
+            if "failed" in res or any(s["result"] == "failed" for s in steps) or crash:
                 status = "failed"
             elif any(x in ("skipped_dirty", "skipped_branch", "rolled_back") for x in res):
                 status = "partial"
@@ -717,6 +718,7 @@ class Updater:
                 status = "ok"
             counts = ", ".join("%d %s" % (res.count(x), x) for x in REPO_RESULTS if res.count(x))
             bad = ["%s %s" % (s["name"], s["result"]) for s in steps if s["result"] == "failed"]
+            bad += ["crashed in %s: %s" % (crash["phase"], crash["error"])] if crash else []
             skipped = ["%s (%s)" % (r["name"], r["result"]) for r in repos if r["result"].startswith("skipped")]
             if self.st.get("live_unknown") and status == "ok":
                 status = "partial"
@@ -746,6 +748,14 @@ class Updater:
         if not self.st.get("gate_skipped"):
             self.sibling_merges()
         res = self.result()
+        self.send(res)
+        self.notify(res)
+        self.finish(res)
+        return 1 if res["status"] == "failed" else 0
+
+    def send(self, res):
+        """The result to last.json and the hub, once per pass."""
+        self.st["reported"] = True
         self.say(res["summary"])
         settings.write_atomic(last_file(self.sd), json.dumps(res, indent=1) + "\n", 0o600)
         try:
@@ -763,9 +773,6 @@ class Updater:
                 os.remove(pending_file(self.sd))  # only the command this pass answered
             except OSError:
                 pass
-        self.notify(res)
-        self.finish(res)
-        return 1 if res["status"] == "failed" else 0
 
     def notify(self, res):
         """The result as a progress note on the merged job(s) this pass answers, then their merge.json entries go.
@@ -940,13 +947,17 @@ def lock(state_dir):
 
 
 def _closing(u, phase, step):
-    """Run a pass step; a crash finishes the pass as failed, then propagates."""
+    """Run a pass step; a crash sends the result as failed (unless it was sent already) and finishes the pass,
+    then propagates."""
     try:
         return step()
     except Exception as e:
-        if not u.st.get("finished"):
+        if not (u.st.get("finished") or u.st.get("gate_skipped")):
             u.st["crash"] = {"phase": phase, "error": "%s: %s" % (type(e).__name__, e)}
-            u.finish(u.result())
+            res = u.result()
+            if not u.st.get("reported"):
+                u.send(res)
+            u.finish(res)
         raise
 
 

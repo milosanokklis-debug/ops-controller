@@ -612,7 +612,9 @@ def is_secret(path):
         if base in SECRET_OK:
             continue
         if re.fullmatch(r"\.env(\..+)?|.+\.(pem|key)", base) or (
-                base.startswith(".") and any(fnmatch.fnmatchcase(n, base) for n in (".env", ".env.local"))):
+                base.startswith(".") and re.search(r"[*?[]", base) and (
+                    len(base) > 255 or   # a glob past NAME_MAX fails closed: fnmatch is n**2 on `[`
+                    any(fnmatch.fnmatchcase(n, base) for n in (".env", ".env.local")))):
             return True
     return False
 

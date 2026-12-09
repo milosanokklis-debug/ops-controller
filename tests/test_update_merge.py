@@ -456,6 +456,7 @@ class HoldGiveUpTest(test_listener.Case):
         self.merged("j1")
         self.assertTrue(self.L._hold_builders(t0))
         self.L.merge_tried["j1"] = t0
+        self.assertTrue(self.L._hold_builders(t0 + MERGE_HOLD_MAX + 1))
         self.assertTrue(self.L._hold_builders(t0 + HOLD_MAX - 1))
         self.assertFalse(self.L._hold_builders(t0 + HOLD_MAX + 1))
         self.assertEqual(len(self.gave_up()), 1, self.logs)

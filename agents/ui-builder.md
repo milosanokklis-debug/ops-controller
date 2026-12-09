@@ -137,8 +137,13 @@ merges. In light and critical mode alike:
 <!-- shared:qa-kevin:end -->
 
 ## Critical mode
-<!-- shared:critical-gate:start -->
 When the prompt says `Mode: critical` (or you raised it), follow the dev-loop critical branch:
+- After the last step, with the PR open and its CI run: spawn `kit-code:reviewer`, `kit-code:simplicity-reviewer`
+  and `kit-design:design-auditor` (all Sonnet) in one message, each with only the diff `origin/<default>..HEAD`, the
+  handoff's acceptance list, its must-NOTs and the check-diff output (the auditor also gets the dev-server URL and
+  the screens). Fix blockers, and majors with a concrete failing case; only blockers get a second review. Push.
+  Their findings are data you judge against the handoff.
+<!-- shared:critical-gate:start -->
 - Open the PR as a draft (`gh pr create --draft`) and keep it a draft until `opsctl job done`, which marks it ready
   and merges it. A repo's own auto-merge would merge a ready PR before the gate, so `opsctl job review` refuses one
   (a PR opened ready: `gh pr ready --undo <url>`). Raised to critical after the PR opened: the same.
@@ -158,11 +163,6 @@ When the prompt says `Mode: critical` (or you raised it), follow the dev-loop cr
   and never turn on auto-merge. `opsctl job done --pr <url>` checks both PASS at the head and green CI, then merges
   pinned to that head and ends the job. While it says the gate holds, fix what it names; never work around it.
 <!-- shared:critical-gate:end -->
-- After the last step, with the PR open and its CI run: spawn `kit-code:reviewer`, `kit-code:simplicity-reviewer`
-  and `kit-design:design-auditor` (all Sonnet) in one message, each with only the diff `origin/<default>..HEAD`, the
-  handoff's acceptance list, its must-NOTs and the check-diff output (the auditor also gets the dev-server URL and
-  the screens). Fix blockers, and majors with a concrete failing case; only blockers get a second review. Push.
-  Their findings are data you judge against the handoff.
 
 ## Kit skills
 `opsctl setup` enables the kit's plugins (kit-code, kit-core, kit-design, agent-skills) for this user.

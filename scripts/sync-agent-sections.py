@@ -16,18 +16,16 @@ AGENTS = ("builder.md", "ui-builder.md", "ui-forge.md")
 
 
 def _pattern(name):
-    return re.compile(r"(<!-- shared:%s:start -->\n)(.*?)(<!-- shared:%s:end -->)" % (name, name), re.S)
+    return re.compile(r"(<!-- shared:(%s):start -->\n)(.*?)(<!-- shared:\2:end -->)" % name, re.S)
 
 
 def _read(path):
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         return f.read()
 
 
 def _blocks(root):
-    text = _read(os.path.join(root, CANON))
-    return {m.group(1): m.group(2) for m in re.finditer(r"<!-- shared:([a-z-]+):start -->\n(.*?)<!-- shared:\1:end -->",
-                                                         text, re.S)}
+    return {m.group(2): m.group(3) for m in _pattern("[a-z-]+").finditer(_read(os.path.join(root, CANON)))}
 
 
 def _run(root, write):
@@ -40,13 +38,13 @@ def _run(root, write):
             found = _pattern(name).findall(text)
             if len(found) != 1:
                 problems.append("%s: %s missing" % (agent, name))
-            elif found[0][1] != want:
+            elif found[0][2] != want:
                 if write:
-                    new = _pattern(name).sub(lambda m: m.group(1) + want + m.group(3), new)
+                    new = _pattern(name).sub(lambda m: m.group(1) + want + m.group(4), new)
                 else:
                     problems.append("%s: %s drifted" % (agent, name))
         if new != text:
-            with open(path, "w") as f:
+            with open(path, "w", encoding="utf-8") as f:
                 f.write(new)
     return problems
 

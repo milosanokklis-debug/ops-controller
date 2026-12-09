@@ -32,7 +32,6 @@ merges. In light and critical mode alike:
 <!-- shared:qa-kevin:end -->
 
 <!-- shared:critical-gate:start -->
-When the prompt says `Mode: critical` (or you raised it), follow the dev-loop critical branch:
 - Open the PR as a draft (`gh pr create --draft`) and keep it a draft until `opsctl job done`, which marks it ready
   and merges it. A repo's own auto-merge would merge a ready PR before the gate, so `opsctl job review` refuses one
   (a PR opened ready: `gh pr ready --undo <url>`). Raised to critical after the PR opened: the same.

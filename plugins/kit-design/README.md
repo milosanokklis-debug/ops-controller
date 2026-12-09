@@ -7,5 +7,5 @@ for questions about these skills. Enable it only in projects with a frontend.
 
 ## shadcn sync rule
 The vendored `skills/shadcn` pins `shadcn@4.23.0`, equal to the pin in `.mcp.json` (`tests/test_shadcn_pin.py` enforces it).
-Never use `shadcn@latest`: the skill pre-approves and runs these commands. To pull upstream skill text: re-vendor,
-replace `shadcn@latest` with the pinned version, bump `.mcp.json` and the skill together, and make the test pass.
+Never use the `@latest` tag: the skill pre-approves and runs these commands. To pull upstream skill text: re-vendor,
+replace `@latest` with the pinned version, bump `.mcp.json` and the skill together, and make the test pass.

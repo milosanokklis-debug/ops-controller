@@ -39,6 +39,14 @@ class GuardCase(unittest.TestCase):
             return None
         return json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"]
 
+    def assertDenied(self, r, text=""):
+        """Exit 2, the reason on stderr (what Claude Code reads on exit 2), and the JSON deny still on stdout."""
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertEqual(self.decision(r), "deny", r.stdout + r.stderr)
+        reason = json.loads(r.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn(reason, r.stderr)
+        self.assertIn(text, r.stderr)
+
     def assertAllowed(self, r):
         self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
 
@@ -59,6 +67,16 @@ class Baseline(GuardCase):
 
     def test_orchestrator_echo_allowed(self):
         self.assertAllowed(self.guard(bash("echo hi", "orchestrator")))
+
+
+class DenyReachesClaudeCode(GuardCase):
+    def test_deny_reason_on_stderr_with_exit_2(self):
+        r = self.guard({"tool_name": "Write", "agent_type": "orchestrator",
+                        "tool_input": {"file_path": os.path.join(self.home, "f.txt"), "content": "x"}})
+        self.assertDenied(r, "The orchestrator doesn't change files itself (blocked: Write)")
+
+    def test_push_deny_reason_on_stderr_with_exit_2(self):
+        self.assertDenied(self.guard(bash("git push --force origin x")), "a force-push")
 
 
 if __name__ == "__main__":

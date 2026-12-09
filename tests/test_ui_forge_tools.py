@@ -287,6 +287,38 @@ class GatesParallelTest(Case):
         self.assertLess(max(starts), min(ends), "the first shoots of the three pages did not overlap")
 
 
+class GatesSimilarTest(Case):
+    def run_gates(self, *extra):
+        """Fake node: exit 3 for similar.mjs, 0 otherwise; returns (proc, gates.txt, calls log)."""
+        bindir = os.path.join(self.tmp.name, "bin")
+        log = os.path.join(self.tmp.name, "calls.log")
+        write(os.path.join(bindir, "node"), "#!/usr/bin/env bash\necho \"$1\" >> %s\n"
+              "case \"$1\" in *similar.mjs) exit 3;; esac\n" % log)
+        os.chmod(os.path.join(bindir, "node"), 0o755)
+        write(os.path.join(self.site, "index.html"), "<h1>x</h1>")
+        env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
+        p = subprocess.run(["bash", os.path.join(TOOLS, "gates.sh"), self.site, "r1", *extra], env=env,
+                           capture_output=True, text=True, timeout=60)
+        with open(os.path.join(self.site, "shots", "r1", "gates.txt")) as f:
+            gates = f.read()
+        calls = open(log).read() if os.path.exists(log) else ""
+        return p, gates, calls
+
+    def test_similar_exit_3_fails_the_gate(self):
+        refs = os.path.join(self.tmp.name, "refs")
+        os.makedirs(refs)
+        p, gates, _ = self.run_gates("", refs)
+        self.assertIn("## similar", gates)
+        self.assertIn("exit=3", gates.split("## similar")[1])
+        self.assertNotEqual(p.returncode, 0)
+
+    def test_no_refs_dir_skips_similar(self):
+        p, gates, calls = self.run_gates()
+        self.assertIn("skipped (no reference)", gates)
+        self.assertNotIn("similar.mjs", calls)
+        self.assertEqual(p.returncode, 0, p.stdout)
+
+
 @unittest.skipUnless(node_major() >= 22 and chromium(), "needs node 22+ and Chromium")
 class GatesTest(Case):
     def test_AC_3_5_external_requests_are_blocked_and_reported(self):

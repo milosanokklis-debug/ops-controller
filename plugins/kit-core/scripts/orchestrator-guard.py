@@ -6,6 +6,7 @@ file edits on the orchestrator's own thread: Edit/Write tools, and the common wa
 (sed -i, perl -i, > redirects, tee, python/node scripts that write files). git, gh, tests and
 read-only commands are untouched. It is a pattern match, so it is a guard rail, not a sandbox.
 """
+import fnmatch
 import json
 import os
 import subprocess
@@ -552,14 +553,17 @@ def kit_branches(cwd):
 
 
 def is_secret(path):
-    """A secret file name (.env, .env.*, *.pem, *.key), or a glob that matches .env or .env.local (`.e*`, `.en?`)."""
-    import fnmatch
-    base = os.path.basename(str(path).rstrip("/"))
-    if base in SECRET_OK:
-        return False
-    if re.fullmatch(r"\.env(\..+)?|.+\.(pem|key)", base):
-        return True
-    return any(fnmatch.fnmatchcase(n, base) for n in (".env", ".env.local"))
+    """A secret file name (.env, .env.*, *.pem, *.key), a brace form of one (.e{nv,x}), or a glob that matches .env or
+    .env.local (`.e*`, `.en?`; as in bash, only a pattern with a literal leading dot reaches a dotfile). Over 64 brace
+    words: names_secret, which runs first on every Bash token, already fails closed."""
+    for alt in _brace_alternatives(str(path)) or [str(path)]:
+        base = os.path.basename(alt.rstrip("/"))
+        if base in SECRET_OK:
+            continue
+        if re.fullmatch(r"\.env(\..+)?|.+\.(pem|key)", base) or (
+                base.startswith(".") and any(fnmatch.fnmatchcase(n, base) for n in (".env", ".env.local"))):
+            return True
+    return False
 
 
 # ---- the owner's one secrets file, $HOME/.config/ops/secrets.env: off limits to every agent but Devops (agent_type
@@ -597,7 +601,6 @@ def _spellings(sec):
 def names_secret(tok, cwd, sec):
     """True when a token (or the value of an --opt=value / NAME=value token) names the secrets file or its folder:
     by real path, symlink, glob, or a computed name inside that folder (~/.config/ops/$X)."""
-    import fnmatch
     ops = os.path.dirname(sec)
     alts = _brace_alternatives(tok)
     if alts is None:

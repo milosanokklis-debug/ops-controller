@@ -158,3 +158,16 @@ class ArtDirectionTest(unittest.TestCase):
         self.assertIn("ART DIRECTION", self.read("agents", "lane-console-events.md"))
         self.assertIn("ART DIRECTION", self.read("agents", "lane-console.md"))
         self.assertIn("Art direction (owner)", self.read("skills", "ui-forge", "SKILL.md"))
+
+
+class SimilarGateTest(unittest.TestCase):
+    def test_similar_gate_is_run_and_exit_3_has_an_owner(self):
+        _, body = agent("ui-forge")
+        step = body.split("5. Shoot the round")[1].split("6. **Critic**")[0]
+        for want in ("similar", "exit 3", "ui-forge-assets", "opsctl job ask"):
+            self.assertIn(want, step)
+        with open(os.path.join(SKILL, "SKILL.md")) as f:
+            skill = f.read()
+        gates = [l for l in skill.splitlines() if "gates.sh" in l and "bash" in l]
+        self.assertTrue(gates and "refs/<ref>" in gates[0], gates)
+        self.assertNotIn("node $UI_FORGE/tools/similar.mjs", skill)

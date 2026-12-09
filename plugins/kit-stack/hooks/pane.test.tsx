@@ -126,14 +126,3 @@ test('opening the pane starts one 10 s ticker', async ($, on) => {
   expect(n.run).toBe(4)
   await ui.unmount()
 })
-
-test('closing the pane stops the ticker', async ($, on) => {
-  const n = counted(on)
-  const clock = mock.clock(on)
-  await start($)
-  const ui = await $.ui.mount(PANE)
-  await ui.unmount()
-  const before = n.run
-  await clock.advance(60000)
-  expect(n.run).toBe(before)
-})

@@ -14,6 +14,17 @@ const stack = atom({ plugin: 'kit-stack', key: 'stack' } as const, null, {
 let ticker: { cancel: () => void } | null = null
 let inFlight = false
 
+const startTicker = ($: any) => {
+  if (ticker) return false
+  ticker = $.clock.every(10000, () => refresh($))
+  return true
+}
+
+const stopTicker = () => {
+  ticker?.cancel()
+  ticker = null
+}
+
 const q = (v: unknown) =>
   `'${String(v ?? '').replace(/[\x00-\x1f\x7f]/g, '').replace(/'/g, "'\\''")}'`
 
@@ -51,21 +62,28 @@ async function refresh($: any) {
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'stack', description: 'Show the agent stack pane' })
-    void refresh($)
-    ticker?.cancel()
-    ticker = $.clock.every(10000, () => refresh($))
+    stopTicker()
 
     return next(e)
   })
 
+  on('ui.close', async ($, e, next) => {
+    const result = await next(e)
+    if (e.id === PANE) stopTicker()
+
+    return result
+  })
+
   on('command.run', { command: 'stack' }, async $ => {
     await $.ui.open({ id: PANE, title: 'Agent stack' })
+    startTicker($)
     await refresh($)
 
     return { text: 'Agent stack pane opened.' }
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    if (startTicker($)) void refresh($)
     const { Box, Text, Button } = $.ui.resolve(e)
     const data = await read($, stack)
     const closed = await read($, collapsed)

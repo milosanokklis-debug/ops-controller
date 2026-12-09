@@ -191,6 +191,8 @@ class PushPolicy(GuardCase):
         'echo "git push -f origin x" | ba""sh',
         "b''a''sh <<<'git push -f origin x'",
         "ba''s''h <<<'git push -f origin x'",
+        "''''bash <<<'git push -f origin x'",
+        '""\\bash <<<"git push -f origin x"',
         "/usr/bin/env bash <<<'git push -f origin x'",
         "/usr/bin/sudo bash <<<'git push -f origin x'",
         "echo 'git push -f origin x' | /usr/bin/timeout 5 bash",

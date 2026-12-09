@@ -41,9 +41,9 @@ SCRIPT_WRITES = re.compile(
 SHELL_WRITES = [
     # `sed` + spaces + `-i` later in its segment; a segment is matched from its first sed (atomic), and a sed whose
     # spaces cross a newline from its own, so each segment is scanned a bounded number of times
-    (re.compile(r"(?:(?:^|(?<=[|;&\n]))(?>[^|;&\n]*?\bg?sed\s+)|\bg?sed[ \t]*\n(?>\s*))"
+    (re.compile(r"(?:(?:^|(?<=[|;&\n]))(?>[^|;&\n]*?\bg?sed\s+)|\bg?sed[^\S\n]*\n(?>\s*))"
                 r"(?:[^|;&\n]*\s)?(?:-[a-zA-Z]*i|--in-place)"), "sed -i"),
-    (re.compile(r"(?:(?:^|(?<=[|;&\n]))(?>[^|;&\n]*?\bg?perl\s+)|\bg?perl[ \t]*\n(?>\s*))"
+    (re.compile(r"(?:(?:^|(?<=[|;&\n]))(?>[^|;&\n]*?\bg?perl\s+)|\bg?perl[^\S\n]*\n(?>\s*))"
                 r"(?:[^|;&\n]*\s)?-[a-zA-Z]*i"), "perl -i"),
     (re.compile(r"\btee\s+(?:-a\s+)?(?!/dev/(?:null|stderr|stdout)\b)[^\s|;&]"), "tee to a file"),
     # > or >> to a file, >&file too; not /dev/null|stderr|stdout, >&2, 2>&1, >&-, =>, ->, or a comparison inside quotes

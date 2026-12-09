@@ -69,11 +69,13 @@ def split_heredocs(cmd):
 
 QUOTED = r"'[^']*'|\"(?:\\.|[^\"\\])*\""
 # a shell that reads its code from stdin (`... | sh`, `sudo -u a bash -s x`, `timeout 5 bash <<EOF`): options only, no
-# script or -c operand; after a wrapper any words (options, their values, a duration) may come before the shell
-STDIN_SHELL = re.compile(r"(?:^|[|;&(]|(?<![^\s|;&(!])\{(?=\s))[ \t]*(?:(?:sudo|doas|env|command|exec|nohup|nice|ionice|setsid|time"
-                         r"|timeout|stdbuf|\w+=[^\s|;&<>()]*)[ \t]+(?:(?:[^\s|;&<>(){]|\{(?=\S))[^\s|;&<>()]*[ \t]+)*?)?"
-                         r"(?:[^\s|;&<>()]*/)?(?:(?:ba|z|da|k)?sh|\$\{?SHELL\}?)"
-                         r"(?:(?:[ \t]+-[^\s|;&<>()]*)*[ \t]*(?:$|[|;&)<])|(?:[ \t]+-[^\s|;&<>()]+)*[ \t]+-\w*s\b)", re.M)
+# script or -c operand; after a wrapper any words (options, their values, a duration) may come before the shell.
+# A word (_W) never holds a char that starts a match (| ; & ( ! newline, a { group), so the scan stays linear.
+_W = r"[^\s|;&<>()!]"
+STDIN_SHELL = re.compile(r"(?:^|[|;&(!]|(?<![^\s|;&(!])\{(?=\s))[ \t]*(?:(?:sudo|doas|env|command|exec|nohup|nice|ionice"
+                         rf"|setsid|time|timeout|stdbuf|\w+={_W}*)[ \t]+(?:(?!\{{\s){_W}+[ \t]+)*?)?"
+                         rf"(?:{_W}*/)?(?:(?:ba|z|da|k)?sh|\$\{{?SHELL\}}?)"
+                         rf"(?:(?:[ \t]+-{_W}*)*[ \t]*(?:$|[|;&)<])|(?:[ \t]+-{_W}+)*[ \t]+-\w*s\b)", re.M)
 
 
 def is_shell(t):

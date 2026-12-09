@@ -71,6 +71,7 @@ class UpdatesMixin:
             self.log("update hold gave up after %ds: %s; marker removed, Builder claims resumed"
                      % (now - since, why))
             self.update_hold = False
+            self.queue_since = None
             return False
         if bool(why) != self.update_hold:
             self.update_hold = bool(why)

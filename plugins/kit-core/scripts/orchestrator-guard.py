@@ -70,10 +70,10 @@ def split_heredocs(cmd):
 QUOTED = r"'[^']*'|\"(?:\\.|[^\"\\])*\""
 # a shell that reads its code from stdin (`... | sh`, `sudo -u a bash -s x`, `timeout 5 bash <<EOF`): options only, no
 # script or -c operand; after a wrapper any words (options, their values, a duration) may come before the shell
-STDIN_SHELL = re.compile(r"(?:^|[|;&({])\s*(?:(?:sudo|doas|env|command|exec|nohup|nice|ionice|setsid|time|timeout|stdbuf"
-                         r"|\w+=\S*)\s+(?:[^\s|;&<>()]+\s+)*?)?"
-                         r"(?:\S*/)?(?:(?:ba|z|da|k)?sh|\$\{?SHELL\}?)"
-                         r"(?:(?:\s+-\S*)*\s*(?:$|[|;&)<])|(?:\s+-\S+)*\s+-\w*s\b)", re.M)
+STDIN_SHELL = re.compile(r"(?:^|[|;&(]|\{(?=\s))[ \t]*(?:(?:sudo|doas|env|command|exec|nohup|nice|ionice|setsid|time"
+                         r"|timeout|stdbuf|\w+=[^\s|;&<>()]*)[ \t]+(?:[^\s|;&<>()]+[ \t]+)*?)?"
+                         r"(?:[^\s|;&<>()]*/)?(?:(?:ba|z|da|k)?sh|\$\{?SHELL\}?)"
+                         r"(?:(?:[ \t]+-[^\s|;&<>()]*)*[ \t]*(?:$|[|;&)<])|(?:[ \t]+-[^\s|;&<>()]+)*[ \t]+-\w*s\b)", re.M)
 
 
 def is_shell(t):
@@ -1302,7 +1302,7 @@ def _walk(cmd, cwd, push_only, depth=0, state=None):
     if depth < 4 and stdin_shell(shell):
         # a shell reading stdin runs the heredoc bodies and the words piped to it (`echo git push -f x | sh`)
         words = [_words(seg) for seg in split_segments(shell)]
-        for code in [bodies] + [" ".join(w[1:]) for w in words] + [t for w in words for t in w]:
+        for code in [bodies] + [" ".join(w[1:]) for w in words] + [t for w in words for t in w if re.search(r"[\s;&|]", t)]:
             what = _walk(code, box[0], push_only, depth + 1, state)
             if what:
                 return what

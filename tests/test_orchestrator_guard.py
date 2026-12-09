@@ -196,11 +196,16 @@ class PushPolicy(GuardCase):
                 self.assertLess(time.monotonic() - start, 5)
 
     def test_long_code_string_chains_are_checked_quickly(self):
-        for cmd in ("eval " * 200 + "true", "sh " * 200 + "-c true", "eval sh -c true " * 100):
+        """Decided in seconds: a hook that runs into Claude Code's timeout lets the call through."""
+        for cmd in ("eval " * 200 + "true", "sh " * 200 + "-c true", "eval sh -c true " * 100, "eval " * 2000 + "true"):
             with self.subTest(cmd=cmd[:20]):
                 start = time.monotonic()
-                self.assertAllowed(self.guard(bash(cmd, "orchestrator")))
+                r = self.guard(bash(cmd, "orchestrator"))
+                self.assertIn(r.returncode, (0, 2), r.stderr[-500:])
                 self.assertLess(time.monotonic() - start, 5)
+
+    def test_short_eval_chain_still_allowed(self):
+        self.assertAllowed(self.guard(bash("eval " * 30 + "true")))
 
     def test_ordinary_push_still_allowed(self):
         for cmd in self.ALLOWED:

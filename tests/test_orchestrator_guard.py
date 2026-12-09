@@ -145,6 +145,13 @@ class PushPolicy(GuardCase):
         'sh <<<"git push --mirror origin"',
         "cat <<<'git push -f origin x' | sh",
         "bash 0<<<'git push -f origin x'",
+        "bash<<<'git push -f origin x'",
+        "bash -s<<<'git push -f origin x'",
+        "bash 2>&1 <<<'git push -f origin x'",
+        "bash >/dev/null <<<'git push -f origin x'",
+        "echo git push -f origin x | bash 2>&1",
+        "cat <<EOF | bash 2> /dev/null\ngit push -f origin x\nEOF",
+        "<<<'git push -f origin x' bash",
         '${SHELL} -c "git push --force origin x"',
         "git push --mirr origin",
         "git push --delet origin x",
@@ -199,6 +206,8 @@ class PushPolicy(GuardCase):
         "echo git push origin feature-x | bash",
         "bash -s <<<'git push origin feature-x'",
         "cat <<<'git push -f origin x'",
+        "bash 2>/dev/null scripts/verify.sh",
+        "bash scripts/x.sh 2>&1 <<<'git push -f origin x'",
         "timeout 5 bash scripts/verify.sh",
     ]
 
@@ -217,7 +226,7 @@ class PushPolicy(GuardCase):
 
     def test_long_code_string_chains_are_checked_quickly(self):
         """Decided in seconds: a hook that runs into Claude Code's timeout lets the call through."""
-        for cmd in ("eval " * 200 + "true", "sh " * 200 + "-c true", "eval sh -c true " * 100, "eval " * 2000 + "true", "sh " * 5000 + "-c true",
+        for cmd in ("sh -" + "1" * 80000 + " x; echo 'git push -f origin main' | sh", "eval " * 200 + "true", "sh " * 200 + "-c true", "eval sh -c true " * 100, "eval " * 2000 + "true", "sh " * 5000 + "-c true",
                     "".join(f"{'eval ' * 32}true{i}; " for i in range(100))):
             with self.subTest(cmd=cmd[:20]):
                 start = time.monotonic()

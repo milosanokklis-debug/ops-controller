@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# gates.sh <site-dir> <round> [<banned-terms-file>]: run every machine gate for a site and save gates.txt for the
+# gates.sh <site-dir> <round> [<banned-terms-file> [<refs-dir>]]: run every machine gate for a site and save gates.txt for the
 # critic. Each *.html page is shot in its own Chromium, UI_FORGE_JOBS (default 4) at a time, with ?fx=static so
 # animated pages give still frames; index.html gets 8 scroll stops, other pages 3. Exit 0 when every gate passed.
 set -u
 T=$(cd "$(dirname "$0")" && pwd)
 S=$(cd "$1" && pwd) || exit 2
-round=$2; banned=${3:-}; out=$S/shots/$round; jobs=${UI_FORGE_JOBS:-4}
+round=$2; banned=${3:-}; refs=${4:-}; out=$S/shots/$round; jobs=${UI_FORGE_JOBS:-4}
 mkdir -p "$out"
 shoot_page() {  # <page.html> <out-dir> <tools>: 1440 and 390, then 900/1100/1920/2560 into wide/ (one line each)
   local p=$1 out=$2 T=$3 b rc
@@ -24,6 +24,9 @@ export -f shoot_page
   node "$T/shoot.mjs" "$S/index.html" "$out/reduced" --widths 1440 --stops 8 --reduced-motion >/dev/null; echo "exit=$?"
   echo "## asset-check"
   node "$T/asset-check.mjs" "$S" --write-hashes ${banned:+--banned-file "$banned"}; echo "exit=$?"
+  echo "## similar (assets vs reference captures; exit 3 = a score above 0.80, needs review)"
+  if [ -n "$refs" ] && [ -d "$refs" ] && [ -d "$S/assets" ]; then node "$T/similar.mjs" "$S/assets" "$refs"; echo "exit=$?"
+  else echo "skipped (no reference)"; fi
   echo "## done"
 } > "$out/gates.txt" 2>&1
 cat "$out/gates.txt"

@@ -195,11 +195,12 @@ class SecretFiles(GuardCase):
         self.assertDenied(r, "searching secret files")
 
     def test_harmless_still_allowed(self):
-        open(os.path.join(self.home, ".env"), "w").close()
-        for cmd in ("cat README.md", "cat .gi*", "ls *.md", "cat .env.example", "ls *", "ls *.*", "cat *.l*", "ls *v",
-                    "cat {README,CHANGES}.md"):
-            with self.subTest(cmd=cmd):
-                self.assertAllowed(self.guard(self.nogo(cmd)))
+        with tempfile.TemporaryDirectory() as work:   # not HOME: a bare * in HOME reaches ~/.config/ops (owner-secrets rule)
+            open(os.path.join(work, ".env"), "w").close()
+            for cmd in ("cat README.md", "cat .gi*", "ls *.md", "cat .env.example", "ls *", "ls *.*", "cat *.l*", "ls *v",
+                        "cat {README,CHANGES}.md"):
+                with self.subTest(cmd=cmd):
+                    self.assertAllowed(self.guard(self.nogo(cmd), cwd=work))
 
     def test_brace_explosion_naming_the_secrets_file_denied(self):
         r = self.guard(bash("cat " + self.BRACES + " .config/ops/secrets.env"))

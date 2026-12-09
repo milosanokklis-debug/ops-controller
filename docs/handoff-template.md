@@ -23,6 +23,7 @@ identical, and `tests/handoff_check.py` reads the required sections from this bl
 - Repo: <owner/name>; related repos: <owner/name, or none>
 - Files: `<path>`: <what it does and how it fits the change>
 - Attachments: `$OPSCTL_ATTACHMENTS/<name>`: <what it shows> (or none)
+- Overlapping jobs: <job id: state, title, what overlaps> (or none)
 - Estimate: <S|M|L|XL>: <one-line reason> (based on <job ids>, or low confidence)
 - Infra estimate: <work lane only, else drop the line> cost <n> $/month; Grafana <queries/day>, <active series>, <logs GB/month>, <traces GB/month>; storage <MB/month>; latency p95 <ms>: <one-line basis for each>
 - Budget: <expected reads per day of each new or changed loop, poll, cron or query> (or none)
@@ -31,6 +32,8 @@ identical, and `tests/handoff_check.py` reads the required sections from this bl
 ## Constraints
 - No secrets in the repo, no pushes to main, no questions to the owner (ask BigBossSteven with `opsctl job ask`).
 - <Task limits: APIs or behaviour to keep, conventions to follow, what must not change.>
+- Do not undo: <job id or PR>: <what it fixed and why> (or none)
+- Carry forward: <job id or PR>: <the earlier change a rewrite must keep, and its test> (or none)
 
 ## Steps
 1. **<Step goal: one change the builder can finish, test and push on its own>**

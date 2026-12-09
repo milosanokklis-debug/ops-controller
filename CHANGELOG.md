@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- A queued merge alone (no marker, no running update unit) holds Builder claims for `MERGE_HOLD_MAX` (20 min,
+  `opsctl/listen/common.py`) instead of `HOLD_MAX` (3 h), so a running Builder no longer stalls the board; marker
+  and running-unit holds are unchanged.
 - Shared hub-builder sections: the Hub adapter, PLAN drive, QA Kevin and Critical-mode gate text of
   `agents/builder.md`, `agents/ui-builder.md` and `agents/ui-forge.md` lives once in
   `agents/shared/hub-builder.md` (between `<!-- shared:<block>:start -->` / `end` markers). Edit it there and run

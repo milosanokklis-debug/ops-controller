@@ -5,7 +5,7 @@ import os
 
 from opsctl import instance
 from opsctl.updater import marker_file, merge_queue
-from opsctl.listen.common import CMD_BACKOFF, HOLD_MAX, MARKER_STALE, RUNNING, SWEEP_UNIT, SWEEP_UNIT_OF, UPDATE_UNIT, _utc
+from opsctl.listen.common import CMD_BACKOFF, HOLD_MAX, MARKER_STALE, MERGE_HOLD_MAX, RUNNING, SWEEP_UNIT, SWEEP_UNIT_OF, UPDATE_UNIT, _utc
 
 
 UNIT_RUNNING = "%s is running" % UPDATE_UNIT
@@ -53,16 +53,25 @@ class UpdatesMixin:
 
     def _hold_builders(self, now):
         """True while no new Builder may be claimed; logs why the hold starts and lifts. A hold by a marker or queue
-        entry (not a running unit) gives up after HOLD_MAX: it removes the marker and logs it."""
+        entry (not a running unit) gives up after HOLD_MAX (MERGE_HOLD_MAX counted from when queue entries alone hold):
+        it removes the marker and logs it."""
         why = self._update_pending(now)
         if why and not self.update_hold:
             self.hold_since, self.hold_why = now, why
-        if why and self.update_hold and now - self.hold_since > HOLD_MAX and why not in (UNIT_RUNNING, CMD_CLAIMED):
+        if str(why).startswith("queued merge(s)"):
+            if self.queue_since is None:
+                self.queue_since = now
+            since, limit = self.queue_since, MERGE_HOLD_MAX
+        else:
+            self.queue_since = None
+            since, limit = self.hold_since, HOLD_MAX
+        if why and self.update_hold and now - since > limit and why not in (UNIT_RUNNING, CMD_CLAIMED):
             self.hold_gave = {str(e["job_id"]) for e in merge_queue(self.state_dir)}
             self._drop_marker()
             self.log("update hold gave up after %ds: %s; marker removed, Builder claims resumed"
-                     % (now - self.hold_since, why))
+                     % (now - since, why))
             self.update_hold = False
+            self.queue_since = None
             return False
         if bool(why) != self.update_hold:
             self.update_hold = bool(why)

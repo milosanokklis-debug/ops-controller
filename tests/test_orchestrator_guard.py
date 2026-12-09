@@ -141,6 +141,10 @@ class OrchestratorBashWrites(GuardCase):
 class PushPolicy(GuardCase):
     DENIED = [
         '$SHELL -c "git push --force origin x"',
+        "bash -s <<<'git push -f origin x'",
+        'sh <<<"git push --mirror origin"',
+        "cat <<<'git push -f origin x' | sh",
+        "bash 0<<<'git push -f origin x'",
         '${SHELL} -c "git push --force origin x"',
         "git push --mirr origin",
         "git push --delet origin x",
@@ -193,6 +197,8 @@ class PushPolicy(GuardCase):
         "cat <<'EOF' | bash\ngit push origin feature-x\nEOF",
         "cat <<'EOF' | grep push\ngit push --force origin x\nEOF",
         "echo git push origin feature-x | bash",
+        "bash -s <<<'git push origin feature-x'",
+        "cat <<<'git push -f origin x'",
         "timeout 5 bash scripts/verify.sh",
     ]
 

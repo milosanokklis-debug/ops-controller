@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -159,6 +160,12 @@ class PushPolicy(GuardCase):
         "echo 'git push -f origin x' | timeout 5 bash",
         "git push -qd origin x",
         "git push -dq origin x",
+        "echo 'echo a' 'git push -f origin x' | bash",
+        "'git push -f origin x' | bash",
+        "echo git push -f origin x | ionice bash",
+        "echo git push -f origin x | doas bash",
+        "echo git push -f origin x | setsid bash",
+        "echo git push -f origin x | { bash; }",
     ]
     ALLOWED = [
         "git push origin feature-x",
@@ -178,6 +185,13 @@ class PushPolicy(GuardCase):
             for cmd in self.DENIED:
                 with self.subTest(cmd=cmd, agent=agent):
                     self.assertDenied(self.guard(bash(cmd, agent)), "Push policy for every agent")
+
+    def test_long_wrapper_chains_are_checked_quickly(self):
+        for cmd in ("sudo " + "-n 5 " * 40 + "echo x", "sudo " + "-u env " * 40 + "bash x", "env " + "A=1 " * 200 + "true"):
+            with self.subTest(cmd=cmd[:20]):
+                start = time.monotonic()
+                self.assertAllowed(self.guard(bash(cmd, "orchestrator")))
+                self.assertLess(time.monotonic() - start, 5)
 
     def test_ordinary_push_still_allowed(self):
         for cmd in self.ALLOWED:

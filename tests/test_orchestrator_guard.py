@@ -1,6 +1,7 @@
 """plugins/kit-core/scripts/orchestrator-guard.py run as the PreToolUse hook: event JSON on stdin (F9)."""
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -217,6 +218,16 @@ class PushPolicy(GuardCase):
                 r = self.guard(bash(cmd, "orchestrator"))
                 self.assertIn(r.returncode, (0, 2), r.stderr[-500:])
                 self.assertLess(time.monotonic() - start, 5)
+
+    def test_nested_piped_shells_are_checked_quickly(self):
+        """Each level of `echo '...' | sh` holds the next: walking it again per level must not multiply the work."""
+        cmd = " ; ".join(["echo a b c d"] * 12000)
+        for _ in range(4):
+            cmd = "echo " + shlex.quote(cmd + " | sh") + " | sh"
+        start = time.monotonic()
+        r = self.guard(bash(cmd + " ; echo x > out.txt", "orchestrator"))
+        self.assertLess(time.monotonic() - start, 5)
+        self.assertEqual(r.returncode, 2, r.stderr[-500:])
 
     def test_long_separator_runs_are_checked_quickly(self):
         for unit in ("x=;", "|", "a/;", "sh -x;", "&", "\n", "{", "{a,b}", "{ sudo ", "{ x=1 ", "{ sudo /a/", "x=1 !{ ", "x=1 -s !{ ", "env a!{ ", "x=1 a! ", "env !a ", '\\" ', '\\"&eval &', "gsed ", "gperl ", "sed "):

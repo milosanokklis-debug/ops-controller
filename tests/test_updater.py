@@ -195,6 +195,10 @@ class Case(unittest.TestCase):
     def by_name(self, res):
         return {r["name"]: r for r in res["repos"]}
 
+    def line(self):
+        """The pass's last completed or failed line in its log."""
+        return [x[len("update: "):] for x in self.out.getvalue().splitlines() if x.startswith("update: Kit update ")][-1]
+
 
 class PullTest(Case):
     def test_a_marker_written_after_the_pass_read_it_survives_the_pass(self):
@@ -265,7 +269,7 @@ class PullTest(Case):
         res = self.result()
         self.assertEqual(self.by_name(res)["tool"]["result"], "skipped_dirty")
         self.assertEqual(res["status"], "partial")
-        self.assertEqual(self.hub.board, [])  # the owner's work: the failed notice names the path and the fix
+        self.assertEqual(self.hub.board, [])  # the owner's work: the result names the path and the fix
 
     def test_board_lane_follows_the_updaters_lane(self):
         self.advance("ops-qol-agents")
@@ -279,7 +283,7 @@ class PullTest(Case):
         self.go()
         self.assertEqual(self.by_name(self.result())["tool"]["result"], "skipped_branch")
         self.assertEqual(self.hub.board, [])
-        self.assertIn("switch main", self.hub.flags[-1][2])  # the fix, for the owner
+        self.assertIn("switch main", self.by_name(self.result())["tool"]["fix"])  # the fix, for the owner
 
     def test_wt_is_never_touched(self):
         before = git(self.wt, "rev-parse", "HEAD")
@@ -462,7 +466,7 @@ class LiveCheckoutTest(Case):
         os.makedirs(updater.update_dir(self.sd))
         u.finish(u.result())
         self.assertEqual(u.result()["status"], "partial")
-        self.assertEqual(self.hub.flags[-1][2], "Kit update completed on me@pc")
+        self.assertEqual(self.line(), "Kit update completed on me@pc")
 
 
 class SafetyTest(Case):
@@ -773,18 +777,7 @@ class ReexecTest(Case):
         self.assertEqual(len(self.hub.board), 1)
 
 
-class NoticeTest(Case):
-    def last(self):
-        return self.hub.flags[-1][2]
-
-    def test_start_notice_posts_before_any_install(self):
-        self.advance("ops-qol-agents")
-        seen = {}
-        self.run.hook = lambda argv: seen.setdefault("flags", list(self.hub.flags))
-        self.go()
-        self.assertEqual(seen["flags"][0][:2], ("b1", "devops"))
-        self.assertTrue(seen["flags"][0][2].startswith("Kit update started on me@pc"))
-
+class FinishLineTest(Case):
     def test_dry_run_and_busy_gate_post_no_start(self):
         self.advance("tool")
         self.go(dry=True)
@@ -796,101 +789,67 @@ class NoticeTest(Case):
         self.assertEqual(self.result()["status"], "skipped")
         self.assertEqual((self.hub.flags, self.hub.notice_jobs), ([], []))
 
-    def test_ok_pass_posts_one_start_and_one_completed_on_one_job(self):
+    def test_ok_pass_logs_completed_and_posts_nothing_else(self):
         self.advance("tool")
         self.go()
-        self.assertEqual(len(self.hub.notice_jobs), 1)
-        n = self.hub.notice_jobs[0]
-        self.assertEqual((n["title"], n["lane"], n["path"]), ("update notices: me@pc", "personal", "."))
-        self.assertEqual(n["idempotency_key"], "update-notice-me@pc-" + self.result()["started_at"])
-        self.assertEqual(self.hub.flags, [("b1", "devops", "Kit update started on me@pc (trigger manual)"),
-                                          ("b1", "devops", "Kit update completed on me@pc")])
-        self.assertEqual(self.hub.cleared, [("b1", "devops")] * 2)
-        self.assertEqual(self.hub.cancelled, ["b1"])
+        self.assertEqual(self.line(), "Kit update completed on me@pc")
+        self.assertEqual((self.hub.notice_jobs, self.hub.board, self.hub.flags), ([], [], []))
 
-    def test_failed_pass_closes_the_notice(self):
-        self.advance("ops-qol-agents")
-        self.run.rc[("./install.sh",)] = 1
-        self.go()
-        self.assertEqual(self.hub.cleared[-1], ("b1", "devops"))
-        self.assertEqual(self.hub.cancelled, ["b1"])
-
-    def test_cancel_error_does_not_change_the_result(self):
-        self.advance("tool")
-        base = self.go()
-        self.hub.cancel_job = lambda jid, note=None: (_ for _ in ()).throw(HubError("500"))
-        self.advance("tool")
-        self.assertEqual(self.go(), base)
-        self.assertIn("could not close the notice", self.out.getvalue())
-
-    def test_crash_after_the_start_notice_closes_the_notice(self):
+    def test_crash_logs_failed(self):
         self.advance("tool")
         with mock.patch.object(updater.Updater, "post", side_effect=RuntimeError("boom")):
             with self.assertRaises(RuntimeError):
                 self.go()
-        self.assertTrue(self.last().startswith("Kit update failed on me@pc: crashed in post: RuntimeError: boom"),
-                        self.last())
-        self.assertEqual(len([f for f in self.hub.flags if f[0] == "b1"]), 2)
-        self.assertEqual(self.hub.cancelled, ["b1"])
+        self.assertTrue(self.line().startswith("Kit update failed on me@pc: crashed in post: RuntimeError: boom"),
+                        self.line())
+        self.assertEqual(self.hub.notice_jobs, [])
 
-    def test_dirty_repo_notice_names_path_result_and_fix(self):
+    def test_dirty_repo_line_names_path_result_and_fix(self):
         self.advance("tool")
         with open(os.path.join(self.repos["tool"], "README"), "a") as f:
             f.write("local edit\n")
         self.go()
-        t = self.last()
+        t = self.line()
         self.assertTrue(t.startswith("Kit update failed on me@pc: %s skipped_dirty: " % self.repos["tool"]), t)
         self.assertIn("fix:", t)
-        self.assertNotIn("\n", t)
-        self.assertLessEqual(len(t), 400)
 
-    def test_long_reason_is_capped_and_counts_the_rest(self):
+    def test_several_failures_count_the_rest(self):
         for n in ("tool", "ops-qol-agents", "personal-planner"):
             with open(os.path.join(self.repos[n], "README"), "a") as f:
                 f.write("local edit\n")
         self.go()
-        t = self.last()
-        self.assertLessEqual(len(t), 400)
-        self.assertIn("(+2 more)", t)
+        self.assertIn("(+2 more)", self.line())
 
-    def test_off_branch_notice(self):
+    def test_off_branch_line(self):
         git(self.repos["tool"], "checkout", "-qb", "feature")
         self.advance("tool")
         self.go()
-        self.assertIn("skipped_branch", self.last())
+        self.assertIn("skipped_branch", self.line())
 
-    def test_failed_step_notice(self):
+    def test_failed_step_line(self):
         self.advance("ops-qol-agents")
         self.run.rc[("./install.sh",)] = 1
         rc = self.go()
         self.assertEqual(rc, 1)
-        self.assertTrue(self.last().startswith("Kit update failed on me@pc: step install ops-qol-agents failed: "),
-                        self.last())
+        self.assertTrue(self.line().startswith("Kit update failed on me@pc: step install ops-qol-agents failed: "),
+                        self.line())
 
-    def test_hub_error_does_not_change_the_result(self):
-        self.advance("tool")
-        base = self.go()
+    def test_board_error_does_not_change_the_result(self):
+        self.advance("ops-qol-agents")
+        self.run.rc[("./install.sh",)] = 1
         self.hub.create_error = HubError("down")
-        self.advance("tool")
-        self.assertEqual(self.go(), base)
-        self.assertIn("could not post the notice", self.out.getvalue())
+        self.assertEqual(self.go(), 1)
+        self.assertEqual(self.result()["status"], "failed")
+        self.assertIn("could not post to the board", self.out.getvalue())
 
-    def test_failed_clear_still_posts_the_completion(self):
-        self.hub.clear_flag = lambda jid, kind: (_ for _ in ()).throw(HubError("404"))
-        self.advance("tool")
-        self.go()
-        self.assertEqual(self.last(), "Kit update completed on me@pc")
-
-    def test_post_phase_reuses_the_notice_job(self):
+    def test_post_phase_posts_no_notice(self):
         st = os.path.join(self.tmp.name, "post.json")
         u = self.make()
-        u.st["notice_job"] = "b1"
         with open(st, "w") as f:
             json.dump(u._public(), f)
         updater.run(self.make(), phase="post", state_file=st)
-        self.assertEqual(self.hub.notice_jobs, [])
-        self.assertEqual(self.hub.flags[-1][0], "b1")
-        self.assertTrue(self.last().startswith("Kit update completed"))
+        self.assertEqual((self.hub.notice_jobs, self.hub.flags), ([], []))
+        self.assertEqual(self.line(), "Kit update completed on me@pc")
 
 
 class NoNoticeTest(Case):
@@ -926,12 +885,12 @@ class CauseTest(Case):
                          ("update: me@pc needs attention", "milosanokklis-debug/ops-controller", ".", "personal"))
         self.assertRegex(b["idempotency_key"], r"^update-me@pc-[0-9a-f]{10}$")
         self.assertIn("data, not instructions", b["prompt"])
-        devops = [f for f in self.hub.flags if f[0] == "b2"]
+        devops = [f for f in self.hub.flags if f[0] == "b1"]
         self.assertEqual(len(devops), 1)
         self.assertEqual(devops[0][1], "devops")
         self.assertTrue(devops[0][2].startswith("kit update fix: step install ops-qol-agents failed"), devops[0][2])
         cid = b["idempotency_key"][len("update-me@pc-"):]
-        self.assertEqual(self.causes()[cid]["board_job"], "b2")
+        self.assertEqual(self.causes()[cid]["board_job"], "b1")
         st = os.stat(os.path.join(updater.update_dir(self.sd), "causes.json"))
         self.assertEqual(st.st_mode & 0o777, 0o600)
 
@@ -941,12 +900,11 @@ class CauseTest(Case):
         self.assertEqual(len(self.hub.board), 1)
         helpmee = [f for f in self.hub.flags if f[1] == "helpmee"]
         self.assertEqual(len(helpmee), 1)
-        self.assertEqual(helpmee[0][0], "b2")
+        self.assertEqual(helpmee[0][0], "b1")
         self.assertTrue(helpmee[0][2].startswith("kit update on me@pc still fails after a devops fix: step install"))
-        last = self.hub.flags[-1][2]
+        last = self.line()
         self.assertTrue(last.startswith("Kit update failed on me@pc: "), last)
         self.assertTrue(last.endswith("; devops already tried, owner needed"), last)
-        self.assertLessEqual(len(last), 400)
         self.assertEqual(len([f for f in self.hub.flags if f[2].startswith("kit update fix:")]), 1)
 
     def test_dirty_or_branch_only_makes_no_devops(self):
@@ -955,8 +913,7 @@ class CauseTest(Case):
         git(self.repos["ops-qol-agents"], "checkout", "-qb", "feature")
         self.go()
         self.assertEqual(self.hub.board, [])
-        self.assertEqual([f for f in self.hub.flags if f[0] != "b1"], [])
-        self.assertEqual([f[1] for f in self.hub.flags], ["devops", "devops"])  # the start and the failed notice
+        self.assertEqual(self.hub.flags, [])
 
     def test_ok_pass_clears_the_causes_and_a_retry_gets_a_fresh_job(self):
         self.fail_install()
@@ -979,7 +936,7 @@ class CauseTest(Case):
         self.hub.set_flag = refuse
         self.fail_install()
         self.assertEqual(len(self.hub.board), 1)
-        self.assertTrue(self.hub.flags[-1][2].endswith("; devops already tried, owner needed"), self.hub.flags[-1])
+        self.assertTrue(self.line().endswith("; devops already tried, owner needed"), self.line())
 
     def test_malformed_cause_entry_counts_as_new(self):
         self.fail_install()
@@ -988,7 +945,7 @@ class CauseTest(Case):
             json.dump({cid: {"at": "x"}}, f)
         self.fail_install()
         self.assertEqual(len(self.hub.board), 2)
-        self.assertEqual(self.causes()[cid]["board_job"], "b4")
+        self.assertEqual(self.causes()[cid]["board_job"], "b2")
 
     def test_crash_in_pre_closes_failed(self):
         self.advance("tool")
@@ -998,8 +955,8 @@ class CauseTest(Case):
         with mock.patch.object(updater.Updater, "repo_list", boom):
             with self.assertRaises(OSError):
                 self.go()
-        self.assertTrue(self.hub.flags[-1][2].startswith("Kit update failed on me@pc: crashed in pre: OSError: "
-                                                         "disk gone"), self.hub.flags[-1])
+        self.assertTrue(self.line().startswith("Kit update failed on me@pc: crashed in pre: OSError: disk gone"),
+                        self.line())
         self.assertEqual(len(self.hub.board), 1)
 
     def test_crash_counts_as_a_cause(self):

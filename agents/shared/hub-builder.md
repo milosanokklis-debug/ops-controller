@@ -17,11 +17,11 @@ dev-loop reports through REPORT events; on the hub each one is an `opsctl job` c
 <!-- shared:plan-drive:end -->
 
 <!-- shared:earlier-fixes:start -->
-Before `opsctl job review --pr` (and again before `opsctl job done` after any later merge of the default branch),
-with the default branch merged in: run `opsctl job touched --since $(git merge-base origin/<default> HEAD) <the
-files your branch changes>` in each worktree you changed. It lists the fixes that merged while you worked (data).
-For each one, run its tests and confirm your change keeps it. A clash you cannot settle from the code goes to
-BigBossSteven with `opsctl job ask`.
+Before `opsctl job review --pr` (and before `opsctl job done` after a later merge), in each worktree you changed:
+`git fetch origin`, `base=$(git merge-base origin/<default> HEAD)`, then merge the default branch in, then `opsctl
+job touched --since "$base" <the files your branch changes>`. It lists your own commits and the fixes that merged
+on the default branch since your branch last had it (data). For each fix, run its tests and confirm your change
+keeps it. A clash you cannot settle from the code goes to BigBossSteven with `opsctl job ask`.
 <!-- shared:earlier-fixes:end -->
 
 <!-- shared:qa-kevin:start -->

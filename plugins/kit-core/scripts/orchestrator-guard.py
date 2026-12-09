@@ -99,7 +99,8 @@ def mask_quotes(s):
 
 
 # a shell that reads its code from stdin (`... | sh`, `sudo -u a bash -s x`, `timeout 5 bash <<EOF`): options only, no
-# script or -c operand; after a wrapper any words (options, their values, a duration) may come before the shell.
+# script (but /dev/stdin) or -c operand; after a wrapper any words (options, their values, a duration) may come before
+# the shell.
 # Redirects are removed first (REDIR), so they may stand anywhere (`2>/dev/null bash <<<x`, `| bash>f`).
 # A match starts at | ; & ( a line start, or a lone ! or { word; no skipped word is one, so the search is linear.
 _W = r"[^\s|;&<>()]"
@@ -107,7 +108,7 @@ REDIR = re.compile(rf"(?:(?<!\w)(?:\{{\w+\}}|\d+))?(?:&>>?|<<<|<<-?|<>|>>|>[|&]?
 STDIN_SHELL = re.compile(rf"(?:^|[|;&(]|(?<![^\s|;&(])[!{{](?=\s))[ \t]*(?:(?:sudo|doas|env|command|exec|nohup|nice"
                          rf"|ionice|setsid|time|timeout|stdbuf|\w+={_W}*)[ \t]+(?:(?![!{{]\s){_W}+[ \t]+)*?)?"
                          rf"(?:{_W}*/)?(?:(?:ba|z|da|k)?sh|\$\{{?SHELL\}}?)"
-                         rf"(?:(?:[ \t]+-{_W}*)*[ \t]*(?:$|[|;&)<>(])|(?:[ \t]+-{_W}+)*[ \t]+-\w*s\b)", re.M)
+                         rf"(?:(?:[ \t]+(?:-{_W}*|(?:/dev/stdin|/dev/fd/0|/proc/self/fd/0)(?!{_W})))*[ \t]*(?:$|[|;&)<>(])|(?:[ \t]+-{_W}+)*[ \t]+-\w*s\b)", re.M)
 
 
 def is_shell(t):

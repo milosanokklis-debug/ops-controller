@@ -10,9 +10,9 @@ selftest` first (state `selftest_tried`, saved: the files hash tried per auditor
 A test job (hub v3.49, `test_target` set) runs only that target, also while its auditor is disabled; an
 unknown target fails it with the valid targets. v3.61: `test_target` may also be a newline-separated list or `*`
 (all). A scheduled agent-improver cycle skips targets reviewed (a target note) in the last 20 days and runs the
-rest oldest review first, so a cycle cut short goes on with the rest next time. Before each target: the kill switch or a disabled auditor (not for a
-test job) ends the job `done`; the usage hold (or a
-session stopped on the limit) pauses the cycle (lease kept, usage flag) and the target runs fresh after it.
+rest oldest review first, so a cycle cut short goes on with the rest next time. Before each target: the kill
+switch or a disabled auditor (not for a test job) ends the job `done`; the usage hold (or a session stopped on the
+limit) pauses the cycle (lease kept, usage flag) and the target runs fresh after it.
 The hub has no write route for the auditor's current target (v3.42): progress says `target i/n: <target>`.
 """
 import json
@@ -27,7 +27,7 @@ from opsctl.hub import HubError, LeaseLost
 from opsctl.listen.common import GONE, PidHandle
 
 TRIES = 2  # sessions per target without an outcome before it counts failed
-REVIEW_GAP = 20 * 86400  # agent-improver: a target reviewed more recently is skipped on a scheduled cycle
+REVIEW_GAP = 20 * 86400
 JOB_KEYS = ("id", "lane", "repo", "related_repos", "auditor", "agent", "tier", "mode", "state", "test_target")
 
 
@@ -201,7 +201,7 @@ class AuditMixin:
         position = "target %d/%d" % (a["index"] + 1, len(a["targets"]))
         text = audit.session_prompt(job, target, files, audit.stats_rows(auditor, files, rows), memory, cut=cut,
                                     position=position,
-                                    unchanged=auditor == "agent-improver" and audit.unchanged(a["checkouts"], target))
+                                    short_check=auditor == "agent-improver" and audit.unchanged(a["checkouts"], target))
         outcome = os.path.join(a["dir"], "outcome")
         if os.path.exists(outcome):
             os.remove(outcome)

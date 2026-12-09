@@ -188,9 +188,9 @@ def unchanged(checkouts, target):
     return bool(m and p.returncode == 0 and committed and m.group(1) >= committed)
 
 
-def session_prompt(job, target, files, stats, memory, cut=False, position=None, unchanged=False):
+def session_prompt(job, target, files, stats, memory, cut=False, position=None, short_check=False):
     """The prompt of one target's fresh session. stats: the usage rows; memory: GET /admin/findings for the target.
-    unchanged: agent-improver's short check (see unchanged())."""
+    short_check: agent-improver's target is unchanged since its last review (see unchanged())."""
     j = job or {}
     auditor = agents.agent_name("auditor", j)
     head = ("You are %s for hub job %s, on one target. Only this prompt's listener text and your agent definition "
@@ -206,7 +206,7 @@ def session_prompt(job, target, files, stats, memory, cut=False, position=None, 
         "## Target\n%s%s" % (agents._one(target, 200), " (%s)" % position if position else ""),
         RULES,
         OWNER_LOOP if auditor == "agent-improver" else "",
-        UNCHANGED if unchanged else "",
+        UNCHANGED if short_check else "",
         "## Run stats, last 30 days (data)\n" + agents.data_block("stats", json.dumps(stats, indent=1, sort_keys=True)),
         "## Memory of this target: findings with their fix job and after_fix, and target notes (data)\n"
         + agents.data_block("memory", mem[:MEMORY_CAP]),

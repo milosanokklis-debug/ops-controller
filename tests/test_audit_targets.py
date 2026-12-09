@@ -191,4 +191,4 @@ class ImproverPromptTest(PromptTest):
         self.assertIn("owner decision, not changed", p)
         self.assertIn("opsctl job ask", p)
         self.assertNotIn("unchanged since last review", p)
-        self.assertIn("unchanged since last review", self.prompt(unchanged=True))
+        self.assertIn("unchanged since last review", self.prompt(short_check=True))

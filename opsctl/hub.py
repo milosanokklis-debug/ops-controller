@@ -48,7 +48,7 @@ class LeaseLost(HubError):
 FLAGS = ("stalled", "question", "helpmee", "devops", "usage")
 UPDATE_PATHS = {"claim": "/commands/claim", "result": "/commands/%s/result", "updates": "/updates"}  # v3.11
 MAX_TEXT = 4000  # notes and questions are capped, so argv never gets near the OS limit
-TARGET_NOTE_MAX = 10_000  # the hub's own cap on a target note
+TARGET_NOTE_MAX = 10_000
 SELFTEST_KEYS = ("agent-audit", "hub-audit", "lane-sweep")  # the auditors POST /admin/auditors/:key/selftest knows
 
 

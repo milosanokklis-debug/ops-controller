@@ -751,7 +751,28 @@ class Updater:
         self.send(res)
         self.notify(res)
         self.finish(res)
+        self.cancel_notices()
         return 1 if res["status"] == "failed" else 0
+
+    def cancel_notices(self):
+        """Cancel this device's leftover `update notices:` drafts (passes before v514dc962 posted them)."""
+        cfg = os.path.join(instance.hub_env(self.env).get("XDG_CONFIG_HOME") or os.path.join(self.home, ".config"),
+                           "ops-hub", "config.json")
+        own = _read_json(cfg).get("device_id")
+        me = "device:%s" % own if own else None
+        try:
+            drafts = self.hub.jobs(state="draft")
+        except HubError as e:
+            self.say("could not list the leftover notice jobs: %s" % e)
+            return
+        for j in drafts:
+            if j.get("title") != "update notices: %s" % self.device or j.get("created_by", me) != me:
+                continue
+            try:
+                self.hub.cancel_job(str(j["id"]), "kit updates post no notice jobs")
+                self.say("cancelled the leftover notice job %s" % j["id"])
+            except HubError as e:
+                self.say("could not cancel the leftover notice job %s: %s" % (j["id"], e))
 
     def send(self, res):
         """The result to last.json and the hub, once per pass."""

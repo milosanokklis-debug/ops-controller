@@ -197,7 +197,8 @@ class PushPolicy(GuardCase):
 
     def test_long_code_string_chains_are_checked_quickly(self):
         """Decided in seconds: a hook that runs into Claude Code's timeout lets the call through."""
-        for cmd in ("eval " * 200 + "true", "sh " * 200 + "-c true", "eval sh -c true " * 100, "eval " * 2000 + "true"):
+        for cmd in ("eval " * 200 + "true", "sh " * 200 + "-c true", "eval sh -c true " * 100, "eval " * 2000 + "true",
+                    "".join(f"{'eval ' * 32}true{i}; " for i in range(100))):
             with self.subTest(cmd=cmd[:20]):
                 start = time.monotonic()
                 r = self.guard(bash(cmd, "orchestrator"))

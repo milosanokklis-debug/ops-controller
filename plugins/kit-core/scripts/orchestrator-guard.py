@@ -3,8 +3,19 @@
 
 The orchestrator main session plans and delegates; coder/designer agents change files. This denies
 file edits on the orchestrator's own thread: Edit/Write tools, and the common ways Bash writes files
-(sed -i, perl -i, > redirects, tee, python/node scripts that write files). git, gh, tests and
-read-only commands are untouched. It is a pattern match, so it is a guard rail, not a sandbox.
+(sed/gsed -i, perl/gperl -i, > and >& redirects, tee, python/node scripts that write files), also inside
+sh -c / $SHELL -c / eval strings and in code piped or heredoc'd into a shell. git, gh, tests and
+read-only commands are untouched. The push policy (every agent) reads the same strings and stdin-fed
+shells and takes git's abbreviated long options (--mirr, --delet) and glob refspecs as what they are.
+
+A deny prints the PreToolUse JSON on stdout and the reason on stderr, and exits 2 (Claude Code reads
+stderr on exit 2). A crash of the guard on a guarded tool (GUARDED_TOOLS) blocks the call; on
+Read/Grep/Glob it stays a non-blocking error (exit 1). tests/test_orchestrator_guard.py runs it.
+
+It is a pattern match, so it is a guard rail, not a sandbox. Known limits: commands built at run time
+(variables, $(...) bodies fed to sh -c, base64 or files fed to a shell, `bash <(...)`, xargs sh -c);
+a shell running a script file is not read; .env globs are checked against .env and .env.local only;
+stdin that is not valid JSON (or too deeply nested to parse) is let through as before.
 """
 import fnmatch
 import json

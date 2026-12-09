@@ -260,7 +260,8 @@ class Preparer:
             paths = {}
             for r in [primary] + related:
                 paths[r] = os.path.join(d, r.split("/", 1)[1])
-                self._git(env, "clone", "-q", "--depth", "1", "--", self.url_for(r), paths[r])
+                history = ["--filter=blob:none"] if job.get("auditor") == "agent-improver" else ["--depth", "1"]
+                self._git(env, "clone", "-q", *history, "--", self.url_for(r), paths[r])
             overlay["OPSCTL_WORKTREES"] = json.dumps(paths, sort_keys=True)
             return d, overlay
         branch = job.get("branch") or "ops/%s" % jid

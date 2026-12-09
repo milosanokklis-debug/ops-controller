@@ -96,7 +96,7 @@ class OrchestratorBashWrites(GuardCase):
         'echo "echo x > f" |& sh',
         'echo "echo x > f" | bash -s arg',
         "sh<<EOF\necho x>f\nEOF",
-        """echo 'echo x > f' | "bash"""",
+        "echo 'echo x > f' | \"bash\"",
     ]
     ALLOWED = [
         "echo hi >&2",
@@ -138,7 +138,7 @@ class PushPolicy(GuardCase):
         "cat <<'EOF' | bash\ngit push --force origin x\nEOF",
         "bash <<EOF\ngit push origin main\nEOF",
         "echo 'git push --force origin x' | sh",
-        """echo 'git push --force origin x' | "$SHELL"""",
+        "echo 'git push --force origin x' | \"$SHELL\"",
         "bash x.sh eval 'git push --force origin x'",
     ]
     ALLOWED = [

@@ -14,7 +14,8 @@ Read/Grep/Glob it stays a non-blocking error (exit 1). tests/test_orchestrator_g
 
 It is a pattern match, so it is a guard rail, not a sandbox. Known limits: commands built at run time
 (variables, $(...) bodies fed to sh -c, base64 or files fed to a shell, `bash <(...)`, xargs sh -c);
-a shell running a script file is not read; shells other than sh/bash/zsh/dash/ksh (tcsh, fish) are not
+a shell running a script file is not read, and one reading stdin is seen only bare or behind a known
+wrapper (STDIN_SHELL: sudo, env, nice, timeout, ...); shells other than sh/bash/zsh/dash/ksh (tcsh, fish) are not
 read; globs are checked against .env and .env.local only (`*.pe?` is not seen as a .pem), with bash's
 dotfile rule (a Grep glob `*env*` is not seen) and, past 64 brace words, as the literal pattern;
 stdin that is not valid JSON (or too deeply nested to parse) is let through as before.
@@ -67,9 +68,9 @@ def split_heredocs(cmd):
 
 QUOTED = r"'[^']*'|\"(?:\\.|[^\"\\])*\""
 # a shell that reads its code from stdin (`... | sh`, `sudo -u a bash -s x`, `timeout 5 bash <<EOF`): options only, no
-# script or -c operand; a wrapper's options may take a value (-u a, -n 5) and timeout takes a duration
-STDIN_SHELL = re.compile(r"(?:^|[|;&(])\s*(?:(?:sudo|env|command|exec|nohup|nice|time|timeout|stdbuf|\w+=\S*)\s+"
-                         r"(?:-\S+\s+(?:\w\S*\s+)?|\d[\w.]*\s+)*)*"
+# script or -c operand; after a wrapper any words (options, their values, a duration) may come before the shell
+STDIN_SHELL = re.compile(r"(?:^|[|;&({])\s*(?:(?:sudo|doas|env|command|exec|nohup|nice|ionice|setsid|time|timeout|stdbuf"
+                         r"|\w+=\S*)\s+(?:[^\s|;&<>()]+\s+)*?)?"
                          r"(?:\S*/)?(?:(?:ba|z|da|k)?sh|\$\{?SHELL\}?)"
                          r"(?:(?:\s+-\S*)*\s*(?:$|[|;&)<])|(?:\s+-\S+)*\s+-\w*s\b)", re.M)
 
@@ -1291,7 +1292,8 @@ def _walk(cmd, cwd, push_only, depth=0, state=None):
             return what
     if depth < 4 and stdin_shell(shell):
         # a shell reading stdin runs the heredoc bodies and the words piped to it (`echo git push -f x | sh`)
-        for code in [bodies] + [" ".join(_words(seg)[1:]) for seg in split_segments(shell)]:
+        words = [_words(seg) for seg in split_segments(shell)]
+        for code in [bodies] + [" ".join(w[1:]) for w in words] + [t for w in words for t in w]:
             what = _walk(code, box[0], push_only, depth + 1, state)
             if what:
                 return what

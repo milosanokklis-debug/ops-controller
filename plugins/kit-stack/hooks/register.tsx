@@ -14,9 +14,20 @@ const stack = atom({ plugin: 'kit-stack', key: 'stack' } as const, null, {
 let ticker: { cancel: () => void } | null = null
 let inFlight = false
 
+const MAX_UNDRAWN_TICKS = 3
+let undrawnTicks = 0
+
+// No event reaches us when the engine drops a pane after a failed draw (ui.close origin `unload`
+// skips plugin hooks), so the ticker also stops when the pane has not drawn for 3 ticks.
+const tick = async ($: any) => {
+  if (++undrawnTicks > MAX_UNDRAWN_TICKS) return stopTicker()
+  await refresh($)
+}
+
 const startTicker = ($: any) => {
   if (ticker) return false
-  ticker = $.clock.every(10000, () => refresh($))
+  undrawnTicks = 0
+  ticker = $.clock.every(10000, () => tick($))
   return true
 }
 
@@ -83,6 +94,7 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    undrawnTicks = 0
     if (startTicker($)) void refresh($)
     const { Box, Text, Button } = $.ui.resolve(e)
     const data = await read($, stack)

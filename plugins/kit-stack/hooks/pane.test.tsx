@@ -123,7 +123,7 @@ test('/stack starts one 10 s ticker and fetches once', async ($, on) => {
   const clock = mock.clock(on)
   await start($)
   expect(n.run).toBe(0)
-  await $.command.run({ name: 'stack', args: '' })
+  await $.command.run({ command: 'stack' })
   expect(n.run).toBe(1)
   await clock.advance(20000)
   expect(n.run).toBe(3)

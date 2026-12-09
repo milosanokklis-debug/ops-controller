@@ -175,6 +175,7 @@ class PushPolicy(GuardCase):
         "cat <<E |{ bash; }\ngit push -f origin x\nE",
         "sudo -u {x} bash <<E\ngit push -f origin x\nE",
         "echo git push -f origin x | env X=a!b sh",
+        "echo git push -f origin x | env -u !a sh",
         "sh -c 'true' sh -c 'git push --force origin x'",
         "sh -c true eval 'git push --force origin x'",
     ]

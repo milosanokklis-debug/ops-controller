@@ -55,6 +55,11 @@ class CheckDiffTestRemovedTest(unittest.TestCase):
         self.git("commit", "-qm", "add")
         self.assertEqual(self.check(), (0, "ok\n"))
 
+    def test_590398cf_removed_plain_line_in_a_test_is_ok(self):
+        self.write("tests/test_a.py", "def test_a():\n    assert x == 1\n    assert x > 0\n")
+        self.git("commit", "-qam", "inline")
+        self.assertEqual(self.check(), (0, "ok\n"))
+
     def test_590398cf_test_name_patterns(self):
         for path in ("src/foo_test.go", "web/a.test.ts", "web/b.spec.js", "__tests__/c.js", "test_d.py"):
             self.write(path, "it('works', () => {\n  expect(1).toBe(1)\n})\n")

@@ -1,0 +1,65 @@
+"""plugins/kit-core/scripts/orchestrator-guard.py run as the PreToolUse hook: event JSON on stdin (F9)."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+GUARD = os.path.join(ROOT, "plugins", "kit-core", "scripts", "orchestrator-guard.py")
+
+
+def run_guard(event, home, cwd=None):
+    """Run the guard with `event` on stdin, HOME and the state dir in `home`, from `cwd` (default: home)."""
+    cwd = cwd or home
+    event = dict(event)
+    event.setdefault("cwd", cwd)
+    env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PROJECT_DIR", "AGENT_KIT_ALLOW_WAITS")}
+    env.update(HOME=home, XDG_STATE_HOME=os.path.join(home, ".local", "state"))
+    return subprocess.run([sys.executable, GUARD], input=json.dumps(event), cwd=cwd, env=env,
+                          capture_output=True, text=True, timeout=60)
+
+
+def bash(cmd, agent=""):
+    return {"tool_name": "Bash", "tool_input": {"command": cmd}, "agent_type": agent, "session_id": "s1"}
+
+
+class GuardCase(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.home = os.path.realpath(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+
+    def guard(self, event, cwd=None):
+        return run_guard(event, self.home, cwd)
+
+    def decision(self, r):
+        if not r.stdout.strip():
+            return None
+        return json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"]
+
+    def assertAllowed(self, r):
+        self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
+
+
+class Baseline(GuardCase):
+    def test_orchestrator_write_denied(self):
+        r = self.guard({"tool_name": "Write", "agent_type": "orchestrator",
+                        "tool_input": {"file_path": os.path.join(self.home, "f.txt"), "content": "x"}})
+        self.assertEqual(self.decision(r), "deny", r.stdout + r.stderr)
+
+    def test_orchestrator_sed_in_place_denied(self):
+        r = self.guard(bash("sed -i s/a/b/ f", "orchestrator"))
+        self.assertEqual(self.decision(r), "deny", r.stdout + r.stderr)
+
+    def test_force_push_denied_for_any_agent(self):
+        r = self.guard(bash("git push --force origin x"))
+        self.assertEqual(self.decision(r), "deny", r.stdout + r.stderr)
+
+    def test_orchestrator_echo_allowed(self):
+        self.assertAllowed(self.guard(bash("echo hi", "orchestrator")))
+
+
+if __name__ == "__main__":
+    unittest.main()

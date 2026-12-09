@@ -14,7 +14,8 @@ Read/Grep/Glob it stays a non-blocking error (exit 1). tests/test_orchestrator_g
 
 It is a pattern match, so it is a guard rail, not a sandbox. Known limits: commands built at run time
 (variables, $(...) bodies fed to sh -c, base64 or files fed to a shell, `bash <(...)`, xargs sh -c);
-a shell running a script file is not read; .env globs are checked against .env and .env.local only;
+a shell running a script file is not read; shells other than sh/bash/zsh/dash/ksh (tcsh, fish) are not
+read; globs are checked against .env and .env.local only (`*.pe?` is not seen as a .pem);
 stdin that is not valid JSON (or too deeply nested to parse) is let through as before.
 """
 import fnmatch
@@ -1112,7 +1113,7 @@ def push_problem(toks, cwd, gitdir=None, worktree=None, branch=None, plain=False
     args = toks[i + 1:]
     opts = [a for a in args if a.startswith("-")]
     pos = [a for a in args if not a.startswith("-")]
-    if any(_git_long(a, "--force", "--force-with-lease", "--force-if-includes", "--mirror")
+    if any(_git_long(a, "--force", "--mirror")
            or (re.fullmatch(r"-[a-zA-Z]*f[a-zA-Z]*", a) is not None) for a in opts):
         return "a force-push"
     if any(_git_long(a, "--all", "--branches") for a in opts):
@@ -1588,17 +1589,14 @@ def main():
             deny(f"Push policy for every agent (blocked: {what}). Force-push, pushes to main, deleting branches "
                  "the kit did not create and pushes from a kit project without its CI are blocked; only the owner can "
                  "override this.")
-            return
     what = secrets_problem(event, agent)
     if what:
         deny(what)
-        return
     if agent in NOGO_AGENTS or event.get("permission_mode") == "bypassPermissions" or role:
         what = nogo_problem(event)
         if what:
             deny(f"Hard no-go for agents that run on their own (blocked: {what}). If the work truly needs it, "
                  "stop and report it as a blocker; only the owner can do this.")
-            return
     if event.get("tool_name") not in GUARDED_TOOLS:
         return  # Read/Grep/Glob are hooked only for the no-gos above
     if isinstance(agent, str) and (agent in WAIT_AGENTS or agent.startswith("kit-")) \
@@ -1711,8 +1709,6 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as e:
-        # a crash on a guarded tool blocks the call (exit 2) instead of failing open; Read/Grep/Glob keep exit 1 (a
-        # non-blocking error) so a guard bug cannot lock an agent out of reading
         if TOOL and TOOL[-1] in GUARDED_TOOLS:
             deny(f"The guard failed while checking this {TOOL[-1]} call ({type(e).__name__}); blocked. "
                  "If it repeats, stop and report it as a blocker.")

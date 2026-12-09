@@ -3,9 +3,25 @@
 
 The orchestrator main session plans and delegates; coder/designer agents change files. This denies
 file edits on the orchestrator's own thread: Edit/Write tools, and the common ways Bash writes files
-(sed -i, perl -i, > redirects, tee, python/node scripts that write files). git, gh, tests and
-read-only commands are untouched. It is a pattern match, so it is a guard rail, not a sandbox.
+(sed/gsed -i, perl/gperl -i, > and >& redirects, tee, python/node scripts that write files), also inside
+sh -c / $SHELL -c / eval strings and in code piped or heredoc'd into a shell. git, gh, tests and
+read-only commands are untouched. The push policy (every agent) reads the same strings and stdin-fed
+shells and takes git's abbreviated long options (--mirr, --delet) and glob refspecs as what they are.
+
+A deny prints the PreToolUse JSON on stdout and the reason on stderr, and exits 2 (Claude Code reads
+stderr on exit 2). A crash of the guard on a guarded tool (GUARDED_TOOLS) blocks the call; on
+Read/Grep/Glob it stays a non-blocking error (exit 1). tests/test_orchestrator_guard.py runs it.
+
+It is a pattern match, so it is a guard rail, not a sandbox. Known limits: commands built at run time
+(variables, $(...) bodies fed to sh -c, base64 or files fed to a shell, `bash <(...)`, xargs sh -c);
+a shell running a script file is not read, and one reading stdin is seen only bare or behind a known
+wrapper (STDIN_SHELL: sudo, env, nice, timeout, ...), not as the shell sudo -s, sudo -i or su start; shells
+other than sh/bash/zsh/dash/ksh (tcsh, fish) are not read; globs are checked against .env and .env.local only (`*.pe?` is not seen as a .pem), with bash's
+dotfile rule (a Grep glob `*env*` is not seen) and, past 64 brace words, as the literal pattern;
+stdin that is not valid JSON (or too deeply nested to parse) is let through as before.
 """
+import fnmatch
+import functools
 import json
 import os
 import subprocess
@@ -23,11 +39,16 @@ INTERPRETER = re.compile(r"\b(python3?|node|bun|deno|ruby)\b")
 SCRIPT_WRITES = re.compile(
     r"""open\([^)]*['"][wax]b?\+?['"]|\.write_(text|bytes)\(|\b(writeFile|appendFile)(Sync)?\(|File\.write\(""")
 SHELL_WRITES = [
-    (re.compile(r"\bsed\s+(?:[^|;&\n]*\s)?(?:-[a-zA-Z]*i|--in-place)"), "sed -i"),
-    (re.compile(r"\bperl\s+(?:[^|;&\n]*\s)?-[a-zA-Z]*i"), "perl -i"),
+    # `sed` + spaces + `-i` later in its segment; a segment is matched from its first sed (atomic), and a sed whose
+    # spaces cross a newline from its own, so each segment is scanned a bounded number of times
+    (re.compile(r"(?:(?:^|(?<=[|;&\n]))(?>[^|;&\n]*?\bg?sed\s+)|\bg?sed[^\S\n]*\n(?>\s*))"
+                r"(?:[^|;&\n]*\s)?(?:-[a-zA-Z]*i|--in-place)"), "sed -i"),
+    (re.compile(r"(?:(?:^|(?<=[|;&\n]))(?>[^|;&\n]*?\bg?perl\s+)|\bg?perl[^\S\n]*\n(?>\s*))"
+                r"(?:[^|;&\n]*\s)?-[a-zA-Z]*i"), "perl -i"),
     (re.compile(r"\btee\s+(?:-a\s+)?(?!/dev/(?:null|stderr|stdout)\b)[^\s|;&]"), "tee to a file"),
-    # > or >> to a file; not /dev/null|stderr|stdout, >&2, 2>&1, =>, ->, or a comparison inside quotes
-    (re.compile(r"(?<![&<>=-])>>?(?!&|\s*/dev/(?:null|stderr|stdout)\b|=)"), "a > redirect to a file"),
+    # > or >> to a file, >&file too; not /dev/null|stderr|stdout, >&2, 2>&1, >&-, =>, ->, or a comparison inside quotes
+    (re.compile(r"(?<![&<>=-])>>?(?!&\s*(?:\d+|-)(?![^\s;|&)<>`])|\s*/dev/(?:null|stderr|stdout)\b|=)"),
+     "a > redirect to a file"),
     # &> and &>> send stdout and stderr to a file
     (re.compile(r"&>>?(?!\s*/dev/(?:null|stderr|stdout)\b)"), "a &> redirect to a file"),
 ]
@@ -50,21 +71,131 @@ def split_heredocs(cmd):
     return "\n".join(kept), "\n".join(bodies)
 
 
-def bash_write(cmd):
+_DQ_BODY = re.compile(r'(?:\\.|[^"\\])*')
+_QUOTE = re.compile(r"['\"]")
+
+
+def mask_quotes(s):
+    """re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", "''", s) in linear time: a quote that fails to close marks where it
+    failed, and a later quote of its kind before that point fails the same way (the regex retries each: n**2)."""
+    out, i, n, fail = [], 0, len(s), {"'": -1, '"': -1}
+    while i < n:
+        m = _QUOTE.search(s, i)
+        if not m:
+            out.append(s[i:])
+            break
+        k, q, end = m.start(), m.group(), -1
+        out.append(s[i:k])
+        if k > fail[q]:
+            if q == "'":
+                end = s.find("'", k + 1)
+                fail[q] = n if end < 0 else fail[q]
+            else:
+                j = _DQ_BODY.match(s, k + 1).end()
+                end, fail[q] = (j, fail[q]) if j < n and s[j] == '"' else (-1, j)
+        out.append(q if end < 0 else "''")
+        i = k + 1 if end < 0 else end + 1
+    return "".join(out)
+
+
+# a shell that reads its code from stdin (`... | sh`, `sudo -u a bash -s x`, `timeout 5 bash <<EOF`, `. /dev/stdin`): options only, no
+# script (but /dev/stdin) or -c operand; after a wrapper any words (options, their values, a duration) may come before
+# the shell.
+# Redirects are removed first (REDIR), so they may stand anywhere (`2>/dev/null bash <<<x`, `| bash>f`).
+# A match starts at | ; & ( a line start, or a lone ! { if then do else elif while until word (_KW); no skipped word
+# is one, so the search is linear.
+_W = r"[^\s|;&<>()]"
+REDIR = re.compile(rf"(?:(?<!\w)(?:\{{\w+\}}|\d+))?(?:&>>?|<<<|<<-?|<>|>>|>[|&]?|<&?)(?!\()[ \t]*(?:\\.?|[^\s|;&<>()\\])*")
+_STDIN = r"/+dev/+(?:stdin|fd/+0)|/+proc/+(?:self|\d+|\$\$)/+fd/+0"
+_VAL = r"[ \t]+[^\s|;&<>()+-][^\s|;&<>()]*"   # an option's value: never an option itself, so each word parses one way
+_KW = r"(?:[!{]|if|then|do|else|elif|while|until)"
+_OPT = rf"[-+](?=\w*[oO])\w++{_VAL}|[-+](?=\w*[oO]\w*[oO])\w++(?:{_VAL})+"   # -o, -eo, -Oo: a value per o
+STDIN_SHELL = re.compile(rf"(?:^|[|;&(]|(?<![^\s|;&(]){_KW}(?=\s))[ \t]*(?:(?:{_W}*/)?(?:sudo|doas|env|command|exec|nohup|nice"
+                         rf"|ionice|setsid|time|timeout|stdbuf|\w+={_W}*)[ \t]+(?:(?!{_KW}\s){_W}+[ \t]+)*?)?"
+                         rf"(?:(?:{_W}*/)?(?:(?:ba|z|da|k)?sh|\$\{{?SHELL\}}?)"
+                         rf"(?:(?:[ \t]+(?:[-+]{_W}*|{_OPT}|--(?:rcfile|init-file){_VAL}))*"
+                         rf"(?:[ \t]+(?:{_STDIN})(?!{_W})(?:[ \t]+{_W}+)*)?"
+                         rf"[ \t]*(?:$|[|;&)<>(])|(?:[ \t]+(?:[-+]{_W}+|{_OPT}))*[ \t]+-\w*s\b)"
+                         rf"|(?:source|\.)[ \t]+(?:{_STDIN})(?!{_W}))", re.M)
+
+
+def is_shell(t):
+    return os.path.basename(t) in SHELLS or t in ("$SHELL", "${SHELL}")
+
+
+def code_strings(toks, every_eval=False):
+    """Every code a command runs from a string: eval's words (the first eval's, which hold any later one, or each
+    eval's) and each shell's -c argument once (`sh -c '"$@"' sh sh -c X` runs X too)."""
+    out, evals, shell = [], 0, False
+    for j, t in enumerate(toks):
+        if os.path.basename(t) == "eval" and j + 1 < len(toks):
+            if every_eval or not evals:
+                out.append(" ".join(toks[j + 1:]))
+            evals += 1
+        elif is_shell(t):
+            shell = True
+        elif shell and j + 1 < len(toks) and re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", t):
+            out.append(toks[j + 1])
+            shell = False
+    return out
+
+
+def stdin_shell(shell):
+    """True when a shell in the command text reads its code from stdin (STDIN_SHELL; a quoted word like "$SHELL" too)."""
+    piece = r"\\[\s\S]|\$?'[^']*'|\$?\"(?:[^\"\\]|\\[\s\S])*\""
+
+    def ansi_c(m):   # bash's $'...' escapes: \x62 \u62 \142 are b, \' is ', \n and the like are no name character
+        h = m.group(1) or m.group(2) or m.group(3)
+        return chr(min(int(h, 16), 0x10FFFF)) if h else chr(int(m.group(4), 8)) if m.group(4) else (
+            m.group(5) if m.group(5) in "\\'\"?" else "\0")
+
+    def part(p):
+        if p[0] == "\\":
+            return p[1:]
+        if p.startswith("$'"):
+            return re.sub(r"\\(?:x([0-9a-fA-F]{1,2})|u([0-9a-fA-F]{1,4})|U([0-9a-fA-F]{1,8})|([0-7]{1,3})|([\s\S]))",
+                          ansi_c, p[2:-1])
+        return p[1 + (p[0] == "$"):-1]
+
+    def unquote(m):   # a run of quoted or escaped parts of a name (b''a''sh, "$SHELL", \bash, $'\x62ash'); a lone '' stays
+        body = "".join(part(p) for p in re.findall(piece, m.group()))
+        near = m.string[max(m.start() - 1, 0):m.start()] + m.string[m.end():m.end() + 1]
+        return body if re.fullmatch(r"[\w${}/.-]*", body) and (body or re.search(r"[\w${}/.-]", near)) else m.group()
+    shell = re.sub(rf"(?:{piece})+", unquote, shell.replace("\\\n", " "))
+    return STDIN_SHELL.search(REDIR.sub(" ", mask_quotes(shell))) is not None
+
+
+def bash_write(cmd, depth=0):
     shell, _ = split_heredocs(cmd)
-    shell = re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", "''", shell)  # quoted text isn't shell syntax
+    bare = mask_quotes(shell)  # quoted text isn't shell syntax
+    text = cmd if stdin_shell(shell) else bare
     for pattern, name in SHELL_WRITES:
-        if pattern.search(shell):
+        if pattern.search(text):
             return name
+    if depth < 4:
+        for seg in split_segments(shell):
+            seg = seg.strip().lstrip("({!")
+            try:
+                toks = shlex.split(seg)
+            except ValueError:
+                toks = seg.split()
+            for sub in code_strings(toks):
+                what = bash_write(sub, depth + 1)
+                if what:
+                    return what
     if INTERPRETER.search(cmd) and SCRIPT_WRITES.search(cmd):
         return "a script that writes files"
     return None
 
 
 def deny(reason):
+    """Block the call: exit 2 with the reason on stderr (what Claude Code reads on exit 2); the JSON on stdout stays for
+    other readers."""
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
                                              "permissionDecision": "deny",
                                              "permissionDecisionReason": reason}}))
+    print(reason, file=sys.stderr)
+    sys.exit(2)
 
 
 HANDOFF_NAME = re.compile(r"^(zsl-)?handoff[\w.-]*\.md$")  # /zsl:handoff writes zsl-handoff-YYYYMMDD-slug.md
@@ -219,7 +350,7 @@ def chip_mutator(cmd, depth=0):
         if hit:
             return hit
     shell = re.sub(r"(['\"])(\w+)\1", r"\2", shell)
-    bare = re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", "''", shell)
+    bare = mask_quotes(shell)
     bare = re.sub(r"\$\(|`|\(|\)", ";", bare)
     for x in SEGMENT.split(bare):
         m = CHIP_VERB.match(x) or CHIP_OTHER.match(x)
@@ -236,7 +367,7 @@ def chip_mutator(cmd, depth=0):
 def chip_bash_problem(cmd):
     """Bash for the chip supervisor: read-only, or a git/gh/kit/test command with no redirects."""
     shell, _ = split_heredocs(cmd)
-    bare = re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", "''", shell)
+    bare = mask_quotes(shell)
     hit = chip_mutator(cmd)
     if hit:
         return hit
@@ -506,10 +637,19 @@ def kit_branches(cwd):
 
 
 def is_secret(path):
-    base = os.path.basename(str(path).rstrip("/"))
-    if base in SECRET_OK:
-        return False
-    return re.fullmatch(r"\.env(\..+)?|.+\.(pem|key)", base) is not None
+    """A secret file name (.env, .env.*, *.pem, *.key), a brace form of one (.e{nv,x}), or a glob that matches .env or
+    .env.local (`.e*`, `.en?`; as in bash, only a pattern with a literal leading dot reaches a dotfile). Over 64 brace
+    words: names_secret, which runs first on every Bash token, already fails closed."""
+    for alt in (_brace_alternatives(str(path)) or []) + [str(path)]:
+        base = os.path.basename(alt.rstrip("/"))
+        if base in SECRET_OK:
+            continue
+        if re.fullmatch(r"\.env(\..+)?|.+\.(pem|key)", base) or (
+                base.startswith(".") and re.search(r"[*?[]", base) and (
+                    len(base) > 64 or   # a longer glob fails closed: fnmatch is n**2 on `[`, no .env glob needs it
+                    any(fnmatch.fnmatchcase(n, base) for n in (".env", ".env.local")))):
+            return True
+    return False
 
 
 # ---- the owner's one secrets file, $HOME/.config/ops/secrets.env: off limits to every agent but Devops (agent_type
@@ -547,7 +687,6 @@ def _spellings(sec):
 def names_secret(tok, cwd, sec):
     """True when a token (or the value of an --opt=value / NAME=value token) names the secrets file or its folder:
     by real path, symlink, glob, or a computed name inside that folder (~/.config/ops/$X)."""
-    import fnmatch
     ops = os.path.dirname(sec)
     alts = _brace_alternatives(tok)
     if alts is None:
@@ -582,16 +721,18 @@ def names_secret(tok, cwd, sec):
 
 
 def _brace_alternatives(tok, limit=64):
-    """The words a bash brace expression ({a,b}) stands for, innermost first; None past `limit` words."""
-    m = re.search(r"\{([^{}]*,[^{}]*)\}", tok)
-    if not m:
-        return [tok]
-    out = []
-    for alt in m.group(1).split(","):
-        got = _brace_alternatives(tok[:m.start()] + alt + tok[m.end():], limit)
-        if got is None or len(out) + len(got) > limit:
+    """The words a bash brace expression ({a,b}) stands for, innermost first; None past `limit` words. A stack, not
+    recursion: thousands of groups must not overflow the call stack."""
+    todo, out = [tok], []
+    while todo:
+        w = todo.pop()
+        m = next((g for g in re.finditer(r"\{([^{}]*)\}", w) if "," in g.group(1)), None)   # linear: {[^{}]*,[^{}]*} is n**2 on `{,,,`
+        if not m:
+            out.append(w)
+            continue
+        if len(todo) + len(out) + m.group(1).count(",") + 1 > limit:   # before building them: n words of n chars
             return None
-        out += got
+        todo += [w[:m.start()] + alt + w[m.end():] for alt in reversed(m.group(1).split(","))]
     return out
 
 
@@ -622,6 +763,7 @@ def _tree_read(toks, cwd, sec):
     return b in SEARCHERS and isinstance(cwd, str) and _ancestor(cwd, sec)
 
 
+@functools.lru_cache(maxsize=None)   # each eval's words are a suffix of the last: without it `eval eval ...` is n**4
 def secret_touch(cmd, cwd, sec, depth=0):
     """True when the Bash command names the secrets file or its folder, runs inside that folder, or reads a folder
     above it recursively. Prose that only mentions ops/secrets.env (a commit message, a repo path) does not count."""
@@ -645,17 +787,11 @@ def secret_touch(cmd, cwd, sec, depth=0):
             if d:
                 box = _abs(d[0], box)
             continue
-        if depth < 4:
-            for j, t in enumerate(toks):
-                b = os.path.basename(t)
-                sub = None
-                if b == "eval" and j + 1 < len(toks):
-                    sub = " ".join(toks[j + 1:])
-                elif b in SHELLS:
-                    k = next((x for x in range(j + 1, len(toks) - 1) if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", toks[x])), None)
-                    sub = toks[k + 1] if k is not None else None
-                if sub is not None and secret_touch(sub, box, sec, depth + 1):
-                    return True
+        subs = code_strings(toks, every_eval=True) if depth < 4 else []
+        if len(subs) > 32:
+            return True   # more code strings than can be checked before the hook times out: fail closed
+        if any(secret_touch(sub, box, sec, depth + 1) for sub in subs):
+            return True
         if any(names_secret(t, box, sec) for t in toks) or _tree_read(toks, box, sec):
             return True
     return False
@@ -1039,6 +1175,13 @@ def devops_delete_problem(cwd, branch, remote, gitdir=None, worktree=None):
     return f"deleting branch {branch!r} before a tag deleted/{branch}/<date> {where}points at its tip ({hint})"
 
 
+def _git_long(a, *full):
+    """True when option `a` is one of the long options `full` (with or without =value) or an abbreviation of one:
+    git takes any unique prefix (--mirr is --mirror). An ambiguous prefix counts too; git rejects it anyway."""
+    name = a.split("=", 1)[0]
+    return len(name) > 2 and name.startswith("--") and any(f.startswith(name) or name.startswith(f) for f in full)
+
+
 def push_problem(toks, cwd, gitdir=None, worktree=None, branch=None, plain=False, devops=False):
     """branch: the branch an earlier `git checkout -b` in the same command will leave checked out, "?" when an earlier
     checkout/switch makes it unknowable, None to ask git. plain: the whole command is a plain push
@@ -1047,17 +1190,19 @@ def push_problem(toks, cwd, gitdir=None, worktree=None, branch=None, plain=False
     args = toks[i + 1:]
     opts = [a for a in args if a.startswith("-")]
     pos = [a for a in args if not a.startswith("-")]
-    if any(a in ("-f", "--force", "--mirror") or a.startswith(("--force-with-lease", "--force-if-includes"))
+    if any(_git_long(a, "--force", "--mirror")
            or (re.fullmatch(r"-[a-zA-Z]*f[a-zA-Z]*", a) is not None) for a in opts):
         return "a force-push"
-    if "--all" in opts or "--branches" in opts:
+    if any(_git_long(a, "--all", "--branches") for a in opts):
         return "a push of every local branch (that includes main)"
-    if "--prune" in opts:
+    if any(_git_long(a, "--prune") for a in opts):
         return "a push with --prune (it deletes remote branches the command does not name)"
     refs = pos[1:]
     if any(r.startswith("+") for r in refs):
         return "a force-push (+refspec)"
-    deleting = "--delete" in opts or "-d" in opts
+    if any("*" in r for r in refs):
+        return "a push with a glob refspec (it can reach main or many branches; use literal names)"
+    deleting = any(re.fullmatch(r"-[a-np-zA-Z]*d[a-zA-Z]*", a) for a in opts) or any(_git_long(a, "--delete") for a in opts)
     if devops and (deleting or any(r.startswith(":") for r in refs)) and any(o not in DEVOPS_DELETE_OPTS for o in opts):
         return "an option on a Devops branch delete (only -d/--delete, -q, -v, -n); name the remote first, literally"
     literal = "use a literal branch name"
@@ -1197,16 +1342,21 @@ BRACES = re.compile(r"\{[^{}]*(?:,|\.\.)[^{}]*\}")
 DYN = re.compile(r"[$`]")
 ASSIGN = re.compile(r"([A-Za-z_]\w*)=(.*)", re.S)
 TOOL = []      # tool_name of the call being checked
-CMD = []       # the Bash command being checked, for the crash handler below
-ERRORED = []   # set when the analysis itself failed on a push: main() then exits 2
 
 
 def _walk(cmd, cwd, push_only, depth=0, state=None):
     """state: "branch" (set by an earlier `git checkout/switch` in the same chain: a name, or "?" when unknowable),
-    "env" (GIT_DIR / GIT_WORK_TREE set earlier in the chain), "dyn" (an earlier command word or cd dir was computed)."""
+    "env" (GIT_DIR / GIT_WORK_TREE set earlier in the chain), "dyn" (an earlier command word or cd dir was computed),
+    "left" (characters the nested walks below may still read: each level holds the next, so walking it per level
+    multiplies the work; past the budget the guard fails closed before the hook times out)."""
     state = {} if state is None else state
     state.setdefault("env", {})
-    shell, _ = split_heredocs(cmd)
+    state.setdefault("left", len(cmd) + 100_000)
+    if depth:
+        state["left"] -= len(cmd)
+        if state["left"] < 0:
+            return "a command with more nested shell code (sh -c, eval, piped to a shell) than can be checked; run a script file"
+    shell, bodies = split_heredocs(cmd)
     if not push_only and GATE_SKIP.search(shell):
         return "skipping a gate (--no-verify, SKIP_REVIEW/SKIP_VERIFY/SKIP_TDD, REVIEWER=, kit.reviewer, VERIFY_CHECKS_FILE=, core.hooksPath)"
     box = [cwd]
@@ -1218,24 +1368,35 @@ def _walk(cmd, cwd, push_only, depth=0, state=None):
         except Exception as e:   # fail closed on a push, stay out of the way of everything else
             if not PUSH_WORD.search(seg):
                 continue
-            ERRORED.append(1)
             return f"an error while checking this push ({type(e).__name__}); use a literal branch name in a plain repo path"
         if what:
             return what
+    if depth < 4 and stdin_shell(shell):
+        # a shell reading stdin runs the heredoc bodies and the words piped to it (`echo git push -f x | sh`)
+        words = [_words(seg) for seg in split_segments(shell)]
+        parts = [p for w in words for t in w for p in t.split("<<<")]   # each here-string of a chain (`bash<<<a<<<b`)
+        for code in [bodies] + [" ".join(w[1:]) for w in words] + [p for p in parts if re.search(r"[\s;&|]", p)]:
+            what = _walk(code, box[0], push_only, depth + 1, state)
+            if what:
+                return what
     return None
 
 
-def _seg(seg, box, push_only, depth, state):
-    cwd = box[0]
+def _words(seg):
     seg = seg.strip()
     while seg[:1] in ("(", "{", "!"):
         seg = seg[1:].strip()
     if "(" not in seg and "{" not in seg:
         seg = seg.rstrip(") }").rstrip()
     try:
-        toks = shlex.split(seg)
+        return shlex.split(seg)
     except ValueError:
-        toks = seg.split()
+        return seg.split()
+
+
+def _seg(seg, box, push_only, depth, state):
+    cwd = box[0]
+    toks = _words(seg)
     if not push_only:
         for t in toks:
             if is_secret(re.sub(r"^[<>]+|^\d?>&?", "", t)):
@@ -1267,23 +1428,13 @@ def _seg(seg, box, push_only, depth, state):
             return "a push whose command or directory is computed by the shell (use a literal command and path)"
     elif first is not None and DYN.search(first):
         state["dyn"] = True
-        return None
-    # code run from a string: sh -c '...', eval '...' (behind any wrapper)
-    if depth < 4:
-        for j, t in enumerate(toks):
-            b = os.path.basename(t)
-            if b == "eval" and j + 1 < len(toks):
-                sub = " ".join(toks[j + 1:])
-            elif b in SHELLS:
-                k = next((x for x in range(j + 1, len(toks) - 1) if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", toks[x])), None)
-                sub = toks[k + 1] if k is not None else None
-            else:
-                continue
-            if sub is not None:
-                what = _walk(sub, cwd, push_only, depth + 1, state)
-                if what:
-                    return what
-            break
+        if not is_shell(first):   # $SHELL -c '...': its code string is still read below
+            return None
+    # code run from a string: sh -c '...', $SHELL -c '...', eval '...' (behind any wrapper)
+    for sub in code_strings(toks) if depth < 4 else []:
+        what = _walk(sub, cwd, push_only, depth + 1, state)
+        if what:
+            return what
     # a git command anywhere in the segment, behind any wrapper: the first `git` token
     gi = next((i for i, t in enumerate(toks) if _is_git(t)), None)
     if first is not None and os.path.basename(first) in INERT and not DYN.search(seg):
@@ -1469,7 +1620,7 @@ def wait_problem(event):
     if event.get("tool_name") != "Bash" or not isinstance(cmd, str):
         return None
     shell, _ = split_heredocs(cmd)
-    bare = re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", "''", shell)  # quoted text isn't shell syntax
+    bare = mask_quotes(shell)  # quoted text isn't shell syntax
     if re.search(r"(?:agent-kit\.sh|wake\.py)['\"]?\s+await\b", shell) and tool_input.get("run_in_background") is not True:
         return "agent-kit.sh await in the foreground; run it with run_in_background"
     chained = re.search(r"[;|\n]|&", re.sub(r"\d*>&\d*-?|&>", "", bare).strip())
@@ -1509,12 +1660,12 @@ def main():
     TOOL.append(event.get("tool_name"))
     if "tool_name" in event and not isinstance(event["tool_name"], str):
         deny("The guard could not read this tool call (tool_name is not a string); blocked.")
-        sys.exit(2)
+    if os.environ.get("ORCH_GUARD_TEST_CRASH") == "1" and event.get("tool_name") in GUARDED_TOOLS:   # test-only: it can only block
+        raise RuntimeError("ORCH_GUARD_TEST_CRASH")
     for k in ("file_path", "path", "notebook_path"):
         v = event["tool_input"].get(k)
         if isinstance(v, str) and "\x00" in v:
             deny(f"A path with a NUL byte ({k}) cannot be checked; blocked.")
-            sys.exit(2)
     # Gate on agent_type alone: the rules apply to the main session and to subagents of that type.
     # ASSUMPTION (unverified): a subagent spawned as "orchestrator" reports agent_type == "orchestrator".
     # Kit subagents (coder, runner, ...) have other types and are unaffected.
@@ -1523,27 +1674,19 @@ def main():
     if role == "@controller" and agent == "":
         agent = "controller"   # the plain main-checkout session is the controller (no agent setting: see supervise-hook.py)
     if event.get("tool_name") == "Bash":
-        CMD.append(event["tool_input"].get("command", ""))
         what = push_bash_problem(event["tool_input"].get("command", ""), event.get("cwd"), event.get("agent_type") in DEVOPS_AGENTS)
         if what:
             deny(f"Push policy for every agent (blocked: {what}). Force-push, pushes to main, deleting branches "
                  "the kit did not create and pushes from a kit project without its CI are blocked; only the owner can "
                  "override this.")
-            if ERRORED:
-                sys.exit(2)
-            return
     what = secrets_problem(event, agent)
     if what:
         deny(what)
-        return
     if agent in NOGO_AGENTS or event.get("permission_mode") == "bypassPermissions" or role:
         what = nogo_problem(event)
         if what:
             deny(f"Hard no-go for agents that run on their own (blocked: {what}). If the work truly needs it, "
                  "stop and report it as a blocker; only the owner can do this.")
-            if ERRORED:
-                sys.exit(2)
-            return
     if event.get("tool_name") not in GUARDED_TOOLS:
         return  # Read/Grep/Glob are hooked only for the no-gos above
     if isinstance(agent, str) and (agent in WAIT_AGENTS or agent.startswith("kit-")) \
@@ -1655,12 +1798,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except Exception:
-        # an unexpected crash while a push is being checked blocks it (exit 2) instead of failing open
-        if CMD and PUSH_WORD.search(CMD[-1]):
-            deny("Push policy for every agent (blocked: the guard failed while checking this push; use a literal branch name).")
-            sys.exit(2)
-        if TOOL and TOOL[-1] in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
-            deny("The guard failed while checking this file change; blocked.")
-            sys.exit(2)
+    except Exception as e:
+        if TOOL and TOOL[-1] in GUARDED_TOOLS:
+            deny(f"The guard failed while checking this {TOOL[-1]} call ({type(e).__name__}); blocked. "
+                 "If it repeats, stop and report it as a blocker.")
         raise

@@ -39,8 +39,12 @@ INTERPRETER = re.compile(r"\b(python3?|node|bun|deno|ruby)\b")
 SCRIPT_WRITES = re.compile(
     r"""open\([^)]*['"][wax]b?\+?['"]|\.write_(text|bytes)\(|\b(writeFile|appendFile)(Sync)?\(|File\.write\(""")
 SHELL_WRITES = [
-    (re.compile(r"\bg?sed\s+(?:[^|;&\n]*\s)?(?:-[a-zA-Z]*i|--in-place)"), "sed -i"),
-    (re.compile(r"\bg?perl\s+(?:[^|;&\n]*\s)?-[a-zA-Z]*i"), "perl -i"),
+    # `sed` + spaces + `-i` later in its segment; a segment is matched from its first sed (atomic), and a sed whose
+    # spaces cross a newline from its own, so each segment is scanned a bounded number of times
+    (re.compile(r"(?:(?:^|(?<=[|;&\n]))(?>[^|;&\n]*?\bg?sed\s+)|\bg?sed[ \t]*\n(?>\s*))"
+                r"(?:[^|;&\n]*\s)?(?:-[a-zA-Z]*i|--in-place)"), "sed -i"),
+    (re.compile(r"(?:(?:^|(?<=[|;&\n]))(?>[^|;&\n]*?\bg?perl\s+)|\bg?perl[ \t]*\n(?>\s*))"
+                r"(?:[^|;&\n]*\s)?-[a-zA-Z]*i"), "perl -i"),
     (re.compile(r"\btee\s+(?:-a\s+)?(?!/dev/(?:null|stderr|stdout)\b)[^\s|;&]"), "tee to a file"),
     # > or >> to a file, >&file too; not /dev/null|stderr|stdout, >&2, 2>&1, >&-, =>, ->, or a comparison inside quotes
     (re.compile(r"(?<![&<>=-])>>?(?!&\s*(?:\d+|-)(?![^\s;|&)<>`])|\s*/dev/(?:null|stderr|stdout)\b|=)"),
@@ -67,7 +71,31 @@ def split_heredocs(cmd):
     return "\n".join(kept), "\n".join(bodies)
 
 
-QUOTED = r"'[^']*'|\"(?:\\.|[^\"\\])*\""
+_DQ_BODY = re.compile(r'(?:\\.|[^"\\])*')
+_QUOTE = re.compile(r"['\"]")
+
+
+def mask_quotes(s):
+    """re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", "''", s) in linear time: a quote that fails to close marks where it
+    failed, and a later quote of its kind before that point fails the same way (the regex retries each: n**2)."""
+    out, i, n, fail = [], 0, len(s), {"'": -1, '"': -1}
+    while i < n:
+        m = _QUOTE.search(s, i)
+        if not m:
+            out.append(s[i:])
+            break
+        k, q, end = m.start(), m.group(), -1
+        out.append(s[i:k])
+        if k > fail[q]:
+            if q == "'":
+                end = s.find("'", k + 1)
+                fail[q] = n if end < 0 else fail[q]
+            else:
+                j = _DQ_BODY.match(s, k + 1).end()
+                end, fail[q] = (j, fail[q]) if j < n and s[j] == '"' else (-1, j)
+        out.append(q if end < 0 else "''")
+        i = k + 1 if end < 0 else end + 1
+    return "".join(out)
 # a shell that reads its code from stdin (`... | sh`, `sudo -u a bash -s x`, `timeout 5 bash <<EOF`): options only, no
 # script or -c operand; after a wrapper any words (options, their values, a duration) may come before the shell.
 # A match starts at | ; & ( a line start, or a lone ! or { word; no skipped word is one, so the search is linear.
@@ -101,12 +129,12 @@ def code_strings(toks, every_eval=False):
 
 def stdin_shell(shell):
     """True when a shell in the command text reads its code from stdin (STDIN_SHELL; a quoted word like "$SHELL" too)."""
-    return STDIN_SHELL.search(re.sub(QUOTED, "''", re.sub(r"(['\"])([\w${}/.-]+)\1", r"\2", shell))) is not None
+    return STDIN_SHELL.search(mask_quotes(re.sub(r"(['\"])([\w${}/.-]+)\1", r"\2", shell))) is not None
 
 
 def bash_write(cmd, depth=0):
     shell, _ = split_heredocs(cmd)
-    bare = re.sub(QUOTED, "''", shell)  # quoted text isn't shell syntax
+    bare = mask_quotes(shell)  # quoted text isn't shell syntax
     text = cmd if stdin_shell(shell) else bare
     for pattern, name in SHELL_WRITES:
         if pattern.search(text):
@@ -289,7 +317,7 @@ def chip_mutator(cmd, depth=0):
         if hit:
             return hit
     shell = re.sub(r"(['\"])(\w+)\1", r"\2", shell)
-    bare = re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", "''", shell)
+    bare = mask_quotes(shell)
     bare = re.sub(r"\$\(|`|\(|\)", ";", bare)
     for x in SEGMENT.split(bare):
         m = CHIP_VERB.match(x) or CHIP_OTHER.match(x)
@@ -306,7 +334,7 @@ def chip_mutator(cmd, depth=0):
 def chip_bash_problem(cmd):
     """Bash for the chip supervisor: read-only, or a git/gh/kit/test command with no redirects."""
     shell, _ = split_heredocs(cmd)
-    bare = re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", "''", shell)
+    bare = mask_quotes(shell)
     hit = chip_mutator(cmd)
     if hit:
         return hit
@@ -579,7 +607,7 @@ def is_secret(path):
     """A secret file name (.env, .env.*, *.pem, *.key), a brace form of one (.e{nv,x}), or a glob that matches .env or
     .env.local (`.e*`, `.en?`; as in bash, only a pattern with a literal leading dot reaches a dotfile). Over 64 brace
     words: names_secret, which runs first on every Bash token, already fails closed."""
-    for alt in _brace_alternatives(str(path)) or [str(path)]:
+    for alt in (_brace_alternatives(str(path)) or []) + [str(path)]:
         base = os.path.basename(alt.rstrip("/"))
         if base in SECRET_OK:
             continue
@@ -1139,7 +1167,7 @@ def push_problem(toks, cwd, gitdir=None, worktree=None, branch=None, plain=False
         return "a force-push (+refspec)"
     if any("*" in r for r in refs):
         return "a push with a glob refspec (it can reach main or many branches; use literal names)"
-    deleting = any(re.fullmatch(r"-[a-zA-Z]*d[a-zA-Z]*", a) for a in opts) or any(_git_long(a, "--delete") for a in opts)
+    deleting = any(re.fullmatch(r"-[a-np-zA-Z]*d[a-zA-Z]*", a) for a in opts) or any(_git_long(a, "--delete") for a in opts)
     if devops and (deleting or any(r.startswith(":") for r in refs)) and any(o not in DEVOPS_DELETE_OPTS for o in opts):
         return "an option on a Devops branch delete (only -d/--delete, -q, -v, -n); name the remote first, literally"
     literal = "use a literal branch name"
@@ -1549,7 +1577,7 @@ def wait_problem(event):
     if event.get("tool_name") != "Bash" or not isinstance(cmd, str):
         return None
     shell, _ = split_heredocs(cmd)
-    bare = re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", "''", shell)  # quoted text isn't shell syntax
+    bare = mask_quotes(shell)  # quoted text isn't shell syntax
     if re.search(r"(?:agent-kit\.sh|wake\.py)['\"]?\s+await\b", shell) and tool_input.get("run_in_background") is not True:
         return "agent-kit.sh await in the foreground; run it with run_in_background"
     chained = re.search(r"[;|\n]|&", re.sub(r"\d*>&\d*-?|&>", "", bare).strip())

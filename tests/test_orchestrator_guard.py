@@ -229,6 +229,14 @@ class PushPolicy(GuardCase):
         self.assertLess(time.monotonic() - start, 5)
         self.assertEqual(r.returncode, 2, r.stderr[-500:])
 
+    def test_push_hidden_past_the_nested_code_budget_denied(self):
+        cmd = "echo a b c d ; " * 6000 + "git push -f origin x"
+        for _ in range(4):
+            cmd = "echo " + shlex.quote(cmd + " | sh") + " | sh"
+        for agent in ("", "orchestrator"):
+            with self.subTest(agent=agent):
+                self.assertDenied(self.guard(bash(cmd, agent)), "more nested shell code")
+
     def test_long_separator_runs_are_checked_quickly(self):
         for unit in ("x=;", "|", "a/;", "sh -x;", "&", "\n", "{", "{a,b}", "{ sudo ", "{ x=1 ", "{ sudo /a/", "x=1 !{ ", "x=1 -s !{ ", "env a!{ ", "x=1 a! ", "env !a ", '\\" ', '\\"&eval &', "gsed ", "gperl ", "sed "):
             for agent in ("", "orchestrator"):

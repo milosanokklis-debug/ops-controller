@@ -552,10 +552,14 @@ def kit_branches(cwd):
 
 
 def is_secret(path):
+    """A secret file name (.env, .env.*, *.pem, *.key), or a glob that matches .env or .env.local (`.e*`, `.en?`)."""
+    import fnmatch
     base = os.path.basename(str(path).rstrip("/"))
     if base in SECRET_OK:
         return False
-    return re.fullmatch(r"\.env(\..+)?|.+\.(pem|key)", base) is not None
+    if re.fullmatch(r"\.env(\..+)?|.+\.(pem|key)", base):
+        return True
+    return any(fnmatch.fnmatchcase(n, base) for n in (".env", ".env.local"))
 
 
 # ---- the owner's one secrets file, $HOME/.config/ops/secrets.env: off limits to every agent but Devops (agent_type
@@ -628,16 +632,18 @@ def names_secret(tok, cwd, sec):
 
 
 def _brace_alternatives(tok, limit=64):
-    """The words a bash brace expression ({a,b}) stands for, innermost first; None past `limit` words."""
-    m = re.search(r"\{([^{}]*,[^{}]*)\}", tok)
-    if not m:
-        return [tok]
-    out = []
-    for alt in m.group(1).split(","):
-        got = _brace_alternatives(tok[:m.start()] + alt + tok[m.end():], limit)
-        if got is None or len(out) + len(got) > limit:
+    """The words a bash brace expression ({a,b}) stands for, innermost first; None past `limit` words. A stack, not
+    recursion: thousands of groups must not overflow the call stack."""
+    todo, out = [tok], []
+    while todo:
+        w = todo.pop()
+        m = re.search(r"\{([^{}]*,[^{}]*)\}", w)
+        if not m:
+            out.append(w)
+            continue
+        todo += [w[:m.start()] + alt + w[m.end():] for alt in reversed(m.group(1).split(","))]
+        if len(todo) + len(out) > limit:
             return None
-        out += got
     return out
 
 

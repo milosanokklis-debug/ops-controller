@@ -70,8 +70,8 @@ def split_heredocs(cmd):
 QUOTED = r"'[^']*'|\"(?:\\.|[^\"\\])*\""
 # a shell that reads its code from stdin (`... | sh`, `sudo -u a bash -s x`, `timeout 5 bash <<EOF`): options only, no
 # script or -c operand; after a wrapper any words (options, their values, a duration) may come before the shell
-STDIN_SHELL = re.compile(r"(?:^|[|;&(]|(?<!\S)\{(?=\s))[ \t]*(?:(?:sudo|doas|env|command|exec|nohup|nice|ionice|setsid|time"
-                         r"|timeout|stdbuf|\w+=[^\s|;&<>()]*)[ \t]+(?:[^\s|;&<>(){][^\s|;&<>()]*[ \t]+)*?)?"
+STDIN_SHELL = re.compile(r"(?:^|[|;&(]|(?<![^\s|;&(!])\{(?=\s))[ \t]*(?:(?:sudo|doas|env|command|exec|nohup|nice|ionice|setsid|time"
+                         r"|timeout|stdbuf|\w+=[^\s|;&<>()]*)[ \t]+(?:(?:[^\s|;&<>(){]|\{(?=\S))[^\s|;&<>()]*[ \t]+)*?)?"
                          r"(?:[^\s|;&<>()]*/)?(?:(?:ba|z|da|k)?sh|\$\{?SHELL\}?)"
                          r"(?:(?:[ \t]+-[^\s|;&<>()]*)*[ \t]*(?:$|[|;&)<])|(?:[ \t]+-[^\s|;&<>()]+)*[ \t]+-\w*s\b)", re.M)
 

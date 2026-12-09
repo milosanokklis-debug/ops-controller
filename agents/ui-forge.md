@@ -84,7 +84,7 @@ Give each role the site folder, the work folder and only what its row in the `ui
 3. **Builder** (`ui-forge-builder`): `DESIGN.md`, the manifest, the failing tests. It builds the pages and runs
    `gates.sh` until they pass and the tests pass.
 4. **Fx** (`ui-forge-fx`), only when `DESIGN.md` §7b asks for live effects.
-5. Shoot the round: `bash $UI_FORGE/tools/gates.sh <site> r<n> <banned-terms> <work>/refs/<ref>` (the refs dir
+5. Shoot the round: `bash $UI_FORGE/tools/gates.sh <site> r<n> <banned-terms> <work>/refs/<ref>` (`""` for no banned terms; the refs dir
    only when matching a reference; for a dev-server app, `shoot.mjs` on `http://localhost:<port>/<page>` per page,
    then `asset-check.mjs`, then `similar.mjs <site>/assets <work>/refs/<ref>`). All gates pass before the critic
    scores. `similar` exit 3 (an asset too close to the reference): send the flagged rows to `ui-forge-assets` for

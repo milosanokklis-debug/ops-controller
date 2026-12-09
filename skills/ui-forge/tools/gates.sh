@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# gates.sh <site-dir> <round> [<banned-terms-file> [<refs-dir>]]: run every machine gate for a site and save gates.txt for the
-# critic. Each *.html page is shot in its own Chromium, UI_FORGE_JOBS (default 4) at a time, with ?fx=static so
+# gates.sh <site-dir> <round> [<banned-terms-file> [<refs-dir>]]: run every machine gate for a site and save
+# gates.txt for the critic. Each *.html page is shot in its own Chromium, UI_FORGE_JOBS (default 4) at a time, with ?fx=static so
 # animated pages give still frames; index.html gets 8 scroll stops, other pages 3. Exit 0 when every gate passed.
 set -u
 T=$(cd "$(dirname "$0")" && pwd)
@@ -25,7 +25,8 @@ export -f shoot_page
   echo "## asset-check"
   node "$T/asset-check.mjs" "$S" --write-hashes ${banned:+--banned-file "$banned"}; echo "exit=$?"
   echo "## similar (assets vs reference captures; exit 3 = a score above 0.80, needs review)"
-  if [ -n "$refs" ] && [ -d "$refs" ] && [ -d "$S/assets" ]; then node "$T/similar.mjs" "$S/assets" "$refs"; echo "exit=$?"
+  if [ -n "$refs" ] && [ ! -d "$refs" ]; then echo "refs dir missing: $refs"; echo "exit=2"
+  elif [ -n "$refs" ] && [ -d "$S/assets" ]; then node "$T/similar.mjs" "$S/assets" "$refs"; echo "exit=$?"
   else echo "skipped (no reference)"; fi
   echo "## done"
 } > "$out/gates.txt" 2>&1

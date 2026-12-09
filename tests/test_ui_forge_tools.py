@@ -40,7 +40,7 @@ class Case(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.site = os.path.join(self.tmp.name, "site")
-        os.makedirs(os.path.join(self.site, "assets"), exist_ok=True)
+        os.makedirs(os.path.join(self.site, "assets"))
         self.manifest = os.path.join(self.site, "assets", "manifest.json")
         write(self.manifest, json.dumps({"site": "t", "assets": []}) + "\n")
         self.prompt = os.path.join(self.tmp.name, "prompt.txt")
@@ -296,7 +296,6 @@ class GatesSimilarTest(Case):
               "case \"$1\" in *similar.mjs) exit 3;; esac\n" % log)
         os.chmod(os.path.join(bindir, "node"), 0o755)
         write(os.path.join(self.site, "index.html"), "<h1>x</h1>")
-        os.makedirs(os.path.join(self.site, "assets"), exist_ok=True)
         env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
         p = subprocess.run(["bash", os.path.join(TOOLS, "gates.sh"), self.site, "r1", *extra], env=env,
                            capture_output=True, text=True, timeout=60)

@@ -206,6 +206,15 @@ class PushPolicy(GuardCase):
                 self.assertIn(r.returncode, (0, 2), r.stderr[-500:])
                 self.assertLess(time.monotonic() - start, 5)
 
+    def test_long_separator_runs_are_checked_quickly(self):
+        for unit in ("x=;", "|", "a/;", "sh -x;", "&"):
+            for agent in ("", "orchestrator"):
+                with self.subTest(unit=unit, agent=agent):
+                    start = time.monotonic()
+                    r = self.guard(bash(unit * 30000 + "echo hi", agent))
+                    self.assertIn(r.returncode, (0, 2), r.stderr[-500:])
+                    self.assertLess(time.monotonic() - start, 5)
+
     def test_short_eval_chain_still_allowed(self):
         self.assertAllowed(self.guard(bash("eval " * 30 + "true")))
 

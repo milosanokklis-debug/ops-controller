@@ -216,7 +216,7 @@ class PushPolicy(GuardCase):
                 self.assertLess(time.monotonic() - start, 5)
 
     def test_long_separator_runs_are_checked_quickly(self):
-        for unit in ("x=;", "|", "a/;", "sh -x;", "&", "\n", "{", "{a,b}", "{ sudo ", "{ x=1 ", "{ sudo /a/", "x=1 !{ ", "x=1 -s !{ ", "env a!{ ", "x=1 a! ", "env !a "):
+        for unit in ("x=;", "|", "a/;", "sh -x;", "&", "\n", "{", "{a,b}", "{ sudo ", "{ x=1 ", "{ sudo /a/", "x=1 !{ ", "x=1 -s !{ ", "env a!{ ", "x=1 a! ", "env !a ", '\\" ', '\\"&eval &', "gsed ", "gperl ", "sed "):
             for agent in ("", "orchestrator"):
                 with self.subTest(unit=unit, agent=agent):
                     start = time.monotonic()
@@ -226,6 +226,9 @@ class PushPolicy(GuardCase):
 
     def test_short_eval_chain_still_allowed(self):
         self.assertAllowed(self.guard(bash("eval " * 30 + "true")))
+
+    def test_push_option_value_is_not_a_delete(self):
+        self.assertDenied(self.guard(bash("git push -od origin main")), "a direct push to main")
 
     def test_ordinary_push_still_allowed(self):
         for cmd in self.ALLOWED:
@@ -261,6 +264,13 @@ class SecretFiles(GuardCase):
         for cmd in ("cat .en?", "cat .e*", "cat .env*", "cat .[e]nv", "cat .e*.local", "cat .e{nv,x}", "cat .env{,.x}"):
             with self.subTest(cmd=cmd):
                 self.assertDenied(self.guard(self.nogo(cmd)), "Hard no-go")
+
+    def test_literal_brace_name_denied(self):
+        for name in (".env.{example,sample}", ".env.{,}"):
+            with self.subTest(name=name):
+                event = {"tool_name": "Read", "tool_input": {"file_path": os.path.join(self.home, name)}, "agent_type": "",
+                         "permission_mode": "bypassPermissions"}
+                self.assertDenied(self.guard(event), "Hard no-go")
 
     def test_grep_tool_env_glob_denied(self):
         with tempfile.TemporaryDirectory() as work:   # not HOME: a Grep over HOME hits the owner-secrets rule first

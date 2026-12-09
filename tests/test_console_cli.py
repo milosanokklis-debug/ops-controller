@@ -299,3 +299,42 @@ class TestProjects(Case):
             rc, out = self.run_cli(*argv)
             self.assertEqual(rc, 0, out)
             self.assertEqual(self.hub.calls[-1], (TOKEN, "GET", path, None))
+
+
+class TestAuditRun(Case):
+    """Job 046b069c step 7: `opsctl console audit-run` on the hub lane console only."""
+    HUB = {"PATH": "/bin", "OPS_CONSOLE_TOKEN": TOKEN, "OPS_CONSOLE_LANE": "hub"}
+    PATH = "/admin/auditors/agent-improver/test"
+
+    def test_targets_list(self):
+        rc, out = self.run_cli("audit-run", "agent-improver", "--target", "agents/a.md", "--target", "agents/b.md",
+                               env=dict(self.HUB))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.hub.calls, [(TOKEN, "POST", self.PATH, {"targets": ["agents/a.md", "agents/b.md"]})])
+
+    def test_one_target(self):
+        rc, out = self.run_cli("audit-run", "agent-improver", "--target", "agents/qualifier.md", env=dict(self.HUB))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.hub.calls, [(TOKEN, "POST", self.PATH, {"target": "agents/qualifier.md"})])
+
+    def test_all(self):
+        rc, out = self.run_cli("audit-run", "agent-improver", "--all", env=dict(self.HUB))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.hub.calls, [(TOKEN, "POST", self.PATH, {"all": True})])
+
+    def test_other_lanes_are_refused_without_a_request(self):
+        for lane in ("work", "personal", None):
+            env = dict(self.HUB, OPS_CONSOLE_LANE=lane) if lane else {k: v for k, v in self.HUB.items()
+                                                                     if k != "OPS_CONSOLE_LANE"}
+            with self.subTest(lane=lane):
+                rc, out = self.run_cli("audit-run", "agent-improver", "--all", env=env)
+                self.assertNotEqual(rc, 0)
+                self.assertIn("hub", out)
+        self.assertEqual(self.hub.calls, [])
+
+    def test_neither_or_both_is_a_usage_error(self):
+        for argv in ((), ("--all", "--target", "agents/a.md")):
+            with self.subTest(argv=argv):
+                rc, _ = self.run_cli("audit-run", "agent-improver", *argv, env=dict(self.HUB))
+                self.assertEqual(rc, 2)
+        self.assertEqual(self.hub.calls, [])

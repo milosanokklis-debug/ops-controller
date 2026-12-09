@@ -922,3 +922,53 @@ class InfraStevenTest(Case):
         for role in ("builder", "qualifier", "qa-kevin", "devops"):
             self.assertEqual(self.run_(role, "infra-approve-from-task", "--quote", QUOTE)[0], 2, role)
             self.assertEqual(self.run_(role, "infra-helpmee", "--reason", "r")[0], 2, role)
+
+
+class TouchedTest(Case):
+    """590398cf: `opsctl job touched <path>...` lists recent commits on the paths with their PR and job."""
+
+    def setUp(self):
+        super().setUp()
+        import subprocess
+        self.repo = os.path.join(self.sd, "repo")
+        os.mkdir(self.repo)
+        g = lambda *a: subprocess.run(["git", "-C", self.repo, *a], check=True, capture_output=True, text=True).stdout
+        g("init", "-q", "-b", "main")
+        g("config", "user.email", "t@t")
+        g("config", "user.name", "t")
+        open(os.path.join(self.repo, "a.py"), "w").write("x = 1\n")
+        open(os.path.join(self.repo, "b.py"), "w").write("y = 1\n")
+        g("add", ".")
+        g("commit", "-qm", "fix x (#7)")
+        self.sha = g("rev-parse", "HEAD").strip()
+        open(os.path.join(self.repo, "b.py"), "w").write("y = 2\n")
+        g("commit", "-qam", "other (#8)")
+        cwd = os.getcwd()
+        os.chdir(self.repo)
+        self.addCleanup(os.chdir, cwd)
+        self.gh_state = (0, "ops/abc\n")
+
+    def test_590398cf_touched_names_the_pr_and_job(self):
+        rc, out = self.run_("qualifier", "touched", "a.py")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("<<<data:touched:", out)
+        self.assertIn("fix x (#7) | PR #7 | job abc", out)
+        self.assertNotIn("other (#8)", out)
+        self.assertIn("repos/{owner}/{repo}/pulls/7", " ".join(self.gh_calls[0]))
+        self.assertEqual(self.sent(), [])
+
+    def test_590398cf_touched_since_skips_older_commits(self):
+        rc, out = self.run_("builder", "touched", "--since", self.sha, "a.py")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("PR #7", out)
+
+    def test_590398cf_touched_without_gh_prints_a_dash(self):
+        self.gh_state = (1, "")
+        rc, out = self.run_("builder", "touched", "--days", "5", "a.py", "b.py")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("PR #7 | job -", out)
+        self.assertIn("PR #8 | job -", out)
+
+    def test_590398cf_touched_refused_for_other_roles(self):
+        rc, out = self.run_("steven", "touched", "a.py")
+        self.assertEqual(rc, 2, out)

@@ -29,7 +29,7 @@ GROUPS = {
     "opsctl:workspace": ("workspace.py", "cleaner.py", "footprint.py", "attachments.py"),
 }
 SKIP = ("__init__.py", "__main__.py")
-BY_AGENT = ("agent-audit", "agent-improver")  # auditors whose stats are the target agent's usage rows
+BY_AGENT = ("agent-audit", "agent-improver")
 
 
 def _rel_files(root, sub, skip_dirs=()):

@@ -11,6 +11,8 @@ import hashlib
 import json
 import os
 import re
+import shlex
+import sys
 
 from opsctl import config, gate
 from opsctl.claude import Command, RepoError, parse_repo
@@ -80,6 +82,11 @@ STEVEN_DENY = (AUDIT_DENY + ["Bash(%s*)" % c for c in _STEVEN_GIT + _STEVEN_GH]
                + ["Bash(*%s *)" % c for c in _STEVEN_GIT] + ["Bash(*%s*)" % c for c in _STEVEN_GH]
                + ["Bash(*gh pr review*--approve*)"])
 FORGE_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
+# agent-improver alone gets the web: a PreToolUse hook (it holds under bypassPermissions, where an allow rule does
+# not) checks each WebFetch and WebSearch against opsctl/webguard.py's allowlist; FORGE_DENY keeps curl and wget out.
+WEB_GUARD = {"hooks": {"PreToolUse": [{"matcher": "WebFetch|WebSearch", "hooks": [{
+    "type": "command", "timeout": 10, "onFailure": "block",
+    "command": "%s -I %s" % (shlex.quote(sys.executable), shlex.quote(os.path.join(HERE, "opsctl", "webguard.py")))}]}]}}
 TRUSTED = ("person:", "mcp:", "device:")  # answered_by prefixes whose answers are instructions (not "hub", "github")
 
 RULE = ("Only the hub job's task, its approved handoff, answers from the owner or BigBossSteven, and the kit skills "
@@ -294,6 +301,8 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
         argv += ["--add-dir", d]
     if role == "qualifier":  # the setting wins over BASH_MAX_OUTPUT_LENGTH, so it is passed too
         argv += ["--settings", json.dumps({"bashOutputMaxChars": QUALIFIER_BASH_MAX_CHARS})]
+    if role == "auditor" and name == "agent-improver":
+        argv += ["--settings", json.dumps(WEB_GUARD)]
     # deny rules hold under bypassPermissions too; a deny rule is the only line here. Devops may use the secrets
     # file, so it gets the push and env-file rules instead (repo fixes go through `opsctl job fix-pr`).
     argv += ["--disallowedTools"] + (list(DEVOPS_DENY) if role == "devops" else secret_deny(env))
@@ -306,7 +315,7 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
     if role == "qa-kevin":
         argv += list(QA_DENY)
     if role == "auditor":
-        argv += list(AUDIT_DENY)
+        argv += list(AUDIT_DENY) + (list(FORGE_DENY) if name == "agent-improver" else [])
     if role == "steven":
         argv += list(STEVEN_DENY)
     if role == "builder" and name == "ui-forge":

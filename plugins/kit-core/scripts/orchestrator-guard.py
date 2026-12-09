@@ -1253,7 +1253,6 @@ BRACES = re.compile(r"\{[^{}]*(?:,|\.\.)[^{}]*\}")
 DYN = re.compile(r"[$`]")
 ASSIGN = re.compile(r"([A-Za-z_]\w*)=(.*)", re.S)
 TOOL = []      # tool_name of the call being checked
-CMD = []       # the Bash command being checked, for the crash handler below
 
 
 def _walk(cmd, cwd, push_only, depth=0, state=None):
@@ -1559,6 +1558,8 @@ def main():
     TOOL.append(event.get("tool_name"))
     if "tool_name" in event and not isinstance(event["tool_name"], str):
         deny("The guard could not read this tool call (tool_name is not a string); blocked.")
+    if os.environ.get("ORCH_GUARD_TEST_CRASH") == "1":   # test-only: tests/test_orchestrator_guard.py proves a crash fails closed
+        raise RuntimeError("ORCH_GUARD_TEST_CRASH")
     for k in ("file_path", "path", "notebook_path"):
         v = event["tool_input"].get(k)
         if isinstance(v, str) and "\x00" in v:
@@ -1571,7 +1572,6 @@ def main():
     if role == "@controller" and agent == "":
         agent = "controller"   # the plain main-checkout session is the controller (no agent setting: see supervise-hook.py)
     if event.get("tool_name") == "Bash":
-        CMD.append(event["tool_input"].get("command", ""))
         what = push_bash_problem(event["tool_input"].get("command", ""), event.get("cwd"), event.get("agent_type") in DEVOPS_AGENTS)
         if what:
             deny(f"Push policy for every agent (blocked: {what}). Force-push, pushes to main, deleting branches "
@@ -1699,10 +1699,10 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except Exception:
-        # an unexpected crash while a push is being checked blocks it (exit 2) instead of failing open
-        if CMD and PUSH_WORD.search(CMD[-1]):
-            deny("Push policy for every agent (blocked: the guard failed while checking this push; use a literal branch name).")
-        if TOOL and TOOL[-1] in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
-            deny("The guard failed while checking this file change; blocked.")
+    except Exception as e:
+        # a crash on a guarded tool blocks the call (exit 2) instead of failing open; Read/Grep/Glob keep exit 1 (a
+        # non-blocking error) so a guard bug cannot lock an agent out of reading
+        if TOOL and TOOL[-1] in GUARDED_TOOLS:
+            deny(f"The guard failed while checking this {TOOL[-1]} call ({type(e).__name__}); blocked. "
+                 "If it repeats, stop and report it as a blocker.")
         raise

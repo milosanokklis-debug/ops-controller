@@ -302,6 +302,21 @@ class SecretFiles(GuardCase):
                     self.assertLess(time.monotonic() - start, 5)
                     self.assertEqual(r.returncode, 2)
 
+    def test_many_brace_words_stay_in_bounded_memory(self):
+        """Run under a 1 GB address-space cap: building every word of `{,,,...}` before the 64-word limit needs ~20 GB."""
+        capped = ("import resource, runpy, sys\n"
+                  "resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))\n"
+                  "runpy.run_path(sys.argv[1], run_name='__main__')\n")
+        with tempfile.TemporaryDirectory() as work:
+            for tool, key, value in (("Read", "file_path", work + "/" + "./" * 100000 + "{" + "," * 100000 + "}"),
+                                     ("Grep", "glob", "{" + "," * 100000 + "}" + "*" * 100000 + ".env")):
+                with self.subTest(tool=tool):
+                    event = {"tool_name": tool, "agent_type": "", "permission_mode": "bypassPermissions", "cwd": work,
+                             "tool_input": {key: value, "pattern": "KEY"}}
+                    r = subprocess.run([sys.executable, "-c", capped, GUARD], input=json.dumps(event), cwd=work,
+                                       env=dict(os.environ, HOME=self.home), capture_output=True, text=True, timeout=60)
+                    self.assertEqual(r.returncode, 0, r.stderr[-300:])
+
     def test_harmless_still_allowed(self):
         with tempfile.TemporaryDirectory() as work:   # not HOME: a bare * in HOME reaches ~/.config/ops (owner-secrets rule)
             open(os.path.join(work, ".env"), "w").close()

@@ -14,6 +14,28 @@ const stack = atom({ plugin: 'kit-stack', key: 'stack' } as const, null, {
 let ticker: { cancel: () => void } | null = null
 let inFlight = false
 
+const MAX_UNDRAWN_TICKS = 3
+let undrawnTicks = 0
+
+// No event reaches us when the engine drops a pane after a failed draw (ui.close origin `unload`
+// skips plugin hooks), so the ticker also stops when the pane has not drawn for 3 ticks.
+const tick = async ($: any) => {
+  if (++undrawnTicks > MAX_UNDRAWN_TICKS) return stopTicker()
+  await refresh($)
+}
+
+const startTicker = ($: any) => {
+  if (ticker) return false
+  undrawnTicks = 0
+  ticker = $.clock.every(10000, () => tick($))
+  return true
+}
+
+const stopTicker = () => {
+  ticker?.cancel()
+  ticker = null
+}
+
 const q = (v: unknown) =>
   `'${String(v ?? '').replace(/[\x00-\x1f\x7f]/g, '').replace(/'/g, "'\\''")}'`
 
@@ -51,21 +73,29 @@ async function refresh($: any) {
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'stack', description: 'Show the agent stack pane' })
-    void refresh($)
-    ticker?.cancel()
-    ticker = $.clock.every(10000, () => refresh($))
+    stopTicker()
 
     return next(e)
   })
 
+  on('ui.close', async ($, e, next) => {
+    const result = await next(e)
+    if (e.id === PANE) stopTicker()
+
+    return result
+  })
+
   on('command.run', { command: 'stack' }, async $ => {
     await $.ui.open({ id: PANE, title: 'Agent stack' })
+    startTicker($)
     await refresh($)
 
     return { text: 'Agent stack pane opened.' }
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    undrawnTicks = 0
+    if (startTicker($)) void refresh($)
     const { Box, Text, Button } = $.ui.resolve(e)
     const data = await read($, stack)
     const closed = await read($, collapsed)

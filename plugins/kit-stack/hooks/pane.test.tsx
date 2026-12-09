@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 const PANE = {
   plugin: 'kit-stack',
@@ -95,4 +95,61 @@ test('null current_step and null runs do not crash', async ($, on) => {
   expect(await ui.find({ type: 'Text', text: /n1 / })).toBeTruthy()
   expect(await ui.find({ type: 'Button', text: /delta/ })).toBeTruthy()
   await ui.unmount()
+})
+
+const counted = (on: any) => {
+  const n = { run: 0, every: [] as number[] }
+  on('command.register', () => ({ value: { command: 'stack' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
+  on('process.run', () => {
+    n.run++
+    return { value: { exitCode: 0, stdout: JSON_OUT, stderr: '' } }
+  })
+  return n
+}
+
+test('pane closed: no status run and no ticker', async ($, on) => {
+  const n = counted(on)
+  const clock = mock.clock(on)
+  await start($)
+  await clock.advance(60000)
+  expect(n.run).toBe(0)
+})
+
+test('/stack starts one 10 s ticker and fetches once', async ($, on) => {
+  const n = counted(on)
+  on('command.run', () => ({ text: '' }))
+  const clock = mock.clock(on)
+  await start($)
+  expect(n.run).toBe(0)
+  await $.command.run({ command: 'stack' })
+  expect(n.run).toBe(1)
+  await clock.advance(20000)
+  expect(n.run).toBe(3)
+})
+
+test('mounting the pane fetches once and ticks every 10 s', async ($, on) => {
+  const n = counted(on)
+  const clock = mock.clock(on)
+  await start($)
+  expect(n.run).toBe(0)
+  const ui = await $.ui.mount(PANE)
+  expect(n.run).toBe(1)
+  await clock.advance(30000)
+  expect(n.run).toBe(4)
+  await ui.unmount()
+})
+
+test('the ticker stops once the pane is no longer rendered', async ($, on) => {
+  const n = counted(on)
+  const clock = mock.clock(on)
+  await start($)
+  const ui = await $.ui.mount(PANE)
+  await ui.unmount()
+  await clock.advance(60000)
+  const stopped = n.run
+  expect(stopped).toBeLessThan(5)
+  await clock.advance(60000)
+  expect(n.run).toBe(stopped)
 })

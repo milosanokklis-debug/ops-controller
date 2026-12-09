@@ -117,12 +117,39 @@ test('pane closed: no status run and no ticker', async ($, on) => {
   expect(n.run).toBe(0)
 })
 
-test('opening the pane starts one 10 s ticker', async ($, on) => {
+test('/stack starts one 10 s ticker and fetches once', async ($, on) => {
+  const n = counted(on)
+  on('command.run', () => ({ text: '' }))
+  const clock = mock.clock(on)
+  await start($)
+  expect(n.run).toBe(0)
+  await $.command.run({ name: 'stack', args: '' })
+  expect(n.run).toBe(1)
+  await clock.advance(20000)
+  expect(n.run).toBe(3)
+})
+
+test('mounting the pane fetches once and ticks every 10 s', async ($, on) => {
+  const n = counted(on)
+  const clock = mock.clock(on)
+  await start($)
+  expect(n.run).toBe(0)
+  const ui = await $.ui.mount(PANE)
+  expect(n.run).toBe(1)
+  await clock.advance(30000)
+  expect(n.run).toBe(4)
+  await ui.unmount()
+})
+
+test('the ticker stops once the pane is no longer rendered', async ($, on) => {
   const n = counted(on)
   const clock = mock.clock(on)
   await start($)
   const ui = await $.ui.mount(PANE)
-  await clock.advance(30000)
-  expect(n.run).toBe(4)
   await ui.unmount()
+  await clock.advance(60000)
+  const stopped = n.run
+  expect(stopped).toBeLessThan(5)
+  await clock.advance(60000)
+  expect(n.run).toBe(stopped)
 })

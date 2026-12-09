@@ -613,7 +613,7 @@ def is_secret(path):
             continue
         if re.fullmatch(r"\.env(\..+)?|.+\.(pem|key)", base) or (
                 base.startswith(".") and re.search(r"[*?[]", base) and (
-                    len(base) > 255 or   # a glob past NAME_MAX fails closed: fnmatch is n**2 on `[`
+                    len(base) > 64 or   # a longer glob fails closed: fnmatch is n**2 on `[`, no .env glob needs it
                     any(fnmatch.fnmatchcase(n, base) for n in (".env", ".env.local")))):
             return True
     return False
@@ -693,7 +693,7 @@ def _brace_alternatives(tok, limit=64):
     todo, out = [tok], []
     while todo:
         w = todo.pop()
-        m = re.search(r"\{([^{}]*,[^{}]*)\}", w)
+        m = next((g for g in re.finditer(r"\{([^{}]*)\}", w) if "," in g.group(1)), None)   # linear: {[^{}]*,[^{}]*} is n**2 on `{,,,`
         if not m:
             out.append(w)
             continue

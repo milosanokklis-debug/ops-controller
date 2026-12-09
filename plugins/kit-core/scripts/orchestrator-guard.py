@@ -23,11 +23,12 @@ INTERPRETER = re.compile(r"\b(python3?|node|bun|deno|ruby)\b")
 SCRIPT_WRITES = re.compile(
     r"""open\([^)]*['"][wax]b?\+?['"]|\.write_(text|bytes)\(|\b(writeFile|appendFile)(Sync)?\(|File\.write\(""")
 SHELL_WRITES = [
-    (re.compile(r"\bsed\s+(?:[^|;&\n]*\s)?(?:-[a-zA-Z]*i|--in-place)"), "sed -i"),
-    (re.compile(r"\bperl\s+(?:[^|;&\n]*\s)?-[a-zA-Z]*i"), "perl -i"),
+    (re.compile(r"\bg?sed\s+(?:[^|;&\n]*\s)?(?:-[a-zA-Z]*i|--in-place)"), "sed -i"),
+    (re.compile(r"\bg?perl\s+(?:[^|;&\n]*\s)?-[a-zA-Z]*i"), "perl -i"),
     (re.compile(r"\btee\s+(?:-a\s+)?(?!/dev/(?:null|stderr|stdout)\b)[^\s|;&]"), "tee to a file"),
-    # > or >> to a file; not /dev/null|stderr|stdout, >&2, 2>&1, =>, ->, or a comparison inside quotes
-    (re.compile(r"(?<![&<>=-])>>?(?!&|\s*/dev/(?:null|stderr|stdout)\b|=)"), "a > redirect to a file"),
+    # > or >> to a file, >&file too; not /dev/null|stderr|stdout, >&2, 2>&1, >&-, =>, ->, or a comparison inside quotes
+    (re.compile(r"(?<![&<>=-])>>?(?!&\s*(?:\d+|-)(?![^\s;|&)<>`])|\s*/dev/(?:null|stderr|stdout)\b|=)"),
+     "a > redirect to a file"),
     # &> and &>> send stdout and stderr to a file
     (re.compile(r"&>>?(?!\s*/dev/(?:null|stderr|stdout)\b)"), "a &> redirect to a file"),
 ]
@@ -50,12 +51,43 @@ def split_heredocs(cmd):
     return "\n".join(kept), "\n".join(bodies)
 
 
-def bash_write(cmd):
+SHELL_WORD = r"(?:\S*/)?(?:(?:ba|z|da|k)?sh|\$\{?SHELL\}?)(?=\s|$)"
+STDIN_SHELL = re.compile(rf"\|\s*{SHELL_WORD}|(?:^|[\s;&|(]){SHELL_WORD}[^\n;&|]*<<", re.M)   # `... | sh`, `bash <<EOF`
+
+
+def is_shell(t):
+    return os.path.basename(t) in SHELLS or t in ("$SHELL", "${SHELL}")
+
+
+def code_string(toks):
+    """The code a command runs from a string: eval's words or a shell's -c argument; None when it has none."""
+    for j, t in enumerate(toks):
+        if os.path.basename(t) == "eval" and j + 1 < len(toks):
+            return " ".join(toks[j + 1:])
+        if is_shell(t):
+            k = next((x for x in range(j + 1, len(toks) - 1) if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", toks[x])), None)
+            return toks[k + 1] if k is not None else None
+    return None
+
+
+def bash_write(cmd, depth=0):
     shell, _ = split_heredocs(cmd)
-    shell = re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", "''", shell)  # quoted text isn't shell syntax
+    bare = re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", "''", shell)  # quoted text isn't shell syntax
+    text = cmd if STDIN_SHELL.search(bare) else bare   # a shell reading stdin runs the quoted text and heredoc bodies
     for pattern, name in SHELL_WRITES:
-        if pattern.search(shell):
+        if pattern.search(text):
             return name
+    if depth < 4:
+        for seg in split_segments(shell):
+            seg = seg.strip().lstrip("({!")
+            try:
+                toks = shlex.split(seg)
+            except ValueError:
+                toks = seg.split()
+            sub = code_string(toks)
+            what = sub is not None and bash_write(sub, depth + 1)
+            if what:
+                return what
     if INTERPRETER.search(cmd) and SCRIPT_WRITES.search(cmd):
         return "a script that writes files"
     return None

@@ -112,9 +112,9 @@ _KW = r"(?:[!{]|if|then|do|else|elif|while|until)"
 STDIN_SHELL = re.compile(rf"(?:^|[|;&(]|(?<![^\s|;&(]){_KW}(?=\s))[ \t]*(?:(?:sudo|doas|env|command|exec|nohup|nice"
                          rf"|ionice|setsid|time|timeout|stdbuf|\w+={_W}*)[ \t]+(?:(?!{_KW}\s){_W}+[ \t]+)*?)?"
                          rf"(?:{_W}*/)?(?:(?:ba|z|da|k)?sh|\$\{{?SHELL\}}?)"
-                         rf"(?:(?:[ \t]+(?:[-+]{_W}*|[-+]\w*[oO]{_VAL}|--(?:rcfile|init-file){_VAL}))*"
+                         rf"(?:(?:[ \t]+(?:[-+]{_W}*|[-+]\w*[oO]\w*{_VAL}|--(?:rcfile|init-file){_VAL}))*"
                          rf"(?:[ \t]+(?:{_STDIN})(?!{_W})(?:[ \t]+{_W}+)*)?"
-                         rf"[ \t]*(?:$|[|;&)<>(])|(?:[ \t]+(?:[-+]{_W}+|[-+]\w*[oO]{_VAL}))*[ \t]+-\w*s\b)", re.M)
+                         rf"[ \t]*(?:$|[|;&)<>(])|(?:[ \t]+(?:[-+]{_W}+|[-+]\w*[oO]\w*{_VAL}))*[ \t]+-\w*s\b)", re.M)
 
 
 def is_shell(t):
@@ -140,7 +140,9 @@ def code_strings(toks, every_eval=False):
 
 def stdin_shell(shell):
     """True when a shell in the command text reads its code from stdin (STDIN_SHELL; a quoted word like "$SHELL" too)."""
-    shell = re.sub(r"(['\"])([\w${}/.-]+)\1|\\(?=\w)", r"\2", shell.replace("\\\n", " "))
+    n = r"[\w${}/.-]"
+    shell = re.sub(rf"(['\"])({n}+)\1|\\(?=\w)", r"\2", shell.replace("\\\n", " "))
+    shell = re.sub(rf"(?<={n})(['\"])\1|(['\"])\2(?={n})", "", shell)
     return STDIN_SHELL.search(REDIR.sub(" ", mask_quotes(shell))) is not None
 
 

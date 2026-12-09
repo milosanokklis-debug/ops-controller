@@ -1656,6 +1656,8 @@ def _target_note(hub, jid, role, args, env, out):
         hub.post_target_note(auditor, target, "[%s] %s" % (OUTCOMES[args.outcome], args.text))
     path = env.get("OPSCTL_AUDIT_OUTCOME")
     if path:
+        with open(path + ".note", "w") as f:
+            f.write(args.text)
         with open(path, "w") as f:
             f.write(args.outcome)
     out.write("target note posted (%s)\n" % args.outcome)

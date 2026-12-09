@@ -12,6 +12,8 @@ unknown target fails it with the valid targets. Before each target: the kill swi
 test job) ends the job `done`; the usage hold (or a
 session stopped on the limit) pauses the cycle (lease kept, usage flag) and the target runs fresh after it.
 The hub has no write route for the auditor's current target (v3.42): progress says `target i/n: <target>`.
+agent-improver: a target note that starts `improvement-record:` (its text kept in <outcome>.note) is saved in
+`records`; after the last target ONE fix job writes them all to docs/agent-improvements/ (`stored`, saved).
 """
 import json
 import os
@@ -181,8 +183,9 @@ class AuditMixin:
         text = audit.session_prompt(job, target, files, audit.stats_rows(auditor, files, rows), memory, cut=cut,
                                     position=position)
         outcome = os.path.join(a["dir"], "outcome")
-        if os.path.exists(outcome):
-            os.remove(outcome)
+        for p in (outcome, outcome + ".note"):
+            if os.path.exists(p):
+                os.remove(p)
         sid = self.new_sid()
         env = agents.env(self.env, "auditor", jid, self.state_dir, job=job)
         env.update(OPSCTL_AUDIT_TARGET=target, OPSCTL_AUDIT_OUTCOME=outcome)
@@ -212,6 +215,9 @@ class AuditMixin:
                 return  # usage_until is set: the hold pauses the cycle and the target runs fresh after it
         target = a["targets"][a["index"]]
         got = audit.read_outcome(os.path.join(a["dir"], "outcome"))
+        record = audit.read_record(os.path.join(a["dir"], "outcome")) if got else None
+        if record and a["job"].get("auditor") == "agent-improver":
+            a.setdefault("records", {})[target] = record
         a["tries"] += 1
         if got is None and a["tries"] < TRIES:
             return
@@ -223,6 +229,10 @@ class AuditMixin:
         a = self.audit
         lines = ["%s: %s" % (t, a["outcomes"].get(t, "not run")) for t in a["targets"]]
         try:
+            if a.get("records") and not a.get("stored") and a["index"] >= len(a["targets"]):
+                a["stored"] = self._audit_store()
+            if a.get("stored"):
+                lines.append(a["stored"])
             self.hub.complete(a["job"]["id"], "done", note="%s.\n%s" % (why, "\n".join(lines)))
         except HubError as e:
             self.log("job %s: audit complete not sent: %s" % (a["job"]["id"], e))
@@ -230,6 +240,30 @@ class AuditMixin:
         self.log("job %s: %s" % (a["job"]["id"], why))
         shutil.rmtree(a["dir"], ignore_errors=True)
         self.audit = None
+
+    def _audit_store(self):
+        """agent-improver, after its last target: ONE approved fix job writes the run's records
+        (docs/agent-improvements/) in one PR; returns the line for the job's note, also when the hub refused it (4xx). The finding's
+        fingerprint names the audit job, so a retry after a failed call never starts a second job."""
+        job, records = self.audit["job"], self.audit["records"]
+        try:
+            status, f = self.hub.post_finding({
+                "auditor": job["auditor"], "target": audit.RECORDS_DIR, "kind": "record",
+                "fingerprint": "agent-improver:records:%s" % job["id"],
+                "summary": "improvement records of %d agents from audit job %s" % (len(records), job["id"])})
+            if status != 409:
+                self.hub.spawn_fix(f["id"], {
+                    "repo": job["repo"], "title": "agent-improver records: %d agents" % len(records),
+                    "prompt": "Write the agent-improver records of audit job %s" % job["id"],
+                    "brief": "Write %d records under %s" % (len(records), audit.RECORDS_DIR),
+                    "handoff": audit.storage_handoff(job, records),
+                    "agent": "ops-builder", "tier": "sonnet", "mode": "light"})
+        except HubError as e:
+            if not (e.status and 400 <= e.status < 500):
+                raise
+            self.log("job %s: storage job refused: %s" % (job["id"], e))
+            return "records: not stored, the hub refused the storage job: %s" % e
+        return "records: storage job started for %d agents" % len(records)
 
     def _audit_renew(self, now):
         if self.audit is None:

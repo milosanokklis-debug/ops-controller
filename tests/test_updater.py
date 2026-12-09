@@ -867,6 +867,35 @@ class NoNoticeTest(Case):
         self.assertEqual([(x[0], x[2]["status"]) for x in self.hub.sent], [("update", "ok"), ("update", "failed")])
 
 
+class CrashReportTest(Case):
+    def test_514dc962_crash_posts_failed_result(self):
+        self.advance("ops-qol-agents")
+        with mock.patch.object(updater.Updater, "install", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                self.go(trigger="manual")
+        self.assertEqual([x[0] for x in self.hub.sent], ["update"])
+        res = self.hub.sent[0][2]
+        self.assertEqual(res["status"], "failed")
+        self.assertIn("crashed in post: RuntimeError: boom", res["summary"])
+        self.assertEqual(self.result()["started_at"], res["started_at"])
+        self.assertEqual(self.hub.notice_jobs, [])
+        self.assertEqual(len(self.hub.board), 1)
+
+    def test_crash_after_the_result_was_sent_sends_it_once(self):
+        self.advance("tool")
+        with mock.patch.object(updater.Updater, "notify", side_effect=RuntimeError("late")):
+            with self.assertRaises(RuntimeError):
+                self.go()
+        self.assertEqual([x[2]["status"] for x in self.hub.sent], ["ok"])
+
+    def test_a_crashed_command_pass_answers_its_command(self):
+        self.advance("tool")
+        with mock.patch.object(updater.Updater, "post", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                self.go(command_id="c7", trigger="command")
+        self.assertEqual([(x[0], x[1], x[2]["status"]) for x in self.hub.sent], [("command", "c7", "failed")])
+
+
 class CauseTest(Case):
     def fail_install(self):
         self.advance("ops-qol-agents")

@@ -83,5 +83,16 @@ class SharedSectionsTest(unittest.TestCase):
         self.assertNotIn("shared", got)
 
 
+class EarlierFixesBlockTest(unittest.TestCase):
+    """590398cf: before review or done, every hub Builder re-checks the fixes that merged while it worked."""
+
+    def test_590398cf_builders_recheck_fixes_merged_meanwhile(self):
+        for fname in AGENTS:
+            text = " ".join(read(os.path.join(ROOT, "agents", fname)).split())
+            self.assertIn("opsctl job touched --since $(git merge-base origin/<default> HEAD)", text, fname)
+        r = subprocess.run([sys.executable, SCRIPT, "--check"], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -10,13 +10,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUARD = os.path.join(ROOT, "plugins", "kit-core", "scripts", "orchestrator-guard.py")
 
 
-def run_guard(event, home, cwd=None):
+def run_guard(event, home, cwd=None, **extra_env):
     """Run the guard with `event` on stdin, HOME and the state dir in `home`, from `cwd` (default: home)."""
     cwd = cwd or home
     event = dict(event)
     event.setdefault("cwd", cwd)
-    env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PROJECT_DIR", "AGENT_KIT_ALLOW_WAITS")}
-    env.update(HOME=home, XDG_STATE_HOME=os.path.join(home, ".local", "state"))
+    env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PROJECT_DIR", "AGENT_KIT_ALLOW_WAITS", "ORCH_GUARD_TEST_CRASH")}
+    env.update(HOME=home, XDG_STATE_HOME=os.path.join(home, ".local", "state"), **extra_env)
     return subprocess.run([sys.executable, GUARD], input=json.dumps(event), cwd=cwd, env=env,
                           capture_output=True, text=True, timeout=60)
 
@@ -31,8 +31,8 @@ class GuardCase(unittest.TestCase):
         self.home = os.path.realpath(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
 
-    def guard(self, event, cwd=None):
-        return run_guard(event, self.home, cwd)
+    def guard(self, event, cwd=None, **extra_env):
+        return run_guard(event, self.home, cwd, **extra_env)
 
     def decision(self, r):
         if not r.stdout.strip():
@@ -212,6 +212,40 @@ class SecretFiles(GuardCase):
                 r = self.guard(event)
                 self.assertIn(r.returncode, (0, 2), r.stderr[-500:])
                 self.assertNotIn("Traceback", r.stderr)
+
+
+class CrashFailsClosed(GuardCase):
+    GUARDED = [
+        bash("echo hi"),
+        bash("git push origin feature-x"),
+        {"tool_name": "Monitor", "tool_input": {"command": "true"}, "agent_type": ""},
+        {"tool_name": "Edit", "tool_input": {"file_path": "/tmp/x", "old_string": "a", "new_string": "b"}, "agent_type": ""},
+        {"tool_name": "Write", "tool_input": {"file_path": "/tmp/x", "content": "a"}, "agent_type": ""},
+        {"tool_name": "Agent", "tool_input": {"subagent_type": "Explore", "prompt": "x"}, "agent_type": ""},
+        {"tool_name": "Task", "tool_input": {"subagent_type": "Explore", "prompt": "x"}, "agent_type": ""},
+    ]
+
+    def test_natural_crash_on_a_guarded_tool_denied(self):
+        r = self.guard({"tool_name": "Agent", "agent_type": "supervisor", "tool_input": {"subagent_type": ["x"]}})
+        self.assertDenied(r, "The guard failed while checking this Agent call (TypeError)")
+
+    def test_crash_on_every_guarded_tool_denied(self):
+        for event in self.GUARDED:
+            with self.subTest(tool=event["tool_name"], cmd=event["tool_input"].get("command")):
+                r = self.guard(event, ORCH_GUARD_TEST_CRASH="1")
+                self.assertDenied(r, f"The guard failed while checking this {event['tool_name']} call")
+
+    def test_crash_on_an_unguarded_tool_still_exits_1(self):
+        for tool in ("Read", "Grep", "Glob"):
+            with self.subTest(tool=tool):
+                r = self.guard({"tool_name": tool, "tool_input": {"file_path": "/tmp/x", "pattern": "x"}, "agent_type": ""},
+                               ORCH_GUARD_TEST_CRASH="1")
+                self.assertEqual((r.returncode, r.stdout), (1, ""), r.stderr)
+                self.assertIn("ORCH_GUARD_TEST_CRASH", r.stderr)
+
+    def test_no_crash_without_the_test_hook(self):
+        self.assertAllowed(self.guard(bash("echo hi")))
+        self.assertAllowed(self.guard({"tool_name": "Read", "tool_input": {"file_path": "/tmp/x"}, "agent_type": ""}))
 
 
 if __name__ == "__main__":

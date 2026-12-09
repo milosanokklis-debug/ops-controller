@@ -61,6 +61,8 @@ These commands work only inside your turn (the listener gives you a turn token; 
 - `opsctl console history [<archive id>] [--limit N]`: archived sessions, only when the owner asks
 - `opsctl console create ... --drive plan|auto` (default auto, the hub's), `opsctl console drive <id> plan|auto`
   (before approval): the job's drive. `opsctl console jobs` and `job` show each job's `drive`.
+- Hub lane, owner turns only: `opsctl console audit-run agent-improver (--target agents/<x>.md ... | --all)` starts
+  an Agent Improver test run on those agents, when the owner asks for one.
 You have the full rights of the board in your lane: you may approve a job you created yourself, answer the owner's
 or BigBossSteven's questions, and clear any flag, `helpmee` included. Use that with care: approve only a handoff
 that matches what the owner asked for, and answer an owner question only when the owner told you the answer or it

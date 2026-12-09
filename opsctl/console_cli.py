@@ -11,6 +11,7 @@ import os
 import sys
 from urllib.parse import quote, urlencode
 
+from opsctl.agents import AUDITORS
 from opsctl.hub import FLAGS, HubError
 from opsctl.jobcli import Refused, _Parser
 from opsctl.settings import LANES
@@ -63,6 +64,11 @@ def parser():
     an.add_argument("id")
     an.add_argument("question")
     an.add_argument("text")
+    ar = sub.add_parser("audit-run", help="hub lane only: a test run of an auditor on chosen targets or all")
+    ar.add_argument("auditor", choices=AUDITORS)
+    ag = ar.add_mutually_exclusive_group(required=True)
+    ag.add_argument("--target", action="append", help="a target, e.g. agents/qualifier.md (repeatable)")
+    ag.add_argument("--all", action="store_true", help="every target of the auditor")
     h = sub.add_parser("history", help="archived console sessions; with an id, that session's messages")
     h.add_argument("id", nargs="?")
     h.add_argument("--limit", type=int)
@@ -119,6 +125,11 @@ def route(a, stdin, lane):
         digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()[:24]
         body.setdefault("idempotency_key", "console-%s-%s" % (lane, digest))
         return "POST", "/console/jobs", body
+    if a.cmd == "audit-run":
+        if lane != "hub":
+            raise Refused("audit-run works only in the hub lane console (this one: %s)" % (lane or "none"))
+        body = {"all": True} if a.all else {"target": a.target[0]} if len(a.target) == 1 else {"targets": a.target}
+        return "POST", "/admin/auditors/%s/test" % _q(a.auditor), body
     if a.cmd == "projects":
         return "GET", "/console/projects" + ("?" + urlencode({"state": a.state}) if a.state else ""), None
     if a.cmd == "project":

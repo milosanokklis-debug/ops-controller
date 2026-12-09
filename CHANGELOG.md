@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- kit-design: `emil-design-eng-digest`, a 110-line agent digest of emil-design-eng (upstream text and LICENSE untouched, copy of the LICENSE beside the digest). ui-forge-builder and ui-forge-fx load it instead of the 674-line upstream skill (agent audit follow-up F4).
 - Lane console terminals (hub contract v3.59). The console runner holds one state per terminal (turn, owner session,
   idle and context resets, carry-over note, restart record): terminal 1 keeps `console.json` and
   `console-session.json`, terminal n >= 2 uses `console-<n>.json` and `console-session-<n>.json`. One pending read

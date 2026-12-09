@@ -102,6 +102,7 @@ class OrchestratorBashWrites(GuardCase):
         "sudo -u a bash <<EOF\necho x > f\nEOF",
         "nice -n 5 bash <<EOF\necho x > f\nEOF",
         "timeout 5 bash <<EOF\necho x > f\nEOF",
+        "sudo -u ${USER} bash <<EOF\necho x > f\nEOF",
     ]
     ALLOWED = [
         "echo hi >&2",
@@ -207,7 +208,7 @@ class PushPolicy(GuardCase):
                 self.assertLess(time.monotonic() - start, 5)
 
     def test_long_separator_runs_are_checked_quickly(self):
-        for unit in ("x=;", "|", "a/;", "sh -x;", "&", "\n", "{", "{a,b}"):
+        for unit in ("x=;", "|", "a/;", "sh -x;", "&", "\n", "{", "{a,b}", "{ sudo ", "{ x=1 "):
             for agent in ("", "orchestrator"):
                 with self.subTest(unit=unit, agent=agent):
                     start = time.monotonic()

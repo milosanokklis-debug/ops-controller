@@ -15,7 +15,7 @@ Read/Grep/Glob it stays a non-blocking error (exit 1). tests/test_orchestrator_g
 It is a pattern match, so it is a guard rail, not a sandbox. Known limits: commands built at run time
 (variables, $(...) bodies fed to sh -c, base64 or files fed to a shell, `bash <(...)`, xargs sh -c);
 a shell running a script file is not read, and one reading stdin is seen only bare or behind a known
-wrapper (STDIN_SHELL: sudo, env, nice, timeout, ...); shells other than sh/bash/zsh/dash/ksh (tcsh, fish) are not
+wrapper (STDIN_SHELL: sudo, env, nice, timeout, ...), not as the shell sudo -s, sudo -i or su start; shells other than sh/bash/zsh/dash/ksh (tcsh, fish) are not
 read; globs are checked against .env and .env.local only (`*.pe?` is not seen as a .pem), with bash's
 dotfile rule (a Grep glob `*env*` is not seen) and, past 64 brace words, as the literal pattern;
 stdin that is not valid JSON (or too deeply nested to parse) is let through as before.
@@ -98,7 +98,7 @@ def mask_quotes(s):
     return "".join(out)
 
 
-# a shell that reads its code from stdin (`... | sh`, `sudo -u a bash -s x`, `timeout 5 bash <<EOF`): options only, no
+# a shell that reads its code from stdin (`... | sh`, `sudo -u a bash -s x`, `timeout 5 bash <<EOF`, `. /dev/stdin`): options only, no
 # script (but /dev/stdin) or -c operand; after a wrapper any words (options, their values, a duration) may come before
 # the shell.
 # Redirects are removed first (REDIR), so they may stand anywhere (`2>/dev/null bash <<<x`, `| bash>f`).
@@ -112,10 +112,11 @@ _KW = r"(?:[!{]|if|then|do|else|elif|while|until)"
 _OPT = rf"[-+](?=\w*[oO])\w++{_VAL}|[-+](?=\w*[oO]\w*[oO])\w++(?:{_VAL})+"   # -o, -eo, -Oo: a value per o
 STDIN_SHELL = re.compile(rf"(?:^|[|;&(]|(?<![^\s|;&(]){_KW}(?=\s))[ \t]*(?:(?:{_W}*/)?(?:sudo|doas|env|command|exec|nohup|nice"
                          rf"|ionice|setsid|time|timeout|stdbuf|\w+={_W}*)[ \t]+(?:(?!{_KW}\s){_W}+[ \t]+)*?)?"
-                         rf"(?:{_W}*/)?(?:(?:ba|z|da|k)?sh|\$\{{?SHELL\}}?)"
+                         rf"(?:(?:{_W}*/)?(?:(?:ba|z|da|k)?sh|\$\{{?SHELL\}}?)"
                          rf"(?:(?:[ \t]+(?:[-+]{_W}*|{_OPT}|--(?:rcfile|init-file){_VAL}))*"
                          rf"(?:[ \t]+(?:{_STDIN})(?!{_W})(?:[ \t]+{_W}+)*)?"
-                         rf"[ \t]*(?:$|[|;&)<>(])|(?:[ \t]+(?:[-+]{_W}+|{_OPT}))*[ \t]+-\w*s\b)", re.M)
+                         rf"[ \t]*(?:$|[|;&)<>(])|(?:[ \t]+(?:[-+]{_W}+|{_OPT}))*[ \t]+-\w*s\b)"
+                         rf"|(?:source|\.)[ \t]+(?:{_STDIN})(?!{_W}))", re.M)
 
 
 def is_shell(t):
@@ -141,10 +142,23 @@ def code_strings(toks, every_eval=False):
 
 def stdin_shell(shell):
     """True when a shell in the command text reads its code from stdin (STDIN_SHELL; a quoted word like "$SHELL" too)."""
-    piece = r"\\[\s\S]|'[^']*'|\"(?:[^\"\\]|\\[\s\S])*\""
+    piece = r"\\[\s\S]|\$'(?:[^'\\]|\\[\s\S])*'|\$?'[^']*'|\$?\"(?:[^\"\\]|\\[\s\S])*\""
 
-    def unquote(m):   # a run of quoted or escaped parts of a name (b''a''sh, "$SHELL", \bash); a lone '' stays a word
-        body = "".join(p[1:] if p[0] == "\\" else p[1:-1] for p in re.findall(piece, m.group()))
+    def ansi_c(m):   # bash's $'...' escapes: \x62 \u62 \142 are b, \' is ', \n and the like are no name character
+        h = m.group(1) or m.group(2) or m.group(3)
+        return chr(min(int(h, 16), 0x10FFFF)) if h else chr(int(m.group(4), 8)) if m.group(4) else (
+            m.group(5) if m.group(5) in "\\'\"?" else "\0")
+
+    def part(p):
+        if p[0] == "\\":
+            return p[1:]
+        if p.startswith("$'"):
+            return re.sub(r"\\(?:x([0-9a-fA-F]{1,2})|u([0-9a-fA-F]{1,4})|U([0-9a-fA-F]{1,8})|([0-7]{1,3})|([\s\S]))",
+                          ansi_c, p[2:-1])
+        return p[1 + (p[0] == "$"):-1]
+
+    def unquote(m):   # a run of quoted or escaped parts of a name (b''a''sh, "$SHELL", \bash, $'\x62ash'); a lone '' stays
+        body = "".join(part(p) for p in re.findall(piece, m.group()))
         near = m.string[max(m.start() - 1, 0):m.start()] + m.string[m.end():m.end() + 1]
         return body if re.fullmatch(r"[\w${}/.-]*", body) and (body or re.search(r"[\w${}/.-]", near)) else m.group()
     shell = re.sub(rf"(?:{piece})+", unquote, shell.replace("\\\n", " "))

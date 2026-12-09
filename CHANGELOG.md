@@ -8,6 +8,9 @@
   ui-builder and ui-forge gain the full `## QA Kevin` route and the critical gate's Required-context, auto-merge
   and multi-repo verifier rules; ui-forge gains `## PLAN drive`. `opsctl setup` installs only top-level agents,
   so the shared file is not an agent.
+- One qualifier prompt: `agents/qualifier.md` and `agents/project-qualifier.md` are generated from
+  `agents-src/qualifier.md.tmpl` by `scripts/gen_qualifiers.py` (`--check` exits 1 on a hand-edited file; a test runs
+  it). The project file adopts the Qualifier's line wrapping of the budget trigger and step 7 (same words).
 - Lane console terminals (hub contract v3.59). The console runner holds one state per terminal (turn, owner session,
   idle and context resets, carry-over note, restart record): terminal 1 keeps `console.json` and
   `console-session.json`, terminal n >= 2 uses `console-<n>.json` and `console-session-<n>.json`. One pending read

@@ -225,6 +225,34 @@ class CycleTest(Case):
         self.assertEqual(self.job()["state"], "approved")
 
 
+class ImproverCase(Case):
+    """An agent-improver audit job instead of agent-audit's."""
+
+    def setUp(self):
+        super().setUp()
+        self.w.auditors_on["agent-improver"] = True
+        self.w.jobs[self.jid].update(title="Audit cycle: agent-improver", auditor="agent-improver",
+                                     agent="agent-improver")
+        os.makedirs(os.path.join(self.repo, "plugins", "kit-x", "skills", "s"))
+        with open(os.path.join(self.repo, "plugins", "kit-x", "skills", "s", "SKILL.md"), "w") as f:
+            f.write("a skill\n")
+
+
+class ImproverCycleTest(ImproverCase):
+    def test_one_fresh_agent_improver_session_per_agent_with_its_usage_rows(self):
+        self.run_for(600)
+        self.assertEqual(self.targets_run(), TARGETS)
+        sids = set()
+        for cmd, env in self.launcher.launched:
+            self.assertEqual(cmd.argv[cmd.argv.index("--agent") + 1], "agent-improver")
+            self.assertNotIn("--resume", cmd.argv)
+            sids.add(cmd.argv[cmd.argv.index("--session-id") + 1])
+        self.assertEqual(len(sids), 3)
+        self.assertIn(("admin_usage", "agent", "30d"), self.hub.calls)
+        self.assertNotIn(("admin_usage", "repo", "30d"), self.hub.calls)
+        self.assertEqual(self.job()["state"], "done")
+
+
 class PauseTest(Case):
     def test_usage_hold_before_target_2_then_resume(self):
         def first(env):

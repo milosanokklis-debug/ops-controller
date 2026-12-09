@@ -1075,6 +1075,13 @@ class AuditorAgentsTest(Need):
             self.assertIn(rule, deny)
         self.assertEqual(agents.env({}, "auditor", "j7", "/s", job=j)["OPSCTL_ROLE"], "auditor")
 
+    def test_agent_improver_is_an_auditor_run_on_its_own_definition(self):
+        self.assertIn("agent-improver", agents.AUDITORS)
+        j = job(auditor="agent-improver", agent="agent-improver", tier="opus", lane="hub")
+        self.assertEqual(agents.agent_name("auditor", j), "agent-improver")
+        argv = agents.command("auditor", j, cwd="/tmp/a", session_id=SID, text="x").argv
+        self.assertEqual(argv[argv.index("--agent") + 1], "agent-improver")
+
     def test_unknown_auditor_is_refused(self):
         with self.assertRaises(ValueError):
             agents.command("auditor", job(auditor="evil"), cwd="/tmp/a", session_id=SID, text="x")

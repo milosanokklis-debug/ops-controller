@@ -47,6 +47,12 @@ class TargetsTest(Tree):
             self.assertIn(t, got)
         self.assertFalse([t for t in got if t.startswith(("opsctl", "ops-hub", "tests"))], got)
 
+    def test_agent_improver_targets_each_agent_file_only(self):
+        self.assertEqual(audit.targets("agent-improver", self.checkouts),
+                         ["agents/agent-audit.md", "agents/builder.md", "agents/hub-audit.md"])
+        files, _ = audit.target_files("agent-improver", "agents/builder.md", self.checkouts)
+        self.assertEqual([p for p, _ in files], ["agents/builder.md"])
+
     def test_hub_audit_targets_module_groups_and_hub_routes_and_loops(self):
         got = audit.targets("hub-audit", self.checkouts)
         for t in ("opsctl:listener", "opsctl:cli", "opsctl:hub-client", "opsctl/zzz_new.py", "ops-hub:loops",
@@ -109,6 +115,7 @@ class PromptTest(unittest.TestCase):
         files = [("agents/builder.md", "---\nname: ops-builder\n---\n")]
         self.assertEqual(audit.stats_rows("agent-audit", files, rows), [{"key": "ops-builder", "runs": 3}])
         self.assertEqual(audit.stats_rows("hub-audit", files, rows), rows)
+        self.assertEqual(audit.stats_rows("agent-improver", files, rows), [{"key": "ops-builder", "runs": 3}])
 
 
 if __name__ == "__main__":

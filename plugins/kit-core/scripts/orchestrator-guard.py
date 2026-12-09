@@ -96,14 +96,17 @@ def mask_quotes(s):
         out.append(q if end < 0 else "''")
         i = k + 1 if end < 0 else end + 1
     return "".join(out)
-# a shell that reads its code from stdin (`... | sh`, `sudo -u a bash -s x`, `timeout 5 bash <<EOF`): options only, no
-# script or -c operand; after a wrapper any words (options, their values, a duration) may come before the shell.
+
+
+# a shell that reads its code from stdin (`... | sh`, `sudo -u a bash -s x`, `timeout 5 bash <<EOF`, `bash 2>&1 <<<x`):
+# options and output redirects only, no script or -c operand; after a wrapper any words (options, their values, a
+# duration) may come before the shell, and a here-string or heredoc may come first (`<<<x bash`).
 # A match starts at | ; & ( a line start, or a lone ! or { word; no skipped word is one, so the search is linear.
 _W = r"[^\s|;&<>()]"
-STDIN_SHELL = re.compile(rf"(?:^|[|;&(]|(?<![^\s|;&(])[!{{](?=\s))[ \t]*(?:(?:sudo|doas|env|command|exec|nohup|nice"
-                         rf"|ionice|setsid|time|timeout|stdbuf|\w+={_W}*)[ \t]+(?:(?![!{{]\s){_W}+[ \t]+)*?)?"
+STDIN_SHELL = re.compile(rf"(?:^|[|;&(]|(?<![^\s|;&(])[!{{](?=\s))[ \t]*(?:\d*<<<?-?[ \t]*{_W}+[ \t]+)?"
+                         rf"(?:(?:sudo|doas|env|command|exec|nohup|nice|ionice|setsid|time|timeout|stdbuf|\w+={_W}*)[ \t]+(?:(?![!{{]\s){_W}+[ \t]+)*?)?"
                          rf"(?:{_W}*/)?(?:(?:ba|z|da|k)?sh|\$\{{?SHELL\}}?)"
-                         rf"(?:(?:[ \t]+-{_W}*)*[ \t]*(?:$|[|;&)<]|\d+<)|(?:[ \t]+-{_W}+)*[ \t]+-\w*s\b)", re.M)
+                         rf"(?:(?:[ \t]+(?:-{_W}*|\d*>>?(?:&[\d-]*|[ \t]*{_W}+)))*[ \t]*(?:$|[|;&)<]|(?<=[ \t])\d+<)|(?:[ \t]+-{_W}+)*[ \t]+-\w*s\b)", re.M)
 
 
 def is_shell(t):
@@ -1340,7 +1343,7 @@ def _walk(cmd, cwd, push_only, depth=0, state=None):
             return what
     if depth < 4 and stdin_shell(shell):
         # a shell reading stdin runs the heredoc bodies and the words piped to it (`echo git push -f x | sh`)
-        words = [[re.sub(r"^\d*<<<", "", t) for t in _words(seg)] for seg in split_segments(shell)]   # a here-string's word
+        words = [[t.split("<<<", 1)[-1] for t in _words(seg)] for seg in split_segments(shell)]   # a here-string's word
         for code in [bodies] + [" ".join(w[1:]) for w in words] + [t for w in words for t in w if re.search(r"[\s;&|]", t)]:
             what = _walk(code, box[0], push_only, depth + 1, state)
             if what:

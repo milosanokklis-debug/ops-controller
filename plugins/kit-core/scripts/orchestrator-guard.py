@@ -109,12 +109,13 @@ REDIR = re.compile(rf"(?:(?<!\w)(?:\{{\w+\}}|\d+))?(?:&>>?|<<<|<<-?|<>|>>|>[|&]?
 _STDIN = r"/+dev/+(?:stdin|fd/+0)|/+proc/+(?:self|\d+|\$\$)/+fd/+0"
 _VAL = r"[ \t]+[^\s|;&<>()+-][^\s|;&<>()]*"   # an option's value: never an option itself, so each word parses one way
 _KW = r"(?:[!{]|if|then|do|else|elif|while|until)"
-STDIN_SHELL = re.compile(rf"(?:^|[|;&(]|(?<![^\s|;&(]){_KW}(?=\s))[ \t]*(?:(?:sudo|doas|env|command|exec|nohup|nice"
+_OPT = rf"[-+](?=\w*[oO])\w++{_VAL}|[-+](?=\w*[oO]\w*[oO])\w++(?:{_VAL})+"   # -o, -eo, -Oo: a value per o
+STDIN_SHELL = re.compile(rf"(?:^|[|;&(]|(?<![^\s|;&(]){_KW}(?=\s))[ \t]*(?:(?:{_W}*/)?(?:sudo|doas|env|command|exec|nohup|nice"
                          rf"|ionice|setsid|time|timeout|stdbuf|\w+={_W}*)[ \t]+(?:(?!{_KW}\s){_W}+[ \t]+)*?)?"
                          rf"(?:{_W}*/)?(?:(?:ba|z|da|k)?sh|\$\{{?SHELL\}}?)"
-                         rf"(?:(?:[ \t]+(?:[-+]{_W}*|[-+]\w*[oO]\w*{_VAL}|--(?:rcfile|init-file){_VAL}))*"
+                         rf"(?:(?:[ \t]+(?:[-+]{_W}*|{_OPT}|--(?:rcfile|init-file){_VAL}))*"
                          rf"(?:[ \t]+(?:{_STDIN})(?!{_W})(?:[ \t]+{_W}+)*)?"
-                         rf"[ \t]*(?:$|[|;&)<>(])|(?:[ \t]+(?:[-+]{_W}+|[-+]\w*[oO]\w*{_VAL}))*[ \t]+-\w*s\b)", re.M)
+                         rf"[ \t]*(?:$|[|;&)<>(])|(?:[ \t]+(?:[-+]{_W}+|{_OPT}))*[ \t]+-\w*s\b)", re.M)
 
 
 def is_shell(t):
@@ -140,9 +141,13 @@ def code_strings(toks, every_eval=False):
 
 def stdin_shell(shell):
     """True when a shell in the command text reads its code from stdin (STDIN_SHELL; a quoted word like "$SHELL" too)."""
-    n = r"[\w${}/.-]"
-    shell = re.sub(rf"(['\"])({n}+)\1|\\(?=\w)", r"\2", shell.replace("\\\n", " "))
-    shell = re.sub(rf"(?<={n})(['\"])\1|(['\"])\2(?={n})", "", shell)
+    piece = r"\\[\s\S]|'[^']*'|\"(?:[^\"\\]|\\[\s\S])*\""
+
+    def unquote(m):   # a run of quoted or escaped parts of a name (b''a''sh, "$SHELL", \bash); a lone '' stays a word
+        body = "".join(p[1:] if p[0] == "\\" else p[1:-1] for p in re.findall(piece, m.group()))
+        near = m.string[max(m.start() - 1, 0):m.start()] + m.string[m.end():m.end() + 1]
+        return body if re.fullmatch(r"[\w${}/.-]*", body) and (body or re.search(r"[\w${}/.-]", near)) else m.group()
+    shell = re.sub(rf"(?:{piece})+", unquote, shell.replace("\\\n", " "))
     return STDIN_SHELL.search(REDIR.sub(" ", mask_quotes(shell))) is not None
 
 

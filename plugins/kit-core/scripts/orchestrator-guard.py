@@ -21,6 +21,7 @@ dotfile rule (a Grep glob `*env*` is not seen) and, past 64 brace words, as the 
 stdin that is not valid JSON (or too deeply nested to parse) is let through as before.
 """
 import fnmatch
+import functools
 import json
 import os
 import subprocess
@@ -79,16 +80,20 @@ def is_shell(t):
     return os.path.basename(t) in SHELLS or t in ("$SHELL", "${SHELL}")
 
 
-def code_string(toks):
-    """The code a command runs from a string: eval's words or a shell's -c argument; None when it has none."""
+def code_strings(toks, every_eval=False):
+    """Every code a command runs from a string: eval's words (the first eval's, which hold any later one, or each
+    eval's) and each shell's -c argument once (`sh -c '"$@"' sh sh -c X` runs X too)."""
+    out, evals = {}, 0
     for j, t in enumerate(toks):
         if os.path.basename(t) == "eval" and j + 1 < len(toks):
-            return " ".join(toks[j + 1:])
-        if is_shell(t):
+            if every_eval or not evals:
+                out[j] = " ".join(toks[j + 1:])
+            evals += 1
+        elif is_shell(t):
             k = next((x for x in range(j + 1, len(toks) - 1) if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", toks[x])), None)
             if k is not None:
-                return toks[k + 1]
-    return None
+                out[k] = toks[k + 1]
+    return list(out.values())
 
 
 def stdin_shell(shell):
@@ -110,10 +115,10 @@ def bash_write(cmd, depth=0):
                 toks = shlex.split(seg)
             except ValueError:
                 toks = seg.split()
-            sub = code_string(toks)
-            what = sub is not None and bash_write(sub, depth + 1)
-            if what:
-                return what
+            for sub in code_strings(toks):
+                what = bash_write(sub, depth + 1)
+                if what:
+                    return what
     if INTERPRETER.search(cmd) and SCRIPT_WRITES.search(cmd):
         return "a script that writes files"
     return None
@@ -692,6 +697,7 @@ def _tree_read(toks, cwd, sec):
     return b in SEARCHERS and isinstance(cwd, str) and _ancestor(cwd, sec)
 
 
+@functools.lru_cache(maxsize=None)   # each eval's words are a suffix of the last: without it `eval eval ...` is n**4
 def secret_touch(cmd, cwd, sec, depth=0):
     """True when the Bash command names the secrets file or its folder, runs inside that folder, or reads a folder
     above it recursively. Prose that only mentions ops/secrets.env (a commit message, a repo path) does not count."""
@@ -715,8 +721,10 @@ def secret_touch(cmd, cwd, sec, depth=0):
             if d:
                 box = _abs(d[0], box)
             continue
-        sub = code_string(toks) if depth < 4 else None
-        if sub is not None and secret_touch(sub, box, sec, depth + 1):
+        subs = code_strings(toks, every_eval=True) if depth < 4 else []
+        if len(subs) > 32:
+            return True   # more code strings than can be checked before the hook times out: fail closed
+        if any(secret_touch(sub, box, sec, depth + 1) for sub in subs):
             return True
         if any(names_secret(t, box, sec) for t in toks) or _tree_read(toks, box, sec):
             return True
@@ -1349,8 +1357,7 @@ def _seg(seg, box, push_only, depth, state):
         if not is_shell(first):   # $SHELL -c '...': its code string is still read below
             return None
     # code run from a string: sh -c '...', $SHELL -c '...', eval '...' (behind any wrapper)
-    sub = code_string(toks) if depth < 4 else None
-    if sub is not None:
+    for sub in code_strings(toks) if depth < 4 else []:
         what = _walk(sub, cwd, push_only, depth + 1, state)
         if what:
             return what

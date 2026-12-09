@@ -290,6 +290,18 @@ class SecretFiles(GuardCase):
                 self.assertLess(time.monotonic() - start, 5)
                 self.assertDenied(r, "searching secret files")
 
+    def test_unclosed_brace_path_is_checked_quickly(self):
+        with tempfile.TemporaryDirectory() as work:
+            for tool, key, value in (("Read", "file_path", os.path.join(work, "{" + "," * 100000, "..", ".env")),
+                                     ("Grep", "glob", "{" + "," * 100000 + "/.e*")):
+                with self.subTest(tool=tool):
+                    event = {"tool_name": tool, "agent_type": "", "permission_mode": "bypassPermissions",
+                             "tool_input": {key: value, "pattern": "KEY"}}
+                    start = time.monotonic()
+                    r = self.guard(event, cwd=work)
+                    self.assertLess(time.monotonic() - start, 5)
+                    self.assertEqual(r.returncode, 2)
+
     def test_harmless_still_allowed(self):
         with tempfile.TemporaryDirectory() as work:   # not HOME: a bare * in HOME reaches ~/.config/ops (owner-secrets rule)
             open(os.path.join(work, ".env"), "w").close()

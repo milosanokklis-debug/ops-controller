@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- Shared hub-builder sections: the Hub adapter, PLAN drive, QA Kevin and Critical-mode gate text of
+  `agents/builder.md`, `agents/ui-builder.md` and `agents/ui-forge.md` lives once in
+  `agents/shared/hub-builder.md` (between `<!-- shared:<block>:start -->` / `end` markers). Edit it there and run
+  `python3 scripts/sync-agent-sections.py`; `--check` (and tests/test_agent_shared_sections.py) fails on any drift.
+  ui-builder and ui-forge gain the full `## QA Kevin` route and the critical gate's Required-context, auto-merge
+  and multi-repo verifier rules; ui-forge gains `## PLAN drive`. `opsctl setup` installs only top-level agents,
+  so the shared file is not an agent.
+- kit-design: `emil-design-eng-digest`, a 110-line agent digest of emil-design-eng (upstream text and LICENSE untouched, copy of the LICENSE beside the digest). ui-forge-builder and ui-forge-fx load it instead of the 674-line upstream skill (agent audit follow-up F4).
 - One qualifier prompt: `agents/qualifier.md` and `agents/project-qualifier.md` are generated from
   `agents-src/qualifier.md.tmpl` by `scripts/gen_qualifiers.py` (`--check` exits 1 on a hand-edited file; a test runs
   it). The project file adopts the Qualifier's line wrapping of the budget trigger and step 7 (same words).

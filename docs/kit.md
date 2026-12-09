@@ -3,7 +3,7 @@
 The hub's Builders, the Qualifier and the other roles load the kit's plugins: `kit-code` (dev-loop, code-principles,
 ponytail, caveman-report, code-graph; the runner, reviewer, simplicity-reviewer, verifier, coder and coder-lite
 agents; Semgrep MCP), `kit-core` (hooks, devops, Context7, Playwright, Chrome DevTools), `kit-design` (designer,
-design-auditor, shadcn, emil-design-eng, ui-references; shadcn and Motion MCP) and the pinned `taste-skill` and
+design-auditor, shadcn, emil-design-eng and its agent digest emil-design-eng-digest, ui-references; shadcn and Motion MCP) and the pinned `taste-skill` and
 `vercel-react-skills` entries. Names stay as they were (`kit-code:runner` etc.).
 
 ## Where it lives

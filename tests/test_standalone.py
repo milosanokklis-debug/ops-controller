@@ -54,7 +54,7 @@ class AgentsTest(unittest.TestCase):
         from opsctl.setup import KIT_PLUGINS
         # what `opsctl setup` enables (plugins step) and installs (skills step: this repo's skills/)
         enabled = {p.split("@", 1)[0] for p in KIT_PLUGINS} | set(os.listdir(os.path.join(ROOT, "skills")))
-        for n in sorted(os.listdir(os.path.join(ROOT, "agents"))):
+        for n in sorted(n for n in os.listdir(os.path.join(ROOT, "agents")) if n.endswith(".md")):
             with open(os.path.join(ROOT, "agents", n)) as f:
                 text = f.read()
             fm = text.split("---", 2)[1]

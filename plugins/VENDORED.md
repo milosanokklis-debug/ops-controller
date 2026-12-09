@@ -22,3 +22,5 @@ Pinned or fetched instead of vendored (not synced by `sync`):
 
 - **vercel-react-skills** (react-best-practices, composition-patterns, react-view-transitions): listed in this kit's `.claude-plugin/marketplace.json`, pinned by `sha` to [vercel-labs/agent-skills@1a2c79d](https://github.com/vercel-labs/agent-skills/tree/1a2c79d4e6c4a2283dc2c614b6538cbe1ed5ca62), MIT. Same pattern as taste-skill and gsap-skills.
 - **writing-guidelines** and **web-design-guidelines**: not part of this marketplace. The former repo's own setup fetched them into its `.claude/skills` (docs/kit.md, leftovers).
+
+emil-design-eng-digest (kit-design) is our own condensed digest of the pinned emil-design-eng above, with a copy of its LICENSE. Re-check it on each emil-design-eng sync.

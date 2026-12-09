@@ -45,11 +45,8 @@ def main(argv=None):
         path = os.path.join(args.root, "agents", v["file"])
         text = render(template, variant)
         if args.check:
-            try:
-                with open(path, encoding="utf-8") as f:
-                    same = f.read() == text
-            except FileNotFoundError:
-                same = False
+            with open(path, encoding="utf-8") as f:
+                same = f.read() == text
             if not same:
                 stale.append(path)
         else:

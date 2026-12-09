@@ -15,8 +15,8 @@ Read/Grep/Glob it stays a non-blocking error (exit 1). tests/test_orchestrator_g
 It is a pattern match, so it is a guard rail, not a sandbox. Known limits: commands built at run time
 (variables, $(...) bodies fed to sh -c, base64 or files fed to a shell, `bash <(...)`, xargs sh -c);
 a shell running a script file is not read, and one reading stdin is seen only bare or behind a known
-wrapper (STDIN_SHELL: sudo, env, nice, timeout, ...), not as the shell sudo -s, sudo -i or su start; shells other than sh/bash/zsh/dash/ksh (tcsh, fish) are not
-read; globs are checked against .env and .env.local only (`*.pe?` is not seen as a .pem), with bash's
+wrapper (STDIN_SHELL: sudo, env, nice, timeout, ...), not as the shell sudo -s, sudo -i or su start; shells
+other than sh/bash/zsh/dash/ksh (tcsh, fish) are not read; globs are checked against .env and .env.local only (`*.pe?` is not seen as a .pem), with bash's
 dotfile rule (a Grep glob `*env*` is not seen) and, past 64 brace words, as the literal pattern;
 stdin that is not valid JSON (or too deeply nested to parse) is let through as before.
 """

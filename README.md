@@ -13,7 +13,7 @@ and starts one headless Claude Code agent per event, on the owner's subscription
 | job approved, agent `ui-builder` | `ui-builder` (job's tier) | the small UI change kit: the Builder flow for a change to part of an existing UI, reusing its tokens and components (`skills/ui-change`), with before/after screenshots (desktop and phone) and health checks in the PR |
 | job approved, agent `ui-forge` | `ui-forge` (job's tier) | the large UI kit for a new site or page or a redesign: five fresh role agents (director, assets, builder, critic, optional fx; `skills/ui-forge`), Figma image generation required (signed out or failing: a HELPMEE, the job waits), the owner picks one of three Figma-made art directions before the build (`opsctl job direction`), gates and a critic loop, before/after screenshots in the PR |
 | job approved, agent `local-builder` | `local-builder` (job's tier) | work on this PC with no repo change or PR; ends with a report (`opsctl job finish`) ([design](docs/design.md#builders)) |
-| audit job approved (`auditor` agent-audit or hub-audit), hub lane only | `agent-audit` or `hub-audit` (Opus) | the audit cycle: one fresh read-only session per target (an agent file, kit or skill; or an opsctl module group, an ops-hub route or the loops) with its files, usage stats and memory; files findings (`opsctl job finding`), starts fix jobs with its own handoff (`opsctl job spawn-fix`), ends each target with `opsctl job target-note`; one audit job per device, outside `max_builds` ([design](docs/design.md#audit-cycle-hub-contract-v342)) |
+| audit job approved (`auditor` agent-audit, hub-audit or agent-improver), hub lane only | `agent-audit`, `hub-audit` or `agent-improver` (Opus; agent-improver also researches each agent on an allowlisted web and keeps its records in `docs/agent-improvements/`, [design](docs/design.md#agent-improver-hub-contract-v360)) | the audit cycle: one fresh read-only session per target (an agent file, kit or skill; or an opsctl module group, an ops-hub route or the loops) with its files, usage stats and memory; files findings (`opsctl job finding`), starts fix jobs with its own handoff (`opsctl job spawn-fix`), ends each target with `opsctl job target-note`; one audit job per device, outside `max_builds` ([design](docs/design.md#audit-cycle-hub-contract-v342)) |
 | question flag (Builder asked) | `bigbosssteven` (Opus) | answers or finds an alternative; must-ask questions become HELPMEE |
 | PR job asked for QA (`opsctl job qa-request`, CI green) | `qa-kevin` "QA Kevin" (Opus) | the final review of every work-lane PR (personal lane: setting `qa_kevin`): security over the whole diff, the lane's required-context files, the Builder's test results; PASS or FAIL with findings to the job and the PR, no merge without his PASS at the head ([design](docs/design.md#qa-kevin-the-final-reviewer-of-a-pr-job)) |
 | a run stopped on the Claude usage limit | none (the listener) | usage flag with the resume time; the same session continues about 2 min after the reset, Steven, Devops and QA Kevin keep their tries ([design](docs/design.md#usage-limit)) |
@@ -60,7 +60,7 @@ Re-running changes nothing; sign-ins are printed as next commands. Details: [doc
   jobs' branches in the hub repos, and stops leftover processes and tmux sessions of finished jobs; it reports what it
   freed and memory and swap before and after to the hub. Live jobs, the other instance's folders and the owner's own
   apps are never touched. `--dry-run` only plans and reports. Details: [docs/design.md](docs/design.md#sweep).
-- `opsctl audit selftest [--auditor agent-audit|hub-audit|lane-sweep] [--if-changed] [--no-post]`: proves each
+- `opsctl audit selftest [--auditor agent-audit|hub-audit|lane-sweep|agent-improver] [--if-changed] [--no-post]`: proves each
   auditor still finds known defects. agent-audit and hub-audit each get one Claude session on a seeded fixture (an
   agent file with a cache-breaking model switch and a repeated block; a module with an obvious bug) in self-test
   mode, where `opsctl job finding` and `target-note` write local files and `spawn-fix` is a hub dry run (hub contract
@@ -68,7 +68,8 @@ Re-running changes nothing; sign-ins are printed as next commands. Details: [doc
   `POST /admin/auditors/:key/selftest`; the hub skips a failed auditor's cycles. `--if-changed` skips an auditor whose
   files hash is unchanged since its last self-test; `--no-post` only prints (its one hub write is the dry-run fix).
   Exit 0 only when all that ran passed. A hub-lane listener runs it by itself (`--auditor <key> --if-changed`) before
-  it claims an audit job whose auditor's files changed, once per files hash.
+  it claims an audit job whose auditor's files changed, once per files hash. agent-improver runs only when named:
+  one session on a seeded agent fixture with the web turned off, which also fails when its web guard is missing.
 - `opsctl job ...`: the hub calls an agent may make, scoped to its job and role (`opsctl job --help`).
 - `opsctl project ...`: the project calls of the Project-Planner, Project Qualifier and project-scribe (show, doc, put-doc, put-sections, start-sections, change), always on the project of their own job, never a project id (`opsctl project --help`).
 - `opsctl console ...`: the lane console's job board (jobs, job, create, submit, approve, infra-approve, reject, cancel, flag, clear, answer); works only inside a console turn (`OPS_CONSOLE_TOKEN`).

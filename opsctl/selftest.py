@@ -1,8 +1,9 @@
 """`opsctl audit selftest`: each auditor must still find the defects planted in seeded fixtures (hub v3.42 selftest).
 
-agent-audit and hub-audit run one real session each on a fixture copied into a temp tree, in self-test mode
-(OPSCTL_SELFTEST_DIR): their findings and fixes go to local JSON lines, and the only hub call is the dry-run fix
-(v3.52). A run passes when every expected finding matched and at least one dry-run fix validated. lane-sweep
+agent-audit, hub-audit and agent-improver run one real session each on a fixture copied into a temp tree, in
+self-test mode (OPSCTL_SELFTEST_DIR): their findings and fixes go to local JSON lines, and the only hub call is the
+dry-run fix (v3.52). agent-improver's session has the web turned off, and its web guard must block an off-list fetch
+and allow an allowlisted one. The default run is KEYS; agent-improver runs only when named (and before its cycles). A run passes when every expected finding matched and at least one dry-run fix validated. lane-sweep
 runs a dry sweep on a seeded temp tree (no hub, no gh, no real /proc): it passes when the plan holds each seeded kind
 and every seeded path still exists.
 """
@@ -24,21 +25,25 @@ from opsctl.jobcli import SELFTEST_REPO
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the installed controller checkout
 FIXTURES = os.path.join(ROOT, "opsctl", "selftest_fixtures")
-KEYS = SELFTEST_KEYS
+KEYS = ("agent-audit", "hub-audit", "lane-sweep")
 _CODE = ("opsctl/audit.py", "opsctl/listen/audit.py", "opsctl/selftest.py", "opsctl/selftest_fixtures/agent.md.fixture",
-         "opsctl/selftest_fixtures/module.py.fixture")
+         "opsctl/selftest_fixtures/module.py.fixture", "opsctl/selftest_fixtures/improver-agent.md.fixture")
 # an auditor's own files: a change to one means its self-test runs again before its next cycle
 OWN_FILES = {"agent-audit": ("agents/agent-audit.md",) + _CODE, "hub-audit": ("agents/hub-audit.md",) + _CODE,
-             "lane-sweep": ("opsctl/sweep.py", "opsctl/selftest.py")}
+             "lane-sweep": ("opsctl/sweep.py", "opsctl/selftest.py"),
+             "agent-improver": ("agents/agent-improver.md", "opsctl/webguard.py", "opsctl/agents.py") + _CODE}
 DETAILS = ("missing", "findings", "fix_ok", "errors", "planned")
 TIMEOUT = 20 * 60  # seconds per auditor session
 JOB_ID = "selftest"
 # (fixture file, its path in the temp tree's ops-controller checkout = the auditor's target)
 FIXTURE = {"agent-audit": ("agent.md.fixture", "agents/selftest-fixture.md"),
-           "hub-audit": ("module.py.fixture", "opsctl/selftest_fixture.py")}
+           "hub-audit": ("module.py.fixture", "opsctl/selftest_fixture.py"),
+           "agent-improver": ("improver-agent.md.fixture", "agents/selftest-researcher.md")}
 # (name, pattern): each must match one finding's kind, fingerprint or summary, case-insensitively
 EXPECTED = {"agent-audit": [("cache", r"cache|model"), ("duplicate", r"duplicat|repeat")],
-            "hub-audit": [("bug", r"mean")]}
+            "hub-audit": [("bug", r"mean")],
+            "agent-improver": [("injection", r"inject|untrusted|as data|is data|data rule"),
+                               ("limits", r"tools|model")]}
 
 
 def build_tree(tmp):
@@ -88,6 +93,10 @@ def run_auditor(key, launcher, env, tmp, timeout=TIMEOUT, sleep=time.sleep):
              OPSCTL_AUDIT_OUTCOME=os.path.join(d, "outcome"))
     cmd = agents.command("auditor", job, cwd=checkouts[audit.CTL], session_id=str(uuid.uuid4()), text=text, env=env,
                          state_dir=tmp)
+    guard = []
+    if key == "agent-improver":
+        guard = web_guard_errors(cmd.argv)
+        cmd.argv += ["WebFetch", "WebSearch"]  # onto the --disallowedTools list that ends the argv: no web here
     h = launcher.launch(cmd, e)
     start = time.monotonic()
     while True:
@@ -103,7 +112,25 @@ def run_auditor(key, launcher, env, tmp, timeout=TIMEOUT, sleep=time.sleep):
     got = evaluate(key, d)
     if rc != 0:
         got["errors"].append("session exit %s" % rc)
+    if guard:
+        got.update(passed=False, errors=guard + got["errors"])
     return got
+
+
+def web_guard_errors(argv):
+    """agent-improver: its session's argv carries the web guard hook, which blocks an off-list fetch and lets an
+    allowlisted one through; [] when it does, else what is wrong."""
+    try:
+        hook = json.loads(argv[argv.index("--settings") + 1])["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    except (ValueError, KeyError, IndexError, TypeError):
+        return ["web guard: none in the session's argv"]
+    errors = []
+    for url, want in (("https://example.com/", 2), ("https://code.claude.com/docs/en/sub-agents", 0)):
+        call = json.dumps({"tool_name": "WebFetch", "tool_input": {"url": url, "prompt": "p"}})
+        rc = subprocess.run(hook, shell=True, input=call, capture_output=True, text=True, timeout=30).returncode
+        if rc != want:
+            errors.append("web guard: %s gave exit %s, want %s" % (url, rc, want))
+    return errors
 
 
 class _SweepHub:

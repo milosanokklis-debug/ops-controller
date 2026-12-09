@@ -30,8 +30,10 @@ def parser():
     ausub = au.add_subparsers(dest="audit_cmd", required=True)
     se = ausub.add_parser("selftest", help="run agent-audit and hub-audit on seeded fixtures (two Claude sessions, "
                                            "spawn-fix as a dry run) and lane-sweep's dry run on a temp tree; post "
-                                           "pass or fail per auditor to the hub (exit 1 when one failed)")
-    se.add_argument("--auditor", choices=SELFTEST_KEYS, help="only this one (default all)")
+                                           "pass or fail per auditor to the hub (exit 1 when one failed). "
+                                           "agent-improver (web off, its web guard checked) only with --auditor")
+    se.add_argument("--auditor", choices=SELFTEST_KEYS,
+                    help="only this one (default agent-audit, hub-audit and lane-sweep)")
     se.add_argument("--if-changed", action="store_true",
                     help="skip an auditor whose own files are unchanged since its last self-test on the hub")
     se.add_argument("--no-post", action="store_true", help="print the results; post nothing to the hub")

@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- agent-improver (hub contract v3.60): a third auditor, off and weekly by default. One fresh Opus session per
+  `agents/*.md` reads the agent and its record, researches ECC, other agent stacks and Anthropic's current guidelines,
+  files fix and `enhance` findings and starts fix jobs. Only its sessions get WebSearch and WebFetch, limited by a
+  PreToolUse hook (`opsctl/webguard.py`) to an allowlist; no other agent's tools change. Each session drafts its
+  agent's record as an `improvement-record:` target note; after the last target the listener starts ONE fix job that
+  writes them all to `docs/agent-improvements/` (format in its README). `opsctl audit selftest --auditor
+  agent-improver` checks it on a seeded fixture with the web off. Deploy the hub first: an older hub knows no
+  agent-improver, so it never schedules one and its self-test post fails.
 - Shared hub-builder sections: the Hub adapter, PLAN drive, QA Kevin and Critical-mode gate text of
   `agents/builder.md`, `agents/ui-builder.md` and `agents/ui-forge.md` lives once in
   `agents/shared/hub-builder.md` (between `<!-- shared:<block>:start -->` / `end` markers). Edit it there and run

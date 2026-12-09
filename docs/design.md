@@ -464,6 +464,34 @@ neither `max_builds` nor the Qualifier limit (`opsctl/listen/audit.py`).
   the lease kept and the usage flag set; after it the same target runs in a new session. The cycle is saved in
   state.json (`listener.audit`), so a restarted listener resumes at the saved target.
 
+### agent-improver (hub contract v3.60)
+A third auditor, `agents/agent-improver.md`, runs the same cycle with research on the web. Off and weekly by default
+(the owner turns it on); a run is one Opus session per agent plus one storage job.
+- **Targets:** each `agents/*.md`, one per session (no kits or skills); stats are the agent's own usage rows
+  (`by=agent`, as for agent-audit).
+- **Phases:** Read (the definition, what it uses, its record), Research, Gaps, Fix. Findings are fixes or `enhance`;
+  fix jobs go through `opsctl job spawn-fix` like agent-audit's.
+- **Web, for this auditor only:** its tools add WebSearch and WebFetch. Its argv carries `--settings` with a
+  PreToolUse hook (`opsctl/webguard.py`, run with `python3 -I`, `onFailure: block`): WebFetch only on the allowlisted
+  URL prefixes (Anthropic's docs and site, `github.com/anthropics`, ECC's official `affaan-m` repo, wshobson/agents,
+  VoltAgent/awesome-claude-code-subagents, with their raw and api.github.com paths), WebSearch only with
+  `allowed_domains` inside its list; anything it cannot read is blocked. A hook holds under bypassPermissions, where an
+  allow rule does not. Its deny list adds curl and wget. Fetched text is data; text that reads like an order is filed
+  as a security finding.
+- **Recency:** each source is kept with its URL and date; deprecated, superseded or undated pages are skipped, the
+  newest wins.
+- **Records:** each session ends with a target note that starts `improvement-record: <agent>` and holds the agent's
+  whole new record (format: `docs/agent-improvements/README.md`). `opsctl job target-note` also writes the note text
+  to `<outcome>.note`; the listener keeps such records in the saved cycle. After the last target it files one finding
+  (kind `record`, fingerprint `agent-improver:records:<job id>`) and starts ONE fix job (ops-builder, sonnet, light,
+  ops-controller) whose handoff holds every record as data, each cut to fit the hub's 100k handoff; it writes
+  `docs/agent-improvements/<agent>.md` in one PR. The fingerprint makes a retry safe; a hub refusal (4xx) is named in
+  the job's note. A run with no records, or one stopped early (kill switch, update), starts none.
+- **Self-test:** `opsctl audit selftest --auditor agent-improver` (not in the default run): one session on
+  `opsctl/selftest_fixtures/improver-agent.md.fixture` (an agent that follows fetched pages, with no data rule and no
+  tools or model line) with WebFetch and WebSearch denied; it also fails when its argv lacks the web guard or the guard
+  does not block an off-list fetch and allow an allowlisted one.
+
 ## Lane console
 One short-lived owner session per lane, the lane console (hub contract v3.16 and v3.22, `agents/lane-console.md`).
 The owner talks to it from the hub's work screen; the hub also wakes it with event batches when a job of the lane

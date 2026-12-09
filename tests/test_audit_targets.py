@@ -113,3 +113,82 @@ class PromptTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ImproverTest(Tree):
+    """Job 046b069c step 3: agent-improver's targets, files, prompt and its unchanged check."""
+
+    def test_targets_are_the_agents_with_notes_and_checklist(self):
+        touch(self.ctl, "agents/a.md")
+        touch(self.ctl, "docs/agent-improver/a.md", "Last reviewed: 2026-12-01\n")
+        touch(self.ctl, "docs/agent-checklist.md", "AC\n")
+        got = audit.targets("agent-improver", self.checkouts)
+        self.assertEqual(got, ["agents/a.md", "agents/agent-audit.md", "agents/builder.md", "agents/hub-audit.md"])
+        files, _ = audit.target_files("agent-improver", "agents/a.md", self.checkouts)
+        self.assertEqual([p for p, _ in files], ["agents/a.md", "docs/agent-improver/a.md", "docs/agent-checklist.md"])
+        files, _ = audit.target_files("agent-improver", "agents/builder.md", self.checkouts)
+        self.assertEqual([p for p, _ in files], ["agents/builder.md", "docs/agent-checklist.md"])
+
+    def test_agent_name(self):
+        from opsctl import agents
+        self.assertEqual(agents.agent_name("auditor", {"auditor": "agent-improver"}), "agent-improver")
+
+    def test_stats_rows_pick_the_agent(self):
+        rows = [{"key": "ops-builder", "runs": 3}, {"key": "devops", "runs": 1}]
+        files = [("agents/builder.md", "---\nname: ops-builder\n---\n"), ("docs/agent-checklist.md", "x")]
+        self.assertEqual(audit.stats_rows("agent-improver", files, rows), [{"key": "ops-builder", "runs": 3}])
+
+    def git(self, *args, date=None):
+        import subprocess
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
+                   GIT_COMMITTER_EMAIL="t@t")
+        if date:
+            env.update(GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date)
+        subprocess.run(["git", *args], cwd=self.ctl, env=env, check=True, capture_output=True)
+
+    def test_unchanged_since_review(self):
+        self.git("init", "-q")
+        touch(self.ctl, "agents/a.md")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "a", date="2026-11-10T10:00:00+00:00")
+        self.assertFalse(audit.unchanged(self.checkouts, "agents/a.md"))  # no notes yet
+        touch(self.ctl, "docs/agent-improver/a.md", "Last reviewed: 2026-11-10\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "notes", date="2026-11-20T10:00:00+00:00")
+        self.assertTrue(audit.unchanged(self.checkouts, "agents/a.md"))  # same day counts
+        touch(self.ctl, "agents/a.md", "changed\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "a2", date="2026-11-21T10:00:00+00:00")
+        self.assertFalse(audit.unchanged(self.checkouts, "agents/a.md"))
+
+    def test_unchanged_without_git_is_false(self):
+        touch(self.ctl, "docs/agent-improver/builder.md", "Last reviewed: 2099-01-01\n")
+        self.assertFalse(audit.unchanged(self.checkouts, "agents/builder.md"))
+
+    def test_improver_clones_keep_history(self):
+        from opsctl import workspace
+        calls = []
+
+        class P:
+            returncode, stdout, stderr = 0, "", ""
+
+        def run(argv, **kw):
+            calls.append(argv)
+            return P()
+
+        prep = workspace.Preparer(work_root=os.path.join(self.tmp.name, "w"), state_dir=os.path.join(self.tmp.name, "s"),
+                                  env={}, run=run)
+        prep({"id": "j1", "repo": "me/ops-controller", "auditor": "agent-improver"}, "auditor")
+        self.assertEqual([c[:4] for c in calls], [["git", "clone", "-q", "--filter=blob:none"]])
+
+
+class ImproverPromptTest(PromptTest):
+    def test_owner_loop_rule_only_for_the_improver(self):
+        self.assertNotIn("owner decision, not changed", self.prompt())
+        self.job = dict(self.job, auditor="agent-improver")
+        p = self.prompt()
+        self.assertIn("You are agent-improver", p)
+        self.assertIn("owner decision, not changed", p)
+        self.assertIn("opsctl job ask", p)
+        self.assertNotIn("unchanged since last review", p)
+        self.assertIn("unchanged since last review", self.prompt(unchanged=True))

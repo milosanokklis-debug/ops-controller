@@ -51,6 +51,8 @@ def split_heredocs(cmd):
     return "\n".join(kept), "\n".join(bodies)
 
 
+QUOTED_TEXT = r"'([^']*)'|\"((?:\\.|[^\"\\])*)\""
+QUOTED = r"'[^']*'|\"(?:\\.|[^\"\\])*\""
 # a shell that reads its code from stdin (`... | sh`, `sudo bash -s x`, `bash <<EOF`): options only, no script or -c operand
 STDIN_SHELL = re.compile(r"(?:^|[|;&(])\s*(?:(?:sudo|env|command|exec|nohup|nice|time|\w+=\S*)\s+(?:-\S+\s+)*)*"
                          r"(?:\S*/)?(?:(?:ba|z|da|k)?sh|\$\{?SHELL\}?)"
@@ -68,18 +70,20 @@ def code_string(toks):
             return " ".join(toks[j + 1:])
         if is_shell(t):
             k = next((x for x in range(j + 1, len(toks) - 1) if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", toks[x])), None)
-            return toks[k + 1] if k is not None else None
+            if k is not None:
+                return toks[k + 1]
     return None
 
 
-QUOTED_TEXT = r"'([^']*)'|\"((?:\\.|[^\"\\])*)\""
-QUOTED = r"'[^']*'|\"(?:\\.|[^\"\\])*\""
+def stdin_shell(shell):
+    """True when a shell in the command text reads its code from stdin (STDIN_SHELL; a quoted word like "$SHELL" too)."""
+    return STDIN_SHELL.search(re.sub(QUOTED, "''", re.sub(r"(['\"])([\w${}/.-]+)\1", r"\2", shell))) is not None
 
 
 def bash_write(cmd, depth=0):
     shell, _ = split_heredocs(cmd)
     bare = re.sub(QUOTED, "''", shell)  # quoted text isn't shell syntax
-    text = cmd if STDIN_SHELL.search(bare) else bare   # a shell reading stdin runs the quoted text and heredoc bodies
+    text = cmd if stdin_shell(shell) else bare   # a shell reading stdin runs the quoted text and heredoc bodies
     for pattern, name in SHELL_WRITES:
         if pattern.search(text):
             return name
@@ -1263,7 +1267,7 @@ def _walk(cmd, cwd, push_only, depth=0, state=None):
             return f"an error while checking this push ({type(e).__name__}); use a literal branch name in a plain repo path"
         if what:
             return what
-    if depth < 4 and STDIN_SHELL.search(re.sub(QUOTED, "''", shell)):
+    if depth < 4 and stdin_shell(shell):
         # a shell reading stdin runs the heredoc bodies and the quoted text piped to it
         for code in [bodies] + [a or b for a, b in re.findall(QUOTED_TEXT, shell)]:
             what = _walk(code, box[0], push_only, depth + 1, state)

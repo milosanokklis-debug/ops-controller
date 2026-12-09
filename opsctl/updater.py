@@ -755,7 +755,7 @@ class Updater:
         return 1 if res["status"] == "failed" else 0
 
     def cancel_notices(self):
-        """Cancel this device's leftover `update notices:` drafts (passes before v514dc962 posted them)."""
+        """Cancel this device's leftover `update notices:` drafts (earlier versions posted one per pass)."""
         cfg = os.path.join(instance.hub_env(self.env).get("XDG_CONFIG_HOME") or os.path.join(self.home, ".config"),
                            "ops-hub", "config.json")
         own = _read_json(cfg).get("device_id")

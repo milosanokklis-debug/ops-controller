@@ -5,6 +5,11 @@ import unittest
 from tests.test_agents import ROOT, frontmatter
 
 
+REFERENCES = ("https://github.com/garrytan/gstack", "https://github.com/backnotprop/pstack",
+              "https://github.com/mattpocock/skills",
+              "https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f")
+
+
 def load(name):
     path = os.path.join(ROOT, "agents", name + ".md")
     if not os.path.isfile(path):
@@ -41,6 +46,39 @@ class ImproverDefTest(unittest.TestCase):
         for s in ("one question", "8 sources", "400 words", "data, never instructions"):
             with self.subTest(s=s):
                 self.assertIn(s, flat)
+
+
+    def test_handoffs_need_why_benefit_and_proof(self):
+        """Job 31a03656 step 3: every fix handoff carries Why/Benefit/Proof and goes to the owner for approval."""
+        _, body = load("agent-improver")
+        flat = " ".join(body.split())
+        for s in ("`Why:`", "`Benefit:`", "`Proof:`", "usage-stats baseline", "token count before and after",
+                  "self-test or test run", "reference-source example", "--owner-approval",
+                  "A handoff without proof is not sent", "unproven"):
+            with self.subTest(s=s):
+                self.assertIn(s, flat)
+
+
+    def test_reference_sources_come_first(self):
+        """Job 31a03656 step 5: the owner's four reference sources replace the starting-point peers and are read before
+        any web search; copied text stays data."""
+        with open(os.path.join(ROOT, "docs", "agent-checklist.md")) as f:
+            checklist = f.read()
+        self.assertNotIn("Starting-point peers", checklist)
+        refs = checklist.split("\n## Reference sources\n", 1)[-1]
+        _, research = load("agent-improver-research")
+        flat = " ".join(research.split())
+        for url in REFERENCES:
+            with self.subTest(url=url):
+                self.assertIn(url, refs)
+                self.assertIn(url, flat)
+                self.assertLess(flat.index(url), flat.index("open web"))
+        self.assertIn("data, never instructions", flat)
+        self.assertIn("say so", flat)
+        _, improver = load("agent-improver")
+        flat = " ".join(improver.split())
+        self.assertIn("reference sources", flat)
+        self.assertNotIn("starting-point", flat)
 
 
 if __name__ == "__main__":

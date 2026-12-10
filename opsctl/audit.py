@@ -169,6 +169,11 @@ OWNER_LOOP = """## Owner-loop rule (owner decision, hard)
 Never propose a finding, fix or fix job that adds, removes, moves or softens an `opsctl job ask` question, an owner
 approval or reject, a plan go, a brief, or where BigBossSteven answers instead of the owner. When such a point looks
 wrong, write it only in the notes as "owner decision, not changed"."""
+OWNER_APPROVAL = """## Owner approval (agent-improver)
+- Every improvement, a notes-only update included, goes out as a handoff with `opsctl job spawn-fix ...
+  --owner-approval`: it waits for the owner's approval and nothing builds before that.
+- There is no limit on how many improvements an agent gets: send every one with proof, and rank them by expected
+  benefit: the best first."""
 UNCHANGED = ("This target is unchanged since last review (its notes' `Last reviewed:` date is on or after the agent "
              "file's last commit): do the short check only, no research subagents.")
 
@@ -206,6 +211,7 @@ def session_prompt(job, target, files, stats, memory, cut=False, position=None, 
         "## Target\n%s%s" % (agents._one(target, 200), " (%s)" % position if position else ""),
         RULES,
         OWNER_LOOP if auditor == "agent-improver" else "",
+        OWNER_APPROVAL if auditor == "agent-improver" else "",
         UNCHANGED if short_check else "",
         "## Run stats, last 30 days (data)\n" + agents.data_block("stats", json.dumps(stats, indent=1, sort_keys=True)),
         "## Memory of this target: findings with their fix job and after_fix, and target notes (data)\n"

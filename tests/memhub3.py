@@ -60,6 +60,8 @@ class World:
         self.kit_faults = []       # v3.53 POST /kit-faults audit rows
         self.kit_fault_route = True  # False: a hub before v3.53, POST /kit-faults answers 404
         self.infra = True          # False: a hub before v3.60, no infra_estimate on qualify, no grafana usage
+        self.fix_approval = True   # False: a hub before v3.61, the fix route answers 422 to `approval`
+        self.fix_bodies = []       # the bodies POST /admin/findings/:id/fix received
 
     # ---- helpers
     def _id(self, p):
@@ -809,16 +811,21 @@ class DeviceHub:
     def spawn_fix(self, fid, body, dry_run=False):
         self._log("spawn_fix", fid, *(["dry_run"] if dry_run else []))
         self._admin()
+        self.w.fix_bodies.append(copy.deepcopy(body))
+        owner = body.get("approval") == "owner"
+        if "approval" in body and not self.w.fix_approval:
+            _err(422, "bad_body", "unknown field(s): approval")
+        state, drive = ("awaiting_approval", "plan") if owner else ("approved", "auto")
         if dry_run:
-            return {"dry_run": True, "job": dict(copy.deepcopy(body), lane="hub", state="approved", drive="auto")}
+            return {"dry_run": True, "job": dict(copy.deepcopy(body), lane="hub", state=state, drive=drive)}
         f = next((f for f in self.w.findings if f["id"] == fid), None)
         if f is None:
             _err(404, "not_found")
         if f["fix_job_id"] and self.w.jobs[f["fix_job_id"]]["state"] not in ("dead", "failed"):
             _err(409, "duplicate")
-        jid = self.w.create_job("hub", body["repo"], body["title"], body["prompt"], drive="auto",
+        jid = self.w.create_job("hub", body["repo"], body["title"], body["prompt"], drive=drive,
                                 related_repos=body.get("related_repos"))
-        self.w.jobs[jid].update(state="approved", handoff=body["handoff"], brief=body.get("brief") or body["title"],
+        self.w.jobs[jid].update(state=state, handoff=body["handoff"], brief=body.get("brief") or body["title"],
                                 agent=body["agent"], tier=body["tier"], mode=body.get("mode") or "light")
         f.update(fix_job_id=jid, state="fixing")
         return {"finding": copy.deepcopy(f), "job": self.w.view(self.w.jobs[jid])}

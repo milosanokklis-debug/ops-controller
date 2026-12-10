@@ -1,4 +1,4 @@
-"""Job 046b069c step 1: docs/agent-checklist.md holds AC-01..AC-22 once each, in order, with their sources."""
+"""Job 046b069c step 1: docs/agent-checklist.md holds AC-01..AC-23 once each, in order, with their sources."""
 import os
 import re
 import unittest
@@ -40,7 +40,7 @@ class ChecklistTest(unittest.TestCase):
         self.assertTrue(os.path.isfile(PATH), PATH)
 
     def test_ids_once_in_order(self):
-        self.assertEqual([i for i, _ in items()], ["AC-%02d" % n for n in range(1, 23)])
+        self.assertEqual([i for i, _ in items()], ["AC-%02d" % n for n in range(1, 24)])
 
     def test_ac18_names_the_gates(self):
         body = dict(items())["AC-18"]
@@ -53,6 +53,25 @@ class ChecklistTest(unittest.TestCase):
             for link in links:
                 with self.subTest(ac=ac, link=link):
                     self.assertIn(link, got[ac])
+
+
+    def test_goals_section_and_ac23(self):
+        """Job 31a03656 step 4: the Goals the improver measures every agent by, and AC-23 for instruction-following."""
+        with open(PATH) as f:
+            text = f.read()
+        self.assertIn("\n## Goals\n", text)
+        goals = text.split("\n## Goals\n", 1)[1].split("\n## ", 1)[0]
+        for s in ("Code quality", "Model cheapness", "AC-09", "Instruction-following accuracy", "AC-23", "Security",
+                  "AC-16", "AC-18", "token cost", "reliability"):
+            with self.subTest(s=s):
+                self.assertIn(s, goals)
+        ac23 = dict(items())["AC-23"]
+        for s in ("self-test pass rate", "rejects", "failure rate"):
+            self.assertIn(s, ac23)
+        with open(os.path.join(ROOT, "agents", "agent-improver.md")) as f:
+            body = " ".join(f.read().split())
+        self.assertIn("Each finding names its goal", body)
+        self.assertIn("AC-01..AC-23", body)
 
 
 if __name__ == "__main__":

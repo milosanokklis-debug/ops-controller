@@ -170,8 +170,8 @@ def parser():
     a.add_argument("--metric-agent")
     a.add_argument("--metric-repo")
     a.add_argument("--baseline", type=float, help="the metric's value now, from the stats")
-    a = sub.add_parser("spawn-fix", help="auditor: start an approved fix job for a finding with your handoff; does "
-                       "not wait for it")
+    a = sub.add_parser("spawn-fix", help="auditor: start an approved fix job for a finding with your handoff, or "
+                       "with --owner-approval send the handoff for the owner to approve first; does not wait for it")
     a.add_argument("--finding", required=True)
     a.add_argument("--handoff-file", required=True)
     a.add_argument("--title", required=True)
@@ -181,6 +181,8 @@ def parser():
     a.add_argument("--brief")
     a.add_argument("--repo", help="owner/name (default: this job's repo)")
     a.add_argument("--related-repo", action="append", default=[], dest="related")
+    a.add_argument("--owner-approval", action="store_true",
+                   help="the job waits for the owner's approval (PLAN drive); required for the agent-improver")
     a = sub.add_parser("target-note", help="auditor: end the current target with its outcome")
     a.add_argument("--outcome", required=True, choices=list(OUTCOMES))
     t = a.add_mutually_exclusive_group(required=True)
@@ -1673,14 +1675,16 @@ def _spawn_fix(hub, jid, role, args, env, out):
         raise Refused("bad finding id: %r" % args.finding)
     handoff = _read_text(args.handoff_file, "handoff")
     selftest = bool(env.get("OPSCTL_SELFTEST_DIR"))
-    if args.repo:
-        repo = _related([args.repo], env)[0]
-    else:
-        repo = SELFTEST_REPO if selftest else (_find(hub, jid) or {}).get("repo")
+    job = {"repo": SELFTEST_REPO, "auditor": env.get("OPSCTL_SELFTEST_AUDITOR")} if selftest else _find(hub, jid) or {}
+    if job.get("auditor") == "agent-improver" and not args.owner_approval:
+        raise Refused("the agent-improver sends every fix for the owner's approval: add --owner-approval")
+    repo = _related([args.repo], env)[0] if args.repo else job.get("repo")
     body = {"repo": repo, "title": args.title, "prompt": args.brief or args.title, "handoff": handoff,
             "brief": args.brief or args.title, "agent": args.agent, "tier": args.tier, "mode": args.mode}
     if args.related:
         body["related_repos"] = _related(args.related, env)
+    if args.owner_approval:
+        body["approval"] = "owner"
     if selftest:
         try:
             got = hub.spawn_fix("selftest", body, dry_run=True) or {}
@@ -1690,8 +1694,17 @@ def _spawn_fix(hub, jid, role, args, env, out):
         _selftest_log(env, "fixes.jsonl", {"ok": True, "job": got.get("job")})
         out.write("fix validated (self-test dry run, no job started); go on with the target\n")
         return 0
-    job = (hub.spawn_fix(args.finding, body) or {}).get("job") or {}
-    out.write("fix job %s started (approved); go on with the target\n" % job.get("id"))
+    try:
+        job = (hub.spawn_fix(args.finding, body) or {}).get("job") or {}
+    except HubError as e:
+        if not (args.owner_approval and e.status == 422 and "approval" in json.dumps(e.body)):
+            raise
+        out.write("opsctl job: hub too old for --owner-approval (needs hub v3.61); nothing sent\n")
+        return 1
+    if args.owner_approval:
+        out.write("handoff sent for owner approval: %s\n" % job.get("id"))
+    else:
+        out.write("fix job %s started (approved); go on with the target\n" % job.get("id"))
     return 0
 
 

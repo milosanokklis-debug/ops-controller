@@ -7,6 +7,7 @@ they set and clear, helpmee cleared only by a person, last_activity_at on device
 """
 import copy
 import itertools
+import time
 
 from opsctl.hub import HubError, LeaseLost
 
@@ -844,6 +845,7 @@ class DeviceHub:
     def post_target_note(self, auditor, target, text):
         self._log("post_target_note", target)
         self._admin()
-        n = {"id": self.w._id("n"), "auditor": auditor, "target": target, "text": text, "actor": self.actor}
+        n = {"id": self.w._id("n"), "auditor": auditor, "target": target, "text": text, "actor": self.actor,
+             "created_at": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(self.w.now))}
         self.w.target_notes.append(n)
         return copy.deepcopy(n)

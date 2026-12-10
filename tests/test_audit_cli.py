@@ -198,3 +198,49 @@ class SelftestModeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LongTargetNoteTest(unittest.TestCase):
+    """Job 046b069c step 5: `target-note --text-file`, and target notes capped at 10,000 characters."""
+
+    def setUp(self):
+        from opsctl.hub import CliHub
+        from tests.fakes import FakeHubCli
+        self.tmp = tmpdir()
+        self.addCleanup(self.tmp.cleanup)
+        self.fake = FakeHubCli(self.tmp.name)
+        self.fake.respond("GET", "/jobs/j1", [200, {"id": "j1", "auditor": "agent-improver"}])
+        self.hub = CliHub(cli="ops-hub", env=self.fake.env)
+        self.env = {"OPSCTL_ROLE": "auditor", "OPSCTL_JOB_ID": "j1", "OPSCTL_AUDIT_TARGET": TARGET,
+                    "OPSCTL_AUDIT_OUTCOME": os.path.join(self.tmp.name, "outcome")}
+
+    def note(self, *argv):
+        out = io.StringIO()
+        rc = jobcli.main(["target-note", "--outcome", "nothing", *argv], env=self.env, hub=self.hub, out=out)
+        posts = [json.loads(c[3]) for c in self.fake.calls() if c[1] == "POST" and c[2] == "/admin/target-notes"]
+        return rc, posts
+
+    def file(self, n):
+        p = os.path.join(self.tmp.name, "note.md")
+        with open(p, "w") as f:
+            f.write("x" * n)
+        return p
+
+    def test_a_9000_character_file_is_sent_whole(self):
+        rc, posts = self.note("--text-file", self.file(9000))
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(posts), 1)
+        self.assertEqual(posts[0]["text"], "[nothing to do] " + "x" * 9000)
+
+    def test_a_12000_character_file_is_cut_to_10000(self):
+        rc, posts = self.note("--text-file", self.file(12000))
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(posts[0]["text"]), 10000)
+
+    def test_text_and_text_file_are_exclusive(self):
+        self.assertEqual(self.note("--text", "a", "--text-file", self.file(5)), (2, []))
+        self.assertEqual(self.note(), (2, []))
+
+    def test_text_still_works(self):
+        rc, posts = self.note("--text", "fine")
+        self.assertEqual(posts[0]["text"], "[nothing to do] fine")

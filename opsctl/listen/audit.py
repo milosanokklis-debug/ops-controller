@@ -8,15 +8,18 @@ target-note` wrote to $OPSCTL_AUDIT_OUTCOME; none: the target runs once more in 
 `failed`. Before it claims, an auditor whose own files changed since its last self-test gets `opsctl audit
 selftest` first (state `selftest_tried`, saved: the files hash tried per auditor, so a failing one is not re-run).
 A test job (hub v3.49, `test_target` set) runs only that target, also while its auditor is disabled; an
-unknown target fails it with the valid targets. Before each target: the kill switch or a disabled auditor (not for a
-test job) ends the job `done`; the usage hold (or a
-session stopped on the limit) pauses the cycle (lease kept, usage flag) and the target runs fresh after it.
+unknown target fails it with the valid targets. v3.61: `test_target` may also be a newline-separated list or `*`
+(all). A scheduled agent-improver cycle skips targets reviewed (a target note) in the last 20 days and runs the
+rest oldest review first, so a cycle cut short goes on with the rest next time. Before each target: the kill
+switch or a disabled auditor (not for a test job) ends the job `done`; the usage hold (or a session stopped on the
+limit) pauses the cycle (lease kept, usage flag) and the target runs fresh after it.
 The hub has no write route for the auditor's current target (v3.42): progress says `target i/n: <target>`.
 """
 import json
 import os
 import shutil
 import sys
+from datetime import datetime
 
 from opsctl import agents, audit, selftest
 from opsctl.claude import Command
@@ -24,6 +27,7 @@ from opsctl.hub import HubError, LeaseLost
 from opsctl.listen.common import GONE, PidHandle
 
 TRIES = 2  # sessions per target without an outcome before it counts failed
+REVIEW_GAP = 20 * 86400
 JOB_KEYS = ("id", "lane", "repo", "related_repos", "auditor", "agent", "tier", "mode", "state", "test_target")
 
 
@@ -94,9 +98,13 @@ class AuditMixin:
             targets = audit.targets(job.get("auditor"), checkouts)
             test = job.get("test_target")
             if test:
-                if test not in targets:
-                    raise ValueError("test target %s is not one of: %s" % (test, ", ".join(targets)))
-                targets = [test]
+                names = targets if test == "*" else test.split("\n")
+                unknown = [t for t in names if t not in targets]
+                if unknown:
+                    raise ValueError("test target %s is not one of: %s" % (", ".join(unknown), ", ".join(targets)))
+                targets = names
+            elif job.get("auditor") == "agent-improver":
+                targets = self._improver_due(targets, now)
         except Exception as e:  # workspace, clone or an unknown auditor: the job fails
             self.log("job %s: cannot start the audit cycle: %s" % (jid, e))
             self._note_failure(jid, "audit cycle: %s" % e)
@@ -107,6 +115,18 @@ class AuditMixin:
                       "tries": 0, "state": "ready", "paused": False}
         self._audit_note("audit cycle started on %s: %d targets" % (self.device, len(targets)))
         self._audit_step(now)
+
+    def _improver_due(self, targets, now):
+        """The targets without a target note in the last REVIEW_GAP days, the oldest note first (none first). One
+        GET /admin/findings per target, once a month."""
+        due = []
+        for t in targets:
+            stamps = [n.get("created_at") for n in self.hub.findings(t, "agent-improver").get("target_notes") or []]
+            last = max((datetime.fromisoformat(x.replace("Z", "+00:00")).timestamp() for x in stamps if x),
+                       default=0)
+            if now - last >= REVIEW_GAP:
+                due.append((last, t))
+        return [t for _, t in sorted(due)]
 
     def _audit_note(self, text):
         try:
@@ -172,14 +192,16 @@ class AuditMixin:
         jid, auditor, target = job["id"], job.get("auditor"), a["targets"][a["index"]]
         files, cut = audit.target_files(auditor, target, a["checkouts"])
         try:
-            rows = (self.hub.admin_usage("agent" if auditor == "agent-audit" else "repo") or {}).get("rows") or []
+            rows = (self.hub.admin_usage("agent" if auditor in ("agent-audit", "agent-improver") else "repo") or {}
+                    ).get("rows") or []
             memory = self.hub.findings(target, auditor)
         except HubError as e:
             self._audit_read_failed("the stats or memory of %s" % target, e)
             return
         position = "target %d/%d" % (a["index"] + 1, len(a["targets"]))
         text = audit.session_prompt(job, target, files, audit.stats_rows(auditor, files, rows), memory, cut=cut,
-                                    position=position)
+                                    position=position,
+                                    short_check=auditor == "agent-improver" and audit.unchanged(a["checkouts"], target))
         outcome = os.path.join(a["dir"], "outcome")
         if os.path.exists(outcome):
             os.remove(outcome)

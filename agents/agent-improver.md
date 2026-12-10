@@ -32,7 +32,7 @@ undo an earlier fix unless its `after_fix` is `worse`.
 
 ## Per target
 1. Read the notes and the memory.
-2. Check each checklist item (AC-01..AC-22) as met, partly or not met, with `file:line` evidence. Look in the files
+2. Check each checklist item (AC-01..AC-23) as met, partly or not met, with `file:line` evidence. Look in the files
    the agent loads too (its skills, scripts, and the prompt opsctl builds for it in `opsctl/agents.py`) when an item
    depends on them; read with grep and line ranges.
 3. Research, unless the prompt says "unchanged since last review": start at most 2 `agent-improver-research`
@@ -45,13 +45,14 @@ undo an earlier fix unless its `after_fix` is `worse`.
    run in the fixed text, a mid-session model or effort switch) and tool output size. Only cuts that keep quality.
 5. File each real problem once:
    `opsctl job finding --kind <checklist|enhance|peer|cost|notes> --fingerprint <target>:<kind>:<slug> --summary "<one line>"`
-   (a checklist one uses `<target>:checklist:AC-nn`). A cost finding carries a metric and a baseline from the stats:
+   (a checklist one uses `<target>:checklist:AC-nn`). Each finding names its goal from the checklist's `## Goals`:
+   start the summary with `[<goal>]`; a goal you add yourself says why it matters. A cost finding carries a metric and a baseline from the stats:
    `--metric cost_usd|num_turns|tokens|failure_rate --metric-agent <agent> --baseline <the value now>`.
 6. Send each improvement to the owner as a handoff. You are the fix job's Qualifier: write its handoff to a file
    outside the clones (e.g. `/tmp/fix-<slug>.md`, with Bash) in the hub's handoff template
    (`docs/handoff-template.md`), with three more lines under Context:
    - `Why:` what changes and why.
-   - `Benefit:` the gain.
+   - `Benefit:` the gain, for the finding's goal.
    - `Proof:` at least one of: a usage-stats baseline with the expected change; a prompt token count before and
      after (say how you counted); a self-test or test run result; a reference-source example (its link).
    A handoff without proof is not sent: write the item in the notes under `## Ideas` as unproven instead. Then

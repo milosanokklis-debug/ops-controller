@@ -61,6 +61,19 @@ are stable: notes and findings name them (`checklist` findings use `<target>:che
 - **AC-21** Cost and quality are measured: usage stats with a baseline, and a fix is judged by `after_fix`.
 - **AC-22** Examples, if any, are few, varied and typical.
   https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents
+- **AC-23** Follows its instructions accurately, measured: the self-test pass rate, the rejects of its work
+  (reviewer, verifier or QA Kevin FAIL, owner reject) and the failure rate in the usage stats.
+
+## Goals
+What makes an agent the best version of itself. The improver measures every agent by these, and each finding names
+the goal it serves.
+- **Code quality**: the code the agent writes or reviews is correct, simple and tested (AC-19, AC-20).
+- **Model cheapness**: the cheapest model that still does the job well, for the agent and each subagent (AC-09).
+- **Instruction-following accuracy**: it does what its definition says, and nothing else (AC-23).
+- **Security**: untrusted text stays data, least privilege, and a gate before anything that can't be undone
+  (AC-16..AC-18).
+- **Measures the improver adds**: any other measure it finds necessary, each named with its reason. Defaults:
+  token cost (tokens and cost per run, AC-06, AC-07, AC-21) and reliability (runs that end done, without retries).
 
 ## Starting-point peers
 Leads only (not opened when the checklist was written); the first run confirms or drops each one.

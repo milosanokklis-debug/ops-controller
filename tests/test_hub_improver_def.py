@@ -1,7 +1,8 @@
 """Job 71c23f27 step 5: the hub-improver definition, sharing agent-improver's research helper."""
+import os
 import unittest
 
-from tests.test_agent_improver_def import load
+from tests.test_agent_improver_def import ROOT, load
 
 
 class HubImproverDefTest(unittest.TestCase):
@@ -41,6 +42,29 @@ class HubImproverDefTest(unittest.TestCase):
         desc = fm.get("description", "")
         self.assertIn("agent-improver", desc)
         self.assertIn("hub-improver", desc)
+
+
+class HubImproverDocsTest(unittest.TestCase):
+    """Job 71c23f27 step 6."""
+
+    def read(self, *rel):
+        with open(os.path.join(ROOT, *rel)) as f:
+            return " ".join(f.read().split())
+
+    def test_lane_console_names_audit_run_hub_improver(self):
+        self.assertIn("opsctl console audit-run hub-improver --all", self.read("agents", "lane-console.md"))
+
+    def test_design_names_hub_improver_and_its_project_approval(self):
+        flat = self.read("docs", "design.md")
+        self.assertIn("hub-improver", flat)
+        self.assertIn("opsctl job propose-project", flat)
+        self.assertIn("docs/hub-improver/system.md", flat)
+
+    def test_notes_readme(self):
+        flat = self.read("docs", "hub-improver", "README.md") if os.path.isfile(
+            os.path.join(ROOT, "docs", "hub-improver", "README.md")) else ""
+        self.assertIn("Last reviewed:", flat)
+        self.assertIn("owner", flat)
 
 
 if __name__ == "__main__":

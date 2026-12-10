@@ -252,7 +252,7 @@ class HubImproverTest(Tree):
         amap = got["agent map (from agents/*.md)"]
         lines = [l for l in amap.splitlines() if l.strip()]
         self.assertEqual(len(lines), 3)
-        self.assertIn("hub-audit", lines[2])  # no frontmatter: named by its file
+        self.assertIn("hub-audit", lines[2])
         builder = next(l for l in lines if "ops-builder" in l)
         self.assertIn("job tier", builder)
         self.assertIn("Read, Bash", builder)

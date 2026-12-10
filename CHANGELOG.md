@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Hub Improver (`hub-improver`), a second research auditor next to agent-improver. It reviews the whole hub
+  process (job flow, roles, listener, hub loops, prompts) on one target, `system`, shares the
+  `agent-improver-research` helper, and sends its findings document as one hub project for the owner's approval
+  (`opsctl job propose-project`); each approved recommendation becomes its own section job. Start it with
+  `opsctl console audit-run hub-improver --all` or from the Auditors page. agent-improver is unchanged.
 - `opsctl update` posts no `update notices: <device>` job and no "Kit update started/completed/failed" devops flag:
   the result sent to the hub is the record, and the work-mode page shows the last update per device (red on a
   failure, the failing line on hover). A fixable failure still posts its `update: <device> needs attention` board job

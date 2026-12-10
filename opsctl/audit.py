@@ -171,8 +171,7 @@ approval or reject, a plan go, a brief, or where BigBossSteven answers instead o
 wrong, write it only in the notes as "owner decision, not changed"."""
 OWNER_APPROVAL = """## Owner approval (agent-improver)
 - Every improvement, a notes-only update included, goes out as a handoff with `opsctl job spawn-fix ...
-  --owner-approval`: it waits for the owner's approval and nothing builds before that. Its handoff carries `Why:`,
-  `Benefit:` and `Proof:`; one without proof is not sent.
+  --owner-approval`: it waits for the owner's approval and nothing builds before that.
 - There is no limit on how many improvements an agent gets: send every one with proof, and rank them by expected
   benefit: the best first."""
 UNCHANGED = ("This target is unchanged since last review (its notes' `Last reviewed:` date is on or after the agent "

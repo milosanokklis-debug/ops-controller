@@ -35,6 +35,17 @@ class Case(unittest.TestCase):
     def finding(self, fp="fp1", role="auditor"):
         return self.run_(role, "finding", "--kind", "cost", "--fingerprint", fp, "--summary", "prompt too long")
 
+    def handoff(self, text="# Fix\nGoal: shorter prompt"):
+        p = os.path.join(self.tmp.name, "h.md")
+        with open(p, "w") as f:
+            f.write(text)
+        return p
+
+    def spawn(self, *extra):
+        return self.run_("auditor", "spawn-fix", "--finding", self.w.findings[0]["id"], "--handoff-file",
+                         self.handoff(), "--agent", "ops-builder", "--tier", "sonnet", "--mode", "light",
+                         "--title", "T", *extra)
+
 
 class FindingTest(Case):
     def test_finding_takes_auditor_from_job_and_target_from_env(self):
@@ -78,17 +89,6 @@ class FindingTest(Case):
 
 
 class SpawnFixTest(Case):
-    def handoff(self, text="# Fix\nGoal: shorter prompt"):
-        p = os.path.join(self.tmp.name, "h.md")
-        with open(p, "w") as f:
-            f.write(text)
-        return p
-
-    def spawn(self, *extra):
-        return self.run_("auditor", "spawn-fix", "--finding", self.w.findings[0]["id"], "--handoff-file",
-                         self.handoff(), "--agent", "ops-builder", "--tier", "sonnet", "--mode", "light",
-                         "--title", "T", *extra)
-
     def test_spawn_fix_posts_the_handoff_and_the_jobs_repo(self):
         self.finding()
         rc, out = self.spawn()
@@ -116,6 +116,42 @@ class SpawnFixTest(Case):
         self.assertIn("duplicate", out)
         self.assertNotIn("Traceback", out)
 
+
+
+class OwnerApprovalTest(Case):
+    """agent-improver: every fix goes to the owner as a PLAN job that waits for approval (hub v3.61)."""
+    def setUp(self):
+        super().setUp()
+        self.w.jobs[self.jid]["auditor"] = "agent-improver"
+        self.finding()
+
+    def test_improver_without_owner_approval_is_refused_before_the_hub(self):
+        rc, out = self.spawn()
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("--owner-approval", out)
+        self.assertNotIn("spawn_fix", [c[0] for c in self.hub.calls])
+
+    def test_owner_approval_sends_approval_owner_and_says_so(self):
+        rc, out = self.spawn("--owner-approval")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.fix_bodies[-1]["approval"], "owner")
+        fix = self.w.jobs[self.w.findings[0]["fix_job_id"]]
+        self.assertEqual((fix["state"], fix["drive"]), ("awaiting_approval", "plan"))
+        self.assertEqual(out.strip(), "handoff sent for owner approval: %s" % fix["id"])
+
+    def test_a_hub_without_approval_is_a_clear_error(self):
+        self.w.fix_approval = False
+        rc, out = self.spawn("--owner-approval")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("v3.61", out)
+        self.assertIsNone(self.w.findings[0]["fix_job_id"])
+
+    def test_agent_audit_still_starts_an_approved_job_without_the_flag(self):
+        self.w.jobs[self.jid]["auditor"] = "agent-audit"
+        rc, out = self.spawn()
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("approval", self.w.fix_bodies[-1])
+        self.assertEqual(self.w.jobs[self.w.findings[0]["fix_job_id"]]["state"], "approved")
 
 class TargetNoteTest(Case):
     def test_nothing_outcome_is_posted_and_written(self):

@@ -36,15 +36,15 @@ undo an earlier fix unless its `after_fix` is `worse`.
    the agent loads too (its skills, scripts, and the prompt opsctl builds for it in `opsctl/agents.py`) when an item
    depends on them; read with grep and line ranges.
 3. Research, unless the prompt says "unchanged since last review": start at most 2 `agent-improver-research`
-   subagents in one message, one on the role (best practice for this kind of agent), one on peers (real public
-   agents, prompts or open-source setups doing the same job; the notes' peers and the checklist's starting-point
-   peers are leads to confirm). Each brief: one question, the target's role in two lines, what to leave out (what
-   the notes already hold).
+   subagents in one message, one on what the checklist's reference sources do for this kind of agent, one on the
+   role (best practice for this kind of agent). The research reads the reference sources first and the open web only
+   for what they do not cover. Each brief: one question, the target's role in two lines, what to leave out (what the
+   notes already hold).
 4. Token pass, from the stats and the files: prompt length and duplication, model per agent and subagent, preloaded
    skills, MCP servers and files, subagent use, prompt caching (cache reads against writes, anything that changes per
    run in the fixed text, a mid-session model or effort switch) and tool output size. Only cuts that keep quality.
 5. File each real problem once:
-   `opsctl job finding --kind <checklist|enhance|peer|cost|notes> --fingerprint <target>:<kind>:<slug> --summary "<one line>"`
+   `opsctl job finding --kind <checklist|enhance|reference|cost|notes> --fingerprint <target>:<kind>:<slug> --summary "<one line>"`
    (a checklist one uses `<target>:checklist:AC-nn`). Each finding names its goal from the checklist's `## Goals`:
    start the summary with `[<goal>]`; a goal you add yourself says why it matters. A cost finding carries a metric and a baseline from the stats:
    `--metric cost_usd|num_turns|tokens|failure_rate --metric-agent <agent> --baseline <the value now>`.
@@ -73,7 +73,7 @@ changed. With nothing new, no notes job: just the target note.
 ## The notes file
 `docs/agent-improver/<name>.md`, written whole in the fix or notes job's handoff:
 `Last reviewed: YYYY-MM-DD` on the first line, then sections `## Checklist` (each AC id: met, partly or not met,
-with evidence), `## Ideas`, `## Peers (links)` (confirmed or dropped), `## Token ideas`, `## Owner decisions not
+with evidence), `## Ideas`, `## Sources (links)` (what each reference source or web page showed), `## Token ideas`, `## Owner decisions not
 changed`, `## Next time`. Keep links for every claim. Keep it short: it is read first on every run.
 
 Never read `~/.config/ops/secrets.env` or any `.env` file, never print a token, never push or open a PR yourself.

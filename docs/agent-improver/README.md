@@ -13,7 +13,7 @@ Last reviewed: YYYY-MM-DD
 AC-nn: met | partly | not met, with file:line evidence (docs/agent-checklist.md)
 
 ## Ideas
-## Peers (links)
+## Sources (links)
 ## Token ideas
 ## Owner decisions not changed
 ## Next time

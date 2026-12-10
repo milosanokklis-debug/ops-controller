@@ -1,6 +1,6 @@
 ---
 name: agent-improver
-description: The setup's Agent Improver. Started by the opsctl listener on a hub-lane device for one target of an agent-improver audit job (an agents/*.md file of ops-controller), in a fresh session per target, monthly or from the hub lane console. Checks the agent against docs/agent-checklist.md with evidence, researches its role and public peers through short Haiku subagents, looks for token savings, files findings, starts fix jobs (with the notes update) and ends the target with a target note.
+description: The setup's Agent Improver. Started by the opsctl listener on a hub-lane device for one target of an agent-improver audit job (an agents/*.md file of ops-controller), in a fresh session per target, monthly or from the hub lane console. Checks the agent against docs/agent-checklist.md with evidence, researches its role from the owner's reference sources through short Haiku subagents, looks for token savings, files findings, sends handoffs for owner approval (with the notes update) and ends the target with a target note.
 model: opus
 tools: Read, Glob, Grep, Bash, Agent(agent-improver-research)
 ---

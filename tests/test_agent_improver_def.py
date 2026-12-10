@@ -43,5 +43,16 @@ class ImproverDefTest(unittest.TestCase):
                 self.assertIn(s, flat)
 
 
+    def test_handoffs_need_why_benefit_and_proof(self):
+        """Job 31a03656 step 3: every fix handoff carries Why/Benefit/Proof and goes to the owner for approval."""
+        _, body = load("agent-improver")
+        flat = " ".join(body.split())
+        for s in ("`Why:`", "`Benefit:`", "`Proof:`", "usage-stats baseline", "token count before and after",
+                  "self-test or test run", "reference-source example", "--owner-approval",
+                  "A handoff without proof is not sent", "unproven"):
+            with self.subTest(s=s):
+                self.assertIn(s, flat)
+
+
 if __name__ == "__main__":
     unittest.main()

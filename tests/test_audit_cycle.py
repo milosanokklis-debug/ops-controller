@@ -416,3 +416,24 @@ class ImproverCycleTest(Case):
         self.reviewed("agents/a.md", 5, auditor="agent-audit")
         self.run_for(600)
         self.assertEqual(self.targets_run(), TARGETS)
+
+
+class HubImproverCycleTest(Case):
+    """Job 71c23f27 steps 4 and 8: a hub-improver job runs its one `system` target with usage by agent, and no
+    self-test (it has none) holds it back."""
+
+    def setUp(self):
+        super().setUp()
+        self.w.auditors_on["hub-improver"] = True
+        self.w.jobs[self.jid].update(auditor="hub-improver", agent="hub-improver")
+
+    def test_scheduled_runs_system_without_a_selftest(self):
+        self.run_for(600)
+        self.assertEqual([c for c, _ in self.launcher.launched if "selftest" in c.argv], [])
+        self.assertEqual(self.targets_run(), ["system"])
+        cmd, _ = self.launcher.launched[0]
+        self.assertEqual(cmd.argv[cmd.argv.index("--agent") + 1], "hub-improver")
+        self.assertIn("opsctl job propose-project", cmd.stdin)
+        self.assertIn(("admin_usage", "agent", "30d"), self.hub.calls)
+        self.assertEqual(self.job()["state"], "done")
+        self.assertIn("system: nothing", self.job()["note"])

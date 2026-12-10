@@ -218,3 +218,91 @@ class ImproverPromptTest(PromptTest):
         self.assertIn("rank them by expected benefit", flat)
         self.assertIn("never wait for the fix job", flat)
         self.assertIsNone(re.search(r"at most \d+ improvements|top \d", flat))
+
+
+class HubImproverTest(Tree):
+    """Job 71c23f27 step 4: hub-improver's one `system` target, its generated parts and its prompt."""
+
+    CHECKLIST = "# Checklist\n## Goals\nx\n## Reference sources\n- gstack: https://github.com/garrytan/gstack\n"
+
+    def setUp(self):
+        super().setUp()
+        touch(self.ctl, "agents/builder.md", "---\nname: ops-builder\ndescription: Builder. Started by the "
+                                             "listener for one job. More.\ntools: Read, Bash\n---\nbody\n")
+        touch(self.ctl, "agents/agent-audit.md", "---\nname: agent-audit\nmodel: opus\n---\nbody\n")
+        touch(self.ctl, "docs/design.md", "DESIGN TEXT\n")
+        touch(self.ctl, "docs/handoff-template.md", "TEMPLATE TEXT\n")
+        touch(self.ctl, "docs/agent-checklist.md", self.CHECKLIST)
+
+    def files(self):
+        files, cut = audit.target_files("hub-improver", "system", self.checkouts)
+        return dict(files), [p for p, _ in files], cut
+
+    def test_one_target_system(self):
+        self.assertEqual(audit.targets("hub-improver", self.checkouts), ["system"])
+
+    def test_files_notes_first_then_generated_parts_design_and_template(self):
+        touch(self.ctl, "docs/hub-improver/system.md", "Last reviewed: 2026-12-01\nNOTES\n")
+        got, labels, cut = self.files()
+        self.assertFalse(cut)
+        self.assertEqual(labels[0], "docs/hub-improver/system.md")
+        self.assertIn("docs/design.md", labels)
+        self.assertIn("docs/handoff-template.md", labels)
+        self.assertIn("DESIGN TEXT", got["docs/design.md"])
+        amap = got["agent map (from agents/*.md)"]
+        lines = [l for l in amap.splitlines() if l.strip()]
+        self.assertEqual(len(lines), 3)
+        self.assertIn("hub-audit", lines[2])  # no frontmatter: named by its file
+        builder = next(l for l in lines if "ops-builder" in l)
+        self.assertIn("job tier", builder)
+        self.assertIn("Read, Bash", builder)
+        self.assertIn("Started by the listener for one job.", builder)
+        self.assertIn("opus", next(l for l in lines if "agent-audit" in l))
+        paths = got["listener and hub-loop files (paths; read them in the checkout)"].split()
+        for p in ("opsctl/listener.py", "opsctl/listen/stages.py", "ops-hub/src/loops/afterfix.ts",
+                  "ops-hub/src/loops/hold.ts"):
+            self.assertIn(p, paths)
+        self.assertNotIn("ops-hub/src/routes/admin.ts", paths)
+        refs = got["reference sources (docs/agent-checklist.md)"]
+        self.assertIn("https://github.com/garrytan/gstack", refs)
+        self.assertNotIn("## Goals", refs)
+
+    def test_without_notes_the_notes_path_is_still_named(self):
+        _, labels, _ = self.files()
+        self.assertNotIn("docs/hub-improver/system.md", labels)
+        p = audit.session_prompt({"id": "j1", "auditor": "hub-improver"}, "system", [], [], {})
+        self.assertIn("docs/hub-improver/system.md", p)
+
+    def test_prompt_rules(self):
+        files, _ = audit.target_files("hub-improver", "system", self.checkouts)
+        p = audit.session_prompt({"id": "j1", "auditor": "hub-improver"}, "system", files,
+                                 [{"key": "ops-builder", "cost_usd": 3.5, "num_turns": 40}], {})
+        flat = " ".join(p.split())
+        self.assertIn("You are hub-improver", p)
+        self.assertIn("owner decision, not changed", p)
+        self.assertIn("opsctl job propose-project", p)
+        self.assertIn("never run `opsctl job spawn-fix`", flat)
+        self.assertIn("opsctl job finding", p)
+        self.assertIn("opsctl job target-note", p)
+        self.assertNotIn("--owner-approval", p)
+        self.assertIn("<<<data:file:agent map (from agents/*.md):", p)
+        self.assertIn("<<<data:file:docs/design.md:", p)
+        self.assertIn('"cost_usd": 3.5', p)
+
+    def test_the_real_repo_fits_the_cap(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        files, cut = audit.target_files("hub-improver", "system", {"ops-controller": root})
+        self.assertFalse(cut)
+        self.assertLessEqual(sum(len(t) for _, t in files), audit.FILE_CAP)
+        amap = dict(files)["agent map (from agents/*.md)"]
+        self.assertEqual(len(amap.strip().splitlines()), len([f for f in os.listdir(os.path.join(root, "agents"))
+                                                              if f.endswith(".md")]))
+
+    def test_agent_improver_prompt_is_byte_identical(self):
+        import hashlib
+        job = {"id": "j1", "auditor": "agent-improver", "repo": "me/ops-controller"}
+        p = audit.session_prompt(job, "agents/builder.md", [("agents/builder.md", "---\nname: ops-builder\n---\nbody")],
+                                 [{"key": "ops-builder", "runs": 3}], {"findings": [], "target_notes": []},
+                                 position="target 1/2")
+        self.assertEqual(hashlib.sha256(p.encode()).hexdigest(),
+                         "af205e360c7cfe76de3becf537edc0949c02670161d4399866c46b75dd679107")

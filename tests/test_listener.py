@@ -202,6 +202,19 @@ class LeaseTest(Case):
         self.assertNotIn(jid, self.L.slots)
         self.assertTrue(h.killed)
 
+    def test_owner_approve_ends_a_running_qualifier(self):
+        jid = self.qualifying(drive="plan")
+        self.w.jobs[jid].update(handoff="# H", agent="ops-builder", tier="sonnet", mode="light")
+        h = FakeHandle(ticks=10 ** 6, pid=107)
+        self.launcher.add(h)
+        self.run_for(5)
+        self.assertEqual(self.L.slots[jid]["role"], "qualifier")
+        self.w.approve(jid)
+        self.run_for(120)
+        self.assertTrue(h.killed)
+        self.assertNotEqual((self.L.slots.get(jid) or {}).get("role"), "qualifier")
+        self.assertEqual(self.w.jobs[jid]["handoff"], "# H")
+
     def test_AC_5_3_wrong_lane_or_gone_drops(self):
         jid = self.approved()
         h = FakeHandle(ticks=10 ** 6, pid=106)

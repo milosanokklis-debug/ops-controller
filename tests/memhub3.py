@@ -202,12 +202,15 @@ class World:
         self.event("person", "job.submitted", jid)
 
     def approve(self, jid, note=None):
+        """The owner's approve (v3.62: also qualifying or needs_answers with a stored handoff; ends the run)."""
         j = self.jobs[jid]
-        if j["state"] != "awaiting_approval":
+        if not (j["state"] == "awaiting_approval" or (j["state"] in ("qualifying", "needs_answers") and j.get("handoff"))):
             _err(409, "bad_state")
         if not j["repo"]:
             _err(409, "no_repo")
-        j.update(state="approved", attempts=0, decision_note=note)
+        for q in self.open_questions(jid, "owner"):
+            self._answer(q["id"], "(closed: the owner approved the handoff)", "person:owner")
+        j.update(state="approved", attempts=0, decision_note=note, holder=None, lease_expires_at=None)
         self.event("person", "job.approved", jid)
 
     def reject(self, jid, note):

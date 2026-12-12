@@ -296,6 +296,14 @@ Every job has a drive the owner picks: `auto` (also a job without the field, fro
 - An owner message in `needs_answers` answers the open questions; in `awaiting_approval` it rejects the handoff:
   either way the job is back in `qualifying` and a Qualifier is claimed on the next poll. Chat latency: the
   listener polls jobs about every 30 s, so a reply may take that long to start.
+- No chat "go" (hub v3.62): the Qualifier posts its draft as its final reply and runs `opsctl job qualify` in the
+  same turn, in PLAN and AUTO alike; it asks only real questions. An owner change request in the chat sends the job
+  back to `qualifying`, and the next run rewrites the handoff and qualifies again. The owner approves the latest
+  stored handoff any time after the first qualify, also from `qualifying` or `needs_answers`. Run in progress: the
+  approve clears the job's lease and closes its open owner questions, so the Qualifier's next renew is lease lost
+  and the listener kills the run (`_renew_all`); a late `qualify` or `ask` from it is refused (the job is no longer
+  `qualifying`), so a half-made revision never replaces the approved handoff. Devices and the console still approve
+  only in `awaiting_approval`.
 - After approval PLAN changes nothing: the Builder gets MERGE_DENY, draft PRs and the gate only when it is
   critical, and merges per its mode (light: on green CI; critical: `opsctl job done`). The hub's `merge_allowed_*`
   fields are legacy; nothing on the PC reads them.

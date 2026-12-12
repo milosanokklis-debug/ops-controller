@@ -1757,7 +1757,7 @@ def _propose_project(hub, jid, role, args, env, out):
     except HubError as e:
         if e.status != 404:
             raise
-        out.write("opsctl job: hub too old for propose-project (needs hub v3.62); nothing sent\n")
+        out.write("opsctl job: hub too old for propose-project (needs hub v3.64); nothing sent\n")
         return 1
     out.write("project %s proposed; the owner approves it in chat\n" % p.get("id"))
     return 0

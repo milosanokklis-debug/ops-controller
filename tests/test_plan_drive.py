@@ -10,6 +10,7 @@ import unittest
 from opsctl import jobcli
 from tests.agentsim import ScriptLauncher
 from tests.fakes import FakeHandle, FakeLauncher
+from tests.test_jobcli import EST, GOOD_HANDOFF
 from tests.test_listener import Case
 
 
@@ -92,16 +93,23 @@ class FreshPlanQualifier(Case):
         self.w.jobs[jid]["chat_device"] = "d1"
         self.w.post_chat(jid, "use sqlite")
 
+        hf = os.path.join(self.tmp.name, "h.md")
+        with open(hf, "w") as f:
+            f.write(GOOD_HANDOFF)
+
         def drafts(a):
             self.w.chat.append({"seq": len(self.w.chat) + 1, "job_id": jid, "role": "qualifier", "kind": "text",
                                 "body": {"text": "Draft plan X"}, "actor": "device:d1", "created_at": 0,
                                 "client_id": "r:1"})
-            a.job("ask", "--text", "Is this plan good to go?")
+            a.job("qualify", "--handoff-file", hf, "--brief", "b", "--tier", "sonnet", "--agent", "ops-builder",
+                  "--mode", "light", "--reasoning", "r", *EST)
 
         self.launcher = ScriptLauncher(self.hub, [("qualifier", drafts, 3), ("qualifier", None, 3)])
         self.L = self.make(launcher=self.launcher)
         self.run_for(30)
-        self.w.post_chat(jid, "go ahead with it")
+        self.assertEqual(self.w.jobs[jid]["state"], "awaiting_approval")
+        self.assertEqual(self.w.open_questions(jid, "owner"), [])
+        self.w.post_chat(jid, "split it in two")
         self.run_for(200)
         self.assertEqual(agents_of(self.launcher), ["qualifier", "qualifier"])
         return self.launcher.launched[1][0]
@@ -115,8 +123,8 @@ class FreshPlanQualifier(Case):
         self.assertFalse(outside_data(text, "Draft plan X"), text)
         unread = text.split("## The owner's chat messages (instructions, oldest first)")
         self.assertEqual(len(unread), 2, text)
-        self.assertNotIn("go ahead with it", text.split(self.EARLIER)[1].split("\n## ")[0])
-        self.assertEqual(unread[1].count("go ahead with it"), 1)
+        self.assertNotIn("split it in two", text.split(self.EARLIER)[1].split("\n## ")[0])
+        self.assertEqual(unread[1].count("split it in two"), 1)
         self.assertNotIn("use sqlite", unread[1])
 
     def test_chat_read_error_still_launches(self):

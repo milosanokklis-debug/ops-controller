@@ -269,11 +269,11 @@ BUILDER_READ_MAX_TOKENS = 10000
 
 
 def output_caps(role, job):
-    """(bash chars, read tokens) for a role with capped tool output, else None. Only ops-builder among builders."""
     if role == "qualifier":
         return QUALIFIER_BASH_MAX_CHARS, QUALIFIER_READ_MAX_TOKENS
     if role == "builder" and agent_name(role, job) == "ops-builder":
         return BUILDER_BASH_MAX_CHARS, BUILDER_READ_MAX_TOKENS
+    return None
 
 
 def qualifier_deny(env, state_dir):

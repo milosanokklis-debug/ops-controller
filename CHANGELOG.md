@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- Agents the listener starts no longer fill the tmpfs `/tmp`: each gets `TMPDIR=<state dir>/tmp/<job id>` (made
+  0700 by `agents.env()`) and `NODE_COMPILE_CACHE=<state dir>/cache/node-compile-cache`. ui-forge's `launch()`
+  ends the browser and removes its `uiforge-*` profile when the tool exits or gets SIGINT/SIGTERM. The sweep's tmp
+  kind also removes this user's `uiforge-*`, `ui-forge-*`, `verify-*`, `tdd-check.*`, `ops-hub-*`, `access-*` and
+  `node-compile-cache` entries in `$TMPDIR` after 2 h (all prefixes now go after 2 h, not 1 day), and
+  `<state dir>/tmp/<job id>` of a job that is not live after 2 h. `opsctl watchdog` runs that kind alone every
+  30 minutes with the open-job list it already reads (no extra hub read, no sweep report); when the list fails it
+  removes nothing.
 - Hub Improver (`hub-improver`), a second research auditor next to agent-improver. It reviews the whole hub
   process (job flow, roles, listener, hub loops, prompts) on one target, `system`, shares the
   `agent-improver-research` helper, and sends its findings document as one hub project for the owner's approval

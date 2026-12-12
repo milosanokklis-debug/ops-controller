@@ -299,9 +299,9 @@ class StagesMixin:
             if fail_job:
                 self._note_failure(jid, "bad %s command: %s" % (role, e))
             return None
-        env = agents.env(self.env, role, jid, self.state_dir, gh_token=(overlay or {}).get("GH_TOKEN"), job=job)
-        env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"})
         try:
+            env = agents.env(self.env, role, jid, self.state_dir, gh_token=(overlay or {}).get("GH_TOKEN"), job=job)
+            env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"})
             h = self.launcher.launch(cmd, env)
         except Exception as e:  # claude missing, bad cwd: say so on the job; the hub retries it
             self.log("job %s: launch of the %s failed: %s" % (jid, role, e))

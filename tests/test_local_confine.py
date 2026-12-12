@@ -71,6 +71,14 @@ class LocalConfineTest(unittest.TestCase):
             self.assertEqual(self.covered(rules, os.path.join(s, p)), set(), p)
         self.assertEqual(self.covered(rules, s), set(), "the state dir itself holds the job's own folders")
 
+    def test_own_tmpdir_kept_other_jobs_tmp_denied(self):
+        for d in ("tmp/j7", "tmp/j8"):
+            os.makedirs(os.path.join(self.state, d))
+        rules = self.deny()
+        for p in ("tmp/j7", "tmp/j7/f.txt"):
+            self.assertEqual(self.covered(rules, os.path.join(self.state, p)), set(), p)
+        self.assertEqual(self.covered(rules, os.path.join(self.state, "tmp", "j8")), {"Read", "Edit", "Bash"})
+
     def test_AC_3_4_other_builders_and_roles_get_no_local_rules(self):
         base = self.deny("builder", job(agent="ops-builder"), cwd="/wt")
         self.assertEqual(base, agents.secret_deny(self.env))

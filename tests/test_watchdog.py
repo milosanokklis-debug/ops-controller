@@ -4,7 +4,7 @@ import os
 import unittest
 
 from tests.agentsim import ScriptLauncher
-from tests.fakes import FakeHandle
+from tests.fakes import FakeHandle, tmpdir
 from tests.test_listener import SIDS, Case
 
 try:
@@ -328,3 +328,44 @@ class ProgressCursorTest(WCase):
             state.update(self.sd, watchdog=bad)
             self.w.flags.clear()
             self.assertEqual(self.wd()[0], 1)
+
+
+class TmpPassTest(unittest.TestCase):
+    """Every pass also runs the sweep's tmp kind against the open jobs it listed; it never posts a sweep report."""
+    L = "aaaaaaaa-1111-4111-8111-111111111111"
+
+    def setUp(self):
+        from opsctl.hub import HubError
+        self.HubError = HubError
+        t = tmpdir()
+        self.addCleanup(t.cleanup)
+        self.now = 10 ** 9
+        self.sd, self.tmp = os.path.join(t.name, "state"), os.path.join(t.name, "tmp")
+        old = self.now - 3 * 3600
+        self.forge, self.live = os.path.join(self.tmp, "uiforge-old"), os.path.join(self.sd, "tmp", self.L)
+        for p in (self.forge, self.live):
+            os.makedirs(p)
+            os.utime(p, (old, old))
+        self.posts, self.down = [], False
+
+    def jobs(self, **_):
+        if self.down:
+            raise self.HubError("hub unreachable")
+        return [{"id": self.L, "state": "building"}]
+
+    def wd(self):
+        hub = type("H", (), {"jobs": lambda s, **k: self.jobs(**k), "set_flag": lambda s, *a: None,
+                             "post_sweep": lambda s, body: self.posts.append(body)})()
+        watchdog.run(hub, self.sd, self.now, out=io.StringIO(), env={"TMPDIR": self.tmp, "HOME": self.tmp})
+
+    def test_watchdog_runs_tmp_pass(self):
+        self.wd()
+        self.assertFalse(os.path.exists(self.forge))
+        self.assertTrue(os.path.isdir(self.live))
+        self.assertEqual(self.posts, [])
+
+    def test_watchdog_hub_down_removes_nothing(self):
+        self.down = True
+        self.wd()
+        self.assertTrue(os.path.isdir(self.forge))
+        self.assertTrue(os.path.isdir(self.live))

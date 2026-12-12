@@ -157,7 +157,7 @@ class QualifyTmpTest(Base):
                 self.folder(os.path.join(self.tmpd, "other-x"), 3),
                 self.folder(os.path.join(self.tmpd, "claude-%d" % uid), 3),
                 self.folder(os.path.join(self.tmpd, "claude-" + LIVE), 3),
-                self.folder(os.path.join(self.tmpd, "opsctl-new"), 0.5)]
+                self.folder(os.path.join(self.tmpd, "opsctl-new"), 1 / 24)]
         gone = [self.folder(os.path.join(self.sd, "tmp", "old"), 2),
                 self.folder(os.path.join(self.tmpd, "opsctl-x"), 2),
                 self.folder(os.path.join(self.tmpd, "playwright123"), 2)]
@@ -171,6 +171,27 @@ class QualifyTmpTest(Base):
             self.assertTrue(os.path.exists(p), p)
         for p in gone:
             self.assertFalse(os.path.exists(p), p)
+
+    def test_tmp_kit_prefixes_go_after_two_hours(self):
+        hours = 3 / 24
+        kit = [self.folder(os.path.join(self.tmpd, n), hours)
+               for n in ("uiforge-x", "ui-forge-J2", "node-compile-cache", "ops-hub-y")]
+        bundle = self.folder(os.path.join(self.tmpd, "bundle"), hours)
+        self.sweep(dry_run=True)
+        targets = [i["target"] for i in json.load(open(self.plans()[-1]))["items"]]
+        for p in kit:
+            self.assertIn(p, targets)
+        self.assertNotIn(bundle, targets)
+
+    def test_tmp_live_job_folder_kept(self):
+        live, dead = "aaaaaaaa-1111-4111-8111-111111111111", "bbbbbbbb-2222-4222-8222-222222222222"
+        self.hub.all.append({"id": live, "state": "building"})
+        keep = self.folder(os.path.join(self.sd, "tmp", live), 3 / 24)
+        gone = self.folder(os.path.join(self.sd, "tmp", dead), 3 / 24)
+        self.sweep(dry_run=True)
+        targets = [i["target"] for i in json.load(open(self.plans()[-1]))["items"]]
+        self.assertIn(gone, targets)
+        self.assertNotIn(keep, targets)
 
     def test_plan_files_keep_the_last_ten(self):
         for n in range(12):

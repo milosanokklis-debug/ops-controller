@@ -5,8 +5,12 @@ Every run first builds the full plan ({kind, target, size_mb, reason} per item),
 <state dir>/sweep/plan-<UTC stamp>.json (the last 10 are kept), then acts on it kind by kind; a dry run stops there.
 Kinds:
 - qualify: <state dir>/qualify/<id> of a job that is not live, untouched for QUALIFY_DAYS.
-- tmp: <state dir>/tmp/* and this user's $TMPDIR entries named opsctl-*, claude-* or playwright*, untouched for
-  TMP_DAYS (Claude Code's own claude-<uid> folder and names holding a live job id are kept).
+- tmp: <state dir>/tmp/<job id> (an agent's TMPDIR, agents.env) of a job that is not live, untouched for TMP_HOURS;
+  other <state dir>/tmp/* untouched for TMP_DAYS; this user's $TMPDIR entries named with a TMP_PREFIXES prefix
+  (opsctl-, claude-, playwright, the kit's uiforge-, ui-forge-, verify-, tdd-check., and ops-hub-, access-,
+  node-compile-cache), untouched for TMP_HOURS (Claude Code's own claude-<uid> folder and names holding a live job
+  id are kept; generic names such as bundle or assets never go). `opsctl watchdog` runs this kind alone every 30
+  minutes (tmp_pass).
 - wt: <work root>/.wt/<repo> with no clone at <work root>/<repo>, and <work root>/.wt/<repo>/<id> that is not in
   its clone's `git worktree list` and whose job is not live; a worktree another clone still has is never removed.
   Under the clone's .wt/.locks/<repo> lock (as `opsctl
@@ -53,6 +57,7 @@ import subprocess
 import sys
 import time
 from calendar import timegm
+from types import SimpleNamespace
 from urllib.parse import quote
 
 from opsctl import metrics, state
@@ -64,6 +69,7 @@ from opsctl.hub import HubError
 DAY = 86400
 QUALIFY_DAYS = 2
 TMP_DAYS = 1
+TMP_HOURS = 2
 SESSION_DAYS = 7
 RUN_DAYS = 30
 ARTIFACT_DAYS = 7
@@ -79,7 +85,9 @@ NOTE_CAP = 100
 CACHE_MB = 1024
 KNOWN_UNITS = ("opsctl-", "ops-pc-")
 STOP_WAIT = 10
-TMP_PREFIXES = ("opsctl-", "claude-", "playwright")
+TMP_PREFIXES = ("opsctl-", "claude-", "playwright", "uiforge-", "ui-forge-", "ops-hub-", "verify-", "tdd-check.",
+                "access-", "node-compile-cache")
+JOB_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 DEV = ("claude", "node", "npm", "npx", "next", "next-server", "vite")
 BROWSERS = ("chrome", "chromium", "chromium-browser", "headless_shell", "chrome-headless-shell")
 LOCAL = ("proc", "tmux", "qualify", "tmp", "wt", "session")
@@ -193,9 +201,9 @@ class Sweep:
         self.skipped.append("%s: resolves to %s, outside this instance's folders" % (path, os.path.realpath(path)))
         return False
 
-    def old(self, path, kind):
+    def old(self, path, kind, secs=None):
         try:
-            return newest(path) < self.now - self.days[kind] * DAY
+            return newest(path) < self.now - (self.days[kind] * DAY if secs is None else secs)
         except OSError as e:
             self.failed.append("%s: age unreadable (%s)" % (path, e))
             return False
@@ -224,8 +232,15 @@ class Sweep:
     def plan_tmp(self, live):
         out = []
         why = "untouched %d+ days" % self.days["tmp"]
+        hours = "untouched %d+ hours" % TMP_HOURS
         for p in self.entries(os.path.join(self.sd, "tmp")):
-            if self.old(p, "tmp") and self.own(p):
+            n = os.path.basename(p)
+            if n in live[0]:
+                continue
+            if JOB_ID.match(n):
+                if self.old(p, "tmp", TMP_HOURS * 3600) and self.own(p):
+                    out.append(self.item("tmp", p, "job %s not live, %s" % (n, hours), job=n))
+            elif self.old(p, "tmp") and self.own(p):
                 out.append(self.item("tmp", p, why))
         mine = "claude-%d" % self.uid  # Claude Code's own temp folder, shared by every session of this user
         for p in self.entries(self.tmp_dir):
@@ -237,8 +252,8 @@ class Sweep:
             if (owner != self.uid or not n.startswith(TMP_PREFIXES) or n == mine
                     or any(j in n for j in live[0]) or os.path.islink(p)):
                 continue
-            if self.old(p, "tmp") and self.own(p, extra=[os.path.realpath(self.tmp_dir)]):
-                out.append(self.item("tmp", p, why))
+            if self.old(p, "tmp", TMP_HOURS * 3600) and self.own(p, extra=[os.path.realpath(self.tmp_dir)]):
+                out.append(self.item("tmp", p, hours))
         return out
 
     def registered(self, clone):
@@ -776,6 +791,18 @@ def run(hub, state_dir, work_root, now, dry_run=False, command_id=None, out=None
         return 0
     finally:
         os.close(fd)
+
+
+def tmp_pass(jobs, state_dir, env, now, out):
+    """Kind tmp alone, for `opsctl watchdog`: the live set is the open jobs it listed (no extra hub read) plus the
+    listener's slots. Same safety rules as run(); no plan file, no lock and no report to the hub. Returns (count, MB)
+    freed."""
+    s = Sweep(SimpleNamespace(jobs=lambda **_: jobs), state_dir, None, now, out=out, env=env,
+              other_roots=other_roots(env))
+    s.act(s.plan_tmp(s.live()))
+    for f in s.failed:
+        s.say("failed: " + f)
+    return s.freed_count, s.freed_mb
 
 
 def other_roots(env):

@@ -189,9 +189,9 @@ class AuditMixin:
         if os.path.exists(outcome):
             os.remove(outcome)
         sid = self.new_sid()
-        env = agents.env(self.env, "auditor", jid, self.state_dir, job=job)
-        env.update(OPSCTL_AUDIT_TARGET=target, OPSCTL_AUDIT_OUTCOME=outcome)
         try:
+            env = agents.env(self.env, "auditor", jid, self.state_dir, job=job)
+            env.update(OPSCTL_AUDIT_TARGET=target, OPSCTL_AUDIT_OUTCOME=outcome)
             cmd = agents.command("auditor", job, cwd=a["dir"], session_id=sid, text=text, env=self.env,
                                  state_dir=self.state_dir)
             h = self.launcher.launch(cmd, env)

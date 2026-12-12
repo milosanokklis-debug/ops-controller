@@ -252,5 +252,13 @@ class UnknownAgentTest(BuildersCase):
         self.assertEqual(self.launcher.launched, [])
 
 
+class CiWaitTextTest(unittest.TestCase):
+    def test_builder_waits_for_ci_headless(self):
+        text = open(os.path.join(os.path.dirname(__file__), "..", "agents", "builder.md")).read()
+        self.assertIn("gh pr checks <url> --watch --fail-fast --interval 30", text)
+        self.assertIn("--log-failed", text)
+        self.assertNotIn("gh run watch", text)
+
+
 if __name__ == "__main__":
     unittest.main()

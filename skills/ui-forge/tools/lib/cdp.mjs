@@ -61,12 +61,12 @@ export async function launch() {
   };
   const exited = new Promise(r => proc.once('exit', r));
   const close = async () => {
-    release();
     ws.close();
     try { process.kill(-proc.pid); } catch (e) { if (e.code !== 'ESRCH') throw e; }
     await Promise.race([exited, sleep(5000)]);
     await sleep(200);
     rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    release();
   };
   return { send, evaluate, close, on: fn => listeners.push(fn) };
 }

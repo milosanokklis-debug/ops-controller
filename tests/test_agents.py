@@ -218,6 +218,9 @@ class SmallUiKitTest(unittest.TestCase):
 class Need(unittest.TestCase):
     def setUp(self):
         self.assertIsNotNone(agents, "opsctl.agents is missing")
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.sd = t.name  # env() makes the job's TMPDIR under it
 
 
 class DefinitionsTest(unittest.TestCase):
@@ -490,14 +493,14 @@ class EnvTest(Need):
             "MY_SECRET_FILE": "y"}
 
     def test_AC_3_4_env(self):
-        e = agents.env(self.BASE, "builder", "j7", state_dir="/s")
-        self.assertEqual((e["OPSCTL_JOB_ID"], e["OPSCTL_ROLE"], e["OPSCTL_STATE_DIR"]), ("j7", "builder", "/s"))
+        e = agents.env(self.BASE, "builder", "j7", state_dir=self.sd)
+        self.assertEqual((e["OPSCTL_JOB_ID"], e["OPSCTL_ROLE"], e["OPSCTL_STATE_DIR"]), ("j7", "builder", self.sd))
         self.assertNotIn("GH_TOKEN", e)
         self.assertNotIn("GITHUB_TOKEN", e)
         self.assertNotIn("ANTHROPIC_API_KEY", e)
         self.assertFalse([k for k, v in e.items() if "secrets.env" in v])
         self.assertEqual(e["HOME"], "/home/me")
-        e2 = agents.env(self.BASE, "builder", "j7", state_dir="/s", gh_token="ghp_mapped")
+        e2 = agents.env(self.BASE, "builder", "j7", state_dir=self.sd, gh_token="ghp_mapped")
         self.assertEqual(e2["GH_TOKEN"], "ghp_mapped")
 
     def test_env_puts_tmpdir_under_the_state_dir(self):
@@ -509,7 +512,7 @@ class EnvTest(Need):
             self.assertEqual(e["NODE_COMPILE_CACHE"], os.path.join(sd, "cache", "node-compile-cache"))
 
     def test_AC_3_4_bin_on_path(self):
-        e = agents.env(self.BASE, "steven", "j7", state_dir="/s")
+        e = agents.env(self.BASE, "steven", "j7", state_dir=self.sd)
         self.assertEqual(e["PATH"].split(os.pathsep)[0], os.path.join(ROOT, "bin"))
 
 
@@ -525,7 +528,7 @@ class HardeningTest(Need):
                 "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1/bus", "CLAUDE_CODE_OAUTH_TOKEN": "oat",
                 "OPS_HUB_URL": "https://hub", "CLOUDFLARE_API_TOKEN": "cf", "NPM_TOKEN": "n", "AWS_ACCESS_KEY_ID": "a",
                 "PLAIN": "/h/.config/ops/secrets.env", "CF_ACCESS_CLIENT_ID": "c", "CLAUDE_CODE_USE_BEDROCK": "1"}
-        e = agents.env(base, "builder", "j7", state_dir="/s")
+        e = agents.env(base, "builder", "j7", state_dir=self.sd)
         for k in ("CLOUDFLARE_API_TOKEN", "NPM_TOKEN", "AWS_ACCESS_KEY_ID", "PLAIN", "CF_ACCESS_CLIENT_ID",
                   "CLAUDE_CODE_USE_BEDROCK"):
             self.assertNotIn(k, e)
@@ -793,7 +796,7 @@ class AdvisorTest(Need):
     BASE = {"PATH": "/usr/bin", "HOME": "/home/u", "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"}
 
     def test_qualifier_env_turns_the_advisor_off(self):
-        e = agents.env({"PATH": "/usr/bin", "HOME": "/home/u"}, "qualifier", "j1", "/st")
+        e = agents.env({"PATH": "/usr/bin", "HOME": "/home/u"}, "qualifier", "j1", self.sd)
         self.assertEqual(e.get("CLAUDE_CODE_DISABLE_ADVISOR_TOOL"), "1")
 
     def test_other_roles_keep_their_env(self):
@@ -801,9 +804,11 @@ class AdvisorTest(Need):
             with self.subTest(role=role):
                 mcp = {"builder": {"OPS_MCP_SERVERS": "context7,semgrep", "BASH_MAX_OUTPUT_LENGTH": "15000",
                                     "CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS": "10000"}, "steven": {"OPS_MCP_SERVERS": ""}}
-                self.assertEqual(agents.env(self.BASE, role, "j1", "/st", gh_token="t"),
+                self.assertEqual(agents.env(self.BASE, role, "j1", self.sd, gh_token="t"),
                                  {"PATH": agents.BIN + os.pathsep + "/usr/bin", "HOME": "/home/u",
-                                  "OPSCTL_JOB_ID": "j1", "OPSCTL_ROLE": role, "OPSCTL_STATE_DIR": "/st",
+                                  "OPSCTL_JOB_ID": "j1", "OPSCTL_ROLE": role, "OPSCTL_STATE_DIR": self.sd,
+                                  "TMPDIR": os.path.join(self.sd, "tmp", "j1"),
+                                  "NODE_COMPILE_CACHE": os.path.join(self.sd, "cache", "node-compile-cache"),
                                   "GH_TOKEN": "t", **mcp.get(role, {})})
 
     def denied(self, role, **kw):
@@ -868,7 +873,7 @@ class QualifierCapsTest(Need):
                     self.assertIn(rule, denied)
 
     def test_qualifier_env_caps(self):
-        e = agents.env({"PATH": "/usr/bin"}, "qualifier", "j1", "/st")
+        e = agents.env({"PATH": "/usr/bin"}, "qualifier", "j1", self.sd)
         self.assertEqual((e.get("BASH_MAX_OUTPUT_LENGTH"), e.get("CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS")),
                          ("12000", "8000"))
 
@@ -877,7 +882,7 @@ class QualifierCapsTest(Need):
             with self.subTest(agent=agent):
                 j = job(agent=agent)
                 argv = agents.command("builder", j, cwd="/w", env=self.ENV, state_dir="/st", session_id=SID).argv
-                e = agents.env({"PATH": "/usr/bin"}, "builder", "j1", "/st", job=j)
+                e = agents.env({"PATH": "/usr/bin"}, "builder", "j1", self.sd, job=j)
                 got = (json.loads(argv[argv.index("--settings") + 1]) if "--settings" in argv else None,
                        e.get("BASH_MAX_OUTPUT_LENGTH"), e.get("CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS"))
                 self.assertEqual(got, ({"bashOutputMaxChars": 15000}, "15000", "10000") if capped
@@ -889,7 +894,7 @@ class QualifierCapsTest(Need):
                 argv = self.argv(role, session_id=SID)
                 self.assertNotIn("--settings", argv)
                 self.assertFalse([a for a in argv if ".claude/projects" in a or "/st/logs" in a])
-                e = agents.env({"PATH": "/usr/bin"}, role, "j1", "/st")
+                e = agents.env({"PATH": "/usr/bin"}, role, "j1", self.sd)
                 self.assertNotIn("BASH_MAX_OUTPUT_LENGTH", e)
                 self.assertNotIn("CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS", e)
 
@@ -1101,7 +1106,7 @@ class AuditorAgentsTest(Need):
         deny = argv[argv.index("--disallowedTools") + 1:]
         for rule in ("Edit", "Write", "Bash(git push*)"):
             self.assertIn(rule, deny)
-        self.assertEqual(agents.env({}, "auditor", "j7", "/s", job=j)["OPSCTL_ROLE"], "auditor")
+        self.assertEqual(agents.env({}, "auditor", "j7", self.sd, job=j)["OPSCTL_ROLE"], "auditor")
 
     def test_unknown_auditor_is_refused(self):
         with self.assertRaises(ValueError):

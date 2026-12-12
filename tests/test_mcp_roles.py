@@ -7,7 +7,7 @@ import unittest
 
 from opsctl import agents, console
 from tests import test_listener
-from tests.fakes import FakeHandle
+from tests.fakes import FakeHandle, tmpdir
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SERVER = re.compile(r"mcp__plugin_[a-z0-9-]+_([a-z0-9-]+)__")
@@ -98,6 +98,11 @@ def listed(e):
 class EnvTest(unittest.TestCase):
     BASE = {"PATH": "/usr/bin", "HOME": "/h", "OPS_MCP_SERVERS": "context7"}  # the listener's own value never leaks
 
+    def setUp(self):
+        t = tmpdir()
+        self.addCleanup(t.cleanup)
+        self.sd = t.name
+
     def jobs(self):
         yield "qualifier", {"id": "j"}
         for pr in agents.PROJECT_QUALIFIERS:
@@ -113,7 +118,7 @@ class EnvTest(unittest.TestCase):
         for role, job in self.jobs():
             name = agents.agent_name(role, job)
             with self.subTest(role=role, agent=name):
-                e = agents.env(self.BASE, role, "j", "/st", job=job)
+                e = agents.env(self.BASE, role, "j", self.sd, job=job)
                 want = agents.mcp_servers(name)
                 if want is None:
                     self.assertNotIn("OPS_MCP_SERVERS", e)
@@ -122,7 +127,7 @@ class EnvTest(unittest.TestCase):
                 self.assertLessEqual(set(SERVER.findall(defs[name] or "")), listed(e))
 
     def test_known_sets_in_env(self):
-        env = lambda role, **job: agents.env(self.BASE, role, "j", "/st", job=dict(job, id="j"))
+        env = lambda role, **job: agents.env(self.BASE, role, "j", self.sd, job=dict(job, id="j"))
         self.assertEqual(env("qualifier")["OPS_MCP_SERVERS"], "")
         self.assertEqual(env("builder", agent="ops-builder")["OPS_MCP_SERVERS"], "context7,semgrep")
         self.assertEqual(env("builder", agent="local-builder")["OPS_MCP_SERVERS"], "context7,semgrep")

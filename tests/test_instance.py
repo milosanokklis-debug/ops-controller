@@ -84,7 +84,9 @@ class AgentEnvTest(unittest.TestCase):
         from opsctl import agents, console
         base = {"HOME": "/h", "PATH": "/bin", "OPSCTL_INSTANCE": "hub", "OPSCTL_WORK_ROOT": "/h/code-hub",
                 "OPSCTL_SETTINGS": "/h/.config/opsctl-hub/opsctl/settings.json"}
-        for e in (agents.env(base, "builder", "j1", "/h/.local/state/opsctl-hub"),
+        t = tmpdir()
+        self.addCleanup(t.cleanup)
+        for e in (agents.env(base, "builder", "j1", t.name),
                   console.console_env(base, "hub", "/h/.local/state/opsctl-hub", "t")):
             self.assertEqual(e.get("OPSCTL_INSTANCE"), "hub")
             self.assertEqual(e.get("OPSCTL_WORK_ROOT"), "/h/code-hub")

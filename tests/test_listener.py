@@ -1029,6 +1029,14 @@ class RobustTest(Case):
         self.assertIn(("complete", jid, "failed"), self.hub.calls)
         self.assertIn("claude not found", self.w.jobs[jid]["note"] or "")
 
+    def test_tmpdir_failure_is_noted_not_fatal(self):
+        jid = self.approved()
+        os.makedirs(self.sd, exist_ok=True)
+        open(os.path.join(self.sd, "tmp"), "w").close()  # the job's TMPDIR cannot be made
+        self.run_for(120)  # must not raise
+        self.assertNotIn(jid, self.L.slots)
+        self.assertIn(("complete", jid, "failed"), self.hub.calls)
+
     def test_AC_5_7_restart_finds_agent_that_asked_while_down(self):
         jid = self.approved()
         self.launcher.add(FakeHandle(ticks=10 ** 6, pid=304))

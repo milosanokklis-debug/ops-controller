@@ -65,4 +65,3 @@ def problems(text):
     if "Done when" in body and not re.search(r"(?m)^- \[ \] \S", body["Done when"]):
         out.append("Done when has no '- [ ]' item")
     return out
-

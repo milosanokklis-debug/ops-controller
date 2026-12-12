@@ -336,6 +336,13 @@ class EstimateTest(Case):
         self.assertIn("run opsctl job qualify again", out)
         self.assertNotIn("qualify", [c[0] for c in self.hub.calls])
 
+    def test_qualify_skips_the_template_check_when_the_doc_is_missing(self):
+        from unittest import mock
+        with mock.patch("opsctl.handoff.DOC", os.path.join(self.sd, "nope.md")):
+            rc, out = self.qualify(*EST)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("qualify", [c[0] for c in self.hub.calls])
+
     def test_qualify_without_estimate_is_refused(self):
         for extra in ((), ("--estimate-reason", "like x"), ("--estimate", "M"), ("--estimate", "XXL", "--estimate-reason", "x"),
                       ("--estimate", "M", "--estimate-reason", "x" * 301),

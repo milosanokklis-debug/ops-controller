@@ -11,6 +11,9 @@ is stopped on the limit (state.json listener.usage_until) the pass flags nothing
 It lists open jobs only (hub v3.19 open=1): closed jobs (done, failed, dead, cancelled) are in OWNER_WAIT and never
 flagged, so open=1 loses no check. It sends its stored progress cursor (hub v3.33) and keeps, per listed job, the
 cursor and the newest progress time it has seen in state.json key `watchdog` (never `listener`).
+
+Once the list succeeds it also runs the sweep's tmp kind alone (sweep.tmp_pass) with those open jobs as the live
+set: stale kit temp dirs in $TMPDIR and the TMPDIR folders of jobs that are not live (no extra hub read, no report).
 """
 import os
 import sys
@@ -113,8 +116,9 @@ def _seen(hub, jobs, known, sent):
     return seen
 
 
-def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None):
-    """One pass. Returns how many jobs it flagged."""
+def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, env=None):
+    """One pass. Returns how many jobs it flagged. With env (main passes the process env) the pass also runs the
+    sweep's tmp kind (sweep.tmp_pass) once the hub listed the open jobs; its failure is only logged."""
     out = out or sys.stdout
     saved = state.load(state_dir)
     li = saved.get("listener") or {}
@@ -143,6 +147,13 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None):
             out.write("watchdog: cannot list jobs: %s\n" % e)
         return 0
     state.update(state_dir, watchdog={"progress": seen})
+    if env is not None:
+        try:
+            from opsctl import sweep
+            n, mb = sweep.tmp_pass(jobs, state_dir, env, now, out)
+            out.write("watchdog: tmp pass freed %d item(s), %.1f MB\n" % (n, mb))
+        except Exception as e:  # the stalled checks below still run
+            out.write("watchdog: tmp pass failed: %s: %s\n" % (type(e).__name__, e))
     stale = now - (_t(li.get("saved_at")) or now) >= DEAD_SECS  # the listener saves at least once a minute
     if pid_alive is None:
         from opsctl.listener import _pid_alive as pid_alive
@@ -182,5 +193,5 @@ def main(env=None, out=None):
     from opsctl.hub import CliHub
     env = dict(os.environ if env is None else env)
     env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
-    run(CliHub(cli=config.hub_cli(env), env=env), config.state_dir(env), time.time(), out=out)
+    run(CliHub(cli=config.hub_cli(env), env=env), config.state_dir(env), time.time(), out=out, env=env)
     return 0

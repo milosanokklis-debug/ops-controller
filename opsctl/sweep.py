@@ -57,6 +57,7 @@ import subprocess
 import sys
 import time
 from calendar import timegm
+from types import SimpleNamespace
 from urllib.parse import quote
 
 from opsctl import metrics, state
@@ -790,6 +791,18 @@ def run(hub, state_dir, work_root, now, dry_run=False, command_id=None, out=None
         return 0
     finally:
         os.close(fd)
+
+
+def tmp_pass(jobs, state_dir, env, now, out):
+    """Kind tmp alone, for `opsctl watchdog`: the live set is the open jobs it listed (no extra hub read) plus the
+    listener's slots. Same safety rules as run(); no plan file, no lock and no report to the hub. Returns (count, MB)
+    freed."""
+    s = Sweep(SimpleNamespace(jobs=lambda **_: jobs), state_dir, None, now, out=out, env=env,
+              other_roots=other_roots(env), home=env.get("HOME"))
+    s.act(s.plan_tmp(s.live()))
+    for f in s.failed:
+        s.say("failed: " + f)
+    return s.freed_count, s.freed_mb
 
 
 def other_roots(env):

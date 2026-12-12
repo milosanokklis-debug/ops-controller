@@ -175,7 +175,7 @@ def target_files(auditor, target, checkouts, cap=FILE_CAP):
     left out or shortened. A label is the repo path (prefixed `ops-hub/` for the hub repo)."""
     out, left, cut = [], cap, False
     parts = _system_parts(checkouts) if auditor == "hub-improver" else []
-    left -= sum(len(t) for _, t in parts)
+    left = max(0, left - sum(len(t) for _, t in parts))
     for repo, rel in _table(auditor, checkouts).get(target, []):
         path = os.path.join(checkouts[repo], rel)
         if os.path.islink(path):  # a link could point outside the clone (a secrets file) and land in the prompt

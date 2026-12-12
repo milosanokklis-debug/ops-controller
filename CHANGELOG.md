@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- `opsctl job qualify` refuses a handoff file equal (whitespace-trimmed) to the job's stored handoff, so a
+  revision after a reject or owner chat cannot re-send the old text; `--handoff-unchanged` stores it anyway when the
+  owner's change needs no handoff edit. The qualifier template (job and project qualifiers) says to rewrite the
+  handoff file on every revision.
 - `opsctl update` posts no `update notices: <device>` job and no "Kit update started/completed/failed" devops flag:
   the result sent to the hub is the record, and the work-mode page shows the last update per device (red on a
   failure, the failing line on hover). A fixable failure still posts its `update: <device> needs attention` board job

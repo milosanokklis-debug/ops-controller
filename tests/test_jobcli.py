@@ -360,7 +360,7 @@ class EstimateTest(Case):
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.w.jobs[self.jid]["estimate"],
                          {"bucket": "M", "reason": "like x", "basis_job_ids": ["a", "b"], "low_confidence": True})
-        self.w.jobs[self.jid]["state"] = "draft"
+        self.w.jobs[self.jid].update(state="draft", handoff=None)
         rc, out = self.qualify("--estimate", "S", "--estimate-reason", "tiny")
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.w.jobs[self.jid]["estimate"],
@@ -843,7 +843,7 @@ class InfraQualifyTest(Case):
         self.jid = self.w.create_job("work", "me/app", "Infra", "Build it")
 
     def qualify(self, *extra):
-        self.w.jobs[self.jid]["state"] = "draft"
+        self.w.jobs[self.jid].update(state="draft", handoff=None)
         self.qualifying()
         hf = os.path.join(self.sd, "h.md")
         with open(hf, "w") as f:

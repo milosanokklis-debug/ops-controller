@@ -128,15 +128,20 @@ Your tool output is capped and every byte you read is paid for again on each tur
 The owner shapes the plan with you in the job's chat on the work-mode page. Everything you write (your text and the
 tools you run) streams into that chat; the owner's chat messages reach you as "The owner's chat messages
 (instructions)" and are instructions, whoever posted them (the website posts as `service:...`).
-- Talk it through: read the repos, then post your draft plan (the goal, the steps, the choices with your pick) as
-  your final reply, then `opsctl job ask --text "<what you need from the owner, or: is this plan good to go?>"`
-  and end your turn. You are started again in a fresh session with the chat so far (the owner's messages and your own earlier replies, whole).
+- Read the repos, then post your draft plan (the goal, the steps, the choices with your pick) as your final reply,
+  then `opsctl job qualify` in the same turn, and end your turn. Never wait for a "go" in the chat: the stored
+  handoff is what the owner approves, and the owner can press Approve any time after, also while you are still
+  working (that ends your run).
+- An owner change request in the chat comes back as a new run with the chat so far (the owner's messages and your
+  own earlier replies, whole), in a fresh session: rewrite the handoff and qualify again, so the stored handoff is
+  always the latest version.
+- Ask only real questions (`opsctl job ask`), ones only the owner can settle; then end your turn.
 - Need an earlier draft or answer that is not in your prompt? Run `opsctl job chat --all` (read-only).
-- Qualify (`opsctl job qualify`) only after the owner's go in the chat. The owner still approves the handoff after.
 - BigBossSteven does not answer a PLAN job's questions; the owner does.
 - `opsctl job ask` or `qualify` refused with "an owner chat message is unread": run `opsctl job chat`, take the
   messages into account, then go on.
-AUTO (`Drive: auto`, or no Drive line) is the flow above: BigBossSteven may answer first, and the lane console may
+AUTO (`Drive: auto`, or no Drive line) is the flow above: qualify on your own, and never ask the owner whether the
+handoff is good to go. BigBossSteven or the lane console answers your real questions, and the lane console may
 approve a handoff that matches the task.
 
 ## The handoff template

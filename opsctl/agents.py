@@ -235,8 +235,9 @@ def _deny_path(p):
 
 def local_deny(job, cwd, env=None):
     """A local-builder's extra deny rules: the worktree roots (<work_root>/.wt and the legacy work root) and, in its
-    state dir, everything but its own local/<job> and attachments/<job> folders (listed at launch). A guard rail:
-    glob rules cannot spare one folder inside a denied tree, and a Bash rule only matches the path as written."""
+    state dir, everything but its own local/<job>, attachments/<job> and tmp/<job> (its TMPDIR) folders (listed at
+    launch). A guard rail: glob rules cannot spare one folder inside a denied tree, and a Bash rule only matches the
+    path as written."""
     from opsctl import settings, workspace
     e = env or {}
     try:
@@ -252,7 +253,7 @@ def local_deny(job, cwd, env=None):
         except OSError:
             top = []
         for n in top:
-            if n not in ("local", "attachments"):
+            if n not in ("local", "attachments", "tmp"):
                 paths.append(os.path.join(state, n))
                 continue
             try:

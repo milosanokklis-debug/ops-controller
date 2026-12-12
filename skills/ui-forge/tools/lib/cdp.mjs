@@ -30,7 +30,7 @@ export async function launch() {
   ], { stdio: 'ignore', detached: true });  // own process group: close() ends its helpers too
   const drop = () => {
     try { process.kill(-proc.pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
-    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    finally { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
   };
   const onSignal = sig => process.exit(128 + constants.signals[sig]);
   const release = () => { process.off('exit', drop); process.off('SIGINT', onSignal); process.off('SIGTERM', onSignal); };

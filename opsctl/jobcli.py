@@ -15,7 +15,7 @@ import subprocess
 import sys
 import time
 
-from opsctl import gate, infra, qa
+from opsctl import gate, handoff as handoff_check, infra, qa
 from opsctl.agents import BUILDERS, TIERS
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
@@ -513,6 +513,13 @@ def _qualify(hub, jid, role, args, env, out):
         raise Refused("cannot read the handoff file: %s" % e)
     if not handoff.strip():
         raise Refused("the handoff file is empty")
+    try:
+        bad = handoff_check.problems(handoff)
+    except (OSError, ValueError) as e:
+        bad = []
+        print("warning: handoff template check skipped: %s" % e, file=sys.stderr)
+    if bad:
+        raise Refused("\n".join(bad + ["fix the handoff file and run opsctl job qualify again"]))
     related = _related(args.related, env)
     repo = _related([args.repo], env)[0] if args.repo else None
     job = hub.job(jid) or {}

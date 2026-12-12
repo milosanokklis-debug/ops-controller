@@ -49,6 +49,15 @@ class TemplateDocTest(unittest.TestCase):
         self.assertEqual(handoff_check.required_sections(), SECTIONS)
 
 
+class PackageCheckTest(unittest.TestCase):
+    def test_opsctl_handoff_checks_the_template_block(self):
+        from opsctl import handoff
+        block = handoff.template_block(read(DOC))
+        self.assertEqual(handoff.problems(block), [])
+        got = handoff.problems(block.replace("\n2. ", "\n3. ", 1))
+        self.assertIn("step 2 is numbered 3 (steps must run 1..n with no gaps)", got)
+
+
 class CheckerTest(Need):
     def test_AC_1_3_complete_handoffs_pass(self):
         for name in ("handoff_code.md", "handoff_local.md"):

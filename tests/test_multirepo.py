@@ -12,6 +12,8 @@ from tests import test_cleaner, test_listener, test_workspace
 from tests.fakes import FakeHandle, git
 from tests.memhub3 import World
 
+GOOD_HANDOFF = open(os.path.join(os.path.dirname(__file__), "fixtures", "handoff_local.md")).read()
+
 A = "https://github.com/me/app/pull/1"
 B = "https://github.com/me/site/pull/2"
 
@@ -221,7 +223,7 @@ class QualifyTest(unittest.TestCase):
         self.tmp = test_workspace.tmpdir()
         self.hf = os.path.join(self.tmp.name, "h.md")
         with open(self.hf, "w") as f:
-            f.write("# Handoff\n")
+            f.write(GOOD_HANDOFF)
 
     def tearDown(self):
         self.tmp.cleanup()

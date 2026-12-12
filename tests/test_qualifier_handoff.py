@@ -17,6 +17,13 @@ def flat(text):
 
 
 class QualifierHandoffTest(unittest.TestCase):
+    def test_qualify_refusal_is_said(self):
+        self.assertIn("qualify refuses a handoff that breaks the template", flat(read("agents", "qualifier.md")))
+        self.assertIn("qualify refuses a handoff that breaks the template", flat(read("agents", "project-qualifier.md")))
+
+    def test_notes_file_dated(self):
+        self.assertEqual(read("docs", "agent-improver", "qualifier.md").splitlines()[0], "Last reviewed: 2026-12-11")
+
     def test_AC_2_1_template_block_identical(self):
         doc = BLOCK.search(read("docs", "handoff-template.md"))
         q = BLOCK.search(read("agents", "qualifier.md"))

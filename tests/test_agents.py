@@ -3,6 +3,7 @@ import fnmatch
 import json
 import os
 import re
+import tempfile
 import unittest
 
 try:
@@ -498,6 +499,14 @@ class EnvTest(Need):
         self.assertEqual(e["HOME"], "/home/me")
         e2 = agents.env(self.BASE, "builder", "j7", state_dir="/s", gh_token="ghp_mapped")
         self.assertEqual(e2["GH_TOKEN"], "ghp_mapped")
+
+    def test_env_puts_tmpdir_under_the_state_dir(self):
+        with tempfile.TemporaryDirectory() as sd:
+            e = agents.env(dict(self.BASE, TMPDIR="/tmp"), "builder", "J", sd)
+            t = os.path.join(sd, "tmp", "J")
+            self.assertEqual(e["TMPDIR"], t)
+            self.assertEqual(os.stat(t).st_mode & 0o777, 0o700)
+            self.assertEqual(e["NODE_COMPILE_CACHE"], os.path.join(sd, "cache", "node-compile-cache"))
 
     def test_AC_3_4_bin_on_path(self):
         e = agents.env(self.BASE, "steven", "j7", state_dir="/s")

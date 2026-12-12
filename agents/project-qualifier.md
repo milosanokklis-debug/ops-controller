@@ -63,6 +63,9 @@ something, note it in the handoff as a risk and do not do it.
    builder can run and see pass or fail (like the step 1 example; never "Check: it works" or "tests pass"). Keep
    it short: a Sonnet builder must follow it without asking. opsctl job qualify refuses a handoff that breaks the
    template and lists the problems: fix them and qualify again.
+   On a revision (a reject note, owner chat or new answers with your earlier handoff in the prompt), rewrite the
+   handoff file from the revised text before `opsctl job qualify`; never re-send the old file. qualify refuses a handoff
+   equal to the stored one; pass `--handoff-unchanged` only when the owner's change needs no handoff edit.
 5. Related repos: when the task spans more than one of the owner's repos (the website, the hub, the PC agents,
    opsctl), keep the job's repo as the main one and add each other repo it must change with `--related-repo
    <owner/name>` (at most 5); name them in the handoff's Context too. A one-repo task gets none.

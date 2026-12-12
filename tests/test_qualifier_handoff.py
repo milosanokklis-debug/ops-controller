@@ -99,5 +99,12 @@ class EarlierFixesTest(unittest.TestCase):
             self.assertIn(want, block)
 
 
+class RevisionRuleTest(unittest.TestCase):
+    def test_revision_rewrites_the_handoff_file(self):
+        for name in ("qualifier.md", "project-qualifier.md"):
+            q = flat(read("agents", name))
+            self.assertIn("rewrite the handoff file from the revised text before `opsctl job qualify`; never re-send the old file", q, name)
+            self.assertIn("--handoff-unchanged", q, name)
+
 if __name__ == "__main__":
     unittest.main()

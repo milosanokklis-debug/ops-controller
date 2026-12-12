@@ -241,6 +241,12 @@ class HubImproverTest(Tree):
     def test_one_target_system(self):
         self.assertEqual(audit.targets("hub-improver", self.checkouts), ["system"])
 
+    def test_parts_over_the_cap_leave_no_file_text(self):
+        touch(self.ctl, "docs/design.md", "DESIGN TEXT\n" * 1000)
+        files, cut = audit.target_files("hub-improver", "system", self.checkouts, cap=10)
+        self.assertTrue(cut)
+        self.assertNotIn("DESIGN TEXT", "".join(t for _, t in files))
+
     def test_files_notes_first_then_generated_parts_design_and_template(self):
         touch(self.ctl, "docs/hub-improver/system.md", "Last reviewed: 2026-12-01\nNOTES\n")
         got, labels, cut = self.files()

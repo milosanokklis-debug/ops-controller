@@ -320,6 +320,24 @@ class GatesSimilarTest(Case):
 
 
 @unittest.skipUnless(node_major() >= 22 and chromium(), "needs node 22+ and Chromium")
+class LaunchCleanupTest(Case):
+    def test_launch_profile_removed_on_sigterm(self):
+        script = os.path.join(self.tmp.name, "hold.mjs")
+        write(script, "import { launch } from %s;\nawait launch();\nconst { readdirSync } = await import('node:fs');\n"
+                      "console.log(readdirSync(process.env.TMPDIR).filter(n => n.startsWith('uiforge-'))[0]);\n"
+                      "setInterval(() => {}, 1000);\n" % json.dumps("file://" + os.path.join(TOOLS, "lib", "cdp.mjs")))
+        tmp = os.path.join(self.tmp.name, "t")
+        os.makedirs(tmp)
+        p = subprocess.Popen([NODE, script], env=dict(os.environ, TMPDIR=tmp), stdout=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: p.poll() is None and p.kill())
+        profile = os.path.join(tmp, p.stdout.readline().strip())
+        self.assertTrue(os.path.isdir(profile), profile)
+        p.terminate()
+        p.wait(timeout=10)
+        self.assertFalse(os.path.exists(profile), os.listdir(tmp))
+
+
+@unittest.skipUnless(node_major() >= 22 and chromium(), "needs node 22+ and Chromium")
 class GatesTest(Case):
     def test_AC_3_5_external_requests_are_blocked_and_reported(self):
         write(os.path.join(self.site, "index.html"), "<!doctype html><html lang=en><title>t</title><h1>x</h1>"

@@ -7,6 +7,8 @@ import unittest
 from tests.fakes import tmpdir
 from tests.memhub3 import World
 
+GOOD_HANDOFF = open(os.path.join(os.path.dirname(__file__), "fixtures", "handoff_local.md")).read()
+
 try:
     from opsctl import jobcli
 except ImportError:  # red: the module does not exist yet
@@ -141,7 +143,7 @@ class RolesTest(Case):
         self.qualifying()
         hf = os.path.join(self.sd, "h.md")
         with open(hf, "w") as f:
-            f.write("# Handoff\n")
+            f.write(GOOD_HANDOFF)
         self.refused("qualifier", "done", "--pr", "https://github.com/o/r/pull/1")
         self.refused("qualifier", "qualify", "--handoff-file", hf, "--brief", "b", "--tier", "haiku",
                      "--reasoning", "r")
@@ -150,7 +152,7 @@ class RolesTest(Case):
                                    "--reasoning", "one module", *EST)[0], 0)
         j = self.w.jobs[self.jid]
         self.assertEqual((j["state"], j["handoff"], j["agent"], j["tier"]),
-                         ("awaiting_approval", "# Handoff\n", "ops-builder", "sonnet"))
+                         ("awaiting_approval", GOOD_HANDOFF, "ops-builder", "sonnet"))
 
     def test_AC_4_3_qualifier_asks_owner(self):
         self.qualifying()
@@ -318,9 +320,28 @@ class EstimateTest(Case):
         self.qualifying()
         hf = os.path.join(self.sd, "h.md")
         with open(hf, "w") as f:
-            f.write("# Handoff\n")
+            f.write(GOOD_HANDOFF)
         return self.run_("qualifier", "qualify", "--handoff-file", hf, "--brief", "b", "--tier", "sonnet",
                          "--agent", "ops-builder", "--mode", "light", "--reasoning", "r", *extra)
+
+    def test_qualify_refuses_a_handoff_that_breaks_the_template(self):
+        self.qualifying()
+        hf = os.path.join(self.sd, "h.md")
+        with open(hf, "w") as f:
+            f.write(GOOD_HANDOFF.replace("## Risks", "## Dangers"))
+        rc, out = self.run_("qualifier", "qualify", "--handoff-file", hf, "--brief", "b", "--tier", "sonnet",
+                            "--agent", "ops-builder", "--mode", "light", "--reasoning", "r", *EST)
+        self.assertNotEqual(rc, 0)
+        self.assertIn("section '## Risks' is missing", out)
+        self.assertIn("run opsctl job qualify again", out)
+        self.assertNotIn("qualify", [c[0] for c in self.hub.calls])
+
+    def test_qualify_skips_the_template_check_when_the_doc_is_missing(self):
+        from unittest import mock
+        with mock.patch("opsctl.handoff.DOC", os.path.join(self.sd, "nope.md")):
+            rc, out = self.qualify(*EST)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("qualify", [c[0] for c in self.hub.calls])
 
     def test_qualify_without_estimate_is_refused(self):
         for extra in ((), ("--estimate-reason", "like x"), ("--estimate", "M"), ("--estimate", "XXL", "--estimate-reason", "x"),
@@ -570,7 +591,7 @@ class BuildersTest(Case):
 
     def test_qualify_agent(self):
         self.qualifying()
-        hf = self.report("# Handoff\n")
+        hf = self.report(GOOD_HANDOFF)
         base = ("qualify", "--handoff-file", hf, "--brief", "b", "--tier", "sonnet", "--mode", "light", "--reasoning",
                 "ui work", *EST)
         self.refused("qualifier", *base, "--agent", "evil")
@@ -580,7 +601,7 @@ class BuildersTest(Case):
     def _qualify_refused(self, *extra):
         if self.w.jobs[self.jid]["state"] != "qualifying":
             self.qualifying()
-        hf = self.report("# Handoff\n")
+        hf = self.report(GOOD_HANDOFF)
         base = ["qualify", "--handoff-file", hf, "--brief", "b", "--reasoning", "r", *EST]
         n = len(self.sent())
         rc, out = self.run_("qualifier", *(base + list(extra)))
@@ -602,7 +623,7 @@ class BuildersTest(Case):
 
     def test_AC_1_4_qualify_stores_agent_and_tier(self):
         self.qualifying()
-        hf = self.report("# Handoff\n")
+        hf = self.report(GOOD_HANDOFF)
         for agent, tier in (("local-builder", "opus"),):
             rc, out = self.run_("qualifier", "qualify", "--handoff-file", hf, "--brief", "b", "--reasoning", "r",
                                 "--agent", agent, "--tier", tier, "--mode", "light", *EST)
@@ -617,7 +638,7 @@ class BuildersTest(Case):
 
     def test_AC_1_2_qualify_stores_the_mode(self):
         self.qualifying()
-        hf = self.report("# Handoff\n")
+        hf = self.report(GOOD_HANDOFF)
         rc, out = self.run_("qualifier", "qualify", "--handoff-file", hf, "--brief", "b", "--reasoning", "r",
                             "--agent", "ops-builder", "--tier", "opus", "--mode", "critical", *EST)
         self.assertEqual(rc, 0, out)
@@ -791,7 +812,7 @@ class InfraQualifyTest(Case):
         self.qualifying()
         hf = os.path.join(self.sd, "h.md")
         with open(hf, "w") as f:
-            f.write("# Handoff\n")
+            f.write(GOOD_HANDOFF)
         return self.run_("qualifier", "qualify", "--handoff-file", hf, "--brief", "b", "--tier", "sonnet",
                          "--agent", "ops-builder", "--mode", "light", "--reasoning", "r", *EST, *extra)
 

@@ -6,6 +6,8 @@ import unittest
 from tests.agentsim import ScriptLauncher
 from tests.test_listener import SIDS, Case
 
+GOOD_HANDOFF = open(os.path.join(os.path.dirname(__file__), "fixtures", "handoff_local.md")).read()
+
 PR = "https://github.com/me/app/pull/9"
 
 
@@ -16,7 +18,7 @@ class WalkTest(Case):
         w.submit(jid)
         hfile = os.path.join(self.tmp.name, "handoff.md")
         with open(hfile, "w") as f:
-            f.write("# Handoff\nAdd the toggle in settings.\n")
+            f.write(GOOD_HANDOFF)
 
         def qualifier_asks(a):
             a.job("ask", "--text", "Which page gets the toggle?")

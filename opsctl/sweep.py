@@ -798,7 +798,7 @@ def tmp_pass(jobs, state_dir, env, now, out):
     listener's slots. Same safety rules as run(); no plan file, no lock and no report to the hub. Returns (count, MB)
     freed."""
     s = Sweep(SimpleNamespace(jobs=lambda **_: jobs), state_dir, None, now, out=out, env=env,
-              other_roots=other_roots(env), home=env.get("HOME"))
+              other_roots=other_roots(env))
     s.act(s.plan_tmp(s.live()))
     for f in s.failed:
         s.say("failed: " + f)

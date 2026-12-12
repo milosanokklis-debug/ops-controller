@@ -303,7 +303,7 @@ class StagesMixin:
             env = agents.env(self.env, role, jid, self.state_dir, gh_token=(overlay or {}).get("GH_TOKEN"), job=job)
             env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"})
             h = self.launcher.launch(cmd, env)
-        except Exception as e:  # claude missing, bad cwd, no TMPDIR: say so on the job; the hub retries it
+        except Exception as e:  # claude missing, bad cwd: say so on the job; the hub retries it
             self.log("job %s: launch of the %s failed: %s" % (jid, role, e))
             if fail_job:
                 self._note_failure(jid, "launch of the %s failed: %s" % (role, e))

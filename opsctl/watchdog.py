@@ -20,7 +20,7 @@ import sys
 import time
 from types import SimpleNamespace
 
-from opsctl import progress, state
+from opsctl import progress, state, sweep
 from opsctl.hub import HubError, quota_line
 from opsctl.usage import utc
 
@@ -149,7 +149,6 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, e
     state.update(state_dir, watchdog={"progress": seen})
     if env is not None:
         try:
-            from opsctl import sweep
             n, mb = sweep.tmp_pass(jobs, state_dir, env, now, out)
             out.write("watchdog: tmp pass freed %d item(s), %.1f MB\n" % (n, mb))
         except Exception as e:

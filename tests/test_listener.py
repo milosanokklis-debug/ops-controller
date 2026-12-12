@@ -1032,8 +1032,8 @@ class RobustTest(Case):
     def test_tmpdir_failure_is_noted_not_fatal(self):
         jid = self.approved()
         os.makedirs(self.sd, exist_ok=True)
-        open(os.path.join(self.sd, "tmp"), "w").close()  # the job's TMPDIR cannot be made
-        self.run_for(120)  # must not raise
+        open(os.path.join(self.sd, "tmp"), "w").close()
+        self.run_for(120)
         self.assertNotIn(jid, self.L.slots)
         self.assertIn(("complete", jid, "failed"), self.hub.calls)
 

@@ -32,7 +32,7 @@ export async function launch() {
     try { process.kill(-proc.pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
     rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   };
-  const onSignal = sig => { drop(); process.exit(128 + constants.signals[sig]); };
+  const onSignal = sig => process.exit(128 + constants.signals[sig]);
   const release = () => { process.off('exit', drop); process.off('SIGINT', onSignal); process.off('SIGTERM', onSignal); };
   process.once('exit', drop); process.once('SIGINT', onSignal); process.once('SIGTERM', onSignal);
   let wsUrl;
@@ -44,7 +44,7 @@ export async function launch() {
     } catch { /* not up yet: retry */ }
     if (!wsUrl) await sleep(150);
   }
-  if (!wsUrl) { release(); process.kill(-proc.pid); rmSync(profile, { recursive: true, force: true }); throw new Error('Chromium did not start'); }
+  if (!wsUrl) { release(); drop(); throw new Error('Chromium did not start'); }
   const ws = new WebSocket(wsUrl);
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
   let id = 0; const pending = new Map(); const listeners = [];

@@ -28,7 +28,7 @@ ROLE_CMDS = {
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "kit-fault"},
     "qa-kevin": {"show", "progress", "qa"},
-    "auditor": {"show", "progress", "finding", "spawn-fix", "target-note"},
+    "auditor": {"show", "progress", "finding", "spawn-fix", "target-note", "propose-project"},
 }
 SELFTEST_CMDS = {"finding", "spawn-fix", "target-note"}  # OPSCTL_SELFTEST_DIR: the only commands, none posts to a job
 SELFTEST_REPO = "milosanokklis-debug/ops-controller"  # the self-test's fixtures live in this repo
@@ -109,6 +109,8 @@ def parser():
                    help="the Builder definition that runs the job (required; say why in --reasoning)")
     estimate_args(q)
     infra_args(q)
+    q.add_argument("--handoff-unchanged", action="store_true",
+                   help="store the handoff even though it equals the stored one (the owner's change needs no handoff edit)")
     q.add_argument("--repo", help="owner/name of the main repo, for a job created without one")
     q.add_argument("--related-repo", action="append", default=[], dest="related",
                    help="owner/name of another repo the job changes (repeat, at most %d)" % MAX_RELATED)
@@ -183,6 +185,10 @@ def parser():
     a.add_argument("--related-repo", action="append", default=[], dest="related")
     a.add_argument("--owner-approval", action="store_true",
                    help="the job waits for the owner's approval (PLAN drive); required for the agent-improver")
+    a = sub.add_parser("propose-project", help="hub-improver: send the findings document as one hub project for "
+                       "the owner to approve (once per job); does not wait for it")
+    a.add_argument("--title", required=True)
+    a.add_argument("--proposal-file", required=True)
     a = sub.add_parser("target-note", help="auditor: end the current target with its outcome")
     a.add_argument("--outcome", required=True, choices=list(OUTCOMES))
     t = a.add_mutually_exclusive_group(required=True)
@@ -523,6 +529,9 @@ def _qualify(hub, jid, role, args, env, out):
     related = _related(args.related, env)
     repo = _related([args.repo], env)[0] if args.repo else None
     job = hub.job(jid) or {}
+    if not args.handoff_unchanged and (job.get("handoff") or "").strip() == handoff.strip():
+        raise Refused("the handoff file is unchanged from the stored handoff: write the revised handoff first, or pass "
+                      "--handoff-unchanged when the owner's change needs no handoff edit")
     if repo is None and not job.get("repo"):
         raise Refused("this job has no main repo: pass --repo owner/name")
     kw = dict(handoff=handoff, brief=args.brief, agent=args.agent, tier=args.tier, mode=args.mode,
@@ -1683,6 +1692,8 @@ def _spawn_fix(hub, jid, role, args, env, out):
     handoff = _read_text(args.handoff_file, "handoff")
     selftest = bool(env.get("OPSCTL_SELFTEST_DIR"))
     job = {"repo": SELFTEST_REPO, "auditor": env.get("OPSCTL_SELFTEST_AUDITOR")} if selftest else _find(hub, jid) or {}
+    if job.get("auditor") == "hub-improver":
+        raise Refused("the hub-improver never spawns fixes: send its recommendations with propose-project")
     if job.get("auditor") == "agent-improver" and not args.owner_approval:
         raise Refused("the agent-improver sends every fix for the owner's approval: add --owner-approval")
     repo = _related([args.repo], env)[0] if args.repo else job.get("repo")
@@ -1737,6 +1748,26 @@ def _kit_fault(hub, jid, role, args, env, out):
     return 0
 
 
+def _propose_project(hub, jid, role, args, env, out):
+    if env.get("OPSCTL_AUDIT_TARGET") != "system":
+        raise Refused("only a hub-improver audit session (target `system`) proposes a project")
+    proposal = _read_text(args.proposal_file, "proposal")
+    job = _find(hub, jid) or {}
+    if job.get("auditor") != "hub-improver":
+        raise Refused("only a hub-improver audit job proposes a project")
+    body = {"title": args.title, "proposal": proposal, "repos": [job["repo"]] + list(job.get("related_repos") or []),
+            "idempotency_key": "hub-improver:%s" % jid}
+    try:
+        p = hub.propose_project(jid, body)
+    except HubError as e:
+        if e.status != 404:
+            raise
+        out.write("opsctl job: hub too old for propose-project (needs hub v3.64); nothing sent\n")
+        return 1
+    out.write("project %s proposed; the owner approves it in chat\n" % p.get("id"))
+    return 0
+
+
 def _target_note(hub, jid, role, args, env, out):
     auditor, target = _audit(hub, jid, env)
     if not env.get("OPSCTL_SELFTEST_DIR"):
@@ -1757,4 +1788,5 @@ ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "
            "finish": _finish, "mode": _mode, "flag": _flag,
            "restart": _restart, "attachments": _attachments, "fix-pr": _fix_pr, "ci-push": _ci_push,
            "handback": _handback, "finding": _finding, "spawn-fix": _spawn_fix, "target-note": _target_note,
+           "propose-project": _propose_project,
            "kit-fault": _kit_fault, "touched": _touched}

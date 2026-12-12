@@ -790,7 +790,8 @@ class AdvisorTest(Need):
     def test_other_roles_keep_their_env(self):
         for role in ("builder", "steven", "devops"):
             with self.subTest(role=role):
-                mcp = {"builder": {"OPS_MCP_SERVERS": "context7,semgrep"}, "steven": {"OPS_MCP_SERVERS": ""}}
+                mcp = {"builder": {"OPS_MCP_SERVERS": "context7,semgrep", "BASH_MAX_OUTPUT_LENGTH": "15000",
+                                    "CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS": "10000"}, "steven": {"OPS_MCP_SERVERS": ""}}
                 self.assertEqual(agents.env(self.BASE, role, "j1", "/st", gh_token="t"),
                                  {"PATH": agents.BIN + os.pathsep + "/usr/bin", "HOME": "/home/u",
                                   "OPSCTL_JOB_ID": "j1", "OPSCTL_ROLE": role, "OPSCTL_STATE_DIR": "/st",
@@ -862,8 +863,19 @@ class QualifierCapsTest(Need):
         self.assertEqual((e.get("BASH_MAX_OUTPUT_LENGTH"), e.get("CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS")),
                          ("12000", "8000"))
 
+    def test_ops_builder_caps_only(self):
+        for agent, capped in ((None, True), ("ops-builder", True), ("ui-builder", False)):
+            with self.subTest(agent=agent):
+                j = job(agent=agent)
+                argv = agents.command("builder", j, cwd="/w", env=self.ENV, state_dir="/st", session_id=SID).argv
+                e = agents.env({"PATH": "/usr/bin"}, "builder", "j1", "/st", job=j)
+                got = (json.loads(argv[argv.index("--settings") + 1]) if "--settings" in argv else None,
+                       e.get("BASH_MAX_OUTPUT_LENGTH"), e.get("CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS"))
+                self.assertEqual(got, ({"bashOutputMaxChars": 15000}, "15000", "10000") if capped
+                                 else (None, None, None))
+
     def test_other_roles_get_no_caps(self):
-        for role in ("builder", "steven", "devops"):
+        for role in ("steven", "devops"):
             with self.subTest(role=role):
                 argv = self.argv(role, session_id=SID)
                 self.assertNotIn("--settings", argv)

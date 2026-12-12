@@ -360,7 +360,7 @@ class EstimateTest(Case):
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.w.jobs[self.jid]["estimate"],
                          {"bucket": "M", "reason": "like x", "basis_job_ids": ["a", "b"], "low_confidence": True})
-        self.w.jobs[self.jid]["state"] = "draft"
+        self.w.jobs[self.jid].update(state="draft", handoff=None)
         rc, out = self.qualify("--estimate", "S", "--estimate-reason", "tiny")
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.w.jobs[self.jid]["estimate"],
@@ -430,6 +430,41 @@ class EstimateTest(Case):
         rc, _ = self.run_("builder", "history")
         self.assertEqual(rc, 2)
         self.assertEqual(self.run_("qualifier", "history", "--repo", "a b")[0], 2)
+
+
+class UnchangedHandoffTest(Case):
+    """A revision must store a rewritten handoff: qualify refuses re-sending the stored one unchanged."""
+
+    def qualify(self, text, *extra):
+        self.qualifying()
+        hf = os.path.join(self.sd, "h.md")
+        with open(hf, "w") as f:
+            f.write(text)
+        return self.run_("qualifier", "qualify", "--handoff-file", hf, "--brief", "b", "--tier", "sonnet",
+                         "--agent", "ops-builder", "--mode", "light", "--reasoning", "r", *EST, *extra)
+
+    def test_refuses_the_stored_handoff_unchanged(self):
+        self.w.jobs[self.jid]["handoff"] = GOOD_HANDOFF.strip() + "\n\n"
+        rc, out = self.qualify(GOOD_HANDOFF)
+        self.assertNotEqual(rc, 0)
+        self.assertIn("unchanged from the stored handoff", out)
+        self.assertIn("--handoff-unchanged", out)
+        self.assertNotIn("qualify", [c[0] for c in self.hub.calls])
+
+    def test_handoff_unchanged_flag_qualifies(self):
+        self.w.jobs[self.jid]["handoff"] = GOOD_HANDOFF
+        rc, out = self.qualify(GOOD_HANDOFF, "--handoff-unchanged")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("qualify", [c[0] for c in self.hub.calls])
+
+    def test_changed_or_first_handoff_qualifies(self):
+        self.w.jobs[self.jid]["handoff"] = GOOD_HANDOFF.replace("## Risks", "## Risks\n- a new risk", 1)
+        rc, out = self.qualify(GOOD_HANDOFF)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.jobs[self.jid]["handoff"], GOOD_HANDOFF)
+        self.w.jobs[self.jid].update(state="draft", handoff=None)
+        rc, out = self.qualify(GOOD_HANDOFF)
+        self.assertEqual(rc, 0, out)
 
 
 class RestartTest(Case):
@@ -808,7 +843,7 @@ class InfraQualifyTest(Case):
         self.jid = self.w.create_job("work", "me/app", "Infra", "Build it")
 
     def qualify(self, *extra):
-        self.w.jobs[self.jid]["state"] = "draft"
+        self.w.jobs[self.jid].update(state="draft", handoff=None)
         self.qualifying()
         hf = os.path.join(self.sd, "h.md")
         with open(hf, "w") as f:

@@ -322,6 +322,12 @@ class TestAuditRun(Case):
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.hub.calls, [(TOKEN, "POST", self.PATH, {"all": True})])
 
+    def test_hub_improver_all(self):
+        """Job 71c23f27 step 4."""
+        rc, out = self.run_cli("audit-run", "hub-improver", "--all", env=dict(self.HUB))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.hub.calls, [(TOKEN, "POST", "/admin/auditors/hub-improver/test", {"all": True})])
+
     def test_other_lanes_are_refused_without_a_request(self):
         for lane in ("work", "personal", None):
             env = dict(self.HUB, OPS_CONSOLE_LANE=lane) if lane else {k: v for k, v in self.HUB.items()

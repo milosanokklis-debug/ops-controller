@@ -71,9 +71,18 @@ class KevinTest(unittest.TestCase):
         fm, body = frontmatter(os.path.join(ROOT, "agents", "qa-kevin.md"))
         self.assertEqual((fm["name"], fm["model"]), ("qa-kevin", "opus"))
         self.assertNotIn("Edit", fm["tools"])
+        self.assertNotIn("Skill", fm["tools"])
         self.assertIn("mcp__plugin_kit-code_semgrep__*", fm["tools"])
         for word in ("security", "data", "file:line", "opsctl job qa"):
             self.assertIn(word, body)
+
+    def test_check_1_reads_the_diff_file_by_file(self):
+        _, body = frontmatter(os.path.join(ROOT, "agents", "qa-kevin.md"))
+        for need in ("gh pr diff <pr> --name-only", "git fetch origin <base>",
+                     "git diff origin/<base>...<head sha> -- <file>", "cut",
+                     "gh pr view <pr> --json changedFiles", "no PASS"):
+            self.assertIn(need, body)
+        self.assertNotIn("in full", body)
 
     def test_AC_2_2_kevin_may_show_progress_and_qa_only(self):
         self.assertEqual(jobcli.ROLE_CMDS["qa-kevin"], {"show", "progress", "qa"})
@@ -92,6 +101,14 @@ class KevinTest(unittest.TestCase):
     def test_AC_2_3_missing_context_folder_is_said(self):
         p = agents.prompt("qa-kevin", job(lane="work"), review=review(context=[]))
         self.assertIn("Required context folder /home/me/.config/opsctl/context is missing or empty", p)
+
+    def test_handoff_miss_or_breach_is_a_fail(self):
+        with open(os.path.join(ROOT, "agents", "qa-kevin.md")) as f:
+            text = f.read()
+        bullet = text.split("## Your verdict", 1)[1].split("\n- ", 2)[1]
+        self.assertIn("handoff", bullet)
+        self.assertIn("forbids", bullet)
+        self.assertIn("quote", bullet)
 
 
 if __name__ == "__main__":

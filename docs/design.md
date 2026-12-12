@@ -466,6 +466,13 @@ neither `max_builds` nor the Qualifier limit (`opsctl/listen/audit.py`).
   `OPSCTL_AUDIT_OUTCOME`).
 - **Outcome:** a session that ends without a target note runs once more in a new session, then the target counts
   `failed`. The job ends `done` with one `<target>: <outcome>` line per target.
+- **hub-improver** (`agents/hub-improver.md`): one target, `system`, the whole hub process as one pipeline. Its
+  prompt holds its notes `docs/hub-improver/system.md`, a generated agent map (one line per `agents/*.md`: name,
+  model, tools, who starts it), the listener and hub-loop file paths, the checklist's reference sources, the design
+  doc, the handoff template and usage by agent. It shares `agent-improver-research` (at most 4 briefs), files at most
+  8 findings with proof, never runs spawn-fix, and ends with `opsctl job propose-project`: one hub-lane project
+  whose proposal is its findings document. The owner approves it in chat through the project flow, and each
+  approved recommendation runs as its own section job. Seeded disabled and monthly; it has no self-test.
 - **Stops:** before each target the listener reads `GET /admin/auditors`; the kill switch or a disabled auditor ends
   the job `done` with the outcomes so far, as does a pending update (it waits for building jobs). A hub that
   refuses a read (401, 403, 404) fails the job; other errors are tried again next poll. The usage hold (or a session stopped on the limit) pauses the cycle with

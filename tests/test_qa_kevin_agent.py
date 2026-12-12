@@ -75,6 +75,14 @@ class KevinTest(unittest.TestCase):
         for word in ("security", "data", "file:line", "opsctl job qa"):
             self.assertIn(word, body)
 
+    def test_check_1_reads_the_diff_file_by_file(self):
+        _, body = frontmatter(os.path.join(ROOT, "agents", "qa-kevin.md"))
+        for need in ("gh pr diff <pr> --name-only", "git fetch origin <base>",
+                     "git diff origin/<base>...<head sha> -- <file>", "cut",
+                     "gh pr view <pr> --json changedFiles", "no PASS"):
+            self.assertIn(need, body)
+        self.assertNotIn("in full", body)
+
     def test_AC_2_2_kevin_may_show_progress_and_qa_only(self):
         self.assertEqual(jobcli.ROLE_CMDS["qa-kevin"], {"show", "progress", "qa"})
 

@@ -109,6 +109,8 @@ def parser():
                    help="the Builder definition that runs the job (required; say why in --reasoning)")
     estimate_args(q)
     infra_args(q)
+    q.add_argument("--handoff-unchanged", action="store_true",
+                   help="store the handoff even though it equals the stored one (the owner's change needs no handoff edit)")
     q.add_argument("--repo", help="owner/name of the main repo, for a job created without one")
     q.add_argument("--related-repo", action="append", default=[], dest="related",
                    help="owner/name of another repo the job changes (repeat, at most %d)" % MAX_RELATED)
@@ -527,6 +529,9 @@ def _qualify(hub, jid, role, args, env, out):
     related = _related(args.related, env)
     repo = _related([args.repo], env)[0] if args.repo else None
     job = hub.job(jid) or {}
+    if not args.handoff_unchanged and (job.get("handoff") or "").strip() == handoff.strip():
+        raise Refused("the handoff file is unchanged from the stored handoff: write the revised handoff first, or pass "
+                      "--handoff-unchanged when the owner's change needs no handoff edit")
     if repo is None and not job.get("repo"):
         raise Refused("this job has no main repo: pass --repo owner/name")
     kw = dict(handoff=handoff, brief=args.brief, agent=args.agent, tier=args.tier, mode=args.mode,

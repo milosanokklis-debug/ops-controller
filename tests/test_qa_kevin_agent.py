@@ -71,6 +71,7 @@ class KevinTest(unittest.TestCase):
         fm, body = frontmatter(os.path.join(ROOT, "agents", "qa-kevin.md"))
         self.assertEqual((fm["name"], fm["model"]), ("qa-kevin", "opus"))
         self.assertNotIn("Edit", fm["tools"])
+        self.assertNotIn("Skill", fm["tools"])
         self.assertIn("mcp__plugin_kit-code_semgrep__*", fm["tools"])
         for word in ("security", "data", "file:line", "opsctl job qa"):
             self.assertIn(word, body)

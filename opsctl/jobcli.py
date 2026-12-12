@@ -1687,6 +1687,8 @@ def _spawn_fix(hub, jid, role, args, env, out):
     handoff = _read_text(args.handoff_file, "handoff")
     selftest = bool(env.get("OPSCTL_SELFTEST_DIR"))
     job = {"repo": SELFTEST_REPO, "auditor": env.get("OPSCTL_SELFTEST_AUDITOR")} if selftest else _find(hub, jid) or {}
+    if job.get("auditor") == "hub-improver":
+        raise Refused("the hub-improver never spawns fixes: send its recommendations with propose-project")
     if job.get("auditor") == "agent-improver" and not args.owner_approval:
         raise Refused("the agent-improver sends every fix for the owner's approval: add --owner-approval")
     repo = _related([args.repo], env)[0] if args.repo else job.get("repo")

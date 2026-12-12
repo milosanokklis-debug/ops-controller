@@ -220,7 +220,7 @@ class Need(unittest.TestCase):
         self.assertIsNotNone(agents, "opsctl.agents is missing")
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
-        self.sd = t.name  # env() makes the job's TMPDIR under it
+        self.sd = t.name
 
 
 class DefinitionsTest(unittest.TestCase):

@@ -152,7 +152,7 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, e
             from opsctl import sweep
             n, mb = sweep.tmp_pass(jobs, state_dir, env, now, out)
             out.write("watchdog: tmp pass freed %d item(s), %.1f MB\n" % (n, mb))
-        except Exception as e:  # the stalled checks below still run
+        except Exception as e:
             out.write("watchdog: tmp pass failed: %s: %s\n" % (type(e).__name__, e))
     stale = now - (_t(li.get("saved_at")) or now) >= DEAD_SECS  # the listener saves at least once a minute
     if pid_alive is None:

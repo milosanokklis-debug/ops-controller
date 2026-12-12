@@ -157,7 +157,7 @@ class QualifyTmpTest(Base):
                 self.folder(os.path.join(self.tmpd, "other-x"), 3),
                 self.folder(os.path.join(self.tmpd, "claude-%d" % uid), 3),
                 self.folder(os.path.join(self.tmpd, "claude-" + LIVE), 3),
-                self.folder(os.path.join(self.tmpd, "opsctl-new"), 0.5)]
+                self.folder(os.path.join(self.tmpd, "opsctl-new"), 1 / 24)]
         gone = [self.folder(os.path.join(self.sd, "tmp", "old"), 2),
                 self.folder(os.path.join(self.tmpd, "opsctl-x"), 2),
                 self.folder(os.path.join(self.tmpd, "playwright123"), 2)]

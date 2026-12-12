@@ -389,6 +389,10 @@ class CliHub:
             raise ValueError("no such auditor: %r" % (key,))
         return self._ok("POST", "/admin/auditors/%s/selftest" % key, {"passed": bool(passed), "details": details})[1]
 
+    def propose_project(self, jid, body):
+        """hub v3.62 POST /queue/:id/project: the hub-improver job's one project (201 new, 200 the same one again)."""
+        return self._ok("POST", "/queue/%s/project" % _jid(jid), body)[1]
+
     def kit_fault(self, body):
         """hub v3.53 POST /kit-faults: {sighting, job}, a new hub-lane job (201) or a sighting on the open one (200)."""
         return self._ok("POST", "/kit-faults", body)[1]

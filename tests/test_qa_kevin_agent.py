@@ -93,6 +93,14 @@ class KevinTest(unittest.TestCase):
         p = agents.prompt("qa-kevin", job(lane="work"), review=review(context=[]))
         self.assertIn("Required context folder /home/me/.config/opsctl/context is missing or empty", p)
 
+    def test_handoff_miss_or_breach_is_a_fail(self):
+        with open(os.path.join(ROOT, "agents", "qa-kevin.md")) as f:
+            text = f.read()
+        bullet = text.split("## Your verdict", 1)[1].split("\n- ", 2)[1]
+        self.assertIn("handoff", bullet)
+        self.assertIn("forbids", bullet)
+        self.assertIn("quote", bullet)
+
 
 if __name__ == "__main__":
     unittest.main()

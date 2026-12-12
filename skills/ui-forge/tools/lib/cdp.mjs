@@ -3,7 +3,7 @@
 // pages' live effects need to show in screenshots; the tools only ever load local pages (see isLocal).
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, mkdtempSync, rmSync, readFileSync } from 'node:fs';
-import { tmpdir, homedir } from 'node:os';
+import { tmpdir, homedir, constants } from 'node:os';
 import { join } from 'node:path';
 
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -28,6 +28,13 @@ export async function launch() {
     '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--mute-audio',
     '--use-angle=swiftshader', '--enable-unsafe-swiftshader', 'about:blank',
   ], { stdio: 'ignore', detached: true });  // own process group: close() ends its helpers too
+  const drop = () => {
+    try { process.kill(-proc.pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  };
+  const onSignal = sig => { drop(); process.exit(128 + constants.signals[sig]); };
+  const release = () => { process.off('exit', drop); process.off('SIGINT', onSignal); process.off('SIGTERM', onSignal); };
+  process.once('exit', drop); process.once('SIGINT', onSignal); process.once('SIGTERM', onSignal);
   let wsUrl;
   for (let i = 0; i < 100 && !wsUrl; i++) {
     try {
@@ -37,7 +44,7 @@ export async function launch() {
     } catch { /* not up yet: retry */ }
     if (!wsUrl) await sleep(150);
   }
-  if (!wsUrl) { process.kill(-proc.pid); rmSync(profile, { recursive: true, force: true }); throw new Error('Chromium did not start'); }
+  if (!wsUrl) { release(); process.kill(-proc.pid); rmSync(profile, { recursive: true, force: true }); throw new Error('Chromium did not start'); }
   const ws = new WebSocket(wsUrl);
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
   let id = 0; const pending = new Map(); const listeners = [];
@@ -54,6 +61,7 @@ export async function launch() {
   };
   const exited = new Promise(r => proc.once('exit', r));
   const close = async () => {
+    release();
     ws.close();
     try { process.kill(-proc.pid); } catch (e) { if (e.code !== 'ESRCH') throw e; }
     await Promise.race([exited, sleep(5000)]);

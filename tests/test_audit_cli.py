@@ -182,6 +182,14 @@ class ProposeProjectTest(Case):
         self.assertNotIn("propose_project", [c[0] for c in self.hub.calls])
         self.assertEqual(self.w.proposals, [])
 
+    def test_another_auditors_session_is_refused_without_calling_the_hub(self):
+        for target in ("agents/builder.md", None):
+            with self.subTest(target=target):
+                rc, out = self.run_("auditor", "propose-project", "--title", "T", "--proposal-file", self.handoff(),
+                                    target=target)
+                self.assertNotEqual(rc, 0, out)
+        self.assertEqual([c for c in self.hub.calls if c[0] != "claim"], [])
+
     def test_other_roles_are_refused_without_calling_the_hub(self):
         for role in ("builder", "qualifier", "steven", "devops"):
             with self.subTest(role=role):

@@ -1744,6 +1744,8 @@ def _kit_fault(hub, jid, role, args, env, out):
 
 
 def _propose_project(hub, jid, role, args, env, out):
+    if env.get("OPSCTL_AUDIT_TARGET") != "system":
+        raise Refused("only a hub-improver audit session (target `system`) proposes a project")
     proposal = _read_text(args.proposal_file, "proposal")
     job = _find(hub, jid) or {}
     if job.get("auditor") != "hub-improver":

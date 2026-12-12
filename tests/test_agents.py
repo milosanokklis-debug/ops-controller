@@ -920,9 +920,16 @@ class PlanDriveTest(unittest.TestCase):
             return " ".join(f.read().split())
 
     def test_AC_8_1_qualifier_plan_section(self):
-        q = self.read("qualifier.md")
-        for want in ("PLAN", "owner's go", "opsctl job chat", "final reply"):
-            self.assertIn(want, q)
+        for n in ("qualifier.md", "project-qualifier.md"):
+            with self.subTest(agent=n):
+                q = self.read(n)
+                for want in ("PLAN", "opsctl job chat", "final reply", "press Approve any time",
+                             "comes back as a new run", "rewrite the handoff and qualify again",
+                             "Ask only real questions", "never ask the owner whether the handoff is good to go"):
+                    self.assertIn(want, q)
+                self.assertRegex(q, r"final reply, then `opsctl job qualify` in the same turn")
+                self.assertNotIn("owner's go", q)
+                self.assertNotRegex(q, r"(?i)good to go\?|is this plan good to go")
 
     def test_AC_8_2_event_turns_never_act_for_a_plan_job(self):
         ev = self.read("lane-console-events.md")

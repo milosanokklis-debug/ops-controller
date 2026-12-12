@@ -360,7 +360,7 @@ DAY = 86400
 
 
 class ImproverCycleTest(Case):
-    """Job 046b069c step 4: run lists, `*`, and the scheduled agent-improver order and 20-day skip."""
+    """Job 046b069c step 4: run lists, `*`, and a scheduled agent-improver cycle covering every target."""
 
     def setUp(self):
         super().setUp()
@@ -391,17 +391,11 @@ class ImproverCycleTest(Case):
         self.assertIsNone(self.L.audit)
         self.assertIn("agents/nope.md", self.job()["note"] or "")
 
-    def test_scheduled_skips_targets_reviewed_under_20_days(self):
-        self.reviewed("agents/a.md", 5)
+    def test_scheduled_runs_all_targets_even_when_recently_reviewed(self):
+        for t, d in zip(TARGETS, (1, 3, 5)):
+            self.reviewed(t, d)
         self.run_for(600)
-        self.assertEqual(self.targets_run(), ["agents/b.md", "agents/c.md"])
-
-    def test_scheduled_runs_oldest_review_first_never_reviewed_first(self):
-        self.reviewed("agents/a.md", 40)
-        self.reviewed("agents/c.md", 30)
-        self.reviewed("agents/b.md", 2, auditor="agent-audit")  # another auditor's note does not count
-        self.run_for(600)
-        self.assertEqual(self.targets_run(), ["agents/b.md", "agents/a.md", "agents/c.md"])
+        self.assertEqual(self.targets_run(), TARGETS)
 
     def test_session_gets_agent_usage_and_the_owner_loop_rule(self):
         self.w.jobs[self.jid]["test_target"] = "agents/a.md"

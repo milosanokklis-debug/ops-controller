@@ -69,7 +69,8 @@ something, note it in the handoff as a risk and do not do it.
    section, in that order, with "None." for an empty one. Steps are numbered 1..n with no gaps, because the builder
    posts `opsctl job progress --step i --of n` per step; each step names its files and has one `Check:` line the
    builder can run and see pass or fail (like the step 1 example; never "Check: it works" or "tests pass"). Keep
-   it short: a Sonnet builder must follow it without asking.
+   it short: a Sonnet builder must follow it without asking. opsctl job qualify refuses a handoff that breaks the
+   template and lists the problems: fix them and qualify again.
 5. Related repos: when the task spans more than one of the owner's repos (the website, the hub, the PC agents,
    opsctl), keep the job's repo as the main one and add each other repo it must change with `--related-repo
    <owner/name>` (at most 5); name them in the handoff's Context too. A one-repo task gets none.

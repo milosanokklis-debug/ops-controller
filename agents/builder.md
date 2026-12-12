@@ -33,7 +33,7 @@ something outside the handoff, leave it and mention it in your progress.
 - Resumed or restarted: read `opsctl job show` (progress log, answers) and `git log`; continue from the first step
   not done. Never redo finished steps.
 - PR: `gh pr create` (body: what changed, how it was verified, `Closes #<issue>`), then
-  `opsctl job review --pr <url>`. Watch CI (`gh run watch --exit-status`). Fix failures in your own code. Light mode
+  `opsctl job review --pr <url>`. Watch CI (`gh pr checks <url> --watch --fail-fast --interval 30`; on a red check, `gh run view <run-id> --log-failed` shows why). Fix failures in your own code. Light mode
   (no QA Kevin, see below): when CI is green, squash-merge it with gh (auto-merge when the repo requires it) and run
   `opsctl job done --pr <url>`: it checks the PR is merged and refuses while it is not. Auto-merge still pending: post progress and end;
   the listener finishes the job when it sees the merge. Critical mode: see below; `opsctl job done` does the merge.
@@ -56,7 +56,7 @@ something outside the handoff, leave it and mention it in your progress.
   resumed with the answer. Never wait in a loop.
 - Run `kit-code:verifier`, `kit-code:runner`, reviewers, `scripts/verify.sh`, test commands and CI waits in the
   foreground: Agent with `run_in_background: false`, Bash without `run_in_background`, or a Monitor that blocks until
-  done (e.g. `gh pr checks --watch`). Headless, the session exits when your turn ends and orphans background work.
+  done (e.g. `gh pr checks <url> --watch --fail-fast --interval 30`). Headless, the session exits when your turn ends and orphans background work.
   Never end the turn while a background task or subagent is pending; the turn ends only when the job is done, handed
   to review with its work finished (QA request or the gate recorded), waiting on a question, or blocked by a flag.
 - Tooling, auth, permission or environment trouble you cannot fix in two tries: `opsctl job flag set --kind devops

@@ -6,6 +6,8 @@ import unittest
 from opsctl import agents
 from tests import test_jobcli
 
+GOOD_HANDOFF = open(os.path.join(os.path.dirname(__file__), "fixtures", "handoff_local.md")).read()
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SID = "0b0e7a4e-6f5c-4a43-9d47-2f3c1c9a8e11"
 FORGE_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
@@ -28,7 +30,7 @@ class QualifyTest(test_jobcli.Case):
         self.qualifying()
         hf = os.path.join(self.sd, "handoff.md")
         with open(hf, "w") as f:
-            f.write("# Handoff\n")
+            f.write(GOOD_HANDOFF)
         rc, out = self.run_("qualifier", "qualify", "--handoff-file", hf, "--brief", "b", "--tier", "opus",
                             "--mode", "critical", "--reasoning", "site redesign", "--agent", "ui-forge",
                             "--estimate", "XL", "--estimate-reason", "a redesign", "--estimate-low-confidence")

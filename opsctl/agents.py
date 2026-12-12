@@ -264,6 +264,16 @@ def local_deny(job, cwd, env=None):
 
 QUALIFIER_BASH_MAX_CHARS = 12000
 QUALIFIER_READ_MAX_TOKENS = 8000
+BUILDER_BASH_MAX_CHARS = 15000
+BUILDER_READ_MAX_TOKENS = 10000
+
+
+def output_caps(role, job):
+    """(bash chars, read tokens) for a role with capped tool output, else None. Only ops-builder among builders."""
+    if role == "qualifier":
+        return QUALIFIER_BASH_MAX_CHARS, QUALIFIER_READ_MAX_TOKENS
+    if role == "builder" and agent_name(role, job) == "ops-builder":
+        return BUILDER_BASH_MAX_CHARS, BUILDER_READ_MAX_TOKENS
 
 
 def qualifier_deny(env, state_dir):
@@ -292,8 +302,9 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
     argv += ["--resume", sid] if resume else ["--session-id", sid]
     for d in add_dirs or ():
         argv += ["--add-dir", d]
-    if role == "qualifier":  # the setting wins over BASH_MAX_OUTPUT_LENGTH, so it is passed too
-        argv += ["--settings", json.dumps({"bashOutputMaxChars": QUALIFIER_BASH_MAX_CHARS})]
+    caps = output_caps(role, job)
+    if caps:  # the setting wins over BASH_MAX_OUTPUT_LENGTH, so it is passed too
+        argv += ["--settings", json.dumps({"bashOutputMaxChars": caps[0]})]
     # deny rules hold under bypassPermissions too; a deny rule is the only line here. Devops may use the secrets
     # file, so it gets the push and env-file rules instead (repo fixes go through `opsctl job fix-pr`).
     argv += ["--disallowedTools"] + (list(DEVOPS_DENY) if role == "devops" else secret_deny(env))
@@ -340,8 +351,10 @@ def env(base, role, job_id, state_dir, gh_token=None, job=None):
         e["OPS_MCP_SERVERS"] = ",".join(sorted(servers))
     if role == "qualifier":  # setup turns the advisor off for every role; the qualifier also sets it here
         e["CLAUDE_CODE_DISABLE_ADVISOR_TOOL"] = "1"  # https://code.claude.com/docs/en/advisor
-        e["BASH_MAX_OUTPUT_LENGTH"] = str(QUALIFIER_BASH_MAX_CHARS)
-        e["CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS"] = str(QUALIFIER_READ_MAX_TOKENS)
+    caps = output_caps(role, job)
+    if caps:
+        e["BASH_MAX_OUTPUT_LENGTH"] = str(caps[0])
+        e["CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS"] = str(caps[1])
     if gh_token:
         e["GH_TOKEN"] = gh_token
     return e

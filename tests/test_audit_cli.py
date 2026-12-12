@@ -194,6 +194,15 @@ class ProposeProjectTest(Case):
         self.assertNotEqual(rc, 0, out)
         self.assertEqual(self.w.proposals, [])
 
+    def test_spawn_fix_is_refused_before_the_hub(self):
+        self.finding()
+        for extra in ((), ("--owner-approval",)):
+            with self.subTest(extra=extra):
+                rc, out = self.spawn(*extra)
+                self.assertNotEqual(rc, 0, out)
+                self.assertIn("propose-project", out)
+        self.assertNotIn("spawn_fix", [c[0] for c in self.hub.calls])
+
     def test_a_hub_without_the_route_is_a_clear_error(self):
         self.w.propose_route = False
         rc, out = self.propose()

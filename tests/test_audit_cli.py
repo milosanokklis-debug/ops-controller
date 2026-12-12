@@ -5,8 +5,8 @@ import json
 import os
 import unittest
 
-from opsctl import jobcli
-from tests.fakes import tmpdir
+from opsctl import hub as hubmod, jobcli
+from tests.fakes import FakeHubCli, tmpdir
 from tests.memhub3 import World
 
 TARGET = "agents/builder.md"
@@ -152,6 +152,82 @@ class OwnerApprovalTest(Case):
         self.assertEqual(rc, 0, out)
         self.assertNotIn("approval", self.w.fix_bodies[-1])
         self.assertEqual(self.w.jobs[self.w.findings[0]["fix_job_id"]]["state"], "approved")
+
+class ProposeProjectTest(Case):
+    """hub-improver (job 71c23f27 step 3): its findings document becomes one hub project, the owner approves it."""
+    def setUp(self):
+        super().setUp()
+        self.w.jobs[self.jid].update(auditor="hub-improver", agent="hub-improver", related_repos=["me/ops-hub"])
+
+    def propose(self, role="auditor", text="# Hub Improver\n## 1. Trim prompts"):
+        return self.run_(role, "propose-project", "--title", "Hub Improver: December", "--proposal-file",
+                         self.handoff(text), target="system")
+
+    def test_posts_once_with_the_job_key_and_its_repos(self):
+        rc, out = self.propose()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([c for c in self.hub.calls if c[0] == "propose_project"], [("propose_project", self.jid)])
+        self.assertEqual(self.w.proposals, [(self.jid, {
+            "title": "Hub Improver: December", "proposal": "# Hub Improver\n## 1. Trim prompts",
+            "repos": ["me/ops-controller", "me/ops-hub"], "idempotency_key": "hub-improver:%s" % self.jid})])
+        self.assertIn("project P", out)
+
+    def test_other_auditors_are_refused_without_posting(self):
+        for auditor in ("agent-improver", "agent-audit", "hub-audit"):
+            with self.subTest(auditor=auditor):
+                self.w.jobs[self.jid]["auditor"] = auditor
+                rc, out = self.propose()
+                self.assertNotEqual(rc, 0, out)
+                self.assertIn("hub-improver", out)
+        self.assertNotIn("propose_project", [c[0] for c in self.hub.calls])
+        self.assertEqual(self.w.proposals, [])
+
+    def test_another_auditors_session_is_refused_without_calling_the_hub(self):
+        for target in ("agents/builder.md", None):
+            with self.subTest(target=target):
+                rc, out = self.run_("auditor", "propose-project", "--title", "T", "--proposal-file", self.handoff(),
+                                    target=target)
+                self.assertNotEqual(rc, 0, out)
+        self.assertEqual([c for c in self.hub.calls if c[0] != "claim"], [])
+
+    def test_other_roles_are_refused_without_calling_the_hub(self):
+        for role in ("builder", "qualifier", "steven", "devops"):
+            with self.subTest(role=role):
+                rc, out = self.propose(role=role)
+                self.assertNotEqual(rc, 0, out)
+        self.assertEqual([c for c in self.hub.calls if c[0] != "claim"], [])
+
+    def test_an_empty_proposal_is_refused_before_the_hub(self):
+        rc, out = self.propose(text="  \n")
+        self.assertNotEqual(rc, 0, out)
+        self.assertEqual(self.w.proposals, [])
+
+    def test_spawn_fix_is_refused_before_the_hub(self):
+        self.finding()
+        for extra in ((), ("--owner-approval",)):
+            with self.subTest(extra=extra):
+                rc, out = self.spawn(*extra)
+                self.assertNotEqual(rc, 0, out)
+                self.assertIn("propose-project", out)
+        self.assertNotIn("spawn_fix", [c[0] for c in self.hub.calls])
+
+    def test_a_hub_without_the_route_is_a_clear_error(self):
+        self.w.propose_route = False
+        rc, out = self.propose()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("v3.64", out)
+
+
+class ProposeProjectHubTest(unittest.TestCase):
+    def test_propose_project_posts_to_the_holder_route(self):
+        tmp = tmpdir()
+        self.addCleanup(tmp.cleanup)
+        fake = FakeHubCli(tmp.name)
+        fake.respond("POST", "/queue/J1/project", [201, {"id": "P1"}])
+        body = {"title": "T", "proposal": "P", "repos": ["me/a"], "idempotency_key": "hub-improver:J1"}
+        self.assertEqual(hubmod.CliHub(cli="ops-hub", env=fake.env).propose_project("J1", body), {"id": "P1"})
+        self.assertEqual([(c[1], c[2], json.loads(c[3])) for c in fake.calls()], [("POST", "/queue/J1/project", body)])
+
 
 class TargetNoteTest(Case):
     def test_nothing_outcome_is_posted_and_written(self):

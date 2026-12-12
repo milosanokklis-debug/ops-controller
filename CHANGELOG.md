@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Hub Improver (`hub-improver`), a second research auditor next to agent-improver. It reviews the whole hub
+  process (job flow, roles, listener, hub loops, prompts) on one target, `system`, shares the
+  `agent-improver-research` helper, and sends its findings document as one hub project for the owner's approval
+  (`opsctl job propose-project`); each approved recommendation becomes its own section job. Start it with
+  `opsctl console audit-run hub-improver --all` or from the Auditors page. agent-improver is unchanged.
 - `opsctl job qualify` refuses a handoff file equal (whitespace-trimmed) to the job's stored handoff, so a
   revision after a reject or owner chat cannot re-send the old text; `--handoff-unchanged` stores it anyway when the
   owner's change needs no handoff edit. The qualifier template (job and project qualifiers) says to rewrite the

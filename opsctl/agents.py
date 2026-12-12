@@ -342,10 +342,18 @@ def _keep(k, v):
 def env(base, role, job_id, state_dir, gh_token=None, job=None):
     """The agent's env: an allowlist of base (no model API settings, no ambient GitHub or cloud token, nothing that
     names the secrets file), plus the job, the role, the plugin MCP servers the job's agent uses (OPS_MCP_SERVERS;
-    unset for Devops) and the mapped account's GH_TOKEN when given."""
+    unset for Devops) and the mapped account's GH_TOKEN when given. TMPDIR is the job's own folder on disk,
+    <state dir>/tmp/<job id> (created here; /tmp is a small tmpfs, `opsctl sweep` removes it once the job is not
+    live), and NODE_COMPILE_CACHE one shared folder under <state dir>/cache."""
+    jid = str(job_id)
+    if not jid or jid in (".", "..") or os.sep in jid:
+        raise ValueError("job id %r cannot name a folder" % jid)
     e = {k: v for k, v in base.items() if _keep(k, v)}
     e["PATH"] = BIN + os.pathsep + e.get("PATH", "")
-    e.update(OPSCTL_JOB_ID=str(job_id), OPSCTL_ROLE=role, OPSCTL_STATE_DIR=state_dir)
+    e.update(OPSCTL_JOB_ID=jid, OPSCTL_ROLE=role, OPSCTL_STATE_DIR=state_dir,
+             TMPDIR=os.path.join(state_dir, "tmp", jid),
+             NODE_COMPILE_CACHE=os.path.join(state_dir, "cache", "node-compile-cache"))
+    os.makedirs(e["TMPDIR"], mode=0o700, exist_ok=True)
     servers = mcp_servers(agent_name(role, job))
     if servers is not None:
         e["OPS_MCP_SERVERS"] = ",".join(sorted(servers))

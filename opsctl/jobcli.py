@@ -539,7 +539,7 @@ def _qualify(hub, jid, role, args, env, out):
               reasoning=" ".join(args.reasoning.split()), repo=repo)
     work = job.get("lane") == "work"
     opt = {"estimate": _estimate(args), "related_repos": related or None,
-           "infra_estimate": _infra_estimate(hub, jid, args, env, work)}
+           "infra_estimate": _infra_estimate(hub, jid, args, env, work, out)}
     while True:
         try:
             hub.qualify(jid, **kw, **opt)
@@ -551,21 +551,19 @@ def _qualify(hub, jid, role, args, env, out):
             drop = _old_hub_field(e, opt)
             if drop is None:
                 raise
-            if drop == "infra_estimate" and work:
-                raise Refused(OLD_HUB_INFRA)
             opt[drop] = None
             out.write(OLD_HUB[drop])
     out.write("qualified; the job waits for the owner's approval\n")
     est = opt["infra_estimate"]
-    if work and infra.cost_needs_approval(est, est["caps"]):
+    if work and est and infra.cost_needs_approval(est, est["caps"]):
         out.write("cost %g $/month is over the %g $/month cap: the owner can approve it now (Approve cost on the job "
                   "page, or `opsctl console infra-approve %s`); without it QA Kevin cannot pass the job\n" % (
                       est["cost_usd_month"], est["caps"]["cost_usd_month"], jid))
     return 0
 
 
-OLD_HUB_INFRA = ("this hub does not take the infra estimate yet (before v3.60): a work-lane job cannot be qualified "
-                 "without it; update the hub (flag devops)")
+OLD_HUB_INFRA = ("opsctl job: WARNING this hub does not take the infra estimate yet (before v3.60); the job was "
+                 "qualified without it, so nobody checked its cost or Grafana use: update the hub (flag devops)\n")
 INFRA_FLAGS = (("cost", "cost_usd_month"), ("grafana-queries", "grafana_queries_day"),
                ("grafana-series", "grafana_active_series"), ("grafana-logs-gb", "grafana_logs_gb_month"),
                ("grafana-traces-gb", "grafana_traces_gb_month"), ("storage-mb", "storage_mb_month"),
@@ -609,13 +607,19 @@ def _infra(args):
     return numbers, basis
 
 
-def _infra_estimate(hub, jid, args, env, work):
+def _infra_estimate(hub, jid, args, env, work, out):
     """The qualify body's infra_estimate: required on the work lane, where the Grafana total of every live work-lane
     job with this one must stay within the free plan."""
     from opsctl import settings
     got = _infra(args)
     if got is None:
         if work:
+            try:
+                hub.grafana_usage(exclude=jid)
+            except HubError as e:
+                if e.status == 404:
+                    out.write(OLD_HUB_INFRA)
+                    return None
             raise Refused("a work-lane job needs the infra estimate: --infra-cost, --infra-grafana-queries, "
                           "--infra-grafana-series, --infra-grafana-logs-gb, --infra-grafana-traces-gb, "
                           "--infra-storage-mb and --infra-latency-ms, with --infra-{cost,grafana,storage,latency}-basis "
@@ -630,7 +634,8 @@ def _infra_estimate(hub, jid, args, env, work):
         usage = hub.grafana_usage(exclude=jid) or {}
     except HubError as e:
         if e.status == 404:
-            raise Refused(OLD_HUB_INFRA)
+            out.write(OLD_HUB_INFRA)
+            return None
         raise
     others = {k: usage.get(k, 0) for k in infra.GRAFANA}
     over = infra.grafana_over(numbers, others, c)
@@ -645,7 +650,7 @@ def _infra_estimate(hub, jid, args, env, work):
 
 
 OLD_HUB = {
-    "infra_estimate": "opsctl job: this hub does not take the infra estimate yet (before v3.60); qualified without it\n",
+    "infra_estimate": OLD_HUB_INFRA,
     "estimate": "opsctl job: this hub does not take the estimate yet (before v3.32); qualified without it (say the "
                 "bucket in the brief)\n",
     "related_repos": "opsctl job: this hub does not take related_repos yet; the job is single-repo (name the related "

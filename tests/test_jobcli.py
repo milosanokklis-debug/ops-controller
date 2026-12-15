@@ -896,12 +896,18 @@ class InfraQualifyTest(Case):
         self.assertEqual(rc, 0, out)
         self.assertNotIn("owner can approve", out)
 
-    def test_old_hub_on_the_work_lane_is_refused_clearly(self):
-        self.w.infra = False
-        rc, out = self.qualify(*INFRA)
-        self.assertEqual(rc, 2, out)
-        self.assertIn("does not take the infra estimate", out)
-        self.assertEqual(self.w.jobs[self.jid]["state"], "qualifying")
+    def test_old_hub_on_the_work_lane_qualifies_without_the_estimate(self):
+        for flags in (INFRA, ()):
+            self.w.infra = False
+            self.w.jobs[self.jid]["state"] = "qualifying"
+            self.w.jobs[self.jid]["handoff"] = None
+            rc, out = self.qualify(*flags)
+            self.assertEqual(rc, 0, out)
+            self.assertIn("does not take the infra estimate", out)
+            self.assertIn("update the hub", out)
+            self.assertEqual(self.w.jobs[self.jid]["state"], "awaiting_approval")
+            self.assertTrue(self.w.jobs[self.jid]["handoff"])
+            self.assertIsNone(self.w.jobs[self.jid].get("infra_estimate"))
 
     def test_other_lanes_need_no_infra_and_skip_it_on_an_old_hub(self):
         self.hub = self.w.device("dp", "personal")

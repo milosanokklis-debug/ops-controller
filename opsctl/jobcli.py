@@ -13,6 +13,7 @@ import re
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 
 from opsctl import gate, handoff as handoff_check, infra, qa
@@ -1458,12 +1459,30 @@ def _fix_checks(top, base, out):
     if rc != 0:
         out.write("opsctl job: origin/%s has no scripts/verify.sh; CI is the only check\n" % base)
         return
+    scripts = os.path.join(top, "scripts")
+    made_dir = not os.path.isdir(scripts)
+    path = None
     try:
-        p = subprocess.run(["bash", "-c", script, "scripts/verify.sh"], cwd=top, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+        os.makedirs(scripts, exist_ok=True)
+        fd, path = tempfile.mkstemp(dir=scripts, prefix=".opsctl-verify-", suffix=".sh")
+        with os.fdopen(fd, "w") as f:
+            f.write(script)
+        p = subprocess.run(["bash", path], cwd=top, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                            timeout=FIX_CHECK_TIMEOUT)
         ok, tail = p.returncode == 0, " ".join(((p.stdout or "") + (p.stderr or "")).split())[-300:]
     except (OSError, subprocess.SubprocessError) as e:
         ok, tail = False, str(e)
+    finally:
+        if path:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+        if made_dir:
+            try:
+                os.rmdir(scripts)
+            except OSError:
+                pass
     if not ok:
         raise Refused("scripts/verify.sh (from origin/%s) failed, nothing pushed: %s" % (base, tail))
 

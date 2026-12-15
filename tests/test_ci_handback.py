@@ -10,7 +10,7 @@ import unittest
 
 from tests.fakes import FakeHandle, git
 from tests.test_ci_watch import RED, URL, WatchCase
-from tests.test_devops_fix import Case as FixCase, commit, out
+from tests.test_devops_fix import BASH_SOURCE_VERIFY, Case as FixCase, commit, out
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -60,6 +60,17 @@ class PushTest(PushCase):
         self.assertIn(fix[:7], note)
         self.assertIn(URL, note)
         self.assertIn(self.branch, note)
+
+    def test_AC_3_1_verify_sh_sees_bash_source(self):
+        self.main_moves({"scripts/verify.sh": BASH_SOURCE_VERIFY})
+        git(self.co, "fetch", "-q", "origin")
+        git(self.co, "-c", "user.email=a@b", "-c", "user.name=a", "merge", "-q", "--no-edit", "origin/main")
+        fix = self.on_fix({"src/feature.txt": "feature, fixed\n"})
+        rc, text = self.ci_push()
+        self.assertEqual(rc, 0, text)
+        self.assertEqual(self.remote_tip(self.branch), fix)
+        self.assertEqual(out(self.co, "status", "--porcelain"), "")
+        self.no_verify_temp()
 
     def test_AC_3_1_merge_of_the_base_branch_is_allowed(self):
         self.main_moves()

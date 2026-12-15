@@ -616,10 +616,9 @@ def _infra_estimate(hub, jid, args, env, work, out):
             try:
                 hub.grafana_usage(exclude=jid)
             except HubError as e:
-                if e.status != 404:
-                    raise
-                out.write(OLD_HUB_INFRA)
-                return None
+                if e.status == 404:
+                    out.write(OLD_HUB_INFRA)
+                    return None
             raise Refused("a work-lane job needs the infra estimate: --infra-cost, --infra-grafana-queries, "
                           "--infra-grafana-series, --infra-grafana-logs-gb, --infra-grafana-traces-gb, "
                           "--infra-storage-mb and --infra-latency-ms, with --infra-{cost,grafana,storage,latency}-basis "

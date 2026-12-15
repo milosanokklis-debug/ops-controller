@@ -1,5 +1,6 @@
 """Devops repo fixes: `opsctl job fix-pr` pushes a fix only from a devops/<topic> branch of one of the owner's repos,
 after the repo's checks, never force, never with secret or permission files, then opens the PR with auto-merge."""
+import glob
 import io
 import json
 import os
@@ -24,6 +25,10 @@ def commit(cwd, msg, files=None):
             f.write(text)
         git(cwd, "add", "-f", "--", name)  # -f: a global gitignore may hide settings.local.json
     git(cwd, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", msg)
+
+
+BASH_SOURCE_VERIFY = ('set -euo pipefail\nroot="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"\n'
+                      'test -f "$root/README.md"\n')
 
 
 class Case(unittest.TestCase):
@@ -84,6 +89,9 @@ class Case(unittest.TestCase):
 
     def remote_tip(self, b):
         return out(self.origin, "rev-parse", "--verify", "-q", "refs/heads/" + b)
+
+    def no_verify_temp(self, co=None):
+        self.assertEqual(glob.glob(os.path.join(co or self.co, "scripts", ".opsctl-verify-*")), [])
 
     def refused(self, rc, text):
         self.assertEqual(rc, 2, text)
@@ -152,6 +160,19 @@ class RefuseTest(Case):
         rc, text = self.fix_pr()
         self.refused(rc, text)
         self.assertIn("verify", text)
+        self.no_verify_temp()
+
+    def test_AC_3_4_verify_sh_sees_bash_source(self):
+        main = self.checkout("me/app")
+        commit(main, "checks", {"scripts/verify.sh": BASH_SOURCE_VERIFY})
+        git(main, "push", "-q", "origin", "main")
+        git(self.co, "pull", "-q", "--ff-only")
+        tip = self.on_branch("devops/fix-ci")
+        rc, text = self.fix_pr()
+        self.assertEqual(rc, 0, text)
+        self.assertEqual(self.remote_tip("devops/fix-ci"), tip)
+        self.assertEqual(out(self.co, "status", "--porcelain"), "")
+        self.no_verify_temp()
 
     def test_AC_3_5_repo_outside_the_owners_accounts_is_refused(self):
         co = self.checkout("stranger/app")

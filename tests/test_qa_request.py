@@ -161,3 +161,13 @@ class BuilderCommandTest(QaCase):
         crit = agents.prompt("builder", agent_job(lane="work", agent="ops-builder", mode="critical"), qa=True)
         self.assertIn("opsctl job qa-request", crit)
         self.assertIn("opsctl job review --review", crit)
+
+
+class RerequestOrderTest(QaCase):
+    def test_40af147b_same_sha_rerequest_is_pending(self):
+        req, ver = qa.request_entry(PR, HEAD), qa.verdict_entry("FAIL", PR, HEAD)
+        job = lambda *t: {"progress": [{"text": x} for x in t]}
+        self.assertEqual(qa.pending(job(req, ver)), [])
+        self.assertEqual(qa.pending(job(req, ver, req)), [(PR, HEAD)])
+        self.assertEqual(qa.pending(job(ver)), [])
+        self.assertEqual(qa.request_count(job(req, ver, req), PR), 2)

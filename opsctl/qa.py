@@ -49,9 +49,26 @@ def _verdicts(job, pr):
     return [(m.group(1), m.group(2)) for m in map(_VERDICT.fullmatch, _texts(job)) if m and m.group(3) == pr]
 
 
+def _order(job, pr):
+    """(requests, last request index, last verdict index) for pr, by progress order."""
+    n, req, ver = 0, -1, -1
+    for i, t in enumerate(_texts(job)):
+        m, v = _REQUEST.fullmatch(t), _VERDICT.fullmatch(t)
+        if m and m.group(2) == pr:
+            n, req = n + 1, i
+        elif v and v.group(3) == pr:
+            ver = i
+    return n, req, ver
+
+
+def request_count(job, pr):
+    """How many requests for pr the job has posted."""
+    return _order(job, pr)[0]
+
+
 def pending(job):
-    """[(pr, sha)]: each PR's latest request with no verdict at that sha yet."""
-    return [(pr, sha) for pr, sha in requests(job).items() if all(s != sha for _, s in _verdicts(job, pr))]
+    """[(pr, sha)]: each PR whose latest request comes after its latest verdict, in progress order."""
+    return [(pr, sha) for pr, sha in requests(job).items() if _order(job, pr)[1] > _order(job, pr)[2]]
 
 
 def check(job, pr, head):

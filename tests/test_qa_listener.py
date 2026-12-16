@@ -134,6 +134,21 @@ class RerequestTest(KevinCase):
         self.assertEqual(len(self.launched("qa-kevin")), 2)
 
 
+    def test_40af147b_rerequest_after_exhausted_tries_gets_fresh_budget(self):
+        jid = self.requested()
+        self.launcher.add(FakeHandle(ticks=2, pid=961), FakeHandle(ticks=2, pid=962))
+        self.run_for(900)
+        self.assertEqual(len(self.launched("qa-kevin")), 2)
+        self.assertEqual(len(self.flags(jid, "helpmee")), 1)
+        self.w.flags[:] = [f for f in self.w.flags if f["kind"] != "helpmee"]
+        self.hub.progress(jid, qa.verdict_entry("FAIL", URL, HEAD))
+        self.hub.progress(jid, qa.request_entry(URL, HEAD))
+        self.launcher.add(FakeHandle(ticks=2, pid=980), FakeHandle(ticks=2, pid=981), FakeHandle(ticks=2, pid=982))
+        self.run_for(900)
+        self.assertEqual(len(self.launched("qa-kevin")), 4)
+        self.assertEqual(len(self.flags(jid, "helpmee")), 1)
+
+
 class WatchdogTest(KevinCase):
     def test_AC_6_5_a_dead_builder_slot_is_not_stalled_while_kevin_runs(self):
         job = {"id": "j1", "state": "review", "flags": [], "questions": []}

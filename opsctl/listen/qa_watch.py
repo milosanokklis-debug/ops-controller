@@ -21,7 +21,7 @@ class QaWatchMixin:
             return False
         jid = str(j.get("id"))
         pr, sha = todo[0]
-        key = "qa:%s:%s" % (pr, sha)
+        key = "qa:%s:%s:%d" % (pr, sha, qa.request_count(j, pr))
         if self.tries.get(key, 0) >= AUX_TRIES:
             if not self.tries.get(key + ":helpmee"):
                 try:

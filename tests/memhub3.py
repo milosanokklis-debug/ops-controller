@@ -62,8 +62,8 @@ class World:
         self.infra = True          # False: a hub before v3.60, no infra_estimate on qualify, no grafana usage
         self.fix_approval = True   # False: a hub before v3.61, the fix route answers 422 to `approval`
         self.fix_bodies = []       # the bodies POST /admin/findings/:id/fix received
-        self.proposals = []        # v3.64 POST /queue/:id/project as (job id, body)
-        self.propose_route = True  # False: a hub before v3.64, the route answers 404
+        self.proposals = []        # v3.65 POST /queue/:id/project as (job id, body)
+        self.propose_route = True  # False: a hub before v3.65, the route answers 404
 
     # ---- helpers
     def _id(self, p):
@@ -836,7 +836,7 @@ class DeviceHub:
         return {"finding": copy.deepcopy(f), "job": self.w.view(self.w.jobs[jid])}
 
     def propose_project(self, jid, body):
-        """v3.64 POST /queue/:id/project: the holder of a running hub-improver audit job; one project per job."""
+        """v3.65 POST /queue/:id/project: the holder of a running hub-improver audit job; one project per job."""
         self._log("propose_project", jid)
         if not self.w.propose_route:
             _err(404, "not_found")

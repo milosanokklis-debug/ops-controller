@@ -40,7 +40,7 @@ STAGE_AGENTS = ("ui-tokens", "ui-components", "ui-layout", "ui-state", "ui-qa")
 
 
 def builders():
-    return ("ops-builder", "ui-builder", "ui-forge", "local-builder", "agent-maker") + tuple(
+    return ("ops-builder", "ui-builder", "ui-forge", "local-builder", "agent-maker", "agent-researcher") + tuple(
         s for s in STAGE_AGENTS if os.path.isfile(os.path.join(AGENTS_DIR, s + ".md")))
 
 

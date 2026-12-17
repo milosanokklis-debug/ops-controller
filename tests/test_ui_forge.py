@@ -63,7 +63,7 @@ class QualifierRoutingTest(unittest.TestCase):
     def test_AC_1_3_qualifier_routes_redesigns_to_ui_forge(self):
         with open(os.path.join(ROOT, "agents", "qualifier.md")) as f:
             text = " ".join(f.read().split())
-        self.assertIn("<ops-builder|ui-builder|ui-forge|local-builder|agent-maker|ui-tokens|ui-components|ui-layout|ui-state|ui-qa>", text)
+        self.assertIn("<ops-builder|ui-builder|ui-forge|local-builder|agent-maker|agent-researcher|ui-tokens|ui-components|ui-layout|ui-state|ui-qa>", text)
         m = re.search(r"`ui-forge` (when|for) [^.]*\.", text)
         self.assertIsNotNone(m, "no `ui-forge` routing line")
         line = m.group(0)

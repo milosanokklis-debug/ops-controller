@@ -66,7 +66,7 @@ class GeneratedTest(unittest.TestCase):
             for needle in ("Requested agent:", "agent_mismatch", "~/.claude/skills/ui-stages/SKILL.md",
                            "catalog/<stage>/index.md", "(not installed here)",
                            "ui-tokens", "ui-components", "ui-layout", "ui-state", "ui-qa",
-                           "agent-maker|ui-tokens|ui-components|ui-layout|ui-state|ui-qa"):
+                           "agent-maker|agent-researcher|ui-tokens|ui-components|ui-layout|ui-state|ui-qa"):
                 self.assertIn(needle, out, "%s: %s" % (v, needle))
             builder = [l for l in out.splitlines() if "`ui-builder` only when" in l]
             self.assertTrue(builder, v)

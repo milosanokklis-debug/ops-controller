@@ -11,7 +11,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CANON = os.path.join(ROOT, "agents", "shared", "hub-builder.md")
 SCRIPT = os.path.join(ROOT, "scripts", "sync-agent-sections.py")
-AGENTS = ("builder.md", "ui-builder.md", "ui-forge.md", "agent-maker.md", "ui-tokens.md", "ui-components.md", "ui-layout.md", "ui-state.md", "ui-qa.md")
+AGENTS = ("builder.md", "ui-builder.md", "ui-forge.md", "agent-maker.md", "agent-researcher.md", "ui-tokens.md", "ui-components.md", "ui-layout.md", "ui-state.md", "ui-qa.md")
 BLOCKS = ("hub-adapter", "plan-drive", "qa-kevin", "critical-gate")
 
 

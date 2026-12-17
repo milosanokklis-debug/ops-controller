@@ -83,6 +83,7 @@ class ScribeMixin:
             self.project_rows[summary["id"]] = (sig, now)
             self._scribe_failed(p, now)
             self._scribe_edited(p, now)
+            self._manager_check(p, now)
 
     def _scribe_failed(self, p, now):
         for s in p.get("sections") or []:

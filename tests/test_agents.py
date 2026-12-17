@@ -840,6 +840,42 @@ class AdvisorTest(Need):
                         "gh pr view 3", "gh api repos/o/r/pulls", "opsctl job answer --text 'a commit fixes it'"):
                 self.assertFalse(any(fnmatch.fnmatchcase(cmd, r) for r in rules), cmd)
 
+    def test_the_manager_never_pushes_opens_or_changes_prs_or_issues_but_writes_its_files(self):
+        for kw in ({"session_id": SID}, {"resume": SID}):
+            denied = self.denied("manager", **kw)
+            for rule in agents.SECRET_DENY + agents.MERGE_DENY:
+                self.assertIn(rule, denied)
+            self.assertFalse({"Edit", "Write"} & set(denied))
+            rules = [r[5:-1] for r in denied if r.startswith("Bash(")]
+            for cmd in ("git push origin x", "cd r && git push", "git commit -m x", "gh pr create --title x",
+                        "cd r && gh pr create", "gh pr edit 3", "gh pr close 3", "gh pr ready 3", "gh pr merge 3",
+                        "gh pr comment 3 -b x", "gh pr review 3 --approve", "gh issue create -t x",
+                        "gh issue comment 3 -b x", "gh issue close 3", "gh issue edit 3",
+                        "gh api -X POST repos/o/r/issues", "gh api repos/o/r/issues -f title=x",
+                        "gh api --method PATCH repos/o/r/pulls/3", "gh api repos/o/r/issues --field title=x",
+                        "gh api repos/o/r/issues --raw-field title=x", "gh api repos/o/r/issues --input b.json",
+                        "gh api repos/o/r/issues -ftitle=x", "gh api graphql -Fq=x", "gh api x --method=POST",
+                        "git -C r push origin x", "git -c k=v push", "git -C r commit -m x",
+                        "gh pr update-branch 3", "gh pr reopen 3", "gh pr lock 3", "gh issue reopen 3",
+                        "gh issue lock 3", "gh issue pin 3", "gh issue unpin 3", "gh issue transfer 3 o/r",
+                        "gh issue delete 3", "gh api repos/o/r/issues -iftitle=x", "gh api -iXPOST x",
+                        "gh api repos/o/r/pulls", "gh alias set p 'api -X POST'", "gh extension install o/x",
+                        "gh workflow run ci.yml", "gh run rerun 9", "gh run cancel 9", "gh run delete 9",
+                        "gh release create v1", "gh secret set X", "gh variable set X", "gh label create x",
+                        "gh gist create f", "gh repo edit o/r", "gh repo delete o/r", "gh ext install o/gh-x",
+                        "gh repo deploy-key add k.pub -w", "gh repo sync o/r", "gh repo fork o/r", "gh repo unarchive o/r",
+                        "gh workflow enable ci", "gh workflow disable ci", "gh cache delete --all",
+                        "gh project item-add 1", "gh ssh-key add k", "gh gpg-key add k", "gh auth token", "gh config set x y",
+                        "gh codespace create", "gh org list", "gh ruleset list", "gh issue develop 3", "gh pr unlock 3",
+                        "curl -X POST https://api.github.com/repos/o/r/issues", "cd r && wget u",
+                        "git merge x", "git rebase main", "git cherry-pick abc", "git revert abc"):
+                self.assertTrue(any(fnmatch.fnmatchcase(cmd, r) for r in rules), cmd)
+            for cmd in ("gh pr view 3 --json body,closed", "gh run view 9 --log-failed", "gh run list -R o/r",
+                        "gh pr list -R o/r", "gh repo view o/r", "gh pr checks 3", "gh pr diff 3", "git show HEAD",
+                        "git log -3", "opsctl project retry --key a --text 'the fix'",
+                        "opsctl project new-job --fault failed:j1 --title x --prompt-file p.md"):
+                self.assertFalse(any(fnmatch.fnmatchcase(cmd, r) for r in rules), cmd)
+
 
 class QualifierHandoffSeedTest(Need):
     def test_stored_handoff_goes_in_as_data(self):
@@ -1014,7 +1050,8 @@ class ProjectDefinitionsTest(unittest.TestCase):
     their role may run (jobcli.ROLE_CMDS, projectcli.PROJECT_CMDS)."""
     FILES = {"project-planner.md": ("qualifier", ("plan",)),
              "project-qualifier.md": ("qualifier", ("section", "change")),
-             "project-scribe.md": ("scribe", ("plan", "section", "change"))}
+             "project-scribe.md": ("scribe", ("plan", "section", "change")),
+             "project-manager.md": ("manager", ("plan",))}
 
     def test_files_parse_and_name_only_allowed_commands(self):
         from opsctl.jobcli import ROLE_CMDS
@@ -1045,6 +1082,12 @@ class ProjectDefinitionsTest(unittest.TestCase):
         _, scribe = frontmatter(os.path.join(ROOT, "agents", "project-scribe.md"))
         for want in ("--base-version", "409", "opsctl project change"):
             self.assertIn(want, scribe)
+        fm, manager = frontmatter(os.path.join(ROOT, "agents", "project-manager.md"))
+        self.assertEqual(fm.get("model"), "opus")
+        self.assertFalse({"Edit", "Write", "NotebookEdit", "Agent"} & set(fm.get("tools") or []))
+        for want in ("opsctl project escalate", "opsctl project new-job", "opsctl project retry", "manager_limit",
+                     "PLAN", "AUTO", "manager: ", "--base-version", "Never push"):
+            self.assertIn(want, manager)
 
 
 class ProjectRoutingTest(Need):
@@ -1067,6 +1110,14 @@ class ProjectRoutingTest(Need):
         self.assertEqual(agents.agent_name("scribe", job(project_role="section")), "project-scribe")
         self.assertEqual(agents.model_for("scribe", job(tier="opus")), "sonnet")
         self.assertEqual(self.argv("scribe", job(project_role="section")), ("project-scribe", "sonnet"))
+
+    def test_manager_role_runs_the_project_manager_on_opus_with_its_trigger(self):
+        j = job(project_role="plan", project_id="p1", tier="sonnet")
+        self.assertEqual(agents.agent_name("manager", j), "project-manager")
+        self.assertEqual(self.argv("manager", j), ("project-manager", "opus"))
+        p = agents.prompt("manager", j, extra="Fault failed:j9: section a failed")
+        for want in ("Hub job", "Project: p1", "Fault failed:j9: section a failed", "project-manager"):
+            self.assertIn(want, p)
 
     def test_planner_prompt_never_asks_it_to_qualify(self):
         p = agents.prompt("qualifier", job(project_role="plan", drive="plan", state="qualifying"))

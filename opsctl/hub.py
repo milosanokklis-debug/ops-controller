@@ -348,6 +348,16 @@ class CliHub:
         """v3.39: marks ready sections to start together (a hub before it answers 404 no such route)."""
         return self._ok("POST", "/projects/%s/sections/start" % _jid(project_id), {"keys": list(keys)})[1]
 
+    def create_project_job(self, project_id, title, prompt, key, repo=None, related_repos=None):
+        """A change job in the project; idempotent on key. hub v3.68: a `pm:` key past 3 a day is HubError 429 manager_limit."""
+        body = {"title": title, "prompt": _cap(prompt), "idempotency_key": key}
+        body.update({k: v for k, v in (("repo", repo), ("related_repos", list(related_repos or []))) if v})
+        return self._ok("POST", "/projects/%s/jobs" % _jid(project_id), body)[1]
+
+    def retry_project_section(self, project_id, key):
+        """A failed section drops its job; the hub starts it again (409 bad_state when it is not failed)."""
+        return self._ok("POST", "/projects/%s/sections/%s/retry" % (_jid(project_id), _jid(key)), {})[1]
+
     def add_project_change(self, project_id, kind, text, job_id=None, section_key=None):
         body = {"kind": kind, "text": _cap(text)}
         body.update({k: v for k, v in (("job_id", job_id), ("section_key", section_key)) if v})

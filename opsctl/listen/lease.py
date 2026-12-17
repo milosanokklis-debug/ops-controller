@@ -14,7 +14,8 @@ class LeaseMixin:
         snap = {"slots": self.slots, "aux": self.aux, "tries": self.tries, "lane": self.lane, "near": self.near,
                 "paused": self.paused, "ci": self.ci, "closed_noted": self.closed_noted,
                 "qsteven": self.qsteven, "usage_until": self.usage_until, "scribe_q": self.scribe_q,
-                "project_seen": self.project_seen, "progress": self.progress, "audit": self.audit,
+                "project_seen": self.project_seen, "manager_q": self.manager_q, "manager_runs": self.manager_runs,
+                "progress": self.progress, "audit": self.audit,
                 "selftest_tried": self.selftest_tried}
         key = repr(snap)
         if key != self._saved or now - self._saved_at >= 60:
@@ -28,6 +29,8 @@ class LeaseMixin:
         self.qsteven = {k: v for k, v in (d.get("qsteven") or {}).items() if isinstance(v, dict)}
         self.scribe_q = {k: v for k, v in (d.get("scribe_q") or {}).items() if isinstance(v, dict) and isinstance(v.get("job"), dict)}
         self.project_seen = {k: v for k, v in (d.get("project_seen") or {}).items() if isinstance(v, str)}
+        self.manager_q = {k: v for k, v in (d.get("manager_q") or {}).items() if isinstance(v, dict) and isinstance(v.get("job"), dict)}
+        self.manager_runs = {k: v for k, v in (d.get("manager_runs") or {}).items() if isinstance(v, list) and len(v) == 2}
         self.selftest_tried = {k: v for k, v in (d.get("selftest_tried") or {}).items() if isinstance(v, str)}
         self.ci = {k: v for k, v in (d.get("ci") or {}).items() if isinstance(v, dict)}
         self.progress = {k: v for k, v in (d.get("progress") or {}).items()

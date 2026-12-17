@@ -156,6 +156,10 @@ class AgentOnEveryRowTest(Base):
         self.assertIsNotNone(b)
         self.assertEqual(b["role"], "qa")
 
+    def test_manager_reports_as_the_hub_role_scribe_with_its_agent(self):
+        b = runs.run_report("manager", "plan1", self.log(), 1700000000, agent="project-manager")
+        self.assertEqual((b["role"], b["agent"], b["job_id"]), ("scribe", "project-manager", "plan1"))
+
     def test_scribe_reports_as_scribe(self):
         self.assertEqual(runs.run_report("scribe", "j1", self.log(), 1700000000, agent="project-scribe")["role"],
                          "scribe")

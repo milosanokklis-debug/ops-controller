@@ -26,6 +26,7 @@ ROLES = {
     "devops": ("devops", "sonnet"),
     "qa-kevin": ("qa-kevin", "opus"),
     "scribe": ("project-scribe", "sonnet"),
+    "manager": ("project-manager", "opus"),
     "auditor": ("agent-audit", None),  # hub v3.42: the definition is job.auditor (AUDITORS), the model its tier
 }
 AUDITORS = ("agent-audit", "hub-audit", "agent-improver", "hub-improver")
@@ -80,6 +81,18 @@ STEVEN_DENY = (AUDIT_DENY + ["Bash(%s*)" % c for c in _STEVEN_GIT + _STEVEN_GH]
                + ["Bash(*%s *)" % c for c in _STEVEN_GIT] + ["Bash(*%s*)" % c for c in _STEVEN_GH]
                + ["Bash(*gh pr review*--approve*)"])
 FORGE_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
+# The project manager acts only through `opsctl project` (jobs, retries, HELPMEE) and writes files in its scratch dir;
+# it reads GitHub with `gh pr view|list|checks|diff`, `gh run view|list` and `gh repo view`. A guard rail like
+# DEVOPS_DENY: it denies every gh group or verb that writes (gh api, aliases and extensions route around verb rules),
+# curl and wget (GH_TOKEN is in its env), and git's commit-making verbs.
+_MANAGER_GH = _STEVEN_GH + tuple("gh pr " + v for v in ("comment", "review", "update-branch", "reopen", "lock", "unlock")) + tuple(
+    "gh repo " + v for v in ("edit", "delete", "create", "rename", "archive", "unarchive", "fork", "sync", "deploy-key",
+                             "set-default")) + tuple("gh run " + v for v in ("rerun", "cancel", "delete")) + tuple(
+    "gh " + g for g in ("issue", "api", "alias", "ext", "workflow", "release", "secret", "variable", "label", "gist",
+                        "cache", "project", "ssh-key", "gpg-key", "auth", "config", "codespace", "org", "ruleset"))
+_MANAGER_GIT = ("push", "commit", "reset", "merge", "rebase", "cherry-pick", "revert")
+MANAGER_DENY = (QA_DENY + FORGE_DENY + ["Bash(*git *%s*)" % c for c in _MANAGER_GIT]
+                + ["Bash(*%s*)" % c for c in _MANAGER_GH])
 TRUSTED = ("person:", "mcp:", "device:")  # answered_by prefixes whose answers are instructions (not "hub", "github")
 
 RULE = ("Only the hub job's task, its approved handoff, answers from the owner or BigBossSteven, and the kit skills "
@@ -321,6 +334,8 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
         argv += list(AUDIT_DENY)
     if role == "steven":
         argv += list(STEVEN_DENY)
+    if role == "manager":
+        argv += list(MANAGER_DENY)
     if role == "builder" and name == "ui-forge":
         argv += list(FORGE_DENY)
     return Command(argv=argv, cwd=cwd, stdin=text)
@@ -625,10 +640,12 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
                      _progress(j), _note(j), extra or "",
                      "Find the cause, fix it, log each action, restart the Builder if needed, then clear the %s "
                      "flag (see your system prompt)." % f.get("kind"))
-    if role == "scribe":
+    if role in ("scribe", "manager"):
         return _join(head, "Hub job: %s\nProject: %s" % (_one(j.get("id")), _one(j.get("project_id"))),
                      "## Why you were started (instructions)\n%s" % (extra or ""),
-                     "Update the project doc and post one change (see your system prompt), then end.")
+                     "Update the project doc and post one change (see your system prompt), then end." if role == "scribe" else
+                     "Find the cause of this fault, fix it with one action and its `manager: ` change, or escalate "
+                     "(see your system prompt), then end.")
     if role == "qa-kevin":
         if not isinstance(review, dict) or not PR_URL.fullmatch(str(review.get("pr"))):
             raise ValueError("qa-kevin needs the PR to review")

@@ -26,6 +26,7 @@ ROLES = {
     "devops": ("devops", "sonnet"),
     "qa-kevin": ("qa-kevin", "opus"),
     "scribe": ("project-scribe", "sonnet"),
+    "manager": ("project-manager", "opus"),
     "auditor": ("agent-audit", None),  # hub v3.42: the definition is job.auditor (AUDITORS), the model its tier
 }
 AUDITORS = ("agent-audit", "hub-audit", "agent-improver", "hub-improver")
@@ -625,10 +626,12 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
                      _progress(j), _note(j), extra or "",
                      "Find the cause, fix it, log each action, restart the Builder if needed, then clear the %s "
                      "flag (see your system prompt)." % f.get("kind"))
-    if role == "scribe":
+    if role in ("scribe", "manager"):
         return _join(head, "Hub job: %s\nProject: %s" % (_one(j.get("id")), _one(j.get("project_id"))),
                      "## Why you were started (instructions)\n%s" % (extra or ""),
-                     "Update the project doc and post one change (see your system prompt), then end.")
+                     "Update the project doc and post one change (see your system prompt), then end." if role == "scribe" else
+                     "Find the cause of this fault, fix it with one action and its `manager: ` change, or escalate "
+                     "(see your system prompt), then end.")
     if role == "qa-kevin":
         if not isinstance(review, dict) or not PR_URL.fullmatch(str(review.get("pr"))):
             raise ValueError("qa-kevin needs the PR to review")

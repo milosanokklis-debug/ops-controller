@@ -1,6 +1,9 @@
 """agent-maker: the Builder that makes one agent per job by the make-agent skill and its templates."""
 import os
+import shutil
 import string
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -85,6 +88,59 @@ class SkillTest(unittest.TestCase):
 
     def test_test_template_renders_to_python(self):
         compile(render(TEST_TMPL), "test_fixture_agent.py", "exec")
+
+
+class DryRunTest(unittest.TestCase):
+    def assert_builder_frontmatter(self, path):
+        """The frontmatter and tools checks tests/test_agents.py applies to the hub Builders."""
+        fm, body = frontmatter(path)
+        self.assertIsNotNone(fm, path)
+        for t in ("Read", "Edit", "Write", "Bash", "Skill", "ToolSearch", V2_AGENTS):
+            self.assertIn(t, fm.get("tools") or [])
+        self.assertNotIn("model", fm)
+        for s in ("kit-code:ponytail", "kit-code:dev-loop", "kit-code:code-principles"):
+            self.assertIn(s, fm.get("skills") or [])
+        para = body[body.index("First action"):].split("\n\n", 1)[0]
+        self.assertIn("Skill tool", para)
+        for s in ("kit-code:ponytail", "kit-code:dev-loop", "kit-code:code-principles"):
+            self.assertIn(s, para)
+        kit = body.split("## Kit skills", 1)[1]
+        for s in ("ponytail", "ponytail-review", "code-graph", "caveman-report"):
+            self.assertIn("kit-code:" + s, kit)
+        self.assertNotIn("preloaded", body)
+
+    def run_rendered_test(self, tmp):
+        return subprocess.run([sys.executable, "-m", "unittest", "tests.test_fixture_agent"], cwd=tmp,
+                              capture_output=True, text=True, timeout=60)
+
+    def test_dry_run_makes_a_fixture_agent(self):
+        before = sorted(os.listdir(os.path.join(ROOT, "agents")))
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "agents"))
+            os.makedirs(os.path.join(tmp, "tests"))
+            for f in ("__init__.py", "test_agents.py"):
+                shutil.copy(os.path.join(ROOT, "tests", f), os.path.join(tmp, "tests", f))
+            agent = os.path.join(tmp, "agents", "fixture-agent.md")
+            with open(agent, "w") as f:
+                f.write(render(AGENT_TMPL))
+            with open(os.path.join(tmp, "tests", "test_fixture_agent.py"), "w") as f:
+                f.write(render(TEST_TMPL))
+
+            self.assert_builder_frontmatter(agent)
+            r = self.run_rendered_test(tmp)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("Ran 3 tests", r.stderr)
+
+            with open(agent) as f:
+                text = f.read()
+            with open(agent, "w") as f:
+                f.write(text.replace("\nskills:", "\nmodel: opus\nskills:", 1))
+            self.assertNotEqual(self.run_rendered_test(tmp).returncode, 0, "the rendered test misses a model: key")
+        self.assertEqual(sorted(os.listdir(os.path.join(ROOT, "agents"))), before)
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "agents", "fixture-agent.md")))
+
+    def test_agent_maker_passes_the_builder_checks(self):
+        self.assert_builder_frontmatter(MAKER)
 
 class RegistrationTest(unittest.TestCase):
     def test_agent_maker_is_a_builder(self):

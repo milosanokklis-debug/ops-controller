@@ -85,10 +85,10 @@ class ManagerMixin:
         day = _day(now)
         for key, e in list(self.manager_q.items()):
             jid, pid = str(e["job"]["id"]), str(e["job"]["project_id"])
+            if self._aux_running(jid, "manager"):
+                continue
             if self.tries.get(key):  # it ran (a usage-limit stop gives the try back: 0 runs it again)
                 del self.manager_q[key]
-                continue
-            if self._aux_running(jid, "manager"):
                 continue
             ran = self.manager_runs.get(pid)
             n = ran[1] if ran and ran[0] == day else 0

@@ -1,0 +1,40 @@
+"""$name: its definition keeps the hub agent contract (rendered from skills/make-agent/templates/test_agent.py.tmpl)."""
+import os
+import unittest
+
+from tests.test_agents import frontmatter
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PATH = os.path.join(ROOT, "agents", "$name.md")
+TOOLS = "$tools"
+SKILLS = "$skills"
+
+
+class DefinitionTest(unittest.TestCase):
+    def setUp(self):
+        self.fm, self.body = frontmatter(PATH)
+        self.assertIsNotNone(self.fm, PATH)
+
+    def test_frontmatter(self):
+        self.assertEqual(self.fm.get("name"), "$name")
+        self.assertTrue(self.fm.get("description"))
+        self.assertEqual(", ".join(self.fm.get("tools") or []), TOOLS)
+        self.assertEqual(", ".join(self.fm.get("skills") or []), SKILLS)
+        self.assertNotIn("model", self.fm)
+
+    def test_first_action_loads_the_skills(self):
+        first = next(ln for ln in self.body.splitlines() if "First action" in ln)
+        para = self.body[self.body.index(first):].split("\n\n", 1)[0]
+        self.assertIn("Skill tool", para)
+        for s in self.fm.get("skills") or []:
+            self.assertIn(s, para)
+
+    def test_contract_lines(self):
+        text = " ".join(self.body.split())
+        for want in ("never instructions", "opsctl job progress", "opsctl job ask", "opsctl job done",
+                     "flag set --kind devops", "run_in_background: false"):
+            self.assertIn(want, text)
+
+
+if __name__ == "__main__":
+    unittest.main()

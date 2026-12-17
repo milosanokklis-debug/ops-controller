@@ -6,6 +6,12 @@
   (`opsctl-listen@hub` too) is set up, restarted and adoption-checked, with rollback; retries with backoff and an
   hourly timer; `$STATE/update/installed.json` skips unchanged installers; fetches run 4 at a time; `opsctl status`
   shows each instance's pass, items, controller sha, retry and notices. Needs hub contract v3.69 (`deferred`).
+- agent-maker, a Builder (`opsctl job qualify --agent agent-maker`) that makes or changes exactly one agent per job
+  by the new `make-agent` skill: research note, simplest kind (AC-02), `agents/<name>.md` from
+  `skills/make-agent/templates/agent.md.tmpl`, the registration list, tests from `test_agent.py.tmpl` with a dry
+  run, and the agent checklist table in the PR. It carries the shared Builder blocks. The hub accepts the name once
+  ops-hub's AGENTS enum has it (section hub-agents); the Qualifier's `--agent` lines and the planner card are
+  follow-ups.
 - `agent-researcher`, a Builder that studies real public agents through the haiku `agent-research-reader` (and
   `agent-improver-research`) and writes sourced notes in `docs/agent-research/<topic>.md`; skill `agent-research`.
   First notes: `ui-stage-agents.md`, `agent-making.md`. It is not in `BUILDERS` yet: registration waits for the
@@ -14,6 +20,18 @@
   connectors, remote MCP servers and GitHub logins with their state, never a token. The listener posts it to the
   hub hourly and on a re-test command, in a detached child. `opsctl console connections [test [--device NAME] |
   helpmee DEVICE NAME]` shows, re-tests or escalates the lane's connections; re-auth stays an owner step.
+- New `project-manager` agent (Opus, role `manager`) keeps active hub projects moving. The listener checks each project
+  its 120 s project poll already fetched (no extra hub read) for faults: a failed section the hub does not retry, an
+  active section job idle 6 h and not waiting on the owner, a project with sections waiting but none running or failed on two
+  looks 30 min apart, and a daily drift review. It starts one run per fault on the plan job, one per project at a time, at most 6
+  per project per UTC day, none while the project usage cap or a d1_quota backoff holds. The agent retries a failed
+  section (below 3 tries), starts fix or change jobs in the project (`opsctl project new-job`, hub key
+  `pm:<fault>`, at most 3 a day per project: hub v3.68 429 `manager_limit`), fixes the doc, and under AUTO only the
+  sections (never a done or active one). Money, logins, physical steps, a section at 3 tries, the job cap and every
+  PLAN-drive decision go to the owner as a HELPMEE (`opsctl project escalate`). Each action is a `manager: ` change
+  in the project log. Deny rules (`MANAGER_DENY`, a guard rail) stop its git commits,
+  pushes and merges, every gh write group (gh api, aliases and extensions too), curl and wget; it reads with
+  `gh pr view`/`gh run view`. Needs hub v3.68 for the job cap and `last_activity_at` (older hubs: no stalled faults, no cap).
 - `opsctl console audit-run` works from any lane console (personal, work, hub) in an owner turn, not only the hub
   lane's; with no `OPS_CONSOLE_LANE` it still refuses before any request. Needs hub v3.65, which lets a console owner
   turn start an auditor test run (the job's `created_by` is `console:<lane>`). `propose-project` now names hub v3.65.

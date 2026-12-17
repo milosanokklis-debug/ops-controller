@@ -52,6 +52,22 @@ class CliProjectCalls(unittest.TestCase):
         self.hub.start_project_sections("p/1", ["a", "b"])
         self.assertEqual(self.sent(), [("POST", "/projects/p%2F1/sections/start", {"keys": ["a", "b"]})])
 
+    def test_create_project_job_and_retry_section_paths(self):
+        self.hub.create_project_job("p/1", "Fix", "do it", "pm:failed:j1")
+        self.hub.create_project_job("p/1", "Fix", "do it", "pm:k2", repo="o/r", related_repos=["o/s"])
+        self.hub.retry_project_section("p/1", "a")
+        self.assertEqual(self.sent(), [
+            ("POST", "/projects/p%2F1/jobs", {"title": "Fix", "prompt": "do it", "idempotency_key": "pm:failed:j1"}),
+            ("POST", "/projects/p%2F1/jobs", {"title": "Fix", "prompt": "do it", "idempotency_key": "pm:k2", "repo": "o/r", "related_repos": ["o/s"]}),
+            ("POST", "/projects/p%2F1/sections/a/retry", {}),
+        ])
+
+    def test_manager_limit_raises_429(self):
+        self.fake.respond("POST", "/projects/p1/jobs", [429, {"error": "manager_limit"}])
+        with self.assertRaises(HubError) as e:
+            self.hub.create_project_job("p1", "Fix", "do it", "pm:x")
+        self.assertEqual((e.exception.status, e.exception.body["error"]), (429, "manager_limit"))
+
 
 class MemhubProjects(unittest.TestCase):
     def setUp(self):
@@ -77,6 +93,29 @@ class MemhubProjects(unittest.TestCase):
         self.assertEqual(got["changes"][-1], {"kind": "job", "text": "merged", "job_id": "j9", "section_key": "a"})
         self.assertEqual([p["id"] for p in self.hub.list_projects(state="planning")], [self.pid])
         self.assertEqual(self.hub.list_projects(state="active"), [])
+
+    def test_create_project_job_is_idempotent_and_capped(self):
+        a = self.hub.create_project_job(self.pid, "Fix", "do it", "pm:failed:j1")
+        b = self.hub.create_project_job(self.pid, "Fix", "do it", "pm:failed:j1")
+        self.assertEqual(a["id"], b["id"])
+        mine = [j for j in self.hub.get_project(self.pid)["jobs"] if j["project_role"] == "change"]
+        self.assertEqual(len(mine), 1)
+        self.hub.create_project_job(self.pid, "Fix", "p", "pm:b")
+        self.hub.create_project_job(self.pid, "Fix", "p", "pm:c")
+        with self.assertRaises(HubError) as e:
+            self.hub.create_project_job(self.pid, "Fix", "p", "pm:d")
+        self.assertEqual((e.exception.status, e.exception.body["error"]), (429, "manager_limit"))
+        self.assertEqual(self.hub.create_project_job(self.pid, "Fix", "p", "pm:b")["title"], "Fix")
+
+    def test_retry_project_section_clears_a_failed_job(self):
+        self.hub.put_project_sections(self.pid, [{"key": "a", "title": "A", "summary": "s", "repo": "o/main"}])
+        jid = self.w.create_job("work", "o/main", "A", "p", state="failed", project_id=self.pid, project_role="section")
+        self.w.projects[self.pid]["sections"][0]["job_id"] = jid
+        p = self.hub.retry_project_section(self.pid, "a")
+        self.assertEqual((p["sections"][0]["state"], p["sections"][0]["job"]), ("ready", None))
+        with self.assertRaises(HubError) as e:
+            self.hub.retry_project_section(self.pid, "a")
+        self.assertEqual(e.exception.status, 409)
 
     def test_other_lane_is_refused(self):
         with self.assertRaises(HubError) as e:

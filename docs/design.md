@@ -332,7 +332,8 @@ agent by `project_role` (`agents.PROJECT_QUALIFIERS`); both keep the `qualifier`
 
 `opsctl project` (opsctl/projectcli.py) resolves the project from the caller's own job (`OPSCTL_JOB_ID`), never from
 an argument, and allows per role and `project_role` only: qualifier on plan show, doc, put-doc, put-sections, start-sections;
-qualifier on section or change show, doc; scribe show, doc, put-doc, change.
+qualifier on section or change show, doc; scribe show, doc, put-doc, change; manager on plan show, doc, put-doc,
+put-sections, change, new-job, retry, escalate.
 
 `project-scribe` (Sonnet, role `scribe`, a scratch dir and no worktree) keeps the doc current. The listener
 (opsctl/listen/project_scribe.py) starts one run per trigger, deduped by a key in the saved tries and queued in
@@ -341,6 +342,34 @@ qualifier on section or change show, doc; scribe show, doc, put-doc, change.
 - a `failed` section of an active project (`scribe:failed:<job>`), and an owner's edit of an active project's
   sections (`scribe:sections:<project>:<hash>`, the first look only records the hash), from a project poll every
   120 s. shortcut: every device of the lane runs that poll; one device per lane today, a hub claim when not.
+
+`project-manager` (Opus, role `manager`, on the project's plan job, a scratch dir and no worktree) keeps an active
+project moving. Why its own agent: the scribe only writes the doc, and the planner and project qualifier are bound to
+one job's qualify step in the Qualifier slot; the manager needs write powers none of them should have (start jobs,
+retry sections, edit sections) and its own triggers and limits.
+- Triggers (opsctl/listen/project_manager.py, `faults(p, now, stuck_since)`): run on each project the scribe's
+  120 s poll already fetched, so no extra hub read. `failed:<job>`: a failed section the hub does not retry (PLAN
+  drive, a failed or cancelled job, or a dead AUTO job with a `helpmee` flag: v3.48 auto-retry gave up).
+  `stalled:<job>:<last_activity_at>`: an active section job idle 6 h (`STALL_AFTER`) and not waiting on the owner
+  (open questions, a `question` or `helpmee` flag, `awaiting_approval` under PLAN). `stuck:<project>:<UTC day>`:
+  ready or blocked sections and none active or failed, on two fetches 30 min apart. `review:<project>:<UTC day>`: the daily check for
+  drift between the doc and what merged, and for missing or wrong sections, once a section is done or a project job
+  merged.
+- Limits: a fault key runs once (`manager:<fault>` in the saved tries); the queue `manager_q` and the day count
+  `manager_runs` are saved; one manager run per project at a time (its plan job); at most 6 runs per project per UTC
+  day (`RUNS_PER_DAY`; a fault over it is dropped and the next day's stuck or review fault sees what is left); no
+  start while the project usage cap blocks projects or the project poll backs off on a hub 503 d1_quota. Its runs
+  report as hub role `scribe` with agent `project-manager` on the plan job, so they count toward the project cap.
+  The hub caps manager jobs (`pm:` keys) at 3 per project in 24 h (contract v3.68, 429 `manager_limit`) and replays a
+  key as the same job, so one fault never makes two jobs.
+- What it may do: both drives: retry a failed section below 3 tries (`opsctl project retry`), start a fix or change
+  job in the project (`opsctl project new-job --fault <key>`: hub key `pm:<fault>`; the job is qualified and approved
+  under the project's drive, so under PLAN the owner still decides), put the doc. AUTO only: `put-sections`, never
+  changing or removing a done or active section (the CLI refuses). Escalate (`opsctl project escalate`: HELPMEE on the
+  plan job) for money, logins or secrets, physical steps, a section at 3 tries, the `manager_limit`, and every
+  PLAN-drive decision.
+- Visibility: every action posts one project change starting `manager: ` (what it did and why); `new-job`, `retry`,
+  `escalate` and the manager's `change` add the prefix themselves. The project page shows the change log.
 
 ### Project usage cap (hub contract v3.31)
 Each lane has its own cap: hub Setting `project_usage_cap_pct` for the personal lane, `project_usage_cap_pct_work`

@@ -147,9 +147,10 @@ class ManagerListener(Case):
         self.L._projects_capped = lambda now: True
         self.run_for(1)
         self.assertEqual(len(self.L.manager_q), 1)
-        del self.L._projects_capped
         self.hub.list_projects = boom(quota(3600))
-        self.run_for(PROJECT_EVERY + 5)
+        self.run_for(PROJECT_EVERY + 5)  # the next project poll hits the quota and backs off an hour
+        del self.L._projects_capped
+        self.run_for(600)
         self.assertEqual(self.managers(), [])
 
     def test_the_queue_and_day_count_are_saved(self):

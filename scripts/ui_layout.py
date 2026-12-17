@@ -12,7 +12,6 @@ COLUMNS = ("route", "layout", "loading", "error", "nav", "mobile")
 
 
 def _rows(text):
-    """Yield the cell lists of the table whose header is COLUMNS; [] when there is none."""
     inside = False
     for line in text.splitlines():
         if not line.startswith("|"):

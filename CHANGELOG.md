@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- agent-maker, a Builder (`opsctl job qualify --agent agent-maker`) that makes or changes exactly one agent per job
+  by the new `make-agent` skill: research note, simplest kind (AC-02), `agents/<name>.md` from
+  `skills/make-agent/templates/agent.md.tmpl`, the registration list, tests from `test_agent.py.tmpl` with a dry
+  run, and the agent checklist table in the PR. It carries the shared Builder blocks. The hub accepts the name once
+  ops-hub's AGENTS enum has it (section hub-agents); the Qualifier's `--agent` lines and the planner card are
+  follow-ups.
 - Connections (hub v3.66): `opsctl connections [--json] [--report]` lists this device's Claude login, claude.ai
   connectors, remote MCP servers and GitHub logins with their state, never a token. The listener posts it to the
   hub hourly and on a re-test command, in a detached child. `opsctl console connections [test [--device NAME] |

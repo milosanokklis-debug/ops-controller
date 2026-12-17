@@ -862,10 +862,16 @@ class AdvisorTest(Need):
                         "gh api repos/o/r/pulls", "gh alias set p 'api -X POST'", "gh extension install o/x",
                         "gh workflow run ci.yml", "gh run rerun 9", "gh run cancel 9", "gh run delete 9",
                         "gh release create v1", "gh secret set X", "gh variable set X", "gh label create x",
-                        "gh gist create f", "gh repo edit o/r", "gh repo delete o/r"):
+                        "gh gist create f", "gh repo edit o/r", "gh repo delete o/r", "gh ext install o/gh-x",
+                        "gh repo deploy-key add k.pub -w", "gh repo sync o/r", "gh repo fork o/r", "gh repo unarchive o/r",
+                        "gh workflow enable ci", "gh workflow disable ci", "gh cache delete --all",
+                        "gh project item-add 1", "gh ssh-key add k", "gh gpg-key add k", "gh auth token", "gh config set x y",
+                        "gh codespace create", "gh org list", "gh ruleset list", "gh issue develop 3", "gh pr unlock 3",
+                        "curl -X POST https://api.github.com/repos/o/r/issues", "cd r && wget u",
+                        "git merge x", "git rebase main", "git cherry-pick abc", "git revert abc"):
                 self.assertTrue(any(fnmatch.fnmatchcase(cmd, r) for r in rules), cmd)
             for cmd in ("gh pr view 3 --json body,closed", "gh run view 9 --log-failed", "gh run list -R o/r",
-                        "gh pr list -R o/r", "gh repo view o/r", "gh pr checks 3", "git show HEAD",
+                        "gh pr list -R o/r", "gh repo view o/r", "gh pr checks 3", "gh pr diff 3", "git show HEAD",
                         "git log -3", "opsctl project retry --key a --text 'the fix'",
                         "opsctl project new-job --fault failed:j1 --title x --prompt-file p.md"):
                 self.assertFalse(any(fnmatch.fnmatchcase(cmd, r) for r in rules), cmd)

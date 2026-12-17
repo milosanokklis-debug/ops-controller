@@ -173,7 +173,7 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, e
             continue
         jid = str(j.get("id"))
         why = verdict(j, slots.get(jid), aux, now, mtime, gone, bool(li.get("near") or li.get("paused")
-                                       or (li.get("build_full") and not stale)),
+                                       or (li.get("build_full") and not stale and j.get("state") == "approved")),
                       ci_fixing=j.get("state") == "review" and jid in fixing)
         if not why:
             continue

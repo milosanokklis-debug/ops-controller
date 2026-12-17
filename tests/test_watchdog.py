@@ -149,6 +149,11 @@ class UnheldTest(WCase):
         self.build_full(True)
         self.assertEqual(self.wd()[0], 0)
 
+    def test_build_full_does_not_hide_unheld_qualifying(self):
+        jid = self.build_full(True)
+        self.w.jobs[jid]["state"] = "qualifying"
+        self.assertEqual(self.wd()[0], 1)
+
     def test_build_slot_free_flagged(self):
         self.build_full(False)
         self.assertEqual(self.wd()[0], 1)

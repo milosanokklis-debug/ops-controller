@@ -5,6 +5,7 @@ import unittest
 from unittest import mock
 
 from opsctl import agents
+from tests.test_agents import frontmatter
 
 STAGES = ("ui-tokens", "ui-components", "ui-layout", "ui-state", "ui-qa")
 
@@ -55,6 +56,16 @@ class RequestedAgentTest(unittest.TestCase):
     def test_no_field_no_line(self):
         self.assertNotIn("Requested agent", qualifier_prompt())
         self.assertNotIn("Requested agent", qualifier_prompt(requested_agent=None))
+
+
+class DeprecationTest(unittest.TestCase):
+    def test_ui_builder_and_ui_forge_are_deprecated_and_still_builders(self):
+        for name in ("ui-builder", "ui-forge"):
+            fm, _ = frontmatter(os.path.join(agents.AGENTS_DIR, name + ".md"))
+            self.assertTrue(fm["description"].startswith(
+                "DEPRECATED: use the ui-stages agents (ui-tokens, ui-components, ui-layout, ui-state, ui-qa); "),
+                fm["description"][:80])
+            self.assertIn(name, agents.BUILDERS)
 
 
 if __name__ == "__main__":

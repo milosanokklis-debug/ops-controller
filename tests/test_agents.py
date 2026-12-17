@@ -852,9 +852,16 @@ class AdvisorTest(Need):
                         "gh pr comment 3 -b x", "gh pr review 3 --approve", "gh issue create -t x",
                         "gh issue comment 3 -b x", "gh issue close 3", "gh issue edit 3",
                         "gh api -X POST repos/o/r/issues", "gh api repos/o/r/issues -f title=x",
-                        "gh api --method PATCH repos/o/r/pulls/3"):
+                        "gh api --method PATCH repos/o/r/pulls/3", "gh api repos/o/r/issues --field title=x",
+                        "gh api repos/o/r/issues --raw-field title=x", "gh api repos/o/r/issues --input b.json",
+                        "gh api repos/o/r/issues -ftitle=x", "gh api graphql -Fq=x", "gh api x --method=POST",
+                        "git -C r push origin x", "git -c k=v push", "git -C r commit -m x",
+                        "gh pr update-branch 3", "gh pr reopen 3", "gh pr lock 3", "gh issue reopen 3",
+                        "gh issue lock 3", "gh issue pin 3", "gh issue unpin 3", "gh issue transfer 3 o/r",
+                        "gh issue delete 3"):
                 self.assertTrue(any(fnmatch.fnmatchcase(cmd, r) for r in rules), cmd)
-            for cmd in ("gh pr view 3 --json body", "gh run view 9 --log-failed", "gh api repos/o/r/pulls",
+            for cmd in ("gh pr view 3 --json body,closed", "gh run view 9 --log-failed", "gh api repos/o/r/pulls",
+                        "gh api repos/o/my-feature/pulls --jq .[].title", "gh pr list -R o/r", "git show HEAD",
                         "git log -3", "opsctl project retry --key a --text 'the fix'",
                         "opsctl project new-job --fault failed:j1 --title x --prompt-file p.md"):
                 self.assertFalse(any(fnmatch.fnmatchcase(cmd, r) for r in rules), cmd)

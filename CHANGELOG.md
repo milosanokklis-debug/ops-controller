@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- UI stage 3: new Builder `agents/ui-layout.md` (sonnet) turns `design/tokens.json` and `design/components.md` into an
+  app shell and routes and records them in `design/routes.md`. `scripts/ui_layout.py check-routes` checks the table
+  `| route | layout | loading | error | nav | mobile |` (route groups in parentheses allowed). The layout catalog
+  `skills/ui-stages/catalog/layout/` holds 32 sourced entries (Next.js App Router, shadcn/ui, MDN, Tailwind, WAI)
+  and `check_ui_catalog.py` now requires 25. A tokens-only fixture shell with 1440 and 390 screenshots is in
+  `tests/fixtures/ui_layout/`. Follow-ups: ops-hub AGENTS enum and docs/contract.md row, personal-planner agent card.
 - UI stage 2: new Builder `agents/ui-components.md` (sonnet) turns `design/tokens.json` into components with a full
   variant x state matrix, tokens only, and records them in `design/components.md`. `scripts/ui_components.py`
   (stdlib only) has `check-source` (hard-coded colors, px/rem/em/ms/s values and arbitrary bracket values) and

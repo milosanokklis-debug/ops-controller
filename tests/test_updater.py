@@ -480,6 +480,25 @@ class LiveCheckoutTest(Case):
         check = [s for s in self.result()["steps"] if s["name"] == "check listener"]
         self.assertEqual(check[0]["result"], "ok", check)
 
+    def test_c1fe0551_setup_waits_for_a_spawn_that_began_after_the_gate(self):
+        live = self.repos["ops-controller"]
+        self.unit(live)
+        self.advance("ops-controller")
+        opsctl = os.path.join(live, "bin", "opsctl")
+
+        def child(argv):
+            if argv[:4] == [opsctl, "update", "--phase", "post"]:
+                state.update(self.sd, listener={"slots": GateTest.SPAWNING})
+                updater.run(self.make(), phase="post", state_file=argv[-1])
+        self.run.hook = child
+        self.go()
+        self.assertFalse([c for c in self.run.cmds() if c[:2] == [opsctl, "setup"]])
+        res = self.result()
+        self.assertEqual(res["status"], "deferred")
+        self.assertIn("j1", [s for s in res["steps"] if s["name"] == "install ops-controller"][0]["detail"])
+        self.assertTrue(res["retry"])
+        self.assertEqual(self.hub.board, [])
+
     def test_live_controller_reads_the_unit_setup_writes(self):
         with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "systemd",
                                "opsctl-listen.service")) as f:

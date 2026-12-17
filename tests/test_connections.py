@@ -104,7 +104,8 @@ class ProbeTest(Case):
         orig = run.__call__
 
         def spy(argv, **kw):
-            calls.append(kw.get("env", {}).get("GH_TOKEN"))
+            if argv[0] == "gh":
+                calls.append(kw.get("env", {}).get("GH_TOKEN"))
             return orig(argv, **kw)
 
         items, _ = connections.probe(GITHUB, {"PATH": "/bin", "GH_TOKEN": "inherited"}, NOW, run=spy)

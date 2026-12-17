@@ -17,6 +17,7 @@ import re
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from opsctl import claude, instance, proc, revision, settings, state, workspace
 from opsctl.accounts import GitHub
@@ -62,6 +63,11 @@ def _read_json(p):
 
 def update_dir(state_dir):
     return os.path.join(state_dir, "update")
+
+
+def installed_file(state_dir):
+    """{kind: the HEAD sha its installer last ran at successfully}."""
+    return os.path.join(update_dir(state_dir), "installed.json")
 
 
 def pending_file(state_dir):
@@ -168,6 +174,7 @@ class Updater:
         env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
         self.env = dict(env, GIT_TERMINAL_PROMPT="0", GH_PROMPT_DISABLED="1")
         self.dry, self.force, self.hub_deploy = dry, force, hub_deploy
+        self.stamps = _read_json(installed_file(state_dir))  # as the pass found them: moved() stays put after installs
         self.st = {"trigger": "merge" if merge_job else trigger, "command_id": command_id, "started_at": _utc(now()),
                    "force": force, "repos": [], "steps": [], "baseline": {}, "job_id": merge_job,
                    "repo_filter": [str(x).lower() for x in repos] if repos else None}
@@ -204,8 +211,13 @@ class Updater:
         return None
 
     def moved(self, kind):
+        """kind's installer is due: its pull worked and --force, or HEAD differs from its installed.json stamp (no
+        stamp: the pull moved it). Covers a checkout moved by hand or by another pass but never installed."""
         r = self.repo(kind)
-        return bool(r) and (r["result"] == "updated" or (self.force and r["result"] == "current"))
+        if not r or r["result"] not in ("updated", "current"):
+            return False
+        stamp = self.stamps.get(kind)
+        return self.force or (r["after"] != stamp if stamp else r["result"] == "updated")
 
     # ---- gate
     def blocked(self):
@@ -327,7 +339,17 @@ class Updater:
         _, overlay = self.github.env_for(slug, self.env)  # raises AccountError
         return dict({k: v for k, v in self.env.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}, **overlay)
 
-    def pull(self, r):
+    def pull(self, repos):
+        """Fetches the repos 4 at a time, then fast-forwards them one by one; adds them to the pass."""
+        self.st["repos"] += repos
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            fetched = list(ex.map(self.fetch, repos))
+        for r, ok in zip(repos, fetched):
+            if ok:
+                self.merge(r)
+
+    def fetch(self, r):
+        """Checks the checkout and fetches its default branch; True when it is ready to fast-forward."""
         r.update(before=self.git(r, "rev-parse", "HEAD")[1] or None, after=None, result="current", detail="")
         r["after"] = r["before"]
         rc, dirty, err = self.git(r, "status", "--porcelain")
@@ -337,7 +359,7 @@ class Updater:
                      detail="local changes; left as it is" if rc == 0 else _cap("git status: " + err))
             if rc == 0:
                 r["fix"] = "commit or stash the changes in %s (git -C %s status), then run opsctl update" % (p, p)
-            return
+            return False
         base, cur = self.default_branch(r), self.git(r, "rev-parse", "--abbrev-ref", "HEAD")[1]
         if not base or cur != base:
             r.update(result="skipped_branch", detail="on %s, not the default branch %s" % (
@@ -345,21 +367,25 @@ class Updater:
             r["fix"] = ("git -C %s switch %s" % (p, base) if base else
                         "no default branch found: git -C %s remote set-head origin --auto, then git -C %s switch "
                         "<that branch> and run opsctl update" % (p, p))
-            return
+            return False
         if self.dry:
             r["detail"] = "would run: git fetch origin %s && git merge --ff-only origin/%s" % (base, base)
-            return
+            return False
         try:
             r["_env"] = self.git_env(r)
         except Exception as e:  # the mapped GitHub account is not logged in
             r.update(result="failed", detail=_cap("GitHub account: %s" % e))
-            return
+            return False
         rc, _, err = self.git(r, "fetch", "--quiet", "--no-write-fetch-head", "origin",
                               "+refs/heads/%s:refs/remotes/origin/%s" % (base, base), timeout=600)
         if rc != 0:
             r.update(result="failed", detail=_cap("git fetch: " + err))
-            return
-        rc, _, err = self.git(r, "merge", "--ff-only", "--quiet", "refs/remotes/origin/" + base)
+            return False
+        r["_base"] = base
+        return True
+
+    def merge(self, r):
+        rc, _, err = self.git(r, "merge", "--ff-only", "--quiet", "refs/remotes/origin/" + r.pop("_base"))
         r["after"] = self.git(r, "rev-parse", "HEAD")[1] or r["before"]
         if rc != 0:
             r.update(result="failed", detail=_cap("git merge --ff-only: " + err))
@@ -457,7 +483,14 @@ class Updater:
         return "personal" if self.lane == "hub" else self.lane
 
     def install(self, kind):
-        """Run kind's installer and restart; True when it worked (nothing to do counts as worked)."""
+        """Run kind's installer and restart; True when it worked. A success stamps HEAD in installed.json."""
+        ok, r = self.installer(kind), self.repo(kind)
+        if ok and r:  # no repo: a sibling setting up the checkout the main pass pulled (and stamped)
+            f = installed_file(self.sd)
+            settings.write_atomic(f, json.dumps(dict(_read_json(f), **{kind: r["after"]})) + "\n", 0o600)
+        return ok
+
+    def installer(self, kind):
         r = self.repo(kind)
         if kind == CONTROLLER:  # setup restarts this instance's listener; the others get their own (siblings())
             self.st["agents"] = self.agents()
@@ -476,9 +509,7 @@ class Updater:
                 return False
             rc, _, err = self.sh(["systemctl", "--user", "try-restart", CONCIERGE], timeout=120)
             return self.step("restart concierge", rc == 0, err)
-        if kind == PLANNER:
-            return self.website_build(r)
-        return True
+        return self.website_build(r)
 
     def website_build(self, r):
         img = self.container("{{.Image}}")
@@ -611,9 +642,9 @@ class Updater:
             for name, (check, _) in self.checks().items():  # a check failing already is no reason to roll back
                 self.st["baseline"][name] = (check(settle=False) if name == "website" else check())[0]
         self.migrate_agents_checkout()
-        for r in self.repo_list():
-            self.st["repos"].append(r)
-            self.pull(r)
+        repos = self.repo_list()
+        self.pull(repos)
+        for r in repos:
             self.say("%s: %s%s" % (r["name"], r["result"], " (%s)" % r["detail"] if r["detail"] else ""))
         if self.st.get("repo_filter") is not None and not self.st["repos"]:
             self.st["skipped"] = "%s not cloned on this device" % ", ".join(self.st.get("missing") or ["no repo"])
@@ -922,11 +953,12 @@ class Updater:
         if bad:
             sub.step("settings", False, "%s; nothing pulled" % bad)
         else:
-            for r in sub.repo_list(fixed=False):
+            repos = sub.repo_list(fixed=False)
+            for r in repos:
                 if os.path.realpath(r["path"]) == os.path.realpath(here):
                     r["kind"] = CONTROLLER
-                sub.st["repos"].append(r)
-                sub.pull(r)
+            sub.pull(repos)
+            for r in repos:
                 sub.say("%s: %s%s" % (r["path"], r["result"], " (%s)" % r["detail"] if r["detail"] else ""))
             found = {r.get("slug") for r in sub.st["repos"]}
             sub.st["missing"] = [w for w in want or [] if w.lower() not in found]

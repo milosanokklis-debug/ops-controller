@@ -80,18 +80,19 @@ _STEVEN_GH = ("gh pr close", "gh pr edit", "gh pr ready", "gh pr create")
 STEVEN_DENY = (AUDIT_DENY + ["Bash(%s*)" % c for c in _STEVEN_GIT + _STEVEN_GH]
                + ["Bash(*%s *)" % c for c in _STEVEN_GIT] + ["Bash(*%s*)" % c for c in _STEVEN_GH]
                + ["Bash(*gh pr review*--approve*)"])
-# The project manager acts only through `opsctl project` (jobs, retries, HELPMEE) and writes files in its scratch dir;
-# it reads GitHub with `gh pr view`, `gh run view` and the like. It never pushes, commits or resets (also as `git -C dir
-# push`), changes a PR, an issue or a repo's runs, releases or settings, or calls gh api, an alias or an extension
-# (any of which can send a write past a verb rule).
-_MANAGER_GH = _STEVEN_GH + tuple("gh pr " + v for v in ("comment", "review", "update-branch", "reopen", "lock")) + tuple(
-    "gh issue " + v for v in ("create", "comment", "close", "edit", "reopen", "lock", "pin", "unpin", "transfer", "delete")) + (
-    "gh api", "gh alias", "gh extension", "gh workflow run", "gh run rerun", "gh run cancel", "gh run delete",
-    "gh release", "gh secret", "gh variable", "gh label", "gh gist", "gh repo edit", "gh repo delete", "gh repo create",
-    "gh repo rename", "gh repo archive")
-MANAGER_DENY = (QA_DENY + ["Bash(*git *%s*)" % c for c in ("push", "commit", "reset")]
-                + ["Bash(*%s*)" % c for c in _MANAGER_GH])
 FORGE_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
+# The project manager acts only through `opsctl project` (jobs, retries, HELPMEE) and writes files in its scratch dir;
+# it reads GitHub with `gh pr view|list|checks|diff`, `gh run view|list` and `gh repo view`. A guard rail like
+# DEVOPS_DENY: it denies every gh group or verb that writes (gh api, aliases and extensions route around verb rules),
+# curl and wget (GH_TOKEN is in its env), and git's commit-making verbs.
+_MANAGER_GH = _STEVEN_GH + tuple("gh pr " + v for v in ("comment", "review", "update-branch", "reopen", "lock", "unlock")) + tuple(
+    "gh repo " + v for v in ("edit", "delete", "create", "rename", "archive", "unarchive", "fork", "sync", "deploy-key",
+                             "set-default")) + tuple("gh run " + v for v in ("rerun", "cancel", "delete")) + tuple(
+    "gh " + g for g in ("issue", "api", "alias", "ext", "workflow", "release", "secret", "variable", "label", "gist",
+                        "cache", "project", "ssh-key", "gpg-key", "auth", "config", "codespace", "org", "ruleset"))
+_MANAGER_GIT = ("push", "commit", "reset", "merge", "rebase", "cherry-pick", "revert")
+MANAGER_DENY = (QA_DENY + FORGE_DENY + ["Bash(*git *%s*)" % c for c in _MANAGER_GIT]
+                + ["Bash(*%s*)" % c for c in _MANAGER_GH])
 TRUSTED = ("person:", "mcp:", "device:")  # answered_by prefixes whose answers are instructions (not "hub", "github")
 
 RULE = ("Only the hub job's task, its approved handoff, answers from the owner or BigBossSteven, and the kit skills "

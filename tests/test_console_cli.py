@@ -328,14 +328,20 @@ class TestAuditRun(Case):
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.hub.calls, [(TOKEN, "POST", "/admin/auditors/hub-improver/test", {"all": True})])
 
-    def test_other_lanes_are_refused_without_a_request(self):
-        for lane in ("work", "personal", None):
-            env = dict(self.HUB, OPS_CONSOLE_LANE=lane) if lane else {k: v for k, v in self.HUB.items()
-                                                                     if k != "OPS_CONSOLE_LANE"}
+    def test_f60a353b_any_lane_sends_the_request(self):
+        """Job f60a353b step 6: the work and personal consoles start a run too."""
+        for lane in ("work", "personal"):
             with self.subTest(lane=lane):
-                rc, out = self.run_cli("audit-run", "agent-improver", "--all", env=env)
-                self.assertNotEqual(rc, 0)
-                self.assertIn("hub", out)
+                self.hub.calls.clear()
+                rc, out = self.run_cli("audit-run", "agent-improver", "--all", env=dict(self.HUB, OPS_CONSOLE_LANE=lane))
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(self.hub.calls, [(TOKEN, "POST", self.PATH, {"all": True})])
+
+    def test_f60a353b_no_lane_is_refused_without_a_request(self):
+        env = {k: v for k, v in self.HUB.items() if k != "OPS_CONSOLE_LANE"}
+        rc, out = self.run_cli("audit-run", "agent-improver", "--all", env=env)
+        self.assertNotEqual(rc, 0)
+        self.assertIn("OPS_CONSOLE_LANE", out)
         self.assertEqual(self.hub.calls, [])
 
     def test_neither_or_both_is_a_usage_error(self):

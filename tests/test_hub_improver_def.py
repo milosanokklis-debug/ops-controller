@@ -54,6 +54,11 @@ class HubImproverDocsTest(unittest.TestCase):
     def test_lane_console_names_audit_run_hub_improver(self):
         self.assertIn("opsctl console audit-run hub-improver --all", self.read("agents", "lane-console.md"))
 
+    def test_f60a353b_audit_run_is_any_lane_owner_turns_only(self):
+        flat = self.read("agents", "lane-console.md")
+        self.assertIn("Any lane, owner turns only: `opsctl console audit-run agent-improver", flat)
+        self.assertNotIn("Hub lane, owner turns only", flat)
+
     def test_design_names_hub_improver_and_its_project_approval(self):
         flat = self.read("docs", "design.md")
         self.assertIn("hub-improver", flat)

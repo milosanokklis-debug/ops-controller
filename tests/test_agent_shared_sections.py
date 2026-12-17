@@ -33,6 +33,9 @@ def load_sync():
 
 
 class SharedSectionsTest(unittest.TestCase):
+    def test_sync_script_covers_the_same_agents(self):
+        self.assertEqual(set(load_sync().AGENTS), {a for a in AGENTS})
+
     def test_every_agent_carries_the_canonical_blocks(self):
         canon = read(CANON)
         for name in BLOCKS:

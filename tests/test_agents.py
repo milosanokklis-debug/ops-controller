@@ -45,9 +45,11 @@ def job(**kw):
 
 
 BUILDER_FILES = {"builder.md": "ops-builder", "ui-builder.md": "ui-builder", "local-builder.md": "local-builder",
-                 "agent-maker.md": "agent-maker"}
+                 "agent-maker.md": "agent-maker",
+                 "agent-researcher.md": "agent-researcher"}
 BROWSER_MCP = ("mcp__plugin_kit-core_playwright__*", "mcp__plugin_kit-core_chrome-devtools__*")
 V2_AGENTS = "Agent(kit-code:reviewer, kit-code:simplicity-reviewer, kit-code:verifier, kit-code:runner, Explore)"
+RESEARCHER_AGENTS = "Agent(agent-improver-research, agent-research-reader)"
 UI_AGENTS = ("Agent(kit-code:reviewer, kit-code:simplicity-reviewer, kit-code:verifier, kit-code:runner, Explore, "
              "kit-design:design-auditor)")
 
@@ -64,7 +66,7 @@ class BuilderToolsTest(unittest.TestCase):
         for fname in BUILDER_FILES:
             tools = self.fm(fname)[0].get("tools")
             self.assertTrue(tools, fname)
-            agents_tool = UI_AGENTS if fname == "ui-builder.md" else V2_AGENTS
+            agents_tool = {"ui-builder.md": UI_AGENTS, "agent-researcher.md": RESEARCHER_AGENTS}.get(fname, V2_AGENTS)
             for t in ("Read", "Edit", "Write", "Bash", "Skill", "ToolSearch", agents_tool):
                 self.assertIn(t, tools, fname)
 
@@ -128,7 +130,7 @@ DESIGN_SKILLS = ("ui-change", "kit-design:emil-design-eng", "vercel-react-skills
 class ForegroundTest(unittest.TestCase):
     def test_builder_kits_keep_checks_in_the_foreground(self):
         """Jobs b54bbc28, 10bdbd58: a Builder backgrounded the verifier and ended its turn; headless -p exited."""
-        for fname in ("builder.md", "ui-builder.md", "ui-forge.md", "local-builder.md", "agent-maker.md"):
+        for fname in ("builder.md", "ui-builder.md", "ui-forge.md", "local-builder.md", "agent-maker.md", "agent-researcher.md"):
             with open(os.path.join(ROOT, "agents", fname)) as f:
                 body = f.read()
             with self.subTest(kit=fname):

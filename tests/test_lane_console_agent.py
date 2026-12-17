@@ -182,3 +182,11 @@ class TestRepoChangesGoThroughAJob(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestEventsAgentDeviceJobs(unittest.TestCase):
+    def test_hub_lane_device_kit_fault_jobs_are_covered_and_plan_is_not(self):
+        text = agent_text("lane-console-events.md")
+        self.assertRegex(text, r"hub lane[^.]*`device:")
+        self.assertIn("kit-fault", text)
+        self.assertRegex(text, r"PLAN: never approve")

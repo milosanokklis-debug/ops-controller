@@ -246,11 +246,12 @@ class Case(unittest.TestCase):
         self.near = False
         self.env = dict(BASE_ENV)
         self.now = T0
+        self.lane = "personal"
         self.C = self.make()
 
     def make(self):
         return console.Console(self.hub, self.launcher, home=self.home, env=self.env, state_dir=self.sd,
-                               lane="personal", new_sid=lambda: next(self.sids),
+                               lane=self.lane, new_sid=lambda: next(self.sids),
                                session_exists=lambda cwd, sid: sid in self.transcripts,
                                pid_alive=lambda pid, sid: self.alive.get(pid, False), killpg=self.killpg,
                                near=lambda: self.near, log=lambda m: None)
@@ -293,8 +294,9 @@ class Case(unittest.TestCase):
         return self.proc()
 
 
-def row(job_id, state="awaiting_approval", drive="auto", created_by="console:personal", project_role=None):
-    return {"id": job_id, "state": state, "drive": drive, "created_by": created_by, "project_role": project_role}
+def row(job_id, state="awaiting_approval", drive="auto", created_by="console:personal", project_role=None, title=None):
+    return {"id": job_id, "state": state, "drive": drive, "created_by": created_by, "project_role": project_role,
+            "title": title}
 
 
 class TestEventFilter(Case):
@@ -334,6 +336,31 @@ class TestEventFilter(Case):
         for who in ("service:web", "device:d1", "console:other", None):
             self.setUp()
             self.dropped(row("job-1", created_by=who))
+        for lane in ("personal", "work"):
+            self.setUp()
+            self.lane = lane
+            self.C = self.make()
+            self.dropped(row("job-1", created_by="device:d1"))
+
+    def test_hub_lane_device_auto_job_before_approval_gets_an_event_turn(self):
+        self.lane = "hub"
+        for st in ("draft", "qualifying", "needs_answers", "awaiting_approval"):
+            self.setUp()
+            self.lane = "hub"
+            self.C = self.make()
+            self.hub.jobs = [row("job-1", state=st, created_by="device:d1")]
+            self.hub.event("job-1")
+            self.run_for(3)
+            self.assertEqual(len(self.launcher.procs), 1, st)
+            self.assertEqual(self.notices(), [])
+
+    def test_hub_lane_device_job_that_does_not_qualify_gets_a_notice_only(self):
+        for kw in ({"drive": "plan"}, {"state": "building"}, {"title": "update: me@pc needs attention"},
+                   {"title": "update notices: me@pc"}):
+            self.setUp()
+            self.lane = "hub"
+            self.C = self.make()
+            self.dropped(row("job-1", created_by="device:d1", **kw))
 
     def test_hub_section_job_gets_an_event_turn(self):
         self.hub.jobs = [row("job-1", created_by="service:hub", project_role="section")]

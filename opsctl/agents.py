@@ -81,11 +81,13 @@ STEVEN_DENY = (AUDIT_DENY + ["Bash(%s*)" % c for c in _STEVEN_GIT + _STEVEN_GH]
                + ["Bash(*%s *)" % c for c in _STEVEN_GIT] + ["Bash(*%s*)" % c for c in _STEVEN_GH]
                + ["Bash(*gh pr review*--approve*)"])
 # The project manager acts only through `opsctl project` (jobs, retries, HELPMEE) and writes files in its scratch dir:
-# like Steven it never pushes, commits or changes a PR, and it also never writes an issue or a gh api resource.
-_MANAGER_GH = _STEVEN_GH + ("gh pr comment", "gh pr review", "gh issue create", "gh issue comment", "gh issue close",
-                            "gh issue edit", "gh api*-X", "gh api*--method", "gh api*-f ", "gh api*-F ")
-MANAGER_DENY = (QA_DENY + ["Bash(%s*)" % c for c in _STEVEN_GIT] + ["Bash(*%s *)" % c for c in _STEVEN_GIT]
-                + ["Bash(*%s*)" % c for c in _MANAGER_GH])
+# it never pushes, commits or resets (also as `git -C dir push`), changes a PR or an issue, or sends a gh api body or
+# method (gh api turns into a POST once it has a field or input).
+_MANAGER_GH = _STEVEN_GH + tuple("gh pr " + v for v in ("comment", "review", "update-branch", "reopen", "lock")) + tuple(
+    "gh issue " + v for v in ("create", "comment", "close", "edit", "reopen", "lock", "pin", "unpin", "transfer", "delete"))
+_MANAGER_API = ("-X", "-f", "-F", "--method", "--field", "--raw-field", "--input")
+MANAGER_DENY = (QA_DENY + ["Bash(*git *%s*)" % c for c in ("push", "commit", "reset")]
+                + ["Bash(*%s*)" % c for c in _MANAGER_GH] + ["Bash(*gh api* %s*)" % f for f in _MANAGER_API])
 FORGE_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
 TRUSTED = ("person:", "mcp:", "device:")  # answered_by prefixes whose answers are instructions (not "hub", "github")
 

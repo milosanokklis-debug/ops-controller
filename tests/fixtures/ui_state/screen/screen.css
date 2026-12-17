@@ -1,0 +1,13 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--color-bg); color: var(--color-text); font: var(--font-size-sm) system-ui, sans-serif; }
+main { max-width: var(--size-content-max); padding: var(--main-pad); }
+h1 { font-size: var(--font-size-lg); margin: 0 0 var(--space-4); }
+h2 { font-size: var(--font-size-sm); margin: 0 0 var(--space-3); color: var(--color-muted); }
+.states { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--size-card-min), 1fr)); gap: var(--space-4); }
+.panel { background: var(--color-surface); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-4); }
+.skeleton { height: var(--size-line); background: var(--color-skeleton); border-radius: var(--radius-md); margin-bottom: var(--space-2); }
+.skeleton.short { width: var(--size-line-short); }
+.empty, .error { display: flex; flex-direction: column; gap: var(--space-2); }
+.error { color: var(--color-danger); }
+button { align-self: flex-start; background: var(--color-primary); color: var(--color-on-primary); border: 0; border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); font: inherit; }
+ul { margin: 0; padding-left: var(--space-4); }

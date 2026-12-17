@@ -13,7 +13,7 @@ stages left in the project's `design/` folder, does its own part, and writes its
 | 1 | ui-tokens | `catalog/tokens/` | `tokens.json` and the generated CSS (`scripts/ui_tokens.py` builds and checks both) |
 | 2 | ui-components | `catalog/components/` | `components.md` (`scripts/ui_components.py` checks source and state matrix) |
 | 3 | ui-layout | `catalog/layout/` | `routes.md` (`scripts/ui_layout.py check-routes` checks the table) |
-| 4 | ui-state | `catalog/state/` | `data.md` |
+| 4 | ui-state | `catalog/state/` | `data.md` (`scripts/ui_state.py check-data` checks the table) |
 | 5 | ui-qa | `catalog/qa/` | `qa-report.md` |
 
 ## The design/ ledger
@@ -33,8 +33,9 @@ between stages: a stage reads them and the files they name, never another stage'
 - `design/routes.md` (stage 3): one row per route in the table `| route | layout | loading | error | nav | mobile |`,
   then a line per route with the components on it, the wireframe at 1440 and 390, and the content cases (empty,
   long) stage 4 must cover.
-- `design/data.md` (stage 4): per screen, its data source, and per component its states (default, hover, focus,
-  loading, empty, error, disabled) with the test that covers each.
+- `design/data.md` (stage 4): one row per screen in the table `| screen | source | owner | loading | empty | error |`,
+  then a line per component with its states (default, hover, focus, loading, empty, error, disabled) and the test
+  that covers each.
 - `design/qa-report.md` (stage 5): PASS or FAIL, then `file:line - issue` findings grouped by file, the screens
   shot at 1440 and 390, and the accessibility checks run.
 

@@ -83,8 +83,8 @@ class MinimumTest(unittest.TestCase):
                 f.write("# QA\n")
             root = os.path.join(d, "catalog")
             self.assertEqual(mod.validate(root), [])
-            problems = mod.validate(root, mod.MINIMUMS)
-        self.assertEqual(mod.MINIMUMS, {"tokens": 30})
+            problems = mod.validate(root, {"tokens": mod.MINIMUMS["tokens"]})
+        self.assertEqual(mod.MINIMUMS["tokens"], 30)
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("tokens", problems[0])
         self.assertIn("30", problems[0])
@@ -154,7 +154,7 @@ class SkillTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             folder = os.path.join(d, "components")
             os.makedirs(folder)
-            with open(os.path.join(os.path.dirname(GOOD), "good", "catalog", "tokens", "css-vars.md"), encoding="utf-8") as f:
+            with open(os.path.join(GOOD, "tokens", "css-vars.md"), encoding="utf-8") as f:
                 text = f.read()
             lines = ["# Components", ""]
             for i in range(39):

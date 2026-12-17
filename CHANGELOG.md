@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- UI stage 2: new Builder `agents/ui-components.md` (sonnet) turns `design/tokens.json` into components with a full
+  variant x state matrix, tokens only, and records them in `design/components.md`. `scripts/ui_components.py`
+  (stdlib only) has `check-source` (hard-coded colors, px/rem/em/ms/s values and arbitrary bracket values) and
+  `check-matrix` (default, hover, focus-visible, active, disabled for every variant, token names defined). The
+  components catalog `skills/ui-stages/catalog/components/` holds 47 sourced entries (shadcn/ui, Radix, the
+  kit-design state matrix, WAI-ARIA APG) and `check_ui_catalog.py` now requires 40. Follow-ups: ops-hub AGENTS
+  enum and docs/contract.md row, personal-planner agent card.
 - `opsctl update` (job c1fe0551): one board job per failing item, cancelled by the next pass that no longer fails it
   (leftover drafts too); the gate drains only this device's spawns (10 min, then `deferred`); every instance
   (`opsctl-listen@hub` too) is set up, restarted and adoption-checked, with rollback; retries with backoff and an

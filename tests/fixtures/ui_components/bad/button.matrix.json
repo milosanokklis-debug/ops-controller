@@ -1,0 +1,82 @@
+{
+  "component": "Button",
+  "variants": [
+    "primary",
+    "secondary",
+    "destructive"
+  ],
+  "states": [
+    "default",
+    "hover",
+    "focus-visible",
+    "active",
+    "disabled"
+  ],
+  "cells": {
+    "primary/default": {
+      "tokens": [
+        "color.primary"
+      ]
+    },
+    "primary/focus-visible": {
+      "tokens": [
+        "color.primary"
+      ]
+    },
+    "primary/active": {
+      "tokens": [
+        "color.primary"
+      ]
+    },
+    "primary/disabled": {
+      "tokens": [
+        "color.primary"
+      ]
+    },
+    "secondary/default": {
+      "tokens": [
+        "color.nonexistent"
+      ]
+    },
+    "secondary/hover": {
+      "tokens": [
+        "color.primary"
+      ]
+    },
+    "secondary/focus-visible": {
+      "tokens": [
+        "color.primary"
+      ]
+    },
+    "secondary/active": {
+      "tokens": [
+        "color.primary"
+      ]
+    },
+    "secondary/disabled": {
+      "tokens": [
+        "color.primary"
+      ]
+    },
+    "destructive/default": {
+      "tokens": [
+        "color.primary"
+      ]
+    },
+    "destructive/hover": {
+      "tokens": [
+        "color.primary"
+      ]
+    },
+    "destructive/focus-visible": {
+      "tokens": [
+        "color.primary"
+      ]
+    },
+    "destructive/active": {
+      "tokens": [
+        "color.primary"
+      ]
+    }
+  }
+}

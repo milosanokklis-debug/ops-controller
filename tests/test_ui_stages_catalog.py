@@ -83,8 +83,8 @@ class MinimumTest(unittest.TestCase):
                 f.write("# QA\n")
             root = os.path.join(d, "catalog")
             self.assertEqual(mod.validate(root), [])
-            problems = mod.validate(root, mod.MINIMUMS)
-        self.assertEqual(mod.MINIMUMS, {"tokens": 30})
+            problems = mod.validate(root, {"tokens": mod.MINIMUMS["tokens"]})
+        self.assertEqual(mod.MINIMUMS["tokens"], 30)
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("tokens", problems[0])
         self.assertIn("30", problems[0])
@@ -147,6 +147,25 @@ class SkillTest(unittest.TestCase):
                 f.write("# Tokens\n\n- [my-entry](my-entry.md): fixture\n")
             problems = load().validate(d)
         self.assertEqual(problems, [])
+
+    def test_components_minimum_is_40(self):
+        mod = load()
+        self.assertEqual(mod.MINIMUMS["components"], 40)
+        with tempfile.TemporaryDirectory() as d:
+            folder = os.path.join(d, "components")
+            os.makedirs(folder)
+            with open(os.path.join(GOOD, "tokens", "css-vars.md"), encoding="utf-8") as f:
+                text = f.read()
+            lines = ["# Components", ""]
+            for i in range(39):
+                name = "entry-%02d" % i
+                with open(os.path.join(folder, name + ".md"), "w") as f:
+                    f.write(text.replace("id: css-vars", "id: " + name))
+                lines.append("- [%s](%s.md): fixture" % (name, name))
+            with open(os.path.join(folder, "index.md"), "w") as f:
+                f.write("\n".join(lines) + "\n")
+            problems = mod.validate(d, {"components": 40})
+        self.assertIn("components: 39 entries, needs at least 40", problems)
 
     def test_a_folder_named_like_an_entry_is_a_problem_not_a_crash(self):
         with tempfile.TemporaryDirectory() as d:

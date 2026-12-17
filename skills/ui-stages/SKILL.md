@@ -11,7 +11,7 @@ stages left in the project's `design/` folder, does its own part, and writes its
 | Stage | Agent | Catalog | Writes in design/ |
 |---|---|---|---|
 | 1 | ui-tokens | `catalog/tokens/` | `tokens.json` and the generated CSS (`scripts/ui_tokens.py` builds and checks both) |
-| 2 | ui-components | `catalog/components/` | `components.md` |
+| 2 | ui-components | `catalog/components/` | `components.md` (`scripts/ui_components.py` checks source and state matrix) |
 | 3 | ui-layout | `catalog/layout/` | `routes.md` |
 | 4 | ui-state | `catalog/state/` | `data.md` |
 | 5 | ui-qa | `catalog/qa/` | `qa-report.md` |

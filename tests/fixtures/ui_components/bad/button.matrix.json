@@ -9,7 +9,8 @@
     "default",
     "hover",
     "focus-visible",
-    "active"
+    "active",
+    "disabled"
   ],
   "cells": {
     "primary/default": {
@@ -23,6 +24,11 @@
       ]
     },
     "primary/active": {
+      "tokens": [
+        "color.primary"
+      ]
+    },
+    "primary/disabled": {
       "tokens": [
         "color.primary"
       ]
@@ -43,6 +49,11 @@
       ]
     },
     "secondary/active": {
+      "tokens": [
+        "color.primary"
+      ]
+    },
+    "secondary/disabled": {
       "tokens": [
         "color.primary"
       ]

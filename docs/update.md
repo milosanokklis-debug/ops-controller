@@ -28,8 +28,8 @@ first command (its README).
 ## The pass
 
 1. **Gate.** The pass drains this device only and reads no hub. It waits while a slot of any instance on this
-   device (`$STATE/state.json` of each instance) is mid-spawn or mid-handover: not held (`queued`), not dead, and with
-   no live agent pid yet. Running agents never block: a listener restart keeps them (`KillMode=process`, see
+   device (`$STATE/state.json` of each instance) is mid-spawn: `running` (or not yet stated) with no live agent pid
+   yet. A held (`queued`), dead, `waiting` (on an answer) or paused (`usage`, `resume`) slot runs nothing. Running agents never block: a listener restart keeps them (`KillMode=process`, see
    "Instances"), and jobs building on other devices are not this device's business. It re-checks every 30 s for up to
    `DRAIN_MAX` (10 min), then reports `deferred` ("job(s) ... starting on this device") and retries with backoff.
    While a pass is waiting or running, the listener claims no new Builder (qualifiers and running Builders go on).
@@ -57,7 +57,8 @@ first command (its README).
    ran at successfully, kept in `$STATE/update/installed.json` (`{kind: sha}`, kinds `controller`, `agents`,
    `planner`, 0600). A checkout moved by hand or by another pass but never installed is installed; an unchanged one
    is not, so a no-op pass runs no installer and restarts nothing. With no stamp for a kind yet, a repo the pull moved
-   is due. A successful install writes the stamp; a failed one leaves it, so the next pass tries again.
+   is due. A successful install writes the stamp; a failed one leaves it, so the next pass tries again. A rollback
+   drops the kind's stamp (the reinstall of the old code writes it back), so the next pass installs the new code.
    - ops-controller: `bin/opsctl setup --lane <lane> --no-pull` (rewrites the units, try-restarts the listener).
      Its plugins step also registers the agent kit from this checkout and updates a kit plugin whose version moved
      (docs/kit.md).
@@ -76,8 +77,8 @@ first command (its README).
    HEAD; a pass where ops-controller did not move re-runs setup for that. An unreadable start time never restarts.
 6. **Health checks** (each with a timeout): this instance's listener (`opsctl-listen.service`, or
    `opsctl-listen@<name>.service` for a named instance) is active, `bin/opsctl status` exits 0, and every agent that
-   was live before setup is still live and still in the listener's slots (the adoption check; a lost one fails the
-   check, which rolls back a controller this pass moved);
+   was live before setup is still live and still in the listener's slots right after setup (the adoption check; an
+   agent ending later is not lost; a lost one fails the check, which rolls back a controller this pass moved);
    `ops-pc-concierge.service` is active when this device has that unit; the website container is running (and
    `healthy` when it has a healthcheck) after a 60 s settle. A check that already failed before the pass is
    reported, not a reason to roll back.

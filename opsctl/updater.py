@@ -115,10 +115,10 @@ def merge_queue(state_dir, add=None, remove=()):
 
 
 def spawning(slots, alive):
-    """Slots mid-spawn or mid-handover: running or waiting (any role) with no live agent pid yet. A held (queued) slot
-    runs nothing and a dead one has stopped; a live agent survives a listener restart (KillMode=process)."""
+    """Slots mid-spawn: running (any role) or not yet stated, with no live agent pid. A queued, dead, waiting or paused
+    slot runs nothing; a live agent survives a listener restart (KillMode=process)."""
     return sorted(str(j) for j, s in (slots or {}).items() if not isinstance(s, dict) or (
-        s.get("state") not in ("queued", "dead") and not alive(s.get("pid"), s.get("session_id"))))
+        s.get("state") in (None, "running") and not alive(s.get("pid"), s.get("session_id"))))
 
 
 def listener_unit(env):
@@ -429,12 +429,15 @@ class Updater:
         rc, _, err = self.sh([os.path.join(self.here, "bin", "opsctl"), "status"], timeout=120)
         if rc != 0:
             return False, "opsctl status exit %d: %s" % (rc, err)
-        slots = (state.load(self.sd).get("listener") or {}).get("slots") or {}
-        lost = [j for j, pid, sid in self.st.get("agents") or []
-                if not (self.alive(pid, sid) and (slots.get(j) or {}).get("pid") == pid)]
-        if lost:
-            return False, "the agent(s) of job(s) %s did not survive the listener restart" % ", ".join(lost)
+        if self.st.get("lost"):
+            return False, "the agent(s) of job(s) %s did not survive the listener restart" % ", ".join(self.st["lost"])
         return True, "active, opsctl status ok"
+
+    def lost(self):
+        """The jobs whose agent was live before the setup and is not live in the listener's slots right after it."""
+        slots = (state.load(self.sd).get("listener") or {}).get("slots") or {}
+        return [j for j, pid, sid in self.st.get("agents") or []
+                if not (self.alive(pid, sid) and (slots.get(j) or {}).get("pid") == pid)]
 
     def container(self, fmt):
         rc, out, err = self.sh(["docker", "inspect", "--format", fmt, CONTAINER], timeout=60)
@@ -500,6 +503,7 @@ class Updater:
             self.st["agents"] = self.agents()
             argv = [os.path.join(self.here, "bin", "opsctl"), "setup", "--lane", self.lane, "--no-pull"]
             rc, out, err = self.sh(argv, cwd=self.here, timeout=1800)
+            self.st["lost"] = self.lost()
             return self.step("install ops-controller", rc == 0, "exit %d: %s" % (rc, (err or out)[-400:]) if rc else
                              "opsctl setup --lane %s --no-pull" % self.lane)
         if kind == AGENTS:
@@ -550,6 +554,8 @@ class Updater:
             r.update(result="failed", detail=_cap("%s; git reset failed: %s" % (r["detail"], err)))
             return
         r["after"] = self.git(r, "rev-parse", "HEAD")[1]
+        f = installed_file(self.sd)
+        settings.write_atomic(f, json.dumps({k: v for k, v in _read_json(f).items() if k != kind}) + "\n", 0o600)
         if kind == PLANNER:
             self.website_restore(r)
             ok, d = check(settle=True)
@@ -1014,10 +1020,6 @@ class Updater:
         if not out and res["status"] not in ("ok", "partial"):
             out = [(None, res["summary"], True)]
         return out
-
-    def failures(self, res):
-        """The failing items of a pass, the crash first, each one short line."""
-        return [line for _, line, _ in self.failing(res)]
 
     def finish(self, res):
         """Once per real pass: the completed or failed line in the log; the board jobs of items that no longer fail

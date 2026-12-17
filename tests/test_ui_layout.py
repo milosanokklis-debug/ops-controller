@@ -42,5 +42,25 @@ class CheckRoutesTest(unittest.TestCase):
         self.assertEqual(run()[0], 2)
 
 
+class FixtureShellTest(unittest.TestCase):
+    shell = os.path.join(FIX, "shell")
+
+    def test_shell_uses_tokens_only(self):
+        tool = os.path.join(ROOT, "scripts", "ui_components.py")
+        p = subprocess.run([sys.executable, tool, "check-source", os.path.join(self.shell, "shell.css"),
+                            os.path.join(self.shell, "index.html")], capture_output=True, text=True)
+        self.assertEqual((p.returncode, p.stdout.strip()), (0, "ok"), p.stdout)
+
+    def test_shell_has_sidebar_mobile_nav_and_breadcrumb(self):
+        with open(os.path.join(self.shell, "index.html"), encoding="utf-8") as f:
+            html = f.read()
+        for want in ('<nav class="sidebar"', '<nav class="mobile-nav"', 'aria-label="Breadcrumb"', 'aria-current="page"'):
+            self.assertIn(want, html)
+
+    def test_screenshots_exist_at_both_widths(self):
+        for name in ("shell-1440.png", "shell-390.png"):
+            self.assertGreater(os.path.getsize(os.path.join(FIX, "screens", name)), 5 * 1024, name)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -79,7 +79,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
     def __init__(self, hub, launcher, state_dir, lane, env, prepare, usage=None, threshold=90, poll=30, beat=60,
                  max_builds=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
                  session_exists=session_exists, device="this device", systemctl=None, owner=None, gh=None,
-                 ci_attempts=3, max_builds_per_repo=3, qa_kevin=False, siblings=()):
+                 ci_attempts=3, max_builds_per_repo=3, qa_kevin=False, siblings=(), connections=False):
         if lane not in settings.LANES:
             raise ValueError("the listener needs the device's lane (personal, work or hub) in the settings")
         self.hub, self.launcher, self.state_dir, self.lane = hub, launcher, state_dir, lane
@@ -98,6 +98,8 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.device = device
         self.systemctl = systemctl  # argv -> (rc, stdout); None: no update commands (tests that do not need them)
         self.next_cmd, self.cmd_off = 0, False
+        self.conn_on = connections  # hub v3.66 connections reports; False: none (tests that do not need them)
+        self.conn_handle, self.conn_cmd, self.conn_next, self.conn_hold, self.conn_off = None, None, 0, 0, False  # (memory only)
         self.update_hold = False
         self.queue_since = None  # when the hold came to rest on queue entries alone (memory only)
         self.hold_since, self.hold_why = None, None  # when the current Builder hold began and why (memory only)
@@ -321,6 +323,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
     def _poll(self, now):
         self._check_usage(now)
         self._commands(now)
+        self._connections(now)
         try:
             jobs = self._changed_jobs(now)
         except HubError as e:
@@ -464,7 +467,7 @@ def main(env=None, out=None, dry=False):
                  device=device_name(env), systemctl=_systemctl, max_builds=conf["max_builds"],
                  max_builds_per_repo=conf["max_builds_per_repo"],
                  owner=conf["github"]["default"], ci_attempts=conf["ci_fix_attempts"], qa_kevin=conf["qa_kevin"],
-                 gh=ci.Gh(GitHub(conf["github"], env), env), siblings=instance.sibling_state_dirs(env))
+                 gh=ci.Gh(GitHub(conf["github"], env), env), siblings=instance.sibling_state_dirs(env), connections=True)
     import threading
     from opsctl import console
     say = lambda m: (out.write("opsctl listen: console: %s\n" % m), out.flush())  # noqa: E731

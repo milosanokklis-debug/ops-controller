@@ -349,7 +349,7 @@ class CliHub:
         return self._ok("POST", "/projects/%s/sections/start" % _jid(project_id), {"keys": list(keys)})[1]
 
     def create_project_job(self, project_id, title, prompt, key, repo=None, related_repos=None):
-        """A change job in the project; idempotent on key. hub v3.66: a `pm:` key past 3 a day is HubError 429 manager_limit."""
+        """A change job in the project; idempotent on key. hub v3.68: a `pm:` key past 3 a day is HubError 429 manager_limit."""
         body = {"title": title, "prompt": _cap(prompt), "idempotency_key": key}
         body.update({k: v for k, v in (("repo", repo), ("related_repos", list(related_repos or []))) if v})
         return self._ok("POST", "/projects/%s/jobs" % _jid(project_id), body)[1]
@@ -426,6 +426,14 @@ class CliHub:
     def command_result(self, command_id, result):
         """An UpdateResult for a command, through the outbox (a repeat answered 409 counts as delivered)."""
         return self._deliver("POST", UPDATE_PATHS["result"] % _jid(command_id), result)
+
+    def report_connections(self, items, command_id=None):
+        """hub v3.66 POST /connections: this device's connection set (never a token); command_id closes that
+        connections command. Raises HubError (a hub before v3.66 answers 404)."""
+        body = {"connections": items}
+        if command_id:
+            body["command_id"] = command_id
+        return self._ok("POST", "/connections", body)[1]
 
     def post_update(self, result):
         """An UpdateResult of a timer or manual run, through the outbox."""

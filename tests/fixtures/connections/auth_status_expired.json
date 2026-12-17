@@ -1,0 +1,8 @@
+{
+  "loggedIn": true,
+  "authMethod": "claude.ai",
+  "apiProvider": "firstParty",
+  "loginExpiresAt": "2026-12-01T01:42:45.872Z",
+  "email": "agent@example.edu",
+  "subscriptionType": "max"
+}

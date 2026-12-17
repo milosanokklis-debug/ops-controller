@@ -360,7 +360,7 @@ retry sections, edit sections) and its own triggers and limits.
   day (`RUNS_PER_DAY`; a fault over it is dropped and the next day's stuck or review fault sees what is left); no
   start while the project usage cap blocks projects or the project poll backs off on a hub 503 d1_quota. Its runs
   report as hub role `scribe` with agent `project-manager` on the plan job, so they count toward the project cap.
-  The hub caps manager jobs (`pm:` keys) at 3 per project in 24 h (contract v3.66, 429 `manager_limit`) and replays a
+  The hub caps manager jobs (`pm:` keys) at 3 per project in 24 h (contract v3.68, 429 `manager_limit`) and replays a
   key as the same job, so one fault never makes two jobs.
 - What it may do: both drives: retry a failed section below 3 tries (`opsctl project retry`), start a fix or change
   job in the project (`opsctl project new-job --fault <key>`: hub key `pm:<fault>`; the job is qualified and approved

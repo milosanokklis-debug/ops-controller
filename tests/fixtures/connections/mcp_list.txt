@@ -1,0 +1,10 @@
+Checking MCP server health…
+
+claude.ai Claude Docs: https://api.anthropic.com/mcp/docs - ✔ Connected
+claude.ai Figma: https://mcp.figma.com/mcp - ⚠ Needs authentication
+claude.ai Google Drive: https://drivemcp.googleapis.com/mcp/v1 - ✘ Failed to connect — HTTP 401 from https://drivemcp.googleapis.com/mcp/v1 (gho_abcdefghijklmnopqrstuvwxyz0123456789)
+plugin:kit-core:playwright: sh /home/agent/code/ops-controller/plugins/kit-core/scripts/mcp-gate.sh playwright npx -y @playwright/mcp@0.0.84 --headless - ✘ Failed to connect — CONNECTION_CLOSED: Connection closed
+plugin:kit-code:semgrep: sh /home/agent/code/ops-controller/plugins/kit-code/scripts/mcp-gate.sh semgrep semgrep mcp - ✔ Connected
+plugin:kit-design:motion: https://mcp.motion.dev/mcp (HTTP) - ⚠ Needs authentication
+plugin:kit-x:events: https://events.example.com/sse (SSE) - ✔ Connected
+something the parser has never seen

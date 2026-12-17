@@ -455,6 +455,31 @@ class LiveCheckoutTest(Case):
         self.assertEqual(check[0]["result"], "failed")
         self.assertIn("j1", check[0]["detail"])
 
+    def test_c1fe0551_an_agent_ending_after_the_restart_is_not_lost(self):
+        live = self.repos["ops-controller"]
+        self.unit(live)
+        state.update(self.sd, listener={"slots": {"j1": {"role": "builder", "state": "running", "pid": 77,
+                                                         "session_id": "s1"}}})
+        ended = []
+        new = self.advance("ops-controller")
+        self.advance("ops-qol-agents")
+        opsctl = os.path.join(live, "bin", "opsctl")
+
+        def child(argv):
+            if argv[:4] == [opsctl, "update", "--phase", "post"]:
+                updater.run(self.make(alive=alive), phase="post", state_file=argv[-1])
+            elif argv[:1] == ["./install.sh"]:
+                ended.append(1)
+                state.update(self.sd, listener={"slots": {}})
+
+        def alive(pid, sid):
+            return pid == 77 and not ended
+        self.run.hook = child
+        self.go(alive=alive)
+        self.assertEqual(self.head("ops-controller"), new)
+        check = [s for s in self.result()["steps"] if s["name"] == "check listener"]
+        self.assertEqual(check[0]["result"], "ok", check)
+
     def test_live_controller_reads_the_unit_setup_writes(self):
         with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "systemd",
                                "opsctl-listen.service")) as f:
@@ -581,8 +606,12 @@ class GateTest(Case):
         slots = {"q": {"role": "builder", "state": "queued"}, "d": {"role": "builder", "state": "dead"}}
         self.assertIsNone(self.gate_with(slots))
 
+    def test_c1fe0551_paused_slots_with_no_live_pid_do_not_block(self):
+        for st in ("waiting", "usage", "resume"):
+            self.assertIsNone(self.gate_with({"w": {"role": "builder", "state": st, "pid": 7, "session_id": "s"}}), st)
+
     def test_a_slot_with_no_live_pid_blocks_a_live_agent_does_not(self):
-        for st in ("running", "waiting"):
+        for st in ("running",):
             slots = {"q": {"role": "builder", "state": "queued"}, "b": {"role": "builder", "state": st, "pid": 7,
                                                                         "session_id": "s"}}
             self.assertIn("b", self.gate_with(slots) or "", st)
@@ -725,6 +754,9 @@ class RollbackTest(Case):
         self.assertEqual(cmds[restore + 1], ["docker", "compose", "up", "-d", "--no-build"])
         self.assertEqual(self.head("personal-planner"), before)
         self.assertEqual(self.by_name(self.result())["personal-planner"]["result"], "rolled_back")
+        f = os.path.join(updater.update_dir(self.sd), "installed.json")
+        stamps = json.load(open(f)) if os.path.exists(f) else {}
+        self.assertNotIn("planner", stamps)
 
     def test_docker_permission_error_is_reported(self):
         self.advance("personal-planner")

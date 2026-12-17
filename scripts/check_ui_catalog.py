@@ -50,8 +50,9 @@ def _entry(path, rel, stem):
 
 
 def _stage(folder, stage):
-    out = []
-    entries = sorted(f[:-3] for f in os.listdir(folder) if f.endswith(".md") and f != "index.md")
+    names = [f for f in os.listdir(folder) if f.endswith(".md") and f != "index.md"]
+    out = ["%s/%s: not a file" % (stage, f) for f in names if not os.path.isfile(os.path.join(folder, f))]
+    entries = sorted(f[:-3] for f in names if os.path.isfile(os.path.join(folder, f)))
     for stem in entries:
         out += _entry(os.path.join(folder, stem + ".md"), "%s/%s.md" % (stage, stem), stem)
     index = os.path.join(folder, "index.md")

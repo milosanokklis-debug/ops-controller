@@ -420,16 +420,14 @@ def _branch_ok(v):
     return bool(_BRANCH.fullmatch(v)) and ".." not in v and "//" not in v and not v.endswith(("/", ".", ".lock"))
 
 
-CHECK = {"branch": _branch_ok, "session_ref": lambda v: bool(_UUID.fullmatch(v)), "pr_url": lambda v: bool(PR_URL.fullmatch(v))}
+CHECK = {"branch": _branch_ok, "session_ref": lambda v: bool(_UUID.fullmatch(v)), "pr_url": lambda v: bool(PR_URL.fullmatch(v)),
+         "agent": lambda v: bool(re.fullmatch(r"[a-z][a-z0-9-]{1,40}", v))}
 
 
 def _fact(k, v):
     """An agent-written field is shown only when it has the expected shape; anything else could carry instructions."""
     v = str(v)
     return v if CHECK[k](v) else "(withheld: not a valid %s)" % k
-
-
-_AGENT_NAME = re.compile(r"[a-z][a-z0-9-]{1,40}")
 
 
 def _facts(job):
@@ -441,10 +439,9 @@ def _facts(job):
     if j.get("agent"):
         lines.append("Agent: %s" % (_builder_or_none(j) or "(withheld: not a valid agent)"))
     if j.get("requested_agent"):
-        ra = j["requested_agent"]
-        lines.append("Requested agent: %s" % (
-            (ra if ra in BUILDERS else ra + " (not installed here)")
-            if isinstance(ra, str) and _AGENT_NAME.fullmatch(ra) else "(withheld: not a valid agent)"))
+        ra = j["requested_agent"] if isinstance(j["requested_agent"], str) else ""
+        shown = _fact("agent", ra)
+        lines.append("Requested agent: %s%s" % (shown, " (not installed here)" if shown == ra and ra not in BUILDERS else ""))
     if j.get("mode"):
         lines.append("Mode: %s" % (j["mode"] if j["mode"] in MODES else "(withheld: not a valid mode)"))
     if j.get("drive"):

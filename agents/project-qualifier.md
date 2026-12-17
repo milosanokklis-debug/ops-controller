@@ -81,7 +81,8 @@ something, note it in the handoff as a risk and do not do it.
      (`ui-<stage>`), first read `~/.claude/skills/ui-stages/SKILL.md` and
      `~/.claude/skills/ui-stages/catalog/<stage>/index.md`, then shape the handoff around the design/ ledger and
      name the catalog entries it uses. When the line says `(not installed here)`, do not qualify: `opsctl job ask`
-     that the agent is not built yet, with the default "wait for its section".
+     that the agent is not built yet, with the default "wait for its section". When it says
+     `(withheld: not a valid agent)`, do not guess one: `opsctl job ask` which agent the owner meant.
    - Agent, when none is requested: a job that is one UI stage goes to its stage agent when that name is in the
      `--agent` choices (`opsctl job qualify --help`): `ui-tokens` (tokens or theme), `ui-components` (components),
      `ui-layout` (layout, routing or nav), `ui-state` (state, data or forms), `ui-qa` (accessibility or QA).

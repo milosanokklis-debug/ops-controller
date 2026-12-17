@@ -116,9 +116,8 @@ error is reported, never retried with sudo.
   `$STATE/update/merge.json`: a queue of `{job_id, repos, merged_at, queued_at}`, one entry per job, kept across
   restarts.
 - Merges are coalesced: the listener starts `opsctl-update.service` once for every queued entry, after the newest
-  entry has waited `MERGE_SETTLE` (120 s) for more merges to join, and once no job of the lane is building, no agent
-  of this device is starting (the same drain as the gate; running agents and building jobs do not count), no pass
-  runs and no command is pending. Merges queued while a pass runs form the next batch; a listener catching up after a restart queues
+  entry has waited `MERGE_SETTLE` (120 s) for more merges to join, once no pass runs and no command is pending;
+  running agents and building jobs do not hold it (the pass's gate waits only for a spawn on this device). Merges queued while a pass runs form the next batch; a listener catching up after a restart queues
   them all in one batch. New Builder claims are held meanwhile. It first writes the marker
   `$STATE/update/merge-run.json`, `{job_ids, job_id (the first), repos, merged_at}`; the pass reads and removes it,
   so the unit's fixed `--trigger timer` becomes `trigger: "merge"` with `job_id` the first of the batch's jobs still
@@ -223,9 +222,10 @@ A restart never stops an agent: the units use `KillMode=process`, so a restarted
 ## Retry and timer
 
 A `failed`, `partial` or `deferred` pass writes `retry: {attempt, next_at}` into `last.json`: the attempt after 15,
-30, 60, 120 and 240 min, then every 6 h. An `ok` or `skipped` pass drops it. Each listener reads its own `last.json`
-on its tick (a local file, no hub read) and starts `opsctl-update.service` once for each `next_at` that has passed,
-while no pass runs. The timer (`systemd/opsctl-update.timer`) is `OnCalendar=hourly`, `RandomizedDelaySec=5min`,
+30, 60, 120 and 240 min, then every 6 h. An `ok` or `skipped` pass drops it. Each listener reads
+on its tick the default instance's `last.json` (a local file, no hub read; that pass covers every instance, and a
+failing instance fails it) and starts `opsctl-update.service` once for each `next_at` that has passed, while no pass
+runs. The timer (`systemd/opsctl-update.timer`) is `OnCalendar=hourly`, `RandomizedDelaySec=5min`,
 `Persistent=true`. A pass where nothing moved and every listener runs its checkout's HEAD installs nothing and
 restarts nothing: it only fetches.
 

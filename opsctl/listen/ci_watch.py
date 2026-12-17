@@ -242,7 +242,7 @@ class CiWatchMixin:
                                          "queued_at": now})
         self.log("job %s: merged; an update pass for %s is queued" % (jid, ", ".join(self._repos(job))))
 
-    def _merge_update(self, jobs, now):
+    def _merge_update(self, now):
         """Start one update pass for every queued merge once the newest has waited MERGE_SETTLE and no other pass or
         command is on; running agents do not hold it (the pass's own gate waits only for a spawn here). Merges queued
         while a pass runs form the next batch. A pass that ended without clearing its oldest entry is started again

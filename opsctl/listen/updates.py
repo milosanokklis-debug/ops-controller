@@ -134,12 +134,14 @@ class UpdatesMixin:
         self._start_update("command %s" % c["id"])
 
     def _retry(self, now):
-        """Starts the update unit once per retry.next_at in this state dir's last.json, once it has passed and no
-        pass runs (docs/update.md Retry/timer). Reads only the local file."""
+        """Starts the update unit once per retry.next_at in the default instance's last.json (the pass that covers
+        every instance of this OS user), once it has passed and no pass runs (docs/update.md Retry and timer). Reads
+        only the local file."""
         if self.systemctl is None:
             return
+        sd = instance.sibling_state_dirs(self.env)[0] if instance.name(self.env) else self.state_dir
         try:
-            with open(last_file(self.state_dir)) as f:
+            with open(last_file(sd)) as f:
                 at = (json.load(f).get("retry") or {}).get("next_at")
         except (OSError, ValueError, AttributeError):
             return

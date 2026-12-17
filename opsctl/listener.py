@@ -343,7 +343,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
             if isinstance(j, dict) and str(j.get("id")) in self.slots:
                 self.jobs[str(j["id"])] = j
         self.on_poll(jobs or [], now)
-        self._merge_update(jobs or [], now)
+        self._merge_update(now)
         if self.paused:
             return
         self._resume_paused(now)

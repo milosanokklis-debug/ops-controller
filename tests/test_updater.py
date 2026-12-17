@@ -1129,6 +1129,27 @@ class NoticeTest(Case):
         self.assertTrue(made[1].startswith(made[0] + "-"), made)
 
 
+class RetryTest(Case):
+    fail_install = CauseTest.fail_install
+
+    def test_c1fe0551_retry_backoff(self):
+        for mins in (15, 30, 60):
+            self.clock.t += 3600
+            self.fail_install()
+            res = self.result()
+            self.assertEqual(res["retry"]["next_at"], updater._utc(self.clock.t + mins * 60), mins)
+        self.run.rc = {}
+        self.advance("tool")
+        self.assertEqual(self.go(), 0)
+        self.assertNotIn("retry", self.result())
+
+    def test_c1fe0551_retry_caps_at_six_hours(self):
+        for _ in range(7):
+            self.fail_install()
+        self.assertEqual(self.result()["retry"]["next_at"], updater._utc(self.clock.t + 6 * 3600))
+        self.assertEqual(self.result()["retry"]["attempt"], 7)
+
+
 class MigrateCheckoutTest(Case):
     """The pre-rename ~/code/ops-pc-agents checkout moves to ~/code/ops-qol-agents (origin rewritten to local)."""
 

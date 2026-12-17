@@ -49,7 +49,7 @@ class InstallTest(unittest.TestCase):
             self.assertIn("ExecStart=@OPSCTL@ listen", f.read())
         with open(os.path.join(d, "opsctl-update.timer")) as f:
             t = f.read()
-        for want in ("OnCalendar=Sun *-*-* 05:00:00", "RandomizedDelaySec=30min", "Persistent=true"):
+        for want in ("OnCalendar=hourly", "RandomizedDelaySec=5min", "Persistent=true"):  # c1fe0551
             self.assertIn(want, t)
         with open(os.path.join(d, "opsctl-update.service")) as f:
             t = f.read()

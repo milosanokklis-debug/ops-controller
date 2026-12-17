@@ -837,6 +837,30 @@ class UpdateCommandTest(Case):
         self.run_for(40)
         self.assertEqual(len(self.sc.starts()), 2)
 
+    def last(self, next_at):
+        os.makedirs(os.path.join(self.sd, "update"), exist_ok=True)
+        with open(os.path.join(self.sd, "update", "last.json"), "w") as f:
+            json.dump({"status": "failed", "retry": {"attempt": 1, "next_at": next_at}}, f)
+
+    def test_c1fe0551_listener_starts_retry(self):
+        self.last(listener.utc(self.w.now - 1))
+        self.run_for(120)
+        self.assertEqual(self.sc.starts(), [["systemctl", "--user", "start", "--no-block", "opsctl-update.service"]])
+        self.sc.active = False  # the pass ended without writing a new last.json
+        self.run_for(120)
+        self.assertEqual(len(self.sc.starts()), 1)
+
+    def test_c1fe0551_retry_waits_for_next_at_and_a_running_pass(self):
+        self.last(listener.utc(self.w.now + 600))
+        self.run_for(300)
+        self.assertEqual(self.sc.starts(), [])
+        self.sc.active = True
+        self.run_for(400)
+        self.assertEqual(self.sc.starts(), [])
+        self.sc.active = False
+        self.run_for(60)
+        self.assertEqual(len(self.sc.starts()), 1)
+
     def test_no_claim_while_a_timer_pass_runs(self):
         self.sc.active = True
         self.w.create_commands(["d1"])

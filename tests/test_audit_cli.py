@@ -215,7 +215,7 @@ class ProposeProjectTest(Case):
         self.w.propose_route = False
         rc, out = self.propose()
         self.assertEqual(rc, 1, out)
-        self.assertIn("v3.64", out)
+        self.assertIn("v3.65", out)
 
 
 class ProposeProjectHubTest(unittest.TestCase):

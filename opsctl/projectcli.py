@@ -18,8 +18,12 @@ PROJECT_CMDS = {
     ("scribe", "plan"): READ | {"put-doc", "change"},
     ("scribe", "section"): READ | {"put-doc", "change"},
     ("scribe", "change"): READ | {"put-doc", "change"},
+    ("manager", "plan"): READ | {"put-doc", "put-sections", "change", "new-job", "retry", "escalate"},
 }
 CHANGE_KINDS = ("note", "scope", "job")
+MAX_TRIES = 3
+LOCKED_STATES = ("done", "active")
+SECTION_FIELDS = ("title", "summary", "repo", "related_repos", "depends_on")
 
 
 def parser():
@@ -42,6 +46,18 @@ def parser():
     c.add_argument("--kind", required=True, choices=CHANGE_KINDS)
     c.add_argument("--text", required=True)
     c.add_argument("--section-key")
+    n = sub.add_parser("new-job", help="manager: start a fix or change job in the project, once per fault "
+                       "(hub key pm:<fault>; at most 3 a day per project)")
+    n.add_argument("--fault", required=True, help="the fault key from your trigger, e.g. failed:<job id>")
+    n.add_argument("--title", required=True)
+    n.add_argument("--prompt-file", required=True)
+    n.add_argument("--repo")
+    n.add_argument("--related-repo", action="append", default=[])
+    r = sub.add_parser("retry", help="manager: start a failed section again (only below %d tries)" % MAX_TRIES)
+    r.add_argument("--key", required=True)
+    r.add_argument("--text", required=True, help="why a retry should work this time")
+    e = sub.add_parser("escalate", help="manager: HELPMEE to the owner on the plan job, with a change")
+    e.add_argument("--text", required=True)
     return p
 
 
@@ -83,6 +99,7 @@ def _run(argv, env, hub, out):
     if args.action not in PROJECT_CMDS.get((role, job.get("project_role")), ()):
         raise Refused("%s on a %s job may not run `%s`" % (role, job.get("project_role"), args.action))
     pid = job["project_id"]
+    say = (lambda t: "manager: " + t) if role == "manager" else (lambda t: t)
     if args.action == "show":
         p = hub.get_project(pid)
         p.pop("doc", None)
@@ -100,6 +117,8 @@ def _run(argv, env, hub, out):
         if not isinstance(sections, list):
             raise Refused("%s must hold a JSON array of sections" % args.file)
         estimate = _estimate(args)
+        if role == "manager":
+            _manager_sections_ok(hub.get_project(pid), sections)
         try:
             p = hub.put_project_sections(pid, sections, estimate=estimate)
         except HubError as e:
@@ -118,7 +137,48 @@ def _run(argv, env, hub, out):
                               "together in the project doc instead")
             raise
         out.write("marked to start together: %s\n" % " ".join(args.key))
+    elif args.action == "new-job":
+        try:
+            j = hub.create_project_job(pid, args.title, _read(args.prompt_file), "pm:" + args.fault,
+                                       repo=args.repo, related_repos=args.related_repo)
+        except HubError as e:
+            if e.status == 429 and isinstance(e.body, dict) and e.body.get("error") == "manager_limit":
+                raise Refused("hub manager_limit: 3 manager jobs in 24 h on this project; escalate instead")
+            raise
+        hub.add_project_change(pid, "job", say("job %s for %s: %s" % (j["id"], args.fault, args.title)), job_id=j["id"])
+        out.write("job %s\n" % j["id"])
+    elif args.action == "retry":
+        s = next((s for s in hub.get_project(pid)["sections"] if s["key"] == args.key), None)
+        if s is None or s.get("state") != "failed":
+            raise Refused("section %s is %s; only a failed section is retried" % (args.key, s and s.get("state")))
+        tries = s.get("tries") or 0
+        if tries >= MAX_TRIES:
+            raise Refused("section %s has had %d tries; escalate instead" % (args.key, tries))
+        old = (s.get("job") or {}).get("id")
+        hub.retry_project_section(pid, args.key)
+        hub.add_project_change(pid, "note", say("retried section %s (job %s failed, try %d of %d): %s"
+                                                % (args.key, old, tries + 1, MAX_TRIES, args.text)), section_key=args.key)
+        out.write("section %s retried\n" % args.key)
+    elif args.action == "escalate":
+        hub.set_flag(jid, "helpmee", args.text)
+        hub.add_project_change(pid, "note", say("escalated to the owner: " + args.text), job_id=jid)
+        out.write("escalated\n")
     else:
-        hub.add_project_change(pid, args.kind, args.text, job_id=jid, section_key=args.section_key)
+        hub.add_project_change(pid, args.kind, say(args.text), job_id=jid, section_key=args.section_key)
         out.write("change posted\n")
     return 0
+
+
+def _manager_sections_ok(p, sections):
+    """The manager changes sections only under AUTO drive, and never a done or active one."""
+    if p.get("drive") != "auto":
+        raise Refused("the project is in PLAN drive: scope changes are the owner's; escalate instead")
+    new = {s.get("key"): s for s in sections if isinstance(s, dict)}
+    norm = lambda s: tuple(s.get(f) or ([] if f in ("related_repos", "depends_on") else None) for f in SECTION_FIELDS)
+    for s in p["sections"]:
+        if s.get("state") not in LOCKED_STATES:
+            continue
+        if s["key"] not in new:
+            raise Refused("section %s is %s and may not be removed" % (s["key"], s["state"]))
+        if norm(new[s["key"]]) != norm(s):
+            raise Refused("section %s is %s and may not be changed" % (s["key"], s["state"]))

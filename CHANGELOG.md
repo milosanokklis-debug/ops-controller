@@ -14,8 +14,8 @@
   `pm:<fault>`, at most 3 a day per project: hub v3.68 429 `manager_limit`), fixes the doc, and under AUTO only the
   sections (never a done or active one). Money, logins, physical steps, a section at 3 tries, the job cap and every
   PLAN-drive decision go to the owner as a HELPMEE (`opsctl project escalate`). Each action is a `manager: ` change
-  in the project log. Deny rules (`MANAGER_DENY`) stop it pushing, committing, merging and writing PRs, issues or gh api
-  resources. Needs hub v3.68 for the job cap and `last_activity_at` (older hubs: no stalled faults, no cap).
+  in the project log. Deny rules (`MANAGER_DENY`) stop it pushing, committing, merging, writing PRs, issues,
+  runs, releases or repo settings, and calling gh api, aliases or extensions (it reads with `gh pr view`/`gh run view`). Needs hub v3.68 for the job cap and `last_activity_at` (older hubs: no stalled faults, no cap).
 - `opsctl console audit-run` works from any lane console (personal, work, hub) in an owner turn, not only the hub
   lane's; with no `OPS_CONSOLE_LANE` it still refuses before any request. Needs hub v3.65, which lets a console owner
   turn start an auditor test run (the job's `created_by` is `console:<lane>`). `propose-project` now names hub v3.65.

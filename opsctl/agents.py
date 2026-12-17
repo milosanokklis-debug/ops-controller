@@ -80,14 +80,17 @@ _STEVEN_GH = ("gh pr close", "gh pr edit", "gh pr ready", "gh pr create")
 STEVEN_DENY = (AUDIT_DENY + ["Bash(%s*)" % c for c in _STEVEN_GIT + _STEVEN_GH]
                + ["Bash(*%s *)" % c for c in _STEVEN_GIT] + ["Bash(*%s*)" % c for c in _STEVEN_GH]
                + ["Bash(*gh pr review*--approve*)"])
-# The project manager acts only through `opsctl project` (jobs, retries, HELPMEE) and writes files in its scratch dir:
-# it never pushes, commits or resets (also as `git -C dir push`), changes a PR or an issue, or sends a gh api body or
-# method (gh api turns into a POST once it has a field or input).
+# The project manager acts only through `opsctl project` (jobs, retries, HELPMEE) and writes files in its scratch dir;
+# it reads GitHub with `gh pr view`, `gh run view` and the like. It never pushes, commits or resets (also as `git -C dir
+# push`), changes a PR, an issue or a repo's runs, releases or settings, or calls gh api, an alias or an extension
+# (any of which can send a write past a verb rule).
 _MANAGER_GH = _STEVEN_GH + tuple("gh pr " + v for v in ("comment", "review", "update-branch", "reopen", "lock")) + tuple(
-    "gh issue " + v for v in ("create", "comment", "close", "edit", "reopen", "lock", "pin", "unpin", "transfer", "delete"))
-_MANAGER_API = ("-X", "-f", "-F", "--method", "--field", "--raw-field", "--input")
+    "gh issue " + v for v in ("create", "comment", "close", "edit", "reopen", "lock", "pin", "unpin", "transfer", "delete")) + (
+    "gh api", "gh alias", "gh extension", "gh workflow run", "gh run rerun", "gh run cancel", "gh run delete",
+    "gh release", "gh secret", "gh variable", "gh label", "gh gist", "gh repo edit", "gh repo delete", "gh repo create",
+    "gh repo rename", "gh repo archive")
 MANAGER_DENY = (QA_DENY + ["Bash(*git *%s*)" % c for c in ("push", "commit", "reset")]
-                + ["Bash(*%s*)" % c for c in _MANAGER_GH] + ["Bash(*gh api* %s*)" % f for f in _MANAGER_API])
+                + ["Bash(*%s*)" % c for c in _MANAGER_GH])
 FORGE_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
 TRUSTED = ("person:", "mcp:", "device:")  # answered_by prefixes whose answers are instructions (not "hub", "github")
 

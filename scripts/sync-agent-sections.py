@@ -12,7 +12,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CANON = os.path.join("agents", "shared", "hub-builder.md")
-AGENTS = ("builder.md", "ui-builder.md", "ui-forge.md", "agent-maker.md", "ui-tokens.md", "ui-components.md", "ui-layout.md", "ui-state.md", "ui-qa.md")
+AGENTS = ("builder.md", "ui-builder.md", "ui-forge.md", "agent-maker.md", "agent-researcher.md", "ui-tokens.md", "ui-components.md", "ui-layout.md", "ui-state.md", "ui-qa.md")
 
 
 def _pattern(name):

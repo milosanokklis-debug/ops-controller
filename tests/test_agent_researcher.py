@@ -3,6 +3,7 @@ import os
 import re
 import unittest
 
+from opsctl import agents
 from tests.test_agents import frontmatter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -25,6 +26,9 @@ def read(*parts):
 
 
 class AgentTest(unittest.TestCase):
+    def test_researcher_is_a_registered_builder(self):
+        self.assertIn("agent-researcher", agents.BUILDERS)
+
     def test_researcher_is_a_builder_without_web_tools(self):
         fm, body = agent("agent-researcher")
         self.assertIsNotNone(fm, "agents/agent-researcher.md is missing")

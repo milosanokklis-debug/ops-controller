@@ -11,7 +11,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CANON = os.path.join(ROOT, "agents", "shared", "hub-builder.md")
 SCRIPT = os.path.join(ROOT, "scripts", "sync-agent-sections.py")
-AGENTS = ("builder.md", "ui-builder.md", "ui-forge.md", "agent-maker.md", "ui-tokens.md", "ui-components.md", "ui-layout.md", "ui-state.md", "ui-qa.md")
+AGENTS = ("builder.md", "ui-builder.md", "ui-forge.md", "agent-maker.md", "agent-researcher.md", "ui-tokens.md", "ui-components.md", "ui-layout.md", "ui-state.md", "ui-qa.md")
 BLOCKS = ("hub-adapter", "plan-drive", "qa-kevin", "critical-gate")
 
 
@@ -33,6 +33,9 @@ def load_sync():
 
 
 class SharedSectionsTest(unittest.TestCase):
+    def test_sync_script_covers_the_same_agents(self):
+        self.assertEqual(set(load_sync().AGENTS), {a for a in AGENTS})
+
     def test_every_agent_carries_the_canonical_blocks(self):
         canon = read(CANON)
         for name in BLOCKS:

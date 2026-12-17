@@ -123,7 +123,7 @@ something, note it in the handoff as a risk and do not do it.
    approve it now; say so in the brief. Write the numbers in the handoff's Context `Infra estimate:` line. Other lanes:
    leave them out.
 9. Store it: `opsctl job qualify --handoff-file <file> --brief "<spoken brief, under 2000 characters>" --agent
-   <ops-builder|ui-builder|ui-forge|local-builder|agent-maker|ui-tokens|ui-components|ui-layout|ui-state|ui-qa>
+   <ops-builder|ui-builder|ui-forge|local-builder|agent-maker|agent-researcher|ui-tokens|ui-components|ui-layout|ui-state|ui-qa>
    --tier <sonnet|opus> --mode <light|critical> --reasoning "<one line, under 500 characters, on why that agent,
    tier and mode>" --estimate <S|M|L|XL> --estimate-reason "<one line, under
    300 characters: which past jobs it is like>" --estimate-basis <job id,job id,...> [--estimate-low-confidence]

@@ -121,6 +121,12 @@ def spawning(slots, alive):
         s.get("state") not in ("queued", "dead") and not alive(s.get("pid"), s.get("session_id"))))
 
 
+def listener_unit(env):
+    """The listener unit of env's instance: opsctl-listen.service or opsctl-listen@<name>.service."""
+    n = instance.name(env)
+    return INSTANCE_LISTENER.replace("@", "@" + n) if n else LISTENER
+
+
 def status_line(state_dir):
     """`update: last <time> <status> (<n> skipped)` from last.json, for `opsctl status`."""
     d = _read_json(last_file(state_dir))
@@ -406,9 +412,7 @@ class Updater:
         return False, "%s is %s" % (unit, out or "not active")
 
     def unit(self):
-        """This instance's listener unit."""
-        n = instance.name(self.env)
-        return INSTANCE_LISTENER.replace("@", "@" + n) if n else LISTENER
+        return listener_unit(self.env)
 
     def agents(self):
         """[[job id, pid, session id]] of this instance's slots whose agent lives now."""

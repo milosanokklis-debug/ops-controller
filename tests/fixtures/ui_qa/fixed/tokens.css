@@ -7,5 +7,6 @@
   --space-4: 1rem;
   --target-min: 2.75rem;
   --radius: 0.5rem;
+  --focus-width: 2px;
   --motion-fast: 150ms;
 }

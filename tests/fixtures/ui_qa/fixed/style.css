@@ -3,6 +3,6 @@ body { margin: 0; padding: var(--space-4); color: var(--color-fg); background-co
 a.action, button.action, input.field { min-width: var(--target-min); min-height: var(--target-min); }
 button.action { color: var(--color-accent-fg); background-color: var(--color-accent); border-radius: var(--radius); border: 0; transition: opacity var(--motion-fast); }
 button.action:hover { opacity: 0.85; }
-:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+:focus-visible { outline: var(--focus-width) solid var(--color-accent); outline-offset: var(--focus-width); }
 img { max-width: 100%; height: auto; }
 @media (prefers-reduced-motion: reduce) { button.action { transition: none; } }

@@ -258,16 +258,16 @@ class QuietMergeTest(MergeCase):
         self.assertEqual(updater.merge_queue(self.sd), [])
 
     def test_a_merge_pass_that_needs_attention_or_updated_posts_no_notice(self):
-        pull = updater.Updater.pull
+        merge = updater.Updater.merge
         for result in ("skipped_dirty", "skipped_branch", "failed", "rolled_back", "updated"):
             with self.subTest(result=result):
                 self.hub.notice_jobs = []
 
                 def forced(u, r, result=result):
-                    pull(u, r)
+                    merge(u, r)
                     if r["name"] == "tool":
                         r["result"] = result
-                with mock.patch.object(updater.Updater, "pull", forced):
+                with mock.patch.object(updater.Updater, "merge", forced):
                     self.merge_pass()
                 self.assertEqual(self.hub.notice_jobs, [])
                 self.assertEqual([f for f in self.hub.flags if f[2].startswith("Kit update")], [])
@@ -381,25 +381,25 @@ class SiblingDrainTest(MergeCase):
     def test_the_marker_stays_while_one_of_its_jobs_queued_during_the_pass_is_queued(self):
         with open(updater.marker_file(self.hub_sd), "w") as f:
             json.dump({"job_id": "h1", "job_ids": ["h1", "h2"], "repos": [], "merged_at": "x"}, f)
-        pull = updater.Updater.pull
+        merge = updater.Updater.merge
 
         def merged_meanwhile(u, r):
-            pull(u, r)
+            merge(u, r)
             if r["name"] == "tool":
                 updater.merge_queue(self.hub_sd, add={"job_id": "h2", "repos": ["me/tool"], "merged_at": "x"})
-        with mock.patch.object(updater.Updater, "pull", merged_meanwhile):
+        with mock.patch.object(updater.Updater, "merge", merged_meanwhile):
             self.go(trigger="timer")
         self.assertEqual([e["job_id"] for e in updater.merge_queue(self.hub_sd)], ["h2"])
         self.assertTrue(os.path.exists(updater.marker_file(self.hub_sd)))
 
     def test_a_job_queued_during_the_pass_stays(self):
-        pull = updater.Updater.pull
+        merge = updater.Updater.merge
 
         def merged_meanwhile(u, r):
-            pull(u, r)
+            merge(u, r)
             if r["name"] == "tool":
                 updater.merge_queue(self.hub_sd, add={"job_id": "h2", "repos": ["me/tool"], "merged_at": "x"})
-        with mock.patch.object(updater.Updater, "pull", merged_meanwhile):
+        with mock.patch.object(updater.Updater, "merge", merged_meanwhile):
             self.go(trigger="timer")
         self.assertEqual([e["job_id"] for e in updater.merge_queue(self.hub_sd)], ["h2"])
 

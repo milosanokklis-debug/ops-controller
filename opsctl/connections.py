@@ -154,19 +154,23 @@ def probe(github, env, now, run=subprocess.run, claude_env=None):
     the claude probes only: the agents' Claude credentials, never given to gh or the hub CLI."""
     cenv = env if claude_env is None else claude_env
     servers, warnings = mcp_servers(run, cenv, now)
-    return [claude_login(run, cenv, now)] + servers + github_items(github, env, now, run), warnings
+    items = [claude_login(run, cenv, now)] + servers + github_items(github, env, now, run)
+    kept = [i for i in items if scrub(i["name"]) == i["name"]]
+    if len(kept) < len(items):
+        warnings.append("%d item(s) left out: the name looks like a token" % (len(items) - len(kept)))
+    return kept, warnings
 
 
 def report(hub, items, command_id=None):
-    """0 sent, RC_NO_ROUTE (hub before v3.66), RC_QUOTA (503 d1_quota) or 1 another failure."""
+    """(rc, why): 0 sent, RC_NO_ROUTE (hub before v3.66), RC_QUOTA (503 d1_quota) or 1 another failure."""
     from opsctl.hub import HubError
     try:
         hub.report_connections(items, command_id)
     except HubError as e:
         if e.status == 404:
-            return RC_NO_ROUTE
-        return RC_QUOTA if e.quota else 1
-    return 0
+            return RC_NO_ROUTE, "the hub has no /connections route"
+        return (RC_QUOTA, "hub D1 daily read limit") if e.quota else (1, scrub(e))
+    return 0, None
 
 
 def parser():
@@ -208,8 +212,7 @@ def main(argv, github=None, env=None, now=None, run=subprocess.run, out=None, er
         from opsctl import config
         from opsctl.hub import CliHub
         hub = CliHub(cli=config.hub_cli(env), env=env)
-    rc = report(hub, items, a.command)
+    rc, why = report(hub, items, a.command)
     if rc:
-        err.write("opsctl connections: report not sent (%s)\n" % {RC_NO_ROUTE: "the hub has no /connections route",
-                                                                   RC_QUOTA: "hub D1 daily read limit"}.get(rc, "hub error"))
+        err.write("opsctl connections: report not sent (%s)\n" % why)
     return rc

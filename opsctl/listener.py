@@ -98,7 +98,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.systemctl = systemctl  # argv -> (rc, stdout); None: no update commands (tests that do not need them)
         self.next_cmd, self.cmd_off = 0, False
         self.conn_on = connections  # hub v3.66 connections reports; False: none (tests that do not need them)
-        self.conn_handle, self.conn_cmd, self.conn_next, self.conn_off = None, None, 0, False  # (memory only)
+        self.conn_handle, self.conn_cmd, self.conn_next, self.conn_hold, self.conn_off = None, None, 0, 0, False  # (memory only)
         self.update_hold = False
         self.queue_since = None  # when the hold came to rest on queue entries alone (memory only)
         self.hold_since, self.hold_why = None, None  # when the current Builder hold began and why (memory only)

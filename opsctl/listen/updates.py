@@ -5,9 +5,9 @@ import os
 import sys
 
 from opsctl import config, instance
+from opsctl.claude import Command
 from opsctl.connections import RC_NO_ROUTE, RC_QUOTA
 from opsctl.hub import HubError
-from opsctl.claude import Command
 from opsctl.updater import marker_file, merge_queue
 from opsctl.listen.common import CMD_BACKOFF, HOLD_MAX, MARKER_STALE, MERGE_HOLD_MAX, RUNNING, SWEEP_UNIT, SWEEP_UNIT_OF, UPDATE_UNIT, _utc
 
@@ -133,7 +133,6 @@ class UpdatesMixin:
         write_atomic(self._pending(), json.dumps({"command_id": str(c["id"]), "claimed_at": _utc(now)}) + "\n")
         self._start_update("command %s" % c["id"])
 
-
     def _connections(self, now):
         """Starts `opsctl connections --report` as a detached child: hourly, or for a claimed connections command,
         never while one runs. The probes take tens of seconds, so the listener never runs them itself."""
@@ -150,12 +149,12 @@ class UpdatesMixin:
                     self.conn_off = True
                     self.log("connections: the hub has no /connections route yet; asking again hourly")
             elif rc == RC_QUOTA:
-                self.conn_next = now + HubError("", 503).quota_wait(now)
+                self.conn_hold = self.conn_next = now + HubError("", 503).quota_wait(now)
             else:
                 self.conn_off = False
                 if rc != 0:
                     self.log("connections: report exit %s (log %s)" % (rc, getattr(h, "out_path", None)))
-        if now < self.conn_next and not self.conn_cmd:
+        if now < self.conn_hold or (now < self.conn_next and not self.conn_cmd):
             return
         argv = [sys.executable, "-m", "opsctl", "connections", "--report"]
         if self.conn_cmd:

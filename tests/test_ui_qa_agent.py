@@ -9,6 +9,8 @@ from opsctl import agents
 from tests.test_agents import V2_AGENTS, frontmatter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import ui_qa
 PATH = os.path.join(ROOT, "agents", "ui-qa.md")
 CHECKER = os.path.join(ROOT, "agents", "ui-qa-checker.md")
 TOOLS = ("Read, Glob, Grep, Edit, Write, Bash, Monitor, Skill, ToolSearch, WebFetch, WebSearch, SendMessage, " +
@@ -17,9 +19,7 @@ SKILLS = "kit-code:ponytail, kit-code:dev-loop, kit-code:code-principles, ui-sta
 TOOL = os.path.join(ROOT, "scripts", "ui_qa.py")
 FIX = os.path.join(ROOT, "tests", "fixtures", "ui_qa")
 LEDGER = re.compile(r"- qa \| \S+ \| \d{4}-\d{2}-\d{2} \| .+ \| open: .+")
-RULES = ("html-lang", "img-alt", "input-label", "button-name", "link-name", "heading-order", "duplicate-id",
-         "tabindex-positive", "viewport-zoom", "focus-outline-removed", "reduced-motion", "target-size", "contrast",
-         "hard-coded-value")
+RULES = ui_qa.RULES
 
 
 class DefinitionTest(unittest.TestCase):

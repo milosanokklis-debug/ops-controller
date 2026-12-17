@@ -1252,11 +1252,25 @@ class StampTest(Case):
         self.assertEqual(len(self.installs()), 1)
         self.assertEqual(self.stamps()["agents"], git(self.repos["ops-qol-agents"], "rev-parse", "HEAD"))
 
+    def test_c1fe0551_failed_install_without_stamp_is_retried(self):
+        self.run.rc[("./install.sh",)] = 1
+        self.advance("ops-qol-agents")
+        self.assertEqual(self.go(), 1)
+        self.assertEqual(len(self.hub.board), 1)
+        self.run.rc[("./install.sh",)] = 0
+        self.run.log.clear()
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(len(self.installs()), 1)
+        self.assertEqual(self.stamps()["agents"], git(self.repos["ops-qol-agents"], "rev-parse", "HEAD"))
+        self.assertEqual([c[1].split(":")[0] for c in self.hub.cancelled], ["resolved"])
+
     def test_c1fe0551_a_failed_install_is_not_stamped(self):
         self.run.rc[("./install.sh",)] = 1
         self.advance("ops-qol-agents")
         self.go()
-        self.assertFalse(os.path.exists(os.path.join(updater.update_dir(self.sd), "installed.json")))
+        f = os.path.join(updater.update_dir(self.sd), "installed.json")
+        stamps = json.load(open(f)) if os.path.exists(f) else {}
+        self.assertNotEqual(stamps.get("agents"), git(self.repos["ops-qol-agents"], "rev-parse", "HEAD"))
 
 
 class MigrateCheckoutTest(Case):

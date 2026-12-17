@@ -702,6 +702,20 @@ class InstanceConvergeTest(MergeCase):
         self.assertEqual(res["versions"]["default"]["ops-controller"], self.head("ops-controller"))
         self.assertEqual(res["instance"], "default")
 
+    def test_c1fe0551_instance_setup_waits_for_a_spawn_that_began_after_the_gate(self):
+        def hook(argv):
+            if argv[:3] == ["systemctl", "--user", "is-active"]:
+                state.update(self.hub_sd, listener={"slots": {"j9": {"role": "qualifier", "state": "running"}}})
+        self.run.hook = hook
+        self.advance("hubctl")
+        self.go(trigger="timer")
+        self.assertEqual(self.hub_setups(), [])
+        res = self.result()
+        step = [s for s in res["steps"] if s["name"] == "install ops-controller (hub)"][0]
+        self.assertEqual(step["result"], "deferred")
+        self.assertIn("j9", step["detail"])
+        self.assertEqual(res["status"], "deferred")
+
     def test_c1fe0551_nothing_moved_runs_no_setup(self):
         self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())
         self.assertEqual(self.hub_setups(), [])

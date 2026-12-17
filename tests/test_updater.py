@@ -629,12 +629,11 @@ class GateTest(Case):
         for st in ("waiting", "usage", "resume"):
             self.assertIsNone(self.gate_with({"w": {"role": "builder", "state": st, "pid": 7, "session_id": "s"}}), st)
 
-    def test_a_slot_with_no_live_pid_blocks_a_live_agent_does_not(self):
-        for st in ("running",):
-            slots = {"q": {"role": "builder", "state": "queued"}, "b": {"role": "builder", "state": st, "pid": 7,
-                                                                        "session_id": "s"}}
-            self.assertIn("b", self.gate_with(slots) or "", st)
-            self.assertIsNone(self.gate_with(slots, alive=lambda pid, sid: (pid, sid) == (7, "s")), st)
+    def test_c1fe0551_only_a_running_slot_with_no_pid_yet_blocks(self):
+        self.assertIn("b", self.gate_with({"b": {"role": "builder", "state": "running"}}) or "")
+        ended = {"b": {"role": "builder", "state": "running", "pid": 7, "session_id": "s"}}
+        self.assertIsNone(self.gate_with(ended))
+        self.assertIsNone(self.gate_with(ended, alive=lambda pid, sid: (pid, sid) == (7, "s")))
 
     def test_c1fe0551_gate_ignores_other_devices(self):
         self.hub.jobs_list = [{"id": "x", "state": "building"}]
@@ -1004,6 +1003,15 @@ class LeftoverNoticeTest(Case):
         self.leftovers()
         self.go(dry=True)
         self.assertEqual(self.hub.cancelled, [])
+
+    def test_c1fe0551_a_failed_draft_list_sweeps_again_next_pass(self):
+        calls, jobs = [], self.hub.jobs
+        self.hub.jobs = lambda **kw: calls.append(kw.get("state")) or jobs(**kw)
+        self.hub.down = True
+        self.go()
+        self.hub.down = False
+        self.go()
+        self.assertEqual(calls.count("draft"), 2)
 
     def test_c1fe0551_the_sweep_lists_drafts_once_a_day(self):
         calls, jobs = [], self.hub.jobs

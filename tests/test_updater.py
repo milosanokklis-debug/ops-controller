@@ -1150,6 +1150,46 @@ class RetryTest(Case):
         self.assertEqual(self.result()["retry"]["attempt"], 7)
 
 
+class StampTest(Case):
+    def installs(self):
+        return [c for c in self.run.cmds() if c[0] == "./install.sh"]
+
+    def stamps(self):
+        f = os.path.join(updater.update_dir(self.sd), "installed.json")
+        self.assertTrue(os.path.exists(f), "no installed.json")
+        with open(f) as fh:
+            return json.load(fh)
+
+    def test_c1fe0551_install_skipped_when_stamped(self):
+        self.advance("ops-qol-agents")
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(len(self.installs()), 1)
+        self.assertEqual(self.stamps()["agents"], git(self.repos["ops-qol-agents"], "rev-parse", "HEAD"))
+        self.run.log.clear()
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(self.by_name(self.result())["ops-qol-agents"]["result"], "current")
+        self.assertEqual(self.installs(), [])
+        self.assertEqual(self.go(force=True), 0)
+        self.assertEqual(len(self.installs()), 1)
+
+    def test_c1fe0551_install_when_head_ahead_of_stamp(self):
+        self.advance("ops-qol-agents")
+        self.assertEqual(self.go(), 0)
+        self.advance("ops-qol-agents")
+        git(self.repos["ops-qol-agents"], "pull", "-q", "--ff-only")  # moved by hand, never installed
+        self.run.log.clear()
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(self.by_name(self.result())["ops-qol-agents"]["result"], "current")
+        self.assertEqual(len(self.installs()), 1)
+        self.assertEqual(self.stamps()["agents"], git(self.repos["ops-qol-agents"], "rev-parse", "HEAD"))
+
+    def test_c1fe0551_a_failed_install_is_not_stamped(self):
+        self.run.rc[("./install.sh",)] = 1
+        self.advance("ops-qol-agents")
+        self.go()
+        self.assertFalse(os.path.exists(os.path.join(updater.update_dir(self.sd), "installed.json")))
+
+
 class MigrateCheckoutTest(Case):
     """The pre-rename ~/code/ops-pc-agents checkout moves to ~/code/ops-qol-agents (origin rewritten to local)."""
 

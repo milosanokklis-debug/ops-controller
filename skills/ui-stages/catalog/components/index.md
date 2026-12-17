@@ -1,1 +1,51 @@
-# ui-components catalog
+# Components catalog
+
+Stage 2 (ui-components). One line per entry; open an entry only when its summary fits.
+
+- [shadcn-button](shadcn-button.md): Button as a variants map to semantic classes: primary, secondary, outline, ghost, destructive.
+- [shadcn-input](shadcn-input.md): Input styled from tokens: border-input, ring-ring on focus, aria-invalid for error, disabled dimming.
+- [shadcn-textarea](shadcn-textarea.md): Textarea shares the Input look; add a minimum height token and vertical resize.
+- [shadcn-select](shadcn-select.md): Select = Trigger + Content + Item; the trigger reuses the Input look, items use data-highlighted.
+- [shadcn-checkbox](shadcn-checkbox.md): Checkbox state lives in data-state: unchecked, checked, indeterminate; style it with data-state variants.
+- [shadcn-radio-group](shadcn-radio-group.md): RadioGroup with items: one tab stop for the group, arrows move and select; data-state=checked.
+- [shadcn-switch](shadcn-switch.md): Switch track and thumb move with data-state=checked; use for settings that apply at once.
+- [shadcn-slider](shadcn-slider.md): Slider = Track + Range + Thumb; thumb takes the focus-visible ring, range uses bg-primary.
+- [shadcn-label](shadcn-label.md): Label bound to a control by htmlFor/id; peer-disabled dims it with its control.
+- [shadcn-form](shadcn-form.md): A form field = label + control + description + error, wired by ids and aria-describedby.
+- [shadcn-dialog](shadcn-dialog.md): Dialog = Trigger + Overlay + Content + Title + Description; the overlay uses a token scrim.
+- [shadcn-alert-dialog](shadcn-alert-dialog.md): AlertDialog interrupts and needs an answer: Cancel focused by default, destructive action in destructive.
+- [shadcn-sheet](shadcn-sheet.md): Sheet is a Dialog with a side (top, right, bottom, left); content slides with data-state.
+- [shadcn-popover](shadcn-popover.md): Popover content sits in a portal with border, shadow-md and bg-popover tokens.
+- [shadcn-tooltip](shadcn-tooltip.md): Tooltip text is supplementary: shown on hover and keyboard focus, never the only label.
+- [shadcn-dropdown-menu](shadcn-dropdown-menu.md): DropdownMenu items use data-highlighted and data-disabled; a destructive item uses text-destructive.
+- [shadcn-context-menu](shadcn-context-menu.md): ContextMenu shares the dropdown item and content classes; it opens on right click or the menu key.
+- [shadcn-tabs](shadcn-tabs.md): Tabs list + trigger + content; active trigger styled with data-state=active.
+- [shadcn-accordion](shadcn-accordion.md): Accordion item = heading button + collapsible content; chevron rotates with data-state=open.
+- [shadcn-table](shadcn-table.md): Table, header, body, row, head, cell and caption map to real table elements.
+- [shadcn-data-table](shadcn-data-table.md): Data table = Table + TanStack Table state for sorting, filtering, pagination and selection.
+- [shadcn-sonner](shadcn-sonner.md): Mount one Toaster with token CSS variables; call toast() from anywhere for success, error and info.
+- [shadcn-alert](shadcn-alert.md): Alert with a default and a destructive variant; role alert for urgent, status otherwise.
+- [shadcn-badge](shadcn-badge.md): Badge variants default, secondary, destructive, outline; one size, never interactive by default.
+- [shadcn-card](shadcn-card.md): Card = surface with bg-card, border, rounded and shadow tokens; parts: header, title, description, content, footer.
+- [shadcn-avatar](shadcn-avatar.md): Avatar = image + fallback; the fallback shows initials on bg-muted while loading or on error.
+- [shadcn-skeleton](shadcn-skeleton.md): Skeleton blocks match the final shape, use bg-accent and a pulse that honours reduced motion.
+- [shadcn-progress](shadcn-progress.md): Progress track bg-primary/20 with a bg-primary indicator moved by a transform from the value.
+- [shadcn-pagination](shadcn-pagination.md): Pagination is a nav with a list of links; the current page has aria-current=page and ghost/outline styles.
+- [shadcn-breadcrumb](shadcn-breadcrumb.md): Breadcrumb is a nav with an ordered list; the last item is the current page, not a link.
+- [shadcn-command](shadcn-command.md): Command = input + filtered list built on cmdk; items use data-selected for the highlight.
+- [shadcn-field](shadcn-field.md): Field groups a label, a control, a hint and an error; orientation is vertical or horizontal.
+- [shadcn-toggle](shadcn-toggle.md): Toggle uses aria-pressed / data-state=on; the on state is bg-accent with text-accent-foreground.
+- [radix-composition-aschild](radix-composition-aschild.md): asChild renders the child instead of the primitive's default element and merges props and handlers.
+- [radix-styling-data-attributes](radix-styling-data-attributes.md): Primitives expose data-state, data-disabled and data-highlighted hooks; style from them.
+- [radix-accessibility-overview](radix-accessibility-overview.md): Primitives follow WAI-ARIA patterns: roles, focus, keyboard; do not re-implement them.
+- [radix-introduction-unstyled](radix-introduction-unstyled.md): Radix ships unstyled parts (Root, Trigger, Content) that you style from tokens.
+- [kit-design-state-matrix](kit-design-state-matrix.md): Variant x state matrix for primitives; hover, focus and active are pinned so every cell is visible.
+- [state-rule-component-states](state-rule-component-states.md): States: default, hover, focus-visible, active, disabled; loading and error when they apply.
+- [apg-modal-dialog](apg-modal-dialog.md): Modal dialog: role dialog, aria-modal, title as its name, focus trapped, Escape closes, focus returns.
+- [apg-alertdialog](apg-alertdialog.md): Alert dialog: role alertdialog, the least destructive action gets initial focus, a description is announced.
+- [apg-menu-button](apg-menu-button.md): Menu button: button with aria-haspopup opens a role=menu; arrows move, Escape closes to the button.
+- [apg-table](apg-table.md): Table: table, row, columnheader, rowheader, cell roles; native table elements carry them for free.
+- [apg-alert](apg-alert.md): Alert: a live region role=alert announces important messages at once, with no focus change.
+- [apg-tabs](apg-tabs.md): Tabs: tablist, tab, tabpanel; one tab stop, arrows move, Home and End jump, automatic or manual activation.
+- [wai-forms-labels](wai-forms-labels.md): Every control has a programmatic label: label for/id, aria-labelledby, or aria-label as the last resort.
+- [wai-forms-notifications](wai-forms-notifications.md): Error messages say what failed and how to fix it, sit by the field, linked with aria-describedby.

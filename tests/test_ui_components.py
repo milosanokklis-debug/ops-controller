@@ -32,6 +32,7 @@ class CheckSourceTest(unittest.TestCase):
     def test_comments_var_theme_zero_and_percent_are_allowed(self):
         src = ('// color: #fff 13px\n/* rgb(0 0 0)\n 2rem */\n'
                'a { padding: var(--space-2); margin: theme(spacing.4) 0 100%; width: w-[var(--w)]; transition: 0s }\n'
+               'b data-[state=open]:bg-primary aria-[current=page]:border [&[data-x]>svg]:rotate-180\n'
                'x = "https://example.com/a" // ok 5ms\n')
         with tempfile.NamedTemporaryFile("w", suffix=".css", delete=False) as f:
             f.write(src)

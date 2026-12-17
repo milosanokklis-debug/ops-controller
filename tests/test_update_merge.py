@@ -715,6 +715,8 @@ class InstanceConvergeTest(MergeCase):
         def hook(argv):
             if argv[:2] == [self.opsctl, "setup"]:
                 lost.append(1)
+                state.update(self.hub_sd, listener={"slots": {"j1": {"role": "builder", "state": "dead", "pid": 77,
+                                                                     "session_id": "s1"}}})
         self.run.hook = hook
         self.advance("hubctl")
         self.assertEqual(self.go(trigger="timer", alive=lambda pid, sid: pid == 77 and not lost), 1)

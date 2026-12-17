@@ -2,15 +2,15 @@
 hub read). Runs on the project's plan job (OPSCTL_ROLE=manager).
 
 Faults (fault key, one line): `failed:<job>` a failed section the hub does not retry; `stalled:<job>:<activity>` an
-active section job idle STALL_AFTER and not waiting on the owner; `stuck:<project>:<day>` nothing runs while sections
-are open, on two fetches STUCK_AFTER apart; `review:<project>:<day>` the daily drift check once something merged.
+active section job idle STALL_AFTER and not waiting on the owner; `stuck:<project>:<day>` ready or blocked sections but none
+active or failed, on two fetches STUCK_AFTER apart; `review:<project>:<day>` the daily drift check once something merged.
 Limits: a fault runs once (saved tries), one run per project at a time (its plan job), RUNS_PER_DAY per project per
 UTC day (saved), none while the lane's project usage cap blocks projects. A trigger waits in manager_q (saved).
 """
 import time
-from datetime import datetime
 
 from opsctl import agents
+from opsctl.watchdog import _t as _epoch
 from opsctl.listen.project_scribe import JOB_KEYS, PROJECT_EVERY
 
 STALL_AFTER = 6 * 3600
@@ -21,10 +21,6 @@ OWNER_FLAGS = {"question", "helpmee"}
 
 def _day(now):
     return time.strftime("%Y-%m-%d", time.gmtime(now))
-
-
-def _epoch(iso):
-    return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
 
 
 def faults(p, now, stuck_since):
@@ -47,14 +43,15 @@ def faults(p, now, stuck_since):
         if s.get("state") == "failed" and (not auto or j.get("state") in ("failed", "cancelled") or "helpmee" in flags):
             out.append(("failed:%s" % j["id"], "Section %s failed (job %s, %s, try %s of 3)." % (
                 key, j["id"], agents._one(j.get("state"), 20), s.get("tries"))))
-        elif s.get("state") == "active" and j.get("last_activity_at"):
+        elif s.get("state") == "active" and _epoch(j.get("last_activity_at")) is not None:
             waiting = j.get("open_questions") or flags & OWNER_FLAGS or (j.get("state") == "awaiting_approval" and not auto)
             idle = now - _epoch(j["last_activity_at"])
             if not waiting and idle >= STALL_AFTER:
                 out.append(("stalled:%s:%s" % (j["id"], j["last_activity_at"]), "Section %s's job %s (%s) has had no "
                             "activity for %d hours." % (key, j["id"], agents._one(j.get("state"), 20), idle // 3600)))
     pid = p["id"]
-    if any(s.get("state") not in ("done", "skipped") for s in secs) and not any(s.get("state") == "active" for s in secs):
+    states = {s.get("state") for s in secs}
+    if states & {"ready", "blocked"} and not states & {"active", "failed"}:
         if now - stuck_since.setdefault(pid, now) >= STUCK_AFTER:
             out.append(("stuck:%s:%s" % (pid, _day(now)), "Nothing runs in the project and sections are open: %s." % ", ".join(
                 "%s %s" % (agents._one(s.get("key"), 40), s.get("state")) for s in secs if s.get("state") not in ("done", "skipped"))))
@@ -96,7 +93,7 @@ class ManagerMixin:
             ran = self.manager_runs.get(pid)
             n = ran[1] if ran and ran[0] == day else 0
             if n >= RUNS_PER_DAY:
-                self.tries[key] = 0  # dropped, never queued again; tomorrow's stuck or review fault sees what is left
+                self.tries[key] = 0
                 del self.manager_q[key]
                 self.log("project %s: %s not run, %d manager runs today" % (pid, key, n))
                 continue

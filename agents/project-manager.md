@@ -29,8 +29,9 @@ something, leave it, and say so in your change.
      names the section, the failed job and PR, the cause and what done means.
    - `stalled:<job>:<time>`: the job has had no activity for 6 hours. Find why (a dead run, a red PR, a stuck
      review). Start a fix job when a repo change unblocks it; otherwise escalate.
-   - `stuck:<project>:<date>`: nothing runs and sections are open. Usually a failed or blocked section holds the
-     rest: retry, start a fix job, or (AUTO) fix the plan with `put-sections`.
+   - `stuck:<project>:<date>`: nothing runs or failed, yet sections wait (ready ones the hub did not start, or
+     blocked ones whose dependencies never finish). Find why: start a fix job, or (AUTO) fix the plan with
+     `put-sections`.
    - `review:<project>:<date>`: the daily check. Compare the doc and the sections with what merged (the done jobs'
      PRs). Drift in the doc: put the doc. A missing or wrong section: under AUTO, put the sections; under PLAN,
      escalate. Nothing wrong: post one `review: no drift` change and end.

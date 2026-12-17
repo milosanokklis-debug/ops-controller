@@ -148,9 +148,12 @@ def _run(argv, env, hub, out):
         hub.add_project_change(pid, "job", say("job %s for %s: %s" % (j["id"], args.fault, args.title)), job_id=j["id"])
         out.write("job %s\n" % j["id"])
     elif args.action == "retry":
-        s = next((s for s in hub.get_project(pid)["sections"] if s["key"] == args.key), None)
+        p = hub.get_project(pid)
+        s = next((s for s in p["sections"] if s["key"] == args.key), None)
         if s is None or s.get("state") != "failed":
             raise Refused("section %s is %s; only a failed section is retried" % (args.key, s and s.get("state")))
+        if p["drive"] == "auto" and (s.get("job") or {}).get("state") == "dead" and "helpmee" not in _flags(p, s):
+            raise Refused("section %s's dead job is still in the hub's auto-retry; leave it" % args.key)
         tries = s.get("tries") or 0
         if tries >= MAX_TRIES:
             raise Refused("section %s has had %d tries; escalate instead" % (args.key, tries))
@@ -167,6 +170,11 @@ def _run(argv, env, hub, out):
         hub.add_project_change(pid, args.kind, say(args.text), job_id=jid, section_key=args.section_key)
         out.write("change posted\n")
     return 0
+
+
+def _flags(p, section):
+    jid = (section.get("job") or {}).get("id")
+    return next((j.get("flags") or [] for j in p.get("jobs") or [] if j.get("id") == jid), [])
 
 
 def _manager_sections_ok(p, sections):

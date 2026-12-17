@@ -352,7 +352,7 @@ retry sections, edit sections) and its own triggers and limits.
   drive, a failed or cancelled job, or a dead AUTO job with a `helpmee` flag: v3.48 auto-retry gave up).
   `stalled:<job>:<last_activity_at>`: an active section job idle 6 h (`STALL_AFTER`) and not waiting on the owner
   (open questions, a `question` or `helpmee` flag, `awaiting_approval` under PLAN). `stuck:<project>:<UTC day>`:
-  sections open and none active, on two fetches 30 min apart. `review:<project>:<UTC day>`: the daily check for
+  ready or blocked sections and none active or failed, on two fetches 30 min apart. `review:<project>:<UTC day>`: the daily check for
   drift between the doc and what merged, and for missing or wrong sections, once a section is done or a project job
   merged.
 - Limits: a fault key runs once (`manager:<fault>` in the saved tries); the queue `manager_q` and the day count

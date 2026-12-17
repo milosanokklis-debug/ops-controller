@@ -3,8 +3,8 @@
 ## Unreleased
 - New `project-manager` agent (Opus, role `manager`) keeps active hub projects moving. The listener checks each project
   its 120 s project poll already fetched (no extra hub read) for faults: a failed section the hub does not retry, an
-  active section job idle 6 h and not waiting on the owner, a project with nothing running on two looks 30 min
-  apart, and a daily drift review. It starts one run per fault on the plan job, one per project at a time, at most 6
+  active section job idle 6 h and not waiting on the owner, a project with sections waiting but none running or failed on two
+  looks 30 min apart, and a daily drift review. It starts one run per fault on the plan job, one per project at a time, at most 6
   per project per UTC day, none while the project usage cap or a d1_quota backoff holds. The agent retries a failed
   section (below 3 tries), starts fix or change jobs in the project (`opsctl project new-job`, hub key
   `pm:<fault>`, at most 3 a day per project: hub v3.66 429 `manager_limit`), fixes the doc, and under AUTO only the

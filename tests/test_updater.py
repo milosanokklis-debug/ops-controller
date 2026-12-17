@@ -27,6 +27,7 @@ class FakeRun:
 
     def __init__(self):
         self.log = []
+        self.envs = []  # (argv, env) of each non-git command
         self.active = {"opsctl-listen.service": True, "ops-pc-concierge.service": True}
         self.units = {"opsctl-listen.service", "ops-pc-concierge.service"}
         self.container = None  # {"image": id, "name": ref, "status": "running", "health": ""}
@@ -41,6 +42,7 @@ class FakeRun:
             return subprocess.run(argv, cwd=cwd, env=dict(env or {}, **{k: GIT_ENV[k] for k in GIT_ENV
                                                                        if k.startswith("GIT_")}), **kw)
         self.log.append((argv, cwd))
+        self.envs.append((argv, dict(env or {})))
         if self.hook:
             self.hook(argv)
         out, rc = "", 0
@@ -405,10 +407,15 @@ class LiveCheckoutTest(Case):
                     % self.repos["ops-controller"])
         self.assertEqual(updater.live_controller(self.home, {}), self.repos["ops-controller"])
 
-    def test_an_update_restarts_every_instances_listener(self):
+    def test_an_update_sets_up_every_instance_and_restarts_its_listener(self):
         live = self.repos["ops-controller"]
         self.unit(live)
         self.wants("opsctl-listen.service", "opsctl-listen@hub.service")
+        cfg = os.path.join(self.home, ".config", "opsctl-hub", "opsctl")
+        os.makedirs(cfg)
+        with open(os.path.join(cfg, "settings.json"), "w") as f:
+            json.dump({"lane": "hub"}, f)
+        self.run.active["opsctl-listen@hub.service"] = True
         self.advance("ops-controller")
         opsctl = os.path.join(live, "bin", "opsctl")
 
@@ -417,11 +424,36 @@ class LiveCheckoutTest(Case):
                 updater.run(self.make(), phase="post", state_file=argv[-1])
         self.run.hook = child
         self.assertEqual(self.go(), 0, self.out.getvalue())
-        cmds = self.run.cmds()
-        self.assertIn([opsctl, "setup", "--lane", "personal", "--no-pull"], cmds)  # restarts opsctl-listen.service
-        self.assertIn(["systemctl", "--user", "try-restart", "opsctl-listen@hub.service"], cmds)
-        self.assertLess(cmds.index([opsctl, "setup", "--lane", "personal", "--no-pull"]),
-                        cmds.index(["systemctl", "--user", "try-restart", "opsctl-listen@hub.service"]))
+        setups = [(a[2:4], e.get("OPSCTL_INSTANCE")) for a, e in self.run.envs if a[:2] == [opsctl, "setup"]]
+        self.assertEqual(setups, [(["--lane", "personal"], None), (["--lane", "hub"], "hub")])  # each restarts its own
+        self.assertIn(["systemctl", "--user", "is-active", "opsctl-listen@hub.service"], self.run.cmds())
+        self.assertNotIn(["systemctl", "--user", "try-restart", "opsctl-listen@hub.service"], self.run.cmds())
+
+    def test_c1fe0551_default_adoption_check_rolls_the_controller_back(self):
+        live = self.repos["ops-controller"]
+        before = self.head("ops-controller")
+        self.unit(live)
+        state.update(self.sd, listener={"slots": {"j1": {"role": "builder", "state": "running", "pid": 77,
+                                                         "session_id": "s1"}}})
+        lost = []
+        self.advance("ops-controller")
+        opsctl = os.path.join(live, "bin", "opsctl")
+
+        def child(argv):
+            if argv[:4] == [opsctl, "update", "--phase", "post"]:
+                updater.run(self.make(alive=alive), phase="post", state_file=argv[-1])
+            elif argv[:2] == [opsctl, "setup"]:
+                lost.append(1)  # the restart lost the Builder
+
+        def alive(pid, sid):
+            return pid == 77 and not lost
+        self.run.hook = child
+        self.go(alive=alive)
+        self.assertEqual(self.head("ops-controller"), before)
+        res = self.result()
+        check = [s for s in res["steps"] if s["name"] == "check listener"]
+        self.assertEqual(check[0]["result"], "failed")
+        self.assertIn("j1", check[0]["detail"])
 
     def test_live_controller_reads_the_unit_setup_writes(self):
         with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "systemd",

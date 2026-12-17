@@ -2,6 +2,7 @@
 project at a time, 6 per project per UTC day, none for a capped project). Memhub3 and a fake launcher."""
 import unittest
 
+from opsctl.listen.project_scribe import PROJECT_EVERY
 from opsctl.usage import utc
 from tests.fakes import FakeHandle
 from tests.test_listener import Case
@@ -107,7 +108,7 @@ class ManagerListener(Case):
 
     def test_one_run_per_fault_on_the_plan_job_with_the_trigger(self):
         jid = self.fail_section()
-        self.run_for(3 * pm.PROJECT_EVERY + 5)
+        self.run_for(3 * PROJECT_EVERY + 5)
         runs = self.managers()
         self.assertEqual(len(runs), 1)
         cmd, env = runs[0]
@@ -118,7 +119,7 @@ class ManagerListener(Case):
     def test_at_most_6_runs_per_project_per_day(self):
         self.L.manager_runs[self.pid] = [utc(self.w.now)[:10], pm.RUNS_PER_DAY]
         self.fail_section()
-        self.run_for(2 * pm.PROJECT_EVERY + 5)
+        self.run_for(2 * PROJECT_EVERY + 5)
         self.assertEqual(self.managers(), [])
 
     def test_one_run_per_project_at_a_time(self):
@@ -132,7 +133,7 @@ class ManagerListener(Case):
     def test_a_capped_project_launches_none(self):
         self.L._projects_capped = lambda now: True
         self.fail_section()
-        self.run_for(2 * pm.PROJECT_EVERY + 5)
+        self.run_for(2 * PROJECT_EVERY + 5)
         self.assertEqual(self.managers(), [])
         self.assertEqual(len(self.L.manager_q), 1)
 

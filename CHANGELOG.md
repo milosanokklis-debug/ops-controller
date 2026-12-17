@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- `agent-researcher`, a Builder that studies real public agents through the haiku `agent-research-reader` (and
+  `agent-improver-research`) and writes sourced notes in `docs/agent-research/<topic>.md`; skill `agent-research`.
+  First notes: `ui-stage-agents.md`, `agent-making.md`. It is not in `BUILDERS` yet: registration waits for the
+  hub's agent enum (hub-agents job 5611c9e2) and is a follow-up.
 - Agents the listener starts no longer fill the tmpfs `/tmp`: each gets `TMPDIR=<state dir>/tmp/<job id>` (made
   0700 by `agents.env()`) and `NODE_COMPILE_CACHE=<state dir>/cache/node-compile-cache`. ui-forge's `launch()`
   ends the browser and removes its `uiforge-*` profile when the tool exits or gets SIGINT/SIGTERM. The sweep's tmp

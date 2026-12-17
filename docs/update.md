@@ -176,8 +176,9 @@ the `--phase post` child exits non-zero and the first process reports it as the 
 `--dry-run` posts nothing; a gated pass sends its `deferred` result and retries (see "Retry and timer").
 A hub error is logged and never changes the update's exit code.
 
-Passes before this change posted an `update notices: <user@host>` draft job. At the end of each real pass the device
-reads `GET /jobs?state=draft` once and cancels its own leftover ones (title exactly `update notices: <this device>`,
+Passes before this change posted an `update notices: <user@host>` draft job. At the end of a real pass, at most once a
+day per instance (`$STATE/update/swept`; the draft list reads every hub job, about 5000 D1 rows), the device reads
+`GET /jobs?state=draft` once and cancels its own leftover ones (title exactly `update notices: <this device>`,
 `created_by` this device when the hub sends it) with the note `kit updates post no notice jobs`. The listener still
 starts no agent on such a job, and the work-mode page never shows one.
 
@@ -196,7 +197,7 @@ item in it fails again, the pass makes no new job: it sets HELPMEE on the record
 still fails after a devops fix: <line>; devops already tried, owner needed`). A later pass that no longer fails an
 item cancels its board job (`resolved: update pass <finished_at> on <device> no longer fails this`) and drops it
 from the file: a repo item once that repo ran clean, a step item once that step ran ok or the pass was `ok` or
-`partial`. Each real pass also cancels this device's leftover `update: <device> needs attention` drafts
+`partial`. The same daily sweep also cancels this device's leftover `update: <device> needs attention` drafts
 (`created_by` this device) that no item in the file names (`resolved: no update pass on <device> tracks this job any
 more`). Only the named device's listener starts Devops for a board job, once
 per devops flag; a flag still set after that run gets HELPMEE. Devops fixes the cause: a kit change goes through

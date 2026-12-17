@@ -831,9 +831,22 @@ class Updater:
         self.send(res)
         self.notify(res)
         self.finish(res)
-        if not self.st.get("gate_skipped"):
+        if not self.st.get("gate_skipped") and self.sweep_due():
             self.cancel_notices()
         return 1 if res["status"] == "failed" else 0
+
+    def sweep_due(self):
+        """True at most once a day per instance (the draft list reads every job on the hub); marks the sweep."""
+        f = os.path.join(update_dir(self.sd), "swept")
+        try:
+            if self.now() - os.path.getmtime(f) < 24 * 3600:
+                return False
+        except OSError:
+            pass
+        os.makedirs(update_dir(self.sd), mode=0o700, exist_ok=True)
+        open(f, "a").close()
+        os.utime(f, (self.now(), self.now()))
+        return True
 
     def cancel_notices(self):
         """Cancel this device's leftover drafts: `update notices:` ones (earlier versions posted one per pass) and its

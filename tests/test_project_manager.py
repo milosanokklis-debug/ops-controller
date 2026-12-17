@@ -117,6 +117,7 @@ class ManagerListener(Case):
         self.assertIn("failed:%s" % jid, cmd.stdin)
 
     def test_at_most_6_runs_per_project_per_day(self):
+        self.run_for(1)  # the first tick adopts the saved state
         self.L.manager_runs[self.pid] = [utc(self.w.now)[:10], pm.RUNS_PER_DAY]
         self.fail_section()
         self.run_for(2 * PROJECT_EVERY + 5)
@@ -126,9 +127,12 @@ class ManagerListener(Case):
         self.fail_section("a")
         self.w.projects[self.pid]["sections"][1]["depends_on"] = []
         self.fail_section("b")
-        self.L.on_poll([], self.w.now)
+        self.run_for(PROJECT_EVERY)
         self.assertEqual(len(self.managers()), 1)
-        self.assertEqual(len(self.L.manager_q), 1)
+        self.assertEqual(len([k for k in self.L.manager_q if k.startswith("manager:failed:")]), 2)
+        self.run_for(PROJECT_EVERY)  # the first run ended (5 ticks): the second fault runs now
+        self.assertEqual(len(self.managers()), 2)
+        self.assertEqual(self.L.manager_runs[self.pid], [utc(self.w.now)[:10], 2])
 
     def test_a_capped_project_launches_none(self):
         self.L._projects_capped = lambda now: True

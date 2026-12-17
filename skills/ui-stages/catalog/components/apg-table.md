@@ -12,7 +12,7 @@ Checking any data table.
 
 ## Example
 Own summary of the W3C WAI-ARIA Authoring Practices table pattern (link and summary only).
-```Each column has a th with scope=col.
+```tsx
 <table className="w-full text-sm">
   <caption className="text-muted-foreground">Invoices</caption>
   <thead><tr><th scope="col" className="text-left">Name</th></tr></thead>
@@ -20,10 +20,10 @@ Own summary of the W3C WAI-ARIA Authoring Practices table pattern (link and summ
 ```
 
 ## Adapt to another stack
-tsx
-
-## Anti-patterns
 Use native elements; add roles only on a div-based grid.
 
-## Check
+## Anti-patterns
 Header cells as td; no caption.
+
+## Check
+Each column has a th with scope=col.

@@ -12,15 +12,15 @@ Confirmations for destructive actions.
 
 ## Example
 Own summary of the W3C WAI-ARIA Authoring Practices alert dialog pattern (link and summary only).
-```Screen reader reads title and description on open.
+```tsx
 <div role="alertdialog" aria-modal="true" aria-labelledby="t" aria-describedby="d" className="rounded-lg border border-border bg-background p-6" />
 ```
 
 ## Adapt to another stack
-tsx
-
-## Anti-patterns
 alert-dialog in shadcn/ui follows it; verify in any other library.
 
-## Check
+## Anti-patterns
 Initial focus on the destructive button.
+
+## Check
+Screen reader reads title and description on open.

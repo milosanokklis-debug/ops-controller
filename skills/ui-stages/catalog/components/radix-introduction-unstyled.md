@@ -12,16 +12,16 @@ Choosing the base of a new component: take the parts, add token classes.
 
 ## Example
 Own summary of the Radix Primitives introduction (MIT): low-level, accessible, unstyled components that you compose and style yourself.
-```No colour, size or radius appears in the part's classes except tokens.
+```tsx
 const Root = "relative"
 const Content = "rounded-md border border-border bg-popover text-popover-foreground shadow-md"
 ```
 
 ## Adapt to another stack
-tsx
-
-## Anti-patterns
 The parts model (Root, Trigger, Content) is portable to any headless library.
 
-## Check
+## Anti-patterns
 Copying a library's default look instead of the project tokens.
+
+## Check
+No colour, size or radius appears in the part's classes except tokens.

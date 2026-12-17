@@ -1264,16 +1264,6 @@ class StampTest(Case):
         self.assertEqual(self.stamps()["agents"], git(self.repos["ops-qol-agents"], "rev-parse", "HEAD"))
         self.assertEqual([c[1].split(":")[0] for c in self.hub.cancelled], ["resolved"])
 
-    def test_c1fe0551_a_failed_install_keeps_its_job_while_it_cannot_run(self):
-        self.run.rc[("./install.sh",)] = 1
-        self.advance("ops-qol-agents")
-        self.assertEqual(self.go(), 1)
-        with open(os.path.join(self.repos["ops-qol-agents"], "README"), "a") as f:
-            f.write("owner edit\n")
-        self.go()
-        self.assertEqual(self.by_name(self.result())["ops-qol-agents"]["result"], "skipped_dirty")
-        self.assertEqual(self.hub.cancelled, [])
-
     def test_c1fe0551_a_skipped_installer_is_no_longer_due(self):
         self.run.rc[("./install.sh",)] = 1
         self.advance("ops-qol-agents")

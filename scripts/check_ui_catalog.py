@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Validate the ui-stages catalogs: one folder per stage, an index.md and one <id>.md per entry.
 
-Usage: check_ui_catalog.py [root]   (default: skills/ui-stages/catalog)
+Usage: check_ui_catalog.py [root]   (default: skills/ui-stages/catalog, which also enforces MINIMUMS)
 Prints one problem per line and exits 1 when there is any, else prints "ok".
 """
 import datetime
@@ -14,6 +14,7 @@ FIELDS = ("id", "title", "source", "license", "copied", "read_on")
 HEADINGS = ("## When to use", "## Example", "## Adapt to another stack", "## Anti-patterns", "## Check")
 COPY_LICENSES = ("MIT", "Apache-2.0")
 INDEX_MAX = 160
+MINIMUMS = {"tokens": 30}
 ID = re.compile(r"[a-z0-9-]+")
 INDEX_LINE = re.compile(r"- \[([a-z0-9-]+)\]\(([a-z0-9-]+)\.md\): \S.*")
 FRONTMATTER = re.compile(r"---\n(.*?)\n---\n(.*)", re.S)
@@ -49,12 +50,14 @@ def _entry(path, rel, stem):
     return out
 
 
-def _stage(folder, stage):
+def _stage(folder, stage, minimum=0):
     names = [f for f in os.listdir(folder) if f.endswith(".md") and f != "index.md"]
     out = ["%s/%s: not a file" % (stage, f) for f in names if not os.path.isfile(os.path.join(folder, f))]
     entries = sorted(f[:-3] for f in names if os.path.isfile(os.path.join(folder, f)))
     for stem in entries:
         out += _entry(os.path.join(folder, stem + ".md"), "%s/%s.md" % (stage, stem), stem)
+    if len(entries) < minimum:
+        out.append("%s: %d entries, needs at least %d" % (stage, len(entries), minimum))
     index = os.path.join(folder, "index.md")
     if not os.path.isfile(index):
         return out + ["%s/index.md: missing" % stage]
@@ -79,8 +82,12 @@ def _stage(folder, stage):
     return out
 
 
-def validate(catalog_root):
-    """Problems in the catalog under catalog_root, one string each naming the file; [] when it is valid."""
+def validate(catalog_root, minimums=None):
+    """Problems in the catalog under catalog_root, one string each naming the file; [] when it is valid.
+
+    minimums maps a stage to its least entry count.
+    """
+    minimums = minimums or {}
     out = []
     for name in sorted(os.listdir(catalog_root)):
         folder = os.path.join(catalog_root, name)
@@ -89,7 +96,7 @@ def validate(catalog_root):
         if name not in STAGES:
             out.append("%s: unknown stage folder (stages: %s)" % (name, ", ".join(STAGES)))
             continue
-        out += _stage(folder, name)
+        out += _stage(folder, name, minimums.get(name, 0))
     return out
 
 
@@ -97,10 +104,11 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     root = argv[0] if argv else os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                              "skills", "ui-stages", "catalog")
+    minimums = {} if argv else MINIMUMS
     if not os.path.isdir(root):
         print("%s: not a folder" % root, file=sys.stderr)
         return 2
-    problems = validate(root)
+    problems = validate(root, minimums)
     print("\n".join(problems) if problems else "ok")
     return 1 if problems else 0
 

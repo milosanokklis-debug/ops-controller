@@ -1,0 +1,10 @@
+{
+  "name": "Acme dashboard",
+  "brand_hue": 250,
+  "modes": ["light", "dark"],
+  "base_font_size": 16,
+  "type_ratio": 1.25,
+  "spacing_unit": 4,
+  "radius": 8,
+  "motion": "full"
+}

@@ -500,6 +500,9 @@ class Updater:
     def installer(self, kind):
         r = self.repo(kind)
         if kind == CONTROLLER:  # setup restarts this instance's listener; the others get their own (siblings())
+            why = self.gate()
+            if why:
+                return self.step("install ops-controller", "deferred", why)
             self.st["agents"] = self.agents()
             argv = [os.path.join(self.here, "bin", "opsctl"), "setup", "--lane", self.lane, "--no-pull"]
             rc, out, err = self.sh(argv, cwd=self.here, timeout=1800)
@@ -772,6 +775,8 @@ class Updater:
             crash = self.st.get("crash")
             if "failed" in res or any(s["result"] == "failed" for s in steps) or crash:
                 status = "failed"
+            elif any(s["result"] == "deferred" for s in steps):
+                status = "deferred"
             elif any(x in ("skipped_dirty", "skipped_branch", "rolled_back") for x in res):
                 status = "partial"
             else:

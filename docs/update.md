@@ -33,7 +33,10 @@ first command (its README).
    "Instances"), and jobs building on other devices are not this device's business. It re-checks every 30 s for up to
    `DRAIN_MAX` (10 min), then reports `deferred` ("job(s) ... starting on this device") and retries with backoff.
    While a pass is waiting or running, the listener claims no new Builder (qualifiers and running Builders go on).
-   A lock file (`$STATE/update/lock`) keeps two passes apart.
+   A lock file (`$STATE/update/lock`) keeps two passes apart. Each listener restart (every `opsctl setup`, the
+   instances' and a rollback's too) drains the same way first, since a qualifier or a resumed agent may start during
+   the pass; still blocked after `DRAIN_MAX`, that setup is skipped (step `deferred`), the pass is `deferred` and
+   retries.
 2. **Repos.** The ops-controller checkout, `~/code/ops-qol-agents`, `~/code/personal-planner` and `~/code/ops-hub`
    when they exist,
    and every other git clone directly under the work root (`.wt` and other dot folders are never looked at). The
@@ -306,7 +309,7 @@ until then every device call below answers 404 and the device side changes nothi
 - `instance` (`default` or the instance name), `versions` (`{instance: {repo name: sha}}`) and `retry`
   (`{attempt, next_at}` or absent) are optional fields (hub contract v3.69); an older hub keeps them as unknown
   fields but answers 422 to `deferred`, so the hub deploys first.
-- `status`: `deferred` when the gate waited `DRAIN_MAX` (10 min) for a spawn on this device; `skipped` when a merge
+- `status`: `deferred` when the gate or a listener restart waited `DRAIN_MAX` (10 min) for a spawn on this device; `skipped` when a merge
   pass found none of its repos cloned here; `failed` when a repo failed or a step failed; `partial`
   when a repo was skipped or rolled back; else `ok`.
 - `detail` is at most 500 characters, `summary` at most 2000. Times are ISO 8601 UTC.

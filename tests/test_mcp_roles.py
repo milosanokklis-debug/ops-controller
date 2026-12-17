@@ -37,7 +37,7 @@ class McpServersTest(unittest.TestCase):
             self.assertIn(name, defs)
 
     def test_expected_sets(self):
-        for name in ("qualifier", "bigbosssteven", "project-scribe", "project-planner", "project-qualifier",
+        for name in ("qualifier", "bigbosssteven", "project-scribe", "project-manager", "project-planner", "project-qualifier",
                      "lane-console", "lane-console-events"):
             with self.subTest(name=name):
                 self.assertEqual(agents.mcp_servers(name), set())
@@ -135,6 +135,7 @@ class EnvTest(unittest.TestCase):
         self.assertTrue({"playwright", "chrome-devtools"} <= listed(env("builder", agent="ui-forge")))
         self.assertEqual(env("qa-kevin")["OPS_MCP_SERVERS"], "semgrep")
         self.assertEqual(env("scribe")["OPS_MCP_SERVERS"], "")
+        self.assertEqual(env("manager", project_role="plan")["OPS_MCP_SERVERS"], "")
         self.assertNotIn("OPS_MCP_SERVERS", env("devops"))
 
     def test_console_turns_get_none(self):

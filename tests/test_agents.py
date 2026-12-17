@@ -1014,7 +1014,8 @@ class ProjectDefinitionsTest(unittest.TestCase):
     their role may run (jobcli.ROLE_CMDS, projectcli.PROJECT_CMDS)."""
     FILES = {"project-planner.md": ("qualifier", ("plan",)),
              "project-qualifier.md": ("qualifier", ("section", "change")),
-             "project-scribe.md": ("scribe", ("plan", "section", "change"))}
+             "project-scribe.md": ("scribe", ("plan", "section", "change")),
+             "project-manager.md": ("manager", ("plan",))}
 
     def test_files_parse_and_name_only_allowed_commands(self):
         from opsctl.jobcli import ROLE_CMDS
@@ -1045,6 +1046,12 @@ class ProjectDefinitionsTest(unittest.TestCase):
         _, scribe = frontmatter(os.path.join(ROOT, "agents", "project-scribe.md"))
         for want in ("--base-version", "409", "opsctl project change"):
             self.assertIn(want, scribe)
+        fm, manager = frontmatter(os.path.join(ROOT, "agents", "project-manager.md"))
+        self.assertEqual(fm.get("model"), "opus")
+        self.assertFalse({"Edit", "Write", "NotebookEdit", "Agent"} & set(fm.get("tools") or []))
+        for want in ("opsctl project escalate", "opsctl project new-job", "opsctl project retry", "manager_limit",
+                     "PLAN", "AUTO", "manager: ", "--base-version", "Never push"):
+            self.assertIn(want, manager)
 
 
 class ProjectRoutingTest(Need):
@@ -1067,6 +1074,14 @@ class ProjectRoutingTest(Need):
         self.assertEqual(agents.agent_name("scribe", job(project_role="section")), "project-scribe")
         self.assertEqual(agents.model_for("scribe", job(tier="opus")), "sonnet")
         self.assertEqual(self.argv("scribe", job(project_role="section")), ("project-scribe", "sonnet"))
+
+    def test_manager_role_runs_the_project_manager_on_opus_with_its_trigger(self):
+        j = job(project_role="plan", project_id="p1", tier="sonnet")
+        self.assertEqual(agents.agent_name("manager", j), "project-manager")
+        self.assertEqual(self.argv("manager", j), ("project-manager", "opus"))
+        p = agents.prompt("manager", j, extra="Fault failed:j9: section a failed")
+        for want in ("Hub job", "Project: p1", "Fault failed:j9: section a failed", "project-manager"):
+            self.assertIn(want, p)
 
     def test_planner_prompt_never_asks_it_to_qualify(self):
         p = agents.prompt("qualifier", job(project_role="plan", drive="plan", state="qualifying"))

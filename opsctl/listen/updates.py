@@ -8,7 +8,7 @@ from opsctl import config, instance
 from opsctl.claude import Command
 from opsctl.connections import RC_NO_ROUTE, RC_QUOTA
 from opsctl.hub import HubError
-from opsctl.updater import marker_file, merge_queue
+from opsctl.updater import last_file, marker_file, merge_queue
 from opsctl.listen.common import CMD_BACKOFF, HOLD_MAX, MARKER_STALE, MERGE_HOLD_MAX, RUNNING, SWEEP_UNIT, SWEEP_UNIT_OF, UPDATE_UNIT, _utc
 
 
@@ -132,6 +132,23 @@ class UpdatesMixin:
             return
         write_atomic(self._pending(), json.dumps({"command_id": str(c["id"]), "claimed_at": _utc(now)}) + "\n")
         self._start_update("command %s" % c["id"])
+
+    def _retry(self, now):
+        """Starts the update unit once per retry.next_at in the default instance's last.json (the pass that covers
+        every instance of this OS user), once it has passed and no pass runs (docs/update.md Retry and timer). Reads
+        only the local file."""
+        if self.systemctl is None:
+            return
+        sd = instance.sibling_state_dirs(self.env)[0] if instance.name(self.env) else self.state_dir
+        try:
+            with open(last_file(sd)) as f:
+                at = (json.load(f).get("retry") or {}).get("next_at")
+        except (OSError, ValueError, AttributeError):
+            return
+        if not isinstance(at, str) or at == self.retried or at > _utc(now) or self._update_active():
+            return
+        self.retried = at
+        self._start_update("retry due at %s" % at)
 
     def _connections(self, now):
         """Starts `opsctl connections --report` as a detached child: hourly, or for a claimed connections command,

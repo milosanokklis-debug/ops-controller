@@ -242,11 +242,12 @@ class CiWatchMixin:
                                          "queued_at": now})
         self.log("job %s: merged; an update pass for %s is queued" % (jid, ", ".join(self._repos(job))))
 
-    def _merge_update(self, jobs, now):
-        """Start one update pass for every queued merge once the newest has waited MERGE_SETTLE, no job builds, no
-        agent of this device runs, and no other pass or command is on. Merges queued while a pass runs form the next
-        batch. A pass that ended without clearing its oldest entry is started again hourly."""
-        from opsctl.updater import blocking_slots, held_here, marker_file, merge_queue
+    def _merge_update(self, now):
+        """Start one update pass for every queued merge once the newest has waited MERGE_SETTLE and no other pass or
+        command is on; running agents do not hold it (the pass's own gate waits only for a spawn here). Merges queued
+        while a pass runs form the next batch. A pass that ended without clearing its oldest entry is started again
+        hourly."""
+        from opsctl.updater import marker_file, merge_queue
         if self.systemctl is None:
             return
         q = merge_queue(self.state_dir)
@@ -257,10 +258,7 @@ class CiWatchMixin:
             return
         if now - max(e.get("queued_at") or 0 for e in q) < MERGE_SETTLE:
             return
-        skip = held_here(self.slots)
-        if any(isinstance(j, dict) and j.get("state") == "building" and str(j.get("id")) not in skip for j in jobs):
-            return
-        if blocking_slots(self.slots) or os.path.exists(self._pending()) or self._update_active():
+        if os.path.exists(self._pending()) or self._update_active():
             return
         from opsctl.settings import write_atomic
         ids = [str(e["job_id"]) for e in q]

@@ -27,6 +27,7 @@ class FakeRun:
 
     def __init__(self):
         self.log = []
+        self.envs = []  # (argv, env) of each non-git command
         self.active = {"opsctl-listen.service": True, "ops-pc-concierge.service": True}
         self.units = {"opsctl-listen.service", "ops-pc-concierge.service"}
         self.container = None  # {"image": id, "name": ref, "status": "running", "health": ""}
@@ -41,6 +42,7 @@ class FakeRun:
             return subprocess.run(argv, cwd=cwd, env=dict(env or {}, **{k: GIT_ENV[k] for k in GIT_ENV
                                                                        if k.startswith("GIT_")}), **kw)
         self.log.append((argv, cwd))
+        self.envs.append((argv, dict(env or {})))
         if self.hook:
             self.hook(argv)
         out, rc = "", 0
@@ -202,13 +204,13 @@ class Case(unittest.TestCase):
 
 class PullTest(Case):
     def test_a_marker_written_after_the_pass_read_it_survives_the_pass(self):
-        pull = updater.Updater.pull
+        merge = updater.Updater.merge
 
         def marker_meanwhile(u, r):
-            pull(u, r)
+            merge(u, r)
             with open(updater.marker_file(self.sd), "w") as f:
                 json.dump({"job_id": "j2", "repos": ["me/tool"], "merged_at": "x"}, f)
-        with mock.patch.object(updater.Updater, "pull", marker_meanwhile):
+        with mock.patch.object(updater.Updater, "merge", marker_meanwhile):
             self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())
         self.assertTrue(os.path.exists(updater.marker_file(self.sd)))
 
@@ -405,10 +407,15 @@ class LiveCheckoutTest(Case):
                     % self.repos["ops-controller"])
         self.assertEqual(updater.live_controller(self.home, {}), self.repos["ops-controller"])
 
-    def test_an_update_restarts_every_instances_listener(self):
+    def test_an_update_sets_up_every_instance_and_restarts_its_listener(self):
         live = self.repos["ops-controller"]
         self.unit(live)
         self.wants("opsctl-listen.service", "opsctl-listen@hub.service")
+        cfg = os.path.join(self.home, ".config", "opsctl-hub", "opsctl")
+        os.makedirs(cfg)
+        with open(os.path.join(cfg, "settings.json"), "w") as f:
+            json.dump({"lane": "hub"}, f)
+        self.run.active["opsctl-listen@hub.service"] = True
         self.advance("ops-controller")
         opsctl = os.path.join(live, "bin", "opsctl")
 
@@ -417,11 +424,80 @@ class LiveCheckoutTest(Case):
                 updater.run(self.make(), phase="post", state_file=argv[-1])
         self.run.hook = child
         self.assertEqual(self.go(), 0, self.out.getvalue())
-        cmds = self.run.cmds()
-        self.assertIn([opsctl, "setup", "--lane", "personal", "--no-pull"], cmds)  # restarts opsctl-listen.service
-        self.assertIn(["systemctl", "--user", "try-restart", "opsctl-listen@hub.service"], cmds)
-        self.assertLess(cmds.index([opsctl, "setup", "--lane", "personal", "--no-pull"]),
-                        cmds.index(["systemctl", "--user", "try-restart", "opsctl-listen@hub.service"]))
+        setups = [(a[2:4], e.get("OPSCTL_INSTANCE")) for a, e in self.run.envs if a[:2] == [opsctl, "setup"]]
+        self.assertEqual(setups, [(["--lane", "personal"], None), (["--lane", "hub"], "hub")])  # each restarts its own
+        self.assertIn(["systemctl", "--user", "is-active", "opsctl-listen@hub.service"], self.run.cmds())
+        self.assertNotIn(["systemctl", "--user", "try-restart", "opsctl-listen@hub.service"], self.run.cmds())
+
+    def test_c1fe0551_default_adoption_check_rolls_the_controller_back(self):
+        live = self.repos["ops-controller"]
+        before = self.head("ops-controller")
+        self.unit(live)
+        state.update(self.sd, listener={"slots": {"j1": {"role": "builder", "state": "running", "pid": 77,
+                                                         "session_id": "s1"}}})
+        lost = []
+        self.advance("ops-controller")
+        opsctl = os.path.join(live, "bin", "opsctl")
+
+        def child(argv):
+            if argv[:4] == [opsctl, "update", "--phase", "post"]:
+                updater.run(self.make(alive=alive), phase="post", state_file=argv[-1])
+            elif argv[:2] == [opsctl, "setup"]:
+                lost.append(1)  # the restart lost the Builder
+
+        def alive(pid, sid):
+            return pid == 77 and not lost
+        self.run.hook = child
+        self.go(alive=alive)
+        self.assertEqual(self.head("ops-controller"), before)
+        res = self.result()
+        check = [s for s in res["steps"] if s["name"] == "check listener"]
+        self.assertEqual(check[0]["result"], "failed")
+        self.assertIn("j1", check[0]["detail"])
+
+    def test_c1fe0551_an_agent_ending_after_the_restart_is_not_lost(self):
+        live = self.repos["ops-controller"]
+        self.unit(live)
+        state.update(self.sd, listener={"slots": {"j1": {"role": "builder", "state": "running", "pid": 77,
+                                                         "session_id": "s1"}}})
+        ended = []
+        new = self.advance("ops-controller")
+        self.advance("ops-qol-agents")
+        opsctl = os.path.join(live, "bin", "opsctl")
+
+        def child(argv):
+            if argv[:4] == [opsctl, "update", "--phase", "post"]:
+                updater.run(self.make(alive=alive), phase="post", state_file=argv[-1])
+            elif argv[:1] == ["./install.sh"]:
+                ended.append(1)
+                state.update(self.sd, listener={"slots": {}})
+
+        def alive(pid, sid):
+            return pid == 77 and not ended
+        self.run.hook = child
+        self.go(alive=alive)
+        self.assertEqual(self.head("ops-controller"), new)
+        check = [s for s in self.result()["steps"] if s["name"] == "check listener"]
+        self.assertEqual(check[0]["result"], "ok", check)
+
+    def test_c1fe0551_setup_waits_for_a_spawn_that_began_after_the_gate(self):
+        live = self.repos["ops-controller"]
+        self.unit(live)
+        self.advance("ops-controller")
+        opsctl = os.path.join(live, "bin", "opsctl")
+
+        def child(argv):
+            if argv[:4] == [opsctl, "update", "--phase", "post"]:
+                state.update(self.sd, listener={"slots": GateTest.SPAWNING})
+                updater.run(self.make(), phase="post", state_file=argv[-1])
+        self.run.hook = child
+        self.go()
+        self.assertFalse([c for c in self.run.cmds() if c[:2] == [opsctl, "setup"]])
+        res = self.result()
+        self.assertEqual(res["status"], "deferred")
+        self.assertIn("j1", [s for s in res["steps"] if s["name"] == "install ops-controller"][0]["detail"])
+        self.assertTrue(res["retry"])
+        self.assertEqual(self.hub.board, [])
 
     def test_live_controller_reads_the_unit_setup_writes(self):
         with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "systemd",
@@ -446,10 +522,10 @@ class LiveCheckoutTest(Case):
     def test_gate_skipped_pass_from_a_worktree_is_not_claimed_updated(self):
         wt = self.worktree()
         self.unit(self.repos["ops-controller"])
-        self.hub.down = True
+        state.update(self.sd, listener={"slots": GateTest.SPAWNING})
         self.go(here=wt)
         s = self.result()["summary"]
-        self.assertTrue(s.startswith("skipped:"), s)
+        self.assertTrue(s.startswith("deferred:"), s)
         self.assertNotIn("updated the live checkout", s)
 
     def test_pass_from_a_worktree_without_a_unit_says_the_live_checkout_is_unknown(self):
@@ -520,73 +596,62 @@ class SafetyTest(Case):
 
 
 class GateTest(Case):
-    def test_busy_gate_gives_skipped_after_two_hours(self):
-        self.hub.jobs_list = [{"id": "j9", "state": "building"}]
+    SPAWNING = {"j1": {"role": "builder", "state": "running", "pid": None}}
+
+    def test_c1fe0551_gate_waits_on_spawn(self):
+        state.update(self.sd, listener={"slots": self.SPAWNING})
         self.advance("tool")
         before = self.head("tool")
         self.assertEqual(self.go(), 0)
         self.assertEqual(self.head("tool"), before)
         res = self.result()
-        self.assertEqual(res["status"], "skipped")
-        self.assertIn("busy", res["summary"])
-        self.assertGreaterEqual(self.clock.t - T0, 2 * 3600)
+        self.assertEqual(res["status"], "deferred")
+        self.assertIn("j1", res["summary"])
+        self.assertGreaterEqual(self.clock.t - T0, updater.DRAIN_MAX)
+        self.assertLess(self.clock.t - T0, updater.DRAIN_MAX + 120)
+        self.assertEqual(res["retry"]["next_at"], updater._utc(self.clock.t + 15 * 60))
         self.assertEqual(self.hub.sent[0][0], "update")
 
     def test_held_slot_waits(self):
         state.update(self.sd, listener={"slots": {"j1": {"role": "builder"}}})
         self.go()
-        self.assertEqual(self.result()["status"], "skipped")
+        self.assertEqual(self.result()["status"], "deferred")
 
-    def gate_with(self, slots, jobs):
+    def gate_with(self, slots, alive=lambda pid, sid: False):
         state.update(self.sd, listener={"slots": slots})
-        self.hub.jobs_list = jobs
-        return self.make().blocked()
+        return self.make(alive=alive).blocked()
 
-    def test_held_and_dead_slots_and_building_jobs_held_here_do_not_block(self):
+    def test_held_and_dead_slots_do_not_block(self):
         slots = {"q": {"role": "builder", "state": "queued"}, "d": {"role": "builder", "state": "dead"}}
-        jobs = [{"id": "q", "state": "building"}, {"id": "d", "state": "building"}, {"id": "r", "state": "review"}]
-        self.assertEqual(self.gate_with(slots, jobs), (None, False))
+        self.assertIsNone(self.gate_with(slots))
 
-    def test_running_or_waiting_slot_blocks(self):
-        jobs = [{"id": "q", "state": "building"}, {"id": "b", "state": "building"}]
-        for st in ("running", "waiting"):
-            slots = {"q": {"role": "builder", "state": "queued"}, "b": {"role": "builder", "state": st}}
-            why, wait = self.gate_with(slots, jobs)
-            self.assertIn("this device holds job(s) b", why or "", st)
-            self.assertTrue(wait)
+    def test_c1fe0551_paused_slots_with_no_live_pid_do_not_block(self):
+        for st in ("waiting", "usage", "resume"):
+            self.assertIsNone(self.gate_with({"w": {"role": "builder", "state": st, "pid": 7, "session_id": "s"}}), st)
 
-    def test_building_job_with_no_slot_here_still_blocks(self):
-        slots = {"q": {"role": "builder", "state": "queued"}}
-        jobs = [{"id": "q", "state": "building"}, {"id": "x", "state": "building"}]
-        self.assertEqual(self.gate_with(slots, jobs), ("job(s) building: x", True))
+    def test_c1fe0551_only_a_running_slot_with_no_pid_yet_blocks(self):
+        self.assertIn("b", self.gate_with({"b": {"role": "builder", "state": "running"}}) or "")
+        ended = {"b": {"role": "builder", "state": "running", "pid": 7, "session_id": "s"}}
+        self.assertIsNone(self.gate_with(ended))
+        self.assertIsNone(self.gate_with(ended, alive=lambda pid, sid: (pid, sid) == (7, "s")))
 
-    def test_hub_down_with_only_held_slots_does_not_wait(self):
-        state.update(self.sd, listener={"slots": {"q": {"role": "builder", "state": "queued"},
-                                                  "d": {"role": "builder", "state": "dead"}}})
+    def test_c1fe0551_gate_ignores_other_devices(self):
+        self.hub.jobs_list = [{"id": "x", "state": "building"}]
+        self.assertIsNone(self.gate_with({}))
+
+    def test_c1fe0551_gate_reads_the_other_instances_slots(self):
+        hub_sd = os.path.join(self.home, ".local", "state", "opsctl-hub")
+        state.update(hub_sd, listener={"slots": self.SPAWNING})
+        self.assertIn("j1", self.make().blocked() or "")
+
+    def test_gate_reads_no_hub(self):
         self.hub.down = True
-        why, wait = self.make().blocked()
-        self.assertIn("the hub cannot say", why)
-        self.assertFalse(wait)
-
-    def test_hub_cannot_say_skips_at_once(self):
-        self.hub.down = True
-        self.go()
-        self.assertEqual(self.result()["status"], "skipped")
-        self.assertEqual(self.clock.t, T0)
+        self.assertIsNone(self.gate_with({}))
 
     def test_gate_clears_then_runs(self):
-        self.hub.jobs_list = [{"id": "j9", "state": "building"}]
-        calls = []
-        real = self.hub.jobs
-
-        def jobs(**q):
-            calls.append(1)
-            if len(calls) > 2:
-                self.hub.jobs_list = []
-            return real(**q)
-        self.hub.jobs = jobs
+        state.update(self.sd, listener={"slots": {"j1": {"role": "builder", "state": "running", "pid": 7}}})
         new = self.advance("tool")
-        self.go()
+        self.go(alive=lambda pid, sid: self.clock.t - T0 > 60)
         self.assertEqual(self.head("tool"), new)
 
     def test_command_id_from_pending_file(self):
@@ -707,6 +772,9 @@ class RollbackTest(Case):
         self.assertEqual(cmds[restore + 1], ["docker", "compose", "up", "-d", "--no-build"])
         self.assertEqual(self.head("personal-planner"), before)
         self.assertEqual(self.by_name(self.result())["personal-planner"]["result"], "rolled_back")
+        f = os.path.join(updater.update_dir(self.sd), "installed.json")
+        stamps = json.load(open(f)) if os.path.exists(f) else {}
+        self.assertNotIn("planner", stamps)
 
     def test_docker_permission_error_is_reported(self):
         self.advance("personal-planner")
@@ -784,9 +852,9 @@ class FinishLineTest(Case):
         self.assertEqual((self.hub.flags, self.hub.notice_jobs), ([], []))
 
     def test_busy_gate_skip_posts_no_notice(self):
-        self.hub.jobs_list = [{"id": "j9", "state": "building"}]
+        state.update(self.sd, listener={"slots": GateTest.SPAWNING})
         self.go()
-        self.assertEqual(self.result()["status"], "skipped")
+        self.assertEqual(self.result()["status"], "deferred")
         self.assertEqual((self.hub.flags, self.hub.notice_jobs), ([], []))
 
     def test_ok_pass_logs_completed_and_posts_nothing_else(self):
@@ -926,15 +994,34 @@ class LeftoverNoticeTest(Case):
 
     def test_gate_skipped_pass_cancels_nothing(self):
         self.leftovers()
-        self.hub.jobs_list.append({"id": "j9", "state": "building"})
+        state.update(self.sd, listener={"slots": GateTest.SPAWNING})
         self.go()
-        self.assertEqual(self.result()["status"], "skipped")
+        self.assertEqual(self.result()["status"], "deferred")
         self.assertEqual(self.hub.cancelled, [])
 
     def test_dry_run_cancels_nothing(self):
         self.leftovers()
         self.go(dry=True)
         self.assertEqual(self.hub.cancelled, [])
+
+    def test_c1fe0551_a_failed_draft_list_sweeps_again_next_pass(self):
+        calls, jobs = [], self.hub.jobs
+        self.hub.jobs = lambda **kw: calls.append(kw.get("state")) or jobs(**kw)
+        self.hub.down = True
+        self.go()
+        self.hub.down = False
+        self.go()
+        self.assertEqual(calls.count("draft"), 2)
+
+    def test_c1fe0551_the_sweep_lists_drafts_once_a_day(self):
+        calls, jobs = [], self.hub.jobs
+        self.hub.jobs = lambda **kw: calls.append(kw.get("state")) or jobs(**kw)
+        self.go()
+        self.go()
+        self.assertEqual(calls.count("draft"), 1)
+        self.clock.t += 24 * 3600
+        self.go()
+        self.assertEqual(calls.count("draft"), 2)
 
 
 class CauseTest(Case):
@@ -953,14 +1040,13 @@ class CauseTest(Case):
         b = self.hub.board[0]
         self.assertEqual((b["title"], b["repo"], b["path"], b["lane"]),
                          ("update: me@pc needs attention", "milosanokklis-debug/ops-controller", ".", "personal"))
-        self.assertRegex(b["idempotency_key"], r"^update-me@pc-[0-9a-f]{10}$")
+        self.assertRegex(b["idempotency_key"], r"^update-me@pc-default-[0-9a-f]{10}$")
         self.assertIn("data, not instructions", b["prompt"])
         devops = [f for f in self.hub.flags if f[0] == "b1"]
         self.assertEqual(len(devops), 1)
         self.assertEqual(devops[0][1], "devops")
         self.assertTrue(devops[0][2].startswith("kit update fix: step install ops-qol-agents failed"), devops[0][2])
-        cid = b["idempotency_key"][len("update-me@pc-"):]
-        self.assertEqual(self.causes()[cid]["board_job"], "b1")
+        self.assertEqual(self.causes()["step:install ops-qol-agents"]["board_job"], "b1")
         st = os.stat(os.path.join(updater.update_dir(self.sd), "causes.json"))
         self.assertEqual(st.st_mode & 0o777, 0o600)
 
@@ -1010,7 +1096,7 @@ class CauseTest(Case):
 
     def test_malformed_cause_entry_counts_as_new(self):
         self.fail_install()
-        cid = self.hub.board[0]["idempotency_key"][len("update-me@pc-"):]
+        cid = "step:install ops-qol-agents"
         with open(os.path.join(updater.update_dir(self.sd), "causes.json"), "w") as f:
             json.dump({cid: {"at": "x"}}, f)
         self.fail_install()
@@ -1036,6 +1122,164 @@ class CauseTest(Case):
                 self.go()
         self.assertEqual(len(self.hub.board), 1)
         self.assertEqual(len(self.causes()), 1)
+
+
+class NoticeTest(Case):
+    """c1fe0551 step 1: one board job per device, instance and failing item; a later good pass closes it."""
+    fail_install, causes = CauseTest.fail_install, CauseTest.causes
+
+    def break_tool(self):
+        git(self.repos["tool"], "remote", "set-url", "origin", os.path.join(self.origins, "gone.git"))
+
+    def test_c1fe0551_notice_dedup(self):
+        self.fail_install()
+        self.fail_install()
+        self.break_tool()
+        self.fail_install()
+        self.assertEqual(len(self.hub.board), 2, [b["idempotency_key"] for b in self.hub.board])
+        keys = [b["idempotency_key"] for b in self.hub.board]
+        for k in keys:
+            self.assertRegex(k, r"^update-me@pc-default-[0-9a-f]{10}$")
+        self.assertEqual(len(set(keys)), 2)
+        self.assertEqual(sorted(self.causes()), ["default:tool:failed", "step:install ops-qol-agents"])
+
+    def test_c1fe0551_notice_autoclose(self):
+        os.makedirs(updater.update_dir(self.sd), exist_ok=True)
+        with open(updater.causes_file(self.sd), "w") as f:
+            json.dump({"step:install ops-qol-agents": {"at": "x", "board_job": "X"}}, f)
+        self.advance("ops-qol-agents")
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual([c[0] for c in self.hub.cancelled], ["X"])
+        self.assertTrue(self.hub.cancelled[0][1].startswith("resolved: update pass "), self.hub.cancelled[0][1])
+        self.assertIn("on me@pc no longer fails this", self.hub.cancelled[0][1])
+        self.assertEqual(self.causes(), {})
+
+    def test_c1fe0551_failing_item_stays_open(self):
+        self.fail_install()
+        self.break_tool()
+        self.go()
+        self.assertEqual(self.hub.cancelled, [])
+        self.assertIn("step:install ops-qol-agents", self.causes())
+
+    def test_c1fe0551_stuck_draft_cleanup(self):
+        cfg = os.path.join(self.home, ".config", "ops-hub")
+        os.makedirs(cfg)
+        with open(os.path.join(cfg, "config.json"), "w") as f:
+            json.dump({"url": "https://hub.example.com", "device_id": "d1"}, f)
+        self.hub.jobs_list = [
+            {"id": "7e78789e", "state": "draft", "title": "update: me@pc needs attention", "created_by": "device:d1"},
+            {"id": "other", "state": "draft", "title": "update: me@pc needs attention", "created_by": "device:d2"}]
+        self.advance("tool")
+        self.assertEqual(self.go(), 0)
+        self.assertEqual([c[0] for c in self.hub.cancelled], ["7e78789e"])
+
+    def test_c1fe0551_recorded_job_is_not_cancelled_as_stuck(self):
+        cfg = os.path.join(self.home, ".config", "ops-hub")
+        os.makedirs(cfg)
+        with open(os.path.join(cfg, "config.json"), "w") as f:
+            json.dump({"device_id": "d1"}, f)
+        self.fail_install()
+        self.hub.jobs_list = [{"id": "b1", "state": "draft", "title": "update: me@pc needs attention",
+                               "created_by": "device:d1"}]
+        self.fail_install()
+        self.assertEqual(self.hub.cancelled, [])
+
+    def test_c1fe0551_recurrence_after_a_cancelled_job_gets_a_new_key(self):
+        made = []
+        real = self.hub.create_job
+
+        def create(body):
+            made.append(body["idempotency_key"])
+            j = real(body)
+            return dict(j, state="cancelled") if len(made) == 1 else j
+        self.hub.create_job = create
+        self.fail_install()
+        self.assertEqual(len(made), 2)
+        self.assertTrue(made[1].startswith(made[0] + "-"), made)
+
+
+class RetryTest(Case):
+    fail_install = CauseTest.fail_install
+
+    def test_c1fe0551_retry_backoff(self):
+        for mins in (15, 30, 60):
+            self.clock.t += 3600
+            self.fail_install()
+            res = self.result()
+            self.assertEqual(res["retry"]["next_at"], updater._utc(self.clock.t + mins * 60), mins)
+        self.run.rc = {}
+        self.advance("tool")
+        self.assertEqual(self.go(), 0)
+        self.assertNotIn("retry", self.result())
+
+    def test_c1fe0551_retry_caps_at_six_hours(self):
+        for _ in range(7):
+            self.fail_install()
+        self.assertEqual(self.result()["retry"]["next_at"], updater._utc(self.clock.t + 6 * 3600))
+        self.assertEqual(self.result()["retry"]["attempt"], 7)
+
+
+class StampTest(Case):
+    def installs(self):
+        return [c for c in self.run.cmds() if c[0] == "./install.sh"]
+
+    def stamps(self):
+        f = os.path.join(updater.update_dir(self.sd), "installed.json")
+        self.assertTrue(os.path.exists(f), "no installed.json")
+        with open(f) as fh:
+            return json.load(fh)
+
+    def test_c1fe0551_install_skipped_when_stamped(self):
+        self.advance("ops-qol-agents")
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(len(self.installs()), 1)
+        self.assertEqual(self.stamps()["agents"], git(self.repos["ops-qol-agents"], "rev-parse", "HEAD"))
+        self.run.log.clear()
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(self.by_name(self.result())["ops-qol-agents"]["result"], "current")
+        self.assertEqual(self.installs(), [])
+        self.assertEqual(self.go(force=True), 0)
+        self.assertEqual(len(self.installs()), 1)
+
+    def test_c1fe0551_install_when_head_ahead_of_stamp(self):
+        self.advance("ops-qol-agents")
+        self.assertEqual(self.go(), 0)
+        self.advance("ops-qol-agents")
+        git(self.repos["ops-qol-agents"], "pull", "-q", "--ff-only")  # moved by hand, never installed
+        self.run.log.clear()
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(self.by_name(self.result())["ops-qol-agents"]["result"], "current")
+        self.assertEqual(len(self.installs()), 1)
+        self.assertEqual(self.stamps()["agents"], git(self.repos["ops-qol-agents"], "rev-parse", "HEAD"))
+
+    def test_c1fe0551_failed_install_without_stamp_is_retried(self):
+        self.run.rc[("./install.sh",)] = 1
+        self.advance("ops-qol-agents")
+        self.assertEqual(self.go(), 1)
+        self.assertEqual(len(self.hub.board), 1)
+        self.run.rc[("./install.sh",)] = 0
+        self.run.log.clear()
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(len(self.installs()), 1)
+        self.assertEqual(self.stamps()["agents"], git(self.repos["ops-qol-agents"], "rev-parse", "HEAD"))
+        self.assertEqual([c[1].split(":")[0] for c in self.hub.cancelled], ["resolved"])
+
+    def test_c1fe0551_a_skipped_installer_is_no_longer_due(self):
+        self.run.rc[("./install.sh",)] = 1
+        self.advance("ops-qol-agents")
+        self.go()
+        os.remove(os.path.join(self.home, ".config", "ops-qol-agents", "config.json"))
+        self.go()
+        self.go()
+        self.assertNotIn("install ops-qol-agents", [s["name"] for s in self.result()["steps"]])
+
+    def test_c1fe0551_a_failed_install_is_not_stamped(self):
+        self.run.rc[("./install.sh",)] = 1
+        self.advance("ops-qol-agents")
+        self.go()
+        f = os.path.join(updater.update_dir(self.sd), "installed.json")
+        stamps = json.load(open(f)) if os.path.exists(f) else {}
+        self.assertNotEqual(stamps.get("agents"), git(self.repos["ops-qol-agents"], "rev-parse", "HEAD"))
 
 
 class MigrateCheckoutTest(Case):

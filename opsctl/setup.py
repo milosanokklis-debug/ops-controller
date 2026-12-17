@@ -726,7 +726,8 @@ class Setup:
         was_on = self.probe(["systemctl", "--user", "is-active", self.enable[0]])[0] == 0
         stale, why = False, ""
         if was_on and sha and not (written or new_code):  # the stamp is no proof: the process may predate HEAD
-            stale, why = revision.stale(self.state, sha, revision.head(self.here, self._run)[1], self._run)
+            stale, why = revision.stale(self.state, sha, revision.head(self.here, self._run)[1], self._run,
+                                        unit=self.enable[0])
         ok = True
         if written:
             self.run("units", ["systemctl", "--user", "daemon-reload"])

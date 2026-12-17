@@ -1,9 +1,9 @@
 [Unit]
-Description=opsctl update weekly (Sunday 05:00)
+Description=opsctl update hourly (a no-op pass when nothing moved)
 
 [Timer]
-OnCalendar=Sun *-*-* 05:00:00
-RandomizedDelaySec=30min
+OnCalendar=hourly
+RandomizedDelaySec=5min
 Persistent=true
 
 [Install]

@@ -102,6 +102,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.update_hold = False
         self.queue_since = None  # when the hold came to rest on queue entries alone (memory only)
         self.hold_since, self.hold_why = None, None  # when the current Builder hold began and why (memory only)
+        self.retried = None  # the last.json retry.next_at this process started a pass for (memory only)
         self.hold_gave = None  # job ids queued when the hold gave up: they hold no more (memory only)
         self.gh, self.ci_attempts = gh, ci_attempts  # gh(repo, argv) -> (rc, stdout); None: no CI watch
         self.ci = {}           # PR url -> {job_id, attempts, acted_at, fp, busy, ...} (saved)
@@ -319,6 +320,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
     def _poll(self, now):
         self._check_usage(now)
         self._commands(now)
+        self._retry(now)
         self._connections(now)
         try:
             jobs = self._changed_jobs(now)

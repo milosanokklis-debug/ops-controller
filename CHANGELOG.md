@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- `agent-researcher`, a Builder that studies real public agents through the haiku `agent-research-reader` (and
+  `agent-improver-research`) and writes sourced notes in `docs/agent-research/<topic>.md`; skill `agent-research`.
+  First notes: `ui-stage-agents.md`, `agent-making.md`. It is not in `BUILDERS` yet: registration waits for the
+  hub's agent enum (hub-agents job 5611c9e2) and is a follow-up.
 - Connections (hub v3.66): `opsctl connections [--json] [--report]` lists this device's Claude login, claude.ai
   connectors, remote MCP servers and GitHub logins with their state, never a token. The listener posts it to the
   hub hourly and on a re-test command, in a detached child. `opsctl console connections [test [--device NAME] |

@@ -72,6 +72,14 @@ class Faults(unittest.TestCase):
         done = project(sections=[section("a", "done", job("j1", "done")), section("b", "skipped")])
         self.assertFalse([k for k in keys(done, NOW, {"p1": NOW - 9999}) if k.startswith("stuck:")])
 
+    def test_a_failed_section_is_never_stuck_the_failed_fault_or_the_hubs_retry_owns_it(self):
+        dead = job("j2", "dead")
+        auto = project(drive="auto", sections=[section("a", "failed", dead), section("b", "blocked")], jobs=[dead])
+        self.assertEqual([k for k in keys(auto, NOW + 3600, {"p1": NOW}) if k.startswith("stuck:")], [])
+        failed = job("j1", "failed")
+        plan = project(sections=[section("a", "failed", failed), section("b", "blocked")], jobs=[failed])
+        self.assertEqual([k.split(":")[0] for k in keys(plan, NOW + 3600, {"p1": NOW})], ["failed"])
+
     def test_one_review_per_project_per_utc_day_once_something_merged(self):
         self.assertEqual(keys(project(jobs=[job("plan", "done", role="plan")])), [])
         p = project(sections=[section("a", "done", job("j1", "done")), section("b", "active", job("j2", "building"))])

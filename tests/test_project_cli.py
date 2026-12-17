@@ -172,6 +172,17 @@ class ProjectCli(unittest.TestCase):
         self.assertNotIn("retry_project_section", [c[0] for c in self.hub.calls])
         self.assertEqual(len(self.w.projects[self.pid]["changes"]), before)
 
+    def test_manager_retry_leaves_a_dead_auto_job_to_the_hubs_auto_retry(self):
+        jid = self.failed_section("a", 1)
+        self.w.jobs[jid]["state"] = "dead"
+        self.w.projects[self.pid]["drive"] = "auto"
+        rc, out = self.run_("manager", self.plan, "retry", "--key", "a", "--text", "x")
+        self.assertEqual(rc, 2, out)
+        self.assertNotIn("retry_project_section", [c[0] for c in self.hub.calls])
+        self.w._set_flag(jid, "helpmee", "auto-retry gave up", "service:hub")
+        rc, out = self.run_("manager", self.plan, "retry", "--key", "a", "--text", "x")
+        self.assertEqual(rc, 0, out)
+
     def test_manager_retry_of_a_failed_section_posts_a_manager_change(self):
         jid = self.failed_section("a", 1)
         rc, out = self.run_("manager", self.plan, "retry", "--key", "a", "--text", "flaky test")

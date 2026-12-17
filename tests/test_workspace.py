@@ -125,6 +125,13 @@ class CloneTest(Case):
         self.assertNotIn("OPSCTL_BRANCH", overlay)
         self.assertEqual(overlay.get("GH_TOKEN"), "ghp_mapped")
 
+    def test_manager_gets_a_scratch_dir_and_no_worktree(self):
+        cwd, overlay = self.P(dict(self.job(), project_role="plan", project_id="p1"), "manager")
+        self.assertEqual(cwd, os.path.join(self.sd, "manager", "j1"))
+        self.assertTrue(os.path.isdir(cwd))
+        self.assertFalse(os.path.exists(os.path.join(self.root, ".wt")))
+        self.assertNotIn("OPSCTL_BRANCH", overlay)
+
     def test_AC_7_1_steven_uses_the_builder_worktree(self):
         b, _ = self.P(self.job(), "builder")
         s, _ = self.P(self.job(), "steven")

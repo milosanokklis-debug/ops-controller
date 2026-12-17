@@ -97,6 +97,15 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("brand_hue", r.stdout + r.stderr)
 
+    def test_non_object_brief_is_refused_not_a_crash(self):
+        with tempfile.TemporaryDirectory() as d:
+            brief = os.path.join(d, "brief.json")
+            with open(brief, "w") as f:
+                f.write("[]")
+            r = run("build", brief, d)
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("Traceback", r.stderr)
+
 
 class CheckTest(unittest.TestCase):
     def setUp(self):
@@ -135,6 +144,7 @@ class CheckTest(unittest.TestCase):
         r = self.check(d)
         self.assertEqual(r.returncode, 1)
         self.assertIn("cycle", r.stdout)
+        self.assertIn("color.light.border", r.stdout)
 
     def test_missing_type_is_named(self):
         d = copy.deepcopy(self.data)
@@ -142,6 +152,14 @@ class CheckTest(unittest.TestCase):
         r = self.check(d)
         self.assertEqual(r.returncode, 1)
         self.assertIn("radius.md", r.stdout)
+
+    def test_hex_pair_ratio_matches_the_known_wcag_value(self):
+        d = copy.deepcopy(self.data)
+        d["color"]["light"]["foreground"]["$value"] = "#777777"
+        d["color"]["light"]["background"]["$value"] = "#ffffff"
+        r = self.check(d)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("4.48:1", r.stdout)
 
     def test_low_contrast_pair_is_named(self):
         d = copy.deepcopy(self.data)

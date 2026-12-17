@@ -152,7 +152,7 @@ def _shadow_css(v):
     return "%s %s %s %s %s" % (v["offsetX"], v["offsetY"], v["blur"], v["spread"], v["color"])
 
 
-def build_css(data, brief):
+def build_css(data):
     def val(tok):
         v = tok["$value"]
         if tok["$type"] == "shadow":
@@ -206,7 +206,7 @@ def build(brief_path, outdir):
         json.dump(data, f, indent=2)
         f.write("\n")
     with open(os.path.join(outdir, "tokens.css"), "w", encoding="utf-8") as f:
-        f.write(build_css(data, brief))
+        f.write(build_css(data))
 
 
 def _tokens(node, path=()):
@@ -285,8 +285,8 @@ def main(argv=None):
                 problems = check_tokens(json.load(f))
             print("\n".join(problems) if problems else "ok")
             return 1 if problems else 0
-    except (OSError, ValueError) as e:
-        print("%s" % e, file=sys.stderr)
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        print(e, file=sys.stderr)
         return 1
     print(__doc__, file=sys.stderr)
     return 2

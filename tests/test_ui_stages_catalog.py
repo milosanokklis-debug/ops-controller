@@ -1,0 +1,73 @@
+"""ui-stages catalog: the validator (scripts/check_ui_catalog.py) on good and bad fixtures."""
+import datetime
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPT = os.path.join(ROOT, "scripts", "check_ui_catalog.py")
+FIX = os.path.join(ROOT, "tests", "fixtures", "ui_stages")
+GOOD = os.path.join(FIX, "good", "catalog")
+BAD = os.path.join(FIX, "bad")
+
+
+def load():
+    spec = importlib.util.spec_from_file_location("check_ui_catalog", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class ValidatorTest(unittest.TestCase):
+    def test_good_fixture_has_no_problems(self):
+        self.assertEqual(load().validate(GOOD), [])
+
+    def test_each_bad_rule_names_its_file(self):
+        problems = load().validate(BAD)
+        cases = {"no-source.md": "source", "http-source.md": "source", "gpl-copied.md": "license",
+                 "bad-read-on.md": "read_on", "missing-heading.md": "## Check", "id-mismatch.md": "id",
+                 "no-index-line.md": "index", "ghost.md": "no file", "colors": "unknown stage"}
+        for name, word in cases.items():
+            hits = [p for p in problems if name in p]
+            self.assertTrue(hits, "no problem names %s in %s" % (name, problems))
+            self.assertTrue(any(word in p.split(": ", 1)[1] for p in hits), "%s: %s" % (word, hits))
+
+    def test_future_read_on_is_a_problem(self):
+        mod = load()
+        with tempfile.TemporaryDirectory() as d:
+            shutil.copytree(GOOD, os.path.join(d, "catalog"))
+            path = os.path.join(d, "catalog", "tokens", "css-vars.md")
+            future = (datetime.date.today() + datetime.timedelta(days=2)).isoformat()
+            with open(path) as f:
+                text = f.read().replace("read_on: 2026-12-16", "read_on: " + future)
+            with open(path, "w") as f:
+                f.write(text)
+            problems = mod.validate(os.path.join(d, "catalog"))
+        self.assertTrue(any("css-vars.md" in p and "future" in p for p in problems), problems)
+
+    def test_long_index_line_is_a_problem(self):
+        mod = load()
+        with tempfile.TemporaryDirectory() as d:
+            shutil.copytree(GOOD, os.path.join(d, "catalog"))
+            idx = os.path.join(d, "catalog", "tokens", "index.md")
+            with open(idx) as f:
+                text = f.read().replace("generated from the tokens", "x" * 160)
+            with open(idx, "w") as f:
+                f.write(text)
+            problems = mod.validate(os.path.join(d, "catalog"))
+        self.assertTrue(any("index.md" in p and "160" in p for p in problems), problems)
+
+    def test_cli_exit_codes(self):
+        run = lambda root: subprocess.run([sys.executable, SCRIPT, root], capture_output=True, text=True)
+        self.assertEqual(run(GOOD).returncode, 0)
+        bad = run(BAD)
+        self.assertEqual(bad.returncode, 1)
+        self.assertIn("gpl-copied.md", bad.stdout + bad.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

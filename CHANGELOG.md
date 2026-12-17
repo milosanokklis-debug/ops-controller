@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- UI stage 5: new Builder `agents/ui-qa.md` (sonnet) checks a UI against the qa catalog, fixes what lies in its own
+  area (labels, alt text, focus styles, reduced motion, target size), hands the rest back as findings for the owning
+  stage and writes `design/qa-report.md`. Its haiku read-only helper `agents/ui-qa-checker.md` (Read, Glob, Grep)
+  reads the checks a static rule cannot see. `scripts/ui_qa.py` (stdlib only) has `check-page` (14 rules, such as
+  img-alt, contrast, target-size, reduced-motion) and `check-report`. The qa catalog `skills/ui-stages/catalog/qa/`
+  holds 63 sourced entries (WCAG 2.2, WAI-ARIA APG, axe, Core Web Vitals, MDN, Vercel guidelines, ui-forge) and
+  `check_ui_catalog.py` now requires 40. A planted-fault fixture with a fixed twin and 1440 and 390 screenshots is
+  in `tests/fixtures/ui_qa/`. Follow-ups: none for ops-hub or personal-planner (`ui-qa` is already registered).
 - UI stage 4: new Builder `agents/ui-state.md` (sonnet; opus for hard jobs) turns tokens, components and routes into
   data and state handling (server fetching, actions, TanStack Query, optimistic updates, forms, URL state, loading,
   empty and error states) and records it in `design/data.md`. `scripts/ui_state.py check-data` checks the table

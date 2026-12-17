@@ -14,7 +14,7 @@ stages left in the project's `design/` folder, does its own part, and writes its
 | 2 | ui-components | `catalog/components/` | `components.md` (`scripts/ui_components.py` checks source and state matrix) |
 | 3 | ui-layout | `catalog/layout/` | `routes.md` (`scripts/ui_layout.py check-routes` checks the table) |
 | 4 | ui-state | `catalog/state/` | `data.md` (`scripts/ui_state.py check-data` checks the table) |
-| 5 | ui-qa | `catalog/qa/` | `qa-report.md` |
+| 5 | ui-qa | `catalog/qa/` | `qa-report.md` (`scripts/ui_qa.py` runs `check-page` and `check-report`) |
 
 ## The design/ ledger
 `design/` sits at the root of the UI project and is committed with the code. Its files are the only handoff
@@ -36,8 +36,10 @@ between stages: a stage reads them and the files they name, never another stage'
 - `design/data.md` (stage 4): one row per screen in the table `| screen | source | owner | loading | empty | error |`,
   then a line per component with its states (default, hover, focus, loading, empty, error, disabled) and the test
   that covers each.
-- `design/qa-report.md` (stage 5): PASS or FAIL, then `file:line - issue` findings grouped by file, the screens
-  shot at 1440 and 390, and the accessibility checks run.
+- `design/qa-report.md` (stage 5): PASS or FAIL on the first line, then `file:line - issue` findings grouped by file,
+  each `- <file>:<line> - <issue> | check: <id> | stage: <owning stage> | fixed|open`, a `screens:` line with the
+  shots at 1440 and 390 and a `checks:` line with the checks run (`scripts/ui_qa.py check-report` checks it; PASS
+  allows no open finding). Open findings are also listed under `open:` in the STAGES.md line.
 
 ## The missing-input rule
 A stage whose input is missing (no `tokens.json` for stage 2, no `components.md` for stage 3, and so on) builds

@@ -1,1 +1,67 @@
 # ui-qa catalog
+
+Stage 5 (ui-qa). One line per entry; open an entry only when its summary fits.
+
+- [wcag-2-4-11-focus-not-obscured](wcag-2-4-11-focus-not-obscured.md): A focused control is never entirely hidden by a sticky header, footer or banner.
+- [wcag-2-5-7-dragging-movements](wcag-2-5-7-dragging-movements.md): Every drag action has a click or keyboard alternative.
+- [wcag-2-5-8-target-size-minimum](wcag-2-5-8-target-size-minimum.md): Interactive targets are at least 24 by 24 CSS px, or spaced so a 24 px circle fits.
+- [wcag-3-3-7-redundant-entry](wcag-3-3-7-redundant-entry.md): Information already entered is not asked again in the same process.
+- [wcag-3-3-8-accessible-authentication](wcag-3-3-8-accessible-authentication.md): Sign-in needs no memory, transcription or puzzle step without an alternative.
+- [wcag-1-4-3-contrast-minimum](wcag-1-4-3-contrast-minimum.md): Normal text has a contrast ratio of at least 4.5 to 1, large text 3 to 1.
+- [wcag-1-4-11-non-text-contrast](wcag-1-4-11-non-text-contrast.md): Control borders, focus rings and meaningful graphics reach 3 to 1 on their background
+- [wcag-2-4-7-focus-visible](wcag-2-4-7-focus-visible.md): Every keyboard-focusable control shows a visible focus indicator.
+- [wcag-2-1-1-keyboard](wcag-2-1-1-keyboard.md): Everything reachable and operable with a pointer works from the keyboard too.
+- [wcag-2-1-2-no-keyboard-trap](wcag-2-1-2-no-keyboard-trap.md): Focus can always be moved away from a component with the keyboard.
+- [wcag-1-4-10-reflow](wcag-1-4-10-reflow.md): At 320 CSS px wide the page needs no horizontal scrolling.
+- [wcag-1-4-12-text-spacing](wcag-1-4-12-text-spacing.md): Text containers survive larger line height, letter and word spacing without clipping.
+- [wcag-1-1-1-non-text-content](wcag-1-1-1-non-text-content.md): Every image has a text alternative, empty when decorative.
+- [wcag-3-3-2-labels-or-instructions](wcag-3-3-2-labels-or-instructions.md): Each form control has a visible label that names it programmatically.
+- [wcag-4-1-2-name-role-value](wcag-4-1-2-name-role-value.md): Controls expose an accessible name, a role and their state.
+- [wcag-2-4-1-bypass-blocks](wcag-2-4-1-bypass-blocks.md): A skip link or landmarks let keyboard users jump past repeated blocks.
+- [wcag-3-1-1-language-of-page](wcag-3-1-1-language-of-page.md): The root html element declares the page language.
+- [wcag-3-3-1-error-identification](wcag-3-3-1-error-identification.md): An error is identified in text, names the field and says how to fix it.
+- [wcag-4-1-3-status-messages](wcag-4-1-3-status-messages.md): Status updates are announced through a live region without moving focus.
+- [wcag-2-2-2-pause-stop-hide](wcag-2-2-2-pause-stop-hide.md): Moving content that lasts over five seconds can be paused, stopped or hidden.
+- [wcag-1-4-13-content-on-hover-or-focus](wcag-1-4-13-content-on-hover-or-focus.md): Hover or focus content is dismissible, hoverable and persistent.
+- [wcag-2-4-3-focus-order](wcag-2-4-3-focus-order.md): Focus moves in a meaningful order; tabindex values above 0 are not used.
+- [apg-dialog-modal](apg-dialog-modal.md): A modal has a name, moves focus in, traps it, closes on Escape and returns focus.
+- [apg-menu-button](apg-menu-button.md): A menu button has aria-haspopup, aria-expanded, arrow-key movement and Escape.
+- [apg-tabs](apg-tabs.md): Tabs use tablist, tab and tabpanel roles with arrow-key movement and aria-selected.
+- [apg-combobox](apg-combobox.md): A combobox keeps focus in the input and points at the active option with aria-activedescendant.
+- [apg-disclosure](apg-disclosure.md): A disclosure button toggles aria-expanded and controls one region.
+- [apg-listbox](apg-listbox.md): A custom listbox has a name, options with aria-selected and keyboard movement.
+- [axe-image-alt](axe-image-alt.md): axe image-alt: every img has an alt attribute.
+- [axe-label](axe-label.md): axe label: every form element has an accessible name.
+- [axe-button-name](axe-button-name.md): axe button-name: buttons have discernible text.
+- [axe-link-name](axe-link-name.md): axe link-name: links have discernible text.
+- [axe-heading-order](axe-heading-order.md): axe heading-order: heading levels only increase by one.
+- [axe-duplicate-id-aria](axe-duplicate-id-aria.md): axe duplicate-id-aria: an id used by for or aria attributes is unique.
+- [axe-tabindex](axe-tabindex.md): axe tabindex: no tabindex above 0.
+- [axe-meta-viewport](axe-meta-viewport.md): axe meta-viewport: the viewport meta does not block zoom.
+- [axe-color-contrast](axe-color-contrast.md): axe color-contrast: text meets 4.5 to 1 (3 to 1 large).
+- [axe-html-has-lang](axe-html-has-lang.md): axe html-has-lang: the html element has a lang.
+- [axe-target-size](axe-target-size.md): axe target-size: a target is 24 px wide and tall or has spacing.
+- [cwv-lcp](cwv-lcp.md): LCP is 2.5 s or less: prioritize the hero image and avoid lazy loading it.
+- [cwv-inp](cwv-inp.md): INP is 200 ms or less: keep input handlers short and defer heavy work.
+- [cwv-cls](cwv-cls.md): CLS is 0.1 or less: reserve space for anything that loads late.
+- [cwv-image-sizing](cwv-image-sizing.md): Images carry width and height or aspect-ratio so nothing jumps.
+- [cwv-font-loading](cwv-font-loading.md): Fonts use font-display and a preload so text shows and layout holds.
+- [mdn-prefers-reduced-motion](mdn-prefers-reduced-motion.md): Motion is reduced or removed under prefers-reduced-motion: reduce.
+- [mdn-focus-visible-pseudo](mdn-focus-visible-pseudo.md): Use :focus-visible for the ring and never remove an outline without a replacement.
+- [mdn-touch-action](mdn-touch-action.md): touch-action manipulation removes the tap delay without blocking pinch zoom.
+- [webaim-contrast-guide](webaim-contrast-guide.md): How the 4.5 to 1 and 3 to 1 ratios are computed and fixed.
+- [whatwg-tabindex](whatwg-tabindex.md): The HTML spec: tabindex 0 and -1 are safe, positive values are not.
+- [apple-hig-touch-target](apple-hig-touch-target.md): Aim for 44 px touch targets on mobile, beyond the 24 px WCAG floor.
+- [vercel-forms](vercel-forms.md): Forms use the right input type and autocomplete, allow paste and show errors inline.
+- [vercel-focus-states](vercel-focus-states.md): Interactive elements show a visible :focus-visible ring.
+- [vercel-animation](vercel-animation.md): Animate transform and opacity, avoid transition all and honour reduced motion.
+- [vercel-images](vercel-images.md): Images have explicit size and alt, lazy below the fold and priority above it.
+- [vercel-touch-interaction](vercel-touch-interaction.md): Touch UI uses touch-action manipulation, contained overscroll and gesture alternatives.
+- [vercel-content-handling](vercel-content-handling.md): Text containers handle long, short and empty content.
+- [vercel-typography](vercel-typography.md): Use tabular numbers, balanced headings, real punctuation and color-scheme.
+- [vercel-navigation-state](vercel-navigation-state.md): State lives in the URL, links are anchors and destructive actions can be undone.
+- [ui-forge-rubric-craft](ui-forge-rubric-craft.md): Craft review: wide shots, mobile at 390, focus, contrast over images and reduced motion.
+- [ui-forge-rubric-identity](ui-forge-rubric-identity.md): A screen has one memorable move and could not pass for another company.
+- [ui-forge-anti-slop-defaults](ui-forge-anti-slop-defaults.md): Flag first-order AI defaults: gradient text, glass cards, emoji icons, cards in cards.
+- [ui-forge-anti-slop-template-tells](ui-forge-anti-slop-template-tells.md): Template tells: decorative numbering, eyebrows, lorem, fake round numbers.
+- [ui-forge-tokens-only](ui-forge-tokens-only.md): Styles use tokens only: no colour, px, rem or ms literals.

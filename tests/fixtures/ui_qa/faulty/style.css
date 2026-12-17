@@ -1,0 +1,5 @@
+.card { color: #777777; background-color: #888888; }
+a.tiny { width: 16px; height: 16px; }
+button.plain:focus { outline: none; }
+.spin { animation: spin 1s linear infinite; }
+.pad { margin: 13px; }

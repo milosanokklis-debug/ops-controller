@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Connections (hub v3.66): `opsctl connections [--json] [--report]` lists this device's Claude login, claude.ai
+  connectors, remote MCP servers and GitHub logins with their state, never a token. The listener posts it to the
+  hub hourly and on a re-test command, in a detached child. `opsctl console connections [test [--device NAME] |
+  helpmee DEVICE NAME]` shows, re-tests or escalates the lane's connections; re-auth stays an owner step.
 - `opsctl console audit-run` works from any lane console (personal, work, hub) in an owner turn, not only the hub
   lane's; with no `OPS_CONSOLE_LANE` it still refuses before any request. Needs hub v3.65, which lets a console owner
   turn start an auditor test run (the job's `created_by` is `console:<lane>`). `propose-project` now names hub v3.65.

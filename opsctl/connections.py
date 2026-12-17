@@ -1,0 +1,218 @@
+"""`opsctl connections [--json] [--report [--command ID]]`: this device's logins and OAuth connections (hub v3.66).
+
+Probes, each with a timeout (a timed-out probe is unknown):
+- claude_login: `claude auth status --json` (loggedIn, loginExpiresAt; no token in it).
+- claude.ai connectors and remote (HTTP/SSE) MCP servers: `claude mcp list`. Local stdio servers (the plugins'
+  mcp-gate.sh) are not OAuth and are left out; URLs and command lines are never kept.
+- github: each login of the settings github map, checked as a job's account is (opsctl/accounts.py); the token
+  stays inside that check.
+Every error is scrubbed of token-like text and URLs and cut to 300 characters. Nothing here ever runs a login: each
+fix is an owner step the hub shows. --report posts the list to the hub (POST /connections); exit 3 means the hub
+has no such route, 4 the hub's D1 read limit (503 d1_quota).
+"""
+import argparse
+import json
+import re
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+
+AUTH_TIMEOUT = 30
+MCP_TIMEOUT = 90  # `claude mcp list` starts every MCP server
+EXPIRING_SEC = 3 * 86400
+ERROR_MAX = 300
+RC_NO_ROUTE, RC_QUOTA = 3, 4
+
+_SECRETS = [re.compile(p, re.I) for p in (
+    r"https?://\S+",
+    r"gh[opsu]_\w+",
+    r"github_pat_\w+",
+    r"sk-ant-\S+",
+    r"Bearer\s+\S+",
+    r"token[\"']?\s*[=:]\s*[\"']?[^\s\"',}]+",
+    r"[A-Za-z0-9+/=_-]{32,}",
+)]
+_LINE = re.compile(r"^(?P<name>\S.*?): (?P<target>.+?) - (?P<status>(?:✔|✘|⚠|!|✗|×).*|.*Needs authentication.*)$")
+_REMOTE = re.compile(r"^https?://\S+(?: \((?:HTTP|SSE)\))?$")
+_SKIP = ("Checking MCP server health", "No MCP servers configured")
+
+
+def scrub(s):
+    """s with tokens, URLs and long base64/hex runs replaced by [redacted], cut to 300 characters."""
+    s = " ".join(str(s).split())
+    for p in _SECRETS:
+        s = p.sub("[redacted]", s)
+    return s[:ERROR_MAX]
+
+
+def _utc(ts):
+    return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _item(name, kind, state, at, detail=None, error=None):
+    i = {"name": name, "kind": kind, "state": state, "checked_at": at}
+    if detail:
+        i["detail"] = scrub(detail)[:200]
+    if error:
+        i["last_error"] = scrub(error)
+    return i
+
+
+def _run(run, argv, timeout, env):
+    """(stdout, None) or (None, why)."""
+    try:
+        p = run(argv, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return None, "%s timed out after %d s" % (" ".join(argv[:3]), timeout)
+    except OSError as e:
+        return None, "%s did not start: %s" % (" ".join(argv[:3]), e)
+    if p.returncode != 0:
+        return None, "%s exit %s: %s" % (" ".join(argv[:3]), p.returncode, p.stderr or p.stdout)
+    return p.stdout or "", None
+
+
+def claude_login(run, env, now):
+    at = _utc(now)
+    out, why = _run(run, ["claude", "auth", "status", "--json"], AUTH_TIMEOUT, env)
+    if why:
+        return _item("claude-login", "claude_login", "unknown", at, error=why)
+    try:
+        d = json.loads(out)
+    except ValueError:
+        return _item("claude-login", "claude_login", "unknown", at, error="claude auth status: not JSON")
+    if not isinstance(d, dict):
+        return _item("claude-login", "claude_login", "unknown", at, error="claude auth status: not an object")
+    who = d.get("email") if isinstance(d.get("email"), str) else None
+    if d.get("loggedIn") is not True:
+        return _item("claude-login", "claude_login", "expired", at, who, "not logged in")
+    exp = d.get("loginExpiresAt")
+    try:
+        left = datetime.fromisoformat(str(exp).replace("Z", "+00:00")).timestamp() - now if exp else None
+    except ValueError:
+        left = None
+    if left is not None and left <= 0:
+        return _item("claude-login", "claude_login", "expired", at, who, "the login expired at %s" % exp)
+    if left is not None and left <= EXPIRING_SEC:
+        return _item("claude-login", "claude_login", "expiring", at, who, "the login expires at %s" % exp)
+    return _item("claude-login", "claude_login", "connected", at, who)
+
+
+def mcp_servers(run, env, now):
+    """(items, warnings): the claude.ai connectors and remote MCP servers of `claude mcp list`."""
+    at = _utc(now)
+    out, why = _run(run, ["claude", "mcp", "list"], MCP_TIMEOUT, env)
+    if why:
+        return [], ["claude mcp list: %s" % scrub(why)]
+    items, unknown = [], 0
+    for line in out.splitlines():
+        line = line.strip()
+        if not line or line.startswith(_SKIP):
+            continue
+        m = _LINE.match(line)
+        if not m:
+            unknown += 1
+            continue
+        name, target, status = m.group("name"), m.group("target"), m.group("status")
+        if name.startswith("claude.ai "):
+            kind = "claude_ai_connector"
+        elif _REMOTE.match(target):
+            kind = "mcp_server"
+        else:
+            continue  # a local stdio server: not OAuth
+        if "Needs authentication" in status:
+            items.append(_item(name, kind, "expired", at, error="needs authentication"))
+        elif status.startswith("✔"):
+            items.append(_item(name, kind, "connected", at))
+        elif "Failed" in status or status.startswith(("✘", "✗", "×")):
+            items.append(_item(name, kind, "failing", at, error=re.sub(r"^\W*", "", status)))
+        else:
+            items.append(_item(name, kind, "unknown", at, error=status))
+    warnings = ["claude mcp list: unknown format in %d line(s); they were left out" % unknown] if unknown else []
+    return items, warnings
+
+
+def github_logins(github):
+    if not isinstance(github, dict):
+        return []
+    logins = [github.get("default")] + list((github.get("accounts") or {}).values())
+    return sorted({x for x in logins if isinstance(x, str) and x})
+
+
+def github_items(github, env, now, run):
+    from opsctl.accounts import GitHub
+    gh, at = GitHub(github, env, run=run), _utc(now)
+    out = []
+    for login in github_logins(github):
+        err = gh.check(login)
+        out.append(_item("github:%s" % login, "github", "failing" if err else "connected", at, login, err))
+    return out
+
+
+def probe(github, env, now, run=subprocess.run, claude_env=None):
+    """(items, warnings) for this device: the hub's POST /connections items. claude_env (default env) is the env of
+    the claude probes only: the agents' Claude credentials, never given to gh or the hub CLI."""
+    cenv = env if claude_env is None else claude_env
+    servers, warnings = mcp_servers(run, cenv, now)
+    items = [claude_login(run, cenv, now)] + servers + github_items(github, env, now, run)
+    kept = [i for i in items if scrub(i["name"]) == i["name"]]
+    if len(kept) < len(items):
+        warnings.append("%d item(s) left out: the name looks like a token" % (len(items) - len(kept)))
+    return kept, warnings
+
+
+def report(hub, items, command_id=None):
+    """(rc, why): 0 sent, RC_NO_ROUTE (hub before v3.66), RC_QUOTA (503 d1_quota) or 1 another failure."""
+    from opsctl.hub import HubError
+    try:
+        hub.report_connections(items, command_id)
+    except HubError as e:
+        if e.status == 404:
+            return RC_NO_ROUTE, "the hub has no /connections route"
+        return (RC_QUOTA, "hub D1 daily read limit") if e.quota else (1, scrub(e))
+    return 0, None
+
+
+def parser():
+    p = argparse.ArgumentParser(prog="opsctl connections", description=__doc__.split("\n")[0])
+    p.add_argument("--json", action="store_true", help="print the list as JSON")
+    p.add_argument("--report", action="store_true", help="post the list to the hub (the listener runs this hourly)")
+    p.add_argument("--command", help="with --report: the hub connections command this run answers")
+    return p
+
+
+def main(argv, github=None, env=None, now=None, run=subprocess.run, out=None, err=None, hub=None, token=None):
+    """token: the CLAUDE_CODE_OAUTH_TOKEN opsctl took from its env (opsctl/cli.py), for the claude probes only."""
+    import os
+    from opsctl import claude
+    a = parser().parse_args(argv)
+    out, err = out or sys.stdout, err or sys.stderr
+    env = dict(os.environ if env is None else env)
+    token = env.pop("CLAUDE_CODE_OAUTH_TOKEN", None) or token
+    if github is None:
+        from opsctl import settings
+        try:
+            github = settings.load(env)["github"]
+        except settings.SettingsError as e:
+            err.write("opsctl connections: %s\n" % e)
+            return 1
+    items, warnings = probe(github, env, time.time() if now is None else now, run=run,
+                            claude_env=claude.with_oauth_token(env, token=token))
+    for w in warnings:
+        err.write("opsctl connections: %s\n" % w)
+    if a.json:
+        out.write(json.dumps(items, indent=2, ensure_ascii=False) + "\n")
+    else:
+        for i in items:
+            out.write("%-34s %-20s %-10s %s\n" % (i["name"], i["kind"], i["state"],
+                                                   " ".join(x for x in (i.get("detail"), i.get("last_error")) if x)))
+    if not a.report:
+        return 0
+    if hub is None:
+        from opsctl import config
+        from opsctl.hub import CliHub
+        hub = CliHub(cli=config.hub_cli(env), env=env)
+    rc, why = report(hub, items, a.command)
+    if rc:
+        err.write("opsctl connections: report not sent (%s)\n" % why)
+    return rc

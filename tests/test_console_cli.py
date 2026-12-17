@@ -350,3 +350,49 @@ class TestAuditRun(Case):
                 rc, _ = self.run_cli("audit-run", "agent-improver", *argv, env=dict(self.HUB))
                 self.assertEqual(rc, 2)
         self.assertEqual(self.hub.calls, [])
+
+
+class TestConnections(Case):
+    """Hub v3.66: the lane's connections, a re-test and a HELPMEE, through the console token routes."""
+
+    ROW = {"device_id": "d-1", "device_name": "zeepo", "lane": "personal", "name": "claude.ai Figma",
+           "kind": "claude_ai_connector", "state": "expired", "detail": None, "last_error": "needs authentication",
+           "checked_at": "2026-12-16T10:00:00Z", "changed_at": "2026-12-16T09:00:00Z",
+           "fix": {"text": "On zeepo, open claude.ai connectors and reconnect Figma", "owner_only": True,
+                   "url": "https://claude.ai/settings/connectors"}}
+
+    def test_routes(self):
+        for argv, method, path, body in (
+            (("connections", "test"), "POST", "/console/connections/test", {}),
+            (("connections", "test", "--device", "zeepo"), "POST", "/console/connections/test", {"device": "zeepo"}),
+            (("connections", "helpmee", "zeepo", "claude.ai Figma"), "POST",
+             "/console/connections/zeepo/claude.ai%20Figma/helpmee", {}),
+        ):
+            with self.subTest(argv=argv):
+                self.hub.calls.clear()
+                rc, out = self.run_cli(*argv)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(self.hub.calls, [(TOKEN, method, path, body)])
+
+    def test_list_prints_one_line_per_connection_with_state_and_fix(self):
+        self.hub.replies.append((200, [self.ROW]))
+        rc, out = self.run_cli("connections")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.hub.calls, [(TOKEN, "GET", "/console/connections", None)])
+        lines = out.strip().splitlines()
+        self.assertEqual(len(lines), 1, out)
+        for part in ("zeepo", "claude.ai Figma", "expired", "needs authentication", "reconnect Figma",
+                     "https://claude.ai/settings/connectors"):
+            self.assertIn(part, lines[0])
+
+    def test_list_empty(self):
+        self.hub.replies.append((200, []))
+        rc, out = self.run_cli("connections")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("no connections", out)
+
+    def test_another_lanes_device_is_a_403(self):
+        self.hub.replies.append((403, {"error": "wrong_lane", "detail": "another lane"}))
+        rc, out = self.run_cli("connections", "test", "--device", "work-pc")
+        self.assertEqual(rc, 1)
+        self.assertIn("403 wrong_lane", out)

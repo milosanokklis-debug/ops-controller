@@ -47,6 +47,11 @@ def has_entry(github, repo):
     return r in amap or r.split("/", 1)[0] + "/*" in amap
 
 
+def _lookup(env):
+    """env without GH_TOKEN and GITHUB_TOKEN: an inherited token would answer for any --user."""
+    return {k: v for k, v in env.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
+
+
 def git_helper_env(env):
     """GIT_CONFIG_* entries (appended to any already set) that reset the github.com credential helper to gh's."""
     out = {}
@@ -84,19 +89,30 @@ class GitHub:
         login = account_for(self.github, repo)
         if not login:
             return None, {}
-        lookup = {k: v for k, v in (base if base is not None else self.env).items()
-                  if k not in ("GH_TOKEN", "GITHUB_TOKEN")}  # an inherited token would answer for any --user
+        lookup = _lookup(base if base is not None else self.env)
+        overlay = {"GH_TOKEN": self._token(login, lookup, _norm(repo))}
+        overlay.update(git_helper_env(lookup))
+        return login, overlay
+
+    def _token(self, login, lookup, mapped):
+        """login's gh token, checked with `gh api user`. Raises AccountError."""
         rc, tok, err = self._gh(["auth", "token", "--hostname", "github.com", "--user", login], lookup)
         if rc != 0 or not tok or "\n" in tok:
             raise AccountError("GitHub account %s (mapped for %s) is not logged in on this device: run "
-                               "`gh auth login` as %s (%s)" % (login, _norm(repo), login, err or "no token"))
+                               "`gh auth login` as %s (%s)" % (login, mapped, login, err or "no token"))
         rc, who, err = self._gh(["api", "user", "--jq", ".login"], dict(lookup, GH_TOKEN=tok))
         if rc != 0 or who.lower() != login.lower():
             raise AccountError("the gh token for %s (mapped for %s) belongs to %s, not %s" % (
-                login, _norm(repo), who or "nobody (%s)" % (err or "gh api user failed"), login))
-        overlay = {"GH_TOKEN": tok}
-        overlay.update(git_helper_env(lookup))
-        return login, overlay
+                login, mapped, who or "nobody (%s)" % (err or "gh api user failed"), login))
+        return tok
+
+    def check(self, login):
+        """None when login's gh token works on this device, else why. The token never leaves this method."""
+        try:
+            self._token(login, _lookup(self.env), "the settings github map")
+        except AccountError as e:
+            return str(e)
+        return None
 
     def known_owner(self, repo):
         """True when repo's owner is github.default or github.accounts has an entry for it."""

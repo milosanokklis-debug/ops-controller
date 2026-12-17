@@ -417,6 +417,14 @@ class CliHub:
         """An UpdateResult for a command, through the outbox (a repeat answered 409 counts as delivered)."""
         return self._deliver("POST", UPDATE_PATHS["result"] % _jid(command_id), result)
 
+    def report_connections(self, items, command_id=None):
+        """hub v3.66 POST /connections: this device's connection set (never a token); command_id closes that
+        connections command. Raises HubError (a hub before v3.66 answers 404)."""
+        body = {"connections": items}
+        if command_id:
+            body["command_id"] = command_id
+        return self._ok("POST", "/connections", body)[1]
+
     def post_update(self, result):
         """An UpdateResult of a timer or manual run, through the outbox."""
         return self._deliver("POST", UPDATE_PATHS["updates"], result)

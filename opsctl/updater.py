@@ -495,12 +495,14 @@ class Updater:
 
     def install(self, kind):
         """Run kind's installer and restart; True when it worked. A success stamps HEAD in installed.json; a failed or
-        deferred one stamps "failed", so the next pass runs it again (a skipped one leaves the stamp)."""
+        deferred one stamps "failed", so the next pass runs it again; a skipped one drops the stamp (nothing to run)."""
         ok, r = self.installer(kind), self.repo(kind)
-        if r and (ok or self.st["steps"][-1]["result"] != "skipped"):  # no repo: a sibling on the pulled checkout
+        if r:  # no repo: a sibling setting up the checkout the main pass pulled (and stamped)
             f = installed_file(self.sd)
-            settings.write_atomic(f, json.dumps(dict(_read_json(f), **{kind: r["after"] if ok else "failed"})) + "\n",
-                                  0o600)
+            stamps = dict(_read_json(f), **{kind: r["after"] if ok else "failed"})
+            if self.st["steps"][-1]["result"] == "skipped":
+                del stamps[kind]
+            settings.write_atomic(f, json.dumps(stamps) + "\n", 0o600)
         return ok
 
     def installer(self, kind):
@@ -1059,12 +1061,13 @@ class Updater:
 
     def resolve(self, res, failing):
         """Cancels the board job of each recorded item this pass shows fixed and drops it from causes.json: a repo
-        item once its repo ran here, a step once it ran ok or the pass had no failure, others (a crash) at once.
+        item once its repo ran here, a step once it ran ok or the pass had no failure and no installer of this
+        instance is left failed (installed.json), others (a crash) at once.
         Returns the items left."""
         known = _read_json(causes_file(self.sd))
         ran = {"%s:%s:" % (r.get("instance") or self.inst(), r["name"]) for r in res["repos"]}
         ok = {"step:" + s["name"] for s in res["steps"] if s["result"] == "ok"}
-        clean = res["status"] in ("ok", "partial")
+        clean = res["status"] in ("ok", "partial") and "failed" not in _read_json(installed_file(self.sd)).values()
         left = {}
         for key, v in known.items():
             fixed = key not in failing and (key in ok or clean if key.startswith("step:") else

@@ -41,7 +41,7 @@ something outside the handoff, leave it and mention it in your progress.
 - `scripts/ui_components.py` and `scripts/ui_state.py` are in ops-controller, stdlib only: copy them into the
   project's `scripts/` when absent. Run `python3 scripts/ui_components.py check-source <screen css and html files>`
   (prints `ok` or `file:line: hard-coded <kind> <text>`). Run `python3 scripts/ui_state.py check-data
-  design/data.md`: it prints `ok` or `<screen>: missing <owner|source|loading|empty|error>`. Fix the screen or the
+  design/data.md`: it prints `ok` or `<screen>: missing <source|owner|loading|empty|error>`. Fix the screen or the
   table, never the check.
 - Append one row per screen to `design/data.md`, under the table header `| screen | source | owner | loading | empty |
   error |`; put one line per component below the table with its states and the test that covers each. Append one line to `design/STAGES.md`:

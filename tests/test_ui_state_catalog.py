@@ -59,7 +59,6 @@ class StateCatalogTest(unittest.TestCase):
                       "error-boundary"):
             self.assertTrue(any(topic in i for i in ids), topic)
 
-
     def test_index_lists_every_entry_once(self):
         with open(os.path.join(FOLDER, "index.md"), encoding="utf-8") as f:
             listed = re.findall(r"^- \[([a-z0-9-]+)\]\(\1\.md\):", f.read(), re.M)

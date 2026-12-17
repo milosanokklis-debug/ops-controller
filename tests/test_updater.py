@@ -1005,6 +1005,16 @@ class LeftoverNoticeTest(Case):
         self.go(dry=True)
         self.assertEqual(self.hub.cancelled, [])
 
+    def test_c1fe0551_the_sweep_lists_drafts_once_a_day(self):
+        calls, jobs = [], self.hub.jobs
+        self.hub.jobs = lambda **kw: calls.append(kw.get("state")) or jobs(**kw)
+        self.go()
+        self.go()
+        self.assertEqual(calls.count("draft"), 1)
+        self.clock.t += 24 * 3600
+        self.go()
+        self.assertEqual(calls.count("draft"), 2)
+
 
 class CauseTest(Case):
     def fail_install(self):

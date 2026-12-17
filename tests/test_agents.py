@@ -858,10 +858,14 @@ class AdvisorTest(Need):
                         "git -C r push origin x", "git -c k=v push", "git -C r commit -m x",
                         "gh pr update-branch 3", "gh pr reopen 3", "gh pr lock 3", "gh issue reopen 3",
                         "gh issue lock 3", "gh issue pin 3", "gh issue unpin 3", "gh issue transfer 3 o/r",
-                        "gh issue delete 3"):
+                        "gh issue delete 3", "gh api repos/o/r/issues -iftitle=x", "gh api -iXPOST x",
+                        "gh api repos/o/r/pulls", "gh alias set p 'api -X POST'", "gh extension install o/x",
+                        "gh workflow run ci.yml", "gh run rerun 9", "gh run cancel 9", "gh run delete 9",
+                        "gh release create v1", "gh secret set X", "gh variable set X", "gh label create x",
+                        "gh gist create f", "gh repo edit o/r", "gh repo delete o/r"):
                 self.assertTrue(any(fnmatch.fnmatchcase(cmd, r) for r in rules), cmd)
-            for cmd in ("gh pr view 3 --json body,closed", "gh run view 9 --log-failed", "gh api repos/o/r/pulls",
-                        "gh api repos/o/my-feature/pulls --jq .[].title", "gh pr list -R o/r", "git show HEAD",
+            for cmd in ("gh pr view 3 --json body,closed", "gh run view 9 --log-failed", "gh run list -R o/r",
+                        "gh pr list -R o/r", "gh repo view o/r", "gh pr checks 3", "git show HEAD",
                         "git log -3", "opsctl project retry --key a --text 'the fix'",
                         "opsctl project new-job --fault failed:j1 --title x --prompt-file p.md"):
                 self.assertFalse(any(fnmatch.fnmatchcase(cmd, r) for r in rules), cmd)

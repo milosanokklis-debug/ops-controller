@@ -32,6 +32,13 @@ class ComponentsCatalogTest(unittest.TestCase):
         named = [n for n, t in entries() if re.search(r"\nsource: https://(ui\.shadcn\.com|www\.radix-ui\.com|github\.com/shadcn-ui)/", t)]
         self.assertGreaterEqual(len(named), 8, named)
 
+    def test_every_example_fence_is_a_language_and_every_section_is_prose(self):
+        for name, text in entries():
+            self.assertRegex(text, r"\n```(tsx|css)\n", name)
+            for heading in ("Adapt to another stack", "Anti-patterns", "Check"):
+                body = re.search(r"## %s\n(.*?)(\n## |\Z)" % heading, text, re.S).group(1).strip()
+                self.assertGreater(len(body.split()), 3, "%s: %s: %r" % (name, heading, body))
+
     def test_copied_entries_use_a_copy_license(self):
         for name, text in entries():
             if "\ncopied: true\n" in text:

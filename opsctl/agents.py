@@ -80,6 +80,12 @@ _STEVEN_GH = ("gh pr close", "gh pr edit", "gh pr ready", "gh pr create")
 STEVEN_DENY = (AUDIT_DENY + ["Bash(%s*)" % c for c in _STEVEN_GIT + _STEVEN_GH]
                + ["Bash(*%s *)" % c for c in _STEVEN_GIT] + ["Bash(*%s*)" % c for c in _STEVEN_GH]
                + ["Bash(*gh pr review*--approve*)"])
+# The project manager acts only through `opsctl project` (jobs, retries, HELPMEE) and writes files in its scratch dir:
+# like Steven it never pushes, commits or changes a PR, and it also never writes an issue or a gh api resource.
+_MANAGER_GH = _STEVEN_GH + ("gh pr comment", "gh pr review", "gh issue create", "gh issue comment", "gh issue close",
+                            "gh issue edit", "gh api*-X", "gh api*--method", "gh api*-f ", "gh api*-F ")
+MANAGER_DENY = (QA_DENY + ["Bash(%s*)" % c for c in _STEVEN_GIT] + ["Bash(*%s *)" % c for c in _STEVEN_GIT]
+                + ["Bash(*%s*)" % c for c in _MANAGER_GH])
 FORGE_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
 TRUSTED = ("person:", "mcp:", "device:")  # answered_by prefixes whose answers are instructions (not "hub", "github")
 
@@ -322,6 +328,8 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
         argv += list(AUDIT_DENY)
     if role == "steven":
         argv += list(STEVEN_DENY)
+    if role == "manager":
+        argv += list(MANAGER_DENY)
     if role == "builder" and name == "ui-forge":
         argv += list(FORGE_DENY)
     return Command(argv=argv, cwd=cwd, stdin=text)

@@ -44,7 +44,8 @@ def job(**kw):
     return j
 
 
-BUILDER_FILES = {"builder.md": "ops-builder", "ui-builder.md": "ui-builder", "local-builder.md": "local-builder"}
+BUILDER_FILES = {"builder.md": "ops-builder", "ui-builder.md": "ui-builder", "local-builder.md": "local-builder",
+                 "agent-maker.md": "agent-maker"}
 BROWSER_MCP = ("mcp__plugin_kit-core_playwright__*", "mcp__plugin_kit-core_chrome-devtools__*")
 V2_AGENTS = "Agent(kit-code:reviewer, kit-code:simplicity-reviewer, kit-code:verifier, kit-code:runner, Explore)"
 UI_AGENTS = ("Agent(kit-code:reviewer, kit-code:simplicity-reviewer, kit-code:verifier, kit-code:runner, Explore, "
@@ -127,7 +128,7 @@ DESIGN_SKILLS = ("ui-change", "kit-design:emil-design-eng", "vercel-react-skills
 class ForegroundTest(unittest.TestCase):
     def test_builder_kits_keep_checks_in_the_foreground(self):
         """Jobs b54bbc28, 10bdbd58: a Builder backgrounded the verifier and ended its turn; headless -p exited."""
-        for fname in ("builder.md", "ui-builder.md", "ui-forge.md", "local-builder.md"):
+        for fname in ("builder.md", "ui-builder.md", "ui-forge.md", "local-builder.md", "agent-maker.md"):
             with open(os.path.join(ROOT, "agents", fname)) as f:
                 body = f.read()
             with self.subTest(kit=fname):
@@ -731,7 +732,7 @@ class BuilderLoopTest(unittest.TestCase):
             self.assertIn("opsctl job finish" if fname == "local-builder.md" else "opsctl job done", sec, fname)
 
     def test_AC_7_3_critical_mode_for_pr_builders(self):
-        for fname in ("builder.md", "ui-builder.md"):
+        for fname in ("builder.md", "ui-builder.md", "agent-maker.md"):
             sec = self.section(self.body(fname)[1], "Critical mode")
             for want in ("kit-code:reviewer", "kit-code:simplicity-reviewer", "kit-code:verifier",
                          "git worktree add --detach", "no worktree isolation", "git worktree remove",

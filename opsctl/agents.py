@@ -34,7 +34,7 @@ AUDITORS = ("agent-audit", "hub-audit", "agent-improver", "hub-improver")
 PROJECT_QUALIFIERS = {"plan": "project-planner", "section": "project-qualifier", "change": "project-qualifier"}
 # the Builder definitions the Qualifier may pick (job.agent); all run in the one "builder" role (slots, max_builds,
 # repo locks, leases, watchdog). None, "" and the legacy "builder" mean ops-builder.
-BUILDERS = ("ops-builder", "ui-builder", "ui-forge", "local-builder")
+BUILDERS = ("ops-builder", "ui-builder", "ui-forge", "local-builder", "agent-maker")
 LEGACY_BUILDER = (None, "", "builder")
 TIERS = ("opus", "sonnet")
 DEFAULT_TIER = "sonnet"

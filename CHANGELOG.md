@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- agent-maker, a Builder (`opsctl job qualify --agent agent-maker`) that makes or changes exactly one agent per job
+  by the new `make-agent` skill: research note, simplest kind (AC-02), `agents/<name>.md` from
+  `skills/make-agent/templates/agent.md.tmpl`, the registration list, tests from `test_agent.py.tmpl` with a dry
+  run, and the agent checklist table in the PR. It carries the shared Builder blocks. The hub accepts the name once
+  ops-hub's AGENTS enum has it (section hub-agents); the Qualifier's `--agent` lines and the planner card are
+  follow-ups.
 - `agent-researcher`, a Builder that studies real public agents through the haiku `agent-research-reader` (and
   `agent-improver-research`) and writes sourced notes in `docs/agent-research/<topic>.md`; skill `agent-research`.
   First notes: `ui-stage-agents.md`, `agent-making.md`. It is not in `BUILDERS` yet: registration waits for the

@@ -239,8 +239,8 @@ class Preparer:
             d = os.path.join(self.state_dir, "qualify", jid, *(["steven"] if role == "steven" else []))
             os.makedirs(d, mode=0o700, exist_ok=True)
             return d, overlay
-        if role == "scribe":  # the project doc only: a scratch dir, no worktree
-            d = os.path.join(self.state_dir, "scribe", jid)
+        if role in ("scribe", "manager"):  # project agents change no repo: a scratch dir, no worktree
+            d = os.path.join(self.state_dir, role, jid)
             os.makedirs(d, mode=0o700, exist_ok=True)
             return d, overlay
         if job.get("agent") == "local-builder" and role in ("builder", "steven", "devops"):

@@ -164,7 +164,9 @@ class World:
             if s["state"] == "done":
                 done.add(s["key"])
             s.pop("job_id", None)
-        out["jobs"] = [{"id": j["id"], "state": j["state"], "project_role": j.get("project_role")}
+        out["jobs"] = [{"id": j["id"], "state": j["state"], "project_role": j.get("project_role"),
+                        "last_activity_at": j.get("last_activity_at"), "open_questions": len(self.open_questions(j["id"])),
+                        "flags": [f["kind"] for f in self.flags if f["job_id"] == j["id"] and f["cleared_at"] is None]}
                        for j in self.jobs.values() if j.get("project_id") == p["id"]]
         return out
 

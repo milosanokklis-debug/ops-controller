@@ -67,13 +67,14 @@ from opsctl.listen.slots import SlotsMixin
 from opsctl.listen.stages import StagesMixin
 from opsctl.listen.qualifier_chat import ChatMixin
 from opsctl.listen.qa_watch import QaWatchMixin
+from opsctl.listen.project_manager import ManagerMixin
 from opsctl.listen.project_scribe import ScribeMixin
 from opsctl.listen.updates import UpdatesMixin, _systemctl
 
 FULL_POLL = 300  # hub v3.43: seconds between full job lists while GET /changes says nothing changed
 
 
-class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWatchMixin, ChatMixin,
+class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWatchMixin, ChatMixin,
                QaWatchMixin, ScribeMixin, AuditMixin):
     def __init__(self, hub, launcher, state_dir, lane, env, prepare, usage=None, threshold=90, poll=30, beat=60,
                  max_builds=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
@@ -132,6 +133,9 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self.infra_rev = {}    # job id -> its infra review when the infra gate last held it (memory only)
         self.scribe_q = {}     # trigger key -> {job, trigger}: a project-scribe run waiting to start (saved)
         self.project_seen = {}  # project id -> hash of its sections when last seen active (saved)
+        self.manager_q = {}    # "manager:<fault>" -> {job, trigger}: a project-manager run waiting to start (saved)
+        self.manager_runs = {}  # project id -> [UTC day, project-manager runs that day] (saved)
+        self.stuck_since = {}  # project id -> when it was first seen with nothing running (memory only)
         self.project_next = 0  # next project poll (memory only)
         self.project_rows = {}  # project id -> (row_signature, time of its last full fetch) (memory only)
         self.cap = None        # the lane's last project cap check, projectcap.check() (memory only)
@@ -374,6 +378,7 @@ class Listener(LeaseMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWa
         self._restarts(now)
         self._scribe_projects(now)
         self._scribe_start(now)
+        self._manager_start(now)
         for j in jobs:  # a held job the webhook (or a queued complete) marked done
             jid = str(j.get("id")) if isinstance(j, dict) else None
             if jid in self.slots and j.get("state") == "done" and self.slots[jid].get("role") == "builder":

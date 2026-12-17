@@ -503,8 +503,8 @@ class _Terminal:
             t.sid_unsent = False
 
     def _filter_events(self, c, hub_turn):
-        """Keep owner messages and the events of AUTO jobs this console created, or section jobs the hub created for a
-        project in this lane, that are still before approval;
+        """Keep owner messages and the events of AUTO jobs this console created, section jobs the hub created for a
+        project in this lane, or (hub lane only) jobs a device filed, that are still before approval;
         every other event becomes a plain notice row, no model run (a kit update job shows only its notice flags and
         a HELPMEE). False when nothing is left to run."""
         msgs = c.get("messages") or []
@@ -521,7 +521,9 @@ class _Terminal:
             r = rows.get(_body(m).get("job_id")) or {}
             ours = r.get("created_by") == "console:" + self.lane
             section = r.get("created_by") == "service:hub" and r.get("project_role") == "section"
-            return (ours or section) and r.get("drive") == "auto" and r.get("state") in QUALIFYING
+            device = (self.lane == "hub" and (r.get("created_by") or "").startswith("device:")
+                      and not (update_notice(r) or update_job_device(r)))
+            return (ours or section or device) and r.get("drive") == "auto" and r.get("state") in QUALIFYING
 
         def shown(m):
             b = _body(m)

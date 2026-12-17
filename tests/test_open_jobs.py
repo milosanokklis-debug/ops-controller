@@ -20,13 +20,14 @@ class OpenJobsTest(unittest.TestCase):
     def gets(self):
         return [c[2] for c in self.fake.calls() if c[1] == "GET"]
 
-    def test_AC_5_1_updater_status_and_dry_run_send_open(self):
+    def test_AC_5_1_status_and_dry_run_send_open_and_the_update_gate_reads_no_hub(self):
         self.fake.respond("GET", "/jobs?open=1", [200, [{"id": "j1", "state": "building"}]])
-        u = updater.Updater(self.hub, self.tmp.name, self.tmp.name, self.tmp.name, "personal", "me@pc", env={})
-        self.assertEqual(u.blocked(), ("job(s) building: j1", True))
+        u = updater.Updater(self.hub, self.tmp.name, self.tmp.name, self.tmp.name, "personal", "me@pc",
+                            env={"HOME": self.tmp.name})
+        self.assertIsNone(u.blocked())
         self.assertEqual(status.hub_view(self.hub)["jobs"], [{"id": "j1", "state": "building"}])
         common.dry_run(self.hub, "personal", io.StringIO())
-        self.assertEqual(self.gets(), ["/jobs?open=1"] * 3)
+        self.assertEqual(self.gets(), ["/jobs?open=1"] * 2)
 
     def test_AC_5_2_find_reads_one_job(self):
         self.fake.respond("GET", "/jobs/j1", [200, {"id": "j1", "state": "done"}])

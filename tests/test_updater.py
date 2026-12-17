@@ -446,10 +446,10 @@ class LiveCheckoutTest(Case):
     def test_gate_skipped_pass_from_a_worktree_is_not_claimed_updated(self):
         wt = self.worktree()
         self.unit(self.repos["ops-controller"])
-        self.hub.down = True
+        state.update(self.sd, listener={"slots": GateTest.SPAWNING})
         self.go(here=wt)
         s = self.result()["summary"]
-        self.assertTrue(s.startswith("skipped:"), s)
+        self.assertTrue(s.startswith("deferred:"), s)
         self.assertNotIn("updated the live checkout", s)
 
     def test_pass_from_a_worktree_without_a_unit_says_the_live_checkout_is_unknown(self):
@@ -520,73 +520,59 @@ class SafetyTest(Case):
 
 
 class GateTest(Case):
-    def test_busy_gate_gives_skipped_after_two_hours(self):
-        self.hub.jobs_list = [{"id": "j9", "state": "building"}]
+    SPAWNING = {"j1": {"role": "builder", "state": "running", "pid": None}}
+
+    def test_c1fe0551_gate_waits_on_spawn(self):
+        state.update(self.sd, listener={"slots": self.SPAWNING})
         self.advance("tool")
         before = self.head("tool")
         self.assertEqual(self.go(), 0)
         self.assertEqual(self.head("tool"), before)
         res = self.result()
-        self.assertEqual(res["status"], "skipped")
-        self.assertIn("busy", res["summary"])
-        self.assertGreaterEqual(self.clock.t - T0, 2 * 3600)
+        self.assertEqual(res["status"], "deferred")
+        self.assertIn("j1", res["summary"])
+        self.assertGreaterEqual(self.clock.t - T0, updater.DRAIN_MAX)
+        self.assertLess(self.clock.t - T0, updater.DRAIN_MAX + 120)
+        self.assertEqual(res["retry"]["next_at"], updater._utc(self.clock.t + 15 * 60))
         self.assertEqual(self.hub.sent[0][0], "update")
 
     def test_held_slot_waits(self):
         state.update(self.sd, listener={"slots": {"j1": {"role": "builder"}}})
         self.go()
-        self.assertEqual(self.result()["status"], "skipped")
+        self.assertEqual(self.result()["status"], "deferred")
 
-    def gate_with(self, slots, jobs):
+    def gate_with(self, slots, alive=lambda pid, sid: False):
         state.update(self.sd, listener={"slots": slots})
-        self.hub.jobs_list = jobs
-        return self.make().blocked()
+        return self.make(alive=alive).blocked()
 
-    def test_held_and_dead_slots_and_building_jobs_held_here_do_not_block(self):
+    def test_held_and_dead_slots_do_not_block(self):
         slots = {"q": {"role": "builder", "state": "queued"}, "d": {"role": "builder", "state": "dead"}}
-        jobs = [{"id": "q", "state": "building"}, {"id": "d", "state": "building"}, {"id": "r", "state": "review"}]
-        self.assertEqual(self.gate_with(slots, jobs), (None, False))
+        self.assertIsNone(self.gate_with(slots))
 
-    def test_running_or_waiting_slot_blocks(self):
-        jobs = [{"id": "q", "state": "building"}, {"id": "b", "state": "building"}]
+    def test_a_slot_with_no_live_pid_blocks_a_live_agent_does_not(self):
         for st in ("running", "waiting"):
-            slots = {"q": {"role": "builder", "state": "queued"}, "b": {"role": "builder", "state": st}}
-            why, wait = self.gate_with(slots, jobs)
-            self.assertIn("this device holds job(s) b", why or "", st)
-            self.assertTrue(wait)
+            slots = {"q": {"role": "builder", "state": "queued"}, "b": {"role": "builder", "state": st, "pid": 7,
+                                                                        "session_id": "s"}}
+            self.assertIn("b", self.gate_with(slots) or "", st)
+            self.assertIsNone(self.gate_with(slots, alive=lambda pid, sid: (pid, sid) == (7, "s")), st)
 
-    def test_building_job_with_no_slot_here_still_blocks(self):
-        slots = {"q": {"role": "builder", "state": "queued"}}
-        jobs = [{"id": "q", "state": "building"}, {"id": "x", "state": "building"}]
-        self.assertEqual(self.gate_with(slots, jobs), ("job(s) building: x", True))
+    def test_c1fe0551_gate_ignores_other_devices(self):
+        self.hub.jobs_list = [{"id": "x", "state": "building"}]
+        self.assertIsNone(self.gate_with({}))
 
-    def test_hub_down_with_only_held_slots_does_not_wait(self):
-        state.update(self.sd, listener={"slots": {"q": {"role": "builder", "state": "queued"},
-                                                  "d": {"role": "builder", "state": "dead"}}})
+    def test_c1fe0551_gate_reads_the_other_instances_slots(self):
+        hub_sd = os.path.join(self.home, ".local", "state", "opsctl-hub")
+        state.update(hub_sd, listener={"slots": self.SPAWNING})
+        self.assertIn("j1", self.make().blocked() or "")
+
+    def test_gate_reads_no_hub(self):
         self.hub.down = True
-        why, wait = self.make().blocked()
-        self.assertIn("the hub cannot say", why)
-        self.assertFalse(wait)
-
-    def test_hub_cannot_say_skips_at_once(self):
-        self.hub.down = True
-        self.go()
-        self.assertEqual(self.result()["status"], "skipped")
-        self.assertEqual(self.clock.t, T0)
+        self.assertIsNone(self.gate_with({}))
 
     def test_gate_clears_then_runs(self):
-        self.hub.jobs_list = [{"id": "j9", "state": "building"}]
-        calls = []
-        real = self.hub.jobs
-
-        def jobs(**q):
-            calls.append(1)
-            if len(calls) > 2:
-                self.hub.jobs_list = []
-            return real(**q)
-        self.hub.jobs = jobs
+        state.update(self.sd, listener={"slots": {"j1": {"role": "builder", "state": "running", "pid": 7}}})
         new = self.advance("tool")
-        self.go()
+        self.go(alive=lambda pid, sid: self.clock.t - T0 > 60)
         self.assertEqual(self.head("tool"), new)
 
     def test_command_id_from_pending_file(self):
@@ -784,9 +770,9 @@ class FinishLineTest(Case):
         self.assertEqual((self.hub.flags, self.hub.notice_jobs), ([], []))
 
     def test_busy_gate_skip_posts_no_notice(self):
-        self.hub.jobs_list = [{"id": "j9", "state": "building"}]
+        state.update(self.sd, listener={"slots": GateTest.SPAWNING})
         self.go()
-        self.assertEqual(self.result()["status"], "skipped")
+        self.assertEqual(self.result()["status"], "deferred")
         self.assertEqual((self.hub.flags, self.hub.notice_jobs), ([], []))
 
     def test_ok_pass_logs_completed_and_posts_nothing_else(self):
@@ -926,9 +912,9 @@ class LeftoverNoticeTest(Case):
 
     def test_gate_skipped_pass_cancels_nothing(self):
         self.leftovers()
-        self.hub.jobs_list.append({"id": "j9", "state": "building"})
+        state.update(self.sd, listener={"slots": GateTest.SPAWNING})
         self.go()
-        self.assertEqual(self.result()["status"], "skipped")
+        self.assertEqual(self.result()["status"], "deferred")
         self.assertEqual(self.hub.cancelled, [])
 
     def test_dry_run_cancels_nothing(self):

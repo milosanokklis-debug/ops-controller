@@ -194,11 +194,11 @@ class ScopedPassTest(MergeCase):
         self.assertEqual(updater.merge_queue(self.sd), [])
 
     def test_busy_gate_keeps_the_entry(self):
-        self.hub.jobs_list = [{"id": "j9", "state": "building"}]
+        state.update(self.sd, listener={"slots": {"j9": {"role": "builder", "state": "running", "pid": None}}})
         self.entry()
         self.marker()
         self.go(trigger="timer")
-        self.assertEqual(self.result()["status"], "skipped")
+        self.assertEqual(self.result()["status"], "deferred")
         self.assertEqual([e["job_id"] for e in updater.merge_queue(self.sd)], ["j1"])
         self.assertEqual(self.hub.notes, [])
 
@@ -214,7 +214,7 @@ class ScopedPassTest(MergeCase):
         self.entry("j2")
         self.marker("j2")
         self.go(trigger="timer")
-        self.assertEqual(self.result()["status"], "skipped")
+        self.assertEqual(self.result()["status"], "deferred")
 
     def test_post_phase_carries_the_job_and_the_filter(self):
         self.slug(self.repos["ops-controller"], "milosanokklis-debug/ops-controller")

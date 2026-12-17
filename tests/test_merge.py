@@ -283,21 +283,17 @@ class MergeUpdateTest(MergeCase):
         self.run_for(600)
         self.assertEqual(self.sc.starts(), [START])
 
-    def test_a_building_job_holds_the_update_until_it_clears(self):
+    def test_c1fe0551_a_running_builder_does_not_hold_the_merge_update(self):
         jid = self.review_job(GREEN)
         busy = self.approved(repo="me/other")
         self.launcher.add(FakeHandle(ticks=10 ** 6, rc=0, pid=902))
         self.run_for(60)
         self.assertEqual(self.state(busy), "building")
         self.merge()
-        self.run_for(300)
+        self.run_for(120 + listener.MERGE_SETTLE)
         self.assertEqual(self.state(jid), "done")
-        self.assertEqual(self.sc.starts(), [])
-        self.w.jobs[busy]["state"] = "review"
-        for h in self.L.handles.values():
-            h.kill()
-        self.run_for(120)
         self.assertEqual(self.sc.starts(), [START])
+        self.assertEqual(self.state(busy), "building")
 
     def test_another_job_in_review_does_not_hold_it_back(self):
         jid = self.review_job(GREEN)

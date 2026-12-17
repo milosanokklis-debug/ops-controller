@@ -840,6 +840,25 @@ class AdvisorTest(Need):
                         "gh pr view 3", "gh api repos/o/r/pulls", "opsctl job answer --text 'a commit fixes it'"):
                 self.assertFalse(any(fnmatch.fnmatchcase(cmd, r) for r in rules), cmd)
 
+    def test_the_manager_never_pushes_opens_or_changes_prs_or_issues_but_writes_its_files(self):
+        for kw in ({"session_id": SID}, {"resume": SID}):
+            denied = self.denied("manager", **kw)
+            for rule in agents.SECRET_DENY + agents.MERGE_DENY:
+                self.assertIn(rule, denied)
+            self.assertFalse({"Edit", "Write"} & set(denied))
+            rules = [r[5:-1] for r in denied if r.startswith("Bash(")]
+            for cmd in ("git push origin x", "cd r && git push", "git commit -m x", "gh pr create --title x",
+                        "cd r && gh pr create", "gh pr edit 3", "gh pr close 3", "gh pr ready 3", "gh pr merge 3",
+                        "gh pr comment 3 -b x", "gh pr review 3 --approve", "gh issue create -t x",
+                        "gh issue comment 3 -b x", "gh issue close 3", "gh issue edit 3",
+                        "gh api -X POST repos/o/r/issues", "gh api repos/o/r/issues -f title=x",
+                        "gh api --method PATCH repos/o/r/pulls/3"):
+                self.assertTrue(any(fnmatch.fnmatchcase(cmd, r) for r in rules), cmd)
+            for cmd in ("gh pr view 3 --json body", "gh run view 9 --log-failed", "gh api repos/o/r/pulls",
+                        "git log -3", "opsctl project retry --key a --text 'the fix'",
+                        "opsctl project new-job --fault failed:j1 --title x --prompt-file p.md"):
+                self.assertFalse(any(fnmatch.fnmatchcase(cmd, r) for r in rules), cmd)
+
 
 class QualifierHandoffSeedTest(Need):
     def test_stored_handoff_goes_in_as_data(self):

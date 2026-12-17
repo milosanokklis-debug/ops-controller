@@ -167,6 +167,27 @@ class SkillTest(unittest.TestCase):
             problems = mod.validate(d, {"components": 40})
         self.assertIn("components: 39 entries, needs at least 40", problems)
 
+    def test_layout_minimum_is_25(self):
+        mod = load()
+        self.assertEqual(mod.MINIMUMS.get("layout"), 25)
+        with tempfile.TemporaryDirectory() as d:
+            folder = os.path.join(d, "layout")
+            os.makedirs(folder)
+            with open(os.path.join(GOOD, "tokens", "css-vars.md"), encoding="utf-8") as f:
+                text = f.read()
+            lines = ["# Layout", ""]
+            for i in range(25):
+                name = "entry-%02d" % i
+                with open(os.path.join(folder, name + ".md"), "w") as f:
+                    f.write(text.replace("id: css-vars", "id: " + name))
+                lines.append("- [%s](%s.md): fixture" % (name, name))
+            with open(os.path.join(folder, "index.md"), "w") as f:
+                f.write("\n".join(lines) + "\n")
+            self.assertEqual(mod.validate(d, {"layout": 25}), [])
+            os.remove(os.path.join(folder, "entry-24.md"))
+            problems = mod.validate(d, {"layout": mod.MINIMUMS.get("layout", 25)})
+        self.assertIn("layout: 24 entries, needs at least 25", problems)
+
     def test_a_folder_named_like_an_entry_is_a_problem_not_a_crash(self):
         with tempfile.TemporaryDirectory() as d:
             shutil.copytree(GOOD, os.path.join(d, "catalog"))

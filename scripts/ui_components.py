@@ -21,7 +21,7 @@ LINE_COMMENT = re.compile(r"(?:^|(?<=\s))//.*")
 FUNC = re.compile(r"(?:var|theme)\((?:[^()]|\([^()]*\))*\)")
 BRACKET = re.compile(r"[\w-]+-\[([^\]\n]*)\](?!:)")
 COLOR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(")
-LENGTH = re.compile(r"(?<![\w.#-])(\d*\.?\d+)(px|rem|em|ms|s)\b")
+LENGTH = re.compile(r"(?<![\w.#])(\d*\.?\d+)(px|rem|em|ms|s)\b")
 
 
 def _blank(match):

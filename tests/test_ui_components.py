@@ -42,7 +42,7 @@ class CheckSourceTest(unittest.TestCase):
             os.unlink(f.name)
 
     def test_each_literal_kind_is_flagged(self):
-        src = "a rgb(1 2 3)\nb oklch(0.5 0.1 20)\nc 2rem\nd 1.5em\ne 200ms\nf 1s\ng w-[calc(100%-4px)]\nh 1px\n"
+        src = "a rgb(1 2 3)\nb oklch(0.5 0.1 20)\nc 2rem\nd 1.5em\ne 200ms\nf 1s\ng w-[calc(100%-4px)]\nh 1px\ni top:-4px\n"
         with tempfile.NamedTemporaryFile("w", suffix=".css", delete=False) as f:
             f.write(src)
         try:
@@ -50,7 +50,7 @@ class CheckSourceTest(unittest.TestCase):
         finally:
             os.unlink(f.name)
         self.assertEqual(code, 1)
-        self.assertEqual([ln.split(":")[1] for ln in out.splitlines()], list("12345678"), out)
+        self.assertEqual([ln.split(":")[1] for ln in out.splitlines()], list("123456789"), out)
 
     def test_missing_file_exits_1(self):
         code, out = run("check-source", os.path.join(FIX, "nope.tsx"))

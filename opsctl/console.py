@@ -521,7 +521,7 @@ class _Terminal:
             r = rows.get(_body(m).get("job_id")) or {}
             ours = r.get("created_by") == "console:" + self.lane
             section = r.get("created_by") == "service:hub" and r.get("project_role") == "section"
-            device = (self.lane == "hub" and str(r.get("created_by")).startswith("device:")
+            device = (self.lane == "hub" and (r.get("created_by") or "").startswith("device:")
                       and not (update_notice(r) or update_job_device(r)))
             return (ours or section or device) and r.get("drive") == "auto" and r.get("state") in QUALIFYING
 

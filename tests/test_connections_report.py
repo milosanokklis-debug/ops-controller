@@ -80,6 +80,16 @@ class ListenerTest(Case):
         self.assertEqual(len(self.reports()), 1)
 
 
+    def test_a_command_claimed_in_the_quota_wait_runs_after_it(self):
+        self.launcher.add(FakeHandle(rc=4), FakeHandle(rc=0))
+        self.run_for(90)
+        c = self.w.create_commands(["d1"], kind="connections")[0]
+        self.run_for(30 * 60)
+        self.assertEqual(len(self.reports()), 1)
+        self.run_for(86400 - int(self.w.now) % 86400 + 90)
+        self.assertEqual(len(self.reports()), 2)
+        self.assertEqual(self.reports()[1][-2:], ["--command", c["id"]])
+
 class HubTest(unittest.TestCase):
     def test_report_posts_the_items_and_command_id(self):
         seen = []

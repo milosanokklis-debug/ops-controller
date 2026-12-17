@@ -128,6 +128,13 @@ class ProbeTest(Case):
         self.assertEqual(dict((a[1], t) for a, t in run.calls), {"auth": 30, "mcp": 90})
 
 
+    def test_a_name_that_looks_like_a_token_is_left_out_with_a_warning(self):
+        mcp = "claude.ai Figma: https://mcp.figma.com/mcp - \u2714 Connected\n" + "A" * 40 + ": https://x.example/mcp (HTTP) - \u2714 Connected\n"
+        items, warnings = connections.probe({}, {}, NOW, run=FakeRun(mcp=mcp))
+        self.assertEqual([i["name"] for i in items], ["claude-login", "claude.ai Figma"])
+        self.assertTrue(any("looks like a token" in w for w in warnings), warnings)
+        self.assertNotIn("A" * 40, json.dumps(warnings))
+
 class ScrubTest(Case):
     def test_every_secret_pattern_is_redacted_and_the_text_capped(self):
         raw = ("ghp_aaa gho_bbb ghs_ccc ghu_ddd github_pat_11AB_cd sk-ant-api03-xyz Bearer abc.def token=s3cret "
@@ -153,6 +160,18 @@ class CliTest(Case):
         data = json.loads(out.getvalue())
         self.assertIn("github:me", [i["name"] for i in data])
 
+
+    def test_a_refused_report_says_why(self):
+        from opsctl.hub import HubError
+
+        class Hub:
+            def report_connections(self, items, command_id):
+                raise HubError("422 bad_body: connections[3].name looks like a secret", 422)
+
+        err = io.StringIO()
+        rc = connections.main(["--report"], github={}, env={}, now=NOW, run=FakeRun(mcp=""), out=io.StringIO(), err=err, hub=Hub())
+        self.assertEqual(rc, 1)
+        self.assertIn("looks like a secret", err.getvalue())
 
 if __name__ == "__main__":
     unittest.main()

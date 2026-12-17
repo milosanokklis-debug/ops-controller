@@ -74,16 +74,16 @@ def _int(s):
         return None
 
 
-def stale(state_dir, head_sha, head_time, run, clock=Clock()):
-    """(True, why) when the running listener has older code than HEAD; (False, why) otherwise."""
-    if _out(run, ["systemctl", "--user", "is-active", UNIT]) is None:
+def stale(state_dir, head_sha, head_time, run, clock=Clock(), unit=UNIT):
+    """(True, why) when the listener unit (the instance's own) has older code than HEAD; (False, why) otherwise."""
+    if _out(run, ["systemctl", "--user", "is-active", unit]) is None:
         return False, "not active"
-    pid = _int(_out(run, ["systemctl", "--user", "show", "-p", "MainPID", "--value", UNIT]))
+    pid = _int(_out(run, ["systemctl", "--user", "show", "-p", "MainPID", "--value", unit]))
     rec = _read(state_dir)
     sha = rec.get("sha")
     if pid and rec.get("pid") == pid and sha and head_sha:
         return sha != head_sha, str(sha)[:12]
-    usec = _int(_out(run, ["systemctl", "--user", "show", "-p", "ActiveEnterTimestampMonotonic", "--value", UNIT]))
+    usec = _int(_out(run, ["systemctl", "--user", "show", "-p", "ActiveEnterTimestampMonotonic", "--value", unit]))
     if not usec or head_time is None:
         return False, "unknown"
     started = clock.time() - (clock.monotonic() - usec / 1e6)

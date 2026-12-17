@@ -124,12 +124,13 @@ def status_line(state_dir):
     return "update: last %s %s (%d skipped)" % (d.get("finished_at") or "?", d.get("status") or "?", n)
 
 
-def live_controller(home, env):
+def live_controller(home, env, names=(LISTENER, INSTANCE_LISTENER)):
     """The live ops-controller checkout: the one opsctl-listen's unit runs (ExecStart=<path>/bin/opsctl listen),
-    when it is a git checkout; else None. Without that unit, the hub instance's template unit (opsctl/instance.py)."""
+    when it is a git checkout; else None. Without that unit, the hub instance's template unit (opsctl/instance.py).
+    names: the unit files to read, the first found wins."""
     units = os.path.join(env.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"), "systemd", "user")
     lines = None
-    for name in (LISTENER, INSTANCE_LISTENER):
+    for name in names:
         try:
             with open(os.path.join(units, name)) as f:
                 lines = f.read().splitlines()
@@ -158,6 +159,7 @@ class Updater:
         """make_hub(env, state_dir): the hub client of another instance (its own ops-hub identity); None: hub.
         alive(pid, session_id): that agent process lives (opsctl/proc.py)."""
         self.make_hub = make_hub or (lambda env, sd: hub)
+        self.tag = None  # a sibling instance's pass: its name ("default" for the default one), on its steps
         self.alive = alive or (lambda pid, sid: bool(pid) and proc.is_ours(pid, sid))
         self.hub, self.sd, self.here, self.root, self.lane, self.device = hub, state_dir, here, work_root, lane, device
         env = dict(os.environ if env is None else env)
@@ -189,7 +191,9 @@ class Updater:
 
     def step(self, name, ok, detail=""):
         res = ok if isinstance(ok, str) else ("ok" if ok else "failed")
-        self.st["steps"].append({"name": name, "result": res, "detail": _cap(detail)})
+        name += " (%s)" % self.tag if self.tag else ""
+        self.st["steps"].append(dict({"name": name, "result": res, "detail": _cap(detail)},
+                                     **({"instance": self.tag} if self.tag else {})))
         self.say("%s: %s%s" % (name, res, " (%s)" % _cap(detail, 200) if detail else ""))
         return res == "ok"
 
@@ -375,12 +379,32 @@ class Updater:
                 self.sleep(5)
         return False, "%s is %s" % (unit, out or "not active")
 
+    def unit(self):
+        """This instance's listener unit."""
+        n = instance.name(self.env)
+        return INSTANCE_LISTENER.replace("@", "@" + n) if n else LISTENER
+
+    def agents(self):
+        """[[job id, pid, session id]] of this instance's slots whose agent lives now."""
+        slots = (state.load(self.sd).get("listener") or {}).get("slots") or {}
+        return [[str(j), s.get("pid"), s.get("session_id")] for j, s in slots.items()
+                if isinstance(s, dict) and s.get("pid") and self.alive(s.get("pid"), s.get("session_id"))]
+
     def check_listener(self):
-        ok, d = self.active(LISTENER)
+        """The unit is active, opsctl status exits 0 and every agent live before the setup is still live and still
+        in the listener's slots (KillMode=process adoption)."""
+        ok, d = self.active(self.unit())
         if not ok:
             return ok, d
         rc, _, err = self.sh([os.path.join(self.here, "bin", "opsctl"), "status"], timeout=120)
-        return (True, "active, opsctl status ok") if rc == 0 else (False, "opsctl status exit %d: %s" % (rc, err))
+        if rc != 0:
+            return False, "opsctl status exit %d: %s" % (rc, err)
+        slots = (state.load(self.sd).get("listener") or {}).get("slots") or {}
+        lost = [j for j, pid, sid in self.st.get("agents") or []
+                if not (self.alive(pid, sid) and (slots.get(j) or {}).get("pid") == pid)]
+        if lost:
+            return False, "the agent(s) of job(s) %s did not survive the listener restart" % ", ".join(lost)
+        return True, "active, opsctl status ok"
 
     def container(self, fmt):
         rc, out, err = self.sh(["docker", "inspect", "--format", fmt, CONTAINER], timeout=60)
@@ -420,11 +444,14 @@ class Updater:
         host = cfg.get("concierge_host")
         return host is not None and host.split(".")[0] != OWNER_LABEL
 
-    def instance_listeners(self):
-        """The enabled listeners of the named instances (opsctl-listen@<name>.service), from default.target.wants."""
+    def enabled_instances(self):
+        """The instances whose listener is enabled (default.target.wants): None for opsctl-listen.service, else the
+        name of opsctl-listen@<name>.service."""
         wants = os.path.join(self.env.get("XDG_CONFIG_HOME") or os.path.join(self.home, ".config"), "systemd", "user",
                              "default.target.wants")
-        return sorted(os.path.basename(p) for p in glob.glob(os.path.join(wants, "opsctl-listen@?*.service")))
+        found = {os.path.basename(p)[len("opsctl-listen@"):-len(".service")]
+                 for p in glob.glob(os.path.join(wants, "opsctl-listen@?*.service"))}
+        return found | ({None} if os.path.lexists(os.path.join(wants, LISTENER)) else set())
 
     def agents_lane(self):
         return "personal" if self.lane == "hub" else self.lane
@@ -432,15 +459,12 @@ class Updater:
     def install(self, kind):
         """Run kind's installer and restart; True when it worked (nothing to do counts as worked)."""
         r = self.repo(kind)
-        if kind == CONTROLLER:
+        if kind == CONTROLLER:  # setup restarts this instance's listener; the others get their own (siblings())
+            self.st["agents"] = self.agents()
             argv = [os.path.join(self.here, "bin", "opsctl"), "setup", "--lane", self.lane, "--no-pull"]
             rc, out, err = self.sh(argv, cwd=self.here, timeout=1800)
-            ok = self.step("install ops-controller", rc == 0, "exit %d: %s" % (rc, (err or out)[-400:]) if rc else
-                           "opsctl setup --lane %s --no-pull" % self.lane)
-            for unit in self.instance_listeners():  # setup restarted this instance's listener; the others now
-                rc, _, err = self.sh(["systemctl", "--user", "try-restart", unit], timeout=120)
-                ok = self.step("restart %s" % unit, rc == 0, err) and ok
-            return ok
+            return self.step("install ops-controller", rc == 0, "exit %d: %s" % (rc, (err or out)[-400:]) if rc else
+                             "opsctl setup --lane %s --no-pull" % self.lane)
         if kind == AGENTS:
             uo = self.agents_user_only()
             if uo is None:
@@ -628,8 +652,12 @@ class Updater:
         r = self.repo(CONTROLLER)
         if not r or r["result"] != "current" or self.moved(CONTROLLER):
             return None
+        return self.stale()
+
+    def stale(self):
+        """Why this instance's listener runs older code than the checkout's HEAD, else None."""
         sha, t = revision.head(self.here, self._run)
-        stale, why = revision.stale(self.sd, sha, t, self._run)
+        stale, why = revision.stale(self.sd, sha, t, self._run, unit=self.unit())
         return why if stale and sha else None
 
     def post(self):
@@ -655,7 +683,7 @@ class Updater:
 
     def start_stopped(self):
         """Start the units that were active before the pass and are inactive after it (checks and rollbacks done)."""
-        for name, unit in (("listener", LISTENER), ("concierge", CONCIERGE)):
+        for name, unit in (("listener", self.unit()), ("concierge", CONCIERGE)):
             if self.st["baseline"].get(name) is not True or self.active(unit, tries=1)[0]:
                 continue
             rc, _, err = self.sh(["systemctl", "--user", "start", unit], timeout=60)
@@ -728,9 +756,12 @@ class Updater:
         elif self.st.get("live_unknown"):
             summary += ("; live ops-controller checkout unknown (no opsctl-listen unit): ran from worktree %s, "
                         "listener not updated" % self.here)
+        versions = {self.inst(): {r["name"]: r["after"] for r in repos if r.get("after")}}
+        versions.update(self.st.get("versions") or {})
         out = {"command_id": self.st["command_id"], "trigger": self.st["trigger"], "device": self.device,
-               "status": status, "started_at": self.st["started_at"], "finished_at": _utc(self.now()),
-               "repos": repos, "steps": steps, "summary": _cap(summary, SUMMARY)}
+               "instance": self.inst(), "status": status, "started_at": self.st["started_at"],
+               "finished_at": _utc(self.now()), "repos": repos, "steps": steps, "summary": _cap(summary, SUMMARY),
+               "versions": versions}
         if self.st.get("job_id"):
             out["job_id"] = self.st["job_id"]
         retry = self.retry(status)
@@ -749,7 +780,7 @@ class Updater:
 
     def report(self):
         if not self.st.get("gate_skipped"):
-            self.sibling_merges()
+            self.siblings()
         res = self.result()
         self.send(res)
         self.notify(res)
@@ -828,15 +859,19 @@ class Updater:
                 self.say("result not posted to job %s: %s" % (jid, e))
         merge_queue(self.sd, remove=jids)
 
-    def sibling_merges(self):
-        """The shared opsctl-update.service runs as the default instance, so the other instances' merges queued when
-        the pass started run here too, each on its own instance's work root: only its checkouts of the jobs' repos
-        are pulled (no install, restart, check or hub deploy), its last.json is written, the result goes to its jobs
-        and their entries and its marker go, ok or failed. Its update lock busy: skipped, the entries stay."""
-        for sd, ids in (self.st.get("sibling_jobs") or {}).items():
+    def siblings(self):
+        """The other instances of this OS user, each on its own work root and state dir: one with an enabled listener
+        gets its checkouts pulled and, when its controller moved or its listener runs old code, its own setup, listener
+        restart and check (converge()); one with merges queued when the pass started gets their result posted and its
+        entries and marker cleared, ok or failed. Its update lock busy: skipped, the entries stay. One instance failing
+        never stops another."""
+        on = self.enabled_instances()
+        for sd in instance.sibling_state_dirs(self.env):
             n = instance.of_state_dir(self.env, sd)
             label = "%s instance" % (n or "default")
-            if not ids and not os.path.exists(marker_file(sd)):
+            known = self.st.get("sibling_jobs") or {}
+            ids = known.get(sd) or []
+            if n not in on and (sd not in known or not ids and not os.path.exists(marker_file(sd))):
                 continue
             h = lock(sd)
             if h is None:
@@ -844,7 +879,7 @@ class Updater:
                 continue
             with h:
                 try:
-                    res = self.sibling_pass(sd, ids, n)
+                    res = self.sibling_pass(sd, ids, n, n in on)
                     m = _read_json(marker_file(sd))
                     left = {str(e["job_id"]) for e in merge_queue(sd)}
                     if m and not left & {str(x) for x in m.get("job_ids") or [m.get("job_id")]}:
@@ -856,46 +891,75 @@ class Updater:
                 except Exception as e:
                     self.step("merges of " + label, False, "%s: %s" % (type(e).__name__, e))
                     continue
-            if res:
-                self.st.setdefault("siblings", []).append("%s: %s" % (label, res["summary"]))
-                if res["status"] == "failed":
-                    self.step("merges of " + label, False, res["summary"])
+            self.st.setdefault("versions", {}).update(res.get("versions") or {})
+            self.st["steps"] += [s for s in res["steps"] if s.get("instance")]
+            self.st.setdefault("siblings", []).append("%s: %s" % (label, res["summary"]))
+            if any(r["result"] == "failed" for r in res["repos"]) or not res["repos"] and res["status"] == "failed":
+                self.step("merges of " + label, False, res["summary"])
 
-    def sibling_pass(self, sd, ids, n):
-        """Pull instance n's checkouts of its queued jobs ids, write its last.json, post the result to the jobs and
-        drop their entries; the result, or None when none of them is queued any more."""
+    def sibling_pass(self, sd, ids, n, on):
+        """Pull every checkout of instance n's work root and converge it when its listener is enabled (on), write its
+        last.json, post the result to its queued jobs ids and drop their entries; the result."""
         queued = {str(e["job_id"]): e for e in merge_queue(sd)}
         ids = [i for i in ids if i in queued]
-        if not ids:
-            return None
         env = instance.env_for(self.env, n)
         repos = [queued[i].get("repos") for i in ids]
-        want = [x for r in repos for x in r] if all(isinstance(r, list) and r for r in repos) else None
+        want = [x for r in repos for x in r] if ids and all(isinstance(r, list) and r for r in repos) else None
         try:
             conf = settings.load(env)
             root, bad = workspace.work_root(env, conf), None
         except settings.SettingsError as e:
             conf, root, bad = None, None, e
-        sub = Updater(self.make_hub(env, sd), sd, self.here, root, self.lane, self.device, home=self.home, run=self.run,
-                      now=self.now, sleep=self.sleep, env=env, out=self.out, merge_job=ids[0], repos=want,
+        here = live_controller(self.home, env, (INSTANCE_LISTENER,) if n else (LISTENER,)) or self.here
+        sub = Updater(self.make_hub(env, sd), sd, here, root, (conf or {}).get("lane") or self.lane, self.device,
+                      home=self.home, run=self.run, now=self.now, sleep=self.sleep, env=env, out=self.out,
+                      merge_job=ids[0] if ids else None, trigger=self.st["trigger"], alive=self.alive,
                       github=None if self.github is None or conf is None else GitHub(conf["github"], env))
+        sub.tag = n or "default"
         sub.st["merge_jobs"] = ids
-        self.say("merges of the %s instance (job%s %s) on %s" % (n or "default", "s" if ids[1:] else "",
-                                                                 ", ".join(ids), root or "its work root"))
+        self.say("the %s instance%s on %s" % (n or "default", " (merged job%s %s)" % (
+            "s" if ids[1:] else "", ", ".join(ids)) if ids else "", root or "its work root"))
         if bad:
             sub.step("settings", False, "%s; nothing pulled" % bad)
         else:
             for r in sub.repo_list(fixed=False):
+                if os.path.realpath(r["path"]) == os.path.realpath(here):
+                    r["kind"] = CONTROLLER
                 sub.st["repos"].append(r)
                 sub.pull(r)
                 sub.say("%s: %s%s" % (r["path"], r["result"], " (%s)" % r["detail"] if r["detail"] else ""))
-            if want is not None and not sub.st["repos"]:
-                sub.st["skipped"] = "%s not cloned in %s" % (", ".join(sub.st.get("missing") or want), root)
+            found = {r.get("slug") for r in sub.st["repos"]}
+            sub.st["missing"] = [w for w in want or [] if w.lower() not in found]
+            if want is not None and len(sub.st["missing"]) == len(want) and not sub.st["repos"]:
+                sub.st["skipped"] = "%s not cloned in %s" % (", ".join(want), root)
+            elif on:
+                sub.converge(self)
         res = sub.result()
         settings.write_atomic(last_file(sd), json.dumps(res, indent=1) + "\n", 0o600)
-        sub.notify(res)
-        self.say("cleared %d entries of %s (jobs %s)" % (len(ids), sd, ", ".join(ids)))
+        if ids:
+            sub.notify(res)
+            self.say("cleared %d entries of %s (jobs %s)" % (len(ids), sd, ", ".join(ids)))
         return res
+
+    def converge(self, main):
+        """A sibling instance's setup (which restarts its listener) and listener check when its controller moved
+        (main: the pass that pulled a shared checkout) or its listener runs old code. A failed check rolls back a
+        controller this instance's own pull moved, then sets it up and checks it again."""
+        r = self.repo(CONTROLLER)
+        moved = self.moved(CONTROLLER) if r else main.moved(CONTROLLER)
+        why = None if moved else self.stale()
+        if not (moved or why):
+            return
+        if not self.lane or self.lane not in settings.LANES:
+            self.step("install ops-controller", "skipped", "no lane in this instance's settings")
+            return
+        if why:
+            self.step("listener", "ok", "listener ran old code (%s)" % why)
+        self.install(CONTROLLER)
+        ok, d = self.check_listener()
+        self.step("check listener", ok, d)
+        if not ok and r and r["result"] == "updated":
+            self.rollback(CONTROLLER, self.check_listener)
 
     def inst(self):
         return instance.name(self.env) or "default"

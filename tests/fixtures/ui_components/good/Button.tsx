@@ -1,6 +1,5 @@
 import * as React from "react"
 
-// variants map to semantic classes only
 const variants = {
   primary: "bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring active:bg-primary/80 disabled:opacity-50",
   secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80 focus-visible:ring-ring active:bg-secondary/70 disabled:opacity-50",

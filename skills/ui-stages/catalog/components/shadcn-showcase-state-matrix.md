@@ -1,6 +1,6 @@
 ---
-id: kit-design-state-matrix
-title: kit-design shadcn showcase: the variant x state matrix
+id: shadcn-showcase-state-matrix
+title: shadcn skill showcase: the variant x state matrix
 source: https://github.com/shadcn-ui/ui/tree/e55b60b1014c/skills/shadcn
 license: MIT
 copied: false
@@ -11,7 +11,7 @@ read_on: 2026-12-17
 Documenting or reviewing a primitive (button, input, select, checkbox, switch, tabs).
 
 ## Example
-Own summary of the shadcn skill vendored in plugins/kit-design (MIT, see plugins/VENDORED.md): primitives are shown as a matrix of variants as rows and states as columns; interaction states are pinned with a data-preview attribute so they render without a pointer. Exhaustive combinations belong in tests, composed components get one typical example.
+Own summary of the shadcn skill showcase (MIT, pinned at commit e55b60b1014c): primitives are shown as a matrix of variants as rows and states as columns; interaction states are pinned with a data-preview attribute so they render without a pointer. Exhaustive combinations belong in tests, composed components get one typical example.
 ```tsx
 <StateMatrix rows={variants} render={(variant, state) => (
   <Button variant={variant} {...previewState(state)}>Label</Button>

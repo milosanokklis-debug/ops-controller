@@ -39,7 +39,7 @@ Stage 2 (ui-components). One line per entry; open an entry only when its summary
 - [radix-styling-data-attributes](radix-styling-data-attributes.md): Primitives expose data-state, data-disabled and data-highlighted hooks; style from them.
 - [radix-accessibility-overview](radix-accessibility-overview.md): Primitives follow WAI-ARIA patterns: roles, focus, keyboard; do not re-implement them.
 - [radix-introduction-unstyled](radix-introduction-unstyled.md): Radix ships unstyled parts (Root, Trigger, Content) that you style from tokens.
-- [kit-design-state-matrix](kit-design-state-matrix.md): Variant x state matrix for primitives; hover, focus and active are pinned so every cell is visible.
+- [shadcn-showcase-state-matrix](shadcn-showcase-state-matrix.md): Variant x state matrix for primitives; hover, focus and active are pinned so each cell shows.
 - [state-rule-component-states](state-rule-component-states.md): States: default, hover, focus-visible, active, disabled; loading and error when they apply.
 - [apg-modal-dialog](apg-modal-dialog.md): Modal dialog: role dialog, aria-modal, title as its name, focus trapped, Escape closes, focus returns.
 - [apg-alertdialog](apg-alertdialog.md): Alert dialog: role alertdialog, the least destructive action gets initial focus, a description is announced.

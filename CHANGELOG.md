@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- UI stage 2: new Builder `agents/ui-components.md` (sonnet) turns `design/tokens.json` into components with a full
+  variant x state matrix, tokens only, and records them in `design/components.md`. `scripts/ui_components.py`
+  (stdlib only) has `check-source` (hard-coded colors, px/rem/em/ms/s values and arbitrary bracket values) and
+  `check-matrix` (default, hover, focus-visible, active, disabled for every variant, token names defined). The
+  components catalog `skills/ui-stages/catalog/components/` holds 47 sourced entries (shadcn/ui, Radix, the
+  kit-design state matrix, WAI-ARIA APG) and `check_ui_catalog.py` now requires 40. Follow-ups: ops-hub AGENTS
+  enum and docs/contract.md row, personal-planner agent card.
 - UI stages core: new skill `skills/ui-stages` is the shared rule book of the five UI stage agents (ui-tokens,
   ui-components, ui-layout, ui-state, ui-qa). It covers the `design/` ledger (STAGES.md, tokens.json in W3C DTCG,
   components.md, routes.md, data.md, qa-report.md), the missing-input rule (build the smallest missing piece, log

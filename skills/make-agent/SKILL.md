@@ -43,7 +43,8 @@ Render `templates/agent.md.tmpl` with `string.Template` (no new dependency) into
   it) or from `ROLES` and `AUDITORS` in `opsctl/agents.py`. A subagent with a fixed tier may set `model:`.
 - Stop and hand-off rules (AC-04): when it is done and which `opsctl job` call says so, when it asks (`opsctl job
   ask`, to BigBossSteven, never the owner), when it gives up (`opsctl job flag set --kind devops`).
-- The template is a Builder. A subagent or auditor drops the parts marked Builder only.
+- The template is a Builder; `scripts/sync-agent-sections.py` fills its empty `shared:` blocks (step 4). A
+  subagent or auditor drops the sections that hold them.
 
 ### 4. Register it
 Every place that must know the name. Each line is done in this job when the job's repo is that repo, and is a

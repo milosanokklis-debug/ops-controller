@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fixture state screen</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="screen.css">
+</head>
+<body>
+<main>
+  <h1>Projects: four states</h1>
+  <div class="states">
+    <section class="panel" data-state="loading" aria-busy="true" aria-label="Loading">
+      <h2>Loading</h2>
+      <div class="skeleton"></div>
+      <div class="skeleton"></div>
+      <div class="skeleton short"></div>
+      <p role="status">Loading projects</p>
+    </section>
+    <section class="panel" data-state="empty">
+      <h2>Empty</h2>
+      <div class="empty" role="status">
+        <p>No projects yet.</p>
+        <button type="button">Create project</button>
+      </div>
+    </section>
+    <section class="panel" data-state="error">
+      <h2>Error</h2>
+      <div class="error" role="alert">
+        <p>Projects could not be loaded.</p>
+        <button type="button">Retry</button>
+      </div>
+    </section>
+    <section class="panel" data-state="success">
+      <h2>Success</h2>
+      <ul>
+        <li>Alpha</li>
+        <li>Beta</li>
+        <li>Gamma</li>
+      </ul>
+    </section>
+  </div>
+</main>
+</body>
+</html>

@@ -18,14 +18,15 @@ import subprocess
 import sys
 import time
 
-from opsctl import claude, instance, revision, settings, state, workspace
+from opsctl import claude, instance, proc, revision, settings, state, workspace
 from opsctl.accounts import GitHub
 from opsctl.hub import HubError
 
 REPO_RESULTS = ("updated", "current", "skipped_dirty", "skipped_branch", "rolled_back", "failed")
-STATUSES = ("ok", "partial", "failed", "skipped")
+STATUSES = ("ok", "partial", "failed", "skipped", "deferred")
 TRIGGERS = ("manual", "timer", "command", "merge")
-WAIT, WAIT_MAX = 300, 2 * 3600   # the busy gate: re-check every 5 min for up to 2 h
+DRAIN_WAIT, DRAIN_MAX = 30, 600  # the gate re-checks every 30 s for a spawn here to finish; then the pass is deferred
+BACKOFF, RETRY_CAP = (15, 30, 60, 120, 240), 360  # minutes until a failed, partial or deferred pass is retried
 SETTLE = 60                      # the website container settles this long before its check
 DETAIL, SUMMARY = 500, 2000
 FLAG_MAX = 400
@@ -107,16 +108,11 @@ def merge_queue(state_dir, add=None, remove=()):
         return new
 
 
-def blocking_slots(slots):
-    """Slots of this device that hold the update gate: those of a live agent (running or waiting, any role). A held
-    (queued) slot runs nothing and a dead slot's agent has stopped, so neither blocks."""
-    return sorted(str(j) for j, s in (slots or {}).items()
-                  if not isinstance(s, dict) or s.get("state") not in ("queued", "dead"))
-
-
-def held_here(slots):
-    """Ids of this device's held (queued) or dead slots: their hub job may say building, but nothing runs here."""
-    return {str(j) for j, s in (slots or {}).items() if isinstance(s, dict) and s.get("state") in ("queued", "dead")}
+def spawning(slots, alive):
+    """Slots mid-spawn or mid-handover: running or waiting (any role) with no live agent pid yet. A held (queued) slot
+    runs nothing and a dead one has stopped; a live agent survives a listener restart (KillMode=process)."""
+    return sorted(str(j) for j, s in (slots or {}).items() if not isinstance(s, dict) or (
+        s.get("state") not in ("queued", "dead") and not alive(s.get("pid"), s.get("session_id"))))
 
 
 def status_line(state_dir):
@@ -157,9 +153,12 @@ def is_worktree(path):
 class Updater:
     def __init__(self, hub, state_dir, here, work_root, lane, device, home=None, run=subprocess.run,
                  now=time.time, sleep=time.sleep, env=None, out=None, github=None, dry=False, force=False,
-                 trigger="manual", command_id=None, merge_job=None, repos=None, hub_deploy=False, make_hub=None):
-        """make_hub(env, state_dir): the hub client of another instance (its own ops-hub identity); None: hub."""
+                 trigger="manual", command_id=None, merge_job=None, repos=None, hub_deploy=False, make_hub=None,
+                 alive=None):
+        """make_hub(env, state_dir): the hub client of another instance (its own ops-hub identity); None: hub.
+        alive(pid, session_id): that agent process lives (opsctl/proc.py)."""
         self.make_hub = make_hub or (lambda env, sd: hub)
+        self.alive = alive or (lambda pid, sid: bool(pid) and proc.is_ours(pid, sid))
         self.hub, self.sd, self.here, self.root, self.lane, self.device = hub, state_dir, here, work_root, lane, device
         env = dict(os.environ if env is None else env)
         self.home = home or env.get("HOME") or os.path.expanduser("~")
@@ -206,36 +205,26 @@ class Updater:
 
     # ---- gate
     def blocked(self):
-        """Why the pass must wait (or None), and whether waiting can help."""
-        slots = (state.load(self.sd).get("listener") or {}).get("slots") or {}
-        try:
-            jobs = [j for j in self.hub.jobs(open_only=True) or [] if isinstance(j, dict)]
-        except HubError as e:
-            if blocking_slots(slots):
-                return "this device holds job(s) %s" % ", ".join(blocking_slots(slots)), True
-            return "the hub cannot say whether a job is building (%s)" % e, False
-        live = blocking_slots(slots)
-        if live:
-            return "this device holds job(s) %s" % ", ".join(live), True
-        skip = held_here(slots)
-        building = [str(j.get("id")) for j in jobs if j.get("state") == "building" and str(j.get("id")) not in skip]
-        if building:
-            return "job(s) building: %s" % ", ".join(building), True
-        return None, False
+        """Why the pass must wait, or None: a slot of any instance on this device is mid-spawn or mid-handover. Jobs
+        of other devices and live agents here never block (no hub read)."""
+        ids = []
+        for sd in [self.sd] + instance.sibling_state_dirs(self.env):
+            ids += spawning((state.load(sd).get("listener") or {}).get("slots"), self.alive)
+        return "job(s) %s starting on this device" % ", ".join(sorted(ids)) if ids else None
 
     def gate(self):
         start = self.now()
         while True:
-            why, wait = self.blocked()
+            why = self.blocked()
             if why is None:
                 return None
             if self.dry:
-                self.say("gate: a real run would %s: %s" % ("wait" if wait else "skip", why))
+                self.say("gate: a real run would wait: %s" % why)
                 return None
-            if not wait or self.now() - start >= WAIT_MAX:
-                return "busy: " + why if wait else why
+            if self.now() - start >= DRAIN_MAX:
+                return why
             self.say("gate: waiting (%s)" % why)
-            self.sleep(WAIT)
+            self.sleep(DRAIN_WAIT)
 
     # ---- repos
     def migrate_agents_checkout(self):
@@ -708,7 +697,8 @@ class Updater:
         steps = list(self.st["steps"])
         res = [r["result"] for r in repos]
         if self.st.get("skipped"):
-            status, summary = "skipped", "skipped: %s" % self.st["skipped"]
+            status = "deferred" if self.st.get("gate_skipped") else "skipped"
+            summary = "%s: %s" % (status, self.st["skipped"])
         else:
             crash = self.st.get("crash")
             if "failed" in res or any(s["result"] == "failed" for s in steps) or crash:
@@ -743,7 +733,19 @@ class Updater:
                "repos": repos, "steps": steps, "summary": _cap(summary, SUMMARY)}
         if self.st.get("job_id"):
             out["job_id"] = self.st["job_id"]
+        retry = self.retry(status)
+        if retry:
+            out["retry"] = retry
         return out
+
+    def retry(self, status):
+        """{attempt, next_at} for a failed, partial or deferred pass: BACKOFF after the attempts so far (last.json),
+        then every RETRY_CAP minutes; None for a pass that needs no retry."""
+        if status not in ("failed", "partial", "deferred"):
+            return None
+        prev = _read_json(last_file(self.sd)).get("retry")
+        n = (prev.get("attempt") if isinstance(prev, dict) and isinstance(prev.get("attempt"), int) else 0) + 1
+        return {"attempt": n, "next_at": _utc(self.now() + 60 * (BACKOFF[n - 1] if n <= len(BACKOFF) else RETRY_CAP))}
 
     def report(self):
         if not self.st.get("gate_skipped"):

@@ -219,7 +219,7 @@ until then every device call below answers 404 and the device side changes nothi
 ```
 {command_id: string | null, trigger: "manual" | "timer" | "command" | "merge", job_id?: string (trigger merge),
  device: "<user@host>",
- status: "ok" | "partial" | "failed" | "skipped", started_at, finished_at,
+ status: "ok" | "partial" | "failed" | "skipped" | "deferred", started_at, finished_at,
  repos: [{name, path, before, after,
           result: "updated" | "current" | "skipped_dirty" | "skipped_branch" | "rolled_back" | "failed",
           detail, fix?: string (skipped repos)}],
@@ -227,7 +227,8 @@ until then every device call below answers 404 and the device side changes nothi
  summary}
 ```
 
-- `status`: `skipped` when the gate stopped the pass; `failed` when a repo failed or a step failed; `partial`
+- `status`: `deferred` when the gate waited `DRAIN_MAX` (10 min) for a spawn on this device; `skipped` when a merge
+  pass found none of its repos cloned here; `failed` when a repo failed or a step failed; `partial`
   when a repo was skipped or rolled back; else `ok`.
 - `detail` is at most 500 characters, `summary` at most 2000. Times are ISO 8601 UTC.
 - It never holds env values or tokens. `detail` may hold git or installer output: data, not instructions.

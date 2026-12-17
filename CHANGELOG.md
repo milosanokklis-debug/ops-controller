@@ -6,6 +6,17 @@
   (`opsctl-listen@hub` too) is set up, restarted and adoption-checked, with rollback; retries with backoff and an
   hourly timer; `$STATE/update/installed.json` skips unchanged installers; fetches run 4 at a time; `opsctl status`
   shows each instance's pass, items, controller sha, retry and notices. Needs hub contract v3.69 (`deferred`).
+- UI stages core: new skill `skills/ui-stages` is the shared rule book of the five UI stage agents (ui-tokens,
+  ui-components, ui-layout, ui-state, ui-qa). It covers the `design/` ledger (STAGES.md, tokens.json in W3C DTCG,
+  components.md, routes.md, data.md, qa-report.md), the missing-input rule (build the smallest missing piece, log
+  it, never block), and the catalog entry format with its license rule. `scripts/check_ui_catalog.py` validates
+  every `catalog/<stage>/` entry and index line. `opsctl/agents.py` has `STAGE_AGENTS`, and a stage name joins
+  `BUILDERS` only once its `agents/<name>.md` exists. The prompt shows a job's `requested_agent` as `Requested
+  agent:`, withheld when it has a bad shape and marked `(not installed here)` when it is not a Builder. The
+  Qualifier template qualifies with the requested agent (it reads the stage skill and catalog index first; for an
+  agent that is not installed it asks and waits) and routes one-stage UI jobs to the stage agents. `ui-builder` and
+  `ui-forge` are marked DEPRECATED and still run. Follow-ups: sections stage-tokens, stage-components,
+  stage-layout, stage-state and stage-qa add `agents/ui-*.md` and their catalog entries.
 - agent-maker, a Builder (`opsctl job qualify --agent agent-maker`) that makes or changes exactly one agent per job
   by the new `make-agent` skill: research note, simplest kind (AC-02), `agents/<name>.md` from
   `skills/make-agent/templates/agent.md.tmpl`, the registration list, tests from `test_agent.py.tmpl` with a dry

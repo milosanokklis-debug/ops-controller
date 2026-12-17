@@ -852,7 +852,8 @@ class UpdateCommandTest(Case):
 
     def test_c1fe0551_a_named_instance_retries_on_the_default_instances_last_json(self):
         home = os.path.join(self.tmp.name, "home")
-        L = self.make(systemctl=self.sc, device="me@pc", env={"PATH": "/bin", "HOME": home, "OPSCTL_INSTANCE": "hub"})
+        L = self.make(systemctl=self.sc, device="me@pc", env={"PATH": "/bin", "HOME": home, "OPSCTL_INSTANCE": "hub",
+                                                            "OPSCTL_STATE_DIR": self.sd})  # as instance.apply sets it
         self.last(listener.utc(self.w.now - 1))  # the hub's own sub-pass record: not the device's retry
         L._retry(self.w.now)
         self.assertEqual(self.sc.starts(), [])

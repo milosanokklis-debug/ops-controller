@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- UI stage 4: new Builder `agents/ui-state.md` (sonnet; opus for hard jobs) turns tokens, components and routes into
+  data and state handling (server fetching, actions, TanStack Query, optimistic updates, forms, URL state, loading,
+  empty and error states) and records it in `design/data.md`. `scripts/ui_state.py check-data` checks the table
+  `| screen | source | owner | loading | empty | error |`. The state catalog `skills/ui-stages/catalog/state/` holds
+  34 sourced entries (React, Next.js, TanStack Query, react-hook-form, zod, MDN, WHATWG, shadcn/ui) and
+  `check_ui_catalog.py` now requires 25. A tokens-only fixture screen with the four states and 1440 and 390
+  screenshots is in `tests/fixtures/ui_state/`. Follow-ups: ops-hub AGENTS enum and docs/contract.md row,
+  personal-planner agent card.
 - UI stage 3: new Builder `agents/ui-layout.md` (sonnet) turns `design/tokens.json` and `design/components.md` into an
   app shell and routes and records them in `design/routes.md`. `scripts/ui_layout.py check-routes` checks the table
   `| route | layout | loading | error | nav | mobile |` (route groups in parentheses allowed). The layout catalog

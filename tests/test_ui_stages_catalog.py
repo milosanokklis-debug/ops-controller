@@ -69,9 +69,6 @@ class ValidatorTest(unittest.TestCase):
         self.assertIn("gpl-copied.md", bad.stdout + bad.stderr)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 SKILL_DIR = os.path.join(ROOT, "skills", "ui-stages")
 
@@ -107,3 +104,14 @@ class SkillTest(unittest.TestCase):
                 f.write("# Tokens\n\n- [my-entry](my-entry.md): fixture\n")
             problems = load().validate(d)
         self.assertEqual(problems, [])
+
+    def test_a_folder_named_like_an_entry_is_a_problem_not_a_crash(self):
+        with tempfile.TemporaryDirectory() as d:
+            shutil.copytree(GOOD, os.path.join(d, "catalog"))
+            os.makedirs(os.path.join(d, "catalog", "tokens", "odd.md"))
+            problems = load().validate(os.path.join(d, "catalog"))
+        self.assertTrue(any("odd.md" in p for p in problems), problems)
+
+
+if __name__ == "__main__":
+    unittest.main()

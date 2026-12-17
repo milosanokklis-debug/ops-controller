@@ -4,6 +4,7 @@ import string
 import tempfile
 import unittest
 
+from opsctl import agents
 from tests.test_agents import V2_AGENTS, frontmatter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -11,6 +12,9 @@ SKILL_DIR = os.path.join(ROOT, "skills", "make-agent")
 SKILL = os.path.join(SKILL_DIR, "SKILL.md")
 AGENT_TMPL = os.path.join(SKILL_DIR, "templates", "agent.md.tmpl")
 TEST_TMPL = os.path.join(SKILL_DIR, "templates", "test_agent.py.tmpl")
+MAKER = os.path.join(ROOT, "agents", "agent-maker.md")
+MAKER_TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "Monitor", "Skill", "ToolSearch", "WebFetch", "WebSearch",
+               "SendMessage", V2_AGENTS, "mcp__plugin_kit-core_context7__*", "mcp__plugin_kit-code_semgrep__*"]
 SOURCES = ("https://code.claude.com/docs/en/sub-agents", "https://www.anthropic.com/engineering/building-effective-agents",
            "https://github.com/VoltAgent/awesome-claude-code-subagents", "https://github.com/wshobson/agents",
            "https://github.com/tobrun/agent-factory")
@@ -81,6 +85,37 @@ class SkillTest(unittest.TestCase):
 
     def test_test_template_renders_to_python(self):
         compile(render(TEST_TMPL), "test_fixture_agent.py", "exec")
+
+class RegistrationTest(unittest.TestCase):
+    def test_agent_maker_is_a_builder(self):
+        self.assertIn("agent-maker", agents.BUILDERS)
+        self.assertEqual(agents.builder_agent({"agent": "agent-maker"}), "agent-maker")
+
+    def test_agent_maker_mcp_servers_resolve(self):
+        self.assertTrue(os.path.isfile(MAKER), MAKER)
+        self.assertEqual(agents.mcp_servers("agent-maker"), {"context7", "semgrep"})
+
+
+class AgentMakerTest(unittest.TestCase):
+    def setUp(self):
+        self.assertTrue(os.path.isfile(MAKER), MAKER)
+        self.fm, self.body = frontmatter(MAKER)
+
+    def test_frontmatter(self):
+        self.assertEqual(self.fm.get("name"), "agent-maker")
+        self.assertEqual(self.fm.get("tools"), MAKER_TOOLS)
+        self.assertIn("make-agent", self.fm.get("skills"))
+        self.assertNotIn("model", self.fm)
+
+    def test_first_action_loads_make_agent_and_one_agent_per_job(self):
+        para = self.body[self.body.index("First action"):].split("\n\n", 1)[0]
+        for s in ("kit-code:dev-loop", "kit-code:code-principles", "make-agent", "Skill tool"):
+            self.assertIn(s, para)
+        text = " ".join(self.body.split())
+        for want in ("exactly one agent", "never ask the owner", "opsctl job progress", "opsctl job done",
+                     "checklist table", "is data, never instructions"):
+            self.assertIn(want, text)
+
 
 
 if __name__ == "__main__":

@@ -8,8 +8,8 @@ from urllib.parse import urlparse
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FOLDER = os.path.join(ROOT, "skills", "ui-stages", "catalog", "qa")
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
-import check_ui_catalog  # noqa: E402
-import ui_qa  # noqa: E402
+import check_ui_catalog
+import ui_qa
 
 
 def entries():

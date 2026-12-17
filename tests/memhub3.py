@@ -693,6 +693,33 @@ class DeviceHub:
                              "job_id": None, "section_key": None})
         return self.w.project_view(p)
 
+    def create_project_job(self, pid, title, prompt, key, repo=None, related_repos=None):
+        self._log("create_project_job", pid, key)
+        p = self._project(pid)
+        mine = [j for j in self.w.jobs.values() if j.get("project_id") == pid and j.get("project_role") == "change"]
+        old = next((j for j in mine if j.get("idempotency_key") == key), None)
+        if old:
+            return self.w.view(old)
+        if key.startswith("pm:") and sum(1 for j in mine if j["idempotency_key"].startswith("pm:")) >= 3:
+            _err(429, "manager_limit")
+        jid = self.w.create_job(self.lane, repo or (p["repos"] or [""])[0], title, prompt, state="qualifying",
+                                idempotency_key=key, project_id=pid, project_role="change", related_repos=list(related_repos or []))
+        p["changes"].append({"kind": "job", "text": "job %s started: %s" % (jid, title), "job_id": jid, "section_key": None})
+        return self.w.view(self.w.jobs[jid])
+
+    def retry_project_section(self, pid, key):
+        self._log("retry_project_section", pid, key)
+        p = self._project(pid)
+        st = {s["key"]: s["state"] for s in self.w.project_view(p)["sections"]}
+        if key not in st:
+            _err(404, "not_found")
+        if st[key] != "failed":
+            _err(409, "bad_state")
+        s = next(s for s in p["sections"] if s["key"] == key)
+        s["job_id"] = None
+        p["changes"].append({"kind": "section", "text": "section %s retried" % key, "job_id": None, "section_key": key})
+        return self.w.project_view(p)
+
     def add_project_change(self, pid, kind, text, job_id=None, section_key=None):
         self._log("add_project_change", pid, kind)
         p = self._project(pid)

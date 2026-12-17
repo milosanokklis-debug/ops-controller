@@ -28,8 +28,10 @@ first command (its README).
 ## The pass
 
 1. **Gate.** The pass drains this device only and reads no hub. It waits while a slot of any instance on this
-   device (`$STATE/state.json` of each instance) is mid-spawn: `running` (or not yet stated) with no live agent pid
-   yet. A held (`queued`), dead, `waiting` (on an answer) or paused (`usage`, `resume`) slot runs nothing. Running agents never block: a listener restart keeps them (`KillMode=process`, see
+   device (`$STATE/state.json` of each instance) is mid-spawn: `running` (or not yet stated) with no agent pid
+   yet. A held (`queued`), dead, `waiting` (on an answer) or paused (`usage`, `resume`) slot runs nothing, and a slot
+   whose agent pid has ended is not starting (only its own listener clears it, which may be stopped). Running agents
+   never block: a listener restart keeps them (`KillMode=process`, see
    "Instances"), and jobs building on other devices are not this device's business. It re-checks every 30 s for up to
    `DRAIN_MAX` (10 min), then reports `deferred` ("job(s) ... starting on this device") and retries with backoff.
    While a pass is waiting or running, the listener claims no new Builder (qualifiers and running Builders go on).
@@ -177,7 +179,7 @@ the `--phase post` child exits non-zero and the first process reports it as the 
 A hub error is logged and never changes the update's exit code.
 
 Passes before this change posted an `update notices: <user@host>` draft job. At the end of a real pass, at most once a
-day per instance (`$STATE/update/swept`; the draft list reads every hub job, about 5000 D1 rows), the device reads
+day per instance (`$STATE/update/swept`, touched once the list succeeds; the draft list reads every hub job, about 5000 D1 rows), the device reads
 `GET /jobs?state=draft` once and cancels its own leftover ones (title exactly `update notices: <this device>`,
 `created_by` this device when the hub sends it) with the note `kit updates post no notice jobs`. The listener still
 starts no agent on such a job, and the work-mode page never shows one.

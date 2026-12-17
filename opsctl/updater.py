@@ -65,6 +65,10 @@ def update_dir(state_dir):
     return os.path.join(state_dir, "update")
 
 
+def swept_file(state_dir):
+    return os.path.join(update_dir(state_dir), "swept")
+
+
 def installed_file(state_dir):
     """{kind: the HEAD sha its installer last ran at successfully}."""
     return os.path.join(update_dir(state_dir), "installed.json")
@@ -114,11 +118,11 @@ def merge_queue(state_dir, add=None, remove=()):
         return new
 
 
-def spawning(slots, alive):
-    """Slots mid-spawn: running (any role) or not yet stated, with no live agent pid. A queued, dead, waiting or paused
-    slot runs nothing; a live agent survives a listener restart (KillMode=process)."""
+def spawning(slots):
+    """Slots mid-spawn: running (any role) or not yet stated, with no agent pid yet. A queued, dead, waiting or paused
+    slot runs nothing; a live agent survives a listener restart (KillMode=process) and an ended one is not starting."""
     return sorted(str(j) for j, s in (slots or {}).items() if not isinstance(s, dict) or (
-        s.get("state") in (None, "running") and not alive(s.get("pid"), s.get("session_id"))))
+        s.get("state") in (None, "running") and not s.get("pid")))
 
 
 def listener_unit(env):
@@ -231,7 +235,7 @@ class Updater:
         of other devices and live agents here never block (no hub read)."""
         ids = []
         for sd in [self.sd] + instance.sibling_state_dirs(self.env):
-            ids += spawning((state.load(sd).get("listener") or {}).get("slots"), self.alive)
+            ids += spawning((state.load(sd).get("listener") or {}).get("slots"))
         return "job(s) %s starting on this device" % ", ".join(sorted(ids)) if ids else None
 
     def gate(self):
@@ -836,17 +840,11 @@ class Updater:
         return 1 if res["status"] == "failed" else 0
 
     def sweep_due(self):
-        """True at most once a day per instance (the draft list reads every job on the hub); marks the sweep."""
-        f = os.path.join(update_dir(self.sd), "swept")
+        """True unless a sweep listed the drafts in the last day (the draft list reads every job on the hub)."""
         try:
-            if self.now() - os.path.getmtime(f) < 24 * 3600:
-                return False
+            return self.now() - os.path.getmtime(swept_file(self.sd)) >= 24 * 3600
         except OSError:
-            pass
-        os.makedirs(update_dir(self.sd), mode=0o700, exist_ok=True)
-        open(f, "a").close()
-        os.utime(f, (self.now(), self.now()))
-        return True
+            return True
 
     def cancel_notices(self):
         """Cancel this device's leftover drafts: `update notices:` ones (earlier versions posted one per pass) and its
@@ -860,6 +858,8 @@ class Updater:
         except HubError as e:
             self.say("could not list the leftover notice jobs: %s" % e)
             return
+        open(swept_file(self.sd), "a").close()
+        os.utime(swept_file(self.sd), (self.now(), self.now()))
         mine = {str(v.get("board_job")) for v in _read_json(causes_file(self.sd)).values() if isinstance(v, dict)}
         for j in drafts:
             by, title = j.get("created_by"), j.get("title")

@@ -3,6 +3,7 @@ import io
 import os
 import unittest
 
+from opsctl import state
 from tests.agentsim import ScriptLauncher
 from tests.fakes import FakeHandle, tmpdir
 from tests.test_listener import SIDS, Case
@@ -136,6 +137,35 @@ class UnheldTest(WCase):
         self.assertEqual(n, 1)
         self.assertIn("nobody", self.stalled(jid)["reason"])
         self.assertEqual(self.wd()[0], 0)  # already stalled: not flagged again
+
+    def build_full(self, full, age=0):
+        jid = self.approved()
+        self.w.jobs[jid]["last_activity_at"] = self.w.now - 1900
+        state.update(self.sd, listener=dict(state.load(self.sd).get("listener") or {},
+                                            build_full=full, saved_at=self.w.now - age))
+        return jid
+
+    def test_build_full_fresh_not_flagged(self):
+        self.build_full(True)
+        self.assertEqual(self.wd()[0], 0)
+
+    def test_build_slot_free_flagged(self):
+        self.build_full(False)
+        self.assertEqual(self.wd()[0], 1)
+
+    def test_build_full_stale_state_flagged(self):
+        self.build_full(True, age=600)
+        self.assertEqual(self.wd()[0], 1)
+
+    def test_save_records_build_full(self):
+        L = self.make(max_builds=1)
+        self.approved()
+        L._save(self.w.now)
+        self.assertFalse(state.load(self.sd)["listener"]["build_full"])
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=801))
+        self.run_for(5, L=L)
+        L._save(self.w.now + 100)
+        self.assertTrue(state.load(self.sd)["listener"]["build_full"])
 
     def test_AC_8_3_fresh_approved_left_alone(self):
         jid = self.approved()

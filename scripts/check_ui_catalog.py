@@ -37,10 +37,10 @@ def _entry(path, rel, stem):
         out.append("%s: copied code needs license %s, not %r" % (rel, " or ".join(COPY_LICENSES), meta.get("license")))
     if meta.get("read_on"):
         try:
-            day = datetime.date.fromisoformat(meta["read_on"]) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", meta["read_on"]) else None
+            day = datetime.date.fromisoformat(meta["read_on"])
         except ValueError:
             day = None
-        if day is None:
+        if day is None or day.isoformat() != meta["read_on"]:
             out.append("%s: read_on %r is not a valid YYYY-MM-DD date" % (rel, meta["read_on"]))
         elif day > datetime.date.today():
             out.append("%s: read_on %s is in the future" % (rel, day))

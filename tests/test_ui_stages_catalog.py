@@ -73,6 +73,24 @@ class ValidatorTest(unittest.TestCase):
 SKILL_DIR = os.path.join(ROOT, "skills", "ui-stages")
 
 
+class MinimumTest(unittest.TestCase):
+    def test_tokens_stage_with_fewer_than_30_entries_is_a_problem(self):
+        mod = load()
+        with tempfile.TemporaryDirectory() as d:
+            shutil.copytree(GOOD, os.path.join(d, "catalog"))
+            os.makedirs(os.path.join(d, "catalog", "qa"))
+            with open(os.path.join(d, "catalog", "qa", "index.md"), "w") as f:
+                f.write("# QA\n")
+            root = os.path.join(d, "catalog")
+            self.assertEqual(mod.validate(root), [])
+            problems = mod.validate(root, mod.MINIMUMS)
+        self.assertEqual(mod.MINIMUMS, {"tokens": 30})
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("tokens", problems[0])
+        self.assertIn("30", problems[0])
+
+
+
 class SkillTest(unittest.TestCase):
     def test_real_catalog_is_valid_and_has_every_stage(self):
         mod = load()

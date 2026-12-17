@@ -494,11 +494,13 @@ class Updater:
         return "personal" if self.lane == "hub" else self.lane
 
     def install(self, kind):
-        """Run kind's installer and restart; True when it worked. A success stamps HEAD in installed.json."""
+        """Run kind's installer and restart; True when it worked. A success stamps HEAD in installed.json; a failed or
+        deferred one stamps "failed", so the next pass runs it again (a skipped one leaves the stamp)."""
         ok, r = self.installer(kind), self.repo(kind)
-        if ok and r:  # no repo: a sibling setting up the checkout the main pass pulled (and stamped)
+        if r and (ok or self.st["steps"][-1]["result"] != "skipped"):  # no repo: a sibling on the pulled checkout
             f = installed_file(self.sd)
-            settings.write_atomic(f, json.dumps(dict(_read_json(f), **{kind: r["after"]})) + "\n", 0o600)
+            settings.write_atomic(f, json.dumps(dict(_read_json(f), **{kind: r["after"] if ok else "failed"})) + "\n",
+                                  0o600)
         return ok
 
     def installer(self, kind):

@@ -62,7 +62,8 @@ first command (its README).
    ran at successfully, kept in `$STATE/update/installed.json` (`{kind: sha}`, kinds `controller`, `agents`,
    `planner`, 0600). A checkout moved by hand or by another pass but never installed is installed; an unchanged one
    is not, so a no-op pass runs no installer and restarts nothing. With no stamp for a kind yet, a repo the pull moved
-   is due. A successful install writes the stamp; a failed one leaves it, so the next pass tries again. A rollback
+   is due. A successful install writes the stamp; a failed or deferred one writes `failed`, so the next pass tries
+   again (also before any stamp exists) and its item is resolved only by a pass where it ran ok; a skipped one leaves it. A rollback
    drops the kind's stamp (the reinstall of the old code writes it back), so the next pass installs the new code.
    - ops-controller: `bin/opsctl setup --lane <lane> --no-pull` (rewrites the units, try-restarts the listener).
      Its plugins step also registers the agent kit from this checkout and updates a kit plugin whose version moved

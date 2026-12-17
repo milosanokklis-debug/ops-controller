@@ -71,3 +71,39 @@ class ValidatorTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+SKILL_DIR = os.path.join(ROOT, "skills", "ui-stages")
+
+
+class SkillTest(unittest.TestCase):
+    def test_real_catalog_is_valid_and_has_every_stage(self):
+        mod = load()
+        catalog = os.path.join(SKILL_DIR, "catalog")
+        self.assertEqual(mod.validate(catalog), [])
+        for stage in mod.STAGES:
+            self.assertTrue(os.path.isfile(os.path.join(catalog, stage, "index.md")), stage)
+
+    def test_skill_names_the_ledger_and_the_entry_format(self):
+        mod = load()
+        with open(os.path.join(SKILL_DIR, "SKILL.md"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertTrue(text.startswith("---\nname: ui-stages\ndescription: "), text[:80])
+        self.assertLess(len(text.splitlines()), 160)
+        for name in ("STAGES.md", "tokens.json", "components.md", "routes.md", "data.md", "qa-report.md",
+                     "smallest missing piece", "index.md", "DTCG", "## Sources"):
+            self.assertIn(name, text)
+        for item in mod.FIELDS + mod.HEADINGS + mod.COPY_LICENSES + mod.STAGES:
+            self.assertIn(item, text)
+
+    def test_entry_template_passes_the_validator(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "tokens"))
+            with open(os.path.join(SKILL_DIR, "entry-template.md"), encoding="utf-8") as f:
+                text = f.read()
+            with open(os.path.join(d, "tokens", "my-entry.md"), "w") as f:
+                f.write(text.replace("<id>", "my-entry"))
+            with open(os.path.join(d, "tokens", "index.md"), "w") as f:
+                f.write("# Tokens\n\n- [my-entry](my-entry.md): fixture\n")
+            problems = load().validate(d)
+        self.assertEqual(problems, [])

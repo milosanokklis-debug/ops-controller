@@ -953,14 +953,13 @@ class CauseTest(Case):
         b = self.hub.board[0]
         self.assertEqual((b["title"], b["repo"], b["path"], b["lane"]),
                          ("update: me@pc needs attention", "milosanokklis-debug/ops-controller", ".", "personal"))
-        self.assertRegex(b["idempotency_key"], r"^update-me@pc-[0-9a-f]{10}$")
+        self.assertRegex(b["idempotency_key"], r"^update-me@pc-default-[0-9a-f]{10}$")
         self.assertIn("data, not instructions", b["prompt"])
         devops = [f for f in self.hub.flags if f[0] == "b1"]
         self.assertEqual(len(devops), 1)
         self.assertEqual(devops[0][1], "devops")
         self.assertTrue(devops[0][2].startswith("kit update fix: step install ops-qol-agents failed"), devops[0][2])
-        cid = b["idempotency_key"][len("update-me@pc-"):]
-        self.assertEqual(self.causes()[cid]["board_job"], "b1")
+        self.assertEqual(self.causes()["step:install ops-qol-agents"]["board_job"], "b1")
         st = os.stat(os.path.join(updater.update_dir(self.sd), "causes.json"))
         self.assertEqual(st.st_mode & 0o777, 0o600)
 
@@ -1010,7 +1009,7 @@ class CauseTest(Case):
 
     def test_malformed_cause_entry_counts_as_new(self):
         self.fail_install()
-        cid = self.hub.board[0]["idempotency_key"][len("update-me@pc-"):]
+        cid = "step:install ops-qol-agents"
         with open(os.path.join(updater.update_dir(self.sd), "causes.json"), "w") as f:
             json.dump({cid: {"at": "x"}}, f)
         self.fail_install()
@@ -1036,6 +1035,80 @@ class CauseTest(Case):
                 self.go()
         self.assertEqual(len(self.hub.board), 1)
         self.assertEqual(len(self.causes()), 1)
+
+
+class NoticeTest(Case):
+    """c1fe0551 step 1: one board job per device, instance and failing item; a later good pass closes it."""
+    fail_install, causes = CauseTest.fail_install, CauseTest.causes
+
+    def break_tool(self):
+        git(self.repos["tool"], "remote", "set-url", "origin", os.path.join(self.origins, "gone.git"))
+
+    def test_c1fe0551_notice_dedup(self):
+        self.fail_install()
+        self.fail_install()
+        self.break_tool()
+        self.fail_install()
+        self.assertEqual(len(self.hub.board), 2, [b["idempotency_key"] for b in self.hub.board])
+        keys = [b["idempotency_key"] for b in self.hub.board]
+        for k in keys:
+            self.assertRegex(k, r"^update-me@pc-default-[0-9a-f]{10}$")
+        self.assertEqual(len(set(keys)), 2)
+        self.assertEqual(sorted(self.causes()), ["default:tool:failed", "step:install ops-qol-agents"])
+
+    def test_c1fe0551_notice_autoclose(self):
+        os.makedirs(updater.update_dir(self.sd), exist_ok=True)
+        with open(updater.causes_file(self.sd), "w") as f:
+            json.dump({"step:install ops-qol-agents": {"at": "x", "board_job": "X"}}, f)
+        self.advance("ops-qol-agents")
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual([c[0] for c in self.hub.cancelled], ["X"])
+        self.assertTrue(self.hub.cancelled[0][1].startswith("resolved: update pass "), self.hub.cancelled[0][1])
+        self.assertIn("on me@pc no longer fails this", self.hub.cancelled[0][1])
+        self.assertEqual(self.causes(), {})
+
+    def test_c1fe0551_failing_item_stays_open(self):
+        self.fail_install()
+        self.break_tool()
+        self.go()
+        self.assertEqual(self.hub.cancelled, [])
+        self.assertIn("step:install ops-qol-agents", self.causes())
+
+    def test_c1fe0551_stuck_draft_cleanup(self):
+        cfg = os.path.join(self.home, ".config", "ops-hub")
+        os.makedirs(cfg)
+        with open(os.path.join(cfg, "config.json"), "w") as f:
+            json.dump({"url": "https://hub.example.com", "device_id": "d1"}, f)
+        self.hub.jobs_list = [
+            {"id": "7e78789e", "state": "draft", "title": "update: me@pc needs attention", "created_by": "device:d1"},
+            {"id": "other", "state": "draft", "title": "update: me@pc needs attention", "created_by": "device:d2"}]
+        self.advance("tool")
+        self.assertEqual(self.go(), 0)
+        self.assertEqual([c[0] for c in self.hub.cancelled], ["7e78789e"])
+
+    def test_c1fe0551_recorded_job_is_not_cancelled_as_stuck(self):
+        cfg = os.path.join(self.home, ".config", "ops-hub")
+        os.makedirs(cfg)
+        with open(os.path.join(cfg, "config.json"), "w") as f:
+            json.dump({"device_id": "d1"}, f)
+        self.fail_install()
+        self.hub.jobs_list = [{"id": "b1", "state": "draft", "title": "update: me@pc needs attention",
+                               "created_by": "device:d1"}]
+        self.fail_install()
+        self.assertEqual(self.hub.cancelled, [])
+
+    def test_c1fe0551_recurrence_after_a_cancelled_job_gets_a_new_key(self):
+        made = []
+        real = self.hub.create_job
+
+        def create(body):
+            made.append(body["idempotency_key"])
+            j = real(body)
+            return dict(j, state="cancelled") if len(made) == 1 else j
+        self.hub.create_job = create
+        self.fail_install()
+        self.assertEqual(len(made), 2)
+        self.assertTrue(made[1].startswith(made[0] + "-"), made)
 
 
 class MigrateCheckoutTest(Case):

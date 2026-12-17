@@ -127,7 +127,7 @@ class ManagerListener(Case):
         self.fail_section("a")
         self.w.projects[self.pid]["sections"][1]["depends_on"] = []
         self.fail_section("b")
-        self.run_for(PROJECT_EVERY)
+        self.run_for(1)
         self.assertEqual(len(self.managers()), 1)
         self.assertEqual(len([k for k in self.L.manager_q if k.startswith("manager:failed:")]), 2)
         self.run_for(PROJECT_EVERY)  # the first run ended (5 ticks): the second fault runs now

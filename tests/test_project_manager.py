@@ -141,6 +141,17 @@ class ManagerListener(Case):
         self.assertEqual(self.managers(), [])
         self.assertEqual(len(self.L.manager_q), 1)
 
+    def test_no_start_while_the_project_poll_backs_off_on_the_d1_quota(self):
+        from tests.test_d1_quota_backoff import boom, quota
+        self.fail_section()
+        self.L._projects_capped = lambda now: True
+        self.run_for(1)
+        self.assertEqual(len(self.L.manager_q), 1)
+        del self.L._projects_capped
+        self.hub.list_projects = boom(quota(3600))
+        self.run_for(PROJECT_EVERY + 5)
+        self.assertEqual(self.managers(), [])
+
     def test_the_queue_and_day_count_are_saved(self):
         self.fail_section()
         self.L._projects_capped = lambda now: True

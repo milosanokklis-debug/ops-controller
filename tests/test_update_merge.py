@@ -552,7 +552,7 @@ class TwoInstanceTest(MergeCase):
             usage=test_listener.StubUsage(), log=logs.append, disk_free=lambda: 50.0, systemctl=sc, device="me@pc",
             session_exists=lambda cwd, sid: True)
         updater.merge_queue(hub_sd, add={"job_id": "h1", "repos": ["me/tool"], "merged_at": "x", "queued_at": t0})
-        L._merge_update([], t0 + listener.MERGE_SETTLE)
+        L._merge_update(t0 + listener.MERGE_SETTLE)
         self.assertEqual(sc.starts(), [["systemctl", "--user", "start", "--no-block", "opsctl-update.service"]])
         self.assertTrue(os.path.exists(updater.marker_file(hub_sd)))
         self.assertTrue(L._hold_builders(t0 + listener.MERGE_SETTLE))

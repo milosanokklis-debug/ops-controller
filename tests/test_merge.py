@@ -350,30 +350,30 @@ class MergeUpdateTest(MergeCase):
 
     def test_merges_within_the_settle_window_start_one_pass_for_all_of_them(self):
         self.queue3(self.w.now)
-        self.L._merge_update([], self.w.now + 60)
+        self.L._merge_update(self.w.now + 60)
         self.assertEqual(self.sc.starts(), [], "started inside the settle window")
         self.assertTrue(self.L._update_pending(self.w.now + 60), "a settling batch holds new builders")
-        self.L._merge_update([], self.w.now + listener.MERGE_SETTLE)
+        self.L._merge_update(self.w.now + listener.MERGE_SETTLE)
         self.assertEqual(self.sc.starts(), [START])
         with open(self.marker()) as f:
             m = json.load(f)
         self.assertEqual(m["job_ids"], ["j-1", "j-2", "j-3"])
         self.assertEqual(m["job_id"], "j-1")
         self.assertEqual(sorted(m["repos"]), ["me/app", "me/lib", "me/web"])
-        self.L._merge_update([], self.w.now + listener.MERGE_SETTLE + 60)
+        self.L._merge_update(self.w.now + listener.MERGE_SETTLE + 60)
         self.assertEqual(self.sc.starts(), [START])
 
     def test_a_running_pass_holds_the_batch(self):
         self.queue3(self.w.now - listener.MERGE_SETTLE)
         self.sc.active = True
-        self.L._merge_update([], self.w.now)
+        self.L._merge_update(self.w.now)
         self.assertEqual(self.sc.starts(), [])
         self.assertFalse(os.path.exists(self.marker()))
 
     def test_an_entry_with_no_repos_widens_the_batch_to_every_repo(self):
         self.queue3(self.w.now - listener.MERGE_SETTLE)
         updater.merge_queue(self.sd, add={"job_id": "j-4", "repos": [], "merged_at": "x"})
-        self.L._merge_update([], self.w.now)
+        self.L._merge_update(self.w.now)
         with open(self.marker()) as f:
             m = json.load(f)
         self.assertEqual(m["job_ids"], ["j-1", "j-2", "j-3", "j-4"])

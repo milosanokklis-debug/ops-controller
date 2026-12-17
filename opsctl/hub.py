@@ -390,7 +390,7 @@ class CliHub:
         return self._ok("POST", "/admin/auditors/%s/selftest" % key, {"passed": bool(passed), "details": details})[1]
 
     def propose_project(self, jid, body):
-        """hub v3.64 POST /queue/:id/project: the hub-improver job's one project (201 new, 200 the same one again)."""
+        """hub v3.65 POST /queue/:id/project: the hub-improver job's one project (201 new, 200 the same one again)."""
         return self._ok("POST", "/queue/%s/project" % _jid(jid), body)[1]
 
     def kit_fault(self, body):
@@ -416,6 +416,14 @@ class CliHub:
     def command_result(self, command_id, result):
         """An UpdateResult for a command, through the outbox (a repeat answered 409 counts as delivered)."""
         return self._deliver("POST", UPDATE_PATHS["result"] % _jid(command_id), result)
+
+    def report_connections(self, items, command_id=None):
+        """hub v3.66 POST /connections: this device's connection set (never a token); command_id closes that
+        connections command. Raises HubError (a hub before v3.66 answers 404)."""
+        body = {"connections": items}
+        if command_id:
+            body["command_id"] = command_id
+        return self._ok("POST", "/connections", body)[1]
 
     def post_update(self, result):
         """An UpdateResult of a timer or manual run, through the outbox."""

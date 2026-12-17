@@ -3,6 +3,7 @@
 They work only inside a live console turn: the listener puts the turn token in the console's env as
 OPS_CONSOLE_TOKEN, and the hub accepts it only from this device while that turn is held. Every route acts on the
 device's own lane; another lane's job is 403 wrong_lane. Prints the hub's JSON reply.
+`opsctl console connections` prints one line per connection instead: lane/device name: state, error and fix.
 Exit 0 done, 1 hub refusal or hub unreachable, 2 refused here (bad usage or no token; nothing was sent).
 """
 import hashlib
@@ -64,11 +65,18 @@ def parser():
     an.add_argument("id")
     an.add_argument("question")
     an.add_argument("text")
-    ar = sub.add_parser("audit-run", help="hub lane only: a test run of an auditor on chosen targets or all")
+    ar = sub.add_parser("audit-run", help="owner turns, any lane: a test run of an auditor on chosen targets or all")
     ar.add_argument("auditor", choices=AUDITORS)
     ag = ar.add_mutually_exclusive_group(required=True)
     ag.add_argument("--target", action="append", help="a target, e.g. agents/qualifier.md (repeatable)")
     ag.add_argument("--all", action="store_true", help="every target of the auditor")
+    cn = sub.add_parser("connections", help="the lane's logins and OAuth connections with their fix steps (hub "
+                        "v3.66); test: re-test them; helpmee: tell the owner").add_subparsers(dest="action",
+                                                                                         parser_class=_Parser)
+    cn.add_parser("test", help="re-test the lane's devices, or one").add_argument("--device", help="a device name or id")
+    hm = cn.add_parser("helpmee", help="send the owner one notification with the fix step")
+    hm.add_argument("device")
+    hm.add_argument("name")
     h = sub.add_parser("history", help="archived console sessions; with an id, that session's messages")
     h.add_argument("id", nargs="?")
     h.add_argument("--limit", type=int)
@@ -93,6 +101,12 @@ def route(a, stdin, lane):
         if not a.id:
             return "GET", "/console/archives", None
         return "GET", "/console/archives/%s/messages%s" % (_q(a.id), "?limit=%d" % a.limit if a.limit else ""), None
+    if a.cmd == "connections":
+        if a.action == "test":
+            return "POST", "/console/connections/test", ({"device": a.device} if a.device else {})
+        if a.action == "helpmee":
+            return "POST", "/console/connections/%s/%s/helpmee" % (_q(a.device), _q(a.name)), {}
+        return "GET", "/console/connections", None
     if a.cmd == "create":
         if lane not in LANES:
             raise Refused("no OPS_CONSOLE_LANE: create works only inside a lane console turn")
@@ -126,8 +140,8 @@ def route(a, stdin, lane):
         body.setdefault("idempotency_key", "console-%s-%s" % (lane, digest))
         return "POST", "/console/jobs", body
     if a.cmd == "audit-run":
-        if lane != "hub":
-            raise Refused("audit-run works only in the hub lane console (this one: %s)" % (lane or "none"))
+        if lane not in LANES:
+            raise Refused("no OPS_CONSOLE_LANE: audit-run works only inside a lane console turn")
         body = {"all": True} if a.all else {"target": a.target[0]} if len(a.target) == 1 else {"targets": a.target}
         return "POST", "/admin/auditors/%s/test" % _q(a.auditor), body
     if a.cmd == "projects":
@@ -198,5 +212,15 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
         for x in data:
             if isinstance(x, dict):
                 x.setdefault("terminal", 1)  # a hub before v3.59 has terminal 1 only
+    if a.cmd == "connections" and not a.action and isinstance(data, list):
+        out.write("".join(_connection_line(c) for c in data) or "no connections reported in this lane\n")
+        return 0
     out.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
     return 0
+
+
+def _connection_line(c):
+    fix = c.get("fix") or {}
+    why = ": %s" % c["last_error"] if c.get("last_error") else ""
+    to_do = " -> %s" % " ".join(x for x in (fix.get("text"), fix.get("url")) if x) if c.get("state") != "connected" else ""
+    return "%s/%s %s: %s%s%s\n" % (c.get("lane"), c.get("device_name"), c.get("name"), c.get("state"), why, to_do)

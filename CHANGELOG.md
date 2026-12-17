@@ -5,6 +5,13 @@
   `agent-improver-research`) and writes sourced notes in `docs/agent-research/<topic>.md`; skill `agent-research`.
   First notes: `ui-stage-agents.md`, `agent-making.md`. It is not in `BUILDERS` yet: registration waits for the
   hub's agent enum (hub-agents job 5611c9e2) and is a follow-up.
+- Connections (hub v3.66): `opsctl connections [--json] [--report]` lists this device's Claude login, claude.ai
+  connectors, remote MCP servers and GitHub logins with their state, never a token. The listener posts it to the
+  hub hourly and on a re-test command, in a detached child. `opsctl console connections [test [--device NAME] |
+  helpmee DEVICE NAME]` shows, re-tests or escalates the lane's connections; re-auth stays an owner step.
+- `opsctl console audit-run` works from any lane console (personal, work, hub) in an owner turn, not only the hub
+  lane's; with no `OPS_CONSOLE_LANE` it still refuses before any request. Needs hub v3.65, which lets a console owner
+  turn start an auditor test run (the job's `created_by` is `console:<lane>`). `propose-project` now names hub v3.65.
 - Agents the listener starts no longer fill the tmpfs `/tmp`: each gets `TMPDIR=<state dir>/tmp/<job id>` (made
   0700 by `agents.env()`) and `NODE_COMPILE_CACHE=<state dir>/cache/node-compile-cache`. ui-forge's `launch()`
   ends the browser and removes its `uiforge-*` profile when the tool exits or gets SIGINT/SIGTERM. The sweep's tmp

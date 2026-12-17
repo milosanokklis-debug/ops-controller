@@ -161,6 +161,19 @@ class ManagerListener(Case):
         self.run_for(600)
         self.assertEqual(self.managers(), [])
 
+    def test_a_run_the_usage_limit_stopped_runs_again(self):
+        self.launcher.handles[:1] = [FakeHandle(ticks=10 ** 6, rc=0, pid=99)]
+        self.fail_section()
+        self.run_for(1)
+        key = next(iter(self.L.manager_q))
+        self.assertTrue(self.L._aux_running(self.plan, "manager"))
+        self.L._manager_start(self.w.now + 1)
+        self.assertIn(key, self.L.manager_q)  # kept while it runs
+        self.L.tries[key] = 0  # the stop gives the try back (stages.py)
+        self.L.aux.clear()
+        self.L._manager_start(self.w.now + 2)
+        self.assertEqual(len(self.managers()), 2)
+
     def test_the_queue_and_day_count_are_saved(self):
         self.fail_section()
         self.L._projects_capped = lambda now: True

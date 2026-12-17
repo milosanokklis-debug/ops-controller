@@ -1061,13 +1061,12 @@ class Updater:
 
     def resolve(self, res, failing):
         """Cancels the board job of each recorded item this pass shows fixed and drops it from causes.json: a repo
-        item once its repo ran here, a step once it ran ok or the pass had no failure and no installer of this
-        instance is left failed (installed.json), others (a crash) at once.
+        item once its repo ran here, a step once it ran ok or the pass had no failure, others (a crash) at once.
         Returns the items left."""
         known = _read_json(causes_file(self.sd))
         ran = {"%s:%s:" % (r.get("instance") or self.inst(), r["name"]) for r in res["repos"]}
         ok = {"step:" + s["name"] for s in res["steps"] if s["result"] == "ok"}
-        clean = res["status"] in ("ok", "partial") and "failed" not in _read_json(installed_file(self.sd)).values()
+        clean = res["status"] in ("ok", "partial")
         left = {}
         for key, v in known.items():
             fixed = key not in failing and (key in ok or clean if key.startswith("step:") else

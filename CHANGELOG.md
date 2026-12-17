@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- `opsctl update` (job c1fe0551): one board job per failing item, cancelled by the next pass that no longer fails it
+  (leftover drafts too); the gate drains only this device's spawns (10 min, then `deferred`); every instance
+  (`opsctl-listen@hub` too) is set up, restarted and adoption-checked, with rollback; retries with backoff and an
+  hourly timer; `$STATE/update/installed.json` skips unchanged installers; fetches run 4 at a time; `opsctl status`
+  shows each instance's pass, items, controller sha, retry and notices. Needs hub contract v3.69 (`deferred`).
 - `agent-researcher`, a Builder that studies real public agents through the haiku `agent-research-reader` (and
   `agent-improver-research`) and writes sourced notes in `docs/agent-research/<topic>.md`; skill `agent-research`.
   First notes: `ui-stage-agents.md`, `agent-making.md`. It is not in `BUILDERS` yet: registration waits for the

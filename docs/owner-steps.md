@@ -207,12 +207,14 @@ sudo systemctl enable NetworkManager-wait-online.service
    `opsctl listen` runs.
 7. Cleaner: `systemctl --user start opsctl-clean.service`, then `journalctl --user -u opsctl-clean`.
 
-## Updates (weekly)
-`opsctl-update.timer` runs `opsctl update` on each user every Sunday at 05:00 (docs/update.md): it pulls every repo
+## Updates (hourly)
+`opsctl-update.timer` runs `opsctl update` on each user every hour, and a failed pass retries itself with backoff
+(docs/update.md): it pulls every repo
 (ops-controller, ops-qol-agents, personal-planner and the other clones in `~/code`) with `--ff-only`, re-runs the
 installers of the repos that moved, restarts the listener, the concierge and the website container (where it runs),
 checks them and rolls back a repo whose check fails. Repos with local changes or on another branch are skipped and
-reported; env files, secrets and setup.sh are never touched. It waits while a job builds. Run it by hand with
+reported; env files, secrets and setup.sh are never touched. It waits (at most 10 min) only while an agent is
+starting on this device; running agents keep running across the listener restart. Run it by hand with
 `opsctl update --dry-run` (the plan) or `opsctl update`; `opsctl status` shows the last result and
 `journalctl --user -u opsctl-update` the log. Failures go to the board as `update: <user@host> needs attention`.
 The first time, on each device and user: `git -C ~/code/ops-controller pull --ff-only`, then `./install.sh --lane
@@ -243,7 +245,7 @@ The first time, on each device and user: `git -C ~/code/ops-controller pull --ff
   hub, the setup or the update tooling), Devops in any lane, after unblocking the job, files it with `opsctl job
   kit-fault` as one hub-lane job on the right hub repo, with the error, where it was seen and the workaround. When that
   kit fault already has an open job, the new report is added to it as a sighting instead. The job waits on the hub board
-  for the Qualifier and your approval like any other; once its fix merges, `opsctl update` (and the weekly timer) brings
+  for the Qualifier and your approval like any other; once its fix merges, `opsctl update` (and the hourly timer) brings
   it to every lane. It needs hub contract v3.53 (migration 0033): an older hub makes the command say `hub too old for
   kit-fault`, and Devops goes on.
 

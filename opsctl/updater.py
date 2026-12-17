@@ -874,7 +874,7 @@ class Updater:
 
     def notify(self, res):
         """The result as a progress note on the merged job(s) this pass answers, then their merge.json entries go.
-        A pass the busy gate skipped answers none: the listener starts it again."""
+        A deferred pass answers none: its retry runs it again."""
         if self.st.get("gate_skipped"):
             return
         jids = list(self.st.get("merge_jobs") or ([self.st["job_id"]] if self.st.get("job_id") else []))

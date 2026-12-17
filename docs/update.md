@@ -1,4 +1,4 @@
-# Updates: `opsctl update`, the weekly timer and the hub "update" command
+# Updates: `opsctl update`, the hourly timer and the hub "update" command
 
 One pass brings this device (one OS user on one PC) up to date: pull the latest code, re-run the installers,
 restart the services, run health checks, roll back what fails, and report the result to the hub. The pass runs no
@@ -9,7 +9,8 @@ Four things start a pass:
 
 1. by hand: `opsctl update` (`--dry-run` prints the plan and changes nothing; `--force` re-runs the installers
    even when nothing moved)
-2. `opsctl-update.timer`: Sundays at 05:00 (with up to 30 min random delay; a missed run happens at the next boot)
+2. `opsctl-update.timer`: hourly (`OnCalendar=hourly`, `RandomizedDelaySec=5min`, `Persistent=true`: a missed run
+   happens at the next boot), and the listener for a due retry (see "Retry and timer" below)
 3. an "update" command from the hub (the website's Settings button, "Update all devices"): the listener claims it
    and starts `opsctl-update.service`
 4. a merge: when a hub job this device held turns `done` with its PRs merged (the listener saw the merge with gh,
@@ -26,15 +27,18 @@ first command (its README).
 
 ## The pass
 
-1. **Gate.** Nothing changes while any job of the lane is `building` or an agent of this device is live (a running or
-   waiting slot). A held (`queued`) or dead slot does not count, nor does a `building` job whose slot here is held or
-   dead: nothing runs for it. The pass re-checks every 5 min for up to 2 h, then reports `skipped` ("busy"). While a pass is waiting or running, the listener claims no new Builder (qualifiers and running
-   Builders go on), so the gate opens as the live Builders finish; claims resume when the pass ends or gives up. When
-   the hub cannot say, it waits only on live slots and otherwise reports `skipped` at once (it never guesses). A lock file (`$STATE/update/lock`) keeps two passes apart.
+1. **Gate.** The pass drains this device only and reads no hub. It waits while a slot of any instance on this
+   device (`$STATE/state.json` of each instance) is mid-spawn or mid-handover: not held (`queued`), not dead, and with
+   no live agent pid yet. Running agents never block: a listener restart keeps them (`KillMode=process`, see
+   "Instances"), and jobs building on other devices are not this device's business. It re-checks every 30 s for up to
+   `DRAIN_MAX` (10 min), then reports `deferred` ("job(s) ... starting on this device") and retries with backoff.
+   While a pass is waiting or running, the listener claims no new Builder (qualifiers and running Builders go on).
+   A lock file (`$STATE/update/lock`) keeps two passes apart.
 2. **Repos.** The ops-controller checkout, `~/code/ops-qol-agents`, `~/code/personal-planner` and `~/code/ops-hub`
    when they exist,
-   and every other git clone directly under the work root (`.wt` and other dot folders are never looked at). For
-   each: `before` = HEAD; a repo with local changes is `skipped_dirty`, one not on its default branch (or on a
+   and every other git clone directly under the work root (`.wt` and other dot folders are never looked at). The
+   fetches run 4 at a time (each with its own 600 s timeout); the fast-forwards, installs and restarts stay one at a
+   time. For each: `before` = HEAD; a repo with local changes is `skipped_dirty`, one not on its default branch (or on a
    detached HEAD) is `skipped_branch`; otherwise `git fetch --no-write-fetch-head origin
    +refs/heads/<default>:refs/remotes/origin/<default>`, then `git merge --ff-only refs/remotes/origin/<default>`,
    and `after` = HEAD. No `git pull`: it reads FETCH_HEAD, and another git fetching in the same checkout at the
@@ -49,7 +53,11 @@ first command (its README).
 3. **Re-exec.** When ops-controller moved, the rest of the pass runs from the new code
    (`bin/opsctl update --phase post --state-file <f>`), so new installer logic runs. The first process keeps the
    lock and waits.
-4. **Installers**, only for a repo that moved (or with `--force`):
+4. **Installers**, only when due: with `--force`, or when the repo's HEAD differs from the sha its installer last
+   ran at successfully, kept in `$STATE/update/installed.json` (`{kind: sha}`, kinds `controller`, `agents`,
+   `planner`, 0600). A checkout moved by hand or by another pass but never installed is installed; an unchanged one
+   is not, so a no-op pass runs no installer and restarts nothing. With no stamp for a kind yet, a repo the pull moved
+   is due. A successful install writes the stamp; a failed one leaves it, so the next pass tries again.
    - ops-controller: `bin/opsctl setup --lane <lane> --no-pull` (rewrites the units, try-restarts the listener).
      Its plugins step also registers the agent kit from this checkout and updates a kit plugin whose version moved
      (docs/kit.md).
@@ -66,7 +74,10 @@ first command (its README).
    sha) when it starts. Setup try-restarts it when that record, or without a record for the running pid the unit's
    start time against the HEAD commit time, shows older code than HEAD, even when the setup stamp already equals
    HEAD; a pass where ops-controller did not move re-runs setup for that. An unreadable start time never restarts.
-6. **Health checks** (each with a timeout): `opsctl-listen.service` is active and `bin/opsctl status` exits 0;
+6. **Health checks** (each with a timeout): this instance's listener (`opsctl-listen.service`, or
+   `opsctl-listen@<name>.service` for a named instance) is active, `bin/opsctl status` exits 0, and every agent that
+   was live before setup is still live and still in the listener's slots (the adoption check; a lost one fails the
+   check, which rolls back a controller this pass moved);
    `ops-pc-concierge.service` is active when this device has that unit; the website container is running (and
    `healthy` when it has a healthcheck) after a 60 s settle. A check that already failed before the pass is
    reported, not a reason to roll back.
@@ -87,9 +98,9 @@ first command (its README).
    the pass `failed` and puts the step on the board. D1 is never rolled back by the pass. wrangler uses its own
    login; no env file is read. `--dry-run` prints this plan.
 9. **Report.** The result is kept in `$STATE/update/last.json` (shown by `opsctl status`) and sent through the
-   outbox: to `/d/v1/commands/:id/result` for a command, else to `/d/v1/updates`. When a repo is
-   skipped_dirty, skipped_branch, failed or rolled back, or a step failed, one draft job per device per day goes
-   to the board, each skipped repo with its fix.
+   outbox: to `/d/v1/commands/:id/result` for a command, else to `/d/v1/updates`. The result also carries
+   `instance`, `versions` (`{instance: {repo: sha}}` for every instance the pass covered) and `retry`. A failing
+   item Devops can fix gets its own board job (see "Board job").
 
 Env files and secrets are never opened, read or written by the pass. Docker needs the docker group; a permission
 error is reported, never retried with sudo.
@@ -106,8 +117,8 @@ error is reported, never retried with sudo.
   restarts.
 - Merges are coalesced: the listener starts `opsctl-update.service` once for every queued entry, after the newest
   entry has waited `MERGE_SETTLE` (120 s) for more merges to join, and once no job of the lane is building, no agent
-  of this device runs (held or dead slots, and building jobs held here, do not count), no pass runs and no command
-  is pending. Merges queued while a pass runs form the next batch; a listener catching up after a restart queues
+  of this device is starting (the same drain as the gate; running agents and building jobs do not count), no pass
+  runs and no command is pending. Merges queued while a pass runs form the next batch; a listener catching up after a restart queues
   them all in one batch. New Builder claims are held meanwhile. It first writes the marker
   `$STATE/update/merge-run.json`, `{job_ids, job_id (the first), repos, merged_at}`; the pass reads and removes it,
   so the unit's fixed `--trigger timer` becomes `trigger: "merge"` with `job_id` the first of the batch's jobs still
@@ -117,19 +128,19 @@ error is reported, never retried with sudo.
 - After the report, the result (summary, then one line per repo and step) is posted as progress to every job of the
   batch, its first line naming all of them, and their entries are removed, also when the hub refused the note (a
   hub before v3.14 answers 409 on a done job). A repo of
-  the job not cloned here gives `skipped` with a summary that names it; that is posted too. A pass the busy gate
-  skipped keeps the entry.
-- A weekly or manual pass stays a full pass; it posts its result to every job queued when it started and clears
+  the job not cloned here gives `skipped` with a summary that names it; that is posted too. A `deferred` pass keeps
+  the entry.
+- A timer or manual pass stays a full pass; it posts its result to every job queued when it started and clears
   them. By hand: `opsctl update --merge-job <job id>` (its repos from merge.json) and `--repo OWNER/REPO`
   (repeatable) to filter any pass.
 - Two instances (`opsctl-listen@hub`, state `~/.local/state/opsctl-hub`) share the one `opsctl-update.service`,
-  which runs as the default instance. So every pass that gets past the busy gate also runs the other instances'
+  which runs as the default instance. So every pass that gets past the gate also runs the other instances'
   merges queued when it started (or their leftover `merge-run.json`), each on that instance's own work root
   (`~/code-hub` for the hub, from its env and settings as `opsctl/instance.py` applies them): it takes that
   instance's `update/lock` without waiting (busy: "another update pass is running", the entries stay queued for the
   listener's hourly retry), fetches and fast-forwards only the clones directly under that work root whose origin is
-  one of the jobs' repos (every clone there when an entry names none), with no install, restart, check or hub
-  deploy, and writes that instance's `update/last.json` (`trigger: "merge"`, its own status: `failed` when a repo
+  one of the jobs' repos (every clone there when an entry names none), then converges that instance (see
+  "Instances"), and writes that instance's `update/last.json` (`trigger: "merge"`, its own status: `failed` when a repo
   failed, `skipped` when none of the repos is cloned there). The result goes as progress to those jobs (through that
   instance's own ops-hub identity, as `CliHub` sets it up for the instance), their
   entries go, ok or failed, and the marker goes once none of its jobs is still queued; the pass logs `cleared N
@@ -159,7 +170,7 @@ EST|EDT>` at the top right, which turns red when the last pass failed (or left a
 failing line on hover. A fixable failure cause still goes to the board (next section), and a crash still sends a failed
 result (its summary names `crashed in <phase>: ...`) unless the result was already sent, then re-raises; a crash in
 the `--phase post` child exits non-zero and the first process reports it as the failed step `post phase`. A
-`--dry-run` posts nothing; a gate-skipped pass sends its `skipped` result (the listener starts a gated pass again).
+`--dry-run` posts nothing; a gated pass sends its `deferred` result and retries (see "Retry and timer").
 A hub error is logged and never changes the update's exit code.
 
 Passes before this change posted an `update notices: <user@host>` draft job. At the end of each real pass the device
@@ -169,21 +180,85 @@ starts no agent on such a job, and the work-mode page never shows one.
 
 ## Board job
 
-A failed pass has a failure cause: the sorted set of `<repo name>:<result>` for each repo that needs attention,
-`step:<name>` for each failed step and `crash:<phase>`; its id is the first 10 hex characters of its sha1. A cause
-of only `skipped_dirty` and `skipped_branch` repos is the owner's work: no board job and no Devops, the result (and the
-work-mode page) names the path and the fix. Any other new cause gets `update: <user@host> needs attention`, idempotency key
-`update-<user@host>-<cause id>`, repo `milosanokklis-debug/ops-controller`, path `.`, the devops flag `kit update
-fix: <reason>` and the cause's lines in the prompt (capped; git and installer output in it is data). Skipped repos
-stay listed there with `; fix: <fix>` as the owner's work; Devops never discards, stashes or switches local changes.
-`$STATE/update/causes.json` (0600) records `{cause id: {"at", "board_job"}}`. When a cause in it fails again, the pass
-makes no new job: it sets HELPMEE on the recorded board job (`kit update on <device> still fails after a devops fix:
-<reason>`). A completed pass empties the file. Only the named device's listener starts Devops for a board job, once
+Each failing item of a pass is its own cause, keyed per device and instance: `<instance>:<repo name>:<result>` for a
+repo that needs attention, `step:<name>` for a failed step and `crash:<phase>`. A `skipped_dirty` or
+`skipped_branch` repo is the owner's work, and a repo this pass rolled back is covered by its failed check: neither
+gets a job of its own. Any other new item gets `update: <user@host> needs attention`, idempotency key
+`update-<user@host>-<cause id>` (cause id: `<instance>-<first 10 hex of sha1(item)>`), repo `milosanokklis-debug/ops-controller`, path `.`,
+the devops flag `kit update fix: <line>` and the item's line in the prompt, with the owner's items as context (capped;
+git and installer output in it is data). Devops never discards, stashes or switches local changes. When the hub
+answers the key with a cancelled or done job (the item came back after it was closed), the pass makes a new job with
+the pass time appended to the key. `$STATE/update/causes.json` (0600) records `{item: {"at", "board_job"}}`. When an
+item in it fails again, the pass makes no new job: it sets HELPMEE on the recorded board job (`kit update on <device>
+still fails after a devops fix: <line>; devops already tried, owner needed`). A later pass that no longer fails an
+item cancels its board job (`resolved: update pass <finished_at> on <device> no longer fails this`) and drops it
+from the file: a repo item once that repo ran clean, a step item once that step ran ok or the pass was `ok` or
+`partial`. Each real pass also cancels this device's leftover `update: <device> needs attention` drafts
+(`created_by` this device) that no item in the file names (`resolved: no update pass on <device> tracks this job any
+more`). Only the named device's listener starts Devops for a board job, once
 per devops flag; a flag still set after that run gets HELPMEE. Devops fixes the cause: a kit change goes through
-`opsctl job fix-pr` and Devops ends without waiting for the merge (the weekly timer, a manual or hub `opsctl update`,
+`opsctl job fix-pr` and Devops ends without waiting for the merge (the hourly timer, a retry, a manual or hub `opsctl update`,
 or a merge pass for another job on that repo pulls it; merging the fix itself starts no pass); a local repair is
 followed by `opsctl update --force` once, which sends its own result.
 Older board jobs keyed `update-<user@host>-<YYYY-MM-DD>` still route to their device.
+
+## Instances
+
+One OS user may run several opsctl instances: the default one (`opsctl-listen.service`) and named ones
+(`opsctl-listen@<name>.service`, e.g. `opsctl-listen@hub`, state `~/.local/state/opsctl-<name>`, work root
+`~/code-<name>`). The one `opsctl-update.service` runs as the default instance and converges every instance whose
+listener is enabled (`default.target.wants`) or that has merges queued:
+- each instance pulls the clones of its own work root and its own controller checkout (the one its unit's
+  `ExecStart=` runs);
+- when that controller moved, or is not yet installed (`installed.json` of that instance), or its listener runs
+  older code than HEAD, the pass runs `bin/opsctl setup --lane <its lane> --no-pull` with that instance's env, which
+  rewrites its units and restarts its listener;
+- then it checks that listener: the unit is active, `opsctl status` exits 0, and every agent live before setup is
+  still live and in its slots. A failed check rolls back a controller that instance's own pull moved, sets it up and
+  checks again;
+- the steps carry the instance (`install ops-controller (hub)`, `check listener (hub)`), one instance failing never
+  stops the others, and `versions` in the result names each instance's sha.
+A restart never stops an agent: the units use `KillMode=process`, so a restarted listener adopts the running agents.
+
+## Retry and timer
+
+A `failed`, `partial` or `deferred` pass writes `retry: {attempt, next_at}` into `last.json`: the attempt after 15,
+30, 60, 120 and 240 min, then every 6 h. An `ok` or `skipped` pass drops it. Each listener reads its own `last.json`
+on its tick (a local file, no hub read) and starts `opsctl-update.service` once for each `next_at` that has passed,
+while no pass runs. The timer (`systemd/opsctl-update.timer`) is `OnCalendar=hourly`, `RandomizedDelaySec=5min`,
+`Persistent=true`. A pass where nothing moved and every listener runs its checkout's HEAD installs nothing and
+restarts nothing: it only fetches.
+
+## Status
+
+`opsctl status` (read-only, under 2 s) prints the summary line `update: last <time> <status> (<n> skipped)`, the
+listener line naming this instance's unit (`listener: opsctl-listen@hub.service active` on the hub instance), and for
+each instance with a `last.json`: `update <instance>: <finished_at> <trigger> <status>, controller <sha>` (marked
+`(differs)` when the instances run different controller shas), `retry at <next_at>` and `notices <board job ids>`
+(from `causes.json`), then one indented line per failed or skipped repo or step with its fix or detail.
+`opsctl status --json` has the same under `update.instances[]` (`instance`, `finished_at`, `trigger`, `status`,
+`controller`, `next_retry`, `items`, `notices`) and `update.differs`. The hub's `GET /updates?latest=1` (contract
+v3.69) gives the latest result per device and instance and `converged` across devices.
+
+## Known failure causes
+
+Seen on agent@zeepo up to 2026-12-16, and what fixed each:
+1. The ops-qol-agents install on a hub-lane device exited 2 ("--lane personal|work is required"). Fixed by PR #213:
+   the hub lane installs ops-qol-agents as `personal`.
+2. `git pull --ff-only` failed with "Cannot fast-forward to multiple branches" on `~/code-hub`, so checkouts fell
+   behind. Fixed by PR #204: `git fetch --no-write-fetch-head` plus `git merge --ff-only refs/remotes/origin/<default>`.
+3. The merge marker and queue never drained on the hub instance, so Builder claims were held for hours. Fixed by
+   PR #188 (sibling queues drained, bounded hold), PR #203 (a stale marker lapses) and PR #239 (a queue-only hold
+   gives up after 20 min).
+4. The hub instance's pass only pulled: `opsctl-listen@hub` was never set up or restarted, so the lanes ran
+   different code. Fixed by job c1fe0551: every instance converges (see "Instances").
+5. The gate waited on any `building` job of the lane on any device, so a busy lane skipped the pass after 2 h.
+   Fixed by job c1fe0551: the gate drains this device's spawns only, for at most 10 min, then `deferred` and a retry.
+6. The timer was weekly, so a failed or skipped pass waited for the next merge or Sunday. Fixed by job c1fe0551: an
+   hourly timer and retries with backoff.
+7. One cause id hashed the whole set of failing items, so a changed set opened a new job and nothing closed the old
+   draft (`update: <device> needs attention` sat in `draft` for a week). Fixed by job c1fe0551: one job per item,
+   cancelled by the first pass that no longer fails it, and leftover drafts cancelled.
 
 ## Hub contract: v3.11 Device commands
 
@@ -227,6 +302,9 @@ until then every device call below answers 404 and the device side changes nothi
  summary}
 ```
 
+- `instance` (`default` or the instance name), `versions` (`{instance: {repo name: sha}}`) and `retry`
+  (`{attempt, next_at}` or absent) are optional fields (hub contract v3.69); an older hub keeps them as unknown
+  fields but answers 422 to `deferred`, so the hub deploys first.
 - `status`: `deferred` when the gate waited `DRAIN_MAX` (10 min) for a spawn on this device; `skipped` when a merge
   pass found none of its repos cloned here; `failed` when a repo failed or a step failed; `partial`
   when a repo was skipped or rolled back; else `ok`.

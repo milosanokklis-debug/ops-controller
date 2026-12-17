@@ -64,7 +64,7 @@ you unblocked the job with a local workaround, file one hub-lane job for the per
 - It prints `filed: <job>` for a new hub-lane job, or `sighting: <job>` when that fault already has an open one: the
   hub adds your evidence to it as a sighting instead of filing again. Either way it logs the job on yours.
 - The new job waits on the hub lane board for the Qualifier and the owner's approval, even when nothing can start
-  now. Once its fix merges, `opsctl update` (and its weekly timer) brings it to every lane's devices.
+  now. Once its fix merges, `opsctl update` (and its hourly timer) brings it to every lane's devices.
 - `hub too old for kit-fault`: log the fault in progress and go on. `rate_limited`: the device filed 10 in 24 hours;
   log it and go on. Never file a fault in a job's own repo or code this way.
 

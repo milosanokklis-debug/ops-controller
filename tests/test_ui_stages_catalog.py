@@ -148,6 +148,25 @@ class SkillTest(unittest.TestCase):
             problems = load().validate(d)
         self.assertEqual(problems, [])
 
+    def test_components_minimum_is_40(self):
+        mod = load()
+        self.assertEqual(mod.MINIMUMS["components"], 40)
+        with tempfile.TemporaryDirectory() as d:
+            folder = os.path.join(d, "components")
+            os.makedirs(folder)
+            with open(os.path.join(os.path.dirname(GOOD), "good", "catalog", "tokens", "css-vars.md"), encoding="utf-8") as f:
+                text = f.read()
+            lines = ["# Components", ""]
+            for i in range(39):
+                name = "entry-%02d" % i
+                with open(os.path.join(folder, name + ".md"), "w") as f:
+                    f.write(text.replace("id: css-vars", "id: " + name))
+                lines.append("- [%s](%s.md): fixture" % (name, name))
+            with open(os.path.join(folder, "index.md"), "w") as f:
+                f.write("\n".join(lines) + "\n")
+            problems = mod.validate(d, {"components": 40})
+        self.assertIn("components: 39 entries, needs at least 40", problems)
+
     def test_a_folder_named_like_an_entry_is_a_problem_not_a_crash(self):
         with tempfile.TemporaryDirectory() as d:
             shutil.copytree(GOOD, os.path.join(d, "catalog"))

@@ -636,11 +636,11 @@ is `"1"`, and `modelSettings.<model>.autoCompactWindow` is `250000` for `claude-
 `env` or `modelSettings` is not an object, is left alone with a `next:` line. No secret file is read or written.
 
 ## Updates
-Weekly (and by hand, or on a hub "update" command), only when no job builds and the device holds none: every repo
-is pulled with `--ff-only` (dirty or off-branch repos are skipped), installers re-run for the repos that moved, the
+Hourly, on a retry, by hand or on a hub "update" command, once no agent is starting on this device: every repo
+is pulled with `--ff-only` (dirty or off-branch repos are skipped), installers re-run for the repos not yet installed at HEAD, the
 services restart and are health-checked, and a failed check rolls that repo back. No model runs; failures go to the
-board as a devops-flagged draft job, each skipped repo with its fix (for the owner: Devops never discards, stashes or
-switches local changes). After a merge, once nothing builds, the listener starts one pass scoped to the merged job's
+board as one devops-flagged draft job per failing item, closed by the next pass that no longer fails it (for the owner: Devops never discards, stashes or
+switches local changes). After a merge, once no agent is starting here, the listener starts one pass scoped to the merged job's
 repos (`trigger: "merge"`) and the result goes to the job as progress. On the owner's personal device, the opt-in
 setting `hub_deploy` also deploys the ops-hub worker when its checkout moved (D1 backup first, then migrations,
 deploy and `/health`). The pass and the hub's command routes: [update.md](update.md).

@@ -194,11 +194,11 @@ class ScopedPassTest(MergeCase):
         self.assertEqual(updater.merge_queue(self.sd), [])
 
     def test_busy_gate_keeps_the_entry(self):
-        self.hub.jobs_list = [{"id": "j9", "state": "building"}]
+        state.update(self.sd, listener={"slots": {"j9": {"role": "builder", "state": "running", "pid": None}}})
         self.entry()
         self.marker()
         self.go(trigger="timer")
-        self.assertEqual(self.result()["status"], "skipped")
+        self.assertEqual(self.result()["status"], "deferred")
         self.assertEqual([e["job_id"] for e in updater.merge_queue(self.sd)], ["j1"])
         self.assertEqual(self.hub.notes, [])
 
@@ -214,7 +214,7 @@ class ScopedPassTest(MergeCase):
         self.entry("j2")
         self.marker("j2")
         self.go(trigger="timer")
-        self.assertEqual(self.result()["status"], "skipped")
+        self.assertEqual(self.result()["status"], "deferred")
 
     def test_post_phase_carries_the_job_and_the_filter(self):
         self.slug(self.repos["ops-controller"], "milosanokklis-debug/ops-controller")
@@ -258,16 +258,16 @@ class QuietMergeTest(MergeCase):
         self.assertEqual(updater.merge_queue(self.sd), [])
 
     def test_a_merge_pass_that_needs_attention_or_updated_posts_no_notice(self):
-        pull = updater.Updater.pull
+        merge = updater.Updater.merge
         for result in ("skipped_dirty", "skipped_branch", "failed", "rolled_back", "updated"):
             with self.subTest(result=result):
                 self.hub.notice_jobs = []
 
                 def forced(u, r, result=result):
-                    pull(u, r)
+                    merge(u, r)
                     if r["name"] == "tool":
                         r["result"] = result
-                with mock.patch.object(updater.Updater, "pull", forced):
+                with mock.patch.object(updater.Updater, "merge", forced):
                     self.merge_pass()
                 self.assertEqual(self.hub.notice_jobs, [])
                 self.assertEqual([f for f in self.hub.flags if f[2].startswith("Kit update")], [])
@@ -381,25 +381,25 @@ class SiblingDrainTest(MergeCase):
     def test_the_marker_stays_while_one_of_its_jobs_queued_during_the_pass_is_queued(self):
         with open(updater.marker_file(self.hub_sd), "w") as f:
             json.dump({"job_id": "h1", "job_ids": ["h1", "h2"], "repos": [], "merged_at": "x"}, f)
-        pull = updater.Updater.pull
+        merge = updater.Updater.merge
 
         def merged_meanwhile(u, r):
-            pull(u, r)
+            merge(u, r)
             if r["name"] == "tool":
                 updater.merge_queue(self.hub_sd, add={"job_id": "h2", "repos": ["me/tool"], "merged_at": "x"})
-        with mock.patch.object(updater.Updater, "pull", merged_meanwhile):
+        with mock.patch.object(updater.Updater, "merge", merged_meanwhile):
             self.go(trigger="timer")
         self.assertEqual([e["job_id"] for e in updater.merge_queue(self.hub_sd)], ["h2"])
         self.assertTrue(os.path.exists(updater.marker_file(self.hub_sd)))
 
     def test_a_job_queued_during_the_pass_stays(self):
-        pull = updater.Updater.pull
+        merge = updater.Updater.merge
 
         def merged_meanwhile(u, r):
-            pull(u, r)
+            merge(u, r)
             if r["name"] == "tool":
                 updater.merge_queue(self.hub_sd, add={"job_id": "h2", "repos": ["me/tool"], "merged_at": "x"})
-        with mock.patch.object(updater.Updater, "pull", merged_meanwhile):
+        with mock.patch.object(updater.Updater, "merge", merged_meanwhile):
             self.go(trigger="timer")
         self.assertEqual([e["job_id"] for e in updater.merge_queue(self.hub_sd)], ["h2"])
 
@@ -552,7 +552,7 @@ class TwoInstanceTest(MergeCase):
             usage=test_listener.StubUsage(), log=logs.append, disk_free=lambda: 50.0, systemctl=sc, device="me@pc",
             session_exists=lambda cwd, sid: True)
         updater.merge_queue(hub_sd, add={"job_id": "h1", "repos": ["me/tool"], "merged_at": "x", "queued_at": t0})
-        L._merge_update([], t0 + listener.MERGE_SETTLE)
+        L._merge_update(t0 + listener.MERGE_SETTLE)
         self.assertEqual(sc.starts(), [["systemctl", "--user", "start", "--no-block", "opsctl-update.service"]])
         self.assertTrue(os.path.exists(updater.marker_file(hub_sd)))
         self.assertTrue(L._hold_builders(t0 + listener.MERGE_SETTLE))
@@ -662,6 +662,95 @@ class TwoInstanceTest(MergeCase):
         self.assertIn("github must be", last["steps"][0]["detail"])
         self.assertEqual(updater.merge_queue(hub_sd), [])
         self.assertIn("h1", [j for j, _ in self.hub.notes])
+
+
+class InstanceConvergeTest(MergeCase):
+    """c1fe0551 step 3: every pass sets up, restarts and checks each instance whose controller moved."""
+    def setUp(self):
+        super().setUp()
+        self.hub_sd = os.path.join(self.home, ".local", "state", "opsctl-hub")
+        os.makedirs(self.hub_sd)
+        cfg = os.path.join(self.home, ".config", "opsctl-hub", "opsctl")
+        os.makedirs(cfg)
+        with open(os.path.join(cfg, "settings.json"), "w") as f:
+            json.dump({"lane": "hub"}, f)
+        self.hubctl = self.make_repo("hubctl", os.path.join(self.home, "code-hub", "ops-controller"))
+        d = os.path.join(self.home, ".config", "systemd", "user")
+        os.makedirs(os.path.join(d, "default.target.wants"))
+        with open(os.path.join(d, "opsctl-listen@.service"), "w") as f:
+            f.write("[Service]\nEnvironment=OPSCTL_INSTANCE=%%i\nExecStart=%s/bin/opsctl listen\n" % self.hubctl)
+        os.symlink("../opsctl-listen@.service", os.path.join(d, "default.target.wants", "opsctl-listen@hub.service"))
+        with open(os.path.join(d, "opsctl-listen.service"), "w") as f:
+            f.write("[Service]\nExecStart=%s/bin/opsctl listen\n" % self.repos["ops-controller"])
+        self.run.active["opsctl-listen@hub.service"] = True
+        self.opsctl = os.path.join(self.hubctl, "bin", "opsctl")
+
+    def hub_setups(self):
+        return [(a, e.get("OPSCTL_INSTANCE")) for a, e in self.run.envs if a[:2] == [self.opsctl, "setup"]]
+
+    def test_c1fe0551_sibling_instance_setup_restart(self):
+        new = self.advance("hubctl")
+        self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())
+        self.assertEqual(git(self.hubctl, "rev-parse", "HEAD"), new)
+        self.assertEqual(self.hub_setups(), [([self.opsctl, "setup", "--lane", "hub", "--no-pull"], "hub")])
+        self.assertIn(["systemctl", "--user", "is-active", "opsctl-listen@hub.service"], self.run.cmds())
+        res = self.result()
+        steps = [s for s in res["steps"] if s.get("instance") == "hub"]
+        self.assertEqual([(s["name"], s["result"]) for s in steps],
+                         [("install ops-controller (hub)", "ok"), ("check listener (hub)", "ok")])
+        self.assertEqual(res["versions"]["hub"]["ops-controller"], new)
+        self.assertEqual(res["versions"]["default"]["ops-controller"], self.head("ops-controller"))
+        self.assertEqual(res["instance"], "default")
+
+    def test_c1fe0551_instance_setup_waits_for_a_spawn_that_began_after_the_gate(self):
+        def hook(argv):
+            if argv[:3] == ["systemctl", "--user", "is-active"]:
+                state.update(self.hub_sd, listener={"slots": {"j9": {"role": "qualifier", "state": "running"}}})
+        self.run.hook = hook
+        self.advance("hubctl")
+        self.go(trigger="timer")
+        self.assertEqual(self.hub_setups(), [])
+        res = self.result()
+        step = [s for s in res["steps"] if s["name"] == "install ops-controller (hub)"][0]
+        self.assertEqual(step["result"], "deferred")
+        self.assertIn("j9", step["detail"])
+        self.assertEqual(res["status"], "deferred")
+
+    def test_c1fe0551_nothing_moved_runs_no_setup(self):
+        self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())
+        self.assertEqual(self.hub_setups(), [])
+
+    def test_c1fe0551_adoption_rollback(self):
+        before = git(self.hubctl, "rev-parse", "HEAD")
+        state.update(self.hub_sd, listener={"slots": {"j1": {"role": "builder", "state": "running", "pid": 77,
+                                                             "session_id": "s1"}}})
+        lost = []
+
+        def hook(argv):
+            if argv[:2] == [self.opsctl, "setup"]:
+                lost.append(1)
+                state.update(self.hub_sd, listener={"slots": {"j1": {"role": "builder", "state": "dead", "pid": 77,
+                                                                     "session_id": "s1"}}})
+        self.run.hook = hook
+        self.advance("hubctl")
+        self.assertEqual(self.go(trigger="timer", alive=lambda pid, sid: pid == 77 and not lost), 1)
+        self.assertEqual(git(self.hubctl, "rev-parse", "HEAD"), before)
+        self.assertEqual(len(self.hub_setups()), 2)  # the new code, then the rolled-back code
+        check = [s for s in self.result()["steps"] if s["name"] == "check listener (hub)"][0]
+        self.assertEqual(check["result"], "failed")
+        self.assertIn("j1", check["detail"])
+        hub_last = updater._read_json(updater.last_file(self.hub_sd))
+        self.assertEqual([(r["name"], r["result"]) for r in hub_last["repos"]], [("ops-controller", "rolled_back")])
+        self.assertIn("rolled back to", hub_last["repos"][0]["detail"])
+
+    def test_c1fe0551_one_instance_failing_does_not_stop_the_other(self):
+        self.run.rc[(self.opsctl, "setup")] = 1
+        self.advance("hubctl")
+        new = self.advance("tool")
+        self.assertEqual(self.go(trigger="timer"), 1)
+        self.assertEqual(self.head("tool"), new)
+        self.assertIn("step:install ops-controller (hub)", [k for k in json.load(open(
+            updater.causes_file(self.sd)))])
 
 
 if __name__ == "__main__":

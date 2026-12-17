@@ -225,18 +225,13 @@ class PerJobWatchTest(MergeCase):
         self.assertEqual(self.state(a), "review")
         self.assertEqual(self.L.slots[a]["state"], "dead")
 
-    def test_AC_2_9_update_waits_for_the_other_job_on_the_repo(self):
+    def test_AC_2_9_c1fe0551_update_runs_beside_the_other_job_on_the_repo(self):
         a, b = self.two_in_review(GREEN, None, ticks2=LONG)
         self.run_for(60)
         self.merge(PR1)
         self.run_for(300)
         self.assertEqual(self.state(a), "done")
-        self.assertEqual(self.state(b), "building")
-        self.assertEqual(self.sc.starts(), [])
-        self.w.jobs[b]["state"] = "review"
-        for h in self.L.handles.values():
-            h.kill()
-        self.run_for(120)
+        self.assertEqual(self.state(b), "building")  # its Builder works in a .wt worktree; the pass never stops it
         self.assertEqual(self.sc.starts(), [START])
 
 

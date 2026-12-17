@@ -4,6 +4,6 @@ Description=opsctl update: pull, re-install, restart, check and roll back this d
 [Service]
 Type=oneshot
 Environment="PATH=@PATH@"
-# The listener starts it for a hub "update" command (it reads $STATE/update/pending.json); the timer weekly.
+# The listener starts it for a hub "update" command (it reads $STATE/update/pending.json); the timer hourly; the listener for a due retry (update/last.json retry.next_at).
 ExecStart=@OPSCTL@ update --trigger timer
 TimeoutStartSec=4h

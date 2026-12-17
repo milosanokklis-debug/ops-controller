@@ -9,10 +9,9 @@ import subprocess
 import threading
 import time
 
-from opsctl import autostart, config, device, proc, state, updater
+from opsctl import autostart, config, device, instance, proc, state, updater
 from opsctl.outbox import Outbox
 
-UNIT = "opsctl-listen.service"
 PROBE = 0.8  # seconds for each subprocess (systemctl, git)
 
 
@@ -99,16 +98,41 @@ def _dropped(sd, errors):
         return 0, None
 
 
-def _update(sd, errors):
+def _rows(d, key):
+    return [r for r in d.get(key) or [] if isinstance(r, dict)] if isinstance(d.get(key), list) else []
+
+
+def _pass(name, d, causes):
+    """One instance's last pass: its failed or skipped repos and steps, controller sha, next retry, notice jobs."""
+    items = ["%s: %s: %s" % (r.get("name"), r.get("result"), r.get("fix") or r.get("detail") or "")
+             for key in ("repos", "steps") for r in _rows(d, key)
+             if r.get("result") == "failed" or str(r.get("result", "")).startswith("skipped")]
+    versions = d.get("versions") if isinstance(d.get("versions"), dict) else {}
+    mine = versions.get(name) if isinstance(versions.get(name), dict) else {}
+    retry = d.get("retry") if isinstance(d.get("retry"), dict) else {}
+    return {"instance": name, "finished_at": d.get("finished_at"), "trigger": d.get("trigger"),
+            "status": d.get("status"), "controller": mine.get("ops-controller"), "next_retry": retry.get("next_at"),
+            "items": items, "notices": sorted(str(c.get("board_job")) for c in causes.values()
+                                              if isinstance(c, dict) and c.get("board_job"))}
+
+
+def _update(sd, env, errors):
+    """This instance's summary, plus every instance's last pass (this one first)."""
     p = updater.last_file(sd)
     d = updater._read_json(p)
-    if not d:
-        if os.path.exists(p):
-            errors.append("update/last.json unreadable")
-        return {"status": None, "finished_at": None, "skipped": 0}
-    repos = d.get("repos") if isinstance(d.get("repos"), list) else []
-    n = len([r for r in repos if isinstance(r, dict) and str(r.get("result", "")).startswith("skipped")])
-    return {"status": d.get("status"), "finished_at": d.get("finished_at"), "skipped": n}
+    if not d and os.path.exists(p):
+        errors.append("update/last.json unreadable")
+    n = len([r for r in _rows(d, "repos") if str(r.get("result", "")).startswith("skipped")])
+    try:
+        own = instance.name(env) or "default"
+    except ValueError:
+        own = "default"
+    found = [(own, sd)] + [(instance.of_state_dir(env, s) or "default", s) for s in instance.sibling_state_dirs(env)]
+    rows = [_pass(name, last, updater._read_json(updater.causes_file(s))) for name, s in found
+            for last in [updater._read_json(updater.last_file(s))] if last]
+    shas = {r["controller"] for r in rows if r["controller"]}
+    return {"status": d.get("status"), "finished_at": d.get("finished_at"), "skipped": n, "instances": rows,
+            "differs": len(shas) > 1}
 
 
 def hub_view(hub):
@@ -135,8 +159,13 @@ def gather(state_dir, env, here=config.HERE, run=subprocess.run, alive=proc.is_o
         p = run(argv, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=PROBE)
         return (p.stdout or "").strip() if any_rc or p.returncode == 0 else None
 
+    try:
+        lu = updater.listener_unit(env)
+    except ValueError as e:
+        lu = updater.LISTENER
+        errors.append(str(e))
     unit, sha, br, auto = par([
-        lambda: cmd(["systemctl", "--user", "is-active", UNIT], True),
+        lambda: cmd(["systemctl", "--user", "is-active", lu], True),
         lambda: cmd(["git", "-C", here, "rev-parse", "--short", "HEAD"]),
         lambda: cmd(["git", "-C", here, "rev-parse", "--abbrev-ref", "HEAD"]),
         lambda: autostart.check(run, device.user_name(env), lane, env=env, timeout=PROBE, deadline=deadline)],
@@ -144,10 +173,10 @@ def gather(state_dir, env, here=config.HERE, run=subprocess.run, alive=proc.is_o
     unit = unit if unit in ("active", "inactive", "failed") else "unknown"
     slots, aux, saved = _slots(d, alive, errors)
     dn, dlast = _dropped(state_dir, errors)
-    out = {"listener": {"unit": UNIT, "state": unit, "saved_at": saved},
+    out = {"listener": {"unit": lu, "state": unit, "saved_at": saved},
            "slots": slots, "aux": aux,
            "builders_live": [s["pid"] for s in slots if s["role"] == "builder" and s["alive"]],
-           "update": _update(state_dir, errors),
+           "update": _update(state_dir, env, errors),
            "outbox": {"pending": Outbox(os.path.join(state_dir, "outbox")).count(), "dropped": dn,
                       "dropped_last": dlast},
            "controller": {"path": here, "head": sha or None, "branch": br or None},
@@ -185,6 +214,14 @@ def text(d):
                                             "none" if a["pid"] is None else
                                             "%d %s" % (a["pid"], "live" if a["alive"] else "gone")))
     lines.append("builders live: %s" % (", ".join(str(p) for p in b) if b else "none"))
+    u = d["update"]
+    for r in u.get("instances") or []:
+        extra = ["controller %s%s" % ((r["controller"] or "unknown")[:12], " (differs)" if u["differs"] else "")]
+        extra += ["retry at %s" % r["next_retry"]] if r["next_retry"] else []
+        extra += ["notices %s" % " ".join(r["notices"])] if r["notices"] else []
+        lines.append("update %s: %s %s %s, %s" % (r["instance"], r["finished_at"] or "?", r["trigger"] or "?",
+                                                 r["status"] or "?", ", ".join(extra)))
+        lines += ["  " + i for i in r["items"]]
     lines.append("dropped: %d, last: %s" % (o["dropped"], o["dropped_last"]) if o["dropped"] else "dropped: none")
     lines.append("controller: %s (%s) at %s" % (c["head"] or "unknown", c["branch"] or "unknown", c["path"]))
     lines.append(autostart_line(d.get("autostart")))

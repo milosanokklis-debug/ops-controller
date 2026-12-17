@@ -136,8 +136,9 @@ def status_cmd(args, out):
     d, who = status.par([lambda: status.gather(sd, env, lane=conf["lane"]),
                          lambda: user_status(deadline=1.5) if not args.json else None], 10)
     if d is None:  # gather never raises; this is a belt for a thread that died
-        d = {"listener": {"unit": status.UNIT, "state": "unknown", "saved_at": None}, "slots": [], "aux": [],
-             "builders_live": [], "update": {"status": None, "finished_at": None, "skipped": 0},
+        d = {"listener": {"unit": "unknown", "state": "unknown", "saved_at": None}, "slots": [], "aux": [],
+             "builders_live": [], "update": {"status": None, "finished_at": None, "skipped": 0, "instances": [],
+                                             "differs": False},
              "outbox": {"pending": 0, "dropped": 0, "dropped_last": None},
              "controller": {"path": config.HERE, "head": None, "branch": None}, "autostart": None, "hub": None,
              "errors": ["status could not be gathered"]}

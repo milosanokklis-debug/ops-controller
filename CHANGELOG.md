@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- `opsctl update` (job c1fe0551): one board job per failing item, cancelled by the next pass that no longer fails it
+  (leftover drafts too); the gate drains only this device's spawns (10 min, then `deferred`); every instance
+  (`opsctl-listen@hub` too) is set up, restarted and adoption-checked, with rollback; retries with backoff and an
+  hourly timer; `$STATE/update/installed.json` skips unchanged installers; fetches run 4 at a time; `opsctl status`
+  shows each instance's pass, items, controller sha, retry and notices. Needs hub contract v3.69 (`deferred`).
 - UI stages core: new skill `skills/ui-stages` is the shared rule book of the five UI stage agents (ui-tokens,
   ui-components, ui-layout, ui-state, ui-qa). It covers the `design/` ledger (STAGES.md, tokens.json in W3C DTCG,
   components.md, routes.md, data.md, qa-report.md), the missing-input rule (build the smallest missing piece, log

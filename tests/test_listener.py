@@ -837,6 +837,44 @@ class UpdateCommandTest(Case):
         self.run_for(40)
         self.assertEqual(len(self.sc.starts()), 2)
 
+    def last(self, next_at):
+        os.makedirs(os.path.join(self.sd, "update"), exist_ok=True)
+        with open(os.path.join(self.sd, "update", "last.json"), "w") as f:
+            json.dump({"status": "failed", "retry": {"attempt": 1, "next_at": next_at}}, f)
+
+    def test_c1fe0551_listener_starts_retry(self):
+        self.last(listener.utc(self.w.now - 1))
+        self.run_for(120)
+        self.assertEqual(self.sc.starts(), [["systemctl", "--user", "start", "--no-block", "opsctl-update.service"]])
+        self.sc.active = False  # the pass ended without writing a new last.json
+        self.run_for(120)
+        self.assertEqual(len(self.sc.starts()), 1)
+
+    def test_c1fe0551_a_named_instance_retries_on_the_default_instances_last_json(self):
+        home = os.path.join(self.tmp.name, "home")
+        L = self.make(systemctl=self.sc, device="me@pc", env={"PATH": "/bin", "HOME": home, "OPSCTL_INSTANCE": "hub",
+                                                            "OPSCTL_STATE_DIR": self.sd})  # as instance.apply sets it
+        self.last(listener.utc(self.w.now - 1))  # the hub's own sub-pass record: not the device's retry
+        L._retry(self.w.now)
+        self.assertEqual(self.sc.starts(), [])
+        default = os.path.join(home, ".local", "state", "opsctl", "update")
+        os.makedirs(default)
+        with open(os.path.join(default, "last.json"), "w") as f:
+            json.dump({"status": "deferred", "retry": {"attempt": 1, "next_at": listener.utc(self.w.now - 1)}}, f)
+        L._retry(self.w.now)
+        self.assertEqual(len(self.sc.starts()), 1)
+
+    def test_c1fe0551_retry_waits_for_next_at_and_a_running_pass(self):
+        self.last(listener.utc(self.w.now + 600))
+        self.run_for(300)
+        self.assertEqual(self.sc.starts(), [])
+        self.sc.active = True
+        self.run_for(400)
+        self.assertEqual(self.sc.starts(), [])
+        self.sc.active = False
+        self.run_for(60)
+        self.assertEqual(len(self.sc.starts()), 1)
+
     def test_no_claim_while_a_timer_pass_runs(self):
         self.sc.active = True
         self.w.create_commands(["d1"])

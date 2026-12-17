@@ -23,6 +23,11 @@ class UpdateDocTest(unittest.TestCase):
                   "--no-build", "--ff-only"):
             self.assertIn(w, doc)
 
+    def test_c1fe0551_doc_mentions(self):
+        doc = read("docs", "update.md")
+        for w in ("OnCalendar=hourly", "deferred", "installed.json", "opsctl-listen@", "Known failure causes"):
+            self.assertIn(w, doc)
+
     def test_design_links_the_update_doc(self):
         d = read("docs", "design.md")
         self.assertIn("## Updates", d)

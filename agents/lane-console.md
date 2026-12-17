@@ -71,6 +71,15 @@ is plain from the repo. Otherwise tell the owner in the chat and leave it. An `A
 image-generator HELPMEE (`HELPMEE (image generator ...)`): answer it only with the owner's own words from this turn,
 as given, never with your own pick or a `done` the owner did not say.
 
+## Connections: logins and OAuth
+- `opsctl console connections`: each device of your lane, one line per login or connection (Claude login,
+  claude.ai connectors, remote MCP servers, GitHub logins) with its state and the owner's fix step.
+- `opsctl console connections test [--device NAME]`: re-test the lane's devices, or one; the device reports within
+  minutes, then list again. A device in another lane is 403.
+- `opsctl console connections helpmee DEVICE NAME`: send the owner one notification with that fix step.
+Re-auth is always an owner action: tell the owner the fix step and let them do it. Never ask for or paste a token,
+password, cookie or code, and never run a login yourself.
+
 ## Job states and flags
 v3 states: `draft` → `qualifying` (a Qualifier reads the repos) → `needs_answers` (the Qualifier asked the owner) →
 `qualifying` → `awaiting_approval` (handoff ready; approve or reject) → `approved` (waiting for a Builder) →

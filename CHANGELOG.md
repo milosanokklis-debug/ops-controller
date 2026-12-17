@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Connections (hub v3.66): `opsctl connections [--json] [--report]` lists this device's Claude login, claude.ai
+  connectors, remote MCP servers and GitHub logins with their state, never a token. The listener posts it to the
+  hub hourly and on a re-test command, in a detached child. `opsctl console connections [test [--device NAME] |
+  helpmee DEVICE NAME]` shows, re-tests or escalates the lane's connections; re-auth stays an owner step.
 - Agents the listener starts no longer fill the tmpfs `/tmp`: each gets `TMPDIR=<state dir>/tmp/<job id>` (made
   0700 by `agents.env()`) and `NODE_COMPILE_CACHE=<state dir>/cache/node-compile-cache`. ui-forge's `launch()`
   ends the browser and removes its `uiforge-*` profile when the tool exits or gets SIGINT/SIGTERM. The sweep's tmp

@@ -1,6 +1,16 @@
 # Changelog
 
 ## Unreleased
+- New `project-manager` agent (Opus, role `manager`) keeps active hub projects moving. The listener checks each project
+  its 120 s project poll already fetched (no extra hub read) for faults: a failed section the hub does not retry, an
+  active section job idle 6 h and not waiting on the owner, a project with nothing running on two looks 30 min
+  apart, and a daily drift review. It starts one run per fault on the plan job, one per project at a time, at most 6
+  per project per UTC day, none while the project usage cap or a d1_quota backoff holds. The agent retries a failed
+  section (below 3 tries), starts fix or change jobs in the project (`opsctl project new-job`, hub key
+  `pm:<fault>`, at most 3 a day per project: hub v3.66 429 `manager_limit`), fixes the doc, and under AUTO only the
+  sections (never a done or active one). Money, logins, physical steps, a section at 3 tries, the job cap and every
+  PLAN-drive decision go to the owner as a HELPMEE (`opsctl project escalate`). Each action is a `manager: ` change
+  in the project log. Needs hub v3.66 for the job cap and `last_activity_at` (older hubs: no stalled faults, no cap).
 - `opsctl console audit-run` works from any lane console (personal, work, hub) in an owner turn, not only the hub
   lane's; with no `OPS_CONSOLE_LANE` it still refuses before any request. Needs hub v3.65, which lets a console owner
   turn start an auditor test run (the job's `created_by` is `console:<lane>`). `propose-project` now names hub v3.65.

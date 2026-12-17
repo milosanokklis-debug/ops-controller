@@ -34,7 +34,17 @@ AUDITORS = ("agent-audit", "hub-audit", "agent-improver", "hub-improver")
 PROJECT_QUALIFIERS = {"plan": "project-planner", "section": "project-qualifier", "change": "project-qualifier"}
 # the Builder definitions the Qualifier may pick (job.agent); all run in the one "builder" role (slots, max_builds,
 # repo locks, leases, watchdog). None, "" and the legacy "builder" mean ops-builder.
-BUILDERS = ("ops-builder", "ui-builder", "ui-forge", "local-builder", "agent-maker")
+AGENTS_DIR = os.path.join(HERE, "agents")
+# the UI stage Builders (skills/ui-stages); a stage is a Builder only once its agents/<name>.md exists
+STAGE_AGENTS = ("ui-tokens", "ui-components", "ui-layout", "ui-state", "ui-qa")
+
+
+def builders():
+    return ("ops-builder", "ui-builder", "ui-forge", "local-builder", "agent-maker") + tuple(
+        s for s in STAGE_AGENTS if os.path.isfile(os.path.join(AGENTS_DIR, s + ".md")))
+
+
+BUILDERS = builders()
 LEGACY_BUILDER = (None, "", "builder")
 TIERS = ("opus", "sonnet")
 DEFAULT_TIER = "sonnet"
@@ -107,7 +117,6 @@ DRIVES = ("plan", "auto")
 # OPS_MCP_SERVERS (unset = all, comma list = only those, "" = none; this checkout's plugins/*/scripts/mcp-gate.sh).
 # A session's servers are shared with its subagents, so an agent's set is the union over its own tools: line and
 # every subagent its Agent(...) names.
-AGENTS_DIR = os.path.join(HERE, "agents")
 # Definitions without a tools: line. None = no gate: Devops fixes MCP servers and runs `claude mcp list`.
 MCP_FIXED = {"devops": None, "lane-console": set(), "lane-console-events": set()}
 # Subagents not in agents/: the kit's plugin agents (mirror plugins/*/agents/*.md tools:).
@@ -411,7 +420,8 @@ def _branch_ok(v):
     return bool(_BRANCH.fullmatch(v)) and ".." not in v and "//" not in v and not v.endswith(("/", ".", ".lock"))
 
 
-CHECK = {"branch": _branch_ok, "session_ref": lambda v: bool(_UUID.fullmatch(v)), "pr_url": lambda v: bool(PR_URL.fullmatch(v))}
+CHECK = {"branch": _branch_ok, "session_ref": lambda v: bool(_UUID.fullmatch(v)), "pr_url": lambda v: bool(PR_URL.fullmatch(v)),
+         "agent": lambda v: bool(re.fullmatch(r"[a-z][a-z0-9-]{1,40}", v))}
 
 
 def _fact(k, v):
@@ -428,6 +438,10 @@ def _facts(job):
              "State: %s" % _one(j.get("state"))]
     if j.get("agent"):
         lines.append("Agent: %s" % (_builder_or_none(j) or "(withheld: not a valid agent)"))
+    if j.get("requested_agent"):
+        ra = j["requested_agent"] if isinstance(j["requested_agent"], str) else ""
+        shown = _fact("agent", ra)
+        lines.append("Requested agent: %s%s" % (shown, " (not installed here)" if shown == ra and ra not in BUILDERS else ""))
     if j.get("mode"):
         lines.append("Mode: %s" % (j["mode"] if j["mode"] in MODES else "(withheld: not a valid mode)"))
     if j.get("drive"):

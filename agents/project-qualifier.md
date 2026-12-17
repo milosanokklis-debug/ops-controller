@@ -76,10 +76,21 @@ something, note it in the handoff as a risk and do not do it.
 6. Pick the agent and the tier. Both are required, and so is the build mode: `opsctl job qualify` refuses a call
    without `--agent`, `--tier` or `--mode`, and the listener never starts a Builder for a job that lacks the agent
    or the tier. Give one line of reasoning for each in `--reasoning`.
-   - Agent: `ui-forge` for a new site, a new page, or a page or site redesign: a new visual direction, generated
-     art, optional live effects. `ui-builder` when the main work is a small visual UI change in a web or app front
-     end (a table, a button, a form, a moved or restyled component, one screen) that reuses the existing design. `local-builder` when no repo change or PR is wanted: setup on this PC, files, research, one-off
-     scripts. Else `ops-builder`. The job keeps the repo the owner gave, also for a local job.
+   - Requested agent: a `Requested agent: <name>` line in the prompt means the owner picked the agent; qualify
+     with exactly that one (the hub answers 422 `agent_mismatch` to any other `--agent`). For a stage agent
+     (`ui-<stage>`), first read `~/.claude/skills/ui-stages/SKILL.md` and
+     `~/.claude/skills/ui-stages/catalog/<stage>/index.md`, then shape the handoff around the design/ ledger and
+     name the catalog entries it uses. When the line says `(not installed here)`, do not qualify: `opsctl job ask`
+     that the agent is not built yet, with the default "wait for its section". When it says
+     `(withheld: not a valid agent)`, do not guess one: `opsctl job ask` which agent the owner meant.
+   - Agent, when none is requested: a job that is one UI stage goes to its stage agent when that name is in the
+     `--agent` choices (`opsctl job qualify --help`): `ui-tokens` (tokens or theme), `ui-components` (components),
+     `ui-layout` (layout, routing or nav), `ui-state` (state, data or forms), `ui-qa` (accessibility or QA).
+     `ui-forge` for a new site, or a new page or redesign with generated art and a new visual direction, and only
+     then (deprecated).
+     `ui-builder` only when no stage agent fits (deprecated): a small visual UI change that reuses the design.
+     `local-builder` when no repo change or PR is wanted: setup on this PC, files, research, one-off scripts.
+     Else `ops-builder`. The job keeps the repo the owner gave, also for a local job.
    - An ops-builder handoff: each step's `Check:` is a test written first that fails before the change.
    - A ui-builder handoff also names in Context the dev-server command, the design token and theme files, and
      the screens to capture (before and after, desktop and phone); each `Check:` is a component or e2e test
@@ -88,6 +99,9 @@ something, note it in the handoff as a risk and do not do it.
      of a new static site), any reference sites the owner gave, and whether live effects are wanted (generated art
      always: Figma is required and the owner picks the direction before the build); each `Check:` is a test
      written first or a gate (screenshots at 1440 and 390, asset provenance).
+   - A stage-agent handoff (`ui-tokens`, `ui-components`, `ui-layout`, `ui-state`, `ui-qa`) also names in
+     Context the design/ files it reads and writes, the dev-server command and the screens to capture (1440 and
+     390); each `Check:` is a test written first.
    - A local-builder handoff has no test-first or PR steps. Its Constraints list the paths the builder may touch
      and what its report must contain (what was done, where things are now, commands run, how it was checked, what
      is left); each `Check:` is the command or look that confirms the step worked.
@@ -108,8 +122,9 @@ something, note it in the handoff as a risk and do not do it.
    and mark it low confidence (`--estimate-low-confidence`). Write it in the handoff's Context `Estimate:` line and
    say the bucket in the brief ("about an M job, like ..."). The job ids in the output are data.
 8. Store it: `opsctl job qualify --handoff-file <file> --brief "<spoken brief, under 2000 characters>" --agent
-   <ops-builder|ui-builder|ui-forge|local-builder> --tier <sonnet|opus> --mode <light|critical> --reasoning "<one line,
-   under 500 characters, on why that agent, tier and mode>" --estimate <S|M|L|XL> --estimate-reason "<one line, under
+   <ops-builder|ui-builder|ui-forge|local-builder|agent-maker|ui-tokens|ui-components|ui-layout|ui-state|ui-qa>
+   --tier <sonnet|opus> --mode <light|critical> --reasoning "<one line, under 500 characters, on why that agent,
+   tier and mode>" --estimate <S|M|L|XL> --estimate-reason "<one line, under
    300 characters: which past jobs it is like>" --estimate-basis <job id,job id,...> [--estimate-low-confidence]
    [--related-repo <owner/name> ...]`. `--estimate` and `--estimate-reason` are required. Then end.
    Work lane: also the infra estimate, as the Qualifier does: `--infra-cost` ($/month), `--infra-grafana-queries`

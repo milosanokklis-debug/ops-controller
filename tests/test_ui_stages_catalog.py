@@ -1,0 +1,117 @@
+"""ui-stages catalog: the validator (scripts/check_ui_catalog.py) on good and bad fixtures."""
+import datetime
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPT = os.path.join(ROOT, "scripts", "check_ui_catalog.py")
+FIX = os.path.join(ROOT, "tests", "fixtures", "ui_stages")
+GOOD = os.path.join(FIX, "good", "catalog")
+BAD = os.path.join(FIX, "bad")
+
+
+def load():
+    spec = importlib.util.spec_from_file_location("check_ui_catalog", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class ValidatorTest(unittest.TestCase):
+    def test_good_fixture_has_no_problems(self):
+        self.assertEqual(load().validate(GOOD), [])
+
+    def test_each_bad_rule_names_its_file(self):
+        problems = load().validate(BAD)
+        cases = {"no-source.md": "source", "http-source.md": "source", "gpl-copied.md": "license",
+                 "bad-read-on.md": "read_on", "missing-heading.md": "## Check", "id-mismatch.md": "id",
+                 "no-index-line.md": "index", "ghost.md": "no file", "colors": "unknown stage"}
+        for name, word in cases.items():
+            hits = [p for p in problems if name in p]
+            self.assertTrue(hits, "no problem names %s in %s" % (name, problems))
+            self.assertTrue(any(word in p.split(": ", 1)[1] for p in hits), "%s: %s" % (word, hits))
+
+    def test_future_read_on_is_a_problem(self):
+        mod = load()
+        with tempfile.TemporaryDirectory() as d:
+            shutil.copytree(GOOD, os.path.join(d, "catalog"))
+            path = os.path.join(d, "catalog", "tokens", "css-vars.md")
+            future = (datetime.date.today() + datetime.timedelta(days=2)).isoformat()
+            with open(path) as f:
+                text = f.read().replace("read_on: 2026-12-16", "read_on: " + future)
+            with open(path, "w") as f:
+                f.write(text)
+            problems = mod.validate(os.path.join(d, "catalog"))
+        self.assertTrue(any("css-vars.md" in p and "future" in p for p in problems), problems)
+
+    def test_long_index_line_is_a_problem(self):
+        mod = load()
+        with tempfile.TemporaryDirectory() as d:
+            shutil.copytree(GOOD, os.path.join(d, "catalog"))
+            idx = os.path.join(d, "catalog", "tokens", "index.md")
+            with open(idx) as f:
+                text = f.read().replace("generated from the tokens", "x" * 160)
+            with open(idx, "w") as f:
+                f.write(text)
+            problems = mod.validate(os.path.join(d, "catalog"))
+        self.assertTrue(any("index.md" in p and "160" in p for p in problems), problems)
+
+    def test_cli_exit_codes(self):
+        run = lambda root: subprocess.run([sys.executable, SCRIPT, root], capture_output=True, text=True)
+        self.assertEqual(run(GOOD).returncode, 0)
+        bad = run(BAD)
+        self.assertEqual(bad.returncode, 1)
+        self.assertIn("gpl-copied.md", bad.stdout + bad.stderr)
+
+
+
+SKILL_DIR = os.path.join(ROOT, "skills", "ui-stages")
+
+
+class SkillTest(unittest.TestCase):
+    def test_real_catalog_is_valid_and_has_every_stage(self):
+        mod = load()
+        catalog = os.path.join(SKILL_DIR, "catalog")
+        self.assertEqual(mod.validate(catalog), [])
+        for stage in mod.STAGES:
+            self.assertTrue(os.path.isfile(os.path.join(catalog, stage, "index.md")), stage)
+
+    def test_skill_names_the_ledger_and_the_entry_format(self):
+        mod = load()
+        with open(os.path.join(SKILL_DIR, "SKILL.md"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertTrue(text.startswith("---\nname: ui-stages\ndescription: "), text[:80])
+        self.assertLess(len(text.splitlines()), 160)
+        for name in ("STAGES.md", "tokens.json", "components.md", "routes.md", "data.md", "qa-report.md",
+                     "smallest missing piece", "index.md", "DTCG", "## Sources"):
+            self.assertIn(name, text)
+        for item in mod.FIELDS + mod.HEADINGS + mod.COPY_LICENSES + mod.STAGES:
+            self.assertIn(item, text)
+
+    def test_entry_template_passes_the_validator(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "tokens"))
+            with open(os.path.join(SKILL_DIR, "entry-template.md"), encoding="utf-8") as f:
+                text = f.read()
+            with open(os.path.join(d, "tokens", "my-entry.md"), "w") as f:
+                f.write(text.replace("<id>", "my-entry"))
+            with open(os.path.join(d, "tokens", "index.md"), "w") as f:
+                f.write("# Tokens\n\n- [my-entry](my-entry.md): fixture\n")
+            problems = load().validate(d)
+        self.assertEqual(problems, [])
+
+    def test_a_folder_named_like_an_entry_is_a_problem_not_a_crash(self):
+        with tempfile.TemporaryDirectory() as d:
+            shutil.copytree(GOOD, os.path.join(d, "catalog"))
+            os.makedirs(os.path.join(d, "catalog", "tokens", "odd.md"))
+            problems = load().validate(os.path.join(d, "catalog"))
+        self.assertTrue(any("odd.md" in p for p in problems), problems)
+
+
+if __name__ == "__main__":
+    unittest.main()

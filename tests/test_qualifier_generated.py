@@ -58,6 +58,24 @@ class GeneratedTest(unittest.TestCase):
         for v in FILES:
             self.assertIn("## Reading EDITED", gen.render(edited, v))
 
+    def test_stage_agent_routing_in_both(self):
+        gen = load()
+        tmpl = read("agents-src", "qualifier.md.tmpl")
+        for v in FILES:
+            out = gen.render(tmpl, v)
+            for needle in ("Requested agent:", "agent_mismatch", "~/.claude/skills/ui-stages/SKILL.md",
+                           "catalog/<stage>/index.md", "(not installed here)",
+                           "ui-tokens", "ui-components", "ui-layout", "ui-state", "ui-qa",
+                           "agent-maker|ui-tokens|ui-components|ui-layout|ui-state|ui-qa"):
+                self.assertIn(needle, out, "%s: %s" % (v, needle))
+            builder = [l for l in out.splitlines() if "`ui-builder` only when" in l]
+            self.assertTrue(builder, v)
+            self.assertIn("deprecated", " ".join(builder).lower())
+            forge = [l for l in out.splitlines() if "`ui-forge` for a new site" in l]
+            self.assertTrue(forge, v)
+            self.assertIn("deprecated", out[out.index("`ui-forge` for a new site"):].split(".")[0])
+            self.assertIn("(withheld: not a valid agent)", out)
+
     def test_check_cli(self):
         run = lambda d: subprocess.run(
             [sys.executable, SCRIPT, "--check", "--root", d], capture_output=True, text=True)

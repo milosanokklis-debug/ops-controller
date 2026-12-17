@@ -91,6 +91,31 @@ class MinimumTest(unittest.TestCase):
 
 
 
+TOPICS = ("dtcg-", "style-dictionary-", "tailwind-theme-", "shadcn-", "radix-", "oklch-", "type-", "spacing-",
+          "radius-", "shadow-", "motion-", "dark-", "contrast-")
+
+
+class RealTokensCatalogTest(unittest.TestCase):
+    folder = os.path.join(ROOT, "skills", "ui-stages", "catalog", "tokens")
+
+    def ids(self):
+        return sorted(f[:-3] for f in os.listdir(self.folder) if f.endswith(".md") and f != "index.md")
+
+    def test_real_tokens_catalog_has_30_entries(self):
+        mod = load()
+        self.assertGreaterEqual(len(self.ids()), 30)
+        self.assertEqual(mod.validate(os.path.join(SKILL_DIR, "catalog"), mod.MINIMUMS), [])
+        run = subprocess.run([sys.executable, SCRIPT], capture_output=True, text=True)
+        self.assertEqual((run.returncode, run.stdout.strip()), (0, "ok"), run.stdout)
+
+    def test_every_entry_has_an_https_source_and_every_topic_is_covered(self):
+        for stem in self.ids():
+            with open(os.path.join(self.folder, stem + ".md"), encoding="utf-8") as f:
+                self.assertRegex(f.read(), r"\nsource: https://\S+\n", stem)
+        for topic in TOPICS:
+            self.assertTrue(any(i.startswith(topic) for i in self.ids()), topic)
+
+
 class SkillTest(unittest.TestCase):
     def test_real_catalog_is_valid_and_has_every_stage(self):
         mod = load()

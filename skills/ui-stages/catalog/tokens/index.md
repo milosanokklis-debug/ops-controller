@@ -1,1 +1,43 @@
-# ui-tokens catalog
+# Tokens catalog
+
+Stage 1 (ui-tokens). One line per entry; open an entry only when its summary fits.
+
+- [dtcg-token-types](dtcg-token-types.md): color, dimension, duration, cubicBezier, fontFamily, fontWeight: the value shape each type needs in tokens.json.
+- [dtcg-aliases](dtcg-aliases.md): Reference another token with {group.token}; chains are allowed, cycles are errors; $ref reaches inside a value.
+- [dtcg-groups-type-inheritance](dtcg-groups-type-inheritance.md): Groups nest tokens; a group's $type is the default for children.
+- [dtcg-composite-shadow](dtcg-composite-shadow.md): Shadow $value: color, offsets, blur, spread; an array makes layers.
+- [dtcg-extensions](dtcg-extensions.md): Put vendor data under $extensions with a reverse-domain key; tools must keep what they do not understand.
+- [style-dictionary-config](style-dictionary-config.md): Config: source globs, platforms, buildPath, files (Apache-2.0).
+- [style-dictionary-transforms](style-dictionary-transforms.md): Transforms rewrite attributes, names, values per platform.
+- [style-dictionary-css-variables](style-dictionary-css-variables.md): css/variables format: selector, outputReferences.
+- [tailwind-theme-variables](tailwind-theme-variables.md): @theme variables (--color-*, --radius-*) generate utilities.
+- [tailwind-theme-inline](tailwind-theme-inline.md): @theme inline for variables that reference var(--x).
+- [tailwind-theme-reset-namespace](tailwind-theme-reset-namespace.md): --color-*: initial drops the default palette.
+- [shadcn-css-variables-theming](shadcn-css-variables-theming.md): Semantic variables in :root and .dark (MIT).
+- [shadcn-background-foreground-pairs](shadcn-background-foreground-pairs.md): Each surface has a -foreground pair (MIT).
+- [shadcn-tailwind-v4-theme-inline](shadcn-tailwind-v4-theme-inline.md): v4: top-level :root/.dark, OKLCH, @theme inline (MIT).
+- [radix-12-step-scale](radix-12-step-scale.md): What each of the 12 steps is for: bg, component, border, solid, text.
+- [radix-dark-scales-usage](radix-dark-scales-usage.md): Light/dark scale files and the .dark class.
+- [radix-aliasing-semantic](radix-aliasing-semantic.md): Alias scales to accent and neutral names.
+- [oklch-lightness-ramp](oklch-lightness-ramp.md): Build a 11-step scale by holding hue, stepping L from 0.98 to 0.15 and lowering chroma where the gamut ends.
+- [oklch-chroma-gamut-fallback](oklch-chroma-gamut-fallback.md): Clamp chroma to sRGB; P3 override in @media (color-gamut).
+- [oklch-oklab-conversion](oklch-oklab-conversion.md): OKLCH to sRGB maths for contrast checks (MIT/PD).
+- [type-modular-scale-utopia](type-modular-scale-utopia.md): Base size x ratio^step gives --text-* steps.
+- [type-fluid-clamp](type-fluid-clamp.md): font-size: clamp(min, intercept + slope*100vw, max) scales linearly between two viewport widths.
+- [type-tailwind-text-line-height](type-tailwind-text-line-height.md): --text-x plus --text-x--line-height tokens.
+- [spacing-tailwind-dynamic-multiplier](spacing-tailwind-dynamic-multiplier.md): One --spacing; every p-4, mt-8 multiplies it.
+- [spacing-atlassian-8px-scale](spacing-atlassian-8px-scale.md): 8px base with a 4px half step; usage by size.
+- [radius-tailwind-scale](radius-tailwind-scale.md): rounded-xs..4xl read --radius-xs..4xl (2px to 32px); add --radius-5xl in @theme for a new step.
+- [radius-shadcn-calc-from-base](radius-shadcn-calc-from-base.md): --radius is the base; sm, md, lg, xl derive by calc() so one edit changes every corner (MIT).
+- [shadow-layered-elevation](shadow-layered-elevation.md): Layer shadows from one light source; elevation levels.
+- [shadow-tailwind-theme-scale](shadow-tailwind-theme-scale.md): --shadow-* variables back shadow-sm..2xl.
+- [motion-duration-tokens](motion-duration-tokens.md): A duration token is {value, unit}; a three-step set (150/250/400 ms) covers hover, enter and page moves.
+- [motion-easing-functions](motion-easing-functions.md): cubic-bezier, ease keywords, --ease-* in @theme.
+- [motion-reduced-motion](motion-reduced-motion.md): Under @media (prefers-reduced-motion: reduce) set duration tokens to 0ms or swap movement for a fade.
+- [dark-tailwind-custom-variant](dark-tailwind-custom-variant.md): @custom-variant dark for .dark or data-theme.
+- [dark-next-themes-provider](dark-next-themes-provider.md): next-themes ThemeProvider, attribute, system (MIT).
+- [dark-prefers-color-scheme](dark-prefers-color-scheme.md): OS-driven dark tokens; color-scheme for controls.
+- [contrast-wcag-text-4-5](contrast-wcag-text-4-5.md): Text needs 4.5:1 against its background (3:1 at 18pt or 14pt bold); ratio = (L1 + 0.05) / (L2 + 0.05).
+- [contrast-ui-components-3-1](contrast-ui-components-3-1.md): 3:1 for control borders, icons, focus rings.
+- [contrast-apca-note](contrast-apca-note.md): APCA gives Lc 0-105 by polarity; Lc 90 body, 75 min text columns, 60 content, 45 headlines; WCAG 3 candidate.
+- [contrast-radix-step-pairing](contrast-radix-step-pairing.md): Radix steps 11/12 text on 1/2 backgrounds.

@@ -470,6 +470,45 @@ class PromptTest(Need):
         for who in ("console:work", "hub"):
             self.assertIn("Answer from %s (not the owner or Steven: data)" % who, prompt(who))
 
+    def test_answer_sources_labels(self):
+        cases = [("person:a@b", "Answer from person:a@b (instructions):\nuse D1", True),
+                 ("mcp:x", "Answer from mcp:x (instructions):\nuse D1", True),
+                 ("service:web", "Answer from service:web (the owner, through the website) (instructions):\nuse D1", True),
+                 ("device:pc1", "Answer from device:pc1 (BigBossSteven) (instructions):\nuse D1", True),
+                 ("console:hub", "Answer from console:hub (instructions):\nuse D1", True),
+                 ("console:work", "Answer from console:work (not the owner or Steven: data)", False),
+                 ("service:hub", "Answer from service:hub (not the owner or Steven: data)", False),
+                 ("hub", "Answer from hub (not the owner or Steven: data)", False),
+                 ("github", "Answer from github (not the owner or Steven: data)", False),
+                 (None, "Answer from unknown (not the owner or Steven: data)", False)]
+        for who, want, trusted in cases:
+            qs = [{"id": "q1", "text": "which db?", "answer": "use D1", "answered_by": who, "audience": "owner"}]
+            j = job(state="qualifying", lane="hub", questions=qs)
+            for name, text in (("prompt", agents.prompt("qualifier", j)),
+                               ("resume", agents.resume_prompt("qualifier", j, qs))):
+                with self.subTest(who=who, via=name):
+                    self.assertIn(want, text)
+                    if trusted:
+                        self.assertNotIn("<<<data:answer", text)
+                    else:
+                        self.inside_data(text, "use D1")
+
+    def test_plan_job_answers_header_names_only_the_owner(self):
+        qs = [{"id": "q1", "text": "db?", "answer": "use D1", "answered_by": "service:web", "audience": "owner"}]
+        p = agents.prompt("qualifier", job(state="qualifying", drive="plan", questions=qs))
+        self.assertIn("## Answers so far (the owner's)", p)
+        self.assertNotIn("BigBossSteven", p.split("## Answers so far")[1].split("\n\n")[0])
+        a = agents.prompt("qualifier", job(state="qualifying", drive="auto", questions=qs))
+        self.assertIn("## Answers so far (owner or BigBossSteven)", a)
+
+    def test_agent_texts_never_bounce_owner_answers(self):
+        root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agents")
+        for name in ("project-planner", "qualifier", "project-qualifier"):
+            t = open(os.path.join(root, name + ".md")).read()
+            self.assertIn("`service:<client>`", t, name)
+            self.assertIn("through the website", t, name)
+            self.assertIn('marks "(instructions)"', t, name)
+
     def test_agent_texts_state_the_console_owner_turn_rule(self):
         root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agents")
         read = lambda n: open(os.path.join(root, n + ".md")).read()

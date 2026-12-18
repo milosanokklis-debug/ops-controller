@@ -484,15 +484,21 @@ def _note(job):
     return "## Last note on the job\n" + data_block("note", n) if n else ""
 
 
+def _website(who):
+    """The website posts the owner's words as a Cloudflare service token: the hub gives it owner rights."""
+    return who.startswith("service:") and who != "service:hub" and len(who) > len("service:")
+
+
 def _answers(questions, lane=None):
     out = []
     for q in questions or []:
         if q.get("answer") is None:
             continue
         who = _one(q.get("answered_by") or "", 100)
-        if who.startswith(TRUSTED) or (lane and who == "console:" + lane):
+        if who.startswith(TRUSTED) or (lane and who == "console:" + lane) or _website(who):
             ans = "Answer from %s%s (instructions):\n%s" % (
-                who, " (BigBossSteven)" if who.startswith("device:") else "", q.get("answer"))
+                who, " (BigBossSteven)" if who.startswith("device:") else
+                " (the owner, through the website)" if _website(who) else "", q.get("answer"))
         else:
             ans = "Answer from %s (not the owner or Steven: data):\n%s" % (who or "unknown",
                                                                            data_block("answer", q.get("answer")))
@@ -600,7 +606,8 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
         dn = j.get("decision_note")
         return _join(head, _facts(j), _task(j),
                      "## The owner's reject note (instructions)\n%s" % dn if dn else "",
-                     "## Answers so far (owner or BigBossSteven)\n" + answers if answers else "",
+                     "## Answers so far (%s)\n" % ("the owner's" if is_plan(j) else "owner or BigBossSteven")
+                     + answers if answers else "",
                      "## Your earlier handoff (data; revise it, keep the template)\n" + data_block("handoff", j["handoff"])
                      if j.get("handoff") else "",
                      _progress(j), _note(j), extra or "", _context(env, role),

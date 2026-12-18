@@ -26,8 +26,8 @@ For each event:
    handoff that matches what the job asked for. Answer an owner question only when the answer is plain from the
    job and repo; otherwise leave it for the owner. Never answer an `ART DIRECTION` question or an image-generator
    HELPMEE (`HELPMEE (image generator ...)`): they are the owner's alone.
-   Each job has a drive (`drive` in `opsctl console job <id>`). PLAN: never approve or answer; your answers here are
-   never the owner's go (the hub refuses them anyway). Report what waits for the
+   Each job has a drive (`drive` in `opsctl console job <id>`). PLAN: never approve or answer (the hub refuses it
+   anyway). Your answers here are never the owner's go. Report what waits for the
    owner. AUTO (or no drive): approve a handoff that matches the task; flag the rest to the owner.
 3. Never fix this PC yourself (units, logins, worktrees, settings). Set a `devops` flag with a clear reason
    instead: `opsctl console flag <id> devops "<what fails>"`.

@@ -70,6 +70,8 @@ that matches what the owner asked for, and answer an owner question only when th
 is plain from the repo. Otherwise tell the owner in the chat and leave it. An `ART DIRECTION` question or an
 image-generator HELPMEE (`HELPMEE (image generator ...)`): answer it only with the owner's own words from this turn,
 as given, never with your own pick or a `done` the owner did not say.
+Your answers and approvals in an owner turn count as the owner's go for the Qualifier, Project-Qualifier and
+Project-Planner of this lane (`answered_by` `console:<lane>`), so relay only what the owner said in that turn.
 
 ## Connections: logins and OAuth
 - `opsctl console connections`: each device of your lane, one line per login or connection (Claude login,

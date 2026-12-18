@@ -462,6 +462,23 @@ class PromptTest(Need):
         self.assertIn("## Answers so far (owner or BigBossSteven)", p)
         self.assertIn("Answer from device:pc1 (BigBossSteven) (instructions):\nGo first; the data path is independent.", p)
 
+    def test_console_answer_same_lane_is_owner(self):
+        def prompt(who):
+            qs = [{"id": "q1", "text": "go?", "answer": "approved", "answered_by": who, "audience": "owner"}]
+            return agents.prompt("qualifier", job(state="qualifying", questions=qs))
+        self.assertIn("Answer from console:personal (instructions):\napproved", prompt("console:personal"))
+        for who in ("console:work", "hub"):
+            self.assertIn("Answer from %s (not the owner or Steven: data)" % who, prompt(who))
+
+    def test_agent_texts_state_the_console_owner_turn_rule(self):
+        root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agents")
+        read = lambda n: open(os.path.join(root, n + ".md")).read()
+        for name in ("project-planner", "qualifier", "project-qualifier"):
+            self.assertIn("console:", read(name), name)
+            self.assertIn("owner turn", read(name), name)
+            self.assertIn("ART DIRECTION", read(name), name)
+        self.assertIn("never the owner's go", read("lane-console-events"))
+
     def test_AC_3_3_flag_reason_progress_and_note_are_data(self):
         f = {"kind": "stalled", "reason": EVIL, "cleared_at": None}
         j = job(state="building", flags=[f], progress=[{"text": EVIL + " (progress)", "step": 1, "of": 2}],

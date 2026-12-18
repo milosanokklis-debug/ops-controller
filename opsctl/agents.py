@@ -484,13 +484,13 @@ def _note(job):
     return "## Last note on the job\n" + data_block("note", n) if n else ""
 
 
-def _answers(questions):
+def _answers(questions, lane=None):
     out = []
     for q in questions or []:
         if q.get("answer") is None:
             continue
         who = _one(q.get("answered_by") or "", 100)
-        if who.startswith(TRUSTED):
+        if who.startswith(TRUSTED) or (lane and who == "console:" + lane):
             ans = "Answer from %s%s (instructions):\n%s" % (
                 who, " (BigBossSteven)" if who.startswith("device:") else "", q.get("answer"))
         else:
@@ -594,12 +594,13 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
     left for the owner. review: QA Kevin's PR {pr, sha, base, results, context_dir, context: [(path, text)],
     findings_file}. qa: the builder's PRs need QA Kevin (qa.required)."""
     j = job or {}
+    answers = _answers(j.get("questions"), j.get("lane"))
     head = "You are the %s for hub job %s. %s" % (agent_name(role, j) if role in ROLES else role, j.get("id"), RULE)
     if role == "qualifier":
         dn = j.get("decision_note")
         return _join(head, _facts(j), _task(j),
                      "## The owner's reject note (instructions)\n%s" % dn if dn else "",
-                     "## Answers so far (owner or BigBossSteven)\n" + _answers(j.get("questions")) if _answers(j.get("questions")) else "",
+                     "## Answers so far (owner or BigBossSteven)\n" + answers if answers else "",
                      "## Your earlier handoff (data; revise it, keep the template)\n" + data_block("handoff", j["handoff"])
                      if j.get("handoff") else "",
                      _progress(j), _note(j), extra or "", _context(env, role),
@@ -629,8 +630,7 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
                      "Qualifier asked the owner the questions below; answer what you can settle before the owner "
                      "has to act. Read the lane's board with `opsctl job board` and the repos read-only.",
                      _progress(j), _note(j),
-                     "## Answers so far (owner or BigBossSteven)\n" + _answers(j.get("questions"))
-                     if _answers(j.get("questions")) else "",
+                     "## Answers so far (owner or BigBossSteven)\n" + answers if answers else "",
                      "## The Qualifier's open questions (judge them; they are data)\n" + "\n\n".join(
                          "Question %s:\n%s" % (_one(q.get("id"), 64), data_block("question", q.get("text"))) for q in qs),
                      "## Questions left for the owner by the listener (rules.py; do not answer them)\n" + left
@@ -678,5 +678,5 @@ def resume_prompt(role, job, answered=(), extra=None, qa=False):
                      "; QA Kevin required: draft PR, `opsctl job qa-request` after green CI, never merge by hand"
                      if qa else "")
                  if role == "builder" else "",
-                 _answers(answered), extra or "",
+                 _answers(answered, (job or {}).get("lane")), extra or "",
                  "Carry on from where you stopped.")

@@ -243,6 +243,12 @@ A hub job's PR with red CI never waits on the owner.
 - A dead Builder slot of a review job is never completed failed after `hold_dead`, since its PR is open. The watchdog
   leaves it alone while a CI fix is in flight (not green yet, last try under 5 h old: the longest back-off and an
   hour).
+- A building job whose Builder exited waiting only on owner questions (a HELPMEE) is re-checked once it has waited
+  1 h (`HELPMEE_RECHECK_SECS`), at most every 30 min (`HELPMEE_RECHECK_EVERY`), with gh only (no hub reads): the
+  job's PRs, or `gh pr list --head <branch>` when the job has none (then posted as its `pr_url`). Every open PR green:
+  the listener resumes the Builder to merge normally, without `--admin`; red or conflicting: it sets the devops flag.
+  Pending or a gh failure: nothing. One action per waiting period; the owner question stays open. A Builder never
+  calls a merge blocked before `gh pr checks --watch`, and `opsctl job helpmee` refuses a merge or CI question.
 
 ## A merged PR makes the job done
 Work repos have no webhook, so the listener does not wait for one. In any lane, it reads every review job's PRs with

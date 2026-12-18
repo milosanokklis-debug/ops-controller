@@ -1221,3 +1221,109 @@ class NoRepoJobTest(Case):
         self.assertEqual(self.prepared, [])
         flags = [f["reason"] for f in self.w.flags if f["job_id"] == jid and f["kind"] == "devops"]
         self.assertTrue(any("no main repo" in r for r in flags), flags)
+
+
+class WaitingBuilderRecheckTest(Case):
+    """A Builder waiting on an owner question for over an hour: green PR resumes it once, red PR gets devops."""
+    URL = "https://github.com/me/app/pull/176"
+
+    def setUp(self):
+        from tests.test_ci_watch import FakeGh
+        self.gh = FakeGh()
+        super().setUp()
+
+    def make(self, **kw):
+        kw.setdefault("gh", self.gh)
+        return super().make(**kw)
+
+    def waiting(self, checks, report=True):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=20, rc=0, pid=501), FakeHandle(ticks=10 ** 6, pid=502))
+        self.run_for(10)
+        if report:
+            self.hub.progress(jid, "PR opened", pr_url=self.URL)
+        self.hub.ask(jid, "merge is blocked. Merge with --admin?", audience="owner")
+        self.gh.views[self.URL] = {"state": "OPEN", "headRefName": "ops/%s" % jid, "headRefOid": "a" * 40,
+                                   "baseRefName": "main", "isCrossRepository": False, "mergeable": "MERGEABLE",
+                                   "statusCheckRollup": checks}
+        self.run_for(30)
+        self.assertEqual(self.L.slots[jid]["state"], "waiting")
+        return jid
+
+    def devops(self, jid):
+        return [f for f in self.w.flags if f["job_id"] == jid and f["kind"] == "devops"]
+
+    def test_2cc83fc1_waiting_builder_green_pr_is_relaunched_once(self):
+        from tests.test_ci_watch import GREEN
+        jid = self.waiting(GREEN)
+        self.run_for(61 * 60)
+        self.assertEqual(len(self.launcher.launched), 2)
+        self.assertIn("checks are green; merge it normally (no --admin)", self.launcher.launched[1][0].stdin)
+        self.assertTrue(any(p["text"].startswith("listener:") and self.URL in p["text"]
+                            for p in self.w.progress if p["job_id"] == jid))
+        self.assertTrue(self.w.open_questions(jid), "the owner question must stay open")
+        self.run_for(40 * 60)
+        self.assertEqual(len(self.launcher.launched), 2)
+        self.assertEqual(self.devops(jid), [])
+
+    def test_2cc83fc1_waiting_builder_red_pr_gets_devops(self):
+        from tests.test_ci_watch import RED
+        jid = self.waiting(RED)
+        self.run_for(61 * 60)
+        builders = [c for c, _ in self.launcher.launched if self.flag_of(c.argv, "--agent") == "ops-builder"]
+        self.assertEqual(len(builders), 1)
+        flags = self.devops(jid)
+        self.assertEqual(len(flags), 1, flags)
+        self.assertIn(self.URL, flags[0]["reason"])
+        self.run_for(150 * 60)
+        self.assertEqual(len(self.devops(jid)), 1)
+        self.assertEqual(len([c for c in self.hub.calls if c[:3] == ("set_flag", jid, "devops")]), 1)
+
+    def test_2cc83fc1_waiting_builder_pending_pr_does_nothing(self):
+        from tests.test_ci_watch import PENDING
+        jid = self.waiting(PENDING)
+        self.run_for(90 * 60)
+        self.assertEqual((len(self.launcher.launched), self.devops(jid)), (1, []))
+        self.assertEqual(self.L.slots[jid]["state"], "waiting")
+
+    def test_2cc83fc1_waiting_builder_short_wait_does_nothing(self):
+        from tests.test_ci_watch import RED
+        jid = self.waiting(RED)
+        self.run_for(30 * 60)
+        self.assertEqual((len(self.launcher.launched), self.devops(jid)), (1, []))
+        self.assertEqual(self.L.slots[jid]["state"], "waiting")
+
+    def closed_pr_does_nothing(self, checks):
+        jid = self.waiting(checks)
+        self.gh.views[self.URL]["state"] = "CLOSED"
+        self.run_for(61 * 60)
+        builders = [c for c, _ in self.launcher.launched if self.flag_of(c.argv, "--agent") == "ops-builder"]
+        self.assertEqual((len(builders), self.devops(jid)), (1, []))
+
+    def test_2cc83fc1_waiting_builder_closed_green_pr_does_nothing(self):
+        from tests.test_ci_watch import GREEN
+        self.closed_pr_does_nothing(GREEN)
+
+    def test_2cc83fc1_waiting_builder_closed_red_pr_does_nothing(self):
+        from tests.test_ci_watch import RED
+        self.closed_pr_does_nothing(RED)
+
+    def test_2cc83fc1_waiting_builder_closed_pr_and_open_green_pr_is_relaunched(self):
+        from tests.test_ci_watch import GREEN
+        jid = self.waiting(GREEN, report=False)
+        old = "https://github.com/me/app/pull/175"
+        self.gh.views[old] = dict(self.gh.views[self.URL], state="CLOSED")
+        row = {"state": "OPEN", "headRefName": "ops/%s" % jid, "headRefOid": "a" * 40, "isCrossRepository": False,
+               "mergedAt": None}
+        self.gh.listed = [dict(row, url=old, state="CLOSED"), dict(row, url=self.URL)]
+        self.run_for(61 * 60)
+        self.assertEqual(len(self.launcher.launched), 2)
+
+    def test_2cc83fc1_waiting_builder_pr_found_by_branch_is_posted(self):
+        from tests.test_ci_watch import PENDING
+        jid = self.waiting(PENDING, report=False)
+        self.gh.listed = [{"url": self.URL, "state": "OPEN", "headRefName": "ops/%s" % jid,
+                           "headRefOid": "a" * 40, "isCrossRepository": False, "mergedAt": None}]
+        self.run_for(61 * 60)
+        self.assertEqual(self.w.jobs[jid]["pr_url"], self.URL)
+        self.assertEqual(len([p for p in self.w.progress if p["job_id"] == jid and p["text"] == "listener: PR found"]), 1)

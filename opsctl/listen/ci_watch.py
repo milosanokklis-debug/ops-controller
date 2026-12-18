@@ -4,7 +4,7 @@ import os
 
 from opsctl import agents
 from opsctl.hub import HubError, LeaseLost
-from opsctl.listen.common import CI_BACKOFF_MAX, CI_EVERY, CI_HOLD, CI_SETTLE, CMD_BACKOFF, INFRA_EVERY, MERGE_REFUSED, MERGE_SETTLE, _active, _utc
+from opsctl.listen.common import CI_BACKOFF_MAX, CI_EVERY, CI_HOLD, CI_SETTLE, CMD_BACKOFF, HELPMEE_RECHECK_EVERY, HELPMEE_RECHECK_SECS, INFRA_EVERY, MERGE_REFUSED, MERGE_SETTLE, _active, _open_questions, _utc
 
 
 class CiWatchMixin:
@@ -75,6 +75,36 @@ class CiWatchMixin:
                     continue
                 out.append((u, r.get("state") == "MERGED", r.get("mergedAt"), str(r.get("headRefOid") or "")))
         return out
+
+    def _helpmee_recheck(self, jid, s, job, now):
+        """A Builder waiting HELPMEE_RECHECK_SECS on owner questions only: its PR green resumes it, red or conflicting
+        sets devops; at most one action per waiting period, one PR read per HELPMEE_RECHECK_EVERY, no hub reads."""
+        since, open_q = s.get("waiting_since"), _open_questions(job)
+        if s.get("role") != "builder" or since is None or now - since < HELPMEE_RECHECK_SECS \
+                or job.get("state") != "building" or not open_q or any(q.get("audience") != "owner" for q in open_q) \
+                or s.get("recheck_done") == since or now - (s.get("rechecked_at") or 0) < HELPMEE_RECHECK_EVERY:
+            return
+        s["rechecked_at"] = now
+        prs = [p for p in self._branch_prs(jid, job, now) or [] if not p[1]]
+        if not prs:
+            return
+        if not job.get("pr_url") and not self._job_prs(job):
+            self._ci_note(jid, "listener: PR found", pr_url=prs[0][0])
+        views = [(pr, self._read_pr(jid, pr, now)) for pr, _, _, _ in prs]
+        sts = [(pr, v["status"]) for pr, v in views if v and v["open"]]
+        bad = [(pr, st) for pr, st in sts if st in ("red", "conflict")]
+        if bad:
+            s["recheck_done"] = since
+            self._flag_devops(jid, job, "builder waited %d h on an owner question; PR %s CI %s: devops"
+                              % ((now - since) // 3600, bad[0][0], bad[0][1]))
+        elif sts and all(v for _, v in views) and all(st == "green" for _, st in sts) and not self._near_now(now) \
+                and self._build_room(jid):
+            urls = " ".join(pr for pr, _ in sts)
+            self._relaunch(jid, s, job, now, note="listener: PR %s checks are green; merge it normally (no --admin) "
+                                                  "and finish; the owner question stays open" % urls)
+            if (self.slots.get(jid) or {}).get("state") == "waiting":
+                return
+            self._ci_note(jid, "listener: PR %s checks are green; Builder resumed to merge it" % urls)
 
     def _builder_exit_done(self, jid, job, now):
         """A Builder exited rc 0 with the job still building and every PR on its branch merged: complete the job done
@@ -292,9 +322,9 @@ class CiWatchMixin:
             if self._ci_pr(jid, j, pr, now):
                 return  # one action per job per poll
 
-    def _ci_note(self, jid, text):
+    def _ci_note(self, jid, text, **fields):
         try:
-            self.hub.progress(jid, text)
+            self.hub.progress(jid, text, **fields)
         except HubError as e:
             self.log("job %s: CI note not posted: %s" % (jid, e))
 

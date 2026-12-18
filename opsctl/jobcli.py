@@ -328,7 +328,15 @@ def _chat(hub, jid, role, args, env, out):
     return 0
 
 
+MERGE_CI = re.compile(r"--admin|merge (is )?blocked|blocked .*merge|branch protection|required check|\bno CI\b"
+                      r"|checks? (are )?(pending|failing|red)", re.I)
+
+
 def _helpmee(hub, jid, role, args, env, out):
+    if MERGE_CI.search(args.text):
+        raise Refused("a blocked merge or CI is not an owner matter: read `gh pr view <url> --json "
+                      "statusCheckRollup,mergeStateStatus`; pending: answer wait for checks; red: devops; CLEAN: "
+                      "merge normally without --admin. A real secret or login need: ask for it without the merge words")
     if hub.ask(jid, args.text, audience="owner") is False:
         out.write("opsctl job: the hub refused the HELPMEE\n")
         return 1

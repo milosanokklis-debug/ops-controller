@@ -68,6 +68,11 @@ dev-loop reports through REPORT events; on the hub each one is an `opsctl job` c
 - `REPORT blocked <text>`: `opsctl job flag set --kind devops --reason "<text>"` (a question goes through ask).
 - Raising the mode: `opsctl job mode critical --reason "<why>"`, while the job is building (before `opsctl job
   review --pr`). It never goes down; from then on follow Critical mode.
+- Right after `gh pr create`: `opsctl job progress --text "PR opened" --pr-url <url>`.
+- A merge that looks blocked: before you report it or ask about it, run `timeout 1800 gh pr checks <url> --watch
+  --fail-fast --interval 30` in the foreground. Never say "no CI" while `.github/workflows/` has files. Checks green
+  and the merge still blocked: `gh pr view <url> --json mergeStateStatus`. Red checks, a conflict or the timeout:
+  `REPORT blocked` (the devops flag); never `--admin`, and no owner question about it.
 <!-- shared:hub-adapter:end -->
 
 ## PLAN drive

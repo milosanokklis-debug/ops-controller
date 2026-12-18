@@ -260,6 +260,21 @@ class CiWaitTextTest(unittest.TestCase):
         self.assertIn("--log-failed", text)
         self.assertNotIn("gh run watch", text)
 
+    def test_2cc83fc1_builders_wait_for_checks(self):
+        from tests.test_agent_shared_sections import AGENTS
+        root = os.path.join(os.path.dirname(__file__), "..")
+        for name in AGENTS:
+            with open(os.path.join(root, "agents", name)) as f:
+                text = f.read()
+            for want in ("timeout 1800 gh pr checks <url> --watch", "--pr-url", "never `--admin`", "no CI",
+                         "mergeStateStatus"):
+                self.assertIn(want, text, name)
+        with open(os.path.join(root, "plugins", "kit-code", "skills", "dev-loop", "SKILL.md")) as f:
+            text = f.read()
+        self.assertIn("gh pr checks --watch", text)
+        self.assertIn("never `--admin`", text)
+        self.assertIn("--pr-url", text)
+
 
 if __name__ == "__main__":
     unittest.main()

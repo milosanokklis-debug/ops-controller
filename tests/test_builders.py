@@ -270,7 +270,9 @@ class CiWaitTextTest(unittest.TestCase):
                          "mergeStateStatus"):
                 self.assertIn(want, text, name)
         with open(os.path.join(root, "plugins", "kit-code", "skills", "dev-loop", "SKILL.md")) as f:
-            self.assertIn("gh pr checks --watch", f.read())
+            text = f.read()
+        self.assertIn("gh pr checks --watch", text)
+        self.assertIn("never `--admin`", text)
 
 
 if __name__ == "__main__":

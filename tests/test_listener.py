@@ -1293,6 +1293,21 @@ class WaitingBuilderRecheckTest(Case):
         self.assertEqual((len(self.launcher.launched), self.devops(jid)), (1, []))
         self.assertEqual(self.L.slots[jid]["state"], "waiting")
 
+    def closed_pr_does_nothing(self, checks):
+        jid = self.waiting(checks)
+        self.gh.views[self.URL]["state"] = "CLOSED"
+        self.run_for(61 * 60)
+        builders = [c for c, _ in self.launcher.launched if self.flag_of(c.argv, "--agent") == "ops-builder"]
+        self.assertEqual((len(builders), self.devops(jid)), (1, []))
+
+    def test_2cc83fc1_waiting_builder_closed_green_pr_does_nothing(self):
+        from tests.test_ci_watch import GREEN
+        self.closed_pr_does_nothing(GREEN)
+
+    def test_2cc83fc1_waiting_builder_closed_red_pr_does_nothing(self):
+        from tests.test_ci_watch import RED
+        self.closed_pr_does_nothing(RED)
+
     def test_2cc83fc1_waiting_builder_pr_found_by_branch_is_posted(self):
         from tests.test_ci_watch import PENDING
         jid = self.waiting(PENDING, report=False)

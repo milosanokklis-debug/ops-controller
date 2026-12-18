@@ -160,6 +160,20 @@ class RolesTest(Case):
         self.assertEqual(self.w.questions[-1]["audience"], "owner")
         self.assertEqual(self.w.jobs[self.jid]["state"], "needs_answers")
 
+    def test_2cc83fc1_helpmee_refuses_merge_blocked(self):
+        self.building()
+        for text in ("gh merge is blocked by branch requirements (no CI reported). Merge with --admin?",
+                     "Required check verify never reported", "Checks are pending, merge anyway?"):
+            n = len(self.sent())
+            rc, out = self.run_("steven", "helpmee", "--text", text)
+            self.assertEqual(rc, 2, text)
+            self.assertIn("not an owner matter", out)
+            self.assertIn("mergeStateStatus", out)
+            self.assertEqual(len(self.sent()), n, text)
+        self.assertEqual(self.run_("steven", "helpmee", "--text", "Need the owner's Stripe login")[0], 0)
+        self.assertEqual(self.w.questions[-1]["audience"], "owner")
+        self.assertEqual(self.run_("steven", "helpmee", "--text", "CI needs the owner's NPM_TOKEN secret")[0], 0)
+
     def test_AC_4_3_steven(self):
         self.building()
         self.hub.ask(self.jid, "stdlib?")

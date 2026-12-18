@@ -97,7 +97,7 @@ class CiWatchMixin:
             s["recheck_done"] = since
             self._flag_devops(jid, job, "builder waited %d h on an owner question; PR %s CI %s: devops"
                               % ((now - since) // 3600, bad[0][0], bad[0][1]))
-        elif sts and len(sts) == len(views) and all(st == "green" for _, st in sts) and not self._near_now(now) \
+        elif sts and all(v for _, v in views) and all(st == "green" for _, st in sts) and not self._near_now(now) \
                 and self._build_room(jid):
             urls = " ".join(pr for pr, _ in sts)
             self._relaunch(jid, s, job, now, note="listener: PR %s checks are green; merge it normally (no --admin) "

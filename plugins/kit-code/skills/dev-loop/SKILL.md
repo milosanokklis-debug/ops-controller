@@ -84,7 +84,8 @@ No reviewer, verifier or simplicity subagents. Explore and the runner may be use
 output out of your context. After step 8: the default branch merged in, full checks green, `Checklist:` recorded:
 `REPORT review self` (kit: `report review=self review_sha=<HEAD>`), then PR, CI green, merge.
 Wait for the PR's checks (`gh pr checks --watch`) before you call a merge blocked, never claim no CI while a
-workflow exists, and never `--admin`.
+workflow exists, and never `--admin`. Hub: record the PR right after opening it (`opsctl job progress --pr-url
+<url>`).
 
 ## Escalating light to critical
 Switch to critical, and say so with `REPORT progress mode=critical <reason>` (kit: `report build=critical

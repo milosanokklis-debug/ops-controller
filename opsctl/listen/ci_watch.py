@@ -90,18 +90,21 @@ class CiWatchMixin:
             return
         if not job.get("pr_url") and not self._job_prs(job):
             self._ci_note(jid, "listener: PR found", pr_url=prs[0][0])
-        sts = [(pr, (self._read_pr(jid, pr, now) or {}).get("status")) for pr, _, _, _ in prs]
+        views = [(pr, self._read_pr(jid, pr, now)) for pr, _, _, _ in prs]
+        sts = [(pr, v["status"]) for pr, v in views if v and v["open"]]
         bad = [(pr, st) for pr, st in sts if st in ("red", "conflict")]
         if bad:
             s["recheck_done"] = since
             self._flag_devops(jid, job, "builder waited %d h on an owner question; PR %s CI %s: devops"
                               % ((now - since) // 3600, bad[0][0], bad[0][1]))
-        elif all(st == "green" for _, st in sts) and not self._near_now(now) and self._build_room(jid):
-            s["recheck_done"] = since
+        elif sts and len(sts) == len(views) and all(st == "green" for _, st in sts) and not self._near_now(now) \
+                and self._build_room(jid):
             urls = " ".join(pr for pr, _ in sts)
-            self._ci_note(jid, "listener: PR %s checks are green; Builder resumed to merge it" % urls)
             self._relaunch(jid, s, job, now, note="listener: PR %s checks are green; merge it normally (no --admin) "
                                                   "and finish; the owner question stays open" % urls)
+            if (self.slots.get(jid) or {}).get("state") == "waiting":
+                return
+            self._ci_note(jid, "listener: PR %s checks are green; Builder resumed to merge it" % urls)
 
     def _builder_exit_done(self, jid, job, now):
         """A Builder exited rc 0 with the job still building and every PR on its branch merged: complete the job done

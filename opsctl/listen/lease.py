@@ -115,6 +115,9 @@ class LeaseMixin:
         """A waiting agent is resumed once every open question of its job is answered; a Builder in `resume` (it
         exited rc 0 with its work unfinished, see stages._auto_resume) once a build slot is free."""
         s = self.slots.get(jid)
+        if s and s.get("state") == "waiting" and isinstance(job, dict):
+            self._helpmee_recheck(jid, s, job, now)
+            s = self.slots.get(jid)
         if not s or s.get("state") not in ("waiting", "resume") or not isinstance(job, dict) or _open_questions(job):
             return
         if s["role"] == "builder" and (self._near_now(now) or not self._build_room(jid)):

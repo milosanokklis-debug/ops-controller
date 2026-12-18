@@ -1308,6 +1308,17 @@ class WaitingBuilderRecheckTest(Case):
         from tests.test_ci_watch import RED
         self.closed_pr_does_nothing(RED)
 
+    def test_2cc83fc1_waiting_builder_closed_pr_and_open_green_pr_is_relaunched(self):
+        from tests.test_ci_watch import GREEN
+        jid = self.waiting(GREEN, report=False)
+        old = "https://github.com/me/app/pull/175"
+        self.gh.views[old] = dict(self.gh.views[self.URL], state="CLOSED")
+        row = {"state": "OPEN", "headRefName": "ops/%s" % jid, "headRefOid": "a" * 40, "isCrossRepository": False,
+               "mergedAt": None}
+        self.gh.listed = [dict(row, url=old, state="CLOSED"), dict(row, url=self.URL)]
+        self.run_for(61 * 60)
+        self.assertEqual(len(self.launcher.launched), 2)
+
     def test_2cc83fc1_waiting_builder_pr_found_by_branch_is_posted(self):
         from tests.test_ci_watch import PENDING
         jid = self.waiting(PENDING, report=False)

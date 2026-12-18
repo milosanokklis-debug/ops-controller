@@ -273,6 +273,7 @@ class CiWaitTextTest(unittest.TestCase):
             text = f.read()
         self.assertIn("gh pr checks --watch", text)
         self.assertIn("never `--admin`", text)
+        self.assertIn("--pr-url", text)
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ dev-loop reports through REPORT events; on the hub each one is an `opsctl job` c
 - A merge that looks blocked: before you report it or ask about it, run `timeout 1800 gh pr checks <url> --watch
   --fail-fast --interval 30` in the foreground. Never say "no CI" while `.github/workflows/` has files. Checks green
   and the merge still blocked: `gh pr view <url> --json mergeStateStatus`. Red checks, a conflict or the timeout:
-  `REPORT blocked` (the devops flag); never `--admin`, and never ask the owner about it.
+  `REPORT blocked` (the devops flag); never `--admin`, and no owner question about it.
 <!-- shared:hub-adapter:end -->
 
 <!-- shared:plan-drive:start -->

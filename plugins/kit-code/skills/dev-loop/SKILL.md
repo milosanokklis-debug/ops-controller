@@ -83,6 +83,8 @@ variable shows unexpanded (you read this file by path), the folder is `../../scr
 No reviewer, verifier or simplicity subagents. Explore and the runner may be used only to keep noisy search and log
 output out of your context. After step 8: the default branch merged in, full checks green, `Checklist:` recorded:
 `REPORT review self` (kit: `report review=self review_sha=<HEAD>`), then PR, CI green, merge.
+Wait for the PR's checks (`gh pr checks --watch`) before you call a merge blocked, and never claim no CI while a
+workflow exists.
 
 ## Escalating light to critical
 Switch to critical, and say so with `REPORT progress mode=critical <reason>` (kit: `report build=critical

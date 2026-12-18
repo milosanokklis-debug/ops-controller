@@ -335,6 +335,14 @@ class StevenCiRoutingTest(unittest.TestCase):
         helpmee = self.t.split("## HELPMEE")[1].split("\n## ")[0]
         self.assertIn("Never a HELPMEE for a CI/CD problem", helpmee)
 
+    def test_2cc83fc1_steven_reads_pr_before_merge_answer(self):
+        ci = self.t.split("## CI/CD problems")[1].split("\n## ")[0]
+        for want in ("gh pr view <url> --json statusCheckRollup,mergeStateStatus", "gh pr list --head ops/<job id>",
+                     "Wait for checks", "no --admin"):
+            self.assertIn(want, ci)
+        helpmee = self.t.split("## HELPMEE")[1].split("\n## ")[0]
+        self.assertIn("never for a blocked merge, pending or red CI, or an `--admin` question", helpmee)
+
     def test_steven_itself_cannot_set_flags(self):
         from opsctl.jobcli import ROLE_CMDS
         self.assertFalse([c for c in ROLE_CMDS["steven"] if c.startswith("flag")])

@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Merge-blocked Builders no longer wait on the owner (job 32cb8728 sat 15 h). Builders record the PR with
+  `--pr-url`, wait for `gh pr checks --watch` before calling a merge blocked, never claim "no CI" while a workflow
+  exists and never use `--admin`. BigBossSteven reads `statusCheckRollup,mergeStateStatus` before a merge or CI
+  answer, and `opsctl job helpmee` refuses such a question. The listener re-checks a Builder that has waited over 1 h
+  on an owner question: green PR resumes it, red or conflicting sets devops.
 - UI stage 5: new Builder `agents/ui-qa.md` (sonnet) checks a UI against the qa catalog, fixes what lies in its own
   area (labels, alt text, focus styles, reduced motion, target size), hands the rest back as findings for the owning
   stage and writes `design/qa-report.md`. Its haiku read-only helper `agents/ui-qa-checker.md` (Read, Glob, Grep)

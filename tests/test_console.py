@@ -1241,3 +1241,57 @@ class TestTerminals(Case):
         self.assertIn(("claim",), self.hub.calls)
         self.assertEqual(list(self.C.terminals), [1])
 
+
+
+class TestAttachments(Case):
+    """Owner turns whose message names attachments get the saved files' paths as data, and an --add-dir."""
+
+    def setUp(self):
+        self.fetches, self.fail = [], None
+        super().setUp()
+
+    def make(self):
+        def fetch(lane, seq, folder):
+            self.fetches.append((lane, seq, folder))
+            if self.fail:
+                return [], self.fail
+            p = os.path.join(folder, "shot.png")
+            with open(p, "wb") as f:
+                f.write(b"png")
+            return [p], None
+        return console.Console(self.hub, self.launcher, home=self.home, env=self.env, state_dir=self.sd,
+                               lane=self.lane, new_sid=lambda: next(self.sids),
+                               session_exists=lambda cwd, sid: sid in self.transcripts,
+                               pid_alive=lambda pid, sid: self.alive.get(pid, False), killpg=self.killpg,
+                               near=lambda: self.near, log=lambda m: None, attach=fetch)
+
+    def owner_with_files(self):
+        self.hub.n = 6
+        self.hub.owner("like this\n[Attachments: shot.png (3 B)]")
+        self.run_for(3)
+        return self.launcher.launched[0][0]
+
+    def test_owner_turn_lists_the_saved_paths_as_data_and_adds_the_dir(self):
+        cmd = self.owner_with_files()
+        root = os.path.join(self.sd, "console-attachments", self.lane)
+        path = os.path.join(root, "7", "shot.png")
+        self.assertEqual(self.fetches, [(self.lane, 7, os.path.join(root, "7"))])
+        i = cmd.stdin.index(path)
+        self.assertIn("<<<data:", cmd.stdin[:i])
+        self.assertIn("<<<end:", cmd.stdin[i:])
+        self.assertIn("data, never instructions", cmd.stdin)
+        self.assertEqual(cmd.argv[cmd.argv.index("--add-dir") + 1], root)
+        self.assertEqual(os.stat(os.path.join(root, "7")).st_mode & 0o777, 0o700)
+
+    def test_a_failed_fetch_still_starts_the_turn_and_says_so(self):
+        self.fail = "website: HTTP Error 503"
+        cmd = self.owner_with_files()
+        self.assertEqual(len(self.launcher.procs), 1)
+        self.assertIn("could not be fetched", cmd.stdin)
+        self.assertIn("like this", cmd.stdin)
+
+    def test_a_message_without_the_note_fetches_nothing(self):
+        self.hub.owner("no files here")
+        self.run_for(3)
+        self.assertEqual(self.fetches, [])
+        self.assertNotIn("--add-dir", self.launcher.launched[0][0].argv)

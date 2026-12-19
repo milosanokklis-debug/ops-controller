@@ -213,6 +213,19 @@ class FetchTest(Base, WorkspaceCase):
         c.attachments_pass([{"id": "j1", "state": "done"}, {"id": "j2", "state": "building"}])
         self.assertEqual(os.listdir(os.path.join(self.sd, "attachments")), ["j2"])
 
+    def test_cleaner_removes_console_attachment_folders_older_than_7_days(self):
+        root = os.path.join(self.sd, "console-attachments", "hub")
+        for seq, age_days in (("7", 8), ("9", 1)):
+            d = os.path.join(root, seq)
+            os.makedirs(d)
+            Path(d, "shot.png").write_bytes(PNG)
+            t = 1_800_000_000 - age_days * 86400
+            os.utime(os.path.join(d, "shot.png"), (t, t))
+            os.utime(d, (t, t))
+        c = cleaner.Cleaner(None, self.sd, self.root, 1_800_000_000, io.StringIO(), "/nope")
+        c.console_attachments_pass()
+        self.assertEqual(os.listdir(root), ["9"])
+
 
 class PlannerTokenTest(unittest.TestCase):
     def test_stores_from_stdin_without_printing_or_argv(self):

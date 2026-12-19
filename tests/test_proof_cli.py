@@ -93,11 +93,12 @@ class ProofAddTest(ProofCase):
         self.assertEqual(rc, 2, out)
         f = os.path.join(self.sd, "run.txt")
         with open(f, "w") as fh:
-            fh.write("1 failed\nAWS_SECRET_ACCESS_KEY=abc123xyz\n")
+            fh.write("1 failed\nAWS_SECRET_ACCESS_KEY=abc123xyz\n{\"api_key\": \"q9w8e7\"}\n")
         rc, out = self.run_("builder", "proof", "add", "--step", "1", "--kind", "test-red", "--exit-code", "1",
                             "--command", "npm test", "--excerpt-file", f)
         self.assertEqual(rc, 0, out)
         self.assertNotIn("abc123xyz", json.dumps(self.w.proofs))
+        self.assertNotIn("q9w8e7", json.dumps(self.w.proofs))
 
     def test_add_reads_and_redacts_the_excerpt_file(self):
         f = os.path.join(self.sd, "review.txt")

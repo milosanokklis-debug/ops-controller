@@ -257,11 +257,13 @@ class ProjectCli(unittest.TestCase):
         return projectcli.main(list(argv), env=env, hub=self.hub, out=out, gh=gh), out.getvalue()
 
     def test_manager_answers_a_question_of_its_projects_job_and_refuses_another_projects(self):
-        self.hub.ask(self.section, "which port?", audience="steven")
-        qid = self.w.questions[-1]["id"]
+        def ask(jid, text):
+            self.w.questions.append({"id": "q-%s" % jid, "job_id": jid, "text": text, "answer": None, "answered_at": None,
+                                     "audience": "steven", "answered_by": None})
+            return "q-%s" % jid
+        qid = ask(self.section, "which port?")
         theirs = self.w.create_job("work", "o/main", "t", "p", project_id=self.other, project_role="section")
-        self.hub.ask(theirs, "which db?", audience="steven")
-        foreign = self.w.questions[-1]["id"]
+        foreign = ask(theirs, "which db?")
         before = len(self.w.projects[self.pid]["changes"])
         rc, out = self.run_("manager", self.plan, "answer", "--question", foreign, "--text", "postgres")
         self.assertEqual(rc, 2, out)
@@ -290,7 +292,7 @@ class ProjectCli(unittest.TestCase):
 
     def done_section(self, pr):
         jid = self.w.create_job("work", "o/main", "s", "p", state="done", project_id=self.pid, project_role="section",
-                                pr_url=pr, lane="work")
+                                pr_url=pr)
         self.w.projects[self.pid]["sections"].append({"key": "k%d" % len(self.w.projects[self.pid]["sections"]),
                                                       "title": "t", "summary": "s", "repo": "o/main", "depends_on": [],
                                                       "job_id": jid})
@@ -337,6 +339,8 @@ class ProjectCli(unittest.TestCase):
 
     def test_finish_with_everything_green_posts_the_proof(self):
         self.w.projects[self.pid].update(drive="auto", state="active")
+        for j in (self.section, self.change):
+            self.w.jobs[j]["state"] = "done"
         self.done_section("https://github.com/o/main/pull/1")
         gh = self.fake_gh()
         rc, out = self.run_gh(gh, "verify")

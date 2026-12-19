@@ -12,7 +12,7 @@ KINDS = ("test-red", "test-green", "lint", "typecheck", "ci", "commit", "screens
          "simplicity", "rerun")
 STEP = re.compile(r"[1-9]\d{0,2}|done:[1-9]\d{0,2}|simplicity|qa")
 COMMAND_MAX, EXCERPT_MAX, LINK_MAX = 500, 2000, 500
-LINK_KINDS = ("screenshot", "file", "commit")  # pass with a link and no exit code
+LINK_ONLY_KINDS = ("screenshot", "file", "commit")
 _PROOF_LINE = re.compile(r"(?m)^\s*(\*\*)?Proof:")
 
 
@@ -24,14 +24,14 @@ def enforced(job):
 def _passing(p):
     if p.get("kind") in ("test-red", "rerun"):
         return False
-    return p.get("exit_code") == 0 or (p.get("exit_code") is None and p.get("kind") in LINK_KINDS and bool(p.get("link")))
+    return p.get("exit_code") == 0 or (p.get("exit_code") is None and p.get("kind") in LINK_ONLY_KINDS and bool(p.get("link")))
 
 
 def missing(job, proofs, heads):
     """Why the job's proofs do not cover it yet, each reason naming its step ([] = proven). heads: {repo: PR head
     sha} for a PR job (a proof counts only at the head of its repo's PR; no repo: any head), None for a local job (no
     sha match). Every step and Done-when item needs a passing proof at a head; every step of a PR agent also a
-    failing test-red run (any sha); one simplicity proof at a head; a ui-* job one screenshot at a head."""
+    passing test-green run at a head and a failing test-red run (any sha); one simplicity proof at a head; a ui-* job one screenshot at a head."""
     job = job or {}
     agent = job.get("agent") or ""
 
@@ -53,6 +53,9 @@ def missing(job, proofs, heads):
     out = []
     for i in range(1, handoff.steps(job.get("handoff")) + 1):
         out += need(str(i), "step %d" % i)
+        if agent != "local-builder" and not any(p.get("step") == str(i) and p.get("kind") == "test-green" and _passing(p)
+                                                and at_head(p) for p in proofs):
+            out.append("step %d: no passing test-green run at the head" % i)
         if agent != "local-builder" and not any(p.get("step") == str(i) and p.get("kind") == "test-red"
                                                 and p.get("exit_code") not in (None, 0) for p in proofs):
             out.append("step %d: no failing test-red run (write the test first)" % i)

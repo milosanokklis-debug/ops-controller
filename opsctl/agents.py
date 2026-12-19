@@ -12,7 +12,7 @@ import json
 import os
 import re
 
-from opsctl import config, gate
+from opsctl import config, gate, proof
 from opsctl.claude import Command, RepoError, parse_repo
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -337,7 +337,7 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
         argv += ["advisor"] + qualifier_deny(env, state_dir)
     if role == "builder" and name == "local-builder":  # no worktree of its own: keep it out of the others
         argv += local_deny(job, cwd, env)
-    elif role == "builder" and (gate.mode(job) == "critical" or qa):
+    elif role == "builder" and (gate.mode(job) == "critical" or qa or proof.enforced(job)):
         argv += list(MERGE_DENY)
     if role == "qa-kevin":
         argv += list(QA_DENY)

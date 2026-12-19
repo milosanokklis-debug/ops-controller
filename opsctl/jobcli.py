@@ -40,6 +40,7 @@ BUCKETS = ("S", "M", "L", "XL")
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _FINGERPRINT = re.compile(r"^[a-z0-9][a-z0-9._-]{0,199}$")
 _TOKEN = re.compile(r"\bgh[pousr]_\w+|\bgithub_pat_\w+|\bsk-[\w-]+|\b(?i:bearer)\s+\S+")
+_SECRET = re.compile(r"(?i)\b(\w*(?:key|token|secret|password)\w*\s*[=:]\s*)\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)")
 _FIGMA_ID = re.compile(r"figma\.com/|node-id=", re.I)
 ASK_AUDIENCE = {"builder": "steven", "qualifier": "owner"}
 
@@ -1160,7 +1161,7 @@ def _done(hub, jid, role, args, env, out):
     if critical or qa_on or proof.enforced(j):
         held = _merge_prs(j, jid, prs, args.gh, env, hub, gated=critical, qa_gated=qa_on)
         if held:
-            what = "the critical gate" if critical else "QA Kevin's gate" if qa_on else "the proof gate"
+            what = "the critical gate" if critical else "QA Kevin's gate" if qa_on else "the merge gate"
             out.write("opsctl job: not done; %s holds: %s\n" % (what, "; ".join(held)))
             try:
                 hub.progress(jid, "not done, %s holds: %s" % (what, "; ".join(held)))
@@ -1343,7 +1344,7 @@ def _finish(hub, jid, role, args, env, out):
 
 
 def _redact(text):
-    return _TOKEN.sub("[redacted]", text)
+    return _SECRET.sub(lambda m: (m.group(1) or "") + "[redacted]", _TOKEN.sub("[redacted]", text))
 
 
 def _cwd_repo():
@@ -1422,6 +1423,9 @@ def _proof_add(hub, jid, role, args, env, out):
         raise Refused("--sha must be a full commit sha")
     if args.link is not None and (len(args.link) > proof.LINK_MAX or not re.match(r"(https?://|/)", args.link)):
         raise Refused("--link must be an http(s) URL or an absolute path of at most %d characters" % proof.LINK_MAX)
+    if p["kind"] in ("test-red", "test-green", "lint", "typecheck") and not (args.command and args.excerpt_file):
+        raise Refused("a %s proof added by hand needs --command and --excerpt-file (its run's output); "
+                      "prefer `proof run`" % p["kind"])
     excerpt = None
     if args.excerpt_file:
         excerpt = _redact(_read_text(args.excerpt_file, "excerpt"))[-proof.EXCERPT_MAX:]
@@ -1441,14 +1445,14 @@ def _proof_check(hub, jid, role, args, env, out):
     j = _find(hub, jid)
     if j is None:
         raise Refused("job %s not found in this device's lane" % jid)
+    if not proof.enforced(j):
+        out.write("the job's handoff has no Proof: lines: the proof gate does not apply\n")
+        return 0
     if j.get("agent") == "local-builder":
         heads = None
     else:
         prs = [u for u in (j.get("pr_urls") or [j.get("pr_url")]) if u]
         heads = {_pr_repo(pr): _pr_view(args.gh, pr)["head"] for pr in prs} or {_cwd_repo(): _cwd_head()}
-    if not proof.enforced(j):
-        out.write("the job's handoff has no Proof: lines: the proof gate does not apply\n")
-        return 0
     held = _proofs_held(j, jid, hub, heads)
     out.write("".join("missing: %s\n" % h for h in held) or "every step, Done-when item and simplicity check is proven\n")
     return 1 if held else 0

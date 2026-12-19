@@ -18,7 +18,7 @@ and runs its own claude, so turns of different terminals run at the same time. T
 console.json and console-session.json; terminal n >= 2 uses console-<n>.json and console-session-<n>.json. Event
 turns only ever come on terminal 1. Within a terminal, one turn at a time: nothing is claimed while its turn runs;
 owner messages posted meanwhile wait in the hub for its next turn.
-Project consoles (hub v3.75): a terminal tied to one project (pending lists it with its project_id only while busy;
+Project consoles (hub v3.76): a terminal tied to one project (pending lists it with its project_id only while busy;
 its claim names the project) runs `--agent project-console` on owner messages only. Its files are per terminal as
 above; one the hub stops listing is dropped but keeps its session file, so its next turn carries the note. Stop (from pending or any turn reply) kills the process group, TERM then KILL after KILL_GRACE, and
 finishes `stopped`. The token is renewed every RENEW seconds; a turn longer than MAX_TURN is killed (`error`).
@@ -60,7 +60,7 @@ ARGV = ["claude", "-p", "--agent", AGENT] + _FLAGS
 EVENT_AGENT = "lane-console-events"  # event turns: a fresh, short session on a cheaper model
 EVENT_MODEL = "sonnet"               # keep in step with agents/lane-console-events.md
 EVENT_ARGV = ["claude", "-p", "--agent", EVENT_AGENT, "--model", EVENT_MODEL] + _FLAGS
-PROJECT_AGENT = "project-console"    # a project console's turns (hub v3.75)
+PROJECT_AGENT = "project-console"    # a project console's turns (hub v3.76)
 PROJECT_ARGV = ["claude", "-p", "--agent", PROJECT_AGENT] + _FLAGS
 STATE_FILE = "console.json"
 ATTACH_NOTE = "[Attachments:"  # the website's note on an owner message that has files

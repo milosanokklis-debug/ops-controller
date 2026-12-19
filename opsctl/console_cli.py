@@ -3,7 +3,7 @@
 They work only inside a live console turn: the listener puts the turn token in the console's env as
 OPS_CONSOLE_TOKEN, and the hub accepts it only from this device while that turn is held. Every route acts on the
 device's own lane; another lane's job is 403 wrong_lane. Prints the hub's JSON reply.
-In a project console's turn (hub v3.75) they act on that project only (403 wrong_project); `project show` prints
+In a project console's turn (hub v3.76) they act on that project only (403 wrong_project); `project show` prints
 the project in a data block and `project note` logs a note in it.
 `opsctl console connections` prints one line per connection instead: lane/device name: state, error and fix.
 Exit 0 done, 1 hub refusal or hub unreachable, 2 refused here (bad usage or no token; nothing was sent).

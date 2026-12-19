@@ -564,7 +564,7 @@ sudo, no deny list).
   `GET /console/pending` per poll lists every open terminal; each due terminal claims with `{"terminal": n}` and runs
   its own claude process, so terminals run at the same time. A terminal closed on the hub is dropped (its session
   file removed) once it has no turn. `opsctl console history` shows each archive's terminal.
-- Project consoles (hub contract v3.75): a terminal tied to one project (`project_id`), opened from the project's
+- Project consoles (hub contract v3.76): a terminal tied to one project (`project_id`), opened from the project's
   page and outside the 3-terminal cap. Pending lists it with its `project_id` only while it is busy (an owner message
   waits or a turn runs), and its claim names the project, so the listener runs `--agent project-console`
   (`agents/project-console.md`) with the project id and title in the prompt. It gets no event turns. Its turns act

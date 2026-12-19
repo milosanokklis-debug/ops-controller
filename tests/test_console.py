@@ -1244,7 +1244,7 @@ class TestTerminals(Case):
 
 
 class ProjectHub(MultiHub):
-    """A v3.75 hub: terminal 7 is project P's console, listed only while busy, and its claim names the project."""
+    """A v3.76 hub: terminal 7 is project P's console, listed only while busy, and its claim names the project."""
 
     def __init__(self, subs, listed=True):
         super().__init__(subs)
@@ -1272,7 +1272,7 @@ class ProjectHub(MultiHub):
 
 
 class TestProjectTerminals(Case):
-    """v3.75: a project console is a terminal whose turns run the project-console agent on owner messages only."""
+    """v3.76: a project console is a terminal whose turns run the project-console agent on owner messages only."""
 
     def setUp(self):
         super().setUp()

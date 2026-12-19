@@ -1,4 +1,4 @@
-"""The project-console agent (hub v3.75): its definition and its registration wherever lane-console is."""
+"""The project-console agent (hub v3.76): its definition and its registration wherever lane-console is."""
 import os
 import re
 import unittest

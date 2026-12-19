@@ -89,6 +89,42 @@ class Faults(unittest.TestCase):
         self.assertNotEqual([k for k in keys(p, NOW + 86400) if k.startswith("review:")], day1)
         self.assertEqual(keys(project(state="paused", sections=p["sections"])), [])
 
+    def test_auto_failed_section_same_poll(self):
+        dead = dict(job("j2", "dead", idle_h=0.1), auto_retries=1)
+        auto = project(drive="auto", sections=[section("a", "failed", dead)], jobs=[dead])
+        self.assertIn("dead:j2:1", keys(auto))
+        failed = job("j3", "failed")
+        self.assertIn("failed:j3", keys(project(drive="auto", sections=[section("a", "failed", failed)], jobs=[failed])))
+        idle = job("j1", "building", idle_h=1)
+        self.assertEqual(keys(project(sections=[section("a", "active", idle)], jobs=[idle])), [])
+
+    def test_auto_stalls_after_2_hours_and_is_stuck_after_one_project_poll(self):
+        j = job("j1", "building", idle_h=2.1)
+        self.assertIn("stalled:j1:%s" % j["last_activity_at"], keys(project(drive="auto", sections=[section("a", "active", j)], jobs=[j])))
+        self.assertEqual(keys(project(sections=[section("a", "active", j)], jobs=[j])), [])
+        since = {}
+        for drive, want in (("auto", True), ("plan", False)):
+            p = dict(project(drive=drive, sections=[section("a", "ready")]), id="p-" + drive)
+            keys(p, NOW, since)
+            got = [k for k in keys(p, NOW + PROJECT_EVERY, since) if k.startswith("stuck:")]
+            self.assertEqual(bool(got), want, drive)
+
+    def test_verify_fault(self):
+        a, b = job("j1", "done"), job("j2", "done", role="change")
+        p = dict(project(drive="auto", sections=[section("a", "done", a), section("b", "skipped")], jobs=[a, b]),
+                 verify_requested_at="2026-12-15T00:00:00.000Z")
+        got = [k for k in keys(p) if k.startswith("verify:")]
+        self.assertEqual(len(got), 1)
+        self.assertTrue(got[0].startswith("verify:p1:"))
+        building = job("j3", "building", role="change")
+        self.assertEqual([k for k in keys(dict(p, jobs=[a, b, building])) if k.startswith("verify:")], [])
+        fixed = job("j3", "done", role="change")
+        again = [k for k in keys(dict(p, jobs=[a, b, fixed])) if k.startswith("verify:")]
+        self.assertEqual(len(again), 1)
+        self.assertNotEqual(again, got)
+        self.assertEqual([k for k in keys(dict(p, verify_requested_at=None)) if k.startswith("verify:")], [])
+        self.assertEqual([k for k in keys(dict(p, drive="plan")) if k.startswith("verify:")], [])
+
 
 SECS = [{"key": "a", "title": "A", "summary": "do a", "repo": "me/app"},
         {"key": "b", "title": "B", "summary": "do b", "repo": "me/app", "depends_on": ["a"]}]
@@ -130,6 +166,16 @@ class ManagerListener(Case):
         self.fail_section()
         self.run_for(2 * PROJECT_EVERY + 5)
         self.assertEqual(self.managers(), [])
+
+    def test_auto_projects_get_12_runs_a_day_and_plan_6(self):
+        self.w.projects[self.pid]["drive"] = "auto"
+        self.run_for(1)
+        self.L.manager_runs[self.pid] = [utc(self.w.now)[:10], 6]
+        self.fail_section()
+        self.run_for(2 * PROJECT_EVERY + 5)
+        self.assertEqual(len(self.managers()), 1)
+        self.assertEqual(self.L.project_plans[self.pid][0]["id"], self.plan)
+        self.assertEqual(self.L.project_plans[self.pid][1], "auto")
 
     def test_one_run_per_project_at_a_time(self):
         self.fail_section("a")

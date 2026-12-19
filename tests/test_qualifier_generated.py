@@ -83,7 +83,7 @@ class GeneratedTest(unittest.TestCase):
             out = gen.render(tmpl, v)
             self.assertIn("   - An agent-maker job", out, v)
             start = out.index("   - An agent-maker job")
-            para = " ".join(out[start:].split("\n   - ", 2)[1].split())
+            para = " ".join(out[start:].split("\n   - ", 1)[0].split())
             for want in ("--related-repo milosanokklis-debug/personal-planner", "milosanokklis-debug/ops-hub",
                          "new Builder", "Agents tab", "Make a workflow:"):
                 self.assertIn(want, para, "%s: %s" % (v, want))

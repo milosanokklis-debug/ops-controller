@@ -1,0 +1,41 @@
+"""$name workflow: the rule book names each role in order, each role loads it (rendered from skills/make-agent/templates/test_workflow.py.tmpl)."""
+import os
+import unittest
+
+from tests.test_agents import frontmatter
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SKILL = os.path.join(ROOT, "skills", "$name", "SKILL.md")
+ROLES = [r.strip() for r in "$roles".split(",")]
+LEDGER = "$ledger"
+
+
+class WorkflowTest(unittest.TestCase):
+    def setUp(self):
+        self.fm, self.body = frontmatter(SKILL)
+        self.assertIsNotNone(self.fm, SKILL)
+
+    def test_frontmatter(self):
+        self.assertEqual(self.fm.get("name"), "$name")
+        self.assertTrue(self.fm.get("description"))
+
+    def test_roles_table_in_order(self):
+        rows = [ln for ln in self.body.splitlines() if ln.startswith("| ") and ln[2:3].isdigit()]
+        self.assertEqual([ln.split("|")[2].strip() for ln in rows], ROLES)
+
+    def test_ledger_and_stop_rules(self):
+        self.assertIn(LEDGER, self.body)
+        for head in ("## The ledger", "## The missing-input rule", "## Stop rules"):
+            self.assertIn(head, self.body)
+
+    def test_each_role_has_a_definition_that_loads_the_workflow(self):
+        for role in ROLES:
+            path = os.path.join(ROOT, "agents", role + ".md")
+            self.assertTrue(os.path.isfile(path), path)
+            fm, _ = frontmatter(path)
+            self.assertEqual(fm.get("name"), role)
+            self.assertIn("$name", fm.get("skills") or [])
+
+
+if __name__ == "__main__":
+    unittest.main()

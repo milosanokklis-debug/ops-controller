@@ -1,11 +1,12 @@
 ---
 name: make-agent
-description: The workflow for making or changing one hub agent in ops-controller (a skill, a subagent, a Builder or an auditor). Research note, simplest kind, agents/<name>.md from the template, registration list, tests from the test template with a dry run, and the agent checklist table in the PR. Use when a job asks for a new agent or a change to one agent's definition. Loaded by agent-maker. Not for changing what an existing agent's job is without a job that says so.
+description: The workflow for making or changing one hub agent in ops-controller (a skill, a subagent, a Builder or an auditor), or one multi-agent workflow (several roles that hand off, see workflow.md). Research note, simplest kind, agents/<name>.md from the template, registration list, tests from the test template with a dry run, and the agent checklist table in the PR. Use when a job asks for a new agent or workflow, or a change to one agent's definition. Loaded by agent-maker. Not for changing what an existing agent's job is without a job that says so.
 ---
 
 # make-agent
 
-One job makes or changes exactly one agent. The result is a definition that does one clear job, with the smallest
+One job makes or changes one agent or one workflow (several roles that hand off in order, like the UI stages; read
+`workflow.md` beside this file for what changes). The result is a definition that does one clear job, with the smallest
 tools list, the cheapest model that holds the bar, clear stop rules, tests, and a checklist table in the PR that
 shows each item of `docs/agent-checklist.md` (AC-01..) met, partly met or not met, with `file:line` evidence.
 
@@ -47,8 +48,8 @@ Render `templates/agent.md.tmpl` with `string.Template` (no new dependency) into
   subagent or auditor drops the sections that hold them.
 
 ### 4. Register it
-Every place that must know the name. Each line is done in this job when the job's repo is that repo, and is a
-follow-up line in the PR body (with the section or job that does it) when it is not.
+Every place that must know the name. Each line is done in this job when that repo is one of the job's repos (its
+repo or a related repo), and is a follow-up line in the PR body (with the section or job that does it) when it is not.
 - ops-controller `opsctl/agents.py`: a Builder in `BUILDERS` (then `opsctl job qualify --agent <name>` accepts it),
   an auditor in `AUDITORS`, a fixed role in `ROLES`; a subagent outside `agents/` in `EXTERNAL_AGENT_SERVERS`.
 - ops-controller, a Builder only: add the file to `AGENTS` in `scripts/sync-agent-sections.py` and
@@ -57,7 +58,8 @@ follow-up line in the PR body (with the section or job that does it) when it is 
   `agents/project-qualifier.md`, with a routing line saying when to pick it.
 - ops-hub: the `AGENTS` enum and the agent's row in `docs/contract.md` (a separate ops-hub PR). Until it merges the
   hub rejects the name; say so in the PR and do not work around it.
-- personal-planner: the agent's card in `src/lib/ops/agents.ts` (a separate PR).
+- personal-planner card: the agent's entry in `src/lib/ops/agents.ts` with its `run` rule (`job`, `auditor` or `none`
+  with why) and `definition` path (a separate PR). Once it merges the card shows on the Agents tab.
 
 ### 5. Tests and a dry run
 Render `templates/test_agent.py.tmpl` with the same values into `tests/test_<name with _>.py`. It checks the

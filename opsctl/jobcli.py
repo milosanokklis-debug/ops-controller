@@ -10,6 +10,7 @@ import json
 import math
 import os
 import re
+import shlex
 import statistics
 import subprocess
 import sys
@@ -1406,7 +1407,6 @@ def _proof_run(hub, jid, role, args, env, out):
     except OSError as e:
         rc, output = 127, "%s: %s\n" % (cmd[0], e)
     out.write(output)
-    import shlex
     p.update(sha=_cwd_head(), command=_redact(shlex.join(cmd))[:proof.COMMAND_MAX], exit_code=rc,
              excerpt=_redact(output)[-proof.EXCERPT_MAX:] or None)
     if not _post_proof(hub, jid, p, out):
@@ -1444,9 +1444,8 @@ def _proof_check(hub, jid, role, args, env, out):
     if j.get("agent") == "local-builder":
         heads = None
     else:
-        prs = [u for u in [j.get("pr_url")] + [u for e in j.get("progress") or [] if isinstance(e, dict)
-                                               for u in e.get("pr_urls") or []] if u]
-        heads = {_pr_repo(pr): _pr_view(args.gh, pr)["head"] for pr in dict.fromkeys(prs)} or {_cwd_repo(): _cwd_head()}
+        prs = [u for u in (j.get("pr_urls") or [j.get("pr_url")]) if u]
+        heads = {_pr_repo(pr): _pr_view(args.gh, pr)["head"] for pr in prs} or {_cwd_repo(): _cwd_head()}
     if not proof.enforced(j):
         out.write("the job's handoff has no Proof: lines: the proof gate does not apply\n")
         return 0

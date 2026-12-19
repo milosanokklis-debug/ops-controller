@@ -105,15 +105,18 @@ class ManagerMixin:
     def _manager_first(self, jid, job, kind, ref, text, now):
         """True while the project-manager has the first try at a question, flag or QA FAIL (`kind`, `ref`) of a job in
         an AUTO project: queued once as manager:<kind>:<ref> and held while that run lasts; once it ran (the key is in
-        tries), False, and the usual path (BigBossSteven, Devops, the owner) runs."""
+        tries) or while manager runs are blocked (usage cap, d1_quota back-off), False, and the usual path runs."""
         pid = job.get("project_id")
         if job.get("drive") != "auto" or not pid or job.get("project_role") == "plan":
             return False
         key = "manager:%s:%s" % (kind, ref)
-        if key in self.manager_q or any(a.get("key") == key for a in self.aux.values()):
+        if any(a.get("key") == key for a in self.aux.values()):
             return True
-        if key in self.tries:
+        if key in self.tries or self._manager_blocked(now):
+            self.manager_q.pop(key, None)
             return False
+        if key in self.manager_q:
+            return True
         plan, drive = self.project_plans.get(pid) or (None, None)
         if drive != "auto":
             self.tries[key] = 0
@@ -128,9 +131,12 @@ class ManagerMixin:
         self.log("job %s: %s %s goes to the project-manager first" % (jid, kind, ref))
         return True
 
-    def _manager_start(self, now):
+    def _manager_blocked(self, now):
         quota_backoff = self.project_next > now + PROJECT_EVERY  # the project poll waits out a hub 503 d1_quota
-        if not self.manager_q or quota_backoff or self._projects_capped(now):
+        return quota_backoff or self._projects_capped(now)
+
+    def _manager_start(self, now):
+        if not self.manager_q or self._manager_blocked(now):
             return
         day = _day(now)
         for key, e in list(self.manager_q.items()):

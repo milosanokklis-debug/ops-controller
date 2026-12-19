@@ -207,7 +207,8 @@ def _builder_or_none(job):
 
 def builder_gap(job):
     """What a Builder job lacks before it may start: None, or a sentence naming the missing or invalid agent and/or
-    tier, and a missing main repo. No default stands in: the Qualifier (or the hub migration) must have set them."""
+    tier, and a missing main repo (a local-builder job in a project, a workspace's, needs none: the hub's approve
+    guard decides). No default stands in: the Qualifier (or the hub migration) must have set them."""
     j = job or {}
     gaps = []
     if j.get("agent") not in BUILDERS:
@@ -215,7 +216,7 @@ def builder_gap(job):
     if j.get("tier") not in TIERS:
         gaps.append("tier %r (needs %s)" % (_one(j.get("tier"), 60), "|".join(TIERS)))
     bad = ["no valid " + " and ".join(gaps)] if gaps else []
-    if not j.get("repo"):
+    if not j.get("repo") and not (j.get("agent") == "local-builder" and j.get("project_id")):
         bad.append("no main repo")
     return " and ".join(bad) or None
 

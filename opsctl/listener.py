@@ -405,6 +405,9 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                     self._qualifier_steven(jid, j, now)
                 else:
                     del self.qsteven[jid]
+            f = _active(j, "helpmee")
+            if f and (jid in self.slots or not j.get("lease_expires_at")):
+                self._manager_first(jid, j, "helpmee", f.get("id"), f.get("reason"), now)
             for kind in ("stalled", "devops"):
                 f = _active(j, kind)
                 if f and (jid in self.slots or not j.get("lease_expires_at")):

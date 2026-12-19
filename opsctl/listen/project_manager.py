@@ -25,6 +25,9 @@ RUNS_PER_DAY = 6
 AUTO_RUNS_PER_DAY = 12
 ENDED = ("done", "failed", "dead", "cancelled")
 OWNER_FLAGS = {"question", "helpmee"}
+FIRST = {"question": "an open question, for you to answer before BigBossSteven or the owner",
+         "helpmee": "a HELPMEE flag to the owner", "devops": "a devops flag, before Devops", "stalled": "a stalled flag",
+         "qa-fail": "QA Kevin failed its PR; his findings follow (the Builder is resumed with them after your run)"}
 
 
 def _day(now):
@@ -98,6 +101,32 @@ class ManagerMixin:
             if key not in self.tries and key not in self.manager_q:
                 self.manager_q[key] = {"job": {k: job.get(k) for k in JOB_KEYS}, "trigger": "Fault %s: %s" % (fault, line),
                                        "auto": auto}
+
+    def _manager_first(self, jid, job, kind, ref, text, now):
+        """True while the project-manager has the first try at a question, flag or QA FAIL (`kind`, `ref`) of a job in
+        an AUTO project: queued once as manager:<kind>:<ref>; once that key is in tries (any value), False, and the
+        usual path (BigBossSteven, Devops, the owner) runs."""
+        pid = job.get("project_id")
+        if job.get("drive") != "auto" or not pid or job.get("project_role") == "plan":
+            return False
+        key = "manager:%s:%s" % (kind, ref)
+        if key in self.tries:
+            return False
+        if key in self.manager_q:
+            return True
+        plan, drive = self.project_plans.get(pid) or (None, None)
+        if drive != "auto":
+            self.tries[key] = 0
+            self.log("job %s: %s %s goes the usual way: %s" % (jid, kind, ref, "project %s is in PLAN drive" % pid
+                                                                  if plan else "no plan job cached for project %s" % pid))
+            return False
+        line = "Job %s (%s, %s) of this project: %s. Its text:\n%s" % (
+            jid, agents._one(job.get("title"), 200), agents._one(job.get("state"), 20), FIRST[kind],
+            agents.data_block(kind, str(text or "")[:2000]))
+        self.manager_q[key] = {"job": {k: plan.get(k) for k in JOB_KEYS}, "auto": True,
+                               "trigger": "Fault %s:%s: %s" % (kind, ref, line)}
+        self.log("job %s: %s %s goes to the project-manager first" % (jid, kind, ref))
+        return True
 
     def _manager_start(self, now):
         quota_backoff = self.project_next > now + PROJECT_EVERY  # the project poll waits out a hub 503 d1_quota

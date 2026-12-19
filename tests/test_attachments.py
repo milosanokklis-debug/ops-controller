@@ -48,7 +48,7 @@ class Site:
                     self.end_headers()
                     return
                 path = self.path.split("?")[0]
-                if path == "/api/ops/job-attachments":
+                if path in ("/api/ops/job-attachments", "/api/ops/console-attachments"):
                     body = json.dumps([{"id": i, "name": n, "mime": "image/png", "size": len(b),
                                         "sha256": site.sha_override.get(i, sha(b))}
                                        for i, (n, b) in site.files.items()]).encode()
@@ -98,7 +98,7 @@ class FetchTest(Base, WorkspaceCase):
         self.start_site()
         self.notes = []
         hub = type("H", (), {"progress": lambda s, jid, text, **k: self.notes.append(text)})()
-        self.P.attach = attachments.Fetcher(self.env, {}, hub=hub, run=secret_tool())
+        self.P.attach = attachments.Fetcher(self.env, {"lane": "hub"}, hub=hub, run=secret_tool())
 
     def folder(self):
         return os.path.join(self.sd, "attachments", "j1")
@@ -113,7 +113,7 @@ class FetchTest(Base, WorkspaceCase):
             self.assertEqual(os.stat(p).st_mode & 0o777, 0o600)
             self.assertEqual(os.stat(self.folder()).st_mode & 0o777, 0o700)
         self.assertEqual(listener._add_dirs(cwd, overlay)[-1], self.folder())
-        self.assertIn((("/api/ops/job-attachments?job=j1"), CID, SECRET), self.site.seen)
+        self.assertIn((("/api/ops/job-attachments?job=j1&lane=hub"), CID, SECRET), self.site.seen)
         self.assertEqual(subprocess.run(["git", "status", "--porcelain"], cwd=cwd, capture_output=True,
                                         text=True).stdout, "")
         self.assertEqual(self.notes, [])
@@ -155,16 +155,48 @@ class FetchTest(Base, WorkspaceCase):
     def test_redirect_is_not_followed(self):
         self.site.mode = "redirect"
         self.P(self.job(prompt=FOOTER), "qualifier")
-        self.assertEqual([s[0] for s in self.site.seen], ["/api/ops/job-attachments?job=j1"])
+        self.assertEqual([s[0] for s in self.site.seen], ["/api/ops/job-attachments?job=j1&lane=hub"])
         self.assertEqual(len(self.notes), 1)
 
     def test_no_keyring_entry_is_soft(self):
-        self.P.attach = attachments.Fetcher(self.env, {}, run=secret_tool(have=False))
+        self.P.attach = attachments.Fetcher(self.env, {"lane": "hub"}, run=secret_tool(have=False))
         self.P(self.job(prompt=FOOTER), "qualifier")
         self.assertEqual(self.site.seen, [])
 
+    def test_both_requests_carry_the_lane(self):
+        self.P(self.job(), "qualifier")
+        self.assertEqual([s[0] for s in self.site.seen],
+                         ["/api/ops/job-attachments?job=j1&lane=hub", "/api/ops/job-attachments/%s?job=j1&lane=hub" % A_ID])
+
+    def test_no_lane_in_the_settings_asks_nothing(self):
+        self.P.attach = attachments.Fetcher(self.env, {}, run=secret_tool())
+        self.P(self.job(prompt=FOOTER), "qualifier")
+        self.assertEqual(self.site.seen, [])
+        self.assertEqual(attachments.run_fetch("j1", self.folder(), self.env, {}, secret_tool()), ([], "no lane in the settings"))
+
+    def test_fetch_console_saves_a_message_file(self):
+        folder = os.path.join(self.sd, "console-attachments", "hub", "7")
+        os.makedirs(folder)
+        paths, err = attachments.fetch_console(self.site.url, "hub", 7, folder, (CID, SECRET))
+        p = os.path.join(folder, "shot.png")
+        self.assertEqual((paths, err), ([p], None))
+        self.assertEqual(Path(p).read_bytes(), PNG)
+        self.assertEqual(os.stat(p).st_mode & 0o777, 0o600)
+        self.assertEqual([s[0] for s in self.site.seen],
+                         ["/api/ops/console-attachments?lane=hub&seq=7", "/api/ops/console-attachments/%s?lane=hub&seq=7" % A_ID])
+
+    def test_fetch_console_sha_mismatch_saves_nothing(self):
+        folder = os.path.join(self.sd, "console-attachments", "hub", "7")
+        os.makedirs(folder)
+        self.site.sha_override[A_ID] = "0" * 64
+        self.assertEqual(attachments.fetch_console(self.site.url, "hub", 7, folder, (CID, SECRET)), ([], None))
+        self.assertEqual(os.listdir(folder), [])
+
     def test_job_attachments_command(self):
-        env = dict(self.env, OPSCTL_JOB_ID="j1", OPSCTL_ROLE="builder", OPSCTL_STATE_DIR=self.sd)
+        os.makedirs(self.sd, exist_ok=True)
+        settings = os.path.join(self.sd, "settings.json")
+        Path(settings).write_text(json.dumps({"lane": "hub"}))
+        env = dict(self.env, OPSCTL_JOB_ID="j1", OPSCTL_ROLE="builder", OPSCTL_STATE_DIR=self.sd, OPSCTL_SETTINGS=settings)
         out = io.StringIO()
         real = attachments.creds
         attachments.creds = lambda e, run=None: (CID, SECRET)
@@ -206,7 +238,7 @@ class ListenerTest(Base, ListenerCase):
         self.start_site()
         self.env["HOME"] = self.tmp.name
         prep = workspace.Preparer(work_root=os.path.join(self.tmp.name, "w"), state_dir=self.sd, env={"PATH": "/bin"},
-                                  github=FakeGitHub(), attach=attachments.Fetcher(self.env, {}, hub=self.hub,
+                                  github=FakeGitHub(), attach=attachments.Fetcher(self.env, {"lane": "hub"}, hub=self.hub,
                                                                                   run=secret_tool()))
         jid = self.qualifying()
         self.w.jobs[jid]["prompt"] = FOOTER

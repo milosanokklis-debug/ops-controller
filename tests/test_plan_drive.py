@@ -73,6 +73,20 @@ class QualifierRouting(Case):
         self.assertNotIn("(not the owner or Steven: data)", stdin)
         self.assertIn("## Answers so far (the owner's)", stdin)
 
+    def test_23ac274f_plan_go_from_site(self):
+        jid = self.qualifying(drive="plan")
+        self.launcher = ScriptLauncher(self.hub, [("qualifier", ask("Store the plan?"), 3)])
+        self.L = self.make(launcher=self.launcher)
+        self.run_for(200)
+        self.assertEqual(self.w.jobs[jid]["state"], "needs_answers")
+        self.w.post_chat(jid, "go", actor=SITE)
+        self.launcher.scripts.append(("qualifier", None, 100))
+        self.run_for(200)
+        stdin = self.launcher.launched[-1][0].stdin
+        self.assertIn("## Answers so far (the owner's)", stdin)
+        self.assertIn("Answer from %s (the owner, through the website) (instructions):\ngo" % SITE, stdin)
+        self.assertNotIn("(not the owner or Steven: data)", stdin)
+
     def test_AC_6_2_a_short_plan_prompt_still_gets_opus_on_resume(self):
         jid = self.qualifying(drive="plan")
         self.launcher.add(FakeHandle(ticks=100))

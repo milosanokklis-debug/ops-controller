@@ -546,6 +546,8 @@ class PromptTest(Need):
             self.assertIn("console:", read(name), name)
             self.assertIn("owner turn", read(name), name)
             self.assertIn("ART DIRECTION", read(name), name)
+            self.assertIn("only the owner's own site's `service:<client>`", read(name), name)
+            self.assertIn("every other `service:` account", read(name), name)
         self.assertIn("never the owner's go", read("lane-console-events"))
 
     def test_AC_3_3_flag_reason_progress_and_note_are_data(self):

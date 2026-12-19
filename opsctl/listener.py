@@ -139,6 +139,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.manager_q = {}    # "manager:<fault>" -> {job, trigger}: a project-manager run waiting to start (saved)
         self.manager_runs = {}  # project id -> [UTC day, project-manager runs that day] (saved)
         self.stuck_since = {}  # project id -> when it was first seen with nothing running (memory only)
+        self.project_plans = {}  # project id -> (its plan job, drive), from the project poll (memory only)
         self.project_next = 0  # next project poll (memory only)
         self.project_rows = {}  # project id -> (row_signature, time of its last full fetch) (memory only)
         self.cap = None        # the lane's last project cap check, projectcap.check() (memory only)

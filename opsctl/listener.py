@@ -475,7 +475,7 @@ def main(env=None, out=None, dry=False):
     say = lambda m: (out.write("opsctl listen: console: %s\n" % m), out.flush())  # noqa: E731
     console_stop = threading.Event()  # the lane console: its own thread, polls every 2 s (docs/design.md)
     console.start(console.build(env, conf["lane"], sd, child, near=lambda: L.near, log=say, limits=lim,
-                                scope=scope), console_stop, log=say)
+                                scope=scope, conf=conf), console_stop, log=say)
     stop = []
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: (stop.append(1), console_stop.set()))

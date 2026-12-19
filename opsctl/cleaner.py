@@ -42,6 +42,7 @@ from opsctl.hub import HubError
 
 STALE_DAYS = 14
 LOG_DAYS = 7
+CONSOLE_FILES_DAYS = 7
 FINAL = {"done", "dead"}
 
 
@@ -349,6 +350,16 @@ class Cleaner:
                     and os.path.lexists(d) and self.own(d)):
                 shutil.rmtree(d, ignore_errors=True)
 
+    def console_attachments_pass(self):
+        """The console's saved owner files (<state>/console-attachments/<lane>/<seq>) go after CONSOLE_FILES_DAYS."""
+        cut = self.now - CONSOLE_FILES_DAYS * 86400
+        for d in glob.glob(os.path.join(self.sd, "console-attachments", "*", "*")):
+            try:
+                if os.path.isdir(d) and not os.path.islink(d) and os.path.getmtime(d) < cut and self.own(d):
+                    shutil.rmtree(d)
+            except OSError as e:
+                self.failed.append("%s: console attachments not removed (%s)" % (d, e))
+
     def board(self, lane):
         if not self.failed:
             return
@@ -452,6 +463,7 @@ def run(hub, state_dir, work_root, now, out=None, claude_projects=None, run=subp
         c.say("protected job(s) %s" % ", ".join(sorted(protected)))
     c.logs_pass([a.get("log") for a in list((li.get("slots") or {}).values()) + list((li.get("aux") or {}).values())])
     c.attachments_pass(jobs)
+    c.console_attachments_pass()
     for clone, here, wts in _clones(work_root, legacy_root, c.base_env, run, c.say):
         why, jobs, li, protected = look()  # a job may have started since the last clone
         if why:

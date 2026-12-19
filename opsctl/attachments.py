@@ -173,6 +173,12 @@ def run_fetch(job_id, folder, env, conf, run=subprocess.run):
     return fetch(base, job_id, folder, auth, lane) if base else ([], err)
 
 
+def run_console_fetch(lane, seq, folder, env, conf, run=subprocess.run):
+    """Configured fetch of one console owner message's files: (paths, error text or None)."""
+    base, auth, err = site(env, conf, run)
+    return fetch_console(base, lane, seq, folder, auth) if base else ([], err)
+
+
 def make_folder(state_dir, job_id):
     d = os.path.join(state_dir, "attachments", job_id)
     os.makedirs(d, mode=0o700, exist_ok=True)

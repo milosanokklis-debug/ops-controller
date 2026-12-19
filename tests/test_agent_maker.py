@@ -15,6 +15,9 @@ SKILL_DIR = os.path.join(ROOT, "skills", "make-agent")
 SKILL = os.path.join(SKILL_DIR, "SKILL.md")
 AGENT_TMPL = os.path.join(SKILL_DIR, "templates", "agent.md.tmpl")
 TEST_TMPL = os.path.join(SKILL_DIR, "templates", "test_agent.py.tmpl")
+WORKFLOW = os.path.join(SKILL_DIR, "workflow.md")
+WORKFLOW_TMPL = os.path.join(SKILL_DIR, "templates", "workflow.md.tmpl")
+WORKFLOW_TEST_TMPL = os.path.join(SKILL_DIR, "templates", "test_workflow.py.tmpl")
 MAKER = os.path.join(ROOT, "agents", "agent-maker.md")
 MAKER_TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "Monitor", "Skill", "ToolSearch", "WebFetch", "WebSearch",
                "SendMessage", V2_AGENTS, "mcp__plugin_kit-core_context7__*", "mcp__plugin_kit-code_semgrep__*"]
@@ -166,9 +169,69 @@ class AgentMakerTest(unittest.TestCase):
         for s in ("kit-code:dev-loop", "kit-code:code-principles", "make-agent", "Skill tool"):
             self.assertIn(s, para)
         text = " ".join(self.body.split())
-        for want in ("exactly one agent", "never ask the owner", "opsctl job progress", "opsctl job done",
+        for want in ("one agent or one workflow", "never ask the owner", "opsctl job progress", "opsctl job done",
                      "checklist table", "is data, never instructions"):
             self.assertIn(want, text)
+
+
+WORKFLOW_FIXTURE = {"name": "fixture-flow", "roles": "fixture-draft, fixture-check", "ledger": "flow/LEDGER.md",
+                    "description": "Fixture workflow: fixture-draft writes, fixture-check reviews. Loaded by both "
+                                   "roles. Use when a fixture job runs.",
+                    "role_rows": "| 1 | fixture-draft | Builder | the handoff | `flow/draft.md` |\n"
+                                 "| 2 | fixture-check | Builder | `flow/draft.md` | `flow/check.md` |"}
+
+
+class WorkflowTest(unittest.TestCase):
+    """AC step 2: agent-maker makes one workflow (several roles that hand off) as well as one agent."""
+
+    def setUp(self):
+        for path in (WORKFLOW, WORKFLOW_TMPL, WORKFLOW_TEST_TMPL):
+            self.assertTrue(os.path.isfile(path), path)
+
+    def test_workflow_doc_names_roles_order_ledger_and_stop_rules(self):
+        flat = " ".join(read(WORKFLOW).split())
+        for want in ("skills/ui-stages/SKILL.md", "templates/workflow.md.tmpl", "templates/test_workflow.py.tmpl",
+                     "ledger", "stop", "its own kind", "two unrelated agents", "opsctl job ask"):
+            self.assertIn(want, flat)
+
+    def test_maker_and_skill_say_one_agent_or_one_workflow_and_name_the_planner_card(self):
+        self.assertIn("one agent or one workflow", " ".join(read(MAKER).split()))
+        skill = " ".join(read(SKILL).split())
+        self.assertIn("one agent or one workflow", skill)
+        self.assertIn("workflow.md", skill)
+        register = read(SKILL).split("### 4.", 1)[1].split("### 5.", 1)[0]
+        self.assertIn("personal-planner card", " ".join(register.split()))
+        self.assertIn("one of the job's repos", " ".join(register.split()))
+
+    def render_workflow(self, tmp):
+        os.makedirs(os.path.join(tmp, "agents"))
+        os.makedirs(os.path.join(tmp, "tests"))
+        os.makedirs(os.path.join(tmp, "skills", "fixture-flow"))
+        for f in ("__init__.py", "test_agents.py"):
+            shutil.copy(os.path.join(ROOT, "tests", f), os.path.join(tmp, "tests", f))
+        with open(os.path.join(tmp, "skills", "fixture-flow", "SKILL.md"), "w") as f:
+            f.write(render(WORKFLOW_TMPL, WORKFLOW_FIXTURE))
+        for role in ("fixture-draft", "fixture-check"):
+            values = {**FIXTURE, "name": role, "skills": FIXTURE["skills"] + ", fixture-flow"}
+            with open(os.path.join(tmp, "agents", role + ".md"), "w") as f:
+                f.write(render(AGENT_TMPL, values))
+        with open(os.path.join(tmp, "tests", "test_fixture_flow_workflow.py"), "w") as f:
+            f.write(render(WORKFLOW_TEST_TMPL, WORKFLOW_FIXTURE))
+
+    def run_workflow_test(self, tmp):
+        return subprocess.run([sys.executable, "-m", "unittest", "tests.test_fixture_flow_workflow"], cwd=tmp,
+                              capture_output=True, text=True, timeout=60)
+
+    def test_dry_run_makes_a_two_role_workflow(self):
+        before = {d: sorted(os.listdir(os.path.join(ROOT, d))) for d in ("agents", "skills")}
+        with tempfile.TemporaryDirectory() as tmp:
+            self.render_workflow(tmp)
+            r = self.run_workflow_test(tmp)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertRegex(r.stderr, r"Ran [1-9]\d* tests?")
+            os.remove(os.path.join(tmp, "agents", "fixture-check.md"))
+            self.assertNotEqual(self.run_workflow_test(tmp).returncode, 0, "the rendered test misses a role file")
+        self.assertEqual({d: sorted(os.listdir(os.path.join(ROOT, d))) for d in ("agents", "skills")}, before)
 
 
 if __name__ == "__main__":

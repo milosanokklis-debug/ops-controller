@@ -101,12 +101,22 @@ def _get(url, auth, deadline, limit):
     return data
 
 
-def fetch(base, job_id, folder, auth):
+def fetch(base, job_id, folder, auth, lane):
     """Save the job's missing files into folder. Returns (paths of every file now there, error text or None)."""
+    return _fetch(base, "/api/ops/job-attachments", {"job": job_id, "lane": lane}, folder, auth)
+
+
+def fetch_console(base, lane, seq, folder, auth):
+    """Save the files of the lane console's owner message seq into folder: (paths, error text or None)."""
+    return _fetch(base, "/api/ops/console-attachments", {"lane": lane, "seq": seq}, folder, auth)
+
+
+def _fetch(base, route, query, folder, auth):
+    """The website's list at route?query, then each file at route/<id>?query (sha256-checked, 0600, .part then rename)."""
     deadline = time.monotonic() + TIMEOUT
-    q = urllib.parse.urlencode({"job": job_id})
+    q = urllib.parse.urlencode(query)
     try:
-        items = json.loads(_get("%s/api/ops/job-attachments?%s" % (base, q), auth, deadline, 1 << 20))
+        items = json.loads(_get("%s%s?%s" % (base, route, q), auth, deadline, 1 << 20))
     except (OSError, ValueError, urllib.error.URLError) as e:  # HTTPError is an OSError: 3xx, 401, 403, 5xx
         return [], "website: %s" % e
     if not isinstance(items, list):
@@ -125,7 +135,7 @@ def fetch(base, job_id, folder, auth):
                     if _sha(f.read()) == it["sha256"]:
                         paths.append(dest)
                         continue
-            data = _get("%s/api/ops/job-attachments/%s?%s" % (base, it["id"], q), auth, deadline, size)
+            data = _get("%s%s/%s?%s" % (base, route, it["id"], q), auth, deadline, size)
             if len(data) != size or _sha(data) != it["sha256"]:
                 continue  # a mismatch is dropped, nothing written
             tmp = dest + ".part"
@@ -143,15 +153,30 @@ def _sha(b):
     return hashlib.sha256(b).hexdigest()
 
 
-def run_fetch(job_id, folder, env, conf, run=subprocess.run):
-    """Configured fetch for one job: (paths, error text or None)."""
+def site(env, conf, run=subprocess.run):
+    """(website url, auth, None) when configured, else (None, None, what is missing)."""
     base = planner_url(env, conf)
     if not base:
-        return [], "no planner_url (settings) or OPS_PLANNER_URL"
+        return None, None, "no planner_url (settings) or OPS_PLANNER_URL"
     auth = creds(env, run)
     if not auth:
-        return [], "no planner access token in the keyring (opsctl planner-token set)"
-    return fetch(base, job_id, folder, auth)
+        return None, None, "no planner access token in the keyring (opsctl planner-token set)"
+    return base, auth, None
+
+
+def run_fetch(job_id, folder, env, conf, run=subprocess.run):
+    """Configured fetch for one job, asking as this device's lane: (paths, error text or None)."""
+    lane = (conf or {}).get("lane")
+    if not lane:
+        return [], "no lane in the settings"
+    base, auth, err = site(env, conf, run)
+    return fetch(base, job_id, folder, auth, lane) if base else ([], err)
+
+
+def run_console_fetch(lane, seq, folder, env, conf, run=subprocess.run):
+    """Configured fetch of one console owner message's files: (paths, error text or None)."""
+    base, auth, err = site(env, conf, run)
+    return fetch_console(base, lane, seq, folder, auth) if base else ([], err)
 
 
 def make_folder(state_dir, job_id):

@@ -226,6 +226,15 @@ class ProjectCli(unittest.TestCase):
         self.assertTrue(ch["text"].startswith("manager: "), ch)
         self.assertIn(made[0]["id"], ch["text"])
 
+    def test_manager_reads_the_proofs_of_its_projects_jobs_only(self):
+        jid = self.failed_section("a", 1)
+        self.w.proofs.append({"job_id": jid, "step": "1", "kind": "test-green", "exit_code": 0})
+        rc, out = self.run_("manager", self.plan, "proofs", "--job", jid)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(json.loads(out.splitlines()[0])["kind"], "test-green")
+        self.assertEqual(self.run_("manager", self.plan, "proofs", "--job", self.plain)[0], 2)
+        self.assertEqual(self.run_("qualifier", self.plan, "proofs", "--job", jid)[0], 2)
+
     def test_manager_new_job_at_the_hub_limit_is_refused_with_escalate_advice(self):
         for n in range(3):
             self.hub.create_project_job(self.pid, "t", "p", "pm:x%d" % n)

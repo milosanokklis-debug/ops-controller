@@ -1243,6 +1243,97 @@ class TestTerminals(Case):
 
 
 
+class ProjectHub(MultiHub):
+    """A v3.76 hub: terminal 7 is project P's console, listed only while busy, and its claim names the project."""
+
+    def __init__(self, subs, listed=True):
+        super().__init__(subs)
+        self.listed = listed  # False: pending leaves terminal 7 out (an old listener's view after a restart)
+
+    def pending(self):
+        out = super().pending()
+        rows = []
+        for e in out["terminals"]:
+            if e["terminal"] == 7:
+                if not self.listed or not (e["turn"] or e["turn_id"]):
+                    continue
+                e["project_id"] = "P"
+            else:
+                e["project_id"] = None
+            rows.append(e)
+        out["terminals"] = rows
+        return out
+
+    def claim(self, terminal=1):
+        c = super().claim(terminal)
+        if c:
+            c.update(project_id="P" if terminal == 7 else None, project_title="Trip plan" if terminal == 7 else None)
+        return c
+
+
+class TestProjectTerminals(Case):
+    """v3.76: a project console is a terminal whose turns run the project-console agent on owner messages only."""
+
+    def setUp(self):
+        super().setUp()
+        self.t1, self.t7 = self.hub, FakeConsoleHub()
+        self.t7.n = 7000
+        self.hub = ProjectHub({1: self.t1, 7: self.t7})
+        self.C = self.make()
+
+    def test_a_listed_project_terminal_claims_and_runs_the_project_console_agent(self):
+        self.t7.owner("what is left?")
+        self.run_for(3)
+        self.assertIn(("claim", 7), self.hub.calls)
+        argv = self.argv()
+        self.assertEqual(argv[argv.index("--agent") + 1], "project-console")
+        for flag in console._FLAGS:
+            self.assertIn(flag, argv)
+        stdin = self.launcher.launched[-1][0].stdin
+        self.assertIn("project P", stdin)
+        self.assertIn("Trip plan", stdin)
+        self.assertIn("what is left?", stdin)
+        self.assertNotIn("Lane console turn", stdin)
+        self.assertTrue(os.path.exists(os.path.join(self.sd, "console-7.json")))
+
+    def test_an_idle_project_terminal_keeps_its_session_file_and_its_next_turn_carries_the_note(self):
+        self.t7.owner("first ask")
+        self.run_for(3)
+        sid = self.argv()[self.argv().index("--session-id") + 1]
+        self.transcripts.add(sid)
+        self.proc().result(sid, text="first answer")
+        self.proc().exit(0)
+        self.run_for(5)
+        self.assertNotIn(7, self.C.terminals)  # idle: the hub stops listing it
+        self.assertTrue(os.path.exists(os.path.join(self.sd, "console-session-7.json")))
+        self.now += 600
+        self.t7.owner("second ask")
+        self.run_for(3)
+        self.assertEqual([(a[0], a[1]) for a in self.t7.archives], [(sid, "idle")])
+        stdin = self.launcher.launched[-1][0].stdin
+        self.assertIn("first answer", stdin)
+        self.assertIn("project-console", self.argv())
+
+    def test_a_claim_naming_a_project_runs_the_project_agent_even_when_pending_did_not_list_it(self):
+        self.t7.owner("before restart")
+        self.run_for(3)
+        p = self.proc()
+        self.alive[p.pid] = False
+        self.t7.owner("after restart")
+        self.hub.listed = False
+        C2 = self.make()
+        self.run_for(5, C=C2)
+        self.assertIn("after restart", self.launcher.launched[-1][0].stdin)
+        self.assertIn("project-console", self.argv())
+        self.assertTrue(any(r.get("agent") == "project-console" for r in self.hub.runs))
+
+    def test_lane_terminal_1_still_runs_lane_console(self):
+        self.t1.owner("lane ask")
+        self.run_for(3)
+        self.assertIn("lane-console", self.argv())
+        self.assertIn("Lane console turn", self.launcher.launched[-1][0].stdin)
+
+
 class TestAttachments(Case):
     """Owner turns whose message names attachments get the saved files' paths as data, and an --add-dir."""
 

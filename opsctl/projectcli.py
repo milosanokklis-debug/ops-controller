@@ -21,6 +21,7 @@ PROJECT_CMDS = {
     ("scribe", "change"): READ | {"put-doc", "change"},
     ("manager", "plan"): READ | {"put-doc", "put-sections", "change", "new-job", "retry", "escalate", "answer",
                                  "clear-flag", "verify", "finish"},
+    ("builder", "change"): READ | {"change"},  # a local-builder logs its results in a workspace (hub v3.76)
 }
 CHANGE_KINDS = ("note", "scope", "job")
 MAX_TRIES = 3

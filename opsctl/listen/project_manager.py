@@ -5,7 +5,7 @@ Faults (fault key, one line): `failed:<job>` a failed section the hub does not r
 a dead section job, on the first poll that sees it; `stalled:<job>:<activity>` an active section job idle STALL_AFTER
 (AUTO: AUTO_STALL_AFTER) and not waiting on the owner; `stuck:<project>:<day>` ready or blocked sections but none
 active or failed, on two fetches STUCK_AFTER (AUTO: PROJECT_EVERY) apart; `review:<project>:<day>` the daily drift check
-once something merged; `verify:<project>:<day>:<sig>` (AUTO) the hub holds the project at the done gate (v3.76) and nothing
+once something merged; `verify:<project>:<day>:<sig>` (AUTO) the hub holds the project at the done gate (v3.77) and nothing
 is open, once a day and again when the done jobs (sig) change after fix jobs finish.
 Limits: a fault runs once (saved tries), one run per project at a time (its plan job), RUNS_PER_DAY (AUTO:
 AUTO_RUNS_PER_DAY) per project per UTC day (saved), none while the lane's project usage cap blocks projects. A trigger

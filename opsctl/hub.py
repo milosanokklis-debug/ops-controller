@@ -359,7 +359,7 @@ class CliHub:
         return self._ok("POST", "/projects/%s/sections/%s/retry" % (_jid(project_id), _jid(key)), {})[1]
 
     def finish_project(self, project_id, proof):
-        """v3.76: the manager's verify passed; an active AUTO project goes done (409 not_ready, 404 on an older hub)."""
+        """v3.77: the manager's verify passed; an active AUTO project goes done (409 not_ready, 404 on an older hub)."""
         return self._ok("POST", "/projects/%s/finish" % _jid(project_id), {"proof": proof})[1]
 
     def add_project_change(self, project_id, kind, text, job_id=None, section_key=None):

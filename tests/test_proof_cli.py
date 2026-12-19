@@ -124,10 +124,10 @@ class ProofAddTest(ProofCase):
         self.assertEqual(rc, 2, (argv, out))
 
     def test_list_prints_the_proofs(self):
-        self.run_("builder", "proof", "add", "--step", "1", "--kind", "lint", "--exit-code", "0")
+        self.run_("builder", "proof", "add", "--step", "1", "--kind", "ci", "--exit-code", "0")
         rc, out = self.run_("builder", "proof", "list")
         self.assertEqual(rc, 0, out)
-        self.assertEqual(json.loads(out.splitlines()[-1])["kind"], "lint")
+        self.assertEqual(json.loads(out.splitlines()[-1])["kind"], "ci")
 
 
 class ProofRoleTest(ProofCase):

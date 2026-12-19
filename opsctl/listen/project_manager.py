@@ -5,8 +5,8 @@ Faults (fault key, one line): `failed:<job>` a failed section the hub does not r
 a dead section job, on the first poll that sees it; `stalled:<job>:<activity>` an active section job idle STALL_AFTER
 (AUTO: AUTO_STALL_AFTER) and not waiting on the owner; `stuck:<project>:<day>` ready or blocked sections but none
 active or failed, on two fetches STUCK_AFTER (AUTO: PROJECT_EVERY) apart; `review:<project>:<day>` the daily drift check
-once something merged; `verify:<project>:<sig>` (AUTO) the hub holds the project at the done gate (v3.75) and nothing is
-open, sig over the done jobs so a re-verify runs after fix jobs finish.
+once something merged; `verify:<project>:<day>:<sig>` (AUTO) the hub holds the project at the done gate (v3.75) and nothing
+is open, once a day and again when the done jobs (sig) change after fix jobs finish.
 Limits: a fault runs once (saved tries), one run per project at a time (its plan job), RUNS_PER_DAY (AUTO:
 AUTO_RUNS_PER_DAY) per project per UTC day (saved), none while the lane's project usage cap blocks projects. A trigger
 waits in manager_q (saved).
@@ -78,7 +78,7 @@ def faults(p, now, stuck_since):
     if auto and p.get("verify_requested_at") and secs and states <= {"done", "skipped"} \
             and all(j.get("state") in ENDED for j in rest):
         sig = hashlib.sha1(",".join(sorted(str(j.get("id")) for j in rest if j.get("state") == "done")).encode()).hexdigest()[:12]
-        out.append(("verify:%s:%s" % (pid, sig), "Every section is finished and the hub holds the project at the done "
+        out.append(("verify:%s:%s:%s" % (pid, _day(now), sig), "Every section is finished and the hub holds the project at the done "
                     "gate: run the final verification."))
     return out
 
@@ -104,16 +104,16 @@ class ManagerMixin:
 
     def _manager_first(self, jid, job, kind, ref, text, now):
         """True while the project-manager has the first try at a question, flag or QA FAIL (`kind`, `ref`) of a job in
-        an AUTO project: queued once as manager:<kind>:<ref>; once that key is in tries (any value), False, and the
-        usual path (BigBossSteven, Devops, the owner) runs."""
+        an AUTO project: queued once as manager:<kind>:<ref> and held while that run lasts; once it ran (the key is in
+        tries), False, and the usual path (BigBossSteven, Devops, the owner) runs."""
         pid = job.get("project_id")
         if job.get("drive") != "auto" or not pid or job.get("project_role") == "plan":
             return False
         key = "manager:%s:%s" % (kind, ref)
+        if key in self.manager_q or any(a.get("key") == key for a in self.aux.values()):
+            return True
         if key in self.tries:
             return False
-        if key in self.manager_q:
-            return True
         plan, drive = self.project_plans.get(pid) or (None, None)
         if drive != "auto":
             self.tries[key] = 0

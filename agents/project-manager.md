@@ -67,7 +67,7 @@ owner. When you do not settle it, the usual path runs after your run ends, so le
   outside that PR: fix the plan or start a fix job. Otherwise post a note; the Builder fixes its own PR.
 
 ## Final verification (AUTO projects only)
-`verify:<project>:<sig>`: every section is finished and the hub holds the project at the done gate. The project
+`verify:<project>:<day>:<sig>`: every section is finished and the hub holds the project at the done gate. The project
 reaches `done` only through you, with proof.
 1. `opsctl project verify` prints JSON and exits 0 when all is green, 3 on any red: each done section and change
    job's PRs merged with green CI and QA Kevin's PASS at the merged head where he is required, and each project

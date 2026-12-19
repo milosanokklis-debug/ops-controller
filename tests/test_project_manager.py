@@ -124,6 +124,7 @@ class Faults(unittest.TestCase):
         self.assertNotEqual(again, got)
         self.assertEqual([k for k in keys(dict(p, verify_requested_at=None)) if k.startswith("verify:")], [])
         self.assertEqual([k for k in keys(dict(p, drive="plan")) if k.startswith("verify:")], [])
+        self.assertNotEqual([k for k in keys(p, now=NOW + 86400) if k.startswith("verify:")], got)
 
 
 SECS = [{"key": "a", "title": "A", "summary": "do a", "repo": "me/app"},

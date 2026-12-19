@@ -44,6 +44,13 @@ class ManagerFirst(Case):
         self.run_for(60)
         self.assertEqual(self.roles(), ["builder", "steven"])
 
+    def test_steven_waits_while_the_manager_runs(self):
+        self.L._projects_capped = lambda now: False
+        self.hub.ask(self.jid, "which port does the API use?")
+        self.run_for(PROJECT_EVERY + 5)
+        self.run_for(120)
+        self.assertEqual(self.roles(), ["builder", "manager"])
+
     def test_owner_only_question_skips_manager(self):
         self.hub.ask(self.jid, "please pay for the API plan with the credit card")
         self.run_for(PROJECT_EVERY + 5)
@@ -101,6 +108,6 @@ class PlanProjectUnchanged(ManagerFirst):
         self.assertEqual([k for k in self.L.manager_q if not k.startswith(("manager:failed:", "manager:stuck:",
                                                                             "manager:stalled:", "manager:review:"))], [])
 
-    test_question_goes_to_manager_first = test_owner_only_question_skips_manager = None
+    test_question_goes_to_manager_first = test_owner_only_question_skips_manager = test_steven_waits_while_the_manager_runs = None
     test_helpmee_goes_to_manager = test_devops_flag_manager_first = test_qa_fail_goes_to_manager_before_the_builder_handback = None
 

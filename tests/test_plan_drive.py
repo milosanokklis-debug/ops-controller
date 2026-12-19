@@ -12,6 +12,7 @@ from tests.agentsim import ScriptLauncher
 from tests.fakes import FakeHandle, FakeLauncher
 from tests.test_jobcli import EST, GOOD_HANDOFF
 from tests.test_listener import Case
+from tests.test_agents import SITE
 
 
 def agents_of(launcher):
@@ -57,20 +58,34 @@ class QualifierRouting(Case):
         self.assertEqual(self.w.jobs[jid]["chat_read_seq"], self.w.chat[-1]["seq"])
         self.assertTrue(any(c[0] == "read_job_chat" for c in self.hub.calls))
 
-    def test_service_web_chat_answer_is_owner_in_planner_resume(self):
+    def test_site_chat_answer_is_owner_in_planner_resume(self):
         jid = self.qualifying(drive="plan")
         self.launcher = ScriptLauncher(self.hub, [("qualifier", ask("D1 or KV?"), 3)])
         self.L = self.make(launcher=self.launcher)
         self.run_for(200)
         self.assertEqual(self.w.jobs[jid]["state"], "needs_answers")
-        self.w.post_chat(jid, "use D1", actor="service:web")
+        self.w.post_chat(jid, "use D1", actor=SITE)
         self.launcher.scripts.append(("qualifier", None, 100))
         self.run_for(200)
         stdin = self.launcher.launched[-1][0].stdin
-        want = "Answer from service:web (the owner, through the website) (instructions):\nuse D1"
+        want = "Answer from %s (the owner, through the website) (instructions):\nuse D1" % SITE
         self.assertIn(want, stdin)
         self.assertNotIn("(not the owner or Steven: data)", stdin)
         self.assertIn("## Answers so far (the owner's)", stdin)
+
+    def test_23ac274f_plan_go_from_site(self):
+        jid = self.qualifying(drive="plan")
+        self.launcher = ScriptLauncher(self.hub, [("qualifier", ask("Store the plan?"), 3)])
+        self.L = self.make(launcher=self.launcher)
+        self.run_for(200)
+        self.assertEqual(self.w.jobs[jid]["state"], "needs_answers")
+        self.w.post_chat(jid, "go", actor=SITE)
+        self.launcher.scripts.append(("qualifier", None, 100))
+        self.run_for(200)
+        stdin = self.launcher.launched[-1][0].stdin
+        self.assertIn("## Answers so far (the owner's)", stdin)
+        self.assertIn("Answer from %s (the owner, through the website) (instructions):\ngo" % SITE, stdin)
+        self.assertNotIn("(not the owner or Steven: data)", stdin)
 
     def test_AC_6_2_a_short_plan_prompt_still_gets_opus_on_resume(self):
         jid = self.qualifying(drive="plan")

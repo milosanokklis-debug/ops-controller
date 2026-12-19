@@ -1,0 +1,31 @@
+---
+name: $name
+description: $description
+---
+
+# $name
+
+<One sentence: what the workflow makes, and which job starts it.> Its roles run in the order below. Each role is
+one agent with its own definition in `agents/<role>.md`; every role loads this skill.
+
+| Order | Role | Kind | Reads | Writes |
+|---|---|---|---|---|
+$role_rows
+
+Roles: $roles.
+
+## The ledger
+`$ledger` is the only hand-off between roles: a role reads it and the files it names, never another role's chat
+or job. Each role appends one line when it finishes, newest last, never rewritten:
+`- <role> | <job id> | <YYYY-MM-DD> | <what changed> | open: <items for later roles, or none>`.
+
+## The missing-input rule
+A role whose input is missing builds the smallest missing piece itself, in the earlier role's file and format,
+logs it under `open:` and goes on. It never blocks only because an earlier role has not run.
+
+## Stop rules
+- A role is done when its file is written, its ledger line is added and its checks pass; it reports as its kind
+  does (a Builder with `opsctl job done`, a subagent with its one report).
+- <The loop limit: how many rounds a reviewer role may send work back, then it stops and reports.>
+- A question the handoff, the code and the ledger cannot settle: `opsctl job ask` (to BigBossSteven, never the
+  owner). Tooling trouble: `opsctl job flag set --kind devops`.

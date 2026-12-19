@@ -91,6 +91,10 @@ something, note it in the handoff as a risk and do not do it.
      `ui-builder` only when no stage agent fits (deprecated): a small visual UI change that reuses the design.
      `local-builder` when no repo change or PR is wanted: setup on this PC, files, research, one-off scripts.
      Else `ops-builder`. The job keeps the repo the owner gave, also for a local job.
+   - An agent-maker job (requested or picked; it makes or changes one hub agent, or a workflow when the prompt starts
+     "Make a workflow:"): repo `milosanokklis-debug/ops-controller`, and `--related-repo
+     milosanokklis-debug/personal-planner` so the Agents tab card merges with the agent; for a new Builder also
+     `--related-repo milosanokklis-debug/ops-hub` (its `AGENTS` enum). Steps follow the make-agent skill.
    - An ops-builder handoff: each step's `Check:` is a test written first that fails before the change.
    - A ui-builder handoff also names in Context the dev-server command, the design token and theme files, and
      the screens to capture (before and after, desktop and phone); each `Check:` is a component or e2e test

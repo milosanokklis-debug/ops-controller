@@ -76,6 +76,18 @@ class GeneratedTest(unittest.TestCase):
             self.assertIn("deprecated", out[out.index("`ui-forge` for a new site"):].split(".")[0])
             self.assertIn("(withheld: not a valid agent)", out)
 
+    def test_agent_maker_jobs_bring_the_catalog_repos(self):
+        gen = load()
+        tmpl = read("agents-src", "qualifier.md.tmpl")
+        for v in FILES:
+            out = gen.render(tmpl, v)
+            self.assertIn("   - An agent-maker job", out, v)
+            start = out.index("   - An agent-maker job")
+            para = " ".join(out[start:].split("\n   - ", 2)[1].split())
+            for want in ("--related-repo milosanokklis-debug/personal-planner", "milosanokklis-debug/ops-hub",
+                         "new Builder", "Agents tab", "Make a workflow:"):
+                self.assertIn(want, para, "%s: %s" % (v, want))
+
     def test_check_cli(self):
         run = lambda d: subprocess.run(
             [sys.executable, SCRIPT, "--check", "--root", d], capture_output=True, text=True)

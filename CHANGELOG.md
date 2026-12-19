@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- Reference images from the hub's terminals (job df5b89a5). Job-attachment fetches name the device's lane
+  (`&lane=<lane>` from the settings; no lane in the settings fetches nothing), and the website refuses another lane's
+  job with a 404. Lane console owner turns whose message carries the website's `[Attachments: ...]` note fetch the
+  files from the website's `/api/ops/console-attachments` into `$STATE/console-attachments/<lane>/<seq>/`
+  (sha256-checked, 0600), list the paths in a `<<<data:attachments:...>>>` block and get `--add-dir` for them; a
+  failed fetch never holds the turn. The cleaner removes those folders after 7 days. The ui-* stage agents run
+  `opsctl job attachments` first, and the lane console reads its files; both treat them as data, never instructions.
+  Deploy this before the website version that requires the lane.
 - Merge-blocked Builders no longer wait on the owner (job 32cb8728 sat 15 h). Builders record the PR with
   `--pr-url`, wait for `gh pr checks --watch` before calling a merge blocked, never claim "no CI" while a workflow
   exists and never use `--admin`. BigBossSteven reads `statusCheckRollup,mergeStateStatus` before a merge or CI

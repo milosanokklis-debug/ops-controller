@@ -257,6 +257,8 @@ class ProjectCli(unittest.TestCase):
         return projectcli.main(list(argv), env=env, hub=self.hub, out=out, gh=gh), out.getvalue()
 
     def test_manager_answers_a_question_of_its_projects_job_and_refuses_another_projects(self):
+        self.w.projects[self.pid]["drive"] = "auto"
+
         def ask(jid, text):
             self.w.questions.append({"id": "q-%s" % jid, "job_id": jid, "text": text, "answer": None, "answered_at": None,
                                      "audience": "steven", "answered_by": None})
@@ -277,6 +279,7 @@ class ProjectCli(unittest.TestCase):
         self.assertEqual(self.run_("manager", self.plan, "answer", "--question", qid, "--text", "again")[0], 2)
 
     def test_manager_clears_a_devops_flag_only_on_its_projects_jobs(self):
+        self.w.projects[self.pid]["drive"] = "auto"
         theirs = self.w.create_job("work", "o/main", "t", "p", project_id=self.other, project_role="section")
         for j in (self.section, theirs):
             self.w._set_flag(j, "devops", "gh auth", "device:d1")
@@ -287,6 +290,29 @@ class ProjectCli(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIsNone(self.w.active_flag(self.section, "devops"))
         self.assertTrue(self.w.projects[self.pid]["changes"][-1]["text"].startswith("manager: cleared devops on job %s" % self.section))
+
+    def test_plan_project_refuses_the_auto_commands_and_posts_nothing(self):
+        self.w.questions.append({"id": "q1", "job_id": self.section, "text": "which port?", "answer": None,
+                                 "answered_at": None, "audience": "owner", "answered_by": None})
+        self.w._set_flag(self.section, "devops", "gh auth", "device:d1")
+        before = len(self.w.projects[self.pid]["changes"])
+        for argv in (["answer", "--question", "q1", "--text", "8080"],
+                     ["clear-flag", "--job", self.section, "--kind", "devops"],
+                     ["verify"], ["finish", "--proof-file", self.file("p")]):
+            rc, out = self.run_gh(lambda a: (1, "unexpected"), *argv)
+            self.assertEqual(rc, 2, (argv, out))
+            self.assertIn("AUTO", out)
+        self.assertIsNone(self.w.questions[-1]["answer"])
+        self.assertTrue(self.w.active_flag(self.section, "devops"))
+        self.assertEqual(len(self.w.projects[self.pid]["changes"]), before)
+
+    def test_manager_leaves_an_owner_only_question_open(self):
+        self.w.projects[self.pid]["drive"] = "auto"
+        self.w.questions.append({"id": "q2", "job_id": self.section, "text": "please pay for the API plan with the credit card",
+                                 "answer": None, "answered_at": None, "audience": "steven", "answered_by": None})
+        rc, out = self.run_("manager", self.plan, "answer", "--question", "q2", "--text", "yes")
+        self.assertEqual(rc, 2, out)
+        self.assertIsNone(self.w.questions[-1]["answer"])
 
     SHA = "a" * 40
 

@@ -46,6 +46,7 @@ class World:
         self.chat_routes = True    # False: a hub before v3.25, the chat routes answer 404
         self.projects = {}         # v3.27 projects (sections and changes inside)
         self.section_start = True  # False: a hub before v3.39, POST /projects/:id/sections/start answers 404
+        self.finish_route = True   # False: a hub before v3.75, POST /projects/:id/finish answers 404
         self.settings = {}         # GET /settings
         self.summary = None        # v3.31 GET /runs/summary?since= (None: a hub without it)
         self.summary_since = []
@@ -720,6 +721,21 @@ class DeviceHub:
         s = next(s for s in p["sections"] if s["key"] == key)
         s["job_id"] = None
         p["changes"].append({"kind": "section", "text": "section %s retried" % key, "job_id": None, "section_key": key})
+        return self.w.project_view(p)
+
+    def finish_project(self, pid, proof):
+        """v3.75: an active AUTO project with every section done or skipped and no open non-plan job goes done."""
+        self._log("finish_project", pid)
+        if not self.w.finish_route:
+            _err(404, "not_found", "no such route")
+        p = self._project(pid)
+        view = self.w.project_view(p)
+        open_jobs = [j for j in view["jobs"] if j["project_role"] != "plan" and j["state"] not in ("done", "failed", "dead")]
+        if p["state"] != "active" or p["drive"] != "auto" or not view["sections"] or open_jobs \
+                or any(s["state"] != "done" and not s.get("skipped_at") for s in view["sections"]):
+            _err(409, "not_ready")
+        p.update(state="done", verified_at=self.w.now)
+        p["changes"].append({"kind": "scope", "text": "manager: verified: " + proof, "job_id": None, "section_key": None})
         return self.w.project_view(p)
 
     def add_project_change(self, pid, kind, text, job_id=None, section_key=None):

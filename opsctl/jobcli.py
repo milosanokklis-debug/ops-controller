@@ -1034,6 +1034,9 @@ def _qa_request(hub, jid, role, args, env, out):
         why = gate.check(j, pr, sha) if gate.mode(j) == "critical" else None
         if why:
             raise Refused("critical job: %s; record the gate at the head first" % why)
+    held = _proofs_held(j, jid, hub, {_pr_repo(pr): sha for pr, sha in zip(prs, args.sha)})
+    if held:
+        raise Refused("proofs missing at the head: %s (opsctl job proof run|add, then ask again)" % "; ".join(held))
     d = _qa_dir(env, jid)
     for pr, sha in zip(prs, args.sha):
         settings.write_atomic(os.path.join(d, "%s.md" % sha), results)
@@ -1153,10 +1156,10 @@ def _done(hub, jid, role, args, env, out):
         out.write("job done (already done: the listener saw the merge)\n")
         return 0
     critical, qa_on = gate.mode(j) == "critical", _qa_required(j, env)
-    if critical or qa_on:
+    if critical or qa_on or proof.enforced(j):
         held = _merge_prs(j, jid, prs, args.gh, env, hub, gated=critical, qa_gated=qa_on)
         if held:
-            what = "the critical gate" if critical else "QA Kevin's gate"
+            what = "the critical gate" if critical else "QA Kevin's gate" if qa_on else "the proof gate"
             out.write("opsctl job: not done; %s holds: %s\n" % (what, "; ".join(held)))
             try:
                 hub.progress(jid, "not done, %s holds: %s" % (what, "; ".join(held)))
@@ -1220,6 +1223,8 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
     if not held:
         why = _infra_held(job, jid, hub, env, heads)
         held += [why] if why else []
+    if not held:
+        held += _proofs_held(job, jid, hub, {_pr_repo(pr): h for pr, h in heads.items()})
     if held:
         return held
     for pr, head, draft in to_merge:
@@ -1251,6 +1256,20 @@ def _infra_held(job, jid, hub, env, heads):
         return "cannot read the work lane's Grafana use from the hub: %s" % e
     why = infra.merge_blocked(job, {k: usage.get(k, 0) for k in infra.GRAFANA}, infra.caps(settings.load(env)), heads)
     return why and "infra: %s" % why
+
+
+def _proofs_held(job, jid, hub, heads):
+    """proof.missing for a job whose handoff has Proof: lines ([] for an older one); heads: {repo: head sha}, None for
+    a local job. A hub before v3.76 (404) holds: proofs are never skipped silently."""
+    if not proof.enforced(job):
+        return []
+    try:
+        proofs = hub.proofs(jid)
+    except HubError as e:
+        if e.status == 404:
+            return ["proof: the hub has no proof routes (hub before v3.76): update the hub, then try again"]
+        return ["proof: cannot read the job's proofs from the hub: %s" % e]
+    return ["proof: %s" % w for w in proof.missing(job, proofs, heads)]
 
 
 def _short(said):
@@ -1295,6 +1314,9 @@ def _finish(hub, jid, role, args, env, out):
     why = gate.check(j, gate.LOCAL, None) if gate.mode(j) == "critical" else None
     if why:
         raise Refused("critical job: %s; a read-only verifier checks the results first" % why)
+    held = _proofs_held(j, jid, hub, None)
+    if held:
+        raise Refused("proofs missing: %s (opsctl job proof run|add, then finish again)" % "; ".join(held))
     body = report[:REPORT_MAX]
     if len(report) > REPORT_MAX:
         body += "\n\n(report cut at %d characters; the full report is %s on %s)" % (REPORT_MAX, path,
@@ -1415,7 +1437,22 @@ def _proof_list(hub, jid, role, args, env, out):
 
 
 def _proof_check(hub, jid, role, args, env, out):
-    raise Refused("proof check: not yet")
+    """proof.missing at the heads of the job's PRs (before any PR: the cwd's HEAD; a local job: no sha)."""
+    j = _find(hub, jid)
+    if j is None:
+        raise Refused("job %s not found in this device's lane" % jid)
+    if j.get("agent") == "local-builder":
+        heads = None
+    else:
+        prs = [u for u in [j.get("pr_url")] + [u for e in j.get("progress") or [] if isinstance(e, dict)
+                                               for u in e.get("pr_urls") or []] if u]
+        heads = {_pr_repo(pr): _pr_view(args.gh, pr)["head"] for pr in dict.fromkeys(prs)} or {_cwd_repo(): _cwd_head()}
+    if not proof.enforced(j):
+        out.write("the job's handoff has no Proof: lines: the proof gate does not apply\n")
+        return 0
+    held = _proofs_held(j, jid, hub, heads)
+    out.write("".join("missing: %s\n" % h for h in held) or "every step, Done-when item and simplicity check is proven\n")
+    return 1 if held else 0
 
 
 def _mode(hub, jid, role, args, env, out):

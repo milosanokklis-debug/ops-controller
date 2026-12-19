@@ -62,7 +62,7 @@ class Case(unittest.TestCase):
         return rc, out.getvalue()
 
     def sent(self):
-        return [c for c in self.hub.calls if c[0] not in ("jobs", "job")]
+        return [c for c in self.hub.calls if c[0] not in ("jobs", "job", "proofs")]
 
 
 class BuilderTest(Case):

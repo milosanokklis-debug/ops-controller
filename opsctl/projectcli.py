@@ -7,7 +7,7 @@ import json
 import os
 import sys
 
-from opsctl import ci, qa
+from opsctl import ci, qa, rules
 from opsctl.hub import HubError
 from opsctl.jobcli import _ID, Refused, _Parser, _estimate, _gh, _old_hub_field, _qa_required, estimate_args
 
@@ -27,6 +27,7 @@ MAX_TRIES = 3
 LOCKED_STATES = ("done", "active")
 SECTION_FIELDS = ("title", "summary", "repo", "related_repos", "depends_on")
 CLEARABLE = ("devops", "stalled")  # the hub lets only a person clear helpmee
+AUTO_ONLY = {"answer", "clear-flag", "verify", "finish"}
 RED = 3
 
 
@@ -116,6 +117,10 @@ def _run(argv, env, hub, out, gh):
         raise Refused("%s on a %s job may not run `%s`" % (role, job.get("project_role"), args.action))
     pid = job["project_id"]
     say = (lambda t: "manager: " + t) if role == "manager" else (lambda t: t)
+    if args.action in AUTO_ONLY:
+        p = hub.get_project(pid)
+        if p.get("drive") != "auto":
+            raise Refused("`%s` is for AUTO projects; in PLAN drive the owner decides" % args.action)
     if args.action == "show":
         p = hub.get_project(pid)
         p.pop("doc", None)
@@ -179,13 +184,16 @@ def _run(argv, env, hub, out, gh):
                                                 % (args.key, old, tries + 1, MAX_TRIES, args.text)), section_key=args.key)
         out.write("section %s retried\n" % args.key)
     elif args.action == "answer":
-        q = _question(hub, hub.get_project(pid), args.question)
+        q = _question(hub, p, args.question)
+        why = rules.needs_owner(q.get("text"))
+        if why:
+            raise Refused("question %s is the owner's (%s): leave it open" % (q["id"], why))
         hub.answer(q["id"], args.text)
         hub.add_project_change(pid, "note", say("answered question %s on job %s: %s" % (q["id"], q["job_id"], args.text)),
                                job_id=q["job_id"])
         out.write("answered\n")
     elif args.action == "clear-flag":
-        if args.job not in {j.get("id") for j in hub.get_project(pid).get("jobs") or []}:
+        if args.job not in {j.get("id") for j in p.get("jobs") or []}:
             raise Refused("job %s is not a job of this project" % args.job)
         hub.clear_flag(args.job, args.kind)
         hub.add_project_change(pid, "note", say("cleared %s on job %s%s" % (args.kind, args.job,
@@ -193,12 +201,12 @@ def _run(argv, env, hub, out, gh):
                                job_id=args.job)
         out.write("cleared\n")
     elif args.action == "verify":
-        report = verify(hub, hub.get_project(pid), env, gh)
+        report = verify(hub, p, env, gh)
         out.write(json.dumps(report, indent=1, sort_keys=True) + "\n")
         return 0 if report["ok"] else RED
     elif args.action == "finish":
         proof = _read(args.proof_file)
-        report = verify(hub, hub.get_project(pid), env, gh)
+        report = verify(hub, p, env, gh)
         if not report["ok"]:
             raise Refused("verify is red, the project stays open: %s" % json.dumps(report, sort_keys=True))
         hub.finish_project(pid, proof)

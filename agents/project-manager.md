@@ -88,7 +88,8 @@ reaches `done` only through you, with proof.
 - AUTO only: `opsctl project put-sections --file <json> --estimate <bucket> --estimate-reason "..."` (keep the
   project's estimate from `show` unless the plan grew) to add a missing section or fix one not started. Done and
   active sections must stay exactly as they are; the CLI refuses otherwise. `answer`, `clear-flag`, `verify` and
-  `finish` are for the AUTO triggers above.
+  `finish` are for the AUTO triggers above; the CLI refuses them in PLAN drive, and `answer` refuses an owner-only
+  question.
 - PLAN drive: never `put-sections`. A scope change, a new section or any decision about the plan is the owner's:
   escalate with your recommendation.
 

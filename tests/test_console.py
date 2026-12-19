@@ -1289,6 +1289,7 @@ class TestAttachments(Case):
         self.assertEqual(len(self.launcher.procs), 1)
         self.assertIn("could not be fetched", cmd.stdin)
         self.assertIn("like this", cmd.stdin)
+        self.assertNotIn("--add-dir", cmd.argv)
 
     def test_a_message_without_the_note_fetches_nothing(self):
         self.hub.owner("no files here")

@@ -508,7 +508,7 @@ class _Terminal:
         sid = resume or self.new_sid()
         argv = (EVENT_ARGV if event else ARGV) + (["--resume", sid] if resume else ["--session-id", sid])
         files = [] if event else self.c._fetch_files(c)
-        if files:
+        if any(paths for _, paths, _ in files):
             argv += ["--add-dir", self.c.attachments_root()]
         argv += ["--disallowedTools"] + agents.secret_deny(self.env)  # the secrets file stays Devops' alone
         env = console_env(self.env, self.lane, self.state_dir, c["token"])

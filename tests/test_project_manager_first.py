@@ -67,6 +67,25 @@ class ManagerFirst(Case):
         self.run_for(60)
         self.assertEqual(self.roles(), ["builder", "devops"])
 
+    def test_qa_fail_goes_to_manager_before_the_builder_handback(self):
+        import json
+        import os
+        d = os.path.join(self.sd, "requests")
+        os.makedirs(d, exist_ok=True)
+        sha = "a" * 40
+        with open(os.path.join(d, "%s.json" % self.jid), "w") as f:
+            json.dump({"job_id": self.jid, "kind": "qa-handback", "pr": "https://github.com/me/app/pull/1", "sha": sha,
+                       "note": "the login test is missing"}, f)
+        self.run_for(PROJECT_EVERY + 5)
+        key = "manager:qa-fail:%s:%s" % (self.jid, sha)
+        self.assertEqual(self.queued("manager:qa-fail:"), [key])
+        self.assertIn("the login test is missing", self.L.manager_q[key]["trigger"])
+        self.assertEqual(self.roles(), ["builder"])
+        self.L.tries[key] = 1
+        del self.L.manager_q[key]
+        self.run_for(60)
+        self.assertEqual(self.roles(), ["builder", "builder"])
+
 
 class PlanProjectUnchanged(ManagerFirst):
     drive = "plan"
@@ -83,5 +102,5 @@ class PlanProjectUnchanged(ManagerFirst):
                                                                             "manager:stalled:", "manager:review:"))], [])
 
     test_question_goes_to_manager_first = test_owner_only_question_skips_manager = None
-    test_helpmee_goes_to_manager = test_devops_flag_manager_first = None
+    test_helpmee_goes_to_manager = test_devops_flag_manager_first = test_qa_fail_goes_to_manager_before_the_builder_handback = None
 

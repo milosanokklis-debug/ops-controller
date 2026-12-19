@@ -22,6 +22,8 @@ One XDG_CONFIG_HOME is one device profile: the ops-hub CLI keeps its device id a
      "agents_cpu_quota_pct": 75,             all agents together, % of all cores (5-100)
      "context_sources": [],                  files or folders (top-level *.md) read in place as required context,
                                              after <settings dir>/context; "~" is expanded
+     "owner_site_clients": [],               more Access client ids of the owner's own site (besides
+                                             opsctl/agents.py OWNER_SITE_CLIENTS): their answers are the owner's
      "infra_caps": {...}}                    the work lane's infra gate (opsctl/infra.py); set any key to override:
         cost_usd_month: 25                   added cost over this needs the owner's approval
         grafana_free: {active_series: 10000, logs_gb_month: 50, traces_gb_month: 50}
@@ -44,7 +46,7 @@ DEFAULTS = {"lane": None, "usage_threshold_pct": 90, "github": {"default": None,
             "max_builds_per_repo": 3, "ci_fix_attempts": 3, "planner_url": None, "hub_deploy": False,
             "qa_kevin": False, "agent_limits": True, "agent_memory_max_pct": 40, "agent_cpu_quota_pct": 50,
             "agents_memory_max_pct": 75, "agents_cpu_quota_pct": 75,
-            "context_sources": [],
+            "context_sources": [], "owner_site_clients": [],
             "infra_caps": {"cost_usd_month": 25,
                            "grafana_free": {"active_series": 10000, "logs_gb_month": 50, "traces_gb_month": 50},
                            "grafana_baseline": {"active_series": 0, "logs_gb_month": 0, "traces_gb_month": 0}}}
@@ -91,6 +93,9 @@ def _check(p, s):
     cs = s["context_sources"]
     if not isinstance(cs, list) or not all(isinstance(x, str) and x and x.isprintable() for x in cs):
         raise SettingsError("%s: context_sources must be a list of non-empty paths without control characters, not %r" % (p, cs))
+    oc = s["owner_site_clients"]
+    if not isinstance(oc, list) or not all(isinstance(x, str) and x and x.isprintable() for x in oc):
+        raise SettingsError("%s: owner_site_clients must be a list of Access client ids, not %r" % (p, oc))
     for k, (lo, hi) in _PCT.items():
         m = s[k]
         if isinstance(m, bool) or not isinstance(m, int) or not lo <= m <= hi:
@@ -142,7 +147,7 @@ def load(env=os.environ):
     data = _read(p)
     s = copy.deepcopy(DEFAULTS)
     for k in ("lane", "usage_threshold_pct", "work_root", "max_builds", "max_builds_per_repo", "ci_fix_attempts",
-              "planner_url", "hub_deploy", "qa_kevin", "agent_limits", "context_sources", "infra_caps", *_PCT):
+              "planner_url", "hub_deploy", "qa_kevin", "agent_limits", "context_sources", "owner_site_clients", "infra_caps", *_PCT):
         if k in data:
             s[k] = data[k]
     if "github" in data:

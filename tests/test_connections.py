@@ -135,6 +135,26 @@ class ProbeTest(Case):
         self.assertTrue(any("looks like a token" in w for w in warnings), warnings)
         self.assertNotIn("A" * 40, json.dumps(warnings))
 
+class AccountTest(Case):
+    MCP = ("claude.ai Figma: https://mcp.figma.com/mcp - \u2714 Connected\n"
+           "plugin:kit-x:events: https://events.example.com/sse (SSE) - \u2714 Connected\n")
+
+    def test_every_item_names_its_own_account(self):
+        auth = json.dumps({"loggedIn": True, "email": "a@x"})
+        run = FakeRun(auth=auth, mcp=self.MCP, gh={"l1": P(0, TOKEN + "\n"), "l2": P(0, TOKEN + "\n")})
+        items, _ = connections.probe({"default": "l1", "accounts": {"corp/*": "l2"}}, {"PATH": "/bin"}, NOW, run=run)
+        self.assertEqual({i["name"]: i.get("account") for i in items}, {
+            "claude-login": "a@x", "claude.ai Figma": "a@x", "plugin:kit-x:events": "a@x", "github:l1": "l1", "github:l2": "l2"})
+
+    def test_a_failed_auth_status_leaves_the_connectors_without_an_account(self):
+        run = FakeRun(auth=P(1, "", "boom"), mcp=self.MCP)
+        items, _ = connections.probe({}, {}, NOW, run=run)
+        by = {i["name"]: i for i in items}
+        self.assertNotIn("account", by["claude.ai Figma"])
+        self.assertNotIn("account", by["plugin:kit-x:events"])
+        self.assertNotIn("account", by["claude-login"])
+
+
 class ScrubTest(Case):
     def test_every_secret_pattern_is_redacted_and_the_text_capped(self):
         raw = ("ghp_aaa gho_bbb ghs_ccc ghu_ddd github_pat_11AB_cd sk-ant-api03-xyz Bearer abc.def token=s3cret "

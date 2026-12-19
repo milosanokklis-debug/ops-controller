@@ -1,5 +1,6 @@
 """Hub v3.66: the listener starts `opsctl connections --report` as a detached child, at most hourly or on a
 claimed connections command, one at a time; the hub CLI posts the report."""
+import io
 import json
 import os
 import unittest
@@ -90,6 +91,55 @@ class ListenerTest(Case):
         self.assertEqual(len(self.reports()), 2)
         self.assertEqual(self.reports()[1][-2:], ["--command", c["id"]])
 
+class PersonalAgentsTest(unittest.TestCase):
+    """--report also refreshes the ops-pc personal agents' rows when ops-pc is on PATH (best effort)."""
+
+    def setUp(self):
+        self.tmp = tmpdir()
+        exe = os.path.join(self.tmp.name, "ops-pc")
+        with open(exe, "w") as f:
+            f.write("#!/bin/sh\n")
+        os.chmod(exe, 0o755)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def main(self, path, pc_rc=0):
+        from opsctl import connections
+        calls = []
+
+        class Hub:
+            def report_connections(self, items, command_id=None):
+                calls.append("hub")
+
+        def run(argv, **kw):
+            calls.append(list(argv))
+            if argv[0] == "ops-pc":
+                if pc_rc is None:
+                    raise OSError("boom")
+                return type("P", (), {"returncode": pc_rc, "stdout": "", "stderr": "hub down"})()
+            return type("P", (), {"returncode": 1, "stdout": "", "stderr": "no claude"})()
+
+        rc = connections.main(["--report"], github={}, env={"PATH": path}, now=0, run=run, out=io.StringIO(), err=io.StringIO(), hub=Hub())
+        return rc, calls
+
+    def test_it_starts_ops_pc_connections_report_once_after_its_own_report(self):
+        rc, calls = self.main(self.tmp.name)
+        self.assertEqual(rc, 0)
+        pc = [c for c in calls if c != "hub" and c[0] == "ops-pc"]
+        self.assertEqual(pc, [["ops-pc", "connections", "--report"]])
+        self.assertLess(calls.index("hub"), calls.index(pc[0]))
+
+    def test_an_ops_pc_failure_keeps_the_exit_code(self):
+        self.assertEqual(self.main(self.tmp.name, pc_rc=1)[0], 0)
+        self.assertEqual(self.main(self.tmp.name, pc_rc=None)[0], 0)
+
+    def test_without_ops_pc_on_path_nothing_extra_runs(self):
+        rc, calls = self.main("/nonexistent")
+        self.assertEqual(rc, 0)
+        self.assertFalse([c for c in calls if c != "hub" and c[0] == "ops-pc"])
+
+
 class HubTest(unittest.TestCase):
     def test_report_posts_the_items_and_command_id(self):
         seen = []
@@ -103,8 +153,10 @@ class HubTest(unittest.TestCase):
         items = [{"name": "github:me", "kind": "github", "state": "connected", "checked_at": "2026-12-16T10:00:00Z"}]
         h.report_connections(items, "c1")
         h.report_connections([])
+        h.report_connections([], source="ops-pc")
         self.assertEqual(seen, [("POST", "/connections", {"connections": items, "command_id": "c1"}),
-                                ("POST", "/connections", {"connections": []})])
+                                ("POST", "/connections", {"connections": []}),
+                                ("POST", "/connections", {"connections": [], "source": "ops-pc"})])
 
     def test_a_refusal_raises_with_its_status(self):
         class H(CliHub):

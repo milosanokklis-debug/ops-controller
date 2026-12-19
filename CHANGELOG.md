@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Connections per account (job f85ba1e6, hub v3.70). `opsctl connections` tags each item with `account`: the Claude
+  email for `claude-login` and, from the same probe env, its claude.ai connectors and remote MCP servers (absent when
+  `claude auth status` gives no email, never another account's); the login for each `github:<login>`.
+  `--report` then runs `ops-pc connections --report` once when `ops-pc` is on PATH, so the hourly report and a
+  re-test also refresh the Canvas and email personal agents; its failure is logged and never changes the exit code.
+  `report_connections` sends `source` only when given. Deploy after the hub (it accepts `account` from v3.70).
 - Reference images from the hub's terminals (job df5b89a5). Job-attachment fetches name the device's lane
   (`&lane=<lane>` from the settings; no lane in the settings fetches nothing), and the website refuses another lane's
   job with a 404. Lane console owner turns whose message carries the website's `[Attachments: ...]` note fetch the

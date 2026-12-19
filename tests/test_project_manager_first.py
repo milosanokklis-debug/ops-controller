@@ -1,0 +1,87 @@
+"""Job a382ce2f: in an AUTO project the project-manager answers first (questions, HELPMEE, devops flags), once per
+item (`manager:<kind>:<ref>` in tries), before BigBossSteven or Devops; PLAN projects take today's paths."""
+from opsctl.listen.project_scribe import PROJECT_EVERY
+from tests.fakes import FakeHandle
+from tests.test_listener import Case
+
+
+class ManagerFirst(Case):
+    drive = "auto"
+
+    def setUp(self):
+        super().setUp()
+        sec = {"key": "a", "title": "A", "summary": "do a", "repo": "me/app"}
+        self.pid = self.w.create_project("personal", "Big", ["me/app"], state="active", sections=[sec])
+        self.w.projects[self.pid]["drive"] = self.drive
+        self.plan = self.w.create_job("personal", "me/app", "Plan", "p", project_id=self.pid, project_role="plan",
+                                      state="done", drive="plan")
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, rc=0, pid=100 + i) for i in range(10)])
+        self.jid = self.approved(project_id=self.pid, project_role="section", section_key="a", drive=self.drive)
+        self.w.projects[self.pid]["sections"][0]["job_id"] = self.jid
+        self.run_for(5)
+        self.assertEqual(self.roles(), ["builder"])
+        self.L._projects_capped = lambda now: True  # the manager runs wait in manager_q
+
+    def roles(self):
+        return [env["OPSCTL_ROLE"] for _, env in self.launcher.launched]
+
+    def queued(self, prefix):
+        return [k for k in self.L.manager_q if k.startswith(prefix)]
+
+    def test_question_goes_to_manager_first(self):
+        self.hub.ask(self.jid, "which port does the API use?")
+        qid = self.w.open_questions(self.jid)[0]["id"]
+        self.run_for(PROJECT_EVERY + 5)
+        self.assertEqual(self.queued("manager:question:"), ["manager:question:%s" % qid])
+        entry = self.L.manager_q["manager:question:%s" % qid]
+        self.assertEqual(entry["job"]["id"], self.plan)
+        self.assertIn(self.jid, entry["trigger"])
+        self.assertIn("<<<data:", entry["trigger"])
+        self.assertIn("which port", entry["trigger"])
+        self.assertEqual(self.roles(), ["builder"])
+        self.L.tries["manager:question:%s" % qid] = 1
+        del self.L.manager_q["manager:question:%s" % qid]
+        self.run_for(60)
+        self.assertEqual(self.roles(), ["builder", "steven"])
+
+    def test_owner_only_question_skips_manager(self):
+        self.hub.ask(self.jid, "please pay for the API plan with the credit card")
+        self.run_for(PROJECT_EVERY + 5)
+        self.assertEqual(self.queued("manager:question:"), [])
+
+    def test_helpmee_goes_to_manager(self):
+        self.w._set_flag(self.jid, "helpmee", "cannot reach the staging db", "device:d1")
+        self.w._set_flag(self.plan, "helpmee", "manager: escalated", "device:d1")
+        self.run_for(PROJECT_EVERY + 5)
+        f = self.w.active_flag(self.jid, "helpmee")
+        self.assertEqual(self.queued("manager:helpmee:"), ["manager:helpmee:%s" % f["id"]])
+
+    def test_devops_flag_manager_first(self):
+        self.w._set_flag(self.jid, "devops", "gh auth expired", "device:d1")
+        f = self.w.active_flag(self.jid, "devops")
+        self.run_for(PROJECT_EVERY + 5)
+        self.assertEqual(self.queued("manager:devops:"), ["manager:devops:%s" % f["id"]])
+        self.assertEqual(self.roles(), ["builder"])
+        self.L.tries["manager:devops:%s" % f["id"]] = 0  # the daily cap writes 0: it still falls through
+        del self.L.manager_q["manager:devops:%s" % f["id"]]
+        self.run_for(60)
+        self.assertEqual(self.roles(), ["builder", "devops"])
+
+
+class PlanProjectUnchanged(ManagerFirst):
+    drive = "plan"
+
+    def test_plan_project_unchanged(self):
+        self.hub.ask(self.jid, "which port does the API use?")
+        self.run_for(PROJECT_EVERY + 5)
+        self.assertEqual(self.roles(), ["builder", "steven"])
+        self.w._set_flag(self.jid, "devops", "gh auth expired", "device:d1")
+        self.w._set_flag(self.jid, "helpmee", "stuck", "device:d1")
+        self.run_for(60)
+        self.assertIn("devops", self.roles())
+        self.assertEqual([k for k in self.L.manager_q if not k.startswith(("manager:failed:", "manager:stuck:",
+                                                                            "manager:stalled:", "manager:review:"))], [])
+
+    test_question_goes_to_manager_first = test_owner_only_question_skips_manager = None
+    test_helpmee_goes_to_manager = test_devops_flag_manager_first = None
+

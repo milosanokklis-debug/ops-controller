@@ -541,7 +541,7 @@ def _qualify(hub, jid, role, args, env, out):
     if not args.handoff_unchanged and (job.get("handoff") or "").strip() == handoff.strip():
         raise Refused("the handoff file is unchanged from the stored handoff: write the revised handoff first, or pass "
                       "--handoff-unchanged when the owner's change needs no handoff edit")
-    if repo is None and not job.get("repo"):
+    if repo is None and not job.get("repo") and not (args.agent == "local-builder" and job.get("project_id")):
         raise Refused("this job has no main repo: pass --repo owner/name")
     kw = dict(handoff=handoff, brief=args.brief, agent=args.agent, tier=args.tier, mode=args.mode,
               reasoning=" ".join(args.reasoning.split()), repo=repo)

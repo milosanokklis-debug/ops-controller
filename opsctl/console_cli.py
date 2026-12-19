@@ -3,6 +3,8 @@
 They work only inside a live console turn: the listener puts the turn token in the console's env as
 OPS_CONSOLE_TOKEN, and the hub accepts it only from this device while that turn is held. Every route acts on the
 device's own lane; another lane's job is 403 wrong_lane. Prints the hub's JSON reply.
+In a project console's turn (hub v3.76) they act on that project only (403 wrong_project); `project show` prints
+the project in a data block and `project note` logs a note in it.
 `opsctl console connections` prints one line per connection instead: lane/device name: state, error and fix.
 Exit 0 done, 1 hub refusal or hub unreachable, 2 refused here (bad usage or no token; nothing was sent).
 """
@@ -12,7 +14,7 @@ import os
 import sys
 from urllib.parse import quote, urlencode
 
-from opsctl.agents import AUDITORS
+from opsctl.agents import AUDITORS, data_block
 from opsctl.hub import FLAGS, HubError
 from opsctl.jobcli import Refused, _Parser
 from opsctl.settings import LANES
@@ -36,8 +38,21 @@ def parser():
     c.add_argument("--json", help="the whole JobInput as JSON; - reads stdin")
     c.add_argument("--drive", choices=("plan", "auto"), help="plan: the owner shapes the plan with the Qualifier and "
                    "allows the merge; auto (the hub's default): the agents run it end to end")
-    pr = sub.add_parser("project", help="start a hub project in this lane (PLAN drive)").add_subparsers(
-        dest="action", parser_class=_Parser)
+    pr = sub.add_parser("project", help="start a hub project in this lane (PLAN drive); in a project console: "
+                        "show it, log a note, schedule its jobs").add_subparsers(dest="action", parser_class=_Parser)
+    pr.add_parser("show", help="the project console's project: doc, sections, jobs, log, schedules")
+    pr.add_parser("note", help="log a note (a result, a link) in the project console's project").add_argument("text")
+    sc = pr.add_parser("schedule", help="a repeating job in a project")
+    sc.add_argument("id", help="the project id")
+    sc.add_argument("--cadence", choices=("daily", "weekly"), required=True)
+    sc.add_argument("--at", required=True, help="HH:MM, the hub's time zone")
+    sc.add_argument("--weekday", help="mon..sun, weekly only")
+    sc.add_argument("--title", required=True)
+    sc.add_argument("--prompt", required=True)
+    pr.add_parser("schedules", help="a project's schedules").add_argument("id")
+    us = pr.add_parser("unschedule", help="stop a schedule")
+    us.add_argument("id")
+    us.add_argument("schedule")
     pc = pr.add_parser("create", help="the Project-Planner then plans it with the owner")
     pc.add_argument("--title")
     pc.add_argument("--brief", help="the proposal: what the project is for")
@@ -146,6 +161,22 @@ def route(a, stdin, lane):
         return "POST", "/admin/auditors/%s/test" % _q(a.auditor), body
     if a.cmd == "projects":
         return "GET", "/console/projects" + ("?" + urlencode({"state": a.state}) if a.state else ""), None
+    if a.cmd == "project" and a.action == "show":
+        return "GET", "/console/project", None
+    if a.cmd == "project" and a.action == "note":
+        if not a.text.strip():
+            raise Refused("the note is empty")
+        return "POST", "/console/project/changes", {"text": a.text}
+    if a.cmd == "project" and a.action in ("schedule", "schedules", "unschedule"):
+        base = "/console/projects/%s/schedules" % _q(a.id)
+        if a.action == "schedules":
+            return "GET", base, None
+        if a.action == "unschedule":
+            return "DELETE", "%s/%s" % (base, _q(a.schedule)), None
+        body = {"cadence": a.cadence, "at_hhmm": a.at, "title": a.title, "prompt": a.prompt}
+        if a.weekday:
+            body["weekday"] = a.weekday
+        return "POST", base, body
     if a.cmd == "project":
         if lane not in LANES:
             raise Refused("no OPS_CONSOLE_LANE: project create works only inside a lane console turn")
@@ -212,6 +243,9 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
         for x in data:
             if isinstance(x, dict):
                 x.setdefault("terminal", 1)  # a hub before v3.59 has terminal 1 only
+    if a.cmd == "project" and a.action == "show":
+        out.write(data_block("project", json.dumps(data, indent=2, ensure_ascii=False)) + "\n")
+        return 0
     if a.cmd == "connections" and not a.action and isinstance(data, list):
         out.write("".join(_connection_line(c) for c in data) or "no connections reported in this lane\n")
         return 0

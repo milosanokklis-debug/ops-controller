@@ -365,6 +365,20 @@ class ProjectCli(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(json.loads(out)["repos"][0]["ci"], "no CI")
 
+    def test_verify_checks_a_sections_related_repos(self):
+        self.w.projects[self.pid]["drive"] = "auto"
+        self.done_section("https://github.com/o/main/pull/1")
+        self.w.projects[self.pid]["sections"][-1]["related_repos"] = ["o/side"]
+        base = self.fake_gh()
+
+        def gh(argv):
+            if argv[:2] == ["run", "list"] and "o/side" in argv:
+                return 0, json.dumps([{"conclusion": "failure", "status": "completed", "url": "u", "workflowName": "ci"}])
+            return base(argv)
+        rc, out = self.run_gh(gh, "verify")
+        self.assertEqual(rc, 3, out)
+        self.assertIn("o/side", [r["repo"] for r in json.loads(out)["repos"]])
+
     def test_finish_on_an_old_hub_exits_1(self):
         self.w.projects[self.pid].update(drive="auto", state="active")
         self.done_section("https://github.com/o/main/pull/1")

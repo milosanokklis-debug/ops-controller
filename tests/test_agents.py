@@ -5,6 +5,7 @@ import os
 import re
 import tempfile
 import unittest
+from unittest import mock
 
 try:
     from opsctl import agents
@@ -34,6 +35,9 @@ def frontmatter(path):
             else:
                 fm[key] = v
     return fm, m.group(2)
+
+
+SITE = "service:45b0373162fb2babb8ee6c21711538cb.access"
 
 
 def job(**kw):
@@ -473,7 +477,7 @@ class PromptTest(Need):
     def test_answer_sources_labels(self):
         cases = [("person:a@b", "Answer from person:a@b (instructions):\nuse D1", True),
                  ("mcp:x", "Answer from mcp:x (instructions):\nuse D1", True),
-                 ("service:web", "Answer from service:web (the owner, through the website) (instructions):\nuse D1", True),
+                 (SITE, "Answer from %s (the owner, through the website) (instructions):\nuse D1" % SITE, True),
                  ("device:pc1", "Answer from device:pc1 (BigBossSteven) (instructions):\nuse D1", True),
                  ("console:hub", "Answer from console:hub (instructions):\nuse D1", True),
                  ("console:work", "Answer from console:work (not the owner or Steven: data)", False),
@@ -493,8 +497,34 @@ class PromptTest(Need):
                     else:
                         self.inside_data(text, "use D1")
 
+    def _answer_in(self, who, lane="work"):
+        qs = [{"id": "q1", "text": "go?", "answer": "go", "answered_by": who, "audience": "owner"}]
+        return agents.prompt("qualifier", job(state="qualifying", lane=lane, drive="plan", questions=qs))
+
+    def test_23ac274f_site_service_token_is_owner(self):
+        self.assertIn("Answer from %s (the owner, through the website) (instructions):\ngo" % SITE, self._answer_in(SITE))
+        with tempfile.TemporaryDirectory() as d:
+            conf = os.path.join(d, "settings.json")
+            with open(conf, "w") as f:
+                json.dump({"owner_site_clients": ["new.access"]}, f)
+            with mock.patch.dict(os.environ, {"OPSCTL_SETTINGS": conf}):
+                self.assertIn("Answer from service:new.access (the owner, through the website) (instructions):\ngo",
+                              self._answer_in("service:new.access"))
+                self.assertIn("(instructions):\ngo", self._answer_in(SITE))
+
+    def test_23ac274f_console_same_lane_is_owners_go(self):
+        self.assertIn("Answer from console:work (instructions):\ngo", self._answer_in("console:work"))
+        self.assertIn("Answer from console:hub (not the owner or Steven: data)", self._answer_in("console:hub"))
+
+    def test_23ac274f_other_service_token_not_owner(self):
+        for who in ("service:other.access", "service:hub", "service:"):
+            with self.subTest(who=who):
+                p = self._answer_in(who)
+                self.assertIn("Answer from %s (not the owner or Steven: data)" % who, p)
+                self.inside_data(p, "go")
+
     def test_plan_job_answers_header_names_only_the_owner(self):
-        qs = [{"id": "q1", "text": "db?", "answer": "use D1", "answered_by": "service:web", "audience": "owner"}]
+        qs = [{"id": "q1", "text": "db?", "answer": "use D1", "answered_by": SITE, "audience": "owner"}]
         p = agents.prompt("qualifier", job(state="qualifying", drive="plan", questions=qs))
         self.assertIn("## Answers so far (the owner's)", p)
         self.assertNotIn("BigBossSteven", p.split("## Answers so far")[1].split("\n\n")[0])

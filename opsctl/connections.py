@@ -7,8 +7,11 @@ Probes, each with a timeout (a timed-out probe is unknown):
 - github: each login of the settings github map, checked as a job's account is (opsctl/accounts.py); the token
   stays inside that check.
 Every error is scrubbed of token-like text and URLs and cut to 300 characters. Nothing here ever runs a login: each
-fix is an owner step the hub shows. --report posts the list to the hub (POST /connections); exit 3 means the hub
-has no such route, 4 the hub's D1 read limit (503 d1_quota).
+fix is an owner step the hub shows. Each item names its `account` when known (hub v3.71): the Claude email for the
+login and, from the same probe env, its connectors and MCP servers; the login for github. --report posts the list
+to the hub (POST /connections), then runs `ops-pc connections --report` when ops-pc is on PATH (best effort, its
+failure does not change the exit code); exit 3 means the hub has no such route, 4 the hub's D1 read limit (503
+d1_quota).
 """
 import argparse
 import json
@@ -20,6 +23,7 @@ from datetime import datetime, timezone
 
 AUTH_TIMEOUT = 30
 MCP_TIMEOUT = 90  # `claude mcp list` starts every MCP server
+PC_TIMEOUT = 60
 EXPIRING_SEC = 3 * 86400
 ERROR_MAX = 300
 RC_NO_ROUTE, RC_QUOTA = 3, 4
@@ -50,10 +54,12 @@ def _utc(ts):
     return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _item(name, kind, state, at, detail=None, error=None):
+def _item(name, kind, state, at, detail=None, error=None, account=None):
     i = {"name": name, "kind": kind, "state": state, "checked_at": at}
     if detail:
         i["detail"] = scrub(detail)[:200]
+    if account:
+        i["account"] = scrub(account)[:200]
     if error:
         i["last_error"] = scrub(error)
     return i
@@ -85,17 +91,17 @@ def claude_login(run, env, now):
         return _item("claude-login", "claude_login", "unknown", at, error="claude auth status: not an object")
     who = d.get("email") if isinstance(d.get("email"), str) else None
     if d.get("loggedIn") is not True:
-        return _item("claude-login", "claude_login", "expired", at, who, "not logged in")
+        return _item("claude-login", "claude_login", "expired", at, who, "not logged in", who)
     exp = d.get("loginExpiresAt")
     try:
         left = datetime.fromisoformat(str(exp).replace("Z", "+00:00")).timestamp() - now if exp else None
     except ValueError:
         left = None
     if left is not None and left <= 0:
-        return _item("claude-login", "claude_login", "expired", at, who, "the login expired at %s" % exp)
+        return _item("claude-login", "claude_login", "expired", at, who, "the login expired at %s" % exp, who)
     if left is not None and left <= EXPIRING_SEC:
-        return _item("claude-login", "claude_login", "expiring", at, who, "the login expires at %s" % exp)
-    return _item("claude-login", "claude_login", "connected", at, who)
+        return _item("claude-login", "claude_login", "expiring", at, who, "the login expires at %s" % exp, who)
+    return _item("claude-login", "claude_login", "connected", at, who, account=who)
 
 
 def mcp_servers(run, env, now):
@@ -145,7 +151,7 @@ def github_items(github, env, now, run):
     out = []
     for login in github_logins(github):
         err = gh.check(login)
-        out.append(_item("github:%s" % login, "github", "failing" if err else "connected", at, login, err))
+        out.append(_item("github:%s" % login, "github", "failing" if err else "connected", at, login, err, login))
     return out
 
 
@@ -154,7 +160,11 @@ def probe(github, env, now, run=subprocess.run, claude_env=None):
     the claude probes only: the agents' Claude credentials, never given to gh or the hub CLI."""
     cenv = env if claude_env is None else claude_env
     servers, warnings = mcp_servers(run, cenv, now)
-    items = [claude_login(run, cenv, now)] + servers + github_items(github, env, now, run)
+    login = claude_login(run, cenv, now)
+    if login.get("account"):
+        for s in servers:
+            s["account"] = login["account"]
+    items = [login] + servers + github_items(github, env, now, run)
     kept = [i for i in items if scrub(i["name"]) == i["name"]]
     if len(kept) < len(items):
         warnings.append("%d item(s) left out: the name looks like a token" % (len(items) - len(kept)))
@@ -215,4 +225,15 @@ def main(argv, github=None, env=None, now=None, run=subprocess.run, out=None, er
     rc, why = report(hub, items, a.command)
     if rc:
         err.write("opsctl connections: report not sent (%s)\n" % why)
+    _report_personal_agents(run, env, err)
     return rc
+
+
+def _report_personal_agents(run, env, err):
+    """Best effort: `ops-pc connections --report` refreshes this OS user's personal-agent rows (source ops-pc)."""
+    import shutil
+    if not shutil.which("ops-pc", path=env.get("PATH")):
+        return
+    _, why = _run(run, ["ops-pc", "connections", "--report"], PC_TIMEOUT, env)
+    if why:
+        err.write("opsctl connections: personal agents not reported (%s)\n" % scrub(why))

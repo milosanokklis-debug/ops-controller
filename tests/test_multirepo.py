@@ -290,6 +290,15 @@ class QualifyNoRepoTest(unittest.TestCase):
         self.assertEqual(self.w.jobs[self.jid]["state"], "qualifying")
         self.assertNotIn("qualify", [c[0] for c in self.hub.calls])
 
+    def test_a_local_builder_project_job_qualifies_without_a_repo(self):
+        self.w.jobs[self.jid]["project_id"] = "P"
+        out = io.StringIO()
+        argv = ["qualify", "--handoff-file", self.hf, "--brief", "b", "--tier", "sonnet", "--agent", "local-builder",
+                "--mode", "light", "--reasoning", "r", "--estimate", "S", "--estimate-reason", "small"]
+        rc = self.jobcli.main(argv, env={"OPSCTL_ROLE": "qualifier", "OPSCTL_JOB_ID": self.jid}, hub=self.hub, out=out)
+        self.assertEqual(rc, 0, out.getvalue())
+        self.assertEqual(self.w.jobs[self.jid]["agent"], "local-builder")
+
     def test_a_bad_repo_is_refused(self):
         self.assertEqual(self.qualify("--repo", "a b")[0], 2)
         self.assertEqual(self.w.jobs[self.jid]["state"], "qualifying")

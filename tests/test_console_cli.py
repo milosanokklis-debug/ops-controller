@@ -293,6 +293,42 @@ class TestProjects(Case):
         self.assertEqual(rc, 2)
         self.assertEqual(self.hub.calls, [])
 
+    def test_project_show_wraps_the_turns_project_as_data(self):
+        self.hub.replies.append((200, {"id": "P", "title": "Trip", "changes": []}))
+        rc, out = self.run_cli("project", "show")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.hub.calls[-1][1:], ("GET", "/console/project", None))
+        self.assertTrue(out.startswith("<<<data:project:"), out)
+        self.assertIn('"title": "Trip"', out)
+
+    def test_project_note_posts_the_text(self):
+        rc, out = self.run_cli("project", "note", "x")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.hub.calls[-1], (TOKEN, "POST", "/console/project/changes", {"text": "x"}))
+
+    def test_project_schedules(self):
+        for argv, call in (
+                (("project", "schedule", "P", "--cadence", "weekly", "--at", "08:30", "--weekday", "mon",
+                  "--title", "T", "--prompt", "Do"), ("POST", "/console/projects/P/schedules",
+                                                      {"cadence": "weekly", "at_hhmm": "08:30", "weekday": "mon",
+                                                       "title": "T", "prompt": "Do"})),
+                (("project", "schedule", "P", "--cadence", "daily", "--at", "07:00", "--title", "T", "--prompt", "Do"),
+                 ("POST", "/console/projects/P/schedules",
+                  {"cadence": "daily", "at_hhmm": "07:00", "title": "T", "prompt": "Do"})),
+                (("project", "schedules", "P"), ("GET", "/console/projects/P/schedules", None)),
+                (("project", "unschedule", "P", "S1"), ("DELETE", "/console/projects/P/schedules/S1", None))):
+            with self.subTest(argv=argv):
+                rc, out = self.run_cli(*argv)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(self.hub.calls[-1][1:], call)
+
+    def test_project_note_and_schedule_bad_usage_sends_nothing(self):
+        for argv in (("project", "note", ""), ("project", "schedule", "P", "--at", "08:00", "--title", "T")):
+            with self.subTest(argv=argv):
+                rc, _ = self.run_cli(*argv)
+                self.assertEqual(rc, 2)
+        self.assertEqual(self.hub.calls, [])
+
     def test_projects_lists_the_lane_with_an_optional_state(self):
         for argv, path in ((("projects",), "/console/projects"),
                            (("projects", "--state", "planning"), "/console/projects?state=planning")):

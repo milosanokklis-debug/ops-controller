@@ -20,7 +20,7 @@ class ManagerFirst(Case):
         self.w.projects[self.pid]["sections"][0]["job_id"] = self.jid
         self.run_for(5)
         self.assertEqual(self.roles(), ["builder"])
-        self.L._projects_capped = lambda now: True  # the manager runs wait in manager_q
+        self.L._manager_start = lambda now: None  # the manager runs wait in manager_q
 
     def roles(self):
         return [env["OPSCTL_ROLE"] for _, env in self.launcher.launched]
@@ -40,16 +40,22 @@ class ManagerFirst(Case):
         self.assertIn("which port", entry["trigger"])
         self.assertEqual(self.roles(), ["builder"])
         self.L.tries["manager:question:%s" % qid] = 1
-        del self.L.manager_q["manager:question:%s" % qid]
         self.run_for(60)
         self.assertEqual(self.roles(), ["builder", "steven"])
 
     def test_steven_waits_while_the_manager_runs(self):
-        self.L._projects_capped = lambda now: False
+        del self.L._manager_start
         self.hub.ask(self.jid, "which port does the API use?")
         self.run_for(PROJECT_EVERY + 5)
         self.run_for(120)
         self.assertEqual(self.roles(), ["builder", "manager"])
+
+    def test_capped_projects_send_the_question_the_usual_way(self):
+        self.L._projects_capped = lambda now: True
+        self.hub.ask(self.jid, "which port does the API use?")
+        self.run_for(PROJECT_EVERY + 5)
+        self.assertEqual(self.queued("manager:"), [])
+        self.assertEqual(self.roles(), ["builder", "steven"])
 
     def test_owner_only_question_skips_manager(self):
         self.hub.ask(self.jid, "please pay for the API plan with the credit card")
@@ -70,7 +76,6 @@ class ManagerFirst(Case):
         self.assertEqual(self.queued("manager:devops:"), ["manager:devops:%s" % f["id"]])
         self.assertEqual(self.roles(), ["builder"])
         self.L.tries["manager:devops:%s" % f["id"]] = 0  # the daily cap writes 0: it still falls through
-        del self.L.manager_q["manager:devops:%s" % f["id"]]
         self.run_for(60)
         self.assertEqual(self.roles(), ["builder", "devops"])
 
@@ -89,7 +94,6 @@ class ManagerFirst(Case):
         self.assertIn("the login test is missing", self.L.manager_q[key]["trigger"])
         self.assertEqual(self.roles(), ["builder"])
         self.L.tries[key] = 1
-        del self.L.manager_q[key]
         self.run_for(60)
         self.assertEqual(self.roles(), ["builder", "builder"])
 
@@ -108,6 +112,6 @@ class PlanProjectUnchanged(ManagerFirst):
         self.assertEqual([k for k in self.L.manager_q if not k.startswith(("manager:failed:", "manager:stuck:",
                                                                             "manager:stalled:", "manager:review:"))], [])
 
-    test_question_goes_to_manager_first = test_owner_only_question_skips_manager = test_steven_waits_while_the_manager_runs = None
+    test_question_goes_to_manager_first = test_owner_only_question_skips_manager = test_steven_waits_while_the_manager_runs = test_capped_projects_send_the_question_the_usual_way = None
     test_helpmee_goes_to_manager = test_devops_flag_manager_first = test_qa_fail_goes_to_manager_before_the_builder_handback = None
 

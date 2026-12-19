@@ -40,7 +40,8 @@ BUCKETS = ("S", "M", "L", "XL")
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _FINGERPRINT = re.compile(r"^[a-z0-9][a-z0-9._-]{0,199}$")
 _TOKEN = re.compile(r"\bgh[pousr]_\w+|\bgithub_pat_\w+|\bsk-[\w-]+|\b(?i:bearer)\s+\S+")
-_SECRET = re.compile(r"(?i)\b(\w*(?:key|token|secret|password)\w*\s*[=:]\s*)\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)")
+_SECRET = re.compile(r"""(?i)\b(\w*(?:key|token|secret|password)\w*["']?\s*[=:]\s*["']?)[^\s"']+"""
+                     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)")
 _FIGMA_ID = re.compile(r"figma\.com/|node-id=", re.I)
 ASK_AUDIENCE = {"builder": "steven", "qualifier": "owner"}
 
@@ -1205,7 +1206,9 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
     head). Returns why it holds ([] = all merged). Used by `opsctl job done` (critical or QA Kevin) and the listener
     (a PLAN job left in review by the old merge gate). A work-lane job with an infra estimate also needs the infra
     gate (opsctl/infra.py) clear at the PRs' heads: one hub read of the Grafana sum per call once its local checks
-    pass (`opsctl job done` once per try; the listener at most hourly per infra-held job, see _plan_legacy_merge)."""
+    pass (`opsctl job done` once per try; the listener at most hourly per infra-held job, see _plan_legacy_merge).
+    A handoff with `Proof:` lines also needs every proof at the heads (one read of the job's proofs, at most 300 rows,
+    once the other checks pass; the listener at most hourly per proof-held job, or when the job moves)."""
     held, to_merge, heads = [], [], {}
     for pr in prs:
         try:

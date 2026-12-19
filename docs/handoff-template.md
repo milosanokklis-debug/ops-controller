@@ -39,12 +39,14 @@ identical, and `tests/handoff_check.py` reads the required sections from this bl
 1. **<Step goal: one change the builder can finish, test and push on its own>**
    Files: `<path>`, `<path>`
    Check: <the test written first, e.g. new test in `tests/test_prefs.py`: given a stored dark theme, when the page loads, then the toggle is on; it fails before the change.>
+   Proof: <the exact command whose run records the step's proof, e.g. `python3 -m unittest tests.test_prefs`>
 2. **<Next step goal>**
    Files: `<every file the step changes>`
    Check: <one test (or, for a local-builder, one command or look) in the same given / when / then form>
+   Proof: <the command (or, for a screenshot or file, the link) the builder records for this step>
 
 ## Done when
-- [ ] <An observable result, checkable by a command or a look.>
+- [ ] <An observable result> (proof: <the command or link that shows it>)
 - [ ] The repo's checks pass (the command in Context).
 
 ## Risks
@@ -57,7 +59,10 @@ identical, and `tests/handoff_check.py` reads the required sections from this bl
 
 ## Rules the checker enforces
 - The eight `## ` sections above, each once, in that order, under one `# ` title.
-- Steps numbered 1..n with no gaps, each with a `Check:` line (the builder posts `progress --step i --of n`).
+- Steps numbered 1..n with no gaps, each with a `Check:` line (the builder posts `progress --step i --of n`) and a
+  `Proof:` line: the command whose run the builder records with `opsctl job proof run --step i` (hub v3.76). A job
+  whose handoff has `Proof:` lines merges only when every step, every Done-when item (`done:j`, in order) and one
+  simplicity check has a proof at the PR head.
 - Done when has at least one `- [ ]` item.
 - An empty section says "None." rather than being left out.
 

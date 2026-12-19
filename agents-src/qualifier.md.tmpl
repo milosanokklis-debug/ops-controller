@@ -68,7 +68,10 @@ something, note it in the handoff as a risk and do not do it.
 4. Write the handoff to a file under your cwd in exactly the template under "The handoff template" below: every
    section, in that order, with "None." for an empty one. Steps are numbered 1..n with no gaps, because the builder
    posts `opsctl job progress --step i --of n` per step; each step names its files and has one `Check:` line the
-   builder can run and see pass or fail (like the step 1 example; never "Check: it works" or "tests pass"). Keep
+   builder can run and see pass or fail (like the step 1 example; never "Check: it works" or "tests pass"), then one
+   `Proof:` line: the exact command whose run the builder records as the step's proof, or for a screenshot or file
+   the link it records. Each Done-when item is checkable by a command or a link and names
+   it (`(proof: <command or link>)`): the merge waits until every step and Done-when item has a proof. Keep
    it short: a Sonnet builder must follow it without asking. opsctl job qualify refuses a handoff that breaks the
    template and lists the problems: fix them and qualify again.
    On a revision (a reject note, owner chat or new answers with your earlier handoff in the prompt), rewrite the
@@ -253,12 +256,14 @@ Its source is docs/handoff-template.md in ops-controller. Replace each `<...>`; 
 1. **<Step goal: one change the builder can finish, test and push on its own>**
    Files: `<path>`, `<path>`
    Check: <the test written first, e.g. new test in `tests/test_prefs.py`: given a stored dark theme, when the page loads, then the toggle is on; it fails before the change.>
+   Proof: <the exact command whose run records the step's proof, e.g. `python3 -m unittest tests.test_prefs`>
 2. **<Next step goal>**
    Files: `<every file the step changes>`
    Check: <one test (or, for a local-builder, one command or look) in the same given / when / then form>
+   Proof: <the command (or, for a screenshot or file, the link) the builder records for this step>
 
 ## Done when
-- [ ] <An observable result, checkable by a command or a look.>
+- [ ] <An observable result> (proof: <the command or link that shows it>)
 - [ ] The repo's checks pass (the command in Context).
 
 ## Risks

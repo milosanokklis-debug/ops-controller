@@ -62,6 +62,8 @@ def problems(text):
                 out.append("step %d is numbered %d (steps must run 1..n with no gaps)" % (want, n))
             if not re.search(r"(?m)^\s*(\*\*)?Check:(\*\*)?\s*\S", steps[i + 1]):
                 out.append("step %d has no 'Check:' line" % n)
+            if not re.search(r"(?m)^\s*(\*\*)?Proof:(\*\*)?\s*\S", steps[i + 1]):
+                out.append("step %d has no 'Proof:' line" % n)
     if "Done when" in body and not re.search(r"(?m)^- \[ \] \S", body["Done when"]):
         out.append("Done when has no '- [ ]' item")
     return out

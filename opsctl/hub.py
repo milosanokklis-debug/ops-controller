@@ -429,7 +429,7 @@ class CliHub:
 
     def report_connections(self, items, command_id=None, source=None):
         """hub v3.66 POST /connections: this device's connection set (never a token); command_id closes that
-        connections command; source (v3.70) is sent only when given. Raises HubError (a hub before v3.66 answers 404)."""
+        connections command; source (v3.71) is sent only when given. Raises HubError (a hub before v3.66 answers 404)."""
         body = {"connections": items}
         if command_id:
             body["command_id"] = command_id

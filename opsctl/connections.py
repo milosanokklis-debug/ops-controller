@@ -7,7 +7,7 @@ Probes, each with a timeout (a timed-out probe is unknown):
 - github: each login of the settings github map, checked as a job's account is (opsctl/accounts.py); the token
   stays inside that check.
 Every error is scrubbed of token-like text and URLs and cut to 300 characters. Nothing here ever runs a login: each
-fix is an owner step the hub shows. Each item names its `account` when known (hub v3.70): the Claude email for the
+fix is an owner step the hub shows. Each item names its `account` when known (hub v3.71): the Claude email for the
 login and, from the same probe env, its connectors and MCP servers; the login for github. --report posts the list
 to the hub (POST /connections), then runs `ops-pc connections --report` when ops-pc is on PATH (best effort, its
 failure does not change the exit code); exit 3 means the hub has no such route, 4 the hub's D1 read limit (503

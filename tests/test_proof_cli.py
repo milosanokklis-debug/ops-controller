@@ -88,6 +88,17 @@ class ProofAddTest(ProofCase):
         self.assertEqual((p["step"], p["kind"], p["sha"], p["link"], p["exit_code"]),
                          ("done:1", "ci", self.head, "https://github.com/me/app/actions/runs/7", 0))
 
+    def test_add_of_a_test_run_needs_its_command_and_output(self):
+        rc, out = self.run_("builder", "proof", "add", "--step", "1", "--kind", "test-green", "--exit-code", "0")
+        self.assertEqual(rc, 2, out)
+        f = os.path.join(self.sd, "run.txt")
+        with open(f, "w") as fh:
+            fh.write("1 failed\nAWS_SECRET_ACCESS_KEY=abc123xyz\n")
+        rc, out = self.run_("builder", "proof", "add", "--step", "1", "--kind", "test-red", "--exit-code", "1",
+                            "--command", "npm test", "--excerpt-file", f)
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("abc123xyz", json.dumps(self.w.proofs))
+
     def test_add_reads_and_redacts_the_excerpt_file(self):
         f = os.path.join(self.sd, "review.txt")
         with open(f, "w") as fh:

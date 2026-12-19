@@ -68,6 +68,22 @@ class MissingTest(unittest.TestCase):
         ps = [x for x in full() if not (x["step"] == "3" and x["kind"] == "test-green")] + [p("3", "test-green", exit_code=1)]
         self.assertTrue(any("step 3" in w for w in proof.missing(self.job, ps, self.heads)))
 
+    def test_a_step_needs_a_green_test_not_just_any_passing_proof(self):
+        ps = [x for x in full() if not (x["step"] == "2" and x["kind"] == "test-green")] + [p("2", "lint")]
+        why = proof.missing(self.job, ps, self.heads)
+        self.assertTrue(any("step 2" in w for w in why), why)
+
+    def test_a_light_builder_with_proof_lines_may_not_merge_by_hand(self):
+        from opsctl import agents
+        from tests.test_agents import SID
+
+        def deny(h):
+            j = dict(self.job, mode="light", handoff=h, lane="personal", id="j1")
+            argv = agents.command("builder", j, cwd="/w", session_id=SID, env={}, qa=False).argv
+            return argv[argv.index("--disallowedTools") + 1:]
+        self.assertIn(agents.MERGE_DENY[0], deny(HANDOFF))
+        self.assertNotIn(agents.MERGE_DENY[0], deny(OLD_HANDOFF))
+
     def test_missing_test_red_is_reported(self):
         ps = [x for x in full() if not (x["step"] == "1" and x["kind"] == "test-red")]
         why = proof.missing(self.job, ps, self.heads)

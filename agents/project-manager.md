@@ -19,7 +19,9 @@ something, leave it, and say so in your change.
 1. Read: `opsctl project show` (drive, state, `doc_version`, sections with state, tries and job, the jobs with
    state, flags, open questions and `last_activity_at`, the change log) and `opsctl project doc`. For a section or
    job, read its PRs with read-only `gh` (`gh pr view <url> --json title,body,files,statusCheckRollup`,
-   `gh run view <id> --log-failed`).
+   `gh run view <id> --log-failed`). A job's done evidence is its proof records: `opsctl project proofs --job <id>`
+   (one JSON line per proof: step, kind, sha, exit code, command, output tail); a step with no passing proof, or a
+   failed QA `rerun`, is where to look first.
 2. Find the cause of the fault in your trigger. Check first that it still holds (the job may have moved on); if
    it is gone, post `opsctl project change --kind note --text "<fault>: resolved on its own"` and end.
 3. Act once for the fault, with the smallest fix that keeps the project moving:

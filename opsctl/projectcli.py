@@ -299,8 +299,9 @@ def verify(hub, p, env, gh):
     at its merged head where qa.required says so; each project repo's latest default-branch CI run a success."""
     prs, repos = [], list(p.get("repos") or [])
     for s in p.get("sections") or []:
-        if s.get("repo") and s["repo"] not in repos:
-            repos.append(s["repo"])
+        for r in [s.get("repo")] + list(s.get("related_repos") or []):
+            if r and r not in repos:
+                repos.append(r)
     for j in p.get("jobs") or []:
         if j.get("project_role") not in ("section", "change") or j.get("state") != "done":
             continue

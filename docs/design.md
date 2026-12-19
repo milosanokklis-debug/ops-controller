@@ -564,6 +564,14 @@ sudo, no deny list).
   `GET /console/pending` per poll lists every open terminal; each due terminal claims with `{"terminal": n}` and runs
   its own claude process, so terminals run at the same time. A terminal closed on the hub is dropped (its session
   file removed) once it has no turn. `opsctl console history` shows each archive's terminal.
+- Project consoles (hub contract v3.75): a terminal tied to one project (`project_id`), opened from the project's
+  page and outside the 3-terminal cap. Pending lists it with its `project_id` only while it is busy (an owner message
+  waits or a turn runs), and its claim names the project, so the listener runs `--agent project-console`
+  (`agents/project-console.md`) with the project id and title in the prompt. It gets no event turns. Its turns act
+  as `console:<lane>` but only on that project: jobs it creates land in it, other jobs and schedules are 403
+  `wrong_project`. `opsctl console project show` (the project in a data block), `project note`, and `project
+  schedule|schedules|unschedule` are its own commands. An idle project terminal the hub stops listing is dropped
+  but keeps its session file, so its next turn still gets the carry-over note.
 - One turn at a time per terminal: nothing is claimed in a terminal while its turn runs; owner messages sent
   meanwhile wait in the hub for its next turn. Stop (from pending or any turn reply) kills the process group, TERM then KILL after 10 s, and finishes
   `stopped`. The token is renewed every 10 min; a turn longer than 5.5 h is killed and finishes `error`. A 401

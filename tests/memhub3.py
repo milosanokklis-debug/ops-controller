@@ -46,7 +46,7 @@ class World:
         self.chat_routes = True    # False: a hub before v3.25, the chat routes answer 404
         self.projects = {}         # v3.27 projects (sections and changes inside)
         self.section_start = True  # False: a hub before v3.39, POST /projects/:id/sections/start answers 404
-        self.finish_route = True   # False: a hub before v3.75, POST /projects/:id/finish answers 404
+        self.finish_route = True   # False: a hub before v3.76, POST /projects/:id/finish answers 404
         self.settings = {}         # GET /settings
         self.summary = None        # v3.31 GET /runs/summary?since= (None: a hub without it)
         self.summary_since = []
@@ -724,7 +724,7 @@ class DeviceHub:
         return self.w.project_view(p)
 
     def finish_project(self, pid, proof):
-        """v3.75: an active AUTO project with every section done or skipped and no open non-plan job goes done."""
+        """v3.76: an active AUTO project with every section done or skipped and no open non-plan job goes done."""
         self._log("finish_project", pid)
         if not self.w.finish_route:
             _err(404, "not_found", "no such route")

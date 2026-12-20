@@ -1401,6 +1401,6 @@ class LocalBuilderClaimTest(Case):
         self.full()
         claim = self.hub.claim_stage
         self.hub.claim_stage = lambda stage, exclude_projects=False, agent=None: claim(stage, exclude_projects)
-        self.run_for(2)
+        self.run_for(35)
         self.assertEqual(self.L.slots.get(self.repo_job, {}).get("state"), "queued")
         self.assertEqual(len(self.launcher.launched), 2)

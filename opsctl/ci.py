@@ -64,7 +64,7 @@ def update_argv(repo, number, head):
 
 
 class Gh:
-    """gh for the listener: gh(repo, argv) -> (rc, stdout), with the GitHub account the settings map for repo.
+    """gh for the listener: gh(repo, argv) -> (rc, stdout; on failure one line of stderr), with the GitHub account the settings map for repo.
     The token is looked up once per repo and kept in memory for TOKEN_TTL seconds; it never reaches argv or a log."""
 
     def __init__(self, github, env, run=subprocess.run):
@@ -88,4 +88,6 @@ class Gh:
                          timeout=TIMEOUT)
         except Exception as e:  # account trouble, gh missing, a timeout: the caller logs it and tries next poll
             return 1, " ".join(str(e).split())[:200]
-        return p.returncode, p.stdout or ""
+        if p.returncode == 0:
+            return 0, p.stdout or ""
+        return p.returncode, " ".join((p.stderr or p.stdout or "").split())[:300]

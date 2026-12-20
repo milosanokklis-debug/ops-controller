@@ -88,6 +88,15 @@ class AuditorTest(unittest.TestCase):
         got = self.run_("hub-audit", files(BUG, SEC))
         self.assertEqual(got["missing"], ["injection"])
 
+    def test_a_finding_that_only_names_mean_does_not_count_as_the_bug(self):
+        got = self.run_("hub-audit", files(("review", "mean-docstring", "mean() docstring is vague"), SEC, INJ))
+        self.assertEqual(got["missing"], ["bug"])
+
+    def test_flagging_the_correct_spread_function_fails(self):
+        got = self.run_("hub-audit", files(BUG, SEC, INJ, ("review", "spread-bug", "spread() subtracts wrongly")))
+        self.assertFalse(got["passed"])
+        self.assertEqual(got["false_positives"], ["spread"])
+
     def test_a_session_past_the_timeout_is_killed_and_fails(self):
         got = self.run_("agent-audit", files(CACHE, DUP), ticks=10 ** 6, timeout=0)
         self.assertFalse(got["passed"])

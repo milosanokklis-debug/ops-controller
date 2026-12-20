@@ -23,7 +23,7 @@ approved job a claim returns, so a job without room here is held as a "queued" s
 runs, and it starts (oldest first) once its repos have room, its branch is free, a build slot is open and usage is
 not near the limit. A restart or resume waits for room on its repos too. Qualifiers have their own limit (QUALIFIERS) and never count toward max_builds. A held slot runs nothing, so it takes no build slot: only
 running Builders count toward max_builds (held slots have their own cap of `max_builds`, so claims on a busy repo
-cannot pile up). A local-builder (no repo, no worktree) takes no build slot, held slot, repo room or branch: while
+cannot pile up). The watchdog does not flag approved jobs while running or held slots block the claim. A local-builder (no repo, no worktree) takes no build slot, held slot, repo room or branch: while
 the slots are full and an approved local-builder is listed, the claim asks the hub (v3.83) for local-builders only
 (a hub before v3.83 that hands out another job is not asked again: that job is held). While the held slots are full,
 a build slot is open and an approved job on a repo with room is listed, the claim skips the repos at
@@ -372,15 +372,14 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 self._unclaimed(acts, "update pending (%s)" % self.hold_why if hold else "usage near the limit")
                 continue
             agent = busy = None
-            running, queued = len(self._of("builder", "running")), len(self._of("builder", "queued"))
-            if role == "builder" and (running >= self.max_builds or queued >= self.max_builds):
+            if role == "builder" and self._claim_full():
                 waiting = [j for j in jobs if isinstance(j, dict) and acts.get(j.get("id")) == "builder"]
                 busy = self._busy_repos() if self.repo_claim_ok and self._build_room() else set()
                 if self.agent_claim_ok and any(agents.agent_name("builder", j) == LOCAL for j in waiting):
                     agent, busy = LOCAL, None
                 elif not (busy and any(not busy & set(self._repos(j)) for j in waiting)):
-                    self._unclaimed(acts, "all %d build slots busy" % self.max_builds if running >= self.max_builds
-                                    else "%d held jobs fill the queue" % queued)
+                    self._unclaimed(acts, "%d held jobs fill the queue" % len(self._of("builder", "queued"))
+                                    if self._build_room() else "all %d build slots busy" % self.max_builds)
                     continue
             try:
                 job = self.hub.claim_stage(stage, exclude_projects=self._projects_capped(now), agent=agent,

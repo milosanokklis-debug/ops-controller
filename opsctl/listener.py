@@ -395,6 +395,27 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
             else:
                 self.start_stage(jid, role, job, now)
 
+    def _stale_helpmee(self, jid, j, f):
+        """A helpmee older than the job's newest progress entry: ask the hub once to clear it (v3.85: the hub clears
+        it only when a job state change came after it). True when it was cleared."""
+        key = "stale-helpmee:%s" % f.get("id")
+        if self.tries.get(key) or not any(str(p.get("at")) > str(f.get("set_at")) for p in j.get("progress") or []
+                                          if isinstance(p, dict)):
+            return False
+        self.tries[key] = 1
+        try:
+            self.hub.clear_flag(jid, "helpmee")
+        except HubError as e:
+            self.log("job %s: HELPMEE %s not stale per the hub (%s); left for the owner" % (jid, f.get("id"), e))
+            return False
+        text = 'recovery: HELPMEE "%s" is stale (job moved on to %s); cleared' % (f.get("reason"), j.get("state"))
+        self.log("job %s: %s" % (jid, text))
+        try:
+            self.hub.progress(jid, text)
+        except HubError as e:
+            self.log("job %s: recovery note not posted: %s" % (jid, e))
+        return True
+
     def on_poll(self, jobs, now):
         self._restarts(now)
         self._scribe_projects(now)
@@ -421,7 +442,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 else:
                     del self.qsteven[jid]
             f = _active(j, "helpmee")
-            if f and (jid in self.slots or not j.get("lease_expires_at")):
+            if f and (jid in self.slots or not j.get("lease_expires_at")) and not self._stale_helpmee(jid, j, f):
                 self._manager_first(jid, j, "helpmee", f.get("id"), f.get("reason"), now)
             for kind in ("stalled", "devops"):
                 f = _active(j, kind)

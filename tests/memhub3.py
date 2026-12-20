@@ -354,9 +354,10 @@ class DeviceHub:
     def claim(self):
         return self.claim_stage(None)
 
-    def claim_stage(self, stage, exclude_projects=False, agent=None):
+    def claim_stage(self, stage, exclude_projects=False, agent=None, exclude_repos=None):
         self._log(*(("claim", stage, "exclude_projects") if exclude_projects else ("claim", stage)),
-                  *(("agent", agent) if agent else ()))
+                  *(("agent", agent) if agent else ()), *(("exclude_repos", tuple(exclude_repos)) if exclude_repos else ()))
+        skip = {r.lower() for r in exclude_repos or ()}
         u = self.w.usage.get(self.lane)
         if u == "near_limit":
             return None
@@ -372,6 +373,8 @@ class DeviceHub:
             if exclude_projects and j.get("project_role") in ("plan", "section"):
                 continue
             if agent and j.get("agent") != agent:
+                continue
+            if skip & {r.lower() for r in [j["repo"] or ""] + list(j.get("related_repos") or [])}:
                 continue
             if stage != "qualifying" and (j["repo"], j["path"]) in busy:
                 continue

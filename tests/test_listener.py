@@ -1456,3 +1456,51 @@ class UnclaimedLogTest(Case):
         self.hub.claim_stage = lambda stage, exclude_projects=False, agent=None: None
         self.run_for(70)
         self.assertEqual(len(self.lines(jid)), 2, self.logs)
+
+
+class FullQueueClaimTest(Case):
+    """Held jobs fill the queue, all waiting on a busy repo, and a build slot is open: an approved job on a free repo is
+    claimed (the hub skips the busy repos) instead of waiting behind every older job on the busy repo."""
+
+    def full(self, logs=None):
+        self.L = self.make(max_builds=2, max_builds_per_repo=1, **({"log": logs.append} if logs is not None else {}))
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=301 + i) for i in range(4)])
+        self.approved(repo="me/a")
+        self.run_for(35)
+        for path in ("q1", "q2"):
+            jid = self.approved(repo="me/a", path=path)
+            self.L._queue(jid, self.hub.claim_stage("approved"), self.w.now)
+        self.assertEqual((len(self.L._of("builder", "running")), len(self.L._of("builder", "queued"))), (1, 2))
+        self.older = self.approved(repo="me/a", path="older")
+        self.free = self.approved(repo="me/c")
+        self.hub.calls.clear()
+
+    def test_13917710_job_on_a_free_repo_is_claimed_and_started(self):
+        self.full()
+        self.run_for(35)
+        self.assertIn(("claim", "approved", "exclude_repos", ("me/a",)), self.hub.calls)
+        self.assertEqual(self.L.slots[self.free]["state"], "running")
+        self.assertEqual(self.w.jobs[self.older]["state"], "approved")
+        self.assertEqual(len(self.L._of("builder", "queued")), 2)
+
+    def test_13917710_no_claim_when_every_approved_job_is_on_a_busy_repo(self):
+        logs = []
+        self.full(logs)
+        self.w.jobs[self.free]["state"] = "cancelled"
+        self.run_for(35)
+        self.assertEqual([c for c in self.hub.calls if c[0] == "claim" and c[1] == "approved"], [])
+        self.assertEqual(len([m for m in logs if self.older in m and "not claimed" in m]), 1)
+
+    def test_13917710_old_hub_ignores_exclude_repos_once(self):
+        logs = []
+        self.full(logs)
+        claim, asked = self.hub.claim_stage, []
+
+        def old_hub(stage, exclude_projects=False, agent=None, exclude_repos=None):
+            asked.append(exclude_repos)
+            return claim(stage, exclude_projects, agent)
+        self.hub.claim_stage = old_hub
+        self.run_for(100)
+        self.assertEqual(asked, [["me/a"]])
+        self.assertEqual(self.L.slots[self.older]["state"], "queued")
+        self.assertEqual(len([m for m in logs if "ignores the claim repo filter" in m]), 1)

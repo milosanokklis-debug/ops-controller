@@ -23,7 +23,7 @@ approved job a claim returns, so a job without room here is held as a "queued" s
 runs, and it starts (oldest first) once its repos have room, its branch is free, a build slot is open and usage is
 not near the limit. A restart or resume waits for room on its repos too. Qualifiers have their own limit (QUALIFIERS) and never count toward max_builds. A held slot runs nothing, so it takes no build slot: only
 running Builders count toward max_builds (held slots have their own cap of `max_builds`, so claims on a busy repo
-cannot pile up). While an update waits for builders (a pending update command or queued merge, or its pass running) no new Builder is claimed.
+cannot pile up). The watchdog does not flag approved jobs while running or held slots block the claim. While an update waits for builders (a pending update command or queued merge, or its pass running) no new Builder is claimed.
 Driven by tick(now), once a second in production and with a fake clock in tests.
 
 Hub "update" commands (docs/update.md): each poll claims one (never while opsctl-update.service is active or an
@@ -357,8 +357,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 continue
             if role == "qualifier" and len(self._of("qualifier", "running")) >= QUALIFIERS:
                 continue
-            if role == "builder" and (hold or self.near or len(self._of("builder", "running")) >= self.max_builds
-                                      or len(self._of("builder", "queued")) >= self.max_builds):
+            if role == "builder" and (hold or self.near or self._claim_full()):
                 continue
             try:
                 job = self.hub.claim_stage(stage, exclude_projects=self._projects_capped(now))

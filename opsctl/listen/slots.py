@@ -8,6 +8,10 @@ class SlotsMixin:
     def _of(self, role, *states):
         return [j for j, s in self.slots.items() if s.get("role") == role and s.get("state") in states]
 
+    def _claim_full(self):
+        """No new Builder claim fits: running or held Builders are at max_builds."""
+        return max(len(self._of("builder", "running")), len(self._of("builder", "queued"))) >= self.max_builds
+
     def _build_room(self, jid=None):
         """A Builder may run (start, resume or restart) without going over max_builds, nor, for a slot's restart or
         resume, without room on its repos or with its branch in use by another slot."""

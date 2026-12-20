@@ -358,6 +358,10 @@ class CliHub:
         """A failed section drops its job; the hub starts it again (409 bad_state when it is not failed)."""
         return self._ok("POST", "/projects/%s/sections/%s/retry" % (_jid(project_id), _jid(key)), {})[1]
 
+    def finish_project(self, project_id, proof):
+        """v3.77: the manager's verify passed; an active AUTO project goes done (409 not_ready, 404 on an older hub)."""
+        return self._ok("POST", "/projects/%s/finish" % _jid(project_id), {"proof": proof})[1]
+
     def add_project_change(self, project_id, kind, text, job_id=None, section_key=None):
         body = {"kind": kind, "text": _cap(text)}
         body.update({k: v for k, v in (("job_id", job_id), ("section_key", section_key)) if v})

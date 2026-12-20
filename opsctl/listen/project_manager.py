@@ -1,12 +1,17 @@
 """project-manager runs: one per project fault, found on the projects the scribe's poll already fetched (no extra
 hub read). Runs on the project's plan job (OPSCTL_ROLE=manager).
 
-Faults (fault key, one line): `failed:<job>` a failed section the hub does not retry; `stalled:<job>:<activity>` an
-active section job idle STALL_AFTER and not waiting on the owner; `stuck:<project>:<day>` ready or blocked sections but none
-active or failed, on two fetches STUCK_AFTER apart; `review:<project>:<day>` the daily drift check once something merged.
-Limits: a fault runs once (saved tries), one run per project at a time (its plan job), RUNS_PER_DAY per project per
-UTC day (saved), none while the lane's project usage cap blocks projects. A trigger waits in manager_q (saved).
+Faults (fault key, one line): `failed:<job>` a failed section the hub does not retry; `dead:<job>:<auto_retries>` (AUTO)
+a dead section job, on the first poll that sees it; `stalled:<job>:<activity>` an active section job idle STALL_AFTER
+(AUTO: AUTO_STALL_AFTER) and not waiting on the owner; `stuck:<project>:<day>` ready or blocked sections but none
+active or failed, on two fetches STUCK_AFTER (AUTO: PROJECT_EVERY) apart; `review:<project>:<day>` the daily drift check
+once something merged; `verify:<project>:<day>:<sig>` (AUTO) the hub holds the project at the done gate (v3.77) and nothing
+is open, once a day and again when the done jobs (sig) change after fix jobs finish.
+Limits: a fault runs once (saved tries), one run per project at a time (its plan job), RUNS_PER_DAY (AUTO:
+AUTO_RUNS_PER_DAY) per project per UTC day (saved), none while the lane's project usage cap blocks projects. A trigger
+waits in manager_q (saved).
 """
+import hashlib
 import time
 
 from opsctl import agents
@@ -14,9 +19,15 @@ from opsctl.watchdog import _t as _epoch
 from opsctl.listen.project_scribe import JOB_KEYS, PROJECT_EVERY
 
 STALL_AFTER = 6 * 3600
+AUTO_STALL_AFTER = 2 * 3600
 STUCK_AFTER = 1800
 RUNS_PER_DAY = 6
+AUTO_RUNS_PER_DAY = 12
+ENDED = ("done", "failed", "dead", "cancelled")
 OWNER_FLAGS = {"question", "helpmee"}
+FIRST = {"question": "an open question, for you to answer before BigBossSteven or the owner",
+         "helpmee": "a HELPMEE flag to the owner", "devops": "a devops flag, before Devops", "stalled": "a stalled flag",
+         "qa-fail": "QA Kevin failed its PR; his findings follow (the Builder is resumed with them after your run)"}
 
 
 def _day(now):
@@ -40,19 +51,22 @@ def faults(p, now, stuck_since):
             continue
         flags = set(j.get("flags") or [])
         key = agents._one(s.get("key"), 40)
-        if s.get("state") == "failed" and (not auto or j.get("state") in ("failed", "cancelled") or "helpmee" in flags):
+        if s.get("state") == "failed" and auto and j.get("state") == "dead" and "helpmee" not in flags:
+            out.append(("dead:%s:%s" % (j["id"], j.get("auto_retries") or 0), "Section %s's job %s is dead (hub auto-retry "
+                        "%s of 3 so far)." % (key, j["id"], j.get("auto_retries") or 0)))
+        elif s.get("state") == "failed":
             out.append(("failed:%s" % j["id"], "Section %s failed (job %s, %s, try %s of 3)." % (
                 key, j["id"], agents._one(j.get("state"), 20), s.get("tries"))))
         elif s.get("state") == "active" and _epoch(j.get("last_activity_at")) is not None:
             waiting = j.get("open_questions") or flags & OWNER_FLAGS or (j.get("state") == "awaiting_approval" and not auto)
             idle = now - _epoch(j["last_activity_at"])
-            if not waiting and idle >= STALL_AFTER:
+            if not waiting and idle >= (AUTO_STALL_AFTER if auto else STALL_AFTER):
                 out.append(("stalled:%s:%s" % (j["id"], j["last_activity_at"]), "Section %s's job %s (%s) has had no "
                             "activity for %d hours." % (key, j["id"], agents._one(j.get("state"), 20), idle // 3600)))
     pid = p["id"]
     states = {s.get("state") for s in secs}
     if states & {"ready", "blocked"} and not states & {"active", "failed"}:
-        if now - stuck_since.setdefault(pid, now) >= STUCK_AFTER:
+        if now - stuck_since.setdefault(pid, now) >= (PROJECT_EVERY if auto else STUCK_AFTER):
             out.append(("stuck:%s:%s" % (pid, _day(now)), "Nothing runs in the project and sections are open: %s." % ", ".join(
                 "%s %s" % (agents._one(s.get("key"), 40), s.get("state")) for s in secs if s.get("state") not in ("done", "skipped"))))
     else:
@@ -60,11 +74,18 @@ def faults(p, now, stuck_since):
     if any(s.get("state") == "done" for s in secs) or any(j.get("state") == "done" and j.get("project_role") != "plan" for j in jobs.values()):
         out.append(("review:%s:%s" % (pid, _day(now)), "The daily check: compare the doc and the sections with what "
                     "merged; fix drift and missing or wrong sections."))
+    rest = [j for j in jobs.values() if j.get("project_role") != "plan"]
+    if auto and p.get("verify_requested_at") and secs and states <= {"done", "skipped"} \
+            and all(j.get("state") in ENDED for j in rest):
+        sig = hashlib.sha1(",".join(sorted(str(j.get("id")) for j in rest if j.get("state") == "done")).encode()).hexdigest()[:12]
+        out.append(("verify:%s:%s:%s" % (pid, _day(now), sig), "Every section is finished and the hub holds the project at the done "
+                    "gate: run the final verification."))
     return out
 
 
 class ManagerMixin:
-    """Methods of Listener (opsctl/listener.py); its state: manager_q, manager_runs (saved), stuck_since."""
+    """Methods of Listener (opsctl/listener.py); its state: manager_q, manager_runs (saved), stuck_since and
+    project_plans (memory)."""
 
     def _manager_check(self, p, now):
         plan = [j for j in p.get("jobs") or [] if j.get("project_role") == "plan"]
@@ -73,14 +94,53 @@ class ManagerMixin:
         job = {"id": plan[-1]["id"], "lane": p.get("lane"), "repo": (p.get("repos") or [None])[0],
                "related_repos": (p.get("repos") or [])[1:], "project_id": p["id"], "project_role": "plan",
                "state": plan[-1].get("state")}
+        auto = p.get("drive") == "auto"
+        self.project_plans[p["id"]] = (job, p.get("drive"))
         for fault, line in faults(p, now, self.stuck_since):
             key = "manager:%s" % fault
             if key not in self.tries and key not in self.manager_q:
-                self.manager_q[key] = {"job": {k: job.get(k) for k in JOB_KEYS}, "trigger": "Fault %s: %s" % (fault, line)}
+                self.manager_q[key] = {"job": {k: job.get(k) for k in JOB_KEYS}, "trigger": "Fault %s: %s" % (fault, line),
+                                       "auto": auto}
+
+    def _manager_first(self, jid, job, kind, ref, text, now):
+        """True while the project-manager has the first try at a question, flag or QA FAIL (`kind`, `ref`) of a job in
+        an AUTO project: queued once as manager:<kind>:<ref> and held while that run lasts; once it ran (the key is in
+        tries) or while manager runs are blocked (usage cap, d1_quota back-off), False, and the usual path runs."""
+        pid = job.get("project_id")
+        if job.get("drive") != "auto" or not pid or job.get("project_role") == "plan":
+            return False
+        key = "manager:%s:%s" % (kind, ref)
+        if self._manager_held(key, now):
+            return True
+        if key in self.tries or self._manager_blocked(now):
+            self.manager_q.pop(key, None)
+            return False
+        plan, drive = self.project_plans.get(pid) or (None, None)
+        if drive != "auto":
+            self.tries[key] = 0
+            self.log("job %s: %s %s goes the usual way: %s" % (jid, kind, ref, "project %s is in PLAN drive" % pid
+                                                                  if plan else "no plan job cached for project %s" % pid))
+            return False
+        line = "Job %s (%s, %s) of this project: %s. Its text:\n%s" % (
+            jid, agents._one(job.get("title"), 200), agents._one(job.get("state"), 20), FIRST[kind],
+            agents.data_block(kind, str(text or "")[:2000]))
+        self.manager_q[key] = {"job": {k: plan.get(k) for k in JOB_KEYS}, "auto": True,
+                               "trigger": "Fault %s:%s: %s" % (kind, ref, line)}
+        self.log("job %s: %s %s goes to the project-manager first" % (jid, kind, ref))
+        return True
+
+    def _manager_held(self, key, now):
+        """True while the manager run for `key` runs, or waits in manager_q and may still start."""
+        if any(a.get("key") == key for a in self.aux.values()):
+            return True
+        return key in self.manager_q and key not in self.tries and not self._manager_blocked(now)
+
+    def _manager_blocked(self, now):
+        quota_backoff = self.project_next > now + PROJECT_EVERY  # the project poll waits out a hub 503 d1_quota
+        return quota_backoff or self._projects_capped(now)
 
     def _manager_start(self, now):
-        quota_backoff = self.project_next > now + PROJECT_EVERY  # the project poll waits out a hub 503 d1_quota
-        if not self.manager_q or quota_backoff or self._projects_capped(now):
+        if not self.manager_q or self._manager_blocked(now):
             return
         day = _day(now)
         for key, e in list(self.manager_q.items()):
@@ -92,7 +152,7 @@ class ManagerMixin:
                 continue
             ran = self.manager_runs.get(pid)
             n = ran[1] if ran and ran[0] == day else 0
-            if n >= RUNS_PER_DAY:
+            if n >= (AUTO_RUNS_PER_DAY if e.get("auto") else RUNS_PER_DAY):
                 self.tries[key] = 0
                 del self.manager_q[key]
                 self.log("project %s: %s not run, %d manager runs today" % (pid, key, n))

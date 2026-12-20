@@ -289,6 +289,13 @@ class HubImproverTest(Tree):
         self.assertIn("https://github.com/garrytan/gstack", refs)
         self.assertNotIn("## Goals", refs)
 
+    def test_a_checklist_linked_outside_the_clone_is_not_read(self):
+        touch(self.tmp.name, "outside/checklist.md", "# C\n## Reference sources\nSECRET=1\n")
+        os.remove(os.path.join(self.ctl, "docs/agent-checklist.md"))
+        os.symlink(os.path.join(self.tmp.name, "outside", "checklist.md"), os.path.join(self.ctl, "docs/agent-checklist.md"))
+        files, _ = audit.target_files("hub-improver", "system", self.checkouts)
+        self.assertNotIn("SECRET", "".join(t for _, t in files))
+
     def test_without_notes_the_notes_path_is_still_named(self):
         _, labels, _ = self.files()
         self.assertNotIn("docs/hub-improver/system.md", labels)

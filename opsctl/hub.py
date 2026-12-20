@@ -106,7 +106,7 @@ class CliHub:
             status = self.call(method, path, body)[0]
         except HubError as e:
             if e.status == 413 and not isinstance(e, Unreachable):
-                return 413  # too big for argv: retrying cannot help, so the outbox drops it
+                return 413
             raise
         if status == 409 and re.match(r"^/commands/[^/]+/result$", path):
             return 200  # a repeated command result: the hub has it already

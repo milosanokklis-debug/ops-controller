@@ -83,6 +83,14 @@ class PrepareTest(WorkspaceCase):
         self.P.github = Accounts({"me/site": "work-login"})
         with self.assertRaises(test_workspace.workspace.WorkspaceError) as e:
             self.P(self.job(related_repos=["me/site"]), "builder")
+        for part in ("me/site", "work-login", "me"):
+            self.assertIn(part, str(e.exception))
+        self.assertFalse(os.path.exists(os.path.join(self.root, ".wt")))
+
+    def test_AC_2_3_related_repo_with_no_account_is_refused(self):
+        self.P.github = Accounts({"me/site": None})
+        with self.assertRaises(test_workspace.workspace.WorkspaceError) as e:
+            self.P(self.job(related_repos=["me/site"]), "builder")
         self.assertIn("me/site", str(e.exception))
         self.assertFalse(os.path.exists(os.path.join(self.root, ".wt")))
 

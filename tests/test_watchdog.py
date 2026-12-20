@@ -193,6 +193,19 @@ class UnheldTest(WCase):
         L._save(self.w.now)
         self.assertTrue(state.load(self.sd)["listener"]["build_full"])
 
+    def test_1edd4916_save_records_build_blocked(self):
+        L = self.make(max_builds=1)
+        jid = self.approved(repo="me/a")
+        self.run_for(1, L=L)
+        self.assertEqual(state.load(self.sd)["listener"].get("build_blocked"), [])
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=803))
+        self.run_for(5, L=L)
+        held = self.approved(repo="me/b")
+        self.run_for(60, L=L)
+        self.assertEqual(self.w.jobs[held]["state"], "approved")
+        self.assertEqual(state.load(self.sd)["listener"].get("build_blocked"), [held])
+        self.assertEqual(self.w.jobs[jid]["state"], "building")
+
     def hold(self, age=0, **kw):
         jid = self.approved()
         self.w.jobs[jid]["last_activity_at"] = self.w.now - 1900

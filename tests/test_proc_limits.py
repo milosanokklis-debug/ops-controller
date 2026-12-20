@@ -144,10 +144,10 @@ class KillTest(ScopeTest):
         self.write_claude("#!/bin/sh\nsleep 5\n")
         h, = self.launch(scope=False)
         time.sleep(0.3)
-        made = []
+        made, real = [], threading.Timer
 
         def timer(*a, **kw):
-            made.append(threading.Timer(*a, **kw))
+            made.append(real(*a, **kw))
             return made[-1]
         with mock.patch("opsctl.proc.threading.Timer", timer):
             h.kill(grace=0.3)

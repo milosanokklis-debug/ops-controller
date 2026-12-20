@@ -188,7 +188,8 @@ AGENT_AUDIT_RULES = """## Rules for this target
 - Memory: do not re-file work that is done (a finding whose fix job is done) or in flight (a fix job still open);
   the hub answers such a finding `duplicate: skipped`. Do not undo an earlier fix unless its result is worse
   (its `after_fix` is `worse`); a revert finding from the hub names such a fix.
-- File each real problem with `opsctl job finding`; for one worth fixing now, write its handoff and run
+- File each real problem with `opsctl job finding --proof-file <file>` (the file:line or command that shows it);
+  for one worth fixing now, write its handoff and run
   `opsctl job spawn-fix` (you are the fix job's Qualifier), then go on at once: never wait for the fix job.
 - End with `opsctl job target-note --outcome fixed|nothing --text "<what you found and did>"`, then end your turn."""
 
@@ -311,4 +312,4 @@ class HubImproverTest(Tree):
                                  [{"key": "ops-builder", "runs": 3}], {"findings": [], "target_notes": []},
                                  position="target 1/2")
         self.assertEqual(hashlib.sha256(p.encode()).hexdigest(),
-                         "af205e360c7cfe76de3becf537edc0949c02670161d4399866c46b75dd679107")
+                         "db41f4b221a14514661577b8a938a46ba885102fa94c021ecb06b46b83a56121")  # proof-first: RULES names --proof-file

@@ -201,7 +201,9 @@ def parser():
     a.add_argument("--metric", choices=METRICS, help="what the fix should lower")
     a.add_argument("--metric-agent")
     a.add_argument("--metric-repo")
-    a.add_argument("--baseline", type=float, help="the metric's value now, from the stats")
+    a.add_argument("--baseline", type=float, help="the metric's value now, from the stats (needs a metric item in "
+                   "the proof)")
+    a.add_argument("--proof-file", help="required: " + PROOF_HELP)
     a = sub.add_parser("spawn-fix", help="auditor: start an approved fix job for a finding with your handoff, or "
                        "with --owner-approval send the handoff for the owner to approve first; does not wait for it")
     a.add_argument("--finding", required=True)
@@ -1917,9 +1919,12 @@ def _selftest_log(env, name, record):
 
 
 def _finding(hub, jid, role, args, env, out):
+    items = _claim_items(args.proof_file, what="a finding")
+    if args.baseline is not None and not any(i["kind"] == "metric" for i in items):
+        raise Refused("--baseline needs a metric item in the --proof-file (name, before: the value from the stats)")
     auditor, target = _audit(hub, jid, env)
     body = {"auditor": auditor, "target": target, "kind": args.kind, "fingerprint": args.fingerprint,
-            "summary": args.summary}
+            "summary": args.summary, "proof": items}
     if args.metric:
         body["metric"] = {k: v for k, v in (("name", args.metric), ("agent", args.metric_agent),
                                             ("repo", args.metric_repo)) if v}
@@ -1966,6 +1971,9 @@ def _spawn_fix(hub, jid, role, args, env, out):
     try:
         job = (hub.spawn_fix(args.finding, body) or {}).get("job") or {}
     except HubError as e:
+        if e.status == 409 and "finding_unproven" in json.dumps(e.body):
+            raise Refused("finding %s is unproven: file it again with `opsctl job finding --proof-file`, then "
+                          "spawn the fix" % args.finding)
         if not (args.owner_approval and e.status == 422 and "approval" in json.dumps(e.body)):
             raise
         out.write("opsctl job: hub too old for --owner-approval (needs hub v3.61); nothing sent\n")
@@ -2003,6 +2011,10 @@ def _propose_project(hub, jid, role, args, env, out):
     if env.get("OPSCTL_AUDIT_TARGET") != "system":
         raise Refused("only a hub-improver audit session (target `system`) proposes a project")
     proposal = _read_text(args.proposal_file, "proposal")
+    for section in re.split(r"(?m)^(?=## )", proposal)[1:]:
+        if not re.search(r"(?m)^\s*(- )?Proof:", section):
+            raise Refused("--proposal-file: section %r has no `Proof:` line (a file:line or a command)"
+                          % section.splitlines()[0])
     job = _find(hub, jid) or {}
     if job.get("auditor") != "hub-improver":
         raise Refused("only a hub-improver audit job proposes a project")

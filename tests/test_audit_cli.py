@@ -61,7 +61,9 @@ class Case(unittest.TestCase):
 class FindingTest(Case):
     def test_finding_takes_auditor_from_job_and_target_from_env(self):
         rc, out = self.run_("auditor", "finding", "--kind", "cost", "--fingerprint", "fp1", "--summary", "s",
-                            "--metric", "cost_usd", "--metric-agent", "ops-builder", "--baseline", "1.5")
+                            "--metric", "cost_usd", "--metric-agent", "ops-builder", "--baseline", "1.5",
+                            "--proof-file", proof_file(self.tmp.name, [{"kind": "metric", "name": "cost_usd",
+                                                                        "before": 1.5}], "m.json"))
         self.assertEqual(rc, 0, out)
         f = self.w.findings[0]
         self.assertEqual((f["auditor"], f["target"]), ("agent-audit", TARGET))

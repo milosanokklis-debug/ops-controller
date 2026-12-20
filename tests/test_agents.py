@@ -922,6 +922,13 @@ class BuilderLoopTest(unittest.TestCase):
                      "opsctl job review --review", "opsctl job finish"):
             self.assertIn(want, sec)
 
+    def test_local_critical_prompt_names_the_reviewer_the_definition_requires(self):
+        sec = self.section(self.body("local-builder.md")[1], "Critical mode")
+        prompt = agents.prompt("builder", job(mode="critical", agent="local-builder"))
+        for want in ("kit-code:reviewer", "kit-code:verifier"):
+            self.assertIn(want, sec)
+            self.assertIn(want, prompt)
+
     def test_AC_7_5_setup_installs_kit_design_for_the_design_auditor(self):
         from opsctl import setup
         self.assertIn("kit-design@agent-kit", setup.KIT_PLUGINS)

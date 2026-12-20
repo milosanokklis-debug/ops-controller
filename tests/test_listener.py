@@ -1504,3 +1504,51 @@ class FullQueueClaimTest(Case):
         self.assertEqual(asked, [["me/a"]])
         self.assertEqual(self.L.slots[self.older]["state"], "queued")
         self.assertEqual(len([m for m in logs if "ignores the claim repo filter" in m]), 1)
+
+
+class UnslottedRestartTest(Case):
+    """A restart request or a stalled flag for an approved job no device holds (its hub lease is lost) is not dropped:
+    the request waits for the claim, which starts the Builder, and the flag reaches Devops."""
+
+    def setUp(self):
+        super().setUp()
+        self.sc = FakeSystemctl()
+        self.sc.active = True  # an update hold keeps the job unclaimed
+        self.logs = []
+        self.L = self.make(systemctl=self.sc, device="me@pc", log=self.logs.append)
+
+    def request(self, jid):
+        d = os.path.join(self.sd, "requests")
+        os.makedirs(d, exist_ok=True)
+        p = os.path.join(d, "%s.json" % jid)
+        with open(p, "w") as f:
+            json.dump({"job_id": jid, "note": "lease lost", "at": self.w.now, "by": "devops"}, f)
+        return p
+
+    def test_13917710_restart_for_an_unclaimed_approved_job_waits_for_the_claim(self):
+        jid = self.approved()
+        rq = self.request(jid)
+        self.run_for(70)
+        self.assertTrue(os.path.exists(rq))
+        self.assertEqual([m for m in self.logs if "dropped" in m], [])
+        self.assertEqual(len([m for m in self.logs if "restart request" in m]), 1, self.logs)
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=701), FakeHandle(ticks=10 ** 6, pid=702))
+        self.sc.active = False
+        self.run_for(120)
+        self.assertEqual(self.L.slots[jid]["state"], "running")
+        self.assertFalse(os.path.exists(rq))
+        self.assertEqual(len(self.launcher.launched), 1)
+
+    def test_13917710_restart_for_an_unknown_job_still_dropped(self):
+        rq = self.request("j999")
+        self.run_for(40)
+        self.assertFalse(os.path.exists(rq))
+
+    def test_13917710_stalled_flag_on_an_approved_job_with_a_stale_lease_reaches_devops(self):
+        jid = self.approved()
+        self.w.jobs[jid].update(holder="d2", lease_expires_at=self.w.now + 10 ** 6)  # the hub never expires an approved job's lease
+        self.hub.set_flag(jid, "stalled", "approved for 57 min and nobody picked it up")
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=711))
+        self.run_for(40)
+        self.assertEqual(len(self.launcher.launched), 1, self.logs)
+        self.assertEqual(self.flag_of(self.argv(0), "--agent"), "devops")

@@ -243,6 +243,22 @@ class UnheldTest(WCase):
         self.hold(age=600, update_hold=True)
         self.assertEqual(self.wd()[0], 1)
 
+    def test_1edd4916_build_blocked_fresh_not_flagged(self):
+        jid = self.approved()
+        self.w.jobs[jid]["last_activity_at"] = self.w.now - 1900
+        state.update(self.sd, listener={"build_blocked": [jid], "saved_at": self.w.now})
+        self.assertEqual(self.wd()[0], 0)
+
+    def test_build_blocked_stale_state_flagged(self):
+        jid = self.approved()
+        self.w.jobs[jid]["last_activity_at"] = self.w.now - 1900
+        state.update(self.sd, listener={"build_blocked": [jid], "saved_at": self.w.now - 600})
+        self.assertEqual(self.wd()[0], 1)
+
+    def test_build_blocked_other_job_flagged(self):
+        self.hold(build_blocked=["other"])
+        self.assertEqual(self.wd()[0], 1)
+
     def test_update_hold_does_not_hide_unheld_qualifying(self):
         jid = self.hold(update_hold=True)
         self.w.jobs[jid]["state"] = "qualifying"

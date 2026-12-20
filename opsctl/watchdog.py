@@ -9,6 +9,8 @@ limit (a usage slot or an active usage flag: the listener resumes it after the r
 left alone while a fresh listener state says it waits on purpose: build slots full, its repo (or a related repo) at
 max_builds_per_repo (state.json listener.busy_repos), or an update hold (listener.update_hold).
 While a run of the lane is stopped on the limit (state.json listener.usage_until) the pass flags nothing.
+A review job whose QA Kevin request is pending QA_LOST_SECS with no Kevin run and no live Builder gets a devops flag
+instead (the request is read from the listener's saved progress log, listener.progress).
 
 It lists open jobs only (hub v3.19 open=1): closed jobs (done, failed, dead, cancelled) are in OWNER_WAIT and never
 flagged, so open=1 loses no check. It sends its stored progress cursor (hub v3.33) and keeps, per listed job, the

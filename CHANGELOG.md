@@ -1,6 +1,15 @@
 # Changelog
 
 ## Unreleased
+- Review jobs whose QA request was lost after a listener restart recover by themselves (job d4b25a19, hub v3.85).
+  A stale HELPMEE (one a later job state change outlived) is cleared: the listener asks the hub once per flag, and
+  only the hub decides (a 403 from a hub before v3.85 is logged once, never retried). A Builder that dies with a QA
+  request pending parks for QA Kevin ("parked for QA Kevin"), so he starts after a restart. The watchdog sets a
+  devops flag on a QA request pending past `QA_LOST_SECS` (20 min) with no Kevin run and no live Builder. Past the
+  project-manager's daily cap, recovery faults get `RECOVERY_RUNS_PER_DAY` (6) more runs; with both used up they wait
+  for the next UTC day and the plan job gets one HELPMEE per project per day. Deploy the hub first. Reads: the stale
+  check and the QA-lost check use the job list and the listener's saved progress (0 extra reads); at most 1 hub POST
+  per helpmee flag and 1 per project per day.
 - An approved project job held back by the project usage cap is no longer flagged stalled every 30 min (job c211bfd7).
   The listener state gets `project_capped`; the watchdog treats a fresh `project_capped` like `build_full` for approved
   jobs with a `project_id` or `section_key`. `_restarts` logs "approved and waits for a claim" for such a request, with one hub job read per dropped request

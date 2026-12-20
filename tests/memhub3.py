@@ -58,6 +58,8 @@ class World:
         self.auditors_on = {"agent-audit": True, "hub-audit": True, "lane-sweep": True}
         self.selftests = []        # POST /admin/auditors/:key/selftest as (key, passed, details)
         self.usage_rows = {}       # GET /admin/usage rows by `by`
+        self.stale_helpmee = False  # True: a v3.85 hub, a device clears a helpmee whose job state changed since it was set
+        self.flag_state = {}       # flag id -> the job's state when it was set
         self.kit_faults = []       # v3.53 POST /kit-faults audit rows
         self.kit_fault_route = True  # False: a hub before v3.53, POST /kit-faults answers 404
         self.infra = True          # False: a hub before v3.60, no infra_estimate on qualify, no grafana usage
@@ -137,8 +139,10 @@ class World:
         if kind not in KINDS:
             _err(422, "bad_kind")
         if not self.active_flag(jid, kind):
-            self.flags.append({"id": self._id("f"), "job_id": jid, "kind": kind, "reason": reason, "set_by": actor,
+            fid = self._id("f")
+            self.flags.append({"id": fid, "job_id": jid, "kind": kind, "reason": reason, "set_by": actor,
                                "set_at": self.now, "cleared_at": None, "cleared_by": None})
+            self.flag_state[fid] = self.jobs[jid]["state"]
             self.event(actor, "flag.set", jid)
 
     def _clear_flag(self, jid, kind, actor):
@@ -661,7 +665,8 @@ class DeviceHub:
     def clear_flag(self, jid, kind):
         self._log("clear_flag", jid, kind)
         self._job(jid)
-        if kind == "helpmee":
+        f = self.w.active_flag(jid, kind)
+        if kind == "helpmee" and not (self.w.stale_helpmee and f and self.w.flag_state.get(f["id"]) != self.w.jobs[jid]["state"]):
             _err(403, "forbidden")
         self.w._clear_flag(jid, kind, self.actor)
         return self.w.view(self.w.jobs[jid])

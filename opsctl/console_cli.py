@@ -4,7 +4,8 @@ They work only inside a live console turn: the listener puts the turn token in t
 OPS_CONSOLE_TOKEN, and the hub accepts it only from this device while that turn is held. Every route acts on the
 device's own lane; another lane's job is 403 wrong_lane. Prints the hub's JSON reply.
 In a project console's turn (hub v3.76) they act on that project only (403 wrong_project); `project show` prints
-the project in a data block and `project note` logs a note in it.
+the project in a data block and `project note` logs a note in it. There (OPS_CONSOLE_PROJECT set) `create` exits 1
+"project link missing" unless the hub's answer is a change job of that project.
 `opsctl console connections` prints one line per connection instead: lane/device name: state, error and fix.
 Exit 0 done, 1 hub refusal or hub unreachable, 2 refused here (bad usage or no token; nothing was sent).
 """
@@ -105,8 +106,8 @@ def _q(s):
     return quote(s, safe="")
 
 
-def route(a, stdin, lane):
-    """(method, path, body) of the parsed command."""
+def route(a, stdin, lane, project=None):
+    """(method, path, body) of the parsed command; project: a project console turn's project id."""
     if a.cmd == "jobs":
         q = [(k, getattr(a, k)) for k in ("flag", "state", "fields", "limit", "cursor") if getattr(a, k)]
         return "GET", "/console/jobs" + ("?" + urlencode(q) if q else ""), None
@@ -134,6 +135,8 @@ def route(a, stdin, lane):
                 raise Refused("--json must be a JSON object")
             if body.get("lane", lane) != lane:
                 raise Refused("this console's lane is %s, not %s" % (lane, body.get("lane")))
+            if project and ("project_id" in body or "project_role" in body):
+                raise Refused("the hub links the project from the turn; do not send project_id/project_role")
         else:
             if not (a.title and a.prompt):
                 raise Refused("create needs --title and --prompt (or --json)")
@@ -151,8 +154,9 @@ def route(a, stdin, lane):
         if not body.get("path"):
             body["path"] = "."  # the hub needs a non-empty path
         # the same job asked twice (a retry after a timeout) is one draft on the hub
-        digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()[:24]
-        body.setdefault("idempotency_key", "console-%s-%s" % (lane, digest))
+        digest = hashlib.sha256(((project or "") + json.dumps(body, sort_keys=True)).encode("utf-8")).hexdigest()[:24]
+        scope = "%s-p%s" % (lane, project[:8]) if project else lane
+        body.setdefault("idempotency_key", "console-%s-%s" % (scope, digest))
         return "POST", "/console/jobs", body
     if a.cmd == "audit-run":
         if lane not in LANES:
@@ -222,7 +226,8 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
         a = parser().parse_args(argv)
         if not a.cmd:
             raise Refused("a command is needed (opsctl console --help)")
-        method, path, body = route(a, stdin, env.get("OPS_CONSOLE_LANE"))
+        project = env.get("OPS_CONSOLE_PROJECT")
+        method, path, body = route(a, stdin, env.get("OPS_CONSOLE_LANE"), project)
     except Refused as e:
         out.write("opsctl console: %s\n" % e)
         return 2
@@ -239,6 +244,12 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
         d = data if isinstance(data, dict) else {"detail": data}
         out.write("opsctl console: %s %s: %d %s: %s\n" % (method, path, status, d.get("error"), d.get("detail")))
         return 1
+    if a.cmd == "create" and project:
+        d = data if isinstance(data, dict) else {}
+        if d.get("project_id") != project or d.get("project_role") != "change":
+            out.write("opsctl console: project link missing: job %s was created in the lane, not in project %s; "
+                      "tell the owner, do not retry another way\n" % (d.get("id"), project))
+            return 1
     if a.cmd == "history" and not a.id and isinstance(data, list):
         for x in data:
             if isinstance(x, dict):

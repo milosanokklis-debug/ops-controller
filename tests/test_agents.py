@@ -54,6 +54,7 @@ BUILDER_FILES = {"builder.md": "ops-builder", "ui-builder.md": "ui-builder", "lo
                  "agent-researcher.md": "agent-researcher"}
 BROWSER_MCP = ("mcp__plugin_kit-core_playwright__*", "mcp__plugin_kit-core_chrome-devtools__*")
 V2_AGENTS = "Agent(kit-code:reviewer, kit-code:simplicity-reviewer, kit-code:verifier, kit-code:runner, Explore)"
+LOCAL_AGENTS = "Agent(kit-code:reviewer, kit-code:verifier, kit-code:runner, Explore)"
 RESEARCHER_AGENTS = "Agent(agent-improver-research, agent-research-reader)"
 UI_AGENTS = ("Agent(kit-code:reviewer, kit-code:simplicity-reviewer, kit-code:verifier, kit-code:runner, Explore, "
              "kit-design:design-auditor)")
@@ -71,7 +72,8 @@ class BuilderToolsTest(unittest.TestCase):
         for fname in BUILDER_FILES:
             tools = self.fm(fname)[0].get("tools")
             self.assertTrue(tools, fname)
-            agents_tool = {"ui-builder.md": UI_AGENTS, "agent-researcher.md": RESEARCHER_AGENTS}.get(fname, V2_AGENTS)
+            agents_tool = {"ui-builder.md": UI_AGENTS, "agent-researcher.md": RESEARCHER_AGENTS,
+                                                  "local-builder.md": LOCAL_AGENTS}.get(fname, V2_AGENTS)
             for t in ("Read", "Edit", "Write", "Bash", "Skill", "ToolSearch", agents_tool):
                 self.assertIn(t, tools, fname)
 

@@ -23,7 +23,9 @@ approved job a claim returns, so a job without room here is held as a "queued" s
 runs, and it starts (oldest first) once its repos have room, its branch is free, a build slot is open and usage is
 not near the limit. A restart or resume waits for room on its repos too. Qualifiers have their own limit (QUALIFIERS) and never count toward max_builds. A held slot runs nothing, so it takes no build slot: only
 running Builders count toward max_builds (held slots have their own cap of `max_builds`, so claims on a busy repo
-cannot pile up). The watchdog does not flag approved jobs while running or held slots block the claim. A local-builder (no repo, no worktree) takes no build slot, held slot, repo room or branch: while
+cannot pile up). While held slots are full, a build slot is free and a repo is at max_builds_per_repo, the claim asks
+the hub (v3.86) to skip the busy and held repos, so a job on a free repo still starts, only while such a job is listed
+(more than the hub's 60 repos, or a hub before v3.86, stops the claims as before). The watchdog does not flag approved jobs while running or held slots block the claim. A local-builder (no repo, no worktree) takes no build slot, held slot, repo room or branch: while
 the slots are full and an approved local-builder is listed, the claim asks the hub (v3.83) for local-builders only
 (a hub before v3.83 that hands out another job is not asked again: that job is held).
 While an update waits for builders (a pending update command or queued merge, or its pass running) no new Builder is claimed.
@@ -152,6 +154,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.progress = {}     # job id -> {cursor, entries}: v3.33 progress of the listed and slot jobs (saved)
         self.changes_ok = True  # False: the hub answered 404 to GET /changes (before v3.43)
         self.agent_claim_ok = True  # False: the hub ignored a claim's agent (before v3.83) (memory only)
+        self.repo_claim_ok = True  # False: the hub ignored a claim's exclude_repos (before v3.86) (memory only)
         self.change_seq = None  # hub v3.43: the change stamp at the last full list (memory only)
         self.listed, self.listed_at = [], 0  # that list and when it was read (memory only)
         self.audit = None      # the claimed audit job's cycle, opsctl/listen/audit.py (saved)
@@ -363,15 +366,25 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 continue
             if role == "builder" and (hold or self.near):
                 continue
-            agent = None
+            agent, exclude = None, ()
             if role == "builder" and self._claim_full():
-                if not self.agent_claim_ok or not any(
+                busy = self._busy_repos()
+                skip = busy.union(*(self._slot_repos(j, self.slots[j]) for j in self._of("builder", "queued")))
+                if len(self._of("builder", "running")) < self.max_builds and self.repo_claim_ok and busy \
+                        and len(skip) <= 60:
+                    if not any(acts.get(j.get("id")) == "builder" and not skip & set(self._repos(j))
+                               for j in jobs if isinstance(j, dict)):
+                        continue
+                    exclude = sorted(skip)
+                elif not self.agent_claim_ok or not any(
                         acts.get(j.get("id")) == "builder" and agents.agent_name("builder", j) == LOCAL
                         for j in jobs if isinstance(j, dict)):
                     continue
-                agent = LOCAL
+                else:
+                    agent = LOCAL
             try:
-                job = self.hub.claim_stage(stage, exclude_projects=self._projects_capped(now), agent=agent)
+                job = self.hub.claim_stage(stage, exclude_projects=self._projects_capped(now), agent=agent,
+                                           exclude_repos=exclude)
             except HubError as e:
                 self.log("claim %s failed: %s" % (stage, e))
                 continue
@@ -389,6 +402,10 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
             if agent and not local:
                 self.agent_claim_ok = False
                 self.log("the hub ignores the claim agent filter (before v3.83): local-builders wait for a build slot")
+            if set(exclude) & set(self._repos(job)):
+                self.repo_claim_ok = False
+                self.log("the hub ignores the claim exclude_repos filter (before v3.86): claims stop while the held "
+                         "queue is full")
             if (role == "builder" and not local and not agents.builder_gap(job)
                     and (agent or not self._repo_room(jid, self._repos(job), self._branch(jid, job)))):
                 self._queue(jid, job, now)

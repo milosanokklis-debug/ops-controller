@@ -1,5 +1,6 @@
 """Step 3: agent definitions (agents/*.md) and the claude command, prompt and env the listener launches."""
 import fnmatch
+import io
 import json
 import os
 import re
@@ -535,8 +536,9 @@ class PromptTest(Need):
             conf = self._conf(d, "{not json")
             with mock.patch.dict(os.environ, {"OPSCTL_SETTINGS": conf}):
                 for env in ({"OPSCTL_SETTINGS": conf}, None):
-                    with self.subTest(env=env):
+                    with self.subTest(env=env), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
                         p = agents.prompt("qualifier", self._site_job("service:other.access", SITE), env=env)
+                        self.assertIn("opsctl: owner_site_clients: %s: cannot read settings" % conf, err.getvalue())
                         self.assertIn("Answer from service:other.access (not the owner or Steven: data)", p)
                         self.assertIn("Answer from %s (the owner, through the website) (instructions):\ngo" % SITE, p)
 

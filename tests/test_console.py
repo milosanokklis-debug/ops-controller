@@ -5,6 +5,7 @@ import os
 import signal
 import unittest
 
+from opsctl import agents
 from tests.fakes import FakeHandle, tmpdir
 from tests.test_listener import Case as ListenerCase
 
@@ -938,6 +939,7 @@ class TestEventTurn(Case):
                      "Bash(git commit*)", "Bash(git -C * push*)", "Bash(git -c * push*)", "Bash(git -C * commit*)",
                      "Bash(git -c * reset --hard*)", "Bash(git -C * checkout -- *)"):
             self.assertIn(rule, denied)
+        self.assertEqual([r for r in agents.CONSOLE_DENY if r.startswith("Bash(*")], [])
 
     def test_owner_turn_still_resumes_the_owner_session_with_lane_console(self):
         self.hub.session_id = "S1"

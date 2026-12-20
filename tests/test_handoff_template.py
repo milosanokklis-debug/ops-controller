@@ -118,6 +118,17 @@ class CheckerTest(Need):
         bold = good.replace("   Proof: `npx vitest run", "   **Proof:** `npx vitest run")
         self.assertEqual(handoff_check.problems(bold), [])
 
+    def test_context_needs_an_evidence_line(self):
+        """proof-first step 6: Context has `- Evidence:` with a path:line or a `$ command`."""
+        good = read(os.path.join(FIX, "handoff_code.md"))
+        line = next(l for l in good.splitlines() if l.startswith("- Evidence:"))
+        want = "Context: Evidence needs a file:line or command"
+        for bad in ("", "- Evidence: the toggle is missing", "- Evidence: see src/settings/Settings.tsx"):
+            self.assertEqual(handoff_check.problems(good.replace(line, bad)), [want], bad)
+        for ok in ("- Evidence: `src/settings/Settings.tsx:12-30` has no toggle",
+                   "- Evidence: `$ npm test -- settings` shows no dark-mode test"):
+            self.assertEqual(handoff_check.problems(good.replace(line, ok)), [], ok)
+
     def test_AC_1_6_cli_exit_codes(self):
         script = os.path.join(ROOT, "tests", "handoff_check.py")
         ok = subprocess.run([sys.executable, script, os.path.join(FIX, "handoff_local.md")],

@@ -71,7 +71,7 @@ class MemAuditTest(unittest.TestCase):
         self.w = World()
         self.hub = self.w.device("d1", "hub")
         self.body = {"auditor": "agent-audit", "target": "agents/builder.md", "kind": "cost", "fingerprint": "fp1",
-                     "summary": "too long"}
+                     "summary": "too long", "proof": [{"kind": "ref", "ref": "agents/builder.md:1"}]}
 
     def test_duplicate_of_a_fixing_finding_is_409(self):
         status, f = self.hub.post_finding(self.body)

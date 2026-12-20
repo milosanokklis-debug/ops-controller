@@ -3,9 +3,12 @@
 `opsctl job review --review PASS|FAIL --verdict PASS|FAIL --sha <head>` writes one entry per PR:
     gate: review=PASS verdict=PASS sha=<head sha> pr=<PR url>
 and a local job (no PR) writes `gate: review=PASS verdict=PASS pr=local`. The latest entry for a PR counts; it holds
-only while the PR's head is still that sha. `opsctl job progress` refuses any text in this format.
+only while the PR's head is still that sha, and only with a proof record of kind `review` at that sha (hub
+v3.82; a local job: any review record). A gate without one is unproven. `opsctl job progress` refuses any text in this format.
 """
 import re
+
+from opsctl import proof
 
 LOCAL = "local"
 VALUES = ("PASS", "FAIL")
@@ -28,9 +31,10 @@ def mode(job):
     return "critical" if (job or {}).get("mode") == "critical" else "light"
 
 
-def check(job, pr, head):
-    """None when the latest gate entry for pr has review and verdict PASS at head (None: a local job, no sha);
-    else why the gate holds."""
+def check(job, pr, head, proofs):
+    """None when the latest gate entry for pr has review and verdict PASS at head (None: a local job, no sha) and a
+    `review` proof record there; else why the gate holds. proofs: the job's proof records; None for a done job's
+    merged PR (a verdict is never refused after the fact)."""
     latest = None
     for p in (job or {}).get("progress") or []:
         m = _ENTRY.fullmatch(str(p.get("text") or "")) if isinstance(p, dict) else None
@@ -44,4 +48,7 @@ def check(job, pr, head):
     if head is not None and sha != head:
         return "the verdict for %s is stale: recorded at %s, the PR head is now %s (review and verify again)" % (
             pr, (sha or "?")[:12], head[:12])
+    if proofs is not None and not proof.proven(proofs, "review", head):
+        return ("proof: the gate for %s is unproven: no review proof record at %s (record it again with --proof-file)"
+                % (pr, (head or "the job")[:12]))
     return None

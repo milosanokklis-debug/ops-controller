@@ -1,4 +1,4 @@
-"""Job 046b069c step 1: docs/agent-checklist.md holds AC-01..AC-23 once each, in order, with their sources."""
+"""Job 046b069c step 1: docs/agent-checklist.md holds AC-01..AC-24 once each, in order, with their sources."""
 import os
 import re
 import unittest
@@ -40,7 +40,19 @@ class ChecklistTest(unittest.TestCase):
         self.assertTrue(os.path.isfile(PATH), PATH)
 
     def test_ids_once_in_order(self):
-        self.assertEqual([i for i, _ in items()], ["AC-%02d" % n for n in range(1, 24)])
+        self.assertEqual([i for i, _ in items()], ["AC-%02d" % n for n in range(1, 25)])
+
+    def test_ac24_proof_first(self):
+        """proof-first step 8: AC-24 names the claim words, the 4 proof kinds and the size cap, under Code quality."""
+        ac24 = dict(items())["AC-24"]
+        for s in ("works", "working", "fixed", "passes", "passed", "pass", "safe", "green", "verified", "resolved",
+                  "cmd", "ref", "metric", "link", "4000"):
+            with self.subTest(s=s):
+                self.assertRegex(ac24, r"\b%s\b" % s)
+        with open(PATH) as f:
+            goals = f.read().split("\n## Goals\n", 1)[1].split("\n## ", 1)[0]
+        quality = next(l for l in goals.splitlines() if l.startswith("- **Code quality**"))
+        self.assertIn("AC-24", quality)
 
     def test_ac18_names_the_gates(self):
         body = dict(items())["AC-18"]
@@ -71,7 +83,7 @@ class ChecklistTest(unittest.TestCase):
         with open(os.path.join(ROOT, "agents", "agent-improver.md")) as f:
             body = " ".join(f.read().split())
         self.assertIn("Each finding names its goal", body)
-        self.assertIn("AC-01..AC-23", body)
+        self.assertIn("AC-01..AC-24", body)
 
 
 if __name__ == "__main__":

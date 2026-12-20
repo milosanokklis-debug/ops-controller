@@ -133,9 +133,13 @@ class CycleTest(Case):
 
     def test_duplicate_finding_is_skipped_and_spawn_fix_leaves_an_approved_job(self):
         got = {}
+        proof = os.path.join(self.tmp.name, "proof.json")
+        with open(proof, "w") as f:
+            f.write('[{"kind": "ref", "ref": "agents/a.md:1"}]')
 
         def first(env):
-            got["a"] = self.cli(env, "finding", "--kind", "cost", "--fingerprint", "fp", "--summary", "s")
+            got["a"] = self.cli(env, "finding", "--kind", "cost", "--fingerprint", "fp", "--summary", "s",
+                                "--proof-file", proof)
             fid = self.w.findings[0]["id"]
             h = os.path.join(self.tmp.name, "h.md")
             with open(h, "w") as f:
@@ -145,7 +149,8 @@ class CycleTest(Case):
             self.note("fixed")(env)
 
         def second(env):
-            got["dup"] = self.cli(env, "finding", "--kind", "cost", "--fingerprint", "fp", "--summary", "s")
+            got["dup"] = self.cli(env, "finding", "--kind", "cost", "--fingerprint", "fp", "--summary", "s",
+                                "--proof-file", proof)
             self.note("nothing")(env)
 
         self.acts = [first, second]

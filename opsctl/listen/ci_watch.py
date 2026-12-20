@@ -146,8 +146,8 @@ class CiWatchMixin:
         the gate holds."""
         from opsctl import gate, qa
         critical, qa_on = gate.mode(job) == "critical", self._qa_on(job)
-        why = [w for pr, head in heads for w in (gate.check(job, pr, head) if critical else None,
-                                                 qa.check(job, pr, head) if qa_on else None) if w]
+        why = [w for pr, head in heads for w in (gate.check(job, pr, head, None) if critical else None,
+                                                 qa.check(job, pr, head, None) if qa_on else None) if w]
         if not why:
             return False
         key = "gate:%s" % jid

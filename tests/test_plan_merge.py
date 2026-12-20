@@ -33,6 +33,7 @@ class DoneTest(GateCase):
         self.refused("builder", "review", "--pr", PR)
         self.prs[PR]["draft"] = True
         self.hub.progress(self.jid, GATE % (GHEAD, PR))
+        self.w.claim_proof(self.jid, "review", GHEAD)
         rc, out = self.run_("builder", "done", "--pr", PR)
         self.assertEqual(rc, 0, out)
         self.assertEqual(len(self.merges), 1)
@@ -93,6 +94,7 @@ class ListenerMergeTest(MergeCase):
         self.w.progress.append({"id": "pg", "job_id": jid, "at": self.w.now, "actor": "device:d1",
                                 "text": GATE % (HEAD, URL), "issue_url": None, "pr_url": None, "step": None,
                                 "of": None, "pr_urls": None})
+        self.w.claim_proof(jid, "review", HEAD)
         self.run_for(300)
         self.assertEqual(len(self.gh_writes("merge")), 1)
         self.assertEqual(self.state(jid), "done")

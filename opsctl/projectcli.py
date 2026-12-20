@@ -7,11 +7,13 @@ import json
 import os
 import sys
 
-from opsctl import ci, qa, rules
+from opsctl import ci, proof, qa, rules
 from opsctl.hub import HubError
-from opsctl.jobcli import _ID, Refused, _Parser, _estimate, _gh, _old_hub_field, _qa_required, estimate_args
+from opsctl.jobcli import (PROOF_HELP, _ID, Refused, _Parser, _claim_items, _estimate, _gh, _old_hub_field,
+                           _qa_required, estimate_args)
 
 READ = {"show", "doc"}
+CLAIM_PROOF_HELP = "required when the text claims (works, fixed, passes...); stored with the change: " + PROOF_HELP
 PROJECT_CMDS = {
     ("qualifier", "plan"): READ | {"put-doc", "put-sections", "start-sections"},
     ("qualifier", "section"): READ,
@@ -52,6 +54,7 @@ def parser():
     c.add_argument("--kind", required=True, choices=CHANGE_KINDS)
     c.add_argument("--text", required=True)
     c.add_argument("--section-key")
+    c.add_argument("--proof-file", help=CLAIM_PROOF_HELP)
     n = sub.add_parser("new-job", help="manager: start a fix or change job in the project, once per fault "
                        "(hub key pm:<fault>; at most 3 a day per project)")
     n.add_argument("--fault", required=True, help="the fault key from your trigger, e.g. failed:<job id>")
@@ -66,9 +69,11 @@ def parser():
     f.add_argument("--job", required=True)
     e = sub.add_parser("escalate", help="manager: HELPMEE to the owner on the plan job, with a change")
     e.add_argument("--text", required=True)
+    e.add_argument("--proof-file", help=CLAIM_PROOF_HELP)
     a = sub.add_parser("answer", help="manager: answer an open question on a job of this project")
     a.add_argument("--question", required=True)
     a.add_argument("--text", required=True)
+    a.add_argument("--proof-file", help=CLAIM_PROOF_HELP)
     f = sub.add_parser("clear-flag", help="manager: clear a devops or stalled flag on a job of this project")
     f.add_argument("--job", required=True)
     f.add_argument("--kind", required=True, choices=CLEARABLE)
@@ -102,6 +107,18 @@ def _read(path):
         raise Refused("cannot read %s: %s" % (path, e))
 
 
+def _with_proof(say, args):
+    """say, plus the text's claim proof (refused when the text claims and has none) appended as a Proof: line."""
+    word = proof.claims(args.text)
+    if not (word or args.proof_file):
+        return say
+    items = _claim_items(args.proof_file, what="a text that claims %r" % word if word else "this text")
+    tail = "\nProof: " + json.dumps(items, separators=(",", ":"))
+    if len(say(args.text) + tail) > 3800:  # room for the change note's own words, checked before anything is posted
+        raise Refused("the text and its --proof-file are over 3800 characters: shorten them")
+    return lambda t: say(t) + tail
+
+
 def _run(argv, env, hub, out, gh):
     jid, role = env.get("OPSCTL_JOB_ID"), env.get("OPSCTL_ROLE")
     if not jid or not _ID.match(jid) or role not in {r for r, _ in PROJECT_CMDS}:
@@ -120,6 +137,8 @@ def _run(argv, env, hub, out, gh):
         raise Refused("%s on a %s job may not run `%s`" % (role, job.get("project_role"), args.action))
     pid = job["project_id"]
     say = (lambda t: "manager: " + t) if role == "manager" else (lambda t: t)
+    if args.action in ("change", "escalate", "answer"):
+        say = _with_proof(say, args)
     if args.action in AUTO_ONLY:
         p = hub.get_project(pid)
         if p.get("drive") != "auto":
@@ -282,7 +301,7 @@ def _pr_item(gh, job, pr, env):
         return item
     item.update(merged=st["merged"], ci=st["status"], head=st["head"])
     why = [w for w in ("" if st["merged"] else "not merged", "" if st["status"] == "green" else "CI " + st["status"],
-                       qa.check(job, pr, st["head"]) if _qa_required(job, env) else None) if w]
+                       qa.check(job, pr, st["head"], None) if _qa_required(job, env) else None) if w]
     item.update(ok=not why, why="; ".join(why))
     return item
 

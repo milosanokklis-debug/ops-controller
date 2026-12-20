@@ -41,6 +41,17 @@ class StarvedClaimTest(SlotCase):
         self.assertEqual(self.w.jobs[b]["state"], "approved")
         self.assertEqual(len([m for m in logs if "ignores the claim exclude_repos" in m]), 1)
 
+    def test_held_queue_full_on_a_branch_with_no_full_repo_stops_the_claims_as_before(self):
+        self.L = self.make(max_builds=2, max_builds_per_repo=3)
+        self.w.jobs[self.a1].update(state="done")
+        x = self.approved(repo="me/x", path="x1", branch="shared")
+        self.run_for(35)
+        held = [self.approved(repo="me/x", path="x%d" % i, branch="shared") for i in (2, 3, 4)]
+        self.run_for(200)
+        self.assertEqual(builders(self.L), [x])
+        self.assertEqual(builders(self.L, "queued"), sorted(held[:2]))
+        self.assertEqual(self.w.jobs[held[2]]["state"], "approved")
+
     def test_job_leased_live_by_another_device_is_never_claimed(self):
         other = self.w.device("d2", "personal")
         b = self.approved(repo="me/site")

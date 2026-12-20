@@ -34,7 +34,8 @@ class PushCase(FixCase):
     def ci_push(self, role="devops", co=None):
         o = io.StringIO()
         env = dict(os.environ, OPSCTL_ROLE=role, OPSCTL_JOB_ID=self.jid, OPSCTL_SETTINGS=self.settings)
-        rc = self.jobcli.main(["ci-push", "--dir", co or self.co], env=env, hub=self.hub, out=o, gh=self.gh)
+        rc = self.jobcli.main(self.with_proof(["ci-push", "--dir", co or self.co]), env=env, hub=self.hub, out=o,
+                              gh=self.gh)
         return rc, o.getvalue()
 
     def push_refused(self, rc, text, tip):
@@ -104,6 +105,24 @@ class PushTest(PushCase):
     def on_fix(self, files):
         commit(self.co, "fix CI", files)
         return out(self.co, "rev-parse", "HEAD")
+
+
+class PushProofTest(PushCase):
+    """proof-first step 5: a CI fix carries its proof, stored as a `fix` proof record at the pushed sha."""
+    def test_ci_push_without_proof_file_is_refused_before_the_push(self):
+        tip = self.remote_tip(self.branch)
+        self.on_fix({"src/feature.txt": "feature, fixed\n"})
+        self.proof = None
+        rc, text = self.ci_push()
+        self.push_refused(rc, text, tip)
+        self.assertIn("--proof-file", text)
+
+    def test_ci_push_stores_a_fix_proof(self):
+        fix = self.on_fix({"src/feature.txt": "feature, fixed\n"})
+        rc, text = self.ci_push()
+        self.assertEqual(rc, 0, text)
+        [p] = [p for p in self.w.proofs if p["kind"] == "fix"]
+        self.assertEqual((p["step"], p["sha"], p["repo"], p["link"]), ("fix", fix, "me/app", URL))
 
 
 class PushRefuseTest(PushCase):

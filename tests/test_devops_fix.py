@@ -11,6 +11,7 @@ from tests.fakes import git, tmpdir
 from tests.memhub3 import World
 
 URL = "https://github.com/me/app/pull/9"
+PROOF = [{"kind": "cmd", "command": "bash scripts/verify.sh", "exit": 0, "excerpt": "ok"}]
 
 
 def out(cwd, *args):
@@ -54,6 +55,12 @@ class Case(unittest.TestCase):
         git(r, "clone", "-q", "--bare", seed, self.origin)
         self.co = self.checkout("me/app")
         self.gh_calls = []
+        self.proof = os.path.join(r, "proof.json")
+        with open(self.proof, "w") as f:
+            json.dump(PROOF, f)
+
+    def with_proof(self, argv):
+        return argv + ["--proof-file", self.proof] if self.proof and "--proof-file" not in argv else argv
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -77,7 +84,7 @@ class Case(unittest.TestCase):
     def fix_pr(self, role="devops", co=None, *extra):
         o = io.StringIO()
         env = dict(os.environ, OPSCTL_ROLE=role, OPSCTL_JOB_ID=self.jid, OPSCTL_SETTINGS=self.settings)
-        rc = self.jobcli.main(["fix-pr", "--dir", co or self.co, "--title", "Fix CI"] + list(extra), env=env,
+        rc = self.jobcli.main(self.with_proof(["fix-pr", "--dir", co or self.co, "--title", "Fix CI"] + list(extra)), env=env,
                               hub=self.hub, out=o, gh=self.gh)
         return rc, o.getvalue()
 
@@ -122,6 +129,25 @@ class FlowTest(Case):
         self.assertNotEqual(rc, 0, text)
         self.assertEqual(self.remote_tip("devops/fix-ci"), theirs)
         self.assertNotIn(["pr", "merge", "-R", "me/app", URL, "--auto", "--squash"], self.gh_calls)
+
+
+class FixProofTest(Case):
+    """proof-first step 5: a Devops fix carries the proof that it works, stored as a `fix` proof record."""
+    def test_fix_pr_without_proof_file_is_refused_before_any_push(self):
+        self.on_branch("devops/fix-ci")
+        self.proof = None
+        rc, text = self.fix_pr()
+        self.refused(rc, text)
+        self.assertIn("--proof-file", text)
+        self.assertEqual(self.w.proofs, [])
+
+    def test_fix_pr_stores_a_fix_proof_at_the_pushed_sha(self):
+        tip = self.on_branch("devops/fix-ci")
+        rc, text = self.fix_pr()
+        self.assertEqual(rc, 0, text)
+        [p] = self.w.proofs
+        self.assertEqual((p["kind"], p["step"], p["sha"], p["repo"]), ("fix", "fix", tip, "me/app"))
+        self.assertEqual(json.loads(p["excerpt"]), PROOF)
 
 
 class RefuseTest(Case):

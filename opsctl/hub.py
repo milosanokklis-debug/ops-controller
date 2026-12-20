@@ -207,11 +207,11 @@ class CliHub:
         except (HubError, OSError, ValueError):
             return False
 
-    def claim_stage(self, stage, exclude_projects=False, agent=None, exclude_repos=None):
+    def claim_stage(self, stage, exclude_projects=False, agent=None, exclude_repos=()):
         """Claim the oldest qualifying (held, state unchanged) or approved (moves to building) job, or None.
         exclude_projects (v3.31): skip project plan and section jobs, while the lane is over its project cap.
         agent (v3.83): only that agent's jobs; a hub before v3.83 ignores it.
-        exclude_repos (v3.86): skip jobs on any of these repos; a hub before v3.86 ignores it."""
+        exclude_repos (v3.86): skip approved jobs on these repos (this device has no room there); an older hub ignores it."""
         body = {"stage": stage}
         if exclude_projects:
             body["exclude_projects"] = True

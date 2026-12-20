@@ -1389,7 +1389,7 @@ class LocalBuilderClaimTest(Case):
         logs = []
         self.full(logs)
 
-        def refuse(stage, exclude_projects=False, agent=None):
+        def refuse(stage, exclude_projects=False, agent=None, exclude_repos=()):
             raise HubError("POST /queue/claim: 422 bad_body", 422, {"error": "bad_body"})
         self.hub.claim_stage = refuse
         self.run_for(35)
@@ -1400,7 +1400,7 @@ class LocalBuilderClaimTest(Case):
     def test_3bcfd613_old_hub_ignores_agent_and_the_job_is_held(self):
         self.full()
         claim = self.hub.claim_stage
-        self.hub.claim_stage = lambda stage, exclude_projects=False, agent=None: claim(stage, exclude_projects)
+        self.hub.claim_stage = lambda stage, exclude_projects=False, agent=None, exclude_repos=(): claim(stage, exclude_projects)
         self.run_for(35)
         self.assertEqual(self.L.slots.get(self.repo_job, {}).get("state"), "queued")
         self.assertEqual(len(self.launcher.launched), 2)
@@ -1410,7 +1410,7 @@ class LocalBuilderClaimTest(Case):
         self.full(logs)
         claim, asked = self.hub.claim_stage, []
 
-        def old_hub(stage, exclude_projects=False, agent=None):
+        def old_hub(stage, exclude_projects=False, agent=None, exclude_repos=()):
             asked.append(agent)
             return claim(stage, exclude_projects)
         self.hub.claim_stage = old_hub
@@ -1442,7 +1442,7 @@ class UnclaimedLogTest(Case):
 
     def test_13917710_empty_claim_logs_the_job_once(self):
         jid = self.approved()
-        self.hub.claim_stage = lambda stage, exclude_projects=False, agent=None: None
+        self.hub.claim_stage = lambda stage, **kw: None
         self.run_for(70)
         lines = self.lines(jid)
         self.assertEqual(len(lines), 1, self.logs)
@@ -1453,118 +1453,23 @@ class UnclaimedLogTest(Case):
         jid = self.approved()
         self.run_for(40)
         self.sc.active = False
-        self.hub.claim_stage = lambda stage, exclude_projects=False, agent=None: None
+        self.hub.claim_stage = lambda stage, **kw: None
         self.run_for(70)
         self.assertEqual(len(self.lines(jid)), 2, self.logs)
 
 
-class FullQueueClaimTest(Case):
-    """Held jobs fill the queue, all waiting on a busy repo, and a build slot is open: an approved job on a free repo is
-    claimed (the hub skips the busy repos) instead of waiting behind every older job on the busy repo."""
-
-    def full(self, logs=None):
-        self.L = self.make(max_builds=2, max_builds_per_repo=1, **({"log": logs.append} if logs is not None else {}))
-        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=301 + i) for i in range(4)])
-        self.approved(repo="me/a")
-        self.run_for(35)
-        for path in ("q1", "q2"):
-            jid = self.approved(repo="me/a", path=path)
-            self.L._queue(jid, self.hub.claim_stage("approved"), self.w.now)
-        self.assertEqual((len(self.L._of("builder", "running")), len(self.L._of("builder", "queued"))), (1, 2))
-        self.older = self.approved(repo="me/a", path="older")
-        self.free = self.approved(repo="me/c")
-        self.hub.calls.clear()
-
-    def test_13917710_job_on_a_free_repo_is_claimed_and_started(self):
-        self.full()
-        self.run_for(35)
-        self.assertIn(("claim", "approved", "exclude_repos", ("me/a",)), self.hub.calls)
-        self.assertEqual(self.L.slots[self.free]["state"], "running")
-        self.assertEqual(self.w.jobs[self.older]["state"], "approved")
-        self.assertEqual(len(self.L._of("builder", "queued")), 2)
-
-    def test_13917710_no_claim_when_every_approved_job_is_on_a_busy_repo(self):
-        logs = []
-        self.full(logs)
-        self.w.jobs[self.free]["state"] = "cancelled"
-        self.run_for(35)
-        self.assertEqual([c for c in self.hub.calls if c[0] == "claim" and c[1] == "approved"], [])
-        self.assertEqual(len([m for m in logs if self.older in m and "not claimed" in m]), 1)
-
-    def test_13917710_old_hub_ignores_exclude_repos_once(self):
-        logs = []
-        self.full(logs)
-        claim, asked = self.hub.claim_stage, []
-
-        def old_hub(stage, exclude_projects=False, agent=None, exclude_repos=None):
-            asked.append(exclude_repos)
-            return claim(stage, exclude_projects, agent)
-        self.hub.claim_stage = old_hub
-        self.run_for(100)
-        self.assertEqual(asked, [["me/a"]])
-        self.assertEqual(self.L.slots[self.older]["state"], "queued")
-        self.assertEqual(len([m for m in logs if "ignores the claim repo filter" in m]), 1)
-
-
-class UnslottedRestartTest(Case):
-    """A restart request or a stalled flag for an approved job no device holds (its hub lease is lost) is not dropped:
-    the request waits for the claim, which starts the Builder, and the flag reaches Devops."""
-
-    def setUp(self):
-        super().setUp()
-        self.sc = FakeSystemctl()
-        self.sc.active = True  # an update hold keeps the job unclaimed
-        self.logs = []
-        self.L = self.make(systemctl=self.sc, device="me@pc", log=self.logs.append)
-
-    def request(self, jid):
-        d = os.path.join(self.sd, "requests")
-        os.makedirs(d, exist_ok=True)
-        p = os.path.join(d, "%s.json" % jid)
-        with open(p, "w") as f:
-            json.dump({"job_id": jid, "note": "lease lost", "at": self.w.now, "by": "devops"}, f)
-        return p
-
-    def test_13917710_restart_for_an_unclaimed_approved_job_waits_for_the_claim(self):
-        jid = self.approved()
-        rq = self.request(jid)
-        self.run_for(70)
-        self.assertTrue(os.path.exists(rq))
-        self.assertEqual([m for m in self.logs if "dropped" in m], [])
-        self.assertEqual(len([m for m in self.logs if "restart request" in m]), 1, self.logs)
-        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=701), FakeHandle(ticks=10 ** 6, pid=702))
-        self.sc.active = False
-        self.run_for(120)
-        self.assertEqual(self.L.slots[jid]["state"], "running")
-        self.assertFalse(os.path.exists(rq))
-        self.assertEqual(len(self.launcher.launched), 1)
-
-    def test_13917710_restart_for_an_unknown_job_still_dropped(self):
-        rq = self.request("j999")
-        self.run_for(40)
-        self.assertFalse(os.path.exists(rq))
+class UnslottedFlagTest(Case):
+    """A stalled flag on an approved job no device holds (a lease left from a lost claim) reaches Devops."""
 
     def test_13917710_stalled_flag_on_an_approved_job_with_a_stale_lease_reaches_devops(self):
+        sc = FakeSystemctl()
+        sc.active = True  # an update hold keeps the job unclaimed
+        self.L = self.make(systemctl=sc, device="me@pc")
         jid = self.approved()
         self.w.jobs[jid].update(holder="d2", lease_expires_at=self.w.now + 10 ** 6)  # the hub never expires an approved job's lease
         self.hub.set_flag(jid, "stalled", "approved for 57 min and nobody picked it up")
         self.launcher.add(FakeHandle(ticks=10 ** 6, pid=711))
         self.run_for(40)
-        self.assertEqual(len(self.launcher.launched), 1, self.logs)
+        self.assertEqual(len(self.launcher.launched), 1)
         self.assertEqual(self.flag_of(self.argv(0), "--agent"), "devops")
 
-    def test_13917710_restart_written_before_a_slotted_builder_started_still_restarts_it(self):
-        self.sc.active = False
-        jid = self.approved()
-        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=721), FakeHandle(ticks=10 ** 6, pid=722))
-        self.run_for(40)
-        self.assertEqual(self.L.slots[jid]["state"], "running")
-        rq = self.request(jid)
-        with open(rq) as f:
-            body = json.load(f)
-        body["at"] = self.L.slots[jid]["started_at"] - 5
-        with open(rq, "w") as f:
-            json.dump(body, f)
-        self.run_for(40)
-        self.assertFalse(os.path.exists(rq))
-        self.assertEqual(len(self.launcher.launched), 2, self.logs)

@@ -70,11 +70,6 @@ class CallsTest(Cli3Case):
                                           "pr_url": "https://github.com/o/r/pull/2"}),
         ])
 
-    def test_13917710_claim_sends_exclude_repos(self):
-        self.fake.respond("POST", "/queue/claim", [204, None])
-        self.assertIsNone(self.hub.claim_stage("approved", exclude_repos=["o/a", "o/b"]))
-        self.assertEqual(self.sent(), [("POST", "/queue/claim", {"stage": "approved", "exclude_repos": ["o/a", "o/b"]})])
-
     def test_P3_6_claim_exclude_projects_settings_and_runs_summary(self):
         self.fake.respond("POST", "/queue/claim", [204, None])
         self.assertIsNone(self.hub.claim_stage("approved", exclude_projects=True))

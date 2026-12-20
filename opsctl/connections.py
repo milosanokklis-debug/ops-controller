@@ -15,6 +15,7 @@ d1_quota).
 """
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -104,12 +105,14 @@ def claude_login(run, env, now):
     return _item("claude-login", "claude_login", "connected", at, who, account=who)
 
 
-def mcp_servers(run, env, now):
-    """(items, warnings): the claude.ai connectors and remote MCP servers of `claude mcp list`."""
+def mcp_servers(run, env, now, remembered=()):
+    """(items, warnings): the claude.ai connectors and remote MCP servers of `claude mcp list`. When it fails, the
+    remembered items (name, kind, account) come back as unknown, so the hub's full replace keeps their rows."""
     at = _utc(now)
     out, why = _run(run, ["claude", "mcp", "list"], MCP_TIMEOUT, env)
     if why:
-        return [], ["claude mcp list: %s" % scrub(why)]
+        return [_item(r["name"], r["kind"], "unknown", at, error="claude mcp list: %s" % why, account=r.get("account"))
+                for r in remembered], ["claude mcp list: %s" % scrub(why)]
     items, unknown = [], 0
     for line in out.splitlines():
         line = line.strip()
@@ -155,11 +158,12 @@ def github_items(github, env, now, run):
     return out
 
 
-def probe(github, env, now, run=subprocess.run, claude_env=None):
+def probe(github, env, now, run=subprocess.run, claude_env=None, remembered=()):
     """(items, warnings) for this device: the hub's POST /connections items. claude_env (default env) is the env of
-    the claude probes only: the agents' Claude credentials, never given to gh or the hub CLI."""
+    the claude probes only: the agents' Claude credentials, never given to gh or the hub CLI. remembered: the last
+    known connector/MCP items, re-emitted as unknown when `claude mcp list` fails."""
     cenv = env if claude_env is None else claude_env
-    servers, warnings = mcp_servers(run, cenv, now)
+    servers, warnings = mcp_servers(run, cenv, now, remembered)
     login = claude_login(run, cenv, now)
     if login.get("account"):
         for s in servers:
@@ -169,6 +173,31 @@ def probe(github, env, now, run=subprocess.run, claude_env=None):
     if len(kept) < len(items):
         warnings.append("%d item(s) left out: the name looks like a token" % (len(items) - len(kept)))
     return kept, warnings
+
+
+_MCP_KINDS = ("claude_ai_connector", "mcp_server")
+
+
+def load_remembered(path):
+    """The items saved by save_remembered; [] when the file is missing or unusable."""
+    try:
+        with open(path) as f:
+            d = json.load(f)
+        return [{k: r[k] for k in ("name", "kind", "account") if isinstance(r.get(k), str)}
+                for r in d if isinstance(r, dict) and isinstance(r.get("name"), str) and r.get("kind") in _MCP_KINDS]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def save_remembered(path, items):
+    """Atomically keep the name, kind and account of the connector/MCP items; best effort."""
+    keep = [{k: i[k] for k in ("name", "kind", "account") if k in i} for i in items if i["kind"] in _MCP_KINDS]
+    try:
+        with open(path + ".tmp", "w") as f:
+            json.dump(keep, f)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
 
 
 def report(hub, items, command_id=None):
@@ -193,7 +222,6 @@ def parser():
 
 def main(argv, github=None, env=None, now=None, run=subprocess.run, out=None, err=None, hub=None, token=None):
     """token: the CLAUDE_CODE_OAUTH_TOKEN opsctl took from its env (opsctl/cli.py), for the claude probes only."""
-    import os
     from opsctl import claude
     a = parser().parse_args(argv)
     out, err = out or sys.stdout, err or sys.stderr
@@ -206,8 +234,13 @@ def main(argv, github=None, env=None, now=None, run=subprocess.run, out=None, er
         except settings.SettingsError as e:
             err.write("opsctl connections: %s\n" % e)
             return 1
+    state_dir = env.get("OPSCTL_STATE_DIR")
+    cache = os.path.join(state_dir, "connections-mcp.json") if a.report and state_dir else None
     items, warnings = probe(github, env, time.time() if now is None else now, run=run,
-                            claude_env=claude.with_oauth_token(env, token=token))
+                            claude_env=claude.with_oauth_token(env, token=token),
+                            remembered=load_remembered(cache) if cache else ())
+    if cache:
+        save_remembered(cache, items)
     for w in warnings:
         err.write("opsctl connections: %s\n" % w)
     if a.json:

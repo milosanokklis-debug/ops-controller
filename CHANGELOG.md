@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- An approved project job held back by the project usage cap is no longer flagged stalled every 30 min (job c211bfd7).
+  The listener state gets `project_capped`; the watchdog treats a fresh `project_capped` like `build_full` for approved
+  jobs with a `project_id` or `section_key`. `_restarts` logs "approved and waits for a claim" for such a request.
 - Proof-first for every agent (job 3e6b0eb3, hub v3.82). A verdict, finding, fix or claim carries a claim proof
   (`--proof-file`: a JSON list of 1 to 10 cmd, ref, metric or link items, at most 4000 characters; `opsctl/proof.py`).
   `opsctl job qa`, `review --review`, `finding`, `fix-pr` and `ci-push` refuse without one, naming the flag; `answer`

@@ -146,7 +146,10 @@ class AuxMixin:
             jid = str(rq.get("job_id") or "")
             s = self.slots.get(jid)
             if s is None or n != "%s.json" % jid:
-                self.log("restart request %s: no job of this device; dropped" % n)
+                job = self._fresh(jid) if jid and n == "%s.json" % jid else None
+                why = "the job is approved and waits for a claim" if isinstance(job, dict) \
+                    and job.get("state") == "approved" else "no job of this device"
+                self.log("restart request %s: %s; dropped" % (n, why))
                 os.remove(p)
                 continue
             if s.get("state") == "queued":

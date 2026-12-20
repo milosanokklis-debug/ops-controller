@@ -934,7 +934,9 @@ class TestEventTurn(Case):
         self.start_owner_turn()
         denied = self.argv()[self.argv().index("--disallowedTools"):]
         for rule in ("Bash(git push*)", "Bash(gh pr create*)", "Bash(gh pr merge*)", "Bash(git stash*)", "Bash(git clean*)",
-                     "Bash(git reset --hard*)", "Bash(git checkout -- *)", "Bash(git restore*)", "Bash(git switch*)"):
+                     "Bash(git reset --hard*)", "Bash(git checkout -- *)", "Bash(git restore*)", "Bash(git switch*)",
+                     "Bash(git commit*)", "Bash(git -C * push*)", "Bash(git -c * push*)", "Bash(git -C * commit*)",
+                     "Bash(git -c * reset --hard*)", "Bash(git -C * checkout -- *)"):
             self.assertIn(rule, denied)
 
     def test_owner_turn_still_resumes_the_owner_session_with_lane_console(self):

@@ -657,8 +657,6 @@ class EnvTest(Need):
         self.assertEqual(e["PATH"].split(os.pathsep)[0], os.path.join(ROOT, "bin"))
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class StevenReadOnlyTest(unittest.TestCase):
@@ -1501,3 +1499,7 @@ class ProjectPlannerFindingsTest(Need):
             self.assertFalse(any(fnmatch.fnmatchcase(cmd, r[5:-1]) for r in a if r.startswith("Bash(") and r.endswith(")")), cmd)
         b = agents.command("qualifier", job(project_role="section"), cwd="/w", session_id=SID).argv
         self.assertNotIn("Bash(*gh pr*create*)", b)
+
+
+if __name__ == "__main__":
+    unittest.main()

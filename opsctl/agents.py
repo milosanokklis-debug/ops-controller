@@ -94,7 +94,7 @@ AUDIT_DENY = ["Edit", "Write", "NotebookEdit", "Bash(git push*)", "Bash(*git pus
 _STEVEN_GIT = ("git commit", "git reset")
 _STEVEN_GH = ("gh pr close", "gh pr edit", "gh pr ready", "gh pr create")
 _STEVEN_WRITE = ("gh pr review", "gh pr comment", "gh issue create", "gh issue close", "gh issue comment",
-                 "gh issue edit", "gh issue reopen", "gh issue delete", "gh release", "gh repo edit", "gh api*-X",
+                 "gh issue edit", "gh issue reopen", "gh issue delete", "gh release", "gh repo edit", "gh api* -X",
                  "gh api*--method", "gh api* -f", "gh api* -F", "gh api*--field", "gh api*--raw-field",
                  "gh api*--input", "git checkout", "git stash", "git clean")
 STEVEN_DENY = (AUDIT_DENY + ["Bash(%s*)" % c for c in _STEVEN_GIT + _STEVEN_GH]

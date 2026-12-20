@@ -127,7 +127,7 @@ class AuxMixin:
                 % (s.get("role"), s.get("state"), s.get("pid"), s.get("session_id"), s.get("log"),
                    ", why: %s" % s["why"] if s.get("why") else ""))
 
-    def _restarts(self, now, jobs):
+    def _restarts(self, now, jobs=()):
         approved = {str(j.get("id")) for j in jobs if isinstance(j, dict) and j.get("state") == "approved"}
         d = os.path.join(self.state_dir, "requests")
         try:

@@ -350,6 +350,17 @@ class EstimateTest(Case):
         self.assertIn("run opsctl job qualify again", out)
         self.assertNotIn("qualify", [c[0] for c in self.hub.calls])
 
+    def test_qualify_refuses_a_handoff_without_steps(self):
+        self.qualifying()
+        hf = os.path.join(self.sd, "h.md")
+        with open(hf, "w") as f:
+            f.write(GOOD_HANDOFF.replace("## Steps", "## Plan"))
+        rc, out = self.run_("qualifier", "qualify", "--handoff-file", hf, "--brief", "b", "--tier", "sonnet",
+                            "--agent", "ops-builder", "--mode", "light", "--reasoning", "r", *EST)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("section '## Steps' is missing", out)
+        self.assertNotIn("qualify", [c[0] for c in self.hub.calls])
+
     def test_qualify_skips_the_template_check_when_the_doc_is_missing(self):
         from unittest import mock
         with mock.patch("opsctl.handoff.DOC", os.path.join(self.sd, "nope.md")):

@@ -5,6 +5,7 @@ import os
 import signal
 import unittest
 
+from opsctl import agents
 from tests.fakes import FakeHandle, tmpdir
 from tests.test_listener import Case as ListenerCase
 
@@ -929,6 +930,16 @@ class TestEventTurn(Case):
         self.assertEqual(self.hub.session_id, "S1")
         with open(os.path.join(self.sd, "console-session.json")) as f:
             self.assertIn("Approved job-1; nothing else to do.", json.dumps(json.load(f)))
+
+    def test_owner_turn_denies_git_push_and_pr_create(self):
+        self.start_owner_turn()
+        denied = self.argv()[self.argv().index("--disallowedTools"):]
+        for rule in ("Bash(git push*)", "Bash(gh pr create*)", "Bash(gh pr merge*)", "Bash(git stash*)", "Bash(git clean*)",
+                     "Bash(git reset --hard*)", "Bash(git checkout -- *)", "Bash(git restore*)", "Bash(git switch*)",
+                     "Bash(git commit*)", "Bash(git -C * push*)", "Bash(git -c * push*)", "Bash(git -C * commit*)",
+                     "Bash(git -c * reset --hard*)", "Bash(git -C * checkout -- *)"):
+            self.assertIn(rule, denied)
+        self.assertEqual([r for r in agents.CONSOLE_DENY if r.startswith("Bash(*")], [])
 
     def test_owner_turn_still_resumes_the_owner_session_with_lane_console(self):
         self.hub.session_id = "S1"

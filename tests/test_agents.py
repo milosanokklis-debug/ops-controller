@@ -1405,3 +1405,8 @@ class AuditRestAgentFixes(unittest.TestCase):
     def test_critic_reads_the_picked_frames_before_the_shots(self):
         body = " ".join(self.read("ui-forge-critic.md").split())
         self.assertLess(body.index("picked frames"), body.index("Read every PNG"))
+
+    def test_project_qualifier_saves_project_reads_to_a_file(self):
+        body = " ".join(self.read("project-qualifier.md").split())
+        self.assertIn("Bash output is capped at 12000 characters", body)
+        self.assertIn("Save `opsctl project show` and `opsctl project doc` to files", body)

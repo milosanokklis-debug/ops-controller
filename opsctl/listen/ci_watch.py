@@ -31,7 +31,7 @@ class CiWatchMixin:
         rc, out = self.gh(agents.pr_repo(pr), ci.view_argv(pr))
         st = None
         if rc != 0:
-            self.log("job %s: cannot read %s (gh rc %s)" % (jid, pr, rc))
+            self.log("job %s: cannot read %s (gh rc %s: %s)" % (jid, pr, rc, out))
         else:
             try:
                 st = ci.read(json.loads(out))
@@ -65,7 +65,7 @@ class CiWatchMixin:
             except ValueError:
                 rows = None
             if not isinstance(rows, list):
-                self.log("job %s: cannot list the PRs of %s (gh rc %s)" % (jid, repo, rc))
+                self.log("job %s: cannot list the PRs of %s (gh rc %s: %s)" % (jid, repo, rc, text if rc else "unreadable"))
                 return None
             for r in rows:
                 u = r.get("url") if isinstance(r, dict) else None
@@ -369,14 +369,14 @@ class CiWatchMixin:
             rc, out = self.gh(repo, ci.behind_argv(repo, st["base"], st["head"]))
             behind = int(out.strip()) if rc == 0 and out.strip().isdigit() else 0
             if behind > 0:
-                rc, _ = self.gh(repo, ci.update_argv(repo, pr.rsplit("/", 1)[1], st["head"]))
+                rc, said = self.gh(repo, ci.update_argv(repo, pr.rsplit("/", 1)[1], st["head"]))
                 if rc == 0:
                     rec["updated_head"] = st["head"]
                     self._ci_note(jid, "CI: %s fails %s and was %d commit(s) behind %s: the listener updated the "
                                        "branch (a merge on GitHub, no force); re-checking (%s)"
                                   % (pr, names, behind, agents._one(st["base"], 100), n))
                     return True
-                self.log("job %s: update-branch of %s failed (gh rc %s); Devops next" % (jid, pr, rc))
+                self.log("job %s: update-branch of %s failed (gh rc %s: %s); Devops next" % (jid, pr, rc, said))
         rec["task"] = {"repo": repo, "pr": pr, "branch": branch, "base": st["base"], "status": st["status"],
                        "failing": st["failing"][:20]}
         reason = "CI: %s (repo %s, branch %s) %s" % (pr, repo, branch, what)

@@ -40,6 +40,22 @@ class TargetsTest(Tree):
         files, _ = audit.target_files("agent-audit", "plugins/kit-code", self.checkouts)
         self.assertNotIn("SECRET", "".join(t for _, t in files))
 
+    def test_a_file_under_a_symlinked_folder_outside_the_clone_is_not_read(self):
+        touch(self.tmp.name, "outside/creds.txt", "SECRET=1\n")
+        os.symlink(os.path.join(self.tmp.name, "outside"), os.path.join(self.ctl, "plugins", "kit-x"))
+        files, _ = audit.target_files("agent-audit", "plugins/kit-x", self.checkouts)
+        self.assertNotIn("SECRET", "".join(t for _, t in files))
+
+    def test_a_symlinked_skill_folder_is_not_a_target(self):
+        touch(self.tmp.name, "outside/SKILL.md", "SECRET=1\n")
+        os.symlink(os.path.join(self.tmp.name, "outside"), os.path.join(self.ctl, "skills", "s-link"))
+        self.assertNotIn("skills/s-link", audit.targets("agent-audit", self.checkouts))
+
+    def test_a_symlinked_hub_route_folder_is_not_a_target(self):
+        touch(self.tmp.name, "outside/r.ts", "SECRET=1\n")
+        os.symlink(os.path.join(self.tmp.name, "outside"), os.path.join(self.hub, "src", "routes", "r-link"))
+        self.assertNotIn("ops-hub:routes/r-link", audit.targets("hub-audit", self.checkouts))
+
     def test_agent_audit_targets_every_agent_kit_and_skill(self):
         got = audit.targets("agent-audit", self.checkouts)
         self.assertEqual(got, sorted(got))
@@ -273,6 +289,13 @@ class HubImproverTest(Tree):
         refs = got["reference sources (docs/agent-checklist.md)"]
         self.assertIn("https://github.com/garrytan/gstack", refs)
         self.assertNotIn("## Goals", refs)
+
+    def test_a_checklist_linked_outside_the_clone_is_not_read(self):
+        touch(self.tmp.name, "outside/checklist.md", "# C\n## Reference sources\nSECRET=1\n")
+        os.remove(os.path.join(self.ctl, "docs/agent-checklist.md"))
+        os.symlink(os.path.join(self.tmp.name, "outside", "checklist.md"), os.path.join(self.ctl, "docs/agent-checklist.md"))
+        files, _ = audit.target_files("hub-improver", "system", self.checkouts)
+        self.assertNotIn("SECRET", "".join(t for _, t in files))
 
     def test_without_notes_the_notes_path_is_still_named(self):
         _, labels, _ = self.files()

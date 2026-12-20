@@ -89,6 +89,6 @@ def check(job, pr, head, proofs):
         return "the QA Kevin PASS for %s is stale: recorded at %s, the PR head is now %s (qa-request again)" % (
             pr, sha[:12], head[:12])
     if proofs is not None and not proof.proven(proofs, "qa", head):
-        return ("the QA Kevin PASS for %s at %s is unproven: no qa proof record at that sha (he records the verdict "
+        return ("proof: the QA Kevin PASS for %s at %s is unproven: no qa proof record at that sha (he records the verdict "
                 "again with --proof-file)" % (pr, head[:12]))
     return None

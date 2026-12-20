@@ -1269,13 +1269,10 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
     (a PLAN job left in review by the old merge gate). A work-lane job with an infra estimate also needs the infra
     gate (opsctl/infra.py) clear at the PRs' heads: one hub read of the Grafana sum per call once its local checks
     pass (`opsctl job done` once per try; the listener at most hourly per infra-held job, see _plan_legacy_merge).
-    A handoff with `Proof:` lines also needs every proof at the heads (one read of the job's proofs, at most 300 rows,
-    once the other checks pass; the listener at most hourly per proof-held job, or when the job moves)."""
+    The gate's and QA Kevin's proof records, and for a handoff with `Proof:` lines every proof, are checked at the
+    heads with one read of the job's proofs (at most 300 rows) once every other check passes; its holds start with
+    `proof: `, so the listener retries them at most hourly per held job, or when the job moves."""
     held, to_merge, heads = [], [], {}
-    try:
-        proofs = _job_proofs(hub, jid) if gated or qa_gated or proof.enforced(job) else None
-    except Refused as e:
-        return [str(e)]
     for pr in prs:
         try:
             st = _pr_view(gh, pr)
@@ -1283,8 +1280,8 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
             held.append(str(e))
             continue
         heads[pr] = st["head"]
-        why = (_own_pr(job, jid, pr, st, env) or (gate.check(job, pr, st["head"], proofs) if gated else None)
-               or (qa.check(job, pr, st["head"], proofs) if qa_gated else None))
+        why = (_own_pr(job, jid, pr, st, env) or (gate.check(job, pr, st["head"], None) if gated else None)
+               or (qa.check(job, pr, st["head"], None) if qa_gated else None))
         if why:
             held.append(why)
         elif not st["merged"] and st["status"] != "green":
@@ -1294,8 +1291,14 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
     if not held:
         why = _infra_held(job, jid, hub, env, heads)
         held += [why] if why else []
-    if not held:
-        held += _proofs_held(job, jid, hub, {_pr_repo(pr): h for pr, h in heads.items()}, proofs)
+    if not held and (gated or qa_gated or proof.enforced(job)):
+        try:
+            proofs = _job_proofs(hub, jid)
+        except Refused as e:
+            return [str(e)]
+        held += [w for pr, h in heads.items() for w in (gate.check(job, pr, h, proofs) if gated else None,
+                                                        qa.check(job, pr, h, proofs) if qa_gated else None) if w]
+        held += [] if held else _proofs_held(job, jid, hub, {_pr_repo(pr): h for pr, h in heads.items()}, proofs)
     if held:
         return held
     for pr, head, draft in to_merge:

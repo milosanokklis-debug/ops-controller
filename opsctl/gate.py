@@ -49,6 +49,6 @@ def check(job, pr, head, proofs):
         return "the verdict for %s is stale: recorded at %s, the PR head is now %s (review and verify again)" % (
             pr, (sha or "?")[:12], head[:12])
     if proofs is not None and not proof.proven(proofs, "review", head):
-        return ("the gate for %s is unproven: no review proof record at %s (record it again with --proof-file)"
+        return ("proof: the gate for %s is unproven: no review proof record at %s (record it again with --proof-file)"
                 % (pr, (head or "the job")[:12]))
     return None

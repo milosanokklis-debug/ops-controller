@@ -930,6 +930,12 @@ class TestEventTurn(Case):
         with open(os.path.join(self.sd, "console-session.json")) as f:
             self.assertIn("Approved job-1; nothing else to do.", json.dumps(json.load(f)))
 
+    def test_owner_turn_denies_git_push_and_pr_create(self):
+        self.start_owner_turn()
+        denied = self.argv()[self.argv().index("--disallowedTools"):]
+        for rule in ("Bash(git push*)", "Bash(gh pr create*)", "Bash(gh pr merge*)"):
+            self.assertIn(rule, denied)
+
     def test_owner_turn_still_resumes_the_owner_session_with_lane_console(self):
         self.hub.session_id = "S1"
         self.transcripts.add("S1")

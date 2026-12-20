@@ -549,7 +549,7 @@ class _Terminal:
         files = [] if event else self.c._fetch_files(c)
         if any(paths for _, paths, _ in files):
             argv += ["--add-dir", self.c.attachments_root()]
-        argv += ["--disallowedTools"] + agents.secret_deny(self.env)  # the secrets file stays Devops' alone
+        argv += ["--disallowedTools"] + agents.secret_deny(self.env) + agents.CONSOLE_DENY  # the secrets file stays Devops' alone
         env = console_env(self.env, self.lane, self.state_dir, c["token"])
         try:
             handle = self.launcher.launch(Command(argv=argv, cwd=self.home, stdin=prompt(self.lane, c, note, files, project and (project, c.get("project_title")))), env)
@@ -784,7 +784,7 @@ class _Terminal:
     def _continue(self, t, now):
         from opsctl.console_stream import LineReader, Translator
         argv = _argv(t.kind, t.project) + ["--resume", t.sid, "--disallowedTools"]
-        argv += agents.secret_deny(self.env)
+        argv += agents.secret_deny(self.env) + agents.CONSOLE_DENY
         env = console_env(self.env, self.lane, self.state_dir, t.token)
         t.paused_until = None
         try:

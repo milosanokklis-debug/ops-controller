@@ -76,6 +76,8 @@ DEVOPS_DENY = ["Bash(git push --force*)", "Bash(git push -f*)", "Bash(git*push*-
 # A critical builder never merges by hand (auto-merge included): `opsctl job done` merges at the gate. A guard rail
 # like DEVOPS_DENY; a mode raised mid-run applies from the next launch or resume.
 MERGE_DENY = ["Bash(gh pr merge*)", "Bash(*gh pr merge*)", "Bash(gh api*/merge*)", "Bash(*gh api*/merge*)"]
+# The lane console bypasses permissions; its "never git push, gh pr create" ban is enforced here, not only in prose.
+CONSOLE_DENY = MERGE_DENY + ["Bash(git push*)", "Bash(*git push*)", "Bash(gh pr create*)", "Bash(*gh pr create*)"]
 # QA Kevin reviews and records a verdict; he never changes, approves, readies, closes or merges the PR.
 QA_DENY = MERGE_DENY + ["Bash(git push*)", "Bash(*git push*)", "Bash(*gh pr review*--approve*)", "Bash(*gh pr ready*)",
                         "Bash(*gh pr close*)", "Bash(*gh pr edit*)"]

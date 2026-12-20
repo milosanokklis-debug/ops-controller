@@ -4,7 +4,7 @@ simplicity check. `opsctl job proof run|add` records them; the merge and `done` 
 A proof is `{step, kind, repo, sha, command, exit_code, excerpt, link}`. `step` is `1`..`n` (a handoff step),
 `done:1`..`done:k` (a Done-when item in order), `simplicity`, or `qa` (QA Kevin's or the verifier's re-runs).
 
-A claim proof (hub v3.79) backs a verdict, finding, answer or fix of any judging agent: a JSON file of 1 to 10 items,
+A claim proof (hub v3.80) backs a verdict, finding, answer or fix of any judging agent: a JSON file of 1 to 10 items,
 at most CLAIM_MAX characters once each excerpt is cut to its EXCERPT_ITEM_MAX tail. An item is one of
     {"kind": "cmd", "command": "...", "exit": 0, "excerpt": "..."}
     {"kind": "ref", "ref": "path/to/file.py:12[-20]", "excerpt": "..."}

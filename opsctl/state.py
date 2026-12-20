@@ -1,4 +1,5 @@
 """The local state file (state.json) and the status view. Nothing here talks to the hub."""
+import contextlib
 import fcntl
 import json
 import os
@@ -21,16 +22,27 @@ def load(state_dir):
 def save(state_dir, data):
     os.makedirs(state_dir, mode=0o700, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=state_dir, prefix=".state-")
-    with os.fdopen(fd, "w") as f:
-        json.dump(data, f, indent=1, sort_keys=True)
-    os.replace(tmp, os.path.join(state_dir, FILE))
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f, indent=1, sort_keys=True)
+        os.replace(tmp, os.path.join(state_dir, FILE))
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
+        raise
 
 
 def update(state_dir, **fields):
-    d = load(state_dir)
-    d.update(fields)
-    save(state_dir, d)
-    return d
+    os.makedirs(state_dir, mode=0o700, exist_ok=True)
+    fd = os.open(os.path.join(state_dir, "state.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        d = load(state_dir)
+        d.update(fields)
+        save(state_dir, d)
+        return d
+    finally:
+        os.close(fd)
 
 
 def status_text(state_dir, lane=None, job_lines=None):

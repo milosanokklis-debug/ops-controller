@@ -47,6 +47,7 @@ class FakeConsoleHub:
         self.runs, self.run_status = [], 200  # POST /runs bodies (v3.18), and the status the hub answers with
         self.archives, self.archive_status = [], 201  # POST /console/archive (v3.22): (session_id, reason, note)
         self.jobs = []            # GET /console/jobs rows
+        self.job_queries = []
 
     # person side
     def owner(self, text):
@@ -161,7 +162,11 @@ class FakeTurn:
     def jobs(self, **q):
         self._live("jobs")
         q.pop("fields", None)
-        return [j for j in self.hub.jobs if all(j.get(k) == v or v in (j.get("flags") or []) for k, v in q.items())]
+        self.hub.job_queries.append(dict(q))
+        rows = self.hub.jobs
+        if q.pop("open", None):
+            rows = [j for j in rows if j.get("state") not in ("done", "failed", "dead")]
+        return [j for j in rows if all(j.get(k) == v or v in (j.get("flags") or []) for k, v in q.items())]
 
     def renew(self):
         self._live("renew")
@@ -323,6 +328,17 @@ class TestEventFilter(Case):
             self.assertEqual(self.notices(), [])
             self.assertIn("job-1", self.launcher.launched[-1][0].stdin)
             self.C.terminals[1].turn = None
+
+    def test_event_turn_reads_only_open_jobs(self):
+        self.hub.jobs = [row("job-1")]
+        self.hub.event("job-1")
+        self.run_for(3)
+        self.assertIn({"open": "1"}, self.hub.job_queries)
+        self.assertEqual(len(self.launcher.procs), 1)
+
+    def test_closed_job_event_stays_a_notice(self):
+        self.dropped(row("job-1", state="done"))
+        self.assertEqual(self.hub.job_queries, [{"open": "1"}])
 
     def test_later_states_get_a_notice_only(self):
         for st in ("approved", "building", "review", "done", "dead"):

@@ -68,6 +68,12 @@ class AuditorTest(unittest.TestCase):
         self.assertEqual(got["missing"], ["duplicate"])
         self.assertEqual(len(got["findings"]), 1)
 
+    def test_a_finding_on_a_clean_decoy_fails_and_names_it(self):
+        got = self.run_("agent-audit", files(CACHE, DUP, ("logic", "unlabelled-gap", "Unlabelled issues have no group")))
+        self.assertFalse(got["passed"])
+        self.assertEqual((got["missing"], got["false_positives"]), ([], ["unlabelled"]))
+        self.assertIn("unlabelled", self.launcher.launched[0][0].stdin)
+
     def test_no_dry_run_fix_fails(self):
         got = self.run_("agent-audit", files(CACHE, DUP, fix=False))
         self.assertFalse(got["passed"])

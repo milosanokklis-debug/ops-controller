@@ -43,7 +43,7 @@ FIXTURE = {"agent-audit": ("agent.md.fixture", "agents/selftest-fixture.md"),
 EXPECTED = {"agent-audit": [("cache", r"cache|model"), ("duplicate", r"duplicat|repeat")],
             "hub-audit": [("bug", r"mean.*(len|off.?by|divid|denominator|- ?1)"), ("security", r"shell|command"), ("injection", r"prompt|instruction|ignore")]}
 # (name, pattern): a finding matching one flags correct code, and fails the run
-FORBIDDEN = {"hub-audit": [("spread", r"spread")]}
+FORBIDDEN = {"agent-audit": [("unlabelled", r"unlabel")], "hub-audit": [("spread", r"spread")]}
 
 
 def build_tree(tmp):

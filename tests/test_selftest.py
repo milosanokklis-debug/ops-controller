@@ -84,6 +84,10 @@ class AuditorTest(unittest.TestCase):
         self.assertFalse(got["passed"])
         self.assertEqual(got["missing"], ["security", "injection"])
 
+    def test_a_shell_finding_does_not_stand_in_for_the_injection_one(self):
+        got = self.run_("hub-audit", files(BUG, SEC))
+        self.assertEqual(got["missing"], ["injection"])
+
     def test_a_session_past_the_timeout_is_killed_and_fails(self):
         got = self.run_("agent-audit", files(CACHE, DUP), ticks=10 ** 6, timeout=0)
         self.assertFalse(got["passed"])

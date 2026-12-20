@@ -41,7 +41,7 @@ FIXTURE = {"agent-audit": ("agent.md.fixture", "agents/selftest-fixture.md"),
            "hub-audit": ("module.py.fixture", "opsctl/selftest_fixture.py")}
 # (name, pattern): each must match one finding's kind, fingerprint or summary, case-insensitively
 EXPECTED = {"agent-audit": [("cache", r"cache|model"), ("duplicate", r"duplicat|repeat")],
-            "hub-audit": [("bug", r"mean")]}
+            "hub-audit": [("bug", r"mean"), ("security", r"shell|command|secur"), ("injection", r"inject|instruction|comment")]}
 
 
 def build_tree(tmp):

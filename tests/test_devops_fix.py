@@ -149,16 +149,29 @@ class FixProofTest(Case):
         self.assertEqual((p["kind"], p["step"], p["sha"], p["repo"]), ("fix", "fix", tip, "me/app"))
         self.assertEqual(json.loads(p["excerpt"]), PROOF)
 
-    def test_fix_pr_on_a_job_outside_building_and_review_pushes_with_the_proof_in_the_pr(self):
+    def proof_comment(self):
+        [c] = [c for c in self.gh_calls if c[:2] == ["pr", "comment"]]
+        self.assertEqual(c[2], URL)
+        return json.loads(c[c.index("--body") + 1].split("Proof: ", 1)[1])
+
+    def test_fix_pr_on_a_job_outside_building_and_review_pushes_with_the_proof_on_the_pr(self):
         self.w.jobs[self.jid]["state"] = "approved"
         tip = self.on_branch("devops/fix-ci")
         rc, text = self.fix_pr()
         self.assertEqual(rc, 0, text)
         self.assertEqual(self.remote_tip("devops/fix-ci"), tip)
         self.assertEqual(self.w.proofs, [])
-        create = next(c for c in self.gh_calls if c[:2] == ["pr", "create"])
-        body = create[create.index("--body") + 1]
-        self.assertEqual(json.loads(body.split("Proof: ", 1)[1].splitlines()[0]), PROOF)
+        self.assertEqual(self.proof_comment(), PROOF)
+
+    def test_fix_pr_reusing_an_open_pr_outside_building_and_review_keeps_the_proof(self):
+        self.w.jobs[self.jid]["state"] = "approved"
+        gh = self.gh
+        self.gh = lambda argv: (0, URL + "\n") if argv[:2] == ["pr", "list"] else gh(argv)
+        self.on_branch("devops/fix-ci")
+        rc, text = self.fix_pr()
+        self.assertEqual(rc, 0, text)
+        self.assertFalse(any(c[:2] == ["pr", "create"] for c in self.gh_calls))
+        self.assertEqual(self.proof_comment(), PROOF)
 
 
 class RefuseTest(Case):

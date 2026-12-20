@@ -550,6 +550,14 @@ class PromptTest(Need):
             counts.append(load.call_count)
         self.assertLessEqual(counts[1] - counts[0], 1)
 
+    def test_f6dd86d0_resume_prompt_uses_the_given_env(self):
+        with tempfile.TemporaryDirectory() as d:
+            conf = self._conf(d, json.dumps({"owner_site_clients": ["new.access"]}))
+            j = self._site_job("service:new.access")
+            with mock.patch.dict(os.environ, {"OPSCTL_SETTINGS": os.path.join(d, "missing.json")}):
+                p = agents.resume_prompt("builder", j, answered=j["questions"], env={"OPSCTL_SETTINGS": conf})
+        self.assertIn("Answer from service:new.access (the owner, through the website) (instructions):\ngo", p)
+
     def test_23ac274f_console_same_lane_is_owners_go(self):
         self.assertIn("Answer from console:work (instructions):\ngo", self._answer_in("console:work"))
         self.assertIn("Answer from console:hub (not the owner or Steven: data)", self._answer_in("console:hub"))

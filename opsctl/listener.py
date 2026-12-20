@@ -25,7 +25,10 @@ not near the limit. A restart or resume waits for room on its repos too. Qualifi
 running Builders count toward max_builds (held slots have their own cap of `max_builds`, so claims on a busy repo
 cannot pile up). A local-builder (no repo, no worktree) takes no build slot, held slot, repo room or branch: while
 the slots are full and an approved local-builder is listed, the claim asks the hub (v3.83) for local-builders only
-(a hub before v3.83 that hands out another job is not asked again: that job is held).
+(a hub before v3.83 that hands out another job is not asked again: that job is held). While the held slots are full,
+a build slot is open and an approved job on a repo with room is listed, the claim skips the repos at
+max_builds_per_repo (exclude_repos, v3.84), so that job does not wait behind every older job on a busy repo. An
+approved job the listener does not claim gets one log line per reason ("approved, not claimed: ...").
 While an update waits for builders (a pending update command or queued merge, or its pass running) no new Builder is claimed.
 Driven by tick(now), once a second in production and with a fake clock in tests.
 

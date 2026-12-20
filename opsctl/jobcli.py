@@ -978,6 +978,7 @@ def _post_claim(hub, jid, kind, step, items, sha=None, repo=None, link=None):
     """Stores the claim proof as one proof record before the claim itself is posted (a hub error stops both)."""
     rec = proof.claim_record(kind, step, items, sha=sha, repo=repo, link=link)
     hub.add_proof(jid, {k: v for k, v in rec.items() if v is not None})
+    return rec
 
 
 def _job_proofs(hub, jid):
@@ -1137,6 +1138,7 @@ def _qa(hub, jid, role, args, env, out):
                       % (pr, st["head"], sha))
     findings = _read_text(args.findings_file, "findings")[:QA_TEXT_MAX]
     items = _verdict_items(args.proof_file, args.verdict == "PASS", "a verdict")
+    proofs = _job_proofs(hub, jid) if args.verdict == "PASS" else []
     verdict, tag, ask = args.verdict, "", None
     review = _infra_review(hub, jid, j, args, env, pr, sha)
     if review is not None:
@@ -1147,19 +1149,13 @@ def _qa(hub, jid, role, args, env, out):
         hub.put_infra_review(jid, rev)
         findings = "%s\n\n## Infra: final numbers against the estimate\n\n%s" % (findings, table)
     title = "QA Kevin: %s%s at %s" % (verdict, tag, sha[:12])
-    _post_claim(hub, jid, "qa", "qa", items, sha=sha, repo=_pr_repo(pr), link=pr)
+    proofs.append(_post_claim(hub, jid, "qa", "qa", items, sha=sha, repo=_pr_repo(pr), link=pr))
     hub.progress(jid, qa.verdict_entry(verdict, pr, sha))
     j["progress"] = list(j.get("progress") or []) + [{"text": qa.verdict_entry(verdict, pr, sha)}]
     if verdict == "FAIL":  # the request first: a hub error on the findings below must not strand the Builder
         _request(env, jid, role, findings, kind="qa-handback", pr=pr, sha=sha)
-    else:
-        try:
-            proofs = hub.proofs(jid)
-        except HubError as e:
-            proofs = []
-            out.write("opsctl job: the job's proofs are unreadable, qa-pass not requested yet: %s\n" % e)
-        if all(qa.check(j, p, s, proofs) is None for p, s in qa.requests(j).items()):
-            _request(env, jid, role, "", kind="qa-pass", prs=list(qa.requests(j)))
+    elif all(qa.check(j, p, s, proofs) is None for p, s in qa.requests(j).items()):
+        _request(env, jid, role, "", kind="qa-pass", prs=list(qa.requests(j)))
     _post_chunks(hub, jid, "%s (%s)" % (title, pr), findings)
     body = os.path.join(d, "%s-verdict.md" % sha)
     settings.write_atomic(body, "%s\n\n%s" % (title, findings))

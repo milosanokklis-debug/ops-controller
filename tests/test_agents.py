@@ -1422,3 +1422,29 @@ class ProjectScribeFindingsTest(unittest.TestCase):
         a = agents.command("scribe", job(), cwd="/w", session_id=SID).argv
         for rule in ("Bash(*git *push*)", "Bash(*gh api*)", "Bash(*gh pr merge*)"):
             self.assertIn(rule, a)
+
+
+class ProjectPlannerFindingsTest(Need):
+    def test_self_checks_the_plan_before_asking(self):
+        _, planner = frontmatter(os.path.join(ROOT, "agents", "project-planner.md"))
+        body = " ".join(planner.split())
+        self.assertRegex(body, r"(?i)check the plan before.*how it is checked.*depends_on.*earlier keys.*no cycle")
+
+    def test_prompt_head_is_the_planner_rule(self):
+        p = agents.prompt("qualifier", job(project_role="plan", drive="plan", state="qualifying"))
+        self.assertNotIn("approved handoff", p)
+        self.assertNotIn("kit-code:dev-loop", p)
+        self.assertIn("owner's chat messages", p)
+
+    def test_other_qualifiers_keep_the_default_rule(self):
+        p = agents.prompt("qualifier", job(project_role="section", state="qualifying"))
+        self.assertIn("approved handoff", p)
+
+    def test_planner_runs_with_write_deny_rules_but_can_read_with_gh_api(self):
+        a = agents.command("qualifier", job(project_role="plan", drive="plan"), cwd="/w", session_id=SID).argv
+        for rule in ("Bash(*git push*)", "Bash(*gh pr create*)", "Bash(*gh pr merge*)", "Bash(*gh pr close*)",
+                     "Bash(*gh api*--method*)", "Bash(*gh api*-X*)"):
+            self.assertIn(rule, a)
+        self.assertNotIn("Bash(*gh api*)", a)
+        b = agents.command("qualifier", job(project_role="section"), cwd="/w", session_id=SID).argv
+        self.assertNotIn("Bash(*gh pr create*)", b)

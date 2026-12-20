@@ -88,19 +88,7 @@ QA_DENY = MERGE_DENY + ["Bash(git push*)", "Bash(*git push*)", "Bash(*gh pr revi
 # whole ui-forge session goes without curl and wget (image downloads go through gen-import's host allow-list).
 # An auditor reads scratch clones and files findings; fixes go through fix jobs, so it never edits or pushes.
 AUDIT_DENY = ["Edit", "Write", "NotebookEdit", "Bash(git push*)", "Bash(*git push*)"] + MERGE_DENY
-# BigBossSteven only reads (clone, git log/show/diff, gh and gh api reads, `opsctl job ...` stay allowed). `git commit`
-# and `git reset` use the trailing-space wildcard, so an `opsctl job` text with the word "commit" is not hit (one that
-# spells out "git commit " still is); the gh subcommands use the QA_DENY form, as a bare `gh pr close` acts on the PR.
-_STEVEN_GIT = ("git commit", "git reset")
 _STEVEN_GH = ("gh pr close", "gh pr edit", "gh pr ready", "gh pr create")
-_STEVEN_WRITE = ("gh pr review", "gh pr comment", "gh issue create", "gh issue close", "gh issue comment",
-                 "gh issue edit", "gh issue reopen", "gh issue delete", "gh release", "gh repo edit", "gh api* -X",
-                 "gh api*--method", "gh api* -f", "gh api* -F", "gh api*--field", "gh api*--raw-field",
-                 "gh api*--input", "git checkout", "git stash", "git clean")
-STEVEN_DENY = (AUDIT_DENY + ["Bash(%s*)" % c for c in _STEVEN_GIT + _STEVEN_GH]
-               + ["Bash(*%s *)" % c for c in _STEVEN_GIT] + ["Bash(*%s*)" % c for c in _STEVEN_GH]
-               + ["Bash(*%s*)" % c for c in _STEVEN_WRITE])
-FORGE_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
 # The project manager acts only through `opsctl project` (jobs, retries, HELPMEE) and writes files in its scratch dir;
 # it reads GitHub with `gh pr view|list|checks|diff`, `gh run view|list` and `gh repo view`. A guard rail like
 # DEVOPS_DENY: it denies every gh group or verb that writes (gh api, aliases and extensions route around verb rules),
@@ -111,6 +99,21 @@ _MANAGER_GH = _STEVEN_GH + tuple("gh pr " + v for v in ("comment", "review", "up
     "gh " + g for g in ("issue", "api", "alias", "ext", "workflow", "release", "secret", "variable", "label", "gist",
                         "cache", "project", "ssh-key", "gpg-key", "auth", "config", "codespace", "org", "ruleset"))
 _MANAGER_GIT = ("push", "commit", "reset", "merge", "rebase", "cherry-pick", "revert")
+# BigBossSteven only reads (clone, git log/show/diff, gh and REST gh api reads, `opsctl job ...` stay allowed; `gh api`
+# with -f/-F, so GraphQL, is denied). The git verbs use the trailing-space wildcard, so an `opsctl job` text with the
+# word "commit" is not hit (one that spells out "git commit " still is); the gh subcommands use the QA_DENY form, as a bare `gh pr close` acts on the PR.
+_STEVEN_GIT = ("commit", "reset", "checkout", "switch", "restore", "stash", "clean", "pull") + _MANAGER_GIT
+# Everything the manager is denied in gh, except `gh api` (Steven reads through it; its write flags are denied below)
+# and `gh issue` (view and list stay; its writing verbs are listed).
+_STEVEN_WRITE = tuple(c for c in _MANAGER_GH if c not in ("gh api", "gh issue")) + tuple(
+    "gh issue " + v for v in ("create", "close", "comment", "edit", "reopen", "delete", "transfer", "pin", "unpin",
+                              "lock", "unlock", "develop")) + (
+    "gh api* -X", "gh api*--method", "gh api* -f", "gh api* -F", "gh api*--field", "gh api*--raw-field", "gh api*--input")
+STEVEN_DENY = (AUDIT_DENY + ["Bash(*%s*)" % c for c in _STEVEN_GH + _STEVEN_WRITE]
+               + ["Bash(%s*)" % c for c in _STEVEN_GH] + ["Bash(git %s*)" % v for v in _STEVEN_GIT]
+               + ["Bash(*git %s *)" % v for v in _STEVEN_GIT]
+               + ["Bash(*git -%s * %s*)" % (o, v) for v in _STEVEN_GIT for o in "Cc"])
+FORGE_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
 MANAGER_DENY = (QA_DENY + FORGE_DENY + ["Bash(*git *%s*)" % c for c in _MANAGER_GIT]
                 + ["Bash(*%s*)" % c for c in _MANAGER_GH])
 TRUSTED = ("person:", "mcp:", "device:")  # answered_by prefixes whose answers are instructions (not "hub", "github")

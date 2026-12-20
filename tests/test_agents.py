@@ -667,7 +667,13 @@ class StevenReadOnlyTest(unittest.TestCase):
         for cmd in ("gh pr comment 5 --body x", "gh issue create --title t", "gh issue close 3", "gh issue comment 3 -b x",
                     "gh api -X POST repos/o/r/issues", "gh api repos/o/r/issues --method POST", "gh api repos/o/r/x -f a=b",
                     "gh release create v1", "gh repo edit --visibility public", "gh pr review 5 --comment",
-                    "git checkout main", "git stash", "git clean -fd", "cd x && git checkout -b y"):
+                    "git checkout main", "git stash", "git clean -fd", "cd x && git checkout -b y",
+                    "git switch main", "git restore .", "git -C . checkout main", "git -C /w clean -fdx",
+                    "git -c x=y stash", "git merge x", "git rebase main", "git pull", "git cherry-pick abc",
+                    "git revert abc", "gh repo delete o/r --yes", "gh workflow run ci.yml", "gh run cancel 1",
+                    "gh run rerun 1", "gh pr reopen 5", "gh pr update-branch 5", "gh pr lock 5",
+                    "gh secret set X", "gh variable set X", "gh label create l", "gh alias set c 'pr comment'",
+                    "gh extension install x", "gh ext install x"):
             self.assertTrue(self.denied(cmd), cmd)
 
     def test_finding_7584e1f9_reads_stay_allowed(self):

@@ -26,6 +26,7 @@ class ListenerGateTest(MergeCase):
         jid = self.review_job(GREEN)
         self.critical(jid)
         self.hub.progress(jid, GATE % (HEAD, URL))
+        self.w.claim_proof(jid, "review", HEAD)
         self.merge()
         self.run_for(120)
         self.assertEqual(self.state(jid), "done")

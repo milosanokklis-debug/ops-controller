@@ -25,6 +25,7 @@ class MergeCase(WatchCase):
         self.w.progress.append({"id": self.w._id("p"), "job_id": jid, "at": self.w.now, "actor": "device:d1",
                                 "text": "qa: verdict=PASS sha=%s pr=%s" % (head, pr), "issue_url": None,
                                 "pr_url": None, "step": None, "of": None, "pr_urls": None})
+        self.w.claim_proof(jid, "qa", head)
 
     def setUp(self):
         super().setUp()
@@ -428,6 +429,7 @@ class InfraDoneTest(QaCase):
         super().setUp()
         self.in_review()
         self.hub.progress(self.jid, qa.verdict_entry("PASS", GPR, GHEAD))
+        self.w.claim_proof(self.jid, "qa", GHEAD)
         self.w.jobs[self.jid]["infra_estimate"] = iestimate()
 
     def done(self):

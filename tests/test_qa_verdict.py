@@ -56,7 +56,7 @@ class VerdictTest(VerdictCase):
         rq = self.rq()
         self.assertEqual((rq["kind"], rq["sha"]), ("qa-handback", HEAD))
         self.assertIn(FINDINGS.strip(), rq["note"])
-        self.assertIsNotNone(qa.check(self.job(), PR, HEAD))
+        self.assertIsNotNone(qa.check(self.job(), PR, HEAD, self.hub.proofs(self.jid)))
 
     def test_AC_4_1_a_hub_error_on_the_findings_still_hands_back(self):
         from opsctl.hub import HubError
@@ -77,7 +77,7 @@ class VerdictTest(VerdictCase):
         rc, out = self.verdict("PASS")
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.rq()["kind"], "qa-pass")
-        self.assertIsNone(qa.check(self.job(), PR, HEAD))
+        self.assertIsNone(qa.check(self.job(), PR, HEAD, self.hub.proofs(self.jid)))
         with open(self.comments()[0][-1]) as f:
             self.assertTrue(f.read().startswith("QA Kevin: PASS at %s" % HEAD[:12]))
 
@@ -85,7 +85,7 @@ class VerdictTest(VerdictCase):
         self.requested()
         for role in ("builder", "devops", "steven"):
             self.refused(role, "qa", "--verdict", "PASS", "--pr", PR, "--sha", HEAD, "--findings-file", self.findings)
-        self.assertIsNotNone(qa.check(self.job(), PR, HEAD))
+        self.assertIsNotNone(qa.check(self.job(), PR, HEAD, self.hub.proofs(self.jid)))
 
     def test_AC_4_3_refused_when_kevin_is_not_running(self):
         self.requested()
@@ -120,3 +120,51 @@ class VerdictTest(VerdictCase):
         self.assertFalse(os.path.exists(os.path.join(self.sd, "requests", "%s.json" % self.jid)))
         self.assertEqual(self.verdict("PASS", pr=PR2, sha=OTHER)[0], 0)
         self.assertEqual(self.rq()["kind"], "qa-pass")
+
+
+class VerdictProofTest(VerdictCase):
+    """Step 2: QA Kevin's verdict needs a proof; it is stored as a proof record of kind qa at the sha."""
+
+    def qa_proofs(self):
+        return [p for p in self.w.proofs if p["job_id"] == self.jid and p["kind"] == "qa"]
+
+    def test_without_a_proof_file_it_is_refused_and_nothing_is_posted(self):
+        self.requested()
+        self.proof = None
+        n = len(self.texts())
+        rc, out = self.verdict("PASS")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("--proof-file", out)
+        self.assertEqual(len(self.texts()), n)
+        self.assertEqual(self.qa_proofs(), [])
+
+    def test_with_a_proof_file_a_qa_record_is_stored_at_the_sha(self):
+        self.requested()
+        rc, out = self.verdict("PASS")
+        self.assertEqual(rc, 0, out)
+        [p] = self.qa_proofs()
+        self.assertEqual((p["step"], p["sha"], p["link"], p["exit_code"]), ("qa", HEAD, PR, 0))
+        self.assertEqual(json.loads(p["excerpt"])[0]["command"], "python3 -m unittest -q")
+
+    def test_pass_needs_a_clean_cmd_and_fail_a_ref_or_failing_cmd(self):
+        from tests.test_gate import proof_file
+        self.requested()
+        self.proof = proof_file(self.sd, [{"kind": "ref", "ref": "a.py:1"}], "ref.json")
+        rc, out = self.verdict("PASS")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("exit 0", out)
+        self.proof = proof_file(self.sd, [{"kind": "cmd", "command": "make", "exit": 0}], "ok.json")
+        rc, out = self.verdict("FAIL")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("ref", out)
+        self.assertEqual(self.qa_proofs(), [])
+        self.proof = proof_file(self.sd, [{"kind": "cmd", "command": "make", "exit": 2}], "bad.json")
+        self.assertEqual(self.verdict("FAIL")[0], 0)
+
+    def test_a_bad_proof_file_names_the_item(self):
+        from tests.test_gate import proof_file
+        self.requested()
+        self.proof = proof_file(self.sd, [{"kind": "vibes"}], "bad.json")
+        rc, out = self.verdict("PASS")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("item 1", out)

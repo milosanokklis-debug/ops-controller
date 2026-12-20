@@ -1,13 +1,24 @@
 """The critical gate: `opsctl job review --review --verdict --sha` records it, `done` and `finish` hold at it."""
 import io
 import json
+import os
 
+from opsctl import gate
 from tests.test_jobcli import Case, jobcli
 
 PR = "https://github.com/me/app/pull/4"
 PR2 = "https://github.com/me/api/pull/9"
 HEAD = "a" * 40
 OTHER = "b" * 40
+PROOF = [{"kind": "cmd", "command": "python3 -m unittest -q", "exit": 0, "excerpt": "OK"},
+         {"kind": "ref", "ref": "opsctl/x.py:12", "excerpt": "token logged"}]
+
+
+def proof_file(d, items=PROOF, name="proof.json"):
+    path = os.path.join(d, name)
+    with open(path, "w") as f:
+        json.dump(items, f)
+    return path
 
 
 class GateCase(Case):
@@ -19,6 +30,7 @@ class GateCase(Case):
         self.merges = []
         self.gh_fail = set()
         self.push_on_ready = False
+        self.proof = proof_file(self.sd)  # added to `review --review` and `qa` calls that name none; None: not added
 
     def view(self, url):
         p = self.prs[url]
@@ -33,6 +45,9 @@ class GateCase(Case):
     def run_(self, role, *argv, job=None):
         env = {"OPSCTL_STATE_DIR": self.sd, "OPSCTL_ROLE": role, "OPSCTL_JOB_ID": job or self.jid}
         out = io.StringIO()
+        if self.proof and "--proof-file" not in argv and (argv[:1] == ("qa",) or argv[:1] == ("review",)
+                                                          and "--review" in argv):
+            argv += ("--proof-file", self.proof)
 
         def gh(a):
             a = list(a)
@@ -372,3 +387,50 @@ class FinishTest(GateCase):
         self.building()
         self.w.jobs[self.jid].update(agent="local-builder", mode="light")
         self.assertEqual(self.run_("builder", "finish", "--report-file", self.report())[0], 0)
+
+
+class ReviewProofTest(GateCase):
+    """Step 2: the critical gate needs a proof; it is stored as a proof record of kind review at the sha."""
+
+    def review_proofs(self):
+        return [p for p in self.w.proofs if p["job_id"] == self.jid and p["kind"] == "review"]
+
+    def test_without_a_proof_file_it_is_refused_naming_the_flag(self):
+        self.building()
+        self.proof = None
+        out = self.refused("builder", "review", "--pr", PR, "--review", "PASS", "--verdict", "PASS", "--sha", HEAD)
+        self.assertIn("--proof-file", out)
+        self.assertEqual(self.review_proofs(), [])
+
+    def test_with_a_proof_file_a_review_record_is_stored_at_the_sha(self):
+        self.building()
+        rc, out = self.run_("builder", "review", "--pr", PR, "--review", "PASS", "--verdict", "PASS", "--sha", HEAD)
+        self.assertEqual(rc, 0, out)
+        [p] = self.review_proofs()
+        self.assertEqual((p["step"], p["sha"], p["repo"], p["link"]), ("review", HEAD, "me/app", PR))
+        self.assertIsNone(gate.check(self.hub.job(self.jid), PR, HEAD, self.hub.proofs(self.jid)))
+
+    def test_a_pass_without_a_clean_command_is_refused(self):
+        self.building()
+        self.proof = proof_file(self.sd, [{"kind": "link", "url": "https://x.io/ci"}], "link.json")
+        out = self.refused("builder", "review", "--pr", PR, "--review", "PASS", "--verdict", "PASS", "--sha", HEAD)
+        self.assertIn("exit 0", out)
+
+    def test_gate_entry_without_a_review_record_at_its_sha_is_unproven(self):
+        j = {"progress": [{"text": gate.entry("PASS", "PASS", PR, HEAD)}]}
+        self.assertIn("unproven", gate.check(j, PR, HEAD, []))
+        self.assertIn("unproven", gate.check(j, PR, HEAD, [{"kind": "review", "sha": OTHER}]))
+        self.assertIsNone(gate.check(j, PR, HEAD, [{"kind": "review", "sha": HEAD}]))
+        local = {"progress": [{"text": gate.entry("PASS", "PASS", gate.LOCAL)}]}
+        self.assertIn("unproven", gate.check(local, gate.LOCAL, None, []))
+        self.assertIsNone(gate.check(local, gate.LOCAL, None, [{"kind": "review", "sha": None}]))
+
+    def test_done_holds_on_an_unproven_gate(self):
+        self.building()
+        self.w.jobs[self.jid]["mode"] = "critical"
+        self.hub.report(self.jid, "PR open", state="review", pr_url=PR)
+        self.hub.progress(self.jid, gate.entry("PASS", "PASS", PR, HEAD))
+        rc, out = self.run_("builder", "done", "--pr", PR)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("unproven", out)
+        self.assertEqual(self.merges, [])

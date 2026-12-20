@@ -69,6 +69,13 @@ class World:
         self.proof_routes = True   # False: a hub before v3.78, the proof routes answer 404
 
     # ---- helpers
+    def claim_proof(self, jid, kind, sha):
+        """Seeds a v3.79 claim proof record (kind qa, review, answer or fix) at sha, as `opsctl job qa|review` stores it."""
+        self.proofs.append({"id": self._id("pf"), "job_id": jid, "step": kind, "kind": kind, "repo": None, "sha": sha,
+                            "command": "python3 -m unittest", "exit_code": 0, "link": None, "actor": "device:d1",
+                            "excerpt": '[{"kind": "cmd", "command": "python3 -m unittest", "exit": 0}]',
+                            "created_at": self.now})
+
     def _id(self, p):
         return "%s%d" % (p, next(self.seq))
 
@@ -501,7 +508,8 @@ class DeviceHub:
         return self.w.view(j)
 
     PROOF_KINDS = ("test-red", "test-green", "lint", "typecheck", "ci", "commit", "screenshot", "command", "file",
-                   "simplicity", "rerun")
+                   "simplicity", "rerun", "qa", "review", "answer", "fix")
+    CLAIM_KINDS = ("qa", "review", "answer", "fix")  # v3.79: a claim proof's items as the excerpt, up to 4000
 
     def add_proof(self, jid, proof):
         """v3.78 POST /jobs/:id/proofs: a lane device, the job building or review, at most 300; capped fields."""
@@ -518,7 +526,7 @@ class DeviceHub:
             _err(409, "proof_cap")
         p = {k: proof.get(k) for k in ("step", "kind", "repo", "sha", "command", "exit_code", "excerpt", "link")}
         p.update(id=self.w._id("pf"), job_id=jid, actor=self.actor, created_at=self.w.now,
-                 command=(p["command"] or None) and p["command"][:500], excerpt=(p["excerpt"] or None) and p["excerpt"][-2000:])
+                 command=(p["command"] or None) and p["command"][:500], excerpt=(p["excerpt"] or None) and p["excerpt"][-(4000 if p["kind"] in self.CLAIM_KINDS else 2000):])
         self.w.proofs.append(p)
         self._touch(j)
         return copy.deepcopy(p)

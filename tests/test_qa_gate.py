@@ -17,6 +17,7 @@ class DoneTest(QaCase):
         self.in_review()
         for e in entries:
             self.hub.progress(self.jid, e)
+            self.w.claim_proof(self.jid, "qa", e.split("sha=")[1].split()[0])
 
     def held(self, *words):
         rc, out = self.run_("builder", "done", "--pr", PR)
@@ -53,6 +54,7 @@ class DoneTest(QaCase):
         self.reviewed(qa.verdict_entry("PASS", PR, HEAD))
         self.held("review and verdict")
         self.hub.progress(self.jid, "gate: review=PASS verdict=PASS sha=%s pr=%s" % (HEAD, PR))
+        self.w.claim_proof(self.jid, "review", HEAD)
         self.assertEqual(self.run_("builder", "done", "--pr", PR)[0], 0)
 
     def test_AC_5_3_personal_job_without_the_setting_is_done_as_today(self):
@@ -82,6 +84,7 @@ class ListenerTest(MergeCase):
     def test_AC_5_2_merged_with_a_qa_pass_at_its_head_is_done(self):
         jid = self.review_job(GREEN)
         self.hub.progress(jid, qa.verdict_entry("PASS", URL, LHEAD))
+        self.w.claim_proof(jid, "qa", LHEAD)
         self.merge()
         self.run_for(120)
         self.assertEqual(self.state(jid), "done")
@@ -103,6 +106,7 @@ class ListenerTest(MergeCase):
         self.run_for(300)
         self.assertEqual(self.gh.writes(), [])
         self.hub.progress(jid, qa.verdict_entry("PASS", URL, LHEAD))
+        self.w.claim_proof(jid, "qa", LHEAD)
         self.run_for(300)
         self.assertEqual(self.state(jid), "done")
 

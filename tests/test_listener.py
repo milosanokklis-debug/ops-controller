@@ -1418,3 +1418,57 @@ class LocalBuilderClaimTest(Case):
         self.assertEqual(asked, ["local-builder"])
         self.assertEqual(len(self.L._of("builder", "queued")), 3)
         self.assertEqual(len([m for m in logs if "ignores the claim agent" in m]), 1)
+
+
+class UnclaimedLogTest(Case):
+    """An approved job the listener does not claim gets one log line naming it and why, once per reason."""
+
+    def setUp(self):
+        super().setUp()
+        self.sc = FakeSystemctl()
+        self.logs = []
+        self.L = self.make(systemctl=self.sc, device="me@pc", log=self.logs.append)
+
+    def lines(self, jid):
+        return [m for m in self.logs if jid in m and "not claimed" in m]
+
+    def test_13917710_update_hold_logs_the_job_once(self):
+        self.sc.active = True
+        jid = self.approved()
+        self.run_for(70)
+        lines = self.lines(jid)
+        self.assertEqual(len(lines), 1, self.logs)
+        self.assertIn("update", lines[0])
+
+    def test_13917710_empty_claim_logs_the_job_once(self):
+        jid = self.approved()
+        self.hub.claim_stage = lambda stage, **kw: None
+        self.run_for(70)
+        lines = self.lines(jid)
+        self.assertEqual(len(lines), 1, self.logs)
+        self.assertIn("hub", lines[0])
+
+    def test_13917710_a_new_reason_logs_again(self):
+        self.sc.active = True
+        jid = self.approved()
+        self.run_for(40)
+        self.sc.active = False
+        self.hub.claim_stage = lambda stage, **kw: None
+        self.run_for(70)
+        self.assertEqual(len(self.lines(jid)), 2, self.logs)
+
+
+class UnslottedFlagTest(Case):
+    """A stalled flag on an approved job no device holds (a lease left from a lost claim) reaches Devops."""
+
+    def test_13917710_stalled_flag_on_an_approved_job_with_a_stale_lease_reaches_devops(self):
+        sc = FakeSystemctl()
+        sc.active = True  # an update hold keeps the job unclaimed
+        self.L = self.make(systemctl=sc, device="me@pc")
+        jid = self.approved()
+        self.w.jobs[jid].update(holder="d2", lease_expires_at=self.w.now + 10 ** 6)  # the hub never expires an approved job's lease
+        self.hub.set_flag(jid, "stalled", "approved for 57 min and nobody picked it up")
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=711))
+        self.run_for(40)
+        self.assertEqual(len(self.launcher.launched), 1)
+        self.assertEqual(self.flag_of(self.argv(0), "--agent"), "devops")

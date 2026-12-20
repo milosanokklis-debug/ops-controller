@@ -155,6 +155,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.changes_ok = True  # False: the hub answered 404 to GET /changes (before v3.43)
         self.agent_claim_ok = True  # False: the hub ignored a claim's agent (before v3.83) (memory only)
         self.repo_claim_ok = True  # False: the hub ignored a claim's exclude_repos (before v3.86) (memory only)
+        self.unclaimed = {}  # approved job id -> why the listener last did not claim it (logged once per reason)
         self.change_seq = None  # hub v3.43: the change stamp at the last full list (memory only)
         self.listed, self.listed_at = [], 0  # that list and when it was read (memory only)
         self.audit = None      # the claimed audit job's cycle, opsctl/listen/audit.py (saved)
@@ -358,6 +359,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self._start_queued(now)
         self._audit_poll(jobs or [], now)
         acts = dict(plan(jobs, self.lane))
+        self.unclaimed = {k: v for k, v in self.unclaimed.items() if acts.get(k) == "builder"}
         hold = self._hold_builders(now)
         for stage, role in (("qualifying", "qualifier"), ("approved", "builder")):
             if role not in acts.values():
@@ -365,6 +367,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
             if role == "qualifier" and len(self._of("qualifier", "running")) >= QUALIFIERS:
                 continue
             if role == "builder" and (hold or self.near):
+                self._unclaimed(acts, "update pending (%s)" % self.hold_why if hold else "usage near the limit")
                 continue
             agent, exclude = None, ()
             if role == "builder" and self._claim_full():
@@ -374,11 +377,13 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                         and len(skip) <= 60:
                     if not any(acts.get(j.get("id")) == "builder" and not skip & set(self._repos(j))
                                for j in jobs if isinstance(j, dict)):
+                        self._unclaimed(acts, "every listed approved job is on a repo with no room here")
                         continue
                     exclude = sorted(skip)
                 elif not self.agent_claim_ok or not any(
                         acts.get(j.get("id")) == "builder" and agents.agent_name("builder", j) == LOCAL
                         for j in jobs if isinstance(j, dict)):
+                    self._unclaimed(acts, "the held queue is full" if self._build_room() else "all build slots are busy")
                     continue
                 else:
                     agent = LOCAL
@@ -389,6 +394,8 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 self.log("claim %s failed: %s" % (stage, e))
                 continue
             if not job:
+                if role == "builder":
+                    self._unclaimed(acts, "the hub's claim gave no job")
                 continue
             jid = str(job.get("id"))
             if jid in self.slots:  # our lease lapsed and the hub handed the job out again: one agent per job
@@ -411,6 +418,12 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 self._queue(jid, job, now)
             else:
                 self.start_stage(jid, role, job, now)
+
+    def _unclaimed(self, acts, why):
+        for jid, act in acts.items():
+            if act == "builder" and self.unclaimed.get(jid) != why:
+                self.unclaimed[jid] = why
+                self.log("job %s: approved, not claimed: %s" % (jid, why))
 
     def _stale_helpmee(self, jid, j, f):
         """A helpmee older than the job's newest progress entry: ask the hub once to clear it (v3.85: the hub clears
@@ -463,7 +476,8 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 self._manager_first(jid, j, "helpmee", f.get("id"), f.get("reason"), now)
             for kind in ("stalled", "devops"):
                 f = _active(j, kind)
-                if f and (jid in self.slots or not j.get("lease_expires_at")):
+                # an approved job is in no slot; a lease left from a lost claim must not hide its flag from every device
+                if f and (jid in self.slots or not j.get("lease_expires_at") or j.get("state") == "approved"):
                     if update_job_device(j) not in (None, self.device):
                         break  # another device's update failure: only that device can repair it
                     self._devops(jid, j, f, now)

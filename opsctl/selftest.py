@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -32,6 +33,8 @@ OWN_FILES = {"agent-audit": ("agents/agent-audit.md",) + _CODE, "hub-audit": ("a
              "lane-sweep": ("opsctl/sweep.py", "opsctl/selftest.py")}
 DETAILS = ("missing", "findings", "fix_ok", "errors", "planned")
 TIMEOUT = 20 * 60  # seconds per auditor session
+GRACE = 30  # seconds a killed session gets to exit before SIGKILL
+POLL = 5
 JOB_ID = "selftest"
 # (fixture file, its path in the temp tree's ops-controller checkout = the auditor's target)
 FIXTURE = {"agent-audit": ("agent.md.fixture", "agents/selftest-fixture.md"),
@@ -73,6 +76,24 @@ def evaluate(key, d):
             "errors": errors}
 
 
+def _reap(h, sleep):
+    """After h.kill() (SIGTERM): waits up to GRACE for exit, then SIGKILLs the process group (when h has a pid) and
+    waits GRACE again. True when the session exited."""
+    for force in (False, True):
+        for _ in range(GRACE // POLL):
+            if h.poll() is not None:
+                return True
+            sleep(POLL)
+        pid = getattr(h, "pid", None)
+        if force or pid is None:
+            break
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except OSError:
+            pass
+    return False
+
+
 def run_auditor(key, launcher, env, tmp, timeout=TIMEOUT, sleep=time.sleep):
     """One session of auditor `key` on its fixture under tmp, through launcher (the listener's kind); then
     evaluate. A session still running at timeout is killed and fails with `timeout`."""
@@ -96,10 +117,11 @@ def run_auditor(key, launcher, env, tmp, timeout=TIMEOUT, sleep=time.sleep):
             break
         if time.monotonic() - start >= timeout:
             h.kill()
+            reaped = _reap(h, sleep)
             got = evaluate(key, d)
-            got.update(passed=False, errors=["timeout"] + got["errors"])
+            got.update(passed=False, errors=["timeout"] + ([] if reaped else ["not reaped"]) + got["errors"])
             return got
-        sleep(5)
+        sleep(POLL)
     got = evaluate(key, d)
     if rc != 0:
         got["errors"].append("session exit %s" % rc)

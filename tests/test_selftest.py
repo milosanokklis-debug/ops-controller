@@ -76,6 +76,45 @@ class AuditorTest(unittest.TestCase):
         self.assertIn("timeout", got["errors"])
         self.assertEqual(got["findings"], [])
 
+class SlowDyingHandle:
+    """poll is None until kill, then None twice more, then 143; records the order of calls."""
+
+    def __init__(self, events):
+        self.events, self.killed, self.after = events, False, 0
+
+    def poll(self):
+        if not self.killed:
+            return None
+        self.after += 1
+        rc = None if self.after <= 2 else 143
+        self.events.append("poll %s" % rc)
+        return rc
+
+    def kill(self):
+        self.killed = True
+        self.events.append("kill")
+
+
+class ReapTest(unittest.TestCase):
+    def test_a_timed_out_session_is_reaped_before_it_is_judged(self):
+        events = []
+
+        class Launcher:
+            def launch(self, cmd, env):
+                return SlowDyingHandle(events)
+
+        tmp = tmpdir()
+        self.addCleanup(tmp.cleanup)
+        real = selftest.evaluate
+        selftest.evaluate = lambda k, d: (events.append("evaluate"), real(k, d))[1]
+        self.addCleanup(setattr, selftest, "evaluate", real)
+        got = selftest.run_auditor("agent-audit", Launcher(), {"PATH": "/bin"}, tmp.name, timeout=0,
+                                   sleep=lambda s: None)
+        self.assertEqual(events, ["kill", "poll None", "poll None", "poll 143", "evaluate"])
+        self.assertFalse(got["passed"])
+        self.assertEqual(got["errors"][0], "timeout")
+        self.assertNotIn("not reaped", got["errors"])
+
 
 class SweepTest(unittest.TestCase):
     def setUp(self):

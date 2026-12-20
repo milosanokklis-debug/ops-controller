@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import unittest
+from unittest import mock
 
 from tests.fakes import git, tmpdir
 from tests.memhub3 import World
@@ -173,6 +174,23 @@ class RefuseTest(Case):
         self.assertEqual(self.remote_tip("devops/fix-ci"), tip)
         self.assertEqual(out(self.co, "status", "--porcelain"), "")
         self.no_verify_temp()
+
+    def test_263bf224_verify_gets_short_tmpdir(self):
+        main = self.checkout("me/app")
+        seen = os.path.join(self.tmp.name, "seen")
+        commit(main, "checks", {"scripts/verify.sh": 'printf %%s "$TMPDIR" > %s\n' % seen})
+        git(main, "push", "-q", "origin", "main")
+        git(self.co, "pull", "-q", "--ff-only")
+        self.on_branch("devops/fix-ci")
+        long_tmp = os.path.join(self.tmp.name, "t" * 120)
+        os.makedirs(long_tmp)
+        with mock.patch.dict(os.environ, {"TMPDIR": long_tmp}):
+            rc, text = self.fix_pr()
+        self.assertEqual(rc, 0, text)
+        got = open(seen).read()
+        self.assertTrue(got.startswith("/tmp/"), got)
+        self.assertLess(len(got), 40)
+        self.assertFalse(os.path.exists(got))
 
     def test_AC_3_5_repo_outside_the_owners_accounts_is_refused(self):
         co = self.checkout("stranger/app")

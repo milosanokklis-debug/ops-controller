@@ -48,6 +48,18 @@ class TestDefinition(unittest.TestCase):
             with self.subTest(needle=needle):
                 self.assertIn(needle, b)
 
+    def test_7deb91f6_creates_only_via_console_create_and_stops_on_a_link_error(self):
+        b = self.body
+        self.assertIn("only with `opsctl console create`", b)
+        for never in ("`opsctl job`", "raw hub call", "`project_id`", "`project_role`"):
+            with self.subTest(never=never):
+                self.assertIn(never, b)
+        self.assertIn("project link missing", b)
+        m = b[b.index("project link missing"):]
+        self.assertRegex(m[:400], r"stop")
+        self.assertRegex(m[:400], r"job id")
+        self.assertRegex(m[:400], r"do not try another way")
+
 
 class TestRegistered(unittest.TestCase):
     """Every registry that lists lane-console lists project-console too."""

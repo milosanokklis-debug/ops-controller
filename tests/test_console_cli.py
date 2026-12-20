@@ -432,3 +432,65 @@ class TestConnections(Case):
         rc, out = self.run_cli("connections", "test", "--device", "work-pc")
         self.assertEqual(rc, 1)
         self.assertIn("403 wrong_lane", out)
+
+
+class TestProjectCreate7deb91f6(Case):
+    """A project console's create verifies the hub linked the job to its project as a change job."""
+    P = "proj-1234567890"
+    ARGV = ("create", "--repo", "me/app", "--title", "T", "--prompt", "Do")
+
+    def penv(self, project=P):
+        e = {"PATH": "/bin", "OPS_CONSOLE_TOKEN": TOKEN, "OPS_CONSOLE_LANE": "personal"}
+        if project:
+            e["OPS_CONSOLE_PROJECT"] = project
+        return e
+
+    def test_linked_answer_exits_0_and_prints_the_job(self):
+        job = {"id": "j-1", "project_id": self.P, "project_role": "change"}
+        self.hub.replies.append((201, job))
+        rc, out = self.run_cli(*self.ARGV, env=self.penv())
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(json.loads(out), job)
+
+    def test_unlinked_answer_exits_1_with_project_link_missing(self):
+        for job in ({"id": "j-1", "project_id": None, "project_role": None},
+                    {"id": "j-1", "project_id": "other", "project_role": "change"},
+                    {"id": "j-1", "project_id": self.P, "project_role": "section"},
+                    {"id": "j-1"}):
+            with self.subTest(job=job):
+                self.hub.replies.append((200, job))
+                rc, out = self.run_cli(*self.ARGV, env=self.penv())
+                self.assertEqual(rc, 1, out)
+                self.assertEqual(out, "opsctl console: project link missing: job j-1 was created in the lane, not in "
+                                      "project %s; tell the owner, do not retry another way\n" % self.P)
+
+    def test_project_key_differs_from_the_lane_key(self):
+        self.run_cli(*self.ARGV, env=self.penv())
+        lane_body = dict(self.hub.calls[-1][3])
+        pkey = lane_body.pop("idempotency_key")
+        self.assertTrue(pkey.startswith("console-personal-p%s-" % self.P[:8]), pkey)
+        self.run_cli(*self.ARGV, env=self.penv(None))
+        lkey = self.hub.calls[-1][3]["idempotency_key"]
+        self.assertNotEqual(pkey.rsplit("-", 1)[1], lkey.rsplit("-", 1)[1])  # P is in the digest
+        self.run_cli(*self.ARGV, env=self.penv("proj-1234567899"))
+        self.assertNotEqual(self.hub.calls[-1][3]["idempotency_key"], pkey)
+
+    def test_json_with_project_fields_is_refused(self):
+        for k in ("project_id", "project_role"):
+            with self.subTest(k=k):
+                rc, out = self.run_cli("create", "--json", json.dumps({"title": "T", "prompt": "P", k: "x"}),
+                                       env=self.penv())
+                self.assertEqual(rc, 2)
+                self.assertIn("the hub links the project from the turn; do not send project_id/project_role", out)
+        self.assertEqual(self.hub.calls, [])
+
+    def test_lane_turn_key_and_output_unchanged(self):
+        import hashlib
+        self.hub.replies.append((201, {"id": "j-1", "project_id": None}))
+        rc, out = self.run_cli(*self.ARGV, env=self.penv(None))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(json.loads(out), {"id": "j-1", "project_id": None})
+        body = dict(self.hub.calls[-1][3])
+        key = body.pop("idempotency_key")
+        digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()[:24]
+        self.assertEqual(key, "console-personal-%s" % digest)

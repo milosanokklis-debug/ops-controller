@@ -10,7 +10,7 @@ import os
 import subprocess
 
 from opsctl import device, settings
-from opsctl.setup import ENABLE
+from opsctl.setup import ENABLE, enabled_units
 
 OWNER_USER = ("ops-pc-concierge.service", "ops-pc-canvas.timer", "ops-pc-email.timer", "ops-pc-scholarships.timer",
               "ops-hub-backup.timer")
@@ -39,7 +39,11 @@ def check(run, user, lane, env=None, timeout=5, deadline=10):
     """Rows {part, state, detail, fix}. `run` is subprocess.run or a stand-in; probes run concurrently."""
     from opsctl.status import par
     owner = lane == "personal"
-    units = ENABLE + (OWNER_USER if owner else ())
+    try:
+        mine = enabled_units(env or os.environ)
+    except ValueError:
+        mine = ENABLE
+    units = mine + (OWNER_USER if owner else ())
     system = SYSTEM + (OWNER_SYSTEM if owner else ())
     services = sorted({u.rsplit(".", 1)[0] + ".service" for u in units})
 

@@ -11,6 +11,7 @@ import math
 import os
 import re
 import shlex
+import shutil
 import statistics
 import subprocess
 import sys
@@ -1713,17 +1714,19 @@ def _fix_checks(top, base, out):
     scripts = os.path.join(top, "scripts")
     made_dir = not os.path.isdir(scripts)
     path = None
+    short_tmp = tempfile.mkdtemp(prefix="opsctl-v-", dir="/tmp")
     try:
         os.makedirs(scripts, exist_ok=True)
         fd, path = tempfile.mkstemp(dir=scripts, prefix=".opsctl-verify-", suffix=".sh")
         with os.fdopen(fd, "w") as f:
             f.write(script)
         p = subprocess.run(["bash", path], cwd=top, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                           timeout=FIX_CHECK_TIMEOUT)
+                           timeout=FIX_CHECK_TIMEOUT, env=dict(os.environ, TMPDIR=short_tmp))
         ok, tail = p.returncode == 0, " ".join(((p.stdout or "") + (p.stderr or "")).split())[-300:]
     except (OSError, subprocess.SubprocessError) as e:
         ok, tail = False, str(e)
     finally:
+        shutil.rmtree(short_tmp, ignore_errors=True)
         if path:
             try:
                 os.unlink(path)

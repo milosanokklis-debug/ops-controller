@@ -10,6 +10,7 @@ from opsctl import jobcli, listener, selftest, workspace
 from opsctl.hub import HubError
 from tests.fakes import tmpdir
 from tests.memhub3 import World
+from tests.test_jobcli import GOOD_HANDOFF
 
 T0 = 1795640000
 SIDS = ["22222222-2222-4222-8222-%012d" % i for i in range(1, 50)]
@@ -143,7 +144,7 @@ class CycleTest(Case):
             fid = self.w.findings[0]["id"]
             h = os.path.join(self.tmp.name, "h.md")
             with open(h, "w") as f:
-                f.write("# Fix it")
+                f.write(GOOD_HANDOFF)
             got["fix"] = self.cli(env, "spawn-fix", "--finding", fid, "--handoff-file", h, "--title", "Fix",
                                   "--agent", "ops-builder", "--tier", "sonnet", "--mode", "light")
             self.note("fixed")(env)
@@ -157,7 +158,7 @@ class CycleTest(Case):
         self.run_for(600)
         self.assertEqual(got["fix"][0], 0, got)
         fix = self.w.jobs[self.w.findings[0]["fix_job_id"]]
-        self.assertEqual((fix["state"], fix["handoff"]), ("approved", "# Fix it"))
+        self.assertEqual((fix["state"], fix["handoff"]), ("approved", GOOD_HANDOFF))
         self.assertEqual(got["dup"], (0, "duplicate: skipped\n"))
         self.assertEqual(self.targets_run(), TARGETS)
         self.assertEqual(self.job()["state"], "done")

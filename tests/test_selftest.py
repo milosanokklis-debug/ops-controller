@@ -12,6 +12,7 @@ from opsctl import selftest
 from tests.agentsim import ScriptLauncher
 from tests.fakes import tmpdir
 from tests.memhub3 import World
+from tests.test_jobcli import GOOD_HANDOFF
 
 
 def files(*found, fix=True):
@@ -24,7 +25,7 @@ def files(*found, fix=True):
         if fix:
             p = os.path.join(h.env["OPSCTL_SELFTEST_DIR"], "handoff.md")
             with open(p, "w") as f:
-                f.write("# Fix\nRemove the model switch.")
+                f.write(GOOD_HANDOFF)
             h.job("spawn-fix", "--finding", "selftest-1", "--handoff-file", p, "--agent", "ops-builder", "--tier",
                   "sonnet", "--mode", "light", "--title", "Drop the model switch")
         h.job("target-note", "--outcome", "fixed" if fix else "nothing", "--text", "done")

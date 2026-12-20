@@ -73,7 +73,7 @@ class BuilderToolsTest(unittest.TestCase):
             tools = self.fm(fname)[0].get("tools")
             self.assertTrue(tools, fname)
             agents_tool = {"ui-builder.md": UI_AGENTS, "agent-researcher.md": RESEARCHER_AGENTS,
-                                                  "local-builder.md": LOCAL_AGENTS}.get(fname, V2_AGENTS)
+                           "local-builder.md": LOCAL_AGENTS}.get(fname, V2_AGENTS)
             for t in ("Read", "Edit", "Write", "Bash", "Skill", "ToolSearch", agents_tool):
                 self.assertIn(t, tools, fname)
 

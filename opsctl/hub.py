@@ -237,6 +237,14 @@ class CliHub:
         """hub v3.60: the live work-lane jobs' combined Grafana numbers, without job `exclude`."""
         return self._ok("GET", "/infra/grafana-usage" + ("?exclude=%s" % _jid(exclude) if exclude else ""))[1]
 
+    def add_proof(self, job_id, proof):
+        """hub v3.78: records a proof on a building or review job of this lane (409 proof_cap past 300)."""
+        return self._ok("POST", "/jobs/%s/proofs" % _jid(job_id), proof)[1]
+
+    def proofs(self, job_id):
+        """hub v3.78: the job's proofs, oldest first. A hub before it answers 404 (HubError)."""
+        return (self._ok("GET", "/jobs/%s/proofs" % _jid(job_id))[1] or {}).get("proofs") or []
+
     def progress(self, job_id, text, **fields):
         body = {"text": _cap(text)}
         body.update({k: v for k, v in fields.items() if v is not None})
@@ -357,6 +365,10 @@ class CliHub:
     def retry_project_section(self, project_id, key):
         """A failed section drops its job; the hub starts it again (409 bad_state when it is not failed)."""
         return self._ok("POST", "/projects/%s/sections/%s/retry" % (_jid(project_id), _jid(key)), {})[1]
+
+    def finish_project(self, project_id, proof):
+        """v3.77: the manager's verify passed; an active AUTO project goes done (409 not_ready, 404 on an older hub)."""
+        return self._ok("POST", "/projects/%s/finish" % _jid(project_id), {"proof": proof})[1]
 
     def add_project_change(self, project_id, kind, text, job_id=None, section_key=None):
         body = {"kind": kind, "text": _cap(text)}

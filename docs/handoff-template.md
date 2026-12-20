@@ -28,6 +28,7 @@ identical, and `tests/handoff_check.py` reads the required sections from this bl
 - Infra estimate: <work lane only, else drop the line> cost <n> $/month; Grafana <queries/day>, <active series>, <logs GB/month>, <traces GB/month>; storage <MB/month>; latency p95 <ms>: <one-line basis for each>
 - Budget: <expected reads per day of each new or changed loop, poll, cron or query> (or none)
 - Run the checks with: `<the command that runs the repo's tests and linters>`
+- Evidence: <what shows the problem or the need today: a file:line such as `src/prefs.ts:42`, or a command and what it prints such as `$ npm test -- prefs`>
 
 ## Constraints
 - No secrets in the repo, no pushes to main, no questions to the owner (ask BigBossSteven with `opsctl job ask`).
@@ -39,12 +40,14 @@ identical, and `tests/handoff_check.py` reads the required sections from this bl
 1. **<Step goal: one change the builder can finish, test and push on its own>**
    Files: `<path>`, `<path>`
    Check: <the test written first, e.g. new test in `tests/test_prefs.py`: given a stored dark theme, when the page loads, then the toggle is on; it fails before the change.>
+   Proof: <the exact command whose run records the step's proof, e.g. `python3 -m unittest tests.test_prefs`>
 2. **<Next step goal>**
    Files: `<every file the step changes>`
    Check: <one test (or, for a local-builder, one command or look) in the same given / when / then form>
+   Proof: <the command (or, for a screenshot or file, the link) the builder records for this step>
 
 ## Done when
-- [ ] <An observable result, checkable by a command or a look.>
+- [ ] <An observable result> (proof: <the command or link that shows it>)
 - [ ] The repo's checks pass (the command in Context).
 
 ## Risks
@@ -57,7 +60,12 @@ identical, and `tests/handoff_check.py` reads the required sections from this bl
 
 ## Rules the checker enforces
 - The eight `## ` sections above, each once, in that order, under one `# ` title.
-- Steps numbered 1..n with no gaps, each with a `Check:` line (the builder posts `progress --step i --of n`).
+- Steps numbered 1..n with no gaps, each with a `Check:` line (the builder posts `progress --step i --of n`) and a
+  `Proof:` line: the command whose run the builder records with `opsctl job proof run --step i` (hub v3.78). A job
+  whose handoff has `Proof:` lines merges only when every step, every Done-when item (`done:j`, in order) and one
+  simplicity check has a proof at the PR head.
+- Context has a `- Evidence:` line with a file:line (`path:12` or `path:12-30`) or a `` `$ command` ``: what shows
+  the problem or the need today, so the job starts from a proof, not a claim.
 - Done when has at least one `- [ ]` item.
 - An empty section says "None." rather than being left out.
 

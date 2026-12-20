@@ -497,6 +497,21 @@ class ProcTest(Base):
         self.sweep(kill=self.kill, me=300)
         self.assertEqual(sorted(p for p, _ in self.kills), [100, 101, 107])
 
+    def test_an_orphan_in_a_live_jobs_state_folders_is_kept_but_not_in_a_dead_jobs(self):
+        self.world()
+        LIVE, DONE = "aaaaaaaa-1111-2222-3333-444444444444", "bbbbbbbb-1111-2222-3333-444444444444"
+        state.save(self.sd, {"listener": {"slots": {LIVE: {"role": "builder", "pid": 200}}}})
+        for kind, jid in (("tmp", LIVE), ("local", LIVE), ("attachments", LIVE), ("tmp", DONE), ("local", DONE)):
+            os.makedirs(os.path.join(self.sd, kind, jid, "sub"))
+        self.process(120, "chrome", 1, os.path.join(self.sd, "tmp", LIVE), ["chrome", "--headless"])
+        self.process(121, "node", 5, os.path.join(self.sd, "local", LIVE), ["node"])
+        self.process(122, "node", 1, os.path.join(self.sd, "attachments", LIVE, "sub"), ["node"])
+        self.process(125, "node", 120, os.path.join(self.sd, "tmp", DONE), ["node"])   # child of a live job's orphan
+        self.process(123, "chrome", 1, os.path.join(self.sd, "tmp", DONE), ["chrome", "--headless"])
+        self.process(124, "node", 5, os.path.join(self.sd, "local", DONE), ["node"])
+        self.sweep(kill=self.kill, me=300)
+        self.assertEqual(sorted(p for p, _ in self.kills), [100, 101, 107, 123, 124])
+
     def test_a_worktree_of_another_clone_is_no_job_folder(self):
         self.world()
         pp = os.path.join(self.root, ".wt", "r", "pp-poll")

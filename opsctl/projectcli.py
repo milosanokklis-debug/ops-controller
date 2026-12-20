@@ -7,10 +7,13 @@ import json
 import os
 import sys
 
+from opsctl import ci, proof, qa, rules
 from opsctl.hub import HubError
-from opsctl.jobcli import _ID, Refused, _Parser, _estimate, _old_hub_field, estimate_args
+from opsctl.jobcli import (PROOF_HELP, _ID, Refused, _Parser, _claim_items, _estimate, _gh, _old_hub_field,
+                           _qa_required, estimate_args)
 
 READ = {"show", "doc"}
+CLAIM_PROOF_HELP = "required when the text claims (works, fixed, passes...); stored with the change: " + PROOF_HELP
 PROJECT_CMDS = {
     ("qualifier", "plan"): READ | {"put-doc", "put-sections", "start-sections"},
     ("qualifier", "section"): READ,
@@ -18,12 +21,17 @@ PROJECT_CMDS = {
     ("scribe", "plan"): READ | {"put-doc", "change"},
     ("scribe", "section"): READ | {"put-doc", "change"},
     ("scribe", "change"): READ | {"put-doc", "change"},
-    ("manager", "plan"): READ | {"put-doc", "put-sections", "change", "new-job", "retry", "escalate"},
+    ("manager", "plan"): READ | {"put-doc", "put-sections", "change", "new-job", "retry", "escalate", "answer",
+                                 "clear-flag", "verify", "finish", "proofs"},
+    ("builder", "change"): READ | {"change"},  # a local-builder logs its results in a workspace (hub v3.76)
 }
 CHANGE_KINDS = ("note", "scope", "job")
 MAX_TRIES = 3
 LOCKED_STATES = ("done", "active")
 SECTION_FIELDS = ("title", "summary", "repo", "related_repos", "depends_on")
+CLEARABLE = ("devops", "stalled")  # the hub lets only a person clear helpmee
+AUTO_ONLY = {"answer", "clear-flag", "verify", "finish"}
+RED = 3
 
 
 def parser():
@@ -46,6 +54,7 @@ def parser():
     c.add_argument("--kind", required=True, choices=CHANGE_KINDS)
     c.add_argument("--text", required=True)
     c.add_argument("--section-key")
+    c.add_argument("--proof-file", help=CLAIM_PROOF_HELP)
     n = sub.add_parser("new-job", help="manager: start a fix or change job in the project, once per fault "
                        "(hub key pm:<fault>; at most 3 a day per project)")
     n.add_argument("--fault", required=True, help="the fault key from your trigger, e.g. failed:<job id>")
@@ -56,16 +65,32 @@ def parser():
     r = sub.add_parser("retry", help="manager: start a failed section again (only below %d tries)" % MAX_TRIES)
     r.add_argument("--key", required=True)
     r.add_argument("--text", required=True, help="why a retry should work this time")
+    f = sub.add_parser("proofs", help="manager: one JSON line per proof a job of this project recorded")
+    f.add_argument("--job", required=True)
     e = sub.add_parser("escalate", help="manager: HELPMEE to the owner on the plan job, with a change")
     e.add_argument("--text", required=True)
+    e.add_argument("--proof-file", help=CLAIM_PROOF_HELP)
+    a = sub.add_parser("answer", help="manager: answer an open question on a job of this project")
+    a.add_argument("--question", required=True)
+    a.add_argument("--text", required=True)
+    a.add_argument("--proof-file", help=CLAIM_PROOF_HELP)
+    f = sub.add_parser("clear-flag", help="manager: clear a devops or stalled flag on a job of this project")
+    f.add_argument("--job", required=True)
+    f.add_argument("--kind", required=True, choices=CLEARABLE)
+    f.add_argument("--text", help="what settled it")
+    sub.add_parser("verify", help="manager: JSON check of the done jobs' PRs (merged, CI green, QA PASS where needed) "
+                   "and each repo's latest default-branch CI; exit 0 all green, %d any red" % RED)
+    n = sub.add_parser("finish", help="manager: verify, then move the AUTO project to done with the proof (exit 2 on red)")
+    n.add_argument("--proof-file", required=True)
     return p
 
 
-def main(argv, env=None, hub=None, out=None):
+def main(argv, env=None, hub=None, out=None, gh=None):
+    """gh: argv -> (rc, stdout), for verify and finish (default: the gh CLI)."""
     env = os.environ if env is None else env
     out = out or sys.stdout
     try:
-        return _run(argv, env, hub, out)
+        return _run(argv, env, hub, out, gh or _gh)
     except Refused as e:
         out.write("opsctl project: refused: %s\n" % e)
         return 2
@@ -82,7 +107,19 @@ def _read(path):
         raise Refused("cannot read %s: %s" % (path, e))
 
 
-def _run(argv, env, hub, out):
+def _with_proof(say, args):
+    """say, plus the text's claim proof (refused when the text claims and has none) appended as a Proof: line."""
+    word = proof.claims(args.text)
+    if not (word or args.proof_file):
+        return say
+    items = _claim_items(args.proof_file, what="a text that claims %r" % word if word else "this text")
+    tail = "\nProof: " + json.dumps(items, separators=(",", ":"))
+    if len(say(args.text) + tail) > 3800:  # room for the change note's own words, checked before anything is posted
+        raise Refused("the text and its --proof-file are over 3800 characters: shorten them")
+    return lambda t: say(t) + tail
+
+
+def _run(argv, env, hub, out, gh):
     jid, role = env.get("OPSCTL_JOB_ID"), env.get("OPSCTL_ROLE")
     if not jid or not _ID.match(jid) or role not in {r for r, _ in PROJECT_CMDS}:
         raise Refused("only for project agents the listener started (OPSCTL_JOB_ID and OPSCTL_ROLE)")
@@ -100,6 +137,12 @@ def _run(argv, env, hub, out):
         raise Refused("%s on a %s job may not run `%s`" % (role, job.get("project_role"), args.action))
     pid = job["project_id"]
     say = (lambda t: "manager: " + t) if role == "manager" else (lambda t: t)
+    if args.action in ("change", "escalate", "answer"):
+        say = _with_proof(say, args)
+    if args.action in AUTO_ONLY:
+        p = hub.get_project(pid)
+        if p.get("drive") != "auto":
+            raise Refused("`%s` is for AUTO projects; in PLAN drive the owner decides" % args.action)
     if args.action == "show":
         p = hub.get_project(pid)
         p.pop("doc", None)
@@ -162,6 +205,39 @@ def _run(argv, env, hub, out):
         hub.add_project_change(pid, "note", say("retried section %s (job %s failed, try %d of %d): %s"
                                                 % (args.key, old, tries + 1, MAX_TRIES, args.text)), section_key=args.key)
         out.write("section %s retried\n" % args.key)
+    elif args.action == "proofs":
+        if args.job not in {j.get("id") for j in hub.get_project(pid).get("jobs") or []}:
+            raise Refused("job %s is not in this project" % args.job)
+        for x in hub.proofs(args.job):
+            out.write(json.dumps(x, sort_keys=True) + "\n")
+    elif args.action == "answer":
+        q = _question(hub, p, args.question)
+        why = rules.needs_owner(q.get("text"))
+        if why:
+            raise Refused("question %s is the owner's (%s): leave it open" % (q["id"], why))
+        hub.answer(q["id"], args.text)
+        hub.add_project_change(pid, "note", say("answered question %s on job %s: %s" % (q["id"], q["job_id"], args.text)),
+                               job_id=q["job_id"])
+        out.write("answered\n")
+    elif args.action == "clear-flag":
+        if args.job not in {j.get("id") for j in p.get("jobs") or []}:
+            raise Refused("job %s is not a job of this project" % args.job)
+        hub.clear_flag(args.job, args.kind)
+        hub.add_project_change(pid, "note", say("cleared %s on job %s%s" % (args.kind, args.job,
+                                                                             ": " + args.text if args.text else "")),
+                               job_id=args.job)
+        out.write("cleared\n")
+    elif args.action == "verify":
+        report = verify(hub, p, env, gh)
+        out.write(json.dumps(report, indent=1, sort_keys=True) + "\n")
+        return 0 if report["ok"] else RED
+    elif args.action == "finish":
+        proof = _read(args.proof_file)
+        report = verify(hub, p, env, gh)
+        if not report["ok"]:
+            raise Refused("verify is red, the project stays open: %s" % json.dumps(report, sort_keys=True))
+        hub.finish_project(pid, proof)
+        out.write("project done\n")
     elif args.action == "escalate":
         hub.set_flag(jid, "helpmee", args.text)
         hub.add_project_change(pid, "note", say("escalated to the owner: " + args.text), job_id=jid)
@@ -190,3 +266,82 @@ def _manager_sections_ok(p, sections):
             raise Refused("section %s is %s and may not be removed" % (s["key"], s["state"]))
         if norm(new[s["key"]]) != norm(s):
             raise Refused("section %s is %s and may not be changed" % (s["key"], s["state"]))
+
+
+def _question(hub, p, qid):
+    """The open question qid on a job of project p; refused when it is not one."""
+    for j in p.get("jobs") or []:
+        if not j.get("open_questions"):
+            continue
+        for q in hub.job(j["id"]).get("questions") or []:
+            if q.get("id") == qid and q.get("answer") is None:
+                return q
+    raise Refused("question %s is not an open question on a job of this project" % qid)
+
+
+def _gh_json(gh, argv):
+    rc, outp = gh(argv)
+    if rc != 0:
+        return None, "gh %s failed: %s" % (" ".join(argv[:2]), " ".join(str(outp).split())[:200])
+    try:
+        return json.loads(outp), None
+    except ValueError:
+        return None, "gh %s gave no JSON" % " ".join(argv[:2])
+
+
+def _pr_item(gh, job, pr, env):
+    item = {"job": job["id"], "pr": pr, "ok": False}
+    view, err = _gh_json(gh, ci.view_argv(pr))
+    try:
+        st = ci.read(view) if err is None else None
+    except ValueError as e:
+        err = "%s: %s" % (pr, e)
+    if err:
+        item["why"] = err
+        return item
+    item.update(merged=st["merged"], ci=st["status"], head=st["head"])
+    why = [w for w in ("" if st["merged"] else "not merged", "" if st["status"] == "green" else "CI " + st["status"],
+                       qa.check(job, pr, st["head"], None) if _qa_required(job, env) else None) if w]
+    item.update(ok=not why, why="; ".join(why))
+    return item
+
+
+def _repo_item(gh, repo):
+    item = {"repo": repo, "ok": False}
+    rc, branch = gh(["repo", "view", repo, "--json", "defaultBranchRef", "-q", ".defaultBranchRef.name"])
+    branch = branch.strip() if rc == 0 else ""
+    if not branch:
+        item["why"] = "default branch unreadable"
+        return item
+    runs, err = _gh_json(gh, ["run", "list", "-R", repo, "--branch", branch, "--limit", "1",
+                              "--json", "conclusion,status,url,workflowName"])
+    if err or not isinstance(runs, list):
+        item.update(branch=branch, why=err or "gh run list gave no list")
+        return item
+    if not runs:
+        item.update(branch=branch, ci="no CI", ok=True)
+        return item
+    r = runs[0]
+    ok = r.get("status") == "completed" and r.get("conclusion") == "success"
+    item.update(branch=branch, ci=r.get("conclusion") or r.get("status"), url=r.get("url"), workflow=r.get("workflowName"),
+                ok=ok, why="" if ok else "latest %s run on %s is %s" % (r.get("workflowName"), branch,
+                                                                         r.get("conclusion") or r.get("status")))
+    return item
+
+
+def verify(hub, p, env, gh):
+    """{ok, prs, repos}: every PR of the project's done section and change jobs merged, CI green and QA Kevin's PASS
+    at its merged head where qa.required says so; each project repo's latest default-branch CI run a success."""
+    prs, repos = [], list(p.get("repos") or [])
+    for s in p.get("sections") or []:
+        for r in [s.get("repo")] + list(s.get("related_repos") or []):
+            if r and r not in repos:
+                repos.append(r)
+    for j in p.get("jobs") or []:
+        if j.get("project_role") not in ("section", "change") or j.get("state") != "done":
+            continue
+        job = hub.job(j["id"])
+        for pr in job.get("pr_urls") or ([job["pr_url"]] if job.get("pr_url") else []):
+            prs.append(_pr_item(gh, job, pr, env))
+    items = prs + [_repo_item(gh, r) for r in repos]
+    return {"ok": all(i["ok"] for i in items), "prs": prs, "repos": items[len(prs):]}

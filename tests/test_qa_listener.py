@@ -6,6 +6,7 @@ import re
 from opsctl import jobcli, qa, watchdog
 from tests.fakes import FakeHandle
 from tests.test_ci_watch import GREEN, HEAD, URL
+from tests.test_gate import proof_file
 from tests.test_merge import MergeCase
 
 RESULTS = "$ bash scripts/verify.sh\nRan 12 tests\nOK"
@@ -43,7 +44,7 @@ class KevinCase(MergeCase):
         env = {"OPSCTL_ROLE": "qa-kevin", "OPSCTL_JOB_ID": jid, "OPSCTL_STATE_DIR": self.sd,
                "OPSCTL_SETTINGS": self.settings}
         rc = jobcli.main(["qa", "--verdict", v, "--pr", URL, "--sha", HEAD, "--findings-file",
-                          os.path.join(self.sd, "findings.md")], env=env, hub=self.hub, out=out,
+                          os.path.join(self.sd, "findings.md"), "--proof-file", proof_file(self.sd)], env=env, hub=self.hub, out=out,
                          gh=lambda a: self.gh("me/app", a))
         self.assertEqual(rc, 0, out.getvalue())
         for h in self.L.aux_handles.values():

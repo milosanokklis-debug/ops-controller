@@ -64,6 +64,8 @@ class AuxMixin:
             return
         q = open_q[0]
         why = rules.needs_owner(q.get("text"))
+        if why is None and self._manager_first(jid, job, "question", q["id"], q.get("text"), now):
+            return
         key = "steven:%s" % q["id"]
         if why is None and self.tries.get(key, 0) >= AUX_TRIES:
             why = "BigBossSteven could not answer it in %d tries" % AUX_TRIES
@@ -86,6 +88,8 @@ class AuxMixin:
         for q in todo:
             why = rules.needs_owner(q.get("text"))
             (skipped if why else ask).append((q, why))
+        if [q for q, _ in ask if self._manager_first(jid, job, "question", q["id"], q.get("text"), now)]:
+            return
         for q, _ in skipped + ask[1:]:
             self.tries["qsteven:%s" % q["id"]] = 1  # ask[0] is counted by _launch_aux
         if not ask:
@@ -98,7 +102,10 @@ class AuxMixin:
     def _devops(self, jid, job, f, now):
         if self._aux_running(jid, "devops"):
             return
-        key = "devops:%s" % (f.get("id") or "%s-%s" % (f.get("kind"), f.get("set_at")))
+        ref = f.get("id") or "%s-%s" % (f.get("kind"), f.get("set_at"))
+        if self._manager_first(jid, job, f.get("kind"), ref, f.get("reason"), now):
+            return
+        key = "devops:%s" % ref
         tries = 1 if update_job_device(job) is not None else AUX_TRIES
         if self.tries.get(key, 0) >= tries:
             if not self.tries.get(key + ":helpmee"):
@@ -148,9 +155,14 @@ class AuxMixin:
                 continue
             if s["role"] == "builder" and (self._near_now(now) or not self._build_room(jid)):
                 continue  # kept until usage is ok again and a build slot is open
+            qa_ref = "%s:%s" % (jid, agents._one(rq.get("sha"), 64))
+            if rq.get("kind") == "qa-handback" and self._manager_held("manager:qa-fail:" + qa_ref, now):
+                continue  # held for the project-manager: no hub read per poll
             job = self._fresh(jid)
             if not job or _open_questions(job):
                 continue  # kept: a waiting agent is resumed by its answers, not restarted without them
+            if rq.get("kind") == "qa-handback" and self._manager_first(jid, job, "qa-fail", qa_ref, rq.get("note"), now):
+                continue
             h = self.handles.pop(jid, None)
             if h is not None:
                 alive = h.poll() is None

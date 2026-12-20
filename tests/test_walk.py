@@ -1,9 +1,10 @@
 """Step 6, AC-6.6: a personal-lane job walks qualify -> owner answers -> approve -> build -> Steven -> PR -> done
 with only per-event agents, scripted through `opsctl job`, and no owner step after approval."""
 import os
+import tempfile
 import unittest
 
-from tests.agentsim import ScriptLauncher
+from tests.agentsim import HEAD, ScriptLauncher
 from tests.test_listener import SIDS, Case
 
 GOOD_HANDOFF = open(os.path.join(os.path.dirname(__file__), "fixtures", "handoff_local.md")).read()
@@ -49,6 +50,15 @@ class WalkTest(Case):
             assert "localStorage" in a.cmd.stdin, a.cmd.stdin
             a.job("progress", "--text", "toggle built, tests green", "--step", "2", "--of", "2")
             a.job("review", "--pr", PR)
+            with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+                f.write("ran\n")
+            self.addCleanup(os.unlink, f.name)
+            out = f.name
+            for step, kind, rc in (("1", "test-red", "1"), ("1", "test-green", "0"), ("2", "test-red", "1"),
+                                   ("2", "test-green", "0"), ("done:1", "command", "0"), ("done:2", "command", "0"),
+                                   ("simplicity", "simplicity", "0")):
+                a.job("proof", "add", "--step", step, "--kind", kind, "--exit-code", rc, "--sha", HEAD,
+                      "--repo", "me/app", "--command", "npm test", "--excerpt-file", out)
             a.job("done", "--pr", PR)
 
         self.launcher = ScriptLauncher(self.hub, [

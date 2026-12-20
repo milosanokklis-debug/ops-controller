@@ -47,6 +47,7 @@ class FakeConsoleHub:
         self.runs, self.run_status = [], 200  # POST /runs bodies (v3.18), and the status the hub answers with
         self.archives, self.archive_status = [], 201  # POST /console/archive (v3.22): (session_id, reason, note)
         self.jobs = []            # GET /console/jobs rows
+        self.job_queries = []
 
     # person side
     def owner(self, text):
@@ -161,7 +162,11 @@ class FakeTurn:
     def jobs(self, **q):
         self._live("jobs")
         q.pop("fields", None)
-        return [j for j in self.hub.jobs if all(j.get(k) == v or v in (j.get("flags") or []) for k, v in q.items())]
+        self.hub.job_queries.append(dict(q))
+        rows = self.hub.jobs
+        if q.pop("open", None):
+            rows = [j for j in rows if j.get("state") not in ("done", "failed", "dead")]
+        return [j for j in rows if all(j.get(k) == v or v in (j.get("flags") or []) for k, v in q.items())]
 
     def renew(self):
         self._live("renew")
@@ -323,6 +328,17 @@ class TestEventFilter(Case):
             self.assertEqual(self.notices(), [])
             self.assertIn("job-1", self.launcher.launched[-1][0].stdin)
             self.C.terminals[1].turn = None
+
+    def test_event_turn_reads_only_open_jobs(self):
+        self.hub.jobs = [row("job-1")]
+        self.hub.event("job-1")
+        self.run_for(3)
+        self.assertIn({"open": "1"}, self.hub.job_queries)
+        self.assertEqual(len(self.launcher.procs), 1)
+
+    def test_closed_job_event_stays_a_notice(self):
+        self.dropped(row("job-1", state="done"))
+        self.assertEqual(self.hub.job_queries, [{"open": "1"}])
 
     def test_later_states_get_a_notice_only(self):
         for st in ("approved", "building", "review", "done", "dead"):
@@ -1048,6 +1064,22 @@ class TestUsage(Case):
         self.assertEqual(len(self.launcher.launched), 1)
 
 
+class TestSpokenRule(unittest.TestCase):
+    def test_concierge_message_marks_the_line_and_adds_the_spoken_rule(self):
+        claim = {"kind": "owner", "messages": [{"role": "owner", "body": {"text": "retry it", "via": "concierge"}},
+                                               {"role": "owner", "body": {"text": "plain"}}]}
+        out = console.prompt("work", claim)
+        self.assertIn(console.SPOKEN_RULE, out)
+        self.assertIn("- retry it (via the concierge, spoken)", out)
+        self.assertIn("- plain\n", out)
+
+    def test_without_via_the_prompt_has_no_spoken_rule(self):
+        claim = {"kind": "owner", "messages": [{"role": "owner", "body": {"text": "plain"}}]}
+        out = console.prompt("work", claim)
+        self.assertNotIn(console.SPOKEN_RULE, out)
+        self.assertNotIn("concierge", out)
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -1243,6 +1275,97 @@ class TestTerminals(Case):
 
 
 
+class ProjectHub(MultiHub):
+    """A v3.76 hub: terminal 7 is project P's console, listed only while busy, and its claim names the project."""
+
+    def __init__(self, subs, listed=True):
+        super().__init__(subs)
+        self.listed = listed  # False: pending leaves terminal 7 out (an old listener's view after a restart)
+
+    def pending(self):
+        out = super().pending()
+        rows = []
+        for e in out["terminals"]:
+            if e["terminal"] == 7:
+                if not self.listed or not (e["turn"] or e["turn_id"]):
+                    continue
+                e["project_id"] = "P"
+            else:
+                e["project_id"] = None
+            rows.append(e)
+        out["terminals"] = rows
+        return out
+
+    def claim(self, terminal=1):
+        c = super().claim(terminal)
+        if c:
+            c.update(project_id="P" if terminal == 7 else None, project_title="Trip plan" if terminal == 7 else None)
+        return c
+
+
+class TestProjectTerminals(Case):
+    """v3.76: a project console is a terminal whose turns run the project-console agent on owner messages only."""
+
+    def setUp(self):
+        super().setUp()
+        self.t1, self.t7 = self.hub, FakeConsoleHub()
+        self.t7.n = 7000
+        self.hub = ProjectHub({1: self.t1, 7: self.t7})
+        self.C = self.make()
+
+    def test_a_listed_project_terminal_claims_and_runs_the_project_console_agent(self):
+        self.t7.owner("what is left?")
+        self.run_for(3)
+        self.assertIn(("claim", 7), self.hub.calls)
+        argv = self.argv()
+        self.assertEqual(argv[argv.index("--agent") + 1], "project-console")
+        for flag in console._FLAGS:
+            self.assertIn(flag, argv)
+        stdin = self.launcher.launched[-1][0].stdin
+        self.assertIn("project P", stdin)
+        self.assertIn("Trip plan", stdin)
+        self.assertIn("what is left?", stdin)
+        self.assertNotIn("Lane console turn", stdin)
+        self.assertTrue(os.path.exists(os.path.join(self.sd, "console-7.json")))
+
+    def test_an_idle_project_terminal_keeps_its_session_file_and_its_next_turn_carries_the_note(self):
+        self.t7.owner("first ask")
+        self.run_for(3)
+        sid = self.argv()[self.argv().index("--session-id") + 1]
+        self.transcripts.add(sid)
+        self.proc().result(sid, text="first answer")
+        self.proc().exit(0)
+        self.run_for(5)
+        self.assertNotIn(7, self.C.terminals)  # idle: the hub stops listing it
+        self.assertTrue(os.path.exists(os.path.join(self.sd, "console-session-7.json")))
+        self.now += 600
+        self.t7.owner("second ask")
+        self.run_for(3)
+        self.assertEqual([(a[0], a[1]) for a in self.t7.archives], [(sid, "idle")])
+        stdin = self.launcher.launched[-1][0].stdin
+        self.assertIn("first answer", stdin)
+        self.assertIn("project-console", self.argv())
+
+    def test_a_claim_naming_a_project_runs_the_project_agent_even_when_pending_did_not_list_it(self):
+        self.t7.owner("before restart")
+        self.run_for(3)
+        p = self.proc()
+        self.alive[p.pid] = False
+        self.t7.owner("after restart")
+        self.hub.listed = False
+        C2 = self.make()
+        self.run_for(5, C=C2)
+        self.assertIn("after restart", self.launcher.launched[-1][0].stdin)
+        self.assertIn("project-console", self.argv())
+        self.assertTrue(any(r.get("agent") == "project-console" for r in self.hub.runs))
+
+    def test_lane_terminal_1_still_runs_lane_console(self):
+        self.t1.owner("lane ask")
+        self.run_for(3)
+        self.assertIn("lane-console", self.argv())
+        self.assertIn("Lane console turn", self.launcher.launched[-1][0].stdin)
+
+
 class TestAttachments(Case):
     """Owner turns whose message names attachments get the saved files' paths as data, and an --add-dir."""
 
@@ -1296,3 +1419,24 @@ class TestAttachments(Case):
         self.run_for(3)
         self.assertEqual(self.fetches, [])
         self.assertNotIn("--add-dir", self.launcher.launched[0][0].argv)
+
+
+class TestRowBackoff(Case):
+    def posts(self):
+        return self.hub.calls.count(("post_run", None))
+
+    def test_rows_wait_after_a_failed_send(self):
+        self.hub.down = True
+        self.C.rows = [{"n": 1}]
+        self.run_for(11)
+        self.assertEqual(self.posts(), 1)
+
+    def test_rows_wait_out_the_quota_then_send_in_order(self):
+        self.hub.pending = lambda: (_ for _ in ()).throw(
+            HubError("quota", 503, {"error": "d1_quota"}, retry_after=300))
+        self.run_for(1)
+        self.C.rows = [{"n": 1}, {"n": 2}]
+        self.run_for(298)
+        self.assertEqual(self.posts(), 0)
+        self.run_for(5)
+        self.assertEqual(self.hub.runs, [{"n": 1}, {"n": 2}])

@@ -5,7 +5,8 @@ dev-loop reports through REPORT events; on the hub each one is an `opsctl job` c
 - `REPORT progress <text>`: `opsctl job progress --text "<text>" --step <i> --of <n>`.
 - `REPORT ask <text>`: `opsctl job ask --text "<question with your recommended answer>"`, then end your turn.
 - `REPORT review <text>`: light: nothing to record (your checklist result goes in progress). Critical: `opsctl job
-  review --review PASS|FAIL --verdict PASS|FAIL --sha <head sha> --pr <url>` (one `--sha` per `--pr`, same order).
+  review --review PASS|FAIL --verdict PASS|FAIL --sha <head sha> --pr <url> --proof-file <file>` (one `--sha` per
+  `--pr`, same order; the file as in Critical mode).
 - `REPORT done <text>`: `opsctl job done --pr <url>`.
 - `REPORT blocked <text>`: `opsctl job flag set --kind devops --reason "<text>"` (a question goes through ask).
 - Raising the mode: `opsctl job mode critical --reason "<why>"`, while the job is building (before `opsctl job
@@ -15,6 +16,21 @@ dev-loop reports through REPORT events; on the hub each one is an `opsctl job` c
   --fail-fast --interval 30` in the foreground. Never say "no CI" while `.github/workflows/` has files. Checks green
   and the merge still blocked: `gh pr view <url> --json mergeStateStatus`. Red checks, a conflict or the timeout:
   `REPORT blocked` (the devops flag); never `--admin`, and no owner question about it.
+- Proofs (a handoff with `Proof:` lines): record the evidence of each step on the job with `opsctl job proof`, run
+  from the repo's worktree (it takes the repo and head sha from there; output is redacted and its tail kept):
+  - Each step i: its Check failing, right after the red commit: `opsctl job proof run --step <i> --kind test-red --
+    <test cmd>`; then passing: `opsctl job proof run --step <i> --kind test-green -- <its Proof: command>`. Lint and
+    typecheck the same way (`--kind lint|typecheck`).
+  - Each Done-when item j (in order): its proof command with `--step done:<j>`; green CI as `opsctl job proof add
+    --step done:<j> --kind ci --exit-code 0 --link <run url>`. A ui-* job also adds one `--kind screenshot --link
+    <path>` at the head.
+  - The self-review against code-principles (light) or the simplicity-reviewer's reply (critical): `opsctl job proof
+    add --step simplicity --kind simplicity --exit-code 0 --excerpt-file <its result>`.
+  - A proof counts only at its repo's PR head: after a push, re-run the green ones at the new head.
+    `opsctl job proof check` names each step still missing a proof; run it before `qa-request` and `done`, which
+    refuse the same way.
+  - Light mode with QA Kevin off: once CI is green and `proof check` passes, `opsctl job done --pr <url>` merges the
+    PR behind the proof gate; do not merge it with gh first.
 <!-- shared:hub-adapter:end -->
 
 <!-- shared:plan-drive:start -->
@@ -57,10 +73,14 @@ merges. In light and critical mode alike:
   (isolation leaves worktrees in the main checkout under headless runs), pointed at those paths and shas. Afterwards
   `git worktree remove --force` each one, also when it fails.
 - Reviewers and the verifier run in the foreground (`run_in_background: false`): wait for each reply in this turn.
-- Record both: `opsctl job review --review PASS|FAIL --verdict PASS|FAIL --sha <head sha> --pr <url>`. The sha must
+- Record both: `opsctl job review --review PASS|FAIL --verdict PASS|FAIL --sha <head sha> --pr <url> --proof-file
+  <file>`, the file a JSON list (1-10 items, at most 4000 characters) of the reviewers' `Proof:` fields and the
+  verifier's `RAN:` runs: a PASS needs a `cmd` item with exit 0, a FAIL a `ref` (path:line) or a failing `cmd`;
+  without it review is refused and the gate is unproven. The sha must
   be the PR's head; any later push (yours, a merge of main, the listener updating the branch) makes the verdict
   stale: review and verify the new head and record again.
-- Merge (critical mode only; light mode merges with gh as in the PR bullet above): never run `gh pr merge` yourself
+- Merge (light mode merges as in the PR bullet above, or through `opsctl job done` for a handoff with `Proof:`
+  lines; in critical mode only): never run `gh pr merge` yourself
   and never turn on auto-merge. `opsctl job done --pr <url>` checks both PASS at the head and green CI, then merges
   pinned to that head and ends the job. While it says the gate holds, fix what it names; never work around it.
 <!-- shared:critical-gate:end -->

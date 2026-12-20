@@ -14,6 +14,9 @@ PR = "https://github.com/me/app/pull/4"
 A, B = "a" * 40, "b" * 40
 
 
+PROOFS = [{"kind": "qa", "step": "qa", "sha": A, "exit_code": 0}]  # a qa proof record at A
+
+
 def job(*texts, **kw):
     j = {"id": "j1", "lane": "work", "agent": "ops-builder", "progress": [{"text": t} for t in texts]}
     j.update(kw)
@@ -58,23 +61,23 @@ class CheckTest(unittest.TestCase):
         j = job(qa.request_entry(PR, A), qa.verdict_entry("PASS", PR, A))
         self.assertEqual(qa.verdict_entry("PASS", PR, A), "qa: verdict=PASS sha=%s pr=%s" % (A, PR))
         self.assertEqual(qa.request_entry(PR, A), "qa: request sha=%s pr=%s" % (A, PR))
-        self.assertIsNone(qa.check(j, PR, A))
+        self.assertIsNone(qa.check(j, PR, A, PROOFS))
 
     def test_AC_1_2_pass_at_an_older_sha_is_stale(self):
-        why = qa.check(job(qa.verdict_entry("PASS", PR, A)), PR, B)
+        why = qa.check(job(qa.verdict_entry("PASS", PR, A)), PR, B, PROOFS)
         self.assertIn("stale", why)
         self.assertIn(A[:12], why)
         self.assertIn(B[:12], why)
 
     def test_AC_1_2_no_verdict_or_a_latest_fail_holds(self):
-        self.assertIn("QA Kevin", qa.check(job(), PR, A))
-        why = qa.check(job(qa.verdict_entry("PASS", PR, A), qa.verdict_entry("FAIL", PR, A)), PR, A)
+        self.assertIn("QA Kevin", qa.check(job(), PR, A, PROOFS))
+        why = qa.check(job(qa.verdict_entry("PASS", PR, A), qa.verdict_entry("FAIL", PR, A)), PR, A, PROOFS)
         self.assertIn("FAIL", why)
 
     def test_AC_1_2_an_entry_with_text_around_it_is_not_a_verdict(self):
         """Only the exact entry counts: a results chunk that quotes a verdict line is not one."""
         j = job("results:\n" + qa.verdict_entry("PASS", PR, A), qa.verdict_entry("PASS", PR, A) + " extra")
-        self.assertIsNotNone(qa.check(j, PR, A))
+        self.assertIsNotNone(qa.check(j, PR, A, PROOFS))
 
     def test_AC_1_2_pending_is_the_latest_request_with_no_verdict_at_its_sha(self):
         j = job(qa.request_entry(PR, A), qa.verdict_entry("FAIL", PR, A), qa.request_entry(PR, B))
@@ -130,3 +133,16 @@ class ContextFilesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnprovenTest(unittest.TestCase):
+    """Step 2: a PASS counts only with a qa proof record at its sha."""
+
+    def test_pass_without_a_qa_proof_at_its_sha_is_unproven(self):
+        j = job(qa.verdict_entry("PASS", PR, A))
+        self.assertIn("unproven", qa.check(j, PR, A, []))
+        self.assertIn("unproven", qa.check(j, PR, A, [{"kind": "qa", "sha": B}, {"kind": "review", "sha": A}]))
+        self.assertIsNone(qa.check(j, PR, A, [{"kind": "qa", "sha": A}]))
+
+    def test_a_done_jobs_merged_verdict_is_never_refused_after_the_fact(self):
+        self.assertIsNone(qa.check(job(qa.verdict_entry("PASS", PR, A)), PR, A, None))

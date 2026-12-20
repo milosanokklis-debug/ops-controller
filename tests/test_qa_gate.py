@@ -17,6 +17,7 @@ class DoneTest(QaCase):
         self.in_review()
         for e in entries:
             self.hub.progress(self.jid, e)
+            self.w.claim_proof(self.jid, "qa", e.split("sha=")[1].split()[0])
 
     def held(self, *words):
         rc, out = self.run_("builder", "done", "--pr", PR)
@@ -30,6 +31,17 @@ class DoneTest(QaCase):
     def test_AC_5_1_no_verdict_holds_and_names_kevin(self):
         self.reviewed()
         self.held("QA Kevin")
+
+    def test_a_hold_before_the_proof_test_reads_no_proofs(self):
+        self.reviewed()
+        self.hub.calls.clear()
+        self.held("QA Kevin")
+        self.assertEqual([c for c in self.hub.calls if c[0] == "proofs"], [])
+
+    def test_an_unproven_pass_holds_with_a_proof_prefix_the_listener_backs_off_on(self):
+        self.in_review()
+        self.hub.progress(self.jid, qa.verdict_entry("PASS", PR, HEAD))
+        self.assertIn("proof: the QA Kevin PASS", self.held("unproven"))
 
     def test_AC_5_1_pass_at_the_head_merges_pinned_to_it(self):
         self.reviewed(qa.verdict_entry("PASS", PR, HEAD))
@@ -53,6 +65,7 @@ class DoneTest(QaCase):
         self.reviewed(qa.verdict_entry("PASS", PR, HEAD))
         self.held("review and verdict")
         self.hub.progress(self.jid, "gate: review=PASS verdict=PASS sha=%s pr=%s" % (HEAD, PR))
+        self.w.claim_proof(self.jid, "review", HEAD)
         self.assertEqual(self.run_("builder", "done", "--pr", PR)[0], 0)
 
     def test_AC_5_3_personal_job_without_the_setting_is_done_as_today(self):
@@ -82,6 +95,7 @@ class ListenerTest(MergeCase):
     def test_AC_5_2_merged_with_a_qa_pass_at_its_head_is_done(self):
         jid = self.review_job(GREEN)
         self.hub.progress(jid, qa.verdict_entry("PASS", URL, LHEAD))
+        self.w.claim_proof(jid, "qa", LHEAD)
         self.merge()
         self.run_for(120)
         self.assertEqual(self.state(jid), "done")
@@ -103,6 +117,7 @@ class ListenerTest(MergeCase):
         self.run_for(300)
         self.assertEqual(self.gh.writes(), [])
         self.hub.progress(jid, qa.verdict_entry("PASS", URL, LHEAD))
+        self.w.claim_proof(jid, "qa", LHEAD)
         self.run_for(300)
         self.assertEqual(self.state(jid), "done")
 

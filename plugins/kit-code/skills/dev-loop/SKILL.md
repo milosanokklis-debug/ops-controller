@@ -23,13 +23,20 @@ The loop emits five events. Write them through your adapter; never invent other 
 |---|---|---|
 | `REPORT progress <text>` | `agent-kit.sh report <slug> state=... phase=... note=...` (no message) | `opsctl job progress ...` |
 | `REPORT ask <text>` | `agent-kit.sh ask <slug> "Q <n> <question> => <recommendation>"`, and the same `sup <slug> Q` line to the controller | `opsctl job ask ...` |
-| `REPORT review <text>` | `report review=self\|PASS review_sha=<HEAD>`, and `verdict=PASS verdict_sha=<HEAD>` for critical | `opsctl job review --pr ... --review ... --verdict ... --sha ...` |
+| `REPORT review <text>` | `report review=self\|PASS review_sha=<HEAD>`, and `verdict=PASS verdict_sha=<HEAD>` for critical | `opsctl job review --pr ... --review ... --verdict ... --sha ... --proof-file <file>` |
 | `REPORT done <text>` | `report state=done`; `sup <slug> PR\|CI\|MERGED\|DONE` lines | `opsctl job done` (local work: `opsctl job finish --report-file ...`) |
 | `REPORT blocked <text>` | `report state=blocked blocker=...`; `sup <slug> BLOCKED` (a Sonnet builder: `ESCALATE`) | `opsctl job flag ...` |
 
 Raising the mode is a progress event: kit `agent-kit.sh report <slug> build=critical reason=<why>`; hub
 `opsctl job mode critical --reason <why>`. The mode only goes up, never down. The hub agent file gives its exact
 flags; the kit's are in the build skill and docs/builder-flow.md.
+
+Proofs (hub, a handoff with `Proof:` lines): the evidence of each step is recorded on the job, not only told. Step 3's
+failing run is `opsctl job proof run --step <i> --kind test-red -- <cmd>`, step 4's passing run `--kind test-green`,
+step 5's lint and typecheck `--kind lint|typecheck`, each Done-when item `--step done:<j>`, green CI `opsctl job proof
+add --kind ci --link <run url>`, and step 6's checklist (critical: the simplicity-reviewer's reply) `--step
+simplicity`. Proofs count at the PR head only; `opsctl job proof check` names what is missing, and `qa-request`,
+`done` and `finish` refuse until it is clear. The hub agent file gives the exact flags.
 
 ## Scripts
 Two scripts ship in this plugin's `scripts/` folder: `${CLAUDE_PLUGIN_ROOT}/scripts/tdd-check.py` and
@@ -114,5 +121,9 @@ After the last step, the default branch merged in and the full checks green:
    PASS record it at HEAD (kit: `report verdict=PASS verdict_sha=<HEAD>`). On FAIL fix, re-gate, verify again.
 5. The merge needs both PASS at HEAD and CI green; code enforces it (kit guard; hub `opsctl job done`). Any commit
    after the gate (a merge of main, a CI fix) needs a fresh review and verdict for the new HEAD.
+Hub: the gate is recorded with `opsctl job review --review ... --verdict ... --sha ... --pr ... --proof-file <file>`:
+a JSON list (at most 10 items, 4000 characters) built from the reviewers' `Proof:` fields and the verifier's `RAN:`
+lines (`{"kind": "cmd", "command", "exit", "excerpt"}`, `{"kind": "ref", "ref": "path:line", "excerpt"}`). A PASS
+needs a `cmd` with exit 0, a FAIL a `ref` or a failing `cmd`; review refuses without it.
 6. The evidence report adds: each reviewer finding and what was done with it, the verdict, the mutation-check
    results.

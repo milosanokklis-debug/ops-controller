@@ -21,6 +21,9 @@ class FakeGitHub:
     def __init__(self, fail=None):
         self.fail, self.asked = fail, []
 
+    def login_for(self, repo):
+        return "me"
+
     def env_for(self, repo, base=None):
         self.asked.append(repo)
         if self.fail:
@@ -468,6 +471,15 @@ class NoRepoTest(Case):
         for role in ("builder", "devops", "qa-kevin", "auditor"):
             with self.subTest(role=role), self.assertRaisesRegex(workspace.WorkspaceError, "no main repo"):
                 self.P(self.job(repo=None, state="approved"), role)
+
+    def test_a_local_builder_project_job_gets_its_folder_without_a_repo(self):
+        for role in ("builder", "steven", "devops"):
+            with self.subTest(role=role):
+                cwd, overlay = self.P(self.job(repo=None, agent="local-builder", project_id="P", state="building"), role)
+                self.assertEqual(cwd, os.path.join(self.sd, "local", "j1"))
+                self.assertNotIn("OPSCTL_REPO", overlay)
+        with self.assertRaisesRegex(workspace.WorkspaceError, "no main repo"):
+            self.P(self.job(repo=None, agent="local-builder", state="building"), "builder")
 
     def test_a_bad_job_id_is_still_refused(self):
         with self.assertRaisesRegex(workspace.WorkspaceError, "bad job id"):

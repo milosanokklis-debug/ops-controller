@@ -28,9 +28,12 @@ class Accounts(test_workspace.FakeGitHub):
         super().__init__()
         self.logins = logins or {}
 
+    def login_for(self, repo):
+        return self.logins.get(repo, "me")
+
     def env_for(self, repo, base=None):
         self.asked.append(repo)
-        return self.logins.get(repo, "me"), {"GH_TOKEN": "ghp_mapped"}
+        return self.login_for(repo), {"GH_TOKEN": "ghp_mapped"}
 
 
 class WorkspaceCase(test_workspace.Case):
@@ -53,6 +56,10 @@ class PrepareTest(WorkspaceCase):
         self.assertEqual(overlay["OPSCTL_BRANCH"], "ops/j1")
         self.assertEqual(overlay["GH_TOKEN"], "ghp_mapped")
 
+    def test_related_repos_do_not_fetch_a_token(self):
+        self.P(self.job(related_repos=["me/site", "me/api"]), "builder")
+        self.assertEqual(self.gh.asked, ["me/app"])
+
     def test_AC_2_1_steven_and_devops_get_the_same_paths(self):
         self.P(self.job(related_repos=["me/site"]), "builder")
         cwd, overlay = self.P(self.job(related_repos=["me/site"]), "devops")
@@ -74,6 +81,14 @@ class PrepareTest(WorkspaceCase):
 
     def test_AC_2_3_related_repo_on_another_account_is_refused(self):
         self.P.github = Accounts({"me/site": "work-login"})
+        with self.assertRaises(test_workspace.workspace.WorkspaceError) as e:
+            self.P(self.job(related_repos=["me/site"]), "builder")
+        for part in ("me/site", "work-login", "me"):
+            self.assertIn(part, str(e.exception))
+        self.assertFalse(os.path.exists(os.path.join(self.root, ".wt")))
+
+    def test_AC_2_3_related_repo_with_no_account_is_refused(self):
+        self.P.github = Accounts({"me/site": None})
         with self.assertRaises(test_workspace.workspace.WorkspaceError) as e:
             self.P(self.job(related_repos=["me/site"]), "builder")
         self.assertIn("me/site", str(e.exception))
@@ -289,6 +304,15 @@ class QualifyNoRepoTest(unittest.TestCase):
         self.assertIn("no main repo", out)
         self.assertEqual(self.w.jobs[self.jid]["state"], "qualifying")
         self.assertNotIn("qualify", [c[0] for c in self.hub.calls])
+
+    def test_a_local_builder_project_job_qualifies_without_a_repo(self):
+        self.w.jobs[self.jid]["project_id"] = "P"
+        out = io.StringIO()
+        argv = ["qualify", "--handoff-file", self.hf, "--brief", "b", "--tier", "sonnet", "--agent", "local-builder",
+                "--mode", "light", "--reasoning", "r", "--estimate", "S", "--estimate-reason", "small"]
+        rc = self.jobcli.main(argv, env={"OPSCTL_ROLE": "qualifier", "OPSCTL_JOB_ID": self.jid}, hub=self.hub, out=out)
+        self.assertEqual(rc, 0, out.getvalue())
+        self.assertEqual(self.w.jobs[self.jid]["agent"], "local-builder")
 
     def test_a_bad_repo_is_refused(self):
         self.assertEqual(self.qualify("--repo", "a b")[0], 2)

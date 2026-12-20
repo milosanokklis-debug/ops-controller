@@ -128,6 +128,14 @@ class ProbeTest(Case):
         self.assertEqual(dict((a[1], t) for a, t in run.calls), {"auth": 30, "mcp": 90})
 
 
+    def test_a_failed_mcp_list_keeps_the_remembered_items_as_unknown(self):
+        run = FakeRun(mcp=subprocess.TimeoutExpired(["claude"], 90))
+        remembered = [{"name": "claude.ai Gmail", "kind": "claude_ai_connector"}]
+        items, _ = connections.probe({}, {}, NOW, run=run, remembered=remembered)
+        gmail = {i["name"]: i for i in items}["claude.ai Gmail"]
+        self.assertEqual(gmail["state"], "unknown")
+        self.assertIn("timed out", gmail["last_error"])
+
     def test_a_name_that_looks_like_a_token_is_left_out_with_a_warning(self):
         mcp = "claude.ai Figma: https://mcp.figma.com/mcp - \u2714 Connected\n" + "A" * 40 + ": https://x.example/mcp (HTTP) - \u2714 Connected\n"
         items, warnings = connections.probe({}, {}, NOW, run=FakeRun(mcp=mcp))

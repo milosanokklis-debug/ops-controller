@@ -41,7 +41,7 @@ class FakeGh:
             if self.raw is not None:
                 return 0, self.raw
             v = self.views.get(argv[2])
-            return (0, json.dumps(v)) if v is not None else (1, "")
+            return (0, json.dumps(v)) if v is not None else (1, "HTTP 404: Not Found")
         if argv[0] == "api" and "/compare/" in argv[1]:
             return 0, "%d\n" % self.behind
         if argv[:3] == ["api", "-X", "PUT"]:
@@ -49,7 +49,7 @@ class FakeGh:
                 for v in self.views.values():
                     v.update(headRefOid=NEW, statusCheckRollup=PENDING)
                 self.behind = 0
-            return self.update_rc, "{}"
+            return self.update_rc, "{}" if self.update_rc == 0 else "HTTP 422: conflict"
         return 2, ""
 
     def writes(self):
@@ -62,10 +62,12 @@ class FakeGh:
 class WatchCase(Case):
     def setUp(self):
         self.gh = FakeGh()
+        self.logs = []
         super().setUp()
 
     def make(self, **kw):
         kw.setdefault("gh", self.gh)
+        kw.setdefault("log", self.logs.append)
         return super().make(**kw)
 
     def review_job(self, checks=RED, pr=URL, builder_ticks=20, rc=1, **view):
@@ -194,6 +196,13 @@ class RedTest(WatchCase):
         self.run_for(300)
         self.assertEqual(len(self.gh.writes()), 1)
         self.assertEqual(len(self.flags(jid, "devops")), 1)
+        self.assertTrue(any("update-branch" in m and "HTTP 422" in m for m in self.logs), self.logs)
+
+    def test_failed_read_logs_gh_reason(self):
+        self.review_job(RED)
+        self.gh.views.clear()
+        self.run_for(120)
+        self.assertTrue(any("cannot read" in m and "HTTP 404" in m for m in self.logs), self.logs)
 
 
 class LimitTest(WatchCase):

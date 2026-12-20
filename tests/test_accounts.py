@@ -91,6 +91,12 @@ class EnvForTest(unittest.TestCase):
     def res(self, github=GH, **extra):
         return accounts.GitHub(github, env=dict(os.environ, **dict(self.gh.env, **extra)))
 
+    def test_login_for_maps_a_repo_without_calling_gh(self):
+        calls = []
+        gh = accounts.GitHub({"accounts": {"o/*": "alice"}}, env={}, run=lambda *a, **k: calls.append(a))
+        self.assertEqual(gh.login_for("o/x"), "alice")
+        self.assertEqual(calls, [])
+
     def test_AC_4_2_mapped_repo_gets_its_token_and_git_helper(self):
         login, env = self.res().env_for("me/app")
         self.assertEqual((login, env.get("GH_TOKEN")), ("me-work", WORK_TOKEN))

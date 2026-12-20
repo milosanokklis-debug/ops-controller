@@ -185,6 +185,10 @@ def gather(state_dir, env, here=config.HERE, run=subprocess.run, alive=proc.is_o
     return out
 
 
+def _printable(lines):
+    return ["".join(c if c.isprintable() else " " for c in line) for line in lines]
+
+
 def job_lines(d):
     """The `job <id>: <role> <state> in <cwd> (...)` lines for state.status_text."""
     lines = []
@@ -200,7 +204,7 @@ def job_lines(d):
         lines.append("job %s: %s %s%s%s" % (s["job_id"], s["role"] or "?", s["state"] or "?",
                                             " in %s" % s["cwd"] if s["cwd"] else "",
                                             " (%s)" % extra if extra else ""))
-    return lines
+    return _printable(lines)
 
 
 def text(d):
@@ -233,7 +237,7 @@ def text(d):
         else:
             lines.append("hub: unreachable (%s)" % h["error"])
     lines += ["warning: %s" % e for e in d["errors"]]
-    return "\n".join(lines)
+    return "\n".join(_printable(lines))
 
 
 def autostart_line(rows):

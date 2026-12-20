@@ -1309,6 +1309,8 @@ class AuditorAgentsTest(Need):
         for want in ("cache", "cost_usd", "unused skills", "baseline"):
             self.assertIn(want, body)
         _, body = frontmatter(os.path.join(ROOT, "agents", "hub-audit.md"))
+        for gone in ("Do not re-file work", "Do not undo an earlier fix"):
+            self.assertNotIn(gone, body)
         for want in ("security", "duration_ms", "failure_rate"):
             self.assertIn(want, body)
 

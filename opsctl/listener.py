@@ -367,9 +367,10 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
             agent, exclude = None, ()
             slots_full = len(self._of("builder", "running")) >= self.max_builds
             if role == "builder" and (slots_full or len(self._of("builder", "queued")) >= self.max_builds):
-                busy = sorted(self._busy_repos())
+                busy = self._busy_repos()
                 if not slots_full and self.repo_claim_ok and busy:
-                    exclude = busy
+                    exclude = sorted(busy.union(*(self._slot_repos(j, self.slots[j])
+                                                  for j in self._of("builder", "queued"))))[:60]
                 elif not self.agent_claim_ok or not any(
                         acts.get(j.get("id")) == "builder" and agents.agent_name("builder", j) == LOCAL
                         for j in jobs if isinstance(j, dict)):

@@ -93,9 +93,13 @@ AUDIT_DENY = ["Edit", "Write", "NotebookEdit", "Bash(git push*)", "Bash(*git pus
 # spells out "git commit " still is); the gh subcommands use the QA_DENY form, as a bare `gh pr close` acts on the PR.
 _STEVEN_GIT = ("git commit", "git reset")
 _STEVEN_GH = ("gh pr close", "gh pr edit", "gh pr ready", "gh pr create")
+_STEVEN_WRITE = ("gh pr review", "gh pr comment", "gh issue create", "gh issue close", "gh issue comment",
+                 "gh issue edit", "gh issue reopen", "gh issue delete", "gh release", "gh repo edit", "gh api*-X",
+                 "gh api*--method", "gh api* -f", "gh api* -F", "gh api*--field", "gh api*--raw-field",
+                 "gh api*--input", "git checkout", "git stash", "git clean")
 STEVEN_DENY = (AUDIT_DENY + ["Bash(%s*)" % c for c in _STEVEN_GIT + _STEVEN_GH]
                + ["Bash(*%s *)" % c for c in _STEVEN_GIT] + ["Bash(*%s*)" % c for c in _STEVEN_GH]
-               + ["Bash(*gh pr review*--approve*)"])
+               + ["Bash(*%s*)" % c for c in _STEVEN_WRITE])
 FORGE_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
 # The project manager acts only through `opsctl project` (jobs, retries, HELPMEE) and writes files in its scratch dir;
 # it reads GitHub with `gh pr view|list|checks|diff`, `gh run view|list` and `gh repo view`. A guard rail like

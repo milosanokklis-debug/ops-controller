@@ -3,7 +3,15 @@ simplicity check. `opsctl job proof run|add` records them; the merge and `done` 
 
 A proof is `{step, kind, repo, sha, command, exit_code, excerpt, link}`. `step` is `1`..`n` (a handoff step),
 `done:1`..`done:k` (a Done-when item in order), `simplicity`, or `qa` (QA Kevin's or the verifier's re-runs).
+
+A claim proof (hub v3.79) backs a verdict, finding, answer or fix of any judging agent: a JSON file of 1 to 10 items,
+at most CLAIM_MAX characters once each excerpt is cut to its EXCERPT_ITEM_MAX tail. An item is one of
+    {"kind": "cmd", "command": "...", "exit": 0, "excerpt": "..."}
+    {"kind": "ref", "ref": "path/to/file.py:12[-20]", "excerpt": "..."}
+    {"kind": "metric", "name": "...", "before": 1.0, "after": 0.0}   (after optional)
+    {"kind": "link", "url": "https://..."}
 """
+import json
 import re
 
 from opsctl import handoff
@@ -14,6 +22,63 @@ STEP = re.compile(r"[1-9]\d{0,2}|done:[1-9]\d{0,2}|simplicity|qa")
 COMMAND_MAX, EXCERPT_MAX, LINK_MAX = 500, 2000, 500
 LINK_ONLY_KINDS = ("screenshot", "file", "commit")
 _PROOF_LINE = re.compile(r"(?m)^\s*(\*\*)?Proof:")
+CLAIM_MAX, CLAIM_ITEMS, EXCERPT_ITEM_MAX = 4000, 10, 600
+CLAIM_KINDS = {"cmd": ({"command", "exit"}, {"excerpt"}), "ref": ({"ref"}, {"excerpt"}),
+               "metric": ({"name", "before"}, {"after"}), "link": ({"url"}, set())}
+_REF = re.compile(r"[^\s:]+:[1-9]\d*(-[1-9]\d*)?")
+_CLAIM = re.compile(r"(?i)\b(works|working|fixed|passes|passed|pass|safe|green|verified|resolved)\b")
+
+
+class Refused(Exception):
+    pass
+
+
+def claims(text):
+    """True when text claims a result (works, fixed, passes, safe, green, ...) and so needs a proof."""
+    return bool(_CLAIM.search(text or ""))
+
+
+def _number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _claim_item(i, it):
+    if not isinstance(it, dict) or it.get("kind") not in CLAIM_KINDS:
+        raise Refused("item %d: unknown kind %r (cmd, ref, metric or link)" % (i, it.get("kind") if isinstance(it, dict) else it))
+    need, may = CLAIM_KINDS[it["kind"]]
+    if need - set(it):
+        raise Refused("item %d (%s): missing %s" % (i, it["kind"], ", ".join(sorted(need - set(it)))))
+    if set(it) - need - may - {"kind"}:
+        raise Refused("item %d (%s): unknown %s" % (i, it["kind"], ", ".join(sorted(set(it) - need - may - {"kind"}))))
+    for k in ("command", "excerpt", "ref", "name", "url"):
+        if k in it and not isinstance(it[k], str):
+            raise Refused("item %d: %s must be text" % (i, k))
+    if it["kind"] == "cmd" and (not it["command"].strip() or type(it["exit"]) is not int):
+        raise Refused("item %d (cmd): needs a command and an integer exit code" % i)
+    if it["kind"] == "ref" and not _REF.fullmatch(it["ref"]):
+        raise Refused("item %d (ref): %r is not path:line or path:line-line" % (i, it["ref"][:80]))
+    if it["kind"] == "metric" and not (it["name"].strip() and _number(it["before"]) and _number(it.get("after", 0))):
+        raise Refused("item %d (metric): needs a name and numbers before (and after)" % i)
+    if it["kind"] == "link" and not re.match(r"https?://\S+$", it["url"]):
+        raise Refused("item %d (link): the url must be http(s)" % i)
+    return dict(it, excerpt=it["excerpt"][-EXCERPT_ITEM_MAX:]) if "excerpt" in it else dict(it)
+
+
+def parse_claim_proof(path):
+    """The items of a claim-proof file, each excerpt cut to its tail; Refused names the file's or the item's fault."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except OSError as e:
+        raise Refused("cannot read the proof file: %s" % e)
+    except ValueError as e:
+        raise Refused("the proof file is not JSON: %s" % e)
+    if not isinstance(data, list) or not 1 <= len(data) <= CLAIM_ITEMS:
+        raise Refused("the proof file must be a JSON list of 1 to %d items" % CLAIM_ITEMS)
+    items = [_claim_item(i, it) for i, it in enumerate(data, 1)]
+    if len(json.dumps(items)) > CLAIM_MAX:
+        raise Refused("the proof is over %d characters (cut the excerpts)" % CLAIM_MAX)
+    return items
 
 
 def enforced(job):

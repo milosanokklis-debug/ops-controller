@@ -46,8 +46,7 @@ _FIGMA_ID = re.compile(r"figma\.com/|node-id=", re.I)
 ASK_AUDIENCE = {"builder": "steven", "qualifier": "owner"}
 
 
-class Refused(Exception):
-    pass
+Refused = proof.Refused
 
 
 class _Parser(argparse.ArgumentParser):

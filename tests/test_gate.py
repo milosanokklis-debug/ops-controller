@@ -418,6 +418,7 @@ class ReviewProofTest(GateCase):
 
     def test_gate_entry_without_a_review_record_at_its_sha_is_unproven(self):
         j = {"progress": [{"text": gate.entry("PASS", "PASS", PR, HEAD)}]}
+        self.assertTrue(gate.check(j, PR, HEAD, []).startswith("proof: "))
         self.assertIn("unproven", gate.check(j, PR, HEAD, []))
         self.assertIn("unproven", gate.check(j, PR, HEAD, [{"kind": "review", "sha": OTHER}]))
         self.assertIsNone(gate.check(j, PR, HEAD, [{"kind": "review", "sha": HEAD}]))

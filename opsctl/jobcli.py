@@ -1743,7 +1743,13 @@ def _fix_pr(hub, jid, role, args, env, out):
     repo = _fix_remote(top, env, hub, jid)
     base, sha = _fetched(top, branch)
     ci = _fix_scan(top, branch, base, sha)
-    _post_claim(hub, jid, "fix", "fix", items, sha=sha, repo=repo)
+    try:
+        _post_claim(hub, jid, "fix", "fix", items, sha=sha, repo=repo)
+    except HubError as e:
+        if e.status != 409:
+            raise
+        # the hub takes a fix proof record only while the job is building or review: the PR body keeps it then
+        args.body = "%sProof: %s" % (args.body + "\n\n" if args.body else "", json.dumps(items, separators=(",", ":")))
     if not _checked_push(top, base, sha, branch, out, "-u"):
         return 1
     return _fix_open(hub, jid, args, repo, base, branch, ci, out)

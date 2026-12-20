@@ -32,6 +32,17 @@ class DoneTest(QaCase):
         self.reviewed()
         self.held("QA Kevin")
 
+    def test_a_hold_before_the_proof_test_reads_no_proofs(self):
+        self.reviewed()
+        self.hub.calls.clear()
+        self.held("QA Kevin")
+        self.assertEqual([c for c in self.hub.calls if c[0] == "proofs"], [])
+
+    def test_an_unproven_pass_holds_with_a_proof_prefix_the_listener_backs_off_on(self):
+        self.in_review()
+        self.hub.progress(self.jid, qa.verdict_entry("PASS", PR, HEAD))
+        self.assertIn("proof: the QA Kevin PASS", self.held("unproven"))
+
     def test_AC_5_1_pass_at_the_head_merges_pinned_to_it(self):
         self.reviewed(qa.verdict_entry("PASS", PR, HEAD))
         rc, out = self.run_("builder", "done", "--pr", PR)

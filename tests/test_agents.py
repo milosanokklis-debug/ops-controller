@@ -922,6 +922,10 @@ class BuilderLoopTest(unittest.TestCase):
                      "opsctl job review --review", "opsctl job finish"):
             self.assertIn(want, sec)
 
+    def test_local_builder_tools_omit_unused_simplicity_reviewer(self):
+        fm, _ = frontmatter(os.path.join(ROOT, "agents", "local-builder.md"))
+        self.assertNotIn("kit-code:simplicity-reviewer", " ".join(fm["tools"]))
+
     def test_AC_7_5_setup_installs_kit_design_for_the_design_auditor(self):
         from opsctl import setup
         self.assertIn("kit-design@agent-kit", setup.KIT_PLUGINS)

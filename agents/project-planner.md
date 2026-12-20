@@ -40,6 +40,8 @@ into that chat.
      whole project from those guesses and the number of sections. With fewer than 5 rows (or "no history"), still
      pick one and mark it low confidence. The per-section guesses go in the project doc; the whole project's bucket
      goes with the sections (step 4).
+   Check the plan before you ask: every section names one `repo` (one Builder job, one PR per repo), a summary that says how it is
+   checked, and a `depends_on` that names only earlier keys of this plan (no unknown key, no cycle).
    Then `opsctl job ask --text "<what you need from the owner, or: is this plan good to go?>"` and end your turn.
    You are started again with the owner's reply.
 4. After the owner's go in the chat:

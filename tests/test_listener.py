@@ -1330,3 +1330,21 @@ class WaitingBuilderRecheckTest(Case):
         self.run_for(61 * 60)
         self.assertEqual(self.w.jobs[jid]["pr_url"], self.URL)
         self.assertEqual(len([p for p in self.w.progress if p["job_id"] == jid and p["text"] == "listener: PR found"]), 1)
+
+
+class LocalBuilderSlotTest(Case):
+    def slot(self, jid, agent, state="running", repo="me/app"):
+        self.L.slots[jid] = {"job_id": jid, "role": "builder", "state": state, "agent": agent, "pid": None,
+                             "repos": [repo], "branch": "ops/%s" % jid}
+
+    def test_3bcfd613_local_builder_not_counted(self):
+        self.slot("r1", "ops-builder", repo="me/a")
+        self.slot("r2", "ui-builder", repo="me/b")
+        self.slot("l1", "local-builder")
+        self.assertFalse(self.L._build_room())
+        del self.L.slots["r2"]
+        self.assertTrue(self.L._build_room())
+        self.slot("l2", "local-builder", state="queued")
+        self.assertEqual(self.L._of("builder", "running", "queued"), ["r1"])
+        self.assertTrue(self.L._build_room("l1"))
+        self.assertTrue(self.L._repo_room("x", ["me/app"], "ops/l1"))

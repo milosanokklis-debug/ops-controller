@@ -39,20 +39,32 @@ HUB_FILES = "listener and hub-loop files (paths; read them in the checkout)"
 REFERENCES = "reference sources (%s)" % CHECKLIST
 
 
+def _inside(root, path):
+    """True when path's real location is inside root's: a link that leaves the clone is never read."""
+    real, top = os.path.realpath(path), os.path.realpath(root)
+    return os.path.commonpath([real, top]) == top
+
+
 def _rel_files(root, sub, skip_dirs=()):
-    """Files under root/sub (relative to root), sorted; hidden and skip_dirs folders left out."""
-    out = []
-    for d, dirs, files in os.walk(os.path.join(root, sub)):
+    """Files under root/sub (relative to root), sorted; hidden, skip_dirs and linked folders left out, and files
+    whose real path leaves root."""
+    top, out = os.path.join(root, sub), []
+    if os.path.islink(top) or not _inside(root, top):
+        return []
+    for d, dirs, files in os.walk(top):
         rel = os.path.relpath(d, root)
         dirs[:] = sorted(x for x in dirs if not x.startswith(".") or x == ".claude-plugin")
         dirs[:] = [x for x in dirs if os.path.join(rel, x) not in skip_dirs and x != "__pycache__"]
-        out += [os.path.normpath(os.path.join(rel, f)) for f in files]
+        out += [os.path.normpath(os.path.join(rel, f)) for f in files if _inside(root, os.path.join(d, f))]
     return sorted(out)
 
 
 def _dirs(root, sub):
     p = os.path.join(root, sub)
-    return sorted(x for x in os.listdir(p) if os.path.isdir(os.path.join(p, x))) if os.path.isdir(p) else []
+    if not os.path.isdir(p) or os.path.islink(p) or not _inside(root, p):
+        return []
+    subs = [os.path.join(p, x) for x in os.listdir(p)]
+    return sorted(os.path.basename(x) for x in subs if os.path.isdir(x) and not os.path.islink(x))
 
 
 def _ts(name):
@@ -62,7 +74,7 @@ def _ts(name):
 def _agent_table(ctl):
     t = {}
     for f in sorted(os.listdir(os.path.join(ctl, "agents"))) if os.path.isdir(os.path.join(ctl, "agents")) else []:
-        if f.endswith(".md"):
+        if f.endswith(".md") and _inside(ctl, os.path.join(ctl, "agents", f)):
             t["agents/" + f] = [(CTL, "agents/" + f)]
     for kit in _dirs(ctl, "plugins"):
         skills = ["plugins/%s/skills/%s" % (kit, s) for s in _dirs(ctl, "plugins/%s/skills" % kit)]
@@ -91,9 +103,10 @@ def _system_table(ctl):
     return {"system": [(CTL, f) for f in notes + ["docs/design.md", "docs/handoff-template.md"]]}
 
 
-def _head(path):
-    """The `key: value` lines of a file's frontmatter ({} without one, or for a link)."""
-    if os.path.islink(path):
+def _head(root, rel):
+    """The `key: value` lines of a file's frontmatter ({} without one, or for a link that leaves root)."""
+    path = os.path.join(root, rel)
+    if not _inside(root, path):
         return {}
     try:
         with open(path, encoding="utf-8") as f:
@@ -110,7 +123,7 @@ def _system_parts(checkouts):
     ctl, hub = checkouts[CTL], checkouts.get(HUB)
     lines = []
     for key in [k for k in _agent_table(ctl) if k.startswith("agents/")]:
-        h = {k.strip(): v.strip() for k, v in _head(os.path.join(ctl, key)).items()}
+        h = {k.strip(): v.strip() for k, v in _head(ctl, key).items()}
         started = re.search(r"(?:[^.]|\.\S)*\b[Ss]tart(?:ed|s)\b(?:[^.]|\.\S)*\.", h.get("description", ""))
         lines.append(("- %s | model %s | tools %s | %s" % (
             h.get("name") or os.path.basename(key)[:-3], h.get("model") or "job tier", h.get("tools") or "all",
@@ -118,11 +131,13 @@ def _system_parts(checkouts):
     paths = ["opsctl/listener.py"] + [f for f in _rel_files(ctl, "opsctl/listen") if f.endswith(".py")]
     if hub and os.path.isdir(os.path.join(hub, "src/loops")):
         paths += ["%s/%s" % (HUB, f) for f in _rel_files(hub, "src/loops") if _ts(f)]
-    try:
-        with open(os.path.join(ctl, CHECKLIST), encoding="utf-8") as f:
-            refs = f.read().split("\n## Reference sources\n", 1)
-    except (OSError, UnicodeDecodeError):
-        refs = []
+    refs = []
+    if _inside(ctl, os.path.join(ctl, CHECKLIST)):
+        try:
+            with open(os.path.join(ctl, CHECKLIST), encoding="utf-8") as f:
+                refs = f.read().split("\n## Reference sources\n", 1)
+        except (OSError, UnicodeDecodeError):
+            pass
     refs = refs[1].split("\n## ", 1)[0].strip() if len(refs) == 2 else "(no reference sources in %s)" % CHECKLIST
     return [(AGENT_MAP, "\n".join(lines)), (HUB_FILES, "\n".join(paths)), (REFERENCES, refs)]
 
@@ -144,7 +159,7 @@ def _hub_table(ctl, hub):
             if os.path.isdir(os.path.join(routes, n)):
                 files = [f for f in _rel_files(hub, "src/routes/" + n) if _ts(f)]
             else:
-                files = ["src/routes/" + n] if _ts(n) else []
+                files = ["src/routes/" + n] if _ts(n) and _inside(hub, os.path.join(routes, n)) else []
             if files:
                 t["ops-hub:routes/" + n] = [(HUB, f) for f in files]
         loops = [f for f in _rel_files(hub, "src/loops") if _ts(f)] if os.path.isdir(os.path.join(hub, "src/loops")) else []
@@ -178,7 +193,7 @@ def target_files(auditor, target, checkouts, cap=FILE_CAP):
     left = max(0, left - sum(len(t) for _, t in parts))
     for repo, rel in _table(auditor, checkouts).get(target, []):
         path = os.path.join(checkouts[repo], rel)
-        if os.path.islink(path):  # a link could point outside the clone (a secrets file) and land in the prompt
+        if not _inside(checkouts[repo], path):
             continue
         try:
             with open(path, encoding="utf-8") as f:

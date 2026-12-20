@@ -1,6 +1,16 @@
 # Changelog
 
 ## Unreleased
+- Proof-first for every agent (job 3e6b0eb3, hub v3.79). A verdict, finding, fix or claim carries a claim proof
+  (`--proof-file`: a JSON list of 1 to 10 cmd, ref, metric or link items, at most 4000 characters; `opsctl/proof.py`).
+  `opsctl job qa`, `review --review`, `finding`, `fix-pr` and `ci-push` refuse without one, naming the flag; `answer`
+  and `opsctl project change|answer|escalate` refuse the claim words (works, fixed, passes, green, ...) without one.
+  qa and gate verdicts store a `qa`/`review` proof record, and `qa.check`/`gate.check` hold a verdict with no record
+  at its sha (done jobs and old progress are never refused after the fact; the `qa: ...` and `gate: ...` progress
+  formats are unchanged). Findings store `proof`; a fix for an unproven finding is refused; propose-project needs a
+  `Proof:` line per section; a handoff's Context needs a `- Evidence:` file:line or command. AC-24 in
+  docs/agent-checklist.md. Risk: deploy the hub first. An opsctl before this release gets 422 `proof_required` from
+  POST /admin/findings on a v3.79 hub, and this opsctl cannot store proofs (404) on a hub before v3.79.
 - Connections per account (job f85ba1e6, hub v3.71). `opsctl connections` tags each item with `account`: the Claude
   email for `claude-login` and, from the same probe env, its claude.ai connectors and remote MCP servers (absent when
   `claude auth status` gives no email, never another account's); the login for each `github:<login>`.

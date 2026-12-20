@@ -149,6 +149,17 @@ class FixProofTest(Case):
         self.assertEqual((p["kind"], p["step"], p["sha"], p["repo"]), ("fix", "fix", tip, "me/app"))
         self.assertEqual(json.loads(p["excerpt"]), PROOF)
 
+    def test_fix_pr_on_a_job_outside_building_and_review_pushes_with_the_proof_in_the_pr(self):
+        self.w.jobs[self.jid]["state"] = "approved"
+        tip = self.on_branch("devops/fix-ci")
+        rc, text = self.fix_pr()
+        self.assertEqual(rc, 0, text)
+        self.assertEqual(self.remote_tip("devops/fix-ci"), tip)
+        self.assertEqual(self.w.proofs, [])
+        create = next(c for c in self.gh_calls if c[:2] == ["pr", "create"])
+        body = create[create.index("--body") + 1]
+        self.assertEqual(json.loads(body.split("Proof: ", 1)[1].splitlines()[0]), PROOF)
+
 
 class RefuseTest(Case):
     def test_AC_3_2_main_or_another_branch_is_refused(self):

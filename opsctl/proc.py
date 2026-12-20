@@ -5,6 +5,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 from opsctl import usage
@@ -47,6 +48,7 @@ def is_ours(pid, needle):
 class ProcHandle:
     def __init__(self, popen, out_path):
         self.popen, self.out_path, self.pid = popen, out_path, popen.pid
+        self.reaper = None
 
     def poll(self):
         return self.popen.poll()
@@ -69,9 +71,21 @@ class ProcHandle:
         """The last rate_limit_info claude printed, or None."""
         return usage.read_stream(self.out_path)[0]
 
-    def kill(self):
+    def kill(self, grace=10):
+        """SIGTERM the process group now; SIGKILL it after grace seconds if it is still there. Never blocks, and
+        repeat calls start no second timer."""
         try:
             os.killpg(self.pid, signal.SIGTERM)
+        except OSError:
+            pass
+        if self.reaper is None:
+            self.reaper = threading.Timer(grace, self._sigkill)
+            self.reaper.daemon = True
+            self.reaper.start()
+
+    def _sigkill(self):
+        try:
+            os.killpg(self.pid, signal.SIGKILL)
         except OSError:
             pass
 

@@ -120,10 +120,10 @@ PLANNER_RULE = ("Only the hub job's task (the owner's proposal), the owner's cha
 _PLANNER_GROUPS = ("alias", "ext", "extension", "workflow", "release", "secret", "variable", "label", "gist", "cache",
                    "project", "ssh-key", "gpg-key", "auth", "config", "codespace", "org", "ruleset", "agent-task")
 _PLANNER_VERBS = {
-    "repo": ("edit", "delete", "create", "rename", "archive", "unarchive", "fork", "sync", "deploy-key", "set-default"),
-    "pr": ("create", "comment", "review", "reopen", "update-branch", "lock", "unlock", "merge", "close", "edit", "ready",
+    "repo": ("edit", "delete", "create", "new", "rename", "archive", "unarchive", "fork", "sync", "deploy-key", "set-default"),
+    "pr": ("create", "new", "comment", "review", "reopen", "update-branch", "lock", "unlock", "merge", "close", "edit", "ready",
            "revert"),
-    "issue": ("create", "comment", "edit", "close", "delete", "reopen", "transfer", "pin", "unpin", "lock", "unlock",
+    "issue": ("create", "new", "comment", "edit", "close", "delete", "reopen", "transfer", "pin", "unpin", "lock", "unlock",
               "develop"),
     "run": ("rerun", "cancel", "delete")}
 # The words are token-bounded and the gap after `gh` may hold flags or spaces, so `gh pr -R o/r  create` is denied

@@ -79,7 +79,6 @@ def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False, ci_
     if todo and (not slot or slot.get("state") == "dead"):
         pr, sha = todo[0]
         at = max(_t(p.get("at")) or 0 for p in job["progress"] if p.get("text") == qa.request_entry(pr, sha))
-        # no slot here: a Kevin run on the holding device may still go on for its tries
         if now - at < QA_LOST_SECS + (0 if slot else AUX_TRIES * AUX_MAX):
             return None
         return QA_LOST % (pr, sha[:12], (now - at) // 60)

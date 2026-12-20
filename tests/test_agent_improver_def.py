@@ -52,6 +52,14 @@ class ImproverDefTest(unittest.TestCase):
             with self.subTest(s=s):
                 self.assertIn(s, flat)
 
+    def test_research_budget_and_citation_rules(self):
+        """Finding a2aed09e: tool-call budget, stop rule, cite only fetched pages, mark inferences, word cap."""
+        _, body = load("agent-improver-research")
+        flat = " ".join(body.split())
+        for s in ("at most 12 tool calls", "stop and reply", "Cite only pages you fetched",
+                  "mark it `(inferred)`", "count the words before replying"):
+            with self.subTest(s=s):
+                self.assertIn(s, flat)
 
     def test_handoffs_need_why_benefit_and_proof(self):
         """Job 31a03656 step 3: every fix handoff carries Why/Benefit/Proof and goes to the owner for approval."""

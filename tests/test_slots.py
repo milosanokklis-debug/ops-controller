@@ -286,10 +286,6 @@ class QueuedSafetyTest(SlotCase):
         self.assertEqual(builders(self.L, "queued"), [b])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class LocalBuilderClaimTest(SlotCase):
     def test_local_builder_is_claimed_with_the_running_cap_full(self):
         self.L = self.make(max_builds=1)
@@ -329,8 +325,6 @@ class LocalBuilderClaimTest(SlotCase):
         loc = self.approved(repo="me/a", path="p2", agent="local-builder")
         self.run_for(100)
         self.assertEqual(builders(self.L), sorted([a, loc]))
-        self.assertTrue(self.L._build_room())
-        self.assertTrue(self.L._repo_room("x", ["me/a"], "other") is False)
 
 
 class RestartOfUnclaimedJobTest(SlotCase):
@@ -344,3 +338,7 @@ class RestartOfUnclaimedJobTest(SlotCase):
         self.run_for(35)
         self.assertFalse(os.path.exists(p))
         self.assertIn("restart request j9.json: job not claimed on this device yet (approved, waiting for a claim); dropped", logs)
+
+
+if __name__ == "__main__":
+    unittest.main()

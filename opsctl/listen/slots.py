@@ -19,6 +19,8 @@ class SlotsMixin:
     def _build_room(self, jid=None):
         """A Builder may run (start, resume or restart) without going over max_builds, nor, for a slot's restart or
         resume, without room on its repos or with its branch in use by another slot."""
+        if jid is not None and self._local(jid):
+            return True
         if len([j for j in self._capped("running") if j != jid]) + self._sibling_builders() >= self.max_builds:
             return False
         s = self.slots.get(jid) if jid is not None else None

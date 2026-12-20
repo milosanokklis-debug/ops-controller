@@ -133,6 +133,23 @@ class GatherTest(Base):
         self.assertIn("autostart: unknown", status.text(d).splitlines())
         self.assertIn('"autostart"', status.as_json(self.gather()))
 
+    def test_control_chars_render_as_spaces(self):
+        bad = "x\x1b[2J\ry"
+        self.fake_state()
+        d = self.gather()
+        d["slots"][0]["why"] = bad
+        d["slots"][0]["state"] = "dead"
+        d["update"]["instances"] = [{"instance": "default", "finished_at": None, "trigger": None, "status": "failed",
+                                     "controller": None, "next_retry": None, "notices": [],
+                                     "items": ["app: failed: " + bad]}]
+        d["outbox"]["dropped_last"] = bad
+        d["hub"] = {"ok": False, "jobs": None, "error": bad}
+        d["errors"] = [bad]
+        out = status.job_lines(d) + status.text(d).split("\n")
+        self.assertTrue(all(line.isprintable() for line in out), out)
+        self.assertIn("hub: unreachable (x [2J y)", out)
+        self.assertIn("dropped: 3, last: x [2J y", out)
+
 class CliTest(Base):
     def test_text_lines(self):
         self.fake_state()

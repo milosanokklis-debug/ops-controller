@@ -70,7 +70,7 @@ class World:
 
     # ---- helpers
     def claim_proof(self, jid, kind, sha):
-        """Seeds a v3.81 claim proof record (kind qa, review, answer or fix) at sha, as `opsctl job qa|review` stores it."""
+        """Seeds a v3.82 claim proof record (kind qa, review, answer or fix) at sha, as `opsctl job qa|review` stores it."""
         self.proofs.append({"id": self._id("pf"), "job_id": jid, "step": kind, "kind": kind, "repo": None, "sha": sha,
                             "command": "python3 -m unittest", "exit_code": 0, "link": None, "actor": "device:d1",
                             "excerpt": '[{"kind": "cmd", "command": "python3 -m unittest", "exit": 0}]',
@@ -509,7 +509,7 @@ class DeviceHub:
 
     PROOF_KINDS = ("test-red", "test-green", "lint", "typecheck", "ci", "commit", "screenshot", "command", "file",
                    "simplicity", "rerun", "qa", "review", "answer", "fix")
-    CLAIM_KINDS = ("qa", "review", "answer", "fix")  # v3.81: a claim proof's items as the excerpt, up to 4000
+    CLAIM_KINDS = ("qa", "review", "answer", "fix")  # v3.82: a claim proof's items as the excerpt, up to 4000
 
     def add_proof(self, jid, proof):
         """v3.78 POST /jobs/:id/proofs: a lane device, the job building or review, at most 300; capped fields."""

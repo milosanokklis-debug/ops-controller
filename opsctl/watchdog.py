@@ -172,7 +172,7 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, e
         if li.get("lane") and j.get("lane") not in (None, li["lane"]):
             continue
         jid = str(j.get("id"))
-        why = verdict(j, slots.get(jid), aux, now, mtime, gone, bool(li.get("near") or li.get("paused")
+        why = verdict(j, slots.get(jid), aux, now, mtime, gone, bool((li.get("near") and not stale) or li.get("paused")
                                        or (li.get("build_full") and not stale and j.get("state") == "approved")),
                       ci_fixing=j.get("state") == "review" and jid in fixing)
         if not why:

@@ -109,6 +109,8 @@ class PushTest(PushCase):
 
 class PushProofTest(PushCase):
     """proof-first step 5: a CI fix carries its proof, stored as a `fix` proof record at the pushed sha."""
+    on_fix = PushTest.on_fix
+
     def test_ci_push_without_proof_file_is_refused_before_the_push(self):
         tip = self.remote_tip(self.branch)
         self.on_fix({"src/feature.txt": "feature, fixed\n"})

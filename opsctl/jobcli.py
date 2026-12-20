@@ -96,6 +96,7 @@ def parser():
                        "Qualifier asked (job needs_answers)")
     a.add_argument("--question", required=True)
     a.add_argument("--text", required=True)
+    a.add_argument("--proof-file", help="required when the text claims (works, fixed, passes...): " + PROOF_HELP)
     sub.add_parser("infra-approve-from-task", help="steven: approve QA Kevin's infra overrun with the owner's words "
                    "from the task (verbatim in the prompt or handoff); never for Grafana over the free plan"
                    ).add_argument("--quote", required=True)
@@ -181,8 +182,10 @@ def parser():
     x.add_argument("--dir", required=True, help="the checkout, on branch devops/<topic> with the fix committed")
     x.add_argument("--title", required=True)
     x.add_argument("--body", default="")
+    x.add_argument("--proof-file", help="required: the proof the fix works; " + PROOF_HELP)
     c = sub.add_parser("ci-push", help="devops: push a CI fix onto the job's own PR branch (plain push, checks first)")
     c.add_argument("--dir", required=True, help="the job's checkout, on the job's branch with the fix committed")
+    c.add_argument("--proof-file", help="required: the proof the fix works; " + PROOF_HELP)
     sub.add_parser("handback", help="devops: the red CI is the job's own code; the Builder fixes it on its branch"
                    ).add_argument("--note", required=True, help="the failing check output")
     k = sub.add_parser("kit-fault", help="devops: the fault was in the kit itself; file it as one hub-lane job (or a "
@@ -475,6 +478,9 @@ def _direction(hub, jid, role, args, env, out):
 def _answer(hub, jid, role, args, env, out):
     """A steven question, or (hub v3.17) an owner question the Qualifier asked while the job is needs_answers.
     A HELPMEE (owner question of a building or review job) is the owner's."""
+    word = proof.claims(args.text)
+    items = _claim_items(args.proof_file, what="an answer that claims %r" % word if word else "this answer") \
+        if args.proof_file or word else None
     j = _find(hub, jid) or {}
     q = next((q for q in j.get("questions") or [] if str(q.get("id")) == args.question), None)
     if q is not None and q.get("answer") is not None and q.get("audience") == "owner":
@@ -484,6 +490,8 @@ def _answer(hub, jid, role, args, env, out):
     if q is None or q.get("answer") is not None or not (q.get("audience") == "steven" or qualifier_q):
         raise Refused("question %s is not an open steven question of job %s, nor an open Qualifier question of a "
                       "needs_answers job" % (args.question, jid))
+    if items:
+        _post_claim(hub, jid, "answer", "answer:%s" % args.question, items)
     try:
         hub.answer(args.question, args.text)
     except HubError as e:
@@ -1725,6 +1733,7 @@ def _fix_pr(hub, jid, role, args, env, out):
     """Devops' only way to change one of the owner's repos: from devops/<topic>, checks green, a plain push (never
     force, never main), a PR and auto-merge (squash) so it lands once CI and the required checks pass. A fix that
     changes CI or the checks gets its PR without auto-merge: the owner merges it."""
+    items = _claim_items(args.proof_file, what="a fix")
     top, branch = _checkout(args.dir)
     if not DEVOPS_BRANCH.match(branch):
         raise Refused("the checkout is on %r: a fix is pushed only from a branch devops/<short-topic>, never main"
@@ -1732,6 +1741,7 @@ def _fix_pr(hub, jid, role, args, env, out):
     repo = _fix_remote(top, env, hub, jid)
     base, sha = _fetched(top, branch)
     ci = _fix_scan(top, branch, base, sha)
+    _post_claim(hub, jid, "fix", "fix", items, sha=sha, repo=repo)
     if not _checked_push(top, base, sha, branch, out, "-u"):
         return 1
     return _fix_open(hub, jid, args, repo, base, branch, ci, out)
@@ -1836,6 +1846,7 @@ def _ci_scan(top, branch, base, sha):
 def _ci_push(hub, jid, role, args, env, out):
     """Devops' fix for a red check on the job's own PR: from the job's branch (never main or any other), the default
     branch's scripts/verify.sh green, a plain push (never forced, hooks on), and a progress entry."""
+    items = _claim_items(args.proof_file, what="a CI fix")
     j = _find(hub, jid)
     if j is None or j.get("state") != "review":
         raise Refused("job %s has no open PR (state %s)" % (jid, (j or {}).get("state") or "unknown"))
@@ -1865,6 +1876,7 @@ def _ci_push(hub, jid, role, args, env, out):
         raise Refused("origin/%s has commits this checkout lacks (the listener may have updated the branch): pull "
                       "first (git merge origin/%s), never force" % (branch, branch))
     _ci_scan(top, branch, base, sha)
+    _post_claim(hub, jid, "fix", "fix", items, sha=sha, repo=repo, link=pr)
     if not _checked_push(top, base, sha, branch, out):
         return 1
     note = "devops: pushed CI fix %s to %s for %s" % (sha[:7], branch, pr)

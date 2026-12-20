@@ -37,8 +37,9 @@ class Refused(Exception):
 
 
 def claims(text):
-    """True when text claims a result (works, fixed, passes, safe, green, ...) and so needs a proof."""
-    return bool(_CLAIM.search(text or ""))
+    """The first claim word in text (works, fixed, passes, safe, green, ...), which then needs a proof; else None."""
+    m = _CLAIM.search(text or "")
+    return m and m.group(0)
 
 
 def _number(v):

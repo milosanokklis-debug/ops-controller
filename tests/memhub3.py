@@ -517,7 +517,7 @@ class DeviceHub:
         if not self.w.proof_routes:
             _err(404, "not_found")
         j = self._job(jid)
-        if j["state"] not in ("building", "review"):
+        if j["state"] not in ("building", "review") + (("needs_answers",) if proof.get("kind") == "answer" else ()):
             _err(409, "bad_state")
         if proof.get("kind") not in self.PROOF_KINDS or set(proof) - {"step", "kind", "repo", "sha", "command",
                                                                        "exit_code", "excerpt", "link"}:

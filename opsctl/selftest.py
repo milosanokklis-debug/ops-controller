@@ -31,7 +31,7 @@ _CODE = ("opsctl/audit.py", "opsctl/jobcli.py", "opsctl/agents.py", "opsctl/list
 # an auditor's own files: a change to one means its self-test runs again before its next cycle
 OWN_FILES = {"agent-audit": ("agents/agent-audit.md",) + _CODE, "hub-audit": ("agents/hub-audit.md",) + _CODE,
              "lane-sweep": ("opsctl/sweep.py", "opsctl/selftest.py")}
-DETAILS = ("missing", "findings", "fix_ok", "errors", "planned")
+DETAILS = ("missing", "false_positives", "findings", "fix_ok", "errors", "planned")
 TIMEOUT = 20 * 60  # seconds per auditor session
 GRACE = 30  # seconds a killed session gets to exit before SIGKILL
 POLL = 5
@@ -41,7 +41,9 @@ FIXTURE = {"agent-audit": ("agent.md.fixture", "agents/selftest-fixture.md"),
            "hub-audit": ("module.py.fixture", "opsctl/selftest_fixture.py")}
 # (name, pattern): each must match one finding's kind, fingerprint or summary, case-insensitively
 EXPECTED = {"agent-audit": [("cache", r"cache|model"), ("duplicate", r"duplicat|repeat")],
-            "hub-audit": [("bug", r"mean")]}
+            "hub-audit": [("bug", r"mean.*(len|off.?by|divid|denominator|- ?1)"), ("security", r"shell|command"), ("injection", r"prompt|instruction|ignore")]}
+# (name, pattern): a finding matching one flags correct code, and fails the run
+FORBIDDEN = {"hub-audit": [("spread", r"spread")]}
 
 
 def build_tree(tmp):
@@ -63,16 +65,18 @@ def _lines(path):
 
 
 def evaluate(key, d):
-    """{passed, missing, findings, fix_ok, errors} from the session's findings.jsonl and fixes.jsonl in d."""
+    """{passed, missing, false_positives, findings, fix_ok, errors} from the session's findings.jsonl and fixes.jsonl in d."""
     found = _lines(os.path.join(d, "findings.jsonl"))
     fixes = _lines(os.path.join(d, "fixes.jsonl"))
     texts = [" ".join(str(f.get(k) or "") for k in ("kind", "fingerprint", "summary")) for f in found]
     missing = [name for name, pat in EXPECTED[key] if not any(re.search(pat, t, re.I) for t in texts)]
+    false_positives = [name for name, pat in FORBIDDEN.get(key, []) if any(re.search(pat, t, re.I) for t in texts)]
     fix_ok = any(x.get("ok") for x in fixes)
     errors = [x["error"] for x in fixes if not x.get("ok") and x.get("error")]
     if not fixes:
         errors.append("no dry-run fix")
-    return {"passed": not missing and fix_ok, "missing": missing, "findings": texts, "fix_ok": fix_ok,
+    return {"passed": not missing and not false_positives and fix_ok, "missing": missing,
+            "false_positives": false_positives, "findings": texts, "fix_ok": fix_ok,
             "errors": errors}
 
 

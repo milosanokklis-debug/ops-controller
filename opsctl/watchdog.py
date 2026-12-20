@@ -87,7 +87,7 @@ def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False, ci_
             if idle >= IDLE_SECS:
                 return "%s log idle %d min (session %s)" % (slot.get("role"), idle // 60, slot.get("session_id"))
         return None
-    if waiting_on_purpose:  # usage near the limit or claims paused: the listener holds back on purpose
+    if waiting_on_purpose:  # usage near the limit, claims paused, build slots full or project cap: held on purpose
         return None
     unheld = st == "approved" or (st == "qualifying" and not job.get("lease_expires_at") and not job.get("holder"))
     last = _t(job.get("last_activity_at"))
@@ -189,7 +189,8 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, e
             continue
         jid = str(j.get("id"))
         held = not stale and j.get("state") == "approved" and bool(
-            li.get("build_full") or li.get("update_hold") or set(busy) & _job_repos(j, owner))
+            li.get("build_full") or li.get("update_hold") or set(busy) & _job_repos(j, owner)
+            or (li.get("project_capped") and (j.get("project_id") or j.get("section_key"))))
         why = verdict(j, slots.get(jid), aux, now, mtime, gone,
                       bool((li.get("near") and not stale) or li.get("paused") or held),
                       ci_fixing=j.get("state") == "review" and jid in fixing)

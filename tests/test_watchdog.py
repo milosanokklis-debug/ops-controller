@@ -248,6 +248,36 @@ class UnheldTest(WCase):
         d = state.load(self.sd)["listener"]
         self.assertEqual((d["busy_repos"], d["update_hold"]), (["me/app"], True))
 
+
+    def capped(self, age=0, **kw):
+        jid = self.approved(**kw)
+        self.w.jobs[jid]["last_activity_at"] = self.w.now - 1900
+        state.update(self.sd, listener=dict(state.load(self.sd).get("listener") or {},
+                                            project_capped=True, saved_at=self.w.now - age))
+        return jid
+
+    def test_project_capped_project_job_not_flagged(self):
+        self.capped(project_id="p1", project_role="section")
+        self.assertEqual(self.wd()[0], 0)
+
+    def test_project_capped_section_key_job_not_flagged(self):
+        jid = self.capped()
+        self.w.jobs[jid]["section_key"] = "voice-router"
+        self.assertEqual(self.wd()[0], 0)
+
+    def test_project_capped_plain_job_flagged(self):
+        self.capped()
+        self.assertEqual(self.wd()[0], 1)
+
+    def test_project_capped_stale_state_flagged(self):
+        self.capped(age=600, project_id="p1", project_role="section")
+        self.assertEqual(self.wd()[0], 1)
+
+    def test_project_not_capped_project_job_flagged(self):
+        jid = self.capped(project_id="p1", project_role="section")
+        state.update(self.sd, listener=dict(state.load(self.sd)["listener"], project_capped=False))
+        self.assertEqual(self.wd()[0], 1)
+
     def test_AC_8_3_fresh_approved_left_alone(self):
         jid = self.approved()
         self.w.jobs[jid]["last_activity_at"] = self.w.now - 60

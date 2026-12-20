@@ -413,7 +413,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 self.start_stage(jid, role, job, now)
 
     def _stale_helpmee(self, jid, j, f):
-        """A helpmee older than the job's newest progress entry: ask the hub once to clear it (v3.86: the hub clears
+        """A helpmee older than the job's newest progress entry: ask the hub once to clear it (v3.85: the hub clears
         it only when a job state change came after it). True when it was cleared."""
         key = "stale-helpmee:%s" % f.get("id")
         if self.tries.get(key) or not any(str(p.get("at")) > str(f.get("set_at")) for p in j.get("progress") or []

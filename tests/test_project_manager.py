@@ -168,10 +168,10 @@ class ManagerListener(Case):
         self.run_for(2 * PROJECT_EVERY + 5)
         self.assertEqual(self.managers(), [])
 
-    def queue(self, key, auto=True):
-        """A fault the scan queued, as _manager_check does."""
+    def queue(self, key, auto=True, **kw):
+        """A fault the scan queued, as _manager_check does (first=True: as _manager_first does)."""
         plan = self.w.jobs[self.plan]
-        self.L.manager_q[key] = {"job": {k: plan.get(k) for k in JOB_KEYS}, "trigger": "Fault %s: x" % key[8:], "auto": auto}
+        self.L.manager_q[key] = dict(kw, job={k: plan.get(k) for k in JOB_KEYS}, trigger="Fault %s: x" % key[8:], auto=auto)
 
     def capped(self):
         self.w.projects[self.pid]["drive"] = "auto"
@@ -209,6 +209,19 @@ class ManagerListener(Case):
         self.run_for(40 * len(waiting))
         self.assertGreaterEqual(len(self.managers()), 8)
         self.assertFalse([k for k in keys if k in self.L.manager_q])
+
+    def test_a_first_try_past_both_allowances_goes_the_usual_way(self):
+        self.capped()
+        for i in range(pm.RECOVERY_RUNS_PER_DAY):
+            self.queue("manager:stalled:j%d:2026-12-15T00:00:00Z" % i)
+        self.run_for(40 * pm.RECOVERY_RUNS_PER_DAY)
+        self.assertEqual(len(self.managers()), pm.RECOVERY_RUNS_PER_DAY)
+        key = "manager:helpmee:f1"
+        self.queue(key, first=True)
+        self.run_for(60)
+        self.assertEqual(len(self.managers()), pm.RECOVERY_RUNS_PER_DAY)
+        self.assertNotIn(key, self.L.manager_q)  # held no longer: Steven or the owner take it
+        self.assertEqual(self.L.tries.get(key), 0)
 
     def test_a_capped_review_fault_is_dropped_as_before(self):
         self.capped()

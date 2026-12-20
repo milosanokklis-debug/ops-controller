@@ -404,6 +404,13 @@ class QaLostTest(WCase):
         self.assertIsNone(watchdog.verdict(self.job(now - 60), slot, {}, now, None))
         self.assertIsNone(watchdog.verdict(self.job(now - 60), None, {}, now, None))
 
+    def test_no_slot_here_waits_for_the_holders_kevin_tries_then_flags(self):
+        from opsctl.listen.common import AUX_MAX, AUX_TRIES
+        now = 10 ** 9
+        self.assertIsNone(watchdog.verdict(self.job(now - QA_LOST - 60), None, {}, now, None))
+        why = watchdog.verdict(self.job(now - QA_LOST - AUX_TRIES * AUX_MAX - 60), None, {}, now, None)
+        self.assertTrue(why.startswith("QA Kevin request for %s@%s pending" % (self.PR, self.HEAD[:12])), why)
+
     def test_a_verdict_after_the_request_is_not_lost(self):
         now = 10 ** 9
         j = self.job(now - 2 * QA_LOST)

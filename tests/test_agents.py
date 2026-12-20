@@ -1462,7 +1462,7 @@ class ProjectPlannerFindingsTest(Need):
             self.assertIn(rule, a)
         for cmd in ("gh api repos/o/r", "gh repo view o/r", "gh issue view 1", "gh issue list", "gh pr view 1",
                     "gh pr view 1 --json mergeable", "gh pr list --json createdAt", "gh issue view 1 --comments",
-                    "gh issue list --state closed"):
+                    "gh issue list --state closed", "gh issue list --label bug", "gh pr list --search project"):
             self.assertFalse(any(fnmatch.fnmatchcase(cmd, r[5:-1]) for r in a if r.startswith("Bash(") and r.endswith(")")), cmd)
         b = agents.command("qualifier", job(project_role="section"), cwd="/w", session_id=SID).argv
         self.assertNotIn("Bash(*gh pr*create*)", b)

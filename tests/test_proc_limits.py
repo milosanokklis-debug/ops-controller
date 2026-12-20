@@ -3,8 +3,10 @@ and falls back to a plain launch (one warning) when systemd-run --user does not 
 import os
 import stat
 import tempfile
+import threading
 import time
 import unittest
+from unittest import mock
 
 from opsctl.claude import Command
 from opsctl.proc import ProcLauncher, is_ours
@@ -121,3 +123,35 @@ class ScopeTest(unittest.TestCase):
         self.addCleanup(lambda: (h.kill(), h.popen.wait()))
         self.assertEqual(h.popen.args, [os.path.join(self.bin, "claude")])
         self.assertNotIn("OPSCTL_CHECK_JOBS", self.child_env())
+
+
+class KillTest(ScopeTest):
+    def write_claude(self, body):
+        p = os.path.join(self.bin, "claude")
+        with open(p, "w") as f:
+            f.write(body)
+
+    def test_kill_escalates_to_sigkill_without_blocking(self):
+        self.write_claude("#!/bin/sh\ntrap '' TERM\nsleep 30\n")
+        h, = self.launch(scope=False)
+        time.sleep(0.3)
+        t0 = time.monotonic()
+        h.kill(grace=0.5)
+        self.assertLess(time.monotonic() - t0, 0.3)
+        self.assertEqual(h.popen.wait(timeout=5), -9)
+
+    def test_second_kill_starts_no_second_timer_and_sigterm_exit_gets_no_sigkill(self):
+        self.write_claude("#!/bin/sh\nsleep 5\n")
+        h, = self.launch(scope=False)
+        time.sleep(0.3)
+        made = []
+
+        def timer(*a, **kw):
+            made.append(threading.Timer(*a, **kw))
+            return made[-1]
+        with mock.patch("opsctl.proc.threading.Timer", timer):
+            h.kill(grace=0.3)
+            h.kill(grace=0.3)
+        self.assertEqual(h.popen.wait(timeout=5), -15)
+        time.sleep(0.5)
+        self.assertEqual(len(made), 1)

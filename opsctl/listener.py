@@ -24,9 +24,8 @@ runs, and it starts (oldest first) once its repos have room, its branch is free,
 not near the limit. A restart or resume waits for room on its repos too. Qualifiers have their own limit (QUALIFIERS) and never count toward max_builds. A held slot runs nothing, so it takes no build slot: only
 running Builders count toward max_builds (held slots have their own cap of `max_builds`, so claims on a busy repo
 cannot pile up). While held slots are full, a build slot is free and a repo is at max_builds_per_repo, the claim asks
-the hub (v3.85) to skip the busy and held repos, so a job on a free repo still starts; only while such a job is listed
-(more than the hub's 60 repos,
-or a hub before v3.85, stops the claims as before). The watchdog does not flag approved jobs while running or held slots block the claim. A local-builder (no repo, no worktree) takes no build slot, held slot, repo room or branch: while
+the hub (v3.85) to skip the busy and held repos, so a job on a free repo still starts, only while such a job is listed
+(more than the hub's 60 repos, or a hub before v3.85, stops the claims as before). The watchdog does not flag approved jobs while running or held slots block the claim. A local-builder (no repo, no worktree) takes no build slot, held slot, repo room or branch: while
 the slots are full and an approved local-builder is listed, the claim asks the hub (v3.83) for local-builders only
 (a hub before v3.83 that hands out another job is not asked again: that job is held).
 While an update waits for builders (a pending update command or queued merge, or its pass running) no new Builder is claimed.

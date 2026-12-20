@@ -24,8 +24,22 @@ class StarvedClaimTest(SlotCase):
         b = self.approved(repo="me/site")
         self.run_for(180)
         self.assertEqual(builders(self.L), sorted([self.a1, b]))
-        self.assertEqual([self.w.jobs[j]["state"] for j in backlog], ["approved", "approved"])
-        self.assertEqual(builders(self.L, "queued"), [])
+        self.assertEqual(builders(self.L, "queued"), sorted(backlog))  # held as before, one build per repo
+        self.assertIn(("claim", "approved", "exclude_repos", ("me/app",)), self.hub.calls)
+
+    def test_a_hub_that_ignores_exclude_repos_stops_the_claims_as_before(self):
+        logs = []
+        self.L.log = logs.append
+        claim = self.hub.claim_stage
+        self.hub.claim_stage = lambda stage, exclude_projects=False, agent=None, exclude_repos=(): claim(
+            stage, exclude_projects, agent)
+        backlog = [self.approved(repo="me/app", path="a%d" % i) for i in (2, 3, 4)]
+        b = self.approved(repo="me/site")
+        self.run_for(300)
+        self.assertEqual(builders(self.L), [self.a1])
+        self.assertEqual(builders(self.L, "queued"), sorted(backlog))  # one extra hold, then no more claims
+        self.assertEqual(self.w.jobs[b]["state"], "approved")
+        self.assertEqual(len([m for m in logs if "ignores the claim exclude_repos" in m]), 1)
 
     def test_job_leased_live_by_another_device_is_never_claimed(self):
         other = self.w.device("d2", "personal")

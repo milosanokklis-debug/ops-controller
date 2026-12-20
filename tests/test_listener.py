@@ -1389,7 +1389,7 @@ class LocalBuilderClaimTest(Case):
         logs = []
         self.full(logs)
 
-        def refuse(stage, exclude_projects=False, agent=None):
+        def refuse(stage, exclude_projects=False, agent=None, exclude_repos=()):
             raise HubError("POST /queue/claim: 422 bad_body", 422, {"error": "bad_body"})
         self.hub.claim_stage = refuse
         self.run_for(35)
@@ -1400,7 +1400,7 @@ class LocalBuilderClaimTest(Case):
     def test_3bcfd613_old_hub_ignores_agent_and_the_job_is_held(self):
         self.full()
         claim = self.hub.claim_stage
-        self.hub.claim_stage = lambda stage, exclude_projects=False, agent=None: claim(stage, exclude_projects)
+        self.hub.claim_stage = lambda stage, exclude_projects=False, agent=None, exclude_repos=(): claim(stage, exclude_projects)
         self.run_for(35)
         self.assertEqual(self.L.slots.get(self.repo_job, {}).get("state"), "queued")
         self.assertEqual(len(self.launcher.launched), 2)
@@ -1410,7 +1410,7 @@ class LocalBuilderClaimTest(Case):
         self.full(logs)
         claim, asked = self.hub.claim_stage, []
 
-        def old_hub(stage, exclude_projects=False, agent=None):
+        def old_hub(stage, exclude_projects=False, agent=None, exclude_repos=()):
             asked.append(agent)
             return claim(stage, exclude_projects)
         self.hub.claim_stage = old_hub

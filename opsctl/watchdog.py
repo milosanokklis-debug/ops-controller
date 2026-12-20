@@ -9,6 +9,8 @@ limit (a usage slot or an active usage flag: the listener resumes it after the r
 left alone while a fresh listener state says it waits on purpose: build slots full, its repo (or a related repo) at
 max_builds_per_repo (state.json listener.busy_repos), or an update hold (listener.update_hold).
 While a run of the lane is stopped on the limit (state.json listener.usage_until) the pass flags nothing.
+A review job whose QA Kevin request is pending QA_LOST_SECS with no Kevin run and no live Builder gets a devops flag
+instead (the request is read from the listener's saved progress log, listener.progress).
 
 It lists open jobs only (hub v3.19 open=1): closed jobs (done, failed, dead, cancelled) are in OWNER_WAIT and never
 flagged, so open=1 loses no check. It sends its stored progress cursor (hub v3.33) and keeps, per listed job, the
@@ -22,13 +24,16 @@ import sys
 import time
 from types import SimpleNamespace
 
-from opsctl import claude, progress, state, sweep
+from opsctl import claude, progress, qa, state, sweep
+from opsctl.listen.common import AUX_MAX, AUX_TRIES
 from opsctl.hub import HubError, quota_line
 from opsctl.usage import utc
 
 DEAD_SECS = 300
 IDLE_SECS = 1800
 UNHELD_SECS = 1800
+QA_LOST_SECS = 1200  # a QA Kevin request with no Kevin run and a dead Builder slot here this long is lost: devops
+QA_LOST = "QA Kevin request for %s@%s pending %d min with no QA run and no live Builder"
 OWNER_WAIT = {"draft", "needs_answers", "awaiting_approval", "done", "dead", "failed", "cancelled"}
 
 
@@ -70,6 +75,13 @@ def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False, ci_
         age = now - (_t(q.get("set_at")) or now)
         if age >= IDLE_SECS:
             return "question open %d min with no BigBossSteven running" % (age // 60)
+    todo = st == "review" and not ci_fixing and "%s:qa-kevin" % job.get("id") not in aux and qa.pending(job)
+    if todo and (not slot or slot.get("state") == "dead"):
+        pr, sha = todo[0]
+        at = max(_t(p.get("at")) or 0 for p in job["progress"] if p.get("text") == qa.request_entry(pr, sha))
+        if now - at < QA_LOST_SECS + (0 if slot else AUX_TRIES * AUX_MAX):
+            return None
+        return QA_LOST % (pr, sha[:12], (now - at) // 60)
     if slot:
         if slot.get("state") == "dead" and (ci_fixing or "%s:qa-kevin" % job.get("id") in aux):
             return None  # the listener fixes CI, or QA Kevin reviews the PR: the Builder is dead on purpose
@@ -181,6 +193,7 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, e
     except Exception:
         owner = None
     busy = li.get("busy_repos") if isinstance(li.get("busy_repos"), list) else []
+    blocked = li.get("build_blocked") if isinstance(li.get("build_blocked"), list) else []
     n = 0
     for j in jobs or []:
         if not isinstance(j, dict) or j.get("flow") != "v3":
@@ -189,19 +202,23 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, e
             continue
         jid = str(j.get("id"))
         held = not stale and j.get("state") == "approved" and bool(
-            li.get("build_full") or li.get("update_hold") or set(busy) & _job_repos(j, owner)
+            li.get("build_full") or li.get("update_hold") or jid in blocked or set(busy) & _job_repos(j, owner)
             or (li.get("project_capped") and (j.get("project_id") or j.get("section_key"))))
+        entries = ((li.get("progress") or {}).get(jid) or {}).get("entries")
+        if isinstance(entries, list):  # the listener's full progress log; the listed job holds only the new entries
+            j = dict(j, progress=entries)
         why = verdict(j, slots.get(jid), aux, now, mtime, gone,
                       bool((li.get("near") and not stale) or li.get("paused") or held),
                       ci_fixing=j.get("state") == "review" and jid in fixing)
         if not why:
             continue
+        kind = "devops" if why.startswith(QA_LOST[:16]) else "stalled"
         try:
-            hub.set_flag(jid, "stalled", "watchdog: " + why)
+            hub.set_flag(jid, kind, "watchdog: " + why)
             n += 1
-            out.write("watchdog: job %s stalled: %s\n" % (jid, why))
+            out.write("watchdog: job %s %s: %s\n" % (jid, kind, why))
         except HubError as e:
-            out.write("watchdog: job %s: stalled flag not set: %s\n" % (jid, e))
+            out.write("watchdog: job %s: %s flag not set: %s\n" % (jid, kind, e))
     if n == 0:
         out.write("watchdog: nothing stalled\n")
     return n

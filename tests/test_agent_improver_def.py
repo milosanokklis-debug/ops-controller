@@ -61,6 +61,12 @@ class ImproverDefTest(unittest.TestCase):
             with self.subTest(s=s):
                 self.assertIn(s, flat)
 
+    def test_research_reports_own_usage(self):
+        """Finding 31c28340: a subagent run has no usage row, so the reply ends with a Usage line."""
+        _, body = load("agent-improver-research")
+        flat = " ".join(body.split())
+        self.assertIn("`Usage: <n> tool calls, <n> sources fetched, <n> words`", flat)
+
     def test_handoffs_need_why_benefit_and_proof(self):
         """Job 31a03656 step 3: every fix handoff carries Why/Benefit/Proof and goes to the owner for approval."""
         _, body = load("agent-improver")

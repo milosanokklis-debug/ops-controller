@@ -3,7 +3,7 @@ import io
 import os
 import unittest
 
-from opsctl import state
+from opsctl import qa, state
 from tests.agentsim import ScriptLauncher
 from tests.fakes import FakeHandle, tmpdir
 from tests.test_listener import SIDS, Case
@@ -193,6 +193,19 @@ class UnheldTest(WCase):
         L._save(self.w.now)
         self.assertTrue(state.load(self.sd)["listener"]["build_full"])
 
+    def test_1edd4916_save_records_build_blocked(self):
+        L = self.make(max_builds=1)
+        jid = self.approved(repo="me/a")
+        self.run_for(1, L=L)
+        self.assertEqual(state.load(self.sd)["listener"].get("build_blocked"), [])
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=803))
+        self.run_for(5, L=L)
+        held = self.approved(repo="me/b")
+        self.run_for(60, L=L)
+        self.assertEqual(self.w.jobs[held]["state"], "approved")
+        self.assertEqual(state.load(self.sd)["listener"].get("build_blocked"), [held])
+        self.assertEqual(self.w.jobs[jid]["state"], "building")
+
     def hold(self, age=0, **kw):
         jid = self.approved()
         self.w.jobs[jid]["last_activity_at"] = self.w.now - 1900
@@ -228,6 +241,22 @@ class UnheldTest(WCase):
 
     def test_update_hold_stale_flagged(self):
         self.hold(age=600, update_hold=True)
+        self.assertEqual(self.wd()[0], 1)
+
+    def test_1edd4916_build_blocked_fresh_not_flagged(self):
+        jid = self.approved()
+        self.w.jobs[jid]["last_activity_at"] = self.w.now - 1900
+        state.update(self.sd, listener={"build_blocked": [jid], "saved_at": self.w.now})
+        self.assertEqual(self.wd()[0], 0)
+
+    def test_build_blocked_stale_state_flagged(self):
+        jid = self.approved()
+        self.w.jobs[jid]["last_activity_at"] = self.w.now - 1900
+        state.update(self.sd, listener={"build_blocked": [jid], "saved_at": self.w.now - 600})
+        self.assertEqual(self.wd()[0], 1)
+
+    def test_build_blocked_other_job_flagged(self):
+        self.hold(build_blocked=["other"])
         self.assertEqual(self.wd()[0], 1)
 
     def test_update_hold_does_not_hide_unheld_qualifying(self):
@@ -278,6 +307,31 @@ class UnheldTest(WCase):
         state.update(self.sd, listener=dict(state.load(self.sd)["listener"], project_capped=False))
         self.assertEqual(self.wd()[0], 1)
 
+    def waits(self, L, running, **job):
+        """Builders run for the running jobs; one more approved job (job kw) then waits 31 min; the listener saves."""
+        for i, kw in enumerate(running):
+            self.launcher.add(FakeHandle(ticks=10 ** 6, pid=900 + i))
+            self.approved(**kw)
+        self.run_for(120, L=L)
+        jid = self.approved(**job)
+        self.run_for(120, L=L)
+        self.assertEqual(self.w.jobs[jid]["state"], "approved")
+        self.w.now += 1900
+        self.w.jobs[jid]["last_activity_at"] = self.w.now - 1900
+        L._save(self.w.now)
+        return self.wd()[0]
+
+    def test_1edd4916_repo_cap_not_flagged(self):
+        self.assertEqual(self.waits(self.make(max_builds=4, max_builds_per_repo=1), [{}]), 0)
+
+    def test_1edd4916_branch_in_use_not_flagged(self):
+        self.assertEqual(self.waits(self.make(max_builds=4), [{"branch": "ops/shared"}], branch="ops/shared"), 0)
+
+    def test_1edd4916_two_live_builders_not_flagged(self):
+        L = self.make(max_builds=2)
+        self.assertEqual(self.waits(L, [{"repo": "me/a"}, {"repo": "me/b"}], repo="me/c"), 0)
+        self.assertEqual(len(L._of("builder", "running")), 2)
+
     def test_AC_8_3_fresh_approved_left_alone(self):
         jid = self.approved()
         self.w.jobs[jid]["last_activity_at"] = self.w.now - 60
@@ -295,6 +349,74 @@ class UnheldTest(WCase):
         n, _ = self.wd()
         self.assertEqual(n, 1)
         self.assertIn("question", self.stalled(jid)["reason"])
+
+
+QA_LOST = 20 * 60
+
+
+class QaLostTest(WCase):
+    PR = "https://github.com/me/app/pull/21"
+    HEAD = "c" * 40
+
+    def test_qa_lost_secs_is_20_min(self):
+        self.assertEqual(getattr(watchdog, "QA_LOST_SECS", None), QA_LOST)
+
+    def requested(self):
+        """A review job whose Builder died (rc 1) after its QA Kevin request; this personal lane never starts Kevin."""
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=20, rc=1, pid=710))
+        self.run_for(10)
+        self.hub.report(jid, "PR open", state="review", pr_url=self.PR)
+        self.run_for(30)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        self.hub.progress(jid, qa.request_entry(self.PR, self.HEAD))
+        self.run_for(60)
+        return jid
+
+    def test_lost_qa_request_sets_devops_after_qa_lost_secs(self):
+        jid = self.requested()
+        why = "QA Kevin request for %s@%s pending" % (self.PR, self.HEAD[:12])
+        self.assertEqual(self.wd(at=self.w.now + 600)[0], 0)  # younger than QA_LOST_SECS: the listener may still start him
+        self.assertIsNone(self.stalled(jid))
+        n, out = self.wd(at=self.w.now + QA_LOST)
+        self.assertEqual(n, 1, out)
+        f = self.w.active_flag(jid, "devops")
+        self.assertIn(why, f["reason"])
+        self.assertIn("with no QA run and no live Builder", f["reason"])
+        self.assertIsNone(self.stalled(jid))
+
+    def job(self, at):
+        return {"id": "j1", "state": "review", "flags": [], "questions": [],
+                "progress": [{"at": at, "text": qa.request_entry(self.PR, self.HEAD)}]}
+
+    def test_verdict_names_the_lost_request(self):
+        now = 10 ** 9
+        slot = {"role": "builder", "state": "dead", "dead_at": now - 3600}
+        why = watchdog.verdict(self.job(now - QA_LOST - 60), slot, {}, now, lambda p: now)
+        self.assertEqual(why, "QA Kevin request for %s@%s pending 21 min with no QA run and no live Builder"
+                         % (self.PR, self.HEAD[:12]))
+
+    def test_kevin_running_or_a_young_request_is_left_alone(self):
+        now = 10 ** 9
+        slot = {"role": "builder", "state": "dead", "dead_at": now - 3600}
+        old = self.job(now - 2 * QA_LOST)
+        self.assertIsNone(watchdog.verdict(old, slot, {"j1:qa-kevin": {"job_id": "j1", "role": "qa-kevin"}}, now, None))
+        self.assertIsNone(watchdog.verdict(self.job(now - 60), slot, {}, now, None))
+        self.assertIsNone(watchdog.verdict(self.job(now - 60), None, {}, now, None))
+
+    def test_no_slot_here_waits_for_the_holders_kevin_tries_then_flags(self):
+        from opsctl.listen.common import AUX_MAX, AUX_TRIES
+        now = 10 ** 9
+        self.assertIsNone(watchdog.verdict(self.job(now - QA_LOST - 60), None, {}, now, None))
+        why = watchdog.verdict(self.job(now - QA_LOST - AUX_TRIES * AUX_MAX - 60), None, {}, now, None)
+        self.assertTrue(why.startswith("QA Kevin request for %s@%s pending" % (self.PR, self.HEAD[:12])), why)
+
+    def test_a_verdict_after_the_request_is_not_lost(self):
+        now = 10 ** 9
+        j = self.job(now - 2 * QA_LOST)
+        j["progress"].append({"at": now - 60, "text": qa.verdict_entry("FAIL", self.PR, self.HEAD)})
+        why = watchdog.verdict(j, {"role": "builder", "state": "dead", "dead_at": now - 3600}, {}, now, None)
+        self.assertNotIn("QA Kevin", why or "")
 
 
 class KillTest(WCase):

@@ -1,5 +1,6 @@
 """Build slots and the queue of held Builder jobs (max_builds, max_builds_per_repo, one Builder per branch)."""
-from opsctl import claude, state
+from opsctl import agents, claude, state
+from opsctl.listen.common import plan
 
 LOCAL = "local-builder"
 
@@ -26,6 +27,21 @@ class SlotsMixin:
             return False
         s = self.slots.get(jid) if jid is not None else None
         return s is None or self._repo_room(jid, self._slot_repos(jid, s), self._slot_branch(jid, s))
+
+    def _build_blocked(self, full):
+        """Ids of the listed approved jobs no Builder claim or start fits now (full: build_full; the update hold, usage
+        near the limit, or the job's repos without room or its branch in use): the watchdog does not flag them."""
+        jobs = {str(j.get("id")): j for j in self.listed if isinstance(j, dict)}
+        out = []
+        for jid, act in plan(self.listed, self.lane):
+            jid, job = str(jid), jobs[str(jid)]
+            if act != "builder" or jid in self.slots:
+                continue
+            local = agents.agent_name("builder", job) == LOCAL
+            if (self.update_hold or self.near or (full and not (local and self.agent_claim_ok))
+                    or (not local and not self._repo_room(jid, self._repos(job), self._branch(jid, job)))):
+                out.append(jid)
+        return out
 
     def _sibling_builders(self):
         """Running Builders of this user's other opsctl instances, from their state files (best effort: two

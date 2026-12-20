@@ -46,19 +46,25 @@ def _inside(root, path):
 
 
 def _rel_files(root, sub, skip_dirs=()):
-    """Files under root/sub (relative to root), sorted; hidden and skip_dirs folders left out."""
-    out = []
-    for d, dirs, files in os.walk(os.path.join(root, sub)):
+    """Files under root/sub (relative to root), sorted; hidden, skip_dirs and linked folders left out, and files
+    whose real path leaves root."""
+    top, out = os.path.join(root, sub), []
+    if os.path.islink(top) or not _inside(root, top):
+        return []
+    for d, dirs, files in os.walk(top):
         rel = os.path.relpath(d, root)
         dirs[:] = sorted(x for x in dirs if not x.startswith(".") or x == ".claude-plugin")
         dirs[:] = [x for x in dirs if os.path.join(rel, x) not in skip_dirs and x != "__pycache__"]
-        out += [os.path.normpath(os.path.join(rel, f)) for f in files]
+        out += [os.path.normpath(os.path.join(rel, f)) for f in files if _inside(root, os.path.join(d, f))]
     return sorted(out)
 
 
 def _dirs(root, sub):
     p = os.path.join(root, sub)
-    return sorted(x for x in os.listdir(p) if os.path.isdir(os.path.join(p, x))) if os.path.isdir(p) else []
+    if not os.path.isdir(p) or os.path.islink(p) or not _inside(root, p):
+        return []
+    subs = [os.path.join(p, x) for x in os.listdir(p)]
+    return sorted(os.path.basename(x) for x in subs if os.path.isdir(x) and not os.path.islink(x))
 
 
 def _ts(name):
@@ -68,7 +74,7 @@ def _ts(name):
 def _agent_table(ctl):
     t = {}
     for f in sorted(os.listdir(os.path.join(ctl, "agents"))) if os.path.isdir(os.path.join(ctl, "agents")) else []:
-        if f.endswith(".md"):
+        if f.endswith(".md") and _inside(ctl, os.path.join(ctl, "agents", f)):
             t["agents/" + f] = [(CTL, "agents/" + f)]
     for kit in _dirs(ctl, "plugins"):
         skills = ["plugins/%s/skills/%s" % (kit, s) for s in _dirs(ctl, "plugins/%s/skills" % kit)]
@@ -150,7 +156,7 @@ def _hub_table(ctl, hub):
             if os.path.isdir(os.path.join(routes, n)):
                 files = [f for f in _rel_files(hub, "src/routes/" + n) if _ts(f)]
             else:
-                files = ["src/routes/" + n] if _ts(n) else []
+                files = ["src/routes/" + n] if _ts(n) and _inside(hub, os.path.join(routes, n)) else []
             if files:
                 t["ops-hub:routes/" + n] = [(HUB, f) for f in files]
         loops = [f for f in _rel_files(hub, "src/loops") if _ts(f)] if os.path.isdir(os.path.join(hub, "src/loops")) else []

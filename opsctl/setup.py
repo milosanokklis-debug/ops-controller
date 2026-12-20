@@ -34,6 +34,12 @@ OTHER = ("docker", "cloudflared")  # the other PC pieces (ops-qol-agents: Kokoro
 ENABLE = ("opsctl-listen.service", "opsctl-watchdog.timer", "opsctl-clean.timer", "opsctl-update.timer")
 # a named instance (opsctl/instance.py) runs the template units; the update timer is one per user (shared checkout)
 INSTANCE_ENABLE = ("opsctl-listen@%s.service", "opsctl-watchdog@%s.timer", "opsctl-clean@%s.timer")
+
+
+def enabled_units(env):
+    """The user units of the instance env names (OPSCTL_INSTANCE); ValueError for an instance opsctl does not know."""
+    inst = instance.name(env)
+    return tuple(u % inst for u in INSTANCE_ENABLE) + ENABLE[3:] if inst else ENABLE
 # The hub Builders load and call the kit's skills, subagents and MCP servers (agents/*builder.md), so the kit's
 # plugins are enabled at user scope: headless `claude -p` in a job's worktree sees no project plugins.
 KIT_MARKET = "agent-kit"  # this checkout's own marketplace (.claude-plugin/marketplace.json, docs/kit.md)
@@ -93,7 +99,7 @@ class Setup:
             self.env["OPSCTL_INSTANCE"] = "hub"
         instance.apply(self.env)
         self.inst = instance.name(self.env)
-        self.enable = tuple(u % self.inst for u in INSTANCE_ENABLE) + ENABLE[3:] if self.inst else ENABLE
+        self.enable = enabled_units(self.env)
         self.dry = args.dry_run
         self.home = env.get("HOME") or os.path.expanduser("~")
         self.user = device.user_name(env)

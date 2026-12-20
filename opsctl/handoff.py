@@ -37,6 +37,10 @@ def _unfenced(text):
     return "\n".join(out)
 
 
+# proof-first: what the job is about is shown, not asserted: a path:line (or range) or a `$ command`.
+EVIDENCE = r"(?m)^- Evidence:.*([^\s:`]+:[1-9]\d*(-[1-9]\d*)?\b|`\$ [^`]+`)"
+
+
 def problems(text):
     required = required_sections()
     text = _unfenced(text)
@@ -64,6 +68,8 @@ def problems(text):
                 out.append("step %d has no 'Check:' line" % n)
             if not re.search(r"(?m)^\s*(\*\*)?Proof:(\*\*)?\s*\S", steps[i + 1]):
                 out.append("step %d has no 'Proof:' line" % n)
+    if "Context" in body and not re.search(EVIDENCE, body["Context"]):
+        out.append("Context: Evidence needs a file:line or command")
     if "Done when" in body and not re.search(r"(?m)^- \[ \] \S", body["Done when"]):
         out.append("Done when has no '- [ ]' item")
     return out

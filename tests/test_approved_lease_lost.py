@@ -39,6 +39,16 @@ class StarvedClaimTest(SlotCase):
         self.assertEqual(builders(self.L, "queued"), sorted(backlog + site[:1]))
         self.assertEqual([self.w.jobs[j]["state"] for j in site[1:]], ["approved", "approved"])
 
+    def test_over_60_repos_to_skip_stops_the_claims_as_before(self):
+        self.L.max_builds = 3
+        held = [self.approved(repo="me/app", path="a%d" % i, related_repos=["me/aa%d_%02d" % (i, k) for k in range(21)])
+                for i in (2, 3, 4)]
+        self.run_for(35)
+        extra = self.approved(repo="me/app", path="a5")
+        self.run_for(300)
+        self.assertEqual(builders(self.L, "queued"), sorted(held))
+        self.assertEqual(self.w.jobs[extra]["state"], "approved")
+
     def test_a_hub_that_ignores_exclude_repos_stops_the_claims_as_before(self):
         logs = []
         self.L.log = logs.append

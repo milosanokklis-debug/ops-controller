@@ -140,6 +140,35 @@ class PersonalAgentsTest(unittest.TestCase):
         self.assertFalse([c for c in calls if c != "hub" and c[0] == "ops-pc"])
 
 
+class RememberedTest(unittest.TestCase):
+    def test_a_failing_mcp_list_posts_the_last_good_connectors_as_unknown(self):
+        from opsctl import connections
+        tmp = tmpdir()
+        self.addCleanup(tmp.cleanup)
+        posts = []
+
+        class Hub:
+            def report_connections(self, items, command_id=None):
+                posts.append(items)
+
+        def run_with(mcp):
+            def run(argv, **kw):
+                if argv[:3] == ["claude", "mcp", "list"]:
+                    return type("P", (), {"returncode": 0 if mcp else 1, "stdout": mcp or "", "stderr": "boom"})()
+                return type("P", (), {"returncode": 1, "stdout": "", "stderr": "no"})()
+            return run
+
+        good = "claude.ai Gmail: https://gmail.mcp.example/mcp - \u2714 Connected\n"
+        env = {"PATH": "/nonexistent", "OPSCTL_STATE_DIR": tmp.name}
+        for mcp in (good, None):
+            self.assertEqual(connections.main(["--report"], github={}, env=env, now=0, run=run_with(mcp),
+                                              out=io.StringIO(), err=io.StringIO(), hub=Hub()), 0)
+        gmail = [i for i in posts[1] if i["name"] == "claude.ai Gmail"]
+        self.assertEqual([i["state"] for i in gmail], ["unknown"])
+        with open(os.path.join(tmp.name, "connections-mcp.json")) as f:
+            self.assertNotIn("http", f.read())
+
+
 class HubTest(unittest.TestCase):
     def test_report_posts_the_items_and_command_id(self):
         seen = []

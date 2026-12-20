@@ -63,7 +63,7 @@ from opsctl.listen.audit import AuditMixin
 from opsctl.listen.aux_agents import AuxMixin
 from opsctl.listen.ci_watch import CiWatchMixin
 from opsctl.listen.lease import LeaseMixin
-from opsctl.listen.slots import SlotsMixin
+from opsctl.listen.slots import LOCAL, SlotsMixin
 from opsctl.listen.stages import StagesMixin
 from opsctl.listen.qualifier_chat import ChatMixin
 from opsctl.listen.qa_watch import QaWatchMixin
@@ -357,11 +357,17 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 continue
             if role == "qualifier" and len(self._of("qualifier", "running")) >= QUALIFIERS:
                 continue
-            if role == "builder" and (hold or self.near or len(self._of("builder", "running")) >= self.max_builds
-                                      or len(self._of("builder", "queued")) >= self.max_builds):
+            if role == "builder" and (hold or self.near):
                 continue
+            agent = None
+            if role == "builder" and (len(self._of("builder", "running")) >= self.max_builds
+                                      or len(self._of("builder", "queued")) >= self.max_builds):
+                if not any(acts.get(j.get("id")) == "builder" and agents.agent_name("builder", j) == LOCAL
+                           for j in jobs if isinstance(j, dict)):
+                    continue
+                agent = LOCAL
             try:
-                job = self.hub.claim_stage(stage, exclude_projects=self._projects_capped(now))
+                job = self.hub.claim_stage(stage, exclude_projects=self._projects_capped(now), agent=agent)
             except HubError as e:
                 self.log("claim %s failed: %s" % (stage, e))
                 continue
@@ -375,7 +381,9 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 self.log("lane mismatch: %s; claims stopped, check the device registration" % self.paused)
                 return
             self.jobs[jid] = job
-            if role == "builder" and not agents.builder_gap(job) and not self._repo_room(jid, self._repos(job), self._branch(jid, job)):
+            local = role == "builder" and agents.agent_name("builder", job) == LOCAL
+            if (role == "builder" and not local and not agents.builder_gap(job)
+                    and (agent or not self._repo_room(jid, self._repos(job), self._branch(jid, job)))):
                 self._queue(jid, job, now)
             else:
                 self.start_stage(jid, role, job, now)

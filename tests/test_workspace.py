@@ -21,6 +21,9 @@ class FakeGitHub:
     def __init__(self, fail=None):
         self.fail, self.asked = fail, []
 
+    def login_for(self, repo):
+        return "me"
+
     def env_for(self, repo, base=None):
         self.asked.append(repo)
         if self.fail:

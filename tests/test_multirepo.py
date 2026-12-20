@@ -28,9 +28,12 @@ class Accounts(test_workspace.FakeGitHub):
         super().__init__()
         self.logins = logins or {}
 
+    def login_for(self, repo):
+        return self.logins.get(repo, "me")
+
     def env_for(self, repo, base=None):
         self.asked.append(repo)
-        return self.logins.get(repo, "me"), {"GH_TOKEN": "ghp_mapped"}
+        return self.login_for(repo), {"GH_TOKEN": "ghp_mapped"}
 
 
 class WorkspaceCase(test_workspace.Case):
@@ -52,6 +55,10 @@ class PrepareTest(WorkspaceCase):
         self.assertEqual((branch_of(self.wt("app")), branch_of(self.wt("site"))), ("ops/j1", "ops/j1"))
         self.assertEqual(overlay["OPSCTL_BRANCH"], "ops/j1")
         self.assertEqual(overlay["GH_TOKEN"], "ghp_mapped")
+
+    def test_related_repos_do_not_fetch_a_token(self):
+        self.P(self.job(related_repos=["me/site", "me/api"]), "builder")
+        self.assertEqual(self.gh.asked, ["me/app"])
 
     def test_AC_2_1_steven_and_devops_get_the_same_paths(self):
         self.P(self.job(related_repos=["me/site"]), "builder")

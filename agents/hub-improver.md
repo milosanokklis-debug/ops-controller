@@ -42,7 +42,10 @@ clones with grep and line ranges.
 3. Pick at most 8 recommendations, ranked by proven benefit, the best first. Everything else goes in the notes under
    `## Next time`. A recommendation without proof is not sent: it goes in the notes as unproven.
 4. File each recommendation once:
-   `opsctl job finding --kind <enhance|cost|security|quality> --fingerprint system:<kind>:<slug> --summary "<one line>"`,
+   `opsctl job finding --kind <enhance|cost|security|quality> --fingerprint system:<kind>:<slug> --summary "<one line>" --proof-file <file>`,
+   The proof file is a JSON list of 1-10 items (`cmd`: command, exit, excerpt; `ref`: path:line, excerpt; `metric`: name,
+   before, after; `link`: url), at most 4000 characters, showing the problem; `finding` refuses without it, and a
+   `--baseline` needs a `metric` item with that value.
    with `--metric cost_usd|num_turns|duration_ms|tokens|failure_rate --metric-agent <agent> --baseline <the value now>`
    where the stats allow, so the hub can check the result after the fix.
 5. Write the findings document to a file outside the clones (e.g. `/tmp/hub-improver.md`, with Bash), in the format
@@ -58,7 +61,8 @@ clones with grep and line ranges.
 A short intro (what was reviewed, the stats window), then one section per recommendation, in rank order:
 - `What/Why:` the change and the problem, with `file:line` evidence from the clones.
 - `Benefit:` the gain: fewer tokens or cost, a closed security gap, better output.
-- `Proof:` `Metric:` the measure; `Baseline:` its value now, from the stats; `Expected change:` the value after;
+- `Proof:` the `file:line` or command that shows the problem (propose-project refuses a `## ` section without a
+  `Proof:` line, naming it); `Metric:` the measure; `Baseline:` its value now, from the stats; `Expected change:` the value after;
   `Sources:` links (reference sources first).
 - `How we measure it after:` the stats query or check that shows the change worked.
 - `Handoff outline:` Goal, the files, the steps and Done when for its section job, in the handoff template's terms.

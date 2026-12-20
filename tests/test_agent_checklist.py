@@ -1,4 +1,4 @@
-"""Job 046b069c step 1: docs/agent-checklist.md holds AC-01..AC-23 once each, in order, with their sources."""
+"""Job 046b069c step 1: docs/agent-checklist.md holds AC-01..AC-24 once each, in order, with their sources."""
 import os
 import re
 import unittest

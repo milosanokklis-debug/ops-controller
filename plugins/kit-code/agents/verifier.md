@@ -21,7 +21,8 @@ Never edit a file, commit or push. If a fix is needed, report it as a defect.
 
 Reply in exactly this format and nothing else:
 VERDICT PASS or VERDICT FAIL on the first line.
-Then at most 12 lines of `file:line: defect`.
+Then at most 12 lines of `file:line: defect`, each followed by its proof line:
+Proof: ref <path:line[-line]> <excerpt> | cmd <command> → exit <n> <output tail>
 Then one `RAN: <command> → pass|fail` line for each command you ran.
 A FAIL needs at least one defect line. PASS is not allowed when any RAN line failed.
 If you cannot run or reach the sha, reply `STATUS: done|blocked|needs-decision` with `STATUS: blocked` and the reason instead of a verdict.

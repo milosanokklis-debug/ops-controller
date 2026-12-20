@@ -23,7 +23,7 @@ The loop emits five events. Write them through your adapter; never invent other 
 |---|---|---|
 | `REPORT progress <text>` | `agent-kit.sh report <slug> state=... phase=... note=...` (no message) | `opsctl job progress ...` |
 | `REPORT ask <text>` | `agent-kit.sh ask <slug> "Q <n> <question> => <recommendation>"`, and the same `sup <slug> Q` line to the controller | `opsctl job ask ...` |
-| `REPORT review <text>` | `report review=self\|PASS review_sha=<HEAD>`, and `verdict=PASS verdict_sha=<HEAD>` for critical | `opsctl job review --pr ... --review ... --verdict ... --sha ...` |
+| `REPORT review <text>` | `report review=self\|PASS review_sha=<HEAD>`, and `verdict=PASS verdict_sha=<HEAD>` for critical | `opsctl job review --pr ... --review ... --verdict ... --sha ... --proof-file <file>` |
 | `REPORT done <text>` | `report state=done`; `sup <slug> PR\|CI\|MERGED\|DONE` lines | `opsctl job done` (local work: `opsctl job finish --report-file ...`) |
 | `REPORT blocked <text>` | `report state=blocked blocker=...`; `sup <slug> BLOCKED` (a Sonnet builder: `ESCALATE`) | `opsctl job flag ...` |
 
@@ -121,5 +121,9 @@ After the last step, the default branch merged in and the full checks green:
    PASS record it at HEAD (kit: `report verdict=PASS verdict_sha=<HEAD>`). On FAIL fix, re-gate, verify again.
 5. The merge needs both PASS at HEAD and CI green; code enforces it (kit guard; hub `opsctl job done`). Any commit
    after the gate (a merge of main, a CI fix) needs a fresh review and verdict for the new HEAD.
+Hub: the gate is recorded with `opsctl job review --review ... --verdict ... --sha ... --pr ... --proof-file <file>`:
+a JSON list (at most 10 items, 4000 characters) built from the reviewers' `Proof:` fields and the verifier's `RAN:`
+lines (`{"kind": "cmd", "command", "exit", "excerpt"}`, `{"kind": "ref", "ref": "path:line", "excerpt"}`). A PASS
+needs a `cmd` with exit 0, a FAIL a `ref` or a failing `cmd`; review refuses without it.
 6. The evidence report adds: each reviewer finding and what was done with it, the verdict, the mutation-check
    results.

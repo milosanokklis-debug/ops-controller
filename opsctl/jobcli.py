@@ -2024,7 +2024,7 @@ def _propose_project(hub, jid, role, args, env, out):
         raise Refused("only a hub-improver audit session (target `system`) proposes a project")
     proposal = _read_text(args.proposal_file, "proposal")
     for section in re.split(r"(?m)^(?=## )", proposal)[1:]:
-        if not re.search(r"(?m)^\s*(- )?Proof:", section):
+        if not re.search(r"(?m)^\s*(- )?[`*]*Proof:", section):
             raise Refused("--proposal-file: section %r has no `Proof:` line (a file:line or a command)"
                           % section.splitlines()[0])
     job = _find(hub, jid) or {}

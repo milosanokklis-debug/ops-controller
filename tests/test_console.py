@@ -1048,6 +1048,22 @@ class TestUsage(Case):
         self.assertEqual(len(self.launcher.launched), 1)
 
 
+class TestSpokenRule(unittest.TestCase):
+    def test_concierge_message_marks_the_line_and_adds_the_spoken_rule(self):
+        claim = {"kind": "owner", "messages": [{"role": "owner", "body": {"text": "retry it", "via": "concierge"}},
+                                               {"role": "owner", "body": {"text": "plain"}}]}
+        out = console.prompt("work", claim)
+        self.assertIn(console.SPOKEN_RULE, out)
+        self.assertIn("- retry it (via the concierge, spoken)", out)
+        self.assertIn("- plain\n", out)
+
+    def test_without_via_the_prompt_has_no_spoken_rule(self):
+        claim = {"kind": "owner", "messages": [{"role": "owner", "body": {"text": "plain"}}]}
+        out = console.prompt("work", claim)
+        self.assertNotIn(console.SPOKEN_RULE, out)
+        self.assertNotIn("concierge", out)
+
+
 if __name__ == "__main__":
     unittest.main()
 

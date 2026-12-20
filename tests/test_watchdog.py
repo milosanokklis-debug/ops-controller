@@ -162,6 +162,21 @@ class UnheldTest(WCase):
         self.build_full(True, age=600)
         self.assertEqual(self.wd()[0], 1)
 
+    def test_stale_near_flagged(self):
+        jid = self.approved()
+        self.w.jobs[jid]["last_activity_at"] = self.w.now - 3600
+        state.update(self.sd, listener=dict(state.load(self.sd).get("listener") or {},
+                                            near=True, saved_at=self.w.now - 600))
+        self.assertEqual(self.wd()[0], 1)
+        self.assertIsNotNone(self.stalled(jid))
+
+    def test_fresh_near_not_flagged(self):
+        jid = self.approved()
+        self.w.jobs[jid]["last_activity_at"] = self.w.now - 3600
+        state.update(self.sd, listener=dict(state.load(self.sd).get("listener") or {},
+                                            near=True, saved_at=self.w.now))
+        self.assertEqual(self.wd()[0], 0)
+
     def test_save_records_build_full(self):
         L = self.make(max_builds=1)
         self.approved()

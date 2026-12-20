@@ -127,7 +127,7 @@ class AuxMixin:
                 % (s.get("role"), s.get("state"), s.get("pid"), s.get("session_id"), s.get("log"),
                    ", why: %s" % s["why"] if s.get("why") else ""))
 
-    def _restarts(self, now, jobs=()):
+    def _restarts(self, now, jobs):
         approved = {str(j.get("id")) for j in jobs if isinstance(j, dict) and j.get("state") == "approved"}
         d = os.path.join(self.state_dir, "requests")
         try:
@@ -153,6 +153,11 @@ class AuxMixin:
                     self.log("restart request %s: the job is approved and not claimed yet; kept until the listener "
                              "claims it" % n)
                 continue
+            if s is not None and n in self.kept_requests:
+                self.kept_requests.discard(n)
+                self.log("restart request %s: the claim started the Builder; dropped" % n)
+                os.remove(p)
+                continue
             if s is None or n != "%s.json" % jid:
                 self.log("restart request %s: %s; dropped" % (n, (
                     "job not claimed on this device yet (if approved, it waits for a claim)"
@@ -161,10 +166,6 @@ class AuxMixin:
                 continue
             if s.get("state") == "queued":
                 self.log("restart request %s: the job is held and nothing runs yet; dropped" % n)
-                os.remove(p)
-                continue
-            if not rq.get("kind") and rq.get("at") is not None and rq["at"] < (s.get("started_at") or 0):
-                self.log("restart request %s: the Builder started after the request; dropped" % n)
                 os.remove(p)
                 continue
             if s["role"] == "builder" and (self._near_now(now) or not self._build_room(jid)):

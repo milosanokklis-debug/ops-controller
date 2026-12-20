@@ -374,12 +374,12 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
             agent = busy = None
             if role == "builder" and self._claim_full():
                 waiting = [j for j in jobs if isinstance(j, dict) and acts.get(j.get("id")) == "builder"]
-                busy = self._busy_repos() if self.repo_claim_ok and self._build_room() else set()
+                room = self._build_room()
+                busy = self._busy_repos() if self.repo_claim_ok and room else set()
                 if self.agent_claim_ok and any(agents.agent_name("builder", j) == LOCAL for j in waiting):
                     agent, busy = LOCAL, None
                 elif not (busy and any(not busy & set(self._repos(j)) for j in waiting)):
-                    self._unclaimed(acts, "%d held jobs fill the queue" % len(self._of("builder", "queued"))
-                                    if self._build_room() else "all %d build slots busy" % self.max_builds)
+                    self._unclaimed(acts, "the held queue is full" if room else "all build slots are busy")
                     continue
             try:
                 job = self.hub.claim_stage(stage, exclude_projects=self._projects_capped(now), agent=agent,

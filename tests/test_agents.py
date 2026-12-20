@@ -669,7 +669,7 @@ class StevenReadOnlyTest(unittest.TestCase):
                     "gh release create v1", "gh repo edit --visibility public", "gh pr review 5 --comment",
                     "git checkout main", "git stash", "git clean -fd", "cd x && git checkout -b y",
                     "git switch main", "git restore .", "git -C . checkout main", "git -C /w clean -fdx",
-                    "git -c x=y stash", "git --no-pager checkout main", "git --git-dir=.git stash", "git merge x", "git rebase main", "git pull", "git cherry-pick abc",
+                    "git -c x=y stash", "cd x && git stash", "cd x && git pull", "ls; git clean", "git -p checkout main", "git --no-pager checkout main", "git --git-dir=.git stash", "git merge x", "git rebase main", "git pull", "git cherry-pick abc",
                     "git revert abc", "gh repo delete o/r --yes", "gh workflow run ci.yml", "gh run cancel 1",
                     "gh run rerun 1", "gh pr reopen 5", "gh pr update-branch 5", "gh pr lock 5",
                     "gh secret set X", "gh variable set X", "gh label create l", "gh alias set c 'pr comment'",

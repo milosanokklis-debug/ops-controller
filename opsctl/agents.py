@@ -110,9 +110,8 @@ _STEVEN_WRITE = tuple(c for c in _MANAGER_GH if c not in ("gh api", "gh issue"))
                               "lock", "unlock", "develop")) + (
     "gh api* -X", "gh api*--method", "gh api* -f", "gh api* -F", "gh api*--field", "gh api*--raw-field", "gh api*--input")
 STEVEN_DENY = (AUDIT_DENY + ["Bash(*%s*)" % c for c in _STEVEN_WRITE] + ["Bash(git %s*)" % v for v in _STEVEN_GIT]
-               + ["Bash(*git %s *)" % v for v in _STEVEN_GIT]
-               + ["Bash(*git %s * %s*)" % (o, v) for v in _STEVEN_GIT for o in ("-C", "-c")]
-               + ["Bash(*git --*%s*)" % v for v in _STEVEN_GIT])
+               + ["Bash(*git %s *)" % v for v in _STEVEN_GIT] + ["Bash(*git %s)" % v for v in _STEVEN_GIT]
+               + ["Bash(*git -*%s*)" % v for v in _STEVEN_GIT])
 FORGE_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
 MANAGER_DENY = (QA_DENY + FORGE_DENY + ["Bash(*git *%s*)" % c for c in _MANAGER_GIT]
                 + ["Bash(*%s*)" % c for c in _MANAGER_GH])

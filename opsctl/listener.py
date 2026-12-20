@@ -358,10 +358,11 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
             if role == "qualifier" and len(self._of("qualifier", "running")) >= QUALIFIERS:
                 continue
             if role == "builder":
-                full = len(self._capped("running")) >= self.max_builds or len(self._capped("queued")) >= self.max_builds
+                held = len(self._capped("queued"))
+                full = len(self._capped("running")) >= self.max_builds or held >= self.max_builds
                 local_waiting = any(isinstance(j, dict) and j.get("state") == "approved" and agents.agent_name("builder", j) == "local-builder"
                                     for j in jobs or [])
-                if hold or self.near or (full and not local_waiting):
+                if hold or self.near or (full and not (local_waiting and held < self.max_builds)):
                     continue
             try:
                 job = self.hub.claim_stage(stage, exclude_projects=self._projects_capped(now))

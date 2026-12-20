@@ -317,6 +317,17 @@ class LocalBuilderClaimTest(SlotCase):
         self.assertEqual(builders(self.L, "queued"), [c])
         self.assertEqual(len(self.launcher.launched), 1)
 
+    def test_waiting_local_job_never_lets_older_repo_jobs_pass_the_held_cap(self):
+        self.L = self.make(max_builds=1)
+        self.approved(repo="me/a")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101))
+        self.run_for(35)
+        older = [self.approved(repo="me/b", path="p%d" % i) for i in range(4)]
+        self.approved(repo="me/c", agent="local-builder")
+        self.run_for(300)
+        self.assertEqual(len(builders(self.L, "queued")), 1)
+        self.assertEqual(len([j for j in older if self.w.jobs[j]["state"] == "approved"]), 3)
+
     def test_local_builder_starts_with_its_repo_locked_and_is_not_counted(self):
         self.L = self.make(max_builds=2)
         a = self.approved(repo="me/a")

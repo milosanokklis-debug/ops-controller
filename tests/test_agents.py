@@ -657,8 +657,29 @@ class EnvTest(Need):
         self.assertEqual(e["PATH"].split(os.pathsep)[0], os.path.join(ROOT, "bin"))
 
 
-if __name__ == "__main__":
-    unittest.main()
+
+
+class StevenReadOnlyTest(unittest.TestCase):
+    def denied(self, cmd):
+        return any(fnmatch.fnmatchcase(cmd, r[5:-1]) for r in agents.STEVEN_DENY if r.startswith("Bash("))
+
+    def test_finding_7584e1f9_outward_and_worktree_writes_denied(self):
+        for cmd in ("gh pr comment 5 --body x", "gh issue create --title t", "gh issue close 3", "gh issue comment 3 -b x",
+                    "gh api -X POST repos/o/r/issues", "gh api repos/o/r/issues --method POST", "gh api repos/o/r/x -f a=b",
+                    "gh release create v1", "gh repo edit --visibility public", "gh pr review 5 --comment",
+                    "git checkout main", "git stash", "git clean -fd", "cd x && git checkout -b y",
+                    "git switch main", "git restore .", "git -C . checkout main", "git -C /w clean -fdx",
+                    "git -c x=y stash", "cd x && git stash", "cd x && git pull", "ls; git clean", "git -p checkout main", "git --no-pager checkout main", "git --git-dir=.git stash", "git merge x", "git rebase main", "git pull", "git cherry-pick abc",
+                    "git revert abc", "gh repo delete o/r --yes", "gh workflow run ci.yml", "gh run cancel 1",
+                    "gh run rerun 1", "gh pr reopen 5", "gh pr update-branch 5", "gh pr lock 5",
+                    "gh secret set X", "gh variable set X", "gh label create l", "gh alias set c 'pr comment'",
+                    "gh extension install x", "gh ext install x"):
+            self.assertTrue(self.denied(cmd), cmd)
+
+    def test_finding_7584e1f9_reads_stay_allowed(self):
+        for cmd in ("gh pr view 5", "gh issue view 3", "gh issue list", "gh api repos/o/r/pulls", "git log -3",
+                    "git diff HEAD", "gh pr checks 5 --watch", 'opsctl job answer --question q --text "ok"'):
+            self.assertFalse(self.denied(cmd), cmd)
 
 
 class HardeningTest(Need):
@@ -1484,3 +1505,7 @@ class ProjectPlannerFindingsTest(Need):
             self.assertFalse(any(fnmatch.fnmatchcase(cmd, r[5:-1]) for r in a if r.startswith("Bash(") and r.endswith(")")), cmd)
         b = agents.command("qualifier", job(project_role="section"), cwd="/w", session_id=SID).argv
         self.assertNotIn("Bash(*gh pr*create*)", b)
+
+
+if __name__ == "__main__":
+    unittest.main()

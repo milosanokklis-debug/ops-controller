@@ -5,8 +5,12 @@ Renew counts as hub activity, so for jobs this device holds the watchdog reads l
 state file: a dead slot, an agent whose log has not changed, a question with no Steven. For jobs nobody holds it
 reads last_activity_at. A job waiting on the owner (needs_answers, awaiting_approval, an open owner question) is
 never stalled, nor one that already has an active stalled or devops flag, nor one paused for the Claude usage
-limit (a usage slot or an active usage flag: the listener resumes it after the reset). While a run of the lane
-is stopped on the limit (state.json listener.usage_until) the pass flags nothing.
+limit (a usage slot or an active usage flag: the listener resumes it after the reset). An approved job is also
+left alone while a fresh listener state says it waits on purpose: build slots full, its repo (or a related repo) at
+max_builds_per_repo (state.json listener.busy_repos), or an update hold (listener.update_hold).
+While a run of the lane is stopped on the limit (state.json listener.usage_until) the pass flags nothing.
+A review job whose QA Kevin request is pending QA_LOST_SECS with no Kevin run and no live Builder gets a devops flag
+instead (the request is read from the listener's saved progress log, listener.progress).
 
 It lists open jobs only (hub v3.19 open=1): closed jobs (done, failed, dead, cancelled) are in OWNER_WAIT and never
 flagged, so open=1 loses no check. It sends its stored progress cursor (hub v3.33) and keeps, per listed job, the
@@ -20,13 +24,16 @@ import sys
 import time
 from types import SimpleNamespace
 
-from opsctl import progress, state, sweep
+from opsctl import claude, progress, qa, state, sweep
+from opsctl.listen.common import AUX_MAX, AUX_TRIES
 from opsctl.hub import HubError, quota_line
 from opsctl.usage import utc
 
 DEAD_SECS = 300
 IDLE_SECS = 1800
 UNHELD_SECS = 1800
+QA_LOST_SECS = 1200  # a QA Kevin request with no Kevin run and a dead Builder slot here this long is lost: devops
+QA_LOST = "QA Kevin request for %s@%s pending %d min with no QA run and no live Builder"
 OWNER_WAIT = {"draft", "needs_answers", "awaiting_approval", "done", "dead", "failed", "cancelled"}
 
 
@@ -68,6 +75,13 @@ def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False, ci_
         age = now - (_t(q.get("set_at")) or now)
         if age >= IDLE_SECS:
             return "question open %d min with no BigBossSteven running" % (age // 60)
+    todo = st == "review" and not ci_fixing and "%s:qa-kevin" % job.get("id") not in aux and qa.pending(job)
+    if todo and (not slot or slot.get("state") == "dead"):
+        pr, sha = todo[0]
+        at = max(_t(p.get("at")) or 0 for p in job["progress"] if p.get("text") == qa.request_entry(pr, sha))
+        if now - at < QA_LOST_SECS + (0 if slot else AUX_TRIES * AUX_MAX):
+            return None
+        return QA_LOST % (pr, sha[:12], (now - at) // 60)
     if slot:
         if slot.get("state") == "dead" and (ci_fixing or "%s:qa-kevin" % job.get("id") in aux):
             return None  # the listener fixes CI, or QA Kevin reviews the PR: the Builder is dead on purpose
@@ -85,7 +99,7 @@ def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False, ci_
             if idle >= IDLE_SECS:
                 return "%s log idle %d min (session %s)" % (slot.get("role"), idle // 60, slot.get("session_id"))
         return None
-    if waiting_on_purpose:  # usage near the limit or claims paused: the listener holds back on purpose
+    if waiting_on_purpose:  # usage near the limit, claims paused, build slots full or project cap: held on purpose
         return None
     unheld = st == "approved" or (st == "qualifying" and not job.get("lease_expires_at") and not job.get("holder"))
     last = _t(job.get("last_activity_at"))
@@ -114,6 +128,14 @@ def _seen(hub, jobs, known, sent):
             ats.append(rec["last_progress_at"])
         seen[jid] = {"cursor": cur, "last_progress_at": max(ats, key=_t, default=None)}
     return seen
+
+
+def _job_repos(job, owner):
+    """The job's repo and related_repos as the listener names them in busy_repos; none when they do not parse."""
+    try:
+        return set(claude.job_repos(job, owner=owner))
+    except claude.RepoError:
+        return set()
 
 
 def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, env=None):
@@ -165,6 +187,13 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, e
     if paused > now:  # a run stopped on the usage limit: nothing can run until it resets, so nothing is stalled
         out.write("watchdog: the lane is paused for the Claude usage limit until %s\n" % utc(paused))
         return 0
+    try:
+        from opsctl import settings
+        owner = settings.load()["github"]["default"]
+    except Exception:
+        owner = None
+    busy = li.get("busy_repos") if isinstance(li.get("busy_repos"), list) else []
+    blocked = li.get("build_blocked") if isinstance(li.get("build_blocked"), list) else []
     n = 0
     for j in jobs or []:
         if not isinstance(j, dict) or j.get("flow") != "v3":
@@ -172,17 +201,24 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, e
         if li.get("lane") and j.get("lane") not in (None, li["lane"]):
             continue
         jid = str(j.get("id"))
-        why = verdict(j, slots.get(jid), aux, now, mtime, gone, bool((li.get("near") and not stale) or li.get("paused")
-                                       or (li.get("build_full") and not stale and j.get("state") == "approved")),
+        held = not stale and j.get("state") == "approved" and bool(
+            li.get("build_full") or li.get("update_hold") or jid in blocked or set(busy) & _job_repos(j, owner)
+            or (li.get("project_capped") and (j.get("project_id") or j.get("section_key"))))
+        entries = ((li.get("progress") or {}).get(jid) or {}).get("entries")
+        if isinstance(entries, list):  # the listener's full progress log; the listed job holds only the new entries
+            j = dict(j, progress=entries)
+        why = verdict(j, slots.get(jid), aux, now, mtime, gone,
+                      bool((li.get("near") and not stale) or li.get("paused") or held),
                       ci_fixing=j.get("state") == "review" and jid in fixing)
         if not why:
             continue
+        kind = "devops" if why.startswith(QA_LOST[:16]) else "stalled"
         try:
-            hub.set_flag(jid, "stalled", "watchdog: " + why)
+            hub.set_flag(jid, kind, "watchdog: " + why)
             n += 1
-            out.write("watchdog: job %s stalled: %s\n" % (jid, why))
+            out.write("watchdog: job %s %s: %s\n" % (jid, kind, why))
         except HubError as e:
-            out.write("watchdog: job %s: stalled flag not set: %s\n" % (jid, e))
+            out.write("watchdog: job %s: %s flag not set: %s\n" % (jid, kind, e))
     if n == 0:
         out.write("watchdog: nothing stalled\n")
     return n

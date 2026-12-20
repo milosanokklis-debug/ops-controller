@@ -1292,6 +1292,7 @@ class ProjectHub(MultiHub):
     def __init__(self, subs, listed=True):
         super().__init__(subs)
         self.listed = listed  # False: pending leaves terminal 7 out (an old listener's view after a restart)
+        self.claim_project = "P"  # what terminal 7's claim names
 
     def pending(self):
         out = super().pending()
@@ -1310,7 +1311,8 @@ class ProjectHub(MultiHub):
     def claim(self, terminal=1):
         c = super().claim(terminal)
         if c:
-            c.update(project_id="P" if terminal == 7 else None, project_title="Trip plan" if terminal == 7 else None)
+            c.update(project_id=self.claim_project if terminal == 7 else None,
+                     project_title="Trip plan" if terminal == 7 else None)
         return c
 
 
@@ -1369,6 +1371,44 @@ class TestProjectTerminals(Case):
         self.assertIn("after restart", self.launcher.launched[-1][0].stdin)
         self.assertIn("project-console", self.argv())
         self.assertTrue(any(r.get("agent") == "project-console" for r in self.hub.runs))
+
+    def test_7deb91f6_project_turn_after_restart_keeps_project(self):
+        self.t7.owner("first ask")
+        self.run_for(3)
+        sid = self.argv()[self.argv().index("--session-id") + 1]
+        self.transcripts.add(sid)
+        p = self.proc()
+        self.alive[p.pid] = False  # the listener restarts while the turn is open: console-7.json stays
+        self.assertTrue(os.path.exists(os.path.join(self.sd, "console-7.json")))
+        self.now += 600
+        self.t7.owner("second ask")
+        C2 = self.make()
+        self.run_for(5, C=C2)
+        cmd, env = self.launcher.launched[-1]
+        self.assertIn("second ask", cmd.stdin)
+        self.assertEqual(cmd.argv[cmd.argv.index("--agent") + 1], "project-console")
+        self.assertIn("project P", cmd.stdin)
+        self.assertEqual(env.get("OPS_CONSOLE_PROJECT"), "P")
+        self.assertTrue(any("summary carried" in (m["body"].get("text") or "") for _, m in self.t7.appended))
+
+    def test_7deb91f6_lane_turn_has_no_project_env(self):
+        self.t1.owner("lane ask")
+        self.run_for(3)
+        self.assertNotIn("OPS_CONSOLE_PROJECT", self.launcher.launched[-1][1])
+
+    def test_7deb91f6_project_terminal_claim_without_project_fails_turn(self):
+        logs = []
+        self.C.log = logs.append
+        for named in (None, "Q"):
+            self.hub.claim_project = named
+            n = len(self.launcher.launched)
+            self.t7.owner("ask %s" % named)
+            self.run_for(3)
+            self.assertEqual(len(self.launcher.launched), n)
+            outcome, detail = self.t7.finished[-1][1], self.t7.finished[-1][3]
+            self.assertEqual(outcome, "error")
+            self.assertIn("project link missing", detail)
+            self.assertTrue(any("project link missing" in m for m in logs))
 
     def test_lane_terminal_1_still_runs_lane_console(self):
         self.t1.owner("lane ask")

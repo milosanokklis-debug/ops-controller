@@ -153,6 +153,15 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   key `qa:<pr>:<sha>`, and one HELPMEE after `AUX_TRIES` runs without a verdict. His prompt has the PR, head, repo
   and base, the results and each required-context file in data blocks, or the line that the folder is missing or
   empty. The watchdog leaves the dead Builder slot alone while he runs.
+- A Builder that exits (any rc, an adopted pid gone at a listener restart included) with its QA request pending
+  parks for him: the slot is dead with a `why` naming the request, and the log says "parked for QA Kevin". A stale
+  HELPMEE no longer holds him off: the listener asks the hub once (`stale-helpmee:<flag id>` in tries) to clear a
+  helpmee older than the job's newest progress entry, and the hub (contract v3.85) clears it only when a job state
+  change came after it; a 403 is logged once, and the recovery posts `recovery: HELPMEE "<reason>" is stale (job moved
+  on to <state>); cleared`. A request still pending `QA_LOST_SECS` (20 min) with no Kevin run and a dead Builder slot
+  (no slot on this device: `QA_LOST_SECS` plus `AUX_TRIES` x `AUX_MAX`) is lost: the watchdog sets a `devops` flag
+  "QA Kevin request for <pr>@<sha12> pending <n> min with no QA run and no live Builder". It reads the request from
+  the listener's saved progress log (no extra hub read).
 - Required context: `config.context_files` ("Required context" below), each file's text capped at 30000
   characters and all together at 120000, a cut or omitted file says so in its section. A missing or empty folder is noted, never a FAIL by itself.
 - Kevin reviews the whole diff for security, checks it against the context files, the results and the handoff, and
@@ -190,6 +199,13 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   min, or agent log idle 30 min, or a question with no Steven 30 min, or an unheld job idle 30 min); the listener
   starts Devops; Devops runs `opsctl job restart`; the listener resumes the session (or starts a fresh one from the
   progress log and branch). A dead slot held 6 h is completed failed: the hub retries the job.
+- A project job (`project_id` or `section_key`) left approved while the lane is over the project usage cap is waiting
+  on purpose: the listener writes `project_capped` to its state (from `_projects_capped`), and the watchdog skips such a
+  job while that state is fresh, like `build_full`. A restart request for an approved job with no slot is dropped with
+  the log "the job is approved and waits for a claim".
+- An approved job no Builder may start for now (build slots full, update hold, usage near the limit, no room on its
+  repos, or its branch in use, which the hub's claim skips) is waiting on purpose too: each save writes its id to
+  `build_blocked` (from the last job list), and the watchdog skips it while the state is fresh.
 - A restarted listener adopts its agents from `state.json` (pid + session id); stopping it leaves agents running.
 
 ## Build slots and multi-repo jobs
@@ -364,7 +380,11 @@ retry sections, edit sections) and its own triggers and limits.
   merged.
 - Limits: a fault key runs once (`manager:<fault>` in the saved tries); the queue `manager_q` and the day count
   `manager_runs` are saved; one manager run per project at a time (its plan job); at most 6 runs per project per UTC
-  day (`RUNS_PER_DAY`; a fault over it is dropped and the next day's stuck or review fault sees what is left); no
+  day (`RUNS_PER_DAY`, AUTO `AUTO_RUNS_PER_DAY`; a `review:` or `verify:` fault over it is dropped and the next day's
+  stuck or review fault sees what is left). A recovery fault (`stalled:`, `dead:`, `failed:`, `stuck:` and the
+  `_manager_first` kinds) gets `RECOVERY_RUNS_PER_DAY` (6) more runs a day; with both used up a fault waits in
+  `manager_q` for the next UTC day (a first try goes the usual way instead) and the plan job gets one HELPMEE per
+  project per day, "project-manager daily cap hit: <n> recovery faults not run (<keys>)"; no
   start while the project usage cap blocks projects or the project poll backs off on a hub 503 d1_quota. Its runs
   report as hub role `scribe` with agent `project-manager` on the plan job, so they count toward the project cap.
   The hub caps manager jobs (`pm:` keys) at 3 per project in 24 h (contract v3.68, 429 `manager_limit`) and replays a

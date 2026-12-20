@@ -159,9 +159,14 @@ class AuxMixin:
                 os.remove(p)
                 continue
             if s is None or n != "%s.json" % jid:
-                self.log("restart request %s: %s; dropped" % (n, (
-                    "job not claimed on this device yet (if approved, it waits for a claim)"
-                    if jid and n == "%s.json" % jid else "no job of this device")))
+                named = bool(jid) and n == "%s.json" % jid
+                job = self._fresh(jid) if named else None  # one GET /jobs/:id per request file, never per poll: at most one per watchdog flag (<= 48 a day per job)
+                if isinstance(job, dict) and job.get("state") == "approved":
+                    why = "the job is approved and waits for a claim"
+                else:
+                    why = "job not claimed on this device yet (if approved, it waits for a claim)" if named \
+                        else "no job of this device"
+                self.log("restart request %s: %s; dropped" % (n, why))
                 os.remove(p)
                 continue
             if s.get("state") == "queued":

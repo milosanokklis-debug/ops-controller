@@ -130,8 +130,11 @@ class StagesMixin:
             return
         if known and self._auto_resume(jid, s, job, rc, now):
             return
-        s.update(state="dead", dead_at=now, why="exited (rc %s) with the job still %s" % (rc, st))
-        self.log("job %s: %s %s; slot dead, waiting for the watchdog and Devops" % (jid, s["role"], s["why"]))
+        todo = st == "review" and s.get("role") == "builder" and self._qa_on(job) and qa.pending(job)
+        why = ("its QA Kevin request for %s@%s pending" % (todo[0][0], todo[0][1][:12])) if todo else "the job still %s" % st
+        s.update(state="dead", dead_at=now, why="exited (rc %s) with %s" % (rc, why))
+        self.log("job %s: %s %s; slot dead, %s" % (jid, s["role"], s["why"],
+                                                   "parked for QA Kevin" if todo else "waiting for the watchdog and Devops"))
 
     def _auto_resume(self, jid, s, job, rc, now):
         """A Builder that exited rc 0 with its work unfinished is resumed in its session, at most AUTO_RESUMES times

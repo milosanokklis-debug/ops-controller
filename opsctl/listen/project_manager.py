@@ -9,12 +9,15 @@ once something merged; `verify:<project>:<day>:<sig>` (AUTO) the hub holds the p
 is open, once a day and again when the done jobs (sig) change after fix jobs finish.
 Limits: a fault runs once (saved tries), one run per project at a time (its plan job), RUNS_PER_DAY (AUTO:
 AUTO_RUNS_PER_DAY) per project per UTC day (saved), none while the lane's project usage cap blocks projects. A trigger
-waits in manager_q (saved).
+waits in manager_q (saved). Past that cap a recovery run (any key but review: and verify:) has RECOVERY_RUNS_PER_DAY
+more (manager_runs["recovery:<project>"]); with both used up a fault waits in manager_q for the next UTC day and the
+plan job gets one HELPMEE per project per day, while a first try (_manager_first) goes the usual way.
 """
 import hashlib
 import time
 
 from opsctl import agents
+from opsctl.hub import HubError
 from opsctl.watchdog import _t as _epoch
 from opsctl.listen.project_scribe import JOB_KEYS, PROJECT_EVERY
 
@@ -23,6 +26,8 @@ AUTO_STALL_AFTER = 2 * 3600
 STUCK_AFTER = 1800
 RUNS_PER_DAY = 6
 AUTO_RUNS_PER_DAY = 12
+RECOVERY_RUNS_PER_DAY = 6  # more runs a day for recovery (not review: or verify:) once the daily cap is hit
+NOT_RECOVERY = ("manager:review:", "manager:verify:")
 ENDED = ("done", "failed", "dead", "cancelled")
 OWNER_FLAGS = {"question", "helpmee"}
 FIRST = {"question": "an open question, for you to answer before BigBossSteven or the owner",
@@ -124,7 +129,7 @@ class ManagerMixin:
         line = "Job %s (%s, %s) of this project: %s. Its text:\n%s" % (
             jid, agents._one(job.get("title"), 200), agents._one(job.get("state"), 20), FIRST[kind],
             agents.data_block(kind, str(text or "")[:2000]))
-        self.manager_q[key] = {"job": {k: plan.get(k) for k in JOB_KEYS}, "auto": True,
+        self.manager_q[key] = {"job": {k: plan.get(k) for k in JOB_KEYS}, "auto": True, "first": True,
                                "trigger": "Fault %s:%s: %s" % (kind, ref, line)}
         self.log("job %s: %s %s goes to the project-manager first" % (jid, kind, ref))
         return True
@@ -150,12 +155,37 @@ class ManagerMixin:
             if self.tries.get(key):  # it ran (a usage-limit stop gives the try back: 0 runs it again)
                 del self.manager_q[key]
                 continue
-            ran = self.manager_runs.get(pid)
+            count = pid
+            ran = self.manager_runs.get(count)
             n = ran[1] if ran and ran[0] == day else 0
             if n >= (AUTO_RUNS_PER_DAY if e.get("auto") else RUNS_PER_DAY):
-                self.tries[key] = 0
-                del self.manager_q[key]
-                self.log("project %s: %s not run, %d manager runs today" % (pid, key, n))
-                continue
+                count = "recovery:%s" % pid
+                ran = self.manager_runs.get(count)
+                r = ran[1] if ran and ran[0] == day else 0
+                if key.startswith(NOT_RECOVERY) or (r >= RECOVERY_RUNS_PER_DAY and e.get("first")):
+                    self.tries[key] = 0
+                    del self.manager_q[key]
+                    self.log("project %s: %s not run, %d manager runs today" % (pid, key, n + r))
+                    continue
+                if r >= RECOVERY_RUNS_PER_DAY:
+                    self._manager_capped(pid, jid, day)
+                    continue
+                n = r
             if self._launch_aux(jid, "manager", e["job"], now, key, agents.prompt("manager", e["job"], extra=e["trigger"])):
-                self.manager_runs[pid] = [day, n + 1]
+                self.manager_runs[count] = [day, n + 1]
+
+    def _manager_capped(self, pid, jid, day):
+        """Both daily allowances are used: the project's recovery faults wait in manager_q for the next UTC day, and
+        the owner hears it once per project per day (a HELPMEE on the plan job `jid`)."""
+        once = "manager-cap:%s:%s" % (pid, day)
+        if self.tries.get(once):
+            return
+        self.tries[once] = 1
+        waiting = [k for k, e in self.manager_q.items() if str(e["job"]["project_id"]) == pid
+                   and not k.startswith(NOT_RECOVERY) and not e.get("first") and not self.tries.get(k)]
+        reason = "project-manager daily cap hit: %d recovery faults not run (%s)" % (len(waiting), ", ".join(waiting[:3]))
+        self.log("project %s: %s" % (pid, reason))
+        try:
+            self.hub.set_flag(jid, "helpmee", reason)
+        except HubError as e:
+            self.log("project %s: cap helpmee not set: %s" % (pid, e))

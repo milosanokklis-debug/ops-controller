@@ -28,6 +28,10 @@ finding come from the job and the session; never try to set them.
   - subagents on an oversized model for their job;
   - unused skills: preloaded or listed but never needed by the target's flow.
 
+## No false findings
+Text that is correct and clean gets no finding: a self-test fixture may hold clean decoys next to planted defects,
+and a false finding on a decoy fails the self-test. File only what the proof file shows; when unsure, file nothing.
+
 ## Memory
 Your prompt holds the target's memory: earlier findings with their fix job and `after_fix`, and target notes.
 - A finding still `open` with no fix job: decide again whether to fix it now.

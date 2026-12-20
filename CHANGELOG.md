@@ -1,6 +1,24 @@
 # Changelog
 
 ## Unreleased
+- Review jobs whose QA request was lost after a listener restart recover by themselves (job d4b25a19, hub v3.85).
+  A stale HELPMEE (one a later job state change outlived) is cleared: the listener asks the hub once per flag, and
+  only the hub decides (a 403 from a hub before v3.85 is logged once, never retried). A Builder that dies with a QA
+  request pending parks for QA Kevin ("parked for QA Kevin"), so he starts after a restart. The watchdog sets a
+  devops flag on a QA request pending past `QA_LOST_SECS` (20 min) with no Kevin run and no live Builder. Past the
+  project-manager's daily cap, recovery faults get `RECOVERY_RUNS_PER_DAY` (6) more runs; with both used up they wait
+  for the next UTC day and the plan job gets one HELPMEE per project per day. Deploy the hub first. Reads: the stale
+  check and the QA-lost check use the job list and the listener's saved progress (0 extra reads); at most 1 hub POST
+  per helpmee flag and 1 per project per day.
+- An approved job whose branch another job on its repo uses (the hub does not hand it out) is no longer flagged stalled
+  every 30 min (job 1edd4916). The listener state gets `build_blocked`: the ids of the listed approved jobs no Builder
+  may start for now (build slots full, update hold, usage near the limit, no room on its repos, or its branch in use);
+  the watchdog skips them while the state is fresh, like `build_full`, which stays for an older watchdog. Computed from
+  the listener's last job list on each save: no new hub read.
+- An approved project job held back by the project usage cap is no longer flagged stalled every 30 min (job c211bfd7).
+  The listener state gets `project_capped`; the watchdog treats a fresh `project_capped` like `build_full` for approved
+  jobs with a `project_id` or `section_key`. `_restarts` logs "approved and waits for a claim" for such a request, with one hub job read per dropped request
+  file (at most one per watchdog flag, 48 a day per job; never per poll).
 - Proof-first for every agent (job 3e6b0eb3, hub v3.82). A verdict, finding, fix or claim carries a claim proof
   (`--proof-file`: a JSON list of 1 to 10 cmd, ref, metric or link items, at most 4000 characters; `opsctl/proof.py`).
   `opsctl job qa`, `review --review`, `finding`, `fix-pr` and `ci-push` refuse without one, naming the flag; `answer`

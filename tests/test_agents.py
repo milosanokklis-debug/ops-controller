@@ -1451,5 +1451,13 @@ class ProjectPlannerFindingsTest(Need):
                      "Bash(*gh api*--method*)", "Bash(*gh api*-X*)"):
             self.assertIn(rule, a)
         self.assertNotIn("Bash(*gh api*)", a)
+        for cmd in ("gh alias set", "gh extension", "gh ext", "gh repo delete", "gh release create", "gh secret set",
+                    "gh gist create", "gh workflow run", "gh pr review", "gh pr reopen", "gh issue reopen",
+                    "gh run rerun", "gh label create"):
+            self.assertTrue(any(fnmatch.fnmatchcase(cmd + " x", r[5:-1]) for r in a if r.startswith("Bash(")), cmd)
+        for rule in ("Bash(curl*)", "Bash(*wget *)"):
+            self.assertIn(rule, a)
+        for cmd in ("gh api repos/o/r", "gh repo view o/r", "gh issue view 1", "gh issue list", "gh pr view 1"):
+            self.assertFalse(any(fnmatch.fnmatchcase(cmd, r[5:-1]) for r in a if r.startswith("Bash(") and r.endswith(")")), cmd)
         b = agents.command("qualifier", job(project_role="section"), cwd="/w", session_id=SID).argv
         self.assertNotIn("Bash(*gh pr create*)", b)

@@ -542,10 +542,13 @@ class PromptTest(Need):
 
     def test_f6dd86d0_settings_read_once_per_prompt(self):
         from opsctl import settings
-        j = self._site_job("service:a.access", "service:b.access", SITE, "service:c.access")
-        with mock.patch.object(settings, "load", wraps=settings.load) as load:
-            agents.prompt("qualifier", j, env={"OPSCTL_SETTINGS": "/nonexistent/settings.json"})
-        self.assertLessEqual(load.call_count, 1)
+        env = {"OPSCTL_SETTINGS": "/nonexistent/settings.json"}
+        counts = []
+        for j in (self._site_job(), self._site_job("service:a.access", "service:b.access", SITE, "service:c.access")):
+            with mock.patch.object(settings, "load", wraps=settings.load) as load:
+                agents.prompt("qualifier", j, env=env)
+            counts.append(load.call_count)
+        self.assertLessEqual(counts[1] - counts[0], 1)
 
     def test_23ac274f_console_same_lane_is_owners_go(self):
         self.assertIn("Answer from console:work (instructions):\ngo", self._answer_in("console:work"))

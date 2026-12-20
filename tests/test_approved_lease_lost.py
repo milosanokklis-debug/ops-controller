@@ -1,0 +1,55 @@
+"""Kit fault listener-approved-job-lease-lost-unclaimed: an approved job on a repo with room waited for hours while a
+build slot was free. Not a lease: an approved job holds none. The hub hands out the oldest approved job, so while one
+repo was full with a backlog of older approved jobs, every claim returned another job for that repo, the listener held
+it, its held queue reached max_builds and claims stopped. The listener now sends the repos it has no room on."""
+import io
+import os
+import unittest
+
+from opsctl import jobcli
+from tests.fakes import FakeHandle
+from tests.test_slots import LONG, SlotCase, builders
+
+
+class StarvedClaimTest(SlotCase):
+    def setUp(self):
+        super().setUp()
+        self.L = self.make(max_builds=2)
+        self.a1 = self.approved(repo="me/app", path="a1")
+        self.launcher.add(*[FakeHandle(ticks=LONG, pid=101 + i) for i in range(3)])
+        self.run_for(5)  # a1 builds: me/app is at max_builds_per_repo (1), one build slot is free
+
+    def test_approved_job_on_a_repo_with_room_is_claimed_behind_a_full_repos_backlog(self):
+        backlog = [self.approved(repo="me/app", path="a%d" % i) for i in (2, 3)]  # older than b, me/app is full
+        b = self.approved(repo="me/site")
+        self.run_for(180)
+        self.assertEqual(builders(self.L), sorted([self.a1, b]))
+        self.assertEqual([self.w.jobs[j]["state"] for j in backlog], ["approved", "approved"])
+        self.assertEqual(builders(self.L, "queued"), [])
+
+    def test_job_leased_live_by_another_device_is_never_claimed(self):
+        other = self.w.device("d2", "personal")
+        b = self.approved(repo="me/site")
+        self.assertEqual(other.claim_stage("approved")["id"], b)
+        self.run_for(120)
+        self.assertEqual(builders(self.L), [self.a1])
+        self.assertNotIn(b, self.L.slots)
+        self.assertEqual(self.w.jobs[b]["holder"], "d2")
+
+    def test_restart_of_an_approved_unleased_job_is_not_lease_lost_and_the_listener_claims_it(self):
+        b = self.approved(repo="me/site")
+        self.w.jobs[b].update(holder=None, lease_expires_at=None)  # the qualifier's lease is gone, as after approval
+        out = io.StringIO()
+        rc = jobcli.main(["restart", "--note", "stalled"], out=out, hub=self.hub,
+                         env={"OPSCTL_STATE_DIR": self.sd, "OPSCTL_ROLE": "devops", "OPSCTL_JOB_ID": b,
+                              "OPSCTL_SETTINGS": os.path.join(self.sd, "settings.json")})
+        self.assertEqual(rc, 0, out.getvalue())
+        self.assertNotIn("lease", out.getvalue())
+        self.assertIn("approved", out.getvalue())
+        self.assertFalse(os.path.exists(os.path.join(self.sd, "requests", "%s.json" % b)))  # nothing for the listener to drop
+        self.run_for(120)
+        self.assertEqual(builders(self.L), sorted([self.a1, b]))
+
+
+if __name__ == "__main__":
+    unittest.main()

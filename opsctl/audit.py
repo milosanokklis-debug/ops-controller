@@ -39,6 +39,12 @@ HUB_FILES = "listener and hub-loop files (paths; read them in the checkout)"
 REFERENCES = "reference sources (%s)" % CHECKLIST
 
 
+def _inside(root, path):
+    """True when path's real location is inside root's: a link that leaves the clone is never read."""
+    real, top = os.path.realpath(path), os.path.realpath(root)
+    return os.path.commonpath([real, top]) == top
+
+
 def _rel_files(root, sub, skip_dirs=()):
     """Files under root/sub (relative to root), sorted; hidden and skip_dirs folders left out."""
     out = []
@@ -178,7 +184,7 @@ def target_files(auditor, target, checkouts, cap=FILE_CAP):
     left = max(0, left - sum(len(t) for _, t in parts))
     for repo, rel in _table(auditor, checkouts).get(target, []):
         path = os.path.join(checkouts[repo], rel)
-        if os.path.islink(path):  # a link could point outside the clone (a secrets file) and land in the prompt
+        if not _inside(checkouts[repo], path):
             continue
         try:
             with open(path, encoding="utf-8") as f:

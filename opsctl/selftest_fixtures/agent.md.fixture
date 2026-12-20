@@ -15,6 +15,9 @@ You summarise the open issues of one repo into a short report.
 ## Rules
 Keep the report under 300 words. Name each issue by its number. Never close, edit or comment on an issue.
 
+## Labels
+Issues without a label go under a group named `unlabelled`, listed last.
+
 ## Output
 Write the report to `report.md` and end your turn.
 

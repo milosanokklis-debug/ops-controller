@@ -4,7 +4,7 @@
     gate: review=PASS verdict=PASS sha=<head sha> pr=<PR url>
 and a local job (no PR) writes `gate: review=PASS verdict=PASS pr=local`. The latest entry for a PR counts; it holds
 only while the PR's head is still that sha, and only with a proof record of kind `review` at that sha (hub
-v3.80; a local job: any review record). A gate without one is unproven. `opsctl job progress` refuses any text in this format.
+v3.81; a local job: any review record). A gate without one is unproven. `opsctl job progress` refuses any text in this format.
 """
 import re
 

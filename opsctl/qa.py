@@ -5,7 +5,7 @@ The Builder asks for him with `opsctl job qa-request --pr <url> --sha <head>`, w
 and Kevin answers with `opsctl job qa --verdict PASS|FAIL --pr <url> --sha <head>`, which posts
     qa: verdict=PASS|FAIL sha=<head sha> pr=<PR url>
 The latest verdict for a PR counts, only while the PR's head is still that sha, and only with a proof record of
-kind `qa` at that sha (hub v3.80; a verdict without one is unproven). `opsctl job progress` refuses any
+kind `qa` at that sha (hub v3.81; a verdict without one is unproven). `opsctl job progress` refuses any
 text starting with `qa:` (gate.reserved). He is required for every PR job of the work and hub lanes, and in the personal lane
 when the `qa_kevin` setting is true.
 """

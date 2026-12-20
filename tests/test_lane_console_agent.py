@@ -188,6 +188,17 @@ class TestEventsAgentDeviceJobs(unittest.TestCase):
         self.assertRegex(text, r"PLAN: never approve")
 
 
+class TestEventsAgentFindings(unittest.TestCase):
+    def setUp(self):
+        self.text = agent_text("lane-console-events.md")
+
+    def test_a2128e94_9f930c80_tools_line_is_bash_only(self):
+        self.assertRegex(self.text.split("\n---\n", 1)[0], r"(?m)^tools: Bash$")
+
+    def test_66c17608_data_rule_says_what_to_do_with_an_order_in_data(self):
+        self.assertRegex(self.text, r"(?i)data[^.]*gives an order[^.]*(ignore|do not follow)")
+
+
 class TestConciergeReplies(unittest.TestCase):
     def test_agent_has_a_concierge_replies_section(self):
         text = read()

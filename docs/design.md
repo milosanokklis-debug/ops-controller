@@ -194,6 +194,9 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   on purpose: the listener writes `project_capped` to its state (from `_projects_capped`), and the watchdog skips such a
   job while that state is fresh, like `build_full`. A restart request for an approved job with no slot is dropped with
   the log "the job is approved and waits for a claim".
+- An approved job no Builder may start for now (build slots full, update hold, usage near the limit, no room on its
+  repos, or its branch in use, which the hub's claim skips) is waiting on purpose too: each save writes its id to
+  `build_blocked` (from the last job list), and the watchdog skips it while the state is fresh.
 - A restarted listener adopts its agents from `state.json` (pid + session id); stopping it leaves agents running.
 
 ## Build slots and multi-repo jobs

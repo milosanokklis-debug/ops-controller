@@ -83,13 +83,16 @@ def _killpg(pid, sig):
         pass
 
 
-def console_env(base, lane, state_dir, token):
+def console_env(base, lane, state_dir, token, project=None):
     """The console's env: the agents' allowlist of base (the Claude token stays, ambient cloud and GitHub tokens
-    do not), opsctl's bin first on PATH, the lane, the turn token and no plugin MCP servers. base is not changed."""
+    do not), opsctl's bin first on PATH, the lane, the turn token, a project console's project and no plugin MCP
+    servers. base is not changed."""
     e = {k: v for k, v in base.items() if agents._keep(k, v)}
     e["PATH"] = agents.BIN + os.pathsep + e.get("PATH", "")
     e.update(OPSCTL_ROLE="console", OPSCTL_STATE_DIR=state_dir, OPS_CONSOLE_LANE=lane, OPS_CONSOLE_TOKEN=token,
              OPS_MCP_SERVERS="")
+    if project:
+        e["OPS_CONSOLE_PROJECT"] = project
     return e
 
 HUB_RULE = ("This is the hub lane: hub work only, that is auditing, statistics and improvements to the hub repos "
@@ -532,8 +535,18 @@ class _Terminal:
             self.log("claim without a token or turn id: ignored (the hub ends it when it expires)")
             return
         event = c.get("kind") == "event"
-        self.project_id = project = c.get("project_id") or self.project_id
         hub_turn = self.hub.turn(c["token"])
+        project = c.get("project_id")
+        if self.project_id and project != self.project_id:
+            detail = "project link missing: terminal %d is project %s's console but its claim names %s" % (
+                self.n, self.project_id, project or "no project")
+            self.log("turn %s: %s; no claude run" % (c["turn_id"], detail))
+            try:
+                hub_turn.finish("error", detail=detail)
+            except HubError as e:
+                self.log("finish: %s" % e)
+            return
+        self.project_id = project
         if not self._filter_events(c, hub_turn):
             return
         sid = c.get("session_id")
@@ -550,7 +563,7 @@ class _Terminal:
         if any(paths for _, paths, _ in files):
             argv += ["--add-dir", self.c.attachments_root()]
         argv += ["--disallowedTools"] + agents.secret_deny(self.env) + agents.CONSOLE_DENY  # the secrets file stays Devops' alone
-        env = console_env(self.env, self.lane, self.state_dir, c["token"])
+        env = console_env(self.env, self.lane, self.state_dir, c["token"], project)
         try:
             handle = self.launcher.launch(Command(argv=argv, cwd=self.home, stdin=prompt(self.lane, c, note, files, project and (project, c.get("project_title")))), env)
         except Exception as e:  # noqa: BLE001  # no claude on PATH, no home: the turn ends at once instead of holding the console
@@ -785,7 +798,7 @@ class _Terminal:
         from opsctl.console_stream import LineReader, Translator
         argv = _argv(t.kind, t.project) + ["--resume", t.sid, "--disallowedTools"]
         argv += agents.secret_deny(self.env) + agents.CONSOLE_DENY
-        env = console_env(self.env, self.lane, self.state_dir, t.token)
+        env = console_env(self.env, self.lane, self.state_dir, t.token, t.project)
         t.paused_until = None
         try:
             h = self.launcher.launch(Command(argv=argv, cwd=self.home, stdin=CONTINUE + "\n"), env)

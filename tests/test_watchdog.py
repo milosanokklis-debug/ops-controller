@@ -193,6 +193,62 @@ class UnheldTest(WCase):
         L._save(self.w.now)
         self.assertTrue(state.load(self.sd)["listener"]["build_full"])
 
+    def hold(self, age=0, **kw):
+        jid = self.approved()
+        self.w.jobs[jid]["last_activity_at"] = self.w.now - 1900
+        state.update(self.sd, listener=dict(state.load(self.sd).get("listener") or {},
+                                            saved_at=self.w.now - age, **kw))
+        return jid
+
+    def test_busy_repo_fresh_not_flagged(self):
+        self.hold(busy_repos=["me/app"])
+        self.assertEqual(self.wd()[0], 0)
+
+    def test_busy_related_repo_not_flagged(self):
+        jid = self.hold(busy_repos=["me/lib"])
+        self.w.jobs[jid]["related_repos"] = ["me/lib"]
+        self.assertEqual(self.wd()[0], 0)
+
+    def test_busy_repo_given_as_url_not_flagged(self):
+        jid = self.hold(busy_repos=["me/app"])
+        self.w.jobs[jid]["repo"] = "https://github.com/Me/App"
+        self.assertEqual(self.wd()[0], 0)
+
+    def test_other_repo_busy_flagged(self):
+        self.hold(busy_repos=["me/other"])
+        self.assertEqual(self.wd()[0], 1)
+
+    def test_busy_repo_stale_state_flagged(self):
+        self.hold(age=600, busy_repos=["me/app"])
+        self.assertEqual(self.wd()[0], 1)
+
+    def test_update_hold_fresh_not_flagged(self):
+        self.hold(update_hold=True)
+        self.assertEqual(self.wd()[0], 0)
+
+    def test_update_hold_stale_flagged(self):
+        self.hold(age=600, update_hold=True)
+        self.assertEqual(self.wd()[0], 1)
+
+    def test_update_hold_does_not_hide_unheld_qualifying(self):
+        jid = self.hold(update_hold=True)
+        self.w.jobs[jid]["state"] = "qualifying"
+        self.assertEqual(self.wd()[0], 1)
+
+    def test_save_records_busy_repos_and_update_hold(self):
+        L = self.make(max_builds=4, max_builds_per_repo=1)
+        self.approved()
+        L._save(self.w.now)
+        d = state.load(self.sd)["listener"]
+        self.assertEqual((d["busy_repos"], d["update_hold"]), ([], False))
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=802))
+        self.run_for(5, L=L)
+        L.update_hold = True
+        L._save(self.w.now + 100)
+        d = state.load(self.sd)["listener"]
+        self.assertEqual((d["busy_repos"], d["update_hold"]), (["me/app"], True))
+
+
     def capped(self, age=0, **kw):
         jid = self.approved(**kw)
         self.w.jobs[jid]["last_activity_at"] = self.w.now - 1900

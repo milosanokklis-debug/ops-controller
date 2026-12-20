@@ -955,14 +955,14 @@ def _qa_required(job, env):
         raise Refused(str(e))
 
 
-def _claim_items(path, flag="--proof-file", what="this"):
+def _claim_items(path, what="this"):
     """The claim proof's items from path, text fields redacted; Refused names the flag when it is missing or bad."""
     if not path:
-        raise Refused("%s is required for %s: %s" % (flag, what, PROOF_HELP))
+        raise Refused("--proof-file is required for %s: %s" % (what, PROOF_HELP))
     try:
         items = proof.parse_claim_proof(path)
     except Refused as e:
-        raise Refused("%s: %s" % (flag, e))
+        raise Refused("--proof-file: %s" % e)
     return [{k: _redact(v) if isinstance(v, str) and k != "kind" else v for k, v in i.items()} for i in items]
 
 
@@ -1152,8 +1152,14 @@ def _qa(hub, jid, role, args, env, out):
     j["progress"] = list(j.get("progress") or []) + [{"text": qa.verdict_entry(verdict, pr, sha)}]
     if verdict == "FAIL":  # the request first: a hub error on the findings below must not strand the Builder
         _request(env, jid, role, findings, kind="qa-handback", pr=pr, sha=sha)
-    elif all(qa.check(j, p, s, proofs) is None for proofs in [hub.proofs(jid)] for p, s in qa.requests(j).items()):
-        _request(env, jid, role, "", kind="qa-pass", prs=list(qa.requests(j)))
+    else:
+        try:
+            proofs = hub.proofs(jid)
+        except HubError as e:
+            proofs = []
+            out.write("opsctl job: the job's proofs are unreadable, qa-pass not requested yet: %s\n" % e)
+        if all(qa.check(j, p, s, proofs) is None for p, s in qa.requests(j).items()):
+            _request(env, jid, role, "", kind="qa-pass", prs=list(qa.requests(j)))
     _post_chunks(hub, jid, "%s (%s)" % (title, pr), findings)
     body = os.path.join(d, "%s-verdict.md" % sha)
     settings.write_atomic(body, "%s\n\n%s" % (title, findings))

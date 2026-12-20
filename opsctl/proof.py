@@ -29,9 +29,6 @@ _REF = re.compile(r"[^\s:]+:[1-9]\d*(-[1-9]\d*)?")
 _CLAIM = re.compile(r"(?i)\b(works|working|fixed|passes|passed|pass|safe|green|verified|resolved)\b")
 
 
-CLAIM_RECORD_KINDS = ("qa", "review", "answer", "fix")
-
-
 class Refused(Exception):
     pass
 

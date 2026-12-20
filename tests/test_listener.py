@@ -1472,4 +1472,3 @@ class UnslottedFlagTest(Case):
         self.run_for(40)
         self.assertEqual(len(self.launcher.launched), 1)
         self.assertEqual(self.flag_of(self.argv(0), "--agent"), "devops")
-

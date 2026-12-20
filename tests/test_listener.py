@@ -1404,3 +1404,17 @@ class LocalBuilderClaimTest(Case):
         self.run_for(35)
         self.assertEqual(self.L.slots.get(self.repo_job, {}).get("state"), "queued")
         self.assertEqual(len(self.launcher.launched), 2)
+
+    def test_3bcfd613_old_hub_stops_filtered_claims_after_one_reply(self):
+        logs = []
+        self.full(logs)
+        claim, asked = self.hub.claim_stage, []
+
+        def old_hub(stage, exclude_projects=False, agent=None):
+            asked.append(agent)
+            return claim(stage, exclude_projects)
+        self.hub.claim_stage = old_hub
+        self.run_for(100)
+        self.assertEqual(asked, ["local-builder"])
+        self.assertEqual(len(self.L._of("builder", "queued")), 3)
+        self.assertEqual(len([m for m in logs if "ignores the claim agent" in m]), 1)

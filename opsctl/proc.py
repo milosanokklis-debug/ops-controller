@@ -85,11 +85,7 @@ class ProcHandle:
 
     def _sigkill(self):
         try:
-            if self.popen.poll() is None:
-                os.killpg(self.pid, signal.SIGKILL)
-            else:  # leader gone: SIGKILL only if children still hold the group
-                os.killpg(self.pid, 0)
-                os.killpg(self.pid, signal.SIGKILL)
+            os.killpg(self.pid, signal.SIGKILL)
         except OSError:
             pass
 

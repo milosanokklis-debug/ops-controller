@@ -31,7 +31,7 @@ class CiWatchMixin:
         rc, out = self.gh(agents.pr_repo(pr), ci.view_argv(pr))
         st = None
         if rc != 0:
-            self.log("job %s: cannot read %s (gh rc %s)" % (jid, pr, rc))
+            self.log("job %s: cannot read %s (gh rc %s: %s)" % (jid, pr, rc, out))
         else:
             try:
                 st = ci.read(json.loads(out))
@@ -65,7 +65,7 @@ class CiWatchMixin:
             except ValueError:
                 rows = None
             if not isinstance(rows, list):
-                self.log("job %s: cannot list the PRs of %s (gh rc %s)" % (jid, repo, rc))
+                self.log("job %s: cannot list the PRs of %s (gh rc %s: %s)" % (jid, repo, rc, text if rc else "unreadable"))
                 return None
             for r in rows:
                 u = r.get("url") if isinstance(r, dict) else None
@@ -146,8 +146,8 @@ class CiWatchMixin:
         the gate holds."""
         from opsctl import gate, qa
         critical, qa_on = gate.mode(job) == "critical", self._qa_on(job)
-        why = [w for pr, head in heads for w in (gate.check(job, pr, head) if critical else None,
-                                                 qa.check(job, pr, head) if qa_on else None) if w]
+        why = [w for pr, head in heads for w in (gate.check(job, pr, head, None) if critical else None,
+                                                 qa.check(job, pr, head, None) if qa_on else None) if w]
         if not why:
             return False
         key = "gate:%s" % jid
@@ -166,13 +166,14 @@ class CiWatchMixin:
     def _plan_legacy_merge(self, j, now):
         """A PLAN job left in review by the old merge gate (draft PRs, its Builder ended): once every PR is CI-green
         (and the gate passes, for a critical job) each is marked ready and merged pinned to its head; _merge_check
-        then completes it done. An infra hold retries hourly, or sooner when the job's infra review changes: at most 24
-        reads a day of the hub's Grafana sum (one row per work-lane job with an estimate) per held job."""
+        then completes it done. An infra or proof hold retries hourly, or sooner when the job's infra review or last
+        activity changes (each proof bumps it): at most 24 reads a day of the hub's Grafana sum (one row per work-lane
+        job with an estimate) or of the job's proofs (at most 300 rows) per held job, plus one per job change."""
         from opsctl import gate, jobcli
         if not (self._parked(j) and agents.is_plan(j)):
             return
         jid = str(j.get("id"))
-        rev = json.dumps(j.get("infra_review"), sort_keys=True)
+        rev = json.dumps([j.get("infra_review"), j.get("last_activity_at")], sort_keys=True)
         if self.plan_next.get(jid, 0) > now and self.infra_rev.get(jid, rev) == rev:
             return
         self.plan_next[jid] = now + CI_EVERY
@@ -186,7 +187,7 @@ class CiWatchMixin:
         held = jobcli._merge_prs(j, jid, prs, gh, self.env, self.hub, gated=gate.mode(j) == "critical",
                                  qa_gated=self._qa_on(j))
         if held:
-            if any(h.startswith("infra: ") for h in held):
+            if any(h.startswith(("infra: ", "proof: ")) for h in held):
                 self.plan_next[jid], self.infra_rev[jid] = now + INFRA_EVERY, rev
             self.log("job %s: PLAN legacy merge waiting: %s" % (jid, "; ".join(held)))
             return
@@ -368,14 +369,14 @@ class CiWatchMixin:
             rc, out = self.gh(repo, ci.behind_argv(repo, st["base"], st["head"]))
             behind = int(out.strip()) if rc == 0 and out.strip().isdigit() else 0
             if behind > 0:
-                rc, _ = self.gh(repo, ci.update_argv(repo, pr.rsplit("/", 1)[1], st["head"]))
+                rc, said = self.gh(repo, ci.update_argv(repo, pr.rsplit("/", 1)[1], st["head"]))
                 if rc == 0:
                     rec["updated_head"] = st["head"]
                     self._ci_note(jid, "CI: %s fails %s and was %d commit(s) behind %s: the listener updated the "
                                        "branch (a merge on GitHub, no force); re-checking (%s)"
                                   % (pr, names, behind, agents._one(st["base"], 100), n))
                     return True
-                self.log("job %s: update-branch of %s failed (gh rc %s); Devops next" % (jid, pr, rc))
+                self.log("job %s: update-branch of %s failed (gh rc %s: %s); Devops next" % (jid, pr, rc, said))
         rec["task"] = {"repo": repo, "pr": pr, "branch": branch, "base": st["base"], "status": st["status"],
                        "failing": st["failing"][:20]}
         reason = "CI: %s (repo %s, branch %s) %s" % (pr, repo, branch, what)

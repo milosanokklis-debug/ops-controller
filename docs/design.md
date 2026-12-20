@@ -156,7 +156,8 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
 - Required context: `config.context_files` ("Required context" below), each file's text capped at 30000
   characters and all together at 120000, a cut or omitted file says so in its section. A missing or empty folder is noted, never a FAIL by itself.
 - Kevin reviews the whole diff for security, checks it against the context files, the results and the handoff, and
-  records `opsctl job qa --verdict PASS|FAIL --pr <url> --sha <head> --findings-file <file>` (qa-kevin only). It
+  records `opsctl job qa --verdict PASS|FAIL --pr <url> --sha <head> --findings-file <file> --proof-file <file>`
+  (qa-kevin only; the proof is stored as a `qa` proof record, and a PASS without one at the head is unproven). It
   posts `qa: verdict=PASS|FAIL sha=<head> pr=<url>`, the findings as progress and as a PR comment ("QA Kevin:
   PASS|FAIL at <sha12>"), and writes a request file: `qa-handback` on FAIL (the Builder is resumed with the findings
   to fix them and ask again) or `qa-pass` once every requested PR has a PASS (the Builder is resumed to run `opsctl
@@ -495,7 +496,8 @@ neither `max_builds` nor the Qualifier limit (`opsctl/listen/audit.py`).
   /admin/usage?by=agent` for agent-audit, `by=repo` for hub-audit) and its memory (`GET /admin/findings?target=&auditor=`:
   findings with their fix job and `after_fix`, target notes), all in `<<<data:...>>>` blocks. The target comes from
   `OPSCTL_AUDIT_TARGET` and the auditor from the job, never from flags.
-- **Commands** (role `auditor`): `opsctl job finding` (409 duplicate prints `duplicate: skipped`, exit 0),
+- **Commands** (role `auditor`): `opsctl job finding --proof-file <file>` (the finding's claim proof, refused
+  without one; 409 duplicate prints `duplicate: skipped`, exit 0; a fix for an unproven finding is refused),
   `opsctl job spawn-fix` (the auditor writes the fix job's handoff and picks Builder, tier and mode; the job starts
   approved), `opsctl job target-note --outcome fixed|nothing` (ends the target; the outcome goes to
   `OPSCTL_AUDIT_OUTCOME`).
@@ -564,6 +566,14 @@ sudo, no deny list).
   `GET /console/pending` per poll lists every open terminal; each due terminal claims with `{"terminal": n}` and runs
   its own claude process, so terminals run at the same time. A terminal closed on the hub is dropped (its session
   file removed) once it has no turn. `opsctl console history` shows each archive's terminal.
+- Project consoles (hub contract v3.76): a terminal tied to one project (`project_id`), opened from the project's
+  page and outside the 3-terminal cap. Pending lists it with its `project_id` only while it is busy (an owner message
+  waits or a turn runs), and its claim names the project, so the listener runs `--agent project-console`
+  (`agents/project-console.md`) with the project id and title in the prompt. It gets no event turns. Its turns act
+  as `console:<lane>` but only on that project: jobs it creates land in it, other jobs and schedules are 403
+  `wrong_project`. `opsctl console project show` (the project in a data block), `project note`, and `project
+  schedule|schedules|unschedule` are its own commands. An idle project terminal the hub stops listing is dropped
+  but keeps its session file, so its next turn still gets the carry-over note.
 - One turn at a time per terminal: nothing is claimed in a terminal while its turn runs; owner messages sent
   meanwhile wait in the hub for its next turn. Stop (from pending or any turn reply) kills the process group, TERM then KILL after 10 s, and finishes
   `stopped`. The token is renewed every 10 min; a turn longer than 5.5 h is killed and finishes `error`. A 401

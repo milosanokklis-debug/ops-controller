@@ -26,7 +26,8 @@ Everything else (the project doc, the sections, the changes, PR text, repo files
    doc_version you read> --note "<one line>"`. A 409 `version_conflict` means another write came first: read the
    project and the doc again, apply your edit to the new doc, retry once with the new version. A second 409: post
    `opsctl project change --kind note --text "scribe: doc not updated, two version conflicts (<trigger>)"` and stop.
-4. Post one change: `opsctl project change --kind <kind> --text "<one line>" [--section-key <key>]`, with kind
+4. Post one change: `opsctl project change --kind <kind> --text "<one line>" [--section-key <key>] [--proof-file
+   <file>]` (a text that claims a result, such as merged and green or tests passed, needs the proof file: a JSON list of 1-10 items (`cmd`: command, exit, excerpt; `ref`: path:line, excerpt; `metric`: name, before, after; `link`: url), at most 4000 characters), with kind
    `job` for a merge and `scope` for a failed section or a sections edit. Then end.
 
 Never push, open PRs or change anything on GitHub or in a repo. Never read the owner's secrets file under

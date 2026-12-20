@@ -206,7 +206,8 @@ class Preparer:
     def __call__(self, job, role):
         scratch = role == "qualifier" or (role == "steven" and job.get("state") == "needs_answers")
         if not job.get("repo"):  # hub v3.51: the Qualifier picks it, with the lane's default account
-            if not scratch:
+            local = job.get("agent") == "local-builder" and job.get("project_id")  # a workspace job (hub v3.76)
+            if not (scratch or local):
                 raise WorkspaceError("the job has no main repo")
             jid, primary, related = self._jid(job), "", []
         else:
@@ -222,7 +223,7 @@ class Preparer:
             login, overlay = self.github.env_for(primary, self.env)  # AccountError: no fallback
             overlay = dict(overlay)
             for r in related:  # one GH_TOKEN serves the whole job
-                other, _ = self.github.env_for(r, self.env)
+                other = self.github.login_for(r)
                 if other != login:
                     raise WorkspaceError("related repo %s uses GitHub account %s and %s uses %s: a job works with "
                                          "one account" % (r, other, primary, login))

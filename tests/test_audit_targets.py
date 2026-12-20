@@ -40,6 +40,22 @@ class TargetsTest(Tree):
         files, _ = audit.target_files("agent-audit", "plugins/kit-code", self.checkouts)
         self.assertNotIn("SECRET", "".join(t for _, t in files))
 
+    def test_a_file_under_a_symlinked_folder_outside_the_clone_is_not_read(self):
+        touch(self.tmp.name, "outside/creds.txt", "SECRET=1\n")
+        os.symlink(os.path.join(self.tmp.name, "outside"), os.path.join(self.ctl, "plugins", "kit-x"))
+        files, _ = audit.target_files("agent-audit", "plugins/kit-x", self.checkouts)
+        self.assertNotIn("SECRET", "".join(t for _, t in files))
+
+    def test_a_symlinked_skill_folder_is_not_a_target(self):
+        touch(self.tmp.name, "outside/SKILL.md", "SECRET=1\n")
+        os.symlink(os.path.join(self.tmp.name, "outside"), os.path.join(self.ctl, "skills", "s-link"))
+        self.assertNotIn("skills/s-link", audit.targets("agent-audit", self.checkouts))
+
+    def test_a_symlinked_hub_route_folder_is_not_a_target(self):
+        touch(self.tmp.name, "outside/r.ts", "SECRET=1\n")
+        os.symlink(os.path.join(self.tmp.name, "outside"), os.path.join(self.hub, "src", "routes", "r-link"))
+        self.assertNotIn("ops-hub:routes/r-link", audit.targets("hub-audit", self.checkouts))
+
     def test_agent_audit_targets_every_agent_kit_and_skill(self):
         got = audit.targets("agent-audit", self.checkouts)
         self.assertEqual(got, sorted(got))
@@ -188,7 +204,8 @@ AGENT_AUDIT_RULES = """## Rules for this target
 - Memory: do not re-file work that is done (a finding whose fix job is done) or in flight (a fix job still open);
   the hub answers such a finding `duplicate: skipped`. Do not undo an earlier fix unless its result is worse
   (its `after_fix` is `worse`); a revert finding from the hub names such a fix.
-- File each real problem with `opsctl job finding`; for one worth fixing now, write its handoff and run
+- File each real problem with `opsctl job finding --proof-file <file>` (the file:line or command that shows it);
+  for one worth fixing now, write its handoff and run
   `opsctl job spawn-fix` (you are the fix job's Qualifier), then go on at once: never wait for the fix job.
 - End with `opsctl job target-note --outcome fixed|nothing --text "<what you found and did>"`, then end your turn."""
 
@@ -273,6 +290,13 @@ class HubImproverTest(Tree):
         self.assertIn("https://github.com/garrytan/gstack", refs)
         self.assertNotIn("## Goals", refs)
 
+    def test_a_checklist_linked_outside_the_clone_is_not_read(self):
+        touch(self.tmp.name, "outside/checklist.md", "# C\n## Reference sources\nSECRET=1\n")
+        os.remove(os.path.join(self.ctl, "docs/agent-checklist.md"))
+        os.symlink(os.path.join(self.tmp.name, "outside", "checklist.md"), os.path.join(self.ctl, "docs/agent-checklist.md"))
+        files, _ = audit.target_files("hub-improver", "system", self.checkouts)
+        self.assertNotIn("SECRET", "".join(t for _, t in files))
+
     def test_without_notes_the_notes_path_is_still_named(self):
         _, labels, _ = self.files()
         self.assertNotIn("docs/hub-improver/system.md", labels)
@@ -311,4 +335,4 @@ class HubImproverTest(Tree):
                                  [{"key": "ops-builder", "runs": 3}], {"findings": [], "target_notes": []},
                                  position="target 1/2")
         self.assertEqual(hashlib.sha256(p.encode()).hexdigest(),
-                         "af205e360c7cfe76de3becf537edc0949c02670161d4399866c46b75dd679107")
+                         "db41f4b221a14514661577b8a938a46ba885102fa94c021ecb06b46b83a56121")  # proof-first: RULES names --proof-file

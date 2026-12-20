@@ -40,6 +40,7 @@ import json
 import os
 import re
 import tempfile
+import urllib.parse
 
 LANES = ("personal", "work", "hub")
 DEFAULTS = {"lane": None, "usage_threshold_pct": 90, "github": {"default": None, "accounts": {}}, "work_root": None, "max_builds": 2,
@@ -58,6 +59,22 @@ _REPO_KEY = re.compile(r"^[A-Za-z0-9_.-]+/(?:\*|[A-Za-z0-9_.-]+)$")
 
 class SettingsError(Exception):
     pass
+
+
+def planner_url_ok(u):
+    """True when u is https://<host> or http://127.0.0.1 itself, with no user@ and no whitespace or control chars:
+    the planner Access secret goes with every request to it."""
+    if not isinstance(u, str) or not u.isprintable() or " " in u:
+        return False
+    try:
+        parts = urllib.parse.urlsplit(u)
+        parts.port
+    except ValueError:
+        return False
+    if "@" in parts.netloc:
+        return False
+    return (parts.scheme == "https" and bool(parts.hostname)) or \
+        (parts.scheme == "http" and parts.hostname == "127.0.0.1")
 
 
 def path(env=os.environ):
@@ -104,8 +121,9 @@ def _check(p, s):
         if not isinstance(s[k], bool):
             raise SettingsError("%s: %s must be true or false, not %r" % (p, k, s[k]))
     u = s["planner_url"]
-    if u is not None and not (isinstance(u, str) and re.match(r"^(https://|http://127\.0\.0\.1)[^\s]+$", u)):
-        raise SettingsError("%s: planner_url must be an https:// URL, not %r" % (p, u))
+    if u is not None and not planner_url_ok(u):
+        raise SettingsError("%s: planner_url must be https://<host> or http://127.0.0.1[:port][/path], without user@ "
+                            "or spaces, not %r" % (p, u))
     w = s["work_root"]
     if w is not None and not (isinstance(w, str) and (w.startswith("/") or w.startswith("~/")) and len(w) > 2
                               and not any(ord(c) < 32 for c in w) and ".." not in w.split("/")

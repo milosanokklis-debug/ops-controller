@@ -21,7 +21,9 @@ tells you what broke, not what to do.
   would add and why in the job's progress, and leave it to the owner.
 - A fault in one of the owner's repos (code, config in the repo, CI; ops-controller included): fix it on a branch
   `devops/<short-topic>` in that repo's checkout (the job's worktree, or a fresh clone under your cwd), commit, then
-  run `opsctl job fix-pr --dir <checkout> --title "<what it fixes>" --body "<cause, fix, how checked>"`. It runs
+  run `opsctl job fix-pr --dir <checkout> --title "<what it fixes>" --body "<cause, fix, how checked>" --proof-file
+  <file>`, the file the proof the fix works (a JSON list of 1-10 items (`cmd`: command, exit, excerpt; `ref`: path:line, excerpt; `metric`: name, before, after; `link`: url), at most 4000 characters; at least the `cmd` you ran with its exit code); fix-pr and ci-push
+  refuse without it and store it as the job's `fix` proof. It runs
   the default branch's `scripts/verify.sh` on your fix, pushes the branch (never forced), opens the PR, turns on
   auto-merge (squash) so it lands once CI and the required checks pass, and logs the PR to the job. It refuses main
   or any other branch, uncommitted work, a failed fetch, failing checks, `.env*`, key, secret, `.claude/settings*`
@@ -84,14 +86,14 @@ Playbook, by fault:
   branch, `git fetch origin`, `git merge origin/<branch>` (the listener may have updated it on GitHub), then
   `git merge origin/<base>`. Resolve every conflict. A `CHANGELOG.md` (or other append-only list) conflict: keep both
   sides' entries, the base's first, and drop only the conflict markers. Code conflicts: keep both changes' intent and
-  run the checks. Commit the merge, then `opsctl job ci-push --dir <worktree>`.
+  run the checks. Commit the merge, then `opsctl job ci-push --dir <worktree> --proof-file <file>`.
 - A red check: read the log (`gh run view <id> --log-failed`) and decide whose fault it is.
   - The job's own code (a real test failure from the feature): `opsctl job handback --note "<the failing check
     output>"`. The listener resumes the Builder on the same branch with that output. Cut any token or secret value
     out of the output first.
   - CI, infra or staleness (an outdated test, a tool or runner problem, a check that needs a newer base): fix it in
     the job's worktree on the job's branch. Pull first (`git merge origin/<branch>`), commit, then
-    `opsctl job ci-push --dir <worktree>`.
+    `opsctl job ci-push --dir <worktree> --proof-file <file>`.
 - A flaky check (passes locally, fails on a runner or timing fault, not on the code): re-run it once with
   `gh run rerun <id> --failed`, and record it: `opsctl job progress --text "devops: re-ran flaky <check> (<run
   url>)"`. Flaky again: treat it as a red check above.

@@ -28,7 +28,7 @@ Kinds:
   or a headless Chrome, Chromium or Playwright browser, with their cwd under <work root>/.wt or the state dir (an
   orphan in a clone or the work root itself may be the owner's). Never: the
   sweep and its ancestors, any opsctl process (the listener), a live agent pid and its descendants, a process whose
-  cwd or an ancestor's cwd is a live job's folder, a process of a systemd service other than opsctl's (its own
+  cwd or an ancestor's cwd is a live job's folder (also <state dir>/tmp|local|attachments/<id>), a process of a systemd service other than opsctl's (its own
   unit runs it), a process whose cwd is outside this instance's folders (the owner's own apps). SIGTERM, then SIGKILL after STOP_WAIT seconds; a screen session's server is such a process.
 - tmux: tmux sessions whose pane path is inside the folder of a job that is not live (`tmux kill-session`).
 A folder's age is its newest mtime down to two levels.
@@ -357,6 +357,17 @@ class Sweep:
                 return rel[depth - 1]
         return None
 
+    def state_job(self, path):
+        """The live-guard id of <state dir>/(tmp|local|attachments)/<id>[/...] that path lies in, or None."""
+        if not path:
+            return None
+        rp = os.path.realpath(path)
+        for kind in ("tmp", "local", "attachments"):
+            rel = os.path.relpath(rp, os.path.realpath(os.path.join(self.sd, kind))).split(os.sep)
+            if rel[0] not in ("..", ".") and JOB_ID.match(rel[0]):
+                return rel[0]
+        return None
+
     def foreign(self, path):
         """True when path lies in <work root>/.wt/<repo>/<name> that is a worktree of a clone other than <repo>'s."""
         wt = os.path.realpath(os.path.join(self.root, ".wt"))
@@ -394,7 +405,7 @@ class Sweep:
             service = (p["unit"] or "").endswith(".service") and not p["unit"].startswith("opsctl-")
             if (p["uid"] != self.uid or pid in mine or service or any(a in pids for a in anc)
                     or any(os.path.basename(a) == "opsctl" for a in p["argv"][:3]) or p["argv"][1:3] == ["-m", "opsctl"]
-                    or any(self.job_of(t[a]["cwd"]) in ids for a in anc)
+                    or any(self.job_of(t[a]["cwd"]) in ids or self.state_job(t[a]["cwd"]) in ids for a in anc)
                     or not p["cwd"] or not self.inside(p["cwd"]) or self.foreign(p["cwd"])):
                 continue
             jid = self.job_of(p["cwd"])

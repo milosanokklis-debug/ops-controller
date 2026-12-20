@@ -29,6 +29,7 @@ STATUS: done|blocked|needs-decision
 CHANGED: path:line — what   (or "none")
 VERIFIED: <command> → pass|fail (<first error line>)
 FINDINGS: file:line — severity — problem — fix
+Proof: ref <path:line[-line]> <excerpt> | cmd <command> → exit <n> <output tail>   (one per finding, under it)
 OPEN: <question> — options A | B
 At most 20 lines of at most 200 chars, no preamble, never full command output; leave out empty fields.
 Put findings in FINDINGS, severity blocker, major or minor, blockers first; with none, write `FINDINGS: none`. CHANGED: none. Do not edit files.

@@ -46,6 +46,7 @@ class World:
         self.chat_routes = True    # False: a hub before v3.25, the chat routes answer 404
         self.projects = {}         # v3.27 projects (sections and changes inside)
         self.section_start = True  # False: a hub before v3.39, POST /projects/:id/sections/start answers 404
+        self.finish_route = True   # False: a hub before v3.77, POST /projects/:id/finish answers 404
         self.settings = {}         # GET /settings
         self.summary = None        # v3.31 GET /runs/summary?since= (None: a hub without it)
         self.summary_since = []
@@ -64,8 +65,17 @@ class World:
         self.fix_bodies = []       # the bodies POST /admin/findings/:id/fix received
         self.proposals = []        # v3.65 POST /queue/:id/project as (job id, body)
         self.propose_route = True  # False: a hub before v3.65, the route answers 404
+        self.proofs = []           # v3.78 job proofs
+        self.proof_routes = True   # False: a hub before v3.78, the proof routes answer 404
 
     # ---- helpers
+    def claim_proof(self, jid, kind, sha):
+        """Seeds a v3.82 claim proof record (kind qa, review, answer or fix) at sha, as `opsctl job qa|review` stores it."""
+        self.proofs.append({"id": self._id("pf"), "job_id": jid, "step": kind, "kind": kind, "repo": None, "sha": sha,
+                            "command": "python3 -m unittest", "exit_code": 0, "link": None, "actor": "device:d1",
+                            "excerpt": '[{"kind": "cmd", "command": "python3 -m unittest", "exit": 0}]',
+                            "created_at": self.now})
+
     def _id(self, p):
         return "%s%d" % (p, next(self.seq))
 
@@ -497,6 +507,38 @@ class DeviceHub:
         j["infra_review"] = r
         return self.w.view(j)
 
+    PROOF_KINDS = ("test-red", "test-green", "lint", "typecheck", "ci", "commit", "screenshot", "command", "file",
+                   "simplicity", "rerun", "qa", "review", "answer", "fix")
+    CLAIM_KINDS = ("qa", "review", "answer", "fix")  # v3.82: a claim proof's items as the excerpt, up to 4000
+
+    def add_proof(self, jid, proof):
+        """v3.78 POST /jobs/:id/proofs: a lane device, the job building or review, at most 300; capped fields."""
+        self._log("add_proof", jid, proof.get("step"), proof.get("kind"))
+        if not self.w.proof_routes:
+            _err(404, "not_found")
+        j = self._job(jid)
+        if j["state"] not in ("building", "review") + (("needs_answers",) if proof.get("kind") == "answer" else ()):
+            _err(409, "bad_state")
+        if proof.get("kind") not in self.PROOF_KINDS or set(proof) - {"step", "kind", "repo", "sha", "command",
+                                                                       "exit_code", "excerpt", "link"}:
+            _err(422, "bad_body")
+        if len([p for p in self.w.proofs if p["job_id"] == jid]) >= 300:
+            _err(409, "proof_cap")
+        p = {k: proof.get(k) for k in ("step", "kind", "repo", "sha", "command", "exit_code", "excerpt", "link")}
+        p.update(id=self.w._id("pf"), job_id=jid, actor=self.actor, created_at=self.w.now,
+                 command=(p["command"] or None) and p["command"][:500], excerpt=(p["excerpt"] or None) and p["excerpt"][-(4000 if p["kind"] in self.CLAIM_KINDS else 2000):])
+        self.w.proofs.append(p)
+        self._touch(j)
+        return copy.deepcopy(p)
+
+    def proofs(self, jid):
+        """v3.78 GET /jobs/:id/proofs, oldest first."""
+        self._log("proofs", jid)
+        if not self.w.proof_routes:
+            _err(404, "not_found")
+        self._job(jid)
+        return [copy.deepcopy(p) for p in self.w.proofs if p["job_id"] == jid]
+
     def job_history(self, repo=None, limit=None):
         self._log("job_history", repo, limit)
         return [r for r in self.w.history if repo in (None, r["repo"])][:limit or 50]
@@ -722,6 +764,21 @@ class DeviceHub:
         p["changes"].append({"kind": "section", "text": "section %s retried" % key, "job_id": None, "section_key": key})
         return self.w.project_view(p)
 
+    def finish_project(self, pid, proof):
+        """v3.77: an active AUTO project with every section done or skipped and no open non-plan job goes done."""
+        self._log("finish_project", pid)
+        if not self.w.finish_route:
+            _err(404, "not_found", "no such route")
+        p = self._project(pid)
+        view = self.w.project_view(p)
+        open_jobs = [j for j in view["jobs"] if j["project_role"] != "plan" and j["state"] not in ("done", "failed", "dead")]
+        if p["state"] != "active" or p["drive"] != "auto" or not view["sections"] or open_jobs \
+                or any(s["state"] != "done" and not s.get("skipped_at") for s in view["sections"]):
+            _err(409, "not_ready")
+        p.update(state="done", verified_at=self.w.now)
+        p["changes"].append({"kind": "scope", "text": "manager: verified: " + proof, "job_id": None, "section_key": None})
+        return self.w.project_view(p)
+
     def add_project_change(self, pid, kind, text, job_id=None, section_key=None):
         self._log("add_project_change", pid, kind)
         p = self._project(pid)
@@ -832,6 +889,8 @@ class DeviceHub:
     def post_finding(self, body):
         self._log("post_finding", body.get("fingerprint"))
         self._admin()
+        if not body.get("proof"):
+            _err(422, "proof_required", "a finding needs a proof")
         same = [f for f in self.w.findings if f["fingerprint"] == body["fingerprint"]]
         if any(f["fix_job_id"] and self.w.jobs[f["fix_job_id"]]["state"] not in ("dead", "failed") for f in same):
             return 409, {"error": "duplicate"}
@@ -857,6 +916,8 @@ class DeviceHub:
             _err(404, "not_found")
         if f["fix_job_id"] and self.w.jobs[f["fix_job_id"]]["state"] not in ("dead", "failed"):
             _err(409, "duplicate")
+        if not f.get("proof"):
+            _err(409, "finding_unproven", "the finding has no proof")
         jid = self.w.create_job("hub", body["repo"], body["title"], body["prompt"], drive=drive,
                                 related_repos=body.get("related_repos"))
         self.w.jobs[jid].update(state=state, handoff=body["handoff"], brief=body.get("brief") or body["title"],

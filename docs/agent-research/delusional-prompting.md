@@ -99,7 +99,7 @@ difference under about 10 points as no difference.
    record. Stop the trial at once if (c) is higher in B in any 10 jobs: that arm is what the research warns about.
    Success needs (b) clearly better and (c), (d), (e) not worse, with (f) within 25%.
 2. **agent-maker token stretch (only if the owner wants it).** A: current job text. B: plus the token `Stretch:` line.
-   Metrics: checklist items met out of AC-01..AC-23, token count of the new definition, rejects at review. Scored by the
+   Metrics: checklist items met out of AC-01..AC-24, token count of the new definition, rejects at review. Scored by the
    checklist table and `wc`-style counts. Accept B only if the checklist score is equal and tokens fall.
 3. **Persona and stakes lines (control, optional and cheap).** A: current. B: add "You are an elite engineer; this
    change is critical." Same metrics as 1 on 20 jobs. Expected by the evidence: no gain, possibly worse (c). Run only to

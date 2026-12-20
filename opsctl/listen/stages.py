@@ -32,12 +32,12 @@ class StagesMixin:
         if role == "qualifier":
             h = self._fresh_qualifier(jid, job, now, note=note, model=s.get("model"), fail_job=fail_job)
         elif sid and self.session_exists(s.get("cwd"), sid):
-            text = agents.resume_prompt(role, job, answered=answered, extra=extra, qa=self._qa_on(job))
+            text = agents.resume_prompt(role, job, answered=answered, extra=extra, qa=self._qa_on(job), env=self.env)
             h = self.launch(jid, role, job, now, resume=sid, text=text, fail_job=fail_job)
         else:
             more = agents.resume_prompt(role, job, answered=[q for q in job.get("questions") or []
                                                              if q.get("answer") is not None], extra=extra,
-                                        qa=self._qa_on(job))
+                                        qa=self._qa_on(job), env=self.env)
             h = self.launch(jid, role, job, now, text=agents.prompt(role, job, extra=more, env=self.env,
                                                                     qa=self._qa_on(job)), fail_job=fail_job)
         if h is not None:
@@ -352,7 +352,7 @@ class StagesMixin:
             text = agents.resume_prompt(role, job, answered=[q for q in job.get("questions") or []
                                                              if q.get("answer") is not None],
                                         extra=agents.prompt(role, job, env=self.env, qa=self._qa_on(job)),
-                                        qa=self._qa_on(job))
+                                        qa=self._qa_on(job), env=self.env)
             return self.launch(jid, role, job, now, resume=sid, text=text)
         return self.launch(jid, role, job, now)
 

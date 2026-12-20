@@ -14,6 +14,7 @@ from opsctl import instance
 
 _STATUS = re.compile(r"^(\d{3})\b", re.M)
 _RETRY_AFTER = re.compile(r"^retry-after:\s*(\d+)\s*$", re.M | re.I)
+MAX_ARG_BYTES = 131072 - 1  # Linux MAX_ARG_STRLEN caps one argv string at 131072 bytes incl. the NUL
 QUOTA_MIN_WAIT = 300  # hub v3.43: never ask a hub out of D1 reads again sooner than this
 
 
@@ -71,7 +72,11 @@ class CliHub:
 
     def call(self, method, path, body=None):
         """(status, parsed body or None). Raises Unreachable when no status came back."""
-        argv = [self.cli, "call", method, path] + ([json.dumps(body)] if body is not None else [])
+        arg = json.dumps(body) if body is not None else None
+        size = len(arg.encode()) if arg is not None else 0
+        if size > MAX_ARG_BYTES:
+            raise HubError("body too large for the ops-hub CLI argv: %d bytes > limit %d" % (size, MAX_ARG_BYTES), 413)
+        argv = [self.cli, "call", method, path] + ([arg] if arg is not None else [])
         try:
             p = subprocess.run(argv, env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                                timeout=self.timeout)
@@ -97,7 +102,12 @@ class CliHub:
         return status, data
 
     def _send_status(self, method, path, body):
-        status = self.call(method, path, body)[0]
+        try:
+            status = self.call(method, path, body)[0]
+        except HubError as e:
+            if e.status == 413:
+                return 413
+            raise
         if status == 409 and re.match(r"^/commands/[^/]+/result$", path):
             return 200  # a repeated command result: the hub has it already
         return status
@@ -237,6 +247,14 @@ class CliHub:
         """hub v3.60: the live work-lane jobs' combined Grafana numbers, without job `exclude`."""
         return self._ok("GET", "/infra/grafana-usage" + ("?exclude=%s" % _jid(exclude) if exclude else ""))[1]
 
+    def add_proof(self, job_id, proof):
+        """hub v3.78: records a proof on a building or review job of this lane (409 proof_cap past 300)."""
+        return self._ok("POST", "/jobs/%s/proofs" % _jid(job_id), proof)[1]
+
+    def proofs(self, job_id):
+        """hub v3.78: the job's proofs, oldest first. A hub before it answers 404 (HubError)."""
+        return (self._ok("GET", "/jobs/%s/proofs" % _jid(job_id))[1] or {}).get("proofs") or []
+
     def progress(self, job_id, text, **fields):
         body = {"text": _cap(text)}
         body.update({k: v for k, v in fields.items() if v is not None})
@@ -357,6 +375,10 @@ class CliHub:
     def retry_project_section(self, project_id, key):
         """A failed section drops its job; the hub starts it again (409 bad_state when it is not failed)."""
         return self._ok("POST", "/projects/%s/sections/%s/retry" % (_jid(project_id), _jid(key)), {})[1]
+
+    def finish_project(self, project_id, proof):
+        """v3.77: the manager's verify passed; an active AUTO project goes done (409 not_ready, 404 on an older hub)."""
+        return self._ok("POST", "/projects/%s/finish" % _jid(project_id), {"proof": proof})[1]
 
     def add_project_change(self, project_id, kind, text, job_id=None, section_key=None):
         body = {"kind": kind, "text": _cap(text)}

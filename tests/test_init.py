@@ -134,3 +134,29 @@ class InitInProcessTest(InitTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KeygenHelperTest(InitTest):
+    cli = property(lambda self: os.path.join(self.tmp.name, "bin", "ops-hub"))
+
+    def test_returns_public_key(self):
+        from opsctl import device
+        rc, pub, err, exists = device.keygen(self.cli, self.env)
+        self.assertEqual((rc, pub, exists), (0, PUB, False))
+
+    def test_existing_key_is_flagged(self):
+        from opsctl import device
+        rc, pub, err, exists = device.keygen(self.cli, dict(self.env, FAKE_KEY_EXISTS="1"))
+        self.assertNotEqual(rc, 0)
+        self.assertTrue(exists)
+
+    def test_missing_cli_sets_err(self):
+        from opsctl import device
+        rc, pub, err, exists = device.keygen(os.path.join(self.tmp.name, "nope"), self.env)
+        self.assertNotEqual(rc, 0)
+        self.assertTrue(err)
+        self.assertFalse(exists)
+
+    def test_only_device_runs_keygen(self):
+        with open(os.path.join(ROOT, "opsctl", "setup.py")) as f:
+            self.assertNotIn('"keygen"]', f.read())

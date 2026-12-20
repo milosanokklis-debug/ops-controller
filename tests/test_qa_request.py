@@ -75,7 +75,7 @@ class QaRequestTest(QaCase):
         self.assertEqual(self.request()[0], 0)
         with open(os.path.join(self.sd, "qa", self.jid, "%s.md" % HEAD)) as f:
             self.assertEqual(len(f.read()), 20000)
-        self.assertIsNotNone(qa.check(self.job(), PR, HEAD))
+        self.assertIsNotNone(qa.check(self.job(), PR, HEAD, self.hub.proofs(self.jid)))
         self.assertFalse([t for t in self.texts() if gate.reserved(t) and not t.startswith("qa: request")])
 
     def test_AC_3_2_wrong_sha_is_refused(self):

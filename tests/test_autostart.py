@@ -46,7 +46,7 @@ class DoctorTest(unittest.TestCase):
         self.fake = os.path.join(t, "fake.json")
         self.env = dict(os.environ, HOME=t, USER="tester", FAKE_STATE=self.fake,
                         PATH=bindir + os.pathsep + "/usr/bin:/bin", OPSCTL_STATE_DIR=os.path.join(t, "state"))
-        for k in ("XDG_CONFIG_HOME", "OPSCTL_SETTINGS"):
+        for k in ("XDG_CONFIG_HOME", "OPSCTL_SETTINGS", "OPSCTL_INSTANCE"):
             self.env.pop(k, None)
 
     def tearDown(self):
@@ -158,6 +158,14 @@ class DoctorTest(unittest.TestCase):
                      "ok opsctl-update.timer"):
             self.assertIn(want, p.stdout)
         self.assertNotIn("opsctl-listen.service", p.stdout)
+
+    def test_default_instance_checks_the_default_units(self):
+        p = self.doctor(lane="work")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        for want in ("ok opsctl-listen.service", "ok opsctl-watchdog.timer", "ok opsctl-clean.timer",
+                     "ok opsctl-update.timer"):
+            self.assertIn(want, p.stdout)
+        self.assertNotIn("@", p.stdout)
 
     def test_unknown_instance_falls_back_to_the_default_units(self):
         from opsctl import autostart

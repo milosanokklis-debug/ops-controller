@@ -32,6 +32,15 @@ class ListenerGateTest(MergeCase):
         self.assertEqual(self.state(jid), "done")
         self.assertEqual(self.flags(jid, "helpmee"), [])
 
+    def test_merged_with_an_unproven_gate_at_its_head_is_done(self):
+        jid = self.review_job(GREEN)
+        self.critical(jid)
+        self.hub.progress(jid, GATE % (HEAD, URL))
+        self.merge()
+        self.run_for(120)
+        self.assertEqual(self.state(jid), "done")
+        self.assertEqual(self.flags(jid, "helpmee"), [])
+
     def test_AC_5_3_light_job_is_done_as_today(self):
         jid = self.review_job(GREEN)
         self.w.jobs[jid]["mode"] = "light"

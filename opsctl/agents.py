@@ -690,7 +690,7 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
     raise ValueError("unknown role: %r" % (role,))
 
 
-def resume_prompt(role, job, answered=(), extra=None, qa=False):
+def resume_prompt(role, job, answered=(), extra=None, qa=False, env=None):
     """The turn a waiting agent is resumed with: the answers to its questions."""
     mode = (job or {}).get("mode")
     return _join("Hub job %s: your questions were answered. %s" % ((job or {}).get("id"), RULE),
@@ -699,5 +699,5 @@ def resume_prompt(role, job, answered=(), extra=None, qa=False):
                      "; QA Kevin required: draft PR, `opsctl job qa-request` after green CI, never merge by hand"
                      if qa else "")
                  if role == "builder" else "",
-                 _answers(answered, (job or {}).get("lane")), extra or "",
+                 _answers(answered, (job or {}).get("lane"), env), extra or "",
                  "Carry on from where you stopped.")

@@ -2,9 +2,11 @@
 sessions against the in-memory hub) and passes only when the expected findings and a dry-run fix come back."""
 import io
 import os
+import signal
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 from opsctl import selftest
 from tests.agentsim import ScriptLauncher
@@ -114,6 +116,57 @@ class ReapTest(unittest.TestCase):
         self.assertFalse(got["passed"])
         self.assertEqual(got["errors"][0], "timeout")
         self.assertNotIn("not reaped", got["errors"])
+
+class StubbornHandle:
+    """Ignores TERM: poll stays None until the handle is SIGKILLed (die_on_kill) or forever."""
+
+    def __init__(self, pid, die_on_kill):
+        if pid is not None:
+            self.pid = pid
+        self.die_on_kill, self.polls, self.dead = die_on_kill, 0, False
+
+    def poll(self):
+        self.polls += 1
+        return 137 if self.dead else None
+
+    def kill(self):
+        pass
+
+
+class ReapEscalationTest(unittest.TestCase):
+    def run_(self, handle):
+        class Launcher:
+            def launch(self, cmd, env):
+                return handle
+
+        tmp = tmpdir()
+        self.addCleanup(tmp.cleanup)
+
+        def killpg(pid, sig):
+            self.killpg_calls.append((pid, sig))
+            handle.dead = handle.die_on_kill
+
+        self.killpg_calls = []
+        with mock.patch.object(selftest.os, "killpg", killpg):
+            return selftest.run_auditor("agent-audit", Launcher(), {"PATH": "/bin"}, tmp.name, timeout=0,
+                                        sleep=lambda s: None)
+
+    def test_a_session_ignoring_term_gets_one_sigkill_to_its_group(self):
+        got = self.run_(StubbornHandle(4242, die_on_kill=True))
+        self.assertEqual(self.killpg_calls, [(4242, signal.SIGKILL)])
+        self.assertEqual(got["errors"][0], "timeout")
+        self.assertNotIn("not reaped", got["errors"])
+
+    def test_a_session_that_survives_sigkill_is_reported_not_reaped(self):
+        h = StubbornHandle(4242, die_on_kill=False)
+        got = self.run_(h)
+        self.assertEqual(got["errors"][:2], ["timeout", "not reaped"])
+        self.assertLessEqual(h.polls, 2 * selftest.GRACE // selftest.POLL + 2)
+
+    def test_a_session_without_pid_is_never_force_killed(self):
+        got = self.run_(StubbornHandle(None, die_on_kill=False))
+        self.assertEqual(self.killpg_calls, [])
+        self.assertIn("not reaped", got["errors"])
 
 
 class SweepTest(unittest.TestCase):

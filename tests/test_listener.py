@@ -1552,3 +1552,19 @@ class UnslottedRestartTest(Case):
         self.run_for(40)
         self.assertEqual(len(self.launcher.launched), 1, self.logs)
         self.assertEqual(self.flag_of(self.argv(0), "--agent"), "devops")
+
+    def test_13917710_restart_written_before_a_slotted_builder_started_still_restarts_it(self):
+        self.sc.active = False
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=721), FakeHandle(ticks=10 ** 6, pid=722))
+        self.run_for(40)
+        self.assertEqual(self.L.slots[jid]["state"], "running")
+        rq = self.request(jid)
+        with open(rq) as f:
+            body = json.load(f)
+        body["at"] = self.L.slots[jid]["started_at"] - 5
+        with open(rq, "w") as f:
+            json.dump(body, f)
+        self.run_for(40)
+        self.assertFalse(os.path.exists(rq))
+        self.assertEqual(len(self.launcher.launched), 2, self.logs)

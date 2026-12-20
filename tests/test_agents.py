@@ -1405,3 +1405,20 @@ class AuditRestAgentFixes(unittest.TestCase):
     def test_critic_reads_the_picked_frames_before_the_shots(self):
         body = " ".join(self.read("ui-forge-critic.md").split())
         self.assertLess(body.index("picked frames"), body.index("Read every PNG"))
+
+
+class ProjectScribeFindingsTest(unittest.TestCase):
+    def test_diffs_the_doc_before_put_doc(self):
+        _, scribe = frontmatter(os.path.join(ROOT, "agents", "project-scribe.md"))
+        self.assertRegex(scribe, r"(?s)diff.*before.*put-doc")
+
+    def test_prompt_head_is_the_scribe_rule_not_the_builder_rule(self):
+        p = agents.prompt("scribe", job(), extra="a section merged")
+        self.assertNotIn("approved handoff", p)
+        self.assertNotIn("kit-code:dev-loop", p)
+        self.assertIn("Only the trigger", p)
+
+    def test_scribe_runs_with_the_read_only_deny_list(self):
+        a = agents.command("scribe", job(), cwd="/w", session_id=SID).argv
+        for rule in ("Bash(*git *push*)", "Bash(*gh api*)", "Bash(*gh pr merge*)"):
+            self.assertIn(rule, a)

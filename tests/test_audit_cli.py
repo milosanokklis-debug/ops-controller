@@ -8,6 +8,7 @@ import unittest
 from opsctl import hub as hubmod, jobcli
 from tests.fakes import FakeHubCli, tmpdir
 from tests.memhub3 import World
+from tests.test_jobcli import GOOD_HANDOFF
 
 TARGET = "agents/builder.md"
 PROOF = [{"kind": "ref", "ref": "agents/builder.md:12", "excerpt": "a 900-line prompt"}]
@@ -46,7 +47,7 @@ class Case(unittest.TestCase):
     def finding(self, fp="fp1", role="auditor"):
         return self.run_(role, "finding", "--kind", "cost", "--fingerprint", fp, "--summary", "prompt too long")
 
-    def handoff(self, text="# Fix\nGoal: shorter prompt"):
+    def handoff(self, text=GOOD_HANDOFF):
         p = os.path.join(self.tmp.name, "h.md")
         with open(p, "w") as f:
             f.write(text)
@@ -109,9 +110,19 @@ class SpawnFixTest(Case):
         self.assertIn(("spawn_fix", self.w.findings[0]["id"]), self.hub.calls)
         fix = self.w.jobs[self.w.findings[0]["fix_job_id"]]
         self.assertEqual((fix["repo"], fix["handoff"], fix["state"]),
-                         ("me/ops-controller", "# Fix\nGoal: shorter prompt", "approved"))
+                         ("me/ops-controller", GOOD_HANDOFF, "approved"))
         self.assertEqual((fix["agent"], fix["tier"], fix["mode"]), ("ops-builder", "sonnet", "light"))
         self.assertIn(fix["id"], out)
+
+    def test_spawn_fix_refuses_a_handoff_without_done_when_before_the_hub(self):
+        self.finding()
+        rc, out = self.run_("auditor", "spawn-fix", "--finding", self.w.findings[0]["id"], "--handoff-file",
+                            self.handoff(GOOD_HANDOFF.replace("## Done when", "## Finished")), "--agent",
+                            "ops-builder", "--tier", "sonnet", "--mode", "light", "--title", "T")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("section '## Done when' is missing", out)
+        self.assertIn("run opsctl job spawn-fix again", out)
+        self.assertNotIn("spawn_fix", [c[0] for c in self.hub.calls])
 
     def test_spawn_fix_refuses_a_bad_agent_before_the_hub(self):
         self.finding()
@@ -332,7 +343,7 @@ class SelftestModeTest(unittest.TestCase):
         self.outcome = os.path.join(self.dir, "outcome")
         self.handoff = os.path.join(self.dir, "h.md")
         with open(self.handoff, "w") as f:
-            f.write("# Fix\nGoal: x")
+            f.write(GOOD_HANDOFF)
         self.proof = proof_file(self.dir)
 
     def run_(self, *argv):

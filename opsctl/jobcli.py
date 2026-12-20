@@ -560,6 +560,16 @@ def _handoff_files(handoff):
     return "\n".join(keep)
 
 
+def _check_handoff(handoff, command):
+    try:
+        bad = handoff_check.problems(handoff)
+    except (OSError, ValueError) as e:
+        bad = []
+        print("warning: handoff template check skipped: %s" % e, file=sys.stderr)
+    if bad:
+        raise Refused("\n".join(bad + ["fix the handoff file and run opsctl job %s again" % command]))
+
+
 def _qualify(hub, jid, role, args, env, out):
     try:
         with open(args.handoff_file) as f:
@@ -568,13 +578,7 @@ def _qualify(hub, jid, role, args, env, out):
         raise Refused("cannot read the handoff file: %s" % e)
     if not handoff.strip():
         raise Refused("the handoff file is empty")
-    try:
-        bad = handoff_check.problems(handoff)
-    except (OSError, ValueError) as e:
-        bad = []
-        print("warning: handoff template check skipped: %s" % e, file=sys.stderr)
-    if bad:
-        raise Refused("\n".join(bad + ["fix the handoff file and run opsctl job qualify again"]))
+    _check_handoff(handoff, "qualify")
     related = _related(args.related, env)
     repo = _related([args.repo], env)[0] if args.repo else None
     job = hub.job(jid) or {}
@@ -1974,6 +1978,7 @@ def _spawn_fix(hub, jid, role, args, env, out):
     if not _ID.match(args.finding):
         raise Refused("bad finding id: %r" % args.finding)
     handoff = _read_text(args.handoff_file, "handoff")
+    _check_handoff(handoff, "spawn-fix")
     selftest = bool(env.get("OPSCTL_SELFTEST_DIR"))
     job = {"repo": SELFTEST_REPO, "auditor": env.get("OPSCTL_SELFTEST_AUDITOR")} if selftest else _find(hub, jid) or {}
     if job.get("auditor") == "hub-improver":

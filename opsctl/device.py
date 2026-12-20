@@ -34,26 +34,30 @@ def _clean(s, n=300):
     return "".join(c if c.isprintable() else " " for c in (s or "")).strip()[:n]
 
 
-def init(cli, env, out):
+def keygen(cli, env):
     try:
         p = subprocess.run([cli, "keygen"], env=instance.hub_env(env), stdin=subprocess.DEVNULL, capture_output=True, text=True,
                            timeout=60)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        out.write("ops-hub keygen failed: %s\n" % _clean(str(e)))
-        return 1
-    name = device_name(env)
-    if p.returncode != 0:
-        err = _clean(p.stderr)
-        if err.startswith("ops-hub: " + EXISTS):
-            out.write("device key: already made on this device (not replaced).\n")
-            out.write("device name: %s\n" % name)
-            return 0
-        out.write("ops-hub keygen failed: %s\n" % (err or "exit %d" % p.returncode))
-        return 1
+    except (OSError, subprocess.SubprocessError) as e:
+        return 127, None, _clean(str(e)), False
+    err = _clean(p.stderr)
     pub = None
     for line in (p.stdout or "").splitlines():
         if line.startswith("public key:"):
             pub = line.split(":", 1)[1].strip()
+    return p.returncode, pub, err, p.returncode != 0 and err.startswith("ops-hub: " + EXISTS)
+
+
+def init(cli, env, out):
+    rc, pub, err, exists = keygen(cli, env)
+    name = device_name(env)
+    if exists:
+        out.write("device key: already made on this device (not replaced).\n")
+        out.write("device name: %s\n" % name)
+        return 0
+    if rc != 0:
+        out.write("ops-hub keygen failed: %s\n" % (err or "exit %d" % rc))
+        return 1
     if not pub:
         out.write("ops-hub keygen gave no public key\n")
         return 1

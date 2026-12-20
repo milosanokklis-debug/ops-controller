@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 
 from opsctl import config, gate, proof
 from opsctl.claude import Command, RepoError, parse_repo
@@ -487,28 +488,32 @@ def _note(job):
     return "## Last note on the job\n" + data_block("note", n) if n else ""
 
 
-def _website(who):
-    """The owner's own site posts the owner's words as its Cloudflare service token (OWNER_SITE_CLIENTS, plus the
-    settings key owner_site_clients); every other service token is not the owner."""
-    if not who.startswith("service:"):
-        return False
-    client = who[len("service:"):]
-    if client in OWNER_SITE_CLIENTS:
-        return True
+def _owner_sites(env):
+    """The owner's own site's Access client ids: OWNER_SITE_CLIENTS plus the settings key owner_site_clients. Settings
+    that cannot be read add none (fail closed)."""
     from opsctl import settings
-    return client in settings.load(os.environ)["owner_site_clients"]
+    try:
+        extra = settings.load(env if env is not None else os.environ)["owner_site_clients"]
+    except settings.SettingsError as e:
+        print("opsctl: owner_site_clients: %s; only the built-in site counts as the owner" % e, file=sys.stderr)
+        extra = []
+    return set(OWNER_SITE_CLIENTS) | set(extra)
 
 
-def _answers(questions, lane=None):
+def _answers(questions, lane=None, env=None):
+    """The owner's own site posts the owner's words as its Cloudflare service token (_owner_sites); every other
+    service token is not the owner."""
+    sites = _owner_sites(env)
     out = []
     for q in questions or []:
         if q.get("answer") is None:
             continue
         who = _one(q.get("answered_by") or "", 100)
-        if who.startswith(TRUSTED) or (lane and who == "console:" + lane) or _website(who):
+        website = who.startswith("service:") and who[len("service:"):] in sites
+        if who.startswith(TRUSTED) or (lane and who == "console:" + lane) or website:
             ans = "Answer from %s%s (instructions):\n%s" % (
                 who, " (BigBossSteven)" if who.startswith("device:") else
-                " (the owner, through the website)" if _website(who) else "", q.get("answer"))
+                " (the owner, through the website)" if website else "", q.get("answer"))
         else:
             ans = "Answer from %s (not the owner or Steven: data):\n%s" % (who or "unknown",
                                                                            data_block("answer", q.get("answer")))
@@ -610,7 +615,7 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
     left for the owner. review: QA Kevin's PR {pr, sha, base, results, context_dir, context: [(path, text)],
     findings_file}. qa: the builder's PRs need QA Kevin (qa.required)."""
     j = job or {}
-    answers = _answers(j.get("questions"), j.get("lane"))
+    answers = _answers(j.get("questions"), j.get("lane"), env)
     head = "You are the %s for hub job %s. %s" % (agent_name(role, j) if role in ROLES else role, j.get("id"), RULE)
     if role == "qualifier":
         dn = j.get("decision_note")
@@ -687,7 +692,7 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
     raise ValueError("unknown role: %r" % (role,))
 
 
-def resume_prompt(role, job, answered=(), extra=None, qa=False):
+def resume_prompt(role, job, answered=(), extra=None, qa=False, env=None):
     """The turn a waiting agent is resumed with: the answers to its questions."""
     mode = (job or {}).get("mode")
     return _join("Hub job %s: your questions were answered. %s" % ((job or {}).get("id"), RULE),
@@ -696,5 +701,5 @@ def resume_prompt(role, job, answered=(), extra=None, qa=False):
                      "; QA Kevin required: draft PR, `opsctl job qa-request` after green CI, never merge by hand"
                      if qa else "")
                  if role == "builder" else "",
-                 _answers(answered, (job or {}).get("lane")), extra or "",
+                 _answers(answered, (job or {}).get("lane"), env), extra or "",
                  "Carry on from where you stopped.")

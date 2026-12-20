@@ -199,6 +199,25 @@ class CycleTest(Case):
         self.assertFalse(os.path.exists(self.repo))
         self.assertEqual(len(self.launcher.launched), 1)
 
+    def test_a_lost_lease_posts_the_running_auditors_final_run_row(self):
+        launch = self.launcher.launch
+
+        def with_log(cmd, env):
+            s = launch(cmd, env)
+            s.out_path = os.path.join(self.tmp.name, "20260101-000000-abcd1234.jsonl")
+            return s
+
+        self.launcher.launch = with_log
+        self.run_for(10)
+        session = self.L.audit_handle
+        self.w.jobs[self.jid]["holder"] = "someone-else"
+        self.run_for(120)
+        self.assertTrue(session.done)
+        rows = [r for r in self.hub.runs if r["run_key"] == "20260101-000000-abcd1234"]
+        self.assertEqual(len(rows), 2)
+        self.assertIn("ended_at", rows[1])
+        self.assertEqual(rows[1]["outcome"], "killed")
+
     def test_a_pending_update_stops_the_cycle_at_a_target_boundary(self):
         def first(env):
             self.L._update_pending = lambda now: True

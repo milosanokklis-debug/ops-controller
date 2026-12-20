@@ -181,6 +181,7 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, e
     except Exception:
         owner = None
     busy = li.get("busy_repos") if isinstance(li.get("busy_repos"), list) else []
+    blocked = li.get("build_blocked") if isinstance(li.get("build_blocked"), list) else []
     n = 0
     for j in jobs or []:
         if not isinstance(j, dict) or j.get("flow") != "v3":
@@ -189,7 +190,7 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, e
             continue
         jid = str(j.get("id"))
         held = not stale and j.get("state") == "approved" and bool(
-            li.get("build_full") or li.get("update_hold") or set(busy) & _job_repos(j, owner)
+            li.get("build_full") or li.get("update_hold") or jid in blocked or set(busy) & _job_repos(j, owner)
             or (li.get("project_capped") and (j.get("project_id") or j.get("section_key"))))
         why = verdict(j, slots.get(jid), aux, now, mtime, gone,
                       bool((li.get("near") and not stale) or li.get("paused") or held),

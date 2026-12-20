@@ -193,6 +193,19 @@ class UnheldTest(WCase):
         L._save(self.w.now)
         self.assertTrue(state.load(self.sd)["listener"]["build_full"])
 
+    def test_1edd4916_save_records_build_blocked(self):
+        L = self.make(max_builds=1)
+        jid = self.approved(repo="me/a")
+        self.run_for(1, L=L)
+        self.assertEqual(state.load(self.sd)["listener"].get("build_blocked"), [])
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=803))
+        self.run_for(5, L=L)
+        held = self.approved(repo="me/b")
+        self.run_for(60, L=L)
+        self.assertEqual(self.w.jobs[held]["state"], "approved")
+        self.assertEqual(state.load(self.sd)["listener"].get("build_blocked"), [held])
+        self.assertEqual(self.w.jobs[jid]["state"], "building")
+
     def hold(self, age=0, **kw):
         jid = self.approved()
         self.w.jobs[jid]["last_activity_at"] = self.w.now - 1900
@@ -228,6 +241,22 @@ class UnheldTest(WCase):
 
     def test_update_hold_stale_flagged(self):
         self.hold(age=600, update_hold=True)
+        self.assertEqual(self.wd()[0], 1)
+
+    def test_1edd4916_build_blocked_fresh_not_flagged(self):
+        jid = self.approved()
+        self.w.jobs[jid]["last_activity_at"] = self.w.now - 1900
+        state.update(self.sd, listener={"build_blocked": [jid], "saved_at": self.w.now})
+        self.assertEqual(self.wd()[0], 0)
+
+    def test_build_blocked_stale_state_flagged(self):
+        jid = self.approved()
+        self.w.jobs[jid]["last_activity_at"] = self.w.now - 1900
+        state.update(self.sd, listener={"build_blocked": [jid], "saved_at": self.w.now - 600})
+        self.assertEqual(self.wd()[0], 1)
+
+    def test_build_blocked_other_job_flagged(self):
+        self.hold(build_blocked=["other"])
         self.assertEqual(self.wd()[0], 1)
 
     def test_update_hold_does_not_hide_unheld_qualifying(self):
@@ -277,6 +306,31 @@ class UnheldTest(WCase):
         jid = self.capped(project_id="p1", project_role="section")
         state.update(self.sd, listener=dict(state.load(self.sd)["listener"], project_capped=False))
         self.assertEqual(self.wd()[0], 1)
+
+    def waits(self, L, running, **job):
+        """Builders run for the running jobs; one more approved job (job kw) then waits 31 min; the listener saves."""
+        for i, kw in enumerate(running):
+            self.launcher.add(FakeHandle(ticks=10 ** 6, pid=900 + i))
+            self.approved(**kw)
+        self.run_for(120, L=L)
+        jid = self.approved(**job)
+        self.run_for(120, L=L)
+        self.assertEqual(self.w.jobs[jid]["state"], "approved")
+        self.w.now += 1900
+        self.w.jobs[jid]["last_activity_at"] = self.w.now - 1900
+        L._save(self.w.now)
+        return self.wd()[0]
+
+    def test_1edd4916_repo_cap_not_flagged(self):
+        self.assertEqual(self.waits(self.make(max_builds=4, max_builds_per_repo=1), [{}]), 0)
+
+    def test_1edd4916_branch_in_use_not_flagged(self):
+        self.assertEqual(self.waits(self.make(max_builds=4), [{"branch": "ops/shared"}], branch="ops/shared"), 0)
+
+    def test_1edd4916_two_live_builders_not_flagged(self):
+        L = self.make(max_builds=2)
+        self.assertEqual(self.waits(L, [{"repo": "me/a"}, {"repo": "me/b"}], repo="me/c"), 0)
+        self.assertEqual(len(L._of("builder", "running")), 2)
 
     def test_AC_8_3_fresh_approved_left_alone(self):
         jid = self.approved()

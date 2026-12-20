@@ -1748,14 +1748,14 @@ def _fix_pr(hub, jid, role, args, env, out):
     ci = _fix_scan(top, branch, base, sha)
     try:
         _post_claim(hub, jid, "fix", "fix", items, sha=sha, repo=repo)
+        on_pr = None
     except HubError as e:
         if e.status != 409:
             raise
-        # the hub takes a fix proof record only while the job is building or review: the PR body keeps it then
-        args.body = "%sProof: %s" % (args.body + "\n\n" if args.body else "", json.dumps(items, separators=(",", ":")))
+        on_pr = "Proof: %s" % json.dumps(items, separators=(",", ":"))
     if not _checked_push(top, base, sha, branch, out, "-u"):
         return 1
-    return _fix_open(hub, jid, args, repo, base, branch, ci, out)
+    return _fix_open(hub, jid, args, repo, base, branch, ci, out, on_pr)
 
 
 def _checkout(d):
@@ -1791,8 +1791,9 @@ def _checked_push(top, base, sha, branch, out, *flags):
     return True
 
 
-def _fix_open(hub, jid, args, repo, base, branch, ci, out):
-    """The fix's PR (an open one is reused), auto-merge unless it changes CI, and a progress entry."""
+def _fix_open(hub, jid, args, repo, base, branch, ci, out, proof_comment=None):
+    """The fix's PR (an open one is reused), auto-merge unless it changes CI, and a progress entry. proof_comment:
+    the fix's proof, commented on the PR when the hub took no proof record (a job not building or in review)."""
     from opsctl.agents import PR_URL
     rc, pr = args.gh(["pr", "list", "-R", repo, "--head", branch, "--state", "open", "--json", "url", "-q",
                       ".[0].url"])
@@ -1805,6 +1806,10 @@ def _fix_open(hub, jid, args, repo, base, branch, ci, out):
         if rc != 0 or not PR_URL.fullmatch(pr):
             out.write("opsctl job: the PR was not opened: %s\n" % " ".join(said.split())[:300])
             return 1
+    if proof_comment:
+        rc, said = args.gh(["pr", "comment", pr, "--body", proof_comment])
+        if rc != 0:
+            out.write("opsctl job: the fix's proof was not commented on %s: %s\n" % (pr, " ".join(said.split())[:300]))
     if ci:
         rc, state = 0, "it changes CI or the checks (%s): auto-merge left off, the owner reviews and merges it" % (
             ", ".join(ci))

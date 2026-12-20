@@ -147,7 +147,7 @@ class AuxMixin:
             s = self.slots.get(jid)
             if s is None or n != "%s.json" % jid:
                 named = bool(jid) and n == "%s.json" % jid
-                job = self._fresh(jid) if named else None
+                job = self._fresh(jid) if named else None  # one GET /jobs/:id per request file, never per poll: at most one per watchdog flag (<= 48 a day per job)
                 if isinstance(job, dict) and job.get("state") == "approved":
                     why = "the job is approved and waits for a claim"
                 else:

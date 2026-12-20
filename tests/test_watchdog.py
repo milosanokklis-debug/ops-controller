@@ -172,6 +172,12 @@ class UnheldTest(WCase):
         L._save(self.w.now + 100)
         self.assertTrue(state.load(self.sd)["listener"]["build_full"])
 
+    def test_save_records_build_full_when_held_slots_fill(self):
+        L = self.make(max_builds=1)
+        L.slots["held"] = {"role": "builder", "state": "queued"}
+        L._save(self.w.now)
+        self.assertTrue(state.load(self.sd)["listener"]["build_full"])
+
     def test_AC_8_3_fresh_approved_left_alone(self):
         jid = self.approved()
         self.w.jobs[jid]["last_activity_at"] = self.w.now - 60

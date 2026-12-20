@@ -45,6 +45,16 @@ class ProjectCli(unittest.TestCase):
     def doc(self):
         return self.w.projects[self.pid]["doc"]
 
+    def test_builder_on_a_change_job_shows_and_logs_notes_only(self):
+        rc, out = self.run_("builder", self.change, "show")
+        self.assertEqual(rc, 0, out)
+        rc, out = self.run_("builder", self.change, "change", "--kind", "note", "--text", "https://docs.test/x")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.projects[self.pid]["changes"][-1]["text"], "https://docs.test/x")
+        rc, _ = self.run_("builder", self.change, "put-doc", "--file", self.file("x"), "--base-version", "1")
+        self.assertEqual(rc, 2)
+        self.assertEqual(self.doc(), "v1")
+
     def test_qualifier_on_a_section_job_may_not_write_the_doc(self):
         rc, out = self.run_("qualifier", self.section, "put-doc", "--file", self.file("new"), "--base-version", "1")
         self.assertEqual(rc, 2, out)

@@ -64,8 +64,8 @@ class World:
         self.fix_bodies = []       # the bodies POST /admin/findings/:id/fix received
         self.proposals = []        # v3.65 POST /queue/:id/project as (job id, body)
         self.propose_route = True  # False: a hub before v3.65, the route answers 404
-        self.proofs = []           # v3.76 job proofs
-        self.proof_routes = True   # False: a hub before v3.76, the proof routes answer 404
+        self.proofs = []           # v3.77 job proofs
+        self.proof_routes = True   # False: a hub before v3.77, the proof routes answer 404
 
     # ---- helpers
     def _id(self, p):
@@ -503,7 +503,7 @@ class DeviceHub:
                    "simplicity", "rerun")
 
     def add_proof(self, jid, proof):
-        """v3.76 POST /jobs/:id/proofs: a lane device, the job building or review, at most 300; capped fields."""
+        """v3.77 POST /jobs/:id/proofs: a lane device, the job building or review, at most 300; capped fields."""
         self._log("add_proof", jid, proof.get("step"), proof.get("kind"))
         if not self.w.proof_routes:
             _err(404, "not_found")
@@ -523,7 +523,7 @@ class DeviceHub:
         return copy.deepcopy(p)
 
     def proofs(self, jid):
-        """v3.76 GET /jobs/:id/proofs, oldest first."""
+        """v3.77 GET /jobs/:id/proofs, oldest first."""
         self._log("proofs", jid)
         if not self.w.proof_routes:
             _err(404, "not_found")

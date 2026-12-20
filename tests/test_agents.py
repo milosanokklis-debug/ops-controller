@@ -1267,6 +1267,26 @@ class NoRepoTest(unittest.TestCase):
         self.assertIn("no main repo", agents.builder_gap(dict(ok, repo=None)))
         self.assertIn("no main repo", agents.builder_gap(dict(ok, repo=None, tier=None)))
 
+    def test_a_local_builder_project_job_needs_no_repo(self):
+        ws = {"agent": "local-builder", "tier": "sonnet", "repo": "", "project_id": "P"}
+        self.assertIsNone(agents.builder_gap(ws))
+        self.assertIn("no main repo", agents.builder_gap(dict(ws, project_id=None)))
+        self.assertIn("no main repo", agents.builder_gap(dict(ws, agent="ops-builder")))
+
+    def test_local_builder_has_the_google_connectors_and_posts_notes(self):
+        text = open(os.path.join(ROOT, "agents", "local-builder.md")).read()
+        head = text.split("\n---\n", 1)[0]
+        for tool in ("mcp__claude_ai_Google_Drive__*", "mcp__claude_ai_Google_Docs__*", "mcp__claude_ai_Google_Slides__*"):
+            with self.subTest(tool=tool):
+                self.assertIn(tool, head)
+        self.assertIn("opsctl project change --kind note", text)
+        self.assertRegex(text, r"connector[^.]*not connected[^.]*(blocker|block)")
+
+    def test_qualifiers_send_workspace_jobs_to_local_builder_without_a_repo(self):
+        text = open(os.path.join(ROOT, "agents", "project-qualifier.md")).read()
+        self.assertRegex(text, r"workspace[^.]*local-builder")
+        self.assertIn("kind: workspace", text)
+
 
 class DevopsKitFaults(unittest.TestCase):
     def setUp(self):

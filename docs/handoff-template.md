@@ -60,7 +60,7 @@ identical, and `tests/handoff_check.py` reads the required sections from this bl
 ## Rules the checker enforces
 - The eight `## ` sections above, each once, in that order, under one `# ` title.
 - Steps numbered 1..n with no gaps, each with a `Check:` line (the builder posts `progress --step i --of n`) and a
-  `Proof:` line: the command whose run the builder records with `opsctl job proof run --step i` (hub v3.76). A job
+  `Proof:` line: the command whose run the builder records with `opsctl job proof run --step i` (hub v3.77). A job
   whose handoff has `Proof:` lines merges only when every step, every Done-when item (`done:j`, in order) and one
   simplicity check has a proof at the PR head.
 - Done when has at least one `- [ ]` item.

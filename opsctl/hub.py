@@ -238,11 +238,11 @@ class CliHub:
         return self._ok("GET", "/infra/grafana-usage" + ("?exclude=%s" % _jid(exclude) if exclude else ""))[1]
 
     def add_proof(self, job_id, proof):
-        """hub v3.76: records a proof on a building or review job of this lane (409 proof_cap past 300)."""
+        """hub v3.77: records a proof on a building or review job of this lane (409 proof_cap past 300)."""
         return self._ok("POST", "/jobs/%s/proofs" % _jid(job_id), proof)[1]
 
     def proofs(self, job_id):
-        """hub v3.76: the job's proofs, oldest first. A hub before it answers 404 (HubError)."""
+        """hub v3.77: the job's proofs, oldest first. A hub before it answers 404 (HubError)."""
         return (self._ok("GET", "/jobs/%s/proofs" % _jid(job_id))[1] or {}).get("proofs") or []
 
     def progress(self, job_id, text, **fields):

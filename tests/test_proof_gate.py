@@ -163,7 +163,7 @@ class GateDoneTest(GateCase):
         self.w.proof_routes = False
         rc, out = self.run_("builder", "done", "--pr", PR)
         self.assertEqual(rc, 1, out)
-        self.assertIn("v3.76", out)
+        self.assertIn("v3.77", out)
         self.assertEqual(self.merges, [])
 
     def test_a_job_without_proof_lines_keeps_todays_gates(self):

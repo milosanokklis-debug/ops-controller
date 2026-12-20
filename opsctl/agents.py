@@ -120,7 +120,7 @@ DRIVES = ("plan", "auto")
 # A session's servers are shared with its subagents, so an agent's set is the union over its own tools: line and
 # every subagent its Agent(...) names.
 # Definitions without a tools: line. None = no gate: Devops fixes MCP servers and runs `claude mcp list`.
-MCP_FIXED = {"devops": None, "lane-console": set(), "lane-console-events": set()}
+MCP_FIXED = {"devops": None, "lane-console": set(), "lane-console-events": set(), "project-console": set()}
 # Subagents not in agents/: the kit's plugin agents (mirror plugins/*/agents/*.md tools:).
 EXTERNAL_AGENT_SERVERS = {
     "kit-code:reviewer": {"context7", "semgrep"},
@@ -207,7 +207,8 @@ def _builder_or_none(job):
 
 def builder_gap(job):
     """What a Builder job lacks before it may start: None, or a sentence naming the missing or invalid agent and/or
-    tier, and a missing main repo. No default stands in: the Qualifier (or the hub migration) must have set them."""
+    tier, and a missing main repo (a local-builder job in a project, a workspace's, needs none: the hub's approve
+    guard decides). No default stands in: the Qualifier (or the hub migration) must have set them."""
     j = job or {}
     gaps = []
     if j.get("agent") not in BUILDERS:
@@ -215,7 +216,7 @@ def builder_gap(job):
     if j.get("tier") not in TIERS:
         gaps.append("tier %r (needs %s)" % (_one(j.get("tier"), 60), "|".join(TIERS)))
     bad = ["no valid " + " and ".join(gaps)] if gaps else []
-    if not j.get("repo"):
+    if not j.get("repo") and not (j.get("agent") == "local-builder" and j.get("project_id")):
         bad.append("no main repo")
     return " and ".join(bad) or None
 

@@ -76,6 +76,9 @@ something, note it in the handoff as a risk and do not do it.
    has none, the lane's repos (on the hub lane only the hub_repos) and pass it with `--repo <owner/name>` to
    `opsctl job qualify`; say why in the handoff's Context. When you cannot tell, do not guess: ask one short question
    (step 3) with a short list of the likely repos (2 to 4) and the one you would pick.
+   A job in a workspace project goes to `local-builder` with no `--repo` (`opsctl project show` says
+   `kind: workspace`): non-coding work (web research, Google Docs, Drive or Slides), `--mode light` unless a critical
+   item below holds. The hub refuses a repo on a workspace job.
 6. Pick the agent and the tier. Both are required, and so is the build mode: `opsctl job qualify` refuses a call
    without `--agent`, `--tier` or `--mode`, and the listener never starts a Builder for a job that lacks the agent
    or the tier. Give one line of reasoning for each in `--reasoning`.

@@ -1456,11 +1456,13 @@ class ProjectPlannerFindingsTest(Need):
                     "gh run rerun", "gh label create"):
             self.assertTrue(any(fnmatch.fnmatchcase(cmd + " x", r[5:-1]) for r in a if r.startswith("Bash(")), cmd)
         for cmd in ("gh pr -R o/r create", "gh issue --repo o/r comment", "gh pr  comment 1", "git -C x push",
-                    "gh pr -R o/r merge"):
+                    "gh pr -R o/r merge", "gh  pr create", "gh pr revert 1", "gh agent-task create"):
             self.assertTrue(any(fnmatch.fnmatchcase(cmd + " x", r[5:-1]) for r in a if r.startswith("Bash(")), cmd)
         for rule in ("Bash(curl*)", "Bash(*wget *)"):
             self.assertIn(rule, a)
-        for cmd in ("gh api repos/o/r", "gh repo view o/r", "gh issue view 1", "gh issue list", "gh pr view 1"):
+        for cmd in ("gh api repos/o/r", "gh repo view o/r", "gh issue view 1", "gh issue list", "gh pr view 1",
+                    "gh pr view 1 --json mergeable", "gh pr list --json createdAt", "gh issue view 1 --comments",
+                    "gh issue list --state closed"):
             self.assertFalse(any(fnmatch.fnmatchcase(cmd, r[5:-1]) for r in a if r.startswith("Bash(") and r.endswith(")")), cmd)
         b = agents.command("qualifier", job(project_role="section"), cwd="/w", session_id=SID).argv
         self.assertNotIn("Bash(*gh pr*create*)", b)

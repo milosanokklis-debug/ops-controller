@@ -583,7 +583,7 @@ class _Terminal:
         if not events:
             return True
         try:
-            rows = {r.get("id"): r for r in hub_turn.jobs() if isinstance(r, dict)}
+            rows = {r.get("id"): r for r in hub_turn.jobs(open="1") if isinstance(r, dict)}
         except HubError as e:
             self.log("jobs: %s: every event gets a notice only" % e)
             rows = {}

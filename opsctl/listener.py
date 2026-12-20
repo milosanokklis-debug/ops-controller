@@ -24,7 +24,8 @@ runs, and it starts (oldest first) once its repos have room, its branch is free,
 not near the limit. A restart or resume waits for room on its repos too. Qualifiers have their own limit (QUALIFIERS) and never count toward max_builds. A held slot runs nothing, so it takes no build slot: only
 running Builders count toward max_builds (held slots have their own cap of `max_builds`, so claims on a busy repo
 cannot pile up). While held slots are full, a build slot is free and a repo is at max_builds_per_repo, the claim asks
-the hub (v3.85) to skip the busy and held repos, so a job on a free repo still starts (more than the hub's 60 repos,
+the hub (v3.85) to skip the busy and held repos, so a job on a free repo still starts; only while such a job is listed
+(more than the hub's 60 repos,
 or a hub before v3.85, stops the claims as before). The watchdog does not flag approved jobs while running or held slots block the claim. A local-builder (no repo, no worktree) takes no build slot, held slot, repo room or branch: while
 the slots are full and an approved local-builder is listed, the claim asks the hub (v3.83) for local-builders only
 (a hub before v3.83 that hands out another job is not asked again: that job is held).
@@ -372,6 +373,9 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 skip = busy.union(*(self._slot_repos(j, self.slots[j]) for j in self._of("builder", "queued")))
                 if len(self._of("builder", "running")) < self.max_builds and self.repo_claim_ok and busy \
                         and len(skip) <= 60:
+                    if not any(acts.get(j.get("id")) == "builder" and not skip & set(self._repos(j))
+                               for j in jobs if isinstance(j, dict)):
+                        continue
                     exclude = sorted(skip)
                 elif not self.agent_claim_ok or not any(
                         acts.get(j.get("id")) == "builder" and agents.agent_name("builder", j) == LOCAL

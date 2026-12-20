@@ -1447,7 +1447,7 @@ class ProjectPlannerFindingsTest(Need):
 
     def test_planner_runs_with_write_deny_rules_but_can_read_with_gh_api(self):
         a = agents.command("qualifier", job(project_role="plan", drive="plan"), cwd="/w", session_id=SID).argv
-        for rule in ("Bash(*git push*)", "Bash(*gh pr create*)", "Bash(*gh pr merge*)", "Bash(*gh pr close*)",
+        for rule in ("Bash(*git push*)", "Bash(*gh pr merge*)",
                      "Bash(*gh api*--method*)", "Bash(*gh api*-X*)"):
             self.assertIn(rule, a)
         self.assertNotIn("Bash(*gh api*)", a)
@@ -1455,9 +1455,12 @@ class ProjectPlannerFindingsTest(Need):
                     "gh gist create", "gh workflow run", "gh pr review", "gh pr reopen", "gh issue reopen",
                     "gh run rerun", "gh label create"):
             self.assertTrue(any(fnmatch.fnmatchcase(cmd + " x", r[5:-1]) for r in a if r.startswith("Bash(")), cmd)
+        for cmd in ("gh pr -R o/r create", "gh issue --repo o/r comment", "gh pr  comment 1", "git -C x push",
+                    "gh pr -R o/r merge"):
+            self.assertTrue(any(fnmatch.fnmatchcase(cmd + " x", r[5:-1]) for r in a if r.startswith("Bash(")), cmd)
         for rule in ("Bash(curl*)", "Bash(*wget *)"):
             self.assertIn(rule, a)
         for cmd in ("gh api repos/o/r", "gh repo view o/r", "gh issue view 1", "gh issue list", "gh pr view 1"):
             self.assertFalse(any(fnmatch.fnmatchcase(cmd, r[5:-1]) for r in a if r.startswith("Bash(") and r.endswith(")")), cmd)
         b = agents.command("qualifier", job(project_role="section"), cwd="/w", session_id=SID).argv
-        self.assertNotIn("Bash(*gh pr create*)", b)
+        self.assertNotIn("Bash(*gh pr*create*)", b)

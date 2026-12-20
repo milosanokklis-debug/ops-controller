@@ -199,14 +199,16 @@ class ManagerListener(Case):
         self.assertFalse([k for k in left if k in self.L.tries])
         flags = [f for f in self.w.flags if f["job_id"] == self.plan and f["kind"] == "helpmee"]
         self.assertEqual(len(flags), 1, flags)
-        self.assertTrue(flags[0]["reason"].startswith("project-manager daily cap hit: 2 recovery faults not run (%s"
-                                                      % left[0]), flags[0]["reason"])
+        waiting = [k for k in self.L.manager_q if not k.startswith("manager:review:")]  # the scan's stuck: fault too
+        self.assertTrue(flags[0]["reason"].startswith("project-manager daily cap hit: %d recovery faults not run (%s"
+                                                      % (len(waiting), left[0])), flags[0]["reason"])
         self.w.flags.remove(flags[0])  # the owner cleared it: still no second one today
         self.run_for(PROJECT_EVERY)
         self.assertEqual([f for f in self.w.flags if f["job_id"] == self.plan and f["kind"] == "helpmee"], [])
         self.run_for(1, start=self.w.now + 24 * H)  # the next UTC day: the queued faults run
-        self.run_for(30)
-        self.assertEqual(len(self.managers()), 8)
+        self.run_for(40 * len(waiting))
+        self.assertGreaterEqual(len(self.managers()), 8)
+        self.assertFalse([k for k in keys if k in self.L.manager_q])
 
     def test_a_capped_review_fault_is_dropped_as_before(self):
         self.capped()

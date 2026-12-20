@@ -4,11 +4,14 @@ The Builder asks for him with `opsctl job qa-request --pr <url> --sha <head>`, w
     qa: request sha=<head sha> pr=<PR url>
 and Kevin answers with `opsctl job qa --verdict PASS|FAIL --pr <url> --sha <head>`, which posts
     qa: verdict=PASS|FAIL sha=<head sha> pr=<PR url>
-The latest verdict for a PR counts, only while the PR's head is still that sha. `opsctl job progress` refuses any
+The latest verdict for a PR counts, only while the PR's head is still that sha, and only with a proof record of
+kind `qa` at that sha (hub v3.79; a verdict without one is unproven). `opsctl job progress` refuses any
 text starting with `qa:` (gate.reserved). He is required for every PR job of the work and hub lanes, and in the personal lane
 when the `qa_kevin` setting is true.
 """
 import re
+
+from opsctl import proof
 
 _REQUEST = re.compile(r"qa: request sha=([0-9a-f]{40,64}) pr=(\S+)")
 _VERDICT = re.compile(r"qa: verdict=(PASS|FAIL) sha=([0-9a-f]{40,64}) pr=(\S+)")
@@ -71,8 +74,10 @@ def pending(job):
     return [(pr, sha) for pr, sha in requests(job).items() if _order(job, pr)[1] > _order(job, pr)[2]]
 
 
-def check(job, pr, head):
-    """None when the latest QA Kevin verdict for pr is PASS at head; else why the merge holds."""
+def check(job, pr, head, proofs):
+    """None when the latest QA Kevin verdict for pr is PASS at head with a `qa` proof record there; else why the merge
+    holds. proofs: the job's proof records; None for a done job's merged PR (a verdict is never refused after the
+    fact)."""
     vs = _verdicts(job, pr)
     if not vs:
         return "no QA Kevin verdict recorded for %s (opsctl job qa-request after green CI)" % pr
@@ -83,4 +88,7 @@ def check(job, pr, head):
     if sha != head:
         return "the QA Kevin PASS for %s is stale: recorded at %s, the PR head is now %s (qa-request again)" % (
             pr, sha[:12], head[:12])
+    if proofs is not None and not proof.proven(proofs, "qa", head):
+        return ("the QA Kevin PASS for %s at %s is unproven: no qa proof record at that sha (he records the verdict "
+                "again with --proof-file)" % (pr, head[:12]))
     return None

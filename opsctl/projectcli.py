@@ -282,7 +282,7 @@ def _pr_item(gh, job, pr, env):
         return item
     item.update(merged=st["merged"], ci=st["status"], head=st["head"])
     why = [w for w in ("" if st["merged"] else "not merged", "" if st["status"] == "green" else "CI " + st["status"],
-                       qa.check(job, pr, st["head"]) if _qa_required(job, env) else None) if w]
+                       qa.check(job, pr, st["head"], None) if _qa_required(job, env) else None) if w]
     item.update(ok=not why, why="; ".join(why))
     return item
 

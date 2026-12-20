@@ -44,6 +44,8 @@ _SECRET = re.compile(r"""(?i)\b(\w*(?:key|token|secret|password)\w*["']?\s*[=:]\
                      r"|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)")
 _FIGMA_ID = re.compile(r"figma\.com/|node-id=", re.I)
 ASK_AUDIENCE = {"builder": "steven", "qualifier": "owner"}
+PROOF_HELP = ("a JSON list of 1 to 10 proof items (cmd: command, exit, excerpt; ref: path:line, excerpt; metric: "
+              "name, before, after; link: url), at most 4000 characters")
 
 
 Refused = proof.Refused
@@ -123,6 +125,8 @@ def parser():
     r.add_argument("--review", choices=gate.VALUES, help="the reviewers' result")
     r.add_argument("--verdict", choices=gate.VALUES, help="the independent verifier's result")
     r.add_argument("--sha", action="append", help="the PR head both checked (one per --pr, same order)")
+    r.add_argument("--proof-file", help=PROOF_HELP + " (required with --review: the checks the reviewers and the "
+                   "verifier ran)")
     r = sub.add_parser("qa-request", help="builder, QA Kevin required: CI is green (and the critical gate recorded) at "
                        "each PR's head; QA Kevin reviews it next. End your turn after it")
     r.add_argument("--pr", required=True, action="append")
@@ -134,6 +138,8 @@ def parser():
     r.add_argument("--pr", required=True)
     r.add_argument("--sha", required=True, help="the PR head you reviewed")
     r.add_argument("--findings-file", required=True, help="your findings: file:line, what is wrong, the fix")
+    r.add_argument("--proof-file", required=True, help=PROOF_HELP + " (a PASS: a cmd with exit 0; a FAIL: a ref or "
+                   "a failing cmd)")
     infra_args(r)
     r.add_argument("--infra-agree", choices=["yes", "no"],
                    help="work lane with an infra estimate: are your final numbers within it and its caps? "
@@ -939,17 +945,58 @@ def _qa_required(job, env):
         raise Refused(str(e))
 
 
+def _claim_items(path, flag="--proof-file", what="this"):
+    """The claim proof's items from path, text fields redacted; Refused names the flag when it is missing or bad."""
+    if not path:
+        raise Refused("%s is required for %s: %s" % (flag, what, PROOF_HELP))
+    try:
+        items = proof.parse_claim_proof(path)
+    except Refused as e:
+        raise Refused("%s: %s" % (flag, e))
+    return [{k: _redact(v) if isinstance(v, str) and k != "kind" else v for k, v in i.items()} for i in items]
+
+
+def _verdict_items(path, passing, what):
+    items = _claim_items(path, what=what)
+    why = proof.verdict_problem(items, passing)
+    if why:
+        raise Refused("--proof-file: %s" % why)
+    return items
+
+
+def _post_claim(hub, jid, kind, step, items, sha=None, repo=None, link=None):
+    """Stores the claim proof as one proof record before the claim itself is posted (a hub error stops both)."""
+    rec = proof.claim_record(kind, step, items, sha=sha, repo=repo, link=link)
+    hub.add_proof(jid, {k: v for k, v in rec.items() if v is not None})
+
+
+def _job_proofs(hub, jid):
+    """The job's proof records for the qa and gate checks; Refused when the hub cannot give them."""
+    try:
+        return hub.proofs(jid)
+    except HubError as e:
+        if e.status == 404:
+            raise Refused("proof: the hub has no proof routes (hub before v3.78): update the hub, then try again")
+        raise Refused("proof: cannot read the job's proofs from the hub: %s" % e)
+
+
 def _review(hub, jid, role, args, env, out):
     recording = args.review is not None
     if (args.verdict is not None) != recording:
         raise Refused("--review and --verdict go together")
     if args.sha and not recording:
         raise Refused("--sha goes with --review and --verdict")
+    if args.proof_file and not recording:
+        raise Refused("--proof-file goes with --review and --verdict")
+    items = _verdict_items(args.proof_file, args.review == args.verdict == "PASS", "--review and --verdict") \
+        if recording else None
     prs = _prs(hub, jid, args, env) if args.pr else []
     if _is_local(hub, jid):
         if not recording or args.pr or args.sha:
             raise Refused("job %s has no PR: a local job records its gate with `opsctl job review --review PASS|FAIL "
-                          "--verdict PASS|FAIL` and finishes with `opsctl job finish --report-file report.md`" % jid)
+                          "--verdict PASS|FAIL --proof-file <file>` and finishes with `opsctl job finish "
+                          "--report-file report.md`" % jid)
+        _post_claim(hub, jid, "review", "review", items)
         hub.progress(jid, gate.entry(args.review, args.verdict, gate.LOCAL))
         out.write("gate recorded: review=%s verdict=%s\n" % (args.review, args.verdict))
         return 0
@@ -968,6 +1015,7 @@ def _review(hub, jid, role, args, env, out):
         if len(prs) > 1:
             _all_prs(hub, jid, prs, "PRs open", out)
     for pr, sha in zip(prs, shas) if recording else ():
+        _post_claim(hub, jid, "review", "review", items, sha=sha, repo=_pr_repo(pr), link=pr)
         hub.progress(jid, gate.entry(args.review, args.verdict, pr, sha))
     out.write("job in review%s\n" % (" (gate recorded: review=%s verdict=%s)" % (args.review, args.verdict)
                                        if recording else ""))
@@ -1020,6 +1068,7 @@ def _qa_request(hub, jid, role, args, env, out):
     if len(args.sha) != len(prs):
         raise Refused("one --sha per --pr, in the same order")
     results = _read_text(args.results_file, "results")[:QA_TEXT_MAX]
+    proofs = _job_proofs(hub, jid) if gate.mode(j) == "critical" else None
     for pr, sha in zip(prs, args.sha):
         if not gate.SHA.fullmatch(sha):
             raise Refused("not a full commit sha: %r" % sha[:80])
@@ -1033,7 +1082,7 @@ def _qa_request(hub, jid, role, args, env, out):
             raise Refused("%s is not an open draft: QA Kevin reviews a draft PR (`gh pr ready --undo %s`)" % (pr, pr))
         if st["status"] != "green":
             raise Refused("CI of %s is %s: ask QA Kevin once it is green" % (pr, st["status"]))
-        why = gate.check(j, pr, sha) if gate.mode(j) == "critical" else None
+        why = gate.check(j, pr, sha, proofs) if gate.mode(j) == "critical" else None
         if why:
             raise Refused("critical job: %s; record the gate at the head first" % why)
     held = _proofs_held(j, jid, hub, {_pr_repo(pr): sha for pr, sha in zip(prs, args.sha)})
@@ -1077,6 +1126,7 @@ def _qa(hub, jid, role, args, env, out):
         raise Refused("the head of %s is %s, not %s: the Builder pushed; end, a new request starts a new review"
                       % (pr, st["head"], sha))
     findings = _read_text(args.findings_file, "findings")[:QA_TEXT_MAX]
+    items = _verdict_items(args.proof_file, args.verdict == "PASS", "a verdict")
     verdict, tag, ask = args.verdict, "", None
     review = _infra_review(hub, jid, j, args, env, pr, sha)
     if review is not None:
@@ -1087,11 +1137,12 @@ def _qa(hub, jid, role, args, env, out):
         hub.put_infra_review(jid, rev)
         findings = "%s\n\n## Infra: final numbers against the estimate\n\n%s" % (findings, table)
     title = "QA Kevin: %s%s at %s" % (verdict, tag, sha[:12])
+    _post_claim(hub, jid, "qa", "qa", items, sha=sha, repo=_pr_repo(pr), link=pr)
     hub.progress(jid, qa.verdict_entry(verdict, pr, sha))
     j["progress"] = list(j.get("progress") or []) + [{"text": qa.verdict_entry(verdict, pr, sha)}]
     if verdict == "FAIL":  # the request first: a hub error on the findings below must not strand the Builder
         _request(env, jid, role, findings, kind="qa-handback", pr=pr, sha=sha)
-    elif all(qa.check(j, p, s) is None for p, s in qa.requests(j).items()):
+    elif all(qa.check(j, p, s, proofs) is None for proofs in [hub.proofs(jid)] for p, s in qa.requests(j).items()):
         _request(env, jid, role, "", kind="qa-pass", prs=list(qa.requests(j)))
     _post_chunks(hub, jid, "%s (%s)" % (title, pr), findings)
     body = os.path.join(d, "%s-verdict.md" % sha)
@@ -1209,6 +1260,10 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
     A handoff with `Proof:` lines also needs every proof at the heads (one read of the job's proofs, at most 300 rows,
     once the other checks pass; the listener at most hourly per proof-held job, or when the job moves)."""
     held, to_merge, heads = [], [], {}
+    try:
+        proofs = _job_proofs(hub, jid) if gated or qa_gated or proof.enforced(job) else None
+    except Refused as e:
+        return [str(e)]
     for pr in prs:
         try:
             st = _pr_view(gh, pr)
@@ -1216,8 +1271,8 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
             held.append(str(e))
             continue
         heads[pr] = st["head"]
-        why = (_own_pr(job, jid, pr, st, env) or (gate.check(job, pr, st["head"]) if gated else None)
-               or (qa.check(job, pr, st["head"]) if qa_gated else None))
+        why = (_own_pr(job, jid, pr, st, env) or (gate.check(job, pr, st["head"], proofs) if gated else None)
+               or (qa.check(job, pr, st["head"], proofs) if qa_gated else None))
         if why:
             held.append(why)
         elif not st["merged"] and st["status"] != "green":
@@ -1228,7 +1283,7 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
         why = _infra_held(job, jid, hub, env, heads)
         held += [why] if why else []
     if not held:
-        held += _proofs_held(job, jid, hub, {_pr_repo(pr): h for pr, h in heads.items()})
+        held += _proofs_held(job, jid, hub, {_pr_repo(pr): h for pr, h in heads.items()}, proofs)
     if held:
         return held
     for pr, head, draft in to_merge:
@@ -1262,13 +1317,14 @@ def _infra_held(job, jid, hub, env, heads):
     return why and "infra: %s" % why
 
 
-def _proofs_held(job, jid, hub, heads):
+def _proofs_held(job, jid, hub, heads, proofs=None):
     """proof.missing for a job whose handoff has Proof: lines ([] for an older one); heads: {repo: head sha}, None for
-    a local job. A hub before v3.78 (404) holds: proofs are never skipped silently."""
+    a local job; proofs: the job's proofs when already read. A hub before v3.78 (404) holds: proofs are never skipped
+    silently."""
     if not proof.enforced(job):
         return []
     try:
-        proofs = hub.proofs(jid)
+        proofs = hub.proofs(jid) if proofs is None else proofs
     except HubError as e:
         if e.status == 404:
             return ["proof: the hub has no proof routes (hub before v3.78): update the hub, then try again"]
@@ -1315,7 +1371,7 @@ def _finish(hub, jid, role, args, env, out):
     if j.get("state") == "done":
         out.write("job done (already done)\n")
         return 0
-    why = gate.check(j, gate.LOCAL, None) if gate.mode(j) == "critical" else None
+    why = gate.check(j, gate.LOCAL, None, _job_proofs(hub, jid)) if gate.mode(j) == "critical" else None
     if why:
         raise Refused("critical job: %s; a read-only verifier checks the results first" % why)
     held = _proofs_held(j, jid, hub, None)

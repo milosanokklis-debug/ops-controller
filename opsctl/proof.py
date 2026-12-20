@@ -29,6 +29,9 @@ _REF = re.compile(r"[^\s:]+:[1-9]\d*(-[1-9]\d*)?")
 _CLAIM = re.compile(r"(?i)\b(works|working|fixed|passes|passed|pass|safe|green|verified|resolved)\b")
 
 
+CLAIM_RECORD_KINDS = ("qa", "review", "answer", "fix")
+
+
 class Refused(Exception):
     pass
 
@@ -130,3 +133,25 @@ def missing(job, proofs, heads):
     if agent.startswith("ui-") and not any(p.get("kind") == "screenshot" and at_head(p) for p in proofs):
         out.append("ui: no screenshot proof at the PR head")
     return out
+
+
+def verdict_problem(items, passing):
+    """Why items cannot back the verdict (None when they can): a PASS shows a command that ran clean, a FAIL points
+    at the fault (a path:line or a failing command)."""
+    if passing and not any(i["kind"] == "cmd" and i["exit"] == 0 for i in items):
+        return "a PASS needs a cmd item with exit 0 (the check you ran)"
+    if not passing and not any(i["kind"] == "ref" or (i["kind"] == "cmd" and i["exit"] != 0) for i in items):
+        return "a FAIL needs a ref item (path:line) or a cmd item with a non-zero exit"
+    return None
+
+
+def claim_record(kind, step, items, sha=None, repo=None, link=None):
+    """One hub proof record (kind qa, review, answer or fix) holding the claim proof's items as its excerpt."""
+    cmd = next((i for i in items if i["kind"] == "cmd"), None)
+    return {"step": step, "kind": kind, "sha": sha, "repo": repo, "link": link, "excerpt": json.dumps(items),
+            "command": cmd and cmd["command"][:COMMAND_MAX], "exit_code": cmd and cmd["exit"]}
+
+
+def proven(proofs, kind, sha):
+    """True when proofs hold a record of kind at sha (sha None: any)."""
+    return any(p.get("kind") == kind and (sha is None or p.get("sha") == sha) for p in proofs or [])

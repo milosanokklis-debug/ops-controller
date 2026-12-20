@@ -349,7 +349,16 @@ class RestartOfUnclaimedJobTest(SlotCase):
             json.dump({"job_id": "j9"}, f)
         self.run_for(35)
         self.assertFalse(os.path.exists(p))
-        self.assertIn("restart request j9.json: job not claimed on this device yet (approved, waiting for a claim); dropped", logs)
+        self.assertIn("restart request j9.json: job not claimed on this device yet (if approved, it waits for a claim); dropped", logs)
+
+    def test_malformed_restart_request_keeps_the_generic_log(self):
+        self.L = self.make(log=(logs := []).append)
+        d = os.path.join(self.L.state_dir, "requests")
+        os.makedirs(d)
+        with open(os.path.join(d, "bad.json"), "w") as f:
+            f.write("{")
+        self.run_for(35)
+        self.assertIn("restart request bad.json: no job of this device; dropped", logs)
 
 
 if __name__ == "__main__":

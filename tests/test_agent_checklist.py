@@ -71,7 +71,7 @@ class ChecklistTest(unittest.TestCase):
         with open(os.path.join(ROOT, "agents", "agent-improver.md")) as f:
             body = " ".join(f.read().split())
         self.assertIn("Each finding names its goal", body)
-        self.assertIn("AC-01..AC-23", body)
+        self.assertIn("AC-01..AC-24", body)
 
 
 if __name__ == "__main__":

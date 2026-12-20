@@ -111,3 +111,21 @@ class SettingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GhTextTest(unittest.TestCase):
+    def call(self, rc, out, err):
+        import subprocess
+        run = lambda *a, **k: subprocess.CompletedProcess(a, rc, out, err)
+        gh = ci.Gh(type("G", (), {"env_for": lambda s, repo, env: (None, {})})(), {}, run=run)
+        return gh("me/app", ["pr", "ready"])
+
+    def test_failure_gives_stderr_on_one_line(self):
+        self.assertEqual(self.call(1, "", "HTTP 422: merge conflict\n"), (1, "HTTP 422: merge conflict"))
+
+    def test_failure_cuts_to_300_and_falls_back_to_stdout(self):
+        self.assertEqual(self.call(1, "", "x " * 400)[1], ("x " * 150).strip())
+        self.assertEqual(self.call(1, "from stdout", ""), (1, "from stdout"))
+
+    def test_success_keeps_stdout_exactly(self):
+        self.assertEqual(self.call(0, '{"a":1}', "warn"), (0, '{"a":1}'))

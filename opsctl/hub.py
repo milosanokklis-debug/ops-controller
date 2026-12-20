@@ -73,9 +73,9 @@ class CliHub:
     def call(self, method, path, body=None):
         """(status, parsed body or None). Raises Unreachable when no status came back."""
         arg = json.dumps(body) if body is not None else None
-        if arg is not None and len(arg.encode()) > MAX_ARG_BYTES:
-            raise HubError("body too large for the ops-hub CLI argv: %d bytes > limit %d"
-                           % (len(arg.encode()), MAX_ARG_BYTES), 413)
+        size = len(arg.encode()) if arg is not None else 0
+        if size > MAX_ARG_BYTES:
+            raise HubError("body too large for the ops-hub CLI argv: %d bytes > limit %d" % (size, MAX_ARG_BYTES), 413)
         argv = [self.cli, "call", method, path] + ([arg] if arg is not None else [])
         try:
             p = subprocess.run(argv, env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
@@ -105,7 +105,7 @@ class CliHub:
         try:
             status = self.call(method, path, body)[0]
         except HubError as e:
-            if e.status == 413 and not isinstance(e, Unreachable):
+            if e.status == 413:
                 return 413
             raise
         if status == 409 and re.match(r"^/commands/[^/]+/result$", path):

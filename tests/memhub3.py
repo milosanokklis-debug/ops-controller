@@ -889,6 +889,8 @@ class DeviceHub:
     def post_finding(self, body):
         self._log("post_finding", body.get("fingerprint"))
         self._admin()
+        if not body.get("proof"):
+            _err(422, "proof_required", "a finding needs a proof")
         same = [f for f in self.w.findings if f["fingerprint"] == body["fingerprint"]]
         if any(f["fix_job_id"] and self.w.jobs[f["fix_job_id"]]["state"] not in ("dead", "failed") for f in same):
             return 409, {"error": "duplicate"}
@@ -914,6 +916,8 @@ class DeviceHub:
             _err(404, "not_found")
         if f["fix_job_id"] and self.w.jobs[f["fix_job_id"]]["state"] not in ("dead", "failed"):
             _err(409, "duplicate")
+        if not f.get("proof"):
+            _err(409, "finding_unproven", "the finding has no proof")
         jid = self.w.create_job("hub", body["repo"], body["title"], body["prompt"], drive=drive,
                                 related_repos=body.get("related_repos"))
         self.w.jobs[jid].update(state=state, handoff=body["handoff"], brief=body.get("brief") or body["title"],

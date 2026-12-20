@@ -2,7 +2,7 @@
 project at a time, 6 per project per UTC day, none for a capped project). Memhub3 and a fake launcher."""
 import unittest
 
-from opsctl.listen.project_scribe import PROJECT_EVERY
+from opsctl.listen.project_scribe import JOB_KEYS, PROJECT_EVERY
 from opsctl.usage import utc
 from tests.fakes import FakeHandle
 from tests.test_listener import Case
@@ -164,9 +164,59 @@ class ManagerListener(Case):
     def test_at_most_6_runs_per_project_per_day(self):
         self.run_for(1)  # the first tick adopts the saved state
         self.L.manager_runs[self.pid] = [utc(self.w.now)[:10], pm.RUNS_PER_DAY]
-        self.fail_section()
+        self.queue("manager:review:%s:%s" % (self.pid, utc(self.w.now)[:10]), auto=False)
         self.run_for(2 * PROJECT_EVERY + 5)
         self.assertEqual(self.managers(), [])
+
+    def queue(self, key, auto=True):
+        """A fault the scan queued, as _manager_check does."""
+        plan = self.w.jobs[self.plan]
+        self.L.manager_q[key] = {"job": {k: plan.get(k) for k in JOB_KEYS}, "trigger": "Fault %s: x" % key[8:], "auto": auto}
+
+    def capped(self):
+        self.w.projects[self.pid]["drive"] = "auto"
+        self.run_for(1)
+        self.L.manager_runs[self.pid] = [utc(self.w.now)[:10], pm.AUTO_RUNS_PER_DAY]
+
+    def test_a_stalled_fault_at_the_daily_cap_runs_on_the_recovery_allowance(self):
+        self.capped()
+        self.queue("manager:stalled:j9:2026-12-15T00:00:00Z")
+        self.run_for(60)
+        runs = self.managers()
+        self.assertEqual(len(runs), 1)
+        self.assertIn("stalled:j9", runs[0][0].stdin)
+
+    def test_both_allowances_used_keep_the_fault_queued_and_tell_the_owner_once(self):
+        self.capped()
+        keys = ["manager:stalled:j%d:2026-12-15T00:00:00Z" % i for i in range(getattr(pm, "RECOVERY_RUNS_PER_DAY", 6) + 2)]
+        for k in keys:
+            self.queue(k)
+        self.run_for(40 * len(keys))
+        self.assertEqual(getattr(pm, "RECOVERY_RUNS_PER_DAY", None), 6)
+        self.assertEqual(len(self.managers()), 6)
+        left = [k for k in keys if k in self.L.manager_q]
+        self.assertEqual(len(left), 2)
+        self.assertFalse([k for k in left if k in self.L.tries])
+        flags = [f for f in self.w.flags if f["job_id"] == self.plan and f["kind"] == "helpmee"]
+        self.assertEqual(len(flags), 1, flags)
+        self.assertTrue(flags[0]["reason"].startswith("project-manager daily cap hit: 2 recovery faults not run (%s"
+                                                      % left[0]), flags[0]["reason"])
+        self.w.flags.remove(flags[0])  # the owner cleared it: still no second one today
+        self.run_for(PROJECT_EVERY)
+        self.assertEqual([f for f in self.w.flags if f["job_id"] == self.plan and f["kind"] == "helpmee"], [])
+        self.run_for(1, start=self.w.now + 24 * H)  # the next UTC day: the queued faults run
+        self.run_for(30)
+        self.assertEqual(len(self.managers()), 8)
+
+    def test_a_capped_review_fault_is_dropped_as_before(self):
+        self.capped()
+        key = "manager:review:%s:%s" % (self.pid, utc(self.w.now)[:10])
+        self.queue(key)
+        self.run_for(60)
+        self.assertEqual(self.managers(), [])
+        self.assertNotIn(key, self.L.manager_q)
+        self.assertEqual(self.L.tries.get(key), 0)
+        self.assertEqual([f for f in self.w.flags if f["kind"] == "helpmee"], [])
 
     def test_auto_projects_get_12_runs_a_day_and_plan_6(self):
         self.w.projects[self.pid]["drive"] = "auto"

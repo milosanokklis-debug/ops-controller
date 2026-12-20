@@ -97,6 +97,28 @@ class ManagerFirst(Case):
         self.run_for(60)
         self.assertEqual(self.roles(), ["builder", "builder"])
 
+    def test_held_qa_fail_reads_no_job_per_poll(self):
+        import json
+        import os
+        d = os.path.join(self.sd, "requests")
+        os.makedirs(d, exist_ok=True)
+        sha = "b" * 40
+        with open(os.path.join(d, "%s.json" % self.jid), "w") as f:
+            json.dump({"job_id": self.jid, "kind": "qa-handback", "pr": "https://github.com/me/app/pull/1", "sha": sha,
+                       "note": "missing test"}, f)
+        self.run_for(PROJECT_EVERY + 5)
+        key = "manager:qa-fail:%s:%s" % (self.jid, sha)
+        self.assertEqual(self.queued("manager:qa-fail:"), [key])
+        reads, job = [], self.hub.job
+        self.hub.job = lambda jid, *a, **k: (reads.append(jid), job(jid, *a, **k))[1]
+        self.run_for(600)
+        self.assertEqual(reads.count(self.jid), 0)
+        self.assertEqual(self.roles(), ["builder"])
+        self.L.tries[key] = 1
+        self.run_for(60)
+        self.assertEqual(reads.count(self.jid), 1)
+        self.assertEqual(self.roles(), ["builder", "builder"])
+
 
 class PlanProjectUnchanged(ManagerFirst):
     drive = "plan"
@@ -113,5 +135,5 @@ class PlanProjectUnchanged(ManagerFirst):
                                                                             "manager:stalled:", "manager:review:"))], [])
 
     test_question_goes_to_manager_first = test_owner_only_question_skips_manager = test_steven_waits_while_the_manager_runs = test_capped_projects_send_the_question_the_usual_way = None
-    test_helpmee_goes_to_manager = test_devops_flag_manager_first = test_qa_fail_goes_to_manager_before_the_builder_handback = None
+    test_helpmee_goes_to_manager = test_devops_flag_manager_first = test_qa_fail_goes_to_manager_before_the_builder_handback = test_held_qa_fail_reads_no_job_per_poll = None
 

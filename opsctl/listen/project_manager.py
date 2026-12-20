@@ -110,13 +110,11 @@ class ManagerMixin:
         if job.get("drive") != "auto" or not pid or job.get("project_role") == "plan":
             return False
         key = "manager:%s:%s" % (kind, ref)
-        if any(a.get("key") == key for a in self.aux.values()):
+        if self._manager_held(key, now):
             return True
         if key in self.tries or self._manager_blocked(now):
             self.manager_q.pop(key, None)
             return False
-        if key in self.manager_q:
-            return True
         plan, drive = self.project_plans.get(pid) or (None, None)
         if drive != "auto":
             self.tries[key] = 0
@@ -130,6 +128,12 @@ class ManagerMixin:
                                "trigger": "Fault %s:%s: %s" % (kind, ref, line)}
         self.log("job %s: %s %s goes to the project-manager first" % (jid, kind, ref))
         return True
+
+    def _manager_held(self, key, now):
+        """True while the manager run for `key` runs, or waits in manager_q and may still start."""
+        if any(a.get("key") == key for a in self.aux.values()):
+            return True
+        return key in self.manager_q and key not in self.tries and not self._manager_blocked(now)
 
     def _manager_blocked(self, now):
         quota_backoff = self.project_next > now + PROJECT_EVERY  # the project poll waits out a hub 503 d1_quota

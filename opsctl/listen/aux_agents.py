@@ -155,12 +155,14 @@ class AuxMixin:
                 continue
             if s["role"] == "builder" and (self._near_now(now) or not self._build_room(jid)):
                 continue  # kept until usage is ok again and a build slot is open
+            qa_ref = "%s:%s" % (jid, agents._one(rq.get("sha"), 64))
+            if rq.get("kind") == "qa-handback" and self._manager_held("manager:qa-fail:" + qa_ref, now):
+                continue  # held for the project-manager: no hub read per poll
             job = self._fresh(jid)
             if not job or _open_questions(job):
                 continue  # kept: a waiting agent is resumed by its answers, not restarted without them
-            if rq.get("kind") == "qa-handback" and self._manager_first(
-                    jid, job, "qa-fail", "%s:%s" % (jid, agents._one(rq.get("sha"), 64)), rq.get("note"), now):
-                continue  # kept: the Builder is resumed once the project-manager had its try
+            if rq.get("kind") == "qa-handback" and self._manager_first(jid, job, "qa-fail", qa_ref, rq.get("note"), now):
+                continue
             h = self.handles.pop(jid, None)
             if h is not None:
                 alive = h.poll() is None

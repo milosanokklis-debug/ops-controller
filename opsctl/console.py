@@ -535,8 +535,18 @@ class _Terminal:
             self.log("claim without a token or turn id: ignored (the hub ends it when it expires)")
             return
         event = c.get("kind") == "event"
-        self.project_id = project = c.get("project_id") or self.project_id
         hub_turn = self.hub.turn(c["token"])
+        project = c.get("project_id")
+        if self.project_id and project != self.project_id:
+            detail = "project link missing: terminal %d is project %s's console but its claim names %s" % (
+                self.n, self.project_id, project or "no project")
+            self.log("turn %s: %s; no claude run" % (c["turn_id"], detail))
+            try:
+                hub_turn.finish("error", detail=detail)
+            except HubError as e:
+                self.log("finish: %s" % e)
+            return
+        self.project_id = project
         if not self._filter_events(c, hub_turn):
             return
         sid = c.get("session_id")

@@ -11,6 +11,7 @@ Free disk space by removing build caches older than 30 days under ~/code.
 - Repo: me/app (kept for the record; no change to it)
 - Files: `~/code/*/node_modules/.cache` and `~/code/*/.pytest_cache` hold the caches.
 - Attachments: none
+- Evidence: `$ du -sh ~/code/*/node_modules/.cache` shows the caches
 
 ## Constraints
 - No secrets in the repo, no pushes to main, no questions to the owner (ask BigBossSteven with `opsctl job ask`).

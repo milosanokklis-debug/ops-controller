@@ -259,10 +259,36 @@ class ProjectCli(unittest.TestCase):
         self.assertTrue(self.w.active_flag(self.plan, "helpmee"))
         self.assertEqual(self.w.projects[self.pid]["changes"][-1]["text"], "manager: escalated to the owner: needs a paid API key")
 
-    def test_manager_change_gets_the_prefix_and_other_roles_cannot_use_manager_commands(self):
-        rc, out = self.run_("manager", self.plan, "change", "--kind", "note", "--text", "doc fixed after drift")
+    def test_a_change_that_claims_needs_a_proof(self):
+        """proof-first step 5: claim words (passes, fixed...) without --proof-file are refused, naming the flag."""
+        n = len(self.w.projects[self.pid]["changes"])
+        rc, out = self.run_("manager", self.plan, "change", "--kind", "note", "--text", "section 2 passes")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("--proof-file", out)
+        self.assertEqual(len(self.w.projects[self.pid]["changes"]), n)
+
+    def test_a_change_with_a_link_proof_is_stored_with_the_change(self):
+        proof = self.file('[{"kind": "link", "url": "https://github.com/o/main/actions/runs/7"}]')
+        rc, out = self.run_("manager", self.plan, "change", "--kind", "note", "--text", "section 2 passes",
+                            "--proof-file", proof)
         self.assertEqual(rc, 0, out)
-        self.assertEqual(self.w.projects[self.pid]["changes"][-1]["text"], "manager: doc fixed after drift")
+        text = self.w.projects[self.pid]["changes"][-1]["text"]
+        self.assertTrue(text.startswith("manager: section 2 passes"), text)
+        self.assertIn("https://github.com/o/main/actions/runs/7", text)
+
+    def test_escalate_and_answer_take_a_proof_file(self):
+        proof = self.file('[{"kind": "ref", "ref": "src/a.py:3"}]')
+        rc, out = self.run_("manager", self.plan, "escalate", "--text", "the fix is not verified", "--proof-file", proof)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("src/a.py:3", self.w.projects[self.pid]["changes"][-1]["text"])
+        rc, out = self.run_("manager", self.plan, "escalate", "--text", "it works now")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("--proof-file", out)
+
+    def test_manager_change_gets_the_prefix_and_other_roles_cannot_use_manager_commands(self):
+        rc, out = self.run_("manager", self.plan, "change", "--kind", "note", "--text", "doc updated after drift")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.projects[self.pid]["changes"][-1]["text"], "manager: doc updated after drift")
         for role, job in (("scribe", self.plan), ("qualifier", self.plan), ("manager", self.section), ("manager", self.change)):
             rc, out = self.run_(role, job, "new-job", "--fault", "f", "--title", "t", "--prompt-file", self.file("p"))
             self.assertEqual(rc, 2, (role, out))

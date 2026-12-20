@@ -356,9 +356,12 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 continue
             if role == "qualifier" and len(self._of("qualifier", "running")) >= QUALIFIERS:
                 continue
-            if role == "builder" and (hold or self.near or len(self._of("builder", "running")) >= self.max_builds
-                                      or len(self._of("builder", "queued")) >= self.max_builds):
-                continue
+            if role == "builder":
+                full = len(self._capped("running")) >= self.max_builds or len(self._capped("queued")) >= self.max_builds
+                local_waiting = any(isinstance(j, dict) and j.get("state") == "approved" and j.get("agent") == "local-builder"
+                                    for j in jobs or [])
+                if hold or self.near or (full and not local_waiting):
+                    continue
             try:
                 job = self.hub.claim_stage(stage, exclude_projects=self._projects_capped(now))
             except HubError as e:
@@ -374,7 +377,8 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 self.log("lane mismatch: %s; claims stopped, check the device registration" % self.paused)
                 return
             self.jobs[jid] = job
-            if role == "builder" and not agents.builder_gap(job) and not self._repo_room(jid, self._repos(job), self._branch(jid, job)):
+            if (role == "builder" and not agents.builder_gap(job) and not self._local(jid)
+                    and not (self._build_room() and self._repo_room(jid, self._repos(job), self._branch(jid, job)))):
                 self._queue(jid, job, now)
             else:
                 self.start_stage(jid, role, job, now)

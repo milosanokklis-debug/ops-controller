@@ -1,5 +1,5 @@
 """Build slots and the queue of held Builder jobs (max_builds, max_builds_per_repo, one Builder per branch)."""
-from opsctl import claude, state
+from opsctl import agents, claude, state
 
 
 class SlotsMixin:
@@ -8,10 +8,18 @@ class SlotsMixin:
     def _of(self, role, *states):
         return [j for j, s in self.slots.items() if s.get("role") == role and s.get("state") in states]
 
+    def _local(self, jid):
+        """A local-builder has no worktree and no repo lock: it counts toward neither max_builds nor a repo."""
+        return agents.agent_name("builder", self.jobs.get(jid)) == "local-builder"
+
+    def _capped(self, *states):
+        """Builder slots in these states that count toward max_builds."""
+        return [j for j in self._of("builder", *states) if not self._local(j)]
+
     def _build_room(self, jid=None):
         """A Builder may run (start, resume or restart) without going over max_builds, nor, for a slot's restart or
         resume, without room on its repos or with its branch in use by another slot."""
-        if len([j for j in self._of("builder", "running") if j != jid]) + self._sibling_builders() >= self.max_builds:
+        if len([j for j in self._capped("running") if j != jid]) + self._sibling_builders() >= self.max_builds:
             return False
         s = self.slots.get(jid) if jid is not None else None
         return s is None or self._repo_room(jid, self._slot_repos(jid, s), self._slot_branch(jid, s))
@@ -66,7 +74,7 @@ class SlotsMixin:
         count, branches = {}, set()
         for jid, s in self.slots.items():
             st = s.get("state")
-            if jid == skip or s.get("role") != "builder" or st not in ("running", "waiting", "dead", "usage", "resume"):
+            if jid == skip or s.get("role") != "builder" or st not in ("running", "waiting", "dead", "usage", "resume") or self._local(jid):
                 continue
             branch = self._slot_branch(jid, s)
             for r in self._slot_repos(jid, s):

@@ -288,3 +288,59 @@ class QueuedSafetyTest(SlotCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LocalBuilderClaimTest(SlotCase):
+    def test_local_builder_is_claimed_with_the_running_cap_full(self):
+        self.L = self.make(max_builds=1)
+        a = self.approved(repo="me/a")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101), FakeHandle(ticks=LONG, pid=102))
+        self.run_for(35)
+        loc = self.approved(repo="me/b", agent="local-builder")
+        self.run_for(100)
+        self.assertEqual(builders(self.L), sorted([a, loc]))
+        self.assertEqual(len(self.launcher.launched), 2)
+
+    def test_repo_builder_is_still_not_claimed_with_the_cap_full(self):
+        self.L = self.make(max_builds=1)
+        self.approved(repo="me/a")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101))
+        self.run_for(35)
+        c = self.approved(repo="me/b")
+        self.run_for(100)
+        self.assertEqual(self.w.jobs[c]["state"], "approved")
+
+    def test_repo_builder_claimed_instead_of_the_local_one_is_held(self):
+        self.L = self.make(max_builds=1)
+        self.approved(repo="me/a")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101))
+        self.run_for(35)
+        c = self.approved(repo="me/b")  # older: the hub hands this one out
+        self.approved(repo="me/c", agent="local-builder")
+        self.run_for(40)
+        self.assertEqual(builders(self.L, "queued"), [c])
+        self.assertEqual(len(self.launcher.launched), 1)
+
+    def test_local_builder_starts_with_its_repo_locked_and_is_not_counted(self):
+        self.L = self.make(max_builds=2)
+        a = self.approved(repo="me/a")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101), FakeHandle(ticks=LONG, pid=102), FakeHandle(ticks=LONG, pid=103))
+        self.run_for(35)
+        loc = self.approved(repo="me/a", path="p2", agent="local-builder")
+        self.run_for(100)
+        self.assertEqual(builders(self.L), sorted([a, loc]))
+        self.assertTrue(self.L._build_room())
+        self.assertTrue(self.L._repo_room("x", ["me/a"], "other") is False)
+
+
+class RestartOfUnclaimedJobTest(SlotCase):
+    def test_restart_of_a_job_without_a_slot_says_it_is_not_claimed_yet(self):
+        self.L = self.make(log=(logs := []).append)
+        d = os.path.join(self.L.state_dir, "requests")
+        os.makedirs(d)
+        p = os.path.join(d, "j9.json")
+        with open(p, "w") as f:
+            json.dump({"job_id": "j9"}, f)
+        self.run_for(35)
+        self.assertFalse(os.path.exists(p))
+        self.assertIn("restart request j9.json: job not claimed on this device yet (approved, waiting for a claim); dropped", logs)

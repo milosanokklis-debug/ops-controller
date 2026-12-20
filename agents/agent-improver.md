@@ -58,7 +58,9 @@ undo an earlier fix unless its `after_fix` is `worse`.
    - `Benefit:` the gain, for the finding's goal.
    - `Proof:` at least one of: a usage-stats baseline with the expected change; a prompt token count before and
      after (say how you counted); a self-test or test run result; a reference-source example (its link).
-   A handoff without proof is not sent: write the item in the notes under `## Ideas` as unproven instead. Then
+   A handoff without proof is not sent: write the item in the notes under `## Ideas` as unproven instead. Run
+   `python3 tests/handoff_check.py <file>` on the handoff file from the ops-controller clone and fix every problem
+   it prints before `spawn-fix`. Then
    `opsctl job spawn-fix --finding <id> --handoff-file <file> --title "<title>" --agent ops-builder --tier <tier> --mode critical --owner-approval`
    (sonnet unless it needs design judgment; agent definitions are critical). The job waits until the owner approves
    it; nothing builds before that. Put the notes update into the first handoff: write `docs/agent-improver/<name>.md`

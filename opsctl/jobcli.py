@@ -143,7 +143,7 @@ def parser():
         "--pr", required=True, action="append")
     sub.add_parser("finish", help="local-builder: post the report and end the job done (no PR)").add_argument(
         "--report-file", required=True)
-    pf = sub.add_parser("proof", help="builder: record and read the job's proofs (hub v3.77); qa-kevin: re-run a "
+    pf = sub.add_parser("proof", help="builder: record and read the job's proofs (hub v3.78); qa-kevin: re-run a "
                         "sample with --step qa --kind rerun")
     ops = pf.add_subparsers(dest="op", parser_class=_Parser)
     ops.required = True
@@ -1265,14 +1265,14 @@ def _infra_held(job, jid, hub, env, heads):
 
 def _proofs_held(job, jid, hub, heads):
     """proof.missing for a job whose handoff has Proof: lines ([] for an older one); heads: {repo: head sha}, None for
-    a local job. A hub before v3.77 (404) holds: proofs are never skipped silently."""
+    a local job. A hub before v3.78 (404) holds: proofs are never skipped silently."""
     if not proof.enforced(job):
         return []
     try:
         proofs = hub.proofs(jid)
     except HubError as e:
         if e.status == 404:
-            return ["proof: the hub has no proof routes (hub before v3.77): update the hub, then try again"]
+            return ["proof: the hub has no proof routes (hub before v3.78): update the hub, then try again"]
         return ["proof: cannot read the job's proofs from the hub: %s" % e]
     return ["proof: %s" % w for w in proof.missing(job, proofs, heads)]
 

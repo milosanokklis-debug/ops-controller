@@ -1,4 +1,4 @@
-"""Job proofs (hub v3.77): a Builder's machine-checkable evidence for each handoff step, Done-when item and its
+"""Job proofs (hub v3.78): a Builder's machine-checkable evidence for each handoff step, Done-when item and its
 simplicity check. `opsctl job proof run|add` records them; the merge and `done` hold until every one is proven.
 
 A proof is `{step, kind, repo, sha, command, exit_code, excerpt, link}`. `step` is `1`..`n` (a handoff step),
@@ -17,7 +17,7 @@ _PROOF_LINE = re.compile(r"(?m)^\s*(\*\*)?Proof:")
 
 
 def enforced(job):
-    """True for a job whose handoff has 'Proof:' lines (the template since v3.77); older jobs keep today's gates."""
+    """True for a job whose handoff has 'Proof:' lines (the template since v3.78); older jobs keep today's gates."""
     return bool(_PROOF_LINE.search(handoff._unfenced((job or {}).get("handoff") or "")))
 
 

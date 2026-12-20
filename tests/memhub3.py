@@ -46,6 +46,7 @@ class World:
         self.chat_routes = True    # False: a hub before v3.25, the chat routes answer 404
         self.projects = {}         # v3.27 projects (sections and changes inside)
         self.section_start = True  # False: a hub before v3.39, POST /projects/:id/sections/start answers 404
+        self.finish_route = True   # False: a hub before v3.77, POST /projects/:id/finish answers 404
         self.settings = {}         # GET /settings
         self.summary = None        # v3.31 GET /runs/summary?since= (None: a hub without it)
         self.summary_since = []
@@ -64,8 +65,8 @@ class World:
         self.fix_bodies = []       # the bodies POST /admin/findings/:id/fix received
         self.proposals = []        # v3.65 POST /queue/:id/project as (job id, body)
         self.propose_route = True  # False: a hub before v3.65, the route answers 404
-        self.proofs = []           # v3.77 job proofs
-        self.proof_routes = True   # False: a hub before v3.77, the proof routes answer 404
+        self.proofs = []           # v3.78 job proofs
+        self.proof_routes = True   # False: a hub before v3.78, the proof routes answer 404
 
     # ---- helpers
     def _id(self, p):
@@ -503,7 +504,7 @@ class DeviceHub:
                    "simplicity", "rerun")
 
     def add_proof(self, jid, proof):
-        """v3.77 POST /jobs/:id/proofs: a lane device, the job building or review, at most 300; capped fields."""
+        """v3.78 POST /jobs/:id/proofs: a lane device, the job building or review, at most 300; capped fields."""
         self._log("add_proof", jid, proof.get("step"), proof.get("kind"))
         if not self.w.proof_routes:
             _err(404, "not_found")
@@ -523,7 +524,7 @@ class DeviceHub:
         return copy.deepcopy(p)
 
     def proofs(self, jid):
-        """v3.77 GET /jobs/:id/proofs, oldest first."""
+        """v3.78 GET /jobs/:id/proofs, oldest first."""
         self._log("proofs", jid)
         if not self.w.proof_routes:
             _err(404, "not_found")
@@ -753,6 +754,21 @@ class DeviceHub:
         s = next(s for s in p["sections"] if s["key"] == key)
         s["job_id"] = None
         p["changes"].append({"kind": "section", "text": "section %s retried" % key, "job_id": None, "section_key": key})
+        return self.w.project_view(p)
+
+    def finish_project(self, pid, proof):
+        """v3.77: an active AUTO project with every section done or skipped and no open non-plan job goes done."""
+        self._log("finish_project", pid)
+        if not self.w.finish_route:
+            _err(404, "not_found", "no such route")
+        p = self._project(pid)
+        view = self.w.project_view(p)
+        open_jobs = [j for j in view["jobs"] if j["project_role"] != "plan" and j["state"] not in ("done", "failed", "dead")]
+        if p["state"] != "active" or p["drive"] != "auto" or not view["sections"] or open_jobs \
+                or any(s["state"] != "done" and not s.get("skipped_at") for s in view["sections"]):
+            _err(409, "not_ready")
+        p.update(state="done", verified_at=self.w.now)
+        p["changes"].append({"kind": "scope", "text": "manager: verified: " + proof, "job_id": None, "section_key": None})
         return self.w.project_view(p)
 
     def add_project_change(self, pid, kind, text, job_id=None, section_key=None):

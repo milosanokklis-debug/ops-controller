@@ -1577,8 +1577,7 @@ def _restart(hub, jid, role, args, env, out):
     except HubError:
         approved = False
     if approved:
-        out.write("job %s is approved and not claimed yet: nothing runs to restart; a listener claims it, oldest first, "
-                  "when a build slot and room on its repos are free\n" % jid)
+        out.write("job %s is approved, not claimed yet: nothing to restart; it starts when a build slot is free\n" % jid)
         return 0
     _request(env, jid, role, args.note[:2000])
     try:

@@ -17,14 +17,14 @@ class StarvedClaimTest(SlotCase):
         self.L = self.make(max_builds=2)
         self.a1 = self.approved(repo="me/app", path="a1")
         self.launcher.add(*[FakeHandle(ticks=LONG, pid=101 + i) for i in range(3)])
-        self.run_for(5)  # a1 builds: me/app is at max_builds_per_repo (1), one build slot is free
+        self.run_for(5)
 
     def test_approved_job_on_a_repo_with_room_is_claimed_behind_a_full_repos_backlog(self):
-        backlog = [self.approved(repo="me/app", path="a%d" % i) for i in (2, 3)]  # older than b, me/app is full
+        backlog = [self.approved(repo="me/app", path="a%d" % i) for i in (2, 3)]
         b = self.approved(repo="me/site")
         self.run_for(180)
         self.assertEqual(builders(self.L), sorted([self.a1, b]))
-        self.assertEqual(builders(self.L, "queued"), sorted(backlog))  # held as before, one build per repo
+        self.assertEqual(builders(self.L, "queued"), sorted(backlog))
         self.assertIn(("claim", "approved", "exclude_repos", ("me/app",)), self.hub.calls)
 
     def test_a_hub_that_ignores_exclude_repos_stops_the_claims_as_before(self):
@@ -37,7 +37,7 @@ class StarvedClaimTest(SlotCase):
         b = self.approved(repo="me/site")
         self.run_for(300)
         self.assertEqual(builders(self.L), [self.a1])
-        self.assertEqual(builders(self.L, "queued"), sorted(backlog))  # one extra hold, then no more claims
+        self.assertEqual(builders(self.L, "queued"), sorted(backlog))
         self.assertEqual(self.w.jobs[b]["state"], "approved")
         self.assertEqual(len([m for m in logs if "ignores the claim exclude_repos" in m]), 1)
 
@@ -63,7 +63,7 @@ class StarvedClaimTest(SlotCase):
 
     def test_restart_of_an_approved_unleased_job_is_not_lease_lost_and_the_listener_claims_it(self):
         b = self.approved(repo="me/site")
-        self.w.jobs[b].update(holder=None, lease_expires_at=None)  # the qualifier's lease is gone, as after approval
+        self.w.jobs[b].update(holder=None, lease_expires_at=None)
         out = io.StringIO()
         rc = jobcli.main(["restart", "--note", "stalled"], out=out, hub=self.hub,
                          env={"OPSCTL_STATE_DIR": self.sd, "OPSCTL_ROLE": "devops", "OPSCTL_JOB_ID": b,
@@ -71,7 +71,7 @@ class StarvedClaimTest(SlotCase):
         self.assertEqual(rc, 0, out.getvalue())
         self.assertNotIn("lease", out.getvalue())
         self.assertIn("approved", out.getvalue())
-        self.assertFalse(os.path.exists(os.path.join(self.sd, "requests", "%s.json" % b)))  # nothing for the listener to drop
+        self.assertFalse(os.path.exists(os.path.join(self.sd, "requests", "%s.json" % b)))
         self.run_for(120)
         self.assertEqual(builders(self.L), sorted([self.a1, b]))
 

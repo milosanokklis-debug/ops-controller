@@ -1572,6 +1572,14 @@ def _request(env, jid, role, note, kind=None, **extra):
 
 
 def _restart(hub, jid, role, args, env, out):
+    try:
+        approved = (hub.job(jid) or {}).get("state") == "approved"
+    except HubError:
+        approved = False
+    if approved:
+        out.write("job %s is approved and not claimed yet: nothing runs to restart; a listener claims it, oldest first, "
+                  "when a build slot and room on its repos are free\n" % jid)
+        return 0
     _request(env, jid, role, args.note[:2000])
     try:
         hub.progress(jid, "devops: restart requested%s" % (": " + args.note if args.note else ""))

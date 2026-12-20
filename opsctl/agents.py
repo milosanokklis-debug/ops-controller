@@ -102,17 +102,17 @@ _MANAGER_GIT = ("push", "commit", "reset", "merge", "rebase", "cherry-pick", "re
 # BigBossSteven only reads (clone, git log/show/diff, gh and REST gh api reads, `opsctl job ...` stay allowed; `gh api`
 # with -f/-F, so GraphQL, is denied). The git verbs use the trailing-space wildcard, so an `opsctl job` text with the
 # word "commit" is not hit (one that spells out "git commit " still is); the gh subcommands use the QA_DENY form, as a bare `gh pr close` acts on the PR.
-_STEVEN_GIT = ("commit", "reset", "checkout", "switch", "restore", "stash", "clean", "pull") + _MANAGER_GIT
+_STEVEN_GIT = ("checkout", "switch", "restore", "stash", "clean", "pull") + _MANAGER_GIT
 # Everything the manager is denied in gh, except `gh api` (Steven reads through it; its write flags are denied below)
 # and `gh issue` (view and list stay; its writing verbs are listed).
 _STEVEN_WRITE = tuple(c for c in _MANAGER_GH if c not in ("gh api", "gh issue")) + tuple(
     "gh issue " + v for v in ("create", "close", "comment", "edit", "reopen", "delete", "transfer", "pin", "unpin",
                               "lock", "unlock", "develop")) + (
     "gh api* -X", "gh api*--method", "gh api* -f", "gh api* -F", "gh api*--field", "gh api*--raw-field", "gh api*--input")
-STEVEN_DENY = (AUDIT_DENY + ["Bash(*%s*)" % c for c in _STEVEN_GH + _STEVEN_WRITE]
-               + ["Bash(%s*)" % c for c in _STEVEN_GH] + ["Bash(git %s*)" % v for v in _STEVEN_GIT]
+STEVEN_DENY = (AUDIT_DENY + ["Bash(*%s*)" % c for c in _STEVEN_WRITE] + ["Bash(git %s*)" % v for v in _STEVEN_GIT]
                + ["Bash(*git %s *)" % v for v in _STEVEN_GIT]
-               + ["Bash(*git -%s * %s*)" % (o, v) for v in _STEVEN_GIT for o in "Cc"])
+               + ["Bash(*git %s * %s*)" % (o, v) for v in _STEVEN_GIT for o in ("-C", "-c")]
+               + ["Bash(*git --*%s*)" % v for v in _STEVEN_GIT])
 FORGE_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
 MANAGER_DENY = (QA_DENY + FORGE_DENY + ["Bash(*git *%s*)" % c for c in _MANAGER_GIT]
                 + ["Bash(*%s*)" % c for c in _MANAGER_GH])

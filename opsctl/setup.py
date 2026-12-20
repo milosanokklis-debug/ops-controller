@@ -789,8 +789,8 @@ class Setup:
             else:
                 self.say("device", "run: ops-hub keygen")
                 self.changes += 1
-                rc, out, err = self._keygen(cli)
-                if rc != 0 and device.EXISTS in err:
+                rc, pub, err, exists = device.keygen(cli, self.env)
+                if exists:
                     self.owner("device", "a key exists but setup never saw its public key: run `ops-hub keygen "
                                         "--force` (the device is not registered yet), then run setup again")
                     return
@@ -798,8 +798,6 @@ class Setup:
                     self.say("device", "failed: ops-hub keygen: %s" % (err or "exit %d" % rc))
                     self.failed.append("device")
                     return
-                pub = next((ln.split(":", 1)[1].strip() for ln in out.splitlines() if ln.startswith("public key:")),
-                           None)
                 if not pub:
                     self.say("device", "failed: ops-hub keygen gave no public key")
                     self.failed.append("device")
@@ -812,14 +810,6 @@ class Setup:
         self.owner("device", "register this user's device on the website (Devices): name %s, lane %s, public key %s; "
                             "then run `%sops-hub set-device <device id> --url %s`"
                   % (name, self.a.lane, pub or "<from ops-hub keygen>", prefix, url))
-
-    def _keygen(self, cli):
-        try:
-            p = subprocess.run([cli, "keygen"], env=instance.hub_env(self.env), stdin=subprocess.DEVNULL, capture_output=True,
-                               text=True, timeout=60)
-        except (OSError, subprocess.SubprocessError) as e:
-            return 127, "", str(e)
-        return p.returncode, p.stdout or "", " ".join((p.stderr or "").split())[:300]
 
 
 def main(argv, env=os.environ, out=None):

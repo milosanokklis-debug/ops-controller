@@ -22,7 +22,7 @@ import sys
 import time
 from types import SimpleNamespace
 
-from opsctl import progress, state, sweep
+from opsctl import claude, progress, state, sweep
 from opsctl.hub import HubError, quota_line
 from opsctl.usage import utc
 
@@ -118,10 +118,12 @@ def _seen(hub, jobs, known, sent):
     return seen
 
 
-def _job_repos(job):
-    """The job's repo and related_repos as lowercase names (the listener saves busy_repos the same way)."""
-    rel = job.get("related_repos")
-    return {r.strip().lower() for r in [job.get("repo")] + (rel if isinstance(rel, list) else []) if isinstance(r, str)}
+def _job_repos(job, owner):
+    """The job's repo and related_repos as the listener names them in busy_repos; none when they do not parse."""
+    try:
+        return set(claude.job_repos(job, owner=owner))
+    except claude.RepoError:
+        return set()
 
 
 def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, env=None):
@@ -173,6 +175,11 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, e
     if paused > now:  # a run stopped on the usage limit: nothing can run until it resets, so nothing is stalled
         out.write("watchdog: the lane is paused for the Claude usage limit until %s\n" % utc(paused))
         return 0
+    try:
+        from opsctl import settings
+        owner = settings.load()["github"]["default"]
+    except Exception:
+        owner = None
     busy = li.get("busy_repos") if isinstance(li.get("busy_repos"), list) else []
     n = 0
     for j in jobs or []:
@@ -182,7 +189,7 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, e
             continue
         jid = str(j.get("id"))
         held = not stale and j.get("state") == "approved" and bool(
-            li.get("build_full") or li.get("update_hold") or set(busy) & _job_repos(j))
+            li.get("build_full") or li.get("update_hold") or set(busy) & _job_repos(j, owner))
         why = verdict(j, slots.get(jid), aux, now, mtime, gone,
                       bool((li.get("near") and not stale) or li.get("paused") or held),
                       ci_fixing=j.get("state") == "review" and jid in fixing)

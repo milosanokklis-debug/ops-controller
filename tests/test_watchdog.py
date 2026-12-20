@@ -203,6 +203,11 @@ class UnheldTest(WCase):
         self.w.jobs[jid]["related_repos"] = ["me/lib"]
         self.assertEqual(self.wd()[0], 0)
 
+    def test_busy_repo_given_as_url_not_flagged(self):
+        jid = self.hold(busy_repos=["me/app"])
+        self.w.jobs[jid]["repo"] = "https://github.com/Me/App"
+        self.assertEqual(self.wd()[0], 0)
+
     def test_other_repo_busy_flagged(self):
         self.hold(busy_repos=["me/other"])
         self.assertEqual(self.wd()[0], 1)

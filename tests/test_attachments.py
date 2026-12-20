@@ -227,6 +227,20 @@ class FetchTest(Base, WorkspaceCase):
         self.assertEqual(os.listdir(root), ["9"])
 
 
+class PlannerUrlTest(unittest.TestCase):
+    def test_look_alike_and_userinfo_urls_get_no_secret(self):
+        for u in ("http://127.0.0.1.evil.com", "http://127.0.0.1@evil.com/", "https://user@evil.com"):
+            with self.subTest(u=u):
+                self.assertEqual(attachments.planner_url({"OPS_PLANNER_URL": u}, {}), "")
+                self.assertEqual(attachments.planner_url({}, {"planner_url": u}), "")
+
+    def test_https_and_loopback_urls_are_kept_without_trailing_slash(self):
+        for u in ("http://127.0.0.1:8787", "http://127.0.0.1:8787/path", "https://planner.example.com"):
+            with self.subTest(u=u):
+                self.assertEqual(attachments.planner_url({"OPS_PLANNER_URL": u + "/"}, {}), u)
+                self.assertEqual(attachments.planner_url({}, {"planner_url": u}), u)
+
+
 class PlannerTokenTest(unittest.TestCase):
     def test_stores_from_stdin_without_printing_or_argv(self):
         calls, out = [], io.StringIO()

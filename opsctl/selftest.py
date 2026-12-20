@@ -25,8 +25,8 @@ from opsctl.jobcli import SELFTEST_REPO
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the installed controller checkout
 FIXTURES = os.path.join(ROOT, "opsctl", "selftest_fixtures")
 KEYS = SELFTEST_KEYS
-_CODE = ("opsctl/audit.py", "opsctl/listen/audit.py", "opsctl/selftest.py", "opsctl/selftest_fixtures/agent.md.fixture",
-         "opsctl/selftest_fixtures/module.py.fixture")
+_CODE = ("opsctl/audit.py", "opsctl/jobcli.py", "opsctl/agents.py", "opsctl/listen/audit.py", "opsctl/selftest.py",
+         "opsctl/selftest_fixtures/agent.md.fixture", "opsctl/selftest_fixtures/module.py.fixture")
 # an auditor's own files: a change to one means its self-test runs again before its next cycle
 OWN_FILES = {"agent-audit": ("agents/agent-audit.md",) + _CODE, "hub-audit": ("agents/hub-audit.md",) + _CODE,
              "lane-sweep": ("opsctl/sweep.py", "opsctl/selftest.py")}

@@ -26,10 +26,6 @@ No UI: never audit or change the hub's UI.
 
 ## Memory
 Your prompt holds the target's memory: earlier findings with their fix job and `after_fix`, and target notes.
-- Do not re-file work that is done (fix job `done`) or in flight (fix job open). The hub answers it
-  `duplicate: skipped` anyway; that is fine, go on.
-- Do not undo an earlier fix unless its result is worse (`after_fix` is `worse`, or the hub filed a `revert`
-  finding for it).
 - A finding still `open` with no fix job: decide again whether to fix it now.
 
 ## Findings and fixes

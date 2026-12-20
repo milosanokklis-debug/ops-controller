@@ -10,6 +10,11 @@
   for the next UTC day and the plan job gets one HELPMEE per project per day. Deploy the hub first. Reads: the stale
   check and the QA-lost check use the job list and the listener's saved progress (0 extra reads); at most 1 hub POST
   per helpmee flag and 1 per project per day.
+- An approved job whose branch another job on its repo uses (the hub does not hand it out) is no longer flagged stalled
+  every 30 min (job 1edd4916). The listener state gets `build_blocked`: the ids of the listed approved jobs no Builder
+  may start for now (build slots full, update hold, usage near the limit, no room on its repos, or its branch in use);
+  the watchdog skips them while the state is fresh, like `build_full`, which stays for an older watchdog. Computed from
+  the listener's last job list on each save: no new hub read.
 - An approved project job held back by the project usage cap is no longer flagged stalled every 30 min (job c211bfd7).
   The listener state gets `project_capped`; the watchdog treats a fresh `project_capped` like `build_full` for approved
   jobs with a `project_id` or `section_key`. `_restarts` logs "approved and waits for a claim" for such a request, with one hub job read per dropped request

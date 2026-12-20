@@ -18,7 +18,8 @@ class LeaseMixin:
                 "progress": self.progress, "audit": self.audit,
                 "selftest_tried": self.selftest_tried,
                 "build_full": not self._build_room() or self._claim_full(),
-                "busy_repos": sorted(self._busy_repos()), "update_hold": self.update_hold}
+                "busy_repos": sorted(self._busy_repos()), "update_hold": self.update_hold,
+                "project_capped": bool(self.cap and self.cap["blocked"])}
         key = repr(snap)
         if key != self._saved or now - self._saved_at >= 60:
             self._saved, self._saved_at = key, now

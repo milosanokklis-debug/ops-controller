@@ -190,6 +190,10 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   min, or agent log idle 30 min, or a question with no Steven 30 min, or an unheld job idle 30 min); the listener
   starts Devops; Devops runs `opsctl job restart`; the listener resumes the session (or starts a fresh one from the
   progress log and branch). A dead slot held 6 h is completed failed: the hub retries the job.
+- A project job (`project_id` or `section_key`) left approved while the lane is over the project usage cap is waiting
+  on purpose: the listener writes `project_capped` to its state (from `_projects_capped`), and the watchdog skips such a
+  job while that state is fresh, like `build_full`. A restart request for an approved job with no slot is dropped with
+  the log "the job is approved and waits for a claim".
 - A restarted listener adopts its agents from `state.json` (pid + session id); stopping it leaves agents running.
 
 ## Build slots and multi-repo jobs

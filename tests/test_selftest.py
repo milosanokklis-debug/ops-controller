@@ -201,6 +201,20 @@ class CommandTest(unittest.TestCase):
             f.write("b")
         self.assertNotEqual(selftest.files_hash("lane-sweep", root=tmp.name), before)
 
+    def test_files_hash_follows_jobcli_and_agents_for_the_audit_auditors(self):
+        for key in ("agent-audit", "hub-audit"):
+            for changed in ("opsctl/jobcli.py", "opsctl/agents.py"):
+                tmp = tmpdir()
+                self.addCleanup(tmp.cleanup)
+                for rel in selftest.OWN_FILES[key]:
+                    os.makedirs(os.path.dirname(os.path.join(tmp.name, rel)), exist_ok=True)
+                    with open(os.path.join(tmp.name, rel), "w") as f:
+                        f.write("a")
+                before = selftest.files_hash(key, root=tmp.name)
+                with open(os.path.join(tmp.name, changed), "w") as f:
+                    f.write("b")
+                self.assertNotEqual(selftest.files_hash(key, root=tmp.name), before, (key, changed))
+
 
 class HelpTest(unittest.TestCase):
     def test_cli_help(self):

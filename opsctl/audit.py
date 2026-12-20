@@ -103,9 +103,10 @@ def _system_table(ctl):
     return {"system": [(CTL, f) for f in notes + ["docs/design.md", "docs/handoff-template.md"]]}
 
 
-def _head(path):
-    """The `key: value` lines of a file's frontmatter ({} without one, or for a link)."""
-    if os.path.islink(path):
+def _head(root, rel):
+    """The `key: value` lines of a file's frontmatter ({} without one, or for a link that leaves root)."""
+    path = os.path.join(root, rel)
+    if not _inside(root, path):
         return {}
     try:
         with open(path, encoding="utf-8") as f:
@@ -122,7 +123,7 @@ def _system_parts(checkouts):
     ctl, hub = checkouts[CTL], checkouts.get(HUB)
     lines = []
     for key in [k for k in _agent_table(ctl) if k.startswith("agents/")]:
-        h = {k.strip(): v.strip() for k, v in _head(os.path.join(ctl, key)).items()}
+        h = {k.strip(): v.strip() for k, v in _head(ctl, key).items()}
         started = re.search(r"(?:[^.]|\.\S)*\b[Ss]tart(?:ed|s)\b(?:[^.]|\.\S)*\.", h.get("description", ""))
         lines.append(("- %s | model %s | tools %s | %s" % (
             h.get("name") or os.path.basename(key)[:-3], h.get("model") or "job tier", h.get("tools") or "all",
@@ -130,11 +131,13 @@ def _system_parts(checkouts):
     paths = ["opsctl/listener.py"] + [f for f in _rel_files(ctl, "opsctl/listen") if f.endswith(".py")]
     if hub and os.path.isdir(os.path.join(hub, "src/loops")):
         paths += ["%s/%s" % (HUB, f) for f in _rel_files(hub, "src/loops") if _ts(f)]
-    try:
-        with open(os.path.join(ctl, CHECKLIST), encoding="utf-8") as f:
-            refs = f.read().split("\n## Reference sources\n", 1)
-    except (OSError, UnicodeDecodeError):
-        refs = []
+    refs = []
+    if _inside(ctl, os.path.join(ctl, CHECKLIST)):
+        try:
+            with open(os.path.join(ctl, CHECKLIST), encoding="utf-8") as f:
+                refs = f.read().split("\n## Reference sources\n", 1)
+        except (OSError, UnicodeDecodeError):
+            pass
     refs = refs[1].split("\n## ", 1)[0].strip() if len(refs) == 2 else "(no reference sources in %s)" % CHECKLIST
     return [(AGENT_MAP, "\n".join(lines)), (HUB_FILES, "\n".join(paths)), (REFERENCES, refs)]
 

@@ -1,12 +1,20 @@
 """Scripted stand-ins for the per-event agents: each launch runs a script through `opsctl job` with the env the
 listener gave it, after a few ticks, then exits. No claude is started."""
 import io
+import json
 
 from opsctl import jobcli
 
+HEAD = "9" * 40  # the head of every scripted PR
 
-def merged_gh(argv):
-    """The scripted agents merge their PRs: `gh pr view` says MERGED."""
+
+def merged_gh(argv, jid=None):
+    """The scripted agents merge their PRs: `gh pr view` says MERGED (with --json: a merged PR from the job's branch
+    at HEAD)."""
+    if list(argv[:2]) == ["pr", "view"] and "-q" not in argv:
+        return 0, json.dumps({"state": "MERGED", "mergedAt": "2026-12-01T00:00:00Z", "headRefName": "ops/%s" % jid,
+                              "headRefOid": HEAD, "baseRefName": "main", "isCrossRepository": False,
+                              "isDraft": False, "mergeable": "MERGEABLE", "statusCheckRollup": []})
     return 0, "MERGED\n"
 
 
@@ -18,7 +26,8 @@ class ScriptHandle:
 
     def job(self, *argv):
         out = io.StringIO()
-        rc = jobcli.main(list(argv), env=self.env, hub=self.hub, out=out, gh=merged_gh)
+        jid = self.env.get("OPSCTL_JOB_ID")
+        rc = jobcli.main(list(argv), env=self.env, hub=self.hub, out=out, gh=lambda a: merged_gh(a, jid))
         if rc != 0:
             raise AssertionError("opsctl job %s -> %d: %s" % (" ".join(argv), rc, out.getvalue()))
         return out.getvalue()

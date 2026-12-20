@@ -27,6 +27,15 @@ class StarvedClaimTest(SlotCase):
         self.assertEqual(builders(self.L, "queued"), sorted(backlog))
         self.assertIn(("claim", "approved", "exclude_repos", ("me/app",)), self.hub.calls)
 
+    def test_no_claim_around_full_repos_while_every_listed_approved_job_is_on_one(self):
+        self.L.max_builds = 3
+        backlog = [self.approved(repo="me/app", path="a%d" % i) for i in (2, 3, 4)]
+        self.run_for(35)
+        self.approved(repo="me/app", path="a5")
+        self.run_for(300)
+        self.assertEqual(builders(self.L, "queued"), sorted(backlog))
+        self.assertEqual([c for c in self.hub.calls if "exclude_repos" in c], [])
+
     def test_claims_around_full_repos_never_pile_up_branch_held_jobs(self):
         dead = self.approved(repo="me/site", path="d", branch="shared")
         self.L.max_builds = 3

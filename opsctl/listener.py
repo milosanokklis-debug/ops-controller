@@ -24,7 +24,8 @@ runs, and it starts (oldest first) once its repos have room, its branch is free,
 not near the limit. A restart or resume waits for room on its repos too. Qualifiers have their own limit (QUALIFIERS) and never count toward max_builds. A held slot runs nothing, so it takes no build slot: only
 running Builders count toward max_builds (held slots have their own cap of `max_builds`, so claims on a busy repo
 cannot pile up). A local-builder (no repo, no worktree) takes no build slot, held slot, repo room or branch: while
-the slots are full and an approved local-builder is listed, the claim asks the hub (v3.83) for local-builders only.
+the slots are full and an approved local-builder is listed, the claim asks the hub (v3.83) for local-builders only
+(a hub before v3.83 that hands out another job is not asked again: that job is held).
 While an update waits for builders (a pending update command or queued merge, or its pass running) no new Builder is claimed.
 Driven by tick(now), once a second in production and with a fake clock in tests.
 
@@ -150,6 +151,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.progress_ok = True  # False: the hub answered 422 to progress_since (before v3.33)
         self.progress = {}     # job id -> {cursor, entries}: v3.33 progress of the listed and slot jobs (saved)
         self.changes_ok = True  # False: the hub answered 404 to GET /changes (before v3.43)
+        self.agent_claim_ok = True  # False: the hub ignored a claim's agent (before v3.83) (memory only)
         self.change_seq = None  # hub v3.43: the change stamp at the last full list (memory only)
         self.listed, self.listed_at = [], 0  # that list and when it was read (memory only)
         self.audit = None      # the claimed audit job's cycle, opsctl/listen/audit.py (saved)
@@ -364,8 +366,9 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
             agent = None
             if role == "builder" and (len(self._of("builder", "running")) >= self.max_builds
                                       or len(self._of("builder", "queued")) >= self.max_builds):
-                if not any(acts.get(j.get("id")) == "builder" and agents.agent_name("builder", j) == LOCAL
-                           for j in jobs if isinstance(j, dict)):
+                if not self.agent_claim_ok or not any(
+                        acts.get(j.get("id")) == "builder" and agents.agent_name("builder", j) == LOCAL
+                        for j in jobs if isinstance(j, dict)):
                     continue
                 agent = LOCAL
             try:
@@ -384,6 +387,9 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 return
             self.jobs[jid] = job
             local = role == "builder" and agents.agent_name("builder", job) == LOCAL
+            if agent and not local:
+                self.agent_claim_ok = False
+                self.log("the hub ignores the claim agent filter (before v3.83): local-builders wait for a build slot")
             if (role == "builder" and not local and not agents.builder_gap(job)
                     and (agent or not self._repo_room(jid, self._repos(job), self._branch(jid, job)))):
                 self._queue(jid, job, now)

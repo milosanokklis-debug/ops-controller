@@ -103,7 +103,7 @@ class LocalJobTest(BuildersCase):
 class SameRulesTest(BuildersCase):
     def test_max_builds_counts_every_agent(self):
         self.L = self.make(max_builds=2)
-        a = self.approved(repo="me/a", agent="local-builder")
+        a = self.approved(repo="me/a", agent="agent-maker")
         b = self.approved(repo="me/b", agent="ui-builder")
         self.launcher.add(*[FakeHandle(ticks=LONG, pid=101 + i) for i in range(3)])
         self.run_for(35)
@@ -111,11 +111,11 @@ class SameRulesTest(BuildersCase):
         self.run_for(200)
         self.assertEqual(running_builders(self.L), sorted([a, b]))
         self.assertEqual(self.w.jobs[c]["state"], "approved")
-        self.assertEqual(sorted(self.agent_of(i) for i in range(2)), ["local-builder", "ui-builder"])
+        self.assertEqual(sorted(self.agent_of(i) for i in range(2)), ["agent-maker", "ui-builder"])
 
     def test_AC_2_2_per_repo_cap_counts_every_builder_agent(self):
         self.L = self.make(max_builds=4, max_builds_per_repo=2)
-        a = self.approved(repo="me/app", agent="local-builder")
+        a = self.approved(repo="me/app", agent="agent-maker")
         self.launcher.add(*[FakeHandle(ticks=LONG, pid=101 + i) for i in range(3)])
         self.run_for(35)
         b = self.approved(repo="me/app", path="web", agent="ui-builder")

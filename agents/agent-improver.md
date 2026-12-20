@@ -32,7 +32,7 @@ undo an earlier fix unless its `after_fix` is `worse`.
 
 ## Per target
 1. Read the notes and the memory.
-2. Check each checklist item (AC-01..AC-23) as met, partly or not met, with `file:line` evidence. Look in the files
+2. Check each checklist item (AC-01..AC-24) as met, partly or not met, with `file:line` evidence. Look in the files
    the agent loads too (its skills, scripts, and the prompt opsctl builds for it in `opsctl/agents.py`) when an item
    depends on them; read with grep and line ranges.
 3. Research, unless the prompt says "unchanged since last review": start at most 2 `agent-improver-research`
@@ -44,7 +44,10 @@ undo an earlier fix unless its `after_fix` is `worse`.
    skills, MCP servers and files, subagent use, prompt caching (cache reads against writes, anything that changes per
    run in the fixed text, a mid-session model or effort switch) and tool output size. Only cuts that keep quality.
 5. File each real problem once:
-   `opsctl job finding --kind <checklist|enhance|reference|cost|notes> --fingerprint <target>:<kind>:<slug> --summary "<one line>"`
+   `opsctl job finding --kind <checklist|enhance|reference|cost|notes> --fingerprint <target>:<kind>:<slug> --summary "<one line>" --proof-file <file>`
+   The proof file is a JSON list of 1-10 items (`cmd`: command, exit, excerpt; `ref`: path:line, excerpt; `metric`: name,
+   before, after; `link`: url), at most 4000 characters, showing the problem; `finding` refuses without it, and a
+   `--baseline` needs a `metric` item with that value.
    (a checklist one uses `<target>:checklist:AC-nn`). Each finding names its goal from the checklist's `## Goals`:
    start the summary with `[<goal>]`; a goal you add yourself says why it matters. A cost finding carries a metric and a baseline from the stats:
    `--metric cost_usd|num_turns|tokens|failure_rate --metric-agent <agent> --baseline <the value now>`.
@@ -55,7 +58,9 @@ undo an earlier fix unless its `after_fix` is `worse`.
    - `Benefit:` the gain, for the finding's goal.
    - `Proof:` at least one of: a usage-stats baseline with the expected change; a prompt token count before and
      after (say how you counted); a self-test or test run result; a reference-source example (its link).
-   A handoff without proof is not sent: write the item in the notes under `## Ideas` as unproven instead. Then
+   A handoff without proof is not sent: write the item in the notes under `## Ideas` as unproven instead. Run
+   `python3 tests/handoff_check.py <file>` on the handoff file from the ops-controller clone and fix every problem
+   it prints before `spawn-fix`. Then
    `opsctl job spawn-fix --finding <id> --handoff-file <file> --title "<title>" --agent ops-builder --tier <tier> --mode critical --owner-approval`
    (sonnet unless it needs design judgment; agent definitions are critical). The job waits until the owner approves
    it; nothing builds before that. Put the notes update into the first handoff: write `docs/agent-improver/<name>.md`

@@ -5,6 +5,7 @@ import os
 import signal
 import unittest
 
+from opsctl import agents
 from tests.fakes import FakeHandle, tmpdir
 from tests.test_listener import Case as ListenerCase
 
@@ -47,6 +48,7 @@ class FakeConsoleHub:
         self.runs, self.run_status = [], 200  # POST /runs bodies (v3.18), and the status the hub answers with
         self.archives, self.archive_status = [], 201  # POST /console/archive (v3.22): (session_id, reason, note)
         self.jobs = []            # GET /console/jobs rows
+        self.job_queries = []
 
     # person side
     def owner(self, text):
@@ -161,7 +163,11 @@ class FakeTurn:
     def jobs(self, **q):
         self._live("jobs")
         q.pop("fields", None)
-        return [j for j in self.hub.jobs if all(j.get(k) == v or v in (j.get("flags") or []) for k, v in q.items())]
+        self.hub.job_queries.append(dict(q))
+        rows = self.hub.jobs
+        if q.pop("open", None):
+            rows = [j for j in rows if j.get("state") not in ("done", "failed", "dead")]
+        return [j for j in rows if all(j.get(k) == v or v in (j.get("flags") or []) for k, v in q.items())]
 
     def renew(self):
         self._live("renew")
@@ -323,6 +329,17 @@ class TestEventFilter(Case):
             self.assertEqual(self.notices(), [])
             self.assertIn("job-1", self.launcher.launched[-1][0].stdin)
             self.C.terminals[1].turn = None
+
+    def test_event_turn_reads_only_open_jobs(self):
+        self.hub.jobs = [row("job-1")]
+        self.hub.event("job-1")
+        self.run_for(3)
+        self.assertIn({"open": "1"}, self.hub.job_queries)
+        self.assertEqual(len(self.launcher.procs), 1)
+
+    def test_closed_job_event_stays_a_notice(self):
+        self.dropped(row("job-1", state="done"))
+        self.assertEqual(self.hub.job_queries, [{"open": "1"}])
 
     def test_later_states_get_a_notice_only(self):
         for st in ("approved", "building", "review", "done", "dead"):
@@ -914,6 +931,16 @@ class TestEventTurn(Case):
         with open(os.path.join(self.sd, "console-session.json")) as f:
             self.assertIn("Approved job-1; nothing else to do.", json.dumps(json.load(f)))
 
+    def test_owner_turn_denies_git_push_and_pr_create(self):
+        self.start_owner_turn()
+        denied = self.argv()[self.argv().index("--disallowedTools"):]
+        for rule in ("Bash(git push*)", "Bash(gh pr create*)", "Bash(gh pr merge*)", "Bash(git stash*)", "Bash(git clean*)",
+                     "Bash(git reset --hard*)", "Bash(git checkout -- *)", "Bash(git restore*)", "Bash(git switch*)",
+                     "Bash(git commit*)", "Bash(git -C * push*)", "Bash(git -c * push*)", "Bash(git -C * commit*)",
+                     "Bash(git -c * reset --hard*)", "Bash(git -C * checkout -- *)"):
+            self.assertIn(rule, denied)
+        self.assertEqual([r for r in agents.CONSOLE_DENY if r.startswith("Bash(*")], [])
+
     def test_owner_turn_still_resumes_the_owner_session_with_lane_console(self):
         self.hub.session_id = "S1"
         self.transcripts.add("S1")
@@ -1403,3 +1430,24 @@ class TestAttachments(Case):
         self.run_for(3)
         self.assertEqual(self.fetches, [])
         self.assertNotIn("--add-dir", self.launcher.launched[0][0].argv)
+
+
+class TestRowBackoff(Case):
+    def posts(self):
+        return self.hub.calls.count(("post_run", None))
+
+    def test_rows_wait_after_a_failed_send(self):
+        self.hub.down = True
+        self.C.rows = [{"n": 1}]
+        self.run_for(11)
+        self.assertEqual(self.posts(), 1)
+
+    def test_rows_wait_out_the_quota_then_send_in_order(self):
+        self.hub.pending = lambda: (_ for _ in ()).throw(
+            HubError("quota", 503, {"error": "d1_quota"}, retry_after=300))
+        self.run_for(1)
+        self.C.rows = [{"n": 1}, {"n": 2}]
+        self.run_for(298)
+        self.assertEqual(self.posts(), 0)
+        self.run_for(5)
+        self.assertEqual(self.hub.runs, [{"n": 1}, {"n": 2}])

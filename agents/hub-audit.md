@@ -26,15 +26,14 @@ No UI: never audit or change the hub's UI.
 
 ## Memory
 Your prompt holds the target's memory: earlier findings with their fix job and `after_fix`, and target notes.
-- Do not re-file work that is done (fix job `done`) or in flight (fix job open). The hub answers it
-  `duplicate: skipped` anyway; that is fine, go on.
-- Do not undo an earlier fix unless its result is worse (`after_fix` is `worse`, or the hub filed a `revert`
-  finding for it).
 - A finding still `open` with no fix job: decide again whether to fix it now.
 
 ## Findings and fixes
 1. File each real problem once:
-   `opsctl job finding --kind <review|simplify|refactor|security|speed> --fingerprint <stable-id> --summary "<one line>"`
+   `opsctl job finding --kind <review|simplify|refactor|security|speed> --fingerprint <stable-id> --summary "<one line>" --proof-file <file>`
+   The proof file is a JSON list of 1-10 items (`cmd`: command, exit, excerpt; `ref`: path:line, excerpt; `metric`: name,
+   before, after; `link`: url), at most 4000 characters, showing the problem; `finding` refuses without it, and a
+   `--baseline` needs a `metric` item with that value.
    Use a fingerprint that is the same on every run for the same problem (`<target>:<kind>:<short-slug>`). A speed finding (duration_ms)
    or a review finding about failures (failure_rate) carries a metric and a baseline from the stats: `--metric duration_ms|failure_rate
    --metric-repo <owner/name> --baseline <the value now>`; lower is better, and the hub checks it after the fix.

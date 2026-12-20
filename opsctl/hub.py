@@ -14,6 +14,7 @@ from opsctl import instance
 
 _STATUS = re.compile(r"^(\d{3})\b", re.M)
 _RETRY_AFTER = re.compile(r"^retry-after:\s*(\d+)\s*$", re.M | re.I)
+MAX_ARG_BYTES = 131072 - 1  # Linux MAX_ARG_STRLEN caps one argv string at 131072 bytes incl. the NUL
 QUOTA_MIN_WAIT = 300  # hub v3.43: never ask a hub out of D1 reads again sooner than this
 
 
@@ -71,7 +72,11 @@ class CliHub:
 
     def call(self, method, path, body=None):
         """(status, parsed body or None). Raises Unreachable when no status came back."""
-        argv = [self.cli, "call", method, path] + ([json.dumps(body)] if body is not None else [])
+        arg = json.dumps(body) if body is not None else None
+        size = len(arg.encode()) if arg is not None else 0
+        if size > MAX_ARG_BYTES:
+            raise HubError("body too large for the ops-hub CLI argv: %d bytes > limit %d" % (size, MAX_ARG_BYTES), 413)
+        argv = [self.cli, "call", method, path] + ([arg] if arg is not None else [])
         try:
             p = subprocess.run(argv, env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                                timeout=self.timeout)
@@ -97,7 +102,12 @@ class CliHub:
         return status, data
 
     def _send_status(self, method, path, body):
-        status = self.call(method, path, body)[0]
+        try:
+            status = self.call(method, path, body)[0]
+        except HubError as e:
+            if e.status == 413:
+                return 413
+            raise
         if status == 409 and re.match(r"^/commands/[^/]+/result$", path):
             return 200  # a repeated command result: the hub has it already
         return status
@@ -197,12 +207,15 @@ class CliHub:
         except (HubError, OSError, ValueError):
             return False
 
-    def claim_stage(self, stage, exclude_projects=False):
+    def claim_stage(self, stage, exclude_projects=False, agent=None):
         """Claim the oldest qualifying (held, state unchanged) or approved (moves to building) job, or None.
-        exclude_projects (v3.31): skip project plan and section jobs, while the lane is over its project cap."""
+        exclude_projects (v3.31): skip project plan and section jobs, while the lane is over its project cap.
+        agent (v3.83): only that agent's jobs; a hub before v3.83 ignores it."""
         body = {"stage": stage}
         if exclude_projects:
             body["exclude_projects"] = True
+        if agent:
+            body["agent"] = agent
         status, data = self._ok("POST", "/queue/claim", body)
         return None if status == 204 or not data else data
 

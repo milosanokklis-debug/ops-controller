@@ -8,8 +8,17 @@ import unittest
 from opsctl import hub as hubmod, jobcli
 from tests.fakes import FakeHubCli, tmpdir
 from tests.memhub3 import World
+from tests.test_jobcli import GOOD_HANDOFF
 
 TARGET = "agents/builder.md"
+PROOF = [{"kind": "ref", "ref": "agents/builder.md:12", "excerpt": "a 900-line prompt"}]
+
+
+def proof_file(d, items=PROOF, name="proof.json"):
+    p = os.path.join(d, name)
+    with open(p, "w") as f:
+        json.dump(items, f)
+    return p
 
 
 class Case(unittest.TestCase):
@@ -23,8 +32,11 @@ class Case(unittest.TestCase):
         self.w.jobs[self.jid]["state"] = "approved"
         self.hub.claim_stage("audit")
         self.outcome = os.path.join(self.tmp.name, "outcome")
+        self.proof = proof_file(self.tmp.name)
 
     def run_(self, role, *argv, target=TARGET):
+        if argv[:1] == ("finding",) and self.proof and "--proof-file" not in argv:
+            argv += ("--proof-file", self.proof)
         env = {"OPSCTL_ROLE": role, "OPSCTL_JOB_ID": self.jid, "OPSCTL_AUDIT_OUTCOME": self.outcome}
         if target:
             env["OPSCTL_AUDIT_TARGET"] = target
@@ -35,7 +47,7 @@ class Case(unittest.TestCase):
     def finding(self, fp="fp1", role="auditor"):
         return self.run_(role, "finding", "--kind", "cost", "--fingerprint", fp, "--summary", "prompt too long")
 
-    def handoff(self, text="# Fix\nGoal: shorter prompt"):
+    def handoff(self, text=GOOD_HANDOFF):
         p = os.path.join(self.tmp.name, "h.md")
         with open(p, "w") as f:
             f.write(text)
@@ -50,7 +62,9 @@ class Case(unittest.TestCase):
 class FindingTest(Case):
     def test_finding_takes_auditor_from_job_and_target_from_env(self):
         rc, out = self.run_("auditor", "finding", "--kind", "cost", "--fingerprint", "fp1", "--summary", "s",
-                            "--metric", "cost_usd", "--metric-agent", "ops-builder", "--baseline", "1.5")
+                            "--metric", "cost_usd", "--metric-agent", "ops-builder", "--baseline", "1.5",
+                            "--proof-file", proof_file(self.tmp.name, [{"kind": "metric", "name": "cost_usd",
+                                                                        "before": 1.5}], "m.json"))
         self.assertEqual(rc, 0, out)
         f = self.w.findings[0]
         self.assertEqual((f["auditor"], f["target"]), ("agent-audit", TARGET))
@@ -96,9 +110,19 @@ class SpawnFixTest(Case):
         self.assertIn(("spawn_fix", self.w.findings[0]["id"]), self.hub.calls)
         fix = self.w.jobs[self.w.findings[0]["fix_job_id"]]
         self.assertEqual((fix["repo"], fix["handoff"], fix["state"]),
-                         ("me/ops-controller", "# Fix\nGoal: shorter prompt", "approved"))
+                         ("me/ops-controller", GOOD_HANDOFF, "approved"))
         self.assertEqual((fix["agent"], fix["tier"], fix["mode"]), ("ops-builder", "sonnet", "light"))
         self.assertIn(fix["id"], out)
+
+    def test_spawn_fix_refuses_a_handoff_without_done_when_before_the_hub(self):
+        self.finding()
+        rc, out = self.run_("auditor", "spawn-fix", "--finding", self.w.findings[0]["id"], "--handoff-file",
+                            self.handoff(GOOD_HANDOFF.replace("## Done when", "## Finished")), "--agent",
+                            "ops-builder", "--tier", "sonnet", "--mode", "light", "--title", "T")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("section '## Done when' is missing", out)
+        self.assertIn("run opsctl job spawn-fix again", out)
+        self.assertNotIn("spawn_fix", [c[0] for c in self.hub.calls])
 
     def test_spawn_fix_refuses_a_bad_agent_before_the_hub(self):
         self.finding()
@@ -159,7 +183,7 @@ class ProposeProjectTest(Case):
         super().setUp()
         self.w.jobs[self.jid].update(auditor="hub-improver", agent="hub-improver", related_repos=["me/ops-hub"])
 
-    def propose(self, role="auditor", text="# Hub Improver\n## 1. Trim prompts"):
+    def propose(self, role="auditor", text="# Hub Improver\n## 1. Trim prompts\nProof: agents/builder.md:12"):
         return self.run_(role, "propose-project", "--title", "Hub Improver: December", "--proposal-file",
                          self.handoff(text), target="system")
 
@@ -168,7 +192,7 @@ class ProposeProjectTest(Case):
         self.assertEqual(rc, 0, out)
         self.assertEqual([c for c in self.hub.calls if c[0] == "propose_project"], [("propose_project", self.jid)])
         self.assertEqual(self.w.proposals, [(self.jid, {
-            "title": "Hub Improver: December", "proposal": "# Hub Improver\n## 1. Trim prompts",
+            "title": "Hub Improver: December", "proposal": "# Hub Improver\n## 1. Trim prompts\nProof: agents/builder.md:12",
             "repos": ["me/ops-controller", "me/ops-hub"], "idempotency_key": "hub-improver:%s" % self.jid})])
         self.assertIn("project P", out)
 
@@ -229,6 +253,68 @@ class ProposeProjectHubTest(unittest.TestCase):
         self.assertEqual([(c[1], c[2], json.loads(c[3])) for c in fake.calls()], [("POST", "/queue/J1/project", body)])
 
 
+class FindingProofTest(Case):
+    """proof-first step 4: a finding carries its proof; refusals come before any hub call and name the flag."""
+    def test_a_finding_without_proof_file_is_refused_before_the_hub(self):
+        self.proof = None
+        rc, out = self.finding()
+        self.assertNotEqual(rc, 0)
+        self.assertIn("--proof-file", out)
+        self.assertEqual([c for c in self.hub.calls if c[0] == "post_finding"], [])
+
+    def test_the_posted_body_holds_the_proof(self):
+        rc, out = self.finding()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.findings[0]["proof"], PROOF)
+
+    def test_a_bad_proof_file_is_refused_naming_the_flag(self):
+        rc, out = self.run_("auditor", "finding", "--kind", "cost", "--fingerprint", "x", "--summary", "s",
+                            "--proof-file", proof_file(self.tmp.name, [{"kind": "ref", "ref": "no-line"}], "bad.json"))
+        self.assertNotEqual(rc, 0)
+        self.assertIn("--proof-file", out)
+        self.assertEqual(self.w.findings, [])
+
+    def test_a_baseline_without_a_metric_item_is_refused(self):
+        rc, out = self.run_("auditor", "finding", "--kind", "cost", "--fingerprint", "x", "--summary", "s",
+                            "--metric", "cost_usd", "--baseline", "1.5")
+        self.assertNotEqual(rc, 0)
+        self.assertIn("--baseline", out)
+        self.assertIn("metric", out)
+        self.assertEqual(self.w.findings, [])
+
+    def test_a_baseline_with_a_metric_item_is_filed(self):
+        items = [{"kind": "metric", "name": "cost_usd", "before": 1.5}]
+        rc, out = self.run_("auditor", "finding", "--kind", "cost", "--fingerprint", "x", "--summary", "s",
+                            "--metric", "cost_usd", "--baseline", "1.5",
+                            "--proof-file", proof_file(self.tmp.name, items, "m.json"))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.w.findings[0]["proof"], items)
+
+    def test_spawn_fix_for_an_unproven_finding_says_to_file_it_again(self):
+        self.finding()
+        self.w.findings[0]["proof"] = None
+        rc, out = self.spawn()
+        self.assertNotEqual(rc, 0)
+        self.assertIn("unproven", out)
+        self.assertIn("--proof-file", out)
+        self.assertIsNone(self.w.findings[0]["fix_job_id"])
+
+
+class ProposalProofTest(Case):
+    def setUp(self):
+        super().setUp()
+        self.w.jobs[self.jid].update(auditor="hub-improver", agent="hub-improver", related_repos=["me/ops-hub"])
+
+    def test_a_section_without_a_proof_line_is_refused_naming_it(self):
+        text = "# Hub Improver\n## 1. Trim prompts\nProof: a.md:3\n## 2. Cache stats\nno proof here"
+        rc, out = self.run_("auditor", "propose-project", "--title", "T", "--proposal-file", self.handoff(text),
+                            target="system")
+        self.assertNotEqual(rc, 0)
+        self.assertIn("## 2. Cache stats", out)
+        self.assertIn("Proof:", out)
+        self.assertEqual(self.w.proposals, [])
+
+
 class TargetNoteTest(Case):
     def test_nothing_outcome_is_posted_and_written(self):
         rc, out = self.run_("auditor", "target-note", "--outcome", "nothing", "--text", "all fine")
@@ -257,9 +343,12 @@ class SelftestModeTest(unittest.TestCase):
         self.outcome = os.path.join(self.dir, "outcome")
         self.handoff = os.path.join(self.dir, "h.md")
         with open(self.handoff, "w") as f:
-            f.write("# Fix\nGoal: x")
+            f.write(GOOD_HANDOFF)
+        self.proof = proof_file(self.dir)
 
     def run_(self, *argv):
+        if argv[:1] == ("finding",) and "--proof-file" not in argv:
+            argv += ("--proof-file", self.proof)
         env = {"OPSCTL_ROLE": "auditor", "OPSCTL_JOB_ID": "selftest", "OPSCTL_SELFTEST_DIR": self.dir,
                "OPSCTL_SELFTEST_AUDITOR": "agent-audit", "OPSCTL_AUDIT_TARGET": "agents/selftest-fixture.md",
                "OPSCTL_AUDIT_OUTCOME": self.outcome}
@@ -284,6 +373,7 @@ class SelftestModeTest(unittest.TestCase):
         self.assertEqual([(f["kind"], f["fingerprint"], f["summary"]) for f in got],
                          [("cost", "model-switch", "breaks cache"), ("duplicate", "dup", "repeated")])
         self.assertEqual(got[0]["target"], "agents/selftest-fixture.md")
+        self.assertEqual(got[0]["proof"], PROOF)
         fixes = self.lines("fixes.jsonl")
         self.assertEqual((len(fixes), fixes[0]["ok"], fixes[0]["job"]["repo"]),
                          (1, True, "milosanokklis-debug/ops-controller"))

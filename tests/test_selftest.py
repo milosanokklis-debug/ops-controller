@@ -2,24 +2,30 @@
 sessions against the in-memory hub) and passes only when the expected findings and a dry-run fix come back."""
 import io
 import os
+import signal
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 from opsctl import selftest
 from tests.agentsim import ScriptLauncher
 from tests.fakes import tmpdir
 from tests.memhub3 import World
+from tests.test_jobcli import GOOD_HANDOFF
 
 
 def files(*found, fix=True):
     def script(h):
+        proof = os.path.join(h.env["OPSCTL_SELFTEST_DIR"], "proof.json")
+        with open(proof, "w") as f:
+            f.write('[{"kind": "ref", "ref": "agents/selftest-fixture.md:1"}]')
         for kind, fp, summary in found:
-            h.job("finding", "--kind", kind, "--fingerprint", fp, "--summary", summary)
+            h.job("finding", "--kind", kind, "--fingerprint", fp, "--summary", summary, "--proof-file", proof)
         if fix:
             p = os.path.join(h.env["OPSCTL_SELFTEST_DIR"], "handoff.md")
             with open(p, "w") as f:
-                f.write("# Fix\nRemove the model switch.")
+                f.write(GOOD_HANDOFF)
             h.job("spawn-fix", "--finding", "selftest-1", "--handoff-file", p, "--agent", "ops-builder", "--tier",
                   "sonnet", "--mode", "light", "--title", "Drop the model switch")
         h.job("target-note", "--outcome", "fixed" if fix else "nothing", "--text", "done")
@@ -75,6 +81,96 @@ class AuditorTest(unittest.TestCase):
         self.assertFalse(got["passed"])
         self.assertIn("timeout", got["errors"])
         self.assertEqual(got["findings"], [])
+
+class SlowDyingHandle:
+    """poll is None until kill, then None twice more, then 143; records the order of calls."""
+
+    def __init__(self, events):
+        self.events, self.killed, self.after = events, False, 0
+
+    def poll(self):
+        if not self.killed:
+            return None
+        self.after += 1
+        rc = None if self.after <= 2 else 143
+        self.events.append("poll %s" % rc)
+        return rc
+
+    def kill(self):
+        self.killed = True
+        self.events.append("kill")
+
+
+class ReapTest(unittest.TestCase):
+    def test_a_timed_out_session_is_reaped_before_it_is_judged(self):
+        events = []
+
+        class Launcher:
+            def launch(self, cmd, env):
+                return SlowDyingHandle(events)
+
+        tmp = tmpdir()
+        self.addCleanup(tmp.cleanup)
+        real = selftest.evaluate
+        selftest.evaluate = lambda k, d: (events.append("evaluate"), real(k, d))[1]
+        self.addCleanup(setattr, selftest, "evaluate", real)
+        got = selftest.run_auditor("agent-audit", Launcher(), {"PATH": "/bin"}, tmp.name, timeout=0,
+                                   sleep=lambda s: None)
+        self.assertEqual(events, ["kill", "poll None", "poll None", "poll 143", "evaluate"])
+        self.assertFalse(got["passed"])
+        self.assertEqual(got["errors"][0], "timeout")
+        self.assertNotIn("not reaped", got["errors"])
+
+class StubbornHandle:
+    """Ignores TERM: poll stays None until the handle is SIGKILLed (die_on_kill) or forever."""
+
+    def __init__(self, pid, die_on_kill):
+        if pid is not None:
+            self.pid = pid
+        self.die_on_kill, self.polls, self.dead = die_on_kill, 0, False
+
+    def poll(self):
+        self.polls += 1
+        return 137 if self.dead else None
+
+    def kill(self):
+        pass
+
+
+class ReapEscalationTest(unittest.TestCase):
+    def run_(self, handle):
+        class Launcher:
+            def launch(self, cmd, env):
+                return handle
+
+        tmp = tmpdir()
+        self.addCleanup(tmp.cleanup)
+
+        def killpg(pid, sig):
+            self.killpg_calls.append((pid, sig))
+            handle.dead = handle.die_on_kill
+
+        self.killpg_calls = []
+        with mock.patch.object(selftest.os, "killpg", killpg):
+            return selftest.run_auditor("agent-audit", Launcher(), {"PATH": "/bin"}, tmp.name, timeout=0,
+                                        sleep=lambda s: None)
+
+    def test_a_session_ignoring_term_gets_one_sigkill_to_its_group(self):
+        got = self.run_(StubbornHandle(4242, die_on_kill=True))
+        self.assertEqual(self.killpg_calls, [(4242, signal.SIGKILL)])
+        self.assertEqual(got["errors"][0], "timeout")
+        self.assertNotIn("not reaped", got["errors"])
+
+    def test_a_session_that_survives_sigkill_is_reported_not_reaped(self):
+        h = StubbornHandle(4242, die_on_kill=False)
+        got = self.run_(h)
+        self.assertEqual(got["errors"][:2], ["timeout", "not reaped"])
+        self.assertLessEqual(h.polls, 2 * selftest.GRACE // selftest.POLL + 2)
+
+    def test_a_session_without_pid_is_never_force_killed(self):
+        got = self.run_(StubbornHandle(None, die_on_kill=False))
+        self.assertEqual(self.killpg_calls, [])
+        self.assertIn("not reaped", got["errors"])
 
 
 class SweepTest(unittest.TestCase):
@@ -161,6 +257,20 @@ class CommandTest(unittest.TestCase):
         with open(os.path.join(tmp.name, "opsctl/sweep.py"), "w") as f:
             f.write("b")
         self.assertNotEqual(selftest.files_hash("lane-sweep", root=tmp.name), before)
+
+    def test_files_hash_follows_jobcli_and_agents_for_the_audit_auditors(self):
+        for key in ("agent-audit", "hub-audit"):
+            for changed in ("opsctl/jobcli.py", "opsctl/agents.py"):
+                tmp = tmpdir()
+                self.addCleanup(tmp.cleanup)
+                for rel in selftest.OWN_FILES[key]:
+                    os.makedirs(os.path.dirname(os.path.join(tmp.name, rel)), exist_ok=True)
+                    with open(os.path.join(tmp.name, rel), "w") as f:
+                        f.write("a")
+                before = selftest.files_hash(key, root=tmp.name)
+                with open(os.path.join(tmp.name, changed), "w") as f:
+                    f.write("b")
+                self.assertNotEqual(selftest.files_hash(key, root=tmp.name), before, (key, changed))
 
 
 class HelpTest(unittest.TestCase):

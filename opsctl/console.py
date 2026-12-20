@@ -237,6 +237,7 @@ class Console:
         self.terminals = {1: _Terminal(self, 1)}
         self.started = False
         self.next_poll = 0
+        self.next_rows = 0     # no run row is sent before this time: a failed send waits IDLE_POLL, a quota wait longer
         self.active_at = None  # last start, pending turn or turn end: fast polling for FAST_FOR after it
         self.now = 0
         self.rows = []         # run rows (v3.18) not yet sent: at most ROWS, oldest dropped
@@ -252,18 +253,20 @@ class Console:
             self.log("run row: %r" % e)
 
     def _send_rows(self):
-        """Oldest first. A refusal (4xx: an old hub has no /runs) drops the row; anything else keeps it for the next tick."""
-        while self.rows:
+        """Oldest first. A refusal (4xx: an old hub has no /runs) drops the row; anything else keeps it and waits IDLE_POLL."""
+        while self.rows and self.now >= self.next_rows:
             try:
                 status = self.hub.post_run(self.rows[0])
             except Exception as e:  # noqa: BLE001  # the console must go on
                 self.log("run row not sent: %s (retrying)" % e)
+                self.next_rows = self.now + IDLE_POLL
                 return
             if 200 <= status < 300 or (400 <= status < 500 and status not in (401, 408, 429)):
                 if status >= 300:
                     self.log("run row refused (%s): dropped" % status)
                 self.rows.pop(0)
             else:
+                self.next_rows = self.now + IDLE_POLL
                 return
 
     def attachments_root(self):
@@ -344,6 +347,7 @@ class Console:
             for t in self.terminals.values():
                 t.claim_now = False
             self.next_poll = now + e.quota_wait(now)
+            self.next_rows = max(self.next_rows, self.next_poll)
             self.log(quota_line(self.next_poll - now))
         else:
             self.log("pending: %s" % e)
@@ -545,7 +549,7 @@ class _Terminal:
         files = [] if event else self.c._fetch_files(c)
         if any(paths for _, paths, _ in files):
             argv += ["--add-dir", self.c.attachments_root()]
-        argv += ["--disallowedTools"] + agents.secret_deny(self.env)  # the secrets file stays Devops' alone
+        argv += ["--disallowedTools"] + agents.secret_deny(self.env) + agents.CONSOLE_DENY  # the secrets file stays Devops' alone
         env = console_env(self.env, self.lane, self.state_dir, c["token"])
         try:
             handle = self.launcher.launch(Command(argv=argv, cwd=self.home, stdin=prompt(self.lane, c, note, files, project and (project, c.get("project_title")))), env)
@@ -583,7 +587,7 @@ class _Terminal:
         if not events:
             return True
         try:
-            rows = {r.get("id"): r for r in hub_turn.jobs() if isinstance(r, dict)}
+            rows = {r.get("id"): r for r in hub_turn.jobs(open="1") if isinstance(r, dict)}
         except HubError as e:
             self.log("jobs: %s: every event gets a notice only" % e)
             rows = {}
@@ -780,7 +784,7 @@ class _Terminal:
     def _continue(self, t, now):
         from opsctl.console_stream import LineReader, Translator
         argv = _argv(t.kind, t.project) + ["--resume", t.sid, "--disallowedTools"]
-        argv += agents.secret_deny(self.env)
+        argv += agents.secret_deny(self.env) + agents.CONSOLE_DENY
         env = console_env(self.env, self.lane, self.state_dir, t.token)
         t.paused_until = None
         try:

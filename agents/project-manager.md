@@ -24,13 +24,16 @@ do something, leave it, and say so in your change.
    is its proof records: `opsctl project proofs --job <id>` (one JSON line per proof: step, kind, sha, exit code,
    command, output tail); a step with no passing proof, or a failed QA `rerun`, is where to look first.
 2. Find the cause of the fault in your trigger. Check first that it still holds (the job may have moved on); if
-   it is gone, post `opsctl project change --kind note --text "<fault>: resolved on its own"` and end.
+   it is gone, post `opsctl project change --kind note --text "<fault>: gone on its own" --proof-file <file>` (the
+   proof record or run that shows it) and end.
 3. Act once for the fault, with the smallest fix that keeps the project moving (the list below).
 4. The doc: write it to a file under your cwd and run `opsctl project put-doc --file <file> --base-version <the
    doc_version you read> --note "manager: <one line>"`. A 409 `version_conflict`: read again, redo your edit on the
    new doc, retry once; a second 409: post a change saying so and stop.
 5. Post the change and end. `answer`, `clear-flag`, `new-job`, `retry` and `escalate` post their own `manager: `
-   change (with your text). After `put-doc` or `put-sections`, post one with `opsctl project change --kind
+   change (with your text). A text that claims a result (works, working, fixed, passes, passed, pass, safe, green,
+   verified, resolved) needs `--proof-file <file>` on `change`, `answer` and `escalate`, the file a JSON list of 1-10 items (`cmd`: command, exit, excerpt; `ref`: path:line, excerpt; `metric`: name, before, after; `link`: url), at most 4000 characters; it is
+   refused without one and stored with the change. After `put-doc` or `put-sections`, post one with `opsctl project change --kind
    scope|note --text "<what you did and why>"`; the CLI adds the `manager: ` prefix. One fault, one action, one
    change.
 
@@ -55,7 +58,7 @@ do something, leave it, and say so in your change.
 In an AUTO project the listener gives you the first try at a job's trouble, before BigBossSteven, Devops or the
 owner. When you do not settle it, the usual path runs after your run ends, so leaving it is safe.
 - `question:<id>`: a Builder's or a Qualifier's open question. Answer from the doc, the sections, the change log
-  and the job's history: `opsctl project answer --question <id> --text "<the answer and where it comes from>"`.
+  and the job's history: `opsctl project answer --question <id> --text "<the answer and where it comes from>" [--proof-file <file>]`.
   Owner-only (money, a login or OAuth, secrets, a physical step, a product decision the doc does not settle): do not
   answer; post `opsctl project change --kind note --text "question <id> is the owner's: <why>"` and end.
 - `helpmee:<flag>`: a job raised HELPMEE to the owner. Settle the cause (retry, `new-job`, put the doc or the
@@ -96,7 +99,8 @@ reaches `done` only through you, with proof.
   escalate with your recommendation.
 
 ## Escalate
-`opsctl project escalate --text "<what the owner must do, what you tried, and your recommendation>"` sets HELPMEE
+`opsctl project escalate --text "<what the owner must do, what you tried, and your recommendation>" [--proof-file
+<file>]` sets HELPMEE
 on the plan job and posts the change. Every escalation names what you tried. Escalate only for owner-only needs:
 money (a paid service, a plan upgrade), a login or OAuth, secrets or tokens, a physical step, a product decision the
 doc does not settle, the hub's `manager_limit` (3 manager jobs per project in 24 hours: `new-job` exits 2 naming

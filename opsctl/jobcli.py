@@ -11,6 +11,7 @@ import math
 import os
 import re
 import shlex
+import shutil
 import statistics
 import subprocess
 import sys
@@ -44,10 +45,11 @@ _SECRET = re.compile(r"""(?i)\b(\w*(?:key|token|secret|password)\w*["']?\s*[=:]\
                      r"|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)")
 _FIGMA_ID = re.compile(r"figma\.com/|node-id=", re.I)
 ASK_AUDIENCE = {"builder": "steven", "qualifier": "owner"}
+PROOF_HELP = ("a JSON list of 1 to 10 proof items (cmd: command, exit, excerpt; ref: path:line, excerpt; metric: "
+              "name, before, after; link: url), at most 4000 characters")
 
 
-class Refused(Exception):
-    pass
+Refused = proof.Refused
 
 
 class _Parser(argparse.ArgumentParser):
@@ -95,6 +97,7 @@ def parser():
                        "Qualifier asked (job needs_answers)")
     a.add_argument("--question", required=True)
     a.add_argument("--text", required=True)
+    a.add_argument("--proof-file", help="required when the text claims (works, fixed, passes...): " + PROOF_HELP)
     sub.add_parser("infra-approve-from-task", help="steven: approve QA Kevin's infra overrun with the owner's words "
                    "from the task (verbatim in the prompt or handoff); never for Grafana over the free plan"
                    ).add_argument("--quote", required=True)
@@ -124,6 +127,8 @@ def parser():
     r.add_argument("--review", choices=gate.VALUES, help="the reviewers' result")
     r.add_argument("--verdict", choices=gate.VALUES, help="the independent verifier's result")
     r.add_argument("--sha", action="append", help="the PR head both checked (one per --pr, same order)")
+    r.add_argument("--proof-file", help=PROOF_HELP + " (required with --review: the checks the reviewers and the "
+                   "verifier ran)")
     r = sub.add_parser("qa-request", help="builder, QA Kevin required: CI is green (and the critical gate recorded) at "
                        "each PR's head; QA Kevin reviews it next. End your turn after it")
     r.add_argument("--pr", required=True, action="append")
@@ -135,6 +140,8 @@ def parser():
     r.add_argument("--pr", required=True)
     r.add_argument("--sha", required=True, help="the PR head you reviewed")
     r.add_argument("--findings-file", required=True, help="your findings: file:line, what is wrong, the fix")
+    r.add_argument("--proof-file", required=True, help=PROOF_HELP + " (a PASS: a cmd with exit 0; a FAIL: a ref or "
+                   "a failing cmd)")
     infra_args(r)
     r.add_argument("--infra-agree", choices=["yes", "no"],
                    help="work lane with an infra estimate: are your final numbers within it and its caps? "
@@ -176,8 +183,10 @@ def parser():
     x.add_argument("--dir", required=True, help="the checkout, on branch devops/<topic> with the fix committed")
     x.add_argument("--title", required=True)
     x.add_argument("--body", default="")
+    x.add_argument("--proof-file", help="required: the proof the fix works; " + PROOF_HELP)
     c = sub.add_parser("ci-push", help="devops: push a CI fix onto the job's own PR branch (plain push, checks first)")
     c.add_argument("--dir", required=True, help="the job's checkout, on the job's branch with the fix committed")
+    c.add_argument("--proof-file", help="required: the proof the fix works; " + PROOF_HELP)
     sub.add_parser("handback", help="devops: the red CI is the job's own code; the Builder fixes it on its branch"
                    ).add_argument("--note", required=True, help="the failing check output")
     k = sub.add_parser("kit-fault", help="devops: the fault was in the kit itself; file it as one hub-lane job (or a "
@@ -196,7 +205,9 @@ def parser():
     a.add_argument("--metric", choices=METRICS, help="what the fix should lower")
     a.add_argument("--metric-agent")
     a.add_argument("--metric-repo")
-    a.add_argument("--baseline", type=float, help="the metric's value now, from the stats")
+    a.add_argument("--baseline", type=float, help="the metric's value now, from the stats (needs a metric item in "
+                   "the proof)")
+    a.add_argument("--proof-file", help="required: " + PROOF_HELP)
     a = sub.add_parser("spawn-fix", help="auditor: start an approved fix job for a finding with your handoff, or "
                        "with --owner-approval send the handoff for the owner to approve first; does not wait for it")
     a.add_argument("--finding", required=True)
@@ -468,6 +479,9 @@ def _direction(hub, jid, role, args, env, out):
 def _answer(hub, jid, role, args, env, out):
     """A steven question, or (hub v3.17) an owner question the Qualifier asked while the job is needs_answers.
     A HELPMEE (owner question of a building or review job) is the owner's."""
+    word = proof.claims(args.text)
+    items = _claim_items(args.proof_file, what="an answer that claims %r" % word if word else "this answer") \
+        if args.proof_file or word else None
     j = _find(hub, jid) or {}
     q = next((q for q in j.get("questions") or [] if str(q.get("id")) == args.question), None)
     if q is not None and q.get("answer") is not None and q.get("audience") == "owner":
@@ -477,6 +491,8 @@ def _answer(hub, jid, role, args, env, out):
     if q is None or q.get("answer") is not None or not (q.get("audience") == "steven" or qualifier_q):
         raise Refused("question %s is not an open steven question of job %s, nor an open Qualifier question of a "
                       "needs_answers job" % (args.question, jid))
+    if items:
+        _post_claim(hub, jid, "answer", "answer:%s" % args.question, items)
     try:
         hub.answer(args.question, args.text)
     except HubError as e:
@@ -545,6 +561,16 @@ def _handoff_files(handoff):
     return "\n".join(keep)
 
 
+def _check_handoff(handoff, command):
+    try:
+        bad = handoff_check.problems(handoff)
+    except (OSError, ValueError) as e:
+        bad = []
+        print("warning: handoff template check skipped: %s" % e, file=sys.stderr)
+    if bad:
+        raise Refused("\n".join(bad + ["fix the handoff file and run opsctl job %s again" % command]))
+
+
 def _qualify(hub, jid, role, args, env, out):
     try:
         with open(args.handoff_file) as f:
@@ -553,13 +579,7 @@ def _qualify(hub, jid, role, args, env, out):
         raise Refused("cannot read the handoff file: %s" % e)
     if not handoff.strip():
         raise Refused("the handoff file is empty")
-    try:
-        bad = handoff_check.problems(handoff)
-    except (OSError, ValueError) as e:
-        bad = []
-        print("warning: handoff template check skipped: %s" % e, file=sys.stderr)
-    if bad:
-        raise Refused("\n".join(bad + ["fix the handoff file and run opsctl job qualify again"]))
+    _check_handoff(handoff, "qualify")
     related = _related(args.related, env)
     repo = _related([args.repo], env)[0] if args.repo else None
     job = hub.job(jid) or {}
@@ -940,17 +960,59 @@ def _qa_required(job, env):
         raise Refused(str(e))
 
 
+def _claim_items(path, what="this"):
+    """The claim proof's items from path, text fields redacted; Refused names the flag when it is missing or bad."""
+    if not path:
+        raise Refused("--proof-file is required for %s: %s" % (what, PROOF_HELP))
+    try:
+        items = proof.parse_claim_proof(path)
+    except Refused as e:
+        raise Refused("--proof-file: %s" % e)
+    return [{k: _redact(v) if isinstance(v, str) and k != "kind" else v for k, v in i.items()} for i in items]
+
+
+def _verdict_items(path, passing, what):
+    items = _claim_items(path, what=what)
+    why = proof.verdict_problem(items, passing)
+    if why:
+        raise Refused("--proof-file: %s" % why)
+    return items
+
+
+def _post_claim(hub, jid, kind, step, items, sha=None, repo=None, link=None):
+    """Stores the claim proof as one proof record before the claim itself is posted (a hub error stops both)."""
+    rec = proof.claim_record(kind, step, items, sha=sha, repo=repo, link=link)
+    hub.add_proof(jid, {k: v for k, v in rec.items() if v is not None})
+    return rec
+
+
+def _job_proofs(hub, jid):
+    """The job's proof records for the qa and gate checks; Refused when the hub cannot give them."""
+    try:
+        return hub.proofs(jid)
+    except HubError as e:
+        if e.status == 404:
+            raise Refused("proof: the hub has no proof routes (hub before v3.78): update the hub, then try again")
+        raise Refused("proof: cannot read the job's proofs from the hub: %s" % e)
+
+
 def _review(hub, jid, role, args, env, out):
     recording = args.review is not None
     if (args.verdict is not None) != recording:
         raise Refused("--review and --verdict go together")
     if args.sha and not recording:
         raise Refused("--sha goes with --review and --verdict")
+    if args.proof_file and not recording:
+        raise Refused("--proof-file goes with --review and --verdict")
+    items = _verdict_items(args.proof_file, args.review == args.verdict == "PASS", "--review and --verdict") \
+        if recording else None
     prs = _prs(hub, jid, args, env) if args.pr else []
     if _is_local(hub, jid):
         if not recording or args.pr or args.sha:
             raise Refused("job %s has no PR: a local job records its gate with `opsctl job review --review PASS|FAIL "
-                          "--verdict PASS|FAIL` and finishes with `opsctl job finish --report-file report.md`" % jid)
+                          "--verdict PASS|FAIL --proof-file <file>` and finishes with `opsctl job finish "
+                          "--report-file report.md`" % jid)
+        _post_claim(hub, jid, "review", "review", items)
         hub.progress(jid, gate.entry(args.review, args.verdict, gate.LOCAL))
         out.write("gate recorded: review=%s verdict=%s\n" % (args.review, args.verdict))
         return 0
@@ -969,6 +1031,7 @@ def _review(hub, jid, role, args, env, out):
         if len(prs) > 1:
             _all_prs(hub, jid, prs, "PRs open", out)
     for pr, sha in zip(prs, shas) if recording else ():
+        _post_claim(hub, jid, "review", "review", items, sha=sha, repo=_pr_repo(pr), link=pr)
         hub.progress(jid, gate.entry(args.review, args.verdict, pr, sha))
     out.write("job in review%s\n" % (" (gate recorded: review=%s verdict=%s)" % (args.review, args.verdict)
                                        if recording else ""))
@@ -1021,6 +1084,7 @@ def _qa_request(hub, jid, role, args, env, out):
     if len(args.sha) != len(prs):
         raise Refused("one --sha per --pr, in the same order")
     results = _read_text(args.results_file, "results")[:QA_TEXT_MAX]
+    proofs = _job_proofs(hub, jid) if gate.mode(j) == "critical" else None
     for pr, sha in zip(prs, args.sha):
         if not gate.SHA.fullmatch(sha):
             raise Refused("not a full commit sha: %r" % sha[:80])
@@ -1034,7 +1098,7 @@ def _qa_request(hub, jid, role, args, env, out):
             raise Refused("%s is not an open draft: QA Kevin reviews a draft PR (`gh pr ready --undo %s`)" % (pr, pr))
         if st["status"] != "green":
             raise Refused("CI of %s is %s: ask QA Kevin once it is green" % (pr, st["status"]))
-        why = gate.check(j, pr, sha) if gate.mode(j) == "critical" else None
+        why = gate.check(j, pr, sha, proofs) if gate.mode(j) == "critical" else None
         if why:
             raise Refused("critical job: %s; record the gate at the head first" % why)
     held = _proofs_held(j, jid, hub, {_pr_repo(pr): sha for pr, sha in zip(prs, args.sha)})
@@ -1078,6 +1142,8 @@ def _qa(hub, jid, role, args, env, out):
         raise Refused("the head of %s is %s, not %s: the Builder pushed; end, a new request starts a new review"
                       % (pr, st["head"], sha))
     findings = _read_text(args.findings_file, "findings")[:QA_TEXT_MAX]
+    items = _verdict_items(args.proof_file, args.verdict == "PASS", "a verdict")
+    proofs = _job_proofs(hub, jid) if args.verdict == "PASS" else []
     verdict, tag, ask = args.verdict, "", None
     review = _infra_review(hub, jid, j, args, env, pr, sha)
     if review is not None:
@@ -1088,11 +1154,12 @@ def _qa(hub, jid, role, args, env, out):
         hub.put_infra_review(jid, rev)
         findings = "%s\n\n## Infra: final numbers against the estimate\n\n%s" % (findings, table)
     title = "QA Kevin: %s%s at %s" % (verdict, tag, sha[:12])
+    proofs.append(_post_claim(hub, jid, "qa", "qa", items, sha=sha, repo=_pr_repo(pr), link=pr))
     hub.progress(jid, qa.verdict_entry(verdict, pr, sha))
     j["progress"] = list(j.get("progress") or []) + [{"text": qa.verdict_entry(verdict, pr, sha)}]
     if verdict == "FAIL":  # the request first: a hub error on the findings below must not strand the Builder
         _request(env, jid, role, findings, kind="qa-handback", pr=pr, sha=sha)
-    elif all(qa.check(j, p, s) is None for p, s in qa.requests(j).items()):
+    elif all(qa.check(j, p, s, proofs) is None for p, s in qa.requests(j).items()):
         _request(env, jid, role, "", kind="qa-pass", prs=list(qa.requests(j)))
     _post_chunks(hub, jid, "%s (%s)" % (title, pr), findings)
     body = os.path.join(d, "%s-verdict.md" % sha)
@@ -1207,8 +1274,9 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
     (a PLAN job left in review by the old merge gate). A work-lane job with an infra estimate also needs the infra
     gate (opsctl/infra.py) clear at the PRs' heads: one hub read of the Grafana sum per call once its local checks
     pass (`opsctl job done` once per try; the listener at most hourly per infra-held job, see _plan_legacy_merge).
-    A handoff with `Proof:` lines also needs every proof at the heads (one read of the job's proofs, at most 300 rows,
-    once the other checks pass; the listener at most hourly per proof-held job, or when the job moves)."""
+    The gate's and QA Kevin's proof records, and for a handoff with `Proof:` lines every proof, are checked at the
+    heads with one read of the job's proofs (at most 300 rows) once every other check passes; its holds start with
+    `proof: `, so the listener retries them at most hourly per held job, or when the job moves."""
     held, to_merge, heads = [], [], {}
     for pr in prs:
         try:
@@ -1217,8 +1285,8 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
             held.append(str(e))
             continue
         heads[pr] = st["head"]
-        why = (_own_pr(job, jid, pr, st, env) or (gate.check(job, pr, st["head"]) if gated else None)
-               or (qa.check(job, pr, st["head"]) if qa_gated else None))
+        why = (_own_pr(job, jid, pr, st, env) or (gate.check(job, pr, st["head"], None) if gated else None)
+               or (qa.check(job, pr, st["head"], None) if qa_gated else None))
         if why:
             held.append(why)
         elif not st["merged"] and st["status"] != "green":
@@ -1228,8 +1296,14 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
     if not held:
         why = _infra_held(job, jid, hub, env, heads)
         held += [why] if why else []
-    if not held:
-        held += _proofs_held(job, jid, hub, {_pr_repo(pr): h for pr, h in heads.items()})
+    if not held and (gated or qa_gated or proof.enforced(job)):
+        try:
+            proofs = _job_proofs(hub, jid)
+        except Refused as e:
+            return [str(e)]
+        held += [w for pr, h in heads.items() for w in (gate.check(job, pr, h, proofs) if gated else None,
+                                                        qa.check(job, pr, h, proofs) if qa_gated else None) if w]
+        held += [] if held else _proofs_held(job, jid, hub, {_pr_repo(pr): h for pr, h in heads.items()}, proofs)
     if held:
         return held
     for pr, head, draft in to_merge:
@@ -1263,13 +1337,14 @@ def _infra_held(job, jid, hub, env, heads):
     return why and "infra: %s" % why
 
 
-def _proofs_held(job, jid, hub, heads):
+def _proofs_held(job, jid, hub, heads, proofs=None):
     """proof.missing for a job whose handoff has Proof: lines ([] for an older one); heads: {repo: head sha}, None for
-    a local job. A hub before v3.78 (404) holds: proofs are never skipped silently."""
+    a local job; proofs: the job's proofs when already read. A hub before v3.78 (404) holds: proofs are never skipped
+    silently."""
     if not proof.enforced(job):
         return []
     try:
-        proofs = hub.proofs(jid)
+        proofs = hub.proofs(jid) if proofs is None else proofs
     except HubError as e:
         if e.status == 404:
             return ["proof: the hub has no proof routes (hub before v3.78): update the hub, then try again"]
@@ -1316,7 +1391,7 @@ def _finish(hub, jid, role, args, env, out):
     if j.get("state") == "done":
         out.write("job done (already done)\n")
         return 0
-    why = gate.check(j, gate.LOCAL, None) if gate.mode(j) == "critical" else None
+    why = gate.check(j, gate.LOCAL, None, _job_proofs(hub, jid)) if gate.mode(j) == "critical" else None
     if why:
         raise Refused("critical job: %s; a read-only verifier checks the results first" % why)
     held = _proofs_held(j, jid, hub, None)
@@ -1639,17 +1714,19 @@ def _fix_checks(top, base, out):
     scripts = os.path.join(top, "scripts")
     made_dir = not os.path.isdir(scripts)
     path = None
+    short_tmp = tempfile.mkdtemp(prefix="opsctl-v-", dir="/tmp")
     try:
         os.makedirs(scripts, exist_ok=True)
         fd, path = tempfile.mkstemp(dir=scripts, prefix=".opsctl-verify-", suffix=".sh")
         with os.fdopen(fd, "w") as f:
             f.write(script)
         p = subprocess.run(["bash", path], cwd=top, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                           timeout=FIX_CHECK_TIMEOUT)
+                           timeout=FIX_CHECK_TIMEOUT, env=dict(os.environ, TMPDIR=short_tmp))
         ok, tail = p.returncode == 0, " ".join(((p.stdout or "") + (p.stderr or "")).split())[-300:]
     except (OSError, subprocess.SubprocessError) as e:
         ok, tail = False, str(e)
     finally:
+        shutil.rmtree(short_tmp, ignore_errors=True)
         if path:
             try:
                 os.unlink(path)
@@ -1668,6 +1745,7 @@ def _fix_pr(hub, jid, role, args, env, out):
     """Devops' only way to change one of the owner's repos: from devops/<topic>, checks green, a plain push (never
     force, never main), a PR and auto-merge (squash) so it lands once CI and the required checks pass. A fix that
     changes CI or the checks gets its PR without auto-merge: the owner merges it."""
+    items = _claim_items(args.proof_file, what="a fix")
     top, branch = _checkout(args.dir)
     if not DEVOPS_BRANCH.match(branch):
         raise Refused("the checkout is on %r: a fix is pushed only from a branch devops/<short-topic>, never main"
@@ -1675,9 +1753,16 @@ def _fix_pr(hub, jid, role, args, env, out):
     repo = _fix_remote(top, env, hub, jid)
     base, sha = _fetched(top, branch)
     ci = _fix_scan(top, branch, base, sha)
+    try:
+        _post_claim(hub, jid, "fix", "fix", items, sha=sha, repo=repo)
+        on_pr = None
+    except HubError as e:
+        if e.status != 409:
+            raise
+        on_pr = "Proof: %s" % json.dumps(items, separators=(",", ":"))
     if not _checked_push(top, base, sha, branch, out, "-u"):
         return 1
-    return _fix_open(hub, jid, args, repo, base, branch, ci, out)
+    return _fix_open(hub, jid, args, repo, base, branch, ci, out, on_pr)
 
 
 def _checkout(d):
@@ -1713,8 +1798,9 @@ def _checked_push(top, base, sha, branch, out, *flags):
     return True
 
 
-def _fix_open(hub, jid, args, repo, base, branch, ci, out):
-    """The fix's PR (an open one is reused), auto-merge unless it changes CI, and a progress entry."""
+def _fix_open(hub, jid, args, repo, base, branch, ci, out, proof_comment=None):
+    """The fix's PR (an open one is reused), auto-merge unless it changes CI, and a progress entry. proof_comment:
+    the fix's proof, commented on the PR when the hub took no proof record (a job not building or in review)."""
     from opsctl.agents import PR_URL
     rc, pr = args.gh(["pr", "list", "-R", repo, "--head", branch, "--state", "open", "--json", "url", "-q",
                       ".[0].url"])
@@ -1727,6 +1813,10 @@ def _fix_open(hub, jid, args, repo, base, branch, ci, out):
         if rc != 0 or not PR_URL.fullmatch(pr):
             out.write("opsctl job: the PR was not opened: %s\n" % " ".join(said.split())[:300])
             return 1
+    if proof_comment:
+        rc, said = args.gh(["pr", "comment", pr, "--body", proof_comment])
+        if rc != 0:
+            out.write("opsctl job: the fix's proof was not commented on %s: %s\n" % (pr, " ".join(said.split())[:300]))
     if ci:
         rc, state = 0, "it changes CI or the checks (%s): auto-merge left off, the owner reviews and merges it" % (
             ", ".join(ci))
@@ -1779,6 +1869,7 @@ def _ci_scan(top, branch, base, sha):
 def _ci_push(hub, jid, role, args, env, out):
     """Devops' fix for a red check on the job's own PR: from the job's branch (never main or any other), the default
     branch's scripts/verify.sh green, a plain push (never forced, hooks on), and a progress entry."""
+    items = _claim_items(args.proof_file, what="a CI fix")
     j = _find(hub, jid)
     if j is None or j.get("state") != "review":
         raise Refused("job %s has no open PR (state %s)" % (jid, (j or {}).get("state") or "unknown"))
@@ -1808,6 +1899,7 @@ def _ci_push(hub, jid, role, args, env, out):
         raise Refused("origin/%s has commits this checkout lacks (the listener may have updated the branch): pull "
                       "first (git merge origin/%s), never force" % (branch, branch))
     _ci_scan(top, branch, base, sha)
+    _post_claim(hub, jid, "fix", "fix", items, sha=sha, repo=repo, link=pr)
     if not _checked_push(top, base, sha, branch, out):
         return 1
     note = "devops: pushed CI fix %s to %s for %s" % (sha[:7], branch, pr)
@@ -1862,9 +1954,12 @@ def _selftest_log(env, name, record):
 
 
 def _finding(hub, jid, role, args, env, out):
+    items = _claim_items(args.proof_file, what="a finding")
+    if args.baseline is not None and not any(i["kind"] == "metric" for i in items):
+        raise Refused("--baseline needs a metric item in the --proof-file (name, before: the value from the stats)")
     auditor, target = _audit(hub, jid, env)
     body = {"auditor": auditor, "target": target, "kind": args.kind, "fingerprint": args.fingerprint,
-            "summary": args.summary}
+            "summary": args.summary, "proof": items}
     if args.metric:
         body["metric"] = {k: v for k, v in (("name", args.metric), ("agent", args.metric_agent),
                                             ("repo", args.metric_repo)) if v}
@@ -1886,6 +1981,7 @@ def _spawn_fix(hub, jid, role, args, env, out):
     if not _ID.match(args.finding):
         raise Refused("bad finding id: %r" % args.finding)
     handoff = _read_text(args.handoff_file, "handoff")
+    _check_handoff(handoff, "spawn-fix")
     selftest = bool(env.get("OPSCTL_SELFTEST_DIR"))
     job = {"repo": SELFTEST_REPO, "auditor": env.get("OPSCTL_SELFTEST_AUDITOR")} if selftest else _find(hub, jid) or {}
     if job.get("auditor") == "hub-improver":
@@ -1911,6 +2007,9 @@ def _spawn_fix(hub, jid, role, args, env, out):
     try:
         job = (hub.spawn_fix(args.finding, body) or {}).get("job") or {}
     except HubError as e:
+        if e.status == 409 and "finding_unproven" in json.dumps(e.body):
+            raise Refused("finding %s is unproven: file it again with `opsctl job finding --proof-file`, then "
+                          "spawn the fix" % args.finding)
         if not (args.owner_approval and e.status == 422 and "approval" in json.dumps(e.body)):
             raise
         out.write("opsctl job: hub too old for --owner-approval (needs hub v3.61); nothing sent\n")
@@ -1948,6 +2047,10 @@ def _propose_project(hub, jid, role, args, env, out):
     if env.get("OPSCTL_AUDIT_TARGET") != "system":
         raise Refused("only a hub-improver audit session (target `system`) proposes a project")
     proposal = _read_text(args.proposal_file, "proposal")
+    for section in re.split(r"(?m)^(?=## )", proposal)[1:]:
+        if not re.search(r"(?m)^\s*(- )?[`*]*Proof:", section):
+            raise Refused("--proposal-file: section %r has no `Proof:` line (a file:line or a command)"
+                          % section.splitlines()[0])
     job = _find(hub, jid) or {}
     if job.get("auditor") != "hub-improver":
         raise Refused("only a hub-improver audit job proposes a project")

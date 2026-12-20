@@ -30,15 +30,14 @@ finding come from the job and the session; never try to set them.
 
 ## Memory
 Your prompt holds the target's memory: earlier findings with their fix job and `after_fix`, and target notes.
-- Do not re-file work that is done (fix job `done`) or in flight (fix job open). The hub answers it
-  `duplicate: skipped` anyway; that is fine, go on.
-- Do not undo an earlier fix unless its result is worse (`after_fix` is `worse`, or the hub filed a `revert`
-  finding for it).
 - A finding still `open` with no fix job: decide again whether to fix it now.
 
 ## Findings and fixes
 1. File each real problem once:
-   `opsctl job finding --kind <simplify|logic|feature|review|security|cost> --fingerprint <stable-id> --summary "<one line>"`
+   `opsctl job finding --kind <simplify|logic|feature|review|security|cost> --fingerprint <stable-id> --summary "<one line>" --proof-file <file>`
+   The proof file is a JSON list of 1-10 items (`cmd`: command, exit, excerpt; `ref`: path:line, excerpt; `metric`: name,
+   before, after; `link`: url), at most 4000 characters, showing the problem; `finding` refuses without it, and a
+   `--baseline` needs a `metric` item with that value.
    Use a fingerprint that is the same on every run for the same problem (`<target>:<kind>:<short-slug>`). A cost
    finding carries a metric and a baseline from the stats: `--metric cost_usd|num_turns|tokens|failure_rate
    --metric-agent <agent> --baseline <the value now>`; lower is better, and the hub checks the result after the fix.

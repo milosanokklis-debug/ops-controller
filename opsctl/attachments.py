@@ -15,6 +15,7 @@ import urllib.parse
 import urllib.request
 import time
 
+from opsctl import settings
 from opsctl.hub import HubError
 
 SERVICE = "opsctl"
@@ -28,8 +29,7 @@ _HEX32, _HEX64 = re.compile(r"^[0-9a-f]{32}$"), re.compile(r"^[0-9a-f]{64}$")
 
 def planner_url(env, conf):
     u = (env.get("OPS_PLANNER_URL") or (conf or {}).get("planner_url") or "").rstrip("/")
-    ok = u.startswith("https://") or u.startswith("http://127.0.0.1")  # the secret goes with every request
-    return u if ok else ""
+    return u if settings.planner_url_ok(u) else ""
 
 
 def creds(env, run=subprocess.run):

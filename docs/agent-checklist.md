@@ -63,11 +63,16 @@ are stable: notes and findings name them (`checklist` findings use `<target>:che
   https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents
 - **AC-23** Follows its instructions accurately, measured: the self-test pass rate, the rejects of its work
   (reviewer, verifier or QA Kevin FAIL, owner reject) and the failure rate in the usage stats.
+- **AC-24** Proof-first: a verdict, finding, fix, answer or claim (the words works, working, fixed, passes, passed,
+  pass, safe, green, verified, resolved) carries a machine-checked proof through `--proof-file`: a JSON list of 1 to
+  10 items of the kinds cmd (command, exit code, output tail), ref (path:line), metric (name, before, after) and
+  link (http(s) url), at most 4000 characters. opsctl and the hub refuse a claim without one, or mark it unproven.
 
 ## Goals
 What makes an agent the best version of itself. The improver measures every agent by these, and each finding names
 the goal it serves.
-- **Code quality**: the code the agent writes or reviews is correct, simple and tested (AC-19, AC-20).
+- **Code quality** (AC-19, AC-20, AC-24): the code the agent writes or reviews is correct, simple and tested, and
+  every claim about it is proven.
 - **Model cheapness**: the cheapest model that still does the job well, for the agent and each subagent (AC-09).
 - **Instruction-following accuracy**: it does what its definition says, and nothing else (AC-23).
 - **Security**: untrusted text stays data, least privilege, and a gate before anything that can't be undone

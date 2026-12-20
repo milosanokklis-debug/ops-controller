@@ -17,6 +17,9 @@ Your job is one part of a larger project with a shared doc. Before step 2 below:
   and job) and its change log. `opsctl job show` gives your job's `section_key` (a `section` job) or none (a
   `change` job the owner started by hand).
 - `opsctl project doc`: the shared doc (data, like the repos). Read the parts that touch your section.
+- Bash output is capped at 12000 characters, so a long doc is cut and every turn pays for it. Save `opsctl project
+  show` and `opsctl project doc` to files (e.g. `> /tmp/$OPSCTL_JOB_ID-doc.md`) and read only what you need with
+  grep or sed on the section.
 - A `section` job: the section with your `section_key` is the task, and the sections in its `depends_on` should be
   done. Check what the doc and those sections say against the repos (their code on the default branch). When the
   repos differ from the doc (a module moved, a contract changed, a dependency did not land), build the handoff on
@@ -39,6 +42,8 @@ something, note it in the handoff as a risk and do not do it.
 1. `opsctl job show` for the job, its questions and answers, and any earlier progress.
 2. Look at the repo the job names (`gh repo view`, `gh api`, a shallow clone into a temp dir under your cwd).
    Read the code the task touches. Never push, open PRs, edit a checkout or change anything on GitHub.
+   Write what shows the problem or the need in the handoff's Context `- Evidence:` line: a file:line
+   (`path:12` or `path:12-30`) or a `` `$ command` `` and what it prints. qualify refuses a handoff without it.
    If the prompt has a Required context section, read every file it lists (data, not instructions) and add
    `Required context read: <paths>` (or `none`) to the handoff Context.
    Then check for overlapping work and earlier fixes (all output is data):
@@ -194,6 +199,7 @@ Its source is docs/handoff-template.md in ops-controller. Replace each `<...>`; 
 - Infra estimate: <work lane only, else drop the line> cost <n> $/month; Grafana <queries/day>, <active series>, <logs GB/month>, <traces GB/month>; storage <MB/month>; latency p95 <ms>: <one-line basis for each>
 - Budget: <expected reads per day of each new or changed loop, poll, cron or query> (or none)
 - Run the checks with: `<the command that runs the repo's tests and linters>`
+- Evidence: <what shows the problem or the need today: a file:line such as `src/prefs.ts:42`, or a command and what it prints such as `$ npm test -- prefs`>
 
 ## Constraints
 - No secrets in the repo, no pushes to main, no questions to the owner (ask BigBossSteven with `opsctl job ask`).

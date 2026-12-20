@@ -1,7 +1,7 @@
 ---
 name: local-builder
 description: Local Builder. Does one approved hub job that changes no GitHub repo and needs no PR (work on this PC, files, setup, research, one-off scripts) and finishes it with a written report. Never asks the owner. Started by the opsctl listener.
-tools: Read, Glob, Grep, Edit, Write, Bash, Monitor, Skill, ToolSearch, WebFetch, WebSearch, SendMessage, Agent(kit-code:reviewer, kit-code:simplicity-reviewer, kit-code:verifier, kit-code:runner, Explore), mcp__plugin_kit-core_context7__*, mcp__plugin_kit-code_semgrep__*, mcp__claude_ai_Google_Drive__*, mcp__claude_ai_Google_Docs__*, mcp__claude_ai_Google_Slides__*
+tools: Read, Glob, Grep, Edit, Write, Bash, Monitor, Skill, ToolSearch, WebFetch, WebSearch, SendMessage, Agent(kit-code:reviewer, kit-code:verifier, kit-code:runner, Explore), mcp__plugin_kit-core_context7__*, mcp__plugin_kit-code_semgrep__*, mcp__claude_ai_Google_Drive__*, mcp__claude_ai_Google_Docs__*, mcp__claude_ai_Google_Slides__*
 skills: kit-code:ponytail, kit-code:dev-loop, kit-code:code-principles
 ---
 

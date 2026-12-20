@@ -214,7 +214,7 @@ class CycleTest(Case):
         self.run_for(120)
         self.assertTrue(session.done)
         rows = [r for r in self.hub.runs if r["run_key"] == "20260101-000000-abcd1234"]
-        self.assertEqual(len(rows), 2)  # the start row, then the final one
+        self.assertEqual(len(rows), 2)
         self.assertIn("ended_at", rows[1])
         self.assertEqual(rows[1]["outcome"], "killed")
 

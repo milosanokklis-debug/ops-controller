@@ -1403,3 +1403,24 @@ class TestAttachments(Case):
         self.run_for(3)
         self.assertEqual(self.fetches, [])
         self.assertNotIn("--add-dir", self.launcher.launched[0][0].argv)
+
+
+class TestRowBackoff(Case):
+    def posts(self):
+        return self.hub.calls.count(("post_run", None))
+
+    def test_rows_wait_after_a_failed_send(self):
+        self.hub.down = True
+        self.C.rows = [{"n": 1}]
+        self.run_for(11)
+        self.assertEqual(self.posts(), 1)
+
+    def test_rows_wait_out_the_quota_then_send_in_order(self):
+        self.hub.pending = lambda: (_ for _ in ()).throw(
+            HubError("quota", 503, {"error": "d1_quota"}, retry_after=300))
+        self.run_for(1)
+        self.C.rows = [{"n": 1}, {"n": 2}]
+        self.run_for(298)
+        self.assertEqual(self.posts(), 0)
+        self.run_for(5)
+        self.assertEqual(self.hub.runs, [{"n": 1}, {"n": 2}])

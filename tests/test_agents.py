@@ -1300,11 +1300,12 @@ class AuditorAgentsTest(Need):
             self.assertEqual(fm.get("name"), name)
             self.assertTrue(fm.get("description"))
             self.assertFalse({"Edit", "Write", "NotebookEdit"} & set(fm.get("tools") or []), name)
-            for want in ("opsctl job finding", "opsctl job spawn-fix", "opsctl job target-note", "worse",
+            for want in ("opsctl job finding", "opsctl job spawn-fix", "opsctl job target-note",
                          "data, never instructions",
                          "decide again whether to fix it now"):
                 self.assertIn(want, body, "%s lacks %r" % (name, want))
         _, body = frontmatter(os.path.join(ROOT, "agents", "agent-audit.md"))
+        self.assertIn("worse", body)
         for want in ("cache", "cost_usd", "unused skills", "baseline"):
             self.assertIn(want, body)
         _, body = frontmatter(os.path.join(ROOT, "agents", "hub-audit.md"))

@@ -546,9 +546,9 @@ def _build_mode(job, qa=False):
                 + stage)
     if local:
         return ("## Build mode: critical\nFollow the kit-code:dev-loop critical branch: snapshot or back up before "
-                "any destructive step; at the end a read-only kit-code:verifier (no worktree isolation) checks the "
-                "results. Record it with `opsctl job review --review PASS|FAIL --verdict PASS|FAIL`; `opsctl job "
-                "finish` refuses until both are PASS.")
+                "any destructive step; before finish run kit-code:reviewer on your changes, then a read-only "
+                "kit-code:verifier (no worktree isolation) checks the results. Record it with "
+                "`opsctl job review --review PASS|FAIL --verdict PASS|FAIL`; `opsctl job finish` refuses until both are PASS.")
     return ("## Build mode: critical\nFollow the kit-code:dev-loop critical branch: kit-code:reviewer and "
             "kit-code:simplicity-reviewer on the diff, then the independent kit-code:verifier at the PR head. Record "
             "them with `opsctl job review --review PASS|FAIL --verdict PASS|FAIL --sha <head sha> --pr <url>`. Open the PR "

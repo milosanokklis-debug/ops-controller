@@ -46,6 +46,16 @@ class TargetsTest(Tree):
         files, _ = audit.target_files("agent-audit", "plugins/kit-x", self.checkouts)
         self.assertNotIn("SECRET", "".join(t for _, t in files))
 
+    def test_a_symlinked_skill_folder_is_not_a_target(self):
+        touch(self.tmp.name, "outside/SKILL.md", "SECRET=1\n")
+        os.symlink(os.path.join(self.tmp.name, "outside"), os.path.join(self.ctl, "skills", "s-link"))
+        self.assertNotIn("skills/s-link", audit.targets("agent-audit", self.checkouts))
+
+    def test_a_symlinked_hub_route_folder_is_not_a_target(self):
+        touch(self.tmp.name, "outside/r.ts", "SECRET=1\n")
+        os.symlink(os.path.join(self.tmp.name, "outside"), os.path.join(self.hub, "src", "routes", "r-link"))
+        self.assertNotIn("ops-hub:routes/r-link", audit.targets("hub-audit", self.checkouts))
+
     def test_agent_audit_targets_every_agent_kit_and_skill(self):
         got = audit.targets("agent-audit", self.checkouts)
         self.assertEqual(got, sorted(got))

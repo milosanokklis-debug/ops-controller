@@ -188,6 +188,15 @@ class TestEventsAgentDeviceJobs(unittest.TestCase):
         self.assertRegex(text, r"PLAN: never approve")
 
 
+class TestConciergeReplies(unittest.TestCase):
+    def test_agent_has_a_concierge_replies_section(self):
+        text = read()
+        self.assertIn("## Replies through the concierge", text)
+        section = text.split("## Replies through the concierge", 1)[1].split("\n## ", 1)[0]
+        self.assertRegex(section, r"three short")
+        self.assertRegex(section, r"read aloud")
+
+
 if __name__ == "__main__":
     unittest.main()
 

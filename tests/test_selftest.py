@@ -14,8 +14,11 @@ from tests.memhub3 import World
 
 def files(*found, fix=True):
     def script(h):
+        proof = os.path.join(h.env["OPSCTL_SELFTEST_DIR"], "proof.json")
+        with open(proof, "w") as f:
+            f.write('[{"kind": "ref", "ref": "agents/selftest-fixture.md:1"}]')
         for kind, fp, summary in found:
-            h.job("finding", "--kind", kind, "--fingerprint", fp, "--summary", summary)
+            h.job("finding", "--kind", kind, "--fingerprint", fp, "--summary", summary, "--proof-file", proof)
         if fix:
             p = os.path.join(h.env["OPSCTL_SELFTEST_DIR"], "handoff.md")
             with open(p, "w") as f:

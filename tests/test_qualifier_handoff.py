@@ -99,6 +99,19 @@ class EarlierFixesTest(unittest.TestCase):
             self.assertIn(want, block)
 
 
+class EvidenceLineTest(unittest.TestCase):
+    """proof-first step 6: both Qualifiers write the Context Evidence line, and the template block has it."""
+    def test_qualifiers_say_evidence_needs_a_file_line_or_command(self):
+        for name in ("qualifier.md", "project-qualifier.md"):
+            q = flat(read("agents", name))
+            self.assertIn("- Evidence:", q, name)
+            self.assertIn("file:line", q, name)
+
+    def test_template_block_has_the_evidence_line(self):
+        block = BLOCK.search(read("docs", "handoff-template.md")).group(1)
+        self.assertIn("- Evidence:", block)
+
+
 class RevisionRuleTest(unittest.TestCase):
     def test_revision_rewrites_the_handoff_file(self):
         for name in ("qualifier.md", "project-qualifier.md"):

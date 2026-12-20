@@ -156,7 +156,8 @@ dev-loop reports through REPORT events; on the hub each one is an `opsctl job` c
 - `REPORT progress <text>`: `opsctl job progress --text "<text>" --step <i> --of <n>`.
 - `REPORT ask <text>`: `opsctl job ask --text "<question with your recommended answer>"`, then end your turn.
 - `REPORT review <text>`: light: nothing to record (your checklist result goes in progress). Critical: `opsctl job
-  review --review PASS|FAIL --verdict PASS|FAIL --sha <head sha> --pr <url>` (one `--sha` per `--pr`, same order).
+  review --review PASS|FAIL --verdict PASS|FAIL --sha <head sha> --pr <url> --proof-file <file>` (one `--sha` per
+  `--pr`, same order; the file as in Critical mode).
 - `REPORT done <text>`: `opsctl job done --pr <url>`.
 - `REPORT blocked <text>`: `opsctl job flag set --kind devops --reason "<text>"` (a question goes through ask).
 - Raising the mode: `opsctl job mode critical --reason "<why>"`, while the job is building (before `opsctl job
@@ -233,7 +234,10 @@ When the prompt says `Mode: critical` (or you raised it), follow the dev-loop cr
   (isolation leaves worktrees in the main checkout under headless runs), pointed at those paths and shas. Afterwards
   `git worktree remove --force` each one, also when it fails.
 - Reviewers and the verifier run in the foreground (`run_in_background: false`): wait for each reply in this turn.
-- Record both: `opsctl job review --review PASS|FAIL --verdict PASS|FAIL --sha <head sha> --pr <url>`. The sha must
+- Record both: `opsctl job review --review PASS|FAIL --verdict PASS|FAIL --sha <head sha> --pr <url> --proof-file
+  <file>`, the file a JSON list (1-10 items, at most 4000 characters) of the reviewers' `Proof:` fields and the
+  verifier's `RAN:` runs: a PASS needs a `cmd` item with exit 0, a FAIL a `ref` (path:line) or a failing `cmd`;
+  without it review is refused and the gate is unproven. The sha must
   be the PR's head; any later push (yours, a merge of main, the listener updating the branch) makes the verdict
   stale: review and verify the new head and record again.
 - Merge (light mode merges as in the PR bullet above, or through `opsctl job done` for a handoff with `Proof:`

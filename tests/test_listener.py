@@ -1330,3 +1330,91 @@ class WaitingBuilderRecheckTest(Case):
         self.run_for(61 * 60)
         self.assertEqual(self.w.jobs[jid]["pr_url"], self.URL)
         self.assertEqual(len([p for p in self.w.progress if p["job_id"] == jid and p["text"] == "listener: PR found"]), 1)
+
+
+class LocalBuilderSlotTest(Case):
+    def slot(self, jid, agent, state="running", repo="me/app"):
+        self.L.slots[jid] = {"job_id": jid, "role": "builder", "state": state, "agent": agent, "pid": None,
+                             "repos": [repo], "branch": "ops/%s" % jid}
+
+    def test_3bcfd613_local_builder_not_counted(self):
+        self.slot("r1", "ops-builder", repo="me/a")
+        self.slot("r2", "ui-builder", repo="me/b")
+        self.slot("l1", "local-builder")
+        self.assertFalse(self.L._build_room())
+        del self.L.slots["r2"]
+        self.assertTrue(self.L._build_room())
+        self.slot("l2", "local-builder", state="queued")
+        self.assertEqual(self.L._of("builder", "running", "queued"), ["r1"])
+        self.assertTrue(self.L._build_room("l1"))
+        self.assertTrue(self.L._repo_room("x", ["me/app"], "ops/l1"))
+
+
+class LocalBuilderClaimTest(Case):
+    """Full build slots (max_builds Builders running, max_builds held): an approved local-builder still starts."""
+
+    def full(self, logs=None):
+        self.L = self.make(max_builds=2, max_builds_per_repo=1, **({"log": logs.append} if logs is not None else {}))
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=301 + i) for i in range(4)])
+        self.approved(repo="me/a")
+        self.approved(repo="me/b")
+        self.run_for(35)
+        for repo in ("me/a", "me/b"):
+            jid = self.approved(repo=repo, path="held")
+            self.L._queue(jid, self.hub.claim_stage("approved"), self.w.now)
+        self.assertEqual((len(self.L._of("builder", "running")), len(self.L._of("builder", "queued"))), (2, 2))
+        self.repo_job = self.approved(repo="me/c")
+        self.local = self.approved(repo="me/a", path="docs", agent="local-builder")
+        self.hub.calls.clear()
+
+    def test_3bcfd613_local_builder_claimed_when_full(self):
+        self.full()
+        self.run_for(35)
+        self.assertIn(("claim", "approved", "agent", "local-builder"), self.hub.calls)
+        self.assertNotIn(("claim", "approved"), self.hub.calls)
+        self.assertEqual(self.L.slots[self.local]["state"], "running")
+        self.assertEqual(self.flag_of(self.argv(2), "--agent"), "local-builder")
+        self.assertEqual(self.w.jobs[self.repo_job]["state"], "approved")
+        self.assertNotIn(self.repo_job, self.L.slots)
+        self.assertEqual(len(self.launcher.launched), 3)
+
+    def test_3bcfd613_no_filtered_claim_without_a_local_builder(self):
+        self.full()
+        self.w.jobs[self.local]["state"] = "cancelled"
+        self.run_for(35)
+        self.assertEqual([c for c in self.hub.calls if c[0] == "claim" and c[1] == "approved"], [])
+
+    def test_3bcfd613_hub_error_on_filtered_claim_only_logs(self):
+        from opsctl.hub import HubError
+        logs = []
+        self.full(logs)
+
+        def refuse(stage, exclude_projects=False, agent=None):
+            raise HubError("POST /queue/claim: 422 bad_body", 422, {"error": "bad_body"})
+        self.hub.claim_stage = refuse
+        self.run_for(35)
+        self.assertIn("claim approved failed: POST /queue/claim: 422 bad_body", logs)
+        self.assertNotIn(self.local, self.L.slots)
+        self.assertEqual(len(self.launcher.launched), 2)
+
+    def test_3bcfd613_old_hub_ignores_agent_and_the_job_is_held(self):
+        self.full()
+        claim = self.hub.claim_stage
+        self.hub.claim_stage = lambda stage, exclude_projects=False, agent=None: claim(stage, exclude_projects)
+        self.run_for(35)
+        self.assertEqual(self.L.slots.get(self.repo_job, {}).get("state"), "queued")
+        self.assertEqual(len(self.launcher.launched), 2)
+
+    def test_3bcfd613_old_hub_stops_filtered_claims_after_one_reply(self):
+        logs = []
+        self.full(logs)
+        claim, asked = self.hub.claim_stage, []
+
+        def old_hub(stage, exclude_projects=False, agent=None):
+            asked.append(agent)
+            return claim(stage, exclude_projects)
+        self.hub.claim_stage = old_hub
+        self.run_for(100)
+        self.assertEqual(asked, ["local-builder"])
+        self.assertEqual(len(self.L._of("builder", "queued")), 3)
+        self.assertEqual(len([m for m in logs if "ignores the claim agent" in m]), 1)

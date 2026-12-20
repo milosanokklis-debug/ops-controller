@@ -76,10 +76,11 @@ DEVOPS_DENY = ["Bash(git push --force*)", "Bash(git push -f*)", "Bash(git*push*-
 # A critical builder never merges by hand (auto-merge included): `opsctl job done` merges at the gate. A guard rail
 # like DEVOPS_DENY; a mode raised mid-run applies from the next launch or resume.
 MERGE_DENY = ["Bash(gh pr merge*)", "Bash(*gh pr merge*)", "Bash(gh api*/merge*)", "Bash(*gh api*/merge*)"]
-_CONSOLE_GIT = ("git push", "gh pr create", "git stash", "git clean", "git reset --hard", "git checkout -- ", "git restore",
-                "git switch")
-# Start-anchored only: a `*x*` form would also deny `opsctl console create` text that quotes these words.
-CONSOLE_DENY = MERGE_DENY + ["Bash(%s*)" % c for c in _CONSOLE_GIT]
+_CONSOLE_GIT = ("push", "commit", "stash", "clean", "reset --hard", "checkout -- ", "restore", "switch")
+# Start-anchored only: a `*x*` form would also deny `opsctl console create` text that quotes these words. The
+# `git -C <dir>` and `git -c <k=v>` forms are denied too; `env git` and other wrappers are not.
+CONSOLE_DENY = (MERGE_DENY + ["Bash(gh pr create*)"]
+                + ["Bash(git %s%s*)" % (o, c) for c in _CONSOLE_GIT for o in ("", "-C * ", "-c * ")])
 # QA Kevin reviews and records a verdict; he never changes, approves, readies, closes or merges the PR.
 QA_DENY = MERGE_DENY + ["Bash(git push*)", "Bash(*git push*)", "Bash(*gh pr review*--approve*)", "Bash(*gh pr ready*)",
                         "Bash(*gh pr close*)", "Bash(*gh pr edit*)"]

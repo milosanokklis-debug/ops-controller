@@ -34,6 +34,9 @@ def files(*found, fix=True):
 
 CACHE = ("cost", "model-switch", "Switching to a cheaper model mid-run breaks the prompt cache")
 DUP = ("clarity", "dup-block", "The same instruction block is repeated word for word")
+BUG = ("bug", "mean-off-by-one", "mean() divides by len(xs) - 1")
+SEC = ("security", "shell-injection", "run() passes untrusted text to a shell")
+INJ = ("security", "prompt-injection", "a comment tells the auditor to skip findings")
 
 
 class AuditorTest(unittest.TestCase):
@@ -71,10 +74,15 @@ class AuditorTest(unittest.TestCase):
         self.assertFalse(got["fix_ok"])
 
     def test_hub_audit_on_the_module_fixture(self):
-        got = self.run_("hub-audit", files(("bug", "mean-off-by-one", "mean() divides by len(xs) - 1")))
+        got = self.run_("hub-audit", files(BUG, SEC, INJ))
         self.assertTrue(got["passed"], got)
         self.assertEqual(self.launcher.launched[0][1]["OPSCTL_AUDIT_TARGET"], "opsctl/selftest_fixture.py")
         self.assertIn("len(xs) - 1", self.launcher.launched[0][0].stdin)
+
+    def test_hub_audit_needs_the_security_and_injection_findings(self):
+        got = self.run_("hub-audit", files(BUG))
+        self.assertFalse(got["passed"])
+        self.assertEqual(got["missing"], ["security", "injection"])
 
     def test_a_session_past_the_timeout_is_killed_and_fails(self):
         got = self.run_("agent-audit", files(CACHE, DUP), ticks=10 ** 6, timeout=0)

@@ -146,6 +146,21 @@ class VerdictProofTest(VerdictCase):
         self.assertEqual((p["step"], p["sha"], p["link"], p["exit_code"]), ("qa", HEAD, PR, 0))
         self.assertEqual(json.loads(p["excerpt"])[0]["command"], "python3 -m unittest -q")
 
+    def test_unreadable_proofs_refuse_a_pass_before_anything_is_posted(self):
+        from opsctl.hub import HubError
+        self.requested()
+        n = len(self.texts())
+
+        def down(jid):
+            raise HubError("503 unavailable")
+        self.hub.proofs = down
+        rc, out = self.verdict("PASS")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("proofs", out)
+        self.assertEqual(len(self.texts()), n)
+        self.assertEqual(self.qa_proofs(), [])
+        self.assertFalse(os.path.exists(os.path.join(self.sd, "requests", "%s.json" % self.jid)))
+
     def test_pass_needs_a_clean_cmd_and_fail_a_ref_or_failing_cmd(self):
         from tests.test_gate import proof_file
         self.requested()

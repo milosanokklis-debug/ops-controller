@@ -286,5 +286,80 @@ class QueuedSafetyTest(SlotCase):
         self.assertEqual(builders(self.L, "queued"), [b])
 
 
+class LocalBuilderClaimTest(SlotCase):
+    def test_local_builder_is_claimed_with_the_running_cap_full(self):
+        self.L = self.make(max_builds=1)
+        a = self.approved(repo="me/a")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101), FakeHandle(ticks=LONG, pid=102))
+        self.run_for(35)
+        older = self.approved(repo="me/c")  # the hub would hand this one out first without the agent filter
+        loc = self.approved(repo="me/b", agent="local-builder")
+        self.run_for(100)
+        self.assertEqual(builders(self.L), sorted([a, loc]))
+        self.assertEqual(self.w.jobs[older]["state"], "approved")
+        self.assertEqual(len(self.launcher.launched), 2)
+
+    def test_repo_builder_is_still_not_claimed_with_the_cap_full(self):
+        self.L = self.make(max_builds=1)
+        self.approved(repo="me/a")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101))
+        self.run_for(35)
+        c = self.approved(repo="me/b")
+        self.run_for(100)
+        self.assertEqual(self.w.jobs[c]["state"], "approved")
+
+    def test_running_local_builder_does_not_use_a_build_slot(self):
+        self.L = self.make(max_builds=2)
+        a = self.approved(repo="me/a")
+        loc = self.approved(repo="me/b", agent="local-builder")
+        self.launcher.add(*[FakeHandle(ticks=LONG, pid=101 + i) for i in range(3)])
+        self.run_for(100)
+        c = self.approved(repo="me/c")
+        self.run_for(100)
+        self.assertEqual(builders(self.L), sorted([a, loc, c]))
+        self.assertEqual(builders(self.L, "queued"), [])
+
+    def test_running_local_builder_does_not_lock_its_repo(self):
+        self.L = self.make(max_builds=3)
+        loc = self.approved(repo="me/a", path="p1", agent="local-builder")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101), FakeHandle(ticks=LONG, pid=102))
+        self.run_for(35)
+        b = self.approved(repo="me/a", path="p2")
+        self.run_for(100)
+        self.assertEqual(builders(self.L), sorted([loc, b]))
+        self.assertEqual(builders(self.L, "queued"), [])
+
+    def test_local_builder_starts_with_its_repo_locked_and_is_not_counted(self):
+        self.L = self.make(max_builds=2)
+        a = self.approved(repo="me/a")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101), FakeHandle(ticks=LONG, pid=102), FakeHandle(ticks=LONG, pid=103))
+        self.run_for(35)
+        loc = self.approved(repo="me/a", path="p2", agent="local-builder")
+        self.run_for(100)
+        self.assertEqual(builders(self.L), sorted([a, loc]))
+
+
+class RestartOfUnclaimedJobTest(SlotCase):
+    def test_restart_of_a_job_without_a_slot_says_it_is_not_claimed_yet(self):
+        self.L = self.make(log=(logs := []).append)
+        d = os.path.join(self.L.state_dir, "requests")
+        os.makedirs(d)
+        p = os.path.join(d, "j9.json")
+        with open(p, "w") as f:
+            json.dump({"job_id": "j9"}, f)
+        self.run_for(35)
+        self.assertFalse(os.path.exists(p))
+        self.assertIn("restart request j9.json: job not claimed on this device yet (if approved, it waits for a claim); dropped", logs)
+
+    def test_malformed_restart_request_keeps_the_generic_log(self):
+        self.L = self.make(log=(logs := []).append)
+        d = os.path.join(self.L.state_dir, "requests")
+        os.makedirs(d)
+        with open(os.path.join(d, "bad.json"), "w") as f:
+            f.write("{")
+        self.run_for(35)
+        self.assertIn("restart request bad.json: no job of this device; dropped", logs)
+
+
 if __name__ == "__main__":
     unittest.main()

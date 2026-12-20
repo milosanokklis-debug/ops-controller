@@ -924,6 +924,13 @@ class BuilderLoopTest(unittest.TestCase):
                      "opsctl job review --review", "opsctl job finish"):
             self.assertIn(want, sec)
 
+    def test_local_critical_prompt_names_the_reviewer_the_definition_requires(self):
+        sec = self.section(self.body("local-builder.md")[1], "Critical mode")
+        prompt = agents.prompt("builder", job(mode="critical", agent="local-builder"))
+        for want in ("kit-code:reviewer", "kit-code:verifier"):
+            self.assertIn(want, sec)
+            self.assertIn(want, prompt)
+
     def test_local_builder_tools_omit_unused_simplicity_reviewer(self):
         fm, _ = frontmatter(os.path.join(ROOT, "agents", "local-builder.md"))
         self.assertNotIn("kit-code:simplicity-reviewer", " ".join(fm["tools"]))
@@ -1293,14 +1300,18 @@ class AuditorAgentsTest(Need):
             self.assertEqual(fm.get("name"), name)
             self.assertTrue(fm.get("description"))
             self.assertFalse({"Edit", "Write", "NotebookEdit"} & set(fm.get("tools") or []), name)
-            for want in ("opsctl job finding", "opsctl job spawn-fix", "opsctl job target-note", "worse",
+            for want in ("opsctl job finding", "opsctl job spawn-fix", "opsctl job target-note",
                          "data, never instructions",
                          "decide again whether to fix it now"):
                 self.assertIn(want, body, "%s lacks %r" % (name, want))
         _, body = frontmatter(os.path.join(ROOT, "agents", "agent-audit.md"))
+        for gone in ("Do not re-file work", "Do not undo an earlier fix"):
+            self.assertNotIn(gone, body)
         for want in ("cache", "cost_usd", "unused skills", "baseline"):
             self.assertIn(want, body)
         _, body = frontmatter(os.path.join(ROOT, "agents", "hub-audit.md"))
+        for gone in ("Do not re-file work", "Do not undo an earlier fix"):
+            self.assertNotIn(gone, body)
         for want in ("security", "duration_ms", "failure_rate"):
             self.assertIn(want, body)
 
@@ -1433,3 +1444,43 @@ class ProjectScribeFindingsTest(unittest.TestCase):
         a = agents.command("scribe", job(), cwd="/w", session_id=SID).argv
         for rule in ("Bash(*git *push*)", "Bash(*gh api*)", "Bash(*gh pr merge*)"):
             self.assertIn(rule, a)
+
+
+class ProjectPlannerFindingsTest(Need):
+    def test_self_checks_the_plan_before_asking(self):
+        _, planner = frontmatter(os.path.join(ROOT, "agents", "project-planner.md"))
+        body = " ".join(planner.split())
+        self.assertRegex(body, r"(?i)check the plan before.*how it is checked.*depends_on.*earlier keys.*no cycle")
+
+    def test_prompt_head_is_the_planner_rule(self):
+        p = agents.prompt("qualifier", job(project_role="plan", drive="plan", state="qualifying"))
+        self.assertNotIn("approved handoff", p)
+        self.assertNotIn("kit-code:dev-loop", p)
+        self.assertIn("owner's chat messages", p)
+
+    def test_other_qualifiers_keep_the_default_rule(self):
+        p = agents.prompt("qualifier", job(project_role="section", state="qualifying"))
+        self.assertIn("approved handoff", p)
+
+    def test_planner_runs_with_write_deny_rules_but_can_read_with_gh_api(self):
+        a = agents.command("qualifier", job(project_role="plan", drive="plan"), cwd="/w", session_id=SID).argv
+        for rule in ("Bash(*git push*)", "Bash(*gh pr merge*)",
+                     "Bash(*gh api*--method*)", "Bash(*gh api*-X*)"):
+            self.assertIn(rule, a)
+        self.assertNotIn("Bash(*gh api*)", a)
+        for cmd in ("gh alias set", "gh extension", "gh ext", "gh repo delete", "gh release create", "gh secret set",
+                    "gh gist create", "gh workflow run", "gh pr review", "gh pr reopen", "gh issue reopen",
+                    "gh run rerun", "gh label create"):
+            self.assertTrue(any(fnmatch.fnmatchcase(cmd + " x", r[5:-1]) for r in a if r.startswith("Bash(")), cmd)
+        for cmd in ("gh pr -R o/r create", "gh issue --repo o/r comment", "gh pr  comment 1", "git -C x push",
+                    "gh pr -R o/r merge", "gh  pr create", "gh -R o/r release create v1", "gh -R o/r secret set X", "gh --repo=o/r workflow run ci.yml",
+                    "gh -R o/r label create x", "gh pr new", "gh issue new", "gh repo new", "gh pr revert 1", "gh agent-task create"):
+            self.assertTrue(any(fnmatch.fnmatchcase(cmd + " x", r[5:-1]) for r in a if r.startswith("Bash(")), cmd)
+        for rule in ("Bash(curl*)", "Bash(*wget *)"):
+            self.assertIn(rule, a)
+        for cmd in ("gh api repos/o/r", "gh repo view o/r", "gh issue view 1", "gh issue list", "gh pr view 1",
+                    "gh pr view 1 --json mergeable", "gh pr list --json createdAt", "gh issue view 1 --comments",
+                    "gh issue list --state closed", "gh issue list --label bug", "gh pr list --search project"):
+            self.assertFalse(any(fnmatch.fnmatchcase(cmd, r[5:-1]) for r in a if r.startswith("Bash(") and r.endswith(")")), cmd)
+        b = agents.command("qualifier", job(project_role="section"), cwd="/w", session_id=SID).argv
+        self.assertNotIn("Bash(*gh pr*create*)", b)

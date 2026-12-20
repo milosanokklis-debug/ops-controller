@@ -23,7 +23,7 @@ approved job a claim returns, so a job without room here is held as a "queued" s
 runs, and it starts (oldest first) once its repos have room, its branch is free, a build slot is open and usage is
 not near the limit. A restart or resume waits for room on its repos too. Qualifiers have their own limit (QUALIFIERS) and never count toward max_builds. A held slot runs nothing, so it takes no build slot: only
 running Builders count toward max_builds (held slots have their own cap of `max_builds`, so claims on a busy repo
-cannot pile up). A local-builder (no repo, no worktree) takes no build slot, held slot, repo room or branch: while
+cannot pile up). The watchdog does not flag approved jobs while running or held slots block the claim. A local-builder (no repo, no worktree) takes no build slot, held slot, repo room or branch: while
 the slots are full and an approved local-builder is listed, the claim asks the hub (v3.83) for local-builders only
 (a hub before v3.83 that hands out another job is not asked again: that job is held).
 While an update waits for builders (a pending update command or queued merge, or its pass running) no new Builder is claimed.
@@ -364,8 +364,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
             if role == "builder" and (hold or self.near):
                 continue
             agent = None
-            if role == "builder" and (len(self._of("builder", "running")) >= self.max_builds
-                                      or len(self._of("builder", "queued")) >= self.max_builds):
+            if role == "builder" and self._claim_full():
                 if not self.agent_claim_ok or not any(
                         acts.get(j.get("id")) == "builder" and agents.agent_name("builder", j) == LOCAL
                         for j in jobs if isinstance(j, dict)):

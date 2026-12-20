@@ -25,11 +25,6 @@ class RestartDropTest(Case):
         jid = self.approved()
         self.assertIn("approved and waits for a claim", self.drop_log(jid))
 
-    def test_restart_of_unknown_job_keeps_the_old_reason(self):
-        out = self.drop_log("00000000-0000-0000-0000-000000000000")
-        self.assertIn("no job of this device", out)
-        self.assertNotIn("waits for a claim", out)
-
 
 if __name__ == "__main__":
     unittest.main()

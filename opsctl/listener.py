@@ -152,6 +152,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.progress = {}     # job id -> {cursor, entries}: v3.33 progress of the listed and slot jobs (saved)
         self.changes_ok = True  # False: the hub answered 404 to GET /changes (before v3.43)
         self.agent_claim_ok = True  # False: the hub ignored a claim's agent (before v3.83) (memory only)
+        self.unclaimed = {}  # approved job id -> why the listener last did not claim it (logged once per reason)
         self.change_seq = None  # hub v3.43: the change stamp at the last full list (memory only)
         self.listed, self.listed_at = [], 0  # that list and when it was read (memory only)
         self.audit = None      # the claimed audit job's cycle, opsctl/listen/audit.py (saved)
@@ -355,6 +356,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self._start_queued(now)
         self._audit_poll(jobs or [], now)
         acts = dict(plan(jobs, self.lane))
+        self.unclaimed = {k: v for k, v in self.unclaimed.items() if acts.get(k) == "builder"}
         hold = self._hold_builders(now)
         for stage, role in (("qualifying", "qualifier"), ("approved", "builder")):
             if role not in acts.values():
@@ -362,13 +364,16 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
             if role == "qualifier" and len(self._of("qualifier", "running")) >= QUALIFIERS:
                 continue
             if role == "builder" and (hold or self.near):
+                self._unclaimed(acts, "update pending (%s)" % self.hold_why if hold else "usage near the limit")
                 continue
             agent = None
-            if role == "builder" and (len(self._of("builder", "running")) >= self.max_builds
-                                      or len(self._of("builder", "queued")) >= self.max_builds):
+            running, queued = len(self._of("builder", "running")), len(self._of("builder", "queued"))
+            if role == "builder" and (running >= self.max_builds or queued >= self.max_builds):
                 if not self.agent_claim_ok or not any(
                         acts.get(j.get("id")) == "builder" and agents.agent_name("builder", j) == LOCAL
                         for j in jobs if isinstance(j, dict)):
+                    self._unclaimed(acts, "all %d build slots busy" % self.max_builds if running >= self.max_builds
+                                    else "%d held jobs fill the queue" % queued)
                     continue
                 agent = LOCAL
             try:
@@ -377,6 +382,8 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 self.log("claim %s failed: %s" % (stage, e))
                 continue
             if not job:
+                if role == "builder":
+                    self._unclaimed(acts, "the hub's claim gave no job")
                 continue
             jid = str(job.get("id"))
             if jid in self.slots:  # our lease lapsed and the hub handed the job out again: one agent per job
@@ -395,6 +402,12 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 self._queue(jid, job, now)
             else:
                 self.start_stage(jid, role, job, now)
+
+    def _unclaimed(self, acts, why):
+        for jid, act in acts.items():
+            if act == "builder" and self.unclaimed.get(jid) != why:
+                self.unclaimed[jid] = why
+                self.log("job %s: approved, not claimed: %s" % (jid, why))
 
     def on_poll(self, jobs, now):
         self._restarts(now)

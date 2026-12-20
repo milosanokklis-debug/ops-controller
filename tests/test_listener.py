@@ -151,6 +151,9 @@ class LaunchTest(Case):
         class Gh:
             default_login = "me"
 
+            def login_for(self, repo):
+                return "me"
+
             def env_for(self, repo, base=None):
                 return "me", {}
 

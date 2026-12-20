@@ -84,6 +84,10 @@ class GitHub:
             return 1, "", str(e)
         return p.returncode, (p.stdout or "").strip(), " ".join((p.stderr or "").split())[:200]
 
+    def login_for(self, repo):
+        """The login settings map repo to, or None. No gh call."""
+        return account_for(self.github, repo)
+
     def env_for(self, repo, base=None):
         """(login, env overlay) for repo; (None, {}) when nothing maps it. Raises AccountError."""
         login = account_for(self.github, repo)

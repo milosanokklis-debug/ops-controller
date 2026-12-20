@@ -223,7 +223,7 @@ class Preparer:
             login, overlay = self.github.env_for(primary, self.env)  # AccountError: no fallback
             overlay = dict(overlay)
             for r in related:  # one GH_TOKEN serves the whole job
-                other, _ = self.github.env_for(r, self.env)
+                other = self.github.login_for(r)
                 if other != login:
                     raise WorkspaceError("related repo %s uses GitHub account %s and %s uses %s: a job works with "
                                          "one account" % (r, other, primary, login))

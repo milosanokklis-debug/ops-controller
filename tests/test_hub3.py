@@ -74,6 +74,7 @@ class CallsTest(Cli3Case):
         self.fake.respond("POST", "/queue/claim", [204, None])
         self.assertIsNone(self.hub.claim_stage("approved", exclude_projects=True))
         self.assertIsNone(self.hub.claim_stage("approved"))
+        self.assertIsNone(self.hub.claim_stage("approved", agent="local-builder"))
         self.fake.respond("GET", "/settings", [200, {"project_usage_cap_pct_work": 40}])
         self.assertEqual(self.hub.get_settings(), {"project_usage_cap_pct_work": 40})
         path = "/runs/summary?since=2026-12-01T00%3A00%3A00Z"
@@ -85,9 +86,10 @@ class CallsTest(Cli3Case):
         self.assertIsNone(self.hub.runs_summary("2026-12-01T00:00:00Z"))
         with self.assertRaises(HubError):
             self.hub.runs_summary("2026-12-01T00:00:00Z")
-        self.assertEqual(self.sent()[:4], [
+        self.assertEqual(self.sent()[:5], [
             ("POST", "/queue/claim", {"stage": "approved", "exclude_projects": True}),
             ("POST", "/queue/claim", {"stage": "approved"}),
+            ("POST", "/queue/claim", {"stage": "approved", "agent": "local-builder"}),
             ("GET", "/settings", None),
             ("GET", path, None),
         ])

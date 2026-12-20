@@ -1348,3 +1348,59 @@ class LocalBuilderSlotTest(Case):
         self.assertEqual(self.L._of("builder", "running", "queued"), ["r1"])
         self.assertTrue(self.L._build_room("l1"))
         self.assertTrue(self.L._repo_room("x", ["me/app"], "ops/l1"))
+
+
+class LocalBuilderClaimTest(Case):
+    """Full build slots (max_builds Builders running, max_builds held): an approved local-builder still starts."""
+
+    def full(self, logs=None):
+        self.L = self.make(max_builds=2, max_builds_per_repo=1, **({"log": logs.append} if logs is not None else {}))
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=301 + i) for i in range(4)])
+        self.approved(repo="me/a")
+        self.approved(repo="me/b")
+        self.run_for(35)
+        for repo in ("me/a", "me/b"):
+            jid = self.approved(repo=repo, path="held")
+            self.L._queue(jid, self.hub.claim_stage("approved"), self.w.now)
+        self.assertEqual((len(self.L._of("builder", "running")), len(self.L._of("builder", "queued"))), (2, 2))
+        self.repo_job = self.approved(repo="me/c")
+        self.local = self.approved(repo="me/a", path="docs", agent="local-builder")
+        self.hub.calls.clear()
+
+    def test_3bcfd613_local_builder_claimed_when_full(self):
+        self.full()
+        self.run_for(35)
+        self.assertIn(("claim", "approved", "agent", "local-builder"), self.hub.calls)
+        self.assertNotIn(("claim", "approved"), self.hub.calls)
+        self.assertEqual(self.L.slots[self.local]["state"], "running")
+        self.assertEqual(self.flag_of(self.argv(2), "--agent"), "local-builder")
+        self.assertEqual(self.w.jobs[self.repo_job]["state"], "approved")
+        self.assertNotIn(self.repo_job, self.L.slots)
+        self.assertEqual(len(self.launcher.launched), 3)
+
+    def test_3bcfd613_no_filtered_claim_without_a_local_builder(self):
+        self.full()
+        self.w.jobs[self.local]["state"] = "cancelled"
+        self.run_for(35)
+        self.assertEqual([c for c in self.hub.calls if c[0] == "claim" and c[1] == "approved"], [])
+
+    def test_3bcfd613_hub_error_on_filtered_claim_only_logs(self):
+        from opsctl.hub import HubError
+        logs = []
+        self.full(logs)
+
+        def refuse(stage, exclude_projects=False, agent=None):
+            raise HubError("POST /queue/claim: 422 bad_body", 422, {"error": "bad_body"})
+        self.hub.claim_stage = refuse
+        self.run_for(35)
+        self.assertIn("claim approved failed: POST /queue/claim: 422 bad_body", logs)
+        self.assertNotIn(self.local, self.L.slots)
+        self.assertEqual(len(self.launcher.launched), 2)
+
+    def test_3bcfd613_old_hub_ignores_agent_and_the_job_is_held(self):
+        self.full()
+        claim = self.hub.claim_stage
+        self.hub.claim_stage = lambda stage, exclude_projects=False, agent=None: claim(stage, exclude_projects)
+        self.run_for(2)
+        self.assertEqual(self.L.slots.get(self.repo_job, {}).get("state"), "queued")
+        self.assertEqual(len(self.launcher.launched), 2)

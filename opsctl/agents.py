@@ -129,6 +129,7 @@ _PLANNER_VERBS = {
 # The words are token-bounded and the gap after `gh` may hold flags or spaces, so `gh pr -R o/r  create` is denied
 # while `gh pr view --json createdAt` and `gh issue list --state closed` are not.
 _PLANNER_GH = ["*gh%s%s*" % (sp, g) for g in _PLANNER_GROUPS for sp in (" ", "  ")]
+_PLANNER_GH += ["*gh -* %s*" % g for g in _PLANNER_GROUPS]
 _PLANNER_GH += ["*gh *%s* %s" % (g, v) for g, vs in _PLANNER_VERBS.items() for v in vs]
 _PLANNER_GH += ["*gh *%s* %s *" % (g, v) for g, vs in _PLANNER_VERBS.items() for v in vs]
 PLANNER_DENY = (QA_DENY + FORGE_DENY + ["Bash(*git *push*)"] + ["Bash(%s)" % c for c in _PLANNER_GH]

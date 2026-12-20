@@ -1456,7 +1456,8 @@ class ProjectPlannerFindingsTest(Need):
                     "gh run rerun", "gh label create"):
             self.assertTrue(any(fnmatch.fnmatchcase(cmd + " x", r[5:-1]) for r in a if r.startswith("Bash(")), cmd)
         for cmd in ("gh pr -R o/r create", "gh issue --repo o/r comment", "gh pr  comment 1", "git -C x push",
-                    "gh pr -R o/r merge", "gh  pr create", "gh pr new", "gh issue new", "gh repo new", "gh pr revert 1", "gh agent-task create"):
+                    "gh pr -R o/r merge", "gh  pr create", "gh -R o/r release create v1", "gh -R o/r secret set X", "gh --repo=o/r workflow run ci.yml",
+                    "gh -R o/r label create x", "gh pr new", "gh issue new", "gh repo new", "gh pr revert 1", "gh agent-task create"):
             self.assertTrue(any(fnmatch.fnmatchcase(cmd + " x", r[5:-1]) for r in a if r.startswith("Bash(")), cmd)
         for rule in ("Bash(curl*)", "Bash(*wget *)"):
             self.assertIn(rule, a)

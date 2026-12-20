@@ -127,13 +127,15 @@ class AuxMixin:
                 % (s.get("role"), s.get("state"), s.get("pid"), s.get("session_id"), s.get("log"),
                    ", why: %s" % s["why"] if s.get("why") else ""))
 
-    def _restarts(self, now):
+    def _restarts(self, now, jobs=()):
+        approved = {str(j.get("id")) for j in jobs if isinstance(j, dict) and j.get("state") == "approved"}
         d = os.path.join(self.state_dir, "requests")
         try:
             names = sorted(os.listdir(d))
         except OSError:
             return
         import json
+        self.kept_requests &= set(names)
         for n in names:
             if not n.endswith(".json") or n.startswith("."):
                 continue
@@ -145,6 +147,12 @@ class AuxMixin:
                 rq = {}
             jid = str(rq.get("job_id") or "")
             s = self.slots.get(jid)
+            if s is None and jid in approved and n == "%s.json" % jid:
+                if n not in self.kept_requests:
+                    self.kept_requests.add(n)
+                    self.log("restart request %s: the job is approved and not claimed yet; kept until the listener "
+                             "claims it" % n)
+                continue
             if s is None or n != "%s.json" % jid:
                 self.log("restart request %s: %s; dropped" % (n, (
                     "job not claimed on this device yet (if approved, it waits for a claim)"
@@ -153,6 +161,10 @@ class AuxMixin:
                 continue
             if s.get("state") == "queued":
                 self.log("restart request %s: the job is held and nothing runs yet; dropped" % n)
+                os.remove(p)
+                continue
+            if not rq.get("kind") and rq.get("at") is not None and rq["at"] < (s.get("started_at") or 0):
+                self.log("restart request %s: the Builder started after the request; dropped" % n)
                 os.remove(p)
                 continue
             if s["role"] == "builder" and (self._near_now(now) or not self._build_room(jid)):

@@ -154,6 +154,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.agent_claim_ok = True  # False: the hub ignored a claim's agent (before v3.83) (memory only)
         self.repo_claim_ok = True  # False: the hub ignored a claim's exclude_repos (before v3.84) (memory only)
         self.unclaimed = {}  # approved job id -> why the listener last did not claim it (logged once per reason)
+        self.kept_requests = set()  # restart requests kept for an approved job not claimed yet (logged once)
         self.change_seq = None  # hub v3.43: the change stamp at the last full list (memory only)
         self.listed, self.listed_at = [], 0  # that list and when it was read (memory only)
         self.audit = None      # the claimed audit job's cycle, opsctl/listen/audit.py (saved)
@@ -416,7 +417,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 self.log("job %s: approved, not claimed: %s" % (jid, why))
 
     def on_poll(self, jobs, now):
-        self._restarts(now)
+        self._restarts(now, jobs)
         self._scribe_projects(now)
         self._scribe_start(now)
         self._manager_start(now)
@@ -440,12 +441,13 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                     self._qualifier_steven(jid, j, now)
                 else:
                     del self.qsteven[jid]
+            ours = jid in self.slots or not j.get("lease_expires_at") or j.get("state") == "approved"
             f = _active(j, "helpmee")
-            if f and (jid in self.slots or not j.get("lease_expires_at")):
+            if f and ours:
                 self._manager_first(jid, j, "helpmee", f.get("id"), f.get("reason"), now)
             for kind in ("stalled", "devops"):
                 f = _active(j, kind)
-                if f and (jid in self.slots or not j.get("lease_expires_at")):
+                if f and ours:
                     if update_job_device(j) not in (None, self.device):
                         break  # another device's update failure: only that device can repair it
                     self._devops(jid, j, f, now)

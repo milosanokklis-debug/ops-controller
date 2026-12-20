@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 
 from opsctl import config, gate, proof
 from opsctl.claude import Command, RepoError, parse_repo
@@ -493,7 +494,8 @@ def _owner_sites(env):
     from opsctl import settings
     try:
         extra = settings.load(env if env is not None else os.environ)["owner_site_clients"]
-    except settings.SettingsError:
+    except settings.SettingsError as e:
+        print("opsctl: owner_site_clients: %s; only the built-in site counts as the owner" % e, file=sys.stderr)
         extra = []
     return set(OWNER_SITE_CLIENTS) | set(extra)
 

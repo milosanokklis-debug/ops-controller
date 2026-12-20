@@ -328,6 +328,27 @@ class LocalBuilderClaimTest(SlotCase):
         self.assertEqual(len(builders(self.L, "queued")), 1)
         self.assertEqual(len([j for j in older if self.w.jobs[j]["state"] == "approved"]), 3)
 
+    def test_running_local_builder_does_not_use_a_build_slot(self):
+        self.L = self.make(max_builds=2)
+        a = self.approved(repo="me/a")
+        loc = self.approved(repo="me/b", agent="local-builder")
+        self.launcher.add(*[FakeHandle(ticks=LONG, pid=101 + i) for i in range(3)])
+        self.run_for(100)
+        c = self.approved(repo="me/c")
+        self.run_for(100)
+        self.assertEqual(builders(self.L), sorted([a, loc, c]))
+        self.assertEqual(builders(self.L, "queued"), [])
+
+    def test_running_local_builder_does_not_lock_its_repo(self):
+        self.L = self.make(max_builds=3)
+        loc = self.approved(repo="me/a", path="p1", agent="local-builder")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=101), FakeHandle(ticks=LONG, pid=102))
+        self.run_for(35)
+        b = self.approved(repo="me/a", path="p2")
+        self.run_for(100)
+        self.assertEqual(builders(self.L), sorted([loc, b]))
+        self.assertEqual(builders(self.L, "queued"), [])
+
     def test_local_builder_starts_with_its_repo_locked_and_is_not_counted(self):
         self.L = self.make(max_builds=2)
         a = self.approved(repo="me/a")

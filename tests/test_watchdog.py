@@ -3,7 +3,7 @@ import io
 import os
 import unittest
 
-from opsctl import state
+from opsctl import qa, state
 from tests.agentsim import ScriptLauncher
 from tests.fakes import FakeHandle, tmpdir
 from tests.test_listener import SIDS, Case
@@ -295,6 +295,67 @@ class UnheldTest(WCase):
         n, _ = self.wd()
         self.assertEqual(n, 1)
         self.assertIn("question", self.stalled(jid)["reason"])
+
+
+QA_LOST = 20 * 60
+
+
+class QaLostTest(WCase):
+    PR = "https://github.com/me/app/pull/21"
+    HEAD = "c" * 40
+
+    def test_qa_lost_secs_is_20_min(self):
+        self.assertEqual(getattr(watchdog, "QA_LOST_SECS", None), QA_LOST)
+
+    def requested(self):
+        """A review job whose Builder died (rc 1) after its QA Kevin request; this personal lane never starts Kevin."""
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=20, rc=1, pid=710))
+        self.run_for(10)
+        self.hub.report(jid, "PR open", state="review", pr_url=self.PR)
+        self.run_for(30)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        self.hub.progress(jid, qa.request_entry(self.PR, self.HEAD))
+        self.run_for(60)
+        return jid
+
+    def test_lost_qa_request_sets_devops_after_qa_lost_secs(self):
+        jid = self.requested()
+        why = "QA Kevin request for %s@%s pending" % (self.PR, self.HEAD[:12])
+        self.assertEqual(self.wd(at=self.w.now + 600)[0], 0)  # younger than QA_LOST_SECS: the listener may still start him
+        self.assertIsNone(self.stalled(jid))
+        n, out = self.wd(at=self.w.now + QA_LOST)
+        self.assertEqual(n, 1, out)
+        f = self.w.active_flag(jid, "devops")
+        self.assertIn(why, f["reason"])
+        self.assertIn("with no QA run and no live Builder", f["reason"])
+        self.assertIsNone(self.stalled(jid))
+
+    def job(self, at):
+        return {"id": "j1", "state": "review", "flags": [], "questions": [],
+                "progress": [{"at": at, "text": qa.request_entry(self.PR, self.HEAD)}]}
+
+    def test_verdict_names_the_lost_request(self):
+        now = 10 ** 9
+        slot = {"role": "builder", "state": "dead", "dead_at": now - 3600}
+        why = watchdog.verdict(self.job(now - QA_LOST - 60), slot, {}, now, lambda p: now)
+        self.assertEqual(why, "QA Kevin request for %s@%s pending 21 min with no QA run and no live Builder"
+                         % (self.PR, self.HEAD[:12]))
+
+    def test_kevin_running_or_a_young_request_is_left_alone(self):
+        now = 10 ** 9
+        slot = {"role": "builder", "state": "dead", "dead_at": now - 3600}
+        old = self.job(now - 2 * QA_LOST)
+        self.assertIsNone(watchdog.verdict(old, slot, {"j1:qa-kevin": {"job_id": "j1", "role": "qa-kevin"}}, now, None))
+        self.assertIsNone(watchdog.verdict(self.job(now - 60), slot, {}, now, None))
+        self.assertIsNone(watchdog.verdict(self.job(now - 60), None, {}, now, None))
+
+    def test_a_verdict_after_the_request_is_not_lost(self):
+        now = 10 ** 9
+        j = self.job(now - 2 * QA_LOST)
+        j["progress"].append({"at": now - 60, "text": qa.verdict_entry("FAIL", self.PR, self.HEAD)})
+        why = watchdog.verdict(j, {"role": "builder", "state": "dead", "dead_at": now - 3600}, {}, now, None)
+        self.assertNotIn("QA Kevin", why or "")
 
 
 class KillTest(WCase):

@@ -120,7 +120,8 @@ class TestUsagePause(ConsoleCase):
         self.assertEqual(len(self.launcher.procs), 2)
         argv = self.argv()
         self.assertEqual(argv[argv.index("--resume") + 1], sid)
-        for rule in ("Bash(git push*)", "Bash(gh pr create*)", "Bash(gh pr merge*)"):
+        for rule in ("Bash(git push*)", "Bash(gh pr create*)", "Bash(gh pr merge*)", "Bash(git stash*)", "Bash(*git clean*)",
+                     "Bash(git reset --hard*)", "Bash(*git checkout -- *)", "Bash(*git restore*)", "Bash(git switch*)"):
             self.assertIn(rule, argv[argv.index("--disallowedTools"):])
         self.assertIn("The Claude usage limit reset; continue the owner's last request.",
                       self.launcher.launched[-1][0].stdin)

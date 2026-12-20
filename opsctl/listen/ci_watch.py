@@ -146,13 +146,8 @@ class CiWatchMixin:
         the gate holds."""
         from opsctl import gate, qa
         critical, qa_on = gate.mode(job) == "critical", self._qa_on(job)
-        try:
-            proofs = self.hub.proofs(jid) if critical or qa_on else None
-        except HubError as e:
-            self.log("job %s: proofs unreadable, merged job not completed yet: %s" % (jid, e))
-            return True
-        why = [w for pr, head in heads for w in (gate.check(job, pr, head, proofs) if critical else None,
-                                                 qa.check(job, pr, head, proofs) if qa_on else None) if w]
+        why = [w for pr, head in heads for w in (gate.check(job, pr, head, None) if critical else None,
+                                                 qa.check(job, pr, head, None) if qa_on else None) if w]
         if not why:
             return False
         key = "gate:%s" % jid

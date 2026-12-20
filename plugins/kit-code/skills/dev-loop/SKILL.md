@@ -31,6 +31,13 @@ Raising the mode is a progress event: kit `agent-kit.sh report <slug> build=crit
 `opsctl job mode critical --reason <why>`. The mode only goes up, never down. The hub agent file gives its exact
 flags; the kit's are in the build skill and docs/builder-flow.md.
 
+Proofs (hub, a handoff with `Proof:` lines): the evidence of each step is recorded on the job, not only told. Step 3's
+failing run is `opsctl job proof run --step <i> --kind test-red -- <cmd>`, step 4's passing run `--kind test-green`,
+step 5's lint and typecheck `--kind lint|typecheck`, each Done-when item `--step done:<j>`, green CI `opsctl job proof
+add --kind ci --link <run url>`, and step 6's checklist (critical: the simplicity-reviewer's reply) `--step
+simplicity`. Proofs count at the PR head only; `opsctl job proof check` names what is missing, and `qa-request`,
+`done` and `finish` refuse until it is clear. The hub agent file gives the exact flags.
+
 ## Scripts
 Two scripts ship in this plugin's `scripts/` folder: `${CLAUDE_PLUGIN_ROOT}/scripts/tdd-check.py` and
 `${CLAUDE_PLUGIN_ROOT}/scripts/check-diff.py`. Run them with `python3`, from the repo's work tree. If the

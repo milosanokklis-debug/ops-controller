@@ -110,6 +110,14 @@ class CheckerTest(Need):
         self.assertTrue(any("Check:" in p for p in handoff_check.problems(cases["no Check line"])))
         self.assertTrue(any("Done when" in p for p in handoff_check.problems(cases["no checkbox"])))
 
+    def test_each_step_needs_a_proof_line(self):
+        good = read(os.path.join(FIX, "handoff_code.md"))
+        text = good.replace("   Proof: `npx vitest run src/settings/Settings.test.tsx`\n", "")
+        self.assertNotEqual(text, good)
+        self.assertEqual(handoff_check.problems(text), ["step 2 has no 'Proof:' line"])
+        bold = good.replace("   Proof: `npx vitest run", "   **Proof:** `npx vitest run")
+        self.assertEqual(handoff_check.problems(bold), [])
+
     def test_AC_1_6_cli_exit_codes(self):
         script = os.path.join(ROOT, "tests", "handoff_check.py")
         ok = subprocess.run([sys.executable, script, os.path.join(FIX, "handoff_local.md")],

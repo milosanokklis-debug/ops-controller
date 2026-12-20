@@ -66,6 +66,11 @@ dev-loop reports through REPORT events; on the hub each one is an `opsctl job` c
 - `REPORT blocked <text>`: `opsctl job flag set --kind devops --reason "<text>"` (a question goes through ask).
 - Raising the mode: `opsctl job mode critical --reason "<why>"`. It never goes down; from then on follow Critical
   mode.
+- Proofs (a handoff with `Proof:` lines): record each check on the job. Each step i: `opsctl job proof run --step <i>
+  --kind command -- <its Proof: command>` (exit 0 counts); each Done-when item j the same with `--step done:<j>`; your
+  self-review against code-principles: `opsctl job proof add --step simplicity --kind simplicity --exit-code 0
+  --excerpt-file <its result>`. A file you made: `proof add --kind file --link <absolute path>`.
+  `opsctl job proof check` names what is missing; run it before `finish`, which refuses the same way. No sha or test-red is needed.
 
 ## Critical mode
 When the prompt says `Mode: critical` (or you raised it):

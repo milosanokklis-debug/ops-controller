@@ -491,6 +491,21 @@ class InfraListenerTest(MergeCase):
         self.run_for(300)
         self.assertEqual(self.state(jid), "done")
 
+    def test_budget_a_proof_hold_reads_the_proofs_at_most_once_an_hour_until_the_job_moves(self):
+        from tests.test_plan_merge import MergeGh
+        from tests.test_proof_gate import HANDOFF, full
+        self.gh = MergeGh()
+        self.L = self.make(systemctl=self.sc, device="me@pc")
+        jid = self.review_job(GREEN, isDraft=True)
+        self.w.jobs[jid].update(drive="plan", handoff=HANDOFF, agent="ops-builder")
+        self.run_for(1800)
+        self.assertEqual([c[0] for c in self.L.hub.calls].count("proofs"), 1)
+        self.assertNotEqual(self.state(jid), "done")
+        self.w.proofs += [dict(x, job_id=jid, repo="me/app") for x in full(sha=HEAD)]
+        self.w.jobs[jid]["last_activity_at"] = "2099-01-01T00:00:00.000Z"
+        self.run_for(300)
+        self.assertEqual(self.state(jid), "done")
+
     def test_budget_an_infra_hold_reads_the_grafana_sum_at_most_once_an_hour(self):
         from tests.test_plan_merge import MergeGh
         self.gh = MergeGh()

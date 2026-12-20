@@ -21,9 +21,11 @@ The settings page has a dark mode toggle; the choice is kept across reloads.
 1. **Store the theme choice**
    Files: `src/theme/useTheme.ts`, `src/theme/useTheme.test.ts`
    Check: a test written first fails: given a stored "dark", when the hook mounts, then it returns "dark".
+   Proof: `npx vitest run src/theme/useTheme.test.ts`
 2. **Add the toggle**
    Files: `src/settings/Settings.tsx`, `src/settings/Settings.test.tsx`
    Check: a test written first fails: given the settings page, when the toggle is clicked, then the root has class `dark`.
+   Proof: `npx vitest run src/settings/Settings.test.tsx`
 
 ## Done when
 - [ ] The toggle switches the theme and the choice survives a reload.

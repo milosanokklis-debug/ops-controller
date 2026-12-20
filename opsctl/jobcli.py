@@ -10,25 +10,26 @@ import json
 import math
 import os
 import re
+import shlex
 import statistics
 import subprocess
 import sys
 import tempfile
 import time
 
-from opsctl import gate, handoff as handoff_check, infra, qa
+from opsctl import gate, handoff as handoff_check, infra, proof, qa
 from opsctl.agents import BUILDERS, TIERS
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
 
 ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments",
-                "imagegen", "direction", "qa-request", "touched"},
+                "imagegen", "direction", "qa-request", "touched", "proof run", "proof add", "proof list", "proof check"},
     "qualifier": {"show", "progress", "ask", "qualify", "attachments", "chat", "history", "board", "touched"},
     "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "kit-fault"},
-    "qa-kevin": {"show", "progress", "qa"},
+    "qa-kevin": {"show", "progress", "qa", "proof run", "proof list", "proof check"},
     "auditor": {"show", "progress", "finding", "spawn-fix", "target-note", "propose-project"},
 }
 SELFTEST_CMDS = {"finding", "spawn-fix", "target-note"}  # OPSCTL_SELFTEST_DIR: the only commands, none posts to a job
@@ -39,6 +40,8 @@ BUCKETS = ("S", "M", "L", "XL")
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _FINGERPRINT = re.compile(r"^[a-z0-9][a-z0-9._-]{0,199}$")
 _TOKEN = re.compile(r"\bgh[pousr]_\w+|\bgithub_pat_\w+|\bsk-[\w-]+|\b(?i:bearer)\s+\S+")
+_SECRET = re.compile(r"""(?i)\b(\w*(?:key|token|secret|password)\w*["']?\s*[=:]\s*["']?)[^\s"']+"""
+                     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)")
 _FIGMA_ID = re.compile(r"figma\.com/|node-id=", re.I)
 ASK_AUDIENCE = {"builder": "steven", "qualifier": "owner"}
 
@@ -140,6 +143,27 @@ def parser():
         "--pr", required=True, action="append")
     sub.add_parser("finish", help="local-builder: post the report and end the job done (no PR)").add_argument(
         "--report-file", required=True)
+    pf = sub.add_parser("proof", help="builder: record and read the job's proofs (hub v3.78); qa-kevin: re-run a "
+                        "sample with --step qa --kind rerun")
+    ops = pf.add_subparsers(dest="op", parser_class=_Parser)
+    ops.required = True
+    for name, what in (("run", "run a command you already run (once), print its output, record its exit code, "
+                        "output tail and HEAD; exits with the command's code"),
+                       ("add", "record a proof you did not run here: a CI link, a screenshot, a file, a review")):
+        o = ops.add_parser(name, help=what)
+        o.add_argument("--step", required=True, help="1..n, done:1..done:k, simplicity or qa")
+        o.add_argument("--kind", required=True, help=", ".join(proof.KINDS))
+        o.add_argument("--repo", help="owner/name (default: the cwd's origin)")
+        if name == "run":
+            o.add_argument("cmd", nargs="*", help="-- the command and its arguments")
+        else:
+            o.add_argument("--sha", help="the commit it proves (default: the cwd's HEAD)")
+            o.add_argument("--command")
+            o.add_argument("--exit-code", type=int)
+            o.add_argument("--excerpt-file", help="its output; the last 2000 characters are kept")
+            o.add_argument("--link", help="an http(s) URL or an absolute path")
+    ops.add_parser("list", help="the job's proofs, one JSON line each (data)")
+    ops.add_parser("check", help="what the proof gate still misses at the current PR heads; exit 1 when anything")
     m = sub.add_parser("mode", help="builder: raise the job's build mode to critical (never lowered)")
     m.add_argument("mode", choices=["critical"])
     m.add_argument("--reason", required=True)
@@ -239,7 +263,8 @@ def _run(argv, env, hub, out, gh):
             raise Refused("bad job id in --job")
     elif args.job is not None and args.job != jid:
         raise Refused("this session works on job %s only" % jid)
-    key = args.action + (" %s %s" % (args.op, args.kind) if args.action == "flag" else "")
+    key = args.action + {"flag": " %s %s" % (getattr(args, "op", ""), getattr(args, "kind", "")),
+                         "proof": " %s" % getattr(args, "op", "")}.get(args.action, "")
     if key not in ROLE_CMDS[role]:
         raise Refused("%s may not run `%s`" % (role, key))
     if env.get("OPSCTL_SELFTEST_DIR") and key not in SELFTEST_CMDS:
@@ -1012,6 +1037,9 @@ def _qa_request(hub, jid, role, args, env, out):
         why = gate.check(j, pr, sha) if gate.mode(j) == "critical" else None
         if why:
             raise Refused("critical job: %s; record the gate at the head first" % why)
+    held = _proofs_held(j, jid, hub, {_pr_repo(pr): sha for pr, sha in zip(prs, args.sha)})
+    if held:
+        raise Refused("proofs missing at the head: %s (opsctl job proof run|add, then ask again)" % "; ".join(held))
     d = _qa_dir(env, jid)
     for pr, sha in zip(prs, args.sha):
         settings.write_atomic(os.path.join(d, "%s.md" % sha), results)
@@ -1131,10 +1159,10 @@ def _done(hub, jid, role, args, env, out):
         out.write("job done (already done: the listener saw the merge)\n")
         return 0
     critical, qa_on = gate.mode(j) == "critical", _qa_required(j, env)
-    if critical or qa_on:
+    if critical or qa_on or proof.enforced(j):
         held = _merge_prs(j, jid, prs, args.gh, env, hub, gated=critical, qa_gated=qa_on)
         if held:
-            what = "the critical gate" if critical else "QA Kevin's gate"
+            what = "the critical gate" if critical else "QA Kevin's gate" if qa_on else "the merge gate"
             out.write("opsctl job: not done; %s holds: %s\n" % (what, "; ".join(held)))
             try:
                 hub.progress(jid, "not done, %s holds: %s" % (what, "; ".join(held)))
@@ -1178,7 +1206,9 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
     head). Returns why it holds ([] = all merged). Used by `opsctl job done` (critical or QA Kevin) and the listener
     (a PLAN job left in review by the old merge gate). A work-lane job with an infra estimate also needs the infra
     gate (opsctl/infra.py) clear at the PRs' heads: one hub read of the Grafana sum per call once its local checks
-    pass (`opsctl job done` once per try; the listener at most hourly per infra-held job, see _plan_legacy_merge)."""
+    pass (`opsctl job done` once per try; the listener at most hourly per infra-held job, see _plan_legacy_merge).
+    A handoff with `Proof:` lines also needs every proof at the heads (one read of the job's proofs, at most 300 rows,
+    once the other checks pass; the listener at most hourly per proof-held job, or when the job moves)."""
     held, to_merge, heads = [], [], {}
     for pr in prs:
         try:
@@ -1198,6 +1228,8 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
     if not held:
         why = _infra_held(job, jid, hub, env, heads)
         held += [why] if why else []
+    if not held:
+        held += _proofs_held(job, jid, hub, {_pr_repo(pr): h for pr, h in heads.items()})
     if held:
         return held
     for pr, head, draft in to_merge:
@@ -1229,6 +1261,20 @@ def _infra_held(job, jid, hub, env, heads):
         return "cannot read the work lane's Grafana use from the hub: %s" % e
     why = infra.merge_blocked(job, {k: usage.get(k, 0) for k in infra.GRAFANA}, infra.caps(settings.load(env)), heads)
     return why and "infra: %s" % why
+
+
+def _proofs_held(job, jid, hub, heads):
+    """proof.missing for a job whose handoff has Proof: lines ([] for an older one); heads: {repo: head sha}, None for
+    a local job. A hub before v3.78 (404) holds: proofs are never skipped silently."""
+    if not proof.enforced(job):
+        return []
+    try:
+        proofs = hub.proofs(jid)
+    except HubError as e:
+        if e.status == 404:
+            return ["proof: the hub has no proof routes (hub before v3.78): update the hub, then try again"]
+        return ["proof: cannot read the job's proofs from the hub: %s" % e]
+    return ["proof: %s" % w for w in proof.missing(job, proofs, heads)]
 
 
 def _short(said):
@@ -1273,6 +1319,9 @@ def _finish(hub, jid, role, args, env, out):
     why = gate.check(j, gate.LOCAL, None) if gate.mode(j) == "critical" else None
     if why:
         raise Refused("critical job: %s; a read-only verifier checks the results first" % why)
+    held = _proofs_held(j, jid, hub, None)
+    if held:
+        raise Refused("proofs missing: %s (opsctl job proof run|add, then finish again)" % "; ".join(held))
     body = report[:REPORT_MAX]
     if len(report) > REPORT_MAX:
         body += "\n\n(report cut at %d characters; the full report is %s on %s)" % (REPORT_MAX, path,
@@ -1295,6 +1344,121 @@ def _finish(hub, jid, role, args, env, out):
         return 1
     out.write("job done (report posted)\n")
     return 0
+
+
+def _redact(text):
+    return _SECRET.sub(lambda m: (m.group(1) or "") + "[redacted]", _TOKEN.sub("[redacted]", text))
+
+
+def _cwd_repo():
+    """owner/name of the cwd's origin, or None (not a GitHub clone)."""
+    from opsctl import claude
+    rc, url, _ = _git(os.getcwd(), "remote", "get-url", "origin", timeout=30)
+    try:
+        return claude.parse_repo(url) if rc == 0 and url else None
+    except claude.RepoError:
+        return None
+
+
+def _cwd_head():
+    rc, sha, _ = _git(os.getcwd(), "rev-parse", "HEAD", timeout=30)
+    return sha if rc == 0 and gate.SHA.fullmatch(sha) else None
+
+
+def _proof_fields(role, args):
+    step, kind = args.step, args.kind
+    if gate.reserved(step) or not proof.STEP.fullmatch(step):
+        raise Refused("--step must be 1..999, done:1..done:999, simplicity or qa, not %r" % step[:60])
+    if kind not in proof.KINDS:
+        raise Refused("--kind must be one of %s" % ", ".join(proof.KINDS))
+    if role == "qa-kevin" and (step, kind) != ("qa", "rerun"):
+        raise Refused("QA Kevin records only his re-runs: --step qa --kind rerun")
+    repo = args.repo
+    if repo is not None:
+        try:
+            from opsctl import claude
+            repo = claude.parse_repo(repo)
+        except Exception as e:
+            raise Refused("--repo: %s" % e)
+    return {"step": step, "kind": kind, "repo": repo or _cwd_repo()}
+
+
+def _post_proof(hub, jid, p, out):
+    try:
+        hub.add_proof(jid, {k: v for k, v in p.items() if v is not None})
+    except HubError as e:
+        out.write("opsctl job: proof not recorded (hub said: %s)\n" % e)
+        return False
+    out.write("proof recorded: step %s %s exit=%s sha=%s\n" % (p["step"], p["kind"], p.get("exit_code"),
+                                                              (p.get("sha") or "-")[:12]))
+    return True
+
+
+def _proof(hub, jid, role, args, env, out):
+    return {"run": _proof_run, "add": _proof_add, "list": _proof_list, "check": _proof_check}[args.op](
+        hub, jid, role, args, env, out)
+
+
+def _proof_run(hub, jid, role, args, env, out):
+    p = _proof_fields(role, args)
+    cmd = args.cmd
+    if not cmd:
+        raise Refused("proof run needs the command after --")
+    try:
+        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           text=True, errors="replace")
+        rc, output = r.returncode, r.stdout or ""
+    except OSError as e:
+        rc, output = 127, "%s: %s\n" % (cmd[0], e)
+    out.write(output)
+    p.update(sha=_cwd_head(), command=_redact(shlex.join(cmd))[:proof.COMMAND_MAX], exit_code=rc,
+             excerpt=_redact(output)[-proof.EXCERPT_MAX:] or None)
+    if not _post_proof(hub, jid, p, out):
+        return rc or 1
+    return rc
+
+
+def _proof_add(hub, jid, role, args, env, out):
+    if role != "builder":
+        raise Refused("%s may not add a proof by hand" % role)
+    p = _proof_fields(role, args)
+    if args.sha is not None and not gate.SHA.fullmatch(args.sha):
+        raise Refused("--sha must be a full commit sha")
+    if args.link is not None and (len(args.link) > proof.LINK_MAX or not re.match(r"(https?://|/)", args.link)):
+        raise Refused("--link must be an http(s) URL or an absolute path of at most %d characters" % proof.LINK_MAX)
+    if p["kind"] in ("test-red", "test-green", "lint", "typecheck") and not (args.command and args.excerpt_file):
+        raise Refused("a %s proof added by hand needs --command and --excerpt-file (its run's output); "
+                      "prefer `proof run`" % p["kind"])
+    excerpt = None
+    if args.excerpt_file:
+        excerpt = _redact(_read_text(args.excerpt_file, "excerpt"))[-proof.EXCERPT_MAX:]
+    p.update(sha=args.sha or _cwd_head(), command=args.command and _redact(args.command)[:proof.COMMAND_MAX],
+             exit_code=args.exit_code, excerpt=excerpt, link=args.link)
+    return 0 if _post_proof(hub, jid, p, out) else 1
+
+
+def _proof_list(hub, jid, role, args, env, out):
+    for p in hub.proofs(jid):
+        out.write(json.dumps(p, sort_keys=True) + "\n")
+    return 0
+
+
+def _proof_check(hub, jid, role, args, env, out):
+    """proof.missing at the heads of the job's PRs (before any PR: the cwd's HEAD; a local job: no sha)."""
+    j = _find(hub, jid)
+    if j is None:
+        raise Refused("job %s not found in this device's lane" % jid)
+    if not proof.enforced(j):
+        out.write("the job's handoff has no Proof: lines: the proof gate does not apply\n")
+        return 0
+    if j.get("agent") == "local-builder":
+        heads = None
+    else:
+        prs = [u for u in (j.get("pr_urls") or [j.get("pr_url")]) if u]
+        heads = {_pr_repo(pr): _pr_view(args.gh, pr)["head"] for pr in prs} or {_cwd_repo(): _cwd_head()}
+    held = _proofs_held(j, jid, hub, heads)
+    out.write("".join("missing: %s\n" % h for h in held) or "every step, Done-when item and simplicity check is proven\n")
+    return 1 if held else 0
 
 
 def _mode(hub, jid, role, args, env, out):
@@ -1821,4 +1985,4 @@ ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "
            "restart": _restart, "attachments": _attachments, "fix-pr": _fix_pr, "ci-push": _ci_push,
            "handback": _handback, "finding": _finding, "spawn-fix": _spawn_fix, "target-note": _target_note,
            "propose-project": _propose_project,
-           "kit-fault": _kit_fault, "touched": _touched}
+           "kit-fault": _kit_fault, "touched": _touched, "proof": _proof}

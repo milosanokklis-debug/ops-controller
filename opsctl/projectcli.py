@@ -20,7 +20,7 @@ PROJECT_CMDS = {
     ("scribe", "section"): READ | {"put-doc", "change"},
     ("scribe", "change"): READ | {"put-doc", "change"},
     ("manager", "plan"): READ | {"put-doc", "put-sections", "change", "new-job", "retry", "escalate", "answer",
-                                 "clear-flag", "verify", "finish"},
+                                 "clear-flag", "verify", "finish", "proofs"},
     ("builder", "change"): READ | {"change"},  # a local-builder logs its results in a workspace (hub v3.76)
 }
 CHANGE_KINDS = ("note", "scope", "job")
@@ -62,6 +62,8 @@ def parser():
     r = sub.add_parser("retry", help="manager: start a failed section again (only below %d tries)" % MAX_TRIES)
     r.add_argument("--key", required=True)
     r.add_argument("--text", required=True, help="why a retry should work this time")
+    f = sub.add_parser("proofs", help="manager: one JSON line per proof a job of this project recorded")
+    f.add_argument("--job", required=True)
     e = sub.add_parser("escalate", help="manager: HELPMEE to the owner on the plan job, with a change")
     e.add_argument("--text", required=True)
     a = sub.add_parser("answer", help="manager: answer an open question on a job of this project")
@@ -184,6 +186,11 @@ def _run(argv, env, hub, out, gh):
         hub.add_project_change(pid, "note", say("retried section %s (job %s failed, try %d of %d): %s"
                                                 % (args.key, old, tries + 1, MAX_TRIES, args.text)), section_key=args.key)
         out.write("section %s retried\n" % args.key)
+    elif args.action == "proofs":
+        if args.job not in {j.get("id") for j in hub.get_project(pid).get("jobs") or []}:
+            raise Refused("job %s is not in this project" % args.job)
+        for x in hub.proofs(args.job):
+            out.write(json.dumps(x, sort_keys=True) + "\n")
     elif args.action == "answer":
         q = _question(hub, p, args.question)
         why = rules.needs_owner(q.get("text"))

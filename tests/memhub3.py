@@ -65,6 +65,8 @@ class World:
         self.fix_bodies = []       # the bodies POST /admin/findings/:id/fix received
         self.proposals = []        # v3.65 POST /queue/:id/project as (job id, body)
         self.propose_route = True  # False: a hub before v3.65, the route answers 404
+        self.proofs = []           # v3.78 job proofs
+        self.proof_routes = True   # False: a hub before v3.78, the proof routes answer 404
 
     # ---- helpers
     def _id(self, p):
@@ -497,6 +499,37 @@ class DeviceHub:
             r["approval"] = None
         j["infra_review"] = r
         return self.w.view(j)
+
+    PROOF_KINDS = ("test-red", "test-green", "lint", "typecheck", "ci", "commit", "screenshot", "command", "file",
+                   "simplicity", "rerun")
+
+    def add_proof(self, jid, proof):
+        """v3.78 POST /jobs/:id/proofs: a lane device, the job building or review, at most 300; capped fields."""
+        self._log("add_proof", jid, proof.get("step"), proof.get("kind"))
+        if not self.w.proof_routes:
+            _err(404, "not_found")
+        j = self._job(jid)
+        if j["state"] not in ("building", "review"):
+            _err(409, "bad_state")
+        if proof.get("kind") not in self.PROOF_KINDS or set(proof) - {"step", "kind", "repo", "sha", "command",
+                                                                       "exit_code", "excerpt", "link"}:
+            _err(422, "bad_body")
+        if len([p for p in self.w.proofs if p["job_id"] == jid]) >= 300:
+            _err(409, "proof_cap")
+        p = {k: proof.get(k) for k in ("step", "kind", "repo", "sha", "command", "exit_code", "excerpt", "link")}
+        p.update(id=self.w._id("pf"), job_id=jid, actor=self.actor, created_at=self.w.now,
+                 command=(p["command"] or None) and p["command"][:500], excerpt=(p["excerpt"] or None) and p["excerpt"][-2000:])
+        self.w.proofs.append(p)
+        self._touch(j)
+        return copy.deepcopy(p)
+
+    def proofs(self, jid):
+        """v3.78 GET /jobs/:id/proofs, oldest first."""
+        self._log("proofs", jid)
+        if not self.w.proof_routes:
+            _err(404, "not_found")
+        self._job(jid)
+        return [copy.deepcopy(p) for p in self.w.proofs if p["job_id"] == jid]
 
     def job_history(self, repo=None, limit=None):
         self._log("job_history", repo, limit)

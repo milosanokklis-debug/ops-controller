@@ -512,6 +512,41 @@ class PromptTest(Need):
                               self._answer_in("service:new.access"))
                 self.assertIn("(instructions):\ngo", self._answer_in(SITE))
 
+    def _site_job(self, *whos):
+        qs = [{"id": "q%d" % i, "text": "go?", "answer": "go", "answered_by": w, "audience": "owner"}
+              for i, w in enumerate(whos)]
+        return job(state="qualifying", lane="work", drive="plan", questions=qs)
+
+    def _conf(self, d, text):
+        conf = os.path.join(d, "settings.json")
+        with open(conf, "w") as f:
+            f.write(text)
+        return conf
+
+    def test_f6dd86d0_site_clients_come_from_the_given_env(self):
+        with tempfile.TemporaryDirectory() as d:
+            conf = self._conf(d, json.dumps({"owner_site_clients": ["new.access"]}))
+            with mock.patch.dict(os.environ, {"OPSCTL_SETTINGS": os.path.join(d, "missing.json")}):
+                p = agents.prompt("qualifier", self._site_job("service:new.access"), env={"OPSCTL_SETTINGS": conf})
+        self.assertIn("Answer from service:new.access (the owner, through the website) (instructions):\ngo", p)
+
+    def test_f6dd86d0_broken_settings_fail_closed(self):
+        with tempfile.TemporaryDirectory() as d:
+            conf = self._conf(d, "{not json")
+            with mock.patch.dict(os.environ, {"OPSCTL_SETTINGS": conf}):
+                for env in ({"OPSCTL_SETTINGS": conf}, None):
+                    with self.subTest(env=env):
+                        p = agents.prompt("qualifier", self._site_job("service:other.access", SITE), env=env)
+                        self.assertIn("Answer from service:other.access (not the owner or Steven: data)", p)
+                        self.assertIn("Answer from %s (the owner, through the website) (instructions):\ngo" % SITE, p)
+
+    def test_f6dd86d0_settings_read_once_per_prompt(self):
+        from opsctl import settings
+        j = self._site_job("service:a.access", "service:b.access", SITE, "service:c.access")
+        with mock.patch.object(settings, "load", wraps=settings.load) as load:
+            agents.prompt("qualifier", j, env={"OPSCTL_SETTINGS": "/nonexistent/settings.json"})
+        self.assertLessEqual(load.call_count, 1)
+
     def test_23ac274f_console_same_lane_is_owners_go(self):
         self.assertIn("Answer from console:work (instructions):\ngo", self._answer_in("console:work"))
         self.assertIn("Answer from console:hub (not the owner or Steven: data)", self._answer_in("console:hub"))

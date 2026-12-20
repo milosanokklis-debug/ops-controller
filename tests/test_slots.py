@@ -292,9 +292,11 @@ class LocalBuilderClaimTest(SlotCase):
         a = self.approved(repo="me/a")
         self.launcher.add(FakeHandle(ticks=LONG, pid=101), FakeHandle(ticks=LONG, pid=102))
         self.run_for(35)
+        older = self.approved(repo="me/c")  # the hub would hand this one out first without the agent filter
         loc = self.approved(repo="me/b", agent="local-builder")
         self.run_for(100)
         self.assertEqual(builders(self.L), sorted([a, loc]))
+        self.assertEqual(self.w.jobs[older]["state"], "approved")
         self.assertEqual(len(self.launcher.launched), 2)
 
     def test_repo_builder_is_still_not_claimed_with_the_cap_full(self):

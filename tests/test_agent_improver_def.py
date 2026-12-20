@@ -18,6 +18,11 @@ def load(name):
 
 
 class ImproverDefTest(unittest.TestCase):
+    def test_improver_checks_handoff_before_spawn_fix(self):
+        _, body = load("agent-improver")
+        flat = " ".join(body.split())
+        self.assertRegex(flat, r"python3 tests/handoff_check\.py \S+.{0,80}before .{0,20}spawn-fix")
+
     def test_improver_model_and_tools(self):
         fm, _ = load("agent-improver")
         self.assertIsNotNone(fm)

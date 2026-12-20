@@ -243,17 +243,20 @@ class AuditMixin:
         try:
             self.hub.renew(jid)
         except LeaseLost:
-            self._audit_drop("lease lost")
+            self._audit_drop("lease lost", now)
         except HubError as e:
             if e.status in GONE:
-                self._audit_drop("job gone (%s)" % e.status)
+                self._audit_drop("job gone (%s)" % e.status, now)
             else:
                 self.log("renew of audit job %s failed: %s" % (jid, e))
 
-    def _audit_drop(self, why):
-        h = self.audit_handle
-        if h is not None and h.poll() is None:
-            h.kill()
+    def _audit_drop(self, why, now):
+        a, h = self.audit, self.audit_handle
+        if h is not None:
+            alive = h.poll() is None
+            if alive:
+                h.kill()
+            self._run_row("auditor", a["job"]["id"], a.get("log"), a.get("started_at"), now, alive, a.get("agent"))
         self.log("job %s: %s; audit cycle dropped" % (self.audit["job"]["id"], why))
         shutil.rmtree(self.audit["dir"], ignore_errors=True)
         self.audit, self.audit_handle = None, None

@@ -149,6 +149,24 @@ class DoctorTest(unittest.TestCase):
         self.assertIn("gap linger", p.stdout)
         self.assertIn("fix: sudo loginctl enable-linger tester", p.stdout)
 
+    def test_hub_instance_checks_its_own_units(self):
+        self.env.update(OPSCTL_INSTANCE="hub",
+                        OPSCTL_SETTINGS=os.path.join(self.tmp.name, ".config", "opsctl", "settings.json"))
+        p = self.doctor(enabled={"opsctl-listen.service": "not-found"}, lane="hub")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        for want in ("ok opsctl-listen@hub.service", "ok opsctl-watchdog@hub.timer", "ok opsctl-clean@hub.timer",
+                     "ok opsctl-update.timer"):
+            self.assertIn(want, p.stdout)
+        self.assertNotIn("opsctl-listen.service", p.stdout)
+
+    def test_unknown_instance_falls_back_to_the_default_units(self):
+        from opsctl import autostart
+
+        def run(argv, **kw):
+            return subprocess.CompletedProcess(argv, 0, "\n".join("enabled" for _ in argv), "")
+        parts = [r["part"] for r in autostart.check(run, "tester", "work", env={"OPSCTL_INSTANCE": "bogus"})]
+        self.assertIn("opsctl-listen.service", parts)
+
 
 if __name__ == "__main__":
     unittest.main()

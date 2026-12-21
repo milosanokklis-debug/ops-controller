@@ -43,7 +43,7 @@ something outside the handoff, leave it and mention it in your progress.
   once it is green: with QA Kevin required (see QA Kevin), run `opsctl job qa-request` again instead of merging or
   `opsctl job done` (critical: after recording the gate at the new head); otherwise light mode, merge and finish as
   usual; Critical mode: review and verify the new head, record it
-  with `opsctl job review --review --verdict --sha <new head> --pr <url>`, then `opsctl job done`. If you stop before
+  with `opsctl job review --review PASS|FAIL --verdict PASS|FAIL --sha <new head> --pr <url> --proof-file <file>`, then `opsctl job done`. If you stop before
   CI is green, the listener keeps watching the PR.
 - Multi-repo job (the facts list `Related repos`): `$OPSCTL_WORKTREES` maps every repo of the job to its worktree,
   all on the job's branch; your cwd is the first repo's. Commit and push in each worktree you change. Open one PR per

@@ -61,7 +61,7 @@ class CreateTest(Case):
         return str(c.exception)
 
     def test_a_free_name_becomes_a_private_repo_with_a_commit_on_main(self):
-        self.assertEqual(self.create(), {"full": "me/launcher", "url": "https://github.com/me/launcher", "sha": "a" * 40})
+        self.assertEqual(self.create(), {"url": "https://github.com/me/launcher", "sha": "a" * 40})
         self.assertEqual(self.posts(), [["api", "-X", "POST", "user/repos", "-f", "name=launcher", "-F", "private=true",
                                          "-F", "auto_init=true", "-f",
                                          "description=Created by opsctl job " + JID]])

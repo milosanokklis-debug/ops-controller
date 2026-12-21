@@ -378,8 +378,8 @@ class ResumeBlockedTest(SlotCase):
         self.assertEqual(self.blocked(running=True), ["dead1"])
 
     def test_room_or_no_request_lists_nothing(self):
-        self.assertEqual(self.blocked(running=False), [])
         self.assertEqual(self.blocked(running=True, request=False), [])
+        self.assertEqual(self.blocked(running=False), [])
 
 
 if __name__ == "__main__":

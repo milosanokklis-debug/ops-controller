@@ -361,5 +361,26 @@ class RestartOfUnclaimedJobTest(SlotCase):
         self.assertIn("restart request bad.json: no job of this device; dropped", logs)
 
 
+class ResumeBlockedTest(SlotCase):
+    def blocked(self, running, request=True):
+        self.L = self.make(max_builds=1)
+        self.L.slots = {"dead1": {"job_id": "dead1", "role": "builder", "state": "dead"}}
+        if running:
+            self.L.slots["run1"] = {"job_id": "run1", "role": "builder", "state": "running"}
+        if request:
+            os.makedirs(os.path.join(self.sd, "requests"), exist_ok=True)
+            with open(os.path.join(self.sd, "requests", "dead1.json"), "w") as f:
+                json.dump({"job_id": "dead1", "kind": "qa-handback"}, f)
+        self.L._save(self.w.now)
+        return state.load(self.sd)["listener"].get("resume_blocked")
+
+    def test_queued_resume_without_room_is_listed(self):
+        self.assertEqual(self.blocked(running=True), ["dead1"])
+
+    def test_room_or_no_request_lists_nothing(self):
+        self.assertEqual(self.blocked(running=False), [])
+        self.assertEqual(self.blocked(running=True, request=False), [])
+
+
 if __name__ == "__main__":
     unittest.main()

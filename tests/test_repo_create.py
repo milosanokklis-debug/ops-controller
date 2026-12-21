@@ -106,6 +106,11 @@ class CreateTest(Case):
         self.assertEqual(self.run_("devops", "--name", "new-repo")[0], 2)
         self.assertEqual(self.gh_calls, [])
 
+    def test_job_without_repo_uses_the_default_account(self):
+        self.w.jobs[self.jid]["repo"] = None
+        self.assertEqual(self.run_("devops", "--name", "new-repo")[0], 0)
+        self.assertEqual(len(self.creates()), 1)
+
     def test_create_failure_is_logged(self):
         self.create = (1, "boom")
         rc, _ = self.run_("devops", "--name", "new-repo")
@@ -140,6 +145,12 @@ class CloneTest(Case):
         self.assertEqual(len(self.creates()), 1)
         self.assertIn("created but not cloned", self.logged()[0])
         self.assertFalse(os.path.exists(os.path.join(self.dest, ".git")))
+
+    def test_clone_failure_keeps_the_repo(self):
+        rc, out = self.run_("devops", "--name", "other", "--clone")  # no origin repo "other": the clone fails
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(self.creates()), 1)
+        self.assertIn("created but not cloned", self.logged()[0])
 
     def test_hub_lane_note(self):
         self.conf["lane"] = "hub"

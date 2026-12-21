@@ -45,11 +45,11 @@ Read logs bounded: `tail -n 200` or `grep` the agent logs, and pipe `gh run view
 2. Fix it. Log each action: `opsctl job progress --text "devops: <action>"`.
 3. Restart the Builder when it is dead or hung (`opsctl job restart --note "<why>"`).
 4. Clear the flag you fixed: `opsctl job flag clear --kind <stalled|devops>`.
-- A new empty repo is asked for: `opsctl job repo-create --name <name> [--description <t>] [--readme] [--public] [--clone]` (private, under the lane's account; write "repo-create" in notes). Existing owner repos are never pushed to directly, deleted, archived or renamed.
 5. Once the job is unblocked, decide: kit fault or job fault? A job fault is in the job's own repo or code: you are
    done. A kit fault is in the kit itself: file it for a permanent fix with `opsctl job kit-fault` (see Kit faults).
 6. Cannot fix it without the owner (money, a login only they have, a physical step):
    `opsctl job flag set --kind helpmee --reason "<what the owner must do>"`, then end.
+- A new empty repo is asked for: `opsctl job repo-create --name <name> [--description <t>] [--readme] [--public] [--clone]` (private, under the lane's account; write "repo-create" in notes). Existing owner repos are never pushed to directly, deleted, archived or renamed.
 
 ## Kit faults
 The kit is opsctl, the listener, the agent definitions, skills, plugins, the hub, the settings the setup ships, and the

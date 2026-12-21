@@ -55,7 +55,7 @@ BUILDER_FILES = {"builder.md": "ops-builder", "ui-builder.md": "ui-builder", "lo
 BROWSER_MCP = ("mcp__plugin_kit-core_playwright__*", "mcp__plugin_kit-core_chrome-devtools__*")
 V2_AGENTS = "Agent(kit-code:reviewer, kit-code:simplicity-reviewer, kit-code:verifier, kit-code:runner, Explore)"
 LOCAL_AGENTS = "Agent(kit-code:reviewer, kit-code:verifier, kit-code:runner, Explore)"
-RESEARCHER_AGENTS = ("Agent(agent-improver-research, agent-research-reader, kit-code:reviewer, "
+RESEARCHER_AGENTS = ("Agent(agent-research-reader, kit-code:reviewer, "
                      "kit-code:simplicity-reviewer, kit-code:verifier, kit-code:runner, Explore)")
 UI_AGENTS = ("Agent(kit-code:reviewer, kit-code:simplicity-reviewer, kit-code:verifier, kit-code:runner, Explore, "
              "kit-design:design-auditor)")

@@ -766,7 +766,12 @@ class Updater:
         """Why this instance's listener runs older code than the checkout's HEAD, else None."""
         sha, t = revision.head(self.here, self._run)
         stale, why = revision.stale(self.sd, sha, t, self._run, unit=self.unit())
-        return why if stale and sha else None
+        if not (stale and sha):
+            return None
+        ran = revision.recorded(self.sd)  # behind HEAD by docs/tests alone: its code is current
+        if ran and str(ran)[:12] == why and not self.change({"path": self.here, "after": sha}, ran)["significant"]:
+            return None
+        return why
 
     def post(self):
         why = self.stale_listener()

@@ -200,6 +200,9 @@ safe), as is a diff git cannot make (a `failed` stamp). What a significant chang
   deploy and `/health` only when `src/`, `migrations/`, `wrangler.*` or `package*.json` changed; a change only to
   other files (e.g. `scripts/`) deploys nothing (a `skipped` step `hub deploy`)
 
+A listener (this instance's or a sibling's) behind HEAD by docs and tests alone is not stale: the listener check
+classifies the files between its recorded sha and HEAD the same way, so a later pass does not restart it.
+
 `--force` skips the test and runs everything, as before.
 
 ## Owner notices

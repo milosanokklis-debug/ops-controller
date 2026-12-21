@@ -67,6 +67,11 @@ def _read(state_dir):
         return {}
 
 
+def recorded(state_dir):
+    """The sha the running listener recorded at start, or None."""
+    return _read(state_dir).get("sha")
+
+
 def _int(s):
     try:
         return int(s)

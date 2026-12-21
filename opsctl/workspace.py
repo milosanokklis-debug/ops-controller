@@ -184,10 +184,11 @@ class Preparer:
         env.update(overlay)
         return self.github.repo_exists(repo, env)
 
-    def _work_repo(self, job, owner, name):
+    def _work_repo(self, job, owner, name, may_miss=False):
         """Work lane: (owner, name) of the primary repo, checked on GitHub before anything is fetched or cloned. An
         owner that is not github.default and has no github.accounts entry is the personal one: the job falls back to
-        <github.default>/<name> when that exists. Anything not found raises a WorkspaceError that says so."""
+        <github.default>/<name> when that exists. Anything not found raises a WorkspaceError that says so, except a
+        repo under github.default with may_miss: the Qualifier can have it created (opsctl/newrepo.py)."""
         primary, d = "%s/%s" % (owner, name), self.github.default_login
         known = self.github.known_owner(primary)
         if known and self._exists(primary):
@@ -196,6 +197,8 @@ class Preparer:
         alt = "%s/%s" % (d_owner, d_name)
         if alt != primary.lower() and self._exists(alt):
             return d_owner, d_name
+        if may_miss and alt == primary.lower():
+            return owner, name
         if known:
             raise WorkspaceError("repo %s was not found on GitHub%s; fix the job's repo" % (
                 primary, "" if alt == primary.lower() else " and %s was not found either" % alt))
@@ -215,7 +218,7 @@ class Preparer:
             primary = "%s/%s" % (owner, name)
             related = self._related(job, primary)
             if self.lane == "work" and self.github is not None and self.github.default_login:
-                owner, name = self._work_repo(job, owner, name)
+                owner, name = self._work_repo(job, owner, name, may_miss=scratch)
                 primary = "%s/%s" % (owner, name)
                 related = [r for r in related if r != primary]
         overlay = {}

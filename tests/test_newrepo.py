@@ -402,15 +402,12 @@ class OwnerOnlyTest(test_listener.Case):
 
     def launched(self, *more):
         jid = self.qualifying()
-        self.launcher = ScriptLauncher(self.hub, [("qualifier", lambda a: a.hub.ask(jid, self.TEXT), 3),
-                                                  ("bigbosssteven", None, 3)])
+
+        def asks(a):
+            a.hub.ask(jid, self.TEXT)
+            self.w.questions.extend(dict(self.w.questions[0], id="q-more", text=text) for text in more)
+        self.launcher = ScriptLauncher(self.hub, [("qualifier", asks, 3), ("bigbosssteven", None, 3)])
         self.L = self.make(launcher=self.launcher)
-        for _ in range(60):
-            self.run_for(1)
-            if self.w.questions:
-                break
-        for text in more:
-            self.w.questions.append(dict(self.w.questions[0], id="q-more", text=text))
         self.run_for(300)
         self.assertIsNone(self.w.questions[0]["answer"])
         return [c.stdin for c, _ in self.launcher.launched[1:]]

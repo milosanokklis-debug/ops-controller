@@ -1,5 +1,5 @@
 """Command line: opsctl setup | listen | watchdog | clean | sweep | audit | update | job | project | console |
-connections | status | doctor | init | usage."""
+connections | status | doctor | init | usage | docs."""
 import argparse
 import json
 import os
@@ -16,7 +16,7 @@ GONE = ("opsctl run (the old controller loop) is gone: coding jobs run through `
 def parser():
     p = argparse.ArgumentParser(prog="opsctl", description="the PC side of the event-driven coding setup")
     sub = p.add_subparsers(dest="cmd",
-                           metavar="{setup,listen,watchdog,clean,sweep,audit,update,status,doctor,init,usage,job,planner-token}")
+                           metavar="{setup,listen,watchdog,clean,sweep,audit,update,status,doctor,init,usage,docs,job,planner-token}")
     sub.add_parser("setup", help="set up this OS user: lane, logins, units, device (opsctl setup --help)")
     li = sub.add_parser("listen", help="the event-driven listener: start per-event agents for this lane's jobs")
     li.add_argument("--dry-run", action="store_true", help="print what it would start for each job, then exit")
@@ -58,6 +58,8 @@ def parser():
                                      "statusLine JSON on stdin")
     u.add_argument("action", nargs="?", choices=["show", "near", "ok", "record"], default="show")
     u.add_argument("--minutes", type=int, default=60, help="how long `usage near` lasts (default 60)")
+    d = sub.add_parser("docs", help="read-only: print the hub guide, the command reference or ops-hub's API doc")
+    d.add_argument("page", nargs="?", choices=["guide", "opsctl", "api"], default="guide", help="default guide")
     return p
 
 
@@ -87,6 +89,9 @@ def main(argv):
     if not args.cmd:
         parser().print_help()
         return 0
+    if args.cmd == "docs":
+        from opsctl import hubdocs
+        return hubdocs.main(args.page, sys.stdout, sys.stderr)
     if args.cmd == "init":
         from opsctl import device
         return device.init(config.hub_cli(), dict(os.environ), sys.stdout)

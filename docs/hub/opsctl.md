@@ -70,6 +70,12 @@ Claude usage as opsctl sees it; near/ok force it by hand; record reads a statusL
 - `{show,near,ok,record}`
 - `--minutes MINUTES`: how long `usage near` lasts (default 60)
 
+### `opsctl docs`
+
+read-only: print the hub guide, the command reference or ops-hub's API doc
+
+- `{guide,opsctl,api}`: default guide
+
 ## Commands with their own parser
 
 - `opsctl setup`: set up this OS user; see `opsctl setup --help`

@@ -3,9 +3,11 @@ import io
 import json
 import unittest
 
-from opsctl import accounts, agents, jobcli
+from opsctl import accounts, agents, jobcli, projectcli
 from opsctl.hub import HubError
 from opsctl.proof import Refused
+from tests import test_listener
+from tests.agentsim import ScriptLauncher
 from tests.fakes import tmpdir
 from tests.memhub3 import World
 from tests.test_accounts import FakeGh, HOME_TOKEN, WORK_TOKEN
@@ -91,8 +93,14 @@ class CreateTest(Case):
         self.assertIn("acme-bot", self.refused(github={"default": "me", "accounts": {"me/launcher": "acme-bot"}}))
 
     def test_a_failed_check_is_not_a_free_name(self):
-        self.repos(me__launcher={"error": "gh: Server Error (HTTP 500)"})
-        self.assertIn("500", self.refused())
+        self.repos(me__launcher={"error": "gh: Server Error (HTTP 500) " + HOME_TOKEN})
+        why = self.refused()
+        self.assertIn("500", why)
+        self.assertNotIn(HOME_TOKEN, why)
+
+    def test_a_token_at_the_cut_of_a_long_error_does_not_leak_in_part(self):
+        self.repos(me__launcher={"error": "x" * 190 + HOME_TOKEN})
+        self.assertNotIn(HOME_TOKEN[:8], self.refused())
 
     def test_a_public_or_differently_named_result_is_an_error_and_changes_nothing(self):
         for over in ({"private": False, "default_branch": "master"}, {"full_name": "me/other", "default_branch": "master"}):
@@ -350,6 +358,71 @@ class ResumeTest(CommandCase):
         self.answered("no")
         self.left_over()
         self.refused(self.create(), "has not approved")
+
+
+class OwnerOnlyTest(test_listener.Case):
+    """Nobody but the owner answers a NEW REPO question."""
+    TEXT = 'NEW REPO: create the private GitHub repo me/launcher? Its code. Answer "yes" to approve this exact name.'
+
+    def cli(self, cli, role, jid, *argv):
+        out = io.StringIO()
+        env = {"OPSCTL_ROLE": role, "OPSCTL_JOB_ID": jid, "OPSCTL_STATE_DIR": self.sd,
+               "OPSCTL_SETTINGS": self.tmp.name + "/none.json"}
+        return cli.main(list(argv), env=env, hub=self.hub, out=out), out.getvalue()
+
+    def asked(self, **job):
+        jid = self.qualifying(**job)
+        self.hub.claim_stage("qualifying")
+        self.hub.ask(jid, self.TEXT)
+        return jid, self.w.questions[-1]
+
+    def test_steven_may_not_answer_it(self):
+        jid, q = self.asked()
+        rc, out = self.cli(jobcli, "steven", jid, "answer", "--question", q["id"], "--text", "yes")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("owner", out)
+        self.assertIsNone(q["answer"])
+
+    def test_the_project_manager_may_not_answer_it(self):
+        pid = self.w.create_project("personal", "Big", ["me/app"])
+        self.w.projects[pid]["drive"] = "auto"
+        plan = self.w.create_job("personal", "me/app", "Plan", "p", project_id=pid, project_role="plan")
+        _, q = self.asked(project_id=pid, project_role="section")
+        rc, out = self.cli(projectcli, "manager", plan, "answer", "--question", q["id"], "--text", "yes")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("owner", out)
+        self.assertIsNone(q["answer"])
+
+    def test_steven_may_not_raise_one_as_a_helpmee(self):
+        jid = self.approved()
+        self.hub.claim_stage("approved")
+        rc, out = self.cli(jobcli, "steven", jid, "helpmee", "--text", self.TEXT)
+        self.assertEqual(rc, 2, out)
+        self.assertEqual(self.w.questions, [])
+
+    def launched(self, *more):
+        jid = self.qualifying()
+        self.launcher = ScriptLauncher(self.hub, [("qualifier", lambda a: a.hub.ask(jid, self.TEXT), 3),
+                                                  ("bigbosssteven", None, 3)])
+        self.L = self.make(launcher=self.launcher)
+        for _ in range(60):
+            self.run_for(1)
+            if self.w.questions:
+                break
+        for text in more:
+            self.w.questions.append(dict(self.w.questions[0], id="q-more", text=text))
+        self.run_for(300)
+        self.assertIsNone(self.w.questions[0]["answer"])
+        return [c.stdin for c, _ in self.launcher.launched[1:]]
+
+    def test_the_listener_starts_no_steven_on_it(self):
+        self.assertEqual(self.launched(), [])
+
+    def test_steven_is_started_on_the_ordinary_question_only(self):
+        prompt, = self.launched("Which colour should the toggle be?")
+        judge = prompt.split("open questions (judge them")[1].split("## Questions left")[0]
+        self.assertIn("Which colour", judge)
+        self.assertNotIn("NEW REPO", judge)
 
 
 if __name__ == "__main__":

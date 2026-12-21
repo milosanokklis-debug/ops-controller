@@ -264,6 +264,7 @@ class MainPollPassTest(MergeCase):
             json.dump({"job_id": self.JID, "job_ids": [self.JID, "j1"], "repos": ["me/tool"], "merged_at": "x"}, f)
         self.go(trigger="timer")
         self.assertEqual([j for j, _ in self.hub.notes], ["j1"])
+        self.assertEqual(self.result()["job_id"], "j1")
         self.assertEqual(updater.merge_queue(self.sd), [])
 
     def test_a_dirty_checkout_still_ends_skipped_dirty_and_the_entry_goes(self):

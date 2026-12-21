@@ -795,6 +795,7 @@ class FakeGit:
 
     def __init__(self, repos):
         self.repos, self.calls, self.branch = repos, [], {}  # branch: path -> the checked-out branch (default main)
+        self.ahead = set()  # paths whose HEAD has the remote sha (unpushed local commits)
 
     def __call__(self, path, args, slug=None):
         self.calls.append((path, list(args), slug))
@@ -807,6 +808,8 @@ class FakeGit:
             return 0, head
         if args == ["rev-parse", "--abbrev-ref", "HEAD"]:
             return 0, self.branch.get(path, "main")
+        if args[:2] == ["merge-base", "--is-ancestor"]:
+            return (0 if path in self.ahead else 1), ""
         if args[0] == "ls-remote":
             return (0, "%s\trefs/heads/main" % remote) if remote else (2, "")
         raise AssertionError("unexpected git %s" % args)
@@ -915,6 +918,12 @@ class MainPollTest(Case):
         self.assertEqual(self.queue(), [])
         self.assertNotIn(self.paths["ops-hub"], [c[0] for c in self.git.ls_remotes()])
         self.assertEqual(self.logs, [])
+
+    def test_a_checkout_ahead_of_its_remote_queues_nothing(self):
+        self.moved("ops-hub")
+        self.git.ahead.add(self.paths["ops-hub"])
+        self.L._main_poll(T0)
+        self.assertEqual(self.queue(), [])
 
     def test_a_missing_checkout_is_not_polled(self):
         import shutil

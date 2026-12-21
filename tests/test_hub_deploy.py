@@ -105,6 +105,18 @@ class DeployTest(DeployCase):
         self.assertEqual(self.go(), 0, self.out.getvalue())
         self.assertEqual(self.wr(), ["whoami", "d1 export", "d1 migrations", "deploy", "health"])
 
+    def test_a_file_moved_from_src_to_tests_still_deploys(self):
+        self.advance("ops-hub", paths=["src/x.ts"])
+        self.go()
+        scratch = os.path.join(self.tmp.name, "scratch-ops-hub")
+        os.makedirs(os.path.join(scratch, "tests"))
+        git(scratch, "mv", "src/x.ts", "tests/x.ts")
+        git(scratch, "commit", "-qm", "move")
+        git(scratch, "push", "-q", "origin", "main")
+        self.run.log.clear()
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertIn("deploy", self.wr())
+
     def test_a_scripts_only_change_deploys_nothing(self):
         self.advance("ops-hub", paths=["scripts/x.sh"])
         self.assertEqual(self.go(), 0, self.out.getvalue())

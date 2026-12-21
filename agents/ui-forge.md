@@ -91,7 +91,7 @@ Give each role the site folder, the work folder and only what its row in the `ui
    one redo of those assets (no refs shown), rerun the gates; still exit 3: `opsctl job ask` with the asset,
    reference, score and the recommended answer (replace it with a Tier 0 recipe), then end your turn.
 6. **Critic** (`ui-forge-critic`): the round's shots folder (`<site>/shots/r<n>/`), `gates.txt`, `DESIGN.md`, the
-   picked frames (`<work>/frames/r<k>/` of the picked letter) and the owner's answers that bind the design. Save its
+   picked frames (`<work>/frames/r<k>/` of the picked letter), `<work>/refs/<ref>/` when matching a reference, and the owner's answers that bind the design. Save its
    report as `<work>/critique-r<n>.md`. SHIP: go on. FIX: start the builder (or fx) again with the report; at most 2
    fix rounds, then the critic scores the final round again and that score stands. PIVOT: start the director again
    with the report, once, within the picked direction; a PIVOT that would change the direction is a new owner round

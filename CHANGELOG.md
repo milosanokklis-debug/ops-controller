@@ -4,6 +4,11 @@
 - Builders improve the code files they change as a standard step (job ee8aace2): code-principles rule 14, dev-loop
   step 4b, a `## Improved` section in the PR, checked by the reviewers and QA Kevin (check 8). A PR opened before this
   lacks the section, so QA Kevin may FAIL it once; the Builder then adds it. Kit 0.22.0.
+- `opsctl job repo-create --name <name> [--description] [--readme] [--public] [--clone]` (Devops and Builders, job
+  bfb72ebb): creates a new empty GitHub repo under `github.default` (private unless `--public`), refuses an existing
+  one, logs `repo-create:` to the job, optionally clones it under the work root. On the hub lane it says the repo is
+  not in `hub_repos` (the owner's setting, not changed). Devops and Builders are denied `gh repo
+  delete|archive|rename|create|edit` and `gh api -X|--method DELETE`. No loop or poll: one run per request.
 - `opsctl setup` also writes the 250000 `autoCompactWindow` for `claude-opus-5-6` and `claude-sonnet-5-6`; the 5.5
   entries stay (job 10994bd5).
 - Review jobs whose QA request was lost after a listener restart recover by themselves (job d4b25a19, hub v3.85).

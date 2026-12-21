@@ -62,6 +62,7 @@ something outside the handoff, leave it and mention it in your progress.
   to review with its work finished (QA request or the gate recorded), waiting on a question, or blocked by a flag.
 - Tooling, auth, permission or environment trouble you cannot fix in two tries: `opsctl job flag set --kind devops
   --reason "<what fails, the exact error>"`, post progress, and end. Devops fixes it and restarts you.
+- A new empty repo is asked for: `opsctl job repo-create --name <name> [--description <t>] [--readme] [--public] [--clone]` (private, under the lane's account; write "repo-create" in notes). Existing owner repos are never pushed to directly, deleted, archived or renamed.
 
 ## Hub adapter
 <!-- shared:hub-adapter:start -->

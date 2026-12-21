@@ -65,11 +65,13 @@ def _read_json(p):
 
 def classify(paths):
     """{significant, targets} of a change's paths (docs/update.md Significant changes). Docs and tests alone are not
-    significant; anything else is, an unknown path too. targets: "install" (the repo's installer, restart or rebuild)
-    when significant, and "worker" when the ops-hub worker's code or config changed."""
+    significant: anything under docs/ or tests/, and a top-level *.md, LICENSE or CHANGELOG*. Anything else is, an
+    unknown path too, and a nested *.md (agents/, skills/, plugins/: config an installer ships). targets: "install"
+    (the repo's installer, restart or rebuild) when significant, and "worker" when the ops-hub worker's code or
+    config changed."""
     def docs(p):
-        name = os.path.basename(p)
-        return p.endswith(".md") or p.startswith(("docs/", "tests/")) or name == "LICENSE" or name.startswith("CHANGELOG")
+        return p.startswith(("docs/", "tests/")) or "/" not in p and (
+            p.endswith(".md") or p == "LICENSE" or p.startswith("CHANGELOG"))
 
     def worker(p):
         return p.startswith(("src/", "migrations/")) or "/" not in p and (

@@ -4,7 +4,7 @@
 - Hub merges reach production by themselves, whoever merged them (job 217c177e). The listener's main poll runs `git
   ls-remote` every `UPDATE_POLL` (300 s) for the hub repo checkouts here and queues a merge pass (`main:<repo>@<sha7>`,
   no job progress) when a default branch moved. A docs/tests only move installs, restarts and deploys nothing
-  (`classify()` in opsctl/updater.py); the hub worker deploys only when `src/`, `migrations/`, `wrangler.*` or
+  (`classify()` in opsctl/updater.py; a nested `*.md` such as an agent or skill definition counts as config); the hub worker deploys only when `src/`, `migrations/`, `wrangler.*` or
   `package*.json` changed. Reads: 4 `ls-remote` per 300 s per device (about 1150 a day), the account tokens from the listener's
   10 min cache shared with the CI watch (at most 2 `gh` calls per repo per 10 min; a failing account lookup is not
   cached, so up to 2 per repo per poll until fixed), no hub reads.

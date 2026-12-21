@@ -188,8 +188,10 @@ cached: until it is fixed (logged once) it costs 2 `gh` calls per repo per poll,
 ## Significant changes
 
 `classify(paths)` in `opsctl/updater.py` reads the files a repo's HEAD changed since its `installed.json` stamp (no
-stamp: since the pass's `before`). Docs and tests alone are not significant: every path is `*.md`, under `docs/` or
-`tests/`, a `LICENSE` or a `CHANGELOG*`. Then the stamp advances to HEAD, nothing is installed, restarted, rebuilt or
+stamp: since the pass's `before`). Docs and tests alone are not significant: every path is under `docs/` or
+`tests/`, or a top-level `*.md`, `LICENSE` or `CHANGELOG*`. A nested `*.md` is significant: `agents/*.md`, `skills/`
+and `plugins/` are agent and skill definitions setup installs, and ops-qol-agents reads `*.md` inputs at run time
+(e.g. `scholarships/criteria.md`). Then the stamp advances to HEAD, nothing is installed, restarted, rebuilt or
 deployed, and the summary ends `docs/tests only: <repos>`. Anything else is significant, an unknown path too (fail
 safe), as is a diff git cannot make (a `failed` stamp). What a significant change runs, per repo:
 
@@ -203,7 +205,9 @@ safe), as is a diff git cannot make (a `failed` stamp). What a significant chang
 A listener (this instance's or a sibling's) behind HEAD by docs and tests alone is not stale: the listener check
 classifies the files between its recorded sha and HEAD the same way, so a later pass does not restart it.
 
-`--force` skips the test and runs everything, as before.
+`--force` skips the test and runs everything, as before. The hourly timer runs without `--force`
+(`systemd/opsctl-update.service`), so a change wrongly classified as docs is not deployed until a later
+significant move or `opsctl update --force`.
 
 ## Owner notices
 

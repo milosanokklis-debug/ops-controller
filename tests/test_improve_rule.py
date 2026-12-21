@@ -54,5 +54,22 @@ class Reviewers(unittest.TestCase):
         self.assertIn("check 8", flat(t.split("## Your verdict")[1].split("Otherwise PASS")[0]))
 
 
+class AgentsPoint(unittest.TestCase):
+    FILES = tuple("agents/%s.md" % n for n in (
+        "builder", "agent-maker", "agent-researcher", "local-builder", "ui-builder", "ui-forge", "ui-tokens",
+        "ui-components", "ui-layout", "ui-state", "ui-qa", "bigbosssteven")) + (
+        "skills/make-agent/templates/agent.md.tmpl",)
+
+    def test_each_names_the_improve_step_without_the_old_wording(self):
+        for path in self.FILES:
+            t = flat(read(path))
+            self.assertNotIn("smallest change that fully solves", t, path)
+            self.assertIn("Improve step", t, path)
+
+    def test_minimal_instructions_plan_keeps_the_rule(self):
+        t = read("docs/plans/minimal-instructions.md")
+        self.assertIn("rule 14", t.split("## Keep")[1].split("## How to cut")[0])
+
+
 if __name__ == "__main__":
     unittest.main()

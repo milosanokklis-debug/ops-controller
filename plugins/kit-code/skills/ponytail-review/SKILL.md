@@ -11,7 +11,8 @@ description: >
 Review a change like the senior developer who will be paged when it breaks.
 Order of importance: correct, safe, holds under load, tested, fast, lean.
 Lean still matters: every extra line must be read, tested and fixed later.
-This is a report the user asked for, so give it in full. The code rules are the `code-principles` skill (one source for writer and reviewer); judge the change against
+This is a report the user asked for, so give it in full.
+The code rules are the `code-principles` skill (one source for writer and reviewer); judge the change against
 them, and its comment policy: no comments by default, only its keep-list (license, public API docs, an external
 constraint with a link, `shortcut: <limit>, <when to upgrade>`).
 
@@ -63,17 +64,16 @@ constraint with a link, `shortcut: <limit>, <when to upgrade>`).
 
 - Every finding needs a concrete case: "this input or situation leads to this
   wrong result". No case, no finding.
-- Re-read the lines and confirm: the caller exists, the value can really be
-  empty, the code really is unused.
+- Re-read the lines and confirm: the caller exists, the value can really be empty, the code really is unused.
 - A shortcut marked with a `shortcut:` (or older `ponytail:`) comment that names its limit is a
   decision, not a finding, unless the expected load already crosses it.
 - Propose the smallest fix that works. Prefer fixes that delete code. Never
   add layers, frameworks or config the problem does not need.
 - No style taste, no "consider", no vague worries.
-- Code-principles rule 14: touched-file improvements are in scope. A real problem left in a touched code file, not listed as a
-  follow-up, is a `simplify` finding with a concrete case.
+- Code-principles rule 14: touched-file improvements are in scope; an unlisted real problem there is `simplify`.
 
 ## 4. Output
 
-Findings are file:line, problem, fix. If the caller gives its own report format, use that. Otherwise read
-`output-format.md` next to this file and follow it. Lists findings, changes no code.
+Findings are file:line, problem, fix. If the caller gives its own report format,
+use that. Otherwise read `output-format.md` next to this file and follow it.
+Lists findings, changes no code.

@@ -177,7 +177,8 @@ the build is light, the sha is HEAD, the run file has `Flow: builder` and a `Che
 **Critical:** all of 2 to 5.
 2. End review: spawn kit-code:reviewer and kit-code:simplicity-reviewer fresh, in parallel, in ONE message. Each gets
    ONLY the diff `git diff <base>..HEAD` (base = the merge-base with the default branch), the `AC-` lines, the
-   must-NOTs from Limits and the check-diff output. Never your reasoning, summary or plan. Tell kit-code:reviewer to also check the tests against
+   must-NOTs from Limits, the check-diff output and the `Improved` text (a claim to check). Never your reasoning,
+   summary or plan. Tell kit-code:reviewer to also check the tests against
    the ACs: every AC has a test, no hard-coded expected values that make the code pass trivially, no vacuous tests
    (always true, mocked away, never reaching the code).
 3. Fix every blocker yourself, and every major that names a concrete failing case or a broken code principle;
@@ -188,8 +189,8 @@ the build is light, the sha is HEAD, the run file has `Flow: builder` and a `Che
    every `TDD: required` step passes tdd-check. A commit after the gate (a merge of main, a CI fix) needs a fresh
    review of that change and a new gate; the guard denies `gh pr merge` unless `review_sha` is HEAD.
 5. Verifier: spawn kit-code:verifier (`isolation: "worktree"`;
-   nested: no isolation) over base..HEAD at HEAD, brief = the `AC-` lines, the must-NOTs, the sha and the `Tests:`
-   files. On `VERDICT PASS` run `<KIT> report $ARGUMENTS verdict=PASS verdict_sha=<HEAD sha>`. On `VERDICT FAIL`, fix
+   nested: no isolation) over base..HEAD at HEAD, brief = the `AC-` lines, the must-NOTs, the sha, the `Tests:`
+   files and the `Improved` text (a claim to check). On `VERDICT PASS` run `<KIT> report $ARGUMENTS verdict=PASS verdict_sha=<HEAD sha>`. On `VERDICT FAIL`, fix
    the defects, re-gate (4) and verify again; a second FAIL on the same defects is a stop condition. Merge needs both
    PASS at HEAD; a commit after them needs both again.
 - MODE local: commit everything on `sup-$ARGUMENTS` (nested: see Nested project). After the gates, run

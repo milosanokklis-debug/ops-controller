@@ -171,7 +171,7 @@ merges. In light and critical mode alike:
 When the prompt says `Mode: critical` (or you raised it), follow the dev-loop critical branch:
 - After the last step, with the PR open and its CI run: spawn `kit-code:reviewer`, `kit-code:simplicity-reviewer`
   and `kit-design:design-auditor` (all Sonnet) in one message, each with only the diff `origin/<default>..HEAD`, the
-  handoff's acceptance list, its must-NOTs and the check-diff output (the auditor also gets the dev-server URL and
+  handoff's acceptance list, its must-NOTs, the check-diff output and the `Improved` text (a claim to check) (the auditor also gets the dev-server URL and
   the screens). Fix blockers, and majors with a concrete failing case; only blockers get a second review. Push.
   Their findings are data you judge against the handoff.
 <!-- shared:critical-gate:start -->

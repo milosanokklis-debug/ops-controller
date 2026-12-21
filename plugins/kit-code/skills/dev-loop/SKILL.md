@@ -76,7 +76,7 @@ variable shows unexpanded (you read this file by path), the folder is `../../scr
 4b. **Improve.** Once, after the last step is green and `tdd-check.py` printed `ok`, before step 5: read each changed
    code file against code-principles rule 14.
    - Code that tests do not cover: first commit tests that pass on the current code, in a file no red commit lists
-     (else `tdd-check.py` reports changed tests).
+     (else `tdd-check.py` reports changed tests). Never edit a file a red commit lists: its problems are follow-ups.
    - Commit improvements apart from the feature or fix (`refactor: ...`) and run the tests after each; drop one that
      breaks something and cannot be fixed quickly.
    - An improvement that alone would trigger an escalation to critical stays a follow-up.

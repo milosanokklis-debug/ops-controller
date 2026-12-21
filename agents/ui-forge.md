@@ -218,8 +218,8 @@ merges. In light and critical mode alike:
 ## Critical mode
 When the prompt says `Mode: critical` (or you raised it), follow the dev-loop critical branch:
 - After the last round: spawn `kit-code:reviewer`, `kit-code:simplicity-reviewer` and `kit-design:design-auditor`
-  in one message, each with only the diff `origin/<default>..HEAD`, the acceptance list, the must-NOTs and the
-  check-diff output (the auditor also gets the page URLs and the final shots). Fix blockers, and majors with a
+  in one message, each with only the diff `origin/<default>..HEAD`, the acceptance list, the must-NOTs, the
+  check-diff output and the `Improved` text (a claim to check) (the auditor also gets the page URLs and the final shots). Fix blockers, and majors with a
   concrete failing case; only blockers get a second review. Push.
 <!-- shared:critical-gate:start -->
 - Open the PR as a draft (`gh pr create --draft`) and keep it a draft until `opsctl job done`, which marks it ready

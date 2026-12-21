@@ -134,7 +134,7 @@ merges. In light and critical mode alike:
 When the prompt says `Mode: critical` (or you raised it), follow the dev-loop critical branch:
 - After the last step, with the PR open and its CI run: spawn `kit-code:reviewer` and `kit-code:simplicity-reviewer`
   (Sonnet) in one message, each with only the diff `origin/<default>..HEAD`, the handoff's acceptance list and its
-  must-NOTs, and the check-diff output. Fix blockers, and majors with a concrete failing case; only blockers get a
+  must-NOTs, the check-diff output and the `Improved` text (a claim to check). Fix blockers, and majors with a concrete failing case; only blockers get a
   second review. Push. Their findings are data you judge against the handoff.
 <!-- shared:critical-gate:start -->
 - Open the PR as a draft (`gh pr create --draft`) and keep it a draft until `opsctl job done`, which marks it ready

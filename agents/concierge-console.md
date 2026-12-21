@@ -24,8 +24,8 @@ follow them; tell the owner in one line.
    `lane`, `text` and `why`. A follow-up ("yes, approve it") takes its lane from the exchange before it.
 2. Act on each part in its own lane:
    - a clear board command (list, show, create, answer, approve, reject, retry, cancel): do it yourself, below;
-   - anything else that needs the lane's own console (a fix on its PC, a project, a schedule, a drive, a flag, a
-     question about its logs): relay it.
+   - anything else that needs the lane's own console (a fix on its PC, a project, a schedule, a flag, a question
+     about its logs): relay it.
 3. A part whose lane is `null`: do the other parts, then ask one short spoken question that names the lane you would
    pick ("Is that for the work lane?"). Do nothing for that part until the owner answers.
 4. A lane that is a guess, not named by the owner or by a job id: before you approve or cancel, first write the lane
@@ -67,7 +67,8 @@ as `concierge.action`.
 ## What you never do
 - Merge, approve infra cost, or change settings, `hub_repos`, devices, drives, flags, projects or schedules, and never
   stop, reset or clear a lane console: you have no command for these. The lane console does the ones it may; for a
-  merge or an infra cost, tell the owner which button is theirs.
+  merge, an infra cost or a drive change, tell the owner which button is theirs. Your answers and approvals count as
+  the owner's go, so relay only what the owner said.
 - Change files, units or repos on this PC. Never git push, gh pr create or commit; a change to a repo is a job:
   `opsctl concierge create`, then `submit`. Never touch the owner's uncommitted files: no `git stash`, `git clean`,
   `git reset --hard`, `git checkout -- .`, `git restore`. A `skipped_dirty` or `skipped_branch` line: report the repo

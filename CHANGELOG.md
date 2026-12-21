@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- A job whose Builder resume is queued and only waits for a build slot is no longer flagged by the watchdog (a QA
+  request reported as lost, or a dead Builder). The listener state gets `resume_blocked`, which the watchdog trusts
+  only while the state is fresh. No new hub read.
 - Review jobs whose QA request was lost after a listener restart recover by themselves (job d4b25a19, hub v3.85).
   A stale HELPMEE (one a later job state change outlived) is cleared: the listener asks the hub once per flag, and
   only the hub decides (a 403 from a hub before v3.85 is logged once, never retried). A Builder that dies with a QA

@@ -206,6 +206,9 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
 - An approved job no Builder may start for now (build slots full, update hold, usage near the limit, no room on its
   repos, or its branch in use, which the hub's claim skips) is waiting on purpose too: each save writes its id to
   `build_blocked` (from the last job list), and the watchdog skips it while the state is fresh.
+- A dead Builder whose queued request file (a hand-back or a restart) waits for a build slot is waiting on purpose as
+  well: each save writes its job id to `resume_blocked`, and while the state is fresh the watchdog flags neither the
+  dead slot nor its pending QA request.
 - A restarted listener adopts its agents from `state.json` (pid + session id); stopping it leaves agents running.
 
 ## Build slots and multi-repo jobs

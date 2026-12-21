@@ -1810,8 +1810,8 @@ def _repo_create(hub, jid, role, args, env, out):
         raise Refused("%s already exists: agents never change an existing repo" % full)
     if not any(m in said.lower() for m in _ABSENT):
         hub.progress(jid, "repo-create: failed, could not tell whether %s exists, nothing created %s: %s"
-                     % (full, asked, " ".join(said.split())[:200]))
-        raise Refused("could not tell whether %s exists, nothing created: %s" % (full, " ".join(said.split())[:200]))
+                     % (full, asked, _short(said)))
+        raise Refused("could not tell whether %s exists, nothing created: %s" % (full, _short(said)))
     cmd = ["repo", "create", full, "--public" if args.public else "--private"]
     if args.description:
         cmd += ["--description", args.description]
@@ -1819,7 +1819,7 @@ def _repo_create(hub, jid, role, args, env, out):
         cmd.append("--add-readme")
     rc, said = args.gh(cmd)
     if rc != 0:
-        hub.progress(jid, "repo-create: failed to create %s %s: %s" % (full, asked, " ".join(said.split())[:200]))
+        hub.progress(jid, "repo-create: failed to create %s %s: %s" % (full, asked, _short(said)))
         out.write("opsctl job: repo-create failed: %s\n" % " ".join(said.split())[:300])
         return 1
     notes = ["created %s (%s)" % (url, vis)]
@@ -1829,8 +1829,7 @@ def _repo_create(hub, jid, role, args, env, out):
         if os.path.exists(dest):
             notes.append("created but not cloned: %s already exists" % dest)
         else:
-            os.makedirs(root, exist_ok=True)
-            rc, _, err = _git(root, "clone", "-q", url, dest)
+            rc, _, err = _git(".", "clone", "-q", url, dest)  # git makes the work root too
             if rc == 0:
                 rc, _, err = _git(dest, "config", "opsctl.managed", "true")
                 notes.append("cloned to %s" % dest + ("" if rc == 0 else " but not marked opsctl.managed: %s" % err))

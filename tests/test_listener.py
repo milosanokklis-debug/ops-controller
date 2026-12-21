@@ -328,6 +328,18 @@ class ProjectCapTest(Case):
         self.assertEqual(len(self.cap_lines()), 1)
         self.assertIn("(personal lane)", self.cap_lines()[0])
 
+    def test_hub_lane_reads_the_hub_cap_not_the_work_cap(self):
+        self.lane = "hub"
+        self.hub = self.w.device("d3", "hub")
+        self.w.settings = {"project_usage_cap_pct_hub": 10, "project_usage_cap_pct_work": 90}
+        self.w.summary = {"totals": {"cost_usd": 5}, "projects": {"cost_usd": 1}}
+        self.L = self.make(log=self.logs.append)
+        self.assertTrue(self.L._projects_capped(T0))
+        self.jobs()
+        self.run_for(60)
+        self.assertIn(("claim", "approved", "exclude_projects"), self.claims())
+        self.assertIn("(hub lane)", self.cap_lines()[0])
+
     def test_P3_7_under_the_cap_claims_without_the_flag(self):
         self.w.settings["project_usage_cap_pct_work"] = 70
         section, _, _ = self.jobs()

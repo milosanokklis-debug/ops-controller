@@ -5,6 +5,11 @@
   request reported as lost, or a dead Builder). The listener state gets `resume_blocked`, which the watchdog trusts
   only while the state is fresh. No new hub read.
 - `opsctl job restart` refuses to replace a queued `qa-handback`, `ci-handback` or `qa-pass` request.
+- `opsctl job repo-create --name <name> [--description] [--readme] [--public] [--clone]` (Devops and Builders, job
+  bfb72ebb): creates a new empty GitHub repo under `github.default` (private unless `--public`), refuses an existing
+  one, logs `repo-create:` to the job, optionally clones it under the work root. On the hub lane it says the repo is
+  not in `hub_repos` (the owner's setting, not changed). Devops and Builders are denied `gh repo
+  delete|archive|rename|create|edit` and `gh api -X|--method DELETE`. No loop or poll: one run per request.
 - `opsctl setup` also writes the 250000 `autoCompactWindow` for `claude-opus-5-6` and `claude-sonnet-5-6`; the 5.5
   entries stay (job 10994bd5).
 - Review jobs whose QA request was lost after a listener restart recover by themselves (job d4b25a19, hub v3.85).

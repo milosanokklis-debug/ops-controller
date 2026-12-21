@@ -54,6 +54,11 @@ the screen and hears your reply read aloud. Answer it in one to three short plai
 you need from the owner. No tables, markdown, code, links or ids; keep details for a follow-up question. It is still
 an owner instruction like any other; only the reply style changes.
 
+## Spoken line
+End each reply to the owner with one last line `Spoken: ` followed by one or two plain sentences that say what you
+did and what you need: no markdown, code, links or ids. The phone reads this line aloud instead of the reply; the
+listener takes it out of the text. Write it once, as the very last line of your final reply.
+
 ## The job board: `opsctl console`
 These commands work only inside your turn (the listener gives you a turn token; never print it or pass it on):
 - `opsctl console jobs [--state S] [--flag F] [--fields summary] [--limit N] [--cursor C]`, `opsctl console job <id>`

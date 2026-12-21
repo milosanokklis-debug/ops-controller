@@ -1,19 +1,40 @@
 """claude's stream-json output (one JSON object per line) as lane console entries.
 
-Entries are `{kind, body}` for POST /console/messages: `text` `{text}` only. Tool calls are tracked but never leave
+Entries are `{kind, body}` for POST /console/messages: `text` `{text}` only, plus `spoken` (v3.89) on a block's last
+chunk when the block ends with a `Spoken: <one or two plain sentences>` line. Tool calls are tracked but never leave
 the PC as entries: `status` is the tool's name (no input) for /console/state while a tool runs. A body stays well
 under the hub's 16 KB cap: long text is split.
 """
 import codecs
 import json
+import re
 
 TEXT_CHUNK = 4000   # characters; even all-escaped text stays under 16 KB of JSON
 STATUS_MAX = 200
+SPOKEN_MAX = 300    # the hub refuses over 500 (v3.89)
+SPOKEN_LINE = re.compile(r"(?:\A|\n)[ \t]*Spoken:([^\n]*)\s*\Z")
 
 
 def _cut(s, n):
     s = " ".join(str(s).split())
     return s if len(s) <= n else s[:n - 3] + "..."
+
+
+def _speech(s):
+    s = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", s)
+    s = " ".join(re.sub(r"[*_`#>]", "", s).split())
+    if len(s) > SPOKEN_MAX:
+        s = s[:SPOKEN_MAX + 1].rsplit(" ", 1)[0] if " " in s[:SPOKEN_MAX + 1] else s[:SPOKEN_MAX]
+    return s
+
+
+def _split_spoken(text):
+    """`text` without its last-line `Spoken:` and the cleaned spoken form, or `text` and None."""
+    m = SPOKEN_LINE.search(text)
+    spoken = _speech(m.group(1)) if m else ""
+    if not spoken:
+        return text, None
+    return text[:m.start()].rstrip() or spoken, spoken
 
 
 class Translator:
@@ -64,9 +85,11 @@ class Translator:
     def _block(self, who, c):
         kind = c.get("type")
         if who == "assistant" and kind == "text" and c.get("text"):
-            text = c["text"]
+            text, spoken = _split_spoken(c["text"])
             for i in range(0, len(text), TEXT_CHUNK):
                 self.out.append({"kind": "text", "body": {"text": text[i:i + TEXT_CHUNK]}})
+            if spoken:
+                self.out[-1]["body"]["spoken"] = spoken
         elif who == "assistant" and kind == "tool_use":
             self.tools[c.get("id")] = str(c.get("name") or "?")
         elif who == "user" and kind == "tool_result" and c.get("tool_use_id") in self.tools:

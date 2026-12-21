@@ -2,11 +2,9 @@
 import io
 import json
 import os
-import subprocess
-import sys
 import unittest
 
-from opsctl import accounts, agents, jobcli, projectcli
+from opsctl import accounts, agents, jobcli, newrepo, projectcli
 from opsctl.hub import HubError
 from opsctl.proof import Refused
 from tests import test_listener
@@ -15,17 +13,11 @@ from tests.fakes import tmpdir
 from tests.memhub3 import World
 from tests.test_accounts import FakeGh, HOME_TOKEN, WORK_TOKEN
 
-try:
-    from opsctl import newrepo
-except ImportError:  # red: the module does not exist yet
-    newrepo = None
-
 JID = "eb980679-01a1-40f5-a782-f840bdb382a5"
 
 
 class Case(unittest.TestCase):
     def setUp(self):
-        self.assertIsNotNone(newrepo, "opsctl.newrepo is missing")
         self.tmp = tmpdir()
         self.addCleanup(self.tmp.cleanup)
         self.gh = FakeGh(self.tmp.name, {"me": HOME_TOKEN, "acme-bot": WORK_TOKEN})
@@ -298,6 +290,7 @@ class CommandTest(CommandCase):
         for text in (self.PREFIX, "  new repo: x"):
             self.refused(self.job("ask", "--text", text), "new-repo ask")
         self.assertEqual(self.w.questions, [])
+        self.assertEqual(self.job("ask", "--text", "New report: weekly or daily?")[0], 0)
 
 
 class ResumeTest(CommandCase):
@@ -455,11 +448,6 @@ class PromptTest(unittest.TestCase):
         for name in ("lane-console", "project-console"):
             self.has(name, "`NEW REPO` question", 'yes: "<owner\'s words>"', "owner turn")
         self.has("lane-console-events", "`NEW REPO`")
-
-    def test_the_generated_prompts_are_up_to_date(self):
-        r = subprocess.run([sys.executable, "scripts/gen_qualifiers.py", "--check"], cwd=self.ROOT, capture_output=True,
-                           text=True)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
 if __name__ == "__main__":

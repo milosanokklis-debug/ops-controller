@@ -380,13 +380,13 @@ class WorkOwnerTest(Case):
                 with self.assertRaisesRegex(workspace.WorkspaceError, "was not found on GitHub"):
                     P(dict(job, state=state), role)
 
-    def test_eb980679_the_qualifier_still_fails_on_an_unknown_owner_or_an_unclear_answer(self):
+    def test_eb980679_every_role_still_fails_on_an_unknown_owner_or_an_unclear_answer(self):
         for repo, kw in (("personalowner/app", {}), ("acme/app", {"accounts_map": {"acme/*": "me"}}),
                          ("me/app", {"errors": {"me/app": "HTTP 502: Bad Gateway"}})):
             P = self.prep(exists=(), **kw)
-            with self.assertRaises(Exception) as c:
-                P(self.job(repo=repo), "qualifier")
-            self.assertRegex(str(c.exception), "was not found|502")
+            for role, state in (("qualifier", "qualifying"), ("steven", "needs_answers"), ("builder", "building")):
+                with self.assertRaisesRegex(Exception, "was not found|502"):
+                    P(dict(self.job(repo=repo), state=state), role)
 
     def test_qualifier_gets_the_resolved_repo_too(self):
         P = self.prep()

@@ -148,8 +148,9 @@ error is reported, never retried with sudo.
   listener's hourly retry), fetches and fast-forwards only the clones directly under that work root whose origin is
   one of the jobs' repos (every clone there when an entry names none), then converges that instance (see
   "Instances"), and writes that instance's `update/last.json` (`trigger: "merge"`, its own status: `failed` when a repo
-  failed, `skipped` when none of the repos is cloned there). The result goes as progress to those jobs (through that
-  instance's own ops-hub identity, as `CliHub` sets it up for the instance), their
+  failed, `skipped` when none of the repos is cloned there) and posts it to the hub as that instance's own device
+  (`POST /d/v1/updates`), so its lane's "Updated" badge stays current. The result also goes as
+  progress to those jobs (through that instance's own ops-hub identity, as `CliHub` sets it up for the instance), their
   entries go, ok or failed, and the marker goes once none of its jobs is still queued; the pass logs `cleared N
   entries of <state dir>`. The pass's own summary ends with `<name> instance: <its summary>`, and a failed one adds
   the failed step `merges of <name> instance`, so the pass is `failed` (exit 1) too. Unreadable settings of that

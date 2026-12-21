@@ -182,7 +182,8 @@ hold). A `main:` entry has no hub job: its result is posted to no job, the resul
 entry is removed after the pass, ok or not. The same sha is queued again at most hourly (a pull that cannot
 fast-forward). No poll while a pass runs, in a named instance or without systemd. Budget: 4 `ls-remote` per poll,
 about 1150 a day per device, plus at most 2 `gh` calls (`gh auth token`, `gh api user`) per repo per 10 min when the
-cache is cold (at most about 1150 a day, fewer while the CI watch keeps it warm); no hub reads. The hourly timer stays the backstop.
+cache is cold (at most about 1150 a day, fewer while the CI watch keeps it warm). A failing account lookup is not
+cached: until it is fixed (logged once) it costs 2 `gh` calls per repo per poll, at most about 2300 a day. No hub reads. The hourly timer stays the backstop.
 
 ## Significant changes
 

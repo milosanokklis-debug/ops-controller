@@ -14,7 +14,6 @@ sys.path.insert(0, HERE)
 from opsctl import cli, jobcli  # noqa: E402 (needs the path above)
 
 DOC = os.path.join("docs", "hub", "opsctl.md")
-# Commands cli.main hands to their own parser before its own; not listed from here.
 OWN_PARSER = (("setup", "set up this OS user; see `opsctl setup --help`"),
               ("project", "a project agent's doc and sections calls; see `opsctl project --help`"),
               ("console", "the lane console's job board; see `opsctl console --help`"),

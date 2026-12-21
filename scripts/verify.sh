@@ -16,7 +16,6 @@ if [ -f package.json ]; then
   done
 fi
 
-# docs/hub/opsctl.md must match the opsctl parsers.
 if [ -f scripts/gen_hub_docs.py ]; then
   python3 scripts/gen_hub_docs.py --check
 fi

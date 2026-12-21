@@ -82,6 +82,11 @@ class ReviewerBriefs(unittest.TestCase):
         for start, end in (("2. End review:", "3. Fix every blocker"), ("5. Verifier:", "- MODE local:")):
             self.assertIn("`Improved` text", flat(t.split(start)[1].split(end)[0]), start)
 
+    def test_verifier_gets_the_text_without_a_brief(self):
+        self.assertIn("gh pr view", flat(read(KIT + "agents/verifier.md")))
+        t = read("agents/local-builder.md")
+        self.assertIn("`## Improved` text", flat(t.split("- Before `finish`:")[1].split("- Reviewers and")[0]))
+
     def test_improve_step_leaves_red_listed_tests_alone(self):
         t = read(KIT + "skills/dev-loop/SKILL.md")
         self.assertIn("Never edit a file a red commit lists", flat(t.split("4b. **Improve.**")[1].split("5. **")[0]))

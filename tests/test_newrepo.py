@@ -210,6 +210,7 @@ class CommandTest(Case):
         self.refused(self.create())
         self.w.jobs[self.jid]["state"] = "qualifying"
         self.refused(self.create(), "has not approved")
+        self.w.jobs[self.jid]["state"] = "needs_answers"
         self.start("personal")
         self.answered("yes", name="launcher2")
         self.refused(self.create(), "has not approved")

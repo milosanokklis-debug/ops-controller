@@ -208,7 +208,7 @@ class SignificanceTest(Case):
     DOCS = ["README.md", "tests/x.py"]
 
     def test_classify_docs_and_tests_are_not_significant(self):
-        for paths in (self.DOCS, ["docs/a.txt", "LICENSE", "CHANGELOG.md", "sub/notes.md"], []):
+        for paths in (self.DOCS, ["docs/a.txt", "docs/x/y.md", "LICENSE", "CHANGELOG.md", "CONTRIBUTING.md"], []):
             self.assertEqual(updater.classify(paths), {"significant": False, "targets": []}, paths)
 
     def test_classify_code_config_and_unknown_paths_are_significant(self):
@@ -216,6 +216,17 @@ class SignificanceTest(Case):
             c = updater.classify(paths)
             self.assertTrue(c["significant"], paths)
             self.assertEqual(c["targets"], ["install"], paths)
+
+    def test_classify_a_markdown_file_an_installer_ships_is_significant(self):
+        for paths in (["agents/builder.md"], ["skills/x/SKILL.md"], ["plugins/kit-code/skills/dev-loop/SKILL.md"],
+                      ["plugins/kit-code/agents/reviewer.md"], ["scholarships/criteria.md"], ["sub/notes.md"]):
+            self.assertEqual(updater.classify(paths), {"significant": True, "targets": ["install"]}, paths)
+
+    def test_a_controller_move_changing_only_an_agent_definition_runs_setup(self):
+        self.advance("ops-controller", paths=["agents/x.md"])
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertTrue([c for c in self.run.cmds() if "setup" in c], self.run.cmds())
+        self.assertNotIn("docs/tests only", self.result()["summary"])
 
     def test_classify_names_the_hub_worker_target(self):
         for paths in (["src/index.ts"], ["wrangler.toml"], ["package.json"], ["package-lock.json"],

@@ -594,6 +594,13 @@ sudo, no deny list).
   `wrong_project`. `opsctl console project show` (the project in a data block), `project note`, and `project
   schedule|schedules|unschedule` are its own commands. An idle project terminal the hub stops listing is dropped
   but keeps its session file, so its next turn still gets the carry-over note.
+- Concierge console (hub contract v3.92): the owner's console above the lanes. Only the hub lane's instance runs it:
+  the same `GET /console/pending` read lists it in `concierge`, it claims with `{"console": "concierge"}` and runs
+  `--agent concierge-console` (`agents/concierge-console.md`, the lane console's launch denies) beside the lane's own
+  terminals, so it can wait for a reply of the hub lane console. Its files are `console-concierge.json` and
+  `console-session-concierge.json`; its carry-over note has no open jobs. Its commands are `opsctl concierge`
+  (`opsctl/concierge_cli.py`): `route` splits a request into parts with their lane, the board commands take `--lane`,
+  and `relay --wait` sends a message to a lane console and polls every 5 s for its reply, under 10 minutes.
 - One turn at a time per terminal: nothing is claimed in a terminal while its turn runs; owner messages sent
   meanwhile wait in the hub for its next turn. Stop (from pending or any turn reply) kills the process group, TERM then KILL after 10 s, and finishes
   `stopped`. The token is renewed every 10 min; a turn longer than 5.5 h is killed and finishes `error`. A 401

@@ -20,6 +20,7 @@ and starts one headless Claude Code agent per event, on the owner's subscription
 | a run stopped on the Claude usage limit | none (the listener) | usage flag with the resume time; the same session continues about 2 min after the reset, Steven, Devops and QA Kevin keep their tries ([design](docs/design.md#usage-limit)) |
 | stalled or devops flag | `devops` (Sonnet) | fixes sessions, auth, tooling, and repo faults through `devops/<topic>` PRs with auto-merge; restarts the Builder |
 | owner message or job event on the lane console | `lane-console` (Opus) | one long-lived session per lane: talks with the owner, acts on the lane's job board, fixes the PC as the lane user ([design](docs/design.md#lane-console)) |
+| owner message to the Concierge | `concierge-console` (Opus) | the owner's one controller above the lanes (hub v3.92), run by the hub instance: splits a request per lane, acts on any lane's job board with `opsctl concierge`, relays to a lane console; never merges, approves infra cost or changes settings ([design](docs/design.md#lane-console)) |
 | owner message in a project's console | `project-console` (Opus) | a lane console terminal tied to one project (hub v3.76): knows the project and creates, schedules, retries, cancels and answers its jobs only; a workspace's main surface ([design](docs/design.md#lane-console)) |
 
 Up to `max_builds` Builders run at once (default 2), up to `max_builds_per_repo` on one repo (default 3) and never

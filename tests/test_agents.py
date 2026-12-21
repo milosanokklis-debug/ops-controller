@@ -1521,3 +1521,19 @@ class ProjectPlannerFindingsTest(Need):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RepoDenyTest(unittest.TestCase):
+    def rules(self, role, **jkw):
+        argv = agents.command(role, job(**jkw), cwd="/w", session_id=SID).argv
+        return [r[5:-1] for r in argv[argv.index("--disallowedTools") + 1:] if r.startswith("Bash(")]
+
+    def test_deny_repo_changes_for_devops_and_builders(self):
+        for role, kw in (("devops", {}), ("builder", {}), ("builder", {"agent": "local-builder"})):
+            rules = self.rules(role, **kw)
+            for cmd in ("gh repo delete o/r --yes", "gh repo archive o/r", "gh repo rename x",
+                        "gh repo edit o/r --visibility public", "gh repo create o/x", "cd r && gh repo delete o/r",
+                        "gh api -X DELETE repos/o/r"):
+                self.assertTrue(any(fnmatch.fnmatchcase(cmd, r) for r in rules), (role, kw, cmd))
+            for cmd in ("opsctl job repo-create --name x", "gh repo view o/r", "gh pr view 3"):
+                self.assertFalse(any(fnmatch.fnmatchcase(cmd, r) for r in rules), (role, kw, cmd))

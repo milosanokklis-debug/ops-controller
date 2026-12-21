@@ -266,7 +266,7 @@ class Updater:
         """classify() of what r's HEAD changed since `since`, once per pass; a diff git cannot make (a "failed"
         stamp) counts as every target."""
         if "_change" not in r:
-            rc, out, _ = self.git(r, "diff", "--name-only", since, r["after"])
+            rc, out, _ = self.git(r, "diff", "--name-only", "--no-renames", since, r["after"])
             r["_change"] = classify(out.splitlines()) if rc == 0 else {"significant": True,
                                                                        "targets": ["install", "worker"]}
         return r["_change"]
@@ -874,8 +874,10 @@ class Updater:
                "instance": self.inst(), "status": status, "started_at": self.st["started_at"],
                "finished_at": _utc(self.now()), "repos": repos, "steps": steps, "summary": _cap(summary, SUMMARY),
                "versions": versions}
-        if self.st.get("job_id") and not str(self.st["job_id"]).startswith(POLL_PREFIX):
-            out["job_id"] = self.st["job_id"]
+        ids = [self.st["job_id"]] + list(self.st.get("merge_jobs") or []) if self.st.get("job_id") else []
+        jid = next((j for j in ids if not str(j).startswith(POLL_PREFIX)), None)
+        if jid:
+            out["job_id"] = jid
         retry = self.retry(status)
         if retry:
             out["retry"] = retry

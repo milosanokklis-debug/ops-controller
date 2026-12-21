@@ -191,7 +191,7 @@ class UpdatesMixin:
 
     def _main_head(self, path):
         """(slug, HEAD, the remote default branch's sha) of the checkout at path, None when it is not on that branch
-        (the pass would skip it), or why not (one line)."""
+        (the pass would skip it) or already has that sha, or why not (one line)."""
         try:
             rc, url = self.poll_git(path, ["config", "--get", "remote.origin.url"])
             slug = parse_repo(url) if rc == 0 else None
@@ -203,11 +203,14 @@ class UpdatesMixin:
                 return None
             head = self.poll_git(path, ["rev-parse", "HEAD"])[1]
             rc, out = self.poll_git(path, ["ls-remote", "origin", "refs/heads/" + branch], slug)
+            if rc != 0 or not out.split():
+                return "git ls-remote origin refs/heads/%s exit %d: %s" % (branch, rc, out[:200] or "no such branch")
+            remote = out.split()[0]
+            if remote != head and self.poll_git(path, ["merge-base", "--is-ancestor", remote, "HEAD"])[0] == 0:
+                return None
         except Exception as e:  # noqa: BLE001 account trouble, a timeout: logged, the next poll tries again
             return "%s: %s" % (type(e).__name__, " ".join(str(e).split())[:200])
-        if rc != 0 or not out.split():
-            return "git ls-remote origin refs/heads/%s exit %d: %s" % (branch, rc, out[:200] or "no such branch")
-        return slug, head, out.split()[0]
+        return slug, head, remote
 
     def _connections(self, now):
         """Starts `opsctl connections --report` as a detached child: hourly, or for a claimed connections command,
@@ -255,7 +258,6 @@ def poll_git(github, env, run=subprocess.run):
 
 
 def _systemctl(argv):
-    import subprocess
     try:
         p = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):

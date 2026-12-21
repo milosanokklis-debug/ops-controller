@@ -71,5 +71,21 @@ class AgentsPoint(unittest.TestCase):
         self.assertIn("rule 14", t.split("## Keep")[1].split("## How to cut")[0])
 
 
+class ReviewerBriefs(unittest.TestCase):
+    """Whoever briefs a reviewer or verifier hands over the `Improved` text, or a missing one fails a good build."""
+
+    def test_each_critical_brief_carries_the_improved_text(self):
+        for n in ("builder", "agent-maker", "agent-researcher", "ui-builder", "ui-forge"):
+            t = flat(read("agents/%s.md" % n))
+            self.assertIn("`Improved` text", t.split("each with only the diff")[1].split("Fix blockers")[0], n)
+        t = read("plugins/kit-core/skills/build/SKILL.md")
+        for start, end in (("2. End review:", "3. Fix every blocker"), ("5. Verifier:", "- MODE local:")):
+            self.assertIn("`Improved` text", flat(t.split(start)[1].split(end)[0]), start)
+
+    def test_improve_step_leaves_red_listed_tests_alone(self):
+        t = read(KIT + "skills/dev-loop/SKILL.md")
+        self.assertIn("Never edit a file a red commit lists", flat(t.split("4b. **Improve.**")[1].split("5. **")[0]))
+
+
 if __name__ == "__main__":
     unittest.main()

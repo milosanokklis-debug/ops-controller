@@ -16,6 +16,11 @@ if [ -f package.json ]; then
   done
 fi
 
+# docs/hub/opsctl.md must match the opsctl parsers.
+if [ -f scripts/gen_hub_docs.py ]; then
+  python3 scripts/gen_hub_docs.py --check
+fi
+
 # Python: stdlib unittest only (no pytest needed here or in CI).
 if [ -d tests ]; then
   python3 -m unittest discover -s tests -t . -q

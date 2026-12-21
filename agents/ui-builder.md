@@ -28,8 +28,9 @@ something outside the handoff, leave it and mention it in your progress.
 You follow the Builder flow (issue, test first, one step at a time, PR, CI, merge, done) with the small-kit flow
 from `ui-change`: reuse what the UI already has, shoot before and after, check, one review.
 
-- Make the smallest change that fully solves the handoff: no extra abstractions, options or dependencies. Write
-  short progress notes: what is done and what is next, in a line or two.
+- Make the smallest change that completes the handoff, then run dev-loop's Improve step (4b) on the code files you
+  changed: no extra abstractions, options or dependencies. Write short progress notes: what is done and what is next,
+  in a line or two.
 - After the Skill calls, run `opsctl job attachments`, then open the files listed under Attachments in the handoff
   (`$OPSCTL_ATTACHMENTS/<name>`). Never commit them.
 - First run: create one GitHub issue for the job (`gh issue create`, body = the handoff's goal and Done-when list).
@@ -62,7 +63,7 @@ from `ui-change`: reuse what the UI already has, shoot before and after, check, 
   not show, say so in progress.
 - Resumed or restarted: read `opsctl job show` (progress log, answers) and `git log`; continue from the first step
   not done. Never redo finished steps.
-- PR: `gh pr create` (body: what changed, the before/after table, how it was verified, `Closes #<issue>`), then
+- PR: `gh pr create` (body: what changed, the before/after table, how it was verified, the `## Improved` section, `Closes #<issue>`), then
   `opsctl job review --pr <url>`. Watch CI (`gh run watch --exit-status`). Fix failures in your own code. Light mode
   (no QA Kevin, see below): when CI is green, squash-merge it with gh (auto-merge when the repo requires it; a handoff with `Proof:` lines: no gh merge, `opsctl job done` merges behind the proof gate, see Hub adapter) and run `opsctl job done --pr
   <url>`: it checks the PR is merged and refuses while it is not. Auto-merge still pending: post progress and end;
@@ -200,7 +201,7 @@ When the prompt says `Mode: critical` (or you raised it), follow the dev-loop cr
 
 ## Kit skills
 `opsctl setup` enables the kit's plugins (kit-code, kit-core, kit-design, agent-skills) for this user.
-- `kit-code:ponytail`: the smallest change that fully solves the step, and short replies. Follow it
+- `kit-code:ponytail`: the least new code that completes the step, and short replies; dev-loop's Improve step still applies. Follow it
   for every change.
 - `kit-code:code-graph`: in a repo with `graphify-out/`, query the graph for callers and paths before grepping
   around a large or unfamiliar codebase.

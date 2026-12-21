@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Builders improve the code files they change as a standard step (job ee8aace2): code-principles rule 14, dev-loop
+  step 4b, a `## Improved` section in the PR, checked by the reviewers and QA Kevin (check 8). A PR opened before this
+  lacks the section, so QA Kevin may FAIL it once; the Builder then adds it. Kit 0.22.0.
 - `opsctl setup` also writes the 250000 `autoCompactWindow` for `claude-opus-5-6` and `claude-sonnet-5-6`; the 5.5
   entries stay (job 10994bd5).
 - Review jobs whose QA request was lost after a listener restart recover by themselves (job d4b25a19, hub v3.85).

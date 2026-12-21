@@ -691,7 +691,7 @@ class PluginsTest(Case):
         self.markets(b)
         out = self.ok(b.run("--lane", "personal"))
         self.assertEqual(self.changes(), [["plugin", "update", "kit-code@agent-kit", "--scope", "user"]])
-        self.assertIn("kit-code@agent-kit 0.20.1, this checkout has 0.21.0", out)
+        self.assertIn("kit-code@agent-kit 0.20.1, this checkout has 0.22.0", out)
         n = len(self.calls())
         self.ok(b.run("--lane", "personal"))
         self.assertEqual(self.changes(n), [], "same version: no update")

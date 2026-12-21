@@ -130,6 +130,11 @@ class ReadImagesTest(Case):
         self.assertIn("secret location", self.refused(os.path.join(folder, "a.png")))
         self.assertIn("secret location", self.refused(os.path.join(self.dir, "shots", "..", ".ssh", "a.png")))
 
+    def test_a_secret_folder_that_is_itself_a_link_is_still_secret(self):
+        self.file("vault/a.png")
+        os.symlink(os.path.join(self.dir, "vault"), os.path.join(self.dir, ".ssh"))
+        self.assertIn("secret location", self.refused(os.path.join(self.dir, ".ssh", "a.png")))
+
     def test_a_link_to_an_ordinary_image_is_fine(self):
         link = os.path.join(self.dir, "latest.png")
         os.symlink(self.file("a.png"), link)

@@ -794,7 +794,7 @@ class FakeGit:
     """The main poll's git: path -> (slug, HEAD, remote sha); records (path, args, slug)."""
 
     def __init__(self, repos):
-        self.repos, self.calls = repos, []
+        self.repos, self.calls, self.branch = repos, [], {}  # branch: path -> the checked-out branch (default main)
 
     def __call__(self, path, args, slug=None):
         self.calls.append((path, list(args), slug))
@@ -805,6 +805,8 @@ class FakeGit:
             return 0, "origin/main"
         if args[:2] == ["rev-parse", "HEAD"]:
             return 0, head
+        if args == ["rev-parse", "--abbrev-ref", "HEAD"]:
+            return 0, self.branch.get(path, "main")
         if args[0] == "ls-remote":
             return (0, "%s\trefs/heads/main" % remote) if remote else (2, "")
         raise AssertionError("unexpected git %s" % args)
@@ -905,6 +907,14 @@ class MainPollTest(Case):
             json.dump({updater.AGENTS: "b" * 40}, f)
         self.L._main_poll(T0)
         self.assertEqual(self.queue(), [])
+
+    def test_an_off_branch_checkout_is_not_read_and_queues_nothing(self):
+        self.moved("ops-hub")
+        self.git.branch[self.paths["ops-hub"]] = "feature"
+        self.L._main_poll(T0)
+        self.assertEqual(self.queue(), [])
+        self.assertNotIn(self.paths["ops-hub"], [c[0] for c in self.git.ls_remotes()])
+        self.assertEqual(self.logs, [])
 
     def test_a_missing_checkout_is_not_polled(self):
         import shutil

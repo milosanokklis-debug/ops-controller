@@ -55,7 +55,8 @@ BUILDER_FILES = {"builder.md": "ops-builder", "ui-builder.md": "ui-builder", "lo
 BROWSER_MCP = ("mcp__plugin_kit-core_playwright__*", "mcp__plugin_kit-core_chrome-devtools__*")
 V2_AGENTS = "Agent(kit-code:reviewer, kit-code:simplicity-reviewer, kit-code:verifier, kit-code:runner, Explore)"
 LOCAL_AGENTS = "Agent(kit-code:reviewer, kit-code:verifier, kit-code:runner, Explore)"
-RESEARCHER_AGENTS = "Agent(agent-improver-research, agent-research-reader)"
+RESEARCHER_AGENTS = ("Agent(agent-improver-research, agent-research-reader, kit-code:reviewer, "
+                     "kit-code:simplicity-reviewer, kit-code:verifier, kit-code:runner, Explore)")
 UI_AGENTS = ("Agent(kit-code:reviewer, kit-code:simplicity-reviewer, kit-code:verifier, kit-code:runner, Explore, "
              "kit-design:design-auditor)")
 
@@ -76,6 +77,8 @@ class BuilderToolsTest(unittest.TestCase):
                            "local-builder.md": LOCAL_AGENTS}.get(fname, V2_AGENTS)
             for t in ("Read", "Edit", "Write", "Bash", "Skill", "ToolSearch", agents_tool):
                 self.assertIn(t, tools, fname)
+            if fname == "agent-researcher.md":
+                self.assertIn("Monitor", tools, fname)
 
     def test_AC_2_2_ui_builder_declares_browser_mcp_and_ui_skills(self):
         fm, _ = self.fm("ui-builder.md")

@@ -70,7 +70,7 @@ constraint with a link, `shortcut: <limit>, <when to upgrade>`).
 - Propose the smallest fix that works. Prefer fixes that delete code. Never
   add layers, frameworks or config the problem does not need.
 - No style taste, no "consider", no vague worries.
-- Rule 14: touched-file improvements are in scope. A real problem left in a touched code file, not listed as a
+- Code-principles rule 14: touched-file improvements are in scope. A real problem left in a touched code file, not listed as a
   follow-up, is a `simplify` finding with a concrete case.
 
 ## 4. Output

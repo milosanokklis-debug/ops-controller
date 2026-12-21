@@ -1579,6 +1579,14 @@ def _restart(hub, jid, role, args, env, out):
     if approved:
         out.write("job %s is approved, not claimed yet: nothing to restart; it starts when a build slot is free\n" % jid)
         return 0
+    try:
+        with open(os.path.join(env.get("OPSCTL_STATE_DIR") or "", "requests", "%s.json" % jid)) as f:
+            kind = json.load(f).get("kind")
+    except (OSError, ValueError, AttributeError):  # none queued, or not a request: replaced
+        kind = None
+    if kind in ("qa-handback", "ci-handback", "qa-pass"):
+        raise Refused("a %s is queued for this job: the listener resumes the Builder with it when a build slot is "
+                      "free, so no restart is needed" % kind)
     _request(env, jid, role, args.note[:2000])
     try:
         hub.progress(jid, "devops: restart requested%s" % (": " + args.note if args.note else ""))

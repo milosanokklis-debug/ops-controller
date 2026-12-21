@@ -38,5 +38,21 @@ class RuleAndStep(unittest.TestCase):
             self.assertRegex(read(path), r"rule 14|step 4b", path)
 
 
+class Reviewers(unittest.TestCase):
+    FILES = (KIT + "agents/reviewer.md", KIT + "agents/simplicity-reviewer.md", KIT + "agents/verifier.md",
+             KIT + "skills/ponytail-review/SKILL.md", "agents/qa-kevin.md")
+
+    def test_each_reviewer_names_the_step_and_keeps_it_in_scope(self):
+        for path in self.FILES:
+            t = flat(read(path))
+            self.assertRegex(t, r"rule 14|`Improved`", path)
+            self.assertIn("touched-file improvements are in scope", t.lower(), path)
+
+    def test_qa_kevin_has_check_8_in_his_fail_list(self):
+        t = read("agents/qa-kevin.md")
+        self.assertRegex(t, r"(?m)^8\. \*\*Improved\b")
+        self.assertIn("check 8", flat(t.split("## Your verdict")[1].split("Otherwise PASS")[0]))
+
+
 if __name__ == "__main__":
     unittest.main()

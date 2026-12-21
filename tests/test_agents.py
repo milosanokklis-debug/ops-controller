@@ -1519,10 +1519,6 @@ class ProjectPlannerFindingsTest(Need):
         self.assertNotIn("Bash(*gh pr*create*)", b)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class RepoDenyTest(unittest.TestCase):
     def rules(self, role, **jkw):
         argv = agents.command(role, job(**jkw), cwd="/w", session_id=SID).argv
@@ -1533,7 +1529,12 @@ class RepoDenyTest(unittest.TestCase):
             rules = self.rules(role, **kw)
             for cmd in ("gh repo delete o/r --yes", "gh repo archive o/r", "gh repo rename x",
                         "gh repo edit o/r --visibility public", "gh repo create o/x", "cd r && gh repo delete o/r",
-                        "gh api -X DELETE repos/o/r"):
+                        "gh api -X DELETE repos/o/r", "gh api --method DELETE repos/o/r"):
                 self.assertTrue(any(fnmatch.fnmatchcase(cmd, r) for r in rules), (role, kw, cmd))
             for cmd in ("opsctl job repo-create --name x", "gh repo view o/r", "gh pr view 3"):
                 self.assertFalse(any(fnmatch.fnmatchcase(cmd, r) for r in rules), (role, kw, cmd))
+
+
+if __name__ == "__main__":
+    unittest.main()
+

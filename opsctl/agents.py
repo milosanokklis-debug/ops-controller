@@ -69,7 +69,7 @@ SECRET_DENY = ["Read(~/.config/ops/**)", "Edit(~/.config/ops/**)", "Bash(*secret
 # Devops and Builders create a repo only with `opsctl job repo-create` (which runs gh itself) and never delete,
 # archive, rename or edit one. A guard rail like DEVOPS_DENY.
 REPO_DENY = ["Bash(*gh repo %s*)" % v for v in ("delete", "archive", "rename", "create", "edit")] + [
-    "Bash(*gh api*-X*DELETE*)"]
+    "Bash(*gh api*-X*DELETE*)", "Bash(*gh api*--method*DELETE*)"]
 # A guard rail over the agent's own git calls (prefix and wildcard forms); `opsctl job fix-pr` and the repos' branch
 # protection are what actually hold the line.
 DEVOPS_DENY = ["Bash(git push --force*)", "Bash(git push -f*)", "Bash(git*push*--force*)", "Bash(git*push* -f*)",

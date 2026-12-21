@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- `opsctl job repo-create --name <name> [--description] [--readme] [--public] [--clone]` (Devops and Builders, job
+  bfb72ebb): creates a new empty GitHub repo under `github.default` (private unless `--public`), refuses an existing
+  one, logs `repo-create:` to the job, optionally clones it under the work root. On the hub lane it says the repo is
+  not in `hub_repos` (the owner's setting, not changed). Devops and Builders are denied `gh repo
+  delete|archive|rename|create|edit` and `gh api -X DELETE`. No loop or poll: one run per request.
 - Review jobs whose QA request was lost after a listener restart recover by themselves (job d4b25a19, hub v3.85).
   A stale HELPMEE (one a later job state change outlived) is cleared: the listener asks the hub once per flag, and
   only the hub decides (a 403 from a hub before v3.85 is logged once, never retried). A Builder that dies with a QA

@@ -667,8 +667,8 @@ reported: {unknown_units, large_caches, workflows}, units: "pct"}`.
 ## Claude settings
 The `claude-settings` setup step merges the standard into each lane user's `~/.claude/settings.json`, on first setup
 and again on every update pass (which runs `setup --no-pull`): `advisorModel` is removed, `env.CLAUDE_CODE_DISABLE_ADVISOR_TOOL`
-is `"1"`, and `modelSettings.<model>.autoCompactWindow` is `250000` for `claude-opus-5-5`, `claude-sonnet-5-5` and
-`claude-haiku-5-5` (all three have 1M-token windows). Every other key is kept; a file that is not valid JSON, or whose
+is `"1"`, and `modelSettings.<model>.autoCompactWindow` is `250000` for `claude-opus-5-6`, `claude-sonnet-5-6`,
+`claude-opus-5-5`, `claude-sonnet-5-5` and `claude-haiku-5-5` (all have 1M-token windows). Every other key is kept; a file that is not valid JSON, or whose
 `env` or `modelSettings` is not an object, is left alone with a `next:` line. No secret file is read or written.
 
 ## Updates

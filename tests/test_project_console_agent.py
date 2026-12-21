@@ -58,6 +58,7 @@ class TestDefinition(unittest.TestCase):
         m = b[b.index("project link missing"):]
         self.assertRegex(m[:400], r"stop")
         self.assertRegex(m[:400], r"job id")
+        self.assertRegex(m[:400], r"do not try another way")
 
     def test_agent_creates_only_via_console_create(self):
         b = " ".join(self.body.split())
@@ -66,7 +67,6 @@ class TestDefinition(unittest.TestCase):
             with self.subTest(never=never):
                 self.assertIn(never, b)
         self.assertIn("tell the owner the new job's id and that it is in this project", b)
-        self.assertRegex(m[:400], r"do not try another way")
 
 
 class TestRegistered(unittest.TestCase):

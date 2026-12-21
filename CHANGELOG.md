@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- New GitHub repos (job eb980679). `opsctl job new-repo ask|create`, for the Qualifier and the Project-Planner: the
+  owner approves one exact name on the hub, then the lane's own account (`github.default`) gets a private repo with a
+  first commit on main, logged on the job. An existing name, another owner and the hub lane are refused; only the
+  owner's own yes counts. A work-lane job whose repo is missing now reaches the Qualifier instead of failing. No new
+  loop or poll; under 10 GitHub and 5 hub calls per repo. No hub change.
 - Review jobs whose QA request was lost after a listener restart recover by themselves (job d4b25a19, hub v3.85).
   A stale HELPMEE (one a later job state change outlived) is cleared: the listener asks the hub once per flag, and
   only the hub decides (a 403 from a hub before v3.85 is logged once, never retried). A Builder that dies with a QA

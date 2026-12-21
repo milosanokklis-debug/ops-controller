@@ -37,6 +37,10 @@ class HubImproverDefTest(unittest.TestCase):
             with self.subTest(s=s):
                 self.assertIn(s, self.flat)
 
+    def test_step4_metric_flags_follow_the_command(self):
+        self.assertNotIn("--proof-file <file>`, The proof file", self.flat)
+        self.assertLess(self.flat.index("--metric cost_usd"), self.flat.index("The proof file is a JSON list"))
+
     def test_research_helper_serves_both_auditors(self):
         fm, _ = load("agent-improver-research")
         desc = fm.get("description", "")

@@ -176,3 +176,13 @@ class SimilarGateTest(unittest.TestCase):
         gates = [l for l in skill.splitlines() if "gates.sh" in l and "bash" in l]
         self.assertTrue(gates and "refs/<ref>" in gates[0], gates)
         self.assertNotIn("node $UI_FORGE/tools/similar.mjs", skill)
+
+
+class CriticRefsTest(unittest.TestCase):
+    def test_critic_gets_the_reference_folder(self):
+        _, body = agent("ui-forge")
+        step = body.split("6. **Critic**")[1].split("SHIP: go on")[0]
+        with open(os.path.join(SKILL, "SKILL.md")) as f:
+            row = [l for l in f.read().splitlines() if l.startswith("| 4 | Critic")][0]
+        self.assertIn("<work>/refs/<ref>", step)
+        self.assertIn("refs/<ref>", row)

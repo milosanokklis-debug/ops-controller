@@ -47,6 +47,9 @@ class LeaseLost(HubError):
 
 
 FLAGS = ("stalled", "question", "helpmee", "devops", "usage")
+# Copied from STATES in ops-hub src/routes/jobs/shared.ts; ready, claimed, questions and running are old queue jobs'.
+JOB_STATES = ("ready", "claimed", "questions", "running", "draft", "qualifying", "needs_answers", "awaiting_approval",
+              "approved", "building", "review", "done", "failed", "dead", "cancelled")
 UPDATE_PATHS = {"claim": "/commands/claim", "result": "/commands/%s/result", "updates": "/updates"}  # v3.11
 MAX_TEXT = 4000  # notes and questions are capped, so argv never gets near the OS limit
 TARGET_NOTE_MAX = 10_000

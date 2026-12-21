@@ -402,6 +402,22 @@ class StaleListenerTest(Case):
         self.assertEqual(self.go(), 0, self.out.getvalue())
         self.assertEqual(self.setup_cmds(), [])
 
+    def test_a_listener_behind_by_docs_and_tests_only_is_not_stale(self):
+        self.rev(self.head("ops-controller"))
+        self.advance("ops-controller", paths=SignificanceTest.DOCS)
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual(self.go(), 0, self.out.getvalue())  # the next pass: the checkout is current, the record old
+        self.assertEqual(self.setup_cmds(), [])
+
+    def test_a_listener_behind_by_a_code_change_is_still_stale(self):
+        self.rev(self.head("ops-controller"))
+        self.advance("ops-controller", paths=["README.md", "opsctl/x.py"])
+        git(self.repos["ops-controller"], "pull", "-q", "--ff-only")  # moved by hand: the pass finds it current
+        updater.settings.write_atomic(updater.installed_file(self.sd), json.dumps(
+            {updater.CONTROLLER: self.head("ops-controller")}) + "\n", 0o600)
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual(len(self.setup_cmds()), 1, self.out.getvalue())
+
     def test_unknown_listener_start_is_left_alone(self):
         self.assertEqual(self.go(), 0, self.out.getvalue())
         self.assertEqual(self.setup_cmds(), [])
@@ -482,6 +498,26 @@ class LiveCheckoutTest(Case):
         self.assertEqual(setups, [(["--lane", "personal"], None), (["--lane", "hub"], "hub")])  # each restarts its own
         self.assertIn(["systemctl", "--user", "is-active", "opsctl-listen@hub.service"], self.run.cmds())
         self.assertNotIn(["systemctl", "--user", "try-restart", "opsctl-listen@hub.service"], self.run.cmds())
+
+    def test_a_docs_only_move_restarts_no_instance_listener_on_the_next_pass(self):
+        live = self.repos["ops-controller"]
+        self.unit(live)
+        self.wants("opsctl-listen.service", "opsctl-listen@hub.service")
+        cfg = os.path.join(self.home, ".config", "opsctl-hub", "opsctl")
+        os.makedirs(cfg)
+        with open(os.path.join(cfg, "settings.json"), "w") as f:
+            json.dump({"lane": "hub"}, f)
+        self.run.active["opsctl-listen@hub.service"] = True
+        self.run.show["MainPID"] = "4242"
+        hub_sd = os.path.join(self.home, ".local", "state", "opsctl-hub")
+        for sd in (self.sd, hub_sd):
+            os.makedirs(sd, exist_ok=True)
+            with open(os.path.join(sd, "listener-rev.json"), "w") as f:
+                json.dump({"pid": 4242, "sha": self.head("ops-controller"), "here": live, "started_at": None}, f)
+        self.advance("ops-controller", paths=SignificanceTest.DOCS)
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual([a for a in self.run.cmds() if "setup" in a], [], self.out.getvalue())
 
     def test_c1fe0551_default_adoption_check_rolls_the_controller_back(self):
         live = self.repos["ops-controller"]

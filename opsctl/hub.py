@@ -47,7 +47,7 @@ class LeaseLost(HubError):
 
 
 FLAGS = ("stalled", "question", "helpmee", "devops", "usage")
-# Copied from STATES in ops-hub src/routes/jobs/shared.ts; ready, claimed, questions and running are old queue jobs'.
+# STATES, copied: https://github.com/milosanokklis-debug/ops-hub/blob/main/src/routes/jobs/shared.ts
 JOB_STATES = ("ready", "claimed", "questions", "running", "draft", "qualifying", "needs_answers", "awaiting_approval",
               "approved", "building", "review", "done", "failed", "dead", "cancelled")
 UPDATE_PATHS = {"claim": "/commands/claim", "result": "/commands/%s/result", "updates": "/updates"}  # v3.11

@@ -139,7 +139,7 @@ qualifier: the lane's done jobs (one line each) and the quartiles of their minut
 qualifier, builder: recent commits on these paths in this clone, one line each with its PR and job: earlier fixes not to undo
 
 - `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
-- `paths...`
+- `paths...` (required)
 - `--days DAYS`: how far back (default 30)
 - `--since SINCE`: only commits after this ref (e.g. the merge-base), instead of --days
 
@@ -322,7 +322,7 @@ what the proof gate still misses at the current PR heads; exit 1 when anything
 builder: raise the job's build mode to critical (never lowered)
 
 - `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
-- `{critical}`
+- `{critical}` (required)
 - `--reason REASON` (required)
 
 ### `opsctl job flag`
@@ -330,7 +330,7 @@ builder: raise the job's build mode to critical (never lowered)
 set or clear a flag on this job
 
 - `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
-- `{set,clear}`
+- `{set,clear}` (required)
 - `--kind {stalled,question,helpmee,devops}` (required)
 - `--reason REASON`
 

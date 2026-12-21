@@ -3,9 +3,10 @@ import os
 import subprocess
 
 from opsctl import config
+from opsctl.updater import HUB_SLUG
 
 API = ("gh", "api", "-H", "Accept: application/vnd.github.raw+json",
-       "repos/milosanokklis-debug/ops-hub/contents/docs/api.md")
+       "repos/%s/contents/docs/api.md" % HUB_SLUG)
 TIMEOUT = 30
 
 

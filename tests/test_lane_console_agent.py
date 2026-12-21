@@ -207,6 +207,16 @@ class TestConciergeReplies(unittest.TestCase):
         self.assertRegex(section, r"three short")
         self.assertRegex(section, r"read aloud")
 
+    def test_v3_89_every_owner_reply_ends_with_a_spoken_line(self):
+        text = read()
+        self.assertIn("## Spoken line", text)
+        section = text.split("## Spoken line", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("`Spoken: `", section)
+        self.assertRegex(section, r"(?i)last line")
+        self.assertRegex(section, r"(?i)one or two plain sentences")
+        self.assertRegex(section, r"(?i)no markdown, code, links or ids")
+        self.assertIn("## Replies through the concierge", text)
+
 
 if __name__ == "__main__":
     unittest.main()

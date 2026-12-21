@@ -66,7 +66,7 @@ class TestDefinition(unittest.TestCase):
         for never in ("never `opsctl job`", "a raw hub call", "`--json` carrying `project_id` or `project_role`"):
             with self.subTest(never=never):
                 self.assertIn(never, b)
-        self.assertIn("tell the owner the new job's id and that it is in this project", b)
+        self.assertIn("tell the owner the new job's id and its project link (the `project_id` create printed)", b)
 
 
 class TestRegistered(unittest.TestCase):

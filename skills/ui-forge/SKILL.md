@@ -61,7 +61,7 @@ vary, some are AGPL); a system font may be named in a CSS fallback stack only.
 | 1 | Director (`ui-forge-director`), after the pick | the picked brief and frames, reference captures, `references/extraction.md`, `references/anti-slop.md` | `DESIGN.md`, `refs/<ref>/banned-terms` |
 | 2 | Assets (`ui-forge-assets`) | `DESIGN.md`, `references/assets.md` | `assets/**`, `assets-src/**`, `assets/manifest.json`, `assets-src/gen-requests.json` |
 | 3 | Builder (`ui-forge-builder`) | `DESIGN.md`, the manifest, `references/build.md`, `references/anti-slop.md` | the pages, `BUILD-NOTES.md` |
-| 4 | Critic (`ui-forge-critic`) | shots, `gates.txt`, `DESIGN.md`, `references/rubric.md` | a report (returned, saved by the Builder agent) |
+| 4 | Critic (`ui-forge-critic`) | shots, `gates.txt`, `DESIGN.md`, `references/rubric.md`, `refs/<ref>/` captures when matching | a report (returned, saved by the Builder agent) |
 | 5 | Fx (`ui-forge-fx`), only when `DESIGN.md` §7b asks | `DESIGN.md`, `references/dark-cyber.md`, `references/build.md` | `js/fx-*.js` live layers |
 
 Row 0 comes first on every job: the director writes three direction briefs, the assets role turns them into

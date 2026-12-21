@@ -1582,7 +1582,7 @@ def _restart(hub, jid, role, args, env, out):
     try:
         with open(os.path.join(env.get("OPSCTL_STATE_DIR") or "", "requests", "%s.json" % jid)) as f:
             kind = json.load(f).get("kind")
-    except (OSError, ValueError, AttributeError):  # none queued, or not a request: replaced
+    except (OSError, ValueError, AttributeError):
         kind = None
     if kind in ("qa-handback", "ci-handback", "qa-pass"):
         raise Refused("a %s is queued for this job: the listener resumes the Builder with it when a build slot is "

@@ -1,5 +1,6 @@
 """The lane console runner (contract v3.16): poll, claim, run claude, stream, renew, stop, finish, recover.
 A fake hub keeps the contract's turn rules; a fake claude writes stream-json lines to its output file."""
+import io
 import json
 import os
 import signal
@@ -10,7 +11,7 @@ from tests.fakes import FakeHandle, tmpdir
 from tests.test_listener import Case as ListenerCase
 
 try:
-    from opsctl import console
+    from opsctl import console, console_cli
     from opsctl.console_hub import TurnGone
     from opsctl.hub import HubError, Unreachable
 except ImportError:  # red: the module does not exist yet
@@ -1409,6 +1410,41 @@ class TestProjectTerminals(Case):
             self.assertEqual(outcome, "error")
             self.assertIn("project link missing", detail)
             self.assertTrue(any("project link missing" in m for m in logs))
+
+    def test_project_terminal_turn_creates_project_job(self):
+        self.t7.owner("make a job for the trip page")
+        self.run_for(3)
+        self.assertIn(("claim", 7), self.hub.calls)
+        cmd, env = self.launcher.launched[-1]
+        self.assertEqual(cmd.argv[cmd.argv.index("--agent") + 1], "project-console")
+        self.assertEqual(env["OPS_CONSOLE_PROJECT"], "P")
+        sent = []
+
+        class Hub:
+            def __init__(self, _env):
+                pass
+
+            def turn(self, token):
+                class T:
+                    def call(self, method, path, body=None):
+                        sent.append((token, method, path, body))
+                        return 201, {"id": "j-1", "project_id": env["OPS_CONSOLE_PROJECT"], "project_role": "change"}
+                return T()
+        out = io.StringIO()
+        rc = console_cli.main(["create", "--title", "T", "--prompt", "P", "--repo", "o/r"], env=env, out=out, hub=Hub)
+        self.assertEqual(rc, 0, out.getvalue())
+        token, method, path, body = sent[0]
+        self.assertEqual((token, method, path), (self.t7.held["token"], "POST", "/console/jobs"))
+        self.assertNotIn("project_id", body)
+        self.assertNotIn("project_role", body)
+
+        self.alive[self.proc().pid] = False  # a restart while the turn is open: pending shows no busy flag
+        self.t7.owner("after restart")
+        self.hub.listed = False
+        C2 = self.make()
+        self.run_for(5, C=C2)
+        self.assertIn("after restart", self.launcher.launched[-1][0].stdin)
+        self.assertEqual(self.launcher.launched[-1][1]["OPS_CONSOLE_PROJECT"], "P")
 
     def test_lane_terminal_1_still_runs_lane_console(self):
         self.t1.owner("lane ask")

@@ -24,12 +24,13 @@ from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
 
 ROLE_CMDS = {
-    "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments",
+    "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments", "repo-create",
                 "imagegen", "direction", "qa-request", "touched", "proof run", "proof add", "proof list", "proof check"},
     "qualifier": {"show", "progress", "ask", "qualify", "attachments", "chat", "history", "board", "touched"},
     "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
-               "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "kit-fault"},
+               "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "kit-fault",
+               "repo-create"},
     "qa-kevin": {"show", "progress", "qa", "proof run", "proof list", "proof check"},
     "auditor": {"show", "progress", "finding", "spawn-fix", "target-note", "propose-project"},
 }
@@ -184,6 +185,13 @@ def parser():
     x.add_argument("--title", required=True)
     x.add_argument("--body", default="")
     x.add_argument("--proof-file", help="required: the proof the fix works; " + PROOF_HELP)
+    r = sub.add_parser("repo-create", help="devops, builder: create a new empty GitHub repo under the lane's account "
+                       "(private unless --public); refuses an existing one")
+    r.add_argument("--name", required=True)
+    r.add_argument("--description", default="")
+    r.add_argument("--readme", action="store_true", help="GitHub makes the first commit with a README")
+    r.add_argument("--public", action="store_true")
+    r.add_argument("--clone", action="store_true", help="also clone it under the work root")
     c = sub.add_parser("ci-push", help="devops: push a CI fix onto the job's own PR branch (plain push, checks first)")
     c.add_argument("--dir", required=True, help="the job's checkout, on the job's branch with the fix committed")
     c.add_argument("--proof-file", help="required: the proof the fix works; " + PROOF_HELP)
@@ -243,7 +251,7 @@ def _gh(argv):
         p = subprocess.run(["gh"] + list(argv), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError) as e:
         return 127, str(e)
-    return p.returncode, p.stdout
+    return p.returncode, p.stdout if p.returncode == 0 else p.stdout + p.stderr
 
 
 def main(argv, env=None, hub=None, out=None, gh=None):
@@ -1772,6 +1780,68 @@ def _fix_pr(hub, jid, role, args, env, out):
     return _fix_open(hub, jid, args, repo, base, branch, ci, out, on_pr)
 
 
+REPO_NAME = re.compile(r"(?!\.)[A-Za-z0-9_.-]{1,100}")
+_ABSENT = ("could not resolve", "not found")
+
+
+def _repo_create(hub, jid, role, args, env, out):
+    """A new empty repo under the lane's own GitHub account (`github.default`): private unless --public, refused when
+    it exists. Never pushes; hub_repos (the owner's setting) is not touched."""
+    from opsctl import accounts, claude, settings, workspace
+    if not REPO_NAME.fullmatch(args.name):
+        raise Refused("bad repo name %r: 1-100 of letters, digits, _ . -, not starting with a dot" % args.name[:100])
+    conf = settings.load(env)
+    owner = conf["github"].get("default")
+    if not owner:
+        raise Refused("github.default is not set in the settings: no account to create the repo under")
+    full = "%s/%s" % (owner, args.name)
+    try:
+        job_repo = claude.parse_repo((_find(hub, jid) or {}).get("repo"), owner=owner)
+    except claude.RepoError:
+        job_repo = None
+    if job_repo and accounts.account_for(conf["github"], full) != accounts.account_for(conf["github"], job_repo):
+        raise Refused("%s belongs to another GitHub account than this job's repo %s: the job's token cannot create it"
+                      % (full, job_repo))
+    url, vis = "https://github.com/" + full, "public" if args.public else "private"
+    rc, said = args.gh(["repo", "view", full, "--json", "name"])
+    if rc == 0:
+        hub.progress(jid, "repo-create: refused, %s already exists (%s)" % (full, url))
+        raise Refused("%s already exists: agents never change an existing repo" % full)
+    if not any(m in said.lower() for m in _ABSENT):
+        raise Refused("could not tell whether %s exists, nothing created: %s" % (full, " ".join(said.split())[:200]))
+    cmd = ["repo", "create", full, "--public" if args.public else "--private"]
+    if args.description:
+        cmd += ["--description", args.description]
+    if args.readme:
+        cmd.append("--add-readme")
+    rc, said = args.gh(cmd)
+    if rc != 0:
+        hub.progress(jid, "repo-create: failed to create %s: %s" % (full, " ".join(said.split())[:200]))
+        out.write("opsctl job: repo-create failed: %s\n" % " ".join(said.split())[:300])
+        return 1
+    notes = ["created %s (%s)" % (url, vis)]
+    if args.clone:
+        root = workspace.work_root(env, conf)
+        dest = os.path.join(root, args.name)
+        if os.path.exists(dest):
+            notes.append("created but not cloned: %s already exists" % dest)
+        else:
+            os.makedirs(root, exist_ok=True)
+            rc, _, err = _git(root, "clone", "-q", url, dest)
+            if rc == 0:
+                _git(dest, "config", "opsctl.managed", "true")
+                notes.append("cloned to %s" % dest)
+            else:
+                notes.append("created but not cloned: %s" % err)
+    if conf.get("lane") == "hub":
+        notes.append("%s is not in hub_repos, the owner's setting, which is not changed automatically: the owner "
+                     "adds it on the hub before hub-lane jobs can use it" % full)
+    text = "repo-create: " + "; ".join(notes)
+    hub.progress(jid, text)
+    out.write(text[len("repo-create: "):] + "\n")
+    return 0
+
+
 def _checkout(d):
     """(top, branch) of the checkout at d; branch is "" on a detached HEAD."""
     d = os.path.abspath(d)
@@ -2092,7 +2162,7 @@ ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "
            "direction": _direction, "answer": _answer,
            "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done,
            "finish": _finish, "mode": _mode, "flag": _flag,
-           "restart": _restart, "attachments": _attachments, "fix-pr": _fix_pr, "ci-push": _ci_push,
+           "restart": _restart, "attachments": _attachments, "fix-pr": _fix_pr, "repo-create": _repo_create, "ci-push": _ci_push,
            "handback": _handback, "finding": _finding, "spawn-fix": _spawn_fix, "target-note": _target_note,
            "propose-project": _propose_project,
            "kit-fault": _kit_fault, "touched": _touched, "proof": _proof}

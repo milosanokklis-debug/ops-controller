@@ -20,6 +20,8 @@ class Case(unittest.TestCase):
         self.w = World()
         self.hub = self.w.device("d1", "personal")
         self.jid = self.w.create_job("personal", "acct/app", "t", "x")
+        self.w.jobs[self.jid]["state"] = "approved"
+        self.hub.claim_stage("approved")
         self.gh_calls = []
         self.view = NOT_FOUND
         self.create = (0, "https://github.com/acct/new-repo\n")

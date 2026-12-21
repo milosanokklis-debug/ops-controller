@@ -6,6 +6,7 @@ import re
 W = r"(?:\w+[\s'-]+){0,3}"  # up to three words between a verb and its object
 
 RULES = (
+    ("creating a GitHub repo", r"^\s*NEW REPO\b"),
     ("spending money", r"\b(pay(s|ing|ment|ments)?|paid|purchas(e|es|ed|ing)|buy(s|ing)?|bought|billing|invoices?"
                        r"|credit cards?|subscri(be|bes|bed|bing|ption|ptions)|pricing plans?|spend(s|ing)?|spent"
                        r"|upgrad(e|es|ed|ing) to " + W + r"(pro|paid|premium|team|plan|tier))\b"

@@ -83,7 +83,10 @@ class GitHub:
                          timeout=TIMEOUT)
         except (OSError, subprocess.SubprocessError) as e:
             return 1, "", str(e)
-        return p.returncode, (p.stdout or "").strip(), " ".join((p.stderr or "").split())[:200]
+        err = " ".join((p.stderr or "").split())
+        if env.get("GH_TOKEN"):
+            err = err.replace(env["GH_TOKEN"], "[redacted]")
+        return p.returncode, (p.stdout or "").strip(), err[:200]
 
     def login_for(self, repo):
         """The login settings map repo to, or None. No gh call."""
@@ -134,13 +137,12 @@ class GitHub:
         raise AccountError("cannot tell whether %s exists on GitHub: %s" % (_norm(repo), err or "gh api failed"))
 
     def api(self, env, *args):
-        """The JSON object `gh api <args>` answers with. Raises AccountError with GitHub's error, without the token."""
+        """The JSON object `gh api <args>` answers with. Raises AccountError with GitHub's error."""
         rc, out, err = self._gh(["api", *args], env)
         try:
             body = json.loads(out) if rc == 0 else None
         except ValueError:
             body = None
         if not isinstance(body, dict):
-            raise AccountError("GitHub refused `gh api %s`: %s" % (
-                " ".join(args[:3]), (err or "no JSON in the answer").replace(env["GH_TOKEN"], "[redacted]")))
+            raise AccountError("GitHub refused `gh api %s`: %s" % (" ".join(args[:3]), err or "no JSON in the answer"))
         return body

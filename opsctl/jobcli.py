@@ -338,9 +338,13 @@ def _unread(hub, jid):
     return j.get("drive") == "plan" and bool((j.get("chat") or {}).get("unread_owner"))
 
 
-def _ask(hub, jid, role, args, env, out):
-    if newrepo.reserved(args.text):
+def _no_new_repo(text):
+    if newrepo.reserved(text):
         raise Refused("a %s question comes only from `opsctl job new-repo ask`" % newrepo.PREFIX)
+
+
+def _ask(hub, jid, role, args, env, out):
+    _no_new_repo(args.text)
     return _post_question(hub, jid, role, args.text, out)
 
 
@@ -422,6 +426,7 @@ MERGE_CI = re.compile(r"--admin|merge (is )?blocked|blocked .*merge|branch prote
 
 
 def _helpmee(hub, jid, role, args, env, out):
+    _no_new_repo(args.text)
     if MERGE_CI.search(args.text):
         raise Refused("a blocked merge or CI is not an owner matter: read `gh pr view <url> --json "
                       "statusCheckRollup,mergeStateStatus`; pending: answer wait for checks; red: devops; CLEAN: "
@@ -544,6 +549,8 @@ def _answer(hub, jid, role, args, env, out):
     if q is None or q.get("answer") is not None or not (q.get("audience") == "steven" or qualifier_q):
         raise Refused("question %s is not an open steven question of job %s, nor an open Qualifier question of a "
                       "needs_answers job" % (args.question, jid))
+    if newrepo.reserved(q.get("text")):
+        raise Refused("question %s asks the owner to approve a new repo: leave it open for the owner" % args.question)
     if items:
         _post_claim(hub, jid, "answer", "answer:%s" % args.question, items)
     try:

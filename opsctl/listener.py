@@ -77,6 +77,7 @@ from opsctl.listen.project_scribe import ScribeMixin
 from opsctl.listen.updates import UpdatesMixin, _systemctl
 
 FULL_POLL = 300  # hub v3.43: seconds between full job lists while GET /changes says nothing changed
+CAP_KEYS = {"personal": "project_usage_cap_pct", "work": "project_usage_cap_pct_work", "hub": "project_usage_cap_pct_hub"}
 
 
 class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWatchMixin, ChatMixin,
@@ -258,13 +259,13 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                                                 "paused" if self.near else "resume"))
 
     def _projects_capped(self, now):
-        """Over the lane's project usage cap (settings project_usage_cap_pct, _work for the work lane)? Re-read at
+        """Over the lane's project usage cap (settings CAP_KEYS[lane])? Re-read at
         most every 5 min. A read error keeps the last state; with none yet, nothing is capped."""
         blocked = bool(self.cap and self.cap["blocked"])
         if now < self.cap_next:
             return blocked
         self.cap_next = now + 300
-        key = "project_usage_cap_pct" if self.lane == "personal" else "project_usage_cap_pct_work"
+        key = CAP_KEYS.get(self.lane, "project_usage_cap_pct_work")
         try:
             weekly = self.usage.weekly(now) if self.usage is not None else None
             cap = summary = None

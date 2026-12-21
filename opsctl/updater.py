@@ -18,6 +18,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from fnmatch import fnmatch
 
 from opsctl import claude, instance, proc, revision, settings, state, workspace
 from opsctl.accounts import GitHub
@@ -59,6 +60,22 @@ def _read_json(p):
         return d if isinstance(d, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def classify(paths):
+    """{significant, targets} of a change's paths (docs/update.md Significant changes). Docs and tests alone are not
+    significant; anything else is, an unknown path too. targets: "install" (the repo's installer, restart or rebuild)
+    when significant, and "worker" when the ops-hub worker's code or config changed."""
+    def docs(p):
+        name = os.path.basename(p)
+        return p.endswith(".md") or p.startswith(("docs/", "tests/")) or name == "LICENSE" or name.startswith("CHANGELOG")
+
+    def worker(p):
+        return p.startswith(("src/", "migrations/")) or "/" not in p and (
+            fnmatch(p, "wrangler.*") or fnmatch(p, "package*.json"))
+    if all(docs(p) for p in paths):
+        return {"significant": False, "targets": []}
+    return {"significant": True, "targets": ["install"] + (["worker"] if any(worker(p) for p in paths) else [])}
 
 
 def update_dir(state_dir):
@@ -222,12 +239,39 @@ class Updater:
 
     def moved(self, kind):
         """kind's installer is due: its pull worked and --force, or HEAD differs from its installed.json stamp (no
-        stamp: the pull moved it). Covers a checkout moved by hand or by another pass but never installed."""
+        stamp: the pull moved it) by a significant change. Covers a checkout moved by hand or by another pass but
+        never installed. A docs/tests-only move advances the stamp instead (docs_only)."""
         r = self.repo(kind)
         if not r or r["result"] not in ("updated", "current"):
             return False
-        stamp = self.stamps.get(kind)
-        return self.force or (r["after"] != stamp if stamp else r["result"] == "updated")
+        if self.force:
+            return True
+        since = self.stamps.get(kind) or (r["before"] if r["result"] == "updated" else None)
+        if not since or since == r["after"]:
+            return False
+        if self.change(r, since)["significant"]:
+            return True
+        self.docs_only(r, kind)
+        return False
+
+    def change(self, r, since):
+        """classify() of what r's HEAD changed since `since`, once per pass; a diff git cannot make (a "failed"
+        stamp) counts as every target."""
+        if "_change" not in r:
+            rc, out, _ = self.git(r, "diff", "--name-only", since, r["after"])
+            r["_change"] = classify(out.splitlines()) if rc == 0 else {"significant": True,
+                                                                       "targets": ["install", "worker"]}
+        return r["_change"]
+
+    def docs_only(self, r, kind=None):
+        """r moved by docs/tests alone: named in the summary and, for an installer's repo, its stamp advanced."""
+        if r["name"] in self.st.setdefault("docs_only", []):
+            return
+        self.st["docs_only"].append(r["name"])
+        self.say("%s: docs/tests only; nothing installed, restarted or deployed" % r["name"])
+        if kind:
+            f = installed_file(self.sd)
+            settings.write_atomic(f, json.dumps(dict(_read_json(f), **{kind: r["after"]})) + "\n", 0o600)
 
     # ---- gate
     def blocked(self):
@@ -599,6 +643,13 @@ class Updater:
                                                       "--force" % r["result"])
         if not (r["result"] == "updated" or self.force and r["result"] == "current"):
             return  # the checkout did not move
+        if not self.force:
+            c = self.change(r, r["before"])
+            if not c["significant"]:
+                return self.docs_only(r)
+            if "worker" not in c["targets"]:
+                return self.step("hub deploy", "skipped", "no worker change (src/, migrations/, wrangler.*, "
+                                                          "package*.json)")
         p = r["path"]
 
         def wr(name, argv, fix, timeout=900):
@@ -799,6 +850,8 @@ class Updater:
                                         "; skipped: " + ", ".join(skipped) if skipped else "",
                                         "; not cloned here: " + ", ".join(self.st["missing"])
                                         if self.st.get("missing") else "")
+            if self.st.get("docs_only"):
+                summary += "; docs/tests only: " + ", ".join(self.st["docs_only"])
         if self.st.get("siblings"):
             summary += "; " + "; ".join(self.st["siblings"])
         if self.st.get("ran_from"):

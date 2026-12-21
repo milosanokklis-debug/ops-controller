@@ -112,7 +112,7 @@ class CreateTest(Case):
         self.assertEqual(len(self.posts()), 1)
 
 
-class CommandTest(Case):
+class CommandCase(Case):
     """`opsctl job new-repo ask|create`: the approval is read from the hub's questions."""
     PREFIX = "NEW REPO: create the private GitHub repo me/launcher? "
 
@@ -155,6 +155,8 @@ class CommandTest(Case):
         self.assertEqual(self.posts(), [])
         self.assertEqual(self.entries(), [])
 
+
+class CommandTest(CommandCase):
     def test_ask_posts_one_owner_question_with_the_exact_text(self):
         rc, out = self.ask()
         self.assertEqual(rc, 0, out)
@@ -285,6 +287,69 @@ class CommandTest(Case):
         for text in (self.PREFIX, "  new repo: x"):
             self.refused(self.job("ask", "--text", text), "new-repo ask")
         self.assertEqual(self.w.questions, [])
+
+
+class ResumeTest(CommandCase):
+    """`create` again after a run that died between the POST and the "created" entry."""
+
+    def setUp(self):
+        super().setUp()
+        self.answered("yes")
+
+    def left_over(self, **over):
+        self.repos(me__launcher={"full_name": "me/launcher", "private": True, "default_branch": "main", "sha": "b" * 40,
+                                 "description": "Created by opsctl job " + self.jid,
+                                 "html_url": "https://github.com/me/launcher", **over})
+
+    def created(self):
+        return [t for t in self.entries() if "created https://github.com/me/launcher" in t]
+
+    def test_the_second_run_finishes_without_a_second_post(self):
+        self.left_over()
+        for _ in range(2):
+            rc, out = self.create()
+            self.assertEqual(rc, 0, out)
+            self.assertIn("--repo me/launcher", out)
+            self.assertEqual(self.posts(), [])
+            self.assertEqual(len(self.created()), 1)
+        self.assertIn("b" * 40, self.created()[0])
+
+    def test_a_run_that_died_before_the_created_entry_is_finished(self):
+        real = self.hub.progress
+
+        def dies_after_the_post(*a, **kw):
+            if self.posts():
+                raise HubError("internal", 500, {})
+            return real(*a, **kw)
+        self.hub.progress = dies_after_the_post
+        self.assertEqual(self.create()[0], 1)
+        self.assertEqual(self.created(), [])
+        self.hub.progress = real
+        self.assertEqual(self.create()[0], 0)
+        self.assertEqual((len(self.posts()), len(self.created()), len(self.entries())), (1, 1, 2))
+
+    def test_the_rename_to_main_is_finished_too(self):
+        self.left_over(default_branch="master")
+        self.assertEqual(self.create()[0], 0)
+        self.assertEqual([a[3] for a in self.posts()], ["repos/me/launcher/branches/master/rename"])
+
+    def test_no_commit_on_main_is_an_error_not_a_created_repo(self):
+        self.left_over(sha=None)
+        rc, out = self.create()
+        self.assertEqual(rc, 1)
+        self.assertIn("409", out)
+        self.assertEqual(self.created(), [])
+
+    def test_a_repo_this_job_did_not_make_is_refused(self):
+        for over in ({"description": None}, {"description": "Created by opsctl job " + self.jid + "9"},
+                     {"private": False}, {"full_name": "me/renamed"}):
+            self.left_over(**over)
+            self.refused(self.create(), "already exists")
+
+    def test_a_left_over_repo_still_needs_the_approval(self):
+        self.answered("no")
+        self.left_over()
+        self.refused(self.create(), "has not approved")
 
 
 if __name__ == "__main__":

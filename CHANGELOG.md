@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- A job's TMPDIR is now `<state dir>/tmp/<first 8 characters of the job id>`: the full id made the path too long for
+  Chrome's socket, so browser tests and tools aborted in job sessions (job 1a4e21c7). Sweep, the watchdog and the
+  deny rules handle both the short and the old full name.
 - `opsctl job repo-create --name <name> [--description] [--readme] [--public] [--clone]` (Devops and Builders, job
   bfb72ebb): creates a new empty GitHub repo under `github.default` (private unless `--public`), refuses an existing
   one, logs `repo-create:` to the job, optionally clones it under the work root. On the hub lane it says the repo is

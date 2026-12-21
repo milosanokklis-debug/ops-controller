@@ -649,7 +649,7 @@ resolves (realpath, no symlink followed) inside this instance's work root, legac
 | Kind | What goes | Age |
 |---|---|---|
 | qualify | `<state dir>/qualify/<id>` of a job not live | 2 days |
-| tmp | `<state dir>/tmp/*`; this user's `$TMPDIR/{opsctl-,claude-,playwright}*` (not `claude-<uid>`, not a live id) | 1 day |
+| tmp | `<state dir>/tmp/*` (a job's TMPDIR is its id's first 8 characters); this user's `$TMPDIR/{opsctl-,claude-,playwright}*` (not `claude-<uid>`, not a live id) | 1 day |
 | wt | `.wt/<repo>` with no clone; `.wt/<repo>/<id>` not in `git worktree list`, job not live (repo lock held) | - |
 | session | `~/.claude/projects/<name>` of a gone `.wt/<repo>/<id>` or `qualify/<id>`, job not live | 7 days |
 | run, artifact, cache | completed Actions runs (each workflow's newest kept), artifacts, caches (last use) in the hub repos, via gh | 30, 7, 7 days |

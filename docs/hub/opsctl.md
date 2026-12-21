@@ -351,6 +351,17 @@ devops: push a repo fix from its devops/<topic> branch as a PR with auto-merge
 - `--body BODY`
 - `--proof-file PROOF_FILE`: required: the proof the fix works; a JSON list of 1 to 10 proof items (cmd: command, exit, excerpt; ref: path:line, excerpt; metric: name, before, after; link: url), at most 4000 characters
 
+### `opsctl job repo-create`
+
+devops, builder: create a new empty GitHub repo under the lane's account (private unless --public); refuses an existing one
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+- `--name NAME` (required)
+- `--description DESCRIPTION`
+- `--readme`: GitHub makes the first commit with a README
+- `--public`
+- `--clone`: also clone it under the work root
+
 ### `opsctl job ci-push`
 
 devops: push a CI fix onto the job's own PR branch (plain push, checks first)

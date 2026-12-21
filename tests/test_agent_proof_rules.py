@@ -58,6 +58,14 @@ class AgentProofRulesTest(unittest.TestCase):
             text = flat(read("agents", name + ".md"))
             self.assertRegex(text, r"opsctl job review --review[^`]*--proof-file", name)
 
+    def test_builder_review_commands_are_complete(self):
+        text = flat(read("agents", "builder.md"))
+        spans = re.findall(r"opsctl job review --review[^`]*", text)
+        self.assertTrue(spans)
+        for span in spans:
+            for flag in ("--review PASS|FAIL", "--verdict PASS|FAIL", "--proof-file"):
+                self.assertIn(flag, span)
+
     def test_no_file_still_says_ac_01_to_ac_23(self):
         r = subprocess.run(["git", "grep", "-l", "AC-01..AC-23", "--", ".", ":!tests/test_agent_proof_rules.py"],
                            cwd=ROOT, capture_output=True, text=True)

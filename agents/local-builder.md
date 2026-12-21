@@ -79,7 +79,7 @@ When the prompt says `Mode: critical` (or you raised it):
 - If the prompt has a Required context section, give those paths to each reviewer and verifier.
 - Before `finish`: spawn `kit-code:reviewer` on the scripts and changes you made, then a read-only `kit-code:verifier`
   with no worktree isolation (there is no repo): give it the handoff's acceptance list, the paths and the checks to
-  re-run; it changes nothing.
+  re-run, and for a changed script the `## Improved` text (a claim to check); it changes nothing.
 - Reviewers and the verifier run in the foreground (`run_in_background: false`): wait for each reply in this turn.
 - Record both: `opsctl job review --review PASS|FAIL --verdict PASS|FAIL`. `opsctl job finish` refuses until the
   latest record is both PASS.

@@ -539,13 +539,13 @@ def main(env=None, out=None, dry=False):
                               attach=attachments.Fetcher(env, conf, hub=hub, log=lambda m: out.write("opsctl listen: %s\n" % m)))
     lim, scope = settings.limits(conf), conf["agent_limits"]
     warn = lambda m: (out.write("opsctl listen: %s\n" % m), out.flush())  # noqa: E731
+    gh = ci.Gh(GitHub(conf["github"], env), env)
     L = Listener(hub, ProcLauncher(config.logs_dir(sd), limits=lim, scope=scope, log=warn), sd, conf["lane"], child, prep,
                  usage=Usage(sd, logs_dir=config.logs_dir(sd)), threshold=conf["usage_threshold_pct"],
                  device=device_name(env), systemctl=_systemctl, max_builds=conf["max_builds"],
                  max_builds_per_repo=conf["max_builds_per_repo"],
                  owner=conf["github"]["default"], ci_attempts=conf["ci_fix_attempts"], qa_kevin=conf["qa_kevin"],
-                 gh=ci.Gh(GitHub(conf["github"], env), env), poll_git=poll_git(GitHub(conf["github"], env), env),
-                 siblings=instance.sibling_state_dirs(env), connections=True)
+                 gh=gh, poll_git=poll_git(gh.env_for, env), siblings=instance.sibling_state_dirs(env), connections=True)
     import threading
     from opsctl import console
     say = lambda m: (out.write("opsctl listen: console: %s\n" % m), out.flush())  # noqa: E731

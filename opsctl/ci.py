@@ -71,7 +71,8 @@ class Gh:
         self.github, self.env, self.run = github, dict(env), run
         self.cache = {}  # repo -> (expires, env overlay)
 
-    def _env(self, repo):
+    def env_for(self, repo):
+        """The GitHub account env overlay for repo, from the TOKEN_TTL cache."""
         now = time.time()
         hit = self.cache.get(repo)
         if hit and hit[0] > now:
@@ -83,7 +84,7 @@ class Gh:
     def __call__(self, repo, argv):
         try:
             env = {k: v for k, v in self.env.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")}
-            env.update(self._env(repo))
+            env.update(self.env_for(repo))
             p = self.run(["gh"] + list(argv), env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                          timeout=TIMEOUT)
         except Exception as e:  # account trouble, gh missing, a timeout: the caller logs it and tries next poll

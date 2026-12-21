@@ -171,7 +171,8 @@ error is reported, never retried with sudo.
 ## Main poll
 
 Every `UPDATE_POLL` (300 s, `opsctl/listen/common.py`) the default instance's listener runs `git ls-remote origin
-refs/heads/<default branch>` (20 s timeout each, as the repo's GitHub account) for each hub repo checkout on this
+refs/heads/<default branch>` (20 s timeout each, as the repo's GitHub account, whose token comes from the listener's 10 min token cache
+that the CI watch shares) for each hub repo checkout on this
 device: the live ops-controller, `~/code/ops-qol-agents`, `~/code/personal-planner` and `~/code/ops-hub`, clean or
 not, that is on its default branch (an off-branch one is left to the hourly pass). It never fetches, pulls or touches a checkout; the pass does that, so a dirty or off-branch checkout still ends
 `skipped_dirty` / `skipped_branch` and is never forced. When the remote sha differs from the checkout's HEAD and
@@ -180,7 +181,8 @@ and the queue runs as in "After a merge" (settle, marker, one pass scoped to the
 hold). A `main:` entry has no hub job: its result is posted to no job, the result's `job_id` is left out, and the
 entry is removed after the pass, ok or not. The same sha is queued again at most hourly (a pull that cannot
 fast-forward). No poll while a pass runs, in a named instance or without systemd. Budget: 4 `ls-remote` per poll,
-about 1150 a day per device; no hub reads. The hourly timer stays the backstop.
+about 1150 a day per device, plus at most 2 `gh` calls (`gh auth token`, `gh api user`) per repo per 10 min when the
+cache is cold (at most about 1150 a day, fewer while the CI watch keeps it warm); no hub reads. The hourly timer stays the backstop.
 
 ## Significant changes
 

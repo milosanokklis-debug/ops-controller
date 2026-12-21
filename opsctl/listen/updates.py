@@ -245,12 +245,13 @@ class UpdatesMixin:
             self.log("connections: report not started: %s" % e)
 
 
-def poll_git(github, env, run=subprocess.run):
-    """The main poll's git: (path, args, slug=None) -> (rc, stdout); with slug, as that repo's GitHub account."""
+def poll_git(account_env, env, run=subprocess.run):
+    """The main poll's git: (path, args, slug=None) -> (rc, stdout); with slug, as that repo's GitHub account
+    (account_env(slug): its env overlay, ci.Gh.env_for, whose token cache the CI watch shares)."""
     base = {k: v for k, v in env.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")}
 
     def git(path, args, slug=None):
-        e = dict(base, GIT_TERMINAL_PROMPT="0", **(github.env_for(slug, env)[1] if slug else {}))
+        e = dict(base, GIT_TERMINAL_PROMPT="0", **(account_env(slug) if slug else {}))
         p = run(["git", *args], cwd=path, env=e, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                 timeout=LS_TIMEOUT)
         return p.returncode, (p.stdout or "").strip()

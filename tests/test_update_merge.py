@@ -288,9 +288,9 @@ class MainPollPassTest(MergeCase):
             def __init__(self):
                 self.asked = []
 
-            def env_for(self, slug, base=None):
+            def env_for(self, slug):
                 self.asked.append(slug)
-                return "me", {}
+                return {}
         p = self.repos["ops-qol-agents"]
         tracked = git(p, "rev-parse", "refs/remotes/origin/main")
         new = self.advance("ops-qol-agents")
@@ -300,7 +300,7 @@ class MainPollPassTest(MergeCase):
             hub=World(now=test_listener.T0).device("d1", "personal"), launcher=FakeLauncher(), state_dir=self.sd,
             lane="personal", env=env, prepare=lambda job, role: (None, {}), usage=test_listener.StubUsage(),
             log=lambda m: None, disk_free=lambda: 50.0, systemctl=test_listener.FakeSystemctl(), device="me@pc",
-            session_exists=lambda cwd, sid: True, poll_git=updates.poll_git(acc, env))
+            session_exists=lambda cwd, sid: True, poll_git=updates.poll_git(acc.env_for, env))
         with mock.patch.object(config, "HERE", self.repos["ops-controller"]):
             L._main_poll(test_listener.T0)
         self.assertEqual([e["job_id"] for e in updater.merge_queue(self.sd)], ["main:me/ops-qol-agents@" + new[:7]])

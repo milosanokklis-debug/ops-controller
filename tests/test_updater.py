@@ -224,8 +224,9 @@ class SignificanceTest(Case):
 
     def test_a_controller_move_changing_only_an_agent_definition_runs_setup(self):
         self.advance("ops-controller", paths=["agents/x.md"])
-        self.assertEqual(self.go(), 0, self.out.getvalue())
-        self.assertTrue([c for c in self.run.cmds() if "setup" in c], self.run.cmds())
+        self.go()  # no live listener here: the check after setup fails and rolls back, which is not under test
+        opsctl = os.path.join(self.repos["ops-controller"], "bin", "opsctl")
+        self.assertIn([opsctl, "setup", "--lane", "personal", "--no-pull"], self.run.cmds())
         self.assertNotIn("docs/tests only", self.result()["summary"])
 
     def test_classify_names_the_hub_worker_target(self):

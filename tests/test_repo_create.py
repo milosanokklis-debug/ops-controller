@@ -161,6 +161,12 @@ class CloneTest(Case):
             self.run_("devops", "--name", "new-repo", "--clone")
         self.assertIn("not marked opsctl.managed: config locked", self.logged()[0])
 
+    def test_unusable_work_root_still_logs_the_repo(self):
+        open(os.path.join(self.sd, "code"), "w").close()  # the work root is a file
+        rc, out = self.run_("devops", "--name", "new-repo", "--clone")
+        self.assertEqual(rc, 0, out)
+        self.assert_one_entry("created but not cloned")
+
     def test_existing_path_is_not_cloned(self):
         os.makedirs(self.dest)
         rc, out = self.run_("devops", "--name", "new-repo", "--clone")

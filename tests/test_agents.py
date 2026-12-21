@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 try:
-    from opsctl import agents
+    from opsctl import agents, sweep
 except ImportError:  # red: the module does not exist yet
     agents = None
 
@@ -654,6 +654,27 @@ class EnvTest(Need):
             self.assertEqual(e["TMPDIR"], t)
             self.assertEqual(os.stat(t).st_mode & 0o777, 0o700)
             self.assertEqual(e["NODE_COMPILE_CACHE"], os.path.join(sd, "cache", "node-compile-cache"))
+
+    def test_AC_1_1_env_gives_a_uuid_job_a_short_tmpdir(self):
+        jid = "aaaaaaaa-1111-4111-8111-111111111111"
+        with tempfile.TemporaryDirectory() as sd:
+            e = agents.env(self.BASE, "builder", jid, sd)
+            t = os.path.join(sd, "tmp", "aaaaaaaa")
+            self.assertEqual(e["TMPDIR"], t)
+            self.assertEqual(os.stat(t).st_mode & 0o777, 0o700)
+            self.assertEqual(e["OPSCTL_JOB_ID"], jid)
+        # Chrome's singleton socket adds 45 characters to TMPDIR; a Unix socket path holds 107
+        hub = os.path.join("/home/agent/.local/state/opsctl-hub", "tmp", sweep.tmp_name(jid))
+        self.assertLessEqual(len(hub), 62)
+
+    def test_AC_1_2_local_deny_spares_both_names_of_its_own_tmp_folder(self):
+        jid, other = "aaaaaaaa-1111-4111-8111-111111111111", "bbbbbbbb-2222-4222-8222-222222222222"
+        with tempfile.TemporaryDirectory() as sd:
+            for p in ("local/" + jid, "tmp/" + jid, "tmp/aaaaaaaa", "tmp/" + other, "tmp/bbbbbbbb"):
+                os.makedirs(os.path.join(sd, p))
+            rules = agents.local_deny({"id": jid}, os.path.join(sd, "local", jid), {"HOME": sd})
+            denied = lambda name: "Read(/%s/**)" % os.path.join(sd, "tmp", name) in rules
+            self.assertEqual([denied(n) for n in (jid, "aaaaaaaa", other, "bbbbbbbb")], [False, False, True, True])
 
     def test_AC_3_4_bin_on_path(self):
         e = agents.env(self.BASE, "steven", "j7", state_dir=self.sd)

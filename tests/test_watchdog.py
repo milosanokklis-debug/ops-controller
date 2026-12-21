@@ -627,6 +627,15 @@ class TmpPassTest(unittest.TestCase):
         self.assertTrue(os.path.isdir(self.live))
         self.assertEqual(self.posts, [])
 
+    def test_AC_1_5_watchdog_cleans_short_and_full_job_folders(self):
+        tmp, done = os.path.join(self.sd, "tmp"), "bbbbbbbb-2222-4222-8222-222222222222"
+        old = self.now - 3 * 3600
+        for n in (self.L[:8], done, done[:8]):
+            os.makedirs(os.path.join(tmp, n))
+            os.utime(os.path.join(tmp, n), (old, old))
+        self.wd()
+        self.assertEqual(sorted(os.listdir(tmp)), sorted([self.L, self.L[:8]]))
+
     def test_watchdog_hub_down_removes_nothing(self):
         self.down = True
         self.wd()

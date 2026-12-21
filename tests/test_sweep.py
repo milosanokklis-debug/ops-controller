@@ -193,6 +193,18 @@ class QualifyTmpTest(Base):
         self.assertIn(gone, targets)
         self.assertNotIn(keep, targets)
 
+    def test_AC_1_3_short_and_full_job_folders(self):
+        live, dead = "aaaaaaaa-1111-4111-8111-111111111111", "bbbbbbbb-2222-4222-8222-222222222222"
+        self.hub.all.append({"id": live, "state": "building"})
+        tmp = os.path.join(self.sd, "tmp")
+        keep = [self.folder(os.path.join(tmp, n), 3 / 24) for n in (live, live[:8])]
+        gone = [self.folder(os.path.join(tmp, n), 3 / 24) for n in (dead, dead[:8])]
+        self.sweep()
+        for p in keep:
+            self.assertTrue(os.path.exists(p), p)
+        for p in gone:
+            self.assertFalse(os.path.exists(p), p)
+
     def test_plan_files_keep_the_last_ten(self):
         for n in range(12):
             self.now += 60
@@ -511,6 +523,19 @@ class ProcTest(Base):
         self.process(124, "node", 5, os.path.join(self.sd, "local", DONE), ["node"])
         self.sweep(kill=self.kill, me=300)
         self.assertEqual(sorted(p for p, _ in self.kills), [100, 101, 107, 123, 124])
+
+    def test_AC_1_4_an_orphan_in_a_short_tmp_folder_follows_its_job(self):
+        self.world()
+        live, dead = "aaaaaaaa-1111-4111-8111-111111111111", "bbbbbbbb-2222-4222-8222-222222222222"
+        state.save(self.sd, {"listener": {"slots": {live: {"role": "builder", "pid": 200}}}})
+        for pid, jid in ((130, live), (131, dead)):
+            d = os.path.join(self.sd, "tmp", jid[:8])
+            os.makedirs(d)
+            self.process(pid, "chrome", 1, d, ["chrome", "--headless"])
+        self.sweep(kill=self.kill, me=300)
+        stopped = [p for p, _ in self.kills]
+        self.assertNotIn(130, stopped)
+        self.assertIn(131, stopped)
 
     def test_a_worktree_of_another_clone_is_no_job_folder(self):
         self.world()

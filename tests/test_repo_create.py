@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 from opsctl import jobcli
+from opsctl.hub import HubError
 from tests.fakes import tmpdir
 from tests.memhub3 import World
 
@@ -50,6 +51,12 @@ class Case(unittest.TestCase):
     def logged(self):
         return [p["text"] for p in self.w.progress if p["text"].startswith("repo-create:")]
 
+    def assert_one_entry(self, *wants):
+        log = self.logged()
+        self.assertEqual(len(log), 1, log)
+        for want in ("https://github.com/acct/new-repo", *wants):
+            self.assertIn(want, log[0])
+
 
 class CreateTest(Case):
     def test_creates_private_and_logs(self):
@@ -71,13 +78,14 @@ class CreateTest(Case):
         self.assertEqual(rc, 2)
         self.assertIn("refused", out)
         self.assertEqual(self.creates(), [])
-        self.assertEqual(len(self.logged()), 1)
+        self.assert_one_entry("already exists", "requested private")
 
     def test_other_view_failure_does_not_create(self):
         self.view = (1, "HTTP 502: bad gateway")
-        rc, _ = self.run_("devops", "--name", "new-repo")
+        rc, _ = self.run_("devops", "--name", "new-repo", "--public")
         self.assertEqual(rc, 2)
         self.assertEqual(self.creates(), [])
+        self.assert_one_entry("failed", "HTTP 502", "requested public")
 
     def test_bad_names_refused_before_gh(self):
         for name in ("../x", "a/b", ".git", "..", "a b", "x" * 101):
@@ -115,7 +123,13 @@ class CreateTest(Case):
         self.create = (1, "boom")
         rc, _ = self.run_("devops", "--name", "new-repo")
         self.assertEqual(rc, 1)
-        self.assertIn("failed", self.logged()[0])
+        self.assert_one_entry("failed", "boom", "requested private")
+
+    def test_url_is_printed_even_when_the_hub_log_fails(self):
+        with mock.patch.object(self.hub, "progress", side_effect=HubError(409, "lease_lost")):
+            rc, out = self.run_("devops", "--name", "new-repo")
+        self.assertEqual(rc, 1)
+        self.assertIn("https://github.com/acct/new-repo", out)
 
 
 class CloneTest(Case):
@@ -137,6 +151,15 @@ class CloneTest(Case):
                              text=True).stdout.strip()
         self.assertEqual(got, "true")
         self.assertNotIn("--clone", [a for c in self.gh_calls for a in c])
+
+    def test_unmarked_clone_is_reported(self):
+        real = jobcli._git
+
+        def git(cwd, *args, **kw):
+            return (1, "", "config locked") if args[0] == "config" else real(cwd, *args, **kw)
+        with mock.patch.object(jobcli, "_git", git):
+            self.run_("devops", "--name", "new-repo", "--clone")
+        self.assertIn("not marked opsctl.managed: config locked", self.logged()[0])
 
     def test_existing_path_is_not_cloned(self):
         os.makedirs(self.dest)

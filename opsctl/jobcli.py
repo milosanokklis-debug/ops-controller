@@ -1803,11 +1803,14 @@ def _repo_create(hub, jid, role, args, env, out):
         raise Refused("%s belongs to another GitHub account than this job's repo %s: the job's token cannot create it"
                       % (full, job_repo))
     url, vis = "https://github.com/" + full, "public" if args.public else "private"
+    asked = "(%s, requested %s)" % (url, vis)
     rc, said = args.gh(["repo", "view", full, "--json", "name"])
     if rc == 0:
-        hub.progress(jid, "repo-create: refused, %s already exists (%s)" % (full, url))
+        hub.progress(jid, "repo-create: refused, %s already exists %s" % (full, asked))
         raise Refused("%s already exists: agents never change an existing repo" % full)
     if not any(m in said.lower() for m in _ABSENT):
+        hub.progress(jid, "repo-create: failed, could not tell whether %s exists, nothing created %s: %s"
+                     % (full, asked, " ".join(said.split())[:200]))
         raise Refused("could not tell whether %s exists, nothing created: %s" % (full, " ".join(said.split())[:200]))
     cmd = ["repo", "create", full, "--public" if args.public else "--private"]
     if args.description:
@@ -1816,7 +1819,7 @@ def _repo_create(hub, jid, role, args, env, out):
         cmd.append("--add-readme")
     rc, said = args.gh(cmd)
     if rc != 0:
-        hub.progress(jid, "repo-create: failed to create %s: %s" % (full, " ".join(said.split())[:200]))
+        hub.progress(jid, "repo-create: failed to create %s %s: %s" % (full, asked, " ".join(said.split())[:200]))
         out.write("opsctl job: repo-create failed: %s\n" % " ".join(said.split())[:300])
         return 1
     notes = ["created %s (%s)" % (url, vis)]
@@ -1829,16 +1832,16 @@ def _repo_create(hub, jid, role, args, env, out):
             os.makedirs(root, exist_ok=True)
             rc, _, err = _git(root, "clone", "-q", url, dest)
             if rc == 0:
-                _git(dest, "config", "opsctl.managed", "true")
-                notes.append("cloned to %s" % dest)
+                rc, _, err = _git(dest, "config", "opsctl.managed", "true")
+                notes.append("cloned to %s" % dest + ("" if rc == 0 else " but not marked opsctl.managed: %s" % err))
             else:
                 notes.append("created but not cloned: %s" % err)
     if conf.get("lane") == "hub":
         notes.append("%s is not in hub_repos, the owner's setting, which is not changed automatically: the owner "
                      "adds it on the hub before hub-lane jobs can use it" % full)
-    text = "repo-create: " + "; ".join(notes)
-    hub.progress(jid, text)
-    out.write(text[len("repo-create: "):] + "\n")
+    text = "; ".join(notes)
+    out.write(text + "\n")  # before the hub call: the URL must show even when logging fails
+    hub.progress(jid, "repo-create: " + text)
     return 0
 
 

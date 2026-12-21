@@ -1437,6 +1437,15 @@ class AuditRestAgentFixes(unittest.TestCase):
             bullet = body.split("- Hand-back from Devops", 1)[1].split(" - ", 1)[0]
             self.assertIn("`opsctl job qa-request` again instead of merging", bullet, n)
 
+    def test_ui_builder_light_merge_is_qualified_by_qa_kevin(self):
+        body = " ".join(self.read("ui-builder.md").split())
+        bullet = body.split("- PR: `gh pr create`", 1)[1].split(" - ", 1)[0]
+        self.assertIn("Light mode (no QA Kevin, see below): when CI is green, squash-merge", bullet)
+
+    def test_ui_builder_kit_skills_has_no_required_context_rule(self):
+        kit = self.read("ui-builder.md").split("## Kit skills", 1)[1].split("\n## ", 1)[0]
+        self.assertNotIn("Required context", kit)
+
     def test_ui_builder_loads_emil_only_for_motion(self):
         body = self.read("ui-builder.md")
         first = body[body.index("First action"):].split("\n\n", 1)[0]

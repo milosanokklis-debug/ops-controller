@@ -173,7 +173,7 @@ error is reported, never retried with sudo.
 Every `UPDATE_POLL` (300 s, `opsctl/listen/common.py`) the default instance's listener runs `git ls-remote origin
 refs/heads/<default branch>` (20 s timeout each, as the repo's GitHub account) for each hub repo checkout on this
 device: the live ops-controller, `~/code/ops-qol-agents`, `~/code/personal-planner` and `~/code/ops-hub`, clean or
-not. It never fetches, pulls or touches a checkout; the pass does that, so a dirty or off-branch checkout still ends
+not, that is on its default branch (an off-branch one is left to the hourly pass). It never fetches, pulls or touches a checkout; the pass does that, so a dirty or off-branch checkout still ends
 `skipped_dirty` / `skipped_branch` and is never forced. When the remote sha differs from the checkout's HEAD and
 from its `installed.json` stamp, it queues a merge.json entry with job id `main:<owner/name>@<sha7>` and that repo,
 and the queue runs as in "After a merge" (settle, marker, one pass scoped to the repo, the bounded Builder-claim

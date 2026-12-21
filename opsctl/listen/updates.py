@@ -172,6 +172,8 @@ class UpdatesMixin:
         except (OSError, ValueError):
             stamps = {}
         for (path, kind), got in zip(found, heads):
+            if got is None:
+                continue
             if isinstance(got, str):
                 if self.main_err.get(path) != got:
                     self.log("main poll: %s: %s" % (path, got))
@@ -188,7 +190,8 @@ class UpdatesMixin:
             self.log("main poll: %s is at %s on GitHub; an update pass is queued" % (slug, remote[:7]))
 
     def _main_head(self, path):
-        """(slug, HEAD, the remote default branch's sha) of the checkout at path, or why not (one line)."""
+        """(slug, HEAD, the remote default branch's sha) of the checkout at path, None when it is not on that branch
+        (the pass would skip it), or why not (one line)."""
         try:
             rc, url = self.poll_git(path, ["config", "--get", "remote.origin.url"])
             slug = parse_repo(url) if rc == 0 else None
@@ -196,6 +199,8 @@ class UpdatesMixin:
                 return "no GitHub origin"
             rc, ref = self.poll_git(path, ["symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"])
             branch = ref[len("origin/"):] if rc == 0 and ref.startswith("origin/") else "main"
+            if self.poll_git(path, ["rev-parse", "--abbrev-ref", "HEAD"])[1] != branch:
+                return None
             head = self.poll_git(path, ["rev-parse", "HEAD"])[1]
             rc, out = self.poll_git(path, ["ls-remote", "origin", "refs/heads/" + branch], slug)
         except Exception as e:  # noqa: BLE001 account trouble, a timeout: logged, the next poll tries again

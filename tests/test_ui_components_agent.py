@@ -55,7 +55,7 @@ class DefinitionTest(unittest.TestCase):
     def test_missing_tokens_fallback_is_runnable(self):
         text = " ".join(self.body.split())
         self.assertIn("ui_tokens.py build design/brief.json design", text)
-        self.assertIn("copy it into the project's `scripts/` when it is absent", text)
+        self.assertIn("`scripts/ui_tokens.py` is in ops-controller, stdlib only: copy it into the project's `scripts/` when it is absent", text)
 
     def test_is_a_registered_builder(self):
         self.assertIn("ui-components", agents.BUILDERS)

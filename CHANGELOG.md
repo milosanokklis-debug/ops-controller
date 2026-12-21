@@ -8,6 +8,8 @@
   `package*.json` changed. Reads: 4 `ls-remote` per 300 s per device (about 1150 a day), the account tokens from the listener's
   10 min cache shared with the CI watch (at most 2 `gh` calls per repo per 10 min; a failing account lookup is not
   cached, so up to 2 per repo per poll until fixed), no hub reads.
+- `opsctl setup` also writes the 250000 `autoCompactWindow` for `claude-opus-5-6` and `claude-sonnet-5-6`; the 5.5
+  entries stay (job 10994bd5).
 - Review jobs whose QA request was lost after a listener restart recover by themselves (job d4b25a19, hub v3.85).
   A stale HELPMEE (one a later job state change outlived) is cleared: the listener asks the hub once per flag, and
   only the hub decides (a 403 from a hub before v3.85 is logged once, never retried). A Builder that dies with a QA

@@ -34,7 +34,10 @@ def unknown(text):
             bad.append("command " + name)
         elif ops and op and op not in ops:
             bad.append("command %s %s" % (name, op))
-    bad += ["state " + s for s in rows(text, "Job states") if s not in hub.JOB_STATES]
+    states = text.split("\n## Job states\n", 1)[-1].split("\n## ", 1)[0]
+    cells = [s for line in states.splitlines() if line.startswith("|") for s in re.findall(r"`([a-z_]+)`", line)]
+    bad += ["state " + s for s in cells if s not in hub.JOB_STATES + ("auto", "plan")]
+    bad += ["flag " + f for f in re.findall(r"flag (?:set|clear) --kind ([a-z_]+)", text) if f not in hub.FLAGS]
     bad += ["flag " + f for f in rows(text, "Flags") if f not in hub.FLAGS]
     return bad
 
@@ -53,9 +56,11 @@ class HubGuideTest(unittest.TestCase):
 
     def test_checker_reports_each_unknown_name(self):
         sample = ("Run `opsctl job frobnicate`, `opsctl job proof erase` and `opsctl job progress --text x`.\n"
-                  "\n## Job states\n\n| State | Who |\n|---|---|\n| `limbo` | nobody |\n| `done` | x |\n"
+                  "Set `opsctl job flag set --kind devop`.\n"
+                  "\n## Job states\n\n| State | Who |\n|---|---|\n| `limbo` | nobody |\n| `done` | to `need_answers` |\n"
                   "\n## Flags\n\n| Kind | What |\n|---|---|\n| `onfire` | x |\n")
-        self.assertEqual(unknown(sample), ["command frobnicate", "command proof erase", "state limbo", "flag onfire"])
+        self.assertEqual(unknown(sample), ["command frobnicate", "command proof erase", "state limbo", "state need_answers",
+                                           "flag devop", "flag onfire"])
 
 
 if __name__ == "__main__":

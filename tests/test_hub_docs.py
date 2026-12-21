@@ -70,6 +70,13 @@ class HubDocsTest(unittest.TestCase):
         for name in ("setup", "project", "console", "connections", "planner-token set"):
             self.assertIn("`opsctl %s`" % name, doc)
 
+    def test_positional_arguments_are_marked_required_or_not(self):
+        doc = self.render()
+        self.assertIn("`{set,clear}` (required)", section(doc, "opsctl job flag"))
+        self.assertIn("`{show,near,ok,record}`\n", section(doc, "opsctl usage"))
+        self.assertIn("`paths...` (required)", section(doc, "opsctl job touched"))
+        self.assertIn("`cmd...`: ", section(doc, "opsctl job proof run"))
+
     def test_check_fails_on_an_edited_copy_and_writes_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(run("--root", tmp).returncode, 0)

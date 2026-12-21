@@ -9,7 +9,7 @@ from urllib.parse import quote
 from opsctl import accounts, agents, claude
 from opsctl.proof import Refused
 
-PREFIX = "NEW REPO"  # only `opsctl job new-repo ask` starts a question with it, and only the owner answers one
+PREFIX = "NEW REPO"
 _NAME = re.compile(r"[A-Za-z0-9._-]{1,100}")
 _CONSOLE_YES = re.compile(r'yes: "[^"\n]*[^"\s][^"\n]*"', re.I)
 
@@ -28,6 +28,7 @@ def full_name(raw, login):
 
 
 def reserved(text):
+    """Whether text is a new-repo question: only `opsctl job new-repo ask` posts one and only the owner answers it."""
     return str(text or "").lstrip().upper().startswith(PREFIX)
 
 
@@ -49,8 +50,9 @@ def is_open(job, full):
 
 
 def _approves(q, full, lane, sites):
+    """Whether the answer is the owner's plain yes; the lane's console relays the owner, so it must quote them."""
     who, answer = str(q.get("answered_by") or ""), q["answer"].strip()
-    if who == "console:%s" % lane:  # a console relays the owner, so it must quote the owner's words
+    if who == "console:%s" % lane:
         return bool(_CONSOLE_YES.fullmatch(answer))
     if not who.startswith(("person:", "mcp:")) and who not in {"service:" + s for s in sites}:
         return False
@@ -93,7 +95,7 @@ def _is_private(repo, full):
 
 
 def create(gh, full, jid, before_post=lambda: None):
-    """Create full with a first commit on main: {full, url, sha}. A repo an earlier run of job jid made is finished, not
+    """Create full with a first commit on main: {url, sha}. A repo an earlier run of job jid made is finished, not
     made again. Refused: nothing was sent. AccountError: GitHub said no, or gave something else than asked for. An
     error raised by before_post stops the creation."""
     env, exists = _look_up(gh, full)
@@ -112,4 +114,4 @@ def create(gh, full, jid, before_post=lambda: None):
     branch = repo["default_branch"]
     if branch != "main":
         gh.api(env, "-X", "POST", "repos/%s/branches/%s/rename" % (full, quote(branch, safe="")), "-f", "new_name=main")
-    return {"full": full, "url": repo["html_url"], "sha": gh.api(env, "repos/%s/commits/main" % full)["sha"]}
+    return {"url": repo["html_url"], "sha": gh.api(env, "repos/%s/commits/main" % full)["sha"]}

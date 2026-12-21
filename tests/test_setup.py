@@ -926,6 +926,13 @@ class ClaudeSettingsTest(Case):
             self.assertEqual(d["modelSettings"][m], {"autoCompactWindow": AUTOCOMPACT_WINDOW})
         self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
 
+    def test_window_is_written_for_every_model_id(self):
+        b = self.setup_box()
+        self.ok(b.run("--lane", "personal"))
+        models = self.load()["modelSettings"]
+        for m in ("claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"):
+            self.assertEqual(models.get(m), {"autoCompactWindow": 250000}, m)
+
     def test_invalid_json_is_left_alone(self):
         b = self.setup_box("{not json")
         out = self.ok(b.run("--lane", "personal"))

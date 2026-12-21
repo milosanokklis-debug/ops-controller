@@ -28,6 +28,8 @@ ID_ACCOUNT, SECRET_ACCOUNT = "planner-access-client-id", "planner-access-client-
 TIMEOUT = 5          # seconds for the whole fetch of one job
 MAX_FILES, MAX_BYTES = 20, 25 * 1024 * 1024
 UPLOAD_TIMEOUT = 30
+CONFIRM_TRIES, RETRY_WAIT = 3, 2  # the wait in seconds between tries
+MAX_CAPTION = 300
 MAX_IMAGES, MAX_IMAGE_BYTES = 10, 5 * 1024 * 1024
 _IMAGE = re.compile(rb"\x89PNG\r\n\x1a\n|\xff\xd8\xff|RIFF....WEBP", re.S)
 SECRET_DIRS = {".config", ".ssh", ".gnupg", ".aws", "keyrings"}
@@ -175,7 +177,7 @@ def _read_image(path):
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)  # NONBLOCK: a pipe must not hang the open
         try:
-            if _secret_place(os.readlink("/proc/self/fd/%d" % fd)):
+            if _secret_place(os.path.abspath(path)) or _secret_place(os.readlink("/proc/self/fd/%d" % fd)):
                 raise AttachError("%s: refused, it is in a secret location or has a secret's name" % name)
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 raise AttachError("%s: not a regular file" % name)
@@ -243,6 +245,43 @@ def confirm_images(base, route, query, auth, ids):
     _send("PUT", base, route, query, auth, json.dumps({"ids": ids}).encode(), "application/json")
 
 
+def attach(paths, caption, route, query, post, env, out):
+    """Store the images on the website, post(text) one hub text that names them, then confirm them. The exit code."""
+    caption = " ".join((caption or "").split())
+    try:
+        if len(caption) > MAX_CAPTION:
+            raise AttachError("the caption is longer than %d characters" % MAX_CAPTION)
+        images = read_images(paths)
+        base, auth, missing = site(env, load_conf(env))
+        if missing:
+            raise AttachError(missing)
+        ids = [upload_image(base, route, query, auth, name, data, caption) for name, data in images]
+        intro = caption or "Image: " + ", ".join(name for name, _ in images)
+        post("\n".join([intro] + ["[image:%s]" % i for i in ids]))
+    except (AttachError, HubError) as e:
+        out.write("images not attached: %s. Your text reply is not affected.\n" % e)
+        return 1
+    for n in range(CONFIRM_TRIES):
+        try:
+            confirm_images(base, route, query, auth, ids)
+            out.write("%d image%s attached\n" % (len(ids), "s" if len(ids) > 1 else ""))
+            return 0
+        except AttachError as e:
+            err = e
+        if n + 1 < CONFIRM_TRIES:
+            time.sleep(RETRY_WAIT)
+    out.write("images posted but not confirmed: %s. The website drops them after a day; do not attach them again now. "
+              "Your text reply is not affected.\n" % err)
+    return 1
+
+
+def load_conf(env):
+    try:
+        return settings.load(env)
+    except settings.SettingsError:
+        return {}
+
+
 def _sha(b):
     return hashlib.sha256(b).hexdigest()
 
@@ -306,15 +345,11 @@ class Fetcher:
 
 def command(env, out, run=subprocess.run):
     """`opsctl job attachments`: refetch into $OPSCTL_ATTACHMENTS and print the paths."""
-    from opsctl import config, settings
+    from opsctl import config
     jid = env["OPSCTL_JOB_ID"]
     folder = env.get("OPSCTL_ATTACHMENTS") or os.path.join(config.state_dir(env), "attachments", jid)
     os.makedirs(folder, mode=0o700, exist_ok=True)
-    try:
-        conf = settings.load(env)
-    except settings.SettingsError:
-        conf = {}
-    paths, err = run_fetch(jid, folder, env, conf, run)
+    paths, err = run_fetch(jid, folder, env, load_conf(env), run)
     if err and not os.listdir(folder):
         out.write("attachments not available: %s\n" % err)
         return 1

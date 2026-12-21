@@ -249,21 +249,27 @@ The first time, on each device and user: `git -C ~/code/ops-controller pull --ff
   it to every lane. It needs hub contract v3.53 (migration 0033): an older hub makes the command say `hub too old for
   kit-fault`, and Devops goes on.
 
-## Job attachments (screenshots from the website chat)
+## Job attachments (screenshots from and to the website chat)
 After merging, in this order:
 1. Re-run setup's cloudflare step (`./setup.sh --only cloudflare`): it creates the `opsctl-planner` service token on
    the website's Access app and adds its client id to `ACCESS_SERVICE_CLIENT_IDS` in the website's `.env`.
 2. As each listener user run `opsctl planner-token set` (client id, then secret, two lines on stdin or hidden
    prompts); it stores them in that user's keyring. Setup does it for the user it runs as; otherwise it prints a
    `next:` line. The secret is never printed, and an agent of that user can read the token from the keyring (it only
-   opens the two job-attachment routes).
+   opens the two attachment routes: reading the owner's files, and storing an agent's images).
 3. Restart the concierge (`systemctl --user restart ops-pc-concierge`) BEFORE rebuilding the website: an old concierge
    refuses image bodies over 64 KB and the website's outbox would stall.
 4. Rebuild the website.
 5. Update the listener (`opsctl update`, or the timer) and set `planner_url` in `~/.config/opsctl/settings.json` (or
-   `OPS_PLANNER_URL` in the listener's environment) to the website's URL, e.g. `https://golem.<your domain>`.
+   `OPS_PLANNER_URL` in the listener's environment) to the website's URL, e.g. `https://golem.<your domain>`. Each
+   listener instance has its own file: the hub listener (`opsctl-listen@hub`) reads
+   `~/.config/opsctl-hub/opsctl/settings.json`. The keyring token is one per user, so step 2 is done once.
 Files land in `~/.local/state/opsctl/attachments/<job id>/` (never in a repo) and go when the job is done. A failed
 fetch never stops a job: the agent gets a progress note and runs `opsctl job attachments` to retry.
+
+The same setup lets agents show you images: `opsctl console attach` (consoles) and `opsctl job attach` (jobs). Without
+it they exit 1 and name what is missing; the text reply is not affected. To check it, ask a console to attach a
+screenshot. "the website needs an update" means step 4 has not run since the website got agent images.
 
 ## Upgrade to this version (per device and user)
 1. Stop the listener: `systemctl --user stop opsctl-listen` (running agents keep running).

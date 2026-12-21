@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- `opsctl console attach <image>... [--caption]` and `opsctl job attach <image>... [--caption]` (Builder, Qualifier,
+  Devops; job 79d05d29): an agent shows the owner images in the console, a PLAN job's chat or the job page. opsctl checks
+  each file (PNG, JPEG or WebP by content, 5 MB, 10 per command, never from a secret location), stores it on the website
+  with the Access token, posts one hub text that names the images, then confirms them. Needs the website's agent-images
+  update and `planner_url` per listener instance (`docs/owner-steps.md`, "Job attachments"). No loop or poll: per command
+  one hub write (and one job read for `job attach`).
 - `opsctl job repo-create --name <name> [--description] [--readme] [--public] [--clone]` (Devops and Builders, job
   bfb72ebb): creates a new empty GitHub repo under `github.default` (private unless `--public`), refuses an existing
   one, logs `repo-create:` to the job, optionally clones it under the work root. On the hub lane it says the repo is

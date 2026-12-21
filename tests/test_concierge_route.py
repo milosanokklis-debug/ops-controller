@@ -65,6 +65,11 @@ class TestRoute(unittest.TestCase):
         self.assertEqual(self.lanes("add a button in personal planner")[0][0], "hub")
         self.assertEqual(self.lanes("fix the total in billing")[0][0], "work")
 
+    def test_a_repo_with_open_jobs_in_two_lanes_is_not_guessed(self):
+        part = self.route("fix the chart in budget-app")[0]
+        self.assertIsNone(part["lane"])
+        self.assertIn("personal and work", part["why"])
+
     def test_personal_words(self):
         for w in ("canvas", "email", "course", "homework", "scholarship", "Emails"):
             with self.subTest(w):

@@ -125,7 +125,7 @@ class LeaseMixin:
             s = self.slots.get(jid)
         if not s or s.get("state") not in ("waiting", "resume") or not isinstance(job, dict) or _open_questions(job):
             return
-        if s["role"] == "builder" and (self._near_now(now) or not self._build_room(jid)):
+        if s["role"] == "builder" and self._resume_held(jid, now):
             return
         seen = set(s.get("seen_q") or [])
         answered = [q for q in job.get("questions") or [] if q.get("answer") is not None and q.get("id") not in seen]

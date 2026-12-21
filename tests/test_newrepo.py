@@ -1,10 +1,13 @@
 """`opsctl job new-repo`: a private GitHub repo, only after the owner approved its exact name (job eb980679)."""
+import io
 import json
 import unittest
 
-from opsctl import accounts
+from opsctl import accounts, agents, jobcli
+from opsctl.hub import HubError
 from opsctl.proof import Refused
 from tests.fakes import tmpdir
+from tests.memhub3 import World
 from tests.test_accounts import FakeGh, HOME_TOKEN, WORK_TOKEN
 
 try:
@@ -107,6 +110,180 @@ class CreateTest(Case):
         self.assertIn("HTTP 403", str(c.exception))
         self.assertNotIn(HOME_TOKEN, str(c.exception))
         self.assertEqual(len(self.posts()), 1)
+
+
+class CommandTest(Case):
+    """`opsctl job new-repo ask|create`: the approval is read from the hub's questions."""
+    PREFIX = "NEW REPO: create the private GitHub repo me/launcher? "
+
+    def setUp(self):
+        super().setUp()
+        self.w = World()
+        self.start("personal")
+
+    def start(self, lane, settings_lane=None, github=None):
+        self.hub = self.w.device("d-" + lane, lane)
+        self.jid = self.w.create_job(lane, "", "Launcher", "Build a launcher")
+        self.w.submit(self.jid)
+        self.hub.claim_stage("qualifying")
+        self.gh.set("settings.json", json.dumps({"lane": settings_lane or lane,
+                                                 "github": {"default": "me"} if github is None else github}))
+
+    def job(self, *argv, role="qualifier"):
+        env = dict(self.gh.env, OPSCTL_ROLE=role, OPSCTL_JOB_ID=self.jid, OPSCTL_STATE_DIR=self.tmp.name,
+                   OPSCTL_SETTINGS=self.gh.dir + "/settings.json")
+        out = io.StringIO()
+        return jobcli.main(list(argv), env=env, hub=self.hub, out=out), out.getvalue()
+
+    def ask(self, name="launcher", **kw):
+        return self.job("new-repo", "ask", "--name", name, "--why", "the app's\ncode", **kw)
+
+    def create(self, name="launcher", **kw):
+        return self.job("new-repo", "create", "--name", name, **kw)
+
+    def answered(self, text, by="person:owner", name="launcher"):
+        self.assertEqual(self.ask(name)[0], 0)
+        self.w._answer(self.w.questions[-1]["id"], text, by)
+        self.hub.claim_stage("qualifying")
+
+    def entries(self):
+        return [p["text"] for p in self.w.progress if p["job_id"] == self.jid]
+
+    def refused(self, rc_out, why=""):
+        self.assertEqual(rc_out[0], 2, rc_out)
+        self.assertIn(why, rc_out[1])
+        self.assertEqual(self.posts(), [])
+        self.assertEqual(self.entries(), [])
+
+    def test_ask_posts_one_owner_question_with_the_exact_text(self):
+        rc, out = self.ask()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("end your turn", out)
+        q, = self.w.questions
+        self.assertEqual(q["audience"], "owner")
+        self.assertEqual(q["text"], self.PREFIX + "the app's code Answer \"yes\" to approve this exact name, or give "
+                         "another name.")
+        rc, out = self.ask()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("already", out)
+        self.assertEqual(len(self.w.questions), 1)
+
+    def test_the_owners_yes_creates_the_repo_with_an_entry_before_and_after(self):
+        self.answered("Yes.")
+        at_post, real = [], self.hub.progress
+        self.hub.progress = lambda *a, **kw: (at_post.append(len(self.posts())), real(*a, **kw))[1]
+        rc, out = self.create()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(at_post, [0, 1])
+        before, after = self.entries()
+        for want in ("me/launcher", self.w.questions[0]["id"], "person:owner"):
+            self.assertIn(want, before)
+        for want in ("https://github.com/me/launcher", "a" * 40):
+            self.assertIn(want, after)
+        self.assertIn("--repo me/launcher", out)
+        self.assertNotIn(HOME_TOKEN, out + before + after)
+        self.only_allowed_writes()
+
+    def test_these_answers_approve(self):
+        site = "service:" + agents.OWNER_SITE_CLIENTS[0]
+        for text, by in (("approve", "mcp:claude"), ("GO AHEAD!", site), ("ok me/launcher", "person:o"),
+                         ("approved, launcher.", "person:o"), ('yes: "sure, make it"', "console:personal")):
+            self.repos()
+            self.start("personal")
+            self.answered(text, by)
+            rc, out = self.create()
+            self.assertEqual(rc, 0, (text, by, out))
+
+    def test_these_answers_do_not_approve(self):
+        for text, by in (("no", "person:o"), ("yes but call it foo", "person:o"), ("yes me/other", "person:o"),
+                         ("yes?", "person:o"), ("", "person:o"), ("yes", "device:d1"), ("yes", "service:hub"),
+                         ("yes", "github"), ("yes", None), ("yes", "console:personal"), ('yes: ""', "console:personal"),
+                         ('yes: "sure"', "console:work"), ('yes: "sure"', "device:d1"), ('no: "never"', "console:personal"),
+                         ("(closed: the owner approved the handoff)", "person:o")):
+            self.start("personal")
+            self.answered(text, by)
+            self.refused(self.create(), "has not approved")
+
+    def test_no_question_an_open_one_or_another_names_approval_is_no_approval(self):
+        self.refused(self.create(), "has not approved")
+        self.ask()
+        self.refused(self.create())
+        self.w.jobs[self.jid]["state"] = "qualifying"
+        self.refused(self.create(), "has not approved")
+        self.start("personal")
+        self.answered("yes", name="launcher2")
+        self.refused(self.create(), "has not approved")
+
+    def test_a_question_of_another_audience_or_text_is_no_approval(self):
+        self.answered("yes")
+        q = self.w.questions[-1]
+        q["audience"] = "steven"
+        self.refused(self.create(), "has not approved")
+        q.update(audience="owner", text="Is this fine? " + q["text"])
+        self.refused(self.create(), "has not approved")
+
+    def test_the_newest_answer_decides(self):
+        self.answered("yes")
+        self.w.now += 60
+        self.answered("no")
+        self.refused(self.create(), "has not approved")
+        self.w.now += 60
+        self.answered("yes")
+        self.w.questions.reverse()
+        self.assertEqual(self.create()[0], 0)
+
+    def test_nothing_is_created_when_the_first_entry_fails(self):
+        self.answered("yes")
+
+        def down(*a, **kw):
+            raise HubError("internal", 500, {})
+        self.hub.progress = down
+        self.assertEqual(self.create()[0], 1)
+        self.assertEqual(self.posts(), [])
+
+    def test_githubs_refusal_exits_1_and_the_job_can_try_again(self):
+        self.answered("yes")
+        self.repos(POST={"error": "gh: Resource not accessible (HTTP 403)"})
+        rc, out = self.create()
+        self.assertEqual(rc, 1)
+        self.assertIn("HTTP 403", out)
+        self.assertEqual(self.w.jobs[self.jid]["state"], "qualifying")
+        self.repos()
+        self.assertEqual(self.create()[0], 0)
+
+    def test_the_hub_lane_is_refused(self):
+        for lane, settings_lane in (("hub", "hub"), ("hub", "personal"), ("personal", "hub")):
+            self.start(lane, settings_lane)
+            self.refused(self.ask(), "hub lane")
+            self.refused(self.create(), "hub lane")
+        self.assertEqual(self.w.questions, [])
+
+    def test_ask_refuses_what_create_would(self):
+        self.repos(me__launcher={"full_name": "me/launcher", "private": True, "description": None,
+                                 "default_branch": "main", "sha": "b" * 40}, me__odd={"error": "gh: Oops (HTTP 500)"})
+        self.refused(self.ask(), "already exists")
+        self.refused(self.ask("odd"), "500")
+        self.refused(self.ask("acme/launcher"), "acme")
+        self.refused(self.job("new-repo", "ask", "--name", "x", "--why", " "), "--why")
+        self.start("personal", github={"default": None})
+        self.refused(self.ask(), "github.default")
+        self.assertEqual(self.w.questions, [])
+
+    def test_other_roles_and_states_are_refused(self):
+        self.answered("yes")
+        for role in jobcli.ROLE_CMDS:
+            if role != "qualifier":
+                self.refused(self.create(role=role), "may not run")
+                self.refused(self.ask(role=role), "may not run")
+        for state in ("draft", "awaiting_approval", "approved", "building", "done"):
+            self.w.jobs[self.jid]["state"] = state
+            self.refused(self.create(), "qualifying")
+            self.refused(self.ask("other"), "qualifying")
+
+    def test_plain_ask_cannot_post_the_question(self):
+        for text in (self.PREFIX, "  new repo: x"):
+            self.refused(self.job("ask", "--text", text), "new-repo ask")
+        self.assertEqual(self.w.questions, [])
 
 
 if __name__ == "__main__":

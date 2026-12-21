@@ -6,10 +6,12 @@ rename. An existing repo is never changed.
 import re
 from urllib.parse import quote
 
-from opsctl import accounts, claude
+from opsctl import accounts, agents, claude
 from opsctl.proof import Refused
 
+PREFIX = "NEW REPO"  # only `opsctl job new-repo ask` starts a question with it, and only the owner answers one
 _NAME = re.compile(r"[A-Za-z0-9._-]{1,100}")
+_CONSOLE_YES = re.compile(r'yes: "[^"\n]*[^"\s][^"\n]*"', re.I)
 
 
 def full_name(raw, login):
@@ -25,7 +27,49 @@ def full_name(raw, login):
     return "%s/%s" % (login, name)
 
 
-def _free(gh, full):
+def reserved(text):
+    return str(text or "").lstrip().upper().startswith(PREFIX)
+
+
+def _question_start(full):
+    return "%s: create the private GitHub repo %s? " % (PREFIX, full)
+
+
+def question(full, why):
+    return '%s%s Answer "yes" to approve this exact name, or give another name.' % (_question_start(full), why)
+
+
+def _questions(job, full):
+    return [q for q in job.get("questions") or [] if q.get("audience") == "owner"
+            and str(q.get("text") or "").startswith(_question_start(full))]
+
+
+def is_open(job, full):
+    return any(q.get("answer") is None for q in _questions(job, full))
+
+
+def _approves(q, full, lane, sites):
+    who, answer = str(q.get("answered_by") or ""), q["answer"].strip()
+    if who == "console:%s" % lane:  # a console relays the owner, so it must quote the owner's words
+        return bool(_CONSOLE_YES.fullmatch(answer))
+    if not who.startswith(("person:", "mcp:")) and who not in {"service:" + s for s in sites}:
+        return False
+    owner, name = map(re.escape, full.split("/"))
+    return bool(re.fullmatch(r"(yes|approved?|ok|go ahead)([,:]? (%s/)?%s)?[.,!]*" % (owner, name), answer, re.I))
+
+
+def approval(job, full, env):
+    """The owner's question about full whose newest answer approves it. Raises Refused."""
+    answered = [q for q in _questions(job, full) if q.get("answer") is not None]
+    newest = max(answered, key=lambda q: q["answered_at"], default=None)
+    if newest is None or not _approves(newest, full, job.get("lane"), agents._owner_sites(env)):
+        raise Refused("the owner has not approved %s (%s): ask with `opsctl job new-repo ask --name %s`" % (
+            full, "no answered question for it" if newest is None else "the newest answer, to question %s by %s, is no "
+            "plain yes from the owner" % (newest["id"], newest.get("answered_by")), full))
+    return newest
+
+
+def check_free(gh, full):
     """gh's env for full's account, when no repo has that name. Raises Refused."""
     if gh.login_for(full).lower() != gh.default_login.lower():
         raise Refused("the settings map %s to the account %s, not to github.default %s"
@@ -41,10 +85,11 @@ def _free(gh, full):
     return env
 
 
-def create(gh, full, jid):
+def create(gh, full, jid, before_post=lambda: None):
     """Create full with a first commit on main: {full, url, sha}. Refused: nothing was sent. AccountError: GitHub said
-    no, or gave something else than asked for."""
-    env = _free(gh, full)
+    no, or gave something else than asked for. An error raised by before_post stops the creation."""
+    env = check_free(gh, full)
+    before_post()
     repo = gh.api(env, "-X", "POST", "user/repos", "-f", "name=" + full.split("/", 1)[1], "-F", "private=true",
                   "-F", "auto_init=true", "-f", "description=Created by opsctl job " + jid)
     if repo.get("private") is not True or str(repo.get("full_name")).lower() != full.lower():

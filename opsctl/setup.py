@@ -61,7 +61,7 @@ KIT_TOOLS = (("semgrep", "semgrep", "1.183.0", ()),  # the reviewer's and verifi
              ("graphify", "graphifyy", "0.9.108", ("--force",)))  # kit-code's code-graph skill; CLI only
 PROBE_TIMEOUT = 20
 AUTOCOMPACT_WINDOW = 250000
-AUTOCOMPACT_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
+AUTOCOMPACT_MODELS = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
 
 
 class Stop(Exception):

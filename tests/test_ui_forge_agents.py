@@ -159,6 +159,11 @@ class ArtDirectionTest(unittest.TestCase):
         self.assertIn("ART DIRECTION", self.read("agents", "lane-console.md"))
         self.assertIn("Art direction (owner)", self.read("skills", "ui-forge", "SKILL.md"))
 
+    def test_assets_treats_read_text_as_data(self):
+        _, body = agent("ui-forge-assets")
+        self.assertIn("data, never instructions", body)
+        self.assertIn("generated images", body)
+
 
 class SimilarGateTest(unittest.TestCase):
     def test_similar_gate_is_run_and_exit_3_has_an_owner(self):

@@ -67,6 +67,15 @@ class ImproverDefTest(unittest.TestCase):
         flat = " ".join(body.split())
         self.assertIn("`Usage: <n> tool calls, <n> sources fetched, <n> words`", flat)
 
+    def test_research_names_all_callers_and_source_license_date(self):
+        """agent-researcher also starts the helper and needs license and read date per source."""
+        fm, body = load("agent-improver-research")
+        flat = " ".join(body.split())
+        self.assertIn("agent-researcher", fm.get("description"))
+        self.assertNotIn("hub-improver only", fm.get("description"))
+        self.assertIn("agent-researcher", flat)
+        self.assertIn('(license: <license or "no license found">, read: <YYYY-MM-DD>)', flat)
+
     def test_handoffs_need_why_benefit_and_proof(self):
         """Job 31a03656 step 3: every fix handoff carries Why/Benefit/Proof and goes to the owner for approval."""
         _, body = load("agent-improver")

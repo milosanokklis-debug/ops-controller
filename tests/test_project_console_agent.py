@@ -80,5 +80,14 @@ class TestRegistered(unittest.TestCase):
                 self.assertIn("project-console", text)
 
 
+class TestFlagCommand(unittest.TestCase):
+    def test_flag_shows_reason_and_clear_is_separate(self):
+        with open(AGENT) as f:
+            text = f.read()
+        self.assertIn('opsctl console flag <id> <kind> "<reason>"', text)
+        self.assertIn("opsctl console clear <id> <kind>", text)
+        self.assertNotIn("flag|clear <id> <kind>", text)
+
+
 if __name__ == "__main__":
     unittest.main()

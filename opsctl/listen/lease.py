@@ -19,6 +19,7 @@ class LeaseMixin:
                 "progress": self.progress, "audit": self.audit,
                 "selftest_tried": self.selftest_tried,
                 "build_full": full, "build_blocked": self._build_blocked(full),
+                "resume_blocked": self._resume_blocked(now),
                 "busy_repos": sorted(self._busy_repos()), "update_hold": self.update_hold,
                 "project_capped": bool(self.cap and self.cap["blocked"])}
         key = repr(snap)

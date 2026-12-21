@@ -179,10 +179,7 @@ class Preparer:
         return [r for r in repos if r != primary]
 
     def _exists(self, repo):
-        _, overlay = self.github.env_for(repo, self.env)
-        env = {k: v for k, v in self.env.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
-        env.update(overlay)
-        return self.github.repo_exists(repo, env)
+        return self.github.repo_exists(repo, self.github.child_env(repo, self.env))
 
     def _work_repo(self, job, owner, name, may_miss=False):
         """Work lane: (owner, name) of the primary repo, checked on GitHub before anything is fetched or cloned. An

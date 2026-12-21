@@ -29,7 +29,7 @@ def full_name(raw, login):
 
 def reserved(text):
     """Whether text is a new-repo question: only `opsctl job new-repo ask` posts one and only the owner answers it."""
-    return str(text or "").lstrip().upper().startswith(PREFIX)
+    return bool(re.match(r"\s*%s\b" % PREFIX, str(text or ""), re.I))
 
 
 def _question_start(full):
@@ -77,8 +77,7 @@ def _look_up(gh, full):
         raise Refused("the settings map %s to the account %s, not to github.default %s"
                       % (full, gh.login_for(full), gh.default_login))
     try:
-        _, overlay = gh.env_for(full)
-        env = dict(accounts.without_token(gh.env), **overlay)
+        env = gh.child_env(full)
         return env, gh.repo_exists(full, env)
     except accounts.AccountError as e:
         raise Refused(str(e))

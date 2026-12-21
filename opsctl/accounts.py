@@ -48,7 +48,7 @@ def has_entry(github, repo):
     return r in amap or r.split("/", 1)[0] + "/*" in amap
 
 
-def without_token(env):
+def _lookup(env):
     """env without GH_TOKEN and GITHUB_TOKEN: an inherited token would answer for any --user."""
     return {k: v for k, v in env.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
 
@@ -97,10 +97,15 @@ class GitHub:
         login = account_for(self.github, repo)
         if not login:
             return None, {}
-        lookup = without_token(base if base is not None else self.env)
+        lookup = _lookup(base if base is not None else self.env)
         overlay = {"GH_TOKEN": self._token(login, lookup, _norm(repo))}
         overlay.update(git_helper_env(lookup))
         return login, overlay
+
+    def child_env(self, repo, base=None):
+        """The whole env of a process that works on repo: base with only repo's account token. Raises AccountError."""
+        base = base if base is not None else self.env
+        return dict(_lookup(base), **self.env_for(repo, base)[1])
 
     def _token(self, login, lookup, mapped):
         """login's gh token, checked with `gh api user`. Raises AccountError."""
@@ -117,7 +122,7 @@ class GitHub:
     def check(self, login):
         """None when login's gh token works on this device, else why. The token never leaves this method."""
         try:
-            self._token(login, without_token(self.env), "the settings github map")
+            self._token(login, _lookup(self.env), "the settings github map")
         except AccountError as e:
             return str(e)
         return None

@@ -40,6 +40,7 @@ CONTROLLER, AGENTS, PLANNER = "controller", "agents", "planner"
 AGENTS_REPO, LEGACY_AGENTS_REPO = "ops-qol-agents", "ops-pc-agents"
 HUB_SLUG, HUB_DB = "milosanokklis-debug/ops-hub", "ops-hub"
 HEALTH_TRIES = 3
+POLL_PREFIX = "main:"  # the job id of a merge.json entry the listener's main poll queued: no hub job behind it
 ATTENTION = ("skipped_dirty", "skipped_branch", "failed", "rolled_back")
 OWNER_FIX = ("skipped_dirty", "skipped_branch")
 
@@ -76,6 +77,13 @@ def classify(paths):
     if all(docs(p) for p in paths):
         return {"significant": False, "targets": []}
     return {"significant": True, "targets": ["install"] + (["worker"] if any(worker(p) for p in paths) else [])}
+
+
+def hub_checkouts(here, home):
+    """[(path, kind)] of the hub repos' checkouts on this device, the live ops-controller (here) first."""
+    code = os.path.join(home, "code")
+    return [(here, CONTROLLER), (os.path.join(code, AGENTS_REPO), AGENTS),
+            (os.path.join(code, "personal-planner"), PLANNER), (os.path.join(code, "ops-hub"), None)]
 
 
 def update_dir(state_dir):
@@ -335,10 +343,7 @@ class Updater:
     def repo_list(self, fixed=True):
         """The checkouts this pass pulls: the fixed ones (fixed=False: none of them), then every clone directly under
         the work root."""
-        code = os.path.join(self.home, "code")
-        cands = [(self.here, CONTROLLER), (os.path.join(code, AGENTS_REPO), AGENTS),
-                 (os.path.join(code, "personal-planner"), PLANNER), (os.path.join(code, "ops-hub"), None)]
-        cands = cands if fixed else []
+        cands = hub_checkouts(self.here, self.home) if fixed else []
         try:
             names = sorted(os.listdir(self.root)) if self.root else []
         except OSError:
@@ -869,7 +874,7 @@ class Updater:
                "instance": self.inst(), "status": status, "started_at": self.st["started_at"],
                "finished_at": _utc(self.now()), "repos": repos, "steps": steps, "summary": _cap(summary, SUMMARY),
                "versions": versions}
-        if self.st.get("job_id"):
+        if self.st.get("job_id") and not str(self.st["job_id"]).startswith(POLL_PREFIX):
             out["job_id"] = self.st["job_id"]
         retry = self.retry(status)
         if retry:
@@ -954,13 +959,14 @@ class Updater:
                 pass
 
     def notify(self, res):
-        """The result as a progress note on the merged job(s) this pass answers, then their merge.json entries go.
-        A deferred pass answers none: its retry runs it again."""
+        """The result as a progress note on the merged job(s) this pass answers (main poll entries have no job), then
+        their merge.json entries go. A deferred pass answers none: its retry runs it again."""
         if self.st.get("gate_skipped"):
             return
-        jids = list(self.st.get("merge_jobs") or ([self.st["job_id"]] if self.st.get("job_id") else []))
-        if not jids:
+        ids = list(self.st.get("merge_jobs") or ([self.st["job_id"]] if self.st.get("job_id") else []))
+        if not ids:
             return
+        jids = [j for j in ids if not j.startswith(POLL_PREFIX)]
         lines = ["update on %s after the merge of job%s %s (trigger %s): %s" % (
             self.device, "s" if jids[1:] else "", ", ".join(jids), res["trigger"], res["summary"])]
         lines += ["- %s: %s%s%s" % (r["name"], r["result"], " (%s)" % r["detail"] if r["detail"] else "",
@@ -973,7 +979,7 @@ class Updater:
                 self.say("result posted to job %s" % jid)
             except HubError as e:  # a hub before v3.14 refuses progress on a done job
                 self.say("result not posted to job %s: %s" % (jid, e))
-        merge_queue(self.sd, remove=jids)
+        merge_queue(self.sd, remove=ids)
 
     def siblings(self):
         """The other instances of this OS user, each on its own work root and state dir: one with an enabled listener

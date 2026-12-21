@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- `opsctl job repo-create --name <name> [--description] [--readme] [--public] [--clone]` (Devops and Builders, job
+  bfb72ebb): creates a new empty GitHub repo under `github.default` (private unless `--public`), refuses an existing
+  one, logs `repo-create:` to the job, optionally clones it under the work root. On the hub lane it says the repo is
+  not in `hub_repos` (the owner's setting, not changed). Devops and Builders are denied `gh repo
+  delete|archive|rename|create|edit` and `gh api -X|--method DELETE`. No loop or poll: one run per request.
 - Hub merges reach production by themselves, whoever merged them (job 217c177e). The listener's main poll runs `git
   ls-remote` every `UPDATE_POLL` (300 s) for the hub repo checkouts here and queues a merge pass (`main:<repo>@<sha7>`,
   no job progress) when a default branch moved. A docs/tests only move installs, restarts and deploys nothing

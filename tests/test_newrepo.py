@@ -1,6 +1,9 @@
 """`opsctl job new-repo`: a private GitHub repo, only after the owner approved its exact name (job eb980679)."""
 import io
 import json
+import os
+import subprocess
+import sys
 import unittest
 
 from opsctl import accounts, agents, jobcli, projectcli
@@ -420,6 +423,43 @@ class OwnerOnlyTest(test_listener.Case):
         judge = prompt.split("open questions (judge them")[1].split("## Questions left")[0]
         self.assertIn("Which colour", judge)
         self.assertNotIn("NEW REPO", judge)
+
+
+class PromptTest(unittest.TestCase):
+    ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    def read(self, name):
+        with open(os.path.join(self.ROOT, "agents", name + ".md")) as f:
+            return " ".join(f.read().split())
+
+    def has(self, name, *wants):
+        text = self.read(name)
+        for want in wants:
+            self.assertIn(want, text, name)
+
+    def test_the_three_qualifier_role_prompts_teach_the_step(self):
+        for name in ("qualifier", "project-qualifier", "project-planner"):
+            self.has(name, "404", "opsctl job new-repo ask --name", "opsctl job new-repo create --name",
+                     "the only open question", "end your turn", "On the hub lane never", "exact name or a related repo",
+                     "gives another name", "`new-repo ask` again", "check workflow",
+                     "change anything on GitHub, except `opsctl job new-repo create`")
+        for name in ("qualifier", "project-qualifier"):
+            self.has(name, "`--repo <owner/name>` to `opsctl job qualify`")
+        self.has("project-planner", "in `put-sections`")
+
+    def test_steven_and_the_manager_leave_it_to_the_owner(self):
+        for name in ("bigbosssteven", "project-manager"):
+            self.has(name, "`NEW REPO` question")
+
+    def test_consoles_only_relay_the_owners_quoted_yes(self):
+        for name in ("lane-console", "project-console"):
+            self.has(name, "`NEW REPO` question", 'yes: "<owner\'s words>"', "owner turn")
+        self.has("lane-console-events", "`NEW REPO`")
+
+    def test_the_generated_prompts_are_up_to_date(self):
+        r = subprocess.run([sys.executable, "scripts/gen_qualifiers.py", "--check"], cwd=self.ROOT, capture_output=True,
+                           text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
 if __name__ == "__main__":

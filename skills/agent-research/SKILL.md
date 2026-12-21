@@ -18,7 +18,10 @@ Pick the sources that touch the topic, at most 12. The default list:
 - meta-agent templates (agents that write agents), found through the Anthropic sub-agent docs:
   https://docs.claude.com/en/docs/claude-code/sub-agents
 - `docs/agent-checklist.md` in this repo (AC-nn ids): read it yourself, it is not web data.
-- Open questions the owner's four reference sources may answer: `agent-improver-research`.
+- The owner's four reference sources, one reader each:
+  https://github.com/garrytan/gstack, https://github.com/backnotprop/pstack,
+  https://github.com/mattpocock/skills, https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f
+  (Karpathy's LLM wiki).
 
 A URL that has moved: ask the reader to find the source's own page; never invent a URL.
 

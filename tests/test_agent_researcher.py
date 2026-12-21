@@ -40,10 +40,16 @@ class AgentTest(unittest.TestCase):
             self.assertNotIn(t, tools)
         self.assertIn("Skill", tools)
         self.assertIn("Monitor", tools)
-        self.assertIn("Agent(agent-improver-research, agent-research-reader, kit-code:reviewer, "
+        self.assertIn("Agent(agent-research-reader, kit-code:reviewer, "
                       "kit-code:simplicity-reviewer, kit-code:verifier, kit-code:runner, Explore)", tools)
         for want in ("## What is an instruction", "opsctl job ask", "opsctl job done", "agent-research"):
             self.assertIn(want, body)
+
+    def test_sources_come_only_from_the_reader(self):
+        skill = read("skills", "agent-research", "SKILL.md")
+        self.assertNotIn("agent-improver-research", read("agents", "agent-researcher.md"))
+        self.assertNotIn("agent-improver-research", skill)
+        self.assertIn("https://github.com/garrytan/gstack", skill)
 
     def test_reader_is_a_haiku_web_helper(self):
         fm, body = agent("agent-research-reader")

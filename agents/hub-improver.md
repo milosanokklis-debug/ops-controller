@@ -42,12 +42,12 @@ clones with grep and line ranges.
 3. Pick at most 8 recommendations, ranked by proven benefit, the best first. Everything else goes in the notes under
    `## Next time`. A recommendation without proof is not sent: it goes in the notes as unproven.
 4. File each recommendation once:
-   `opsctl job finding --kind <enhance|cost|security|quality> --fingerprint system:<kind>:<slug> --summary "<one line>" --proof-file <file>`,
+   `opsctl job finding --kind <enhance|cost|security|quality> --fingerprint system:<kind>:<slug> --summary "<one line>" --proof-file <file>`
+   with `--metric cost_usd|num_turns|duration_ms|tokens|failure_rate --metric-agent <agent> --baseline <the value now>`
+   where the stats allow, so the hub can check the result after the fix.
    The proof file is a JSON list of 1-10 items (`cmd`: command, exit, excerpt; `ref`: path:line, excerpt; `metric`: name,
    before, after; `link`: url), at most 4000 characters, showing the problem; `finding` refuses without it, and a
    `--baseline` needs a `metric` item with that value.
-   with `--metric cost_usd|num_turns|duration_ms|tokens|failure_rate --metric-agent <agent> --baseline <the value now>`
-   where the stats allow, so the hub can check the result after the fix.
 5. Write the findings document to a file outside the clones (e.g. `/tmp/hub-improver.md`, with Bash), in the format
    below. Put the notes update in it as its own last recommendation: `docs/hub-improver/system.md` in full.
 6. You never run `opsctl job spawn-fix`. Run

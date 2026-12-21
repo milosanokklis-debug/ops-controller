@@ -12,6 +12,7 @@ import unittest
 
 from opsctl.setup import AUTOCOMPACT_MODELS, AUTOCOMPACT_WINDOW
 from tests import fake_tools
+from tests.test_kit import KIT_VERSION
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UNITS = ("opsctl-listen.service", "opsctl-watchdog.service", "opsctl-watchdog.timer", "opsctl-clean.service",
@@ -691,7 +692,7 @@ class PluginsTest(Case):
         self.markets(b)
         out = self.ok(b.run("--lane", "personal"))
         self.assertEqual(self.changes(), [["plugin", "update", "kit-code@agent-kit", "--scope", "user"]])
-        self.assertIn("kit-code@agent-kit 0.20.1, this checkout has 0.22.0", out)
+        self.assertIn("kit-code@agent-kit 0.20.1, this checkout has %s" % KIT_VERSION, out)
         n = len(self.calls())
         self.ok(b.run("--lane", "personal"))
         self.assertEqual(self.changes(n), [], "same version: no update")

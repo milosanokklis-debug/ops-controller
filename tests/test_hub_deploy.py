@@ -36,6 +36,10 @@ class DeployCase(MergeCase):
         os.makedirs(os.path.join(self.hubrepo, "node_modules"))
         self.env = {"PATH": os.environ["PATH"], "HOME": self.home, "OPS_HUB_URL": URL}
 
+    def advance(self, name, n=1, paths=None):
+        """A worker change (src/) unless paths say otherwise: only those deploy."""
+        return super().advance(name, n, paths or ["src/f.ts"])
+
     def go(self, **kw):
         kw.setdefault("env", self.env)
         kw.setdefault("hub_deploy", True)
@@ -89,6 +93,23 @@ class DeployTest(DeployCase):
         self.assertEqual(self.wr(), [])
         self.go(force=True)
         self.assertIn("deploy", self.wr())
+
+    def test_docs_and_tests_only_hub_change_deploys_nothing(self):
+        self.advance("ops-hub", paths=["README.md", "tests/a.test.ts"])
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual(self.wr(), [])
+        self.assertIn("docs/tests only", self.result()["summary"])
+
+    def test_a_src_change_runs_backup_migrations_deploy_and_health(self):
+        self.advance("ops-hub", paths=["src/index.ts"])
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual(self.wr(), ["whoami", "d1 export", "d1 migrations", "deploy", "health"])
+
+    def test_a_scripts_only_change_deploys_nothing(self):
+        self.advance("ops-hub", paths=["scripts/x.sh"])
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual(self.wr(), [])
+        self.assertEqual(self.steps()["hub deploy"]["result"], "skipped")
 
     def test_npm_ci_only_when_node_modules_is_missing(self):
         os.rmdir(os.path.join(self.hubrepo, "node_modules"))

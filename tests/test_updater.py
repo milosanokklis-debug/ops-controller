@@ -163,15 +163,17 @@ class Case(unittest.TestCase):
         git(path, "remote", "set-head", "origin", "main")
         return path
 
-    def advance(self, name, n=1):
-        """A new commit on origin's main (made from a scratch clone)."""
+    def advance(self, name, n=1, paths=None):
+        """A new commit on origin's main (made from a scratch clone); paths: the files it changes (default f0..)."""
         scratch = os.path.join(self.tmp.name, "scratch-" + name)
         if not os.path.isdir(scratch):
             git(self.origins, "clone", "-q", os.path.join(self.origins, name + ".git"), scratch)
         git(scratch, "pull", "-q", "--ff-only")
         for i in range(n):
-            with open(os.path.join(scratch, "f%d" % i), "a") as f:
-                f.write("x\n")
+            for rel in paths or ["f%d" % i]:
+                os.makedirs(os.path.dirname(os.path.join(scratch, rel)), exist_ok=True)
+                with open(os.path.join(scratch, rel), "a") as f:
+                    f.write("x\n")
             git(scratch, "add", "-A")
             git(scratch, "commit", "-qm", "change")
         git(scratch, "push", "-q", "origin", "main")
@@ -200,6 +202,58 @@ class Case(unittest.TestCase):
     def line(self):
         """The pass's last completed or failed line in its log."""
         return [x[len("update: "):] for x in self.out.getvalue().splitlines() if x.startswith("update: Kit update ")][-1]
+
+
+class SignificanceTest(Case):
+    DOCS = ["README.md", "tests/x.py"]
+
+    def test_classify_docs_and_tests_are_not_significant(self):
+        for paths in (self.DOCS, ["docs/a.txt", "LICENSE", "CHANGELOG.md", "sub/notes.md"], []):
+            self.assertEqual(updater.classify(paths), {"significant": False, "targets": []}, paths)
+
+    def test_classify_code_config_and_unknown_paths_are_significant(self):
+        for paths in (["opsctl/x.py"], ["weird"], ["README.md", "setup.sh"], ["scripts/x.sh"]):
+            c = updater.classify(paths)
+            self.assertTrue(c["significant"], paths)
+            self.assertEqual(c["targets"], ["install"], paths)
+
+    def test_classify_names_the_hub_worker_target(self):
+        for paths in (["src/index.ts"], ["wrangler.toml"], ["package.json"], ["package-lock.json"],
+                      ["migrations/0001_x.sql"]):
+            self.assertEqual(updater.classify(paths)["targets"], ["install", "worker"], paths)
+
+    def test_docs_and_tests_only_move_installs_restarts_and_rebuilds_nothing(self):
+        self.run.container = {"image": "sha256:aaa", "name": "planner:latest", "status": "running", "health": ""}
+        heads = {n: self.advance(n, paths=self.DOCS) for n in ("ops-controller", "ops-qol-agents", "personal-planner")}
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        cmds = self.run.cmds()
+        self.assertFalse([c for c in cmds if "setup" in c or c[0] == "./install.sh" or "try-restart" in c
+                          or c[:3] == ["docker", "compose", "up"] or c[:2] == ["docker", "tag"]], cmds)
+        for n in heads:
+            self.assertEqual(self.head(n), heads[n])
+        with open(updater.installed_file(self.sd)) as f:
+            self.assertEqual(json.load(f), {updater.CONTROLLER: heads["ops-controller"],
+                                            updater.AGENTS: heads["ops-qol-agents"],
+                                            updater.PLANNER: heads["personal-planner"]})
+        self.assertIn("docs/tests only", self.result()["summary"])
+        self.assertEqual(self.result()["status"], "ok")
+
+    def test_a_code_change_beside_docs_still_installs(self):
+        self.advance("ops-qol-agents", paths=["README.md", "install.sh"])
+        self.go()
+        self.assertIn(["./install.sh", "--lane", "personal"], self.run.cmds())
+
+    def test_a_failed_stamp_reruns_the_installer_after_a_docs_only_move(self):
+        os.makedirs(updater.update_dir(self.sd), exist_ok=True)
+        with open(updater.installed_file(self.sd), "w") as f:
+            json.dump({updater.AGENTS: "failed"}, f)
+        self.advance("ops-qol-agents", paths=self.DOCS)
+        self.go()
+        self.assertIn(["./install.sh", "--lane", "personal"], self.run.cmds())
+
+    def test_force_installs_even_without_a_change(self):
+        self.go(force=True)
+        self.assertIn(["./install.sh", "--lane", "personal"], self.run.cmds())
 
 
 class PullTest(Case):

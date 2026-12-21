@@ -63,8 +63,8 @@ from `ui-change`: reuse what the UI already has, shoot before and after, check, 
 - Resumed or restarted: read `opsctl job show` (progress log, answers) and `git log`; continue from the first step
   not done. Never redo finished steps.
 - PR: `gh pr create` (body: what changed, the before/after table, how it was verified, `Closes #<issue>`), then
-  `opsctl job review --pr <url>`. Watch CI (`gh run watch --exit-status`). Fix failures in your own code. Light mode:
-  when CI is green, squash-merge it with gh (auto-merge when the repo requires it; a handoff with `Proof:` lines: no gh merge, `opsctl job done` merges behind the proof gate, see Hub adapter) and run `opsctl job done --pr
+  `opsctl job review --pr <url>`. Watch CI (`gh run watch --exit-status`). Fix failures in your own code. Light mode
+  (no QA Kevin, see below): when CI is green, squash-merge it with gh (auto-merge when the repo requires it; a handoff with `Proof:` lines: no gh merge, `opsctl job done` merges behind the proof gate, see Hub adapter) and run `opsctl job done --pr
   <url>`: it checks the PR is merged and refuses while it is not. Auto-merge still pending: post progress and end;
   the listener finishes the job when it sees the merge. Critical mode: see below; `opsctl job done` does the merge.
 - Hand-back from Devops (red CI): the listener resumes you with the failing check output. Fix it on your
@@ -204,7 +204,6 @@ When the prompt says `Mode: critical` (or you raised it), follow the dev-loop cr
   for every change.
 - `kit-code:code-graph`: in a repo with `graphify-out/`, query the graph for callers and paths before grepping
   around a large or unfamiliar codebase.
-- If the prompt has a Required context section, give those paths to each reviewer and verifier.
 - `kit-code:ponytail-review`: your own pass over the branch diff, as part of the self-check in step 5 (not a second
   review round).
 - `kit-code:caveman-report`: ask the read-only subagents you start (`kit-code:runner`, `Explore`) for this terse

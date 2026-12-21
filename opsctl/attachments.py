@@ -4,11 +4,16 @@ $STATE/attachments/<job id>/ before an agent starts, and again on `opsctl job at
 The website answers behind Cloudflare Access: a service token (client id and secret, kept in the user's keyring by
 `opsctl planner-token set`) goes in two headers, never in argv or a log. Redirects are never followed (Access sends a
 bad token to a login page): any 3xx, 401 or 403 means "not available". One short attempt, no retry here.
+
+The other way, `opsctl console attach` and `opsctl job attach` send an agent's images to the website for the owner.
 """
 import hashlib
+import http.client
 import json
 import os
 import re
+import secrets
+import stat
 import subprocess
 import urllib.error
 import urllib.parse
@@ -22,6 +27,10 @@ SERVICE = "opsctl"
 ID_ACCOUNT, SECRET_ACCOUNT = "planner-access-client-id", "planner-access-client-secret"
 TIMEOUT = 5          # seconds for the whole fetch of one job
 MAX_FILES, MAX_BYTES = 20, 25 * 1024 * 1024
+UPLOAD_TIMEOUT = 30
+MAX_IMAGES, MAX_IMAGE_BYTES = 10, 5 * 1024 * 1024
+_IMAGE = re.compile(rb"\x89PNG\r\n\x1a\n|\xff\xd8\xff|RIFF....WEBP", re.S)
+SECRET_DIRS = {".config", ".ssh", ".gnupg", ".aws", "keyrings"}
 FOOTER = re.compile(r"^Attachments \(the listener saves them under \$OPSCTL_ATTACHMENTS\):", re.M)
 SOFT = "attachments not available yet: run `opsctl job attachments`"
 _HEX32, _HEX64 = re.compile(r"^[0-9a-f]{32}$"), re.compile(r"^[0-9a-f]{64}$")
@@ -147,6 +156,91 @@ def _fetch(base, route, query, folder, auth):
         except (OSError, urllib.error.URLError):
             continue
     return paths, None
+
+
+class AttachError(Exception):
+    """Why an image was not sent: one line, never a token."""
+
+
+def read_images(paths):
+    """[(name, bytes)] of an agent's images, or AttachError. The path rules look at the opened file, which is the one
+    read, so a link or a later swap cannot lead elsewhere."""
+    if len(paths) > MAX_IMAGES:
+        raise AttachError("at most %d images per command, got %d" % (MAX_IMAGES, len(paths)))
+    return [(clean_name(os.path.basename(p)), _read_image(p)) for p in paths]
+
+
+def _read_image(path):
+    name = clean_name(os.path.basename(path))
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)  # NONBLOCK: a pipe must not hang the open
+        try:
+            if _secret_place(os.readlink("/proc/self/fd/%d" % fd)):
+                raise AttachError("%s: refused, it is in a secret location or has a secret's name" % name)
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise AttachError("%s: not a regular file" % name)
+            with os.fdopen(fd, "rb", closefd=False) as f:
+                data = f.read(MAX_IMAGE_BYTES + 1)
+        finally:
+            os.close(fd)
+    except OSError as e:
+        raise AttachError("%s: %s" % (name, e.strerror))
+    if len(data) > MAX_IMAGE_BYTES:
+        raise AttachError("%s: larger than 5 MB" % name)
+    if not _IMAGE.match(data):
+        raise AttachError("%s: not a PNG, JPEG or WebP image" % name)
+    return data
+
+
+def _secret_place(real):
+    from opsctl.jobcli import _protected
+    parts = real.lower().split("/")
+    return _protected(real) or any(p in SECRET_DIRS or p.startswith(".env") for p in parts)
+
+
+REFUSALS = {404: "the website knows no such chat in this lane", 405: "the website needs an update",
+            413: "the website says it is larger than 5 MB", 415: "the website says it is not a PNG, JPEG or WebP image",
+            429: "the daily image limit of this chat is reached"}
+
+
+def _send(method, base, route, query, auth, body, content_type):
+    """The website's JSON answer, or AttachError."""
+    req = urllib.request.Request("%s%s?%s" % (base, route, urllib.parse.urlencode(query)), data=body, method=method,
+                                 headers={"CF-Access-Client-Id": auth[0], "CF-Access-Client-Secret": auth[1],
+                                          "Content-Type": content_type})
+    try:
+        with _open(req, timeout=UPLOAD_TIMEOUT) as r:
+            return json.loads(r.read(1 << 16))
+    except urllib.error.HTTPError as e:
+        e.close()
+        refused = e.code < 400 or e.code in (401, 403)
+        raise AttachError("the website refused the access token (HTTP %d)" % e.code if refused
+                          else REFUSALS.get(e.code, "the website answered HTTP %d" % e.code))
+    except (OSError, http.client.HTTPException) as e:
+        raise AttachError("website: %s" % getattr(e, "reason", e))
+    except ValueError:
+        raise AttachError("website: unexpected answer")
+
+
+def upload_image(base, route, query, auth, name, data, caption):
+    """Store one image for the chat that route and query name; its id."""
+    mark = secrets.token_hex(16)
+    fields = [('name="file"; filename="%s"\r\nContent-Type: application/octet-stream' % name.replace('"', ""), data)]
+    if caption:
+        fields.append(('name="caption"', caption.encode("utf-8", "replace")))
+    part = b"--%s\r\nContent-Disposition: form-data; %s\r\n\r\n%s\r\n"
+    body = b"".join(part % (mark.encode(), head.encode("utf-8", "replace"), value) for head, value in fields)
+    body += b"--%s--\r\n" % mark.encode()
+    answer = _send("POST", base, route, query, auth, body, "multipart/form-data; boundary=" + mark)
+    image = answer.get("id") if isinstance(answer, dict) else None
+    if not isinstance(image, str) or not _HEX32.fullmatch(image):
+        raise AttachError("website: unexpected answer")
+    return image
+
+
+def confirm_images(base, route, query, auth, ids):
+    """Tell the website the chat has the message that names these images, so it keeps them."""
+    _send("PUT", base, route, query, auth, json.dumps({"ids": ids}).encode(), "application/json")
 
 
 def _sha(b):

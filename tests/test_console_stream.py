@@ -114,5 +114,44 @@ class TestClose(Case):
         self.assertEqual(self.t.take(), [])
 
 
+class TestSpoken(Case):
+    """v3.89: a last `Spoken:` line becomes body.spoken, cleaned for speech."""
+
+    def body(self, text):
+        self.t.feed(assistant({"type": "text", "text": text}))
+        return [e["body"] for e in self.t.take()]
+
+    def test_a_trailing_spoken_line_is_lifted(self):
+        self.assertEqual(self.body("Approved job x.\n\nSpoken: I approved the job."),
+                         [{"text": "Approved job x.", "spoken": "I approved the job."}])
+
+    def test_b_no_spoken_line_no_key(self):
+        self.assertEqual(self.body("Approved job x.\nSpoken in the middle: no."), [{"text": "Approved job x.\nSpoken in the middle: no."}])
+        self.assertEqual(self.body("Spoken: not last.\nMore text."), [{"text": "Spoken: not last.\nMore text."}])
+
+    def test_c_long_reply_spoken_on_last_chunk_only(self):
+        text = "x" * 9000
+        out = self.body(text + "\nSpoken: All done.")
+        self.assertGreater(len(out), 2)
+        self.assertEqual("".join(b["text"] for b in out), text)
+        self.assertEqual([b.get("spoken") for b in out], [None] * (len(out) - 1) + ["All done."])
+
+    def test_d_markdown_and_links_cleaned_and_capped(self):
+        out = self.body("Done.\nSpoken: **Two** jobs `x` are   _done_, see [the PR](https://x/1) # > now.")
+        self.assertEqual(out[0]["spoken"], "Two jobs x are done, see the PR now.")
+        long = " ".join(["word"] * 100)
+        sp = self.body("Done.\nSpoken: " + long)[0]["spoken"]
+        self.assertLessEqual(len(sp), 300)
+        self.assertTrue(long.startswith(sp))
+        self.assertTrue(sp.endswith("word"))
+
+    def test_e_a_block_of_only_the_spoken_line(self):
+        self.assertEqual(self.body("Spoken: I restarted the Builder.\n"),
+                         [{"text": "I restarted the Builder.", "spoken": "I restarted the Builder."}])
+
+    def test_blank_spoken_stays_text(self):
+        self.assertEqual(self.body("Done.\nSpoken: ** **"), [{"text": "Done.\nSpoken: ** **"}])
+
+
 if __name__ == "__main__":
     unittest.main()

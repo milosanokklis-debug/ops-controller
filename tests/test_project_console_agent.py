@@ -58,6 +58,14 @@ class TestDefinition(unittest.TestCase):
         m = b[b.index("project link missing"):]
         self.assertRegex(m[:400], r"stop")
         self.assertRegex(m[:400], r"job id")
+
+    def test_agent_creates_only_via_console_create(self):
+        b = " ".join(self.body.split())
+        self.assertIn("Create jobs only with `opsctl console create`", b)
+        for never in ("never `opsctl job`", "a raw hub call", "`--json` carrying `project_id` or `project_role`"):
+            with self.subTest(never=never):
+                self.assertIn(never, b)
+        self.assertIn("tell the owner the new job's id and that it is in this project", b)
         self.assertRegex(m[:400], r"do not try another way")
 
 

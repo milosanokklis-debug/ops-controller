@@ -389,7 +389,9 @@ def _new_repo(hub, jid, role, args, env, out):
     except accounts.AccountError as e:
         out.write("opsctl job: %s\n" % e)
         return 1
-    hub.progress(jid, "new repo: created %s (main at %s)" % (repo["url"], repo["sha"]))
+    created = "new repo: created %s (main at " % repo["url"]
+    if not any(str(p.get("text")).startswith(created) for p in job.get("progress") or []):
+        hub.progress(jid, created + "%s)" % repo["sha"])
     out.write("created %s, main at %s; go on with --repo %s\n" % (repo["url"], repo["sha"], full))
     return 0
 

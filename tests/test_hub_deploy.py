@@ -123,6 +123,12 @@ class DeployTest(DeployCase):
         self.assertEqual(self.wr(), [])
         self.assertEqual(self.steps()["hub deploy"]["result"], "skipped")
 
+    def test_a_change_to_a_package_the_worker_bundles_deploys(self):
+        self.advance("ops-hub", paths=["packages/client/src/sign.ts"])
+        self.go()
+        self.assertNotEqual(self.wr(), [])
+        self.assertNotEqual(self.steps()["hub deploy"]["result"], "skipped")
+
     def test_npm_ci_only_when_node_modules_is_missing(self):
         os.rmdir(os.path.join(self.hubrepo, "node_modules"))
         self.advance("ops-hub")

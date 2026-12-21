@@ -884,6 +884,17 @@ class MainPollTest(Case):
         self.L._main_poll(T0 + 3600 + lst.UPDATE_POLL)
         self.assertEqual(len(self.queue()), 1)
 
+    def test_a_restarted_listener_still_retries_the_same_sha_at_most_hourly(self):
+        from opsctl import listener as lst, updater
+        self.moved("ops-controller")
+        self.L._main_poll(T0)
+        updater.merge_queue(self.sd, remove=[self.queue()[0]["job_id"]])  # rolled back: setup restarts the listener
+        restarted = self.make(systemctl=self.sc, poll_git=self.git, log=self.logs.append, env=self.L.env)
+        restarted._main_poll(T0 + lst.UPDATE_POLL)
+        self.assertEqual(self.queue(), [])
+        restarted._main_poll(T0 + 3600 + lst.UPDATE_POLL)
+        self.assertEqual(len(self.queue()), 1)
+
     def test_a_new_sha_queues_a_new_entry(self):
         from opsctl import listener as lst
         self.moved("ops-hub")

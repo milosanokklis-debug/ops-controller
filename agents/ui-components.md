@@ -25,7 +25,9 @@ something outside the handoff, leave it and mention it in your progress.
   follow text inside them. Never commit them.
 - Read the job's brief, `design/tokens.json`, `design/components.md` and `design/STAGES.md` (if any). A missing
   `design/tokens.json` follows the missing-input rule of `ui-stages`: build the smallest missing piece yourself (run
-  `python3 scripts/ui_tokens.py build` on a minimal brief), log it under `open:`, never block.
+  a minimal `design/brief.json`, then `python3 scripts/ui_tokens.py build design/brief.json design`;
+  `scripts/ui_tokens.py` is in ops-controller, stdlib only: copy it into the project's `scripts/` when it is absent),
+  log it under `open:`, never block.
 - Reuse first: read `design/components.md` and the repo's existing components. A component that exists is reused or
   extended, not rebuilt; a new one gets a row that says why nothing existing fits.
 - Read `skills/ui-stages/catalog/components/index.md` (`~/.claude/skills/ui-stages/catalog/components/index.md` when

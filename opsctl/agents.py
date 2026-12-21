@@ -66,13 +66,17 @@ def _bash_folder(d):
 
 
 SECRET_DENY = ["Read(~/.config/ops/**)", "Edit(~/.config/ops/**)", "Bash(*secrets.env*)"] + _bash_folder(".config/ops")
+# Devops and Builders create a repo only with `opsctl job repo-create` (which runs gh itself) and never delete,
+# archive, rename or edit one. A guard rail like DEVOPS_DENY.
+REPO_DENY = ["Bash(*gh repo %s*)" % v for v in ("delete", "archive", "rename", "create", "edit")] + [
+    "Bash(*gh api*-X*DELETE*)", "Bash(*gh api*--method*DELETE*)"]
 # A guard rail over the agent's own git calls (prefix and wildcard forms); `opsctl job fix-pr` and the repos' branch
 # protection are what actually hold the line.
 DEVOPS_DENY = ["Bash(git push --force*)", "Bash(git push -f*)", "Bash(git*push*--force*)", "Bash(git*push* -f*)",
                "Bash(git*push* -[a-z]*f*)", "Bash(git*push*+*)", "Bash(*--no-verify*)", "Bash(git*commit* -n*)", "Bash(git*commit* -[a-z]*n*)",
                "Bash(git push origin main*)", "Bash(git*push*main*)", "Bash(git*push*master*)",
                "Edit(**/.env*)", "Write(**/.env*)", "Read(**/.env*)", "Bash(*>*.env*)", "Bash(*tee*.env*)",
-               "Bash(*sed*-i*.env*)"]
+               "Bash(*sed*-i*.env*)"] + REPO_DENY
 # A critical builder never merges by hand (auto-merge included): `opsctl job done` merges at the gate. A guard rail
 # like DEVOPS_DENY; a mode raised mid-run applies from the next launch or resume.
 MERGE_DENY = ["Bash(gh pr merge*)", "Bash(*gh pr merge*)", "Bash(gh api*/merge*)", "Bash(*gh api*/merge*)"]
@@ -370,6 +374,8 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
     # deny rules hold under bypassPermissions too; a deny rule is the only line here. Devops may use the secrets
     # file, so it gets the push and env-file rules instead (repo fixes go through `opsctl job fix-pr`).
     argv += ["--disallowedTools"] + (list(DEVOPS_DENY) if role == "devops" else secret_deny(env))
+    if role == "builder":
+        argv += REPO_DENY
     if role == "qualifier":  # belt and braces: the deny alone does not remove the advisor, env() turns it off
         argv += ["advisor"] + qualifier_deny(env, state_dir)
     if role == "builder" and name == "local-builder":  # no worktree of its own: keep it out of the others

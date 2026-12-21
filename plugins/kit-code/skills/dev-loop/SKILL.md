@@ -53,7 +53,7 @@ variable shows unexpanded (you read this file by path), the folder is `../../scr
 
 ## The loop (both modes)
 1. **Ground.** Read the brief and the code it touches: callers, tests, existing helpers. Write one line: the goal and
-   the smallest change that meets it.
+   the smallest change that meets it (the feature or fix; step 4b improves what it touches).
    - Critical: also list the callers of every file you will edit, in the run file or progress log, before the
      first edit.
 2. **Shape.** A few lines in the plan: data shape and the caller-side interface. Light: skip for pure copy, config
@@ -64,7 +64,8 @@ variable shows unexpanded (you read this file by path), the folder is `../../scr
    them alone (`test: <AC ids> (red)`), run `tdd-check.py <red> --tests <files> --run "<cmd>"` (must fail on an
    assertion, not a syntax or import error), record `Red: <sha>`. Docs, copy and config-only steps note
    `TDD: exempt (<reason>)`.
-4. **Implement** the smallest change under code-principles, never touching the test files. Then
+4. **Implement** the smallest change for the feature or fix (step 4b comes after) under code-principles, never
+   touching the test files. Then
    `tdd-check.py <red> --tests <files>` (no `--run`) must print `ok`. A wrong test gets its own new red commit,
    never an edit in the green commit. The same premise fails twice: write the premise down and test it before a
    third fix.
@@ -72,6 +73,15 @@ variable shows unexpanded (you read this file by path), the folder is `../../scr
      hooks): one fresh correctness reviewer on that step's diff before the next step.
    - Critical, risky step with branching logic: **mutation check.** Change one line of the new logic (flip a
      condition, drop a call), confirm a test fails, revert. Record the result in the run file.
+4b. **Improve.** Once, after the last step is green and `tdd-check.py` printed `ok`, before step 5: read each changed
+   code file against code-principles rule 14.
+   - Code that tests do not cover: first commit tests that pass on the current code, in a file no red commit lists
+     (else `tdd-check.py` reports changed tests).
+   - Commit improvements apart from the feature or fix (`refactor: ...`) and run the tests after each; drop one that
+     breaks something and cannot be fixed quickly.
+   - An improvement that alone would trigger an escalation to critical stays a follow-up.
+   - Result: the PR body (local work: the report) gets a short `## Improved` section: what was improved per file, or
+     "Nothing needed improving" with the files looked at, then the follow-ups.
 5. **Self-clean.** Run the repo's formatter, linter, typecheck and tests (kit: `scripts/verify.sh` when it exists).
    Run `check-diff.py <base>`. Remove or reshape each finding, or keep it with its keep-list reason
    (code-principles). Never delete or weaken an existing test: undo each `test-removed` finding, or keep it only
@@ -111,13 +121,13 @@ After the last step, the default branch merged in and the full checks green:
    a silent-failure lens, and tests against the AC lines: missing, vacuous or hard-coded tests) and
    kit-code:simplicity-reviewer (scope, one-caller abstractions, reuse, dependencies, comments against the
    keep-list, suppressions). Each gets ONLY the diff `<base>..HEAD`, the AC lines, the must-NOTs and the
-   check-diff output. Never your reasoning or plan. Both preload code-principles or ponytail-review.
+   check-diff output, plus the `Improved` text, marked as a claim to check. Never your reasoning or plan. Both preload code-principles or ponytail-review.
 2. **Triage.** Fix every blocker. Fix a major only when it names a concrete failing case or a broken principle;
    otherwise record it. Minors go in the report, not the code. Only blockers are re-reviewed (one fresh reviewer,
    the new diff and the blocker lines). The same blockers twice: stop and report blocked.
 3. Record the review gate at HEAD (kit: `report review=PASS review_sha=<HEAD>`).
 4. **Independent verifier** (kit-code:verifier, in its own worktree at the final sha): re-runs the checks, reads the
-   whole diff and the run file, checks the evidence report's claims; replies `VERDICT PASS` or `VERDICT FAIL`. On
+   whole diff and the run file, checks the evidence report's claims and the `Improved` text (a claim to check); replies `VERDICT PASS` or `VERDICT FAIL`. On
    PASS record it at HEAD (kit: `report verdict=PASS verdict_sha=<HEAD>`). On FAIL fix, re-gate, verify again.
 5. The merge needs both PASS at HEAD and CI green; code enforces it (kit guard; hub `opsctl job done`). Any commit
    after the gate (a merge of main, a CI fix) needs a fresh review and verdict for the new HEAD.

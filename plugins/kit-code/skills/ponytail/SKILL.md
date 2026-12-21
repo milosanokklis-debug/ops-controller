@@ -28,6 +28,7 @@ comments and the `shortcut:` form) are the `code-principles` skill: follow it. p
 - Take the first option that fully works: not needed at all, then already in this codebase, then the standard
   library or platform, then an installed dependency, then one clear line, then the minimum code.
 - Be lazy about the solution, never about the change itself: finish every part the task needs.
+- Improvements under code-principles rule 14 in the files you touch are part of the change.
 - Comments follow code-principles: none by default, only its keep-list.
 
 Never cut: validation at trust boundaries, error handling that prevents data loss, security, accessibility, the calibration real hardware needs, anything the user asked for.

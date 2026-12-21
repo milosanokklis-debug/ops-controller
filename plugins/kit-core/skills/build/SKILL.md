@@ -162,7 +162,9 @@ After a background spawn or background command, end the turn and wait for the no
 
 ## 5. Finish
 1. `git fetch origin` and merge the default branch into yours (`git merge origin/<default>`); never rebase a pushed
-   branch, because that would need a force-push. Run the full checks (scripts/verify.sh when it exists).
+   branch, because that would need a force-push. First run dev-loop's step 4b (Improve) on the code files you
+   changed; the PR body (MODE local: your report) gets its `## Improved` section. Then run the full checks
+   (scripts/verify.sh when it exists).
    Self-clean: run `check-diff` from kit-code (`python3 <kit>/plugins/kit-code/scripts/check-diff.py <base>`) and
    remove or reshape every finding, or keep it with its code-principles keep-list reason. Then read the whole diff once
    against the code-principles checklist and write `Checklist: pass` (or what you changed) in the run file's Decisions.

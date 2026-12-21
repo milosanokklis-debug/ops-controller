@@ -65,17 +65,17 @@ def _read_json(p):
 
 def classify(paths):
     """{significant, targets} of a change's paths (docs/update.md Significant changes). Docs and tests alone are not
-    significant: anything under docs/ or tests/, and a top-level *.md, LICENSE or CHANGELOG*. Anything else is, an
+    significant: anything under docs/, tests/ or test/, and a top-level *.md, LICENSE or CHANGELOG*. Anything else is, an
     unknown path too, and a nested *.md (agents/, skills/, plugins/: config an installer ships). targets: "install"
     (the repo's installer, restart or rebuild) when significant, and "worker" when the ops-hub worker's code or
     config changed."""
     def docs(p):
-        return p.startswith(("docs/", "tests/")) or "/" not in p and (
+        return p.startswith(("docs/", "tests/", "test/")) or "/" not in p and (
             p.endswith(".md") or p == "LICENSE" or p.startswith("CHANGELOG"))
 
     def worker(p):
-        return p.startswith(("src/", "migrations/")) or "/" not in p and (
-            fnmatch(p, "wrangler.*") or fnmatch(p, "package*.json"))
+        return p.startswith(("src/", "packages/", "migrations/")) or "/" not in p and (
+            p == "tsconfig.json" or fnmatch(p, "wrangler.*") or fnmatch(p, "package*.json"))
     if all(docs(p) for p in paths):
         return {"significant": False, "targets": []}
     return {"significant": True, "targets": ["install"] + (["worker"] if any(worker(p) for p in paths) else [])}
@@ -116,6 +116,11 @@ def causes_file(state_dir):
 
 def merge_file(state_dir):
     return os.path.join(update_dir(state_dir), "merge.json")
+
+
+def main_poll_file(state_dir):
+    """The listener's main poll: {slug: [the sha it last queued, when]}, kept over the restart a controller pass does."""
+    return os.path.join(update_dir(state_dir), "main-poll.json")
 
 
 def marker_file(state_dir):
@@ -655,8 +660,8 @@ class Updater:
             if not c["significant"]:
                 return self.docs_only(r)
             if "worker" not in c["targets"]:
-                return self.step("hub deploy", "skipped", "no worker change (src/, migrations/, wrangler.*, "
-                                                          "package*.json)")
+                return self.step("hub deploy", "skipped", "no worker change (src/, packages/, migrations/, "
+                                                          "wrangler.*, package*.json, tsconfig.json)")
         p = r["path"]
 
         def wr(name, argv, fix, timeout=900):

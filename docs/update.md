@@ -173,14 +173,15 @@ error is reported, never retried with sudo.
 Every `UPDATE_POLL` (300 s, `opsctl/listen/common.py`) the default instance's listener runs `git ls-remote origin
 refs/heads/<default branch>` (20 s timeout each, as the repo's GitHub account, whose token comes from the listener's 10 min token cache
 that the CI watch shares) for each hub repo checkout on this
-device: the live ops-controller, `~/code/ops-qol-agents`, `~/code/personal-planner` and `~/code/ops-hub`, clean or
-not, that is on its default branch (an off-branch one is left to the hourly pass). It never fetches, pulls or touches a checkout; the pass does that, so a dirty or off-branch checkout still ends
+device: the live ops-controller, `~/code/ops-qol-agents`, `~/code/personal-planner` and `~/code/ops-hub`. Dirty
+checkouts are polled too; one off its default branch is not (the hourly pass reports it). It never fetches, pulls or touches a checkout; the pass does that, so a dirty or off-branch checkout still ends
 `skipped_dirty` / `skipped_branch` and is never forced. When the remote sha differs from the checkout's HEAD and
 from its `installed.json` stamp, it queues a merge.json entry with job id `main:<owner/name>@<sha7>` and that repo,
 and the queue runs as in "After a merge" (settle, marker, one pass scoped to the repo, the bounded Builder-claim
 hold). A `main:` entry has no hub job: its result is posted to no job, the result's `job_id` is left out, and the
 entry is removed after the pass, ok or not. The same sha is queued again at most hourly (a pull that cannot
-fast-forward). No poll while a pass runs, in a named instance or without systemd. Budget: 4 `ls-remote` per poll,
+fast-forward, a move that was rolled back), also after a listener restart: `update/main-poll.json` holds the last sha
+queued per repo and when. No poll while a pass runs, in a named instance or without systemd. Budget: 4 `ls-remote` per poll,
 about 1150 a day per device, plus at most 2 `gh` calls (`gh auth token`, `gh api user`) per repo per 10 min when the
 cache is cold (at most about 1150 a day, fewer while the CI watch keeps it warm). A failing account lookup is not
 cached: until it is fixed (logged once) it costs 2 `gh` calls per repo per poll, at most about 2300 a day. No hub reads. The hourly timer stays the backstop.
@@ -188,8 +189,8 @@ cached: until it is fixed (logged once) it costs 2 `gh` calls per repo per poll,
 ## Significant changes
 
 `classify(paths)` in `opsctl/updater.py` reads the files a repo's HEAD changed since its `installed.json` stamp (no
-stamp: since the pass's `before`). Docs and tests alone are not significant: every path is under `docs/` or
-`tests/`, or a top-level `*.md`, `LICENSE` or `CHANGELOG*`. A nested `*.md` is significant: `agents/*.md`, `skills/`
+stamp: since the pass's `before`). Docs and tests alone are not significant: every path is under `docs/`,
+`tests/` or `test/`, or a top-level `*.md`, `LICENSE` or `CHANGELOG*`. A nested `*.md` is significant: `agents/*.md`, `skills/`
 and `plugins/` are agent and skill definitions setup installs, and ops-qol-agents reads `*.md` inputs at run time
 (e.g. `scholarships/criteria.md`). Then the stamp advances to HEAD, nothing is installed, restarted, rebuilt or
 deployed, and the summary ends `docs/tests only: <repos>`. Anything else is significant, an unknown path too (fail
@@ -199,7 +200,8 @@ safe), as is a diff git cannot make (a `failed` stamp). What a significant chang
 - ops-qol-agents: `./install.sh` and the concierge restart
 - personal-planner: the website container rebuild
 - ops-hub (`hub_deploy` on, personal lane: the owner device that opted in; off by default): backup, migrations,
-  deploy and `/health` only when `src/`, `migrations/`, `wrangler.*` or `package*.json` changed; a change only to
+  deploy and `/health` only when `src/`, `packages/` (the worker bundles `packages/client`), `migrations/`, `wrangler.*`,
+  `package*.json` or `tsconfig.json` changed; a change only to
   other files (e.g. `scripts/`) deploys nothing (a `skipped` step `hub deploy`)
 
 A listener (this instance's or a sibling's) behind HEAD by docs and tests alone is not stale: the listener check

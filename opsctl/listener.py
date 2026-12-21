@@ -105,8 +105,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.systemctl = systemctl  # argv -> (rc, stdout); None: no update commands (tests that do not need them)
         self.next_cmd, self.cmd_off = 0, False
         self.poll_git = poll_git  # updates.poll_git(): the main poll's git; None: no main poll
-        # the main poll: its next time, slug -> (sha, queued at), path -> its last error (memory only)
-        self.main_next, self.main_queued, self.main_err = 0, {}, {}
+        self.main_next, self.main_err = 0, {}  # the main poll: its next time, path -> its last error (memory only)
         self.conn_on = connections  # hub v3.66 connections reports; False: none (tests that do not need them)
         self.conn_handle, self.conn_cmd, self.conn_next, self.conn_hold, self.conn_off = None, None, 0, 0, False  # (memory only)
         self.update_hold = False

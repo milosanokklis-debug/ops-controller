@@ -6,11 +6,11 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-from opsctl import config, instance
+from opsctl import config, instance, settings
 from opsctl.claude import Command, parse_repo
 from opsctl.connections import RC_NO_ROUTE, RC_QUOTA
 from opsctl.hub import HubError
-from opsctl.updater import POLL_PREFIX, hub_checkouts, installed_file, last_file, marker_file, merge_queue
+from opsctl.updater import POLL_PREFIX, _read_json, hub_checkouts, installed_file, last_file, main_poll_file, marker_file, merge_queue
 from opsctl.listen.common import CMD_BACKOFF, HOLD_MAX, LS_TIMEOUT, MARKER_STALE, MERGE_HOLD_MAX, RUNNING, SWEEP_UNIT, SWEEP_UNIT_OF, UPDATE_POLL, UPDATE_UNIT, _utc
 
 
@@ -156,7 +156,7 @@ class UpdatesMixin:
         """Every UPDATE_POLL the default instance queues a merge pass (job id main:<owner/name>@<sha7>) for each hub
         repo checkout here whose remote default branch differs from its HEAD and its installed stamp: a merge no job
         here held. Reads `git ls-remote` only (4 per poll, about 1150 a day); never fetches, the pass pulls. The same
-        sha is queued again at most hourly (a pull that cannot fast-forward)."""
+        sha is queued again at most hourly (a pull that cannot fast-forward, a move that was rolled back)."""
         if self.poll_git is None or self.systemctl is None or instance.name(self.env) or now < self.main_next:
             return
         self.main_next = now + UPDATE_POLL
@@ -166,11 +166,7 @@ class UpdatesMixin:
         found = [(p, k) for p, k in hub_checkouts(config.HERE, home) if os.path.exists(os.path.join(p, ".git"))]
         with ThreadPoolExecutor(max_workers=4) as ex:
             heads = list(ex.map(self._main_head, [p for p, _ in found]))
-        try:
-            with open(installed_file(self.state_dir)) as f:
-                stamps = json.load(f)
-        except (OSError, ValueError):
-            stamps = {}
+        stamps, queued = _read_json(installed_file(self.state_dir)), _read_json(main_poll_file(self.state_dir))
         for (path, kind), got in zip(found, heads):
             if got is None:
                 continue
@@ -181,12 +177,13 @@ class UpdatesMixin:
                 continue
             self.main_err.pop(path, None)
             slug, head, remote = got
-            last = self.main_queued.get(slug)
+            last = queued.get(slug)
             if remote in (head, stamps.get(kind)) or last and last[0] == remote and now - last[1] < CMD_BACKOFF:
                 continue
-            self.main_queued[slug] = (remote, now)
+            queued[slug] = [remote, now]
             merge_queue(self.state_dir, add={"job_id": "%s%s@%s" % (POLL_PREFIX, slug, remote[:7]), "repos": [slug],
                                              "merged_at": _utc(now), "queued_at": now})
+            settings.write_atomic(main_poll_file(self.state_dir), json.dumps(queued) + "\n", 0o600)
             self.log("main poll: %s is at %s on GitHub; an update pass is queued" % (slug, remote[:7]))
 
     def _main_head(self, path):

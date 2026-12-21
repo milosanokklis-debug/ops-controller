@@ -5,7 +5,7 @@
   bfb72ebb): creates a new empty GitHub repo under `github.default` (private unless `--public`), refuses an existing
   one, logs `repo-create:` to the job, optionally clones it under the work root. On the hub lane it says the repo is
   not in `hub_repos` (the owner's setting, not changed). Devops and Builders are denied `gh repo
-  delete|archive|rename|create|edit` and `gh api -X DELETE`. No loop or poll: one run per request.
+  delete|archive|rename|create|edit` and `gh api -X|--method DELETE`. No loop or poll: one run per request.
 - `opsctl setup` also writes the 250000 `autoCompactWindow` for `claude-opus-5-6` and `claude-sonnet-5-6`; the 5.5
   entries stay (job 10994bd5).
 - Review jobs whose QA request was lost after a listener restart recover by themselves (job d4b25a19, hub v3.85).

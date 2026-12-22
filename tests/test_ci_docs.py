@@ -18,6 +18,10 @@ class AgentsTest(unittest.TestCase):
         self.assertIn("opsctl job handback", t)
         self.assertIn("CI", t)
 
+    def test_f2563334_devops_ci_push_any_job_pr(self):
+        [para] = [p for p in text("agents", "devops.md").split("\n\n") if p.startswith("`ci-push` checks")]
+        self.assertIn("any of the job's PRs", " ".join(para.split()))
+
     def test_devops_has_a_playbook_for_every_ci_fault(self):
         t = text("agents", "devops.md")
         for want in ("git merge origin/<base>", "CHANGELOG.md", "keep both", "gh run rerun <id> --failed",

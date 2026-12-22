@@ -101,9 +101,10 @@ class Seed(unittest.TestCase):
         self.assertGreaterEqual(len(palettes) - paired, 60)
         self.assert_at_least({"dark": 70, "light": 100}, lambda mode: sum(mode in e["schemes"] for e in palettes))
         for e in palettes:
-            if min(c["text"] for c in e["contrast"].values()) < 4.5:
+            text = min(c["text"] for c in e["contrast"].values())
+            if text < 4.5:
                 with self.subTest(id=e["id"]):
-                    self.assertIn("contrast", e["borrow"].lower())
+                    self.assertIn(f"contrast {text}", e["borrow"].lower())
 
     def test_library_and_animation_minimums(self):
         self.assert_at_least({"libraries": 60, "animations": 60}, lambda kind: len(self.of(kind)))

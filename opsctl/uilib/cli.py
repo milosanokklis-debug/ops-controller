@@ -33,7 +33,7 @@ def parser():
     c = sub.add_parser("check", help="check the format, duplicates and counts; exit 1 on a problem")
     c.add_argument("--media", action="store_true", help="also find missing or broken images and folders with no entry")
     c = sub.add_parser("capture", help="save screenshots and an outline of entries' pages on this PC (never in git); "
-                                       "exit 1 when a page failed, 3 when the library or the disk is full")
+                                       "exit 1 when a page failed or was skipped, 3 when the library or the disk is full")
     c.add_argument("ids", nargs="*", metavar="id")
     c.add_argument("--missing", action="store_true", help="every layout and navigation entry with no capture yet")
     c.add_argument("--limit", type=_count, help="at most this many pages")

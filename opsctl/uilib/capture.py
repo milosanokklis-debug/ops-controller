@@ -72,7 +72,11 @@ def run(st, ids, limit, retry, capture_page, say):
     with locked(st):
         tries_path = os.path.join(st.private, "tries.json")
         tries = store.read_json(tries_path, {})
-        todo = [e for e in todo if not st.media_dir(e) and (retry or tries.get(e["id"], {}).get("tries", 0) < TRIES)]
+        todo = [e for e in {e["id"]: e for e in todo}.values() if not st.media_dir(e)]
+        given_up = [] if retry else [e for e in todo if tries.get(e["id"], {}).get("tries", 0) >= TRIES]
+        for e in given_up:
+            say("%s: skipped after %d tries (%s); try again with --retry" % (e["id"], TRIES, tries[e["id"]]["reason"]))
+        todo = [e for e in todo if e not in given_up]
         failed = 0
         for e in todo[:limit]:
             root = st.write_root()
@@ -97,7 +101,7 @@ def run(st, ids, limit, retry, capture_page, say):
                 say("%s: %s: %s" % (e["id"], status, reason))
             store.write_json(tries_path, tries)
     say("%d captured, %d failed or blocked" % (len(todo[:limit]) - failed, failed))
-    return 1 if failed else 0
+    return 1 if failed or given_up else 0
 
 
 def owner_step(st):

@@ -1,0 +1,5 @@
+# Fake fixtures in tests/test_followup_private.py (the secret cleaner's test input), not credentials.
+# CI scans every branch, so these commits fail every PR. One line per commit:file:rule:line.
+20acb2a3680e39af0c45b5a87d24b5dbd1a545f1:tests/test_followup_private.py:generic-api-key:14
+1e3e36b543d66a6ce8fe03b6285a1d6233f24b58:tests/test_followup_private.py:generic-api-key:20
+1e3e36b543d66a6ce8fe03b6285a1d6233f24b58:tests/test_followup_private.py:stripe-access-token:23

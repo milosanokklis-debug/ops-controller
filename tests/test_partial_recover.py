@@ -212,13 +212,13 @@ class SlotlessTest(PartialCase):
         self.run_for(300)
         self.assertEqual(self.state(jid), "done")
 
-    def test_another_devices_job_is_refused_and_asked_hourly_at_most(self):
+    def test_another_devices_job_is_refused_and_asked_every_6_hours(self):
         jid = self.slotless()
         self.w.jobs[jid]["holder"] = "d2"
-        self.run_for(3500)
+        self.run_for(21000)
         self.assertEqual((len(self.reopens()), len(self.builders())), (1, 1))
         self.assertEqual(self.state(jid), "review")
-        self.run_for(400)
+        self.run_for(1000)
         self.assertEqual(len(self.reopens()), 2)
         self.assertEqual(self.flags(jid, "devops") + self.flags(jid, "helpmee"), [])
 

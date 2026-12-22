@@ -109,7 +109,7 @@ class RelaunchTest(PartialCase):
                 self.launcher.add(*[FakeHandle(ticks=LONG, pid=900 + i) for i in range(3)])
                 self.run_for(200)
                 self.assertEqual((len(self.builders()), self.L.slots[jid]["state"]), (1, "dead"))
-                self.hub.clear_flag(jid, "helpmee")
+                self.w.person_clear_flag(jid, "helpmee")
                 self.run_for(600)
                 self.assertEqual((len(self.builders()), self.L.slots[jid]["state"]), (2, "running"))
 

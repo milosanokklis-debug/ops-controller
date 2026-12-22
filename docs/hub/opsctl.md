@@ -424,6 +424,36 @@ devops: the fault was in the kit itself; file it as one hub-lane job (or a sight
 - `--fix FIX` (required): the permanent fix wanted
 - `--related-repo RELATED`
 
+### `opsctl job check-result`
+
+taskmaster: record the one result of this job's check
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+- `--outcome {confirmed,problems,waits_owner,cannot_verify}` (required)
+- `--items-file ITEMS_FILE` (required): a JSON list of at most 30 tested items: title, kind (e2e or check), status (pass, fail or skip), where (live or copy), proof: a JSON list of 1 to 10 proof items (cmd: command, exit, excerpt; ref: path:line, excerpt; metric: name, before, after; link: url), at most 4000 characters
+- `--cleaned-up {yes,no}` (required): all test data is removed
+- `--reason REASON`: why; required for cannot_verify
+
+### `opsctl job check-fix`
+
+taskmaster: send one problem on as a fix job, or link the open job that covers it
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+- `--fingerprint FINGERPRINT` (required): a slug, the same for the same problem
+- `--title TITLE` (required)
+- `--evidence-file EVIDENCE_FILE` (required): what you did, what you saw, what you expected
+- `--fix-file FIX_FILE` (required): what done means
+- `--repo REPO` (required): owner/name of the repo the fix belongs in
+- `--related-repo RELATED`
+- `--existing-job EXISTING_JOB`: the open job that already covers it
+
+### `opsctl job check-site`
+
+taskmaster: a throwaway copy of the live website to test on
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+- `{start,stop}` (required)
+
 ### `opsctl job browser`
 
 devops: drive the owner's signed-in Chrome profile of this lane, on the sites he allowed, for a web step with no CLI or API; exit 3: the owner was asked, end your turn

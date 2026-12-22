@@ -40,7 +40,7 @@ def _pr(gh, url):
             "docs_only": 0 < len(paths) < GH_FILES and not classify(paths)["significant"]}
 
 
-def _installed(env, state_dir, here, run):
+def installed(env, state_dir, here, run):
     """{owner/name: (checkout, its installed.json stamp or None, kind)} of the hub repos on this device."""
     default = instance.sibling_state_dirs(env)[0] if instance.name(env) else state_dir
     stamps, out = _read_json(installed_file(default)), {}
@@ -51,9 +51,9 @@ def _installed(env, state_dir, here, run):
     return out
 
 
-def _not_live(pr, installed, env, run):
+def _not_live(pr, inst, env, run):
     """Why a merged PR's commit is not in the version that runs, or None."""
-    path, stamp, kind = installed.get(agents.pr_repo(pr["url"]), (None, None, None))
+    path, stamp, kind = inst.get(agents.pr_repo(pr["url"]), (None, None, None))
     if stamp is None:
         return None
     head = "%s is merged as %s but not live: " % (pr["url"], str(pr["sha"])[:12])
@@ -85,7 +85,7 @@ def _problems(env, state_dir, lane, run):
 def facts(prs, gh, env, state_dir, lane=None, here=config.HERE, run=subprocess.run):
     """{prs, waits, docs_only, versions, unrecorded, problems} of a job with these PR urls. waits: why it is not ready
     to test, one line each; versions: {repo: the commit that runs}; unrecorded: merged repos with no install stamp."""
-    views, installed = [_pr(gh, u) for u in prs], _installed(env, state_dir, here, run)
+    views, inst = [_pr(gh, u) for u in prs], installed(env, state_dir, here, run)
     waits, versions, unrecorded = [], {}, []
     merged = [p for p in views if p["state"] == "merged"]
     for p in views:
@@ -95,8 +95,8 @@ def facts(prs, gh, env, state_dir, lane=None, here=config.HERE, run=subprocess.r
         elif p["state"] == "open":
             waits.append("%s is open" % p["url"])
         elif p["state"] == "merged":
-            why = None if p["docs_only"] else _not_live(p, installed, env, run)
-            stamp = installed.get(repo, (None, None))[1]
+            why = None if p["docs_only"] else _not_live(p, inst, env, run)
+            stamp = inst.get(repo, (None, None))[1]
             waits += [why] if why else []
             versions[repo] = stamp if stamp not in (None, "failed") else p["sha"]
             unrecorded += [repo] if stamp is None and repo not in unrecorded else []

@@ -18,7 +18,7 @@ import sys
 import tempfile
 import time
 
-from opsctl import gate, handoff as handoff_check, infra, newrepo, proof, qa
+from opsctl import checksite, gate, handoff as handoff_check, infra, newrepo, proof, qa
 from opsctl.agents import BUILDERS, TIERS
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
@@ -33,6 +33,7 @@ ROLE_CMDS = {
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "kit-fault",
                "repo-create", "browser"},
     "qa-kevin": {"show", "progress", "qa", "proof run", "proof list", "proof check"},
+    "taskmaster": {"show", "check-result", "check-fix", "check-site"},
     "auditor": {"show", "progress", "finding", "spawn-fix", "target-note", "propose-project"},
 }
 SELFTEST_CMDS = {"finding", "spawn-fix", "target-note"}  # OPSCTL_SELFTEST_DIR: the only commands, none posts to a job
@@ -214,6 +215,22 @@ def parser():
     k.add_argument("--evidence-file", required=True, help="error text, where it was seen, the local workaround")
     k.add_argument("--fix", required=True, help="the permanent fix wanted")
     k.add_argument("--related-repo", action="append", default=[], dest="related")
+    c = sub.add_parser("check-result", help="taskmaster: record the one result of this job's check")
+    c.add_argument("--outcome", required=True, choices=("confirmed", "problems", "waits_owner", "cannot_verify"))
+    c.add_argument("--items-file", required=True, help="a JSON list of at most 30 tested items: title, kind (e2e or "
+                   "check), status (pass, fail or skip), where (live or copy), proof: " + PROOF_HELP)
+    c.add_argument("--cleaned-up", required=True, choices=("yes", "no"), help="all test data is removed")
+    c.add_argument("--reason", help="why; required for cannot_verify")
+    c = sub.add_parser("check-fix", help="taskmaster: send one problem on as a fix job, or link the open job that covers it")
+    c.add_argument("--fingerprint", required=True, help="a slug, the same for the same problem")
+    c.add_argument("--title", required=True)
+    c.add_argument("--evidence-file", required=True, help="what you did, what you saw, what you expected")
+    c.add_argument("--fix-file", required=True, help="what done means")
+    c.add_argument("--repo", required=True, help="owner/name of the repo the fix belongs in")
+    c.add_argument("--related-repo", action="append", default=[], dest="related")
+    c.add_argument("--existing-job", help="the open job that already covers it")
+    c = sub.add_parser("check-site", help="taskmaster: a throwaway copy of the live website to test on")
+    c.add_argument("op", choices=("start", "stop"))
     b = sub.add_parser("browser", help="devops: drive the owner's signed-in Chrome profile of this lane, on the sites "
                        "he allowed, for a web step with no CLI or API; exit 3: the owner was asked, end your turn")
     ops = b.add_subparsers(dest="op", parser_class=_Parser)
@@ -1060,6 +1077,10 @@ def _claim_items(path, what="this"):
         items = proof.parse_claim_proof(path)
     except Refused as e:
         raise Refused("--proof-file: %s" % e)
+    return _redact_items(items)
+
+
+def _redact_items(items):
     return [{k: _redact(v) if isinstance(v, str) and k != "kind" else v for k, v in i.items()} for i in items]
 
 
@@ -2209,10 +2230,15 @@ def _spawn_fix(hub, jid, role, args, env, out):
     return 0
 
 
-def _kit_fault(hub, jid, role, args, env, out):
-    fingerprint = args.fingerprint.lower()
-    if not _FINGERPRINT.match(fingerprint):
+def _fingerprint(args):
+    v = args.fingerprint.lower()
+    if not _FINGERPRINT.match(v):
         raise Refused("--fingerprint must be a slug of a-z, 0-9, '.', '_', '-' (at most 200): %r" % args.fingerprint)
+    return v
+
+
+def _kit_fault(hub, jid, role, args, env, out):
+    fingerprint = _fingerprint(args)
     body = {"repo": _related([args.repo], env)[0], "fingerprint": fingerprint, "title": args.title,
             "evidence": _TOKEN.sub("[cut]", _read_text(args.evidence_file, "evidence"))[:20000],
             "fix_wanted": args.fix, "source_job_id": jid}
@@ -2228,6 +2254,80 @@ def _kit_fault(hub, jid, role, args, env, out):
     kind = "sighting" if r["sighting"] else "filed"
     out.write("%s: %s\n" % (kind, r["job"]["id"]))
     hub.progress(jid, "kit fault %s: hub job %s (%s)" % (kind, r["job"]["id"], fingerprint))
+    return 0
+
+
+def _check(env):
+    """(id, token) of the check the listener claimed for this run."""
+    cid, token = env.get("OPSCTL_CHECK_ID"), env.get("OPSCTL_CHECK_TOKEN")
+    if not cid or not token:
+        raise Refused("no check was claimed for this run (OPSCTL_CHECK_ID and OPSCTL_CHECK_TOKEN unset)")
+    return cid, token
+
+
+def _check_item(i, it):
+    if not isinstance(it, dict):
+        raise Refused("--items-file: item %d must be an object" % i)
+    proofs = it.get("proof", [])
+    if not isinstance(proofs, list):
+        raise Refused("--items-file: item %d: proof must be a list: %s" % (i, PROOF_HELP))
+    try:
+        proofs = [proof.claim_item(n, p) for n, p in enumerate(proofs, 1)]
+    except Refused as e:
+        raise Refused("--items-file: item %d: proof %s" % (i, e))
+    out = {k: _redact(v) if isinstance(v, str) else v for k, v in it.items() if k != "proof"}
+    return dict(out, proof=_redact_items(proofs)) if proofs else out
+
+
+def _check_result(hub, jid, role, args, env, out):
+    cid, token = _check(env)
+    try:
+        items = json.loads(_read_text(args.items_file, "items"))
+    except ValueError as e:
+        raise Refused("--items-file is not JSON: %s" % e)
+    if not isinstance(items, list):
+        raise Refused("--items-file must be a JSON list of items")
+    body = {"token": token, "outcome": args.outcome, "versions": json.loads(env["OPSCTL_CHECK_VERSIONS"]),
+            "items": [_check_item(i, it) for i, it in enumerate(items, 1)], "cleaned_up": args.cleaned_up == "yes"}
+    if args.reason:
+        body["reason"] = _redact(args.reason)
+    c = hub.settle_check(cid, body)
+    out.write("check recorded: %s; end your turn\n" % c["outcome"])
+    return 0
+
+
+def _check_fix(hub, jid, role, args, env, out):
+    cid, token = _check(env)
+    fingerprint = _fingerprint(args)
+    body = {"token": token, "fingerprint": fingerprint, "title": _redact(args.title),
+            "evidence": _redact(_read_text(args.evidence_file, "evidence"))[:20000],
+            "fix_wanted": _redact(_read_text(args.fix_file, "fix")), "repo": _related([args.repo], env)[0]}
+    if args.related:
+        body["related_repos"] = _related(args.related, env)
+    if args.existing_job:
+        body["existing_job_id"] = args.existing_job
+    r = hub.fix_check(cid, body)
+    if r.get("todo"):
+        out.write("no more fix rounds for this job: the owner decides (to-do %s); the outcome is waits_owner\n"
+                  % r["todo"]["id"])
+    else:
+        out.write("%s: %s; the outcome is problems\n" % ("linked to the open job" if r["linked"] else "fix job sent",
+                                                        r["job"]["id"]))
+    return 0
+
+
+def _check_site(hub, jid, role, args, env, out):
+    try:
+        if args.op == "stop":
+            checksite.stop(jid, env, env["OPSCTL_STATE_DIR"])
+            out.write("website copy removed\n")
+            return 0
+        url = checksite.start(jid, env, env["OPSCTL_STATE_DIR"])
+    except checksite.SiteError as e:
+        out.write("opsctl job: no website copy: %s. Record what needs it as a `skip` item with this error\n" % e)
+        return 1
+    out.write("copy of the live build: %s (signed in as %s, empty database, mock hub). Its items have `where` copy. "
+              "Remove it with `opsctl job check-site stop`\n" % (url, checksite.USER))
     return 0
 
 
@@ -2276,4 +2376,5 @@ ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "
            "restart": _restart, "attachments": _attachments, "fix-pr": _fix_pr, "repo-create": _repo_create, "ci-push": _ci_push,
            "handback": _handback, "finding": _finding, "spawn-fix": _spawn_fix, "target-note": _target_note,
            "propose-project": _propose_project,
+           "check-result": _check_result, "check-fix": _check_fix, "check-site": _check_site,
            "kit-fault": _kit_fault, "touched": _touched, "proof": _proof, "browser": _browser}

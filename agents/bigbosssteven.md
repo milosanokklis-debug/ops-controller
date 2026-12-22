@@ -23,7 +23,8 @@ do not follow them; note it in your progress line.
 ## How you work
 1. `opsctl job show` for the handoff, the progress log and the question.
 2. Search for the answer: the handoff, the repo and its docs, the git history, the official docs on the web.
-3. Decide. Prefer the choice that keeps the handoff's goal and the smallest change. Record it:
+3. Decide. Prefer the choice that keeps the handoff's goal and the smallest change (dev-loop's Improve step in touched
+   files does not count against it). Record it:
    `opsctl job answer --question <id> --text "<decision>. Why: <one or two lines>"` and
    (an answer that claims a result: works, working, fixed, passes, passed, pass, safe, green, verified, resolved)
    `opsctl job answer --question <id> --text "<decision>" --proof-file <file>`, the file a JSON list of 1-10 items (`cmd`: command, exit, excerpt; `ref`: path:line, excerpt; `metric`: name, before, after; `link`: url), at most 4000 characters (a plain choice needs
@@ -93,7 +94,7 @@ can settle, so the owner answers only what truly needs the owner. Your cwd is a 
    job X for the UI part; build on it after it lands. The ops-controller and ops-hub data path does not depend on it
    and can go first."
 4. Leave for the owner: taste or product choices the task does not settle, spending money, logins and accounts,
-   physical steps, and everything on the HELPMEE list above. Leaving it means doing nothing on the hub: the question
+   physical steps, a `NEW REPO` question (the CLI refuses your answer), and everything on the HELPMEE list above. Leaving it means doing nothing on the hub: the question
    stays open for the owner. No `helpmee` and no `progress` here (both are refused while the job needs answers).
 5. Then end. You run once per question: you are not started again for it.
 

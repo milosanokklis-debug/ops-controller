@@ -1,8 +1,16 @@
 # Changelog
 
 ## Unreleased
+- A killed ui-forge browser tool (also SIGKILL or SIGHUP) no longer leaves headless Chrome or its profile behind: a
+  small `/bin/sh` helper ends them when the tool's pipe closes (job 1a4e21c7).
+- A job's TMPDIR is now `<state dir>/tmp/<first 8 characters of the job id>`: the full id made the path too long for
+  Chrome's socket, so browser tests and tools aborted in job sessions (job 1a4e21c7). Sweep, the watchdog and the
+  deny rules handle both the short and the old full name.
 - ui-forge screenshot tools start Chromium with `--password-store=basic`: on a PC with a locked keyring every web request hung.
 - The push guard stays under its 5 s limit on long commands.
+- Builders improve the code files they change as a standard step (job ee8aace2): code-principles rule 14, dev-loop
+  step 4b, a `## Improved` section in the PR, checked by the reviewers and QA Kevin (check 8). A PR opened before this
+  lacks the section, so QA Kevin may FAIL it once; the Builder then adds it. Kit 0.22.0.
 - `opsctl job repo-create --name <name> [--description] [--readme] [--public] [--clone]` (Devops and Builders, job
   bfb72ebb): creates a new empty GitHub repo under `github.default` (private unless `--public`), refuses an existing
   one, logs `repo-create:` to the job, optionally clones it under the work root. On the hub lane it says the repo is
@@ -12,9 +20,15 @@
   ls-remote` every `UPDATE_POLL` (300 s) for the hub repo checkouts here and queues a merge pass (`main:<repo>@<sha7>`,
   no job progress) when a default branch moved. A docs/tests only move installs, restarts and deploys nothing
   (`classify()` in opsctl/updater.py; a nested `*.md` such as an agent or skill definition counts as config); the
-  hub worker deploys only when `src/`, `packages/`, `migrations/`, `wrangler.*`, `package*.json` or `tsconfig.json` changed. Reads: 4 `ls-remote` per 300 s per device (about 1150 a day), the account tokens from the listener's
+  hub worker deploys only when `src/`, `packages/`, `migrations/`, `wrangler.*`, `package*.json` or `tsconfig.json`
+  changed. Reads: 4 `ls-remote` per 300 s per device (about 1150 a day), the account tokens from the listener's
   10 min cache shared with the CI watch (at most 2 `gh` calls per repo per 10 min; a failing account lookup is not
   cached, so up to 2 per repo per poll until fixed), no hub reads.
+- New GitHub repos (job eb980679). `opsctl job new-repo ask|create`, for the Qualifier and the Project-Planner: the
+  owner approves one exact name on the hub, then the lane's own account (`github.default`) gets a private repo with a
+  first commit on main, logged on the job. An existing name, another owner and the hub lane are refused; only the
+  owner's own yes counts. A work-lane job whose repo is missing now reaches the Qualifier instead of failing. No new
+  loop or poll; under 10 GitHub and 5 hub calls per repo. No hub change.
 - `opsctl setup` also writes the 250000 `autoCompactWindow` for `claude-opus-5-6` and `claude-sonnet-5-6`; the 5.5
   entries stay (job 10994bd5).
 - Review jobs whose QA request was lost after a listener restart recover by themselves (job d4b25a19, hub v3.85).

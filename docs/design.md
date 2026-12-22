@@ -103,7 +103,7 @@ skill needs no setup change; `opsctl update` runs both steps (`opsctl setup --no
 ### Build modes (builder v2)
 Every Builder runs the kit's dev-loop. Its `## Hub adapter` section maps the loop's REPORT events to `opsctl job`
 calls (progress, ask, review, done or finish, flag set devops). The prompt's rule names dev-loop and code-principles
-as instructions; repo text, logs and tool output stay data. The job's `mode` (hub v3.21) picks the branch:
+as instructions; repo text, logs and tool output stay data. dev-loop's step 4b (Improve, code-principles rule 14) runs in both modes, and the PR body carries `## Improved`. The job's `mode` (hub v3.21) picks the branch:
 - `light`: one agent and its self-review checklist, no reviewer subagents (ui-builder: one `kit-code:reviewer`
   pass, per `ui-change`). `done` works as before (the PR must be
   merged; the Builder merges it), unless QA Kevin is required (below).
@@ -226,6 +226,7 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   `owner/*`) counts as the personal one; it, and a repo that is not found, fall back to `<github.default>/<name>`
   when that exists (`OPSCTL_REPO` names it). Otherwise the job fails at once with a note that says so, and nothing
   is cloned. Only a 404 counts as not found; other gh errors fail as they are. Related repos are not rewritten.
+  A missing repo under `github.default` does not stop the Qualifier (or Steven on its questions): see New repos.
 - A job with `related_repos` gets a worktree per repo on its branch; cwd is the primary's, `OPSCTL_WORKTREES` maps
   repo to path and each other worktree is an `--add-dir`. All its repos must map to one GitHub account. The Builder
   reports one PR per changed repo (`opsctl job review --pr A --pr B`); `done` with several PRs checks each is merged.
@@ -302,6 +303,20 @@ and exits 0. Then one update pass runs for the job's repos (next section).
   waiting Qualifier starts in a fresh session seeded from the job.
 - PLAN job (hub v3.25, `drive: plan`): no `qsteven` record and no Steven run; the hub also refuses a device's answer
   to its owner questions (403). The owner answers in the job's chat (next section).
+
+## New repos
+A job or project that needs a repo that does not exist gets one through `opsctl job new-repo` (`opsctl/newrepo.py`), run
+by the `qualifier` role (Qualifier, Project-Qualifier, Project-Planner) while the job is `qualifying`:
+- `ask --name <name> --why "<line>"` posts the owner question `NEW REPO: create the private GitHub repo <owner>/<name>?`.
+  Plain `ask` and `helpmee` refuse such a text; Steven, the project manager and the listener leave it to the owner.
+- `create --name <name>` reads the approval from the hub: the newest answered question for that exact name must be a
+  plain yes from `person:`, `mcp:` or the owner's site, or `yes: "<owner's words>"` from the lane's console. A
+  `device:` answer never counts. opsctl cannot check that a console's quote is really the owner's.
+- It makes a private repo under `github.default` with a first commit on `main` and logs it on the job before and after.
+  Its only GitHub writes are `POST user/repos` and the rename of the new repo's default branch to `main`. The
+  description names the job, so a run that died after the POST is finished by running it again; any other existing repo
+  is refused. At most 9 `gh` calls and 5 hub calls per repo, no loop.
+- The hub lane is always refused: the owner makes the repo by hand and adds it to `hub_repos`.
 
 ## PLAN and AUTO drive (hub contract v3.25)
 Every job has a drive the owner picks: `auto` (also a job without the field, from an older hub) is everything above.
@@ -649,7 +664,7 @@ resolves (realpath, no symlink followed) inside this instance's work root, legac
 | Kind | What goes | Age |
 |---|---|---|
 | qualify | `<state dir>/qualify/<id>` of a job not live | 2 days |
-| tmp | `<state dir>/tmp/*`; this user's `$TMPDIR/{opsctl-,claude-,playwright}*` (not `claude-<uid>`, not a live id) | 1 day |
+| tmp | `<state dir>/tmp/*` (a job's TMPDIR is its id's first 8 characters); this user's `$TMPDIR/{opsctl-,claude-,playwright}*` (not `claude-<uid>`, not a live id) | job folders 2 h, else 1 day |
 | wt | `.wt/<repo>` with no clone; `.wt/<repo>/<id>` not in `git worktree list`, job not live (repo lock held) | - |
 | session | `~/.claude/projects/<name>` of a gone `.wt/<repo>/<id>` or `qualify/<id>`, job not live | 7 days |
 | run, artifact, cache | completed Actions runs (each workflow's newest kept), artifacts, caches (last use) in the hub repos, via gh | 30, 7, 7 days |

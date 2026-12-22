@@ -1031,8 +1031,8 @@ class Updater:
                 self.step("merges of " + label, False, res["summary"])
 
     def sibling_pass(self, sd, ids, n, on):
-        """Pull every checkout of instance n's work root and converge it when its listener is enabled (on), write its
-        last.json, post the result to its queued jobs ids and drop their entries; the result."""
+        """Pull every checkout of instance n's work root and converge it when its listener is enabled (on), send the
+        result to its last.json and the hub, post it to its queued jobs ids and drop their entries; the result."""
         queued = {str(e["job_id"]): e for e in merge_queue(sd)}
         ids = [i for i in ids if i in queued]
         env = instance.env_for(self.env, n)
@@ -1069,7 +1069,7 @@ class Updater:
             elif on:
                 sub.converge(self)
         res = sub.result()
-        settings.write_atomic(last_file(sd), json.dumps(res, indent=1) + "\n", 0o600)
+        sub.send(res)
         if ids:
             sub.notify(res)
             self.say("cleared %d entries of %s (jobs %s)" % (len(ids), sd, ", ".join(ids)))

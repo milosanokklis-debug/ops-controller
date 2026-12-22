@@ -15,7 +15,7 @@ class HelpTest(unittest.TestCase):
         for cmd in ("listen", "status", "init", "update"):
             self.assertIn(cmd, p.stdout)
         usage = " ".join(p.stdout.split("\n\n")[0].split())
-        for cmd in ("docs", "project", "console", "connections"):
+        for cmd in ("docs", "project", "console", "connections", "browser"):
             self.assertIn("," + cmd + ",", usage.replace(" ", ""))
 
 

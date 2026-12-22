@@ -232,12 +232,12 @@ class ConfirmTest(Case):
 
     def test_secret_fields_are_hidden_by_name_and_settings_are_shown(self):
         for name in ("password", "user[password]", "pwd", "passcode", "PIN", "otp", "app_otp", "client_secret",
-                     "secret_value", "Secret", "verification_code", "code"):
+                     "secret_value", "Secret", "verification_code", "code", "newPassword"):
             for q in (self.question([[name, "hunter2pw"]]), self.sending(name.encode() + b"=hunter2pw"),
                       self.sending(json.dumps({"a": [{name: "hunter2pw"}]}).encode(), "application/json")):
                 self.assertNotIn("hunter2pw", q, name)
                 self.assertIn("(hidden)", q, name)
-        for name in ("secret_scanning", "footprint", "pinned", "code_review", "pass_through"):
+        for name in ("secret_scanning", "footprint", "pinned", "code_review", "pass_through", "password_login"):
             for q in (self.question([[name, "disable"]]), self.sending(name.encode() + b"=disable"),
                       self.sending(json.dumps({name: "disable"}).encode(), "application/json")):
                 self.assertIn("disable", q, name)

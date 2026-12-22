@@ -22,7 +22,9 @@ STORE = "secrets.env"  # in ~/.config/ops: the lane's secret store that agents/d
 FIELDS_MAX, FIELD_MAX = 12, 80
 # Rails and GitHub put new values in these on every page load, so two bodies are compared without them.
 FRESH = re.compile(r"authenticity_token|timestamp|timestamp_secret|required_field_\w+")
-_PASSWORD = re.compile(r"passw|passphrase|secret|otp", re.I)
+# A field's name, not a setting's: `client_secret` and `code`, but not `secret_scanning` or `code_review`.
+_PASSWORD = re.compile(r"(^|[^a-z])(passw(or)?d|pwd|passphrase|passcode|pin|t?otp|(secret|code)([^a-z]*value)?[^a-z]*$)"
+                       r"([^a-z]|$)", re.I)
 
 TOKEN = r"gh[pousr]_[A-Za-z0-9]{20,255}|github_pat_[A-Za-z0-9_]{20,255}"
 # Also looks like a secret: any long run with a digit in it, and recovery codes such as 1a2b3-c4d5e.
@@ -116,11 +118,11 @@ def body(request):
     parts = request.get("postDataEntries") or [{}]
     if not all("bytes" in p for p in parts):
         raise ValueError("Chrome does not show all that %s would send" % where(request["url"]))
-    data = b"".join(base64.b64decode(p["bytes"]) for p in parts).decode("utf-8", "backslashreplace")
+    data = b"".join(base64.b64decode(p["bytes"]) for p in parts).decode("utf-8", "surrogateescape")
     kind = next((v for k, v in request["headers"].items() if k.lower() == "content-type"), None) or ""
     if kind.startswith("application/x-www-form-urlencoded"):
         return [list(p) for p in urllib.parse.parse_qsl(data, keep_blank_values=True,
-                                                           errors="backslashreplace")]
+                                                           errors="surrogateescape")]
     mark = kind.partition("boundary=")[2]
     chunks = ("\r\n" + data).split("\r\n--" + mark) if kind.startswith("multipart/form-data") and mark else []
     if len(chunks) > 1 and chunks[0] == "" and chunks[-1].strip() == "--":
@@ -132,8 +134,26 @@ def body(request):
     return [["(body)", data]]
 
 
+def _flat(name, value):
+    """A JSON value as [name, value] pairs, one per leaf."""
+    items = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ()
+    return ([p for k, v in items for p in _flat("%s.%s" % (name, k) if name else str(k), v)]
+            or [[name, json.dumps(value)]])
+
+
+def _readable(pairs):
+    """pairs for the owner: a JSON body by its names; other text that names a password not at all."""
+    if len(pairs) != 1 or pairs[0][0] != "(body)":
+        return pairs
+    try:
+        return _flat("", json.loads(pairs[0][1]))
+    except ValueError:
+        return [["(body)", "(hidden)" if re.search("passw|secret|code", pairs[0][1], re.I) else pairs[0][1]]]
+
+
 def _listed(pairs):
-    shown = ["- %s: %r" % (line(k) or "(no name)", line(v)) for k, v in pairs[:FIELDS_MAX]]
+    shown = ["- %s: %r" % (line(k).encode("utf-8", "backslashreplace").decode() or "(no name)",
+                           "(hidden)" if _PASSWORD.search(k) else line(v)) for k, v in pairs[:FIELDS_MAX]]
     return shown + (["- and %d more" % (len(pairs) - FIELDS_MAX)] if len(pairs) > FIELDS_MAX else [])
 
 
@@ -151,14 +171,13 @@ class Action:
         sent = body(request)
         fresh = dict.fromkeys(re.sub(r"(?<=^required_field_)\w+", "*", k) for k, _ in sent if FRESH.fullmatch(k))
         sent = [p for p in sent if not FRESH.fullmatch(p[0])]
-        shown = [[k, "(hidden)" if _PASSWORD.search(k + (v if k == "(body)" else "")) else v] for k, v in sent]
         digest = hashlib.sha256(json.dumps([self.url, request["url"], self.label, self.form["title"],
                                              fields, sent]).encode()).hexdigest()[:12]
         return "\n".join([
             "%s: may Devops click %r on %s?" % (CONFIRM, line(self.label), _address(self.url)),
             "Page title: %s" % line(self.form["title"]),
             "It sends: %s %s" % (request["method"], _address(request["url"])),
-            *_listed(shown), *(["Not compared, new on each page: %s" % ", ".join(fresh)] if fresh else []),
+            *_listed(_readable(sent)), *(["Not compared, new on each page: %s" % ", ".join(fresh)] if fresh else []),
             "The form says:" if fields else "The page has no form values.", *_listed(fields), "Form id: %s" % digest,
             "Answer `yes` to allow exactly this once within 24 hours; any other answer means no."])
 

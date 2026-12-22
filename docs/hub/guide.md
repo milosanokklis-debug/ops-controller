@@ -14,6 +14,7 @@ API: `opsctl docs api` (ops-hub's `docs/api.md`; it says so when that is not ava
 - Builder: builds the approved handoff test first and opens the PR. A local-builder works on the PC with no PR.
 - Verifier: in critical mode, an independent check of the branch at the PR head.
 - QA Kevin: the final reviewer of a PR, when the job requires him.
+- Taskmaster: tests a finished job on the version that runs; problems become fix jobs, owner steps become to-dos.
 - Devops: fixes stalled sessions, tooling, auth and red CI.
 - Auditors: check agents and hub code, file findings and start fix jobs.
 

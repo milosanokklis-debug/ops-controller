@@ -456,6 +456,38 @@ class CliHub:
         return self._ok("POST", "/admin/target-notes", {"auditor": auditor, "target": target,
                                                          "text": _cap(text, TARGET_NOTE_MAX)})[1]
 
+    # ---- contract v3.97: the Taskmaster's checks and the owner's to-dos (a hub before it answers 404)
+    def claim_check(self, idle):
+        """The next finished job to test, with its one-time token, or None. idle False: only one queued 6 hours ago."""
+        status, data = self._ok("POST", "/checks/claim", {"idle": bool(idle)})
+        return None if status == 204 or not data else data
+
+    def release_check(self, check_id, token, reason, failed=False):
+        """Gives a check back: not ready (asked again in an hour), or failed: the run ended without a result."""
+        body = {"token": token, "reason": _cap(reason, 2000)}
+        if failed:
+            body["failed"] = True
+        return self._ok("POST", "/checks/%s/release" % _jid(check_id), body)[1]
+
+    def settle_check(self, check_id, body):
+        """{token, outcome, reason?, versions, items, cleaned_up}; 422 names what a refused outcome lacks."""
+        return self._ok("POST", "/checks/%s/result" % _jid(check_id), body)[1]
+
+    def fix_check(self, check_id, body):
+        """{linked, job} or, after the last fix round, {linked, todo}."""
+        return self._ok("POST", "/checks/%s/fix" % _jid(check_id), body)[1]
+
+    def checks(self, state=None):
+        return self._ok("GET", "/checks" + ("?state=%s" % quote(state, safe="") if state else ""))[1]["checks"]
+
+    def job_check(self, job_id):
+        """{checked, current, history, fixes, todos} of a job."""
+        return self._ok("GET", "/jobs/%s/check" % _jid(job_id))[1]
+
+    def add_owner_todo(self, job_id, body):
+        """{fingerprint, title, steps, blocks}: a step only the owner can do; the same fingerprint is one to-do."""
+        return self._ok("POST", "/jobs/%s/owner-todos" % _jid(job_id), body)[1]
+
     # ---- contract v3.11 device commands (docs/update.md). A hub without the routes answers 404: never raise.
     def claim_command(self):
         """The oldest pending command of this device (now running); None when there is none or the hub could not

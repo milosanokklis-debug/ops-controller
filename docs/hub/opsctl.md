@@ -37,6 +37,20 @@ run agent-audit and hub-audit on seeded fixtures (two Claude sessions, spawn-fix
 - `--if-changed`: skip an auditor whose own files are unchanged since its last self-test on the hub
 - `--no-post`: print the results; post nothing to the hub
 
+### `opsctl taskmaster`
+
+read-only: the end-to-end checks of this lane's finished jobs
+
+### `opsctl taskmaster list`
+
+each check: state, outcome, job, title, reason
+
+### `opsctl taskmaster dry-run`
+
+what the listener would do with a finished job: the facts code finds and the Taskmaster's prompt; starts and writes nothing
+
+- `--job JOB` (required): the hub job id
+
 ### `opsctl update`
 
 one pass: pull every repo (--ff-only), re-run installers, restart, check, roll back what fails, report (no model; docs/update.md)
@@ -420,6 +434,45 @@ devops: the fault was in the kit itself; file it as one hub-lane job (or a sight
 - `--evidence-file EVIDENCE_FILE` (required): error text, where it was seen, the local workaround
 - `--fix FIX` (required): the permanent fix wanted
 - `--related-repo RELATED`
+
+### `opsctl job check-result`
+
+taskmaster: record the one result of this job's check
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+- `--outcome {confirmed,problems,waits_owner,cannot_verify}` (required)
+- `--items-file ITEMS_FILE` (required): a JSON list of at most 30 tested items: title, kind (e2e or check), status (pass, fail or skip), where (live or copy), proof: a JSON list of 1 to 10 proof items (cmd: command, exit, excerpt; ref: path:line, excerpt; metric: name, before, after; link: url), at most 4000 characters
+- `--cleaned-up {yes,no}` (required): all test data is removed
+- `--reason REASON`: why; required for cannot_verify
+
+### `opsctl job check-fix`
+
+taskmaster: send one problem on as a fix job, or link the open job that covers it
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+- `--fingerprint FINGERPRINT` (required): a slug, the same for the same problem
+- `--title TITLE` (required)
+- `--evidence-file EVIDENCE_FILE` (required): what you did, what you saw, what you expected
+- `--fix-file FIX_FILE` (required): what done means
+- `--repo REPO` (required): owner/name of the repo the fix belongs in
+- `--related-repo RELATED`
+- `--existing-job EXISTING_JOB`: the open job that already covers it
+
+### `opsctl job check-site`
+
+taskmaster: a throwaway copy of the live website to test on
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+- `{start,stop}` (required)
+
+### `opsctl job owner-step`
+
+record a step only the owner can do as a to-do of this job; a repeat adds none
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+- `--title TITLE` (required): what the owner has to do, in a few words
+- `--steps-file STEPS_FILE` (required): plain numbered steps with links; never a secret
+- `--blocks BLOCKS` (required): what does not work until it is done
 
 ### `opsctl job browser`
 

@@ -60,7 +60,7 @@ from calendar import timegm
 from types import SimpleNamespace
 from urllib.parse import quote
 
-from opsctl import metrics, state
+from opsctl import checksite, metrics, state
 from opsctl.accounts import AccountError
 from opsctl.cleaner import repo_lock, session_dir_name
 from opsctl.footprint import HUB_OWNER, HUB_REPOS
@@ -91,7 +91,7 @@ JOB_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 SHORT_ID = re.compile(r"^[0-9a-f]{8}$")
 DEV = ("claude", "node", "npm", "npx", "next", "next-server", "vite")
 BROWSERS = ("chrome", "chromium", "chromium-browser", "headless_shell", "chrome-headless-shell")
-LOCAL = ("proc", "tmux", "qualify", "tmp", "wt", "session")
+LOCAL = ("proc", "tmux", "site", "qualify", "tmp", "wt", "session")
 ORDER = LOCAL + ("run", "artifact", "cache", "branch")
 
 
@@ -229,7 +229,7 @@ class Sweep:
 
     def plan_qualify(self, live):
         out = []
-        for d in self.entries(os.path.join(self.sd, "qualify")):
+        for d in self.entries(os.path.join(self.sd, "qualify")) + self.entries(os.path.join(self.sd, "taskmaster")):
             jid = os.path.basename(d)
             if jid not in live[0] and self.old(d, "qualify") and self.own(d):
                 out.append(self.item("qualify", d, "job %s not live, untouched %d+ days" % (jid, self.days["qualify"]),
@@ -443,6 +443,23 @@ class Sweep:
                 out.append(self.item("tmux", "tmux session %s in %s" % (name, path),
                                      "in the folder of job %s, which is not live" % jid, 0.0, session=name, job=jid))
         return out
+
+    def plan_site(self, live):
+        """The Taskmaster's website copies whose job has no agent running."""
+        try:
+            left = checksite.copies(self.env, self.sd, self.run)
+        except checksite.SiteError:
+            return []  # no docker on this device: no copy either
+        return [self.item("site", "website copy %s" % cid, "of the check of job %s, which is not live" % jid, 0.0,
+                          container=cid, job=jid) for cid, jid in left if jid not in live[0]]
+
+    def remove_site(self, it):
+        try:
+            checksite.remove([it["container"]], self.env, self.run)
+        except checksite.SiteError as e:
+            self.failed.append("%s: %s" % (it["target"], e))
+            return False
+        return True
 
     def alive(self, it):
         try:
@@ -717,6 +734,10 @@ class Sweep:
             elif kind == "tmux":
                 for it in self.still(items, self.plan_tmux(live)):
                     if self.kill_tmux(it):
+                        self.done(it)
+            elif kind == "site":
+                for it in self.still(items, self.plan_site(live)):
+                    if self.remove_site(it):
                         self.done(it)
             elif kind not in LOCAL:
                 for it in items:

@@ -12,7 +12,7 @@ class LeaseMixin:
     def _save(self, now):
         """On every change, and once a minute anyway: saved_at tells the watchdog the listener is alive."""
         full = not self._build_room() or self._claim_full()
-        snap = {"slots": self.slots, "aux": self.aux, "tries": self.tries, "lane": self.lane, "near": self.near,
+        snap = {"slots": self.slots, "aux": self.aux, "check": self.check, "tries": self.tries, "lane": self.lane, "near": self.near,
                 "paused": self.paused, "ci": self.ci, "closed_noted": self.closed_noted,
                 "qsteven": self.qsteven, "usage_until": self.usage_until, "scribe_q": self.scribe_q,
                 "project_seen": self.project_seen, "manager_q": self.manager_q, "manager_runs": self.manager_runs,
@@ -47,6 +47,7 @@ class LeaseMixin:
                 self.aux_handles[k] = PidHandle(a["pid"], a.get("session_id"), self.pid_alive, a.get("log"))
             elif isinstance(a, dict):  # ended while the listener was down: its final row (v3.18)
                 self._run_row(a.get("role"), a.get("job_id"), a.get("log"), a.get("started_at"), now, agent=a.get("agent"))
+        self.check = d.get("check")
         self._audit_adopt(d.get("audit"))
         saved = d.get("slots") or {}
         for jid, s in saved.items():

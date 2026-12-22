@@ -43,7 +43,6 @@ SECRET_DONE = (r"given|got|gotten|fetched|provided|sent|shared|pasted|entered|ty
 ACCOUNT_DONE = r"created|deleted|removed|closed|shared|opened|registered|signed up"
 MONEY_DONE = (r"added|entered|used|started|taken|set up|signed up for|approved|gotten|made|chosen|charged|put"
               r"|enabled|activated|renewed|cancell?ed|ordered|switched")
-# verbs common in code talk: they count only right before the secret
 SECRET_NEAR = (r"\b(?:tell(?:s|ing)? me|writ(?:e|es|ing)|commit(?:s|ting)?|load(?:s|ing)?|sourc(?:e|es|ing)"
                r"|grab(?:s|bing)?)\s+(?:(?:the|a|an|my|our|this|that)\s+)?")
 

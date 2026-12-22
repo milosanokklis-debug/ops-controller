@@ -321,7 +321,7 @@ def _attachments(hub, jid, role, args, env, out):
 
 def _attach(hub, jid, role, args, env, out):
     from opsctl import attachments
-    _free_text(args.caption or "")
+    _free_text(attachments.clean_caption(args.caption))
 
     def post(text):
         if role == "qualifier" and (_find(hub, jid) or {}).get("drive") == "plan":

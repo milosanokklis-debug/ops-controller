@@ -249,9 +249,13 @@ def _printable(text):
     return "".join(c for c in text if c.isprintable())
 
 
+def clean_caption(text):
+    return _printable(" ".join((text or "").split())).strip()
+
+
 def attach(paths, caption, route, query, post, env, out):
     """Store the images on the website, post(text) one hub text that names them, then confirm them. The exit code."""
-    caption = _printable(" ".join((caption or "").split())).strip()
+    caption = clean_caption(caption)
     try:
         if len(caption) > MAX_CAPTION:
             raise AttachError("the caption is longer than %d characters" % MAX_CAPTION)

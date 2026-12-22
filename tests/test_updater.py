@@ -287,6 +287,89 @@ class PullTest(Case):
         self.assertEqual(self.hub.board, [])
         self.assertIn("switch main", self.by_name(self.result())["tool"]["fix"])  # the fix, for the owner
 
+    def devops_branch(self, branch="devops/x", merge=None):
+        """tool on branch with two commits; merge ("squash" or "ff") lands them on origin's main, which moves on."""
+        p = self.repos["tool"]
+        git(p, "checkout", "-qb", branch)
+        for n in ("a", "b"):
+            with open(os.path.join(p, n), "w") as f:
+                f.write(n + "\n")
+            git(p, "add", n)
+            git(p, "commit", "-qm", n)
+        head = self.head("tool")
+        if merge:
+            self.merge_branch(branch, merge)
+        return head
+
+    def merge_branch(self, branch, how):
+        git(self.repos["tool"], "push", "-q", "origin", branch)
+        self.advance("tool", 0)
+        scratch = os.path.join(self.tmp.name, "scratch-tool")
+        git(scratch, "fetch", "-q")
+        git(scratch, "merge", "-q", "--squash" if how == "squash" else "--ff-only", "origin/" + branch)
+        if how == "squash":
+            git(scratch, "commit", "-qm", "squashed")
+        git(scratch, "push", "-q", "origin", "main")
+
+    def branch(self, name="tool"):
+        return git(self.repos[name], "rev-parse", "--abbrev-ref", "HEAD")
+
+    def test_4373de1a_squash_merged_devops_branch_returns_to_main(self):
+        main = self.head("tool")
+        head = self.devops_branch(merge="squash")
+        new = self.advance("tool")
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        r = self.by_name(self.result())["tool"]
+        self.assertEqual((self.branch(), self.head("tool")), ("main", new))
+        self.assertEqual((r["result"], r["before"], r["after"]), ("updated", main, new))
+        self.assertEqual(r["detail"], "returned from devops/x to main")
+        self.assertEqual(git(self.repos["tool"], "rev-parse", "devops/x"), head)
+        self.assertEqual(self.hub.board, [])
+
+    def test_4373de1a_ancestor_devops_branch_returns_to_main(self):
+        self.devops_branch(merge="ff")
+        new = self.advance("tool")
+        self.go()
+        self.assertEqual((self.branch(), self.head("tool")), ("main", new))
+
+    def assert_left(self, head, branch="devops/x", result="skipped_branch"):
+        self.assertEqual((self.branch(), self.head("tool")), (branch, head))
+        self.assertEqual(self.by_name(self.result())["tool"]["result"], result)
+
+    def test_4373de1a_unmerged_devops_branch_is_left(self):
+        head = self.devops_branch()
+        self.advance("tool")
+        self.go()
+        self.assert_left(head)
+        r = self.by_name(self.result())["tool"]
+        self.assertEqual(r["detail"], "on devops/x, not the default branch main: not merged into origin/main")
+        self.assertEqual(r["fix"], "git -C %s switch main" % self.repos["tool"])
+
+    def test_4373de1a_dirty_merged_devops_branch_is_left(self):
+        head = self.devops_branch(merge="squash")
+        with open(os.path.join(self.repos["tool"], "README"), "a") as f:
+            f.write("local edit\n")
+        self.go()
+        self.assert_left(head, result="skipped_dirty")
+
+    def test_4373de1a_merged_owner_branch_is_left(self):
+        head = self.devops_branch("feature", merge="squash")
+        self.go()
+        self.assert_left(head, "feature")
+
+    def test_4373de1a_dry_run_switches_nothing(self):
+        head = self.devops_branch(merge="squash")
+        self.go(dry=True)
+        self.assertEqual((self.branch(), self.head("tool")), ("devops/x", head))
+        self.assertIn("would check devops/x", self.out.getvalue())
+
+    def test_4373de1a_a_failed_switch_leaves_the_branch(self):
+        head = self.devops_branch(merge="squash")
+        git(self.repos["tool"], "worktree", "add", "-q", os.path.join(self.tmp.name, "other"), "main")
+        self.go()
+        self.assert_left(head)
+        self.assertIn("git switch failed: ", self.by_name(self.result())["tool"]["detail"])
+
     def test_wt_is_never_touched(self):
         before = git(self.wt, "rev-parse", "HEAD")
         self.advance("wtrepo")

@@ -82,6 +82,11 @@ class UpdateDocTest(unittest.TestCase):
         self.assertIn("`devops/`", " ".join(self.section(read("docs", "update.md"), "## Board job").split()))
         self.assertIn("4373de1a", read("CHANGELOG.md"))
 
+    def test_dc4cbbcf_board_job_section(self):
+        b = " ".join(self.section(read("docs", "update.md"), "## Board job").split())
+        for w in ("`transient`", "`resolved`", "git fetch", "15 minutes"):
+            self.assertIn(w, b)
+
     def test_doc_owner_notices_and_board_job(self):
         doc = read("docs", "update.md")
         n = " ".join(self.section(doc, "## Owner notices").split())

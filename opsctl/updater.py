@@ -45,6 +45,9 @@ PACKAGE_DOCS = re.compile(r"packages/[^/]+/(test/|README\.md$)")
 POLL_PREFIX = "main:"  # the job id of a merge.json entry the listener's main poll queued: no hub job behind it
 ATTENTION = ("skipped_dirty", "skipped_branch", "failed", "rolled_back")
 OWNER_FIX = ("skipped_dirty", "skipped_branch")
+NETWORK_ERROR = re.compile(r"git fetch: .*(could not resolve host|temporary failure in name resolution|"
+                           r"(failed|couldn't) (to )?connect|connection (refused|reset|timed out)|operation timed out|"
+                           r"network is unreachable)", re.I)
 
 
 def _utc(t):
@@ -1140,13 +1143,19 @@ class Updater:
     def inst(self):
         return instance.name(self.env) or "default"
 
+    def repo_key(self, r):
+        return "%s:%s:%s" % (r.get("instance") or self.inst(), r["name"], r["result"])
+
+    def save_causes(self, causes):
+        settings.write_atomic(causes_file(self.sd), json.dumps(causes, indent=1) + "\n", 0o600)
+
     def failing(self, res):
         """[(item key or None, line, no job)] of the pass's failing items, the crash first. The owner's items and a
         repo this pass rolled back (its failed check is the item) get no board job."""
         crash = self.st.get("crash")
         rolled = {r["path"] for r in self.st["repos"] if r.get("_rolled")}
         out = [("crash:" + crash["phase"], "crashed in %s: %s" % (crash["phase"], crash["error"]), False)] if crash else []
-        out += [("%s:%s:%s" % (r.get("instance") or self.inst(), r["name"], r["result"]),
+        out += [(self.repo_key(r),
                  "%s %s: %s%s" % (r["path"], r["result"], r["detail"], "; fix: %s" % r["fix"] if r.get("fix") else ""),
                  owners(r) or r["path"] in rolled) for r in res["repos"] if r["result"] in ATTENTION]
         out += [("step:" + x["name"], "step %s failed: %s" % (x["name"], x["detail"]), False)
@@ -1174,6 +1183,7 @@ class Updater:
     def resolve(self, res, failing):
         """Cancels the board job of each recorded item this pass shows fixed and drops it from causes.json: a repo
         item once its repo ran here, a step once it ran ok or the pass had no failure, others (a crash) at once.
+        A cancel the hub did not take (unreachable, 408, 429, 5xx) stays as "resolved" and is tried again.
         Returns the items left."""
         known = _read_json(causes_file(self.sd))
         ran = {"%s:%s:" % (r.get("instance") or self.inst(), r["name"]) for r in res["repos"]}
@@ -1181,30 +1191,48 @@ class Updater:
         clean = res["status"] in ("ok", "partial")
         left = {}
         for key, v in known.items():
-            fixed = key not in failing and (key in ok or clean if key.startswith("step:") else
-                                            any(key.startswith(p) for p in ran) if key.count(":") >= 2 else True)
+            owed = v.get("resolved") if isinstance(v, dict) else None
+            fixed = owed or key not in failing and (
+                key in ok or clean if key.startswith("step:") else
+                any(key.startswith(p) for p in ran) if key.count(":") >= 2 else True)
             if not fixed:
                 left[key] = v
                 continue
             jid = v.get("board_job") if isinstance(v, dict) else None
             if not jid:
                 continue
+            at = owed or res["finished_at"]
             try:
                 self.hub.cancel_job(str(jid), "resolved: update pass %s on %s no longer fails this" % (
-                    res["finished_at"], self.device))
+                    at, self.device))
                 self.say("%s no longer fails: cancelled its job %s" % (key, jid))
             except HubError as e:
                 self.say("%s no longer fails; could not cancel its job %s: %s" % (key, jid, e))
+                if e.status is None or e.status in (408, 429) or e.status >= 500:
+                    left[key] = dict(v, resolved=at)
         if left != known:
-            settings.write_atomic(causes_file(self.sd), json.dumps(left, indent=1) + "\n", 0o600)
+            self.save_causes(left)
         return left
 
     def board(self, res, items, known, owner):
         """Each fixable failing item's Devops: a board job with a devops flag the first time, HELPMEE on its board job
         when the same item fails again (the suffix for the failed line)."""
         tail = ""
+        network = {self.repo_key(r) for r in res["repos"]
+                   if r["result"] == "failed" and NETWORK_ERROR.match(r["detail"])}
         for key, line in items:
-            board_job = known[key].get("board_job") if isinstance(known.get(key), dict) else None
+            entry = known[key] if isinstance(known.get(key), dict) else {}
+            board_job = entry.get("board_job")
+            if entry.get("resolved"):
+                continue
+            if key in network and not board_job:
+                since = entry.get("at") if entry.get("transient") else None
+                if not since or since > _utc(self.now() - BACKOFF[0] * 60):
+                    if not since:
+                        known[key] = {"at": res["finished_at"], "transient": True}
+                        self.save_causes(known)
+                    self.say("%s: network error, no job yet; the retry handles it" % key)
+                    continue
             if board_job:
                 try:
                     self.hub.set_flag(str(board_job), "helpmee", _cap(
@@ -1233,7 +1261,7 @@ class Updater:
                         idem, re.sub(r"\W", "", res["finished_at"]))))
                 self.hub.set_flag(str(j["id"]), "devops", _cap("kit update fix: " + line, FLAG_MAX))
                 known[key] = {"at": res["finished_at"], "board_job": str(j["id"])}
-                settings.write_atomic(causes_file(self.sd), json.dumps(known, indent=1) + "\n", 0o600)
+                self.save_causes(known)
                 self.say("posted to the board (job %s, %s)" % (j["id"], key))
             except (HubError, KeyError, TypeError, AttributeError, OSError) as e:
                 self.say("could not post to the board: %s" % e)

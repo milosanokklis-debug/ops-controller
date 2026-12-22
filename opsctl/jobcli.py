@@ -348,7 +348,7 @@ def _unread(hub, jid):
 
 def _no_new_repo(text):
     if newrepo.reserved(text):
-        raise Refused("a %s question comes only from `opsctl job new-repo ask`" % newrepo.PREFIX)
+        raise Refused("a NEW REPO question comes only from `opsctl job new-repo ask`")
 
 
 def _ask(hub, jid, role, args, env, out):

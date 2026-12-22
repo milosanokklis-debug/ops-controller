@@ -6,10 +6,9 @@ rename. An existing repo is never changed.
 import re
 from urllib.parse import quote
 
-from opsctl import accounts, agents, claude
+from opsctl import accounts, agents, claude, rules
 from opsctl.proof import Refused
 
-PREFIX = "NEW REPO"
 _NAME = re.compile(r"[A-Za-z0-9._-]{1,100}")
 _CONSOLE_YES = re.compile(r'yes: "[^"\n]*[^"\s][^"\n]*"', re.I)
 
@@ -29,11 +28,11 @@ def full_name(raw, login):
 
 def reserved(text):
     """Whether text is a new-repo question: only `opsctl job new-repo ask` posts one and only the owner answers it."""
-    return bool(re.match(r"\s*%s\b" % PREFIX, str(text or ""), re.I))
+    return bool(re.match(rules.NEW_REPO, str(text or ""), re.I))
 
 
 def _question_start(full):
-    return "%s: create the private GitHub repo %s? " % (PREFIX, full)
+    return "NEW REPO: create the private GitHub repo %s? " % full
 
 
 def question(full, why):
@@ -50,7 +49,6 @@ def is_open(job, full):
 
 
 def _approves(q, full, lane, sites):
-    """Whether the answer is the owner's plain yes; the lane's console relays the owner, so it must quote them."""
     who, answer = str(q.get("answered_by") or ""), q["answer"].strip()
     if who == "console:%s" % lane:
         return bool(_CONSOLE_YES.fullmatch(answer))
@@ -72,7 +70,6 @@ def approval(job, full, env):
 
 
 def _look_up(gh, full):
-    """(gh's env for full's account, whether full is on GitHub). Raises Refused."""
     if gh.login_for(full).lower() != gh.default_login.lower():
         raise Refused("the settings map %s to the account %s, not to github.default %s"
                       % (full, gh.login_for(full), gh.default_login))

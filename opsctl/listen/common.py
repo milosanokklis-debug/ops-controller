@@ -36,6 +36,11 @@ AUTO_NOTE = ("You ended your turn with the job's work unfinished (a background t
              "the headless session exited. Continue from the progress log and the branch. Run checks, subagents and "
              "CI waits in the foreground; end your turn only when the job is done, handed to review with its work "
              "finished, waiting on a question, or blocked by a flag.")
+CLEARED_FLAGS = ("devops", "helpmee")  # a dead Builder whose job had one is resumed once it is cleared
+CLEARED_NOTE = ("The devops or helpmee flag on your job was cleared after your session had exited. See what was fixed "
+                "(progress log, answers), then continue from the progress log and the branch. Run checks, subagents and "
+                "CI waits in the foreground; end your turn only when the job is done, handed to review with its work "
+                "finished, waiting on a question, or blocked by a flag.")
 CI_HANDBACK = ("Devops handed CI back to you: a check on your PR fails because of the job's own code. Fix it on the "
                "existing branch %s (the same PR): pull first (the listener may have updated the branch on GitHub), "
                "fix the failing check test first, push (never force, hooks on), watch CI until it is green, then "

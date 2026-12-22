@@ -195,6 +195,13 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   for Qualifiers, aux agents, killed runs, rc != 0 exits, or a run that ended while the listener was down.
 - Builder kits (`agents/builder.md`, `ui-builder.md`, `ui-forge.md`, `local-builder.md`) run the verifier, runner,
   reviewers, `verify.sh` and CI waits in the foreground and never end the turn with a background task pending.
+- Cleared flag (job 983da91b): a dead Builder slot (any exit code) whose job has a devops or helpmee flag is marked
+  on the slot (saved). Once that flag is cleared, by anyone, the listener turns the slot to `resume`, at most once per
+  mark, and `lease.after_renew` launches it, so build room, the usage limit and open questions still hold it. It waits
+  while a `stalled`, devops, helpmee or question flag or an open question is up, an aux run of the job is live or a
+  restart request is queued, while a QA Kevin request is pending, and in review while a PR is unreadable, red,
+  conflicting, or pending with the CI watch still busy on it. A failed launch leaves the slot dead for the watchdog.
+  Reads: in memory each poll; while a marked slot's flag is gone, at most one `GET /jobs/:id` per minute per slot.
 - Any other dead Builder is not relaunched by the listener alone. The watchdog marks the job stalled (dead slot 5
   min, or agent log idle 30 min, or a question with no Steven 30 min, or an unheld job idle 30 min); the listener
   starts Devops; Devops runs `opsctl job restart`; the listener resumes the session (or starts a fresh one from the

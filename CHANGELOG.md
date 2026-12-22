@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- A Builder that exited with a devops or helpmee flag up is resumed by the listener once that flag is cleared, by
+  anyone, instead of sitting dead until the watchdog marks it stalled (job 983da91b). No new loop: at most one
+  `GET /jobs/:id` per minute for such a slot.
 - A question that only mentions a token, billing or publishing goes to BigBossSteven (or the project manager) instead
   of straight to the owner as HELPMEE; a request for an owner-only act still reaches the owner (job 1828054a).
 - A job whose Builder resume is queued and only waits for a build slot is no longer flagged by the watchdog (a QA

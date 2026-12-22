@@ -158,6 +158,52 @@ class ReplayTest(TwoPrCase):
         self.run_for(300)
         self.held(jid)
 
+    def helpmee_without_the_gate(self, jid):
+        self.held(jid)
+        flags = [f for f in self.w.flags if f["job_id"] == jid and f["kind"] == "helpmee"]
+        self.assertEqual(len(flags), 1)
+        self.assertIn("job merged without", flags[0]["reason"])
+        self.assertIn(URL2, flags[0]["reason"])
+
+    def test_a_drop_note_does_not_excuse_a_merged_pr_from_the_gate(self):
+        jid = self.two_prs(ticks=20, headRefOid="b" * 40)
+        self.hub.progress(jid, "PR dropped: %s (a note anyone could post)" % URL2)
+        self.merge()
+        self.merge(URL2)
+        self.run_for(300)
+        self.helpmee_without_the_gate(jid)
+
+    def test_a_drop_note_does_not_excuse_an_unreported_merged_pr_from_the_gate(self):
+        jid = self.two_prs(ticks=20)
+        self.w.jobs[jid]["pr_urls"] = [URL]
+        self.gh.listed = [self.row(jid, URL2, "MERGED", headRefOid="b" * 40)]
+        self.hub.progress(jid, "PR dropped: %s (a note anyone could post)" % URL2)
+        self.merge()
+        self.run_for(300)
+        self.helpmee_without_the_gate(jid)
+
+    def test_a_pr_dropped_then_reopened_holds_done_and_needs_the_gate_once_merged(self):
+        jid = self.two_prs(ticks=20, headRefOid="b" * 40)
+        self.gh.views[URL2].update(state="CLOSED", mergedAt=None)
+        self.hub.settle_pr(jid, URL2, "dropped", "not needed")
+        self.hub.progress(jid, "PR dropped: %s (not needed)" % URL2)
+        self.gh.views[URL2].update(state="OPEN")
+        self.merge()
+        self.run_for(120)
+        self.assertEqual(self.state(jid), "review")
+        self.merge(URL2)
+        self.run_for(300)
+        self.helpmee_without_the_gate(jid)
+
+    def test_a_dropped_pr_gh_cannot_read_holds_done(self):
+        jid = self.two_prs(ticks=20)
+        self.hub.settle_pr(jid, URL2, "dropped", "not needed")
+        self.hub.progress(jid, "PR dropped: %s (not needed)" % URL2)
+        del self.gh.views[URL2]
+        self.merge()
+        self.run_for(300)
+        self.held(jid)
+
     def test_a_single_pr_job_is_completed_as_before(self):
         jid = self.review_job(GREEN)
         self.merge()
@@ -253,6 +299,24 @@ class DoneTest(JobCase):
         self.run_("builder", "pr-drop", "--pr", B, "--reason", "not needed any more")
         rc, out = self.run_("builder", "done", "--pr", B, "--pr", A)
         self.assertEqual((rc, self.state()), (0, "done"), out)
+
+    def test_a_drop_note_excuses_only_a_pr_github_shows_closed(self):
+        self.hub.progress(self.jid, "PR dropped: %s (a note anyone could post)" % B)
+        self.states = {A: "MERGED", B: "OPEN"}
+        rc, out = self.run_("builder", "done", "--pr", A)
+        self.assertEqual((rc, self.state()), (1, "review"), out)
+        self.assertIn("%s (OPEN)" % B, out)
+        self.states[B] = "MERGED"
+        rc, out = self.run_("builder", "done", "--pr", A)
+        self.assertEqual((rc, self.state()), (0, "done"), out)
+        self.assertEqual(self.w.merged_sent, [[A, B]])
+
+    def test_progress_may_not_be_written_as_a_drop(self):
+        for text in ("PR dropped: %s (not needed)" % B, "  pr dropped: %s (x)" % B):
+            rc, out = self.run_("builder", "progress", "--text", text)
+            self.assertEqual(rc, 2, out)
+            self.assertIn("opsctl job pr-drop", out)
+        self.assertFalse([p for p in self.w.progress if "dropped" in p["text"]])
 
     def test_a_pr_only_the_hub_knows_is_named_when_done_is_refused(self):
         self.states = {A: "MERGED", B: "MERGED"}

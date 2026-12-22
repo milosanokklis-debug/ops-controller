@@ -30,7 +30,8 @@ _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _SECRETS = re.compile(r"""(?imx) gh[pousr]_[a-z0-9]{16,} | github_pat_\w{16,} | glpat-[\w-]{16,} | npm_[a-z0-9]{30,}
     | (?:AKIA|ASIA)[0-9A-Z]{16} | xox[a-z]-[\w-]+ | AIza[\w-]{30,} | eyJ[\w-]+\.[\w-]+\.[\w-]*
     | \A[\s\S]*-----END\ [A-Z\ ]*PRIVATE\ KEY-----
-    | (?<![\w+/])(?-i:(?=\S{0,59}[A-Z])(?=\S{0,59}[a-z]))[a-z0-9+/]{60,}=*(?:\n[ \t]*(?:\d+[:-][ \t]*)?[a-z0-9+/]+=*[ \t]*$)*
+    | (?<![^\s"'\\:])(?-i:(?=\S{0,59}[A-Z])(?=\S{0,59}[a-z]))[a-z0-9+/]{60,}=*(?![^\s"'\\])
+      (?:\r?\n[ \t]*(?:(?:[\w./-]+:)?\d+[:\t-][ \t]*)?[a-z0-9+/]+=*(?=\s|\Z))*
     | \b\w*(?:password|passwd|pwd|passphrase)\w*["']?\s*(?:=>|[:=]+)\s*[^\s"'][^\n]*
     | \b\w*(?:key|token|secret|password|passwd|pwd|passphrase)\w*["']?\s*(?:=>|[:=]+)\s*(?:"[^"]*"|'[^']*'|[^\s"']+)
     | \b\w+_(?:key|token|secret)\s+\S{16,}
@@ -39,7 +40,7 @@ _SECRETS = re.compile(r"""(?imx) gh[pousr]_[a-z0-9]{16,} | github_pat_\w{16,} | 
     | \b(?:sshpass|mysql\w*|mariadb\w*)\b[^\n]{0,200}?\s-p\s*\S+
     | [rs]k_(?:live|test)_\w+ | whsec_\w+ | [?&](?:x-amz-[\w-]+|sig|signature)=[^\s&]+
     | (?:hooks\.slack\.com|discord(?:app)?\.com/api/webhooks|api\.telegram\.org)/\S+
-    | (?:authorization|cookie)["']?\s*[:=](?=\s*(?:["']|(?:basic|bearer|digest|token)\s)|[^\n]*(?:[\d=]|\S{16}))[^\n]+
+    | (?:authorization|cookie)["']?\]?\s*[:=](?=\s*(?:["']|(?:basic|bearer|digest|token)\s)|[^\n]*(?:[\d=]|\S{16}))[^\n]+
     | (?<=://)[^/\s]+@""")
 _EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _IPV4 = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?!\d|\.\d)")

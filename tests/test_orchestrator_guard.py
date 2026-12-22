@@ -12,7 +12,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUARD = os.path.join(ROOT, "plugins", "kit-core", "scripts", "orchestrator-guard.py")
 CPU_LIMIT = 5.0
 REFERENCE_LOOP = "sum(i * i % 7 for i in range(10_000_000))"
-NOMINAL = 1.0
+# CPU seconds of REFERENCE_LOOP on an unslowed core of the owner's i7-8700: the lowest of 148 runs (load 13).
+NOMINAL = 0.88
 
 
 def child_cpu(run):

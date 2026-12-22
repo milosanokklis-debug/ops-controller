@@ -6,9 +6,10 @@ earlier version made under the legacy root (<legacy_root>/<owner>/.wt/<repo>/<jo
 in-flight job's Claude session (tied to its cwd) can still be resumed. Clones opsctl uses get the local git
 config opsctl.managed=true when opsctl cloned them itself; the cleaner looks only at those, so the owner's own
 checkout at <work_root>/<repo> is used for jobs but never cleaned. Every clone a worktree is made from gets a
-gitleaks-only pre-push hook (opsctl/hooks) unless it has local hooks of its own. BigBossSteven and Devops use that worktree; the Qualifier gets a scratch
-dir under the state dir and clones nothing itself, and BigBossSteven answering the Qualifier's questions (job
-needs_answers) gets its steven/ subdir. A local-builder job (no repo change, no PR) gets the folder
+gitleaks-only pre-push hook (opsctl/hooks) unless it has local hooks of its own. BigBossSteven and Devops use that
+worktree; the Qualifier gets a scratch dir under the state dir and clones nothing itself, and BigBossSteven answering
+the Qualifier's questions (job needs_answers) gets its steven/ subdir. A local-builder job (no repo change, no PR)
+gets the folder
 <state>/local/<job id> instead, for its Builder, BigBossSteven and Devops alike: no clone, no worktree, no branch.
 
 A job with `related_repos` (at most 5) gets a worktree in each of them too, on the same branch and in the same

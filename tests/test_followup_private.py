@@ -95,6 +95,13 @@ LEAKS = {
     "redis login": "redis-cli -h db -a hunter2",
     "redis config": "requirepass hunter2",
     "mongo login": "mongosh -u root -p hunter2",
+    "typed python secret": 'SECRET_KEY: str = "hunter-horse"',
+    "typed javascript key": "const apiKey: string = 'hunter-horse'",
+    "bytes secret": 'SECRET_KEY = b"hunter-horse"',
+    "env default": 'os.environ.setdefault("SECRET_KEY", "hunter2hunter2")',
+    "returned fallback": 'return os.getenv("API_KEY", "hunter2hunter2")',
+    "go secret": 'var token string = "hunter2hunter2"',
+    "helper call": 'client.set_token(timeout=3, value="hunter2hunter2")',
     "xml attribute password": '<add key="DbPassword" value="hunter2hunter2"/>',
     "docker password": "ENV DB_PASSWORD hunter2hunter2hunter2",
     "xml pwd": "<pwd>hunter2hunter2</pwd>",
@@ -133,7 +140,7 @@ LEAKS = {
     "hub host": "https://HUB.example.org/jobs",
     "planner host": "plan.example.org",
 }
-GONE = ("a1B2", "c3D4", "ABCD1234", "xoxb", "eyJ", "hunter2", "horse", "battery", "dXNlcjpwYXNz", "MIIE", "jane", "smith", "192.168", "fe80", "2001:db8",
+GONE = ("a1B2", "c3D4", "ABCD1234", "xoxb", "eyJ", "hunter2", "horse", "battery", "dXNlcjpwYXNz", "MIIE", "hunter-", "jane", "smith", "192.168", "fe80", "2001:db8",
         "zeebox", "tail1234", "printer", "hub.example", "plan.example", "bob")
 
 
@@ -282,7 +289,7 @@ class CleanTest(PrivateCase):
 
     def test_one_very_long_word_is_cleaned_in_time(self):
         for word in ("key" * 20000, "--" + "key" * 40000, "pass" * 15000, "password" * 8000, "cookie: " * 5000,
-                     'the "key"' + " " * 20000 + "x", ":" * 2000):
+                     'the "key"' + " " * 20000 + "x", ":" * 2000, "key=" + "\n" * 30000):
             start = time.process_time()
             self.run_(problem=word)
             self.assertLess(time.process_time() - start, 5, word[:12])

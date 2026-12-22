@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- `opsctl console attach <image>... [--caption]` and `opsctl job attach <image>... [--caption]` (Builder, Qualifier,
+  Devops; job 79d05d29): an agent shows the owner images in the console, a PLAN job's chat or the job page. opsctl checks
+  each file (PNG, JPEG or WebP by content, 5 MB, 10 per command, never from a secret location), stores it on the website
+  with the Access token, posts one hub text that names the images, then confirms them. Needs the website's agent-images
+  update and `planner_url` per listener instance (`docs/owner-steps.md`, "Job attachments"). No loop or poll: per command
+  one hub write (and one job read for `job attach`).
 - A question that only mentions a token, billing or publishing goes to BigBossSteven (or the project manager) instead
   of straight to the owner as HELPMEE; a request for an owner-only act still reaches the owner (job 1828054a).
 - A job whose Builder resume is queued and only waits for a build slot is no longer flagged by the watchdog (a QA

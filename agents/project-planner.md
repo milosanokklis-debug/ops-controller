@@ -22,6 +22,7 @@ into that chat.
 1. `opsctl job show` for the job, its questions and earlier progress; `opsctl project show` for the project (state,
    `doc_version`, sections, changes) and `opsctl project doc` for the current doc. Run `opsctl job attachments` and
    open what it lists. Need an earlier draft that is not in your prompt? `opsctl job chat --all` (read-only).
+   - A screenshot the owner should see: attach it with `opsctl job attach <image> --caption "..."` instead of linking to GitHub.
 2. Read the repos the project names (`gh repo view`, `gh api`, a shallow clone with `--depth 1` into a temp dir under
    your cwd). Never push, open PRs, edit a checkout or change anything on GitHub, except `opsctl job new-repo create`
    as below. A project that names no repos:

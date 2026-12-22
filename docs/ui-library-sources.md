@@ -16,7 +16,7 @@ rules and add a row first.
 
 | Site | Good for | Robots | Terms on automated reading | Verdict | Read on |
 |---|---|---|---|---|---|
-| github.com | open source products with public demos, design systems, component and motion libraries, palettes | allow | [Acceptable use](https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies) names scraping and the API and forbids only spam and selling personal data | use | 2026-12-22 |
+| github.com | open source products with public demos, design systems, component and motion libraries, palettes | allow | [Acceptable use](https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies) limits scraping of pages to research and archiving, but not its API: lists are read through the API, and carry their own open licenses | use | 2026-12-22 |
 | en.wikipedia.org | popular, proven sites; Webby winners | allow | [Terms](https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use): CC BY-SA; automated reading allowed inside the robot policy | use | 2026-12-22 |
 | onepagelove.com | landing pages, portfolios, one page sites | allow | [Legal notice](https://onepagelove.com/legal) sets no limit; `robots.txt` says it wants ClaudeBot; `llms.txt`; its API needs an account, so it is not used | use | 2026-12-22 |
 | bestwebsite.gallery | award-level sites since 2008, with country, style and color | allow | [Legal notice](https://bestwebsite.gallery/legal-notice) sets no limit; `llms.txt` offers every page as Markdown; feed | use | 2026-12-22 |

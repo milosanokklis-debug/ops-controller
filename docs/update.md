@@ -257,12 +257,21 @@ own. Any other new item gets `update: <user@host> needs attention`, idempotency 
 the devops flag `kit update fix: <line>` and the item's line in the prompt, with the owner's items as context (capped;
 git and installer output in it is data). Devops never discards, stashes or switches local changes. When the hub
 answers the key with a cancelled or done job (the item came back after it was closed), the pass makes a new job with
-the pass time appended to the key. `$STATE/update/causes.json` (0600) records `{item: {"at", "board_job"}}`. When an
+the pass time appended to the key.
+
+A repo whose `git fetch` fails with a DNS or connection error (the host does not resolve, or the connection fails, is
+refused, reset or times out, or the network is unreachable) gets no job at once: the file records `{"at",
+"transient": true}` and the retry handles it. That `transient` entry becomes a job when the repo still fails 15 minutes or more after that `at`. Any
+other error gets the job at once. Failed steps, installers, auth, HTTP and merge errors never wait.
+
+`$STATE/update/causes.json` (0600) records `{item: {"at", "board_job"}}`. When an
 item in it fails again, the pass makes no new job: it sets HELPMEE on the recorded board job (`kit update on <device>
 still fails after a devops fix: <line>; devops already tried, owner needed`). A later pass that no longer fails an
 item cancels its board job (`resolved: update pass <finished_at> on <device> no longer fails this`) and drops it
 from the file: a repo item once that repo ran clean, a step item once that step ran ok or the pass was `ok` or
-`partial`. The same daily sweep also cancels this device's leftover `update: <device> needs attention` drafts
+`partial`. When the hub does not take the cancel (unreachable, 408, 429 or 5xx), the entry stays with `resolved` (that
+pass's time): each later pass tries the cancel again, and until it goes through the item gets no HELPMEE and no new
+job. Any other 4xx drops the entry. The same daily sweep also cancels this device's leftover `update: <device> needs attention` drafts
 (`created_by` this device) that no item in the file names (`resolved: no update pass on <device> tracks this job any
 more`). Only the named device's listener starts Devops for a board job, once
 per devops flag; a flag still set after that run gets HELPMEE. Devops fixes the cause: a kit change goes through

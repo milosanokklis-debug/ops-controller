@@ -1,6 +1,17 @@
 # Changelog
 
 ## Unreleased
+- `opsctl job direction` takes an image per option (`--option LETTER IMAGE "NOTE"`, 2 to 5) and works for a Qualifier,
+  a Project-Planner and every `ui-*` Builder. It uploads the images, asks the owner once and confirms them. An option
+  without a good image is refused, and `opsctl job ask` refuses an `ART DIRECTION` text. A failed upload or
+  `--failed "<reason>"` gives the owner one `HELPMEE (art direction images)` and exit 3. No loop or poll: at most one
+  hub read and one write per command (job 9cf2d202).
+- `render.mjs` moved from ui-forge to `skills/ui-stages/tools/` (the old path forwards), and
+  `skills/ui-stages/art-direction.md` says how an agent makes the option images and asks the owner. The Qualifiers, the
+  Project-Planner and the five stage agents point to it; ui-forge asks with the images in the question instead of an
+  issue comment, and `docs/owner-steps.md` says how to pick (job 9cf2d202).
+- Only the owner answers an art-direction question (`ART DIRECTION (` or `HELPMEE (art direction`): the listener does not
+  start BigBossSteven for one, and `opsctl job answer` and `opsctl project answer` refuse it (job 9cf2d202).
 - A Builder that exited with a devops or helpmee flag up is resumed by the listener once that flag is cleared, by
   anyone, instead of sitting dead until the watchdog marks it stalled (job 983da91b). No new loop: at most one
   `GET /jobs/:id` per minute for such a slot.

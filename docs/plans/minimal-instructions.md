@@ -92,7 +92,7 @@ Target text for the top of `agents/shared/hub-builder.md` (13 lines):
 2. Per step: write the failing test, change the code, run only that step's test, push to
    the draft, then `opsctl job progress --step i --of n` with its proof.
 3. After the last step: merge the default branch, run the full build and the
-   `Run the checks with` command once, record the checklist.
+   repo's full checks once, record the checklist.
 4. `opsctl job done` marks the PR ready; the gate decides the merge. With QA Kevin:
    `opsctl job qa-request`, then done after his PASS.
 5. Stuck on tooling, auth or CI after two tries:

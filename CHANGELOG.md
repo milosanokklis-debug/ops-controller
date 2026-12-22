@@ -6,6 +6,9 @@
   screenshots. A navigation entry now needs a `pattern`, one entry per pattern. New `opsctl ui-lib sheet` writes a
   contact sheet to look through in a browser. `docs/ui-library-sources.md` says which list sites may be read. Tests
   hold the minimum counts. No loop or poll.
+- Each hub repo has a short `CLAUDE.md` (commands, layout, invariants, hub docs). The handoff template drops the
+  "Run the checks with" line; its checks item names the command from the repo's `CLAUDE.md`, or the one the Qualifier
+  found (minimal instructions F1, job 78b0f7dd).
 - `opsctl update` no longer starts Devops for one DNS or connection error in `git fetch`: the retry handles it, and a
   board job is made when the repo still fails 15 minutes later. A board job cancel the hub did not take (unreachable,
   408, 429, 5xx) is tried again on the next pass (job dc4cbbcf).

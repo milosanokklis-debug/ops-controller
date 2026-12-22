@@ -27,7 +27,6 @@ identical, and `tests/handoff_check.py` reads the required sections from this bl
 - Estimate: <S|M|L|XL>: <one-line reason> (based on <job ids>, or low confidence)
 - Infra estimate: <work lane only, else drop the line> cost <n> $/month; Grafana <queries/day>, <active series>, <logs GB/month>, <traces GB/month>; storage <MB/month>; latency p95 <ms>: <one-line basis for each>
 - Budget: <expected reads per day of each new or changed loop, poll, cron or query> (or none)
-- Run the checks with: `<the command that runs the repo's tests and linters>`
 - Evidence: <what shows the problem or the need today: a file:line such as `src/prefs.ts:42`, or a command and what it prints such as `$ npm test -- prefs`>
 
 ## Constraints
@@ -48,7 +47,7 @@ identical, and `tests/handoff_check.py` reads the required sections from this bl
 
 ## Done when
 - [ ] <An observable result> (proof: <the command or link that shows it>)
-- [ ] The repo's checks pass (the command in Context).
+- [ ] The repo's checks pass (proof: `<the full checks command from the repo's CLAUDE.md; when it has none, the one you found in the repo>`)
 
 ## Risks
 - <What could break or is uncertain, and what the builder does about it> (or none)

@@ -80,6 +80,16 @@ class ReplayTest(TwoPrCase):
         self.run_for(120)
         self.assertEqual(self.state(jid), "done")
 
+    def test_an_unreported_open_pr_holds_done_on_a_hub_before_v3_97_too(self):
+        self.w.multi_pr = False
+        jid = self.two_prs()
+        self.merge()
+        self.merge(URL2)
+        self.gh.listed = [self.row(jid, THIRD, "OPEN")]
+        self.gh.views[THIRD] = dict(self.gh.views[URL], state="OPEN", mergedAt=None)
+        self.run_for(300)
+        self.held(jid)
+
     def test_unreported_prs_of_another_branch_or_closed_ones_do_not_hold_it(self):
         jid = self.two_prs()
         self.merge()
@@ -153,6 +163,9 @@ class BuilderExitTest(TwoPrCase):
 
     def test_a_recorded_pr_on_another_branch_counts_as_not_finished(self):
         self.assertEqual(self.state(self.exited("OPEN", mergedAt=None, headRefName="feature")), "building")
+
+    def test_a_recorded_pr_merged_from_another_branch_does_not_finish_it(self):
+        self.assertEqual(self.state(self.exited("MERGED", headRefName="feature")), "building")
 
     def test_an_unreported_open_pr_keeps_it_building(self):
         self.assertEqual(self.state(self.exited("MERGED", listed=[(THIRD, "OPEN")])), "building")

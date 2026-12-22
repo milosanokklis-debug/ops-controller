@@ -59,6 +59,9 @@ LEAKS = {
     "ruby pass": "redis_pass => 'hunter2hunter2'",
     "camel case pass": "dbPass = hunter2hunter2",
     "assigned upper case pass": "PASS=hunter2hunter2",
+    "joined pass": "userpass=hunter2hunter2",
+    "joined upper case pass": "DBPASS=hunter2hunter2",
+    "xml password": "<db.password>hunter2hunter2</db.password>",
     "json pass": '{"pass": "hunter2hunter2"}',
     "pass of several words": "DB_PASS: correct horse battery",
     "pass subscript": 'os.environ["DB_PASS"] = "hunter2hunter2"',
@@ -227,7 +230,8 @@ class CleanTest(PrivateCase):
 
     def test_words_and_test_output_with_pass_stay_as_they_are(self):
         text = ("PASS: test_x\n--- PASS: TestLogin (0.00s)\n3 passes: ok\npassed: 12\nbypass: the guard is skipped\n"
-                "compass=north\nbypass_guard = on\nMSG.first.second\n--bypass-cache now")
+                "compass=north\nbypass_guard = on\nMSG.first.second\n--bypass-cache now\n"
+                "self.tries[key] = 0\nset --token <token> or <token>/<name>")
         out = self.run_(proof=[dict(PROOF[0], excerpt=text)])[1]
         for line in text.splitlines():
             self.assertIn("    %s\n" % line, self.gh.issues[0]["body"])

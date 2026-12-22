@@ -213,7 +213,8 @@ class SignificanceTest(Case):
             self.assertEqual(updater.classify(paths), {"significant": False, "targets": []}, paths)
 
     def test_classify_code_config_and_unknown_paths_are_significant(self):
-        for paths in (["opsctl/x.py"], ["weird"], ["README.md", "setup.sh"], ["scripts/x.sh"]):
+        for paths in (["opsctl/x.py"], ["weird"], ["README.md", "setup.sh"], ["scripts/x.sh"],
+                      ["scripts/x.sh", "packages/client/test/cli.test.ts", "packages/client/README.md"]):
             c = updater.classify(paths)
             self.assertTrue(c["significant"], paths)
             self.assertEqual(c["targets"], ["install"], paths)

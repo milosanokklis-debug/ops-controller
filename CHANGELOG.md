@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- `render.mjs` and `lib/cdp.mjs` moved from ui-forge to `skills/ui-stages/tools/` (the old paths forward), and
+  `skills/ui-stages/art-direction.md` says how an agent makes the option images and asks the owner (job 9cf2d202).
 - Only the owner answers an art-direction question (`ART DIRECTION (` or `HELPMEE (art direction`): the listener does not
   start BigBossSteven for one and `opsctl job answer` refuses it (job 9cf2d202).
 - A question that only mentions a token, billing or publishing goes to BigBossSteven (or the project manager) instead

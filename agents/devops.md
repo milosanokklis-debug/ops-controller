@@ -127,9 +127,10 @@ Playbook, by fault:
   devops/<short-topic>`): open no second one; log its url in progress and clear the flag. A fault on the default
   branch itself also goes through `fix-pr`.
 
-`ci-push` checks that the branch is the job's and the PR's head, runs the default branch's `scripts/verify.sh`, and
-pushes plainly (never forced, hooks on). It accepts only merges of the default branch, and refuses changes to
-`.github/` or `scripts/verify.sh` and env, key or secret files.
+`ci-push` checks that the branch is the job's and the PR's head (`--dir` may be the worktree of any of the job's PRs,
+one per repo), runs the default branch's `scripts/verify.sh`, and pushes plainly (never forced, hooks on). It accepts
+only merges of the default branch, and refuses changes to `.github/` or `scripts/verify.sh` and env, key or secret
+files.
 
 At the end of every CI try, fixed or not, clear the devops flag (`opsctl job flag clear --kind devops`) and log what
 you did. The listener watches the PR: when it is red or conflicting again, it flags you again, with a back-off that

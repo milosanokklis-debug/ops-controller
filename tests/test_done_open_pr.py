@@ -1,0 +1,202 @@
+"""The safety net for a done job that still has an open PR: every 10 minutes the listener reads the lane's unfinished
+PRs, settles what GitHub shows merged or closed, and puts one job a pass back in the queue. Stubbed gh and the in-memory hub; no live services."""
+import unittest
+
+from opsctl.hub import CliHub, HubError
+from tests.fakes import FakeHandle, FakeLauncher
+from tests.test_ci_watch import GREEN, HEAD
+from tests.test_listener import SIDS
+from tests.test_merge import URL, URL2
+from tests.test_multi_pr_done import TwoPrCase
+
+DAY = 86400
+LONG = 10 ** 6
+
+
+class DoneCase(TwoPrCase):
+    def pr(self, state="OPEN", **kw):
+        return dict({"state": state, "headRefName": "ops/x", "headRefOid": HEAD, "baseRefName": "main",
+                     "isCrossRepository": False, "mergeable": "CONFLICTING", "statusCheckRollup": GREEN,
+                     "mergedAt": "2026-11-29T10:00:00Z" if state == "MERGED" else None}, **kw)
+
+    def half_done(self, state="OPEN", days=1, url=URL2):
+        """Job 79d05d29's end state: done, URL merged, the second PR as gh shows it."""
+        jid = self.approved()
+        self.w.jobs[jid].update(state="done", holder="d1", related_repos=["me/lib"], pr_url=URL, pr_urls=[URL, url])
+        self.w.settled[jid, URL] = "merged"
+        self.w.done_at[jid] = self.w.now - days * DAY
+        self.gh.views[url] = self.pr(state)
+        return jid
+
+    def calls(self, name, hub=None):
+        return [c for c in (hub or self.hub).calls if c[0] == name]
+
+    def nothing_starts(self, jid):
+        self.assertEqual((self.state(jid), self.launcher.launched), ("done", []))
+
+
+class ReopenTest(DoneCase):
+    def test_two_devices_start_one_builder(self):
+        jid = self.half_done()
+        d2, other = self.w.device("d2", "personal"), FakeLauncher()
+        L2 = self.make(launcher=other, state_dir=self.sd + "-2", hub=d2)
+        for launcher in (self.launcher, other):
+            launcher.add(FakeHandle(ticks=LONG, pid=901))
+        for t in range(int(self.w.now), int(self.w.now) + 900):
+            self.w.tick(t)
+            self.L.tick(t)
+            L2.tick(t)
+        self.assertEqual((self.state(jid), self.w.reopens), ("building", {jid: 1}))
+        self.assertEqual(len(self.launcher.launched) + len(other.launched), 1)
+
+    def test_two_devices_that_read_the_list_together_reopen_it_once(self):
+        jid = self.half_done()
+        d2 = self.w.device("d2", "personal")
+        rows = self.hub.unfinished_prs()
+        for hub in (self.hub, d2):
+            hub.unfinished_prs = lambda: rows
+        L2 = self.make(state_dir=self.sd + "-2", hub=d2)
+        self.L._done_open_prs(self.w.now)
+        L2._done_open_prs(self.w.now)
+        self.assertEqual((self.state(jid), self.w.reopens), ("approved", {jid: 1}))
+        self.assertTrue(any("not reopened" in m for m in self.logs), self.logs)
+
+    def test_the_reopened_job_takes_the_claim_path_with_its_old_session_and_worktree(self):
+        jid = self.half_done()
+        old = "0f0e0d0c-0b0a-4908-8706-050403020100"
+        self.w.jobs[jid]["session_ref"] = old
+        self.hub.progress(jid, "builder started on me@pc (session %s)" % old)
+        self.L = self.make(device="me@pc")
+        self.launcher.add(FakeHandle(ticks=LONG, pid=901))
+        self.run_for(60)
+        (c, _), = self.launcher.launched
+        self.assertEqual((self.state(jid), c.argv[c.argv.index("--resume") + 1]), ("building", old))
+        self.assertEqual(self.prepared, [(jid, "builder")])
+        self.assertIn(jid, self.L.slots[jid]["cwd"])
+
+    def test_without_the_old_session_it_starts_fresh(self):
+        jid = self.half_done()
+        self.w.jobs[jid]["session_ref"] = "0f0e0d0c-0b0a-4908-8706-050403020100"
+        self.launcher.add(FakeHandle(ticks=LONG, pid=901))
+        self.run_for(60)
+        self.assertEqual(self.flag_of(self.argv(), "--session-id"), SIDS[0])
+        self.assertEqual(self.state(jid), "building")
+
+    def test_one_job_a_pass(self):
+        third = "https://github.com/me/lib/pull/9"
+        jobs = [self.half_done(), self.half_done(url=third)]
+        self.L._done_open_prs(self.w.now)
+        self.assertEqual(sorted(self.state(j) for j in jobs), ["approved", "done"])
+        self.L._done_open_prs(self.w.now + 600)
+        self.assertEqual([self.state(j) for j in jobs], ["approved", "approved"])
+
+    def test_a_refused_job_does_not_stop_the_next_one_and_is_asked_hourly_at_most(self):
+        third = "https://github.com/me/lib/pull/9"
+        other = self.half_done(url=third)
+        self.half_done()
+        self.w.jobs[self.approved()].update(state="awaiting_approval", prompt="finish %s" % URL2)
+        self.L._done_open_prs(self.w.now)
+        self.assertEqual(self.state(other), "approved")
+        for i in range(1, 6):
+            self.L._done_open_prs(self.w.now + 600 * i)
+        self.assertEqual(len(self.calls("reopen_job")), 2)
+        self.L._done_open_prs(self.w.now + 3600)
+        self.assertEqual(len(self.calls("reopen_job")), 3)
+
+    def test_after_two_reopens_devops_gets_it(self):
+        jid = self.half_done()
+        self.w.reopens[jid] = 2
+        self.L._done_open_prs(self.w.now)
+        self.assertEqual((self.state(jid), len(self.flags(jid, "devops"))), ("review", 1))
+
+
+class SettleTest(DoneCase):
+    def test_a_merged_pr_is_settled_and_nothing_starts(self):
+        jid = self.half_done("MERGED")
+        self.run_for(700)
+        self.assertEqual(self.w.settled[jid, URL2], "merged")
+        self.nothing_starts(jid)
+
+    def test_a_closed_pr_is_settled_as_dropped_and_nothing_starts(self):
+        jid = self.half_done("CLOSED")
+        self.run_for(700)
+        self.assertEqual(self.w.settled[jid, URL2], "closed on GitHub after the job was done")
+        self.nothing_starts(jid)
+
+    def test_a_job_done_over_14_days_ago_is_left_done_with_the_reason_recorded_and_logged(self):
+        jid = self.half_done(days=15)
+        self.run_for(700)
+        self.assertIn("more than 14 days ago", self.w.settled[jid, URL2])
+        self.assertTrue(any(URL2 in m and "14 days" in m for m in self.logs), self.logs)
+        self.nothing_starts(jid)
+
+    def test_an_unreadable_pr_changes_nothing(self):
+        jid = self.half_done(days=15)
+        self.gh.fail = True
+        self.run_for(700)
+        self.assertNotIn((jid, URL2), self.w.settled)
+        self.nothing_starts(jid)
+
+
+class LeftAloneTest(DoneCase):
+    def test_a_held_job_79d05d29_starts_nothing(self):
+        jid = self.half_done()
+        self.w.jobs[jid]["reopen_hold"] = "finished by job 9531b3d0"
+        self.run_for(700)
+        self.nothing_starts(jid)
+        self.assertEqual((self.calls("reopen_job"), self.calls("settle_pr")), ([], []))
+
+    def test_a_pr_another_open_job_has_starts_nothing(self):
+        jid = self.half_done()
+        self.w.jobs[self.approved()].update(state="awaiting_approval", prompt="finish %s" % URL2)
+        self.run_for(700)
+        self.nothing_starts(jid)
+
+    def test_a_second_pass_within_ten_minutes_makes_no_call(self):
+        self.half_done("CLOSED")
+        self.run_for(590)
+        self.assertEqual((len(self.calls("unfinished_prs")), len(self.gh.views_of(URL2))), (1, 1))
+        self.run_for(20)
+        self.assertEqual(len(self.calls("unfinished_prs")), 2)
+
+    def test_a_hub_without_the_route_is_asked_once(self):
+        self.w.multi_pr = False
+        self.half_done()
+        self.run_for(1900)
+        self.assertEqual((len(self.calls("unfinished_prs")), self.gh.calls), (1, []))
+        self.assertEqual(len([m for m in self.logs if "v3.97" in m]), 1, self.logs)
+
+    def test_a_failing_hub_is_asked_again(self):
+        self.w.hub_errors.add("unfinished_prs")
+        jid = self.half_done("MERGED")
+        self.run_for(60)
+        self.w.hub_errors.clear()
+        self.run_for(700)
+        self.assertEqual(self.w.settled[jid, URL2], "merged")
+
+
+class FlagTest(DoneCase):
+    def test_a_flag_on_a_done_job_is_refused(self):
+        jid = self.half_done()
+        with self.assertRaises(HubError) as e:
+            self.hub.set_flag(jid, "devops", "conflict")
+        self.assertEqual((e.exception.status, e.exception.body["error"]), (409, "job_done"))
+
+
+class CliHubTest(unittest.TestCase):
+    def test_the_query(self):
+        hub, seen = CliHub(cli="x", env={}), []
+        hub._ok = lambda *a: (seen.append(a), (200, [{"url": URL2, "job_done_at": "2026-12-22T03:00:53.000Z"}]))[1]
+        self.assertEqual(hub.unfinished_prs()[0]["url"], URL2)
+        self.assertEqual(seen, [("GET", "/prs?unfinished=1")])
+
+    def test_a_hub_that_ignores_the_query_is_too_old(self):
+        hub = CliHub(cli="x", env={})
+        hub._ok = lambda *a: (200, [{"url": URL2, "state": "open", "job_state": "review"}])
+        with self.assertRaises(HubError) as e:
+            hub.unfinished_prs()
+        self.assertEqual(e.exception.status, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()

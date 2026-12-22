@@ -39,6 +39,7 @@ class World:
         self.reopens = {}          # v3.97: job id -> how often it was reopened (after 2: review with a devops flag)
         self.merged_sent = []      # the merged_prs of each complete
         self.settled = {}          # v3.97: (job id, PR url) -> "merged" or the reason it was dropped
+        self.done_at = {}          # v3.97: job id -> when it was done (GET /prs?unfinished=1; missing: now)
         self.done_progress = True  # False: a hub before v3.14, progress on a done job is 409
         self.qualifier_answers = True  # False: a hub before v3.17, a device answering an owner question is 403
         self.complete_queued = False  # True: complete waits in the outbox (returns None, applied on the next flush)
@@ -711,9 +712,21 @@ class DeviceHub:
         self.w.event(self.actor, "job.reopened", jid)
         return self.w.view(j)
 
+    def unfinished_prs(self):
+        self._log("unfinished_prs")
+        if "unfinished_prs" in self.w.hub_errors:
+            _err(500, "boom")
+        if not self.w.multi_pr:
+            _err(404, "not_found")
+        return [{"url": u, "job_id": j["id"], "job_title": j["title"], "repo": "/".join(u.split("/")[3:5]), "lane": j["lane"],
+                 "state": "open", "job_done_at": self.w.done_at.get(j["id"], self.w.now)} for j in self.w.jobs.values()
+                if j["lane"] == self.lane and j["state"] == "done" and not j.get("reopen_hold") for u in self.w.open_prs(j)][:20]
+
     def set_flag(self, jid, kind, reason):
         self._log("set_flag", jid, kind)
-        self._job(jid)
+        j = self._job(jid)
+        if self.w.multi_pr and j["state"] == "done" and not (j.get("project_role") == "plan" and kind == "helpmee"):
+            _err(409, "job_done", "nobody acts on a flag of a done job; reopen the job first")
         self.w._set_flag(jid, kind, reason, self.actor)
         return self.w.view(self.w.jobs[jid])
 

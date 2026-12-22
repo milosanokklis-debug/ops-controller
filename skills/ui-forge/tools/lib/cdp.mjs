@@ -31,7 +31,9 @@ export async function launch() {
   const proc = spawn(findChrome(), [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--mute-audio',
-    '--use-angle=swiftshader', '--enable-unsafe-swiftshader', 'about:blank',
+    '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+    '--password-store=basic',  // else Chrome holds every web request while the desktop keyring is locked
+    'about:blank',
   ], { stdio: 'ignore', detached: true });  // own process group: close() ends its helpers too
   const reaper = spawn('/bin/sh', ['-c', REAPER, 'sh', String(proc.pid), profile],
     { stdio: ['pipe', 'ignore', 'ignore'], detached: true });

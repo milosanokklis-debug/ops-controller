@@ -3,6 +3,8 @@
 ## Unreleased
 - A killed ui-forge browser tool (also SIGKILL or SIGHUP) no longer leaves headless Chrome or its profile behind: a
   small `/bin/sh` helper ends them when the tool's pipe closes (job 1a4e21c7).
+  The tools also start Chrome with `--password-store=basic`: with a locked desktop keyring no web request ever left
+  Chrome, so a page with an external image hung.
 - A job's TMPDIR is now `<state dir>/tmp/<first 8 characters of the job id>`: the full id made the path too long for
   Chrome's socket, so browser tests and tools aborted in job sessions (job 1a4e21c7). Sweep, the watchdog and the
   deny rules handle both the short and the old full name.

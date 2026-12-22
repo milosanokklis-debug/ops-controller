@@ -1,5 +1,6 @@
 """The seeded UI reference library: valid, varied, and without any third-party image in git."""
 import os
+import re
 import subprocess
 import unittest
 
@@ -42,6 +43,19 @@ class Seed(unittest.TestCase):
                                  check=True).stdout.split()
         self.assertEqual(sorted(tracked),
                          sorted(["%s/FORMAT.md" % FOLDER] + ["%s/%s.jsonl" % (FOLDER, k) for k in store.KINDS]))
+
+    def test_sources_are_allowed(self):
+        path = os.path.join(config.HERE, "docs", "ui-library-sources.md")
+        self.assertTrue(os.path.isfile(path), "docs/ui-library-sources.md is missing")
+        with open(path) as f:
+            rows = re.findall(r"^\| ([a-z0-9.-]+\.[a-z]+) \|.*\| (use|no) \| \d{4}-\d\d-\d\d \|$", f.read(), re.M)
+        verdict = dict(rows)
+        self.assertEqual(len(rows), len(verdict), "a site is listed twice")
+        self.assertGreaterEqual(len(verdict), 20)
+        self.assertGreaterEqual(list(verdict.values()).count("use"), 8)
+        for e in self.entries:
+            with self.subTest(id=e["id"]):
+                self.assertEqual(verdict.get(check.host(e["found_on"]["url"])), "use", e["found_on"])
 
 
 if __name__ == "__main__":

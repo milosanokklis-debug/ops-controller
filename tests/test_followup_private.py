@@ -4,7 +4,7 @@ import unittest
 from unittest import mock
 
 from opsctl import settings
-from tests.test_followup import ARGS, FP, OTHER, PROOF, Case, FakeGitHub
+from tests.test_followup import ARGS, FP, OTHER, PR, PROOF, Case, FakeGitHub
 
 NOT_FILED = "not filed on GitHub: "
 LEAKS = {
@@ -21,6 +21,18 @@ LEAKS = {
     "pwd": "pwd: hunter2hunter2",
     "curl login": "curl -u admin:hunter2hunter2",
     "stripe key": "sk_live_hunter2hunter2hunter2",
+    "long curl login": "curl --user admin:hunter2hunter2",
+    "joined curl login": "curl -uadmin:hunter2hunter2",
+    "sshpass": "sshpass -p hunter2hunter2 ssh box",
+    "mysql login": "mysql -u root -phunter2hunter2",
+    "stripe webhook secret": "whsec_hunter2hunter2hunter2",
+    "discord webhook": "https://discord.com/api/webhooks/123/hunter2hunter2",
+    "telegram bot": "https://api.telegram.org/bot123456:hunter2hunter2/getMe",
+    "signed url": "https://b.s3.amazonaws.com/f?X-Amz-Signature=hunter2hunter2&a=1",
+    "password of several words": "password: correct horse battery",
+    "url login with an at sign": "postgres://u:hunter2@hunter2@db:5432/x",
+    "authorization header": "Authorization: Basic hunter2hunter2",
+    "cut key body": "log\n" + "MIIEowIBAAKCAQEA" * 4 + "\nMIIEshort==",
     "cookie": "Cookie: a=1; session=hunter2hunter2",
     "slack webhook": "https://hooks.slack.com/services/T0/B0/hunter2hunter2",
     "aws config line": "aws_secret_access_key hunter2hunter2hunter2",
@@ -32,6 +44,8 @@ LEAKS = {
     "ipv6": "fe80::1c2d:3e4f",
     "ipv6 with colon": "addr:2001:db8::7: refused",
     "home folder": "/home/jane/code/app",
+    "moved home folder": "/var/home/jane/code/app",
+    "home folder as a project name": "~/.claude/projects/-home-jane-code-app",
     "mac home folder": "/Users/jane/code/app",
     "file url": "file:///home/jane/x",
     "windows home folder": "C:\\Users\\jane\\app",
@@ -43,7 +57,7 @@ LEAKS = {
     "hub host": "https://HUB.example.org/jobs",
     "planner host": "plan.example.org",
 }
-GONE = ("a1B2", "c3D4", "ABCD1234", "xoxb", "eyJ", "hunter2", "horse", "MIIE", "jane", "smith", "192.168", "fe80", "2001:db8",
+GONE = ("a1B2", "c3D4", "ABCD1234", "xoxb", "eyJ", "hunter2", "horse", "battery", "MIIE", "jane", "smith", "192.168", "fe80", "2001:db8",
         "zeebox", "tail1234", "printer", "hub.example", "plan.example", "bob")
 
 
@@ -75,10 +89,11 @@ class SecurityTest(PrivateCase):
         self.assertIn(ARGS["problem"], a["description"])
         self.assertIn("severity", a)
         sent = [a for a in self.gh.posts("security-advisories")[0] if a.startswith("vulnerabilities")]
-        self.assertEqual(sent, ["vulnerabilities[][package][ecosystem]=other"])  # gh 2.46 makes a second field a second entry
+        self.assertEqual(sent, ["vulnerabilities[][package][ecosystem]=other"],
+                         "gh 2.46 makes a second package field a second entry")
 
     def test_the_line_for_the_pr_tells_nothing_about_a_private_finding(self):
-        for _ in range(2):  # filed, then the duplicate
+        for _ in ("filed", "duplicate"):
             line = self.run_(kind="security")[1].strip().splitlines()[-1]
             self.assertEqual(line, "- 1 security finding filed privately")
         self.assertIn(self.gh.advisories[0]["html_url"], self.logged())
@@ -177,6 +192,22 @@ class CleanTest(PrivateCase):
                 "settings.local.json, then threading.local() breaks.")
         self.run_(problem=text)
         self.assertIn(text, self.gh.issues[0]["body"])
+
+    def test_a_finding_about_authorization_keeps_its_words(self):
+        title, text = "Authorization: any user can delete jobs", "Cookie: the HttpOnly flag is missing"
+        out = self.run_(title=title, problem=text)[1]
+        self.assertEqual(self.gh.issues[0]["title"], title)
+        self.assertIn(text, self.gh.issues[0]["body"])
+        self.assertNotIn("private-looking", out)
+
+    def test_the_agent_is_told_which_fields_were_changed(self):
+        out = self.run_(title="Fails at 10.1.2.3", fix="ask @octocat", proof=[dict(PROOF[0], excerpt="10.1.2.3")])[1]
+        self.assertIn("private-looking text was replaced in: title, proof\n", out)
+
+    def test_the_pr_of_another_repo_is_not_named_in_the_issue(self):
+        self.run_("--repo", OTHER, "--pr", PR)
+        self.assertEqual(len(self.gh.issues), 1)
+        self.assertNotIn("acct/app", self.sent())
 
     def test_nobody_is_mentioned(self):
         self.run_(problem="ask @octocat about it")

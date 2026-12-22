@@ -1,11 +1,12 @@
 """opsctl update after a merge (trigger merge, scoped to the job's repos, result posted to the job) and skipped repos
 with their fix. Real temp git repos with GitHub-style origins rewritten to local bare repos; fake hub and run."""
+import calendar
 import json
 import os
 import unittest
 from unittest import mock
 
-from opsctl import listener, state, updater
+from opsctl import listener, settings, state, updater
 from opsctl.hub import HubError
 from opsctl.listen.common import HOLD_MAX, MARKER_STALE, MERGE_HOLD_MAX
 from tests import test_listener
@@ -715,6 +716,24 @@ class InstanceConvergeTest(MergeCase):
         self.assertEqual(step["result"], "deferred")
         self.assertIn("j9", step["detail"])
         self.assertEqual(res["status"], "deferred")
+
+    def test_a09ac6d9_every_pass_reports_the_sibling_instance_to_the_hub_as_its_own_device(self):
+        for lane in settings.LANES:
+            with self.subTest(lane=lane):
+                with open(os.path.join(self.home, ".config", "opsctl-hub", "opsctl", "settings.json"), "w") as f:
+                    json.dump({"lane": lane}, f)
+                own = Hub()
+                own.post_update({"instance": "hub", "status": "ok", "finished_at": "2026-12-17T18:23:00Z"})
+                self.clock.t = calendar.timegm((2026, 12, 21, 20, 3, 35))
+                for finished in ("2026-12-21T20:03:35Z", "2026-12-21T21:03:35Z"):
+                    self.assertEqual(self.go(trigger="timer", make_hub=lambda env, sd: own), 0, self.out.getvalue())
+                    kind, _, res = own.sent[-1]
+                    self.assertEqual((kind, res["instance"], res["status"], res["finished_at"]),
+                                     ("update", "hub", "ok", finished))
+                    self.assertEqual(res, updater._read_json(updater.last_file(self.hub_sd)))
+                    self.clock.t += 3600
+                self.assertEqual(len(own.sent), 3)
+        self.assertEqual({r["instance"] for _, _, r in self.hub.sent}, {"default"})
 
     def test_c1fe0551_nothing_moved_runs_no_setup(self):
         self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())

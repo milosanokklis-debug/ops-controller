@@ -5,7 +5,6 @@ names exactly that button, page, form and request (Gate). The question text is t
 it, and the next session looks for it word for word.
 """
 import base64
-import datetime
 import fcntl
 import hashlib
 import json
@@ -14,7 +13,7 @@ import re
 import urllib.parse
 
 from opsctl import agents
-from opsctl.hub import MAX_TEXT, HubError
+from opsctl.hub import MAX_TEXT, HubError, seconds
 
 SIGN_IN, CONFIRM = "HELPMEE (browser sign-in)", "HELPMEE (browser confirm)"
 CONFIRM_MAX = 86400
@@ -84,17 +83,6 @@ def sign_in_text(url, why):
             % (SIGN_IN, why, where(url)))
 
 
-def seconds(at):
-    """A hub time (ISO text; a number in tests) as epoch seconds, or None."""
-    if isinstance(at, (int, float)):
-        return at
-    try:
-        t = datetime.datetime.fromisoformat(str(at))
-    except ValueError:
-        return None
-    return (t if t.tzinfo else t.replace(tzinfo=datetime.timezone.utc)).timestamp()
-
-
 def waiting(job):
     """The newest browser question to the owner, or the helpmee flag set in its place: {id, open, at, ended, question},
     with question None for a flag. None when there is none."""
@@ -122,7 +110,7 @@ def body(request):
         raise ValueError("Chrome does not show all that %s would send" % where(request["url"]))
     data = b"".join(base64.b64decode(p["bytes"]) for p in parts).decode("utf-8", "surrogateescape")
     kind = next((v for k, v in request["headers"].items() if k.lower() == "content-type"), None) or ""
-    if kind.startswith("application/x-www-form-urlencoded"):
+    if kind.startswith("application/x-www-form-urlencoded") and data.lstrip()[:1] not in ("{", "["):
         return [list(p) for p in urllib.parse.parse_qsl(data, keep_blank_values=True,
                                                            errors="surrogateescape")]
     mark = kind.partition("boundary=")[2]
@@ -154,18 +142,20 @@ def _readable(pairs):
     if len(pairs) != 1 or pairs[0][0] != "(body)":
         return pairs
     try:
-        return _flat("", json.loads(pairs[0][1], object_pairs_hook=_object))
+        data = json.loads(pairs[0][1], object_pairs_hook=_object)
+        if isinstance(data, (dict, list)):
+            return _flat("", data)
     except RecursionError:
         raise ValueError("the request's JSON is nested too deep to show")
     except json.JSONDecodeError:
-        data = pairs[0][1]
-        if re.search("passw|secret|code", data, re.I) or clean(data) != data or not "".join(data.split()).isprintable():
-            raise ValueError("the request sends something that cannot be shown to the owner" + HIMSELF)
-        return pairs
+        pass
+    raise ValueError("the request sends something that is neither a form nor JSON" + HIMSELF)
 
 
 def _secret_name(name):
     """`client_secret`, `clientSecret` and `code` hold a secret; `secret_scanning` and `code_review` are settings."""
+    if len(parts := re.split(r"[][.]+", name)) > 1:
+        return any(map(_secret_name, parts))
     words = [w.lower() for w in _WORD.findall(name)]
     if words[-1:] == ["value"]:
         words.pop()

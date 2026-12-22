@@ -27,7 +27,7 @@ from types import SimpleNamespace
 
 from opsctl import claude, progress, qa, state, sweep
 from opsctl.listen.common import AUX_MAX, AUX_TRIES
-from opsctl.hub import HubError, quota_line
+from opsctl.hub import HubError, quota_line, seconds
 from opsctl.usage import utc
 
 DEAD_SECS = 300
@@ -36,20 +36,6 @@ UNHELD_SECS = 1800
 QA_LOST_SECS = 1200  # a QA Kevin request with no Kevin run and a dead Builder slot here this long is lost: devops
 QA_LOST = "QA Kevin request for %s@%s pending %d min with no QA run and no live Builder"
 OWNER_WAIT = {"draft", "needs_answers", "awaiting_approval", "done", "dead", "failed", "cancelled"}
-
-
-def _t(v):
-    """Hub times are ISO 8601 UTC strings; the test hub uses numbers."""
-    if isinstance(v, (int, float)) and not isinstance(v, bool):
-        return float(v)
-    if isinstance(v, str) and v:
-        from datetime import datetime, timezone
-        try:
-            d = datetime.fromisoformat(v.replace("Z", "+00:00"))
-        except ValueError:
-            return None
-        return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).timestamp()
-    return None
 
 
 def _active(job, kind):
@@ -74,7 +60,7 @@ def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False, ci_
         return None
     q = _active(job, "question")
     if q and not any(a.get("job_id") == job.get("id") and a.get("role") == "steven" for a in aux.values()):
-        age = now - (_t(q.get("set_at")) or now)
+        age = now - (seconds(q.get("set_at")) or now)
         if age >= IDLE_SECS:
             return "question open %d min with no BigBossSteven running" % (age // 60)
     if resume_queued and (slot or {}).get("state") == "dead":
@@ -82,7 +68,7 @@ def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False, ci_
     todo = st == "review" and not ci_fixing and "%s:qa-kevin" % job.get("id") not in aux and qa.pending(job)
     if todo and (not slot or slot.get("state") == "dead"):
         pr, sha = todo[0]
-        at = max(_t(p.get("at")) or 0 for p in job["progress"] if p.get("text") == qa.request_entry(pr, sha))
+        at = max(seconds(p.get("at")) or 0 for p in job["progress"] if p.get("text") == qa.request_entry(pr, sha))
         if now - at < QA_LOST_SECS + (0 if slot else AUX_TRIES * AUX_MAX):
             return None
         return QA_LOST % (pr, sha[:12], (now - at) // 60)
@@ -106,7 +92,7 @@ def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False, ci_
     if waiting_on_purpose:  # usage near the limit, claims paused, build slots full or project cap: held on purpose
         return None
     unheld = st == "approved" or (st == "qualifying" and not job.get("lease_expires_at") and not job.get("holder"))
-    last = _t(job.get("last_activity_at"))
+    last = seconds(job.get("last_activity_at"))
     if unheld and last is not None and now - last >= UNHELD_SECS:
         return "%s for %d min and nobody picked it up (is the listener running?)" % (st, (now - last) // 60)
     return None
@@ -127,10 +113,10 @@ def _seen(hub, jobs, known, sent):
             continue
         if cur is None:
             continue
-        ats = [e["at"] for e in entries if _t(e.get("at")) is not None]
-        if isinstance(rec, dict) and _t(rec.get("last_progress_at")) is not None:
+        ats = [e["at"] for e in entries if seconds(e.get("at")) is not None]
+        if isinstance(rec, dict) and seconds(rec.get("last_progress_at")) is not None:
             ats.append(rec["last_progress_at"])
-        seen[jid] = {"cursor": cur, "last_progress_at": max(ats, key=_t, default=None)}
+        seen[jid] = {"cursor": cur, "last_progress_at": max(ats, key=seconds, default=None)}
     return seen
 
 
@@ -179,15 +165,15 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, e
             out.write("watchdog: tmp pass freed %d item(s), %.1f MB\n" % (n, mb))
         except Exception as e:
             out.write("watchdog: tmp pass failed: %s: %s\n" % (type(e).__name__, e))
-    stale = now - (_t(li.get("saved_at")) or now) >= DEAD_SECS  # the listener saves at least once a minute
+    stale = now - (seconds(li.get("saved_at")) or now) >= DEAD_SECS  # the listener saves at least once a minute
     if pid_alive is None:
         from opsctl.listener import _pid_alive as pid_alive
     gone = (lambda s: not (isinstance(s.get("pid"), int) and pid_alive(s["pid"], s.get("session_id")))) \
         if stale else None
     from opsctl.listener import CI_QUIET
     fixing = {str(r.get("job_id")) for r in (li.get("ci") or {}).values() if isinstance(r, dict) and r.get("busy")
-              and now - (_t(r.get("acted_at")) or 0) < CI_QUIET}
-    paused = _t(li.get("usage_until")) or 0
+              and now - (seconds(r.get("acted_at")) or 0) < CI_QUIET}
+    paused = seconds(li.get("usage_until")) or 0
     if paused > now:  # a run stopped on the usage limit: nothing can run until it resets, so nothing is stalled
         out.write("watchdog: the lane is paused for the Claude usage limit until %s\n" % utc(paused))
         return 0

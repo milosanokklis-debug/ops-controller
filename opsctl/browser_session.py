@@ -137,7 +137,7 @@ JS = "const SECRET = new RegExp(%s), TOKEN = new RegExp(%s, 'g');" % (
       e.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'});
       const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
       const top = e.getRootNode().elementFromPoint(x, y);
-      return top && (e.contains(top) || top.contains(e)) ? {x, y, label: label(e), kind: kind(e)} : null;
+      return top && (e.contains(top) || top.contains(e)) ? {x, y, label: label(e)} : null;
     },
     fill(ref, text) {
       const e = at(ref);
@@ -439,7 +439,6 @@ class Chrome:
             self.call("Input.dispatchMouseEvent", self.page, type=kind, x=at["x"], y=at["y"], button="left",
                       clickCount=1)
         self.pump(self.quiet)
-        return at
 
     def type(self, ref, text):
         self.url()
@@ -765,6 +764,8 @@ class Holder:
             self.gate.action = None
         if action.refused:
             raise proof.Refused("the owner answered no to this action; do not try it again")
+        if action.error and not action.sent:
+            raise proof.Refused("the change was held: %s" % action.error)
         if action.wanted and not action.sent:
             self._ask(action.wanted)
         return "clicked %r; page: %s" % (line(label), where(self._page()))

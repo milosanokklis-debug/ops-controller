@@ -4,6 +4,7 @@ A write is any request but GET and HEAD. It goes through once, after the owner a
 names exactly that button, page, form and request (Gate). The question text is the key: opsctl/browser_session.py asks
 it, and the next session looks for it word for word.
 """
+import base64
 import datetime
 import fcntl
 import hashlib
@@ -19,6 +20,8 @@ SIGN_IN, CONFIRM = "HELPMEE (browser sign-in)", "HELPMEE (browser confirm)"
 CONFIRM_MAX = 86400
 STORE = "secrets.env"  # in ~/.config/ops: the lane's secret store that agents/devops.md names
 FIELDS_MAX, FIELD_MAX = 12, 80
+# Rails and GitHub put new values in these on every page load, so two bodies are compared without them.
+FRESH = re.compile(r"authenticity_token|timestamp|timestamp_secret|required_field_\w+")
 
 TOKEN = r"gh[pousr]_[A-Za-z0-9]{20,255}|github_pat_[A-Za-z0-9_]{20,255}"
 # Also looks like a secret: any long run with a digit in it, and recovery codes such as 1a2b3-c4d5e.
@@ -81,9 +84,10 @@ def seconds(at):
     if isinstance(at, (int, float)):
         return at
     try:
-        return datetime.datetime.fromisoformat(str(at)).timestamp()
+        t = datetime.datetime.fromisoformat(str(at))
     except ValueError:
         return None
+    return (t if t.tzinfo else t.replace(tzinfo=datetime.timezone.utc)).timestamp()
 
 
 def waiting(job):
@@ -104,26 +108,55 @@ def waiting(job):
     return max(reversed(found), key=lambda w: w["at"]) if found else None
 
 
+def body(request):
+    """What the request sends, as [name, value] pairs. ValueError when Chrome does not show all of it (a file)."""
+    if not request.get("hasPostData"):
+        return []
+    parts = request.get("postDataEntries") or [{}]
+    if not all("bytes" in p for p in parts):
+        raise ValueError("Chrome does not show all that %s would send" % where(request["url"]))
+    data = b"".join(base64.b64decode(p["bytes"]) for p in parts).decode("utf-8", "backslashreplace")
+    kind = next((v for k, v in request["headers"].items() if k.lower() == "content-type"), None) or ""
+    if kind.startswith("application/x-www-form-urlencoded"):
+        return [list(p) for p in urllib.parse.parse_qsl(data, keep_blank_values=True)]
+    mark = kind.partition("boundary=")[2]
+    chunks = ("\r\n" + data).split("\r\n--" + mark) if kind.startswith("multipart/form-data") and mark else []
+    if len(chunks) > 1 and chunks[0] == "" and chunks[-1].strip() == "--":
+        out = []
+        for head, _, value in (c.partition("\r\n\r\n") for c in chunks[1:-1]):
+            plain = re.fullmatch(r'\s*Content-Disposition: form-data; name="([^"]*)"', head)
+            out.append([plain.group(1) if plain else " ".join(head.split()), value])
+        return out
+    return [["(body)", data]]
+
+
+def _listed(pairs):
+    shown = ["- %s: %r" % (line(k) or "(no name)", line(v)) for k, v in pairs[:FIELDS_MAX]]
+    return shown + (["- and %d more" % (len(pairs) - FIELDS_MAX)] if len(pairs) > FIELDS_MAX else [])
+
+
 class Action:
     """One click: the page, the button and the form it belongs to, as the owner will read them."""
 
     def __init__(self, url, label, form):
         self.url, self.label, self.form = url, label, form
         self.sent = self.refused = False
-        self.wanted = None
+        self.wanted = self.error = None
 
     def text(self, request):
+        """The question for this request; ValueError when it cannot say what is sent."""
         fields = [[str(k), str(v)] for k, v in self.form["fields"]]
+        sent = body(request)
+        fresh = [k for k, _ in sent if FRESH.fullmatch(k)]
+        sent = [p for p in sent if p[0] not in fresh]
         digest = hashlib.sha256(json.dumps([self.url, request["url"], self.label, self.form["title"],
-                                             fields]).encode()).hexdigest()[:12]
-        shown = ["- %s: %r" % (line(k) or "(no name)", line(v)) for k, v in fields[:FIELDS_MAX]]
-        if len(fields) > FIELDS_MAX:
-            shown.append("- and %d more" % (len(fields) - FIELDS_MAX))
+                                             fields, sent]).encode()).hexdigest()[:12]
         return "\n".join([
             "%s: may Devops click %r on %s?" % (CONFIRM, line(self.label), _address(self.url)),
             "Page title: %s" % line(self.form["title"]),
             "It sends: %s %s" % (request["method"], _address(request["url"])),
-            "The form says:" if shown else "The page has no form values.", *shown, "Form id: %s" % digest,
+            *_listed(sent), *(["Not compared, new on each page: %s" % line(", ".join(fresh))] if fresh else []),
+            "The form says:" if fields else "The page has no form values.", *_listed(fields), "Form id: %s" % digest,
             "Answer `yes` to allow exactly this once within 24 hours; any other answer means no."])
 
     def known_app(self, request):
@@ -146,17 +179,18 @@ class Gate:
         a = self.action
         if a is None or a.sent or kind == "Ping" or urllib.parse.urlsplit(request["url"]).path.startswith("/_private/"):
             return False
-        text = a.text(request)
-        a.sent = a.known_app(request) or self._confirmed(a, text)
+        try:
+            text = a.text(request)
+            a.sent = a.known_app(request) or self._confirmed(a, text)
+        except (ValueError, HubError) as e:
+            a.error = str(e)
+            return False
         if not a.sent and a.wanted is None:
             a.wanted = text
         return a.sent
 
     def _confirmed(self, action, text):
-        try:
-            job = self.hub.job(self.jid)
-        except HubError:
-            return False
+        job = self.hub.job(self.jid)
         same = [q for q in job.get("questions") or [] if q.get("audience") == "owner"
                 and str(q.get("text") or "").strip() == text and q.get("answer") is not None]
         if not same:

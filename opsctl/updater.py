@@ -273,7 +273,8 @@ class Updater:
         """classify() of what r's HEAD changed since `since`, once per pass; a diff git cannot make (a "failed"
         stamp) counts as every target."""
         if "_change" not in r:
-            rc, out, _ = self.git(r, "diff", "--name-only", "--no-renames", since, r["after"])
+            rc, out, _ = self.git(r, "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", since,
+                                 r["after"])
             r["_change"] = classify(out.splitlines()) if rc == 0 else {"significant": True,
                                                                        "targets": ["install", "worker"]}
         return r["_change"]

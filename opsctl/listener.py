@@ -371,11 +371,11 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 self._unclaimed(acts, "update pending (%s)" % self.hold_why if hold else "usage near the limit")
                 continue
             agent, exclude = None, ()
-            if role == "builder" and self._claim_full():
+            if role == "builder" and (self._claim_full() or not self._build_room()):
                 busy = self._busy_repos()
                 skip = busy.union(*(self._slot_repos(j, self.slots[j]) for j in self._of("builder", "queued")))
-                if len(self._of("builder", "running")) < self.max_builds and self.repo_claim_ok and busy \
-                        and len(skip) <= 60:
+                if len(self._of("builder", "running")) < self.max_builds and self._build_room() \
+                        and self.repo_claim_ok and busy and len(skip) <= 60:
                     if not any(acts.get(j.get("id")) == "builder" and not skip & set(self._repos(j))
                                for j in jobs if isinstance(j, dict)):
                         self._unclaimed(acts, "every listed approved job is on a repo with no room here")

@@ -472,6 +472,19 @@ def pr_repo(url):
     return "/".join(url.split("/")[3:5]).lower()
 
 
+def job_prs(job, repos):
+    """The job's PR urls (pr_url, its pr_urls, then progress pr_urls): valid, unique and on one of repos."""
+    urls = [job.get("pr_url")]
+    for p in [job] + [p for p in job.get("progress") or [] if isinstance(p, dict)]:
+        if isinstance(p.get("pr_urls"), list):
+            urls += p["pr_urls"]
+    out = []
+    for u in urls:
+        if isinstance(u, str) and PR_URL.fullmatch(u) and u not in out and pr_repo(u) in repos:
+            out.append(u)
+    return out
+
+
 _BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,99}")
 
 

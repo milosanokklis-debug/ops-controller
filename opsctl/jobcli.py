@@ -2065,29 +2065,40 @@ def _ci_scan(top, branch, base, sha):
 
 
 def _ci_push(hub, jid, role, args, env, out):
-    """Devops' fix for a red check on the job's own PR: from the job's branch (never main or any other), the default
-    branch's scripts/verify.sh green, a plain push (never forced, hooks on), and a progress entry."""
+    """Devops' fix for a red check on one of the job's PRs (the one on the checkout's repo): from the job's branch
+    (never main or any other), the default branch's scripts/verify.sh green, a plain push (never forced, hooks on),
+    and a progress entry."""
     items = _claim_items(args.proof_file, what="a CI fix")
     j = _find(hub, jid)
     if j is None or j.get("state") != "review":
         raise Refused("job %s has no open PR (state %s)" % (jid, (j or {}).get("state") or "unknown"))
-    from opsctl.agents import PR_URL
+    from opsctl import claude
+    from opsctl.agents import job_prs
     want = j.get("branch") or "ops/%s" % jid
     _valid("branch", want)
-    pr = j.get("pr_url")
-    if not (isinstance(pr, str) and PR_URL.fullmatch(pr)):
-        raise Refused("job %s has no valid pr_url" % jid)
-    rc, head = args.gh(["pr", "view", pr, "--json", "headRefName", "-q", ".headRefName"])
-    if rc != 0 or head.strip() != want:
-        raise Refused("the PR's head branch (%s) is not the job's branch %s" % (
-            head.strip()[:100] if rc == 0 else "gh failed", want))
+    try:
+        prs = job_prs(j, claude.job_repos(j, owner=_owner(env)))
+    except claude.RepoError as e:
+        raise Refused("the job's repos: %s" % e)
+    if not prs:
+        raise Refused("job %s has no valid PR on its repos" % jid)
     top, branch = _checkout(args.dir)
     if branch != want:
         raise Refused("the checkout is on %r: a CI fix is pushed only from the job's branch %s"
                       % (branch or "a detached HEAD", want))
     repo = _fix_remote(top, env, hub, jid)
-    if repo != _pr_repo(pr):
-        raise Refused("the checkout is %s, but the job's PR is on %s" % (repo, _pr_repo(pr)))
+    mine = [p for p in prs if _pr_repo(p) == repo]
+    if not mine:
+        raise Refused("the checkout is %s, but the job's PRs are on %s"
+                      % (repo, ", ".join(sorted({_pr_repo(p) for p in prs}))))
+    heads = []
+    for pr in mine:
+        rc, head = args.gh(["pr", "view", pr, "--json", "headRefName", "-q", ".headRefName"])
+        if rc == 0 and head.strip() == want:
+            break
+        heads.append(head.strip()[:100] if rc == 0 else "gh failed")
+    else:
+        raise Refused("the PR's head branch (%s) is not the job's branch %s" % (", ".join(heads), want))
     base, sha = _fetched(top, branch)
     if branch in (base, "main", "master"):
         raise Refused("never on the default branch")

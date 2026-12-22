@@ -416,7 +416,7 @@ class Updater:
         if self.merged(r, ref):
             rc, _, err = self.git(r, "switch", base)
             if rc == 0:
-                r["before"] = r["after"] = self.git(r, "rev-parse", "HEAD")[1]  # rollback must not move base back
+                r["before"] = r["after"] = self.git(r, "rev-parse", "HEAD")[1]
                 r["detail"] = "returned from %s to %s" % (branch, base)
                 return True
             why = "git switch failed: " + err

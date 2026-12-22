@@ -57,7 +57,7 @@ class FakeChromeTest(Case):
         methods = [m["method"] for m in self.peer.sent]
         self.assertLess(methods.index("Fetch.enable"), methods.index("Target.createTarget"))
         self.assertLess(methods.index("Target.setAutoAttach"), methods.index("Target.createTarget"))
-        self.assertTrue(self.peer.calls("Target.createTarget")[0]["hidden"])
+        self.assertEqual(self.peer.calls("Target.createTarget"), [{"url": "about:blank"}])
         self.assertEqual(self.peer.calls("Browser.setDownloadBehavior"), [{"behavior": "deny"}])
 
     def test_every_kind_of_request_to_another_host_is_blocked_and_logged(self):

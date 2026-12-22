@@ -14,8 +14,9 @@ class FakePeer:
     def __init__(self, page=None):
         self.queue = collections.deque()
         self.sent = []
-        self.replies = {}
-        self.page = dict({"document.querySelector('#profile_path')": PROFILE, "ops.stop()": ""}, **page or {})
+        self.replies = {"Page.captureScreenshot": {"data": ""}}
+        self.page = dict({"document.querySelector('#profile_path')": PROFILE, "ops.stop()": "",
+                          "ops.mask()": "[]", "ops.masked()": "[]"}, **page or {})
         self.on_send = lambda m: None
 
     def send(self, m):
@@ -23,7 +24,7 @@ class FakePeer:
         self.on_send(m)
         method, params = m["method"], m.get("params", {})
         if method == "Target.createTarget":
-            self.attached(MAIN, "other", "", session="S1")
+            self.attached(MAIN, "page", "about:blank", session="S1")
             r = {"targetId": MAIN}
         elif method == "Page.createIsolatedWorld":
             r = {"executionContextId": 7}

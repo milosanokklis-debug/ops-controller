@@ -9,7 +9,7 @@ import types
 import unittest
 import zlib
 
-from opsctl import agents, browser_session as bs, settings
+from opsctl import agents, browser_session as bs
 from opsctl.hub import HubError
 from tests import test_browser_session as t3
 from tests.browser_fakes import FakePeer, chrome
@@ -41,12 +41,16 @@ class Case(unittest.TestCase):
         self.env = {"HOME": self.home, "PATH": os.environ["PATH"], "OPSCTL_STATE_DIR": os.path.join(self.home, "s"),
                     "OPSCTL_JOB_ID": self.jid, "OPSCTL_ROLE": "devops",
                     "OPSCTL_SETTINGS": os.path.join(self.home, "settings.json")}
-        settings.save({"lane": "personal"}, self.env)
+        self.lane()
         self.page = {"location.href": NEW, "ops.stop()": "", "ops.point(": {"x": 5, "y": 5, "label": "Generate token",
                                                                           "kind": "button"},
                      "ops.form(": {"title": "New token", "text": "", "fields": [["Note", "ci"], ["Expiration", "30 days"]]},
                      "ops.fill(": "type", "ops.tokens()": [],
                      "ops.snapshot()": {"title": "New token", "text": "hello", "controls": []}}
+
+    def lane(self):
+        with open(self.env["OPSCTL_SETTINGS"], "w") as f:
+            json.dump({"lane": "personal"}, f)
 
     def holder(self, post=POST, method="POST", kind="Document"):
         """A session on a page where a click makes this request."""
@@ -340,21 +344,19 @@ class WaitingTest(Case):
 @unittest.skipUnless(shutil.which("google-chrome"), "no google-chrome here")
 class RealPageTest(Case):
     """The page functions in the real Chrome, on local pages."""
-    session = t3.RealChromeTest.session
 
     def setUp(self):
         super().setUp()
-        t3.RealChromeTest.setUp(self)
-        self.env.update({"OPSCTL_STATE_DIR": os.path.join(self.dir, "s"), "OPSCTL_JOB_ID": self.jid,
-                         "OPSCTL_SETTINGS": os.path.join(self.dir, "settings.json")})
-        settings.save({"lane": "personal"}, self.env)
+        self.real = t3.RealChromeTest("test_only_allowed_hosts_and_only_reads_reach_a_server")
+        self.real.setUp()
+        self.addCleanup(self.real.doCleanups)
 
     def open(self, body):
         """A fresh page with this body in one session per test."""
         t3.Site.body = "<!doctype html><title>t</title><body style='background:#fff'>" + body
         if not hasattr(self, "h"):
-            self.h = bs.Holder(self.env, self.session(), self.hub, now=lambda: self.w.now)
-        return self.h.handle({"op": "goto", "url": "http://ok.localhost:%d/" % self.port})
+            self.h = bs.Holder(self.env, self.real.session(), self.hub, now=lambda: self.w.now)
+        return self.h.handle({"op": "goto", "url": "http://ok.localhost:%d/" % self.real.port})
 
     def test_stop_elements(self):
         for body in ("<input type=password>", "<input autocomplete=one-time-code>", "<input name=otp>",
@@ -388,7 +390,8 @@ class RealPageTest(Case):
     def test_a_screenshot_shows_no_input_and_no_token(self):
         red = "style='display:block;background:#f00;color:#f00;border:0;width:300px;height:40px;margin:20px'"
         code, text, _ = self.open("<div style='background:#00f;height:30px'>plain</div><input %s value=secret>"
-                                  "<span %s>%s</span><textarea %s>x</textarea>" % (red, red, TOKEN, red))
+                                  "<span style='background:#f00;color:#f00'>%s</span><textarea %s>x</textarea>"
+                                  % (red, TOKEN, red))
         self.assertEqual(code, 0)
         self.assertNotIn("secret", text)
         code, text, _ = self.h.handle({"op": "screenshot"})

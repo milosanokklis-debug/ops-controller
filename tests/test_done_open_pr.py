@@ -174,14 +174,11 @@ class NobodyHoldsItTest(DoneCase):
         def unreported(jid):
             self.gh.listed = [self.row(jid, URL2.replace("5", "9"), "OPEN")]
 
-        def other_branch(jid):
-            self.gh.views[URL2]["headRefName"] = "devops/fix"
-
         def one_pr(jid):
             self.w.jobs[jid]["pr_urls"] = [URL]
             self.w.pr_rows[jid] = [URL2]
 
-        for change in (hidden, unreported, other_branch, one_pr):
+        for change in (hidden, unreported, one_pr):
             with self.subTest(change.__name__):
                 self.setUp()
                 jid = self.parked()
@@ -193,6 +190,38 @@ class NobodyHoldsItTest(DoneCase):
                 (f,) = self.active(jid, "helpmee")
                 self.assertIn("Devops ended its tries", f["reason"])
                 self.assertIn(URL, f["reason"])
+
+    def test_it_is_done_when_devops_merged_the_last_pr_and_no_webhook_came(self):
+        def one_pr(jid):
+            self.w.jobs[jid].update(pr_url=URL2, pr_urls=[URL2])
+
+        def other_branch(jid):
+            self.gh.views[URL2]["headRefName"] = "devops/fix"
+
+        def listed_on_the_branch(jid):
+            self.w.jobs[jid]["pr_urls"] = [URL]
+            self.w.pr_rows[jid] = [URL2]
+            self.gh.listed = [self.row(jid, URL2, "MERGED")]
+
+        for change in (one_pr, other_branch, listed_on_the_branch):
+            with self.subTest(change.__name__):
+                self.setUp()
+                jid = self.parked()
+                self.merge(URL2)
+                change(jid)
+                self.devops_clears(jid)
+                self.run_for(1000)
+                self.assertEqual((self.state(jid), self.w.settled.get((jid, URL2))), ("done", "merged"))
+                self.assertEqual((len(self.flags(jid, "devops")), self.flags(jid, "helpmee")), (1, []))
+
+    def test_a_merged_pr_of_another_branch_is_not_settled_while_a_device_holds_the_job(self):
+        jid = self.parked()
+        self.merge(URL2)
+        self.gh.views[URL2]["headRefName"] = "devops/fix"
+        self.w.jobs[jid].update(holder="d2", lease_expires_at=self.w.now - 5000)
+        self.devops_clears(jid)
+        self.run_for(1000)
+        self.assertEqual((self.state(jid), (jid, URL2) in self.w.settled), ("review", False))
 
     def test_a_cleared_flag_leaves_15_minutes_for_the_checks_and_the_merge(self):
         jid = self.parked()

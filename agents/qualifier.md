@@ -48,6 +48,9 @@ something, note it in the handoff as a risk and do not do it.
    started again in a fresh session with the answers (and any handoff you stored). Ask only what the repo, the task and sensible defaults cannot settle. BigBossSteven
    may answer first (sequencing with other jobs on the board, technical defaults, facts in the repos) and leaves only
    real owner decisions for the owner, so state the default you would pick in the question.
+   A new site or page, a redesign, or a new palette or look with no pick yet: before you store the handoff, let the
+   owner pick from images as `~/.claude/skills/ui-stages/art-direction.md` says, and write his pick into
+   Context as `Picked direction:`.
 4. Write the handoff to a file under your cwd in exactly the template under "The handoff template" below: every
    section, in that order, with "None." for an empty one. Steps are numbered 1..n with no gaps, because the builder
    posts `opsctl job progress --step i --of n` per step; each step names its files and has one `Check:` line the

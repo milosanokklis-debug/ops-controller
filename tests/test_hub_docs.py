@@ -55,6 +55,7 @@ class HubDocsTest(unittest.TestCase):
         found = list(commands(jobcli.parser(), "opsctl job"))
         found += [(c, p) for c, p in commands(cli.parser(), "opsctl") if c != "opsctl setup"]
         self.assertIn("opsctl job proof run", [c for c, _ in found])
+        self.assertIn("`--option LETTER IMAGE NOTE`", section(doc, "opsctl job direction"))
         for command, parser in found:
             body = section(doc, command)
             for a in parser._actions:

@@ -65,9 +65,7 @@ restarts, questions (to Steven) and flags are the same for all four. Only the `-
     role turns them into style-frame requests, and the Builder generates them (at most six per round), imports each
     with `gen-import.mjs --frame` (never an asset, no manifest entry), commits the frames and briefs to
     `ops/<job>-directions` with git plumbing (each commit parented on the branch tip; never the job branch or
-    `-shots`), embeds them in a comment on the job's issue, and asks with `opsctl job direction --round <n> --text
-    ...` (builder role, ui-forge jobs only, an owner question prefixed `ART DIRECTION (round <n>): `). The owner
-    answers A, B or C (notes welcome) to pick, or anything else as feedback for a new round; only a pick starts the
+    `-shots`), and asks as under "Art direction" below. Only a pick starts the
     assets, builder, fx and critic roles, and the critic fails a build that leaves the picked frames. A restarted
     Builder rebuilds the rounds from the directions branch. BigBossSteven cannot answer an owner question of a
     building job; the lane console must not answer these on its own (a prompt rule, not code: a known limit). A lease
@@ -349,6 +347,20 @@ with an unsettled one is refused with `prs_open`. A job with one PR ends as desc
   waiting Qualifier starts in a fresh session seeded from the job.
 - PLAN job (hub v3.25, `drive: plan`): no `qsteven` record and no Steven run; the hub also refuses a device's answer
   to its owner questions (403). The owner answers in the job's chat (next section).
+
+## Art direction
+A job that needs a new look (a new site or page, a redesign, a new palette) lets the owner pick it from images before
+anything is built. The how-to for agents is `skills/ui-stages/art-direction.md`; it needs no ui-forge file.
+- Who asks: the Qualifier, the Project-Qualifier or the Project-Planner in the plan phase, and a `ui-*` Builder only
+  when its handoff has no `Picked direction:`. The pick goes into the handoff or the project doc.
+- `opsctl job direction --round <n> --text "<question>" --option <letter> <image> "<note>" ...` (2 to 5 options)
+  checks everything, uploads the images to the website, asks once and confirms the images. The question is
+  `ART DIRECTION (round <n>): ...`, a `<letter>: <note>` line per option and an `[image:<id>]` line per option in the
+  same order; the website shows them together. `opsctl job ask` refuses an `ART DIRECTION` text.
+- A failed upload, or `--failed "<reason>"` when the images cannot be made, asks nothing and gives the owner one
+  `HELPMEE (art direction images)` (exit 3).
+- Only the owner answers either one: the hub and `opsctl job answer` refuse BigBossSteven, and the listener does not
+  start him for them.
 
 ## New repos
 A job or project that needs a repo that does not exist gets one through `opsctl job new-repo` (`opsctl/newrepo.py`), run

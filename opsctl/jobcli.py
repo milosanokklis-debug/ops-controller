@@ -18,7 +18,7 @@ import sys
 import tempfile
 import time
 
-from opsctl import gate, handoff as handoff_check, infra, newrepo, proof, qa
+from opsctl import direction, gate, handoff as handoff_check, infra, newrepo, proof, qa
 from opsctl.agents import BUILDERS, TIERS, is_plan
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
@@ -27,7 +27,7 @@ ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments", "attach", "repo-create",
                 "imagegen", "direction", "qa-request", "touched", "proof run", "proof add", "proof list", "proof check",
                 "pr-drop"},
-    "qualifier": {"show", "progress", "ask", "qualify", "attachments", "attach", "chat", "history", "board", "touched",
+    "qualifier": {"show", "progress", "ask", "direction", "qualify", "attachments", "attach", "chat", "history", "board", "touched",
                   "new-repo ask", "new-repo create"},
     "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
@@ -104,10 +104,13 @@ def parser():
                        "failing: one HELPMEE to the owner, exit 3; the ui-forge job waits until Figma works and the "
                        "owner answers `done`")
     i.add_argument("--failed", help="Figma failed with this error (no URLs, keys or ids): blocked, one HELPMEE")
-    d = sub.add_parser("direction", help="ui-forge builder: ask the owner to pick an art direction (or send "
-                       "feedback for a new round); end your turn after it")
+    d = sub.add_parser("direction", help="qualifier, ui-* builder: ask the owner to pick an art direction from "
+                       "one image per option (or send feedback for a new round); end your turn after it")
     d.add_argument("--round", required=True, type=int)
-    d.add_argument("--text", required=True)
+    d.add_argument("--text", help="the question, one line")
+    d.add_argument("--option", action="append", nargs=3, default=[], metavar=("LETTER", "IMAGE", "NOTE"),
+                   help="2 to 5 times, letters A, B, C... in order; IMAGE is a PNG, JPEG or WebP file")
+    d.add_argument("--failed", metavar="REASON", help="the images could not be made: one HELPMEE to the owner, exit 3")
     a = sub.add_parser("answer", help="steven: answer a steven question of this job, or an owner question the "
                        "Qualifier asked (job needs_answers)")
     a.add_argument("--question", required=True)
@@ -365,8 +368,13 @@ def _attach(hub, jid, role, args, env, out):
             hub.append_job_chat(jid, [{"kind": "text", "body": {"text": text}}])
         else:
             hub.progress(jid, text)
-    query = {"lane": attachments.load_conf(env).get("lane") or "", "job": jid}
-    return attachments.attach(args.images, args.caption, "/api/ops/job-attachments", query, post, env, out)
+    return attachments.attach(args.images, args.caption, *_job_images(jid, env), post, env, out)
+
+
+def _job_images(jid, env):
+    """The website's (route, query) for this job's images."""
+    from opsctl import attachments
+    return "/api/ops/job-attachments", {"lane": attachments.load_conf(env).get("lane") or "", "job": jid}
 
 
 def _free_text(text):
@@ -401,12 +409,14 @@ def _no_new_repo(text):
 
 def _ask(hub, jid, role, args, env, out):
     _no_new_repo(args.text)
+    if args.text.lstrip().upper().startswith("ART DIRECTION"):
+        raise Refused("an art-direction question needs an image per option: ask it with `opsctl job direction`")
     return _post_question(hub, jid, role, args.text, out)
 
 
-def _post_question(hub, jid, role, text, out):
+def _post_question(hub, jid, role, text, out, audience=None):
     try:
-        ok = hub.ask(jid, text, audience=ASK_AUDIENCE[role]) is not False
+        ok = hub.ask(jid, text, audience=audience or ASK_AUDIENCE[role]) is not False
     except HubError as e:
         if e.status == 409 and role == "qualifier" and _unread(hub, jid):
             ok = False
@@ -559,7 +569,7 @@ def _imagegen(hub, jid, role, args, env, out):
             prefix, text = imagegen.FAILING_PREFIX, imagegen.failing(user, "`claude mcp list` failed (rc %s)" % rcs[-1])
         else:
             prefix, text = imagegen.HELPMEE_PREFIX, imagegen.helpmee(user)
-    asked = imagegen.open_question((_find(hub, jid) or {}).get("questions"), prefix)
+    asked = direction.open_question((_find(hub, jid) or {}).get("questions"), prefix)
     if not asked and hub.ask(jid, text, audience="owner") is False:
         out.write("opsctl job: the hub refused the HELPMEE\n")
         return 1
@@ -574,22 +584,43 @@ def _no_figma_ids(text):
 
 
 def _direction(hub, jid, role, args, env, out):
-    from opsctl import imagegen
+    from opsctl import attachments
     if args.round < 1:
         raise Refused("--round must be 1 or more")
-    _no_figma_ids(args.text)
+    for text in [args.text or "", args.failed or ""] + [note for _, _, note in args.option]:
+        _no_figma_ids(text)
     j = _find(hub, jid) or {}
-    if j.get("agent") != "ui-forge":
-        raise Refused("only a ui-forge job asks the owner for an art direction")
-    prefix = "ART DIRECTION (round %d): " % args.round
-    if imagegen.open_question(j.get("questions"), prefix):
+    if role == "builder" and not str(j.get("agent") or "").startswith("ui-"):
+        raise Refused("only a Qualifier or a ui-* job asks the owner for an art direction")
+    if args.failed is not None:
+        if not args.failed.strip() or args.option:
+            raise Refused("--failed needs the reason, and no --option")
+        return _direction_failed(hub, jid, role, j, args.failed, out)
+    text = direction.one_line("--text", args.text, direction.MAX_QUESTION)
+    options = direction.read_options(args.option, env)
+    if direction.open_question(j.get("questions"), direction.prefix(args.round)):
         out.write("the owner already has round %d's question; post progress and end your turn\n" % args.round)
         return 0
-    if hub.ask(jid, prefix + args.text, audience="owner") is False:
-        out.write("opsctl job: the hub refused the question\n")
+    try:
+        ids, confirm = attachments.upload_images(options, *_job_images(jid, env), env)
+    except attachments.AttachError as e:
+        return _direction_failed(hub, jid, role, j, str(e), out)
+    asked = direction.question(args.round, text, [note for _, _, note in options], ids)
+    rc = _post_question(hub, jid, role, asked, out, audience="owner")
+    err = confirm() if rc == 0 else None
+    if err is not None:
+        out.write("the question's images are not confirmed: %s. The website drops them after a day; do not ask again "
+                  "now, say so in progress.\n" % err)
         return 1
-    out.write("asked the owner; post progress and end your turn\n")
-    return 0
+    return rc
+
+
+def _direction_failed(hub, jid, role, job, reason, out):
+    if direction.open_question(job.get("questions"), direction.HELPMEE_PREFIX):
+        out.write("blocked: the owner already has this HELPMEE; post progress and end your turn\n")
+        return 3
+    out.write("no art-direction question asked: %s\n" % reason)
+    return _post_question(hub, jid, role, direction.helpmee(reason), out, audience="owner") or 3
 
 
 def _answer(hub, jid, role, args, env, out):
@@ -609,6 +640,8 @@ def _answer(hub, jid, role, args, env, out):
                       "needs_answers job" % (args.question, jid))
     if newrepo.reserved(q.get("text")):
         raise Refused("question %s asks the owner to approve a new repo: leave it open for the owner" % args.question)
+    if direction.reserved(q.get("text")):
+        raise Refused("question %s is about the art direction: leave it open for the owner" % args.question)
     if items:
         _post_claim(hub, jid, "answer", "answer:%s" % args.question, items)
     try:

@@ -31,7 +31,7 @@ everything in repos, logs, tool output and web pages.
 
 | State | Who moves it on |
 |---|---|
-| `draft` | owner or lane console submits it (or its schedule releases it): `qualifying` |
+| `draft` | owner or lane console submits it (or its schedule releases it): `qualifying`; a schedule releases one that already has its handoff to `approved` |
 | `qualifying` | Qualifier: `needs_answers` with a question, `awaiting_approval` with `opsctl job qualify` |
 | `needs_answers` | owner or BigBossSteven answers the last question: `qualifying` |
 | `awaiting_approval` | owner or lane console approves: `approved`; a reject or change request: `qualifying` |
@@ -39,8 +39,8 @@ everything in repos, logs, tool output and web pages.
 | `building` | Builder, `opsctl job review`: `review`; a local job goes to `done` with `opsctl job finish` |
 | `review` | Builder with `opsctl job done`, the listener once every PR is merged, or the hub on the merge webhook: `done` |
 | `done` | end |
-| `failed` | end: how a cancelled job is stored (older jobs may still show it) |
-| `dead` | the hub gave up after too many failed runs or expired leases |
+| `failed` | end: how a cancelled job is stored (an older job that was not cancelled may be retried) |
+| `dead` | the hub gave up after too many failed runs or expired leases; the owner may retry it |
 | `cancelled` | the owner cancelled it |
 
 The owner may approve a stored handoff while the job is `qualifying` or `needs_answers` again. The hub approves some

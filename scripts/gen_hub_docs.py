@@ -34,7 +34,6 @@ def _usage(action):
 
 def _argument(parser, action):
     line = "- `%s`" % _usage(action)
-    # nargs, not `required`, for positionals: the doc must not depend on a Python version's argparse rule for "*".
     if action.required if action.option_strings else action.nargs not in ("?", "*"):
         line += " (required)"
     for group in parser._mutually_exclusive_groups:

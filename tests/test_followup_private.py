@@ -82,6 +82,13 @@ LEAKS = {
     "sql password": "CREATE USER x IDENTIFIED BY 'hunter2'",
     "pw": "pw=hunter2",
     "passcode": "passcode: hunter2",
+    "password with an escaped quote": '"password": "ab\\"hunter2"',
+    "password with an open quote": 'password = "correct horse',
+    "yaml block after a blank line": "password: |\n\n  hunter2",
+    "xml entry": '<entry key="password">hunter2</entry>',
+    "constant": 'define("DB_PASSWORD", "hunter2");',
+    "password call": 'setPassword("hunter2")',
+    "groovy password": "storePassword 'hunter2'",
     "xml attribute password": '<add key="DbPassword" value="hunter2hunter2"/>',
     "docker password": "ENV DB_PASSWORD hunter2hunter2hunter2",
     "xml pwd": "<pwd>hunter2hunter2</pwd>",
@@ -267,7 +274,8 @@ class CleanTest(PrivateCase):
         self.assertNotIn("changed to keep", out)
 
     def test_one_very_long_word_is_cleaned_in_time(self):
-        for word in ("key" * 20000, "--" + "key" * 20000, "pass" * 15000, "password" * 8000, "cookie: " * 5000):
+        for word in ("key" * 20000, "--" + "key" * 20000, "pass" * 15000, "password" * 8000, "cookie: " * 5000,
+                     'the "key"' + " " * 20000 + "x", ":" * 2000):
             start = time.process_time()
             self.run_(problem=word)
             self.assertLess(time.process_time() - start, 5, word[:12])

@@ -98,6 +98,16 @@ class HolderTest(unittest.TestCase):
         self.assertIn("Chrome is gone", str(e.exception))
 
 
+class AssetPageTest(unittest.TestCase):
+    def test_an_asset_host_never_serves_a_page_or_takes_a_write(self):
+        peer = FakePeer()
+        c = chrome(peer, gate=lambda request, kind: True)
+        for i, (kind, method) in enumerate((("Document", "GET"), ("XHR", "POST"), ("Script", "GET"))):
+            peer.request("https://github.githubassets.com/x", kind=kind, method=method, rid=str(i))
+        c.pump(0)
+        self.assertEqual([peer.outcome(str(i)) for i in range(3)], ["failed", "failed", "continued"])
+
+
 class LinkedProfileTest(unittest.TestCase):
     def setUp(self):
         t = tmpdir()

@@ -1,16 +1,13 @@
 """Per-lane browser, step 3: one session at a time in a Chrome of its own, over a pipe, on allowed hosts only."""
 import http.server
 import io
-import json
 import os
 import shutil
 import socket
 import subprocess
-import sys
 import threading
 import types
 import unittest
-from unittest import mock
 
 from opsctl import browser, browser_session as bs, proof, state
 from tests.browser_fakes import FakePeer, chrome

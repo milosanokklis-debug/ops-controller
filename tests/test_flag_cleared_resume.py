@@ -1,0 +1,196 @@
+"""Job 983da91b: a Builder that exited with a devops or helpmee flag up is resumed by the listener once that flag is
+cleared, by anyone. Fake launcher, in-memory hub and stubbed gh; no live services."""
+import json
+import os
+import unittest
+
+from opsctl import qa
+from tests.fakes import FakeHandle
+from tests.test_ci_watch import GREEN, HEAD, PENDING, RED, URL, WatchCase
+
+
+class ClearedCase(WatchCase):
+    def builders(self):
+        return [c for c, _ in self.launcher.launched if c.argv[c.argv.index("--agent") + 1] == "ops-builder"]
+
+    def progress_texts(self, jid):
+        return [p["text"] for p in self.w.progress if p["job_id"] == jid]
+
+    def exited(self, kind="devops", rc=0):
+        """A building job whose Builder set the flag and exited; Devops is running on it (devops flag only)."""
+        jid = self.approved()
+        self.devops = FakeHandle(ticks=10 ** 6, pid=901)
+        self.launcher.add(FakeHandle(ticks=30, rc=rc, pid=900), *([self.devops] if kind == "devops" else []))
+        self.run_for(10)
+        self.w._set_flag(jid, kind, "gh auth fails", "owner")
+        self.run_for(90)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=902))
+        return jid
+
+    def clear(self, jid, kind="devops"):
+        self.w.person_clear_flag(jid, kind)
+        if kind == "devops":
+            self.devops.kill()
+
+    def assert_resumed_once(self, jid):
+        builders = self.builders()
+        self.assertEqual(len(builders), 2, self.logs)
+        argv, first = builders[1].argv, builders[0].argv
+        self.assertEqual(argv[argv.index("--resume") + 1], first[first.index("--session-id") + 1])
+        self.assertIn("flag on your job was cleared", builders[1].stdin)
+        self.assertEqual(self.L.slots[jid]["state"], "running")
+        notes = [t for t in self.progress_texts(jid) if "flag was cleared" in t]
+        self.assertEqual(len(notes), 1, self.progress_texts(jid))
+
+
+class ResumeTest(ClearedCase):
+    def test_devops_flag_cleared_resumes_the_same_session_once(self):
+        jid = self.exited()
+        self.clear(jid)
+        self.run_for(600)
+        self.assert_resumed_once(jid)
+
+    def test_helpmee_flag_cleared_resumes(self):
+        jid = self.exited(kind="helpmee")
+        self.clear(jid, "helpmee")
+        self.run_for(600)
+        self.assert_resumed_once(jid)
+
+    def test_a_builder_that_exited_rc_1_is_resumed_too(self):
+        jid = self.exited(rc=1)
+        self.clear(jid)
+        self.run_for(600)
+        self.assert_resumed_once(jid)
+
+    def test_flag_set_after_the_exit_is_marked_on_the_poll(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=10, rc=1, pid=900))
+        self.run_for(60)
+        self.w._set_flag(jid, "helpmee", "stuck", "owner")
+        self.run_for(60)
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=902))
+        self.clear(jid, "helpmee")
+        self.run_for(600)
+        self.assert_resumed_once(jid)
+
+    def test_green_pr_in_review_is_resumed(self):
+        jid = self.review_job(GREEN)
+        self.w._set_flag(jid, "helpmee", "stuck", "owner")
+        self.run_for(100)
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=902))
+        self.clear(jid, "helpmee")
+        self.run_for(600)
+        self.assert_resumed_once(jid)
+
+
+class HeldTest(ClearedCase):
+    def test_no_resume_while_another_hold_flag_is_up(self):
+        jid = self.exited()
+        self.w._set_flag(jid, "stalled", "builder dead", "watchdog")
+        self.clear(jid)
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=903))  # Devops for the stalled flag
+        self.run_for(600)
+        self.assertEqual(len(self.builders()), 1)
+
+    def test_clearing_only_a_stalled_flag_does_not_resume(self):
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=10, rc=1, pid=900), FakeHandle(ticks=10, pid=901))
+        self.w._set_flag(jid, "stalled", "idle", "watchdog")
+        self.run_for(200)
+        self.w.person_clear_flag(jid, "stalled")
+        self.run_for(600)
+        self.assertEqual(len(self.builders()), 1)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+
+    def test_no_resume_while_devops_still_runs(self):
+        jid = self.exited()
+        self.w.person_clear_flag(jid, "devops")
+        self.run_for(600)
+        self.assertEqual(len(self.builders()), 1)
+        self.devops.kill()
+        self.run_for(100)
+        self.assert_resumed_once(jid)
+
+    def test_devops_restart_then_flag_clear_launches_once(self):
+        jid = self.exited()
+        d = os.path.join(self.sd, "requests")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "%s.json" % jid), "w") as f:
+            json.dump({"job_id": jid, "note": "fixed"}, f)
+        self.usage.near = True  # the request is kept while usage is near the limit
+        self.clear(jid)
+        self.run_for(200)
+        self.assertEqual(len(self.builders()), 1)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        self.usage.near = False
+        self.run_for(600)
+        self.assertEqual(len(self.builders()), 2)
+        self.assertIn("Devops restarted you", self.builders()[1].stdin)
+
+    def test_no_resume_while_qa_is_pending(self):
+        self.L = self.make(qa_kevin=True)
+        self.L.usage_until = self.w.now + 10 ** 6  # no aux run starts, so only the pending request holds it
+        jid = self.review_job(GREEN)
+        self.w._set_flag(jid, "helpmee", "stuck", "owner")
+        self.hub.progress(jid, qa.request_entry(URL, HEAD))
+        self.run_for(100)
+        self.clear(jid, "helpmee")
+        self.run_for(600)
+        self.assertEqual(len(self.builders()), 1)
+
+    def test_red_or_conflicting_pr_stays_with_the_ci_watch(self):
+        for view in ({"statusCheckRollup": RED}, {"mergeable": "CONFLICTING"}):
+            with self.subTest(view=view):
+                self.setUp()
+                jid = self.review_job(GREEN)
+                self.w._set_flag(jid, "helpmee", "stuck", "owner")
+                self.run_for(100)
+                self.gh.views[URL].update(view)
+                self.launcher.add(FakeHandle(ticks=10 ** 6, pid=904))  # Devops for the CI flag
+                self.clear(jid, "helpmee")
+                self.run_for(600)
+                self.assertEqual(len(self.builders()), 1)
+
+    def test_pending_pr_waits_while_the_ci_watch_is_busy_with_it(self):
+        jid = self.review_job(PENDING)
+        self.L.ci[URL] = {"job_id": jid, "attempts": 1, "busy": True}
+        self.w._set_flag(jid, "helpmee", "stuck", "owner")
+        self.run_for(100)
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=902))
+        self.clear(jid, "helpmee")
+        self.run_for(300)
+        self.assertEqual(len(self.builders()), 1)
+        self.gh.views[URL]["statusCheckRollup"] = GREEN
+        self.run_for(200)
+        self.assert_resumed_once(jid)
+
+    def test_without_build_room_it_waits_in_resume(self):
+        jid = self.exited()
+        self.L.max_builds = 0
+        self.clear(jid)
+        self.run_for(300)
+        self.assertEqual(self.L.slots[jid]["state"], "resume")
+        self.assertEqual(len(self.builders()), 1)
+        self.L.max_builds = 2
+        self.run_for(100)
+        self.assert_resumed_once(jid)
+
+    def test_the_mark_survives_a_listener_restart(self):
+        jid = self.exited()
+        self.clear(jid)
+        self.L = self.make()
+        self.run_for(300)
+        self.assert_resumed_once(jid)
+
+    def test_a_failed_launch_is_not_retried_each_poll(self):
+        jid = self.exited()
+        self.launcher.handles.clear()
+        self.clear(jid)
+        self.run_for(900)
+        self.assertEqual(len(self.builders()), 2)  # the one failed try
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+
+
+if __name__ == "__main__":
+    unittest.main()

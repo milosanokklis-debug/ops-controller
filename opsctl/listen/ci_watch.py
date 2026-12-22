@@ -11,15 +11,8 @@ class CiWatchMixin:
     """Methods of Listener (opsctl/listener.py); no __init__, no state of its own."""
 
     def _job_prs(self, job):
-        """The job's PR urls (pr_url, then any pr_urls in progress) that are on one of the job's repos."""
-        urls = [job.get("pr_url")] + [u for p in job.get("progress") or [] if isinstance(p, dict)
-                                      for u in (p.get("pr_urls") if isinstance(p.get("pr_urls"), list) else [])]
-        repos, out = set(self._repos(job)), []
-        for u in urls:
-            if isinstance(u, str) and agents.PR_URL.fullmatch(u) and u not in out:
-                if agents.pr_repo(u) in repos:
-                    out.append(u)
-        return out
+        """The job's PR urls that are on one of the job's repos."""
+        return agents.job_prs(job, self._repos(job))
 
     def _read_pr(self, jid, pr, now):
         """ci.read() of one PR, or None when gh failed; read at most once per CI_EVERY (merge check and CI watch

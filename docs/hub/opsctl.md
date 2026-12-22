@@ -37,6 +37,20 @@ run agent-audit and hub-audit on seeded fixtures (two Claude sessions, spawn-fix
 - `--if-changed`: skip an auditor whose own files are unchanged since its last self-test on the hub
 - `--no-post`: print the results; post nothing to the hub
 
+### `opsctl taskmaster`
+
+read-only: the end-to-end checks of this lane's finished jobs
+
+### `opsctl taskmaster list`
+
+each check: state, outcome, job, title, reason
+
+### `opsctl taskmaster dry-run`
+
+what the listener would do with a finished job: the facts code finds and the Taskmaster's prompt; starts and writes nothing
+
+- `--job JOB` (required): the hub job id
+
 ### `opsctl update`
 
 one pass: pull every repo (--ff-only), re-run installers, restart, check, roll back what fails, report (no model; docs/update.md)

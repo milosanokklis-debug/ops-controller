@@ -1,4 +1,4 @@
-"""Command line: opsctl setup | listen | watchdog | clean | sweep | audit | update | job | project | console | concierge |
+"""Command line: opsctl setup | listen | watchdog | clean | sweep | audit | taskmaster | update | job | project | console | concierge |
 connections | browser | status | doctor | init | usage | docs."""
 import argparse
 import json
@@ -16,7 +16,7 @@ GONE = ("opsctl run (the old controller loop) is gone: coding jobs run through `
 def parser():
     p = argparse.ArgumentParser(prog="opsctl", description="the PC side of the event-driven coding setup")
     sub = p.add_subparsers(dest="cmd",
-                           metavar="{setup,listen,watchdog,clean,sweep,audit,update,project,console,connections,browser,status,doctor,init,usage,docs,job,planner-token}")
+                           metavar="{setup,listen,watchdog,clean,sweep,audit,taskmaster,update,project,console,connections,browser,status,doctor,init,usage,docs,job,planner-token}")
     sub.add_parser("setup", help="set up this OS user: lane, logins, units, device (opsctl setup --help)")
     li = sub.add_parser("listen", help="the event-driven listener: start per-event agents for this lane's jobs")
     li.add_argument("--dry-run", action="store_true", help="print what it would start for each job, then exit")
@@ -35,6 +35,12 @@ def parser():
     se.add_argument("--if-changed", action="store_true",
                     help="skip an auditor whose own files are unchanged since its last self-test on the hub")
     se.add_argument("--no-post", action="store_true", help="print the results; post nothing to the hub")
+    tm = sub.add_parser("taskmaster", help="read-only: the end-to-end checks of this lane's finished jobs")
+    tmsub = tm.add_subparsers(dest="taskmaster_cmd", required=True)
+    tmsub.add_parser("list", help="each check: state, outcome, job, title, reason")
+    dr = tmsub.add_parser("dry-run", help="what the listener would do with a finished job: the facts code finds and the "
+                                          "Taskmaster's prompt; starts and writes nothing")
+    dr.add_argument("--job", required=True, help="the hub job id")
     up = sub.add_parser("update", help="one pass: pull every repo (--ff-only), re-run installers, restart, check, "
                                        "roll back what fails, report (no model; docs/update.md)")
     up.add_argument("--dry-run", action="store_true", help="print each step it would take and change nothing")
@@ -118,6 +124,14 @@ def main(argv):
     if args.cmd == "audit":
         from opsctl import selftest
         return selftest.main(args, token=token)
+    if args.cmd == "taskmaster":
+        from opsctl import ci
+        from opsctl.accounts import GitHub
+        from opsctl.hub import CliHub
+        env, conf = dict(os.environ), settings.load()
+        return taskmaster_cmd(args, sys.stdout, CliHub(cli=config.hub_cli(env), env=env),
+                              ci.Gh(GitHub(conf["github"], env), env), env, config.state_dir(env), conf["lane"],
+                              owner=conf["github"]["default"])
     if args.cmd == "update":
         from opsctl import updater
         return updater.main(args)
@@ -129,6 +143,34 @@ def main(argv):
         from opsctl import autostart
         return autostart.main(sys.stdout)
     return 2
+
+
+def taskmaster_cmd(args, out, hub, gh, env, state_dir, lane, owner=None, **where):
+    """`opsctl taskmaster list|dry-run`: reads only."""
+    from opsctl import agents, checks
+    from opsctl.hub import HubError
+    try:
+        if args.taskmaster_cmd == "list":
+            rows = hub.checks()
+            for c in rows:
+                out.write("%s %s%s %s: %s\n" % (c["job_id"], c["state"], " " + c["outcome"] if c["outcome"] else "",
+                                               agents._one(c["job_title"], 100), agents._one(c["reason"]) or "-"))
+            out.write("" if rows else "no checks\n")
+            return 0
+        job = hub.job(args.job)
+        if job is None:
+            raise HubError("no such job in lane %s: %s" % (lane, args.job))
+        current = hub.job_check(args.job)["current"]
+    except HubError as e:
+        out.write("opsctl taskmaster: %s\n" % e)
+        return 1
+    now = time.time()
+    f = checks.facts(agents.job_prs(job, claude.job_repos(job, owner)), gh, env, state_dir, lane, **where)
+    act, why = checks.decide(f, current["queued_at"] if current else now, now)
+    out.write("%s: %s\n\n%s" % ({"release": "would wait", "settle": "would settle as cannot_verify",
+                                "run": "would start the Taskmaster"}[act], why,
+                               agents.prompt("taskmaster", job, extra=checks.text(f))))
+    return 0
 
 
 def status_cmd(args, out):

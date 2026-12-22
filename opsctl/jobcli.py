@@ -25,15 +25,15 @@ from opsctl.hub import HubError
 
 ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments", "repo-create",
-                "imagegen", "direction", "qa-request", "touched", "proof run", "proof add", "proof list", "proof check"},
+                "imagegen", "direction", "qa-request", "touched", "owner-step", "proof run", "proof add", "proof list", "proof check"},
     "qualifier": {"show", "progress", "ask", "qualify", "attachments", "chat", "history", "board", "touched",
                   "new-repo ask", "new-repo create"},
     "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "kit-fault",
-               "repo-create", "browser"},
+               "repo-create", "browser", "owner-step"},
     "qa-kevin": {"show", "progress", "qa", "proof run", "proof list", "proof check"},
-    "taskmaster": {"show", "check-result", "check-fix", "check-site"},
+    "taskmaster": {"show", "check-result", "check-fix", "check-site", "owner-step"},
     "auditor": {"show", "progress", "finding", "spawn-fix", "target-note", "propose-project"},
 }
 SELFTEST_CMDS = {"finding", "spawn-fix", "target-note"}  # OPSCTL_SELFTEST_DIR: the only commands, none posts to a job
@@ -231,6 +231,10 @@ def parser():
     c.add_argument("--existing-job", help="the open job that already covers it")
     c = sub.add_parser("check-site", help="taskmaster: a throwaway copy of the live website to test on")
     c.add_argument("op", choices=("start", "stop"))
+    o = sub.add_parser("owner-step", help="record a step only the owner can do as a to-do of this job; a repeat adds none")
+    o.add_argument("--title", required=True, help="what the owner has to do, in a few words")
+    o.add_argument("--steps-file", required=True, help="plain numbered steps with links; never a secret")
+    o.add_argument("--blocks", required=True, help="what does not work until it is done")
     b = sub.add_parser("browser", help="devops: drive the owner's signed-in Chrome profile of this lane, on the sites "
                        "he allowed, for a web step with no CLI or API; exit 3: the owner was asked, end your turn")
     ops = b.add_subparsers(dest="op", parser_class=_Parser)
@@ -2331,6 +2335,27 @@ def _check_site(hub, jid, role, args, env, out):
     return 0
 
 
+def _owner_step(hub, jid, role, args, env, out):
+    body = {"title": args.title, "steps": _read_text(args.steps_file, "steps"), "blocks": args.blocks}
+    for name, text in body.items():
+        if _redact(text) != text:
+            raise Refused("the %s look like they hold a secret; nothing was sent. Say where the owner finds the value, "
+                          "never the value, and write no `key:` or `password=` in front of other text" % name)
+    slug = re.sub(r"[^a-z0-9]+", "-", args.title.lower()).strip("-")
+    if not slug:
+        raise Refused("--title needs letters or digits: %r" % args.title)
+    try:
+        t = hub.add_owner_todo(jid, dict(body, fingerprint=slug[:200]))
+    except HubError as e:
+        if e.status != 404:
+            raise
+        out.write("opsctl job: hub too old for owner-step (needs hub v3.96); nothing recorded. Put the steps in "
+                  "`opsctl job progress` instead\n")
+        return 1
+    out.write("owner to-do %s: %s\n" % (t["state"], t["id"]))
+    return 0
+
+
 def _propose_project(hub, jid, role, args, env, out):
     if env.get("OPSCTL_AUDIT_TARGET") != "system":
         raise Refused("only a hub-improver audit session (target `system`) proposes a project")
@@ -2376,5 +2401,5 @@ ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "
            "restart": _restart, "attachments": _attachments, "fix-pr": _fix_pr, "repo-create": _repo_create, "ci-push": _ci_push,
            "handback": _handback, "finding": _finding, "spawn-fix": _spawn_fix, "target-note": _target_note,
            "propose-project": _propose_project,
-           "check-result": _check_result, "check-fix": _check_fix, "check-site": _check_site,
+           "check-result": _check_result, "check-fix": _check_fix, "check-site": _check_site, "owner-step": _owner_step,
            "kit-fault": _kit_fault, "touched": _touched, "proof": _proof, "browser": _browser}

@@ -70,6 +70,9 @@ Read logs bounded: `tail -n 200` or `grep` the agent logs, and pipe `gh run view
    done. A kit fault is in the kit itself: file it for a permanent fix with `opsctl job kit-fault` (see Kit faults).
 6. Cannot fix it without the owner (money, a login only they have, a physical step), also not in the lane browser:
    `opsctl job flag set --kind helpmee --reason "<what the owner must do>"`, then end.
+- A step only the owner can do: also record it, so it stays on his to-do list after the flag is cleared, with
+  `opsctl job owner-step --title "<what>" --steps-file <plain numbered steps> --blocks "<what does not work until
+  then>"`, never only in a PR, a doc or a progress note. No secret in it. A repeat adds none.
 - A new empty repo is asked for: `opsctl job repo-create --name <name> [--description <t>] [--readme] [--public] [--clone]` (private, under the lane's account; write "repo-create" in notes). Existing owner repos are never pushed to directly, deleted, archived or renamed.
 
 ## Kit faults

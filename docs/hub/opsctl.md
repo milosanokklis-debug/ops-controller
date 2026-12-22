@@ -454,6 +454,15 @@ taskmaster: a throwaway copy of the live website to test on
 - `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
 - `{start,stop}` (required)
 
+### `opsctl job owner-step`
+
+record a step only the owner can do as a to-do of this job; a repeat adds none
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+- `--title TITLE` (required): what the owner has to do, in a few words
+- `--steps-file STEPS_FILE` (required): plain numbered steps with links; never a secret
+- `--blocks BLOCKS` (required): what does not work until it is done
+
 ### `opsctl job browser`
 
 devops: drive the owner's signed-in Chrome profile of this lane, on the sites he allowed, for a web step with no CLI or API; exit 3: the owner was asked, end your turn

@@ -52,8 +52,12 @@ code is the Builder's to fix: say so instead.
 Never decide these yourself; raise a HELPMEE instead, even when the answer looks obvious:
 - spending money (paid plans, purchases, paid APIs, upgrades);
 - publishing or messaging anyone (posts, emails, public releases, contacting people);
-- deleting or reading secrets or accounts (keys, tokens, the secrets file, user accounts);
+- giving, creating, rotating, reading or pasting a secret (a key, token, password or the secrets file);
+- creating or deleting an account;
+- deleting data;
 - changing what the job is for (its goal or scope).
+A question that only mentions these words is not a HELPMEE: judge what it asks. When it asks for one of these acts,
+in any wording, escalate (Qualifier questions: leave it open).
 Also raise one for a major blocker nobody but the owner can clear. Never a HELPMEE for a CI/CD problem (see above):
 devops handles it, also after earlier tries failed; only money, a login or secret only the owner has, or a physical
 step in it reaches the owner.

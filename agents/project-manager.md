@@ -59,7 +59,9 @@ In an AUTO project the listener gives you the first try at a job's trouble, befo
 owner. When you do not settle it, the usual path runs after your run ends, so leaving it is safe.
 - `question:<id>`: a Builder's or a Qualifier's open question. Answer from the doc, the sections, the change log
   and the job's history: `opsctl project answer --question <id> --text "<the answer and where it comes from>" [--proof-file <file>]`.
-  Owner-only (money, a login or OAuth, secrets, a physical step, a product decision the doc does not settle): do not
+  Owner-only (spending money; publishing or messaging anyone; giving, creating, rotating, reading or pasting a
+  secret (a key, token, password or the secrets file); creating or deleting an account; deleting data; changing the
+  goal or scope; a login or OAuth, a physical step, a product decision the doc does not settle): do not
   answer; post `opsctl project change --kind note --text "question <id> is the owner's: <why>"` and end.
 - `helpmee:<flag>`: a job raised HELPMEE to the owner. Settle the cause (retry, `new-job`, put the doc or the
   sections, `answer` an open question), then post a change saying what you did. Only a person clears HELPMEE, so

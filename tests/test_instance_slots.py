@@ -75,6 +75,31 @@ class SiblingBuildersTest(Case):
         self.assertEqual(self.L.slots[jid]["state"], "running")
         self.assertEqual(len(self.launcher.launched), 2)
 
+    def two_running_sibling_and_one_own(self, logs):
+        self.alive.update({901: True, 902: True})
+        self.L = self.make(max_builds=3, siblings=[self.sibling({"a": slot(901), "b": slot(902)})], log=logs.append)
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=101 + i) for i in range(3)])
+
+    def test_no_new_claim_past_the_shared_limit(self):
+        logs = []
+        self.two_running_sibling_and_one_own(logs)
+        self.approved(repo="me/a")
+        self.run_for(35)
+        second = self.approved(repo="me/b")
+        local = self.approved(repo="me/c", path="docs", agent="local-builder")
+        self.run_for(65)
+        self.assertEqual(self.w.jobs[second]["state"], "approved")
+        self.assertNotIn(second, self.L.slots)
+        self.assertEqual(self.L.slots[local]["state"], "running")
+        self.assertTrue([m for m in logs if second in m and "all build slots are busy" in m], logs)
+
+    def test_the_first_builder_is_claimed_past_the_shared_limit(self):
+        self.two_running_sibling_and_one_own([])
+        self.L.max_builds = 1
+        jid = self.approved()
+        self.run_for(35)
+        self.assertEqual(self.L.slots[jid]["state"], "running")
+
     def test_sibling_builders_fill_max_builds(self):
         d = self.sibling({"a": slot(901), "b": slot(902), "q": slot(903, role="qualifier"),
                           "w": slot(904, st="waiting")})

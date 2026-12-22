@@ -6,6 +6,8 @@
   a repo that is not private goes to a draft security advisory. The text is cleaned of secrets and private data; when
   GitHub refuses, the finding is recorded on the hub job. Agent and kit texts now use it for every follow-up. No loop
   or poll. Kit 0.24.0.
+- `caveman-report` (kit 0.23.1) asks for short reports in complete sentences instead of dropped articles and fragments, as
+  the Opus 5.6 prompting guide advises; labels, verbatim payloads and the attribution are unchanged (job f086d43c).
 - `opsctl job direction` takes an image per option (`--option LETTER IMAGE "NOTE"`, 2 to 5) and works for a Qualifier,
   a Project-Planner and every `ui-*` Builder. It uploads the images, asks the owner once and confirms them. An option
   without a good image is refused, and `opsctl job ask` refuses an `ART DIRECTION` text. A failed upload or

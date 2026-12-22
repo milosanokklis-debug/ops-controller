@@ -12,8 +12,8 @@ Sources, read 2026-12-22:
   https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices
 
 The best-practices page adds three things to check: aggressive wording such as "CRITICAL: You MUST", "if in doubt, use
-the tool" rules, and requests to write reasoning in the reply. A search of the files below found one all-caps "MUST", in
-the vendored `emil-design-eng` skill (see its row), and nothing else.
+the tool" rules, and requests to write reasoning in the reply. A search of the files below found all-caps wording only
+in two vendored skills, `emil-design-eng` and `shadcn` (see their rows), and none of the other two.
 
 The rule against telling the model not to think comes from the Opus 5.5 guide, which the 5.6 guide points to:
 https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5
@@ -87,9 +87,9 @@ means no hit was a conflict; it does not mean every line was read.
 | `plugins/kit-core/skills/find-skills/SKILL.md` | loaded by an Opus main session | none |
 | `plugins/kit-core/skills/supervise/SKILL.md` | loaded by an Opus main session | none |
 | `plugins/kit-core/skills/talkdown/SKILL.md` | loaded by an Opus main session | none |
-| `plugins/kit-design/skills/emil-design-eng/SKILL.md` | loaded by Opus UI roles | none; line 40 has an all-caps "MUST" in vendored text. The advice to soften such wording is about Opus 4.5 and 4.6 overusing tools, and this line sets a table format |
+| `plugins/kit-design/skills/emil-design-eng/SKILL.md` | loaded by Opus UI roles | none; line 40 has an all-caps "MUST" in vendored text. The advice to soften such wording is about Opus 4.5 and 4.6 overusing tools, and this line sets a table format. No overuse seen in runs |
 | `plugins/kit-design/skills/emil-design-eng-digest/SKILL.md` | loaded by Opus UI roles | none |
-| `plugins/kit-design/skills/shadcn/SKILL.md` | loaded by Opus UI roles | none; vendored |
+| `plugins/kit-design/skills/shadcn/SKILL.md` | loaded by Opus UI roles | none; lines 12 and 210 have an all-caps "IMPORTANT" and "NEVER" in vendored text, left for the same reason: no overuse seen in runs |
 | `plugins/kit-design/skills/ui-references/SKILL.md` | loaded by Opus UI roles | none |
 
 ## Guide patterns

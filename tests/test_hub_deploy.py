@@ -6,8 +6,9 @@ import os
 import stat
 import subprocess
 import unittest
+from unittest import mock
 
-from opsctl import settings
+from opsctl import settings, updater
 from tests.test_update_merge import MergeCase
 from tests.test_updater import FakeRun, git
 
@@ -147,6 +148,35 @@ class DeployTest(DeployCase):
                 self.advance("ops-hub", paths=["scripts/x.sh"])
                 self.go()
                 self.assertEqual(self.steps()["hub deploy"]["result"], "skipped")
+
+    def test_a_worker_change_pulled_by_hand_is_deployed_by_the_next_merge(self):
+        self.go()
+        self.advance("ops-hub", paths=["src/a.ts"])
+        git(self.hubrepo, "pull", "-q", "--ff-only")
+        self.go()
+        self.advance("ops-hub", paths=["scripts/x.sh"])
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertIn("deploy", self.wr())
+
+    def test_a_pass_that_dies_after_the_pull_leaves_the_deploy_due_at_the_next_merge(self):
+        self.advance("ops-hub", paths=["src/a.ts"])
+        with mock.patch.object(updater.Updater, "deploy_hub", side_effect=RuntimeError("killed")):
+            try:
+                self.go()
+            except RuntimeError:
+                pass
+        self.assertEqual(self.wr(), [])
+        self.advance("ops-hub", paths=["README.md"])
+        self.go()
+        self.assertIn("deploy", self.wr())
+
+    def test_a_docs_only_move_after_a_scripts_only_one_is_still_reported_as_docs_only(self):
+        self.advance("ops-hub", paths=["scripts/x.sh"])
+        self.go()
+        self.advance("ops-hub", paths=["README.md"])
+        self.go()
+        self.assertEqual(self.wr(), [])
+        self.assertIn("docs/tests only: ops-hub", self.result()["summary"])
 
     def test_npm_ci_only_when_node_modules_is_missing(self):
         os.rmdir(os.path.join(self.hubrepo, "node_modules"))

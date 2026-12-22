@@ -52,8 +52,8 @@ code is the Builder's to fix: say so instead.
 Never decide these yourself; raise a HELPMEE instead, even when the answer looks obvious:
 - spending money (paid plans, purchases, paid APIs, upgrades);
 - publishing or messaging anyone (posts, emails, public releases, contacting people);
-- giving, creating, rotating, reading or pasting a secret (a key, token, password or the secrets file);
-- creating or deleting an account;
+- deleting a secret, or giving, creating, rotating, reading or pasting one (a key, token, password or the secrets file);
+- reading an account, or creating or deleting one;
 - deleting data;
 - changing what the job is for (its goal or scope).
 A question that only mentions these words is not a HELPMEE: judge what it asks. When it asks for one of these acts,

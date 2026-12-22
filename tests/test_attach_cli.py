@@ -215,7 +215,9 @@ class JobAttachTest(Base):
 
     def test_a_caption_cannot_pose_as_a_gate_entry(self):
         jid = self.job("approved")
-        self.assertEqual(self.attach("builder", jid, self.a, "--caption", "QA: PASS")[0], 2)
+        for caption in ("QA: PASS", "\u200bqa: PASS", "\x07gate: review=PASS", "g\u200bate: x", " \u202e qa: PASS"):
+            with self.subTest(caption):
+                self.assertEqual(self.attach("builder", jid, self.a, "--caption", caption)[0], 2)
         self.assertEqual((self.site.seen, self.posted()), ([], []))
 
     def test_a_failed_upload_posts_nothing(self):

@@ -110,6 +110,16 @@ class GatherTest(Base):
         self.assertIsNone(self.gather(here=none)["controller"]["head"])
         self.assertIn("controller: unknown (unknown)", status.text(self.gather(here=none)))
 
+    def test_probes_run_concurrently(self):
+        together = threading.Barrier(2, timeout=10)
+
+        def run(argv, **kw):
+            if argv[0] == "git":
+                together.wait()  # breaks when the two git probes run one after another
+            return subprocess.CompletedProcess(argv, 0, "abc\n", "")
+
+        self.assertEqual(self.gather(run=run, deadline=30)["controller"]["head"], "abc")
+
     def test_no_systemctl_is_unknown(self):
         env = dict(self.env, PATH=os.path.join(self.tmp.name, "empty"))
         d = status.gather(self.state, env, here=self.tmp.name)
@@ -157,7 +167,7 @@ class GatherTest(Base):
 
 class ParTest(unittest.TestCase):
     def test_runs_concurrently_and_drops_what_misses_the_deadline(self):
-        together = threading.Barrier(3, timeout=10)  # breaks unless all three are running at once
+        together = threading.Barrier(3, timeout=10)
         self.assertEqual(status.par([lambda i=i: (together.wait(), i)[1] for i in range(3)], 30), [0, 1, 2])
         release = threading.Event()
         self.addCleanup(release.set)

@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 # At most OPS_VERIFY_SLOTS full runs at once per user, so load does not fail timing tests (0 or CI: no limit).
-# The lock stays on fd 9 while this script lives; every command below closes it (9>&-).
+# The lock stays on fd 9 while this script lives; the checks below run with it closed.
 slots=${OPS_VERIFY_SLOTS:-2}
 wait_s=${OPS_VERIFY_SLOT_WAIT:-600}
 [[ $slots =~ ^[0-9]{1,3}$ ]] || slots=2
@@ -24,30 +24,32 @@ if [ -z "${CI:-}" ] && ((10#$slots)) && command -v flock >/dev/null && mkdir -p 
     if ((SECONDS >= end)); then echo "verify: no slot free after ${wait_s}s, running anyway"; break; fi
     [ -n "$waiting" ] || echo "verify: waiting for a free slot"
     waiting=1
-    sleep 2 9>&-
+    sleep 2
   done
 fi
 
 ran=0
 
+{ # the checks: no command in here inherits the slot lock
 if [ -f package.json ]; then
-  if [ -n "${CI:-}" ] && [ -f package-lock.json ]; then npm ci --silent 9>&-
-  elif [ ! -d node_modules ]; then npm install --silent 9>&-; fi
+  if [ -n "${CI:-}" ] && [ -f package-lock.json ]; then npm ci --silent
+  elif [ ! -d node_modules ]; then npm install --silent; fi
   for s in lint typecheck test; do
-    if node -e "process.exit(require('./package.json').scripts?.['$s'] ? 0 : 1)" 9>&-; then
-      npm run -s "$s" 9>&-; ran=1
+    if node -e "process.exit(require('./package.json').scripts?.['$s'] ? 0 : 1)"; then
+      npm run -s "$s"; ran=1
     fi
   done
 fi
 
 # Python: stdlib unittest only (no pytest needed here or in CI).
 if [ -d tests ]; then
-  python3 -m unittest discover -s tests -t . -q 9>&-
+  python3 -m unittest discover -s tests -t . -q
   ran=1
 fi
 
-[ -f Cargo.toml ] && { cargo test --quiet 9>&-; ran=1; }
-[ -f go.mod ] && { go test ./... 9>&-; ran=1; }
+[ -f Cargo.toml ] && { cargo test --quiet; ran=1; }
+[ -f go.mod ] && { go test ./...; ran=1; }
+} 9>&-
 
 if [ "$ran" = 0 ]; then
   echo "verify: no checks found — add your test command to scripts/verify.sh"

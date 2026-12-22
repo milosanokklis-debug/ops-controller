@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- A job with several PRs is done only when each one is merged, or dropped with `opsctl job pr-drop --pr <url> --reason
+  <why>` (job d781c49c; ops-hub contract v3.97). A Builder that is gone with a PR open gets the job back at most twice,
+  then Devops, then the owner. Every 10 minutes the listener looks for done jobs with an open PR: merged and closed PRs
+  are settled, and one job a pass is reopened (14 days back). At most 144 hub reads a day per listener and 20 gh reads
+  a pass. Jobs with one PR end as before.
+- The listener's `gh pr list` names its repo, so it no longer lists the PRs of whatever repo it was started in.
 - A question that only mentions a token, billing or publishing goes to BigBossSteven (or the project manager) instead
   of straight to the owner as HELPMEE; a request for an owner-only act still reaches the owner (job 1828054a).
 - A job whose Builder resume is queued and only waits for a build slot is no longer flagged by the watchdog (a QA

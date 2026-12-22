@@ -286,7 +286,28 @@ its own) and its CI records. Only the device that holds the job can complete it:
 the webhook was first) is quiet and asked again at most hourly; a queued complete is never sent twice. A PR closed
 without a merge leaves the job in review with one note. `opsctl job done` checks that every PR it names has landed
 (one PR or several, read with gh) and refuses while one has not; on a job the listener already completed it says so
-and exits 0. Then one update pass runs for the job's repos (next section).
+and exits 0. Then one update pass runs for the job's repos (see Updates).
+
+## A job with several PRs
+A job is `done` only when each of its PRs is settled: merged, or dropped with a recorded reason. This holds on every
+lane and has no setting. Its PRs are the ones the hub knows (`pr_url`, `pr_urls`, its PR rows) plus every PR
+`gh pr list` shows on the job's branch in each of its repos; an open one nobody reported is recorded on the job. The
+hub (contract v3.97) checks it too: the merge webhook ends the job with its last unsettled PR only, and a complete
+with an unsettled one is refused with `prs_open`. A job with one PR ends as described above.
+- A PR closed on GitHub is not settled by itself while the job is open. The Builder or Devops drops it with
+  `opsctl job pr-drop --pr <url> --reason <why>`; the command refuses a PR that is not closed.
+- The Builder is gone and a PR is not merged: the listener relaunches it at most 2 times over the job's life, with
+  every PR's state (merged, conflict, red checks) in its note, then flags Devops, whose own tries end in a HELPMEE to
+  the owner. It waits while a flag, a question, a QA request, auto-merge or a queued restart is active, near the
+  usage limit and without a free build slot. A review job this device holds without a slot goes back to the build
+  queue through the hub.
+- The safety net: every 10 minutes the listener asks the hub for the unsettled PRs of the lane's done jobs (at most
+  20) and reads each with gh. Merged and closed ones are settled. With one still open, the job is reopened and claimed
+  like any approved job, with its old session and worktree when they are on that device; at most one job a pass, and
+  only when it was done in the last 14 days (an older one is settled as dropped, and logged). The hub's guarded update
+  lets one device win, refuses a job whose PR another open job has, and sends a job reopened 2 times before to Devops.
+- With a hub before v3.97 the listener logs once that a route is missing and goes on without it. A flag on a done job
+  is refused (`job_done`), since the listener reads open jobs only; HELPMEE on a started project's plan job still works.
 
 ## Questions
 - Builder `opsctl job ask` → steven question + question flag → the listener first checks `opsctl/rules.py`

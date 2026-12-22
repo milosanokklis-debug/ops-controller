@@ -38,7 +38,8 @@ Style tags: `minimal`, `editorial`, `swiss`, `brutalist`, `playful`, `bold`, `el
   the background, `on_primary` on primary, one decimal (the checker prints the right numbers). `url` shows where the
   values come from: the captured page of a layout or navigation entry, or the file or page that publishes the palette
   or tokens. `measured`: true when every value was read there, false when we filled in a role ourselves (a border, a
-  button label). When `text` contrast is under 4.5, `borrow` names the contrast and what to change.
+  button label). When any `contrast` value is under 4.5, `borrow` names the contrast
+  and what to change.
 - **libraries**: `license` (SPDX id, or what the site says), `framework` (a list), `best_at`.
 
 ## Duplicates

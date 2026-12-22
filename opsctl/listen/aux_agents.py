@@ -23,7 +23,7 @@ class AuxMixin:
     def _aux_running(self, jid, role):
         return "%s:%s" % (jid, role) in self.aux
 
-    def _launch_aux(self, jid, role, job, now, key, text):
+    def _launch_aux(self, jid, role, job, now, key, text, check=None):
         if now < self.usage_until:
             return None  # a run stopped on the usage limit: nothing starts before it resets
         self.tries[key] = self.tries.get(key, 0) + 1  # a failed prepare or launch counts too, so it ends
@@ -35,7 +35,7 @@ class AuxMixin:
         sid = self.new_sid()
         cmd = agents.command(role, job, cwd=cwd, session_id=sid, text=text, env=self.env, add_dirs=_add_dirs(cwd, overlay))
         try:
-            env = agents.env(self.env, role, jid, self.state_dir, gh_token=(overlay or {}).get("GH_TOKEN"))
+            env = agents.env(self.env, role, jid, self.state_dir, gh_token=(overlay or {}).get("GH_TOKEN"), check=check)
             env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"})
             h = self.launcher.launch(cmd, env)
         except Exception as e:

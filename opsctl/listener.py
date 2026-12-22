@@ -74,6 +74,7 @@ from opsctl.listen.qualifier_chat import ChatMixin
 from opsctl.listen.qa_watch import QaWatchMixin
 from opsctl.listen.project_manager import ManagerMixin
 from opsctl.listen.project_scribe import ScribeMixin
+from opsctl.listen.taskmaster import TaskmasterMixin
 from opsctl.listen.updates import UpdatesMixin, _systemctl, poll_git
 
 FULL_POLL = 300  # hub v3.43: seconds between full job lists while GET /changes says nothing changed
@@ -81,11 +82,12 @@ CAP_KEYS = {"personal": "project_usage_cap_pct", "work": "project_usage_cap_pct_
 
 
 class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWatchMixin, ChatMixin,
-               QaWatchMixin, ScribeMixin, AuditMixin):
+               QaWatchMixin, ScribeMixin, AuditMixin, TaskmasterMixin):
     def __init__(self, hub, launcher, state_dir, lane, env, prepare, usage=None, threshold=90, poll=30, beat=60,
                  max_builds=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
                  session_exists=session_exists, device="this device", systemctl=None, owner=None, gh=None, poll_git=None,
-                 ci_attempts=3, max_builds_per_repo=3, qa_kevin=False, siblings=(), connections=False):
+                 ci_attempts=3, max_builds_per_repo=3, qa_kevin=False, siblings=(), connections=False,
+                 taskmaster=False):
         if lane not in settings.LANES:
             raise ValueError("the listener needs the device's lane (personal, work or hub) in the settings")
         self.hub, self.launcher, self.state_dir, self.lane = hub, launcher, state_dir, lane
@@ -165,6 +167,9 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.audit_handle = None
         self.selftest_tried = {}  # auditor -> the files hash its self-test last ran on (saved)
         self.selftest_handle = None
+        self.taskmaster = taskmaster  # hub v3.96 checks of finished jobs; False: none (tests that do not need them)
+        self.check = None      # the claimed check {id, job_id, token, versions} while its Taskmaster runs (saved)
+        self.check_next, self.check_old_hub = 0, False  # (memory only)
 
     def tick(self, now):
         if not self.started:
@@ -456,6 +461,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self._scribe_projects(now)
         self._scribe_start(now)
         self._manager_start(now)
+        self._check_poll(jobs, now)
         for j in jobs:  # a held job the webhook (or a queued complete) marked done
             jid = str(j.get("id")) if isinstance(j, dict) else None
             if jid in self.slots and j.get("state") == "done" and self.slots[jid].get("role") == "builder":
@@ -546,7 +552,8 @@ def main(env=None, out=None, dry=False):
                  device=device_name(env), systemctl=_systemctl, max_builds=conf["max_builds"],
                  max_builds_per_repo=conf["max_builds_per_repo"],
                  owner=conf["github"]["default"], ci_attempts=conf["ci_fix_attempts"], qa_kevin=conf["qa_kevin"],
-                 gh=gh, poll_git=poll_git(gh.env_for, env), siblings=instance.sibling_state_dirs(env), connections=True)
+                 gh=gh, poll_git=poll_git(gh.env_for, env), siblings=instance.sibling_state_dirs(env), connections=True,
+                 taskmaster=True)
     import threading
     from opsctl import console
     say = lambda m: (out.write("opsctl listen: console: %s\n" % m), out.flush())  # noqa: E731

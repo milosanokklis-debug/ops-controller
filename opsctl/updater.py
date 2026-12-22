@@ -41,6 +41,7 @@ CONTROLLER, AGENTS, PLANNER = "controller", "agents", "planner"
 AGENTS_REPO, LEGACY_AGENTS_REPO = "ops-qol-agents", "ops-pc-agents"
 HUB_SLUG, HUB_DB = "milosanokklis-debug/ops-hub", "ops-hub"
 HEALTH_TRIES = 3
+PACKAGE_DOCS = re.compile(r"packages/[^/]+/(test/|README\.md$)")
 POLL_PREFIX = "main:"  # the job id of a merge.json entry the listener's main poll queued: no hub job behind it
 ATTENTION = ("skipped_dirty", "skipped_branch", "failed", "rolled_back")
 OWNER_FIX = ("skipped_dirty", "skipped_branch")
@@ -66,12 +67,13 @@ def _read_json(p):
 
 def classify(paths):
     """{significant, targets} of a change's paths (docs/update.md Significant changes). Docs and tests alone are not
-    significant: anything under docs/, tests/ or test/, and a top-level *.md, LICENSE or CHANGELOG*. Anything else is, an
-    unknown path too, and a nested *.md (agents/, skills/, plugins/: config an installer ships). targets: "install"
+    significant: anything under docs/, tests/ or test/, a top-level *.md, LICENSE or CHANGELOG*, and a workspace package's
+    test/ and README.md. Anything else is, an unknown path too, and any other nested *.md (agents/, skills/, plugins/:
+    config an installer ships). targets: "install"
     (the repo's installer, restart or rebuild) when significant, and "worker" when the ops-hub worker's code or
     config changed."""
     def docs(p):
-        return p.startswith(("docs/", "tests/", "test/")) or "/" not in p and (
+        return p.startswith(("docs/", "tests/", "test/")) or PACKAGE_DOCS.match(p) or "/" not in p and (
             p.endswith(".md") or p == "LICENSE" or p.startswith("CHANGELOG"))
 
     def worker(p):
@@ -867,7 +869,7 @@ class Updater:
         self.say("would roll back a repo whose check fails (git reset --hard <before>; website: %s, "
                  "docker compose up -d --no-build)" % ROLLBACK_TAG)
         if self.hub_deploy and self.lane == "personal" and self.hub_checkout():
-            self.say("would deploy the hub (when %s moves%s): npx wrangler whoami; npx wrangler d1 export %s --remote "
+            self.say("would deploy the hub (when worker files of %s change%s): npx wrangler whoami; npx wrangler d1 export %s --remote "
                      "--output ~/.local/state/ops/ops-hub-<UTC>.sql; npx wrangler d1 migrations apply %s --remote; "
                      "npx wrangler deploy; then <hub url>/health must answer \"ok\":true" % (
                          self.hub_checkout()["name"], " or with --force" if not self.force else "", HUB_DB, HUB_DB))

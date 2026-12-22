@@ -197,7 +197,8 @@ cached: until it is fixed (logged once) it costs 2 `gh` calls per repo per poll,
 
 `classify(paths)` in `opsctl/updater.py` reads the files a repo's HEAD changed since its `installed.json` stamp (no
 stamp: since the pass's `before`). Docs and tests alone are not significant: every path is under `docs/`,
-`tests/` or `test/`, or a top-level `*.md`, `LICENSE` or `CHANGELOG*`. A nested `*.md` is significant: `agents/*.md`, `skills/`
+`tests/` or `test/`, a top-level `*.md`, `LICENSE` or `CHANGELOG*`, or a workspace package's `packages/<name>/test/`
+or `packages/<name>/README.md`. Any other nested `*.md` is significant: `agents/*.md`, `skills/`
 and `plugins/` are agent and skill definitions setup installs, and ops-qol-agents reads `*.md` inputs at run time
 (e.g. `scholarships/criteria.md`). Then the stamp advances to HEAD, nothing is installed, restarted, rebuilt or
 deployed, and the summary ends `docs/tests only: <repos>`. Anything else is significant, an unknown path too (fail

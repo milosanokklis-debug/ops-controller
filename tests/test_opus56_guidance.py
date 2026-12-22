@@ -56,5 +56,33 @@ class ReportStyleTest(unittest.TestCase):
             self.assertIn(kept, flat)
 
 
+PATTERNS = ["Calibrate effort", "Keep research focused", "Ask for progress updates", "Reduce unnecessary check-ins",
+            "Speed up slow commands", "Use the 1-hour cache for long commands", "Leave room for compaction summaries",
+            "Ask for full detail in written work", "Make writing easier to follow", "Keep replies within a word limit",
+            "Have the model work out calculations", "Keep quotes and code blocks under their bullets",
+            "Ask for more polished visual work", "Ask for time estimates",
+            "Open the system message with an introductory line", "Handle safeguard refusals",
+            "Tell the model about a refusal"]
+
+
+class DecisionsTest(unittest.TestCase):
+    def test_every_guide_pattern_has_a_decision(self):
+        rows = table("Guide patterns")
+        self.assertEqual([r[0] for r in rows], PATTERNS)
+        for name, decision, evidence, changed in rows:
+            self.assertIn(decision, ("used", "not used"), name)
+            self.assertTrue(evidence, name)
+            if decision == "used":
+                self.assertRegex(evidence, r"\b[0-9a-f]{8}\b", name)
+                files = re.findall(r"`([^`]+)`", changed)
+                self.assertTrue(files and all((ROOT / f).is_file() for f in files), name)
+
+    def test_every_opus_role_has_an_effort_decision(self):
+        rows = table("Effort")
+        self.assertEqual(sorted(r[0] for r in rows), sorted(ALWAYS + BY_TIER + INHERIT + ["kit-code:verifier"]))
+        for name, level, evidence, decision in rows:
+            self.assertTrue(level and evidence and decision, name)
+
+
 if __name__ == "__main__":
     unittest.main()

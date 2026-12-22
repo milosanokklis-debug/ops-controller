@@ -123,6 +123,7 @@ class HelpmeeTest(Step6):
                 ("This costs $30 a month, ok?", money), ("Can I order the certificate for $99?", money),
                 ("Can you get the post published?", publish), ("Is it ok if this gets published?", publish),
                 ("Can you put out a press release?", publish), ("Should the package be publicly published?", publish),
+                ("Can you refresh the token?", secret), ("The API key is missing, can you add it?", secret),
                 ("Delete the production database table?", data), ("Can we change the goal of the job to X?", goal)):
             with self.subTest(text=text):
                 self.assertEqual(rules.needs_owner(text), why)

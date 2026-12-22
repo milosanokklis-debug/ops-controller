@@ -71,6 +71,12 @@ class SiteTest(unittest.TestCase):
                          ("1", "taskmaster@example.test", url))
         self.assertEqual(env["OPS_HUB_URL"], "http://127.0.0.1:4010")
 
+    def test_the_test_user_is_added_once_the_copy_answers(self):
+        seen = []
+        self.start(lambda url: seen.append(self.calls("exec")) or True)
+        self.assertEqual(seen, [[]])
+        self.assertIn("INSERT INTO users", self.calls("exec")[0][-1])
+
     def test_the_mock_hub_of_the_live_commit_runs_in_the_copys_own_network(self):
         with open(os.path.join(self.home, "code", "personal-planner", "tests", "e2e", "mock-hub.mjs"), "w") as f:
             f.write("not committed\n")

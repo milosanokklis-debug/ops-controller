@@ -175,6 +175,14 @@ class GateTest(ChecksCase):
                 self.assertEqual((f["waits"], f["versions"], f["docs_only"]), ([], versions, False))
         self.assertEqual(self.facts({pr(CONTROLLER, 1): view("CLOSED")})["versions"], {CONTROLLER: self.sha[CONTROLLER][0]})
 
+    def test_the_jobs_own_repo_has_a_version_when_every_pr_was_closed(self):
+        for state, repos in (("CLOSED", {CONTROLLER, PLANNER}), ("MERGED", {PLANNER})):
+            with self.subTest(state=state):
+                u = pr(PLANNER, 1)
+                f = checks.facts([u], FakeGh({u: view(state, self.sha[PLANNER][0])}), self.env, self.sd, here=self.here,
+                                 run=self.run_cmd, repo=CONTROLLER)
+                self.assertEqual(set(f["versions"]), repos)
+
     def test_a_version_github_does_not_give_waits(self):
         f = checks.facts([], lambda repo, argv: (1, "HTTP 502"), self.env, self.sd, here=self.here, run=self.run_cmd, repo="o/other")
         self.assertEqual(f["versions"], {})

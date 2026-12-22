@@ -201,12 +201,17 @@ class StagesMixin:
             return
         self.resume_next[jid] = now + CI_EVERY
         job = self._fresh(jid)
-        if not isinstance(job, dict) or _open_questions(job) or not self._unfinished(jid, job, now) \
-                or (job.get("state") == "review" and self._ci_owns(jid, job, now)):
+        if not isinstance(job, dict) or self._cleared_held(jid, job, now):
             return
         del s["flagged"]
         s.update(state="resume", auto_resumes=0, flag_cleared=True, why="its devops or helpmee flag was cleared")
         self.log("job %s: Builder resumed once a build slot is free: %s" % (jid, s["why"]))
+
+    def _cleared_held(self, jid, job, now):
+        """A cleared-flag resume must wait: a question, someone else on the job, no work left for the Builder, or in
+        review a PR that is the CI watch's."""
+        return bool(_open_questions(job) or self._someone_on_it(jid, job) or not self._unfinished(jid, job, now)
+                    or (job.get("state") == "review" and self._ci_owns(jid, job, now)))
 
     def _resume_unfinished(self, jid, s, job, now, n, answered=()):
         """Relaunch the slot's session with AUTO_NOTE, or CLEARED_NOTE after a cleared flag; n: this resume's number,

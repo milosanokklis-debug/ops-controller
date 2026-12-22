@@ -200,7 +200,8 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   mark, and `lease.after_renew` launches it, so build room, the usage limit and open questions still hold it. It waits
   while a `stalled`, devops, helpmee or question flag or an open question is up, an aux run of the job is live or a
   restart request is queued, while a QA Kevin request is pending, and in review while a PR is unreadable, red,
-  conflicting, or pending with the CI watch still busy on it. A failed launch leaves the slot dead for the watchdog.
+  conflicting, or pending with the CI watch still busy on it. The same is checked again when a waiting slot launches;
+  if held it goes back to dead, still marked. A failed launch leaves the slot dead for the watchdog.
   Reads: in memory each poll; while a marked slot's flag is gone, at most one `GET /jobs/:id` per minute per slot.
 - A Devops run killed at `AUX_MAX` (60 min) is noted under its flag's key in the saved `tries`; the next try's prompt
   tells it to read the earlier progress and the PR first and, when the fix is already pushed, only to restart a dead

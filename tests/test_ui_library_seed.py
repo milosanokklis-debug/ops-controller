@@ -1,0 +1,48 @@
+"""The seeded UI reference library: valid, varied, and without any third-party image in git."""
+import os
+import subprocess
+import unittest
+
+from opsctl import config
+from opsctl.uilib import check, store
+
+FOLDER = "skills/ui-stages/library"
+
+
+class Seed(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.entries, _ = store.read_library(store.LIBRARY)
+
+    def of(self, kind):
+        return [e for e in self.entries if e["kind"] == kind]
+
+    def test_ac_6_1_the_library_has_no_problems(self):
+        self.assertTrue(self.entries)
+        nothing = os.path.join(config.HERE, "no-such-folder")
+        lines, code = check.run(store.Store({"HOME": nothing}, shared=nothing))
+        self.assertEqual((lines[0], code), ("ok", 0), lines)
+
+    def test_ac_6_2_five_entries_of_each_kind(self):
+        for kind in store.KINDS:
+            with self.subTest(kind=kind):
+                self.assertGreaterEqual(len(self.of(kind)), 5)
+
+    def test_ac_6_3_layouts_cover_four_uses_and_a_dashboard_or_app(self):
+        uses = {use for e in self.of("layouts") for use in e["uses"]}
+        self.assertGreaterEqual(len(uses), 4)
+        self.assertTrue(uses & {"dashboard", "app"})
+
+    def test_ac_6_4_palettes_cover_light_and_dark(self):
+        schemes = {scheme for e in self.of("colors") for scheme in e["schemes"]}
+        self.assertEqual(schemes, {"light", "dark"})
+
+    def test_ac_6_5_git_tracks_only_entries_and_the_format(self):
+        tracked = subprocess.run(["git", "ls-files", FOLDER], cwd=config.HERE, capture_output=True, text=True,
+                                 check=True).stdout.split()
+        self.assertEqual(sorted(tracked),
+                         sorted(["%s/FORMAT.md" % FOLDER] + ["%s/%s.jsonl" % (FOLDER, k) for k in store.KINDS]))
+
+
+if __name__ == "__main__":
+    unittest.main()

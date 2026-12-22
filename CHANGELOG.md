@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- A lane whose sibling instance fills the build limit still gets a Builder (job 26497037): instances on one PC share
+  the limit, but each may always run at least one Builder, so the PC can run one more than the larger `max_builds`.
+  Above that, new claims now follow the shared limit like restarts and resumes, and a waiting auto-resume takes a free
+  slot before held and new jobs. No new loop or poll: at most one extra `GET /jobs/:id` per waiting auto-resume.
 - `opsctl job repo-create --name <name> [--description] [--readme] [--public] [--clone]` (Devops and Builders, job
   bfb72ebb): creates a new empty GitHub repo under `github.default` (private unless `--public`), refuses an existing
   one, logs `repo-create:` to the job, optionally clones it under the work root. On the hub lane it says the repo is

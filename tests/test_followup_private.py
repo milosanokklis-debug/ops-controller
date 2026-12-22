@@ -77,6 +77,7 @@ LEAKS = {
     "xml named password": '<property name="db.password">hunter2hunter2</property>',
     "xml name and value": '<add name="password" value="hunter2hunter2"/>',
     "netrc": "machine x login someone password hunter2",
+    "flag with a spaced equals sign": "--passwd = hunter2",
     "docker login": "docker login -u someone -p hunter2",
     "sql password": "CREATE USER x IDENTIFIED BY 'hunter2'",
     "pw": "pw=hunter2",

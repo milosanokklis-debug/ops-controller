@@ -78,7 +78,7 @@ def _varied(st, found, limit, recent, rng):
 
     def score(c):
         _, base, host, styles, hue = c
-        alike = [(host == h) + len(styles & s) / len(styles | s) + 0.5 * (hue is not None and hue == u)
+        alike = [(host == h) + len(styles & s) / len(styles | s) + (hue is not None and hue == u)
                  for _, _, h, s, u in chosen]
         return base - max(alike, default=0)
     while left and len(chosen) < limit:
@@ -110,7 +110,8 @@ def _recent_path(st):
 
 
 def _read_recent(st):
-    return store.read_json(_recent_path(st), {"shown": [], "picked": []})
+    empty = {"shown": [], "picked": []}
+    return dict(empty, **store.read_json(_recent_path(st), empty))
 
 
 def _remember(st, recent):
@@ -129,6 +130,9 @@ def search(st, a, say):
     if len(found) < a.limit:
         without = {flag: len(_matching(of_kind, [r for f, r in filters.items() if f != flag])) for flag in filters}
         best = max(without, key=without.get, default=None)
+        if best and without[best] <= len(found):
+            best = " ".join(filters)
+            without[best] = len(of_kind)
         more = "; drop %s for %d" % (best, without[best]) if best and without[best] > len(found) else ""
         say("%d found%s" % (len(found), more))
     if a.seed is None:

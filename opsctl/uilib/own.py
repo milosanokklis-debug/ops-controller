@@ -24,8 +24,6 @@ def _refuse_bad(st, e):
                                             if p.startswith(e["id"] + ": ")]
     if problems:
         raise store.LibraryError("\n".join(problems), rc=2)
-    if any(os.path.exists(os.path.join(r, "own", e["id"])) for r in st.roots()):
-        raise store.LibraryError("%s: this id is taken" % e["id"], rc=2)
 
 
 def _screenshots(paths):
@@ -42,7 +40,7 @@ def _screenshots(paths):
 def add(st, path, images, shared, capture_page, say):
     lane = st.lane()
     if shared and lane not in store.SHARING_LANES:
-        raise store.LibraryError("--shared: not on lane %s; only a site of the personal or hub lane may be shared" % lane, rc=2)
+        raise store.LibraryError("--shared: the lane is %s; only a site of the personal or hub lane may be shared" % lane, rc=2)
     if shared and not st.can_share():
         raise store.LibraryError("%s is missing or not writable: %s" % (st.shared, capture.owner_step(st)))
     e = _read(path)
@@ -51,17 +49,17 @@ def add(st, path, images, shared, capture_page, say):
     st.make_private()
     root = st.shared if shared else st.private
     with capture.locked(st):
-        full = capture.no_room(root)
+        full = capture.no_room(st, root)
         if full:
             say("stopped: %s" % full)
             return capture.RC_FULL
-        with st.new_folder(root, os.path.join("own", e["id"])) as folder:
+        with st.new_folder(root, os.path.join("own", lane, e["id"])) as folder:
             os.makedirs(folder)
             for name, src in screenshots.items():
                 shutil.copyfile(src, os.path.join(folder, name))
             status, reason = ("ok", None) if images else capture_page(e["url"], folder)
             if status == "ok":
-                store.write_json(os.path.join(folder, "entry.json"), dict(e, own=lane))
+                store.write_json(os.path.join(folder, "entry.json"), e)
             else:
                 shutil.rmtree(folder)
     if status != "ok":

@@ -5,8 +5,8 @@ shared    /srv/ui-library: third-party captures; one OS user writes, every other
 private   ~/.local/share/ui-library (0700): the owner's sites, recent picks, and
           captures while the shared root is missing or read-only
 
-A root holds captures/<id>/ (the images and outline.json of one entry) and own/<id>/ (a site the owner made: its images
-and entry.json, whose `own` is the lane that added it).
+A root holds captures/<id>/ (the images and outline.json of one entry) and own/<lane>/<id>/ (a site the owner made on
+that lane: its images and entry.json). A lane never opens another lane's own/work or own/unset.
 """
 import contextlib
 import glob
@@ -34,11 +34,14 @@ class LibraryError(Exception):
 def read_json(path, default):
     try:
         with open(path, encoding="utf-8") as f:
-            return json.load(f)
+            data = json.load(f)
     except FileNotFoundError:
         return default
     except ValueError as e:
         raise LibraryError("%s: not JSON: %s" % (path, e))
+    if type(data) is not type(default):
+        raise LibraryError("%s: must hold a JSON %s" % (path, type(default).__name__))
+    return data
 
 
 def write_json(path, data):
@@ -46,6 +49,12 @@ def write_json(path, data):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f)
     os.replace(tmp, path)
+
+
+def label(entry):
+    """The entry's id for a message, safe to print."""
+    i = entry.get("id")
+    return i if isinstance(i, str) and i.isascii() and i.isprintable() else repr(i)
 
 
 def read_library(folder):
@@ -58,6 +67,9 @@ def read_library(folder):
                 lines = f.read().splitlines()
         except FileNotFoundError:
             continue
+        except UnicodeDecodeError as err:
+            problems.append("%s.jsonl: not UTF-8: %s" % (kind, err))
+            continue
         ids = []
         for n, line in enumerate(lines, 1):
             try:
@@ -68,9 +80,9 @@ def read_library(folder):
                 problems.append("%s.jsonl:%d: not a JSON object" % (kind, n))
                 continue
             if e.get("kind") != kind:
-                problems.append("%s: kind %r is in %s.jsonl" % (e.get("id"), e.get("kind"), kind))
+                problems.append("%s: kind %r is in %s.jsonl" % (label(e), e.get("kind"), kind))
             if ids and str(e.get("id")) < ids[-1]:
-                problems.append("%s: %s.jsonl is not sorted by id" % (e.get("id"), kind))
+                problems.append("%s: %s.jsonl is not sorted by id" % (label(e), kind))
             ids.append(str(e.get("id")))
             entries.append(e)
     return entries, problems
@@ -106,9 +118,11 @@ class Store:
         Shared folders are readable by every user, private ones by this user only."""
         dir_mode, file_mode = (0o755, 0o644) if root == self.shared else (0o700, 0o600)
         final = os.path.join(root, rel)
-        parent = os.path.dirname(final)
-        os.makedirs(parent, exist_ok=True)
-        os.chmod(parent, dir_mode)
+        parent = root
+        for name in os.path.dirname(rel).split(os.sep):
+            parent = os.path.join(parent, name)
+            os.makedirs(parent, exist_ok=True)
+            os.chmod(parent, dir_mode)
         tmp = os.path.join(root, ".new")
         shutil.rmtree(tmp, ignore_errors=True)
         yield tmp
@@ -126,18 +140,17 @@ class Store:
 
     def lane(self):
         try:
-            return settings.load(self.env)["lane"]
+            return settings.load(self.env)["lane"] or "unset"
         except settings.SettingsError as e:
             raise LibraryError(str(e))
 
     def own_entries(self):
-        """The owner's sites this lane may see: a work site (or one added with no lane set) only from that same lane."""
-        lane, out = self.lane(), []
+        """The owner's sites this lane may see, each with `own`: the lane that added it."""
+        out = []
         for root in self.roots():
-            for path in sorted(glob.glob(os.path.join(root, "own", "*", "entry.json"))):
-                e = read_json(path, None)
-                if e["own"] in SHARING_LANES or e["own"] == lane:
-                    out.append(e)
+            for lane in sorted({*SHARING_LANES, self.lane()}):
+                for path in sorted(glob.glob(os.path.join(glob.escape(root), "own", lane, "*", "entry.json"))):
+                    out.append(dict(read_json(path, {}), own=lane))
         return out
 
     def named(self, ids):
@@ -149,7 +162,7 @@ class Store:
         return [by_id[i] for i in ids]
 
     def media_dirs(self, entry):
-        return [os.path.join(r, "own" if "own" in entry else "captures", entry["id"]) for r in self.roots()]
+        return [os.path.join(r, *(["own", entry["own"]] if "own" in entry else ["captures"]), entry["id"]) for r in self.roots()]
 
     def media_dir(self, entry):
         """The folder that holds this entry's images, or None when it is not captured."""

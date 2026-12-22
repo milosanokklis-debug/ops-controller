@@ -35,13 +35,18 @@ def capture_page(url, folder):
 
 
 def tree_size(folder):
-    return sum(os.path.getsize(os.path.join(d, f)) for d, _, files in os.walk(folder) for f in files)
+    total = 0
+    for d, _, files in os.walk(folder):
+        for name in files:
+            with contextlib.suppress(FileNotFoundError):  # a running capture renames its folder
+                total += os.path.getsize(os.path.join(d, name))
+    return total
 
 
-def no_room(root):
-    used, free = tree_size(root), shutil.disk_usage(root).free
+def no_room(st, root):
+    used, free = sum(map(tree_size, st.roots())), shutil.disk_usage(root).free
     if used + ENTRY_BYTES > MAX_BYTES:
-        return "the library is full: %s of %s in %s" % (size(used), size(MAX_BYTES), root)
+        return "the library is full: %s of %s" % (size(used), size(MAX_BYTES))
     if free < MIN_FREE:
         return "only %s free on the disk, the library keeps %s free" % (size(free), size(MIN_FREE))
     return None
@@ -71,12 +76,15 @@ def run(st, ids, limit, retry, capture_page, say):
         failed = 0
         for e in todo[:limit]:
             root = st.write_root()
-            full = no_room(root)
+            full = no_room(st, root)
             if full:
                 say("stopped: %s" % full)
                 return RC_FULL
             with st.new_folder(root, os.path.join("captures", e["id"])) as folder:
-                status, reason = capture_page(e["url"], folder)
+                try:
+                    status, reason = capture_page(e["url"], folder)
+                except store.LibraryError as err:
+                    status, reason = "failed", str(err)
                 if status != "ok":
                     shutil.rmtree(folder, ignore_errors=True)
             if status == "ok":
@@ -115,7 +123,7 @@ def share(st, say):
             src = os.path.join(st.private, "captures", e["id"])
             if not os.path.isdir(src) or os.path.isdir(os.path.join(st.shared, "captures", e["id"])):
                 continue
-            full = no_room(st.shared)
+            full = no_room(st, st.shared)
             if full:
                 say("stopped after %d: %s" % (copied, full))
                 return RC_FULL

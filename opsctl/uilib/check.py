@@ -63,7 +63,7 @@ def _tags(options):
     def rule(v):
         if not isinstance(v, list) or not v or len(set(map(str, v))) != len(v):
             return "must be a list with no repeats and at least one tag"
-        bad = [str(x) for x in v if x not in options]
+        bad = [repr(x) for x in v if x not in options]
         return "unknown %s (FORMAT.md has the list)" % ", ".join(bad) if bad else None
     return rule
 
@@ -93,7 +93,7 @@ def _catalog(v):
     if not isinstance(v, list) or not v:
         return "must be a list of catalog ids; leave it out when there is none"
     base = os.path.join(config.HERE, "skills", "ui-stages", "catalog", "*")
-    bad = [str(x) for x in v if not (isinstance(x, str) and ID.fullmatch(x) and glob.glob(os.path.join(base, x + ".md")))]
+    bad = [repr(x) for x in v if not (isinstance(x, str) and ID.fullmatch(x) and glob.glob(os.path.join(base, x + ".md")))]
     return "no such catalog entry: %s" % ", ".join(bad) if bad else None
 
 
@@ -129,12 +129,12 @@ OPTIONAL = {"catalog": _catalog}
 
 def format_problems(e):
     """What is wrong with one entry by itself, each line naming it."""
-    name = e.get("id")
+    name = store.label(e)
     if e.get("kind") not in store.KINDS:
         return ["%s: kind: %s" % (name, _choice(store.KINDS)(e.get("kind")))]
     need = dict(COMMON, **BY_KIND[e["kind"]])
     out = ["%s: missing field %s" % (name, k) for k in need if k not in e]
-    out += ["%s: unknown field %s" % (name, k) for k in e if k not in need and k not in OPTIONAL]
+    out += ["%s: unknown field %r" % (name, k) for k in e if k not in need and k not in OPTIONAL]
     for k, rule in dict(need, **OPTIONAL).items():
         why = rule(e[k]) if k in e else None
         if why:

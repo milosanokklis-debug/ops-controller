@@ -7,6 +7,13 @@ import sys
 from opsctl.uilib import capture, check, own, search, store
 
 
+def _count(text):
+    n = int(text)
+    if n < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return n
+
+
 def parser():
     p = argparse.ArgumentParser(prog="opsctl ui-lib", description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -16,7 +23,7 @@ def parser():
     c.add_argument("--style", choices=check.STYLES)
     c.add_argument("--color", help="#rrggbb or one of %s" % ", ".join(search.COLOR_NAMES))
     c.add_argument("--mode", choices=("light", "dark"))
-    c.add_argument("--limit", type=int, default=5)
+    c.add_argument("--limit", type=_count, default=5)
     c.add_argument("--seed", type=int, help="repeatable, and not remembered as shown")
     c = sub.add_parser("show", help="one full entry with its image paths")
     c.add_argument("id")
@@ -29,7 +36,7 @@ def parser():
                                        "exit 1 when a page failed, 3 when the library or the disk is full")
     c.add_argument("ids", nargs="*", metavar="id")
     c.add_argument("--missing", action="store_true", help="every layout and navigation entry with no capture yet")
-    c.add_argument("--limit", type=int, help="at most this many pages")
+    c.add_argument("--limit", type=_count, help="at most this many pages")
     c.add_argument("--retry", action="store_true", help="also pages that failed twice")
     c = sub.add_parser("add-own", help="add a site the owner made and likes: kept on this PC, never in git; a work-lane "
                                        "site is seen by the work lane only")

@@ -23,10 +23,11 @@ POLL_S = 5
 WAIT_S = 590  # Claude Code ends a Bash call at 10 minutes (BASH_MAX_TIMEOUT_MS)
 
 _LANE = r"(personal|work|hub)"
-_EXPLICIT = re.compile(r"\b(?:in|on|ask|tell)\s+(?:the\s+|my\s+)?%s(?!-|\w|\s+mode\b)"
-                       r"|\b(?:at|for|to)\s+(?:the\s+|my\s+)?(personal|hub)(?![\w-])"
-                       r"|\b%s\s+(?:lane|console)\b|^\s*%s\s*:" % ((_LANE,) * 3), re.I)
-_LISTED = re.compile(r"\b%s\s*,\s*%s(?=\s*(?:,|$))" % (_LANE, _LANE), re.I)
+_NOT_NAMED = r"(?!-|\w|\s+(?:mode|use)\b)"
+_EXPLICIT = re.compile(r"\b(?:in|on|ask|tell)\s+(?:%s|the\s+(hub)|(?:the|my)\s+%s(?!\s+\w))%s"
+                       r"|\b(?:at|for|to)\s+(?:the\s+|my\s+)?(personal|hub)%s"
+                       r"|\b%s\s+(?:lane|console)\b|^\s*%s\s*:" % (_LANE, _LANE, _NOT_NAMED, _NOT_NAMED, _LANE, _LANE), re.I)
+_LISTED = re.compile(r"\b%s(?:\s*,|\s+or)\s*%s(?=\s*,|\W*$)" % (_LANE, _LANE), re.I)
 _STARTS_WITH_LANE = re.compile(r"^\s*(?:the\s+)?%s\b(\W*$)?" % _LANE, re.I)
 _ENDS_WITH_LANE = re.compile(r"\b%s(?:\s+(?:lane|console))?\W*$" % _LANE, re.I)
 _PERSONAL = re.compile(r"\b(canvas|emails?|courses?|homework|scholarships?)\b", re.I)

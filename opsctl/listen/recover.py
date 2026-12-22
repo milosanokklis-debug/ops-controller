@@ -35,8 +35,8 @@ class RecoverMixin:
             return True
         if len(agents.job_prs(j, self._repos(j))) < 2:
             return False
-        if not (self._parked(j) if jid in self.slots else self._nobody_on(j)) or _active(j, "usage") or _open_questions(j) \
-                or (self._qa_on(j) and qa.pending(j)):
+        if (not self._parked(j) if jid in self.slots else self._someone_on_it(jid, j)) or _active(j, "usage") \
+                or _open_questions(j) or (self._qa_on(j) and qa.pending(j)):
             return False
         prs = [(pr, self._read_pr(jid, pr, now)) for pr in self._job_prs(j)]
         if any(st is None or (st["auto_merge"] and st["open"]) for _, st in prs):
@@ -74,7 +74,7 @@ class RecoverMixin:
         HELPMEE. Nothing else about its PRs holds it: this device may not see the one that is left, QA Kevin runs on a
         held job only, and an auto-merge can be stuck."""
         cleared = max((seconds(f.get("cleared_at")) or 0 for f in j.get("flags") or []), default=0)
-        if not self._nobody_on(j) or _active(j, "usage") or _open_questions(j) \
+        if self._someone_on_it(jid, j) or _active(j, "usage") or _open_questions(j) \
                 or max(self.recover_next.get(jid, 0), cleared + CI_SETTLE) > now:
             return
         self.recover_next[jid] = now + CI_EVERY

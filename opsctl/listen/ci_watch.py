@@ -338,14 +338,21 @@ class CiWatchMixin:
         s = self.slots.get(str(j.get("id"))) if self._in_review(j) else None
         if not s or s.get("role") != "builder" or s.get("state") != "dead":
             return False  # a running Builder watches its own CI; a waiting one has a question open
-        return self._nobody_on(j)
+        return not self._someone_on_it(str(j.get("id")), j)
 
-    def _nobody_on(self, j):
-        """No helper run, no flag that means someone else is on it, and no queued resume for the job."""
-        jid = str(j.get("id"))
-        if any(a.get("job_id") == jid for a in self.aux.values()) or any(_active(j, k) for k in CI_HOLD):
-            return False
-        return not os.path.exists(os.path.join(self.state_dir, "requests", "%s.json" % jid))  # a resume is queued
+    def _someone_on_it(self, jid, j):
+        """An aux run of the job is live, a CI_HOLD flag is up, or a resume is queued."""
+        return (any(a.get("job_id") == jid for a in self.aux.values()) or any(_active(j, k) for k in CI_HOLD)
+                or os.path.exists(os.path.join(self.state_dir, "requests", "%s.json" % jid)))
+
+    def _ci_owns(self, jid, job, now):
+        """A PR of the job is unreadable, red or conflicting, or pending while the CI watch works on it."""
+        for pr in self._job_prs(job):
+            st = self._read_pr(jid, pr, now)
+            if st is None or (st["open"] and (st["status"] in ("red", "conflict")
+                              or (st["status"] == "pending" and (self.ci.get(pr) or {}).get("busy")))):
+                return True
+        return False
 
     def _ci_job(self, j, now):
         if not self._parked(j):

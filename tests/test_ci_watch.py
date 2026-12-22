@@ -268,7 +268,8 @@ class LimitTest(WatchCase):
     def test_AC_2_4_green_resets_the_back_off(self):
         self.L = self.make(ci_attempts=1)
         jid = self.review_job(RED)
-        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=940 + i) for i in range(2)])
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=940), FakeHandle(ticks=30, rc=1, pid=942),  # Devops, then the
+                          FakeHandle(ticks=10 ** 6, pid=941))  # Builder resumed once green, then Devops again
         self.run_for(200)
         self.assertEqual(len(self.flags(jid, "devops")), 1)
         acted = self.L.ci[URL]["acted_at"]

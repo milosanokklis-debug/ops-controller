@@ -100,6 +100,19 @@ class RelaunchTest(PartialCase):
         self.assertEqual(len(self.builders()), 3)
         self.assertIn("merge conflict", self.flags(jid, "devops")[1]["reason"])  # the CI watch goes on as for one PR
 
+    def test_a_cleared_flag_brings_one_builder_not_two(self):
+        for mergeable in ("CONFLICTING", "MERGEABLE"):
+            with self.subTest(mergeable):
+                self.setUp()
+                jid = self.two_prs(mergeable=mergeable)
+                self.hub.set_flag(jid, "helpmee", "the Builder needs a login")
+                self.launcher.add(*[FakeHandle(ticks=LONG, pid=900 + i) for i in range(3)])
+                self.run_for(200)
+                self.assertEqual((len(self.builders()), self.L.slots[jid]["state"]), (1, "dead"))
+                self.hub.clear_flag(jid, "helpmee")
+                self.run_for(600)
+                self.assertEqual((len(self.builders()), self.L.slots[jid]["state"]), (2, "running"))
+
     def test_a_single_pr_job_keeps_the_ci_watch(self):
         jid = self.review_job(GREEN, mergeable="CONFLICTING")
         self.launcher.add(FakeHandle(ticks=LONG, pid=901))

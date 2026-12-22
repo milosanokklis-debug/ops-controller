@@ -176,6 +176,24 @@ class FixProofTest(Case):
 
 
 class RefuseTest(Case):
+    def test_4373de1a_fix_pr_refuses_the_installed_controller(self):
+        home = os.path.join(self.tmp.name, "home")
+        units = os.path.join(home, ".config", "systemd", "user")
+        os.makedirs(units)
+        with open(os.path.join(units, "opsctl-listen.service"), "w") as f:
+            f.write("[Service]\nExecStart=%s/bin/opsctl listen\n" % self.co)
+        self.on_branch("devops/fix-ci")
+        other = self.checkout("me/app")
+        with mock.patch.dict(os.environ, {"HOME": home, "XDG_CONFIG_HOME": os.path.join(home, ".config")}):
+            rc, text = self.fix_pr()
+            self.refused(rc, text)
+            self.assertIn("installed", text)
+            self.assertIn("switch", text)
+            git(other, "fetch", "-q", self.co, "devops/fix-ci:devops/fix-ci")
+            git(other, "checkout", "-q", "devops/fix-ci")
+            rc, text = self.fix_pr(co=other)
+        self.assertEqual(rc, 0, text)
+
     def test_AC_3_2_main_or_another_branch_is_refused(self):
         commit(self.co, "on main", {"src/fix.txt": "x\n"})
         self.refused(*self.fix_pr())

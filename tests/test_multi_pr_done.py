@@ -177,6 +177,17 @@ class DoneTest(JobCase):
         self.assertEqual((rc, self.state()), (0, "done"), out)
         self.assertEqual(self.w.merged_sent, [[A, B]])
 
+    def test_an_open_pr_nobody_reported_on_the_jobs_branch_holds_done(self):
+        extra = "https://github.com/me/site/pull/7"
+        self.states = {A: "MERGED", B: "MERGED", extra: "OPEN"}
+        rc, out = self.run_("builder", "done", "--pr", A, "--pr", B)
+        self.assertEqual((rc, self.state()), (1, "review"), out)
+        self.assertIn(extra, out)
+        self.states[extra] = "MERGED"
+        rc, out = self.run_("builder", "done", "--pr", A, "--pr", B)
+        self.assertEqual((rc, self.state()), (0, "done"), out)
+        self.assertEqual(self.w.merged_sent, [[A, B, extra]])
+
     def test_done_keeps_the_primary_pr_whatever_the_order(self):
         self.states = {A: "MERGED", B: "MERGED"}
         rc, out = self.run_("builder", "done", "--pr", B, "--pr", A)

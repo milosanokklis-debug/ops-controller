@@ -36,7 +36,11 @@ class FakeGh:
         if self.fail:
             return 1, ""
         if argv[:2] == ["pr", "list"]:
-            return 0, json.dumps(self.listed)
+            if "-R" not in argv:
+                return 1, "failed to run git: fatal: not a git repository"  # the listener runs in no repo's checkout
+            here = "https://github.com/%s/pull/" % argv[argv.index("-R") + 1]
+            return 0, json.dumps([r for r in self.listed if str(r.get("url")).startswith(here)]
+                                 if isinstance(self.listed, list) else self.listed)
         if argv[:2] == ["pr", "view"]:
             if self.raw is not None:
                 return 0, self.raw

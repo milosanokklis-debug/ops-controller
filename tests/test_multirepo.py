@@ -155,6 +155,11 @@ class JobCase(unittest.TestCase):
 
     def gh(self, argv):
         self.gh_calls.append(list(argv))
+        if argv[:2] == ["pr", "list"]:
+            here = "https://github.com/%s/pull/" % argv[argv.index("-R") + 1]
+            return 0, json.dumps([{"url": u, "state": st, "headRefName": "ops/%s" % self.jid, "headRefOid": "a" * 40,
+                                   "isCrossRepository": False, "mergedAt": None}
+                                  for u, st in self.states.items() if u.startswith(here)])
         url = argv[2]
         return 0, self.states.get(url, "OPEN") + "\n"
 

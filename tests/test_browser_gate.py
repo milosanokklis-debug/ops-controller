@@ -257,7 +257,6 @@ class ConfirmTest(Case):
         self.assertNotIn("s3cr3t", q)
         self.assertNotEqual(self.sending(b'{"a": {"b": 1}}', "application/json"),
                             self.sending(b'{"a.b": 1}', "application/json"))
-        self.assertNotIn("s3cr3t", self.sending(b'password s3cr3t', "text/plain"))
 
     def test_bytes_that_are_no_text_are_compared(self):
         self.click(body=b"m=%FF")
@@ -408,6 +407,19 @@ class ConfirmTest(Case):
                   self.sending(json.dumps({"scope": scope}).encode(), "application/json")):
             self.assertIn(scope, q)
         self.assertIn("- %s: '1'" % name, self.sending(name.encode() + b"=1"))
+        self.assertIn("- note: 'a\\n\\nb  c'", self.sending(b"note=a%0A%0Ab++c"))
+        self.assertIn("- (body): 'plain  words'", self.sending(b"plain  words", "text/plain"))
+        names = ["param_number_%d" % i for i in range(12)] + ["delete_repo"]
+        q = self.question(url="https://github.com/x?" + "&".join(n + "=1" for n in names))
+        self.assertIn("It sends: POST github.com/x (with %s)" % ", ".join(names), q)
+
+    def test_a_body_the_owner_could_not_read_right_is_held(self):
+        for data, kind in ((b"password s3cr3t", "text/plain"),
+                           (b'{"scope": "admin:org", "scope": "read"}', "application/json"),
+                           (b'{"a": [{"scope": "admin:org", "scope": "read"}]}', "application/json")):
+            with self.assertRaises(ValueError) as e:
+                self.sending(data, kind)
+            self.assertNotIn("s3cr3t", str(e.exception))
 
     def test_a_question_too_long_for_the_hub_is_held_and_not_asked(self):
         def body(n):

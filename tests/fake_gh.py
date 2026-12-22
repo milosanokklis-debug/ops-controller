@@ -1,7 +1,10 @@
 """A stand-in `gh` for the account and sweep tests. State lives in $FAKE_GH_DIR:
 tokens.json {login: token} (the logged-in accounts), calls.jsonl (argv and whether GH_TOKEN was set),
 api.json {path: body} (`gh api <path>?per_page=&page=` gets that page of the body's lists; `gh api -X DELETE|POST`
-succeeds), prs.json {"owner/repo:branch": [pr, ...]} (`gh pr list -R owner/repo --head branch`).
+succeeds), prs.json {"owner/repo:branch": [pr, ...]} (`gh pr list -R owner/repo --head branch`),
+repos.json {"owner/name": {repo fields, "sha": main's commit} or {"error": stderr}} (a GitHub that keeps repos: only what
+is listed exists, `POST user/repos` adds to it and a branch rename changes default_branch; the key "POST" holds fields
+that override the created repo, or an error).
 """
 import json
 import os
@@ -18,6 +21,55 @@ try:
 except OSError:
     tokens = {}
 
+
+
+def fail(text):
+    sys.stderr.write(text + "\n")
+    sys.exit(1)
+
+
+def with_repos(path):
+    """Answer a repo call from repos.json and store what it changed."""
+    with open(path) as f:
+        repos = json.load(f)
+    flags = [args[i + 1] for i, a in enumerate(args) if a in ("-f", "-F")]
+    fields = dict(f.split("=", 1) for f in flags)
+    if args[1:4] == ["-X", "POST", "user/repos"]:
+        over = repos.get("POST", {})
+        if over.get("error"):
+            fail(over["error"])
+        with open(os.path.join(d, "tokens.json")) as f:
+            owner = next(u for u, t in json.load(f).items() if t == os.environ.get("GH_TOKEN"))
+        name = "%s/%s" % (owner, fields["name"])
+        body = {"full_name": name, "private": fields.get("private") == "true", "default_branch": "main",
+                "description": fields.get("description"), "html_url": "https://github.com/" + name,
+                "sha": "a" * 40 if fields.get("auto_init") == "true" else None}
+        body.update(over)
+        repos[name.lower()] = body
+    else:
+        api = args[3] if args[1:3] == ["-X", "POST"] else args[1]
+        parts = api.split("/")
+        body = repos.get("/".join(parts[1:3]).lower())
+        if body is None:
+            fail("gh: Not Found (HTTP 404)")
+        if body.get("error"):
+            fail(body["error"])
+        if parts[3:4] == ["commits"]:
+            if parts[4] != body["default_branch"] or not body["sha"]:
+                fail("gh: Git Repository is empty. (HTTP 409)")
+            body = {"sha": body["sha"]}
+        elif parts[3:4] == ["branches"] and parts[5:] == ["rename"] and parts[4] == body["default_branch"]:
+            body["default_branch"] = fields["new_name"]
+        elif parts[3:]:
+            fail("fake gh: unexpected %r" % args)
+    with open(path, "w") as f:
+        json.dump(repos, f)
+    print(json.dumps(body))
+    sys.exit(0)
+
+
+if args[:1] == ["api"] and args[1:2] != ["user"] and os.path.exists(os.path.join(d, "repos.json")):
+    with_repos(os.path.join(d, "repos.json"))
 if args[:3] in (["api", "-X", "DELETE"], ["api", "-X", "POST"]):
     sys.exit(0)
 if args[:1] == ["api"] and len(args) > 1 and os.path.exists(os.path.join(d, "api.json")):

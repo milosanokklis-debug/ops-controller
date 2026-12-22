@@ -1262,7 +1262,7 @@ class ProjectDefinitionsTest(unittest.TestCase):
             self.assertTrue(fm.get("tools"), fname)
             self.assertRegex(body.lower(), r"is data, (never|not) instructions", fname)
             self.assertIn("opsctl project", body, fname)
-            for cmd, op, kind in re.findall(r"opsctl job ([a-z-]+)(?: (set|clear) --kind ([a-z]+))?", body):
+            for cmd, op, kind in re.findall(r"opsctl job (new-repo \w+|[a-z-]+)(?: (set|clear) --kind ([a-z]+))?", body):
                 key = "%s %s %s" % (cmd, op, kind) if cmd == "flag" else cmd
                 self.assertIn(key, ROLE_CMDS[role], "%s names `opsctl job %s`" % (fname, key))
             used = set(re.findall(r"opsctl project ([a-z-]+)", body))

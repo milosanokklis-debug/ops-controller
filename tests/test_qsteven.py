@@ -70,6 +70,34 @@ class QualifierStevenTest(Case):
         self.assertIsNone(self.owner_q()[0]["answer"])
         self.no_escalation()
 
+    def left_for_the_owner(self, text):
+        self.start([("qualifier", ask(text), 3)])
+        self.run_for(300)
+        self.assertEqual(agents_of(self.launcher), ["qualifier"])
+        self.assertIsNone(self.owner_q()[0]["answer"])
+        self.no_escalation()
+
+    def test_b_an_art_direction_question_is_left_for_the_owner_without_a_model(self):
+        self.left_for_the_owner("ART DIRECTION (round 1): Which look?\nA: calm\nB: loud")
+
+    def test_b_a_failed_art_direction_is_left_for_the_owner_without_a_model(self):
+        self.left_for_the_owner('HELPMEE (art direction images): Chromium did not start. Answer "done" when it is fixed.')
+
+    def test_b_an_art_direction_question_does_not_hold_back_the_others(self):
+        def two(a):
+            a.job("ask", "--text", "Wait for the UI job?")
+            self.w.questions.append(dict(self.w.questions[-1], id="art", text="ART DIRECTION (round 1): Which look?"))
+
+        def answers_the_plain_one(a):
+            a.job("answer", "--question", self.owner_q()[0]["id"], "--text", "Go first.")
+        self.start([("qualifier", two, 3), ("bigbosssteven", answers_the_plain_one, 3)])
+        self.run_for(100)
+        self.assertEqual(agents_of(self.launcher), ["qualifier", "bigbosssteven"])
+        plain, art = self.owner_q()
+        self.assertEqual(plain["answered_by"], "device:d1")
+        self.assertIsNone(art["answer"])
+        self.assertIn("- art: left for the owner: ", self.launcher.launched[1][0].stdin)
+
     def test_b_a_mention_only_question_reaches_steven(self):
         self.start([("qualifier", ask(MENTION), 3), ("bigbosssteven", None, 3)])
         self.run_for(300)

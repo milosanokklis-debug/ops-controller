@@ -61,6 +61,21 @@ class DirectionTest(test_jobcli.Case):
         self.assertEqual(rc, 2, out)
         self.assertIsNone(q["answer"])
 
+    def steven_is_refused(self, text):
+        self.qualifying()
+        self.hub.ask(self.jid, text)
+        q = self.w.questions[-1]
+        rc, out = self.run_("steven", "answer", "--question", q["id"], "--text", "A")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("leave it open for the owner", out)
+        self.assertIsNone(q["answer"])
+
+    def test_steven_may_not_answer_a_qualifiers_direction_question(self):
+        self.steven_is_refused(PREFIX + "Which look?")
+
+    def test_steven_may_not_answer_a_qualifiers_failed_direction(self):
+        self.steven_is_refused("HELPMEE (art direction images): Chromium did not start.")
+
 
 if __name__ == "__main__":
     unittest.main()

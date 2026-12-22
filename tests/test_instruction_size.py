@@ -45,6 +45,12 @@ class InstructionSizeTest(unittest.TestCase):
         self.assertEqual(groups["handoff-template"]["words"], 1)
         self.assertEqual(groups["hub-docs"]["words"], 2)
 
+    def test_hub_docs_counts_the_api_page_of_ops_hub(self):
+        write(self.tmp.name, "docs/api.md", "one two three four five six seven\n")
+        out = json.loads(run(self.tmp.name, "--json").stdout)
+        self.assertEqual(out["files"]["docs/api.md"], {"words": 7, "lines": 1})
+        self.assertEqual(out["groups"]["hub-docs"], {"files": 2, "words": 9, "lines": 2})
+
     def test_max_words_fails_over_cap_and_names_file(self):
         res = run(self.tmp.name, "--max-words", "agents/x.md=10")
         self.assertEqual(res.returncode, 1)

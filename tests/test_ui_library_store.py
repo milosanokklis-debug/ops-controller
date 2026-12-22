@@ -22,6 +22,9 @@ class Tool:
         self.urls.append(url)
         answer = self.answers.get(url.split("//")[1].split(".")[0].replace("-", "_"), ("ok", None))
         if answer[0] != "ok":
+            if answer[0] == "broken":
+                from opsctl.uilib import store
+                raise store.LibraryError("the tool failed")
             if answer[0] == "killed":
                 os.makedirs(folder, exist_ok=True)
                 open(os.path.join(folder, "desktop.webp"), "wb").close()
@@ -80,6 +83,20 @@ class CaptureTest(StoreCase):
         self.assertEqual(self.capture("--missing", tool=Tool(**bad))[2], [])
         self.assertEqual(self.capture("--missing", "--retry")[::2], (0, ["b"]))
 
+    def test_AC_3_1_a_page_that_breaks_the_tool_does_not_stop_the_others(self):
+        broken = {"layout_a": ("broken", None)}
+        rc, out, urls = self.capture("--missing", tool=Tool(**broken))
+        self.assertEqual((rc, urls), (1, ["a", "b", "c"]), out)
+        self.assertIn("layout-a: failed: the tool failed", out)
+        self.assertEqual(self.capture("--missing", tool=Tool(**broken))[2], ["a"])
+        self.assertEqual(self.capture("--missing")[2], [])
+
+    def test_AC_3_1_a_limit_below_one_is_a_usage_error(self):
+        for argv in (("capture", "--missing", "--limit", "-1"), ("search", "--kind", "layouts", "--limit", "0")):
+            with self.assertRaises(SystemExit) as e, mock.patch("sys.stderr"):
+                self.pc.run(*argv)
+            self.assertEqual(e.exception.code, 2)
+
     def test_AC_3_1_only_one_capture_runs_at_a_time(self):
         os.makedirs(self.pc.private)
         with open(os.path.join(self.pc.private, "capture.lock"), "w") as f:
@@ -100,6 +117,13 @@ class CaptureTest(StoreCase):
         self.assertEqual((rc, urls), (3, []))
         self.assertIn("free", out)
         self.assertEqual(os.listdir(self.captures), ["layout-a"])
+
+    def test_AC_3_2_the_cap_counts_both_roots(self):
+        from opsctl.uilib import capture
+        self.capture("layout-a")
+        os.makedirs(self.pc.shared)
+        with mock.patch.object(capture, "MAX_BYTES", capture.ENTRY_BYTES + 100):
+            self.assertEqual(self.capture("--missing")[0], 3)
 
     def test_AC_3_2_private_captures_are_readable_by_this_user_only(self):
         self.capture("layout-a")

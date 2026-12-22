@@ -65,6 +65,17 @@ class SearchTest(unittest.TestCase):
         out, ids = self.search("--limit", "4", "--seed", "3")
         self.assertEqual(len({int(i[-2:]) % 4 for i in ids}), 4, ids)
 
+    def test_AC_4_2_results_differ_in_host_and_hue(self):
+        same_host = [entry("libraries", "x%d" % n, url="https://one.example.com/%d" % n) for n in range(8)]
+        self.pc = fakes.Pc(self.tmp, same_host + [entry("libraries", n) for n in "ab"])
+        reds = [entry("colors", "r%d" % n, schemes={"light": dict(fakes.PALETTE, primary="#c4161c")}) for n in range(8)]
+        for seed in range(8):
+            ids = self.search("--limit", "3", "--seed", str(seed), kind="libraries")[1]
+            self.assertLessEqual({"lib-a", "lib-b"}, set(ids))
+        self.pc = fakes.Pc(self.tmp, reds + [entry("colors", "blue")])
+        for seed in range(8):
+            self.assertIn("color-blue", self.search("--limit", "4", "--seed", str(seed), kind="colors")[1])
+
     def test_AC_4_3_a_picked_entry_ranks_below_equal_unpicked_ones(self):
         twins = [entry("libraries", n) for n in "abcd"]
         self.pc = fakes.Pc(self.tmp, twins)
@@ -81,6 +92,16 @@ class SearchTest(unittest.TestCase):
         with open(os.path.join(self.pc.private, "recent.json")) as f:
             self.assertEqual(len(json.load(f)["picked"]), 500)
 
+    def test_AC_4_3_a_damaged_memory_is_reported_not_a_traceback(self):
+        os.makedirs(self.pc.private)
+        path = os.path.join(self.pc.private, "recent.json")
+        for text in ("[]", "{", "\xff"):
+            with open(path, "w", encoding="latin-1") as f:
+                f.write(text)
+            rc, _, err = self.pc.run("search", "--kind", "layouts")
+            self.assertEqual(rc, 1)
+            self.assertIn(path, err)
+
     def test_AC_4_4_a_seed_repeats_the_same_output(self):
         self.search()
         self.assertEqual(self.search("--seed", "1")[0], self.search("--seed", "1")[0])
@@ -89,6 +110,7 @@ class SearchTest(unittest.TestCase):
         out, ids = self.search("--use", "dashboard", "--style", "bold")
         self.assertEqual(ids, [])
         self.assertRegex(out, "drop --(use|style)")
+        self.assertIn("drop --use --style", self.search("--use", "docs", "--style", "neon")[0])
         self.assertNotIn("drop", self.search("--use", "dashboard")[0])
 
     def test_AC_4_6_show_prints_the_entry_and_its_images_or_how_to_capture_it(self):

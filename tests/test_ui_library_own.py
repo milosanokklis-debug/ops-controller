@@ -53,7 +53,7 @@ class OwnTest(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         own = os.path.join(self.pc.private, "own")
         modes = self.modes(own)
-        self.assertIn("layout-mine/desktop.webp", modes)
+        self.assertIn("work/layout-mine/desktop.webp", modes)
         for path, mode in modes.items():
             self.assertEqual(mode, 0o600 if "." in os.path.basename(path)[1:] else 0o700, path)
         self.assertEqual(stat.S_IMODE(os.stat(self.pc.private).st_mode), 0o700)
@@ -63,6 +63,14 @@ class OwnTest(unittest.TestCase):
             self.assertFalse(self.sees(lane), lane)
         self.assertEqual({n: os.path.getsize(os.path.join(self.pc.library, n)) for n in os.listdir(self.pc.library)}, library)
         self.assertEqual(subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True).stdout, before)
+
+    def test_AC_5_1_another_lane_cannot_tell_that_a_work_site_exists(self):
+        self.assertEqual(self.add()[0], 0)
+        with open(os.path.join(self.pc.private, "own", "work", "layout-mine", "entry.json"), "w") as f:
+            f.write("{broken")
+        self.assertEqual(self.pc.run("search", "--kind", "layouts")[0], 1)
+        self.assertFalse(self.sees("personal"))
+        self.assertEqual(self.add()[0], 0, "the id of a hidden site was refused")
 
     def test_AC_5_2_shared_is_refused_on_the_work_lane_and_with_no_lane(self):
         os.makedirs(self.pc.shared)
@@ -83,7 +91,7 @@ class OwnTest(unittest.TestCase):
         other = fakes.Pc(os.path.join(self.tmp, "other"), [entry("layouts", "lib")], lane="work")
         other.shared = self.pc.shared
         self.assertTrue(self.sees("work", other))
-        self.assertEqual(self.modes(os.path.join(self.pc.shared, "own"))["layout-mine/entry.json"], 0o644)
+        self.assertEqual(self.modes(os.path.join(self.pc.shared, "own"))["personal/layout-mine/entry.json"], 0o644)
 
     def test_AC_5_3_a_personal_site_is_private_to_its_user_by_default(self):
         os.makedirs(self.pc.shared)
@@ -100,7 +108,7 @@ class OwnTest(unittest.TestCase):
         tool = Tool()
         rc, out = self.add("--images", *shots, tool=tool)
         self.assertEqual((rc, tool.urls), (0, []), out)
-        self.assertEqual(sorted(os.listdir(os.path.join(self.pc.private, "own", "layout-mine"))),
+        self.assertEqual(sorted(os.listdir(os.path.join(self.pc.private, "own", "work", "layout-mine"))),
                          ["desktop.png", "entry.json", "phone.png"])
         out = self.pc.run("check", "--media")[1]
         self.assertNotIn("layout-mine:", out)
@@ -118,6 +126,9 @@ class OwnTest(unittest.TestCase):
             rc, out = self.add(tool=tool, **over)
             self.assertEqual((rc, tool.urls), (2, []), out)
             self.assertIn(word, out)
+        rc, out = self.add(styles=["\x1b]0;x\x07"], **{"\x1b[31m": 1})
+        self.assertEqual(rc, 2)
+        self.assertNotIn("\x1b", out)
         rc, out = self.add(tool=Tool(layout_mine=("blocked", "bot check")))
         self.assertEqual(rc, 1)
         self.assertIn("bot check", out)

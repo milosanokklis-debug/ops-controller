@@ -119,7 +119,8 @@ class LeaseMixin:
 
     def after_renew(self, jid, job, now):
         """A waiting agent is resumed once every open question of its job is answered; a Builder in `resume` (it
-        exited rc 0 with its work unfinished, see stages._auto_resume) once a build slot is free."""
+        exited rc 0 with its work unfinished, see stages._auto_resume, or its flag was cleared, see stages._flag_cleared)
+        once a build slot is free."""
         s = self.slots.get(jid)
         if s and s.get("state") == "waiting" and isinstance(job, dict):
             self._helpmee_recheck(jid, s, job, now)
@@ -131,8 +132,10 @@ class LeaseMixin:
         seen = set(s.get("seen_q") or [])
         answered = [q for q in job.get("questions") or [] if q.get("answer") is not None and q.get("id") not in seen]
         if s["state"] == "resume":
-            if not (self._unfinished(jid, job, now)
-                    and self._resume_unfinished(jid, s, job, now, s["auto_resumes"], answered=answered)):
+            if s.get("flag_cleared") and self._cleared_held(jid, job, now):  # it may have changed while waiting for room
+                s.update(state="dead", dead_at=now, flagged=True)
+            elif not (self._unfinished(jid, job, now)
+                      and self._resume_unfinished(jid, s, job, now, s["auto_resumes"], answered=answered)):
                 s.update(state="dead", dead_at=now)
             return
         self._relaunch(jid, s, job, now, answered=answered)

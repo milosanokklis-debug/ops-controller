@@ -97,6 +97,7 @@ read-only: print the hub guide, the command reference or ops-hub's API doc
 - `opsctl console`: the lane console's job board; see `opsctl console --help`
 - `opsctl concierge`: the Concierge's jobs and relays in every lane; see `opsctl concierge --help`
 - `opsctl connections`: this device's logins and connections; see `opsctl connections --help`
+- `opsctl ui-lib`: the UI reference library; see `opsctl ui-lib --help`
 - `opsctl browser`: owner only: the Chrome profile Devops may use; see `opsctl browser --help`
 - `opsctl planner-token set`: store the website's Access token in the keyring, read from stdin
 

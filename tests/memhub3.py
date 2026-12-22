@@ -36,6 +36,7 @@ class World:
         self.command_routes = True  # False: an older hub, the command routes answer 404
         self.multi_repo = False    # True: a hub with related_repos on qualify and pr_urls on progress (else 422)
         self.multi_pr = True       # False: a hub before v3.97, one merged PR ends the job and prs/settle answers 404
+        self.reopens = {}          # v3.97: job id -> how often it was reopened (after 2: review with a devops flag)
         self.merged_sent = []      # the merged_prs of each complete
         self.settled = {}          # v3.97: (job id, PR url) -> "merged" or the reason it was dropped
         self.done_progress = True  # False: a hub before v3.14, progress on a done job is 409
@@ -688,6 +689,26 @@ class DeviceHub:
         if state not in ("merged", "dropped") or (state == "dropped" and not reason):
             _err(422, "bad_body")
         self.w.settled[jid, url] = reason if state == "dropped" else "merged"
+        return self.w.view(j)
+
+    def reopen_job(self, jid, reason, open_prs):
+        self._log("reopen_job", jid, list(open_prs))
+        if not self.w.multi_pr:
+            _err(404, "not_found")
+        j = self._job(jid)
+        mine = j["state"] == "done" or (j["state"] == "review" and j["holder"] == self.id)
+        taken = [o["id"] for o in self.w.jobs.values() if o["id"] != jid and o["lane"] == j["lane"]
+                 and o["state"] not in ("done", "failed", "dead")
+                 and any(n in " ".join([o["prompt"], o["handoff"] or ""] + self.w.prs(o)) for n in [jid] + list(open_prs))]
+        if not mine or j.get("reopen_hold") or taken or not set(open_prs) <= set(self.w.open_prs(j)):
+            _err(409, "bad_state", "not reopened")
+        n = self.w.reopens[jid] = self.w.reopens.get(jid, 0) + 1
+        for kind in ("stalled", "devops", "usage"):
+            self.w._clear_flag(jid, kind, self.actor)
+        j.update(state="approved" if n <= 2 else "review", holder=None, lease_expires_at=None, attempts=0)
+        if n > 2:
+            self.w._set_flag(jid, "devops", "reopened with a PR still open: %s: %s" % (", ".join(open_prs), reason), self.actor)
+        self.w.event(self.actor, "job.reopened", jid)
         return self.w.view(j)
 
     def set_flag(self, jid, kind, reason):

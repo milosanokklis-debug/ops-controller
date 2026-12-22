@@ -26,13 +26,14 @@ class VerifySlotsTest(unittest.TestCase):
         subprocess.run(["git", "init", "-q", self.repo], check=True)
         self.repo_test("open(%r, 'w').close()" % self.ran)
         self.env = dict(os.environ, OPS_VERIFY_SLOT_DIR=self.slots, OPS_VERIFY_SLOTS="1")
-        self.env.pop("CI", None)
+        for name in ("CI", "VERIFY_SLOT_HELD"):
+            self.env.pop(name, None)
 
     def repo_test(self, body):
         with open(os.path.join(self.repo, "tests", "__init__.py"), "w"):
             pass
         with open(os.path.join(self.repo, "tests", "test_x.py"), "w") as f:
-            f.write("import subprocess\nimport unittest\n\n\nclass T(unittest.TestCase):\n"
+            f.write("import os\nimport subprocess\nimport unittest\n\n\nclass T(unittest.TestCase):\n"
                     "    def test_x(self):\n        %s\n" % body)
 
     def hold_slot(self):
@@ -60,11 +61,18 @@ class VerifySlotsTest(unittest.TestCase):
         self.addCleanup(p.stdout.close)
         self.addCleanup(p.kill)
         self.assertEqual(p.stdout.readline().strip(), WAITING)
-        time.sleep(3)  # longer than one retry
+        time.sleep(3)
         self.assertFalse(os.path.exists(self.ran))
         held.close()
         self.assertEqual(p.wait(timeout=60), 0)
         self.assertTrue(os.path.exists(self.ran))
+
+    def test_a_run_inside_a_run_needs_no_second_slot(self):
+        self.repo_test("os.environ.get('INNER') or subprocess.run(['bash', 'scripts/verify.sh'], check=True, "
+                       "env=dict(os.environ, INNER='1'))")
+        p = self.verify(OPS_VERIFY_SLOT_WAIT="3")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertNotIn(WAITING, p.stdout)
 
     def test_ci_does_not_wait(self):
         self.hold_slot()
@@ -82,8 +90,8 @@ class VerifySlotsTest(unittest.TestCase):
         with open(pid) as f:
             sleeper = int(f.read())
         self.addCleanup(os.kill, sleeper, signal.SIGKILL)
-        os.kill(sleeper, 0)  # still running
-        self.hold_slot()  # raises BlockingIOError if the sleeper inherited the lock
+        os.kill(sleeper, 0)
+        self.hold_slot()
 
 
 if __name__ == "__main__":

@@ -86,6 +86,12 @@ class Seed(unittest.TestCase):
         self.assertGreaterEqual(len(lists), 8)
         self.assertLessEqual(max(lists.values()), 0.3 * len(layouts), lists.most_common(1))
 
+    def test_navigation_minimums(self):
+        menus = self.of("navigation")
+        self.assertGreaterEqual(len(menus), 50)
+        self.assertEqual(len({e["pattern"] for e in menus}), len(menus))
+        self.assertGreaterEqual(sum(bool({"dashboard", "app", "docs"} & set(e["uses"])) for e in menus), 10)
+
     def test_no_note_is_used_twice(self):
         for field in ("why", "borrow"):
             texts = Counter(" ".join(e[field].lower().split()) for e in self.entries)

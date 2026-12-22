@@ -28,6 +28,13 @@ class UpdateDocTest(unittest.TestCase):
         for w in ("OnCalendar=hourly", "deferred", "installed.json", "opsctl-listen@", "Known failure causes"):
             self.assertIn(w, doc)
 
+    def test_doc_states_the_main_poll_and_the_significance_rule(self):
+        doc = read("docs", "update.md")
+        for w in ("UPDATE_POLL", "docs/tests only", "main:<owner/name>@<sha7>", "git ls-remote", "skipped_dirty",
+                  "skipped_branch", "hub_deploy", "src/", "migrations/", "wrangler.*", "package*.json"):
+            self.assertIn(w, doc)
+        self.assertIn("UPDATE_POLL", read("CHANGELOG.md"))
+
     def test_design_links_the_update_doc(self):
         d = read("docs", "design.md")
         self.assertIn("## Updates", d)

@@ -6,8 +6,9 @@ import os
 import stat
 import subprocess
 import unittest
+from unittest import mock
 
-from opsctl import settings
+from opsctl import settings, updater
 from tests.test_update_merge import MergeCase
 from tests.test_updater import FakeRun, git
 
@@ -35,6 +36,10 @@ class DeployCase(MergeCase):
         self.slug(self.hubrepo, HUB)
         os.makedirs(os.path.join(self.hubrepo, "node_modules"))
         self.env = {"PATH": os.environ["PATH"], "HOME": self.home, "OPS_HUB_URL": URL}
+
+    def advance(self, name, n=1, paths=None):
+        """A worker change (src/) unless paths say otherwise: only those deploy."""
+        return super().advance(name, n, paths or ["src/f.ts"])
 
     def go(self, **kw):
         kw.setdefault("env", self.env)
@@ -89,6 +94,97 @@ class DeployTest(DeployCase):
         self.assertEqual(self.wr(), [])
         self.go(force=True)
         self.assertIn("deploy", self.wr())
+
+    def test_docs_and_tests_only_hub_change_deploys_nothing(self):
+        self.advance("ops-hub", paths=["README.md", "tests/a.test.ts"])
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual(self.wr(), [])
+        self.assertIn("docs/tests only", self.result()["summary"])
+
+    def test_a_src_change_runs_backup_migrations_deploy_and_health(self):
+        self.advance("ops-hub", paths=["src/index.ts"])
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual(self.wr(), ["whoami", "d1 export", "d1 migrations", "deploy", "health"])
+
+    def test_a_file_moved_from_src_to_tests_still_deploys(self):
+        self.advance("ops-hub", paths=["src/x.ts"])
+        self.go()
+        scratch = os.path.join(self.tmp.name, "scratch-ops-hub")
+        os.makedirs(os.path.join(scratch, "tests"))
+        git(scratch, "mv", "src/x.ts", "tests/x.ts")
+        git(scratch, "commit", "-qm", "move")
+        git(scratch, "push", "-q", "origin", "main")
+        self.run.log.clear()
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertIn("deploy", self.wr())
+
+    def test_a_scripts_only_change_deploys_nothing(self):
+        self.advance("ops-hub", paths=["scripts/x.sh"])
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual(self.wr(), [])
+        self.assertEqual(self.steps()["hub deploy"]["result"], "skipped")
+
+    def test_a_change_to_a_package_the_worker_bundles_deploys(self):
+        self.advance("ops-hub", paths=["packages/client/src/sign.ts"])
+        self.go()
+        self.assertNotEqual(self.wr(), [])
+        self.assertNotEqual(self.steps()["hub deploy"]["result"], "skipped")
+
+    def test_a_worker_file_with_a_non_ascii_name_deploys(self):
+        self.advance("ops-hub", paths=["src/\u00e9.ts"])
+        self.go()
+        self.assertNotEqual(self.steps()["hub deploy"]["result"], "skipped")
+
+    def test_a_failed_worker_deploy_is_retried_by_the_next_merge_whatever_it_changes(self):
+        for later in (["scripts/x.sh"], ["README.md"]):
+            with self.subTest(later):
+                self.run.rc[("npx", "wrangler", "deploy")] = 1
+                self.advance("ops-hub", paths=["src/a.ts"])
+                self.assertEqual(self.go(), 1)
+                del self.run.rc[("npx", "wrangler", "deploy")]
+                self.advance("ops-hub", paths=later)
+                self.assertEqual(self.go(), 0, self.out.getvalue())
+                self.assertEqual(self.steps()["hub deploy"]["result"], "ok")
+                self.advance("ops-hub", paths=["scripts/x.sh"])
+                self.go()
+                self.assertEqual(self.steps()["hub deploy"]["result"], "skipped")
+
+    def test_a_worker_change_pulled_by_hand_is_deployed_by_the_next_merge(self):
+        self.go()
+        self.advance("ops-hub", paths=["src/a.ts"])
+        git(self.hubrepo, "pull", "-q", "--ff-only")
+        self.go()
+        self.advance("ops-hub", paths=["scripts/x.sh"])
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertIn("deploy", self.wr())
+
+    def test_a_pass_that_dies_after_the_pull_leaves_the_deploy_due_at_the_next_merge(self):
+        self.advance("ops-hub", paths=["src/a.ts"])
+        with mock.patch.object(updater.Updater, "deploy_hub", side_effect=RuntimeError("killed")):
+            try:
+                self.go()
+            except RuntimeError:
+                pass
+        self.assertEqual(self.wr(), [])
+        self.advance("ops-hub", paths=["README.md"])
+        self.go()
+        self.assertIn("deploy", self.wr())
+
+    def test_a_docs_only_move_after_a_scripts_only_one_is_still_reported_as_docs_only(self):
+        self.advance("ops-hub", paths=["scripts/x.sh"])
+        self.go()
+        self.advance("ops-hub", paths=["README.md"])
+        self.go()
+        self.assertEqual(self.wr(), [])
+        self.assertIn("docs/tests only: ops-hub", self.result()["summary"])
+
+    def test_a_failed_first_deploy_by_force_is_due_at_the_next_merge(self):
+        self.run.rc[("npx", "wrangler", "deploy")] = 1
+        self.assertEqual(self.go(force=True), 1)
+        del self.run.rc[("npx", "wrangler", "deploy")]
+        self.advance("ops-hub", paths=["README.md"])
+        self.go()
+        self.assertEqual(self.steps()["hub deploy"]["result"], "ok")
 
     def test_npm_ci_only_when_node_modules_is_missing(self):
         os.rmdir(os.path.join(self.hubrepo, "node_modules"))

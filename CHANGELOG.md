@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- A question that only mentions a token, billing or publishing goes to BigBossSteven (or the project manager) instead
+  of straight to the owner as HELPMEE; a request for an owner-only act still reaches the owner (job 1828054a).
 - A job whose Builder resume is queued and only waits for a build slot is no longer flagged by the watchdog (a QA
   request reported as lost, or a dead Builder). The listener state gets `resume_blocked`, which the watchdog trusts
   only while the state is fresh. No new hub read.
@@ -33,6 +35,14 @@
   one, logs `repo-create:` to the job, optionally clones it under the work root. On the hub lane it says the repo is
   not in `hub_repos` (the owner's setting, not changed). Devops and Builders are denied `gh repo
   delete|archive|rename|create|edit` and `gh api -X|--method DELETE`. No loop or poll: one run per request.
+- Hub merges reach production by themselves, whoever merged them (job 217c177e). The listener's main poll runs `git
+  ls-remote` every `UPDATE_POLL` (300 s) for the hub repo checkouts here and queues a merge pass (`main:<repo>@<sha7>`,
+  no job progress) when a default branch moved. A docs/tests only move installs, restarts and deploys nothing
+  (`classify()` in opsctl/updater.py; a nested `*.md` such as an agent or skill definition counts as config); the
+  hub worker deploys only when `src/`, `packages/`, `migrations/`, `wrangler.*`, `package*.json` or `tsconfig.json`
+  changed. Reads: 4 `ls-remote` per 300 s per device (about 1150 a day), the account tokens from the listener's
+  10 min cache shared with the CI watch (at most 2 `gh` calls per repo per 10 min; a failing account lookup is not
+  cached, so up to 2 per repo per poll until fixed), no hub reads.
 - New GitHub repos (job eb980679). `opsctl job new-repo ask|create`, for the Qualifier and the Project-Planner: the
   owner approves one exact name on the hub, then the lane's own account (`github.default`) gets a private repo with a
   first commit on main, logged on the job. An existing name, another owner and the hub lane are refused; only the

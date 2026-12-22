@@ -19,6 +19,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from fnmatch import fnmatch
 
 from opsctl import claude, instance, proc, revision, settings, state, workspace
 from opsctl.accounts import GitHub
@@ -40,6 +41,8 @@ CONTROLLER, AGENTS, PLANNER = "controller", "agents", "planner"
 AGENTS_REPO, LEGACY_AGENTS_REPO = "ops-qol-agents", "ops-pc-agents"
 HUB_SLUG, HUB_DB = "milosanokklis-debug/ops-hub", "ops-hub"
 HEALTH_TRIES = 3
+PACKAGE_DOCS = re.compile(r"packages/[^/]+/(test/|README\.md$)")
+POLL_PREFIX = "main:"  # the job id of a merge.json entry the listener's main poll queued: no hub job behind it
 ATTENTION = ("skipped_dirty", "skipped_branch", "failed", "rolled_back")
 OWNER_FIX = ("skipped_dirty", "skipped_branch")
 
@@ -62,6 +65,33 @@ def _read_json(p):
         return {}
 
 
+def classify(paths):
+    """{significant, targets} of a change's paths (docs/update.md Significant changes). Docs and tests alone are not
+    significant: anything under docs/, tests/ or test/, a top-level *.md, LICENSE or CHANGELOG*, and a workspace package's
+    test/ and README.md. Anything else is, an unknown path too, and any other nested *.md (agents/, skills/, plugins/:
+    config an installer ships). targets: "install"
+    (the repo's installer, restart or rebuild) when significant, and "worker" when the ops-hub worker's code or
+    config changed."""
+    def docs(p):
+        return p.startswith(("docs/", "tests/", "test/")) or PACKAGE_DOCS.match(p) or "/" not in p and (
+            p.endswith(".md") or p == "LICENSE" or p.startswith("CHANGELOG"))
+
+    def worker(p):
+        return p.startswith(("src/", "packages/", "migrations/")) or "/" not in p and (
+            p == "tsconfig.json" or fnmatch(p, "wrangler.*") or fnmatch(p, "package*.json"))
+    code = [p for p in paths if not docs(p)]
+    if not code:
+        return {"significant": False, "targets": []}
+    return {"significant": True, "targets": ["install"] + (["worker"] if any(worker(p) for p in code) else [])}
+
+
+def hub_checkouts(here, home):
+    """[(path, kind)] of the hub repos' checkouts on this device, the live ops-controller (here) first."""
+    code = os.path.join(home, "code")
+    return [(here, CONTROLLER), (os.path.join(code, AGENTS_REPO), AGENTS),
+            (os.path.join(code, "personal-planner"), PLANNER), (os.path.join(code, "ops-hub"), None)]
+
+
 def update_dir(state_dir):
     return os.path.join(state_dir, "update")
 
@@ -71,7 +101,7 @@ def swept_file(state_dir):
 
 
 def installed_file(state_dir):
-    """{kind: the HEAD sha its installer last ran at successfully}."""
+    """{kind: the HEAD sha its installer last ran at successfully, or "failed"}; kind "hub" is the worker deploy."""
     return os.path.join(update_dir(state_dir), "installed.json")
 
 
@@ -90,6 +120,11 @@ def causes_file(state_dir):
 
 def merge_file(state_dir):
     return os.path.join(update_dir(state_dir), "merge.json")
+
+
+def main_poll_file(state_dir):
+    """The listener's main poll: {slug: [the sha it last queued, when]}, kept over the restart a controller pass does."""
+    return os.path.join(update_dir(state_dir), "main-poll.json")
 
 
 def marker_file(state_dir):
@@ -228,12 +263,43 @@ class Updater:
 
     def moved(self, kind):
         """kind's installer is due: its pull worked and --force, or HEAD differs from its installed.json stamp (no
-        stamp: the pull moved it). Covers a checkout moved by hand or by another pass but never installed."""
+        stamp: the pull moved it) by a significant change. Covers a checkout moved by hand or by another pass but
+        never installed. A docs/tests-only move advances the stamp instead (docs_only)."""
         r = self.repo(kind)
         if not r or r["result"] not in ("updated", "current"):
             return False
-        stamp = self.stamps.get(kind)
-        return self.force or (r["after"] != stamp if stamp else r["result"] == "updated")
+        if self.force:
+            return True
+        since = self.stamps.get(kind) or (r["before"] if r["result"] == "updated" else None)
+        if not since or since == r["after"]:
+            return False
+        if self.change(r, since)["significant"]:
+            return True
+        self.docs_only(r, kind)
+        return False
+
+    def change(self, r, since):
+        """classify() of what r's HEAD changed since `since`; a diff git cannot make (a "failed" stamp) counts as every
+        target."""
+        rc, out, _ = self.git(r, "diff", "--name-only", "--no-renames", "-z", since, r["after"])
+        return classify([p for p in out.split("\0") if p]) if rc == 0 else {"significant": True, "targets": ["install", "worker"]}
+
+    def stamp(self, kind, sha):
+        """Set kind's installed.json stamp; None drops it."""
+        f = installed_file(self.sd)
+        stamps = {k: v for k, v in _read_json(f).items() if k != kind}
+        if sha:
+            stamps[kind] = sha
+        settings.write_atomic(f, json.dumps(stamps) + "\n", 0o600)
+
+    def docs_only(self, r, kind=None):
+        """r moved by docs/tests alone: named in the summary and, for an installer's repo, its stamp advanced."""
+        if r["name"] in self.st.setdefault("docs_only", []):
+            return
+        self.st["docs_only"].append(r["name"])
+        self.say("%s: docs/tests only; nothing installed, restarted or deployed" % r["name"])
+        if kind:
+            self.stamp(kind, r["after"])
 
     # ---- gate
     def blocked(self):
@@ -297,10 +363,7 @@ class Updater:
     def repo_list(self, fixed=True):
         """The checkouts this pass pulls: the fixed ones (fixed=False: none of them), then every clone directly under
         the work root."""
-        code = os.path.join(self.home, "code")
-        cands = [(self.here, CONTROLLER), (os.path.join(code, AGENTS_REPO), AGENTS),
-                 (os.path.join(code, "personal-planner"), PLANNER), (os.path.join(code, "ops-hub"), None)]
-        cands = cands if fixed else []
+        cands = hub_checkouts(self.here, self.home) if fixed else []
         try:
             names = sorted(os.listdir(self.root)) if self.root else []
         except OSError:
@@ -534,11 +597,8 @@ class Updater:
         deferred one stamps "failed", so the next pass runs it again; a skipped one drops the stamp (nothing to run)."""
         ok, r = self.installer(kind), self.repo(kind)
         if r:  # no repo: a sibling setting up the checkout the main pass pulled (and stamped)
-            f = installed_file(self.sd)
-            stamps = dict(_read_json(f), **{kind: r["after"] if ok else "failed"})
-            if self.st["steps"][-1]["result"] == "skipped":
-                del stamps[kind]
-            settings.write_atomic(f, json.dumps(stamps) + "\n", 0o600)
+            skipped = self.st["steps"][-1]["result"] == "skipped"
+            self.stamp(kind, None if skipped else r["after"] if ok else "failed")
         return ok
 
     def installer(self, kind):
@@ -601,8 +661,7 @@ class Updater:
             r.update(result="failed", detail=_cap("%s; git reset failed: %s" % (r["detail"], err)))
             return
         r["after"] = self.git(r, "rev-parse", "HEAD")[1]
-        f = installed_file(self.sd)
-        settings.write_atomic(f, json.dumps({k: v for k, v in _read_json(f).items() if k != kind}) + "\n", 0o600)
+        self.stamp(kind, None)
         if kind == PLANNER:
             self.website_restore(r)
             ok, d = check(settle=True)
@@ -626,7 +685,8 @@ class Updater:
 
     def deploy_hub(self):
         """npm ci (when needed), wrangler login check, D1 backup, migrations, deploy, /health; stops at the first
-        failure, each step's detail starting with its fix. D1 is never rolled back here."""
+        failure, each step's detail starting with its fix. D1 is never rolled back here. A deploy that did not succeed
+        is due again at the next move, whatever that changes."""
         r = self.hub_checkout()
         if not self.hub_deploy or self.lane != "personal" or not r:
             return
@@ -635,6 +695,15 @@ class Updater:
                                                       "--force" % r["result"])
         if not (r["result"] == "updated" or self.force and r["result"] == "current"):
             return  # the checkout did not move
+        if not self.force:
+            c = self.change(r, self.stamps.get("hub") or r["before"])
+            if not c["significant"]:
+                return self.docs_only(r)
+            if "worker" not in c["targets"]:
+                self.stamp("hub", r["after"])
+                return self.step("hub deploy", "skipped", "no worker change (src/, packages/, migrations/, "
+                                                          "wrangler.*, package*.json, tsconfig.json)")
+        self.stamp("hub", "failed")
         p = r["path"]
 
         def wr(name, argv, fix, timeout=900):
@@ -669,6 +738,7 @@ class Updater:
         if not wr("hub deploy", ["npx", "wrangler", "deploy"], "cd %s && npx wrangler deploy, then run opsctl "
                                                                "update --force (migrations are applied; backup %s)" % (p, backup)):
             return
+        self.stamp("hub", r["after"])
         url = self.hub_url()
         if not url:
             return self.step("hub health", False, "fix: set OPS_HUB_URL or the url in ~/.config/ops-hub/config.json, "
@@ -709,6 +779,9 @@ class Updater:
                 return self.report()
         if self.dry:
             return self.plan()
+        hub = self.hub_checkout()
+        if hub and hub["before"] and self.hub_deploy and self.lane == "personal" and "hub" not in self.stamps:
+            self.stamp("hub", hub["before"])
         if self.moved(CONTROLLER) and self.repo(CONTROLLER)["result"] == "updated":
             return self.reexec()
         return None
@@ -743,10 +816,16 @@ class Updater:
         return self.stale()
 
     def stale(self):
-        """Why this instance's listener runs older code than the checkout's HEAD, else None."""
+        """Why this instance's listener runs older code than the checkout's HEAD, else None (also when it is behind by
+        docs/tests alone)."""
         sha, t = revision.head(self.here, self._run)
         stale, why = revision.stale(self.sd, sha, t, self._run, unit=self.unit())
-        return why if stale and sha else None
+        if not (stale and sha):
+            return None
+        ran = revision.recorded(self.sd, self._run, self.unit())
+        if ran and not self.change({"path": self.here, "after": sha}, ran)["significant"]:
+            return None
+        return why
 
     def post(self):
         why = self.stale_listener()
@@ -791,7 +870,7 @@ class Updater:
         self.say("would roll back a repo whose check fails (git reset --hard <before>; website: %s, "
                  "docker compose up -d --no-build)" % ROLLBACK_TAG)
         if self.hub_deploy and self.lane == "personal" and self.hub_checkout():
-            self.say("would deploy the hub (when %s moves%s): npx wrangler whoami; npx wrangler d1 export %s --remote "
+            self.say("would deploy the hub (when worker files of %s change%s): npx wrangler whoami; npx wrangler d1 export %s --remote "
                      "--output ~/.local/state/ops/ops-hub-<UTC>.sql; npx wrangler d1 migrations apply %s --remote; "
                      "npx wrangler deploy; then <hub url>/health must answer \"ok\":true" % (
                          self.hub_checkout()["name"], " or with --force" if not self.force else "", HUB_DB, HUB_DB))
@@ -835,6 +914,8 @@ class Updater:
                                         "; skipped: " + ", ".join(skipped) if skipped else "",
                                         "; not cloned here: " + ", ".join(self.st["missing"])
                                         if self.st.get("missing") else "")
+            if self.st.get("docs_only"):
+                summary += "; docs/tests only: " + ", ".join(self.st["docs_only"])
         if self.st.get("siblings"):
             summary += "; " + "; ".join(self.st["siblings"])
         if self.st.get("ran_from"):
@@ -852,8 +933,10 @@ class Updater:
                "instance": self.inst(), "status": status, "started_at": self.st["started_at"],
                "finished_at": _utc(self.now()), "repos": repos, "steps": steps, "summary": _cap(summary, SUMMARY),
                "versions": versions}
-        if self.st.get("job_id"):
-            out["job_id"] = self.st["job_id"]
+        ids = [self.st["job_id"]] + list(self.st.get("merge_jobs") or []) if self.st.get("job_id") else []
+        jid = next((j for j in ids if not str(j).startswith(POLL_PREFIX)), None)
+        if jid:
+            out["job_id"] = jid
         retry = self.retry(status)
         if retry:
             out["retry"] = retry
@@ -937,13 +1020,14 @@ class Updater:
                 pass
 
     def notify(self, res):
-        """The result as a progress note on the merged job(s) this pass answers, then their merge.json entries go.
-        A deferred pass answers none: its retry runs it again."""
+        """The result as a progress note on the merged job(s) this pass answers (main poll entries have no job), then
+        their merge.json entries go. A deferred pass answers none: its retry runs it again."""
         if self.st.get("gate_skipped"):
             return
-        jids = list(self.st.get("merge_jobs") or ([self.st["job_id"]] if self.st.get("job_id") else []))
-        if not jids:
+        ids = list(self.st.get("merge_jobs") or ([self.st["job_id"]] if self.st.get("job_id") else []))
+        if not ids:
             return
+        jids = [j for j in ids if not j.startswith(POLL_PREFIX)]
         lines = ["update on %s after the merge of job%s %s (trigger %s): %s" % (
             self.device, "s" if jids[1:] else "", ", ".join(jids), res["trigger"], res["summary"])]
         lines += ["- %s: %s%s%s" % (r["name"], r["result"], " (%s)" % r["detail"] if r["detail"] else "",
@@ -956,7 +1040,7 @@ class Updater:
                 self.say("result posted to job %s" % jid)
             except HubError as e:  # a hub before v3.14 refuses progress on a done job
                 self.say("result not posted to job %s: %s" % (jid, e))
-        merge_queue(self.sd, remove=jids)
+        merge_queue(self.sd, remove=ids)
 
     def siblings(self):
         """The other instances of this OS user, each on its own work root and state dir: one with an enabled listener

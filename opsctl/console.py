@@ -23,6 +23,9 @@ its claim names the project) runs `--agent project-console` on owner messages on
 above; one the hub stops listing is dropped but keeps its session file, so its next turn carries the note. Stop (from pending or any turn reply) kills the process group, TERM then KILL after KILL_GRACE, and
 finishes `stopped`. The token is renewed every RENEW seconds; a turn longer than MAX_TURN is killed (`error`).
 A 401 bad_turn_token mid-turn means the turn ended elsewhere: the process is killed and the turn dropped.
+The Concierge's console (hub v3.92): the hub lane's instance also runs it, from `concierge` of the same pending read,
+with `--agent concierge-console` and its own files (console-concierge.json, console-session-concierge.json), at the
+same time as the lane's terminals. No other lane's instance claims it.
 
 The turn token goes only into the console process's env (OPS_CONSOLE_TOKEN): never argv, stdin, logs or the state
 file, never a Builder. After a restart with a turn saved in $STATE/console.json (its pid and session id, no token),
@@ -62,6 +65,10 @@ EVENT_MODEL = "sonnet"               # keep in step with agents/lane-console-eve
 EVENT_ARGV = ["claude", "-p", "--agent", EVENT_AGENT, "--model", EVENT_MODEL] + _FLAGS
 PROJECT_AGENT = "project-console"    # a project console's turns (hub v3.76)
 PROJECT_ARGV = ["claude", "-p", "--agent", PROJECT_AGENT] + _FLAGS
+CONCIERGE = "concierge"              # the Concierge's console (hub v3.92), run by the hub lane's instance
+CONCIERGE_AGENT = "concierge-console"
+CONCIERGE_ARGV = ["claude", "-p", "--agent", CONCIERGE_AGENT] + _FLAGS
+_ARGV = {AGENT: ARGV, EVENT_AGENT: EVENT_ARGV, PROJECT_AGENT: PROJECT_ARGV, CONCIERGE_AGENT: CONCIERGE_ARGV}
 STATE_FILE = "console.json"
 ATTACH_NOTE = "[Attachments:"  # the website's note on an owner message that has files
 SESSION_FILE = "console-session.json"  # the owner session: sid, last_at, context, recent (local, 0600)
@@ -149,6 +156,8 @@ def prompt(lane, claim, note=None, files=None, project=None):
         out.append(agents.data_block("project-title", project[1] or "?"))
         out.append("You act on this project only: the jobs you create go into it, and the hub refuses any other "
                    "project's job (403 wrong_project). `opsctl console project show` reads it.")
+    elif lane == CONCIERGE:
+        out.append("Concierge turn: you act in the personal, work and hub lanes with `opsctl concierge`.")
     else:
         out.append("Lane console turn: %s lane, %s turn." % (lane, claim.get("kind") or "?"))
     if owner:
@@ -172,7 +181,7 @@ def prompt(lane, claim, note=None, files=None, project=None):
         out.append(HUB_RULE)
     if any(_spoken(m) for m in owner):
         out.append(SPOKEN_RULE)
-    out.append(NO_TOUCH_RULE)
+    out.append(NO_TOUCH_RULE.replace("opsctl console", "opsctl concierge") if lane == CONCIERGE else NO_TOUCH_RULE)
     return "\n".join(out) + "\n"
 
 
@@ -190,13 +199,10 @@ def _agent(kind, project=None):
     return PROJECT_AGENT if project else EVENT_AGENT if kind == "event" else AGENT
 
 
-def _argv(kind, project):
-    return PROJECT_ARGV if project else EVENT_ARGV if kind == "event" else ARGV
-
-
 class _Turn:
-    def __init__(self, claim, hub_turn, handle, sid, now, project=None):
+    def __init__(self, claim, hub_turn, handle, sid, now, agent, project=None):
         self.id, self.kind, self.hub, self.h, self.sid = claim["turn_id"], claim.get("kind"), hub_turn, handle, sid
+        self.agent = agent         # the definition it runs
         self.project = project     # the project id of a project console's turn
         self.token = claim.get("token")
         self.paused_until = None   # set while the turn waits for the usage limit to reset
@@ -238,6 +244,7 @@ class Console:
         self.near = near or (lambda: False)
         self.log = log or (lambda m: sys.stderr.write("opsctl console: %s\n" % m))
         self.terminals = {1: _Terminal(self, 1)}
+        self.concierge = [_Terminal(self, CONCIERGE)] if lane == "hub" else []
         self.started = False
         self.next_poll = 0
         self.next_rows = 0     # no run row is sent before this time: a failed send waits IDLE_POLL, a quota wait longer
@@ -249,7 +256,7 @@ class Console:
         """Queue the console turn's run row (counts only, role console, no turn token); never raises."""
         try:
             body = runs.run_report("console", None, getattr(t.h, "out_path", None), t.started, ended, None,
-                                   killed=t.kill_at is not None, agent=_agent(t.kind, t.project))
+                                   killed=t.kill_at is not None, agent=t.agent)
             if body is not None:
                 self.rows = (self.rows + [body])[-ROWS:]
         except Exception as e:  # noqa: BLE001
@@ -312,9 +319,9 @@ class Console:
             self.active_at = now
             for n in self._saved():
                 self.terminals.setdefault(n, _Terminal(self, n))
-        entries = None
+        entries = concierge = None
         if now >= self.next_poll:
-            busy = any(t.turn for t in self.terminals.values())
+            busy = any(t.turn for t in self._all())
             self.next_poll = now + (POLL if busy or now - self.active_at < FAST_FOR else IDLE_POLL)
             try:
                 p = self.hub.pending()
@@ -325,8 +332,14 @@ class Console:
                 listed = p.get("terminals") if isinstance(p.get("terminals"), list) else [dict(p, terminal=1)]
                 entries = {e["terminal"]: e for e in listed if isinstance(e, dict) and isinstance(e.get("terminal"), int)}
                 self._sync(entries)
+                concierge = next((e for e in p.get(CONCIERGE) or [] if e.get("terminal") == 1), {})
         for n in sorted(self.terminals):
             self.terminals[n].tick(now, None if entries is None else entries.get(n, {}))
+        for t in self.concierge:
+            t.tick(now, concierge)
+
+    def _all(self):
+        return list(self.terminals.values()) + self.concierge
 
     def _sync(self, entries):
         """Add the terminals the hub lists; drop an idle, recovered one it no longer lists (closed), with its session
@@ -347,7 +360,7 @@ class Console:
 
     def _hub_failed(self, e, now):
         if e.quota:  # hub v3.43: out of D1 reads until 00:00 UTC
-            for t in self.terminals.values():
+            for t in self._all():
                 t.claim_now = False
             self.next_poll = now + e.quota_wait(now)
             self.next_rows = max(self.next_rows, self.next_poll)
@@ -363,10 +376,10 @@ class _Terminal:
         c = self.c = console
         self.n = n
         self.hub, self.launcher, self.home, self.env, self.state_dir, self.lane = (
-            c.hub, c.launcher, c.home, c.env, c.state_dir, c.lane)
+            c.hub, c.launcher, c.home, c.env, c.state_dir, CONCIERGE if n == CONCIERGE else c.lane)
         self.new_sid, self.session_exists, self.pid_alive, self.killpg, self.near = (
             c.new_sid, c.session_exists, c.pid_alive, c.killpg, c.near)
-        self.log = c.log if n == 1 else (lambda m: c.log("terminal %d: %s" % (n, m)))
+        self.log = c.log if n == 1 else (lambda m: c.log("terminal %s: %s" % (n, m)))
         self._row = c._row
         self.turn = None
         self.started = False
@@ -374,9 +387,12 @@ class _Terminal:
         self.orphan = None     # (pid, sid, KILL deadline, killed) of a console process left from before a restart
         self.project_id = None  # set when the hub names this terminal's project (pending or claim)
 
+    def _agent(self, kind, project):
+        return CONCIERGE_AGENT if self.n == CONCIERGE else _agent(kind, project)
+
     # ---- the owner session's local record: what the next owner turn needs to resume, reset and carry over
     def _session_path(self):
-        return os.path.join(self.state_dir, SESSION_FILE if self.n == 1 else "console-session-%d.json" % self.n)
+        return os.path.join(self.state_dir, SESSION_FILE if self.n == 1 else "console-session-%s.json" % self.n)
 
     def _session(self):
         try:
@@ -396,7 +412,8 @@ class _Terminal:
 
     def _carry(self, hub_turn, old_sid, why):
         """Archive the old session on the hub and return the carry-over note: the recent exchanges and event
-        reports kept here, plus the lane's open jobs (ids, titles, states). Hub errors never block the turn."""
+        reports kept here, plus the lane's open jobs (ids, titles, states; not for the Concierge, which has no one
+        lane). Hub errors never block the turn."""
         lines = ["Carried over from your previous session (archived; `opsctl console history` lists it).", "Recent:"]
         for e in self._session().get("recent") or []:
             if not isinstance(e, dict):
@@ -406,7 +423,7 @@ class _Terminal:
             else:
                 lines.append("- owner: %s\n  you: %s" % (e.get("owner") or "", e.get("reply") or ""))
         items = {}
-        for q in _OPEN:
+        for q in _OPEN if self.n != CONCIERGE else ():
             try:
                 rows = hub_turn.jobs(fields="summary", **q)
             except HubError as e:
@@ -416,7 +433,8 @@ class _Terminal:
                 if isinstance(j, dict) and j.get("id") and len(items) < OPEN_ITEMS:
                     flags = " helpmee" if q.get("flag") else ""
                     items.setdefault(j["id"], "- %s %s%s: %s" % (j["id"], j.get("state"), flags, str(j.get("title") or "")[:100]))
-        lines += ["Open items:"] + (list(items.values()) or ["- none"])
+        if self.n != CONCIERGE:
+            lines += ["Open items:"] + (list(items.values()) or ["- none"])
         note = "\n".join(lines)[:NOTE_MAX]
         try:
             hub_turn.archive(old_sid, why, note)
@@ -447,7 +465,7 @@ class _Terminal:
 
     # ---- state file: the running console process, so a restarted runner can kill it (no token here)
     def _path(self):
-        return os.path.join(self.state_dir, STATE_FILE if self.n == 1 else "console-%d.json" % self.n)
+        return os.path.join(self.state_dir, STATE_FILE if self.n == 1 else "console-%s.json" % self.n)
 
     def _save(self, t):
         os.makedirs(self.state_dir, mode=0o700, exist_ok=True)
@@ -485,7 +503,7 @@ class _Terminal:
             return
         try:  # the turn left from before the restart never reached _end: its final row goes now
             body = runs.run_report("console", None, d.get("log"), d.get("started"), now, None, killed=True,
-                                   agent=_agent(d.get("kind"), d.get("project_id")))
+                                   agent=self._agent(d.get("kind"), d.get("project_id")))
             if body is not None:
                 self.c.rows = (self.c.rows + [body])[-ROWS:]
         except Exception as e:  # noqa: BLE001
@@ -558,7 +576,8 @@ class _Terminal:
                 note = self._carry(hub_turn, resume, why)
                 resume = None
         sid = resume or self.new_sid()
-        argv = _argv(c.get("kind"), project) + (["--resume", sid] if resume else ["--session-id", sid])
+        agent = self._agent(c.get("kind"), project)
+        argv = _ARGV[agent] + (["--resume", sid] if resume else ["--session-id", sid])
         files = [] if event else self.c._fetch_files(c)
         if any(paths for _, paths, _ in files):
             argv += ["--add-dir", self.c.attachments_root()]
@@ -573,7 +592,7 @@ class _Terminal:
             except HubError as e2:
                 self.log("finish: %s" % e2)
             return
-        t = self.turn = _Turn(c, hub_turn, handle, sid, now, project)
+        t = self.turn = _Turn(c, hub_turn, handle, sid, now, agent, project)
         self.c.next_poll = min(self.c.next_poll, now + POLL)  # a running turn reads pending for a stop every POLL
         t.reader.secret = c["token"]
         self._row(t)
@@ -796,7 +815,7 @@ class _Terminal:
 
     def _continue(self, t, now):
         from opsctl.console_stream import LineReader, Translator
-        argv = _argv(t.kind, t.project) + ["--resume", t.sid, "--disallowedTools"]
+        argv = _ARGV[t.agent] + ["--resume", t.sid, "--disallowedTools"]
         argv += agents.secret_deny(self.env) + agents.CONSOLE_DENY
         env = console_env(self.env, self.lane, self.state_dir, t.token, t.project)
         t.paused_until = None

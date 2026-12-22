@@ -21,6 +21,7 @@ const TAGS = ['header', 'nav', 'main', 'section', 'article', 'aside', 'footer', 
 const ROLES = ['banner', 'navigation', 'main', 'contentinfo', 'complementary', 'search', 'dialog', 'menu', 'menubar', 'tablist', 'tabpanel', 'list', 'grid', 'table', 'toolbar', 'region', 'form'];
 const LOGIN = /(^|[/._-])(log-?in|sign-?in|sso|auth|authorize)([/._-]|$)/i;
 const BLOCKED_STATUS = [401, 403, 407, 429, 451];
+const DIALOG_GONE = ['No dialog is showing', 'Not attached to an active page'];
 
 class Stop extends Error {
   constructor(status, reason) { super(reason); this.status = status; }
@@ -95,7 +96,9 @@ async function inPage(c, fn, ...args) {
 async function captureViews(c, url, route, guard) {
   const seen = {};
   c.on(m => {
-    if (m.method === 'Page.javascriptDialogOpening') c.send('Page.handleJavaScriptDialog', { accept: m.params.type === 'beforeunload' });
+    if (m.method === 'Page.javascriptDialogOpening') {
+      c.send('Page.handleJavaScriptDialog', { accept: m.params.type === 'beforeunload' }).catch(e => { if (!DIALOG_GONE.includes(e.message)) throw e; });
+    }
     if (m.method === 'Page.loadEventFired') seen.onLoad?.();
     if (m.method === 'Network.responseReceived' && m.params.type === 'Document' && m.params.frameId === seen.frame) {
       seen.status = m.params.response.status;

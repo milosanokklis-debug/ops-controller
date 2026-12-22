@@ -1,14 +1,16 @@
 # Changelog
 
 ## Unreleased
-- Devops can do web steps with no CLI or API in a Chrome profile the owner names per lane (job 65284186):
-  `opsctl browser setup`, `opsctl browser check`, `opsctl browser allow` and `opsctl browser off` for the owner,
-  `opsctl job browser` for a running Devops. Off until the owner sets it up. Only `github.com` at first; sign-in screens
-  and every change go to the owner as `HELPMEE (browser ...)`, and Devops goes on after his answer. No new poll.
+- Waiting Builder resume and restart requests are served oldest first (by the request's `at`), not by job id, so a
+  job no longer waits behind newer requests while build slots are scarce (job 1d4eb3e9). A newer request for the same
+  job replaces the old one and moves that job to the back of the line.
 - A lane whose sibling instance fills the build limit still gets a Builder (job 26497037): instances on one PC share
   the limit, but each may always run at least one Builder, so the PC can run one more than the larger `max_builds`.
   Above that, new claims now follow the shared limit like restarts and resumes, and a waiting auto-resume takes a free
   slot before held and new jobs. No new loop or poll: at most one extra `GET /jobs/:id` per waiting auto-resume.
+- `opsctl update` returns a clean checkout left on a merged `devops/` branch (squash merges too) to its default
+  branch and updates it; an unmerged one gets a board job for Devops instead of a silent skip. `opsctl job fix-pr`
+  refuses the installed ops-controller checkout (job 4373de1a).
 - A killed ui-forge browser tool (also SIGKILL or SIGHUP) no longer leaves headless Chrome or its profile behind: a
   small `/bin/sh` helper ends them when the tool's pipe closes (job 1a4e21c7).
 - A job's TMPDIR is now `<state dir>/tmp/<first 8 characters of the job id>`: the full id made the path too long for
@@ -600,3 +602,7 @@
   Agents run straight from `~/.claude/agents`; job repos are cloned to `~/code/<repo>` (settings `work_root`) with a
   worktree per job; run state lives under opsctl's own state dir. `opsctl run` (v1) and `--kit` are removed; setup
   migrates a home set up by an earlier version (see docs/owner-steps.md).
+- Devops can do web steps with no CLI or API in a Chrome profile the owner names per lane (job 65284186):
+  `opsctl browser setup`, `opsctl browser check`, `opsctl browser allow` and `opsctl browser off` for the owner,
+  `opsctl job browser` for a running Devops. Off until the owner sets it up. Only `github.com` at first; sign-in screens
+  and every change go to the owner as `HELPMEE (browser ...)`, and Devops goes on after his answer. No new poll.

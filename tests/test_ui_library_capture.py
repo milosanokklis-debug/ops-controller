@@ -146,7 +146,10 @@ class GuardTest(Case):
                  ("User-agent: a\nUser-agent: *\nDisallow: / # all\n", "/x", False),
                  ("User-agent: *\rDisallow: /x\r", "/x", False), ("User-agent: *\nDisallow: /caf\u00e9\n", "/caf%C3%A9", False),
                  ("User-agent: *\n" * 18000 + "Disallow: /\n" * 16000, "/", False),
-                 ("User-agent: HeadlessChrome\nDisallow: /\n\nUser-agent: *\nAllow: /\n", "/", False)]
+                 ("User-agent: HeadlessChrome\nDisallow: /\n\nUser-agent: *\nAllow: /\n", "/", False),
+                 ("User-agent: *\nAllow: /\n\nUser-agent: ClaudeBot\nDisallow: /\n", "/", False),
+                 ("User-agent: *\nDisallow: /\n\nUser-agent: ClaudeBot\nAllow: /\n", "/", False),
+                 ("User-agent: *\nAllow: /\n\nUser-agent: Claude-User\nDisallow: /x\n", "/", True)]
         with open(os.path.join(self.tmp, "cases.json"), "w") as f:
             json.dump([c[:2] for c in cases], f)
         p = subprocess.run([NODE, script, f.name], capture_output=True, text=True, check=True, timeout=30)

@@ -225,7 +225,9 @@ The first time, on each device and user: `git -C ~/code/ops-controller pull --ff
   `max_builds_per_repo` on one repo (1-10, default 3), each in its own worktree. Two jobs on the same branch never
   run at once. A job without room (its repo, or one of its related repos, is full here, or its branch is in use) is
   held: the listener keeps its lease and starts it when there is room. Qualifiers (at most 2) never count toward
-  `max_builds`, and the usage pause still stops new Builders. Change them with `"max_builds": 3` or
+  `max_builds`, and the usage pause still stops new Builders. Instances on one PC share the limit: each counts the
+  others' running Builders against its own `max_builds`, but may always run at least one Builder, so the PC can run
+  one more than the larger `max_builds`. Change them with `"max_builds": 3` or
   `"max_builds_per_repo": 1` (the old one-per-repo rule) in `~/.config/opsctl/settings.json`, then
   `systemctl --user restart opsctl-listen`.
 - Multi-repo jobs: a job keeps its main `repo` and may list up to 5 `related_repos` (owner/name). The Qualifier

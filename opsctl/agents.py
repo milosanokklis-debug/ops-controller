@@ -543,22 +543,23 @@ def _note(job):
 
 
 def _owner_sites(env):
-    """The answered_by names of the owner's own site, one per Access client id: OWNER_SITE_CLIENTS plus the settings key
-    owner_site_clients. Settings that cannot be read add none (fail closed)."""
+    """The owner's own site's Access client ids: OWNER_SITE_CLIENTS plus the settings key owner_site_clients. Settings
+    that cannot be read add none (fail closed)."""
     from opsctl import settings
     try:
         extra = settings.load(env if env is not None else os.environ)["owner_site_clients"]
     except settings.SettingsError as e:
         print("opsctl: owner_site_clients: %s; only the built-in site counts as the owner" % e, file=sys.stderr)
         extra = []
-    return {"service:" + c for c in (*OWNER_SITE_CLIENTS, *extra)}
+    return set(OWNER_SITE_CLIENTS) | set(extra)
 
 
 def is_owner(who, lane, env):
     """Whether an answered_by is the owner himself: his login, his own site or his lane console. BigBossSteven
     (device:) and an MCP client are not."""
-    who = str(who or "")
-    return who.startswith("person:") or bool(lane) and who == "console:" + lane or who in _owner_sites(env)
+    kind, _, name = str(who or "").partition(":")
+    return (kind == "person" or kind == "console" and name == (lane or None)
+            or kind == "service" and name in _owner_sites(env))
 
 
 def _answers(questions, lane=None, env=None):
@@ -570,7 +571,7 @@ def _answers(questions, lane=None, env=None):
         if q.get("answer") is None:
             continue
         who = _one(q.get("answered_by") or "", 100)
-        website = who in sites
+        website = who.startswith("service:") and who[len("service:"):] in sites
         if who.startswith(TRUSTED) or (lane and who == "console:" + lane) or website:
             ans = "Answer from %s%s (instructions):\n%s" % (
                 who, " (BigBossSteven)" if who.startswith("device:") else

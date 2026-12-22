@@ -1088,6 +1088,10 @@ class DeviceHub:
         self._checks_route("fix_check", cid, body["fingerprint"])
         c = self._held_check(cid, body.get("token"))
         fp, mine = body["fingerprint"].lower(), [f for f in self.w.check_fixes if f["job_id"] == c["job_id"]]
+        if len({f["check_id"] for f in mine if f["check_id"] != cid}) >= 2:
+            return {"linked": False, "todo": self.add_owner_todo(c["job_id"], {
+                "fingerprint": "fix-rounds-used", "title": "Decide what to do: still broken after 2 fix rounds",
+                "steps": "- %s: %s" % (body["title"], body["fix_wanted"]), "blocks": "The job does not do everything it promised."})}
         same = body.get("existing_job_id") or next(
             (f["fix_job_id"] for f in self.w.check_fixes if f["fingerprint"] == fp and (
                 f["check_id"] == cid or self.w.jobs[f["fix_job_id"]]["state"] not in self.ENDED)), None)
@@ -1095,10 +1099,6 @@ class DeviceHub:
         if same:
             self.w.check_fixes.append(dict(fix, fix_job_id=same, created=False))
             return {"linked": True, "job": self.w.view(self._job(same))}
-        if len({f["check_id"] for f in mine if f["created"] and f["check_id"] != cid}) >= 2:
-            return {"linked": False, "todo": self.add_owner_todo(c["job_id"], {
-                "fingerprint": "fix-rounds-used", "title": "Decide what to do: still broken after 2 fix rounds",
-                "steps": "- %s: %s" % (body["title"], body["fix_wanted"]), "blocks": "The job does not do everything it promised."})}
         if len([f for f in mine if f["created"] and f["check_id"] == cid]) >= 3:
             _err(409, "bad_state", "a check files at most 3 fix jobs")
         jid = self.w.create_job(self.lane, body["repo"], body["title"], "%s\n\n%s" % (body["evidence"], body["fix_wanted"]),

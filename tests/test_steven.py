@@ -89,7 +89,8 @@ class HelpmeeTest(Step6):
                      "The poller publishes an event; should the test wait for it?",
                      "The card shows $5 a month; round it or keep cents?", "Which file holds the credentials loader?",
                      "The route needs the token; mock it in the test?", "Should I rename the design tokens file?",
-                     "Should the poller subscribe to the events?", "Does it subscribe to the job queue?"):
+                     "Should the poller subscribe to the events?", "Does it subscribe to the job queue?",
+                     "Should the worker subscribe to user.created events?"):
             with self.subTest(text=text):
                 self.assertIsNone(rules.needs_owner(text))
 
@@ -150,6 +151,8 @@ class HelpmeeTest(Step6):
                 ("Is a $50 budget approved?", money),
                 ("Should the token have been rotated?", secret), ("Can tokens get revoked?", secret),
                 ("Can I subscribe to Vercel?", money), ("Should I subscribe to the service?", money),
+                ("Can I subscribe to Vercel to get webhooks?", money), ("Should I subscribe us to Vercel?", money),
+                ("Can I subscribe to Confluent for Kafka topics?", money),
                 ("Delete the production database table?", data), ("Can we change the goal of the job to X?", goal)):
             with self.subTest(text=text):
                 self.assertEqual(rules.needs_owner(text), why)

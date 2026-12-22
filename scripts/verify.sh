@@ -12,7 +12,7 @@ wait_s=${OPS_VERIFY_SLOT_WAIT:-600}
 [[ $slots =~ ^[0-9]{1,3}$ ]] || slots=2
 [[ $wait_s =~ ^[0-9]{1,4}$ ]] || wait_s=600
 slot_dir=${OPS_VERIFY_SLOT_DIR:-${HOME:-}/.cache/ops-verify-slots}
-if [ -z "${CI:-}" ] && ((10#$slots)) && command -v flock >/dev/null && mkdir -p "$slot_dir" 2>/dev/null; then
+if [ -z "${CI:-}${VERIFY_SLOT_HELD:-}" ] && ((10#$slots)) && command -v flock >/dev/null && mkdir -p "$slot_dir" 2>/dev/null; then
   end=$((SECONDS + 10#$wait_s))
   waiting=
   while :; do
@@ -27,6 +27,8 @@ if [ -z "${CI:-}" ] && ((10#$slots)) && command -v flock >/dev/null && mkdir -p 
     sleep 2
   done
 fi
+# A run started by these checks takes no second slot. Not named OPS_*: tests/__init__.py drops those.
+export VERIFY_SLOT_HELD=1
 
 ran=0
 

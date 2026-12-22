@@ -151,7 +151,7 @@ def host(url):
     return urllib.parse.urlsplit(url).hostname.removeprefix("www.")
 
 
-def _lab(color):
+def lab(color):
     L, C, h = oklch(color)
     return L, C * math.cos(math.radians(h)), C * math.sin(math.radians(h))
 
@@ -173,7 +173,7 @@ def duplicate_problems(entries):
                 out.append("%s: same %s as %s" % (e["id"], what, seen[what, key]))
             seen.setdefault((what, key), e["id"])
         for mode, scheme in e.get("schemes", {}).items():
-            labs = [_lab(scheme[r]) for r in ROLES]
+            labs = [lab(scheme[r]) for r in ROLES]
             out += ["%s: %s palette is nearly the same as %s" % (e["id"], mode, i) for i, m, other in palettes
                     if m == mode and _distance(labs, other) < PALETTE_DISTANCE]
             palettes.append((e["id"], mode, labs))

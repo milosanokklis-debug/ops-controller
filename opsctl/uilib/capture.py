@@ -63,11 +63,7 @@ def _locked(st):
 
 
 def run(st, ids, limit, retry, capture_page, say):
-    entries = {e["id"]: e for e in st.entries()}
-    unknown = [i for i in ids if i not in entries]
-    if unknown:
-        raise store.LibraryError("no such entry: %s" % ", ".join(unknown), rc=2)
-    todo = [entries[i] for i in ids] if ids else [e for e in entries.values() if e["kind"] in store.IMAGE_KINDS]
+    todo = st.named(ids) if ids else [e for e in st.entries() if e["kind"] in store.IMAGE_KINDS]
     with _locked(st):
         tries_path = os.path.join(st.private, "tries.json")
         tries = store.read_json(tries_path, {})

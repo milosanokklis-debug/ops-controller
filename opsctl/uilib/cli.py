@@ -4,12 +4,25 @@ import argparse
 import os
 import sys
 
-from opsctl.uilib import capture, check, store
+from opsctl.uilib import capture, check, search, store
 
 
 def parser():
     p = argparse.ArgumentParser(prog="opsctl ui-lib", description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("search", help="a few varied entries of one kind, three short lines each; the next search shows others")
+    c.add_argument("--kind", choices=store.KINDS, required=True)
+    c.add_argument("--use", choices=check.USES)
+    c.add_argument("--style", choices=check.STYLES)
+    c.add_argument("--color", help="#rrggbb or one of %s" % ", ".join(search.COLOR_NAMES))
+    c.add_argument("--mode", choices=("light", "dark"))
+    c.add_argument("--limit", type=int, default=5)
+    c.add_argument("--seed", type=int, help="repeatable, and not remembered as shown")
+    c = sub.add_parser("show", help="one full entry with its image paths")
+    c.add_argument("id")
+    c = sub.add_parser("pick", help="note the entries a project borrows from, so later searches rank them lower")
+    c.add_argument("ids", nargs="+", metavar="id")
+    c.add_argument("--project", required=True)
     c = sub.add_parser("check", help="check the format, duplicates and counts; exit 1 on a problem")
     c.add_argument("--media", action="store_true", help="also find missing or broken images and folders with no entry")
     c = sub.add_parser("capture", help="save screenshots and an outline of entries' pages on this PC (never in git); "
@@ -36,6 +49,12 @@ def main(argv, env=None, library=store.LIBRARY, shared=store.SHARED, out=None, e
             lines, rc = check.run(st, a.media)
             say("\n".join(lines))
             return rc
+        if a.cmd == "search":
+            return search.search(st, a, say)
+        if a.cmd == "show":
+            return search.show(st, a.id, say)
+        if a.cmd == "pick":
+            return search.pick(st, a.ids, a.project, say)
         if a.cmd == "capture":
             if bool(a.ids) == a.missing:
                 raise store.LibraryError("give ids or --missing", rc=2)

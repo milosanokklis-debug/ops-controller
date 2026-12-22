@@ -38,9 +38,10 @@ def read_json(path, default):
 
 
 def write_json(path, data):
-    with open(path + ".tmp", "w", encoding="utf-8") as f:
+    tmp = "%s.%d.tmp" % (path, os.getpid())
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f)
-    os.replace(path + ".tmp", path)
+    os.replace(tmp, path)
 
 
 def read_library(folder):
@@ -118,6 +119,14 @@ class Store:
         if problems:
             raise LibraryError("the library is broken (opsctl ui-lib check): %s" % problems[0])
         return entries
+
+    def named(self, ids):
+        """The entries with these ids, in this order."""
+        by_id = {e["id"]: e for e in self.entries()}
+        unknown = [i for i in ids if i not in by_id]
+        if unknown:
+            raise LibraryError("no such entry: %s" % ", ".join(unknown), rc=2)
+        return [by_id[i] for i in ids]
 
     def media_dirs(self, entry):
         return [os.path.join(r, "captures", entry["id"]) for r in self.roots()]

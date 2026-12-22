@@ -217,6 +217,12 @@ class DoneTest(JobCase):
         rc, out = self.run_("builder", "done", "--pr", A)
         self.assertEqual((rc, self.state()), (0, "done"), out)
 
+    def test_a_dropped_pr_named_in_done_does_not_hold_it(self):
+        self.states = {A: "MERGED", B: "CLOSED"}
+        self.run_("builder", "pr-drop", "--pr", B, "--reason", "not needed any more")
+        rc, out = self.run_("builder", "done", "--pr", B, "--pr", A)
+        self.assertEqual((rc, self.state()), (0, "done"), out)
+
     def test_a_pr_only_the_hub_knows_is_named_when_done_is_refused(self):
         self.states = {A: "MERGED", B: "MERGED"}
         real = self.w.prs

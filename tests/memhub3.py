@@ -690,6 +690,8 @@ class DeviceHub:
         if state not in ("merged", "dropped") or (state == "dropped" and not reason):
             _err(422, "bad_body")
         self.w.settled[jid, url] = reason if state == "dropped" else "merged"
+        if j["state"] == "review" and j["holder"] is None and not self.w.open_prs(j):  # nobody is left to complete it
+            j["state"] = "done"
         return self.w.view(j)
 
     def reopen_job(self, jid, reason, open_prs):

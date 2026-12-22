@@ -6,6 +6,7 @@ import os
 import unittest
 
 from opsctl import qa
+from opsctl.hub import HubError
 from tests.fakes import FakeHandle
 from tests.test_ci_watch import GREEN, HEAD, RED
 from tests.test_merge import URL, URL2
@@ -73,6 +74,21 @@ class RelaunchTest(PartialCase):
         self.run_for(600)
         self.assertEqual((len(self.builders()), len(self.devops_launches())), (3, 2))
         self.assertEqual((len(self.flags(jid, "devops")), len(self.flags(jid, "helpmee"))), (1, 1))
+
+    def test_a_flag_the_hub_did_not_take_is_set_again(self):
+        jid = self.two_prs()
+        self.L.tries["partial:%s" % jid] = 2
+        real, down = self.hub.set_flag, [1, 1]
+
+        def set_flag(*a):
+            if down:
+                down.pop()
+                raise HubError("boom", 500)
+            return real(*a)
+        self.hub.set_flag = set_flag
+        self.run_for(400)
+        self.assertEqual(len(self.flags(jid, "devops")), 1)
+        self.assertEqual(len(self.builders()), 1)
 
     def test_a_devops_flag_cleared_without_a_fix_brings_no_third_relaunch(self):
         jid = self.two_prs()
@@ -177,6 +193,14 @@ class SlotlessTest(PartialCase):
         self.assertEqual(len(self.reopens()), 1)
         self.assertEqual(self.reopens()[0][2], [URL2])
         self.assertEqual((len(self.builders()), self.state(jid)), (2, "building"))
+
+    def test_a_job_nobody_holds_ends_once_devops_merged_its_last_pr_without_a_webhook(self):
+        jid = self.slotless()
+        self.w.jobs[jid]["holder"] = None  # reopened twice before: in review for Devops
+        self.w._set_flag(jid, "devops", "reopened with a PR still open", "device:d1")
+        self.merge(URL2)
+        self.run_for(300)
+        self.assertEqual((self.state(jid), len(self.builders())), ("done", 1))
 
     def test_another_devices_job_is_refused_and_asked_hourly_at_most(self):
         jid = self.slotless()

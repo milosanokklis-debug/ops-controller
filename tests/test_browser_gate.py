@@ -232,15 +232,23 @@ class ConfirmTest(Case):
 
     def test_secret_fields_are_hidden_by_name_and_settings_are_shown(self):
         for name in ("password", "user[password]", "pwd", "passcode", "PIN", "otp", "app_otp", "client_secret",
-                     "secret_value", "Secret", "verification_code", "code", "newPassword"):
+                     "secret_value", "Secret", "verification_code", "code", "newPassword", "clientSecret", "accessCode", "userPin", "newPwd",
+                     "otpCode", "secret_key", "private_key", "apiKey", "APIKey", "token", "newpassword"):
             for q in (self.question([[name, "hunter2pw"]]), self.sending(name.encode() + b"=hunter2pw"),
                       self.sending(json.dumps({"a": [{name: "hunter2pw"}]}).encode(), "application/json")):
                 self.assertNotIn("hunter2pw", q, name)
                 self.assertIn("(hidden)", q, name)
-        for name in ("secret_scanning", "footprint", "pinned", "code_review", "pass_through", "password_login"):
+        for name in ("secret_scanning", "footprint", "pinned", "code_review", "pass_through", "password_login", "tokenName", "keyboard"):
             for q in (self.question([[name, "disable"]]), self.sending(name.encode() + b"=disable"),
                       self.sending(json.dumps({name: "disable"}).encode(), "application/json")):
                 self.assertIn("disable", q, name)
+
+    def test_a_json_body_nested_too_deep_to_read_is_held(self):
+        code, text, _ = self.do("click", self.holder(body=b"[" * 200000, body_type="application/json"), ref=1)
+        self.assertEqual((code, self.peer.outcome("W"), self.questions()), (2, "failed", []))
+
+    def test_json_text_is_readable(self):
+        self.assertIn("Zo\u00eb", self.sending(json.dumps({"note": "Zo\u00eb"}).encode(), "application/json"))
 
     def test_a_json_body_is_listed_by_name(self):
         q = self.sending(b'{"private": false, "secret": "s3cr3t", "in": {"note": "a"}}', "application/json")

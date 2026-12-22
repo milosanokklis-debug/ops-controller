@@ -360,6 +360,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         if self.paused:
             return
         self._resume_paused(now)
+        self._resume_waiting(now)
         self._start_queued(now)
         self._audit_poll(jobs or [], now)
         acts = dict(plan(jobs, self.lane))
@@ -374,11 +375,11 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 self._unclaimed(acts, "update pending (%s)" % self.hold_why if hold else "usage near the limit")
                 continue
             agent, exclude = None, ()
-            if role == "builder" and self._claim_full():
+            room = role == "builder" and self._build_room()
+            if role == "builder" and (self._claim_full() or not room):
                 busy = self._busy_repos()
                 skip = busy.union(*(self._slot_repos(j, self.slots[j]) for j in self._of("builder", "queued")))
-                if len(self._of("builder", "running")) < self.max_builds and self.repo_claim_ok and busy \
-                        and len(skip) <= 60:
+                if room and self.repo_claim_ok and busy and len(skip) <= 60:
                     if not any(acts.get(j.get("id")) == "builder" and not skip & set(self._repos(j))
                                for j in jobs if isinstance(j, dict)):
                         self._unclaimed(acts, "every listed approved job is on a repo with no room here")
@@ -387,7 +388,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 elif not self.agent_claim_ok or not any(
                         acts.get(j.get("id")) == "builder" and agents.agent_name("builder", j) == LOCAL
                         for j in jobs if isinstance(j, dict)):
-                    self._unclaimed(acts, "the held queue is full" if self._build_room() else "all build slots are busy")
+                    self._unclaimed(acts, "the held queue is full" if room else "all build slots are busy")
                     continue
                 else:
                     agent = LOCAL

@@ -112,7 +112,8 @@ class GateTest(ChecksCase):
 
     def test_a_failed_install_or_a_commit_this_device_never_fetched_is_not_live(self):
         self.stamp(controller="failed")
-        self.assertIn("not live", self.facts({pr(CONTROLLER, 1): view("MERGED", self.sha[CONTROLLER][0])})["waits"][0])
+        self.assertIn("the last install of it failed",
+                      self.facts({pr(CONTROLLER, 1): view("MERGED", self.sha[CONTROLLER][0])})["waits"][0])
         self.stamp(controller=self.sha[CONTROLLER][1])
         self.assertIn("not live", self.facts({pr(CONTROLLER, 1): view("MERGED", SHA)})["waits"][0])
 
@@ -134,6 +135,12 @@ class GateTest(ChecksCase):
         f = self.facts({pr("o/other", 1): view("MERGED", SHA)})
         self.assertEqual((f["waits"], f["versions"]), ([], {"o/other": SHA}))
         self.assertIn("no install record", checks.text(f))
+
+    def test_a_pr_whose_file_list_may_be_cut_is_not_taken_for_docs_only(self):
+        for n, docs in ((99, True), (100, False)):
+            files = ["docs/%d.md" % i for i in range(n)]
+            f = self.facts({pr(CONTROLLER, 1): view("MERGED", self.sha[CONTROLLER][0], files)})
+            self.assertEqual(f["docs_only"], docs, n)
 
     def test_a_pr_that_cannot_be_read_waits(self):
         self.gh = FakeGh({})

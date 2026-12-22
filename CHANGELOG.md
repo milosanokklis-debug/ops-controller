@@ -5,6 +5,10 @@
   `opsctl browser setup`, `opsctl browser check`, `opsctl browser allow` and `opsctl browser off` for the owner,
   `opsctl job browser` for a running Devops. Off until the owner sets it up. Only `github.com` at first; sign-in screens
   and every change go to the owner as `HELPMEE (browser ...)`, and Devops goes on after his answer. No new poll.
+- A lane whose sibling instance fills the build limit still gets a Builder (job 26497037): instances on one PC share
+  the limit, but each may always run at least one Builder, so the PC can run one more than the larger `max_builds`.
+  Above that, new claims now follow the shared limit like restarts and resumes, and a waiting auto-resume takes a free
+  slot before held and new jobs. No new loop or poll: at most one extra `GET /jobs/:id` per waiting auto-resume.
 - A killed ui-forge browser tool (also SIGKILL or SIGHUP) no longer leaves headless Chrome or its profile behind: a
   small `/bin/sh` helper ends them when the tool's pipe closes (job 1a4e21c7).
 - A job's TMPDIR is now `<state dir>/tmp/<first 8 characters of the job id>`: the full id made the path too long for

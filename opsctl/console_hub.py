@@ -53,8 +53,9 @@ class ConsoleHub:
         return data
 
     def claim(self, terminal=1):
-        """Terminal 1 claims with {} so a hub before v3.59 still takes it."""
-        status, data = self.plain.call("POST", "/console/claim", {} if terminal == 1 else {"terminal": terminal})
+        """Terminal 1 claims with {} so a hub before v3.59 still takes it; "concierge" is the Concierge's console (v3.92)."""
+        body = {} if terminal == 1 else {"console": terminal} if terminal == "concierge" else {"terminal": terminal}
+        status, data = self.plain.call("POST", "/console/claim", body)
         if status == 204:
             return None
         if status != 200 or not isinstance(data, dict):

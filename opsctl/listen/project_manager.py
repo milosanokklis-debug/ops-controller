@@ -17,8 +17,7 @@ import hashlib
 import time
 
 from opsctl import agents
-from opsctl.hub import HubError
-from opsctl.watchdog import _t as _epoch
+from opsctl.hub import HubError, seconds
 from opsctl.listen.project_scribe import JOB_KEYS, PROJECT_EVERY
 
 STALL_AFTER = 6 * 3600
@@ -62,9 +61,9 @@ def faults(p, now, stuck_since):
         elif s.get("state") == "failed":
             out.append(("failed:%s" % j["id"], "Section %s failed (job %s, %s, try %s of 3)." % (
                 key, j["id"], agents._one(j.get("state"), 20), s.get("tries"))))
-        elif s.get("state") == "active" and _epoch(j.get("last_activity_at")) is not None:
+        elif s.get("state") == "active" and seconds(j.get("last_activity_at")) is not None:
             waiting = j.get("open_questions") or flags & OWNER_FLAGS or (j.get("state") == "awaiting_approval" and not auto)
-            idle = now - _epoch(j["last_activity_at"])
+            idle = now - seconds(j["last_activity_at"])
             if not waiting and idle >= (AUTO_STALL_AFTER if auto else STALL_AFTER):
                 out.append(("stalled:%s:%s" % (j["id"], j["last_activity_at"]), "Section %s's job %s (%s) has had no "
                             "activity for %d hours." % (key, j["id"], agents._one(j.get("state"), 20), idle // 3600)))

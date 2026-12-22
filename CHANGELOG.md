@@ -625,3 +625,7 @@
   Agents run straight from `~/.claude/agents`; job repos are cloned to `~/code/<repo>` (settings `work_root`) with a
   worktree per job; run state lives under opsctl's own state dir. `opsctl run` (v1) and `--kit` are removed; setup
   migrates a home set up by an earlier version (see docs/owner-steps.md).
+- Devops can do web steps with no CLI or API in a Chrome profile the owner names per lane (job 65284186):
+  `opsctl browser setup`, `opsctl browser check`, `opsctl browser allow` and `opsctl browser off` for the owner,
+  `opsctl job browser` for a running Devops. Off until the owner sets it up. Only `github.com` at first; sign-in screens
+  and every change go to the owner as `HELPMEE (browser ...)`, and Devops goes on after his answer. No new poll.

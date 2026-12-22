@@ -639,6 +639,33 @@ sudo, no deny list).
   cut turn are not handed out again.
 - Event-only turns wait while usage is near the limit; owner turns still run.
 
+## Lane browser
+Devops' last resort before the owner: a web step with no CLI or API, in the Chrome profile the owner named for the lane.
+- Config (`opsctl/browser.py`): `browser.json` (0600) next to the instance's `settings.json`, written only by the owner's
+  `opsctl browser setup`, `opsctl browser allow` and `opsctl browser off`. One data dir serves one lane (real paths, all
+  instances of the user). No file, or one that cannot be trusted: no browser.
+- Session (`opsctl/browser_session.py`): `opsctl job browser open` starts one holder process with its own windowless Chrome
+  over `--remote-debugging-pipe` (no port), under a lock on the data dir, and never while another Chrome has the
+  profile. Requests go only to the allowed hosts and the fixed asset hosts (GET), judged in the browser for every
+  frame, popup, worker and redirect. The session ends after 10 idle minutes, 30 in all, or with the Devops run.
+- Gate (`opsctl/browser_gate.py`): a sign-in, code, passkey or CAPTCHA element ends the session and asks the owner. Any
+  request but GET and HEAD is held unless he answered `yes` to a question that names that page, button, form and
+  request (a digest covers the full addresses, the visible form and the body that is really sent, except values a page
+  makes anew each time, which the question names); what the body holds is shown whole, only token-like text
+  as `[hidden]`; one with a secret or key, or that cannot be read or is too long for one question (4000 characters), is
+  never sent. Address parameters show by name only. The yes works once within 24 hours. Only his own answers count
+  (`agents.is_owner`). The one exception: authorizing an already authorized GitHub OAuth app whose page lists nothing.
+  A hub that refuses the question gets a `helpmee` flag; clearing it means "signed in", never yes.
+- Listener: while such a question or flag is open it does not start Devops and counts no try; the answer starts him once.
+- Hidden: inputs and token-like text are masked in screenshots and text; `save-token` moves a new token from the page to
+  the lane's secrets file and prints only its name. Each action is logged on the job before it happens.
+- Honest limits: the role check (Devops only) and the deny rules for `browser.json`, the profile dir and the owner's
+  commands are guard rails: agents of one OS user share that user's file access, so a hostile process of that user could
+  read the profile or point opsctl at another config. A holder killed with SIGKILL leaves its Chrome to exit without the
+  gate, so a write the page kept for its last moment could go out.
+- Budget: no poll. One hub read per write a click makes, one per question and one log line per action; the listener uses
+  the job it already reads.
+
 ## Lanes
 Each device has one lane in its settings and is registered to that lane on the hub. The listener refuses to start
 without a lane, never launches for another lane's job, and stops claiming on a mismatch.

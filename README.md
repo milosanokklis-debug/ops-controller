@@ -78,6 +78,8 @@ Re-running changes nothing; sign-ins are printed as next commands. Details: [doc
   progress entry on the job page (Builder, Qualifier, Devops). PNG, JPEG or WebP, at most 10 of 5 MB; needs the setup in
   [Job attachments](docs/owner-steps.md#job-attachments-screenshots-from-and-to-the-website-chat).
 - `opsctl project ...`: the project calls of the Project-Planner, Project Qualifier, project-scribe and project-manager (show, doc, put-doc, put-sections, start-sections, change, new-job, retry, escalate), always on the project of their own job, never a project id (`opsctl project --help`).
+- `opsctl browser setup|check|allow|off`: owner only: the signed-in Chrome profile Devops may use for this lane's web steps
+  (none by default; [docs/owner-steps.md](docs/owner-steps.md#a-signed-in-browser-for-devops-optional-per-lane)).
 - `opsctl console ...`: the lane console's job board (jobs, job, create, submit, approve, infra-approve, reject, cancel, flag, clear, answer, attach: images shown in the console, as `opsctl job attach`); works only inside a console turn (`OPS_CONSOLE_TOKEN`).
 - `opsctl setup` (install.sh): set up this OS user. `opsctl status`: one read-only view (under 2 s, always rc 0): lane, device, accounts, units, listener state, slots (repo, pid liveness), live builders, last update, dropped reports, controller HEAD. `--json` prints one JSON document; `--hub` adds one read-only hub GET.
 - `opsctl usage [near|ok]`, `opsctl init`.

@@ -38,6 +38,7 @@ class World:
         self.multi_pr = True       # False: a hub before v3.97, one merged PR ends the job and prs/settle answers 404
         self.reopens = {}          # v3.97: job id -> how often it was reopened (after 2: review with a devops flag)
         self.merged_sent = []      # the merged_prs of each complete
+        self.pr_rows = {}          # v3.97: job id -> PRs in job_prs only
         self.settled = {}          # v3.97: (job id, PR url) -> "merged" or the reason it was dropped
         self.done_at = {}          # v3.97: job id -> when it was done (GET /prs?unfinished=1; missing: now)
         self.done_progress = True  # False: a hub before v3.14, progress on a done job is 409
@@ -261,8 +262,8 @@ class World:
             self._clear_flag(j["id"], "helpmee", actor)
 
     def prs(self, j):
-        """Every PR the hub knows of the job."""
-        return list(dict.fromkeys(u for u in [j.get("pr_url")] + list(j.get("pr_urls") or []) if u))
+        """Every PR the hub knows of the job; a job_prs row stays when a later pr_urls list is shorter."""
+        return list(dict.fromkeys(u for u in [j.get("pr_url")] + list(j.get("pr_urls") or []) + self.pr_rows.get(j["id"], []) if u))
 
     def open_prs(self, j):
         return [u for u in self.prs(j) if (j["id"], u) not in self.settled]

@@ -167,6 +167,33 @@ class NobodyHoldsItTest(DoneCase):
                     self.w.progress.append({"job_id": jid, "at": self.w.now, "text": qa.request_entry(URL2, HEAD)})
                 self.to_the_owner(jid)
 
+    def test_a_pr_this_device_does_not_see_does_not_strand_it_either(self):
+        def hidden(jid):
+            self.w.pr_rows[jid] = [URL.replace("80", "81")]  # an earlier, longer pr_urls list had it
+
+        def unreported(jid):
+            self.gh.listed = [self.row(jid, URL2.replace("5", "9"), "OPEN")]
+
+        def other_branch(jid):
+            self.gh.views[URL2]["headRefName"] = "devops/fix"
+
+        def one_pr(jid):
+            self.w.jobs[jid]["pr_urls"] = [URL]
+            self.w.pr_rows[jid] = [URL2]
+
+        for change in (hidden, unreported, other_branch, one_pr):
+            with self.subTest(change.__name__):
+                self.setUp()
+                jid = self.parked()
+                self.merge(URL2)
+                change(jid)
+                for _ in range(3):
+                    self.devops_clears(jid)
+                    self.run_for(1000)
+                (f,) = self.active(jid, "helpmee")
+                self.assertIn("Devops ended its tries", f["reason"])
+                self.assertIn(URL, f["reason"])
+
     def test_a_cleared_flag_leaves_15_minutes_for_the_checks_and_the_merge(self):
         jid = self.parked()
         self.devops_clears(jid)

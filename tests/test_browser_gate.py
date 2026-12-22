@@ -196,6 +196,14 @@ class ConfirmTest(Case):
         self.assertEqual(self.click()[1], "failed")
         self.assertEqual(self.click(body=form(b"mallory", b"t3")), (0, "continued"))
 
+    def test_a_sent_value_the_question_cuts_or_hides_is_compared_whole(self):
+        for one, other in ((b"x" * 90 + b"a", b"x" * 90 + b"b"), (TOKEN.encode(), TOKEN[:-1].encode() + b"9")):
+            self.click(body=b"member=" + one)
+            self.answer("yes")
+            self.assertEqual(self.click(body=b"member=" + other)[1], "failed")
+            self.answer("no")
+            self.assertEqual(self.click(body=b"member=" + one)[1], "continued")
+
     def test_a_multipart_or_json_body_is_compared_too(self):
         def parts(user, mark):
             return {"body": ("--%s\r\nContent-Disposition: form-data; name=\"member\"\r\n\r\n%s\r\n--%s--\r\n"

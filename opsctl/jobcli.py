@@ -19,7 +19,7 @@ import tempfile
 import time
 
 from opsctl import gate, handoff as handoff_check, infra, newrepo, proof, qa
-from opsctl.agents import BUILDERS, TIERS
+from opsctl.agents import BUILDERS, TIERS, is_plan
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
 
@@ -356,7 +356,7 @@ def _attach(hub, jid, role, args, env, out):
     _free_text(attachments.clean_caption(args.caption))
 
     def post(text):
-        if role == "qualifier" and (_find(hub, jid) or {}).get("drive") == "plan":
+        if role == "qualifier" and is_plan(_find(hub, jid)):
             hub.append_job_chat(jid, [{"kind": "text", "body": {"text": text}}])
         else:
             hub.progress(jid, text)

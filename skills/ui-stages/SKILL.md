@@ -47,6 +47,10 @@ the **smallest missing piece** itself: the few tokens, the one component or the 
 earlier stage's file and format. It logs that in STAGES.md (`open:` names the piece for its own stage to
 finish) and goes on. It never blocks and never asks only because an earlier stage has not run.
 
+## Art direction
+A new site or page, a redesign or a new look with no `Picked direction:` in the handoff: the owner picks from images
+first. [art-direction.md](art-direction.md) says when and how to ask.
+
 ## Using a catalog
 Each stage has a catalog of proven patterns under `catalog/<stage>/` beside this file (installed at
 `~/.claude/skills/ui-stages/catalog/<stage>/`).

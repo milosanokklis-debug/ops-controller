@@ -69,10 +69,10 @@ class World:
         self.propose_route = True  # False: a hub before v3.65, the route answers 404
         self.proofs = []           # v3.78 job proofs
         self.proof_routes = True   # False: a hub before v3.78, the proof routes answer 404
-        self.checks = []           # v3.96 the Taskmaster's checks (with their plain token)
+        self.checks = []           # v3.97 the Taskmaster's checks (with their plain token)
         self.check_fixes = []
         self.owner_todos = []
-        self.check_routes = True   # False: a hub before v3.96, the check and to-do routes answer 404
+        self.check_routes = True   # False: a hub before v3.97, the check and to-do routes answer 404
 
     # ---- helpers
     def claim_proof(self, jid, kind, sha):
@@ -259,7 +259,7 @@ class World:
         if q["audience"] == "owner" and j["state"] in ("building", "review") and not self.open_questions(j["id"], "owner"):
             self._clear_flag(j["id"], "helpmee", actor)
 
-    # ---- v3.96 the Taskmaster's checks
+    # ---- v3.97 the Taskmaster's checks
     def queue_check(self, jid, trigger="done"):
         """What loop:checks does for a finished job: one waiting check, unless one is open."""
         if any(c["job_id"] == jid and c["state"] != "settled" for c in self.checks):
@@ -998,7 +998,7 @@ class DeviceHub:
         self.w.target_notes.append(n)
         return copy.deepcopy(n)
 
-    # ---- v3.96 the Taskmaster's checks and the owner's to-dos
+    # ---- v3.97 the Taskmaster's checks and the owner's to-dos
     TRIGGERS = ("fix_done", "todo_ticked", "done", "backlog")
     ENDED = ("done", "failed", "dead", "cancelled")
 

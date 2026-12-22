@@ -17,7 +17,7 @@ def section(text, title):
 
 class Docs(unittest.TestCase):
     def test_the_design_names_every_outcome_and_the_off_switch(self):
-        text = section(read("design.md"), "Taskmaster (hub contract v3.96)")
+        text = section(read("design.md"), "Taskmaster (hub contract v3.97)")
         for word in OUTCOMES + ("taskmaster_daily", "guards against mistakes", "check-site", "owner-step"):
             self.assertIn(word, text)
 

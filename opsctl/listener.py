@@ -169,7 +169,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.audit_handle = None
         self.selftest_tried = {}  # auditor -> the files hash its self-test last ran on (saved)
         self.selftest_handle = None
-        self.taskmaster = taskmaster  # hub v3.96 checks of finished jobs; False: none (tests that do not need them)
+        self.taskmaster = taskmaster  # hub v3.97 checks of finished jobs; False: none (tests that do not need them)
         self.check = None      # the claimed check {id, job_id, token, versions} while its Taskmaster runs (saved)
         self.check_next, self.check_old_hub = 0, False  # (memory only)
 

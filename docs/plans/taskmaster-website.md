@@ -1,7 +1,7 @@
 # Website: what the Taskmaster checked, and the owner's to-do list (part 2)
 
 A ready-to-paste task for one job. File it with `after` set to job cf35d363-c840-4378-b0bb-c829c7687fd5 (part 1), which
-built the data: hub contract v3.96, "The Taskmaster's checks", and `docs/design.md`, "Taskmaster".
+built the data: hub contract v3.97, "The Taskmaster's checks", and `docs/design.md`, "Taskmaster".
 
 Repo: milosanokklis-debug/personal-planner. Agent: ui-builder rules (existing pages and components). Mode: critical.
 
@@ -42,7 +42,7 @@ A job is in one group only: the one of its newest check.
   ticked. The open count is on the navigation item.
 
 ## Hub routes
-All exist in v3.96, and `@ops-hub/client` 0.47.0 has a method for each.
+All exist in v3.97, and `@ops-hub/client` 0.47.0 has a method for each.
 
 | Route | Client method | Used by |
 |---|---|---|

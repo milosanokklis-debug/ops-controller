@@ -203,11 +203,13 @@ builder: does the image generator work? Signed in: exit 0. Signed out or failing
 
 ### `opsctl job direction`
 
-ui-forge builder: ask the owner to pick an art direction (or send feedback for a new round); end your turn after it
+qualifier, ui-* builder: ask the owner to pick an art direction from one image per option (or send feedback for a new round); end your turn after it
 
 - `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
 - `--round ROUND` (required)
-- `--text TEXT` (required)
+- `--text TEXT`: the question, one line
+- `--option LETTER IMAGE NOTE`: 2 to 5 times, letters A, B, C... in order; IMAGE is a PNG, JPEG or WebP file
+- `--failed REASON`: the images could not be made: one HELPMEE to the owner, exit 3
 
 ### `opsctl job answer`
 

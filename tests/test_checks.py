@@ -308,7 +308,7 @@ class CommandTest(ChecksCase):
 
 
 class MemHubTest(ChecksCase):
-    """The test hub refuses what the real one refuses (ops-hub docs/contract.md v3.96)."""
+    """The test hub refuses what the real one refuses (ops-hub docs/contract.md v3.97)."""
 
     PROOF = [{"kind": "cmd", "command": "curl", "exit": 0}]
 

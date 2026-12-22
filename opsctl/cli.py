@@ -169,7 +169,7 @@ def taskmaster_cmd(args, out, hub, gh, env, state_dir, lane, owner=None, **where
             if e.status != 404:
                 raise
             current = None
-            out.write("this hub has no checks yet (before contract v3.96)\n")
+            out.write("this hub has no checks yet (before contract v3.97)\n")
     except HubError as e:
         out.write("opsctl taskmaster: %s\n" % e)
         return 1

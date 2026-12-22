@@ -456,7 +456,7 @@ class CliHub:
         return self._ok("POST", "/admin/target-notes", {"auditor": auditor, "target": target,
                                                          "text": _cap(text, TARGET_NOTE_MAX)})[1]
 
-    # ---- contract v3.96: the Taskmaster's checks and the owner's to-dos (a hub before it answers 404)
+    # ---- contract v3.97: the Taskmaster's checks and the owner's to-dos (a hub before it answers 404)
     def claim_check(self, idle):
         """The next finished job to test, with its one-time token, or None. idle False: only one queued 6 hours ago."""
         status, data = self._ok("POST", "/checks/claim", {"idle": bool(idle)})

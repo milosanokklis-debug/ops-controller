@@ -271,6 +271,7 @@ class CommandTest(CommandCase):
         self.refused(self.ask("odd"), "500")
         self.refused(self.ask("acme/launcher"), "acme")
         self.refused(self.job("new-repo", "ask", "--name", "x", "--why", " "), "--why")
+        self.refused(self.job("new-repo", "ask", "--name", "x", "--why", "y" * 501), "--why")
         self.start("personal", github={"default": None})
         self.refused(self.ask(), "github.default")
         self.assertEqual(self.w.questions, [])

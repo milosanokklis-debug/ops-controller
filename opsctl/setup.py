@@ -10,11 +10,11 @@ the exact next command for the user to run: setup never handles a password or a 
 --user-only adds a user to a PC that is already set up: machine prerequisites are only checked.
 The prune step drops plugin registry entries that point into /tmp scratch dirs.
 The plugins step registers the kit's marketplace (agent-kit, this checkout's plugins/) and enables the kit's Claude
-plugins the hub Builders use (kit-code, with kit-core and agent-skills, and the design plugins for ui-builder) at user
+plugins the hub Builders use (kit-code, with kit-core and agent-skills, and the design plugins) at user
 scope; the guard step checks that nothing the hub uses still points into the kit's former repo; the tools step
 installs the kit's CLI tools (semgrep, graphify) as uv tools; the skills step copies this repo's skills/<name>/ to
-~/.claude/skills/<name>/. Nothing else needs to be installed or cloned: opsctl clones each job's repo itself when the
-job starts. A home set up by an earlier version is migrated (the `migrate` step): the listener is stopped, the old
+~/.claude/skills/<name>/; the agents and skills steps also remove the RETIRED copies. Nothing else needs to be
+installed or cloned: opsctl clones each job's repo itself when the job starts. A home set up by an earlier version is migrated (the `migrate` step): the listener is stopped, the old
 state is moved, and the units step starts it again; the old setup's folder is left as it is.
 """
 import argparse
@@ -54,6 +54,10 @@ KIT_INSTALL = {"kit-code@agent-kit": ("agent-skills@addy-agent-skills", "kit-cor
                "kit-design@agent-kit": ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "hallmark@hallmark",
                                         "design-and-refine@design-plugins", "taste-skill@agent-kit"),
                "vercel-react-skills@agent-kit": ()}
+# agents and skills this repo no longer ships; their copies under ~/.claude are removed
+RETIRED = {"agents": ("ui-builder.md", "ui-forge.md", "ui-forge-director.md", "ui-forge-assets.md",
+                      "ui-forge-builder.md", "ui-forge-critic.md", "ui-forge-fx.md"),
+           "skills": ("ui-change", "ui-forge")}
 OLD_KIT = "new_ai_setup"  # the kit's former repo (docs/kit.md): nothing the hub uses may point into it
 OLD_KIT_REPO = "milosanokklis-debug/" + OLD_KIT
 # the kit's CLI tools, as uv tools: (command, PyPI package, pinned version, uv install flags)
@@ -332,11 +336,13 @@ class Setup:
                 with open(os.path.join(self.here, "agents", n)) as f:
                     changed |= self.write("agents", os.path.join(d, "ops-builder.md" if n == "builder.md" else n),
                                           f.read())
+        changed |= self.remove_retired("agents")
         if not changed:
             self.say("agents", "ok: %s" % d)
 
     def skills(self):
-        """Every skills/<name>/ tree of this checkout to ~/.claude/skills/<name>/; other skills there are left alone."""
+        """Every skills/<name>/ tree of this checkout to ~/.claude/skills/<name>/; other skills there are left alone,
+        except RETIRED ones."""
         src, d = os.path.join(self.here, "skills"), os.path.join(self.home, ".claude", "skills")
         changed = False
         for root, dirs, files in os.walk(src):
@@ -345,8 +351,24 @@ class Setup:
                 p = os.path.join(root, n)
                 with open(p) as f:
                     changed |= self.write("skills", os.path.join(d, os.path.relpath(p, src)), f.read())
+        changed |= self.remove_retired("skills")
         if not changed:
             self.say("skills", "ok: %s" % d)
+
+    def remove_retired(self, step):
+        """Remove this step's RETIRED copies from ~/.claude/<step>/. True when one was (or would be) removed."""
+        found = [p for p in (os.path.join(self.home, ".claude", step, n) for n in RETIRED[step]) if os.path.lexists(p)]
+        for p in found:
+            if self.dry:
+                self.say(step, "would remove: " + p)
+                continue
+            if os.path.isdir(p) and not os.path.islink(p):
+                shutil.rmtree(p)
+            else:
+                os.remove(p)
+            self.say(step, "removed: " + p)
+            self.changes += 1
+        return bool(found)
 
     def _plugin_json(self, *args):
         rc, out = self.probe(["claude", "plugin"] + list(args) + ["--json"], timeout=120)
@@ -528,16 +550,15 @@ class Setup:
             self.run("tools", ["uv", "tool", "install", *flags, "%s==%s" % (pkg, want)])
 
     def imagegen(self):
-        """ui-forge's hosted image generator (opsctl/imagegen.py), required for ui-forge: the owner's step while signed
-        out."""
+        """The hosted image generator (opsctl/imagegen.py), for a job that needs Figma image generation: optional."""
         st = imagegen.state(lambda: self.probe(["claude", "mcp", "list"], timeout=60))
         if st == "signed-in":
             self.say("imagegen", "ok: Figma image generation signed in")
         elif st == "unknown":
-            self.say("imagegen", "could not check (`claude mcp list` failed); ui-forge jobs wait until Figma works")
+            self.say("imagegen", "could not check (`claude mcp list` failed); optional")
         else:
-            self.owner("imagegen", "required for ui-forge: open %s and %s (ui-forge jobs wait until it works)"
-                       % (imagegen.SIGNIN_URL, imagegen.STEP))
+            self.say("imagegen", "optional, for a job that needs Figma image generation: open %s and %s"
+                     % (imagegen.SIGNIN_URL, imagegen.STEP))
 
     def claude_account(self):
         d = self.env.get("CLAUDE_CONFIG_DIR") or self.home

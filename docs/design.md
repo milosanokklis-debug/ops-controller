@@ -571,8 +571,10 @@ agent can fix it later (job ebb974d3). No agent picks these issues up by itself.
 - **Private route:** a `security` finding in a repo that is not private becomes a draft security advisory, never an
   issue. Its severity is a placeholder. The PR says only that a finding was filed privately; the hub
   job, which is private, gets the link.
-- **Cleaning:** tokens, secrets, email and IP addresses, home folders and host names are taken out before anything is
-  sent, and nobody is @mentioned. `--pr` is named only in an issue of the PR's own repo. It works by patterns, so agents still keep private data out of the text.
+- **Cleaning:** before anything is sent, the command takes out tokens, secrets, email and IP addresses, home folders
+  and host names. Nobody is @mentioned. An issue names `--pr` only when it is the PR's own repo. Without a readable
+  https hub url the command refuses, because it cannot tell the hub's host name. Cleaning works by patterns, so agents
+  still keep private data out of the text.
 - **When GitHub refuses** (issues off, no right to label, unknown visibility, advisories off, an API error): nothing is
   published, the finding is recorded on the hub job and the command says why.
 - **Who files:** Builders and the kit loop (the PR lists the links), QA Kevin for what he does not block on, and the

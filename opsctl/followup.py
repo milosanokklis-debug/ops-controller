@@ -41,14 +41,16 @@ _SECRETS = re.compile(r"""(?imx) gh[pousr]_[a-z0-9]{16,} | github_pat_\w{16,} | 
       (?:\r?\n[ \t]*(?:(?:[\w./-]+:)?\d+[:\t-][ \t]*)?[a-z0-9+/]+=*(?=\s|\Z))*
     | (?:%(name)s) %(is)s (?:[|>][+-]?\d?|\() [ \t]*(?:(?:\r?\n[ \t]*)+(?<=[ \t])[^\n]+)+
     | (?:(?:key|token|secret)\w{0,99})? (?:%(password)s) %(is)s [^\s"'][^\n]*
+    | (?:%(name)s) %(is)s [^\s"'(]{0,200}(?:\([^\n"']{0,200}|\s*(?:\|\||\?\?|\bor\b)\s*)["'][^\n]*
     | (?:%(name)s) %(is)s %(value)s (?:\s*(?:,\s*)?["']?value %(is)s %(value)s)?
     | (?:%(name)s) (?:["']\s*(?:,\s*)?|\s+)["']?value %(is)s %(value)s
     | (?:%(password)s)(?:\s*\(\s*|\s+)(?:"[^"\n]+"|'[^'\n]+') | \bdefine\(\s*["']\w*?(?:%(password)s)["']\s*,\s*%(value)s
     | \w_(?:%(name)s)\s+\S{16,}
-    | (?<![\w-])--[\w-]*(?:%(name)s)[\w-]{0,99}\s+(?!\s|(?:=>|\?=|[:=]+)\s)\S+
+    | (?<![\w-])--[\w-]{0,99}(?:%(name)s)[\w-]{0,99}\s+(?!\s|(?:=>|\?=|[:=]+)\s)\S+
     | <(?:[\w:.-]+\s+(?:name|key)=["'])?[\w:.-]*(?:%(name)s)["']?(?:\s[^<>\n]*)?>(?:<!\[CDATA\[)?[^<\n]+(?=</|]]>)
     | (?<![\w-])(?:-u\s*|--(?:proxy-)?user[\s=]+)[^\s:]+:\S+
-    | \b(?:sshpass|mysql\w*|mariadb\w*|docker\s+login)\b[^\n]{0,200}?\s-p\s*\S+
+    | \b(?:sshpass|mysql\w*|mariadb\w*|mongo\w*|docker\s+login)\b[^\n]{0,200}?\s-p\s*\S+
+    | \bredis-cli\b[^\n]{0,200}?\s-a\s*\S+ | \brequirepass\s+\S+
     | \blogin\s+\S+\s+password\s+\S+ | \bidentified\s+by\s+%(value)s
     | [rs]k_(?:live|test)_\w+ | whsec_\w+ | [?&](?:x-amz-[\w-]+|sig|signature)=[^\s&]+
     | (?:hooks\.slack\.com|discord(?:app)?\.com/api/webhooks|api\.telegram\.org)/\S+

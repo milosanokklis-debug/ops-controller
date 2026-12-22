@@ -38,7 +38,8 @@ ROLE_CMDS = {
     "qa-kevin": {"show", "progress", "qa", "proof run", "proof list", "proof check", "followup"},
     "auditor": {"show", "progress", "finding", "spawn-fix", "target-note", "propose-project", "followup"},
 }
-SELFTEST_CMDS = {"finding", "spawn-fix", "target-note", "followup"}  # OPSCTL_SELFTEST_DIR: the only commands, none posts to a job
+# OPSCTL_SELFTEST_DIR: the only commands, none posts to a job
+SELFTEST_CMDS = {"finding", "spawn-fix", "target-note", "followup"}
 SELFTEST_REPO = "milosanokklis-debug/ops-controller"  # the self-test's fixtures live in this repo
 METRICS = ("cost_usd", "num_turns", "duration_ms", "tokens", "failure_rate")  # hub v3.42 finding metric names
 OUTCOMES = {"fixed": "fixed", "nothing": "nothing to do"}  # target-note --outcome -> the note's [tag]
@@ -2169,8 +2170,9 @@ def _followup_repo(hub, jid, args, env):
             repos += [claude.parse_repo(r, owner=_owner(env)) for r in hub.get_settings().get("hub_repos") or []]
     except claude.RepoError as e:
         raise Refused("the repos of the job or the hub lane: %s" % e)
-    if asked - set(repos):
-        raise Refused("not on the repos this job may use (%s): %s" % (", ".join(repos), ", ".join(sorted(asked - set(repos)))))
+    foreign = sorted(asked - set(repos))
+    if foreign:
+        raise Refused("not on the repos this job may use (%s): %s" % (", ".join(repos), ", ".join(foreign)))
     return _related([args.repo], env)[0] if args.repo else repos[0]
 
 

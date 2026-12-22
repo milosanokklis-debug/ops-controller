@@ -4,7 +4,6 @@ a question these patterns miss is still escalated by Steven. Matching errs on th
 import re
 
 W = r"(?:\w+[\s'-]+){0,3}"  # up to three words between a verb and its object
-# from an act to its object: up to five words, never across the end of a sentence, then a path or quote
 GAP = r"\s+(?:\S*[^\s.?!;]\s+){0,5}?\S*?"
 NEED = r"(?:\b(?:i|we)(?:'\w+)?\s+(?:\w+\s+){0,3}?(?:need|require|want)(?:s|ed)?\b|\bneed(?:s|ed)? you to\b)"
 SECRET = (r"(?:\bsecrets?(?:\.env)?|\bapi[ _-]?keys?|\bpasswords?|\bcredentials?|\bprivate[ _-]?keys?"

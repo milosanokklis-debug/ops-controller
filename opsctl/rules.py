@@ -24,6 +24,7 @@ SECRET_ACT = (r"\b(?:" + CHANGE + r"|giv(?:e|es|en|ing)|gave|get(?:s|ting)?|got|
               r"|renew(?:s|ed|ing)?|reset(?:s|ting)?|revok(?:e|es|ed|ing)|chang(?:e|es|ed|ing)"
               r"|regenerat(?:e|es|ed|ing)|updat(?:e|es|ed|ing)|refresh(?:es|ed|ing)?|invalidat(?:e|es|ed|ing)"
               r"|drop(?:s|ped|ping)?|suppl(?:y|ies|ied|ying)"
+              r"|retriev(?:e|es|ed|ing)|extract(?:s|ed|ing)?|view(?:s|ed|ing)?"
               r"|look(?:s|ed|ing)? at|replac(?:e|es|ed|ing)|upload(?:s|ed|ing)?"
               r"|download(?:s|ed|ing)?|export(?:s|ed|ing)?|show(?:s|ing)?|see|log(?:s|ged|ging)?[ -]?in"
               r"|access(?:es|ed|ing)?(?!\s+service\b)|(?:can|could|may) (?:i|we) have)\b")
@@ -33,16 +34,18 @@ MONEY_ACT = (r"\b(?:add(?:s|ed|ing)?|enter(?:s|ed|ing)?|us(?:e|es|ed|ing)|start(
              r"|mak(?:e|es|ing)|made|switch(?:es|ed|ing)? to"
              r"|cho(?:ose|oses|osing|se|sen)|charg(?:e|es|ed|ing)|put(?:s|ting)?|enabl(?:e"
              r"|es|ed|ing)"
+             r"|upgrad(?:e|es|ed|ing)|subscri(?:be|bes|bed|bing)|extend(?:s|ed|ing)?|go(?:es|ing)? with"
              r"|activat(?:e|es|ed|ing)|renew(?:s|ed|ing)?|cancel(?:s|led|ling)?|order(?:s|ed|ing)?|cost(?:s|ing)?)\b")
 
 
 SECRET_DONE = (r"given|got|gotten|fetched|provided|sent|shared|pasted|entered|typed|read|opened|printed|copied|used"
                r"|set|added|stored|put|created|made|generated|issued|rotated|renewed|reset|revoked|changed|regenerated"
                r"|updated|refreshed|invalidated|dropped|supplied|looked at|replaced|uploaded|downloaded|exported|shown"
+               r"|retrieved|extracted|viewed"
                r"|seen|logged in|accessed|deleted|removed|closed|told|written|committed|loaded|sourced|grabbed")
 ACCOUNT_DONE = r"created|deleted|removed|closed|shared|opened|registered|signed up"
 MONEY_DONE = (r"added|entered|used|started|taken|set up|signed up for|approved|gotten|made|chosen|charged|put"
-              r"|enabled|activated|renewed|cancell?ed|ordered|switched")
+              r"|upgraded|extended|enabled|activated|renewed|cancell?ed|ordered|switched")
 SECRET_NEAR = (r"\b(?:tell(?:s|ing)? me|writ(?:e|es|ing)|commit(?:s|ting)?|load(?:s|ing)?|sourc(?:e|es|ing)"
                r"|grab(?:s|bing)?)\s+(?:(?:the|a|an|my|our|this|that)\s+)?")
 
@@ -50,9 +53,9 @@ SECRET_NEAR = (r"\b(?:tell(?:s|ing)? me|writ(?:e|es|ing)|commit(?:s|ting)?|load(
 def _request(act, thing, done):
     return (r"(?:" + act + r"|" + NEED + r")" + GAP + thing
             + r"|" + thing + r"(?:[^.?!;]|\.(?!\s)){0,40}?\b(?:be|been|get|gets) (?:\w+ )?(?:" + done + r")\b"
-            + r"|" + thing + r"[\s\S]{0,60}?\b(?:rotate|regenerate|renew|update|replace|create|add|paste|give"
-            + r"|provide|supply"
-            + r"|send|share|read|reset|revoke) (?:it|one|them)\b"
+            + r"|" + thing + r"[\s\S]{0,60}?(?:" + act
+            + r"|\b(?:rotate|regenerate|renew|update|replace|create|add|paste|give"
+            + r"|provide|supply|send|share|read|reset|revoke)) (?:it|one|them)\b"
             + r"|" + thing + r"[^.?!;]{0,40}\bfrom (?:you|the owner)\b"
             + r"|\bwhat(?:['’]s| is) (?:the |our |my )?(?:\w+ )?" + thing + r"\s*\?"
             + r"|" + thing + r"\s+(?:(?:is|are) (?:needed|required)\b|needs? (?:to be \w+|\w+ing)\b)")
@@ -69,6 +72,7 @@ RULES = (
                        r"|" + _request(MONEY_ACT, MONEY, MONEY_DONE)),
     ("publishing or messaging anyone", r"\b(publish(ing)?|tweet(ing)?|announc(e|ing)"
                                        r"|(i|we)('\w+)? (\w+ ){0,3}(published|tweeted|announced)"
+                                       r"|(have|having) (it|this|them) (published|tweeted|announced)"
                                        r"|(can|could|may|must|shall|should|will)\b[^.?!;]{0,60}?"
                                        r"\bbe (\w+ )?(published|tweeted|announced)"
                                        r"|get(s|ting)?\b[^.?!;]{0,40}?\b(published|tweeted|announced)"

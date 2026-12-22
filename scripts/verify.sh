@@ -4,8 +4,35 @@
 # Set VERIFY_REQUIRE_TESTS=1 to fail when no checks are found.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+
+# At most OPS_VERIFY_SLOTS full runs at once per user, so load does not fail timing tests (0 or CI: no limit).
+# The lock stays on fd 9 while this script lives; the checks below run with it closed.
+slots=${OPS_VERIFY_SLOTS:-2}
+wait_s=${OPS_VERIFY_SLOT_WAIT:-600}
+[[ $slots =~ ^[0-9]{1,3}$ ]] || slots=2
+[[ $wait_s =~ ^[0-9]{1,4}$ ]] || wait_s=600
+slot_dir=${OPS_VERIFY_SLOT_DIR:-${HOME:-}/.cache/ops-verify-slots}
+if [ -z "${CI:-}${VERIFY_SLOT_HELD:-}" ] && ((10#$slots)) && command -v flock >/dev/null && mkdir -p "$slot_dir" 2>/dev/null; then
+  end=$((SECONDS + 10#$wait_s))
+  waiting=
+  while :; do
+    for ((i = 1; i <= 10#$slots; i++)); do
+      { exec 9>>"$slot_dir/$i"; } 2>/dev/null || break 2
+      rc=0; flock -n 9 || rc=$?
+      [ "$rc" = 1 ] || break 2  # 0: got the slot; other than 1 (held): flock does not work here
+    done
+    if ((SECONDS >= end)); then echo "verify: no slot free after ${wait_s}s, running anyway"; break; fi
+    [ -n "$waiting" ] || echo "verify: waiting for a free slot"
+    waiting=1
+    sleep 2
+  done
+fi
+# A run started by these checks takes no second slot. Not named OPS_*: tests/__init__.py drops those.
+export VERIFY_SLOT_HELD=1
+
 ran=0
 
+{ # the checks: no command in here inherits the slot lock
 if [ -f package.json ]; then
   if [ -n "${CI:-}" ] && [ -f package-lock.json ]; then npm ci --silent
   elif [ ! -d node_modules ]; then npm install --silent; fi
@@ -28,6 +55,7 @@ fi
 
 [ -f Cargo.toml ] && { cargo test --quiet; ran=1; }
 [ -f go.mod ] && { go test ./...; ran=1; }
+} 9>&-
 
 if [ "$ran" = 0 ]; then
   echo "verify: no checks found — add your test command to scripts/verify.sh"

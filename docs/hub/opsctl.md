@@ -83,6 +83,7 @@ read-only: print the hub guide, the command reference or ops-hub's API doc
 - `opsctl console`: the lane console's job board; see `opsctl console --help`
 - `opsctl concierge`: the Concierge's jobs and relays in every lane; see `opsctl concierge --help`
 - `opsctl connections`: this device's logins and connections; see `opsctl connections --help`
+- `opsctl browser`: owner only: the Chrome profile Devops may use; see `opsctl browser --help`
 - `opsctl planner-token set`: store the website's Access token in the keyring, read from stdin
 
 ## opsctl job
@@ -100,6 +101,14 @@ the job as JSON: state, handoff, questions, flags, progress
 fetch this job's attachments into $OPSCTL_ATTACHMENTS and print their paths
 
 - `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+
+### `opsctl job attach`
+
+show the owner images (PNG, JPEG, WebP) on the job: in the chat for a PLAN job's Qualifier, else as a progress entry
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+- `images...` (required)
+- `--caption CAPTION`: one line shown with the images
 
 ### `opsctl job progress`
 
@@ -408,6 +417,53 @@ devops: the fault was in the kit itself; file it as one hub-lane job (or a sight
 - `--evidence-file EVIDENCE_FILE` (required): error text, where it was seen, the local workaround
 - `--fix FIX` (required): the permanent fix wanted
 - `--related-repo RELATED`
+
+### `opsctl job browser`
+
+devops: drive the owner's signed-in Chrome profile of this lane, on the sites he allowed, for a web step with no CLI or API; exit 3: the owner was asked, end your turn
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+
+### `opsctl job browser open`
+
+start the session (one at a time; it ends after 10 idle minutes, 30 in all)
+
+### `opsctl job browser goto`
+
+open an https page of an allowed site
+
+- `--url URL` (required)
+
+### `opsctl job browser snapshot`
+
+the page's text and its controls with their refs (data)
+
+### `opsctl job browser click`
+
+click a control
+
+- `--ref REF` (required)
+
+### `opsctl job browser type`
+
+fill a text field, or pick a select's option; never a password or a code
+
+- `--ref REF` (required)
+- `--text TEXT` (required)
+
+### `opsctl job browser screenshot`
+
+save a masked screenshot and print its path
+
+### `opsctl job browser save-token`
+
+move the new token on the page into the lane's secrets file
+
+- `--name NAME` (required): its variable name, e.g. GH_DEPLOY_TOKEN
+
+### `opsctl job browser close`
+
+end the session
 
 ### `opsctl job finding`
 

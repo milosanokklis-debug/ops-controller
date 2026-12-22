@@ -3,7 +3,7 @@ included)."""
 import os
 import re
 
-from opsctl import agents, direction, rules
+from opsctl import agents, browser_gate, direction, rules
 from opsctl.hub import HubError
 from opsctl.jobcli import QA_TEXT_MAX
 from opsctl.listen.common import (AUX_TRIES, CI_HANDBACK, ESCALATED, QA_HANDBACK, QA_PASS, _add_dirs,
@@ -110,6 +110,14 @@ class AuxMixin:
     def _devops(self, jid, job, f, now):
         if self._aux_running(jid, "devops"):
             return
+        asked = browser_gate.waiting(job)
+        if asked and asked["open"]:
+            return
+        if (asked and asked["ended"] >= (browser_gate.seconds(f.get("set_at")) or 0)
+                and not self.tries.get("devops-browser:%s" % asked["id"])):
+            self._launch_aux(jid, "devops", job, now, "devops-browser:%s" % asked["id"],
+                             self._devops_prompt(jid, job, f, self._browser_answer(asked)))
+            return
         ref = f.get("id") or "%s-%s" % (f.get("kind"), f.get("set_at"))
         if self._manager_first(jid, job, f.get("kind"), ref, f.get("reason"), now):
             return
@@ -124,8 +132,16 @@ class AuxMixin:
                 except HubError as e:
                     self.log("job %s: helpmee not set: %s" % (jid, e))
             return
-        extra = "\n\n".join(x for x in (self._slot_facts(jid), self._ci_facts(jid)) if x)
-        self._launch_aux(jid, "devops", job, now, key, agents.prompt("devops", job, flag=f, extra=extra))
+        self._launch_aux(jid, "devops", job, now, key, self._devops_prompt(jid, job, f))
+
+    def _devops_prompt(self, jid, job, f, answer=None):
+        extra = "\n\n".join(x for x in (self._slot_facts(jid), self._ci_facts(jid), answer) if x)
+        return agents.prompt("devops", job, flag=f, extra=extra)
+
+    def _browser_answer(self, asked):
+        said = (agents._answers([asked["question"]], self.lane, self.env) if asked["question"] else
+                "The owner cleared the sign-in request. That means he signed in; it is never a confirmation.")
+        return "## The lane browser: the owner's answer to your last question\n" + said
 
     def _slot_facts(self, jid):
         s = self.slots.get(jid)

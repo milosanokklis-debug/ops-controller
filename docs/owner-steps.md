@@ -189,6 +189,34 @@ sudo systemctl enable --now docker.service containerd.service cloudflared.servic
 sudo systemctl enable NetworkManager-wait-online.service
 ```
 
+## A signed-in browser for Devops (optional, per lane)
+Without it nothing changes. With it, Devops can do a web step that has no CLI or API (a GitHub settings page, a new
+token) in one Chrome profile you name for that lane. Run these in your own shell, in the desktop session you sign in
+from; agents are refused.
+1. Set up: `opsctl browser check` prints the command that makes a Chrome data dir of the lane's own. Run it, sign in to
+   GitHub there with that lane's account, close that Chrome, then
+   `opsctl browser setup --user-data-dir <dir> --profile-name Default`. Chrome's default data dir does not work (Chrome
+   refuses to automate it), and one data dir serves one lane only.
+2. Check: `opsctl browser check` (or `opsctl browser check --json`) names each problem with its fix, then says `signed
+   in` or `signed out` for GitHub (a site you added: `cannot tell`). `keyring`: the login keyring that protects the cookies is locked; unlock it (log in to
+   the desktop). The listener needs it unlocked too.
+3. Allow another site: `opsctl browser allow <host>`. The start list is `github.com` only.
+4. Turn it off: `opsctl browser off` forgets the profile and the added sites. To end the sign-in too, sign out in it.
+
+While Devops uses the profile, keep that Chrome closed; when yours has it open, Devops leaves it alone and asks you.
+Devops asks you on the job, and goes on after your answer:
+- `HELPMEE (browser sign-in)`: a password, code, passkey or CAPTCHA screen. Clear it yourself in that profile, close
+  Chrome, answer `done`. Never write a password or code in the answer.
+- `HELPMEE (browser confirm)`: one exact change (page, button, form). `yes` allows it once within 24 hours; anything else
+  means no.
+  Answer it on the website or in the lane console: a `yes` through the Concierge does not count. A step that sends a
+  password or key, or more than fits in the question, stays yours to do.
+
+Left out, because their terms do not allow it (read 2026-12-21): `claude.ai` and `claude.com` (Anthropic's Consumer Terms,
+section 3: no access "through automated or non-human means") and `cloudflare.com` (Self-Serve Agreement 2.2.1(e): no
+scripts that generate automated requests; its API and `wrangler` cover it). GitHub's Acceptable Use Policies bar scraping
+and bulk automation, not single account actions.
+
 ## Hub (once)
 - Apply the v3 migrations and deploy ops-hub (ops-hub docs/owner-steps.md v3.1). Until then the listener's stage
   claims get 404 and it starts nothing.
@@ -251,21 +279,27 @@ The first time, on each device and user: `git -C ~/code/ops-controller pull --ff
   it to every lane. It needs hub contract v3.53 (migration 0033): an older hub makes the command say `hub too old for
   kit-fault`, and Devops goes on.
 
-## Job attachments (screenshots from the website chat)
+## Job attachments (screenshots from and to the website chat)
 After merging, in this order:
 1. Re-run setup's cloudflare step (`./setup.sh --only cloudflare`): it creates the `opsctl-planner` service token on
    the website's Access app and adds its client id to `ACCESS_SERVICE_CLIENT_IDS` in the website's `.env`.
 2. As each listener user run `opsctl planner-token set` (client id, then secret, two lines on stdin or hidden
    prompts); it stores them in that user's keyring. Setup does it for the user it runs as; otherwise it prints a
    `next:` line. The secret is never printed, and an agent of that user can read the token from the keyring (it only
-   opens the two job-attachment routes).
+   opens the two attachment routes: reading the owner's files, and storing an agent's images).
 3. Restart the concierge (`systemctl --user restart ops-pc-concierge`) BEFORE rebuilding the website: an old concierge
    refuses image bodies over 64 KB and the website's outbox would stall.
 4. Rebuild the website.
 5. Update the listener (`opsctl update`, or the timer) and set `planner_url` in `~/.config/opsctl/settings.json` (or
-   `OPS_PLANNER_URL` in the listener's environment) to the website's URL, e.g. `https://golem.<your domain>`.
+   `OPS_PLANNER_URL` in the listener's environment) to the website's URL, e.g. `https://golem.<your domain>`. Each
+   listener instance has its own file: the hub listener (`opsctl-listen@hub`) reads
+   `~/.config/opsctl-hub/opsctl/settings.json`. The keyring token is one per user, so step 2 is done once.
 Files land in `~/.local/state/opsctl/attachments/<job id>/` (never in a repo) and go when the job is done. A failed
 fetch never stops a job: the agent gets a progress note and runs `opsctl job attachments` to retry.
+
+The same setup lets agents show you images: `opsctl console attach` (consoles) and `opsctl job attach` (jobs). Without
+it they exit 1 and name what is missing; the text reply is not affected. To check it, ask a console to attach a
+screenshot. "the website needs an update" means step 4 has not run since the website got agent images.
 
 ## Upgrade to this version (per device and user)
 1. Stop the listener: `systemctl --user stop opsctl-listen` (running agents keep running).

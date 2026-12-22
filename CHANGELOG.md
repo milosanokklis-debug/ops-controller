@@ -5,6 +5,14 @@
   `skills/ui-stages/art-direction.md` says how an agent makes the option images and asks the owner (job 9cf2d202).
 - Only the owner answers an art-direction question (`ART DIRECTION (` or `HELPMEE (art direction`): the listener does not
   start BigBossSteven for one and `opsctl job answer` refuses it (job 9cf2d202).
+- `opsctl console attach <image>... [--caption]` and `opsctl job attach <image>... [--caption]` (Builder, Qualifier,
+  Devops; job 79d05d29): an agent shows the owner images in the console, a PLAN job's chat or the job page. opsctl checks
+  each file (PNG, JPEG or WebP by content, 5 MB, 10 per command, never from a secret location), stores it on the website
+  with the Access token, posts one hub text that names the images, then confirms them. Needs the website's agent-images
+  update and `planner_url` per listener instance (`docs/owner-steps.md`, "Job attachments"). No loop or poll: per command
+  one hub write (and one job read for a Qualifier's `job attach`).
+- `opsctl job ci-push` pushes a fix onto any PR of a multi-repo job (the one on the checkout's repo), not only the one
+  in `pr_url` (job f2563334).
 - A question that only mentions a token, billing or publishing goes to BigBossSteven (or the project manager) instead
   of straight to the owner as HELPMEE; a request for an owner-only act still reaches the owner (job 1828054a).
 - A job whose Builder resume is queued and only waits for a build slot is no longer flagged by the watchdog (a QA
@@ -623,3 +631,7 @@
   Agents run straight from `~/.claude/agents`; job repos are cloned to `~/code/<repo>` (settings `work_root`) with a
   worktree per job; run state lives under opsctl's own state dir. `opsctl run` (v1) and `--kit` are removed; setup
   migrates a home set up by an earlier version (see docs/owner-steps.md).
+- Devops can do web steps with no CLI or API in a Chrome profile the owner names per lane (job 65284186):
+  `opsctl browser setup`, `opsctl browser check`, `opsctl browser allow` and `opsctl browser off` for the owner,
+  `opsctl job browser` for a running Devops. Off until the owner sets it up. Only `github.com` at first; sign-in screens
+  and every change go to the owner as `HELPMEE (browser ...)`, and Devops goes on after his answer. No new poll.

@@ -59,6 +59,13 @@ def env_for(env, n):
     return out
 
 
+def sibling_envs(env=os.environ):
+    """The env of each of this user's other instances (settings paths differ), also those not set up yet."""
+    from opsctl import settings
+    own = os.path.realpath(settings.path(env))
+    return [e for e in (env_for(env, n) for n in (None,) + NAMES) if os.path.realpath(settings.path(e)) != own]
+
+
 def apply(env=os.environ):
     """Point OPSCTL_SETTINGS, OPSCTL_STATE_DIR and OPSCTL_WORK_ROOT at a named instance's paths, each only when the
     user has not set it. The default instance's env is left as it is."""

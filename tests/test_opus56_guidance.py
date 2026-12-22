@@ -84,5 +84,20 @@ class DecisionsTest(unittest.TestCase):
             self.assertTrue(level and evidence and decision, name)
 
 
+class ChecklistGuidanceTest(unittest.TestCase):
+    def test_section_holds_links_read_date_and_evidence_rule(self):
+        text = (ROOT / "docs/agent-checklist.md").read_text()
+        self.assertIn("\n## Opus 5.6 guidance\n", text)
+        section = text.split("\n## Opus 5.6 guidance\n", 1)[1].split("\n## ", 1)[0]
+        for page in ("build-with-claude/prompt-engineering/prompting-claude-opus-5-6",
+                     "models/opus-5-6/whats-new-opus-5-6", "models/opus-5-6/migration-guide",
+                     "build-with-claude/prompt-engineering/claude-prompting-best-practices"):
+            self.assertIn("https://platform.claude.com/docs/en/" + page, section)
+        flat = " ".join(section.split())
+        self.assertIn("read 2026-12-22", flat)
+        self.assertRegex(flat, r"only for a problem seen in this setup's runs")
+        self.assertRegex(flat, r"(?i)effort.*only with evidence")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -942,6 +942,12 @@ class MainPollTest(Case):
         self.assertNotIn(self.paths["ops-hub"], [c[0] for c in self.git.ls_remotes()])
         self.assertEqual(self.logs, [])
 
+    def test_a_devops_branch_checkout_is_polled_as_the_pass_recovers_it(self):
+        self.moved("ops-hub")
+        self.git.branch[self.paths["ops-hub"]] = "devops/fix"
+        self.L._main_poll(T0)
+        self.assertEqual([e["repos"] for e in self.queue()], [["me/ops-hub"]])
+
     def test_a_checkout_ahead_of_its_remote_queues_nothing(self):
         self.moved("ops-hub")
         self.git.ahead.add(self.paths["ops-hub"])

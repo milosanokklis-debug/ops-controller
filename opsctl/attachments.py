@@ -245,9 +245,13 @@ def confirm_images(base, route, query, auth, ids):
     _send("PUT", base, route, query, auth, json.dumps({"ids": ids}).encode(), "application/json")
 
 
+def _printable(text):
+    return "".join(c for c in text if c.isprintable())
+
+
 def attach(paths, caption, route, query, post, env, out):
     """Store the images on the website, post(text) one hub text that names them, then confirm them. The exit code."""
-    caption = " ".join((caption or "").split())
+    caption = _printable(" ".join((caption or "").split())).strip()
     try:
         if len(caption) > MAX_CAPTION:
             raise AttachError("the caption is longer than %d characters" % MAX_CAPTION)
@@ -256,7 +260,7 @@ def attach(paths, caption, route, query, post, env, out):
         if missing:
             raise AttachError(missing)
         ids = [upload_image(base, route, query, auth, name, data, caption) for name, data in images]
-        intro = caption or "Image: " + ", ".join(name for name, _ in images)
+        intro = caption or "Image: " + _printable(", ".join(name for name, _ in images))
         post("\n".join([intro] + ["[image:%s]" % i for i in ids]))
     except (AttachError, HubError) as e:
         out.write("images not attached: %s. Your text reply is not affected.\n" % e)

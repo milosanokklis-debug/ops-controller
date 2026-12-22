@@ -322,10 +322,9 @@ def _attachments(hub, jid, role, args, env, out):
 def _attach(hub, jid, role, args, env, out):
     from opsctl import attachments
     _free_text(args.caption or "")
-    chat = role == "qualifier" and (_find(hub, jid) or {}).get("drive") == "plan"
 
     def post(text):
-        if chat:
+        if role == "qualifier" and (_find(hub, jid) or {}).get("drive") == "plan":
             hub.append_job_chat(jid, [{"kind": "text", "body": {"text": text}}])
         else:
             hub.progress(jid, text)

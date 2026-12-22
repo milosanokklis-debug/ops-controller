@@ -30,11 +30,8 @@ export async function launch() {
   const proc = spawn(findChrome(), [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--mute-audio',
-    '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
-    // a locked desktop keyring holds every web request:
-    // https://chromium.googlesource.com/chromium/src/+/main/docs/linux/password_storage.md
-    '--password-store=basic',
-    'about:blank',
+    '--password-store=basic',  // a locked desktop keyring would stall every web request, forever
+    '--use-angle=swiftshader', '--enable-unsafe-swiftshader', 'about:blank',
   ], { stdio: 'ignore', detached: true });  // own process group: close() ends its helpers too
   const reaper = spawn('/bin/sh', ['-c', REAPER, 'sh', String(proc.pid), profile],
     { stdio: ['pipe', 'ignore', 'ignore'], detached: true });

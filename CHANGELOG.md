@@ -3,11 +3,11 @@
 ## Unreleased
 - A killed ui-forge browser tool (also SIGKILL or SIGHUP) no longer leaves headless Chrome or its profile behind: a
   small `/bin/sh` helper ends them when the tool's pipe closes (job 1a4e21c7).
-  The tools also start Chrome with `--password-store=basic`: with a locked desktop keyring no web request ever left
-  Chrome, so a page with an external image hung.
 - A job's TMPDIR is now `<state dir>/tmp/<first 8 characters of the job id>`: the full id made the path too long for
   Chrome's socket, so browser tests and tools aborted in job sessions (job 1a4e21c7). Sweep, the watchdog and the
   deny rules handle both the short and the old full name.
+- ui-forge screenshot tools start Chromium with `--password-store=basic`: on a PC with a locked keyring every web request hung.
+- The push guard stays under its 5 s limit on long commands.
 - `opsctl job repo-create --name <name> [--description] [--readme] [--public] [--clone]` (Devops and Builders, job
   bfb72ebb): creates a new empty GitHub repo under `github.default` (private unless `--public`), refuses an existing
   one, logs `repo-create:` to the job, optionally clones it under the work root. On the hub lane it says the repo is

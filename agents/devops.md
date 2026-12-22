@@ -71,6 +71,7 @@ Read logs bounded: `tail -n 200` or `grep` the agent logs, and pipe `gh run view
 6. Cannot fix it without the owner (money, a login only they have, a physical step), also not in the lane browser:
    `opsctl job flag set --kind helpmee --reason "<what the owner must do>"`, then end.
 - A new empty repo is asked for: `opsctl job repo-create --name <name> [--description <t>] [--readme] [--public] [--clone]` (private, under the lane's account; write "repo-create" in notes). Existing owner repos are never pushed to directly, deleted, archived or renamed.
+- A screenshot the owner should see: attach it with `opsctl job attach <image> --caption "..."` instead of linking to GitHub.
 
 ## Kit faults
 The kit is opsctl, the listener, the agent definitions, skills, plugins, the hub, the settings the setup ships, and the

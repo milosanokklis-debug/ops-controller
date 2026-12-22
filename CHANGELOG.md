@@ -7,6 +7,12 @@
   are settled, and one job a pass is reopened (14 days back). At most 144 hub reads a day per listener and 20 gh reads
   a pass. Jobs with one PR end as before.
 - The listener's `gh pr list` names its repo, so it no longer lists the PRs of whatever repo it was started in.
+- `opsctl console attach <image>... [--caption]` and `opsctl job attach <image>... [--caption]` (Builder, Qualifier,
+  Devops; job 79d05d29): an agent shows the owner images in the console, a PLAN job's chat or the job page. opsctl checks
+  each file (PNG, JPEG or WebP by content, 5 MB, 10 per command, never from a secret location), stores it on the website
+  with the Access token, posts one hub text that names the images, then confirms them. Needs the website's agent-images
+  update and `planner_url` per listener instance (`docs/owner-steps.md`, "Job attachments"). No loop or poll: per command
+  one hub write (and one job read for a Qualifier's `job attach`).
 - `opsctl job ci-push` pushes a fix onto any PR of a multi-repo job (the one on the checkout's repo), not only the one
   in `pr_url` (job f2563334).
 - A question that only mentions a token, billing or publishing goes to BigBossSteven (or the project manager) instead

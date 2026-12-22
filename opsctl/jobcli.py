@@ -19,19 +19,19 @@ import tempfile
 import time
 
 from opsctl import gate, handoff as handoff_check, infra, newrepo, proof, qa
-from opsctl.agents import BUILDERS, TIERS
+from opsctl.agents import BUILDERS, TIERS, is_plan
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
 
 ROLE_CMDS = {
-    "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments", "repo-create",
+    "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments", "attach", "repo-create",
                 "imagegen", "direction", "qa-request", "touched", "proof run", "proof add", "proof list", "proof check",
                 "pr-drop"},
-    "qualifier": {"show", "progress", "ask", "qualify", "attachments", "chat", "history", "board", "touched",
+    "qualifier": {"show", "progress", "ask", "qualify", "attachments", "attach", "chat", "history", "board", "touched",
                   "new-repo ask", "new-repo create"},
     "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
-               "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "kit-fault",
+               "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "attach", "kit-fault",
                "repo-create", "pr-drop", "browser"},
     "qa-kevin": {"show", "progress", "qa", "proof run", "proof list", "proof check"},
     "auditor": {"show", "progress", "finding", "spawn-fix", "target-note", "propose-project"},
@@ -68,6 +68,10 @@ def parser():
     sub = p.add_subparsers(dest="action", parser_class=lambda **kw: _Parser(parents=[job], **kw))
     sub.add_parser("show", help="the job as JSON: state, handoff, questions, flags, progress")
     sub.add_parser("attachments", help="fetch this job's attachments into $OPSCTL_ATTACHMENTS and print their paths")
+    at = sub.add_parser("attach", help="show the owner images (PNG, JPEG, WebP) on the job: in the chat for a PLAN "
+                        "job's Qualifier, else as a progress entry")
+    at.add_argument("images", nargs="+")
+    at.add_argument("--caption", help="one line shown with the images")
     g = sub.add_parser("progress", help="add a progress entry")
     g.add_argument("--text", required=True)
     for k in ("issue-url", "pr-url", "branch", "session-ref"):
@@ -352,10 +356,27 @@ def _attachments(hub, jid, role, args, env, out):
     return attachments.command(env, out)
 
 
-def _progress(hub, jid, role, args, env, out):
-    if gate.reserved(args.text):
+def _attach(hub, jid, role, args, env, out):
+    from opsctl import attachments
+    _free_text(attachments.clean_caption(args.caption))
+
+    def post(text):
+        if role == "qualifier" and is_plan(_find(hub, jid)):
+            hub.append_job_chat(jid, [{"kind": "text", "body": {"text": text}}])
+        else:
+            hub.progress(jid, text)
+    query = {"lane": attachments.load_conf(env).get("lane") or "", "job": jid}
+    return attachments.attach(args.images, args.caption, "/api/ops/job-attachments", query, post, env, out)
+
+
+def _free_text(text):
+    if gate.reserved(text):
         raise Refused("progress text may not start with `gate:` or `qa:`; record the gate with `opsctl job review "
                       "--review --verdict --sha` and ask QA Kevin with `opsctl job qa-request`")
+
+
+def _progress(hub, jid, role, args, env, out):
+    _free_text(args.text)
     for kind, v in (("pr_url", args.pr_url), ("branch", args.branch), ("session_ref", args.session_ref)):
         _valid(kind, v)
     hub.progress(jid, args.text, issue_url=args.issue_url, pr_url=args.pr_url, branch=args.branch,
@@ -2322,7 +2343,7 @@ ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "
            "direction": _direction, "answer": _answer,
            "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done, "pr-drop": _pr_drop,
            "finish": _finish, "mode": _mode, "flag": _flag,
-           "restart": _restart, "attachments": _attachments, "fix-pr": _fix_pr, "repo-create": _repo_create, "ci-push": _ci_push,
+           "restart": _restart, "attachments": _attachments, "attach": _attach, "fix-pr": _fix_pr, "repo-create": _repo_create, "ci-push": _ci_push,
            "handback": _handback, "finding": _finding, "spawn-fix": _spawn_fix, "target-note": _target_note,
            "propose-project": _propose_project,
            "kit-fault": _kit_fault, "touched": _touched, "proof": _proof, "browser": _browser}

@@ -3,6 +3,7 @@ import io
 import json
 import os
 import subprocess
+import time
 import unittest
 
 from opsctl import checks, cli, hub as hubmod
@@ -53,7 +54,7 @@ class ChecksCase(unittest.TestCase):
         self.here = os.path.join(self.home, "code", "ops-controller")
         self.stamp(controller=self.sha[CONTROLLER][0], planner=self.sha[PLANNER][0])
         self.container = "running"
-        self.w = World()
+        self.w = World(now=int(time.time()))
         self.hub = self.w.device("d1", "personal")
         self.jid = self.w.create_job("personal", CONTROLLER, "Add a button", "Add it.", state="done",
                                      handoff="Done when: the button works")
@@ -265,6 +266,7 @@ class CommandTest(ChecksCase):
             before = out[:out.index(text)]
             self.assertGreater(before.count("<<<data:"), before.count("<<<end:"), text)
         self.assertNotIn("<<<end:x>>>", out)
+        self.assertNotIn("handoff, answers from the owner", out, "the shared rule makes the task an instruction")
 
     def test_an_unknown_job_is_an_error(self):
         rc, out = self.taskmaster("dry-run", "--job", "nope")

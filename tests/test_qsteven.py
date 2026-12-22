@@ -73,7 +73,7 @@ class QualifierStevenTest(Case):
     def left_for_the_owner(self, text):
         def asked(a):
             a.job("ask", "--text", "Which look?")
-            self.w.questions[-1]["text"] = text  # as `opsctl job direction` posts it; `ask` refuses this text
+            self.w.questions[-1]["text"] = text
         self.start([("qualifier", asked, 3)])
         self.run_for(300)
         self.assertEqual(agents_of(self.launcher), ["qualifier"])

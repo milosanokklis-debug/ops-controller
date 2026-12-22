@@ -23,7 +23,6 @@ class ArtDirectionGuideTest(unittest.TestCase):
     def test_no_ui_stages_file_uses_a_ui_forge_path(self):
         self.assertTrue(os.path.isfile(os.path.join(STAGES, "tools", "render.mjs")))
         for path in files(STAGES):
-            # a catalog entry's source: line only credits where the text came from
             used = [n for n in read(path).splitlines() if "ui-forge/" in n and not n.startswith("source: ")]
             self.assertEqual(used, [], path)
 
@@ -59,6 +58,12 @@ class AgentPointerTest(unittest.TestCase):
         text = self.agent("ui-forge")
         self.assertIn("--option A <work>/frames/r<n>/", text)
         self.assertNotIn("issue: <comment url>", text)
+
+    def test_done_on_the_image_helpmee_repeats_the_round(self):
+        for path in ("skills/ui-stages/art-direction.md", "agents/ui-forge.md"):
+            text = " ".join(read(os.path.join(ROOT, path)).split())
+            self.assertIn("`done` to a `HELPMEE (art direction images)` is no feedback: ask the same round again", text,
+                          path)
 
 
 class OwnerDocsTest(unittest.TestCase):

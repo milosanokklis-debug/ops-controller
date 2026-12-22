@@ -2204,7 +2204,7 @@ def _followup(hub, jid, role, args, env, out):
     except ValueError as e:
         raise Refused(str(e))
     if changed:
-        out.write("private-looking text was replaced in: %s\n" % ", ".join(changed))
+        out.write("changed to keep private data out: %s\n" % ", ".join(changed))
     if env.get("OPSCTL_SELFTEST_DIR"):
         out.write("followup selftest-%d filed\n" % _selftest_log(env, "followups.jsonl", f))
         return 0

@@ -30,7 +30,7 @@ _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _SECRETS = re.compile(r"""(?imx) gh[pousr]_[a-z0-9]{16,} | github_pat_\w{16,} | glpat-[\w-]{16,} | npm_[a-z0-9]{30,}
     | (?:AKIA|ASIA)[0-9A-Z]{16} | xox[a-z]-[\w-]+ | AIza[\w-]{30,} | eyJ[\w-]+\.[\w-]+\.[\w-]*
     | \A[\s\S]*-----END\ [A-Z\ ]*PRIVATE\ KEY-----
-    | ^[ \t]*(?-i:(?=\S*[A-Z])(?=\S*[a-z]))[a-z0-9+/]{60,}=*[ \t]*$(?:\n[ \t]*[a-z0-9+/]+=*[ \t]*$)*
+    | (?<![\w+/])(?-i:(?=\S{0,59}[A-Z])(?=\S{0,59}[a-z]))[a-z0-9+/]{60,}=*(?:\n[ \t]*(?:\d+[:-][ \t]*)?[a-z0-9+/]+=*[ \t]*$)*
     | \b\w*(?:password|passwd|pwd|passphrase)\w*["']?\s*(?:=>|[:=]+)\s*[^\s"'][^\n]*
     | \b\w*(?:key|token|secret|password|passwd|pwd|passphrase)\w*["']?\s*(?:=>|[:=]+)\s*(?:"[^"]*"|'[^']*'|[^\s"']+)
     | \b\w+_(?:key|token|secret)\s+\S{16,}
@@ -39,7 +39,7 @@ _SECRETS = re.compile(r"""(?imx) gh[pousr]_[a-z0-9]{16,} | github_pat_\w{16,} | 
     | \b(?:sshpass|mysql\w*|mariadb\w*)\b[^\n]{0,200}?\s-p\s*\S+
     | [rs]k_(?:live|test)_\w+ | whsec_\w+ | [?&](?:x-amz-[\w-]+|sig|signature)=[^\s&]+
     | (?:hooks\.slack\.com|discord(?:app)?\.com/api/webhooks|api\.telegram\.org)/\S+
-    | (?:authorization|cookie)["']?\s*[:=](?=\s*["']|[^\n]*(?:[\d=]|\S{16}))[^\n]+
+    | (?:authorization|cookie)["']?\s*[:=](?=\s*(?:["']|(?:basic|bearer|digest|token)\s)|[^\n]*(?:[\d=]|\S{16}))[^\n]+
     | (?<=://)[^/\s]+@""")
 _EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _IPV4 = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?!\d|\.\d)")
@@ -77,14 +77,14 @@ def clean(f, redact, hosts, home):
 
     def without_half_a_secret(i):
         cut = len(i.get("excerpt", "")) == EXCERPT_ITEM_MAX
-        return dict(i, excerpt=i["excerpt"].partition("\n")[2]) if cut else i
+        return dict(i, excerpt=i["excerpt"].partition("\n")[2] or _CUT) if cut else i
 
     if text(f["fingerprint"]) != f["fingerprint"]:
         raise ValueError("the fingerprint holds a secret, an address or a host name; choose another one")
-    items = [without_half_a_secret(i) for i in f["proof"]]
     out = {k: text(v) for k, v in f.items() if k != "proof"}
-    out["proof"] = [{k: text(v) if isinstance(v, str) else v for k, v in i.items()} for i in items]
-    changed = [k for k in out if out[k] != (items if k == "proof" else f[k])]
+    out["proof"] = [{k: text(v) if isinstance(v, str) else v for k, v in without_half_a_secret(i).items()}
+                    for i in f["proof"]]
+    changed = [k for k in out if out[k] != f[k]]
     for k in ("title", "problem", "fix"):
         out[k] = re.sub(r"@(?=\w)", "@\u200b", out[k])
     out["title"] = " ".join(out["title"].split())[:TITLE_MAX]

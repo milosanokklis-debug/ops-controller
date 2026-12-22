@@ -1066,7 +1066,7 @@ class Updater:
         out = [("crash:" + crash["phase"], "crashed in %s: %s" % (crash["phase"], crash["error"]), False)] if crash else []
         out += [("%s:%s:%s" % (r.get("instance") or self.inst(), r["name"], r["result"]),
                  "%s %s: %s%s" % (r["path"], r["result"], r["detail"], "; fix: %s" % r["fix"] if r.get("fix") else ""),
-                 r["result"] in OWNER_FIX or r["path"] in rolled) for r in res["repos"] if r["result"] in ATTENTION]
+                 r["result"] in OWNER_FIX and not r["detail"].startswith("on devops/") or r["path"] in rolled) for r in res["repos"] if r["result"] in ATTENTION]
         out += [("step:" + x["name"], "step %s failed: %s" % (x["name"], x["detail"]), False)
                 for x in res["steps"] if x["result"] == "failed"]
         if not out and res["status"] not in ("ok", "partial"):
@@ -1086,7 +1086,7 @@ class Updater:
             return
         more = " (+%d more)" % (len(items) - 1) if items[1:] else ""
         tail = self.board(res, [(k, line) for k, line, nojob in items if not nojob], known,
-                          [line for k, line, _ in items if k and k.endswith(OWNER_FIX)])
+                          [line for k, line, nojob in items if nojob and k and k.endswith(OWNER_FIX)])
         self.say("Kit update failed on %s: %s%s%s" % (self.device, items[0][1], more, tail))
 
     def resolve(self, res, failing):

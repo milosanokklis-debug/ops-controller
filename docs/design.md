@@ -295,8 +295,8 @@ job PR is merged (on the job's repos and branch, never a fork), it completes the
 head; otherwise it stays as it is and the owner gets one HELPMEE), posts a progress note and drops the slot (a Builder still running ends on
 its own) and its CI records. Only the device that holds the job can complete it: a refusal (another device's job, or
 the webhook was first) is quiet and asked again at most hourly; a queued complete is never sent twice. A PR closed
-without a merge leaves the job in review with one note. `opsctl job done` checks that every PR it names has landed
-(one PR or several, read with gh) and refuses while one has not; on a job the listener already completed it says so
+without a merge leaves the job in review with one note. `opsctl job done` checks that every PR it names or the job has
+landed (read with gh) and refuses while one has not; on a job the listener already completed it says so
 and exits 0. Then one update pass runs for the job's repos (see Updates).
 
 ## A job with several PRs

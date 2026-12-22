@@ -1,12 +1,8 @@
 # Changelog
 
 ## Unreleased
-- A job with several PRs is done only when each one is merged, or dropped with `opsctl job pr-drop --pr <url> --reason
-  <why>` (job d781c49c; ops-hub contract v3.98). A Builder that is gone with a PR open gets the job back at most twice,
-  then Devops, then the owner. Every 10 minutes the listener looks for done jobs with an open PR: merged and closed PRs
-  are settled, and one job a pass is reopened (14 days back). At most 144 hub reads a day per listener and 20 gh reads
-  a pass. Jobs with one PR end as before.
-- The listener's `gh pr list` names its repo, so it no longer lists the PRs of whatever repo it was started in.
+- `scripts/instruction_size.py` counts `docs/api.md` in `hub-docs`: the generated API page of ops-hub, with `--root <ops-hub>`
+  (minimal instructions F3, job ae254a18).
 - Findings that are not fixed become GitHub issues (job ebb974d3): new `opsctl job followup` (Builders, QA Kevin, the
   auditors) files a proven finding once, with the label `agent-finding`, in the repo it concerns. A security finding in
   a repo that is not private goes to a draft security advisory. The text is cleaned of secrets and private data; when
@@ -24,6 +20,12 @@
   without a good image is refused, and `opsctl job ask` refuses an `ART DIRECTION` text. A failed upload or
   `--failed "<reason>"` gives the owner one `HELPMEE (art direction images)` and exit 3. No loop or poll: at most one
   hub read and one write per command (job 9cf2d202).
+- A job with several PRs is done only when each one is merged, or dropped with `opsctl job pr-drop --pr <url> --reason
+  <why>` (job d781c49c; ops-hub contract v3.98). A Builder that is gone with a PR open gets the job back at most twice,
+  then Devops, then the owner. Every 10 minutes the listener looks for done jobs with an open PR: merged and closed PRs
+  are settled, and one job a pass is reopened (14 days back). At most 144 hub reads a day per listener and 20 gh reads
+  a pass. Jobs with one PR end as before.
+- The listener's `gh pr list` names its repo, so it no longer lists the PRs of whatever repo it was started in.
 - `render.mjs` moved from ui-forge to `skills/ui-stages/tools/` (the old path forwards), and
   `skills/ui-stages/art-direction.md` says how an agent makes the option images and asks the owner. The Qualifiers, the
   Project-Planner and the five stage agents point to it; ui-forge asks with the images in the question instead of an

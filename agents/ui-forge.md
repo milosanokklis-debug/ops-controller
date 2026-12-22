@@ -163,7 +163,8 @@ dev-loop reports through REPORT events; on the hub each one is an `opsctl job` c
 - `REPORT followup <finding>`: `opsctl job followup --kind <security|bug|refactor|test|docs|cost|other> --fingerprint
   <file>:<kind>:<slug> --title "<t>" --at <path:line> --problem "<what goes wrong and when>" --fix "<suggested fix>"
   --proof-file <file> --pr <url> [--repo <owner/name>]` (the proof file as for `review`). File every finding you do not
-  fix, the reviewers' too, and paste the line it prints in the PR body's follow-up list (`gh pr edit`). A PR that
+  fix, the reviewers' too, and paste the line it prints in the PR body's follow-up list
+  (`gh api -X PATCH repos/<owner/name>/pulls/<n> -F body=@<file>`). A PR that
   fixes an `agent-finding` issue says `Closes #<n>`. When unsure whether it is a security finding, use `--kind security`: in a
   public repo it goes to a private advisory, and nothing about it goes in a PR, commit or comment.
 - Raising the mode: `opsctl job mode critical --reason "<why>"`, while the job is building (before `opsctl job

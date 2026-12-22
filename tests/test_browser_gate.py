@@ -388,6 +388,29 @@ class ConfirmTest(Case):
         note("a")
         self.assertEqual(self.click()[1], "continued")
 
+    def test_the_owner_reads_every_value_that_is_sent(self):
+        scopes = ["scope%d" % i for i in range(14)] + ["delete_repo"]
+        q = self.sending("&".join("scopes=" + s for s in scopes).encode(),
+                         fields=[[s, "on"] for s in scopes] + [["admin:org", "off"], ["gist", "off"]])
+        for s in scopes:
+            self.assertIn("- scopes: '%s'" % s, q)
+            self.assertIn("- %s: 'on'" % s, q)
+        self.assertIn("\nNot ticked: admin:org, gist\n", q)
+
+    def test_a_cut_value_says_so(self):
+        self.assertIn("- note: '%s... (cut)'" % ("x" * 80), self.sending(b"note=" + b"x" * 81))
+        self.assertNotIn("(cut)", self.sending(b"note=" + b"x" * 80))
+
+    def test_a_question_too_long_for_the_hub_is_held_and_not_asked(self):
+        def body(n):
+            return b"&".join(b"f%02d=" % i + b"x" * 80 for i in range(n))
+        self.click(body=body(30))
+        self.answer("yes")
+        self.assertEqual(self.click(body=body(30)), (0, "continued"))
+        self.assertEqual(self.click(body=body(60)), (2, "failed"))
+        self.assertIn("too long", self.text)
+        self.assertEqual(len(self.questions()), 1)
+
     def test_a_label_that_changes_before_the_click_is_not_clicked(self):
         labels = iter(["Cancel", "Delete account"])
         self.page["ops.point("] = lambda e: {"x": 5, "y": 5, "label": next(labels)}

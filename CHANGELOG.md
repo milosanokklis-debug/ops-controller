@@ -5,7 +5,7 @@
   auditors) files a proven finding once, with the label `agent-finding`, in the repo it concerns. A security finding in
   a repo that is not private goes to a draft security advisory. The text is cleaned of secrets and private data; when
   GitHub refuses, the finding is recorded on the hub job. Agent and kit texts now use it for every follow-up. No loop
-  or poll. Kit 0.23.0.
+  or poll. Kit 0.24.0.
 - A Builder that exited with a devops or helpmee flag up is resumed by the listener once that flag is cleared, by
   anyone, instead of sitting dead until the watchdog marks it stalled (job 983da91b). No new loop: at most one
   `GET /jobs/:id` per minute for such a slot.

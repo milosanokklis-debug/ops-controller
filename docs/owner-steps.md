@@ -279,6 +279,14 @@ The first time, on each device and user: `git -C ~/code/ops-controller pull --ff
   it to every lane. It needs hub contract v3.53 (migration 0033): an older hub makes the command say `hub too old for
   kit-fault`, and Devops goes on.
 
+## The Taskmaster: tests of finished jobs
+Nothing to set up. After a job is done, an agent tests it on the version that runs and records the result (docs/design.md,
+Taskmaster). `opsctl taskmaster list` shows the results of this lane.
+- Turn it off, or change how many runs a lane may start per day: the hub setting `taskmaster_daily` (0 is off, default 24).
+  Signed in to the hub as yourself (not a device key): `PUT /v1/settings` with `{"taskmaster_daily": 0}`.
+- Steps only you can do are stored as to-dos on the hub. The list on the website is part 2
+  (docs/plans/taskmaster-website.md).
+
 ## Job attachments (screenshots from the website chat)
 After merging, in this order:
 1. Re-run setup's cloudflare step (`./setup.sh --only cloudflare`): it creates the `opsctl-planner` service token on

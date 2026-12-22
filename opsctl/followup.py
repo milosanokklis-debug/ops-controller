@@ -69,8 +69,9 @@ def _clean_text(text, redact, hosts, home):
 
 
 def clean(f, redact, hosts, home):
-    """(f, changed): f without tokens and secrets, email and IP addresses, home folders, local names and hosts; nobody is
-    @mentioned and the title is one line of at most TITLE_MAX. changed names the fields that held any. Raises ValueError when the fingerprint holds any."""
+    """(f, changed): f without tokens and secrets, email and IP addresses, home folders, local names and hosts; nobody
+    is @mentioned and the title is one line of at most TITLE_MAX. changed names the fields that held any of these.
+    Raises ValueError when the fingerprint does."""
     def text(v):
         return _clean_text(v, redact, hosts, home)
 

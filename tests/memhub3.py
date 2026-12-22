@@ -69,6 +69,10 @@ class World:
         self.propose_route = True  # False: a hub before v3.65, the route answers 404
         self.proofs = []           # v3.78 job proofs
         self.proof_routes = True   # False: a hub before v3.78, the proof routes answer 404
+        self.checks = []           # v3.96 the Taskmaster's checks (with their plain token)
+        self.check_fixes = []
+        self.owner_todos = []
+        self.check_routes = True   # False: a hub before v3.96, the check and to-do routes answer 404
 
     # ---- helpers
     def claim_proof(self, jid, kind, sha):
@@ -254,6 +258,25 @@ class World:
             self._clear_flag(j["id"], "question", actor)
         if q["audience"] == "owner" and j["state"] in ("building", "review") and not self.open_questions(j["id"], "owner"):
             self._clear_flag(j["id"], "helpmee", actor)
+
+    # ---- v3.96 the Taskmaster's checks
+    def queue_check(self, jid, trigger="done"):
+        """What loop:checks does for a finished job: one waiting check, unless one is open."""
+        if any(c["job_id"] == jid and c["state"] != "settled" for c in self.checks):
+            return None
+        c = {"id": self._id("k"), "job_id": jid, "lane": self.jobs[jid]["lane"], "trigger": trigger, "state": "waiting",
+             "round": 1 + sum(1 for c in self.checks if c["job_id"] == jid), "outcome": None, "items": None,
+             "versions": None, "reason": None, "job_closed_at": None, "device_id": None, "tries": 0, "not_before": None,
+             "queued_at": self.now, "claimed_at": None, "lease_expires_at": None, "settled_at": None, "token": None}
+        self.checks.append(c)
+        return c["id"]
+
+    def todo_done(self, tid):
+        """The owner ticks a to-do: a finished job gets a fresh check."""
+        t = next(t for t in self.owner_todos if t["id"] == tid)
+        t.update(state="done", closed_by="person:owner", closed_at=self.now)
+        if self.jobs[t["job_id"]]["state"] == "done":
+            self.queue_check(t["job_id"], "todo_ticked")
 
     # ---- the minute timer
     def webhook_merged(self, pr_url):
@@ -974,3 +997,143 @@ class DeviceHub:
              "created_at": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(self.w.now))}
         self.w.target_notes.append(n)
         return copy.deepcopy(n)
+
+    # ---- v3.96 the Taskmaster's checks and the owner's to-dos
+    TRIGGERS = ("fix_done", "todo_ticked", "done", "backlog")
+    ENDED = ("done", "failed", "dead", "cancelled")
+
+    def _checks_route(self, *call):
+        self._log(*call)
+        if not self.w.check_routes:
+            _err(404, "not_found")
+
+    def _check_view(self, c):
+        return {k: copy.deepcopy(v) for k, v in c.items() if k != "token"}
+
+    def _held_check(self, cid, token):
+        c = next((c for c in self.w.checks if c["id"] == cid), None)
+        if c is None:
+            _err(404, "not_found")
+        if c["lane"] != self.lane:
+            _err(403, "wrong_lane")
+        if c["state"] != "checking" or c["lease_expires_at"] <= self.w.now:
+            _err(409, "check_lost")
+        if token != c["token"]:
+            _err(403, "forbidden")
+        return c
+
+    def claim_check(self, idle):
+        self._checks_route("claim_check", idle)
+        mine = [c for c in self.w.checks if c["lane"] == self.lane]
+        if any(c["state"] == "checking" for c in mine):
+            return None
+        ready = [c for c in mine if c["state"] == "waiting" and (c["not_before"] or 0) <= self.w.now
+                 and self.w.jobs[c["job_id"]]["state"] == "done" and (idle or c["queued_at"] <= self.w.now - 6 * 3600)]
+        if not ready:
+            return None
+        c = min(ready, key=lambda c: (self.TRIGGERS.index(c["trigger"]), c["not_before"] or c["queued_at"]))
+        c.update(state="checking", tries=c["tries"] + 1, token=self.w._id("tok"), device_id=self.id, claimed_at=self.w.now,
+                 lease_expires_at=self.w.now + 5400, not_before=None, reason=None)
+        return dict(self._check_view(c), token=c["token"])
+
+    def release_check(self, cid, token, reason, failed=False):
+        self._checks_route("release_check", cid, reason, failed)
+        c = self._held_check(cid, token)
+        c.update(state="waiting", token=None, lease_expires_at=None, reason=reason)
+        if not failed:
+            c.update(tries=c["tries"] - 1, not_before=self.w.now + 3600)
+        elif c["tries"] >= 2:
+            c.update(state="settled", outcome="cannot_verify", settled_at=self.w.now)
+        return self._check_view(c)
+
+    def _refused(self, c, body):
+        """Why the hub refuses this outcome, or None."""
+        jid, outcome, items = c["job_id"], body["outcome"], body["items"]
+        todos = [t for t in self.w.owner_todos if t["job_id"] == jid]
+        if outcome == "problems":
+            return None if any(f["check_id"] == c["id"] for f in self.w.check_fixes) else "problems needs a fix job"
+        if outcome == "waits_owner":
+            return None if any(t["state"] == "open" for t in todos) else "waits_owner needs an open to-do"
+        if outcome == "cannot_verify":
+            return None if body.get("reason") else "cannot_verify needs a reason"
+        for i in items:
+            if i["status"] != "pass":
+                return "item %r did not pass" % i["title"]
+            if not any(p["kind"] != "cmd" or p["exit"] == 0 for p in i.get("proof") or []):
+                return "item %r has no evidence that it passed" % i["title"]
+        j = self.w.jobs[jid]
+        urls = {u for u in (j.get("pr_urls") or []) + [j.get("pr_url")] if u}
+        repos = {"/".join(u.split("/")[3:5]).lower() for u in urls} or {str(j["repo"]).lower()}
+        if not any(i["kind"] == "e2e" for i in items):
+            return "no item is an end-to-end test"
+        if not body["cleaned_up"]:
+            return "test data was left behind"
+        if repos - set(body["versions"]):
+            return "no tested version of %s" % sorted(repos - set(body["versions"]))[0]
+        if any(self.w.jobs[f["fix_job_id"]]["state"] not in self.ENDED for f in self.w.check_fixes if f["job_id"] == jid):
+            return "a fix job is open"
+        return "a to-do is not done" if any(t["state"] != "done" for t in todos) else None
+
+    def settle_check(self, cid, body):
+        self._checks_route("settle_check", cid, body["outcome"])
+        c = self._held_check(cid, body.get("token"))
+        why = self._refused(c, body)
+        if why:
+            _err(422, "refused_outcome", "not %s: %s" % (body["outcome"], why))
+        c.update(state="settled", outcome=body["outcome"], reason=body.get("reason"), items=copy.deepcopy(body["items"]),
+                 versions=dict(body["versions"]), settled_at=self.w.now, token=None, lease_expires_at=None)
+        return self._check_view(c)
+
+    def fix_check(self, cid, body):
+        self._checks_route("fix_check", cid, body["fingerprint"])
+        c = self._held_check(cid, body.get("token"))
+        fp, mine = body["fingerprint"].lower(), [f for f in self.w.check_fixes if f["job_id"] == c["job_id"]]
+        same = body.get("existing_job_id") or next(
+            (f["fix_job_id"] for f in self.w.check_fixes if f["fingerprint"] == fp and (
+                f["check_id"] == cid or self.w.jobs[f["fix_job_id"]]["state"] not in self.ENDED)), None)
+        fix = {"check_id": cid, "job_id": c["job_id"], "fingerprint": fp, "created_at": self.w.now}
+        if same:
+            self.w.check_fixes.append(dict(fix, fix_job_id=same, created=False))
+            return {"linked": True, "job": self.w.view(self._job(same))}
+        if len({f["check_id"] for f in mine if f["created"] and f["check_id"] != cid}) >= 2:
+            return {"linked": False, "todo": self.add_owner_todo(c["job_id"], {
+                "fingerprint": "fix-rounds-used", "title": "Decide what to do: still broken after 2 fix rounds",
+                "steps": "- %s: %s" % (body["title"], body["fix_wanted"]), "blocks": "The job does not do everything it promised."})}
+        if len([f for f in mine if f["created"] and f["check_id"] == cid]) >= 3:
+            _err(409, "bad_state", "a check files at most 3 fix jobs")
+        jid = self.w.create_job(self.lane, body["repo"], body["title"], "%s\n\n%s" % (body["evidence"], body["fix_wanted"]),
+                                drive="auto", related_repos=body.get("related_repos"), state="qualifying")
+        self.w.check_fixes.append(dict(fix, fix_job_id=jid, created=True))
+        return {"linked": False, "job": self.w.view(self.w.jobs[jid])}
+
+    def checks(self, state=None):
+        self._checks_route("checks", state)
+        return [dict(self._check_view(c), job_title=self.w.jobs[c["job_id"]]["title"]) for c in self.w.checks
+                if c["lane"] == self.lane and state in (None, c["state"])]
+
+    def job_check(self, jid):
+        self._checks_route("job_check", jid)
+        j = self._job(jid)
+        history = [self._check_view(c) for c in self.w.checks if c["job_id"] == jid][::-1]
+        fixes = [dict(f, title=self.w.jobs[f["fix_job_id"]]["title"], state=self.w.jobs[f["fix_job_id"]]["state"])
+                 for f in self.w.check_fixes if f["job_id"] == jid]
+        todos = [dict(t) for t in self.w.owner_todos if t["job_id"] == jid]
+        current = history[0] if history else None
+        return {"job_id": jid, "current": current, "history": history, "fixes": fixes, "todos": todos,
+                "checked": bool(current and current["outcome"] == "confirmed" and j["state"] == "done"
+                                and all(t["state"] == "done" for t in todos))}
+
+    def add_owner_todo(self, jid, body):
+        self._checks_route("add_owner_todo", jid, body["fingerprint"])
+        self._job(jid)
+        jid = next((f["job_id"] for f in self.w.check_fixes if f["fix_job_id"] == jid and f["created"]), jid)
+        fp = body["fingerprint"].lower()
+        text = {k: body[k] for k in ("title", "steps", "blocks")}
+        t = next((t for t in self.w.owner_todos if t["job_id"] == jid and t["fingerprint"] == fp), None)
+        if t is None:
+            t = {"id": self.w._id("o"), "lane": self.lane, "job_id": jid, "fingerprint": fp, "state": "open",
+                 "created_by": self.actor, "created_at": self.w.now, "closed_by": None, "closed_at": None, **text}
+            self.w.owner_todos.append(t)
+        elif t["state"] == "done":
+            t.update(state="open", closed_by=None, closed_at=None, **text)
+        return dict(t)

@@ -15,6 +15,7 @@ class InstallTest(unittest.TestCase):
         want += ["skills/ui-forge/" + p for p in ("SKILL.md", "references/assets.md", "references/rubric.md",
                                                   "tools/gen-import.mjs", "tools/asset-check.mjs", "tools/gates.sh",
                                                   "tools/lib/cdp.mjs", "tools/lib/gen-check.mjs")]
+        want += ["skills/ui-stages/" + p for p in ("art-direction.md", "tools/render.mjs", "tools/lib/cdp.mjs")]
         for user in ("agent", "work"):
             with tempfile.TemporaryDirectory() as home:
                 s = Setup(argparse.Namespace(dry_run=False), {"HOME": home, "USER": user, "PATH": "/bin"},

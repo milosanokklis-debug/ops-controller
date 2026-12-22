@@ -323,6 +323,15 @@ class ProjectCli(unittest.TestCase):
         self.assertTrue(ch["text"].startswith("manager: answered question %s" % qid), ch)
         self.assertEqual(self.run_("manager", self.plan, "answer", "--question", qid, "--text", "again")[0], 2)
 
+    def test_manager_may_not_answer_an_art_direction_question(self):
+        self.w.projects[self.pid]["drive"] = "auto"
+        for text in ("ART DIRECTION (round 1): Which look?", "HELPMEE (art direction images): no website address"):
+            self.w.questions.append({"id": "art", "job_id": self.section, "text": text, "answer": None,
+                                     "answered_at": None, "audience": "owner", "answered_by": None})
+            rc, out = self.run_("manager", self.plan, "answer", "--question", "art", "--text", "A")
+            self.assertEqual(rc, 2, out)
+            self.assertIsNone(self.w.questions.pop()["answer"])
+
     def test_manager_clears_a_devops_flag_only_on_its_projects_jobs(self):
         self.w.projects[self.pid]["drive"] = "auto"
         theirs = self.w.create_job("work", "o/main", "t", "p", project_id=self.other, project_role="section")

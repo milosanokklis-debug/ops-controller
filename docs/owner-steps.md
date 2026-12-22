@@ -101,11 +101,14 @@ it raises a "HELPMEE (image generator sign-in)" with this link (or "HELPMEE (ima
 error when Figma fails or runs out of credits); answer it `done` once Figma works. Generation spends the free plan's
 Figma AI credits; there is no paid plan or API key.
 
-Every ui-forge job then asks you to pick its art direction before it builds: a question
-`ART DIRECTION (round <n>): A: ... | B: ... | C: ...` on the job. The images (one style frame, and at most one
-reference image, per direction) are in a comment on the job's GitHub issue, linked in the question (sign in to
-GitHub to see them in a private repo). Answer with the letter A, B or C, with notes if you like, to pick; anything
-else is feedback, and the job comes back with a new round of three.
+When a job needs a new look (a new site or page, a redesign, a new palette), it asks you to pick the art direction
+before anything is built: a question `ART DIRECTION (round <n>)` on the website. The images are in the question: 2 to
+5 options, each with its letter, a short note and a picture you can tap to enlarge. Pick one (notes welcome), or write
+what to change; the job then comes back with new images as the next round. Only you can answer it.
+
+`HELPMEE (art direction images)` means the images could not be made or uploaded, so the question was not asked. The
+text says what failed. If it is about the website address or the upload, do the steps in "Job attachments" below, then
+answer `done` and the job tries again.
 
 An already registered device keeps its lane: setup refuses another `--lane`. A new lane is a new device
 (`ops-hub keygen --force`, register it, run setup with the new lane).

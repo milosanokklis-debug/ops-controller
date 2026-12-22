@@ -47,9 +47,3 @@ def failing(user, error):
     return ("%s: %s. ui-forge's Figma image generation fails for OS user %s. Check %s (sign in again, or wait for "
             "the quota). The ui-forge job waits until Figma works; answer `done` once it does."
             % (FAILING_PREFIX, error, user or "?", SIGNIN_URL))
-
-
-def open_question(questions, prefix):
-    """An unanswered owner question whose text starts with prefix."""
-    return any(q.get("answer") is None and q.get("audience") == "owner" and str(q.get("text") or "").startswith(prefix)
-               for q in questions or [])

@@ -256,6 +256,26 @@ def clean_caption(text):
     return _printable(" ".join((text or "").split())).strip()
 
 
+def upload_images(images, route, query, env):
+    """Store [(name, bytes, caption)] on the website. (ids, confirm): call confirm() once the hub has the text that names
+    them; it returns None, or the AttachError of the last try."""
+    base, auth, missing = site(env, load_conf(env))
+    if missing:
+        raise AttachError(missing)
+    ids = [upload_image(base, route, query, auth, *image) for image in images]
+
+    def confirm():
+        for n in range(CONFIRM_TRIES):
+            try:
+                return confirm_images(base, route, query, auth, ids)
+            except AttachError as e:
+                err = e
+            if n + 1 < CONFIRM_TRIES:
+                time.sleep(RETRY_WAIT)
+        return err
+    return ids, confirm
+
+
 def attach(paths, caption, route, query, post, env, out):
     """Store the images on the website, post(text) one hub text that names them, then confirm them. The exit code."""
     caption = clean_caption(caption)
@@ -263,24 +283,16 @@ def attach(paths, caption, route, query, post, env, out):
         if len(caption.encode("utf-16-le")) // 2 > MAX_CAPTION:
             raise AttachError("the caption is longer than %d characters" % MAX_CAPTION)
         images = read_images(paths, env)
-        base, auth, missing = site(env, load_conf(env))
-        if missing:
-            raise AttachError(missing)
-        ids = [upload_image(base, route, query, auth, name, data, caption) for name, data in images]
+        ids, confirm = upload_images([(name, data, caption) for name, data in images], route, query, env)
         intro = caption or "Image: " + ", ".join(name for name, _ in images)
         post("\n".join([intro] + ["[image:%s]" % i for i in ids]))
     except (AttachError, HubError) as e:
         out.write("images not attached: %s. Your text reply is not affected.\n" % e)
         return 1
-    for n in range(CONFIRM_TRIES):
-        try:
-            confirm_images(base, route, query, auth, ids)
-            out.write("%d image%s attached\n" % (len(ids), "s" if len(ids) > 1 else ""))
-            return 0
-        except AttachError as e:
-            err = e
-        if n + 1 < CONFIRM_TRIES:
-            time.sleep(RETRY_WAIT)
+    err = confirm()
+    if err is None:
+        out.write("%d image%s attached\n" % (len(ids), "s" if len(ids) > 1 else ""))
+        return 0
     out.write("images posted but not confirmed: %s. The website drops them after a day; do not attach them again now. "
               "Your text reply is not affected.\n" % err)
     return 1

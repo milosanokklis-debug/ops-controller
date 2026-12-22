@@ -38,6 +38,9 @@ LEAKS = {
     "authorization token": "Authorization: token battery",
     "aws authorization": "Authorization: AWS4-HMAC-SHA256 Credential=AK/x, Signature=hunter2hunter2",
     "numbered key body": "  12: " + "MIIEowIBAAKCAQEA" * 4 + "\n  13: MIIEshort==",
+    "grep of a key body": "k.pem:12:" + "MIIEowIBAAKCAQEA" * 4 + "\r\nk.pem:13:MIIEshort==",
+    "quoted key body": '"' + "MIIEowIBAAKCAQEA" * 4 + '"',
+    "authorization subscript": 'headers["Authorization"] = "token battery"',
     "cookie value": "session_cookie = 'horse'",
     "cut key body": "log\n" + "MIIEowIBAAKCAQEA" * 4 + "\nMIIEshort==",
     "cookie": "Cookie: a=1; session=hunter2hunter2",
@@ -220,6 +223,13 @@ class CleanTest(PrivateCase):
         self.run_("--repo", OTHER, "--pr", PR)
         self.assertEqual(len(self.gh.issues), 1)
         self.assertNotIn("acct/app", self.sent())
+
+    def test_a_long_path_or_link_is_kept(self):
+        path = "app/src/main/java/com/example/myapp/ui/settings/SettingsViewModel.kt:12"
+        link = "https://example.com/Docs/reference/android/architecture/components/viewmodel/overview"
+        self.run_(at=path, problem="see " + link, fingerprint=path)
+        self.assertIn(path, self.gh.issues[0]["body"])
+        self.assertIn(link, self.gh.issues[0]["body"])
 
     def test_nobody_is_mentioned(self):
         self.run_(problem="ask @octocat about it")

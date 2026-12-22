@@ -7,7 +7,7 @@ import json
 import os
 import sys
 
-from opsctl import ci, proof, qa, rules
+from opsctl import ci, direction, proof, qa, rules
 from opsctl.hub import HubError
 from opsctl.jobcli import (PROOF_HELP, _ID, Refused, _Parser, _claim_items, _estimate, _gh, _old_hub_field,
                            _qa_required, estimate_args)
@@ -212,7 +212,7 @@ def _run(argv, env, hub, out, gh):
             out.write(json.dumps(x, sort_keys=True) + "\n")
     elif args.action == "answer":
         q = _question(hub, p, args.question)
-        why = rules.needs_owner(q.get("text"))
+        why = "art direction" if direction.reserved(q.get("text")) else rules.needs_owner(q.get("text"))
         if why:
             raise Refused("question %s is the owner's (%s): leave it open" % (q["id"], why))
         hub.answer(q["id"], args.text)

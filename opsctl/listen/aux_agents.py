@@ -3,7 +3,7 @@ included)."""
 import os
 import re
 
-from opsctl import agents, browser_gate, rules
+from opsctl import agents, browser_gate, direction, rules
 from opsctl.hub import HubError
 from opsctl.jobcli import QA_TEXT_MAX
 from opsctl.listen.common import (AUX_MAX, AUX_TRIES, CI_HANDBACK, ESCALATED, QA_HANDBACK, QA_PASS, _add_dirs,
@@ -88,7 +88,8 @@ class AuxMixin:
 
     def _qualifier_steven(self, jid, job, now):
         """Steven on the Qualifier's open owner questions: one run per job, each question tried at most once, no
-        HELPMEE and no ask (the owner's question stays open). rules.py matches are left for the owner unlaunched."""
+        HELPMEE and no ask (the owner's question stays open). Art-direction questions and rules.py matches are left for
+        the owner unlaunched."""
         if self._aux_running(jid, "steven"):
             return
         mine = set(self.qsteven[jid].get("questions") or [])
@@ -98,7 +99,7 @@ class AuxMixin:
             return
         ask, skipped = [], []
         for q in todo:
-            why = rules.needs_owner(q.get("text"))
+            why = "art direction" if direction.reserved(q.get("text")) else rules.needs_owner(q.get("text"))
             (skipped if why else ask).append((q, why))
         if [q for q, _ in ask if self._manager_first(jid, job, "question", q["id"], q.get("text"), now)]:
             return

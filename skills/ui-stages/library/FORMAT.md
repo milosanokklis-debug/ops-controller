@@ -30,7 +30,8 @@ Style tags: `minimal`, `editorial`, `swiss`, `brutalist`, `playful`, `bold`, `el
 - **layouts**: `sections` (their order, top to bottom), `grid`, `type_scale`, `density` (`airy`, `balanced` or
   `dense`). Needs a capture. One entry per site.
 - **navigation**, **animations**: `how` it works, `phone` (what it does at 390 px), `a11y` (keyboard, focus, screen
-  reader), `reduced_motion`. Navigation needs a capture.
+  reader), `reduced_motion`. Navigation needs a capture and a `pattern`: the short name of its style, written like an
+  `id` (`side-rail`, `command-palette`, `bottom-tabs`). One entry per pattern; the owner's own sites may repeat one.
 - **colors**: `schemes.light` and/or `schemes.dark`, matching `mode`: `#rrggbb` for each role `background`,
   `surface`, `text`, `muted`, `primary`, `on_primary`, `border`, `accent`. `contrast` per scheme: `text` and `muted` on
   the background, `on_primary` on primary, one decimal (the checker prints the right numbers). `measured`: true when
@@ -38,5 +39,6 @@ Style tags: `minimal`, `editorial`, `swiss`, `brutalist`, `playful`, `bold`, `el
 - **libraries**: `license` (SPDX id, or what the site says), `framework` (a list), `best_at`.
 
 ## Duplicates
-A repeated `id`, two entries of one kind with the same URL, two layouts on one host (`www.` ignored), and two
-palettes of the same mode whose roles differ by less than 0.03 on average (OKLab) are refused.
+A repeated `id`, two entries of one kind with the same URL, two layouts on one host (`www.` ignored), two
+navigation entries with one `pattern`, and two palettes of the same mode whose roles differ by less than 0.03 on
+average (OKLab) are refused.

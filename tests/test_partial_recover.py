@@ -76,7 +76,7 @@ class RelaunchTest(PartialCase):
         self.assertEqual((len(self.flags(jid, "devops")), len(self.flags(jid, "helpmee"))), (1, 1))
 
     def test_a_flag_the_hub_did_not_take_is_set_again(self):
-        jid = self.two_prs()
+        jid = self.two_prs(mergeable="MERGEABLE")
         self.L.tries["partial:%s" % jid] = 2
         real, down = self.hub.set_flag, [1, 1]
 

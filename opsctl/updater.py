@@ -371,7 +371,7 @@ class Updater:
                 r["fix"] = "commit or stash the changes in %s (git -C %s status), then run opsctl update" % (p, p)
             return False
         base, cur = self.default_branch(r), self.git(r, "rev-parse", "--abbrev-ref", "HEAD")[1]
-        if not base or cur != base:
+        if not base or cur != base and not cur.startswith("devops/"):
             r.update(result="skipped_branch", detail="on %s, not the default branch %s" % (
                 cur if cur != "HEAD" else "a detached HEAD", base or "(none found)"))
             r["fix"] = ("git -C %s switch %s" % (p, base) if base else
@@ -380,6 +380,8 @@ class Updater:
             return False
         if self.dry:
             r["detail"] = "would run: git fetch origin %s && git merge --ff-only origin/%s" % (base, base)
+            if cur != base:
+                r["detail"] = "would check %s and switch to %s if merged; %s" % (cur, base, r["detail"])
             return False
         try:
             r["_env"] = self.git_env(r)
@@ -391,11 +393,42 @@ class Updater:
         if rc != 0:
             r.update(result="failed", detail=_cap("git fetch: " + err))
             return False
-        r["_base"] = base
+        r.update(_base=base, _branch=cur)
         return True
 
+    def merged(self, r, ref):
+        """HEAD's whole change is in ref: HEAD is its ancestor, or it landed there as one squash commit."""
+        if self.git(r, "merge-base", "--is-ancestor", "HEAD", ref)[0] == 0:
+            return True
+        rc, fork, _ = self.git(r, "merge-base", "HEAD", ref)
+        if rc != 0:
+            return False
+        rc, squash, _ = self.git(r, "-c", "user.name=opsctl", "-c", "user.email=opsctl@localhost", "commit-tree",
+                                 "HEAD^{tree}", "-p", fork, "-m", "x")
+        if rc != 0:
+            return False
+        rc, out, _ = self.git(r, "cherry", ref, squash)
+        return rc == 0 and out.startswith("-")
+
+    def leave_branch(self, r, branch, base):
+        """Switches a clean devops/ checkout back to base when its branch is merged; False leaves it skipped."""
+        ref, why = "refs/remotes/origin/" + base, "not merged into origin/" + base
+        if self.merged(r, ref):
+            rc, _, err = self.git(r, "switch", base)
+            if rc == 0:
+                r["before"] = r["after"] = self.git(r, "rev-parse", "HEAD")[1]  # rollback must not move base back
+                r["detail"] = "returned from %s to %s" % (branch, base)
+                return True
+            why = "git switch failed: " + err
+        r.update(result="skipped_branch", detail=_cap("on %s, not the default branch %s: %s" % (branch, base, why)),
+                 fix="git -C %s switch %s" % (r["path"], base))
+        return False
+
     def merge(self, r):
-        rc, _, err = self.git(r, "merge", "--ff-only", "--quiet", "refs/remotes/origin/" + r.pop("_base"))
+        base, branch = r.pop("_base"), r.pop("_branch")
+        if branch != base and not self.leave_branch(r, branch, base):
+            return
+        rc, _, err = self.git(r, "merge", "--ff-only", "--quiet", "refs/remotes/origin/" + base)
         r["after"] = self.git(r, "rev-parse", "HEAD")[1] or r["before"]
         if rc != 0:
             r.update(result="failed", detail=_cap("git merge --ff-only: " + err))

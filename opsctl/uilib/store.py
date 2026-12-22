@@ -21,7 +21,7 @@ IMAGE_KINDS = ("layouts", "navigation")
 IMAGES = ("desktop", "phone", "desktop-full", "phone-full")
 LIBRARY = os.path.join(config.HERE, "skills", "ui-stages", "library")
 SHARED = "/srv/ui-library"
-SHARED_WRITER = "agent"  # the hub lane's OS user on this PC
+HUB_OS_USER = "agent"
 SHARING_LANES = ("personal", "hub")
 
 
@@ -45,10 +45,7 @@ def read_json(path, default):
 
 
 def write_json(path, data):
-    tmp = "%s.%d.tmp" % (path, os.getpid())
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f)
-    os.replace(tmp, path)
+    settings.write_atomic(path, json.dumps(data))
 
 
 def label(entry):
@@ -161,9 +158,7 @@ class Store:
             raise LibraryError("no such entry: %s" % ", ".join(unknown), rc=2)
         return [by_id[i] for i in ids]
 
-    def media_dirs(self, entry):
-        return [os.path.join(r, *(["own", entry["own"]] if "own" in entry else ["captures"]), entry["id"]) for r in self.roots()]
-
     def media_dir(self, entry):
         """The folder that holds this entry's images, or None when it is not captured."""
-        return next((d for d in self.media_dirs(entry) if os.path.isdir(d)), None)
+        rel = os.path.join(*(["own", entry["own"]] if "own" in entry else ["captures"]), entry["id"])
+        return next((d for d in (os.path.join(r, rel) for r in self.roots()) if os.path.isdir(d)), None)

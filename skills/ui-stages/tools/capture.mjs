@@ -54,7 +54,6 @@ function cleanOutline(m, view, banner) {
   };
 }
 
-// The least compressed WebP within maxKb; a page too busy for any quality is saved at half size.
 async function shot(c, clip, maxKb) {
   for (const [quality, scale] of [[82, 1], [65, 1], [45, 1], [25, 1], [45, 0.5], [15, 0.5]]) {
     const { data } = await c.send('Page.captureScreenshot', { format: 'webp', quality, captureBeyondViewport: clip.height > 900, clip: { ...clip, scale } });

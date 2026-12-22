@@ -22,7 +22,6 @@ ROLES = ("background", "surface", "text", "muted", "primary", "on_primary", "bor
 CONTRASTS = {"text": ("text", "background"), "muted": ("muted", "background"), "on_primary": ("on_primary", "primary")}
 PALETTE_DISTANCE = 0.03
 IMAGE_NAMES = {"webp": "WebP", "png": "PNG", "jpg": "JPEG"}
-IMAGE_KINDS = tuple(IMAGE_NAMES)
 ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 HEX = re.compile(r"#[0-9a-f]{6}")
 
@@ -189,7 +188,7 @@ def media_problems(st, entries):
         if e["kind"] not in store.IMAGE_KINDS:
             continue
         folder, own = st.media_dir(e) or "", "own" in e
-        kinds = IMAGE_KINDS if own else IMAGE_KINDS[:1]
+        kinds = tuple(IMAGE_NAMES) if own else ("webp",)
         for name in store.IMAGES[:2] if own else store.IMAGES:
             paths = [os.path.join(folder, "%s.%s" % (name, k)) for k in kinds]
             why = _image_problem(next(filter(os.path.isfile, paths), paths[0]), kinds)

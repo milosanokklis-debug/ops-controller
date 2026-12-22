@@ -41,8 +41,8 @@ def add(st, path, images, shared, capture_page, say):
     lane = st.lane()
     if shared and lane not in store.SHARING_LANES:
         raise store.LibraryError("--shared: the lane is %s; only a site of the personal or hub lane may be shared" % lane, rc=2)
-    if shared and not st.can_share():
-        raise store.LibraryError("%s is missing or not writable: %s" % (st.shared, capture.owner_step(st)))
+    if shared:
+        capture.need_shared(st)
     e = _read(path)
     _refuse_bad(st, e)
     screenshots = _screenshots(images or [])

@@ -105,7 +105,13 @@ def run(st, ids, limit, retry, capture_page, say):
 
 
 def owner_step(st):
-    return "sudo install -d -o %s -g %s -m 0755 %s" % (store.SHARED_WRITER, store.SHARED_WRITER, st.shared)
+    return "sudo install -d -o %s -g %s -m 0755 %s" % (store.HUB_OS_USER, store.HUB_OS_USER, st.shared)
+
+
+def need_shared(st):
+    if not st.can_share():
+        raise store.LibraryError("%s: only the OS user %s can write it; when it is missing the owner runs once: %s"
+                                 % (st.shared, store.HUB_OS_USER, owner_step(st)))
 
 
 def show_roots(st, say):
@@ -119,8 +125,7 @@ def show_roots(st, say):
 
 def share(st, say):
     """Copy this user's captures of the git library's entries to the shared root; the owner's own sites never."""
-    if not st.can_share():
-        raise store.LibraryError("%s is missing or not writable; the owner runs once: %s" % (st.shared, owner_step(st)))
+    need_shared(st)
     copied = 0
     with locked(st):
         for e in store.read_library(st.library)[0]:

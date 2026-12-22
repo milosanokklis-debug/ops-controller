@@ -22,7 +22,9 @@ class VerifyHubDocsTest(unittest.TestCase):
             if generator_exit is not None:
                 with open(os.path.join(tmp, "scripts", "gen_hub_docs.py"), "w") as f:
                     f.write("import sys\nsys.exit(%d if '--check' in sys.argv else 0)\n" % generator_exit)
-            return subprocess.run(["bash", "scripts/verify.sh"], cwd=tmp, capture_output=True, timeout=60).returncode
+            env = dict(os.environ, VERIFY_SLOT_HELD="1")
+            return subprocess.run(["bash", "scripts/verify.sh"], cwd=tmp, env=env, capture_output=True,
+                                  timeout=60).returncode
 
     def test_stale_doc_fails(self):
         self.assertNotEqual(self.verify(1), 0)

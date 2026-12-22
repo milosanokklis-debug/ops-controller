@@ -23,6 +23,9 @@ Fetch these with WebFetch when you need the real page; do not quote them from me
 | https://web.dev/articles/prefers-reduced-motion | Why and how to honour reduced motion (web.dev guidance). |
 | https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-motion | The prefers-reduced-motion media query reference (MDN). |
 
+On a hub PC, `opsctl ui-lib search` finds good sites with screenshots and notes on what to borrow: the library in
+`skills/ui-stages/library`. New sites go there, not in this table. Code that may be copied is in the ui-stages catalog.
+
 ## Rules
 
 - Check a component's licence before copying it. Read the repo or site licence; some galleries restrict commercial use, redistribution or have paid tiers. If it is unclear, say so and ask instead of copying.

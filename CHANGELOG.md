@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- UI reference library, part 1 (job 6da7e87f): `opsctl ui-lib search|show|pick|check|capture|add-own|root` and the
+  first 27 entries (layouts, navigation, colors, libraries, animations) in `skills/ui-stages/library`. Screenshots and
+  the owner's own sites stay on the PC, never in git. The capture tool refuses local and private addresses and obeys
+  robots.txt. One owner step per PC: docs/owner-steps.md. No timer or poll. Kit 0.23.0 (ui-references points to it).
 - Waiting Builder resume and restart requests are served oldest first (by the request's `at`), not by job id, so a
   job no longer waits behind newer requests while build slots are scarce (job 1d4eb3e9). A newer request for the same
   job replaces the old one and moves that job to the back of the line.

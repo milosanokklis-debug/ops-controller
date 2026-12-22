@@ -267,6 +267,14 @@ After merging, in this order:
 Files land in `~/.local/state/opsctl/attachments/<job id>/` (never in a repo) and go when the job is done. A failed
 fetch never stops a job: the agent gets a progress note and runs `opsctl job attachments` to retry.
 
+## UI reference library (once per PC)
+The library's screenshots need one folder that every user on the PC can read. Run this once, as a user with sudo:
+```bash
+sudo install -d -o agent -g agent -m 0755 /srv/ui-library
+```
+Then, as `agent`: `opsctl ui-lib root --share` copies the captures made so far. Without this step only `agent` sees
+images; the other users still get the notes and links.
+
 ## Upgrade to this version (per device and user)
 1. Stop the listener: `systemctl --user stop opsctl-listen` (running agents keep running).
 2. `git -C ~/code/ops-controller pull --ff-only`, then `./install.sh --lane <lane>`.

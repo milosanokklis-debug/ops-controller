@@ -628,6 +628,26 @@ sudo, no deny list).
   cut turn are not handed out again.
 - Event-only turns wait while usage is near the limit; owner turns still run.
 
+## UI reference library
+`opsctl ui-lib` (opsctl/uilib) helps UI agents learn from good sites. The entries are in git
+(`skills/ui-stages/library/*.jsonl`, format in `FORMAT.md` there): our own words, numbers and links only. The repo is
+public, so third-party screenshots and outlines, and everything about the owner's own sites, stay on the PC in one of
+two roots, read in this order:
+- shared, `/srv/ui-library`: third-party captures, readable by every OS user, written by `agent`. The owner creates it
+  once (docs/owner-steps.md). While it is missing, captures go to the private root and other users get entries
+  without images.
+- private, `~/.local/share/ui-library` (0700): captures of this user, and `recent.json`, what was shown or picked lately, which search ranks
+  lower for a while.
+
+The owner's sites (`add-own`) are kept per lane under `own/<lane>/`. A work-lane site is seen by the work lane only.
+Captures of both roots together stop at 3 GB, and at 15 GB of free disk.
+
+`capture` runs `skills/ui-stages/tools/capture.mjs` in a throwaway Chrome, one page at a time, only when someone runs
+it (no timer, no poll). Every connection goes through a proxy on this machine that resolves the name, refuses local
+and private addresses and connects to the address it checked, so a page cannot reach the PC or the network behind it.
+It obeys robots.txt, also where that names Claude, and records a login or bot check as `blocked`. The outline keeps
+sizes, counts, colors and font names, never page text. A page that failed twice is skipped until `--retry`.
+
 ## Lanes
 Each device has one lane in its settings and is registered to that lane on the hub. The listener refuses to start
 without a lane, never launches for another lane's job, and stops claiming on a mismatch.

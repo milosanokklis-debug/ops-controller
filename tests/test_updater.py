@@ -370,6 +370,24 @@ class PullTest(Case):
         self.assert_left(head)
         self.assertIn("git switch failed: ", self.by_name(self.result())["tool"]["detail"])
 
+    def test_4373de1a_unmerged_devops_branch_gets_one_board_job_until_merged(self):
+        self.devops_branch()
+        git(self.repos["ops-qol-agents"], "checkout", "-qb", "feature")
+        self.advance("tool")
+        self.go()
+        self.assertEqual(len(self.hub.board), 1)
+        job = self.hub.board[0]
+        item, _, owners = job["prompt"].partition("\n- the owner's to fix: ")
+        self.assertIn("%s skipped_branch: on devops/x" % self.repos["tool"], item)
+        self.assertIn(self.repos["ops-qol-agents"], owners)
+        self.assertNotIn(self.repos["tool"], owners)
+        self.assertEqual([f[:2] for f in self.hub.flags], [("b1", "devops")])
+        self.merge_branch("devops/x", "squash")
+        self.go()
+        self.assertEqual(self.branch(), "main")
+        self.assertEqual([c[0] for c in self.hub.cancelled], ["b1"])
+        self.assertEqual(len(self.hub.board), 1)
+
     def test_wt_is_never_touched(self):
         before = git(self.wt, "rev-parse", "HEAD")
         self.advance("wtrepo")

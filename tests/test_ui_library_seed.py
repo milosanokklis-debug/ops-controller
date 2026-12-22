@@ -105,6 +105,12 @@ class Seed(unittest.TestCase):
                 with self.subTest(id=e["id"]):
                     self.assertIn("contrast", e["borrow"].lower())
 
+    def test_library_and_animation_minimums(self):
+        self.assert_at_least({"libraries": 60, "animations": 60}, lambda kind: len(self.of(kind)))
+        frameworks = Counter(name for e in self.of("libraries") for name in e["framework"])
+        self.assert_at_least(dict.fromkeys(["React", "Vue", "Svelte", "CSS", "Web Components"], 5),
+                             frameworks.__getitem__)
+
     def test_no_note_is_used_twice(self):
         for field in ("why", "borrow"):
             texts = Counter(" ".join(e[field].lower().split()) for e in self.entries)

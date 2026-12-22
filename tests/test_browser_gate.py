@@ -41,6 +41,7 @@ class Case(unittest.TestCase):
         self.env = {"HOME": self.home, "PATH": os.environ["PATH"], "OPSCTL_STATE_DIR": os.path.join(self.home, "s"),
                     "OPSCTL_JOB_ID": self.jid, "OPSCTL_ROLE": "devops",
                     "OPSCTL_SETTINGS": os.path.join(self.home, "settings.json")}
+        os.mkdir(self.env["OPSCTL_STATE_DIR"])
         self.lane()
         self.page = {"location.href": NEW, "ops.stop()": "", "ops.point(": {"x": 5, "y": 5, "label": "Generate token",
                                                                           "kind": "button"},
@@ -127,6 +128,14 @@ class StopTest(Case):
         flag = self.w.active_flag(self.jid, "helpmee")
         self.assertTrue(flag["reason"].startswith(bg.SIGN_IN))
 
+    def test_an_owner_who_could_not_be_asked_is_not_reported_as_asked(self):
+        self.hub.set_flag(self.jid, "helpmee", "pay the bill")
+        self.page["ops.stop()"] = "a CAPTCHA"
+        self.hub.ask = lambda *a, **k: (_ for _ in ()).throw(HubError("bad_state", 409))
+        code, text, _ = self.do("snapshot")
+        self.assertEqual(code, 2)
+        self.assertIn("could not be asked", text)
+
 
 class ConfirmTest(Case):
     def test_an_unconfirmed_write_is_held_and_asked_with_what_it_does(self):
@@ -171,11 +180,13 @@ class ConfirmTest(Case):
         base = dict(self.page)
         for change in ({"ops.point(": {"x": 5, "y": 5, "label": "Delete", "kind": "button"}},
                        {"ops.form(": {"title": "New token", "text": "", "fields": [["Note", "other"]]}},
-                       {"location.href": "https://github.com/settings/apps/new"}):
+                       {"location.href": "https://github.com/settings/apps/new"},
+                       {"location.href": NEW + "&target=other"}):
             self.page = dict(base, **change)
             self.assertEqual(self.click()[1], "failed", change)
         self.page = base
         self.assertEqual(self.click(post="https://github.com/settings/keys")[1], "failed")
+        self.assertEqual(self.click(post=POST + "&repo=b")[1], "failed")
         self.assertEqual(self.click(method="DELETE")[1], "failed")
         self.assertEqual(self.click(), (0, "continued"))
 
@@ -205,6 +216,19 @@ class ConfirmTest(Case):
         self.do("click", h, ref=1)
         self.assertEqual((self.peer.outcome("W"), self.peer.outcome("W2")), ("continued", "failed"))
 
+    def test_a_used_yes_stays_used_when_the_jobs_temp_folder_is_swept(self):
+        self.click()
+        self.answer("yes")
+        self.assertEqual(self.click(), (0, "continued"))
+        shutil.rmtree(os.path.join(self.env["OPSCTL_STATE_DIR"], "tmp"), ignore_errors=True)
+        self.assertEqual(self.click()[1], "failed")
+
+    def test_the_question_names_the_parameters_of_both_addresses_without_values(self):
+        self.click()
+        text = self.questions()[0]["text"]
+        self.assertIn("github.com/settings/tokens/new (with description)", text)
+        self.assertIn("POST github.com/settings/tokens (with return)", text)
+
     def test_background_writes_are_held_without_a_question(self):
         self.assertEqual(self.click(kind="Ping"), (0, "failed"))
         self.assertEqual(self.click(post="https://github.com/_private/browser/stats"), (0, "failed"))
@@ -233,7 +257,9 @@ class ConfirmTest(Case):
         self.assertEqual(self.click(post=url), (0, "continued"))
         self.assertEqual(self.questions(), [])
         for t in ("Claude wants to access your account", "Reauthorization required\nNew permissions requested",
-                  "Reauthorization required\nadditional access to your repositories", ""):
+                  "Reauthorization required\nadditional access to your repositories",
+                  "Reauthorization required\nFull control of private repositories",
+                  "Reauthorization required\nRepositories\nPublic and private", ""):
             text(t)
             self.assertEqual(self.click(post=url)[1], "failed", t)
         text("Reauthorization required\nClaude by anthropic")
@@ -400,7 +426,8 @@ class RealPageTest(Case):
                      "<iframe src='https://x.evil.test/captcha/api' width=99 height=99></iframe>",
                      "<div class='h-captcha' style='width:9px;height:9px'></div>",
                      "<div id=h></div><script>h.attachShadow({mode:'open'}).innerHTML='<input type=password>'</script>",
-                     "<iframe srcdoc='<input type=password>'></iframe>"):
+                     "<iframe srcdoc='<input type=password>'></iframe>",
+                     "<label for=c>Verification code</label><input id=c name=code>"):
             self.assertEqual(self.open(body)[0], 3, body)
         for body in ("<p>password</p>", "<input name=note>", "<input type=password style='display:none'>",
                      "<input type=checkbox name=user_code_scanning>"):
@@ -422,6 +449,12 @@ class RealPageTest(Case):
         self.answer("yes")
         self.assertEqual(attempt(), 0)
         self.assertEqual([x for x in t3.Site.seen if x[0] != "GET"], [("POST", "ok.localhost", "/made?x=1")])
+
+    def test_an_edited_text_block_of_the_form_is_part_of_what_the_owner_confirms(self):
+        self.assertEqual(self.open("<form method=post action=/made><div contenteditable=true aria-label=Body>first</div>"
+                                   "<button>Create</button></form>")[0], 0)
+        self.assertEqual(self.h.handle({"op": "click", "ref": 1})[0], 3)
+        self.assertIn("- Body: 'first'", self.questions(bg.CONFIRM)[0]["text"])
 
     def test_a_screenshot_shows_no_input_and_no_token(self):
         red = "style='display:block;background:#f00;color:#f00;border:0;width:300px;height:40px;margin:20px'"

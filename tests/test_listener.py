@@ -1538,6 +1538,17 @@ class BrowserQuestionTest(Case):
         self.assertEqual(self.runs(), 2)
         self.assertIn("never a confirmation", self.launcher.launched[-1][0].stdin)
 
+    def test_a_newer_flag_waits_for_an_open_question_and_gets_its_answer(self):
+        jid = self.start(self.ask)
+        self.w.now += 5
+        self.hub.set_flag(jid, "stalled", "no heartbeat")
+        self.run_for(200)
+        self.assertEqual(self.runs(), 1)
+        self.w.person_answer(self.w.questions[-1]["id"], "yes, go on")
+        self.run_for(32)
+        self.assertEqual(self.runs(), 2)
+        self.assertIn("yes, go on", self.launcher.launched[-1][0].stdin)
+
     def test_an_older_answer_does_not_touch_a_new_flag(self):
         jid = self.start(self.ask)
         self.w.person_answer(self.w.questions[-1]["id"], "yes")

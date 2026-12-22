@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Waiting Builder resume and restart requests are served oldest first (by the request's `at`), not by job id, so a
+  job no longer waits behind newer requests while build slots are scarce (job 1d4eb3e9). A newer request for the same
+  job replaces the old one and moves that job to the back of the line.
 - A lane whose sibling instance fills the build limit still gets a Builder (job 26497037): instances on one PC share
   the limit, but each may always run at least one Builder, so the PC can run one more than the larger `max_builds`.
   Above that, new claims now follow the shared limit like restarts and resumes, and a waiting auto-resume takes a free

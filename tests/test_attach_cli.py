@@ -142,6 +142,18 @@ class ConsoleAttachTest(Base):
         self.assertIn("not confirmed", out)
         self.assertIn(SAFE, out)
 
+    def test_the_browser_profile_the_owner_named_is_never_sent(self):
+        inside = self.file("chrome/Default/avatar.png")
+        with open(os.path.join(self.dir, "browser.json"), "w") as f:
+            json.dump({"user_data_dir": os.path.join(self.dir, "chrome")}, f)
+        link = os.path.join(self.dir, "shot.png")
+        os.symlink(inside, link)
+        for path in (inside, link):
+            with self.subTest(path):
+                rc, out = self.attach(path, HOME=self.dir)
+                self.assertEqual((rc, self.site.seen, self.hub.sent), (1, [], []), out)
+                self.assertIn("secret location", out)
+
     def test_names_what_is_missing_on_a_pc_that_is_not_set_up(self):
         rc, out = self.attach(self.a, OPS_PLANNER_URL="")
         self.assertEqual((rc, self.hub.sent), (1, []))

@@ -117,7 +117,8 @@ class ReadImagesTest(Case):
     def test_refuses_secret_locations(self):
         for name in (".config/ops/a.png", ".ssh/a.png", ".gnupg/a.png", ".aws/a.png", ".local/share/keyrings/a.png",
                      ".env", ".env.local", ".env.d/a.png", "server.pem", "tls.KEY", "id_rsa", "id_ed25519.png",
-                     "my-secrets.png", ".claude/settings.png", ".SSH/a.png"):
+                     "my-secrets.png", ".claude/settings.png", ".SSH/a.png",
+                     ".local/share/opsctl-browser/devops/Default/a.png"):
             with self.subTest(name):
                 self.assertIn("secret location", self.refused(self.file(name)))
 

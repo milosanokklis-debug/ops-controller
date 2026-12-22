@@ -169,11 +169,11 @@ def read_images(paths):
     read, so a link or a later swap cannot lead elsewhere."""
     if len(paths) > MAX_IMAGES:
         raise AttachError("at most %d images per command, got %d" % (MAX_IMAGES, len(paths)))
-    return [(clean_name(os.path.basename(p)), _read_image(p)) for p in paths]
+    names = [clean_name(_printable(os.path.basename(p))) for p in paths]
+    return [(name, _read_image(name, p)) for name, p in zip(names, paths)]
 
 
-def _read_image(path):
-    name = clean_name(os.path.basename(path))
+def _read_image(name, path):
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
         try:
@@ -257,14 +257,14 @@ def attach(paths, caption, route, query, post, env, out):
     """Store the images on the website, post(text) one hub text that names them, then confirm them. The exit code."""
     caption = clean_caption(caption)
     try:
-        if len(caption) > MAX_CAPTION:
+        if len(caption.encode("utf-16-le")) // 2 > MAX_CAPTION:
             raise AttachError("the caption is longer than %d characters" % MAX_CAPTION)
         images = read_images(paths)
         base, auth, missing = site(env, load_conf(env))
         if missing:
             raise AttachError(missing)
         ids = [upload_image(base, route, query, auth, name, data, caption) for name, data in images]
-        intro = caption or "Image: " + _printable(", ".join(name for name, _ in images))
+        intro = caption or "Image: " + ", ".join(name for name, _ in images)
         post("\n".join([intro] + ["[image:%s]" % i for i in ids]))
     except (AttachError, HubError) as e:
         out.write("images not attached: %s. Your text reply is not affected.\n" % e)

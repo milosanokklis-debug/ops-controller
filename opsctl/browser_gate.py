@@ -22,6 +22,7 @@ STORE = "secrets.env"  # in ~/.config/ops: the lane's secret store that agents/d
 FIELDS_MAX, FIELD_MAX = 12, 80
 # Rails and GitHub put new values in these on every page load, so two bodies are compared without them.
 FRESH = re.compile(r"authenticity_token|timestamp|timestamp_secret|required_field_\w+")
+_PASSWORD = re.compile(r"passw|passphrase|secret|otp", re.I)
 
 TOKEN = r"gh[pousr]_[A-Za-z0-9]{20,255}|github_pat_[A-Za-z0-9_]{20,255}"
 # Also looks like a secret: any long run with a digit in it, and recovery codes such as 1a2b3-c4d5e.
@@ -118,7 +119,8 @@ def body(request):
     data = b"".join(base64.b64decode(p["bytes"]) for p in parts).decode("utf-8", "backslashreplace")
     kind = next((v for k, v in request["headers"].items() if k.lower() == "content-type"), None) or ""
     if kind.startswith("application/x-www-form-urlencoded"):
-        return [list(p) for p in urllib.parse.parse_qsl(data, keep_blank_values=True)]
+        return [list(p) for p in urllib.parse.parse_qsl(data, keep_blank_values=True,
+                                                           errors="backslashreplace")]
     mark = kind.partition("boundary=")[2]
     chunks = ("\r\n" + data).split("\r\n--" + mark) if kind.startswith("multipart/form-data") and mark else []
     if len(chunks) > 1 and chunks[0] == "" and chunks[-1].strip() == "--":
@@ -147,15 +149,16 @@ class Action:
         """The question for this request; ValueError when it cannot say what is sent."""
         fields = [[str(k), str(v)] for k, v in self.form["fields"]]
         sent = body(request)
-        fresh = [k for k, _ in sent if FRESH.fullmatch(k)]
-        sent = [p for p in sent if p[0] not in fresh]
+        fresh = dict.fromkeys(re.sub(r"(?<=^required_field_)\w+", "*", k) for k, _ in sent if FRESH.fullmatch(k))
+        sent = [p for p in sent if not FRESH.fullmatch(p[0])]
+        shown = [[k, "(hidden)" if _PASSWORD.search(k + (v if k == "(body)" else "")) else v] for k, v in sent]
         digest = hashlib.sha256(json.dumps([self.url, request["url"], self.label, self.form["title"],
                                              fields, sent]).encode()).hexdigest()[:12]
         return "\n".join([
             "%s: may Devops click %r on %s?" % (CONFIRM, line(self.label), _address(self.url)),
             "Page title: %s" % line(self.form["title"]),
             "It sends: %s %s" % (request["method"], _address(request["url"])),
-            *_listed(sent), *(["Not compared, new on each page: %s" % line(", ".join(fresh))] if fresh else []),
+            *_listed(shown), *(["Not compared, new on each page: %s" % ", ".join(fresh)] if fresh else []),
             "The form says:" if fields else "The page has no form values.", *_listed(fields), "Form id: %s" % digest,
             "Answer `yes` to allow exactly this once within 24 hours; any other answer means no."])
 

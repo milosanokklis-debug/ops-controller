@@ -103,13 +103,13 @@ class AuxMixin:
         if self._aux_running(jid, "devops"):
             return
         asked = browser_gate.waiting(job)
-        if asked and asked["at"] >= (browser_gate.seconds(f.get("set_at")) or 0):  # asked by a run for this flag
-            if asked["open"]:
-                return
-            if not self.tries.get("devops-browser:%s" % asked["id"]):
-                self._launch_aux(jid, "devops", job, now, "devops-browser:%s" % asked["id"],
-                                 self._devops_prompt(jid, job, f, self._browser_answer(asked)))
-                return
+        if asked and asked["open"]:
+            return
+        if (asked and asked["ended"] >= (browser_gate.seconds(f.get("set_at")) or 0)
+                and not self.tries.get("devops-browser:%s" % asked["id"])):
+            self._launch_aux(jid, "devops", job, now, "devops-browser:%s" % asked["id"],
+                             self._devops_prompt(jid, job, f, self._browser_answer(asked)))
+            return
         ref = f.get("id") or "%s-%s" % (f.get("kind"), f.get("set_at"))
         if self._manager_first(jid, job, f.get("kind"), ref, f.get("reason"), now):
             return

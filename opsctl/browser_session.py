@@ -34,7 +34,8 @@ WORLD = "opsctl"
 FLAGS = ("--headless=new", "--remote-debugging-pipe", "--no-startup-window", "--no-first-run",
          "--no-default-browser-check", "--no-proxy-server", "--disable-extensions", "--disable-sync",
          "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--no-pings",
-         "--disable-features=Reporting,NetworkErrorLogging,FetchLaterAPI", "--disable-breakpad", "--enable-automation", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp")
+         "--disable-features=Reporting,NetworkErrorLogging,FetchLaterAPI", "--disable-breakpad", "--enable-automation",
+         "--force-webrtc-ip-handling-policy=disable_non_proxied_udp")
 CHROME_ENV = ("HOME", "PATH", "USER", "LOGNAME", "LANG", "DBUS_SESSION_BUS_ADDRESS")
 # Runs in every page before its own scripts. Fetch does not see WebSocket, WebTransport, WebRTC or fetchLater. A paused
 # shared worker runs once its page is left, and window.open waits for a popup we never let start (Chrome 156).
@@ -67,7 +68,7 @@ JS = "const SECRET = new RegExp(%s), TOKEN = new RegExp(%s, 'g');" % (
   const MASKED = 'input,textarea,select,[contenteditable],img,canvas,video,iframe,object,embed';
   const value = e => e.type == 'password' ? '(hidden)' : ['checkbox', 'radio'].includes(e.type) ?
     (e.checked ? 'on' : 'off') : e.localName == 'select' ? [...e.selectedOptions].map(o => short(o.label)).join(', ') :
-    e.value;
+    e.isContentEditable ? short(e.innerText) : e.value;
   // The innermost nodes whose text looks like a secret, also when it is split over several children.
   const secrets = n => !SECRET.test(n.textContent) ? [] :
     (inner => inner.length ? inner : [n])([...n.childNodes].flatMap(secrets));
@@ -92,7 +93,7 @@ JS = "const SECRET = new RegExp(%s), TOKEN = new RegExp(%s, 'g');" % (
       for (const e of all(document, true)) {
         if (!seen(e)) continue;
         const names = [e.id, e.getAttribute('name'), e.getAttribute('autocomplete'), e.getAttribute('placeholder'),
-          e.getAttribute('aria-label')].join(' ');
+          e.getAttribute('aria-label'), ...[...e.labels || []].map(l => l.innerText)].join(' ');
         if (e.matches('input[type=password]')) return 'a password field';
         if (e.localName == 'input' && CODE_TYPES.includes(e.type) && CODE.test(names)) return 'a one-time-code field';
         if (CAPTCHA.test([e.localName, e.id, e.getAttribute('class'), e.localName == 'iframe' && e.src].join(' ')))
@@ -105,7 +106,8 @@ JS = "const SECRET = new RegExp(%s), TOKEN = new RegExp(%s, 'g');" % (
     },
     form(ref) {
       const e = at(ref), f = e && (e.form || e.closest('form'));
-      const fields = (f ? [...f.elements] : all()).filter(x => x.matches('input,select,textarea') &&
+      const fields = (f ? [...f.elements, ...f.querySelectorAll('[contenteditable=true]')] : all())
+        .filter(x => x.matches('input,select,textarea,[contenteditable=true]') &&
         (x.name == '_method' || ['checkbox', 'radio'].includes(x.type) || x.type != 'submit' && seen(x)));
       return {title: document.title, text: document.body.innerText.slice(0, 20000),
         fields: fields.map(x => [label(x), value(x)])};
@@ -674,7 +676,7 @@ class Holder:
     def __init__(self, env, session, hub, now=time.time):
         self.env, self.chrome, self.hub, self.jid = env, session.chrome, hub, env["OPSCTL_JOB_ID"]
         self.gate = self.chrome.gate = browser_gate.Gate(
-            hub, self.jid, settings.load(env)["lane"], env, os.path.join(job_dir(env), "used"), now)
+            hub, self.jid, settings.load(env)["lane"], env, os.path.join(env["OPSCTL_STATE_DIR"], "browser-used"), now)
         self.told = 0
 
     def handle(self, request):
@@ -710,8 +712,12 @@ class Holder:
         except HubError:  # some job states take no question: the flag carries the same words
             try:
                 self.hub.set_flag(self.jid, "helpmee", text)
+                flags = self.hub.job(self.jid)["flags"]
             except HubError as e:
                 raise proof.Refused("the owner is needed but could not be asked: %s" % e)
+            if not any(f["kind"] == "helpmee" and f.get("cleared_at") is None and text.startswith(f["reason"])
+                       for f in flags):
+                raise proof.Refused("the owner is needed but could not be asked: another HELPMEE waits for him")
         raise Asked("The owner was asked: %s" % text.splitlines()[0])
 
     def _page(self):

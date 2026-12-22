@@ -28,7 +28,9 @@ _NAME = re.compile(r"[A-Z][A-Z0-9_]{2,63}\Z")
 _SIGN_IN_PATH = (r"(login|log-in|log_in|signin|sign-in|sign_in|session|sessions|account_verifications|two-factor|"
                  r"orgs/[^/]+/sso)(/|$)")
 _REAUTH = re.compile(r"\breauthorization required\b", re.I)
-_NEW_SCOPE = re.compile(r"\b(new|additional|more|wants?|would like|requests?|requesting|scopes?|permissions?)\b", re.I)
+# A page that lists what the app may do can list something new.
+_NEW_SCOPE = re.compile(r"\b(new|additional|more|wants?|would like|requests?|requesting|scopes?|permissions?|access|"
+                        r"control|public|private|read|write|repositor(y|ies))\b", re.I)
 
 
 def clean(text):
@@ -47,6 +49,12 @@ def where(url):
     except ValueError:
         return "a malformed address"
     return clean_path("%s%s" % (u.hostname or u.scheme or "?", u.path if u.hostname else ""))
+
+
+def _address(url):
+    """where(url) and the names of its parameters; the values are in the digest only."""
+    names = [k for k, _ in urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query, keep_blank_values=True)]
+    return where(url) + (" (with %s)" % line(", ".join(names)) if names else "")
 
 
 def clean_path(path):
@@ -79,19 +87,20 @@ def seconds(at):
 
 
 def waiting(job):
-    """The newest browser question to the owner, or the helpmee flag set in its place: {id, open, at, question}, with
-    question None for a flag. None when there is none."""
+    """The newest browser question to the owner, or the helpmee flag set in its place: {id, open, at, ended, question},
+    with question None for a flag. None when there is none."""
     ours = (SIGN_IN, CONFIRM)
     asked = [q for q in job.get("questions") or [] if q.get("audience") == "owner"
              and str(q.get("text") or "").startswith(ours)]
-    found = [{"id": q["id"], "open": q.get("answer") is None, "at": seconds(q.get("asked_at")) or 0, "question": q}
+    found = [{"id": q["id"], "open": q.get("answer") is None, "at": seconds(q.get("asked_at")) or 0,
+              "ended": seconds(q.get("answered_at")) or 0, "question": q}
              for q in asked]
     for f in job.get("flags") or []:  # asking sets a helpmee flag with the question's own text: not a second one
         reason = str(f.get("reason") or "")
         if f.get("kind") == "helpmee" and reason.startswith(ours) and not any(
                 q["text"].startswith(reason) for q in asked):
             found.append({"id": f["id"], "open": f.get("cleared_at") is None, "at": seconds(f.get("set_at")) or 0,
-                          "question": None})
+                          "ended": seconds(f.get("cleared_at")) or 0, "question": None})
     return max(reversed(found), key=lambda w: w["at"]) if found else None
 
 
@@ -105,14 +114,15 @@ class Action:
 
     def text(self, request):
         fields = [[str(k), str(v)] for k, v in self.form["fields"]]
-        digest = hashlib.sha256(json.dumps([self.label, self.form["title"], fields]).encode()).hexdigest()[:12]
+        digest = hashlib.sha256(json.dumps([self.url, request["url"], self.label, self.form["title"],
+                                             fields]).encode()).hexdigest()[:12]
         shown = ["- %s: %r" % (line(k) or "(no name)", line(v)) for k, v in fields[:FIELDS_MAX]]
         if len(fields) > FIELDS_MAX:
             shown.append("- and %d more" % (len(fields) - FIELDS_MAX))
         return "\n".join([
-            "%s: may Devops click %r on %s?" % (CONFIRM, line(self.label), where(self.url)),
+            "%s: may Devops click %r on %s?" % (CONFIRM, line(self.label), _address(self.url)),
             "Page title: %s" % line(self.form["title"]),
-            "It sends: %s %s" % (request["method"], where(request["url"])),
+            "It sends: %s %s" % (request["method"], _address(request["url"])),
             "The form says:" if shown else "The page has no form values.", *shown, "Form id: %s" % digest,
             "Answer `yes` to allow exactly this once within 24 hours; any other answer means no."])
 

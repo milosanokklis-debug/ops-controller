@@ -4,7 +4,7 @@ import unittest
 from unittest import mock
 
 from opsctl import settings
-from tests.test_followup import ARGS, FP, OTHER, PROOF, REPO, Case, FakeGitHub
+from tests.test_followup import ARGS, FP, OTHER, PROOF, Case, FakeGitHub
 
 NOT_FILED = "not filed on GitHub: "
 LEAKS = {
@@ -15,6 +15,15 @@ LEAKS = {
     "jwt": "eyJhbGciOi.eyJzdWIiOi.c2lnbmF0dXJl",
     "assigned secret": "API_TOKEN=hunter2hunter2",
     "quoted secret": 'password = "correct horse battery"',
+    "go assignment": 'token := "hunter2hunter2"',
+    "ruby hash": "password => 'hunter2hunter2'",
+    "passwd": "passwd=hunter2hunter2",
+    "pwd": "pwd: hunter2hunter2",
+    "curl login": "curl -u admin:hunter2hunter2",
+    "stripe key": "sk_live_hunter2hunter2hunter2",
+    "cookie": "Cookie: a=1; session=hunter2hunter2",
+    "slack webhook": "https://hooks.slack.com/services/T0/B0/hunter2hunter2",
+    "aws config line": "aws_secret_access_key hunter2hunter2hunter2",
     "flag secret": "--password hunter2hunter2",
     "url login": "https://bob:hunter2hunter2@git.example.com/x",
     "key body": "MIIEabcdef\n-----END RSA PRIVATE KEY-----",
@@ -26,6 +35,7 @@ LEAKS = {
     "mac home folder": "/Users/jane/code/app",
     "file url": "file:///home/jane/x",
     "windows home folder": "C:\\Users\\jane\\app",
+    "windows home folder with a space": "C:\\Users\\Jane Smith\\app",
     "hostname": "on zeebox: failed",
     "full hostname": "zeebox.lan.example.net",
     "tailnet": "app.tail1234.ts.net",
@@ -33,7 +43,7 @@ LEAKS = {
     "hub host": "https://HUB.example.org/jobs",
     "planner host": "plan.example.org",
 }
-GONE = ("a1B2", "c3D4", "ABCD1234", "xoxb", "eyJ", "hunter2", "horse", "MIIE", "jane", "192.168", "fe80", "2001:db8",
+GONE = ("a1B2", "c3D4", "ABCD1234", "xoxb", "eyJ", "hunter2", "horse", "MIIE", "jane", "smith", "192.168", "fe80", "2001:db8",
         "zeebox", "tail1234", "printer", "hub.example", "plan.example", "bob")
 
 
@@ -64,7 +74,8 @@ class SecurityTest(PrivateCase):
         self.assertEqual(a["summary"], ARGS["title"])
         self.assertIn(ARGS["problem"], a["description"])
         self.assertIn("severity", a)
-        self.assertEqual(a["vulnerabilities[][package][name]"], REPO)
+        sent = [a for a in self.gh.posts("security-advisories")[0] if a.startswith("vulnerabilities")]
+        self.assertEqual(sent, ["vulnerabilities[][package][ecosystem]=other"])  # gh 2.46 makes a second field a second entry
 
     def test_the_line_for_the_pr_tells_nothing_about_a_private_finding(self):
         for _ in range(2):  # filed, then the duplicate
@@ -151,6 +162,10 @@ class CleanTest(PrivateCase):
         token = "ghp_" + "Q7" * 18
         self.run_(proof=[dict(PROOF[0], excerpt=token + " " + "y" * 580)])
         self.assertNotIn("Q7Q7", self.sent())
+        head = "PASSWORD = hunter2hunter2"
+        self.run_(fingerprint="f2", proof=[dict(PROOF[0], excerpt=head + "\n" + "y" * (599 - len(head)))])
+        self.assertNotIn("hunter2", self.sent())
+        self.assertIn("yyy", self.sent())
 
     def test_a_fingerprint_that_cleaning_would_change_is_refused(self):
         for fp in ("zeebox:bug:x", "10.1.2.3", "a@example.com", "ghp_" + "a" * 36):

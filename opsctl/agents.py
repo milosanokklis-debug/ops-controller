@@ -65,7 +65,11 @@ def _bash_folder(d):
     return ["Bash(*%s)" % d] + ["Bash(*%s%s*)" % (d, end) for end in _PATH_END]
 
 
-SECRET_DENY = ["Read(~/.config/ops/**)", "Edit(~/.config/ops/**)", "Bash(*secrets.env*)"] + _bash_folder(".config/ops")
+# The owner's browser settings: his commands and file, for every role and console (browser_deny adds the profile dirs).
+BROWSER_DENY = ["Bash(*opsctl browser %s*)" % c for c in ("setup", "allow", "off")] + [
+    "Read(~/.config/**/browser.json)", "Edit(~/.config/**/browser.json)", "Bash(*opsctl/browser.json*)"]
+SECRET_DENY = ["Read(~/.config/ops/**)", "Edit(~/.config/ops/**)", "Bash(*secrets.env*)"] + _bash_folder(
+    ".config/ops") + BROWSER_DENY
 # Devops and Builders create a repo only with `opsctl job repo-create` (which runs gh itself) and never delete,
 # archive, rename or edit one. A guard rail like DEVOPS_DENY.
 REPO_DENY = ["Bash(*gh repo %s*)" % v for v in ("delete", "archive", "rename", "create", "edit")] + [
@@ -76,7 +80,7 @@ DEVOPS_DENY = ["Bash(git push --force*)", "Bash(git push -f*)", "Bash(git*push*-
                "Bash(git*push* -[a-z]*f*)", "Bash(git*push*+*)", "Bash(*--no-verify*)", "Bash(git*commit* -n*)", "Bash(git*commit* -[a-z]*n*)",
                "Bash(git push origin main*)", "Bash(git*push*main*)", "Bash(git*push*master*)",
                "Edit(**/.env*)", "Write(**/.env*)", "Read(**/.env*)", "Bash(*>*.env*)", "Bash(*tee*.env*)",
-               "Bash(*sed*-i*.env*)"] + REPO_DENY
+               "Bash(*sed*-i*.env*)"] + REPO_DENY + BROWSER_DENY
 # A critical builder never merges by hand (auto-merge included): `opsctl job done` merges at the gate. A guard rail
 # like DEVOPS_DENY; a mode raised mid-run applies from the next launch or resume.
 MERGE_DENY = ["Bash(gh pr merge*)", "Bash(*gh pr merge*)", "Bash(gh api*/merge*)", "Bash(*gh api*/merge*)"]
@@ -281,12 +285,20 @@ def agent_name(role, job):
 
 
 def secret_deny(env=None):
-    """SECRET_DENY, plus the same rules for $XDG_CONFIG_HOME/ops when the user's config dir is not ~/.config."""
+    """SECRET_DENY, plus the same rules for $XDG_CONFIG_HOME/ops when the user's config dir is not ~/.config, plus
+    browser_deny."""
+    out = SECRET_DENY + browser_deny(env)
     xdg = (env or {}).get("XDG_CONFIG_HOME")
     if not xdg:
-        return list(SECRET_DENY)
+        return out
     d = xdg.rstrip("/") + "/ops"
-    return SECRET_DENY + ["Read(%s/**)" % d, "Edit(%s/**)" % d] + _bash_folder(d)
+    return out + ["Read(%s/**)" % d, "Edit(%s/**)" % d] + _bash_folder(d)
+
+
+def browser_deny(env):
+    """Every lane's browser.json and Chrome data dir this OS user has set (opsctl/browser.py)."""
+    from opsctl import browser
+    return [r for p in (browser.deny_paths(env) if env else ()) for r in _deny_path(p)]
 
 
 def _deny_path(p):
@@ -372,7 +384,7 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
         argv += ["--settings", json.dumps({"bashOutputMaxChars": caps[0]})]
     # deny rules hold under bypassPermissions too; a deny rule is the only line here. Devops may use the secrets
     # file, so it gets the push and env-file rules instead (repo fixes go through `opsctl job fix-pr`).
-    argv += ["--disallowedTools"] + (list(DEVOPS_DENY) if role == "devops" else secret_deny(env))
+    argv += ["--disallowedTools"] + (DEVOPS_DENY + browser_deny(env) if role == "devops" else secret_deny(env))
     if role == "builder":
         argv += REPO_DENY
     if role == "qualifier":  # belt and braces: the deny alone does not remove the advisor, env() turns it off

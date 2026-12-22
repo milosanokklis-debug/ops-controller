@@ -45,6 +45,12 @@ def update(state_dir, **fields):
         os.close(fd)
 
 
+def aux_running(state_dir, jid, role):
+    """The listener's saved state shows this role running for the job (a guard rail: OPSCTL_ROLE is only an env var)."""
+    aux = (load(state_dir).get("listener") or {}).get("aux") or {}
+    return isinstance(aux, dict) and "%s:%s" % (jid, role) in aux
+
+
 def status_text(state_dir, lane=None, job_lines=None):
     d = load(state_dir)
     slots = (d.get("listener") or {}).get("slots") if isinstance(d.get("listener"), dict) else None

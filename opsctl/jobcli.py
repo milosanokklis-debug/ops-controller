@@ -2262,6 +2262,14 @@ def _fingerprint(args):
     return v
 
 
+def _too_old(out, e, cmd, version, then):
+    """Exit 1 for a route this hub does not have yet (404); any other error goes on."""
+    if e.status != 404:
+        raise e
+    out.write("opsctl job: hub too old for %s (needs hub %s); %s\n" % (cmd, version, then))
+    return 1
+
+
 def _kit_fault(hub, jid, role, args, env, out):
     fingerprint = _fingerprint(args)
     body = {"repo": _related([args.repo], env)[0], "fingerprint": fingerprint, "title": args.title,
@@ -2272,10 +2280,7 @@ def _kit_fault(hub, jid, role, args, env, out):
     try:
         r = hub.kit_fault(body)
     except HubError as e:
-        if e.status != 404:
-            raise
-        out.write("opsctl job: hub too old for kit-fault (needs hub v3.53); nothing filed\n")
-        return 1
+        return _too_old(out, e, "kit-fault", "v3.53", "nothing filed")
     kind = "sighting" if r["sighting"] else "filed"
     out.write("%s: %s\n" % (kind, r["job"]["id"]))
     hub.progress(jid, "kit fault %s: hub job %s (%s)" % (kind, r["job"]["id"], fingerprint))
@@ -2368,11 +2373,7 @@ def _owner_step(hub, jid, role, args, env, out):
     try:
         t = hub.add_owner_todo(jid, dict(body, fingerprint=slug[:200]))
     except HubError as e:
-        if e.status != 404:
-            raise
-        out.write("opsctl job: hub too old for owner-step (needs hub v3.96); nothing recorded. Put the steps in "
-                  "`opsctl job progress` instead\n")
-        return 1
+        return _too_old(out, e, "owner-step", "v3.96", "nothing recorded. Put the steps in `opsctl job progress` instead")
     out.write("owner to-do %s: %s\n" % (t["state"], t["id"]))
     return 0
 
@@ -2393,10 +2394,7 @@ def _propose_project(hub, jid, role, args, env, out):
     try:
         p = hub.propose_project(jid, body)
     except HubError as e:
-        if e.status != 404:
-            raise
-        out.write("opsctl job: hub too old for propose-project (needs hub v3.65); nothing sent\n")
-        return 1
+        return _too_old(out, e, "propose-project", "v3.65", "nothing sent")
     out.write("project %s proposed; the owner approves it in chat\n" % p.get("id"))
     return 0
 

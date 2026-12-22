@@ -79,6 +79,16 @@ class HooksCase(Case):
         self.assertIn("gitleaks is not installed", p.stderr)
         self.assertEqual(self.remote_tip(), "")
 
+    def test_step2_with_a_too_old_gitleaks_the_push_is_refused(self):
+        wt = self.prepare()
+        self.commit(wt, "fine")
+        with open(os.path.join(self.bin, "gitleaks"), "w") as f:
+            f.write("#!/bin/sh\nexit 1\n")
+        p = self.push(wt)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("too old", p.stderr)
+        self.assertEqual(self.remote_tip(), "")
+
     def test_step2_a_clone_with_its_own_hooks_keeps_them(self):
         self.prepare()
         clone = os.path.join(self.root, "app")

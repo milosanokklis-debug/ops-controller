@@ -1,4 +1,5 @@
 """Per-lane browser, step 5: stop screens, the owner's confirmation of one write, redaction, tokens, screenshots."""
+import base64
 import datetime
 import json
 import os
@@ -220,10 +221,41 @@ class ConfirmTest(Case):
         self.assertNotIn("hunter2pw", json.dumps(self.w.questions))
         self.assertIn("member: 'mallory'", self.questions()[0]["text"])
 
+    def question(self, fields=(), **request):
+        form = {"title": "t", "text": "", "fields": list(fields)}
+        request = dict({"url": POST, "method": "POST"}, **request)
+        return bg.Action(NEW, "Save", form).text(request)
+
+    def sending(self, data, kind="application/x-www-form-urlencoded", fields=()):
+        return self.question(fields, hasPostData=True, headers={"content-type": kind},
+                             postDataEntries=[{"bytes": base64.b64encode(data).decode()}])
+
+    def test_secret_fields_are_hidden_by_name_and_settings_are_shown(self):
+        for name in ("password", "user[password]", "pwd", "passcode", "PIN", "otp", "app_otp", "client_secret",
+                     "secret_value", "Secret", "verification_code", "code"):
+            for q in (self.question([[name, "hunter2pw"]]), self.sending(name.encode() + b"=hunter2pw"),
+                      self.sending(json.dumps({"a": [{name: "hunter2pw"}]}).encode(), "application/json")):
+                self.assertNotIn("hunter2pw", q, name)
+                self.assertIn("(hidden)", q, name)
+        for name in ("secret_scanning", "footprint", "pinned", "code_review", "pass_through"):
+            for q in (self.question([[name, "disable"]]), self.sending(name.encode() + b"=disable"),
+                      self.sending(json.dumps({name: "disable"}).encode(), "application/json")):
+                self.assertIn("disable", q, name)
+
+    def test_a_json_body_is_listed_by_name(self):
+        q = self.sending(b'{"private": false, "secret": "s3cr3t", "in": {"note": "a"}}', "application/json")
+        self.assertIn("- private: 'false'", q)
+        self.assertIn("- in.note: '\"a\"'", q)
+        self.assertNotIn("s3cr3t", q)
+        self.assertNotEqual(self.sending(b'{"a": {"b": 1}}', "application/json"),
+                            self.sending(b'{"a.b": 1}', "application/json"))
+        self.assertNotIn("s3cr3t", self.sending(b'password s3cr3t', "text/plain"))
+
     def test_bytes_that_are_no_text_are_compared(self):
         self.click(body=b"m=%FF")
         self.answer("yes")
-        self.assertEqual(self.click(body=b"m=%FE")[1], "failed")
+        for other in (b"m=%FE", b"m=%5Cxff", b"m=%EF%BF%BD"):
+            self.assertEqual(self.click(body=other)[1], "failed", other)
 
     def test_a_multipart_or_json_body_is_compared_too(self):
         def parts(user, mark):

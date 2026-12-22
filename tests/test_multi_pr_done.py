@@ -99,6 +99,18 @@ class ReplayTest(TwoPrCase):
         self.assertEqual(self.w.jobs[jid]["pr_urls"], [URL, URL2, THIRD])
         self.assertEqual(len([t for t in self.texts(jid) if THIRD in t]), 1, self.texts(jid))
 
+    def test_another_devices_job_with_an_unreported_open_pr_is_noted_hourly_at_most(self):
+        jid = self.two_prs()
+        self.L.slots.pop(jid)
+        self.L.handles.pop(jid)
+        self.w.jobs[jid]["holder"] = "d2"
+        self.merge()
+        self.merge(URL2)
+        self.gh.listed = [self.row(jid, THIRD, "OPEN")]
+        self.run_for(3000)
+        self.assertEqual(len([c for c in self.hub.calls if c[0] == "progress" and THIRD in str(c)]), 1)
+        self.assertEqual(self.state(jid), "review")
+
     def test_an_unreported_open_pr_holds_done_on_a_hub_before_v3_97_too(self):
         self.w.multi_pr = False
         jid = self.two_prs()

@@ -309,9 +309,13 @@ class Preparer:
         if self.legacy and os.path.isdir(os.path.join(self.legacy, owner, ".wt", name, jid)):
             clone = os.path.join(self.legacy, owner, name)
             wt = os.path.join(self.legacy, owner, ".wt", name, jid)
+        lock = self._repo_lock(os.path.dirname(os.path.dirname(wt)), name)  # clone, fetch, worktree add
         if role in ("steven", "devops", "qa-kevin") and os.path.isdir(wt):
+            if os.path.isdir(os.path.join(clone, ".git")):
+                with lock:
+                    self._scan_pushes(env, clone)
             return wt
-        with self._repo_lock(os.path.dirname(os.path.dirname(wt)), name):  # clone, fetch, worktree add
+        with lock:
             url = self.url_for("%s/%s" % (owner, name))
             if os.path.isdir(os.path.join(clone, ".git")):
                 got = self._git(env, "remote", "get-url", "origin", cwd=clone, check=False).stdout.strip()

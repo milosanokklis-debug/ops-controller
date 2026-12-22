@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- The UI reference library is filled (job 8872d181, part 2 of 3): 262 page layouts, 53 navigation systems, 255 color
+  schemes, 61 component libraries and 63 animations. Each layout and navigation note was checked against its
+  screenshots. A navigation entry now needs a `pattern`, one entry per pattern. New `opsctl ui-lib sheet` writes a
+  contact sheet to look through in a browser. `docs/ui-library-sources.md` says which list sites may be read. Tests
+  hold the minimum counts. No loop or poll.
 - Findings that are not fixed become GitHub issues (job ebb974d3): new `opsctl job followup` (Builders, QA Kevin, the
   auditors) files a proven finding once, with the label `agent-finding`, in the repo it concerns. A security finding in
   a repo that is not private goes to a draft security advisory. The text is cleaned of secrets and private data; when

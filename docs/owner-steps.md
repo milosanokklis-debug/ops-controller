@@ -198,7 +198,7 @@ from; agents are refused.
    `opsctl browser setup --user-data-dir <dir> --profile-name Default`. Chrome's default data dir does not work (Chrome
    refuses to automate it), and one data dir serves one lane only.
 2. Check: `opsctl browser check` (or `opsctl browser check --json`) names each problem with its fix, then says `signed
-   in` or `signed out` per site. `keyring`: the login keyring that protects the cookies is locked; unlock it (log in to
+   in` or `signed out` for GitHub (a site you added: `cannot tell`). `keyring`: the login keyring that protects the cookies is locked; unlock it (log in to
    the desktop). The listener needs it unlocked too.
 3. Allow another site: `opsctl browser allow <host>`. The start list is `github.com` only.
 4. Turn it off: `opsctl browser off` forgets the profile and the added sites. To end the sign-in too, sign out in it.

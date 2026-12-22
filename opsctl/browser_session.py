@@ -450,7 +450,6 @@ class Chrome:
             raise Failed("control %d takes no such text (%s); take a new snapshot" % (ref, did))
         self.pump(self.quiet)
 
-
     def screenshot(self):
         """A PNG of the view with every input, picture and token-like text covered."""
         try:

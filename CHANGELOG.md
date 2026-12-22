@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- A lane whose sibling instance fills the build limit still gets a Builder (job 26497037): instances on one PC share
+  the limit, but each may always run at least one Builder, so the PC can run one more than the larger `max_builds`.
+  Above that, new claims now follow the shared limit like restarts and resumes, and a waiting auto-resume takes a free
+  slot before held and new jobs. No new loop or poll: at most one extra `GET /jobs/:id` per waiting auto-resume.
 - `opsctl update` returns a clean checkout left on a merged `devops/` branch (squash merges too) to its default
   branch and updates it; an unmerged one gets a board job for Devops instead of a silent skip. `opsctl job fix-pr`
   refuses the installed ops-controller checkout (job 4373de1a).

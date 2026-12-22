@@ -217,6 +217,10 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   without room becomes a `queued` slot: lease renewed, nothing launched, started oldest first once its repos have
   room, its branch is free, a slot is open and usage is ok. A restart or resume of a slot waits for room on its
   repos too. Qualifiers have their own limit (2).
+- Instances on one PC (lanes) share the limit: each counts the others' running Builders against its own
+  `max_builds`. Each may always run at least one Builder (`max_builds` 1 or more), so the PC can run one more than
+  the larger `max_builds`. Above that first one, starts, resumes, restarts and new claims all follow the shared
+  limit, and a waiting auto-resume takes a free slot before held and new jobs.
 - Clone, fetch and `worktree add` on a repo's shared clone run under a per-repo file lock
   (`<work_root>/.wt/.locks/<repo>`, waited for up to 60 s); a fetch that fails on a git `.lock` file held by a
   Builder's own git is retried. CI watch, the merge check and the update gate work per job and per PR, so several

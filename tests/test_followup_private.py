@@ -1,0 +1,176 @@
+"""`opsctl job followup`: what must never reach a public page, and what happens when GitHub cannot take a finding."""
+import json
+import unittest
+from unittest import mock
+
+from opsctl import settings
+from tests.test_followup import ARGS, FP, OTHER, PROOF, REPO, Case, FakeGitHub
+
+NOT_FILED = "not filed on GitHub: "
+LEAKS = {
+    "github token": "ghp_" + "a1B2" * 9,
+    "coloured token": "\x1b[31mghp_" + "c3D4" * 9 + "\x1b[0m",
+    "aws key": "AKIA" + "ABCD1234" * 2,
+    "slack token": "xoxb-123456-abcdef",
+    "jwt": "eyJhbGciOi.eyJzdWIiOi.c2lnbmF0dXJl",
+    "assigned secret": "API_TOKEN=hunter2hunter2",
+    "quoted secret": 'password = "correct horse battery"',
+    "flag secret": "--password hunter2hunter2",
+    "url login": "https://bob:hunter2hunter2@git.example.com/x",
+    "key body": "MIIEabcdef\n-----END RSA PRIVATE KEY-----",
+    "email": "jane.doe@example.com",
+    "ipv4": "192.168.7.21",
+    "ipv6": "fe80::1c2d:3e4f",
+    "ipv6 with colon": "addr:2001:db8::7: refused",
+    "home folder": "/home/jane/code/app",
+    "mac home folder": "/Users/jane/code/app",
+    "file url": "file:///home/jane/x",
+    "windows home folder": "C:\\Users\\jane\\app",
+    "hostname": "on zeebox: failed",
+    "full hostname": "zeebox.lan.example.net",
+    "tailnet": "app.tail1234.ts.net",
+    "mdns": "printer.local:631",
+    "hub host": "https://HUB.example.org/jobs",
+    "planner host": "plan.example.org",
+}
+GONE = ("a1B2", "c3D4", "ABCD1234", "xoxb", "eyJ", "hunter2", "horse", "MIIE", "jane", "192.168", "fe80", "2001:db8",
+        "zeebox", "tail1234", "printer", "hub.example", "plan.example", "bob")
+
+
+class PrivateCase(Case):
+    def setUp(self):
+        super().setUp()
+        p = mock.patch("socket.gethostname", return_value="zeebox")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def sent(self):
+        return json.dumps(self.gh.calls)
+
+    def assert_only_on_the_hub(self, rc, out, *wants):
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((self.gh.issues, self.gh.advisories), ([], []))
+        self.assertIn(NOT_FILED, out)
+        self.assertIn("recorded on the hub job", out)
+        for want in (ARGS["title"], ARGS["problem"], ARGS["fix"], ARGS["at"], FP, *wants):
+            self.assertIn(want, self.logged())
+
+
+class SecurityTest(PrivateCase):
+    def test_public_repo_gets_a_draft_advisory_and_never_an_issue(self):
+        rc, out = self.run_(kind="security")
+        self.assertEqual((rc, self.gh.issues, self.gh.posts("issues"), self.gh.posts("labels")), (0, [], [], []), out)
+        (a,) = self.gh.advisories
+        self.assertEqual(a["summary"], ARGS["title"])
+        self.assertIn(ARGS["problem"], a["description"])
+        self.assertIn("severity", a)
+        self.assertEqual(a["vulnerabilities[][package][name]"], REPO)
+
+    def test_the_line_for_the_pr_tells_nothing_about_a_private_finding(self):
+        for _ in range(2):  # filed, then the duplicate
+            line = self.run_(kind="security")[1].strip().splitlines()[-1]
+            self.assertEqual(line, "- 1 security finding filed privately")
+        self.assertIn(self.gh.advisories[0]["html_url"], self.logged())
+
+    def test_an_open_advisory_with_the_marker_is_not_made_again(self):
+        self.run_(kind="security")
+        for state, count in (("draft", 1), ("triage", 1), ("closed", 2)):
+            self.gh.advisories[0]["state"] = state
+            rc, out = self.run_(kind="security")
+            self.assertEqual((rc, len(self.gh.advisories)), (0, count), (state, out))
+
+    def test_a_failed_advisory_goes_only_to_the_hub(self):
+        for method in ("POST", "GET"):
+            self.gh = FakeGitHub()
+            self.gh.errors[method, "security-advisories"] = "gh: Resource not accessible (HTTP 403)"
+            self.assert_only_on_the_hub(*self.run_(kind="security"))
+            self.assertEqual(self.gh.posts("issues"), [])
+
+    def test_unknown_or_internal_visibility_never_makes_an_issue(self):
+        for visibility in (None, "", "secret-new-kind"):
+            self.gh = FakeGitHub(visibility)
+            self.assert_only_on_the_hub(*self.run_(kind="security"))
+        self.gh = FakeGitHub("internal")
+        self.run_(kind="security")
+        self.assertEqual((len(self.gh.issues), len(self.gh.advisories)), (0, 1))
+
+    def test_a_private_repo_gets_an_issue_for_a_security_finding_too(self):
+        self.gh = FakeGitHub("private")
+        self.run_(kind="security")
+        self.assertEqual((len(self.gh.issues), len(self.gh.advisories)), (1, 0))
+
+
+class FallbackTest(PrivateCase):
+    def test_unreadable_repo(self):
+        self.gh.errors["GET", "repo"] = "gh: Not Found (HTTP 404)"
+        self.assert_only_on_the_hub(*self.run_())
+
+    def test_issues_off_or_no_right_to_label(self):
+        for repo in ({"has_issues": False}, {"permissions": {"push": False, "pull": True}}, {"permissions": None}):
+            self.gh = FakeGitHub(**repo)
+            self.assert_only_on_the_hub(*self.run_())
+
+    def test_refused_calls(self):
+        for key in (("POST", "issues"), ("GET", "issues"), ("POST", "labels")):
+            self.gh = FakeGitHub()
+            self.gh.errors[key] = "gh: Forbidden (HTTP 403)"
+            self.assert_only_on_the_hub(*self.run_(), "403")
+
+    def test_a_long_finding_is_kept_whole(self):
+        self.gh.errors["GET", "repo"] = "gh: Not Found (HTTP 404)"
+        self.run_(problem="x" * 9000 + "THE END")
+        self.assertIn("THE END", self.logged())
+
+    def test_a_failed_hub_post_exits_1(self):
+        self.gh.errors["GET", "repo"] = "gh: Not Found (HTTP 404)"
+        self.w.jobs[self.jid]["holder"] = "someone-else"
+        rc, out = self.run_()
+        self.assertEqual(rc, 1)
+        self.assertNotIn("recorded on the hub job", out)
+
+
+class CleanTest(PrivateCase):
+    def test_nothing_private_reaches_github_from_any_field(self):
+        for name, leak in LEAKS.items():
+            for kind in ("bug", "security"):
+                self.gh = FakeGitHub()
+                proof = [dict(PROOF[0], excerpt=leak, command="run " + leak), {"kind": "link", "url": "https://a.b/" +
+                                                                               "".join(leak.split())}]
+                rc, out = self.run_(kind=kind, title="t " + leak, problem="p " + leak, fix="f " + leak, proof=proof)
+                self.assertEqual(rc, 0, (name, out))
+                self.assertEqual(len(self.gh.issues) + len(self.gh.advisories), 1, name)
+                for gone in GONE:
+                    self.assertNotIn(gone.lower(), (self.sent() + out).lower(), name)
+
+    def test_the_file_path_is_cleaned_too(self):
+        self.run_(at="docs/zeebox.md:3")
+        self.assertNotIn("zeebox", self.sent())
+
+    def test_a_token_cut_in_half_by_the_excerpt_limit_is_dropped(self):
+        token = "ghp_" + "Q7" * 18
+        self.run_(proof=[dict(PROOF[0], excerpt=token + " " + "y" * 580)])
+        self.assertNotIn("Q7Q7", self.sent())
+
+    def test_a_fingerprint_that_cleaning_would_change_is_refused(self):
+        for fp in ("zeebox:bug:x", "10.1.2.3", "a@example.com", "ghp_" + "a" * 36):
+            rc, out = self.run_(fingerprint=fp)
+            self.assertEqual((rc, self.gh.calls), (2, []), out)
+
+    def test_ordinary_text_stays_as_it_is(self):
+        text = ("In src/home/page.tsx:12 `std::vector` at 12:30:45 fails for v1.2.3; see opsctl/hub.py:267 and "
+                "settings.local.json, then threading.local() breaks.")
+        self.run_(problem=text)
+        self.assertIn(text, self.gh.issues[0]["body"])
+
+    def test_nobody_is_mentioned(self):
+        self.run_(problem="ask @octocat about it")
+        self.assertNotIn("@octocat", self.sent())
+
+    def test_unreadable_settings_stop_the_filing(self):
+        with mock.patch("opsctl.settings.load", side_effect=settings.SettingsError("bad")):
+            rc, out = self.run_("--repo", OTHER)
+        self.assertEqual((rc, self.gh.calls), (2, []), out)
+
+
+if __name__ == "__main__":
+    unittest.main()

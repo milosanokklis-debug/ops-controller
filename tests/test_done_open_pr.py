@@ -111,6 +111,73 @@ class ReopenTest(DoneCase):
         self.assertEqual((self.state(jid), len(self.flags(jid, "devops"))), ("review", 1))
 
 
+class NobodyHoldsItTest(DoneCase):
+    """Reopened to review for Devops: no device holds the job, and Devops clears its flag after each try."""
+
+    def parked(self, **second):
+        jid = self.half_done()
+        self.gh.views.update({URL: self.pr("MERGED", headRefName="ops/%s" % jid),
+                              URL2: self.pr(headRefName="ops/%s" % jid, **second)})
+        self.w.reopens[jid] = 2
+        self.run_for(1)
+        self.assertEqual((self.state(jid), self.w.jobs[jid]["lease_expires_at"]), ("review", None))
+        return jid
+
+    def active(self, jid, kind):
+        return [f for f in self.flags(jid, kind) if f["cleared_at"] is None]
+
+    def devops_clears(self, jid):
+        self.assertEqual(len(self.active(jid, "devops")), 1)
+        self.hub.clear_flag(jid, "devops")
+
+    def to_the_owner(self, jid):
+        for _ in range(3):
+            self.devops_clears(jid)
+            self.run_for(1000)
+        self.assertEqual(self.active(jid, "devops"), [])
+        (f,) = self.active(jid, "helpmee")
+        self.assertIn(URL2, f["reason"])
+        self.assertNotIn(URL + ",", f["reason"])
+
+    def test_devops_gets_it_twice_more_then_the_owner(self):
+        for second in ({"mergeable": "CONFLICTING"}, {"mergeable": "MERGEABLE"}):
+            with self.subTest(second):
+                self.setUp()
+                jid = self.parked(**second)
+                self.to_the_owner(jid)
+                self.assertEqual(len(self.flags(jid, "devops")), 3)
+                self.assertEqual((self.state(jid), self.w.reopens[jid], len(self.calls("reopen_job"))), ("review", 3, 1))
+                self.run_for(4000)
+                self.assertEqual(len(self.flags(jid, "helpmee")), 1)
+
+    def test_a_cleared_flag_leaves_15_minutes_for_the_checks_and_the_merge(self):
+        jid = self.parked()
+        self.devops_clears(jid)
+        self.run_for(800)
+        self.assertEqual(self.active(jid, "devops"), [])
+        self.merge(URL2)
+        self.run_for(300)
+        self.assertEqual((self.state(jid), len(self.flags(jid, "devops"))), ("done", 1))
+
+    def test_it_starts_again_when_the_owner_cleared_the_helpmee_with_the_pr_still_open(self):
+        jid = self.parked()
+        self.to_the_owner(jid)
+        self.w._clear_flag(jid, "helpmee", "person:owner")
+        self.run_for(1000)
+        self.to_the_owner(jid)
+
+    def test_a_flag_the_hub_did_not_take_is_not_counted(self):
+        jid = self.parked()
+        self.devops_clears(jid)
+        real = self.hub.set_flag
+        self.hub.set_flag = mock.Mock(side_effect=HubError("http_503", 503))
+        self.run_for(2000)
+        self.assertGreater(self.hub.set_flag.call_count, 2)
+        self.hub.set_flag = real
+        self.run_for(200)
+        self.assertEqual((len(self.active(jid, "devops")), self.flags(jid, "helpmee")), (1, []))
+
+
 class SettleTest(DoneCase):
     def test_a_merged_pr_is_settled_and_nothing_starts(self):
         jid = self.half_done("MERGED")

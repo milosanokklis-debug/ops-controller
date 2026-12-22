@@ -220,6 +220,7 @@ class SlotlessTest(PartialCase):
         self.assertEqual(self.state(jid), "review")
         self.run_for(400)
         self.assertEqual(len(self.reopens()), 2)
+        self.assertEqual(self.flags(jid, "devops") + self.flags(jid, "helpmee"), [])
 
     def test_a_hub_without_the_route_is_asked_once(self):
         self.w.multi_pr = False

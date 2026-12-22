@@ -1,44 +1,55 @@
 // Minimal zero-dependency Chrome DevTools Protocol client (Node 22+: built-in fetch and WebSocket).
-// Flags: --use-angle=swiftshader and --enable-unsafe-swiftshader give headless Chromium software WebGL, which the
-// pages' live effects need to show in screenshots; the tools only ever load local pages (see isLocal).
-import { spawn } from 'node:child_process';
+// WEBGL gives headless Chromium software WebGL, which local pages' live effects need to show in screenshots. It is
+// Chrome's "unsafe" software renderer, so capture.mjs, which opens public pages, starts without it.
+import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir, homedir, constants } from 'node:os';
 import { join } from 'node:path';
 
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-export function findChrome() {
-  if (process.env.CHROME_BIN && existsSync(process.env.CHROME_BIN)) return process.env.CHROME_BIN;
+function installedChromes() {
+  if (process.env.CHROME_BIN && existsSync(process.env.CHROME_BIN)) return [process.env.CHROME_BIN];
   const base = join(homedir(), '.cache', 'ms-playwright');
-  if (existsSync(base)) {
-    for (const d of readdirSync(base).filter(n => /^chromium-\d+$/.test(n)).sort().reverse()) {
-      for (const sub of ['chrome-linux64', 'chrome-linux']) { const p = join(base, d, sub, 'chrome'); if (existsSync(p)) return p; }
-    }
-  }
-  for (const p of ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome']) if (existsSync(p)) return p;
-  throw new Error('No Chromium found. Set CHROME_BIN to a Chrome/Chromium binary.');
+  const kit = (existsSync(base) ? readdirSync(base).filter(n => /^chromium-\d+$/.test(n)).sort().reverse() : [])
+    .flatMap(d => ['chrome-linux64', 'chrome-linux'].map(sub => join(base, d, sub, 'chrome')));
+  const found = [...kit, '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].filter(p => existsSync(p));
+  if (!found.length) throw new Error('No Chromium found. Set CHROME_BIN to a Chrome/Chromium binary.');
+  return found;
+}
+
+export const findChrome = () => installedChromes()[0];
+
+export function newestChrome() {
+  const version = p => (execFileSync(p, ['--version'], { encoding: 'utf8' }).match(/\d+(\.\d+)+/)?.[0] ?? '0').split('.').map(Number);
+  const newer = (a, b) => { const i = b.v.findIndex((n, k) => n !== a.v[k]); return i < 0 ? 0 : b.v[i] - (a.v[i] ?? 0); };
+  return installedChromes().map(p => ({ p, v: version(p) })).sort(newer)[0].p;
 }
 
 const REAPER = `read -r line; [ "$line" = done ] && exit 0
 kill -9 "-$1" 2>/dev/null
 for _ in 1 2 3 4 5 6 7 8 9 10; do rm -rf "$2" && break; sleep 0.2; done`;
 
-export async function launch() {
+const WEBGL = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+
+// isolated: for public pages, nothing of this user's environment and a home inside the throwaway profile.
+export async function launch({ chrome = findChrome(), flags = WEBGL, isolated = false } = {}) {
   // port 0: Chromium picks a free port and writes it to DevToolsActivePort, so parallel runs never share a browser
   const profile = mkdtempSync(join(tmpdir(), 'uiforge-'));
-  const proc = spawn(findChrome(), [
+  const env = isolated ? { PATH: '/usr/bin:/bin', HOME: profile, TMPDIR: tmpdir(), LANG: 'en_US.UTF-8' } : process.env;
+  const proc = spawn(chrome, [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--mute-audio',
     '--password-store=basic', '--use-mock-keychain',  // a locked desktop keyring would stall every web request, forever
-    '--use-angle=swiftshader', '--enable-unsafe-swiftshader', 'about:blank',
-  ], { stdio: 'ignore', detached: true });  // own process group: close() ends its helpers too
+    ...flags, 'about:blank',
+  ], { stdio: 'ignore', detached: true, env });  // own process group: close() ends its helpers too
   const reaper = spawn('/bin/sh', ['-c', REAPER, 'sh', String(proc.pid), profile],
     { stdio: ['pipe', 'ignore', 'ignore'], detached: true });
   reaper.unref(); reaper.stdin.unref();
   const disarm = () => reaper.stdin.end('done\n');
+  const kill = sig => { try { process.kill(-proc.pid, sig); } catch (e) { if (e.code !== 'ESRCH') throw e; } };
   const drop = () => {
-    try { process.kill(-proc.pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
+    try { kill('SIGKILL'); }
     finally { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
     disarm();
   };
@@ -72,8 +83,9 @@ export async function launch() {
   const exited = new Promise(r => proc.once('exit', r));
   const close = async () => {
     ws.close();
-    try { process.kill(-proc.pid); } catch (e) { if (e.code !== 'ESRCH') throw e; }
+    kill('SIGTERM');
     await Promise.race([exited, sleep(5000)]);
+    kill('SIGKILL');
     await sleep(200);
     rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     disarm();

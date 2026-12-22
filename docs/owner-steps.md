@@ -304,6 +304,14 @@ The same setup lets agents show you images: `opsctl console attach` (consoles) a
 it they exit 1 and name what is missing; the text reply is not affected. To check it, ask a console to attach a
 screenshot. "the website needs an update" means step 4 has not run since the website got agent images.
 
+## UI reference library (once per PC)
+The library's screenshots need one folder that every user on the PC can read. Run this once, as a user with sudo:
+```bash
+sudo install -d -o agent -g agent -m 0755 /srv/ui-library
+```
+Then, as `agent`: `opsctl ui-lib root --share` copies the captures made so far. Without this step only `agent` sees
+images; the other users still get the notes and links.
+
 ## Upgrade to this version (per device and user)
 1. Stop the listener: `systemctl --user stop opsctl-listen` (running agents keep running).
 2. `git -C ~/code/ops-controller pull --ff-only`, then `./install.sh --lane <lane>`.

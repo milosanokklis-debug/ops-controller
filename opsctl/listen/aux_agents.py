@@ -6,10 +6,15 @@ import re
 from opsctl import agents, browser_gate, direction, rules
 from opsctl.hub import HubError
 from opsctl.jobcli import QA_TEXT_MAX
-from opsctl.listen.common import (AUX_TRIES, CI_HANDBACK, ESCALATED, QA_HANDBACK, QA_PASS, _add_dirs,
+from opsctl.listen.common import (AUX_MAX, AUX_TRIES, CI_HANDBACK, ESCALATED, QA_HANDBACK, QA_PASS, _add_dirs,
                                   _open_questions, update_job_device)
 from opsctl.updater import _read_json
 from opsctl.usage import _num
+
+
+KILLED_EARLIER = ("## The earlier Devops run was killed\nIt was killed after %d min. Read its progress entries and the PR "
+                  "first. If the fix is already pushed, do not redo it: restart the Builder if it is dead (`opsctl job "
+                  "restart`), clear the flag and end." % (AUX_MAX // 60))
 
 
 def _request_age(rq):
@@ -113,15 +118,18 @@ class AuxMixin:
         asked = browser_gate.waiting(job)
         if asked and asked["open"]:
             return
-        if (asked and asked["ended"] >= (browser_gate.seconds(f.get("set_at")) or 0)
-                and not self.tries.get("devops-browser:%s" % asked["id"])):
-            self._launch_aux(jid, "devops", job, now, "devops-browser:%s" % asked["id"],
-                             self._devops_prompt(jid, job, f, self._browser_answer(asked)))
-            return
         ref = f.get("id") or "%s-%s" % (f.get("kind"), f.get("set_at"))
+        key = "devops:%s" % ref
+        killed = KILLED_EARLIER if self.tries.get(key + ":killed") else None
+        browser_key = "devops-browser:%s" % asked["id"] if asked else None
+        if (asked and asked["ended"] >= (browser_gate.seconds(f.get("set_at")) or 0)
+                and not self.tries.get(browser_key)):
+            if self._launch_aux(jid, "devops", job, now, browser_key,
+                                self._devops_prompt(jid, job, f, killed, self._browser_answer(asked))):
+                self.aux["%s:devops" % jid]["flag_key"] = key  # its kill is noted for the flag, not the question
+            return
         if self._manager_first(jid, job, f.get("kind"), ref, f.get("reason"), now):
             return
-        key = "devops:%s" % ref
         tries = 1 if update_job_device(job) is not None else AUX_TRIES
         if self.tries.get(key, 0) >= tries:
             if not self.tries.get(key + ":helpmee"):
@@ -132,10 +140,10 @@ class AuxMixin:
                 except HubError as e:
                     self.log("job %s: helpmee not set: %s" % (jid, e))
             return
-        self._launch_aux(jid, "devops", job, now, key, self._devops_prompt(jid, job, f))
+        self._launch_aux(jid, "devops", job, now, key, self._devops_prompt(jid, job, f, killed))
 
-    def _devops_prompt(self, jid, job, f, answer=None):
-        extra = "\n\n".join(x for x in (self._slot_facts(jid), self._ci_facts(jid), answer) if x)
+    def _devops_prompt(self, jid, job, f, *sections):
+        extra = "\n\n".join(x for x in (self._slot_facts(jid), self._ci_facts(jid), *sections) if x)
         return agents.prompt("devops", job, flag=f, extra=extra)
 
     def _browser_answer(self, asked):

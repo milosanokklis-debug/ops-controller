@@ -6,12 +6,16 @@
   without a good image is refused, and `opsctl job ask` refuses an `ART DIRECTION` text. A failed upload or
   `--failed "<reason>"` gives the owner one `HELPMEE (art direction images)` and exit 3. No loop or poll: at most one
   hub read and one write per command (job 9cf2d202).
-- `render.mjs` and `lib/cdp.mjs` moved from ui-forge to `skills/ui-stages/tools/` (the old paths forward), and
+- `render.mjs` moved from ui-forge to `skills/ui-stages/tools/` (the old path forwards), and
   `skills/ui-stages/art-direction.md` says how an agent makes the option images and asks the owner. The Qualifiers, the
   Project-Planner and the five stage agents point to it; ui-forge asks with the images in the question instead of an
   issue comment, and `docs/owner-steps.md` says how to pick (job 9cf2d202).
 - Only the owner answers an art-direction question (`ART DIRECTION (` or `HELPMEE (art direction`): the listener does not
   start BigBossSteven for one and `opsctl job answer` refuses it (job 9cf2d202).
+- A Builder that exited with a devops or helpmee flag up is resumed by the listener once that flag is cleared, by
+  anyone, instead of sitting dead until the watchdog marks it stalled (job 983da91b). No new loop: at most one
+  `GET /jobs/:id` per minute for such a slot.
+- A Devops run that follows one killed at its 60 min limit is told so, and not to redo an already pushed fix.
 - `opsctl console attach <image>... [--caption]` and `opsctl job attach <image>... [--caption]` (Builder, Qualifier,
   Devops; job 79d05d29): an agent shows the owner images in the console, a PLAN job's chat or the job page. opsctl checks
   each file (PNG, JPEG or WebP by content, 5 MB, 10 per command, never from a secret location), stores it on the website
@@ -642,3 +646,7 @@
   `opsctl browser setup`, `opsctl browser check`, `opsctl browser allow` and `opsctl browser off` for the owner,
   `opsctl job browser` for a running Devops. Off until the owner sets it up. Only `github.com` at first; sign-in screens
   and every change go to the owner as `HELPMEE (browser ...)`, and Devops goes on after his answer. No new poll.
+- UI reference library, part 1 (job 6da7e87f): `opsctl ui-lib search|show|pick|check|capture|add-own|root` and the
+  first 27 entries (layouts, navigation, colors, libraries, animations) in `skills/ui-stages/library`. Screenshots and
+  the owner's own sites stay on the PC, never in git. The capture tool refuses local and private addresses and obeys
+  robots.txt. One owner step per PC: docs/owner-steps.md. No timer or poll. Kit 0.23.0 (ui-references points to it).

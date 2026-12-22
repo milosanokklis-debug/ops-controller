@@ -62,8 +62,8 @@ RULES = (
     ("creating a GitHub repo", NEW_REPO),
     ("spending money", r"\b(pay(s|ing)?|paid|purchas(e|es|ed|ing)|buy(s|ing)?|bought|spend(s|ing)?|spent"
                        r"|subscri(be|bes|bed|bing) (to )?" + W + r"(pro|paid|premium|team|plan|tier)"
-                       r"|subscri(be|bes|bed|bing) to (?!" + W
-                       + r"(events?|topics?|channels?|queues?|streams?|webhooks?)\b)\w+"
+                       r"|subscri(be|bes|bed|bing) (us )?to (?!((?!(to|for|and|with)\b)[\w.'`-]+\s+){0,3}"
+                       r"(events?|topics?|channels?|queues?|streams?|webhooks?)\b)[\"'@]?\w+"
                        r"|upgrad(e|es|ed|ing) to " + W + r"(pro|paid|premium|team|plan|tier))\b"
                        r"|\bis\b[^.?!;]{0,30}?" + MONEY + r"[^.?!;]{0,30}?\b(ok(ay)?|approved)\b"
                        r"|" + _request(MONEY_ACT, MONEY, MONEY_DONE)),

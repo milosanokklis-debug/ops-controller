@@ -37,6 +37,38 @@ class ArtDirectionGuideTest(unittest.TestCase):
             self.assertIn(want, text)
 
 
+class AgentPointerTest(unittest.TestCase):
+    STAGE_AGENTS = ("ui-tokens", "ui-components", "ui-layout", "ui-state", "ui-qa")
+
+    def agent(self, name):
+        return " ".join(read(os.path.join(ROOT, "agents", name + ".md")).split())
+
+    def test_every_agent_that_asks_names_the_guide(self):
+        for name in ("qualifier", "project-qualifier", "project-planner") + self.STAGE_AGENTS:
+            self.assertIn("~/.claude/skills/ui-stages/art-direction.md", self.agent(name), name)
+        self.assertIn("(art-direction.md)", read(os.path.join(STAGES, "SKILL.md")))
+
+    def test_a_stage_agent_asks_the_owner_only_when_the_handoff_has_no_pick(self):
+        for name in self.STAGE_AGENTS:
+            text = self.agent(name)
+            self.assertNotIn("you never ask the owner anything", text, name)
+            self.assertNotIn("Never ask the owner. ", text, name)
+            self.assertIn("no `Picked direction:`", text, name)
+
+    def test_ui_forge_asks_with_an_image_per_option(self):
+        text = self.agent("ui-forge")
+        self.assertIn("--option A <work>/frames/r<n>/", text)
+        self.assertNotIn("issue: <comment url>", text)
+
+
+class OwnerDocsTest(unittest.TestCase):
+    def test_the_owner_guide_shows_the_images_in_the_question(self):
+        text = " ".join(read(os.path.join(ROOT, "docs", "owner-steps.md")).split())
+        self.assertNotIn("in a comment on the job's GitHub issue", text)
+        for want in ("The images are in the question", "HELPMEE (art direction images)", '"Job attachments"'):
+            self.assertIn(want, text)
+
+
 @unittest.skipUnless(node_major() >= 22 and chromium(), "needs node 22+ and Chromium")
 class RenderTest(unittest.TestCase):
     def test_the_moved_render_makes_a_1440x900_png_without_ui_forge(self):

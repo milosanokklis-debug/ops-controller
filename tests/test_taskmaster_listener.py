@@ -155,7 +155,7 @@ class End(TaskmasterCase):
         self.assertFalse(h.killed)
         self.run_for(100)
         self.assertTrue(h.killed)
-        self.assertEqual(self.w.checks[0]["tries"], 1)
+        self.assertEqual((self.roles(), self.w.checks[0]["tries"]), (["taskmaster"] * 2, 2))
 
     def test_a_stop_on_the_usage_limit_counts_no_try(self):
         self.launcher.add(FakeHandle(ticks=20, pid=1))
@@ -197,8 +197,9 @@ class Restart(TaskmasterCase):
         self.assertEqual(self.roles(), ["taskmaster"])
         self.assertEqual(self.w.checks[0]["state"], "checking")
         self.alive[77] = False
+        self.launcher.add(FakeHandle(ticks=LONG, pid=78))
         self.run_for(60, L=again)
-        self.assertEqual((self.w.checks[0]["state"], self.w.checks[0]["tries"]), ("waiting", 1))
+        self.assertEqual((self.roles(), self.w.checks[0]["tries"]), (["taskmaster"] * 2, 2))
 
     def test_a_run_that_ended_while_the_listener_was_down_counts_a_try(self):
         self.launcher.add(FakeHandle(ticks=LONG, pid=77), FakeHandle(ticks=LONG, pid=78))

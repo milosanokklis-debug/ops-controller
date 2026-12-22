@@ -107,6 +107,8 @@ class Seed(unittest.TestCase):
                         with self.subTest(id=e["id"], mode=mode, role=role):
                             self.assertIn("contrast", e["borrow"].lower())
                             self.assertRegex(e["borrow"], rf"\b{ratio:.1f}\b")
+                            to_fix = e["schemes"][mode]["primary" if role == "on_primary" else role]
+                            self.assertNotIn(to_fix, e["borrow"].lower())
 
     def test_library_and_animation_minimums(self):
         self.assert_at_least({"libraries": 60, "animations": 60}, lambda kind: len(self.of(kind)))

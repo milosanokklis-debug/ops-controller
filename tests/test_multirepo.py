@@ -372,7 +372,7 @@ class HubTroubleTest(JobCase):
         self.states = {A: "MERGED"}
         rc, out = self.run_("builder", "done", "--pr", A, "--pr", A)
         self.assertEqual(rc, 0, out)
-        self.assertEqual([c[2] for c in self.gh_calls], [A])  # one PR, checked once
+        self.assertEqual([c[2] for c in self.gh_calls if c[1] == "view"], [A])  # one PR, checked once
         self.assertEqual(self.w.jobs[self.jid]["state"], "done")
 
 

@@ -200,10 +200,13 @@ class CiWatchMixin:
         self._ci_note(jid, "merged by the listener (PLAN job left in review by the old merge gate): %s"
                       % ", ".join(prs))
 
+    def _in_review(self, j):
+        return isinstance(j, dict) and j.get("flow") == "v3" and j.get("lane") in (None, self.lane) \
+            and j.get("state") == "review"
+
     def _merge_check(self, j, now):
         """A review job of this lane whose PRs gh shows all merged is completed done. True when it was."""
-        if not isinstance(j, dict) or j.get("flow") != "v3" or j.get("lane") not in (None, self.lane) \
-                or j.get("state") != "review":
+        if not self._in_review(j):
             return False
         jid = str(j.get("id"))
         if jid in self.merge_wait or self.merge_next.get(jid, 0) > now:
@@ -248,6 +251,10 @@ class CiWatchMixin:
             if not (isinstance(job, dict) and job.get("state") == "done" and jid in self.slots):
                 if jid not in self.slots:
                     self.merge_next[jid] = now + MERGE_REFUSED  # another device's job: quiet
+                elif job and self._parked(job):
+                    self._flag_devops(jid, job, "the hub refuses done although %s: it holds another PR of the job as not "
+                                                "settled, or this device lost the job. Merge that PR, or drop it with "
+                                                "`opsctl job pr-drop`" % note)
                 return False
             j = job  # the webhook marked it done first
         self._merged(jid, j, now, merged_at=max(at or "" for _, at in merged) or None, note=note)
@@ -321,13 +328,14 @@ class CiWatchMixin:
     def _parked(self, j):
         """A review job of this lane whose Builder slot here is dead, with nobody else on it: the listener may act on
         its PRs."""
-        if not isinstance(j, dict) or j.get("flow") != "v3" or j.get("lane") not in (None, self.lane) \
-                or j.get("state") != "review":
-            return False
-        jid = str(j.get("id"))
-        s = self.slots.get(jid)
+        s = self.slots.get(str(j.get("id"))) if self._in_review(j) else None
         if not s or s.get("role") != "builder" or s.get("state") != "dead":
             return False  # a running Builder watches its own CI; a waiting one has a question open
+        return self._nobody_on(j)
+
+    def _nobody_on(self, j):
+        """No helper run, no flag that means someone else is on it, and no queued resume for the job."""
+        jid = str(j.get("id"))
         if any(a.get("job_id") == jid for a in self.aux.values()) or any(_active(j, k) for k in CI_HOLD):
             return False
         return not os.path.exists(os.path.join(self.state_dir, "requests", "%s.json" % jid))  # a resume is queued

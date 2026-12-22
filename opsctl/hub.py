@@ -200,6 +200,12 @@ class CliHub:
             return True
         return self._deliver("POST", path, body)
 
+    def reopen_job(self, job_id, reason, open_prs):
+        """v3.97: a done job, or a review job this device holds, with these PRs open goes back to the build queue (after
+        two reopens to review with a devops flag). Atomic on the hub: one device's call wins, the others get 409."""
+        return self._ok("POST", "/jobs/%s/reopen" % _jid(job_id),
+                        {"reason": _cap(reason, 1000), "open_prs": list(open_prs)})[1]
+
     def settle_pr(self, job_id, url, state, reason=None):
         """v3.97: one of the job's PRs is settled, state merged or dropped (with a reason)."""
         body = {"url": url, "state": state}

@@ -74,6 +74,7 @@ from opsctl.listen.qualifier_chat import ChatMixin
 from opsctl.listen.qa_watch import QaWatchMixin
 from opsctl.listen.project_manager import ManagerMixin
 from opsctl.listen.project_scribe import ScribeMixin
+from opsctl.listen.recover import RecoverMixin
 from opsctl.listen.updates import UpdatesMixin, _systemctl, poll_git
 
 FULL_POLL = 300  # hub v3.43: seconds between full job lists while GET /changes says nothing changed
@@ -81,7 +82,7 @@ CAP_KEYS = {"personal": "project_usage_cap_pct", "work": "project_usage_cap_pct_
 
 
 class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWatchMixin, ChatMixin,
-               QaWatchMixin, ScribeMixin, AuditMixin):
+               QaWatchMixin, ScribeMixin, AuditMixin, RecoverMixin):
     def __init__(self, hub, launcher, state_dir, lane, env, prepare, usage=None, threshold=90, poll=30, beat=60,
                  max_builds=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
                  session_exists=session_exists, device="this device", systemctl=None, owner=None, gh=None, poll_git=None,
@@ -118,6 +119,8 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.ci_next = {}      # PR url -> next time its checks may be read (memory only)
         self.pr_seen = {}      # PR url -> (read at, ci.read() or None): one gh read per CI_EVERY (memory only)
         self.merge_next = {}   # job id -> next time its PRs are checked for a merge (memory only)
+        self.recover_next = {}  # job id -> next try to bring back its Builder (memory only)
+        self.reopen_off = False  # the hub has no POST /jobs/:id/reopen (before v3.97): asked and logged once (memory only)
         self.merge_wait = set()  # jobs whose complete waits in the outbox: never sent twice (memory only)
         self.merge_seen = set()  # jobs queued for a merge update by this process (memory only)
         self.merge_tried = {}  # job id -> when its merge pass was started (memory only)
@@ -491,7 +494,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
             for j in jobs:
                 try:
                     self._plan_legacy_merge(j, now)
-                    if self._merge_check(j, now) or self._qa_job(j, now):
+                    if self._merge_check(j, now) or self._qa_job(j, now) or self._partial_recover(j, now):
                         continue
                     self._ci_job(j, now)
                 except Exception as e:  # a gh or hub hiccup must not stop the queue

@@ -67,11 +67,6 @@ def _read(state_dir):
         return {}
 
 
-def recorded(state_dir):
-    """The sha the running listener recorded at start, or None."""
-    return _read(state_dir).get("sha")
-
-
 def _int(s):
     try:
         return int(s)
@@ -79,14 +74,18 @@ def _int(s):
         return None
 
 
+def recorded(state_dir, run, unit):
+    """The sha the unit's running process recorded at its start; None when the record is another process's."""
+    pid, rec = _int(_out(run, ["systemctl", "--user", "show", "-p", "MainPID", "--value", unit])), _read(state_dir)
+    return rec.get("sha") if pid and rec.get("pid") == pid else None
+
+
 def stale(state_dir, head_sha, head_time, run, clock=Clock(), unit=UNIT):
     """(True, why) when the listener unit (the instance's own) has older code than HEAD; (False, why) otherwise."""
     if _out(run, ["systemctl", "--user", "is-active", unit]) is None:
         return False, "not active"
-    pid = _int(_out(run, ["systemctl", "--user", "show", "-p", "MainPID", "--value", unit]))
-    rec = _read(state_dir)
-    sha = rec.get("sha")
-    if pid and rec.get("pid") == pid and sha and head_sha:
+    sha = recorded(state_dir, run, unit)
+    if sha and head_sha:
         return sha != head_sha, str(sha)[:12]
     usec = _int(_out(run, ["systemctl", "--user", "show", "-p", "ActiveEnterTimestampMonotonic", "--value", unit]))
     if not usec or head_time is None:

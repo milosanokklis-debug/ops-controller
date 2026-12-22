@@ -270,14 +270,18 @@ class Updater:
         return False
 
     def change(self, r, since):
-        """classify() of what r's HEAD changed since `since`, once per pass; a diff git cannot make (a "failed"
-        stamp) counts as every target."""
-        if "_change" not in r:
-            rc, out, _ = self.git(r, "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", since,
-                                 r["after"])
-            r["_change"] = classify(out.splitlines()) if rc == 0 else {"significant": True,
-                                                                       "targets": ["install", "worker"]}
-        return r["_change"]
+        """classify() of what r's HEAD changed since `since`; a diff git cannot make (a "failed" stamp) counts as every
+        target."""
+        rc, out, _ = self.git(r, "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", since, r["after"])
+        return classify(out.splitlines()) if rc == 0 else {"significant": True, "targets": ["install", "worker"]}
+
+    def stamp(self, kind, sha):
+        """Set kind's installed.json stamp; None drops it."""
+        f = installed_file(self.sd)
+        stamps = {k: v for k, v in _read_json(f).items() if k != kind}
+        if sha:
+            stamps[kind] = sha
+        settings.write_atomic(f, json.dumps(stamps) + "\n", 0o600)
 
     def docs_only(self, r, kind=None):
         """r moved by docs/tests alone: named in the summary and, for an installer's repo, its stamp advanced."""
@@ -286,8 +290,7 @@ class Updater:
         self.st["docs_only"].append(r["name"])
         self.say("%s: docs/tests only; nothing installed, restarted or deployed" % r["name"])
         if kind:
-            f = installed_file(self.sd)
-            settings.write_atomic(f, json.dumps(dict(_read_json(f), **{kind: r["after"]})) + "\n", 0o600)
+            self.stamp(kind, r["after"])
 
     # ---- gate
     def blocked(self):
@@ -552,11 +555,8 @@ class Updater:
         deferred one stamps "failed", so the next pass runs it again; a skipped one drops the stamp (nothing to run)."""
         ok, r = self.installer(kind), self.repo(kind)
         if r:  # no repo: a sibling setting up the checkout the main pass pulled (and stamped)
-            f = installed_file(self.sd)
-            stamps = dict(_read_json(f), **{kind: r["after"] if ok else "failed"})
-            if self.st["steps"][-1]["result"] == "skipped":
-                del stamps[kind]
-            settings.write_atomic(f, json.dumps(stamps) + "\n", 0o600)
+            skipped = self.st["steps"][-1]["result"] == "skipped"
+            self.stamp(kind, None if skipped else r["after"] if ok else "failed")
         return ok
 
     def installer(self, kind):
@@ -619,8 +619,7 @@ class Updater:
             r.update(result="failed", detail=_cap("%s; git reset failed: %s" % (r["detail"], err)))
             return
         r["after"] = self.git(r, "rev-parse", "HEAD")[1]
-        f = installed_file(self.sd)
-        settings.write_atomic(f, json.dumps({k: v for k, v in _read_json(f).items() if k != kind}) + "\n", 0o600)
+        self.stamp(kind, None)
         if kind == PLANNER:
             self.website_restore(r)
             ok, d = check(settle=True)
@@ -768,13 +767,14 @@ class Updater:
         return self.stale()
 
     def stale(self):
-        """Why this instance's listener runs older code than the checkout's HEAD, else None."""
+        """Why this instance's listener runs older code than the checkout's HEAD, else None (also when it is behind by
+        docs/tests alone)."""
         sha, t = revision.head(self.here, self._run)
         stale, why = revision.stale(self.sd, sha, t, self._run, unit=self.unit())
         if not (stale and sha):
             return None
-        ran = revision.recorded(self.sd)  # behind HEAD by docs/tests alone: its code is current
-        if ran and str(ran)[:12] == why and not self.change({"path": self.here, "after": sha}, ran)["significant"]:
+        ran = revision.recorded(self.sd, self._run, self.unit())
+        if ran and not self.change({"path": self.here, "after": sha}, ran)["significant"]:
             return None
         return why
 

@@ -318,6 +318,20 @@ class KilledDevopsTest(ClearedCase):
         self.assertEqual(len(self.devops_prompts()), before + 1, self.logs)
         self.assertNotIn(KILLED, self.devops_prompts()[-1])
 
+    def test_a_second_browser_question_does_not_lose_the_kill_of_the_run_that_asked_it(self):
+        jid = self.asked_from_the_browser()
+        browser = self.next_run_after(905)
+        self.devops.kill()
+        self.run_for(32)
+        self.answer()
+        self.hub.ask(jid, "HELPMEE (browser confirm): Click 'Save'?", audience="owner")
+        self.run_for(AUX_MAX + 60)
+        self.assertTrue(browser.killed)
+        self.next_run_after(906)
+        self.answer()
+        self.assertIn(KILLED, self.devops_prompts()[-1])
+        self.assertEqual(len(self.devops_prompts()), 3, self.logs)
+
     def test_two_killed_tries_then_cleared_flags_resume_the_builder(self):
         jid = self.killed_once()
         self.run_for(AUX_MAX + 60)

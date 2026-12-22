@@ -2,8 +2,8 @@
 name: code-principles
 description: >
   The kit's code rules, the single source for every agent that writes or reviews code: smallest complete change,
-  reuse first, shape before logic, errors and tests, the comment policy with its keep-list, and the self-review
-  checklist. Preloaded by the builder, coder, coder-lite, designer, reviewer and verifier.
+  reuse first, shape before logic, errors and tests, leaving touched code better (rule 14), the comment policy with
+  its keep-list, and the self-review checklist. Preloaded by the builder, coder, coder-lite, designer, reviewer and verifier.
 ---
 
 # code-principles
@@ -13,8 +13,9 @@ and the repo's own conventions disagree, the repo wins, and say so in the report
 
 ## Rules
 
-1. **Smallest complete change.** Do what the task needs and all of it: callers, tests, fixtures, config. Nothing
-   it does not need: no options, flags, wrappers or "for later" code. Name what you skipped in one line.
+1. **Smallest complete change.** For the feature or fix, do what the task needs and all of it: callers, tests,
+   fixtures, config. Nothing it does not need: no options, flags, wrappers or "for later" code. The one addition is
+   rule 14. Name what you skipped in one line.
 2. **Reuse before writing.** Look for a helper, component or pattern in this repo first, then the standard library
    or platform, then an installed dependency. Never add a dependency for a few lines.
 3. **Shape before logic.** Pick the data shape and the caller-side interface first. Prefer a table, a typed model
@@ -40,6 +41,16 @@ and the repo's own conventions disagree, the repo wins, and say so in the report
 13. **Resource budget.** A new or changed loop, poll, cron or DB query states its expected reads per day (rows read x
     runs per day) in the plan and the PR. The hub's D1 stays under 5M rows read per day: a hub loop or endpoint gets
     an entry in ops-hub's `budget/d1-budget.json`. A frontend poll pauses while the tab is hidden.
+14. **Leave touched code better.** Look at each code file the job changes, and the flow it implements, for real
+    problems: duplication, dead code, a function doing several jobs, unclear names, missing error handling or tests,
+    fragile text matching, a needlessly complicated flow. Fix them. "Nothing needed improving" is a valid result.
+    - Scope: only code files the job already changes (scripts and tests count; docs, generated and vendored files do
+      not). Problems elsewhere, or too big for this job, become follow-up lines in the PR. In a very large file,
+      improve the part being worked on and propose the split.
+    - Behaviour stays the same. Tests cover the code before it is restructured. A bug found on the way: fix it with a
+      test when it is small and in a touched file, else report it.
+    - No abstraction for its own sake (rule 4 holds), no style-only churn. The handoff's Non-goals and must-NOTs
+      still win.
 
 ## Comments
 
@@ -55,7 +66,8 @@ Commented-out code is deleted.
 ## Self-review checklist
 
 Read the whole diff once, top to bottom, against this list. Record `Checklist: pass` or what you changed.
-- [ ] Scope: every changed line serves the task; nothing extra; every caller updated.
+- [ ] Scope: every changed line serves the task or is a rule 14 improvement; nothing extra; every caller updated.
+- [ ] Improved: each changed code file was checked against rule 14; fixes and follow-ups are written down.
 - [ ] Reuse: no new helper that duplicates one in the repo; no new dependency for a few lines.
 - [ ] Abstraction: no one-caller wrapper, interface or option.
 - [ ] Errors: none swallowed; messages name the failure; no default hides a failure.

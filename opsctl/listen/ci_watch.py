@@ -205,7 +205,8 @@ class CiWatchMixin:
             and j.get("state") == "review"
 
     def _merge_check(self, j, now):
-        """A review job of this lane whose PRs gh shows all merged is completed done. True when it was."""
+        """A review job of this lane whose PRs gh shows all merged is completed done. True when it was. With no device
+        holding it, its merged PRs are settled instead, on any branch, and the hub ends it with the last one."""
         if not self._in_review(j):
             return False
         jid = str(j.get("id"))
@@ -216,10 +217,11 @@ class CiWatchMixin:
         if not prs:
             return False  # nothing to be merged: never done from here
         branch = j.get("branch") or "ops/%s" % jid
+        held = jid in self.slots or bool(j.get("lease_expires_at"))
         seen = []
         for pr in prs:
             st = self._read_pr(jid, pr, now)
-            if st is None or st["cross"] or st["branch"] != branch:
+            if st is None or (held and (st["cross"] or st["branch"] != branch)):
                 return False  # gh failed, or a fork or another branch: not ours to act on
             seen.append((pr, st))
         if not all(st["merged"] for _, st in seen):
@@ -251,7 +253,7 @@ class CiWatchMixin:
             if not (isinstance(job, dict) and job.get("state") == "done" and jid in self.slots):
                 if jid not in self.slots:
                     self.merge_next[jid] = now + MERGE_REFUSED  # another device's job: quiet
-                    for pr, _ in merged if len(agents.job_prs(j, self._repos(j))) > 1 else []:  # held by nobody: the hub ends it with the last PR
+                    for pr, _ in merged if not held or len(agents.job_prs(j, self._repos(j))) > 1 else []:
                         self._settle(jid, pr, "merged")
                 elif job and self._parked(job):
                     self._flag_devops(jid, job, "the hub refuses done although %s: it holds another PR of the job as not "

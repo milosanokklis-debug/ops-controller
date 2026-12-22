@@ -102,6 +102,14 @@ fetch this job's attachments into $OPSCTL_ATTACHMENTS and print their paths
 
 - `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
 
+### `opsctl job attach`
+
+show the owner images (PNG, JPEG, WebP) on the job: in the chat for a PLAN job's Qualifier, else as a progress entry
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+- `images...` (required)
+- `--caption CAPTION`: one line shown with the images
+
 ### `opsctl job progress`
 
 add a progress entry

@@ -102,6 +102,13 @@ class ConsoleAttachTest(Base):
         self.assertEqual((rc, self.site.seen), (1, []))
         self.assertIn("300", out)
 
+    def test_control_and_bidi_characters_never_reach_the_hub(self):
+        self.assertEqual(self.attach(self.a, "--caption", "ok \u202e\x1b[31m end")[0], 0)
+        self.assertEqual(self.text(), "ok [31m end\n" + ONE)
+        self.hub.sent.clear()
+        self.assertEqual(self.attach(self.file("x\u202e.png"), "--caption", "\u200b")[0], 0)
+        self.assertEqual(self.text(), "Image: x.png\n" + TWO)
+
     def test_a_failed_upload_posts_nothing(self):
         self.site.post = [200, 503]
         rc, out = self.attach(self.a, self.b)
@@ -191,6 +198,13 @@ class JobAttachTest(Base):
                 self.assertEqual(rc, 0, out)
                 self.assertEqual(self.posted(), [("progress", jid, "Search page\n" + ONE)])
                 self.assertEqual(len(self.confirmed()), 1)
+
+    def test_a_refused_file_never_reaches_the_hub(self):
+        jid = self.job("qualifying", drive="plan")
+        self.hub.calls.clear()
+        rc, out = self.attach("qualifier", jid, self.file("notes.png", b"text"))
+        self.assertEqual((rc, self.hub.calls), (1, []))
+        self.assertIn(SAFE, out)
 
     def test_only_its_own_job_and_only_these_roles(self):
         jid = self.job("approved")

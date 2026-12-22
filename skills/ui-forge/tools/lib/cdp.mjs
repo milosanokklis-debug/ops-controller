@@ -26,6 +26,7 @@ export async function launch() {
   const proc = spawn(findChrome(), [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--mute-audio',
+    '--password-store=basic',  // a locked desktop keyring would stall every web request, forever
     '--use-angle=swiftshader', '--enable-unsafe-swiftshader', 'about:blank',
   ], { stdio: 'ignore', detached: true });  // own process group: close() ends its helpers too
   const drop = () => {

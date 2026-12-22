@@ -7,6 +7,8 @@
   with the Access token, posts one hub text that names the images, then confirms them. Needs the website's agent-images
   update and `planner_url` per listener instance (`docs/owner-steps.md`, "Job attachments"). No loop or poll: per command
   one hub write (and one job read for `job attach`).
+- ui-forge screenshot tools start Chromium with `--password-store=basic`: on a PC with a locked keyring every web request hung.
+- The push guard stays under its 5 s limit on long commands.
 - `opsctl job repo-create --name <name> [--description] [--readme] [--public] [--clone]` (Devops and Builders, job
   bfb72ebb): creates a new empty GitHub repo under `github.default` (private unless `--public`), refuses an existing
   one, logs `repo-create:` to the job, optionally clones it under the work root. On the hub lane it says the repo is

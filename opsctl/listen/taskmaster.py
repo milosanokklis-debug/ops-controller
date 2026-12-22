@@ -4,6 +4,7 @@ import os
 import shutil
 
 from opsctl import agents, checks, checksite
+from opsctl.ci import without_tokens
 from opsctl.hub import HubError
 from opsctl.listen.common import plan
 
@@ -53,7 +54,7 @@ class TaskmasterMixin:
         """False when code alone released or settled the check; raises when the run cannot start."""
         jid = check["job_id"]
         job = self.hub.job(jid)
-        f = checks.facts(self._job_prs(job), self.gh, self.env, self.state_dir, self.lane)
+        f = checks.facts(self._job_prs(job), self.gh, without_tokens(self.env), self.state_dir, self.lane)
         if not checks.gate(self.hub, check, f, now):
             return False
         self.check["versions"] = f["versions"]
@@ -71,7 +72,7 @@ class TaskmasterMixin:
         if self._aux_running(jid, "taskmaster"):
             return
         try:
-            checksite.stop(jid, self.env, self.state_dir)
+            checksite.stop(jid, without_tokens(self.env), self.state_dir)
         except checksite.SiteError as e:
             self.log("job %s: website copy not removed, the sweep retries: %s" % (jid, e))
         shutil.rmtree(os.path.join(self.state_dir, "taskmaster", jid), ignore_errors=True)

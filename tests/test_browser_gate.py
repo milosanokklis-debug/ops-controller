@@ -1,6 +1,7 @@
 """Per-lane browser, step 5: stop screens, the owner's confirmation of one write, redaction, tokens, screenshots."""
 import base64
 import datetime
+import gzip
 import json
 import os
 import shutil
@@ -215,11 +216,14 @@ class ConfirmTest(Case):
         self.answer("yes")
         self.assertEqual(self.click(body=form(b"9f3c")), (0, "continued"))
 
-    def test_a_password_in_the_body_is_not_shown(self):
-        self.click(body=b"user%5Bpassword%5D=hunter2pw&member=mallory")
-        self.click(body=b'{"password": "hunter2pw"}', body_type="application/json")
-        self.assertNotIn("hunter2pw", json.dumps(self.w.questions))
-        self.assertIn("member: 'mallory'", self.questions()[0]["text"])
+    def test_a_password_or_key_in_the_body_is_held_and_not_asked(self):
+        for kw in ({"body": b"user%5Bpassword%5D=hunter2pw&member=mallory"},
+                   {"body": b"ssh_key%5Bkey%5D=ssh-ed25519+hunter2pw"},
+                   {"body": b'{"password": "hunter2pw"}', "body_type": "application/json"}):
+            self.assertEqual(self.click(**kw), (2, "failed"))
+            self.assertIn("himself", self.text)
+            self.assertNotIn("hunter2pw", self.text + json.dumps(self.w.jobs[self.jid], default=str))
+        self.assertEqual(self.questions(), [])
 
     def question(self, fields=(), **request):
         form = {"title": "t", "text": "", "fields": list(fields)}
@@ -234,10 +238,14 @@ class ConfirmTest(Case):
         for name in ("password", "user[password]", "pwd", "passcode", "PIN", "otp", "app_otp", "client_secret",
                      "secret_value", "Secret", "verification_code", "code", "newPassword", "clientSecret", "accessCode", "userPin", "newPwd",
                      "otpCode", "secret_key", "private_key", "apiKey", "APIKey", "token", "newpassword"):
-            for q in (self.question([[name, "hunter2pw"]]), self.sending(name.encode() + b"=hunter2pw"),
-                      self.sending(json.dumps({"a": [{name: "hunter2pw"}]}).encode(), "application/json")):
-                self.assertNotIn("hunter2pw", q, name)
-                self.assertIn("(hidden)", q, name)
+            q = self.question([[name, "hunter2pw"]])
+            self.assertNotIn("hunter2pw", q, name)
+            self.assertIn("(hidden)", q, name)
+            for data, kind in ((name + "=hunter2pw", "application/x-www-form-urlencoded"),
+                               (json.dumps({"a": [{name: "hunter2pw"}]}), "application/json")):
+                with self.assertRaises(ValueError, msg=name) as e:
+                    self.sending(data.encode(), kind)
+                self.assertNotIn("hunter2pw", str(e.exception))
         for name in ("secret_scanning", "footprint", "pinned", "code_review", "pass_through", "password_login", "tokenName", "keyboard"):
             for q in (self.question([[name, "disable"]]), self.sending(name.encode() + b"=disable"),
                       self.sending(json.dumps({name: "disable"}).encode(), "application/json")):
@@ -251,10 +259,9 @@ class ConfirmTest(Case):
         self.assertIn("Zo\u00eb", self.sending(json.dumps({"note": "Zo\u00eb"}).encode(), "application/json"))
 
     def test_a_json_body_is_listed_by_name(self):
-        q = self.sending(b'{"private": false, "secret": "s3cr3t", "in": {"note": "a"}}', "application/json")
+        q = self.sending(b'{"private": false, "in": {"note": "a"}}', "application/json")
         self.assertIn("- private: 'false'", q)
         self.assertIn("- in.note: '\"a\"'", q)
-        self.assertNotIn("s3cr3t", q)
         self.assertNotEqual(self.sending(b'{"a": {"b": 1}}', "application/json"),
                             self.sending(b'{"a.b": 1}', "application/json"))
 
@@ -415,6 +422,8 @@ class ConfirmTest(Case):
 
     def test_a_body_the_owner_could_not_read_right_is_held(self):
         for data, kind in ((b"password s3cr3t", "text/plain"),
+                           (base64.b64encode(b"scope=admin:org delete_repo 1"), "text/plain"),
+                           (gzip.compress(b"scope=admin:org"), "text/plain"),
                            (b'{"scope": "admin:org", "scope": "read"}', "application/json"),
                            (b'{"a": [{"scope": "admin:org", "scope": "read"}]}', "application/json")):
             with self.assertRaises(ValueError) as e:

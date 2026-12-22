@@ -153,6 +153,22 @@ class HelpmeeTest(Step6):
                 ("Can I subscribe to Vercel?", money), ("Should I subscribe to the service?", money),
                 ("Can I subscribe to Vercel to get webhooks?", money), ("Should I subscribe us to Vercel?", money),
                 ("Can I subscribe to Confluent for Kafka topics?", money),
+                ("Can I upgrade to the $20 plan?", money),
+                ("Can I upgrade to the $20/month plan?", money),
+                ("Can we upgrade to the $20/month tier?", money),
+                ("Upgrade to $20/month?", money),
+                ("Should I upgrade Vercel to the $20 plan?", money),
+                ("Can I upgrade the subscription?", money),
+                ("Can I subscribe for $20 a month?", money),
+                ("Can we go with the $20 plan?", money),
+                ("Can I extend the subscription?", money),
+                ("The token is old. Should I delete it?", secret),
+                ("The API key expired, can you generate it?", secret),
+                ("The password is in the vault, can I copy it?", secret),
+                ("May I retrieve the token?", secret),
+                ("Can I extract the token from the vault?", secret),
+                ("Can I view the credentials?", secret),
+                ("Is it fine to have it published to npm?", publish),
                 ("Delete the production database table?", data), ("Can we change the goal of the job to X?", goal)):
             with self.subTest(text=text):
                 self.assertEqual(rules.needs_owner(text), why)

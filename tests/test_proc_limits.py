@@ -132,13 +132,16 @@ class KillTest(ScopeTest):
             f.write(body)
 
     def test_kill_escalates_to_sigkill_without_blocking(self):
-        self.write_claude("#!/bin/sh\ntrap '' TERM\nsleep 30\n")
+        ready = os.path.join(self.tmp.name, "ready")
+        self.write_claude("#!/bin/sh\ntrap '' TERM\ntouch '%s'\nsleep 30\n" % ready)
         h, = self.launch(scope=False)
-        time.sleep(0.3)
-        t0 = time.monotonic()
-        h.kill(grace=0.5)
-        self.assertLess(time.monotonic() - t0, 0.3)
-        self.assertEqual(h.popen.wait(timeout=5), -9)
+        end = time.monotonic() + 30
+        while not os.path.exists(ready):  # without the trap in place SIGTERM would kill the shell
+            self.assertLess(time.monotonic(), end, "fake claude never got ready")
+            time.sleep(0.05)
+        h.kill(grace=5)
+        self.assertTrue(h.reaper.is_alive())  # kill returned while the SIGKILL is still pending
+        self.assertEqual(h.popen.wait(timeout=30), -9)
 
     def test_second_kill_starts_no_second_timer_and_sigterm_exit_gets_no_sigkill(self):
         self.write_claude("#!/bin/sh\nsleep 5\n")

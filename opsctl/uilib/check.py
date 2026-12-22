@@ -21,6 +21,8 @@ DENSITIES = ("airy", "balanced", "dense")
 ROLES = ("background", "surface", "text", "muted", "primary", "on_primary", "border", "accent")
 CONTRASTS = {"text": ("text", "background"), "muted": ("muted", "background"), "on_primary": ("on_primary", "primary")}
 PALETTE_DISTANCE = 0.03
+IMAGE_NAMES = {"webp": "WebP", "png": "PNG", "jpg": "JPEG"}
+IMAGE_KINDS = tuple(IMAGE_NAMES)
 ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 HEX = re.compile(r"#[0-9a-f]{6}")
 
@@ -186,9 +188,11 @@ def media_problems(st, entries):
     for e in entries:
         if e["kind"] not in store.IMAGE_KINDS:
             continue
-        folder = st.media_dir(e)
-        for name in store.IMAGES:
-            why = _image_problem(os.path.join(folder, name + ".webp")) if folder else "missing"
+        folder, own = st.media_dir(e) or "", "own" in e
+        kinds = IMAGE_KINDS if own else IMAGE_KINDS[:1]
+        for name in store.IMAGES[:2] if own else store.IMAGES:
+            paths = [os.path.join(folder, "%s.%s" % (name, k)) for k in kinds]
+            why = _image_problem(next(filter(os.path.isfile, paths), paths[0]), kinds)
             if why:
                 out.append("%s: %s.webp is %s" % (e["id"], name, why))
     ids = {e["id"] for e in entries}
@@ -200,15 +204,21 @@ def media_problems(st, entries):
     return out
 
 
-def _image_problem(path):
-    try:
-        with open(path, "rb") as f:
-            head = f.read(12)
-    except FileNotFoundError:
+def image_kind(path):
+    """The image type its first bytes say, or None."""
+    with open(path, "rb") as f:
+        head = f.read(12)
+    if head[:4] == b"RIFF" and head[8:] == b"WEBP":
+        return "webp"
+    return "png" if head[:8] == b"\x89PNG\r\n\x1a\n" else "jpg" if head[:3] == b"\xff\xd8\xff" else None
+
+
+def _image_problem(path, kinds):
+    if not os.path.isfile(path):
         return "missing"
-    if not head:
+    if not os.path.getsize(path):
         return "empty"
-    return None if head[:4] == b"RIFF" and head[8:] == b"WEBP" else "not a WebP image"
+    return None if image_kind(path) in kinds else "not a %s image" % " or ".join(IMAGE_NAMES[k] for k in kinds)
 
 
 def counts(entries):
@@ -224,8 +234,9 @@ def run(st, media=False):
     """(lines to print, rc)"""
     entries, problems = store.read_library(st.library)
     good = []
-    for e in entries:
-        bad = format_problems(e)
+    own = [(e, {k: v for k, v in e.items() if k != "own"}) for e in st.own_entries()]
+    for e, fields in [(e, e) for e in entries] + own:
+        bad = format_problems(fields)
         problems += bad
         if not bad:
             good.append(e)

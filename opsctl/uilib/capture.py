@@ -38,7 +38,7 @@ def tree_size(folder):
     return sum(os.path.getsize(os.path.join(d, f)) for d, _, files in os.walk(folder) for f in files)
 
 
-def _no_room(root):
+def no_room(root):
     used, free = tree_size(root), shutil.disk_usage(root).free
     if used + ENTRY_BYTES > MAX_BYTES:
         return "the library is full: %s of %s in %s" % (size(used), size(MAX_BYTES), root)
@@ -52,7 +52,7 @@ def size(n):
 
 
 @contextlib.contextmanager
-def _locked(st):
+def locked(st):
     st.make_private()
     with open(os.path.join(st.private, "capture.lock"), "w") as f:
         try:
@@ -64,14 +64,14 @@ def _locked(st):
 
 def run(st, ids, limit, retry, capture_page, say):
     todo = st.named(ids) if ids else [e for e in st.entries() if e["kind"] in store.IMAGE_KINDS]
-    with _locked(st):
+    with locked(st):
         tries_path = os.path.join(st.private, "tries.json")
         tries = store.read_json(tries_path, {})
         todo = [e for e in todo if not st.media_dir(e) and (retry or tries.get(e["id"], {}).get("tries", 0) < TRIES)]
         failed = 0
         for e in todo[:limit]:
             root = st.write_root()
-            full = _no_room(root)
+            full = no_room(root)
             if full:
                 say("stopped: %s" % full)
                 return RC_FULL
@@ -110,12 +110,12 @@ def share(st, say):
     if not st.can_share():
         raise store.LibraryError("%s is missing or not writable; the owner runs once: %s" % (st.shared, owner_step(st)))
     copied = 0
-    with _locked(st):
+    with locked(st):
         for e in store.read_library(st.library)[0]:
             src = os.path.join(st.private, "captures", e["id"])
             if not os.path.isdir(src) or os.path.isdir(os.path.join(st.shared, "captures", e["id"])):
                 continue
-            full = _no_room(st.shared)
+            full = no_room(st.shared)
             if full:
                 say("stopped after %d: %s" % (copied, full))
                 return RC_FULL

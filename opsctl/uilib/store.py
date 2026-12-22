@@ -2,16 +2,19 @@
 
 metadata  <checkout>/skills/ui-stages/library/<kind>.jsonl: in git, reaches every OS user through `opsctl update`
 shared    /srv/ui-library: third-party captures; one OS user writes, every other one reads
-private   ~/.local/share/ui-library (0700): captures while the shared root is missing or read-only
+private   ~/.local/share/ui-library (0700): the owner's sites, recent picks, and
+          captures while the shared root is missing or read-only
 
-A root holds captures/<id>/ (the images and outline.json of one entry).
+A root holds captures/<id>/ (the images and outline.json of one entry) and own/<id>/ (a site the owner made: its images
+and entry.json, whose `own` is the lane that added it).
 """
 import contextlib
+import glob
 import json
 import os
 import shutil
 
-from opsctl import config
+from opsctl import config, settings
 
 KINDS = ("layouts", "navigation", "colors", "libraries", "animations")
 IMAGE_KINDS = ("layouts", "navigation")
@@ -19,6 +22,7 @@ IMAGES = ("desktop", "phone", "desktop-full", "phone-full")
 LIBRARY = os.path.join(config.HERE, "skills", "ui-stages", "library")
 SHARED = "/srv/ui-library"
 SHARED_WRITER = "agent"  # the hub lane's OS user on this PC
+SHARING_LANES = ("personal", "hub")
 
 
 class LibraryError(Exception):
@@ -118,7 +122,23 @@ class Store:
         entries, problems = read_library(self.library)
         if problems:
             raise LibraryError("the library is broken (opsctl ui-lib check): %s" % problems[0])
-        return entries
+        return entries + self.own_entries()
+
+    def lane(self):
+        try:
+            return settings.load(self.env)["lane"]
+        except settings.SettingsError as e:
+            raise LibraryError(str(e))
+
+    def own_entries(self):
+        """The owner's sites this lane may see: a work site (or one added with no lane set) only from that same lane."""
+        lane, out = self.lane(), []
+        for root in self.roots():
+            for path in sorted(glob.glob(os.path.join(root, "own", "*", "entry.json"))):
+                e = read_json(path, None)
+                if e["own"] in SHARING_LANES or e["own"] == lane:
+                    out.append(e)
+        return out
 
     def named(self, ids):
         """The entries with these ids, in this order."""
@@ -129,7 +149,7 @@ class Store:
         return [by_id[i] for i in ids]
 
     def media_dirs(self, entry):
-        return [os.path.join(r, "captures", entry["id"]) for r in self.roots()]
+        return [os.path.join(r, "own" if "own" in entry else "captures", entry["id"]) for r in self.roots()]
 
     def media_dir(self, entry):
         """The folder that holds this entry's images, or None when it is not captured."""

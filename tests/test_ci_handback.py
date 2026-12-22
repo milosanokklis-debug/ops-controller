@@ -237,6 +237,86 @@ class PushRefuseTest(PushCase):
         self.push_refused(rc, text, tip)
 
 
+class PushRelatedTest(PushCase):
+    """Job f2563334: ci-push takes the checkout of any of a multi-repo job's PRs, one per repo."""
+    LIB = "https://github.com/me/lib/pull/3"
+
+    def setUp(self):
+        super().setUp()
+        app_origin = self.origin
+        self.lib_origin = os.path.join(self.tmp.name, "origin", "me", "lib.git")
+        git(self.tmp.name, "clone", "-q", "--bare", app_origin, self.lib_origin)
+        self.origin = self.lib_origin
+        self.lib = self.checkout("me/lib")
+        git(self.lib, "checkout", "-q", self.branch)
+        self.origin = app_origin
+        self.w.multi_repo = True
+        self.w.jobs[self.jid].update(related_repos=["me/lib"], pr_urls=[URL, self.LIB])
+        self.lib_head = self.branch
+
+    def gh(self, argv):
+        if argv[:3] == ["pr", "view", self.LIB]:
+            self.gh_calls.append(list(argv))
+            return 0, self.lib_head + "\n"
+        return super().gh(argv)
+
+    def fix_in(self, co):
+        commit(co, "fix CI", {"src/feature.txt": "feature, fixed\n"})
+        return out(co, "rev-parse", "HEAD")
+
+    def lib_tip(self):
+        return out(self.lib_origin, "rev-parse", self.branch)
+
+    def assert_pushed_to_lib(self):
+        fix = self.fix_in(self.lib)
+        rc, text = self.ci_push(co=self.lib)
+        self.assertEqual(rc, 0, text)
+        self.assertEqual(self.lib_tip(), fix)
+        [p] = [p for p in self.w.proofs if p["kind"] == "fix"]
+        self.assertEqual((p["sha"], p["repo"], p["link"]), (fix, "me/lib", self.LIB))
+        self.assertIn(self.LIB, self.w.progress[-1]["text"])
+
+    def assert_lib_refused(self):
+        tip = self.lib_tip()
+        self.fix_in(self.lib)
+        rc, text = self.ci_push(co=self.lib)
+        self.assertEqual(rc, 2, text)
+        self.assertIn("refused", text)
+        self.assertEqual(self.lib_tip(), tip)
+        self.assertEqual(self.w.proofs, [])
+        return text
+
+    def test_f2563334_related_repo_pr_is_pushed_and_named(self):
+        self.assert_pushed_to_lib()
+
+    def test_f2563334_pr_url_repo_still_pushes_to_its_own_pr(self):
+        self.w.jobs[self.jid]["pr_url"] = self.LIB
+        fix = self.fix_in(self.co)
+        rc, text = self.ci_push()
+        self.assertEqual(rc, 0, text)
+        self.assertEqual(self.remote_tip(self.branch), fix)
+        self.assertIn(URL, self.w.progress[-1]["text"])
+
+    def test_f2563334_pr_urls_only_in_progress_count(self):
+        del self.w.jobs[self.jid]["pr_urls"]
+        self.hub.progress(self.jid, "PRs", pr_urls=[URL, self.LIB])
+        self.assert_pushed_to_lib()
+
+    def test_f2563334_job_repo_without_a_recorded_pr_is_refused(self):
+        self.w.jobs[self.jid]["pr_urls"] = [URL]
+        text = self.assert_lib_refused()
+        self.assertIn("me/lib", text)
+        self.assertIn("me/app", text)
+
+    def test_f2563334_recorded_pr_outside_the_jobs_repos_is_refused(self):
+        self.w.jobs[self.jid]["related_repos"] = []
+        self.assert_lib_refused()
+
+    def test_f2563334_second_pr_with_another_head_is_refused(self):
+        self.lib_head = "owner/own-work"
+        self.assertIn("owner/own-work", self.assert_lib_refused())
+
+
 class HandbackTest(WatchCase):
     OUTPUT = "FAIL: test_dark_mode_toggle (tests.test_ui)\nAssertionError: 'light' != 'dark'"
 

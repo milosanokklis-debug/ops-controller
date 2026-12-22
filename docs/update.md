@@ -128,7 +128,7 @@ error is reported, never retried with sudo.
 ## After a merge
 
 - The listener checks every review job of its lane with gh (at most once a minute per PR). When every PR of the job
-  (`_job_prs`: `pr_url` and the progress `pr_urls`, on the job's repos and branch, never a fork) is merged, it
+  (`_job_prs`: `pr_url`, the job's and the progress `pr_urls`, on the job's repos and branch, never a fork) is merged, it
   completes the job `done` with the note `merged: <urls> (seen by the listener)`, in any lane: work repos have no
   webhook. A refusal (the webhook was first, or another device holds the job) is quiet; another device's job is
   asked again at most hourly. A PR closed without a merge leaves the job in review with one note.

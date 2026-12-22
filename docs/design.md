@@ -268,8 +268,9 @@ A hub job's PR with red CI never waits on the owner.
 - Green or pending: nothing; the merge goes as before. Red and behind its base (the compare API's `behind_by`):
   the listener updates the branch on GitHub (`PUT .../pulls/<n>/update-branch` with `expected_head_sha`, a merge,
   never a force) and re-checks. Still red, or conflicting: it sets the devops flag with the repo, PR, branch and
-  failing checks. Devops then fixes the PR branch with `opsctl job ci-push`, or hands the failure to the Builder
-  with `opsctl job handback`, and the listener resumes the Builder on the same branch with the check output.
+  failing checks. Devops then fixes the PR branch with `opsctl job ci-push` (from the worktree of any of the job's
+  PRs, one per repo), or hands the failure to the Builder with `opsctl job handback`, and the listener resumes the
+  Builder on the same branch with the check output.
 - Each update and each Devops start is one try. The same red result counts again only after 15 min. A PR that
   stays red or conflicting (a main that keeps moving, a `CHANGELOG.md` conflict again) goes back to Devops every
   time, never to the owner: after each try the next waits 15 min * 2^(tries // `ci_fix_attempts`) (settings,

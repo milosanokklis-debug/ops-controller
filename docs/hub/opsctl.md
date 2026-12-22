@@ -422,6 +422,21 @@ auditor: file a finding on the current target (the job's auditor, $OPSCTL_AUDIT_
 - `--baseline BASELINE`: the metric's value now, from the stats (needs a metric item in the proof)
 - `--proof-file PROOF_FILE`: required: a JSON list of 1 to 10 proof items (cmd: command, exit, excerpt; ref: path:line, excerpt; metric: name, before, after; link: url), at most 4000 characters
 
+### `opsctl job followup`
+
+builder, qa-kevin, auditor: file a finding nobody fixes now as a GitHub issue (once per fingerprint) and print its line for the PR's follow-up list
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+- `--kind {security,bug,refactor,test,docs,cost,other}` (required)
+- `--fingerprint FINGERPRINT` (required): stable id of the problem, the same on every run
+- `--title TITLE` (required)
+- `--at AT` (required): path:line in the repo
+- `--problem PROBLEM` (required): what goes wrong and when
+- `--fix FIX` (required): the suggested fix
+- `--proof-file PROOF_FILE` (required): a JSON list of 1 to 10 proof items (cmd: command, exit, excerpt; ref: path:line, excerpt; metric: name, before, after; link: url), at most 4000 characters
+- `--repo REPO`: owner/name: another repo of the job, or on the hub lane a hub repo (default: the job's repo)
+- `--pr PR`: the PR the finding came from
+
 ### `opsctl job spawn-fix`
 
 auditor: start an approved fix job for a finding with your handoff, or with --owner-approval send the handoff for the owner to approve first; does not wait for it

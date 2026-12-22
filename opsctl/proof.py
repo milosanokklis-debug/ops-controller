@@ -43,6 +43,11 @@ def _number(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
+def is_ref(text):
+    """Whether text is path:line or path:line-line."""
+    return bool(_REF.fullmatch(text))
+
+
 def _claim_item(i, it):
     if not isinstance(it, dict) or it.get("kind") not in CLAIM_KINDS:
         raise Refused("item %d: unknown kind %r (cmd, ref, metric or link)" % (i, it.get("kind") if isinstance(it, dict) else it))
@@ -56,7 +61,7 @@ def _claim_item(i, it):
             raise Refused("item %d: %s must be text" % (i, k))
     if it["kind"] == "cmd" and (not it["command"].strip() or type(it["exit"]) is not int):
         raise Refused("item %d (cmd): needs a command and an integer exit code" % i)
-    if it["kind"] == "ref" and not _REF.fullmatch(it["ref"]):
+    if it["kind"] == "ref" and not is_ref(it["ref"]):
         raise Refused("item %d (ref): %r is not path:line or path:line-line" % (i, it["ref"][:80]))
     if it["kind"] == "metric" and not (it["name"].strip() and _number(it["before"]) and _number(it.get("after", 0))):
         raise Refused("item %d (metric): needs a name and numbers before (and after)" % i)

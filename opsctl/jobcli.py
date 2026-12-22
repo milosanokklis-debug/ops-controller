@@ -18,24 +18,25 @@ import sys
 import tempfile
 import time
 
-from opsctl import gate, handoff as handoff_check, infra, newrepo, proof, qa
+from opsctl import followup, gate, handoff as handoff_check, infra, newrepo, proof, qa
 from opsctl.agents import BUILDERS, TIERS
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
 
 ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments", "repo-create",
-                "imagegen", "direction", "qa-request", "touched", "proof run", "proof add", "proof list", "proof check"},
+                "imagegen", "direction", "qa-request", "touched", "proof run", "proof add", "proof list", "proof check",
+                "followup"},
     "qualifier": {"show", "progress", "ask", "qualify", "attachments", "chat", "history", "board", "touched",
                   "new-repo ask", "new-repo create"},
     "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "kit-fault",
                "repo-create"},
-    "qa-kevin": {"show", "progress", "qa", "proof run", "proof list", "proof check"},
-    "auditor": {"show", "progress", "finding", "spawn-fix", "target-note", "propose-project"},
+    "qa-kevin": {"show", "progress", "qa", "proof run", "proof list", "proof check", "followup"},
+    "auditor": {"show", "progress", "finding", "spawn-fix", "target-note", "propose-project", "followup"},
 }
-SELFTEST_CMDS = {"finding", "spawn-fix", "target-note"}  # OPSCTL_SELFTEST_DIR: the only commands, none posts to a job
+SELFTEST_CMDS = {"finding", "spawn-fix", "target-note", "followup"}  # OPSCTL_SELFTEST_DIR: the only commands, none posts to a job
 SELFTEST_REPO = "milosanokklis-debug/ops-controller"  # the self-test's fixtures live in this repo
 METRICS = ("cost_usd", "num_turns", "duration_ms", "tokens", "failure_rate")  # hub v3.42 finding metric names
 OUTCOMES = {"fixed": "fixed", "nothing": "nothing to do"}  # target-note --outcome -> the note's [tag]
@@ -225,6 +226,18 @@ def parser():
     a.add_argument("--baseline", type=float, help="the metric's value now, from the stats (needs a metric item in "
                    "the proof)")
     a.add_argument("--proof-file", help="required: " + PROOF_HELP)
+    a = sub.add_parser("followup", help="builder, qa-kevin, auditor: file a finding nobody fixes now as a GitHub issue "
+                       "(once per fingerprint) and print its line for the PR's follow-up list")
+    a.add_argument("--kind", required=True, choices=followup.KINDS)
+    a.add_argument("--fingerprint", required=True, help="stable id of the problem, the same on every run")
+    a.add_argument("--title", required=True)
+    a.add_argument("--at", required=True, help="path:line in the repo")
+    a.add_argument("--problem", required=True, help="what goes wrong and when")
+    a.add_argument("--fix", required=True, help="the suggested fix")
+    a.add_argument("--proof-file", required=True, help=PROOF_HELP)
+    a.add_argument("--repo", help="owner/name: another repo of the job, or on the hub lane a hub repo (default: the "
+                   "job's repo)")
+    a.add_argument("--pr", help="the PR the finding came from")
     a = sub.add_parser("spawn-fix", help="auditor: start an approved fix job for a finding with your handoff, or "
                        "with --owner-approval send the handoff for the owner to approve first; does not wait for it")
     a.add_argument("--finding", required=True)
@@ -2139,6 +2152,49 @@ def _finding(hub, jid, role, args, env, out):
     return 0
 
 
+def _followup_repo(hub, jid, args, env):
+    """The repo to file on: one of the job's, or on the hub lane one of the hub_repos setting; --pr likewise."""
+    from opsctl import claude
+    job = _find(hub, jid)
+    if job is None:
+        raise Refused("job %s not found in this device's lane" % jid)
+    asked = set(_related([args.repo], env)) if args.repo else set()
+    if args.pr:
+        asked.add(_pr_repo(_valid("pr_url", args.pr)))
+    try:
+        repos = claude.job_repos(job, owner=_owner(env))
+        if job.get("lane") == "hub" and asked - set(repos):
+            repos += [claude.parse_repo(r, owner=_owner(env)) for r in hub.get_settings().get("hub_repos") or []]
+    except claude.RepoError as e:
+        raise Refused("the repos of the job or the hub lane: %s" % e)
+    if asked - set(repos):
+        raise Refused("not on the repos this job may use (%s): %s" % (", ".join(repos), ", ".join(sorted(asked - set(repos)))))
+    return _related([args.repo], env)[0] if args.repo else repos[0]
+
+
+def _followup(hub, jid, role, args, env, out):
+    if not followup.FINGERPRINT.fullmatch(args.fingerprint):
+        raise Refused("--fingerprint must be 1 to 200 of A-Za-z0-9 . _ : / # @ + -: %r" % args.fingerprint[:80])
+    f = {k: getattr(args, k).strip() for k in ("kind", "fingerprint", "title", "at", "problem", "fix")}
+    empty = [k for k, v in f.items() if not v]
+    if empty:
+        raise Refused("empty --%s" % ", --".join(empty))
+    if not proof.is_ref(f["at"]) or f["at"].startswith(("/", "~")):
+        raise Refused("--at must be path:line inside the repo: %r" % f["at"][:80])
+    f["proof"] = _claim_items(args.proof_file, what="a follow-up")
+    f = followup.clean(f)
+    if env.get("OPSCTL_SELFTEST_DIR"):
+        out.write("followup selftest-%d filed\n" % _selftest_log(env, "followups.jsonl", f))
+        return 0
+    repo = _followup_repo(hub, jid, args, env)
+    source = "Hub job `%s`%s." % (jid, ", " + args.pr if args.pr else "")
+    url, made = followup.publish(args.gh, repo, f, source)
+    out.write("%s: %s\nLine for the PR's follow-up list:\n- %s: %s\n" % ("filed" if made else "exists", url, f["title"], url))
+    if made:
+        hub.progress(jid, "follow-up filed: %s (%s)" % (url, f["fingerprint"]))
+    return 0
+
+
 def _spawn_fix(hub, jid, role, args, env, out):
     if not _ID.match(args.finding):
         raise Refused("bad finding id: %r" % args.finding)
@@ -2248,6 +2304,6 @@ ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "
            "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done,
            "finish": _finish, "mode": _mode, "flag": _flag,
            "restart": _restart, "attachments": _attachments, "fix-pr": _fix_pr, "repo-create": _repo_create, "ci-push": _ci_push,
-           "handback": _handback, "finding": _finding, "spawn-fix": _spawn_fix, "target-note": _target_note,
+           "handback": _handback, "finding": _finding, "followup": _followup, "spawn-fix": _spawn_fix, "target-note": _target_note,
            "propose-project": _propose_project,
            "kit-fault": _kit_fault, "touched": _touched, "proof": _proof}

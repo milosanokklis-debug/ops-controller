@@ -251,7 +251,7 @@ alert('stop'); onbeforeunload=()=>'stay';
         got = self.capture({"/": html(PAGE + "<script>for(;;){}</script>")}, maxMs=6000)
         self.assertEqual(got["status"], "failed", got)
         self.assertIn("time", got["reason"])
-        got = self.capture({"/": html(PAGE + "<img src=/big>"), "/big": (200, "image/png", b"x" * 3_000_000)}, maxBytes=1_000_000)
+        got = self.capture({"/": html(PAGE + "<script>fetch('/big').then(r => r.blob())</script>"), "/big": (200, "image/png", b"x" * 3_000_000)}, maxBytes=1_000_000)
         self.assertEqual(got["status"], "failed", got)
         self.assertIn("MB", got["reason"])
         self.assert_no_files()

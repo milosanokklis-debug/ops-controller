@@ -4,8 +4,8 @@ import time
 
 from opsctl import agents, qa
 from opsctl.hub import HubError, seconds
-from opsctl.listen.common import (CI_EVERY, MERGE_REFUSED, NET_EVERY, NET_PRS, NET_SECS, PARTIAL_NOTE, PARTIAL_RESUMES,
-                                  REOPEN_DAYS, _active, _open_questions)
+from opsctl.listen.common import (CI_EVERY, CI_SETTLE, MERGE_REFUSED, NET_EVERY, NET_PRS, NET_SECS, PARTIAL_NOTE,
+                                  PARTIAL_RESUMES, REOPEN_DAYS, _active, _open_questions)
 
 STATUS = {"conflict": "merge conflict with %s", "red": "checks red", "pending": "checks running", "green": "checks green"}
 
@@ -29,13 +29,18 @@ class RecoverMixin:
         if not self._in_review(j) or len(agents.job_prs(j, self._repos(j))) < 2:
             return False
         jid = str(j.get("id"))
+        unheld = jid not in self.slots and not j.get("lease_expires_at")
         if not (self._parked(j) if jid in self.slots else self._nobody_on(j)) or _active(j, "usage") or _open_questions(j) \
-                or (self._qa_on(j) and qa.pending(j)):
+                or (not unheld and self._qa_on(j) and qa.pending(j)):
             return False
         prs = [(pr, self._read_pr(jid, pr, now)) for pr in self._job_prs(j)]
-        if any(st is None or (st["auto_merge"] and st["open"]) for _, st in prs):
+        if any(st is None for _, st in prs):
             return False
         left = [pr for pr, st in prs if not st["merged"]]
+        if left and unheld:
+            return self._unheld(jid, j, left, now)
+        if any(st["auto_merge"] and st["open"] for _, st in prs):
+            return False
         key = "partial:%s" % jid
         n = self.tries.get(key, 0)
         if not left or n > PARTIAL_RESUMES:
@@ -62,14 +67,39 @@ class RecoverMixin:
                       % (n + 1, PARTIAL_RESUMES, lines))
         return True
 
+    def _unheld(self, jid, j, left, now):
+        """A review job no device holds (the hub reopened it for Devops; it has no lease) and nobody is on: CI_SETTLE after
+        Devops cleared its flag it is flagged again, PARTIAL_RESUMES times, then the owner gets a HELPMEE. A QA request or auto-merge does not hold it: QA Kevin runs
+        on a held job only, and an auto-merge can be stuck. Always True."""
+        cleared = max((seconds(f.get("cleared_at")) or 0 for f in j.get("flags") or []), default=0)
+        if max(self.recover_next.get(jid, 0), cleared + CI_SETTLE) > now:
+            return True
+        self.recover_next[jid] = now + CI_EVERY
+        key = "unheld:%s" % jid
+        n = self.tries.get(key, 0)
+        if n >= PARTIAL_RESUMES:
+            try:
+                self.hub.set_flag(jid, "helpmee", "no device holds the job, and Devops ended its tries with a PR still not "
+                                                  "merged: %s" % ", ".join(left))
+                self.tries.pop(key)
+            except HubError as e:
+                self.log("job %s: helpmee not set: %s" % (jid, e))
+            return True
+        reason = "a PR is still not merged and no Builder can be resumed, since no device holds the job (%d/%d): %s. Fix and " \
+                 "merge it, or drop it with `opsctl job pr-drop`" % (n + 1, PARTIAL_RESUMES, ", ".join(left))
+        self.refused.discard((jid, reason))
+        if self._flag_devops(jid, j, reason):
+            self.tries[key] = n + 1
+        return True
+
     def _reopen(self, jid, prs, reason, now):
         """Ask the hub to put the job back in the build queue. True when it did."""
         if self.reopen_off:
             return False
-        self.recover_next[jid] = now + MERGE_REFUSED
         try:
             self.hub.reopen_job(jid, reason, prs)
         except HubError as e:
+            self.recover_next[jid] = now + MERGE_REFUSED
             self.reopen_off = e.status in (404, 422)
             self.log("job %s: not reopened%s: %s" % (jid, " (a hub before v3.97: not asked again)" if self.reopen_off else "", e))
             return False

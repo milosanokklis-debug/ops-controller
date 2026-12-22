@@ -97,7 +97,8 @@ def swept_file(state_dir):
 
 
 def installed_file(state_dir):
-    """{kind: the HEAD sha its installer last ran at successfully}."""
+    """{kind: the HEAD sha its installer last ran at successfully}, and "hub" while a worker deploy that started has not
+    succeeded: the sha the worker was last deployed from."""
     return os.path.join(update_dir(state_dir), "installed.json")
 
 
@@ -272,8 +273,8 @@ class Updater:
     def change(self, r, since):
         """classify() of what r's HEAD changed since `since`; a diff git cannot make (a "failed" stamp) counts as every
         target."""
-        rc, out, _ = self.git(r, "-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", since, r["after"])
-        return classify(out.splitlines()) if rc == 0 else {"significant": True, "targets": ["install", "worker"]}
+        rc, out, _ = self.git(r, "diff", "--name-only", "--no-renames", "-z", since, r["after"])
+        return classify([p for p in out.split("\0") if p]) if rc == 0 else {"significant": True, "targets": ["install", "worker"]}
 
     def stamp(self, kind, sha):
         """Set kind's installed.json stamp; None drops it."""
@@ -643,7 +644,8 @@ class Updater:
 
     def deploy_hub(self):
         """npm ci (when needed), wrangler login check, D1 backup, migrations, deploy, /health; stops at the first
-        failure, each step's detail starting with its fix. D1 is never rolled back here."""
+        failure, each step's detail starting with its fix. D1 is never rolled back here. A deploy that did not succeed
+        is due again at the next move, whatever that changes."""
         r = self.hub_checkout()
         if not self.hub_deploy or self.lane != "personal" or not r:
             return
@@ -652,13 +654,15 @@ class Updater:
                                                       "--force" % r["result"])
         if not (r["result"] == "updated" or self.force and r["result"] == "current"):
             return  # the checkout did not move
+        deployed = self.stamps.get("hub") or r["before"]
         if not self.force:
-            c = self.change(r, r["before"])
+            c = self.change(r, deployed)
             if not c["significant"]:
                 return self.docs_only(r)
             if "worker" not in c["targets"]:
                 return self.step("hub deploy", "skipped", "no worker change (src/, packages/, migrations/, "
                                                           "wrangler.*, package*.json, tsconfig.json)")
+        self.stamp("hub", deployed)
         p = r["path"]
 
         def wr(name, argv, fix, timeout=900):
@@ -693,6 +697,7 @@ class Updater:
         if not wr("hub deploy", ["npx", "wrangler", "deploy"], "cd %s && npx wrangler deploy, then run opsctl "
                                                                "update --force (migrations are applied; backup %s)" % (p, backup)):
             return
+        self.stamp("hub", None)
         url = self.hub_url()
         if not url:
             return self.step("hub health", False, "fix: set OPS_HUB_URL or the url in ~/.config/ops-hub/config.json, "

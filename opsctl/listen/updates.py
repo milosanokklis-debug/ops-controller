@@ -201,7 +201,8 @@ class UpdatesMixin:
             head = self.poll_git(path, ["rev-parse", "HEAD"])[1]
             rc, out = self.poll_git(path, ["ls-remote", "origin", "refs/heads/" + branch], slug)
             if rc != 0 or not out.split():
-                return "git ls-remote origin refs/heads/%s exit %d: %s" % (branch, rc, out[:200] or "no such branch")
+                return "git ls-remote origin refs/heads/%s exit %d: %s" % (
+                    branch, rc, out[:200] or ("no such branch" if rc == 0 else "no output"))
             remote = out.split()[0]
             if remote != head and self.poll_git(path, ["merge-base", "--is-ancestor", remote, "HEAD"])[0] == 0:
                 return None

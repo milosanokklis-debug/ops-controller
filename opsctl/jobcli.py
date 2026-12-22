@@ -12,11 +12,13 @@ import os
 import re
 import shlex
 import shutil
+import socket
 import statistics
 import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import urlsplit
 
 from opsctl import followup, gate, handoff as handoff_check, infra, newrepo, proof, qa
 from opsctl.agents import BUILDERS, TIERS
@@ -2172,6 +2174,18 @@ def _followup_repo(hub, jid, args, env):
     return _related([args.repo], env)[0] if args.repo else repos[0]
 
 
+def _own_hosts(env):
+    """The host names that must never be published: this device, the hub and the planner."""
+    from opsctl import attachments, config, instance, settings
+    try:
+        conf = settings.load(env)
+    except settings.SettingsError as e:
+        raise Refused("cannot tell which host names to keep private: %s" % e)
+    urls = (config.hub_url(instance.hub_env(env)), attachments.planner_url(env, conf))
+    hosts = {urlsplit(u).hostname for u in urls if u} | {socket.gethostname().split(".")[0]}
+    return sorted(hosts - {None, "", "localhost", "127.0.0.1"})
+
+
 def _followup(hub, jid, role, args, env, out):
     if not followup.FINGERPRINT.fullmatch(args.fingerprint):
         raise Refused("--fingerprint must be 1 to 200 of A-Za-z0-9 . _ : / # @ + -: %r" % args.fingerprint[:80])
@@ -2181,17 +2195,30 @@ def _followup(hub, jid, role, args, env, out):
         raise Refused("empty --%s" % ", --".join(empty))
     if not proof.is_ref(f["at"]) or f["at"].startswith(("/", "~")):
         raise Refused("--at must be path:line inside the repo: %r" % f["at"][:80])
-    f["proof"] = _claim_items(args.proof_file, what="a follow-up")
-    f = followup.clean(f)
+    f["proof"] = proof.parse_claim_proof(args.proof_file)
+    try:
+        f = followup.clean(f, _redact, _own_hosts(env), env.get("HOME") or os.path.expanduser("~"))
+    except ValueError as e:
+        raise Refused(str(e))
     if env.get("OPSCTL_SELFTEST_DIR"):
         out.write("followup selftest-%d filed\n" % _selftest_log(env, "followups.jsonl", f))
         return 0
     repo = _followup_repo(hub, jid, args, env)
     source = "Hub job `%s`%s." % (jid, ", " + args.pr if args.pr else "")
-    url, made = followup.publish(args.gh, repo, f, source)
-    out.write("%s: %s\nLine for the PR's follow-up list:\n- %s: %s\n" % ("filed" if made else "exists", url, f["title"], url))
-    if made:
-        hub.progress(jid, "follow-up filed: %s (%s)" % (url, f["fingerprint"]))
+    text = followup.body(f, source)
+    try:
+        url, made, private = followup.publish(args.gh, repo, f, text)
+    except followup.NotFiled as e:
+        _post_chunks(hub, jid, "follow-up not filed on GitHub", "%s\n%s\n%s" % (e, f["title"], text))
+        out.write("not filed on GitHub: %s; recorded on the hub job\n" % e)
+        line = "1 finding recorded on the hub job"
+    else:
+        out.write("%s%s: %s\n" % ("filed" if made else "exists",
+                                  " (private: keep this link out of PRs, commits and comments)" if private else "", url))
+        line = "1 security finding filed privately" if private else "%s: %s" % (f["title"], url)
+        if made:
+            hub.progress(jid, "follow-up filed: %s (%s)" % (url, f["fingerprint"]))
+    out.write("Line for the PR's follow-up list:\n- %s\n" % line)
     return 0
 
 

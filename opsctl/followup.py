@@ -1,11 +1,15 @@
 """`opsctl job followup`: a finding nobody fixes now, filed on GitHub so another agent can fix it later.
 
 One finding is one issue with the label LABEL and a hidden marker line that holds its fingerprint. Duplicates are
-found by listing the labelled issues and comparing markers.
+found by listing the labelled issues and comparing markers. A security finding on a repo that is not private becomes a
+draft security advisory and never an issue. clean() takes private data out before anything is sent.
 """
+import ipaddress
 import json
 import re
 import textwrap
+
+from opsctl.proof import EXCERPT_ITEM_MAX
 
 LABEL = "agent-finding"
 KINDS = ("security", "bug", "refactor", "test", "docs", "cost", "other")
@@ -21,15 +25,59 @@ def marker(fingerprint):
     return "<!-- agent-finding:%s -->" % fingerprint
 
 
-def _clean_text(text):
-    return text.replace("<!--", "<! --")
+_CUT = "[redacted]"
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+_SECRETS = re.compile(r"""(?ix) gh[pousr]_[a-z0-9]{16,} | github_pat_\w{16,} | glpat-[\w-]{16,} | npm_[a-z0-9]{30,}
+    | (?:AKIA|ASIA)[0-9A-Z]{16} | xox[a-z]-[\w-]+ | AIza[\w-]{30,} | eyJ[\w-]+\.[\w-]+\.[\w-]*
+    | \A[\s\S]*-----END\ [A-Z\ ]*PRIVATE\ KEY-----
+    | \b\w*(?:key|token|secret|password)\w*["']?\s*[=:]\s*(?:"[^"]*"|'[^']*')
+    | (?<![\w-])--[\w-]*(?:key|token|secret|password)[\w-]*\s+\S+
+    | authorization["']?\s*[:=]\s*\S+(?:[ ]\S+)?
+    | (?<=://)[^/\s@]+@""")
+_EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_IPV4 = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?!\d|\.\d)")
+_IPV6 = re.compile(r"(?<!\w)[0-9A-Fa-f:]*:[0-9A-Fa-f:]*[0-9A-Fa-f](?!\w)")
+_LOCAL_NAME = re.compile(r"(?i)(?<![\w.-])[\w-]+(?:\.[\w-]+)*\.(?:ts\.net|local)(?![\w(-]|\.\w)")
+_HOME = re.compile(r"""(?<![\w.-])/(?:home|Users)/[^\s/"'`:;,)]+|(?<![\w.-])/root(?![\w-])"""
+                   r"""|[A-Za-z]:\\+Users\\+[^\\\s]+""")
 
 
-def clean(f):
-    """f with every text safe to publish; the title is one line of at most TITLE_MAX."""
-    out = {k: _clean_text(v) for k, v in f.items() if k != "proof"}
+def _ipv6(m):
+    try:
+        ipaddress.IPv6Address(m.group(0))
+    except ValueError:
+        return m.group(0)
+    return "[ip]"
+
+
+def _clean_text(text, redact, hosts, home):
+    text = redact(_SECRETS.sub(_CUT, _ANSI.sub("", text)))
+    text = _IPV6.sub(_ipv6, _IPV4.sub("[ip]", _EMAIL.sub("[email]", text)))
+    for host in hosts:
+        text = re.sub(r"(?i)(?<![a-z0-9])%s(?:\.[\w-]+)*(?![a-z0-9])" % re.escape(host), "[host]", text)
+    text = _LOCAL_NAME.sub("[host]", text)
+    if len(home) > 1:
+        text = re.sub(re.escape(home) + r"(?![\w-])", "~", text)
+    return _HOME.sub("~", text).replace("<!--", "<! --")
+
+
+def clean(f, redact, hosts, home):
+    """f without tokens and secrets, email and IP addresses, home folders, local names and hosts; nobody is
+    @mentioned and the title is one line of at most TITLE_MAX. Raises ValueError when the fingerprint holds any."""
+    def text(v):
+        return _clean_text(v, redact, hosts, home)
+
+    def whole_words(i):  # the excerpt limit can cut a token in half, and half a token is not recognised
+        cut = len(i.get("excerpt", "")) == EXCERPT_ITEM_MAX
+        return dict(i, excerpt=re.sub(r"^\S+", "", i["excerpt"])) if cut else i
+
+    if text(f["fingerprint"]) != f["fingerprint"]:
+        raise ValueError("the fingerprint holds a secret, an address or a host name; choose another one")
+    out = {k: text(v) for k, v in f.items() if k != "proof"}
+    for k in ("title", "problem", "fix"):
+        out[k] = re.sub(r"@(?=\w)", "@\u200b", out[k])
     out["title"] = " ".join(out["title"].split())[:TITLE_MAX]
-    out["proof"] = [{k: _clean_text(v) if isinstance(v, str) else v for k, v in i.items()} for i in f["proof"]]
+    out["proof"] = [{k: text(v) if isinstance(v, str) else v for k, v in whole_words(i).items()} for i in f["proof"]]
     return out
 
 
@@ -47,7 +95,7 @@ def body(f, source):
         marker(f["fingerprint"]), "**Where:** `%s`" % f["at"], "**Kind:** %s" % f["kind"], "",
         "## What goes wrong, and when", f["problem"], "", "## Proof", "", proof, "",
         "## Suggested fix", f["fix"], "", "## Source", source,
-        "A PR that fixes this says `Closes #<this issue's number>`."])
+        "A PR that fixes this issue says `Closes #<its number>`."])
 
 
 def _call(gh, what, *argv):
@@ -81,7 +129,11 @@ def _create(gh, path, fields):
     return made["html_url"]
 
 
-def _issue(gh, repo, f, text):
+def _issue(gh, repo, info, f, text):
+    if not info.get("has_issues"):
+        raise NotFiled("issues are off in %s" % repo)
+    if not (info.get("permissions") or {}).get("push"):
+        raise NotFiled("no right to label issues in %s" % repo)
     listed = _listed(gh, "repos/%s/issues?labels=%s&state=all&per_page=100" % (repo, LABEL))
     for i in listed:
         if (i["state"] == "open" or i.get("state_reason") == "not_planned") and _has_marker(i, f["fingerprint"]):
@@ -97,6 +149,22 @@ def _issue(gh, repo, f, text):
     return _create(gh, "repos/%s/issues" % repo, fields), True
 
 
-def publish(gh, repo, f, source):
-    """(url, made): f's issue on repo, or the one that already holds its marker (made False). Raises NotFiled."""
-    return _issue(gh, repo, f, body(f, source))
+def _advisory(gh, repo, f, text):
+    for a in _listed(gh, "repos/%s/security-advisories?per_page=100" % repo):
+        if a["state"] in ("draft", "triage") and _has_marker(dict(a, body=a.get("description")), f["fingerprint"]):
+            return a["html_url"], False
+    fields = [("summary", f["title"]), ("severity", "medium"), ("vulnerabilities[][package][ecosystem]", "other"),
+              ("vulnerabilities[][package][name]", repo),
+              ("description", text + "\nThe severity is a placeholder: nobody rated it yet.")]
+    return _create(gh, "repos/%s/security-advisories" % repo, fields), True
+
+
+def publish(gh, repo, f, text):
+    """(url, made, private) of the clean finding f, text its body(): made is False when GitHub already had it, private
+    True for an advisory. Raises NotFiled."""
+    what = "%s could not be read" % repo
+    info = _json(_call(gh, what, "repos/" + repo), what)
+    if info.get("visibility") not in ("public", "internal", "private"):
+        raise NotFiled("the visibility of %s is unknown" % repo)
+    private = f["kind"] == "security" and info["visibility"] != "private"
+    return (*(_advisory(gh, repo, f, text) if private else _issue(gh, repo, info, f, text)), private)

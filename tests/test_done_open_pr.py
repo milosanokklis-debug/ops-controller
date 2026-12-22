@@ -145,7 +145,7 @@ class NobodyHoldsItTest(DoneCase):
             self.run_for(1000)
         self.assertEqual(self.active(jid, "devops"), [])
         (f,) = self.active(jid, "helpmee")
-        self.assertIn("Devops ended its tries with a PR still not merged: %s" % URL2, f["reason"])
+        self.assertIn("Devops ended its tries with a PR still not settled: %s" % URL2, f["reason"])
 
     def test_devops_gets_it_twice_more_then_the_owner(self):
         for second in ({"mergeable": "CONFLICTING"}, {"mergeable": "MERGEABLE"}):

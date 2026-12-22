@@ -1,4 +1,5 @@
 // robots.txt rules (RFC 9309): the group for our browser's name, else the * group; the longest matching rule wins.
+// Claude agents run this tool, so a group that names Claude or Anthropic must allow the page as well.
 import http from 'node:http';
 import https from 'node:https';
 import { hostPort } from './guard-proxy.mjs';
@@ -23,7 +24,12 @@ export function robotsAllow(text, path) {
       if (value) for (const n of names) groups.get(n).push({ allow: key === 'allow', value: encoded(value) });
     }
   }
-  const hits = (groups.get(AGENT) ?? groups.get('*') ?? []).filter(r => matches(r.value, path));
+  const ours = [...groups.keys()].filter(name => /claude|anthropic/.test(name)).map(name => groups.get(name));
+  return [groups.get(AGENT) ?? groups.get('*') ?? [], ...ours].every(rules => rulesAllow(rules, path));
+}
+
+function rulesAllow(rules, path) {
+  const hits = rules.filter(r => matches(r.value, path));
   hits.sort((a, b) => b.value.length - a.value.length || b.allow - a.allow);
   return hits[0]?.allow ?? true;
 }

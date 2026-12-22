@@ -1,1 +1,1 @@
-import '../../ui-stages/tools/render.mjs'; // moved; this path stays until ui-forge is removed
+import '../../ui-stages/tools/render.mjs'; // shortcut: forwards to ui-stages, delete with ui-forge

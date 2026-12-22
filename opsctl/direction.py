@@ -4,7 +4,7 @@ from opsctl import attachments
 from opsctl.proof import Refused
 
 LETTERS = "ABCDE"
-MAX_QUESTION, MAX_NOTE = 300, 200  # with 5 image lines the text fits the hub's 2000-character flag reason
+MAX_QUESTION, MAX_NOTE = 300, 200
 HELPMEE_PREFIX = "HELPMEE (art direction images)"
 OWNER_ONLY = ("ART DIRECTION (", "HELPMEE (art direction")
 
@@ -27,7 +27,7 @@ def one_line(what, text, limit):
 
 
 def read_options(options, env):
-    """[(note, image name, image bytes)] of the --option LETTER IMAGE NOTE triples, or Refused."""
+    """[(image name, image bytes, note)] of the --option LETTER IMAGE NOTE triples, or Refused."""
     if not 2 <= len(options) <= len(LETTERS):
         raise Refused("give 2 to 5 options, each as --option LETTER IMAGE NOTE; got %d" % len(options))
     if "".join(letter for letter, _, _ in options) != LETTERS[:len(options)]:
@@ -39,9 +39,9 @@ def read_options(options, env):
             (name, data), = attachments.read_images([path], env)
         except attachments.AttachError as e:
             raise Refused("option %s: %s" % (letter, e))
-        if any(data == other for _, _, other in read):
+        if any(data == other for _, other, _ in read):
             raise Refused("option %s: %s is the same image as an earlier option's" % (letter, name))
-        read.append((note, name, data))
+        read.append((name, data, note))
     return read
 
 

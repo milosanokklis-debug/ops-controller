@@ -597,11 +597,10 @@ def _direction(hub, jid, role, args, env, out):
         out.write("the owner already has round %d's question; post progress and end your turn\n" % args.round)
         return 0
     try:
-        ids, confirm = attachments.upload_images([(name, data, note) for note, name, data in options],
-                                                 *_job_images(jid, env), env)
+        ids, confirm = attachments.upload_images(options, *_job_images(jid, env), env)
     except attachments.AttachError as e:
         return _direction_failed(hub, jid, role, j, str(e), out)
-    asked = direction.question(args.round, text, [note for note, _, _ in options], ids)
+    asked = direction.question(args.round, text, [note for _, _, note in options], ids)
     rc = _post_question(hub, jid, role, asked, out, audience="owner")
     err = confirm() if rc == 0 else None
     if err is not None:

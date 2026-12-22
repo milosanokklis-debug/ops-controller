@@ -14,7 +14,7 @@ existing UI, when `design/tokens.json` or the task already settles the look, or 
 Keep these files in your scratch folder; never commit them.
 
 ## Ask
-```
+```bash
 opsctl job direction --round 1 --text "Which look for the stock page?" \
   --option A a.png "Calm: slate and cream, serif titles" \
   --option B b.png "Dense: dark table, one amber accent" \
@@ -27,7 +27,7 @@ asks. Then end your turn; you are resumed with the answer.
 - **Anything else** asks for changes: make new options from it and ask again with `--round 2` and new images, and so
   on.
 - **Rendering fails twice**: `opsctl job direction --round 1 --failed "<what failed>"`, then end your turn. Never ask
-  without images.
+  without images. The answer `done` to a `HELPMEE (art direction images)` is no feedback: ask the same round again.
 
 ## Record the pick
 Write it into the handoff Context, or the project doc for a project, so that no later agent asks again:

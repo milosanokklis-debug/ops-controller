@@ -163,12 +163,12 @@ def _secret_name(name):
                 or {"secret", "code", "key", "token"} & set(words[-1:]))
 
 
-def _name(text):
-    return line(text).encode("utf-8", "backslashreplace").decode() or "(no name)"
+def _name(text, cap=FIELD_MAX):
+    return line(text, cap).encode("utf-8", "backslashreplace").decode() or "(no name)"
 
 
-def _listed(pairs):
-    return ["- %s: %r" % (_name(k), "(hidden)" if _secret_name(k) and not _SETTING.fullmatch(v) else line(v))
+def _listed(pairs, cap=FIELD_MAX):
+    return ["- %s: %r" % (_name(k, cap), "(hidden)" if _secret_name(k) and not _SETTING.fullmatch(v) else line(v, cap))
             for k, v in pairs]
 
 
@@ -193,9 +193,9 @@ class Action:
             "%s: may Devops click %r on %s?" % (CONFIRM, line(self.label), _address(self.url)),
             "Page title: %s" % line(self.form["title"]),
             "It sends: %s %s" % (request["method"], _address(request["url"])),
-            *_listed(_readable(sent)), *(["Not compared, new on each page: %s" % ", ".join(fresh)] if fresh else []),
+            *_listed(_readable(sent), MAX_TEXT), *(["Not compared, new on each page: %s" % ", ".join(fresh)] if fresh else []),
             "The form says:" if fields else "The page has no form values.",
-            *_listed([f for f in fields if f[1] != "off"]), *(["Not ticked: %s" % ", ".join(off)] if off else []),
+            *_listed([f for f in fields if f[1] != "off"]), *(["Off or not ticked: %s" % ", ".join(off)] if off else []),
             "Form id: %s" % digest,
             "Answer `yes` to allow exactly this once within 24 hours; any other answer means no."])
         if len(text) > MAX_TEXT:

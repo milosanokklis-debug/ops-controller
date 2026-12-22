@@ -70,6 +70,7 @@ LEAKS = {
     "yaml folded token": "token: >-\n    hunter2hunter2",
     "wrapped password": "PASSWORD = (\n    'hunter2hunter2')",
     "kubernetes password": "- name: DB_PASSWORD\n  value: hunter2hunter2",
+    "json name and value": '{"name":"DB_PASSWORD","value":"hunter2hunter2"}',
     "xml attribute password": '<add key="DbPassword" value="hunter2hunter2"/>',
     "docker password": "ENV DB_PASSWORD hunter2hunter2hunter2",
     "xml pwd": "<pwd>hunter2hunter2</pwd>",

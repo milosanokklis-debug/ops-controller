@@ -9,17 +9,12 @@ import types
 import unittest
 import zlib
 
-from opsctl import agents, browser_session as bs
+from opsctl import agents, browser_gate as bg, browser_session as bs
 from opsctl.hub import HubError
 from tests import test_browser_session as t3
 from tests.browser_fakes import FakePeer, chrome
 from tests.fakes import tmpdir
 from tests.memhub3 import World
-
-try:
-    from opsctl import browser_gate as bg
-except ImportError:  # red: the module does not exist yet
-    bg = None
 
 NEW = "https://github.com/settings/tokens/new?description=x"
 POST = "https://github.com/settings/tokens?return=1"
@@ -29,7 +24,6 @@ TOKEN = "ghp_" + "a1B2" * 9
 
 class Case(unittest.TestCase):
     def setUp(self):
-        self.assertIsNotNone(bg, "opsctl.browser_gate is missing")
         t = tmpdir()
         self.addCleanup(t.cleanup)
         self.home = os.path.realpath(t.name)

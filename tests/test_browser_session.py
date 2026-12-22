@@ -12,23 +12,12 @@ import types
 import unittest
 from unittest import mock
 
-from opsctl import browser, proof, state
+from opsctl import browser, browser_session as bs, proof, state
+from tests.browser_fakes import FakePeer, chrome
 from tests.fakes import tmpdir
 
-try:
-    from opsctl import browser_session as bs
-    bs.Chrome
-    from tests.browser_fakes import FakePeer, chrome
-except AttributeError:  # red: step 2's stub
-    bs = None
 
-
-class Case(unittest.TestCase):
-    def setUp(self):
-        self.assertIsNotNone(bs, "opsctl.browser_session has no session yet")
-
-
-class HostTest(Case):
+class HostTest(unittest.TestCase):
     def test_allowed_hosts(self):
         ok = ("https://github.com/", "https://github.com/me/app?x=1", "https://GitHub.com:443/")
         bad = ("https://github.com.evil.test/", "https://evil.test/github.com", "https://user@github.com/",
@@ -47,9 +36,8 @@ class HostTest(Case):
         self.assertFalse(bs.allowed(u, ["example.com"], document=False))
 
 
-class FakeChromeTest(Case):
+class FakeChromeTest(unittest.TestCase):
     def setUp(self):
-        super().setUp()
         self.peer = FakePeer()
         self.c = chrome(self.peer)
 
@@ -118,9 +106,8 @@ class FakeChromeTest(Case):
             chrome(peer)
 
 
-class LockTest(Case):
+class LockTest(unittest.TestCase):
     def setUp(self):
-        super().setUp()
         t = tmpdir()
         self.addCleanup(t.cleanup)
         self.dir = os.path.realpath(t.name)
@@ -158,7 +145,7 @@ class LockTest(Case):
         self.assertEqual(os.listdir(self.dir), [])
 
 
-class CommandTest(Case):
+class CommandTest(unittest.TestCase):
     def test_commands_need_an_open_session_and_open_needs_a_profile(self):
         with tmpdir() as t:
             env = {"HOME": t, "PATH": os.environ["PATH"], "XDG_RUNTIME_DIR": t, "OPSCTL_STATE_DIR": os.path.join(t, "s"),
@@ -212,11 +199,10 @@ new Worker('/w.js');try{{new SharedWorker('/w.js')}}catch(e){{}};navigator.servi
 
 
 @unittest.skipUnless(shutil.which("google-chrome"), "no google-chrome here")
-class RealChromeTest(Case):
+class RealChromeTest(unittest.TestCase):
     """The real Chrome with a temp data dir and local servers only; no session bus, so no keyring is asked."""
 
     def setUp(self):
-        super().setUp()
         t = tmpdir()
         self.addCleanup(t.cleanup)
         self.dir = os.path.realpath(t.name)

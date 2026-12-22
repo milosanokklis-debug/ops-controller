@@ -9,11 +9,6 @@ from unittest import mock
 from opsctl import agents, instance, jobcli, state
 from tests.fakes import tmpdir
 
-try:
-    from opsctl import browser_session
-except ImportError:  # red: the module does not exist yet
-    browser_session = None
-
 SID = "11111111-2222-4333-8444-555555555555"
 JID = "j1"
 
@@ -37,7 +32,6 @@ class RoleTest(Case):
         state.save(self.sd, {"listener": {"aux": {k: {} for k in keys}}})
 
     def test_every_role_but_devops_is_refused(self):
-        self.assertIsNotNone(browser_session, "opsctl.browser_session is missing")
         self.running(JID + ":devops")
         for role in jobcli.ROLE_CMDS:
             if role != "devops":
@@ -47,7 +41,6 @@ class RoleTest(Case):
                     self.assertIn("%s may not run `browser`" % role, text)
 
     def test_devops_needs_a_run_in_the_listeners_state(self):
-        self.assertIsNotNone(browser_session, "opsctl.browser_session is missing")
         with mock.patch("opsctl.browser_session.command", return_value=0) as cmd:
             for keys in ((), ("j2:devops",), (JID + ":steven",)):
                 self.running(*keys)

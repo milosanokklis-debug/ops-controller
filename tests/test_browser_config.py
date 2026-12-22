@@ -6,18 +6,12 @@ import stat
 import unittest
 from unittest import mock
 
-from opsctl import instance
+from opsctl import browser, instance
 from tests.fakes import tmpdir
-
-try:
-    from opsctl import browser
-except ImportError:  # red: the module does not exist yet
-    browser = None
 
 
 class Case(unittest.TestCase):
     def setUp(self):
-        self.assertIsNotNone(browser, "opsctl.browser is missing")
         t = tmpdir()
         self.addCleanup(t.cleanup)
         self.home = os.path.realpath(t.name)

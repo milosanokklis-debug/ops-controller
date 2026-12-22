@@ -1,5 +1,5 @@
 """Command line: opsctl setup | listen | watchdog | clean | sweep | audit | update | job | project | console | concierge |
-connections | status | doctor | init | usage | docs."""
+connections | browser | status | doctor | init | usage | docs."""
 import argparse
 import json
 import os
@@ -16,7 +16,7 @@ GONE = ("opsctl run (the old controller loop) is gone: coding jobs run through `
 def parser():
     p = argparse.ArgumentParser(prog="opsctl", description="the PC side of the event-driven coding setup")
     sub = p.add_subparsers(dest="cmd",
-                           metavar="{setup,listen,watchdog,clean,sweep,audit,update,project,console,connections,status,doctor,init,usage,docs,job,planner-token}")
+                           metavar="{setup,listen,watchdog,clean,sweep,audit,update,project,console,connections,browser,status,doctor,init,usage,docs,job,planner-token}")
     sub.add_parser("setup", help="set up this OS user: lane, logins, units, device (opsctl setup --help)")
     li = sub.add_parser("listen", help="the event-driven listener: start per-event agents for this lane's jobs")
     li.add_argument("--dry-run", action="store_true", help="print what it would start for each job, then exit")
@@ -80,6 +80,9 @@ def main(argv):
     if argv and argv[0] == "connections":  # this device's logins and OAuth connections (opsctl/connections.py)
         from opsctl import connections
         return connections.main(argv[1:], token=token)
+    if argv and argv[0] == "browser":  # the owner's Chrome profile for Devops (opsctl/browser.py)
+        from opsctl import browser
+        return browser.main(argv[1:])
     if argv and argv[0] == "console":  # the lane console's job board (opsctl/console_cli.py)
         from opsctl import console_cli
         return console_cli.main(argv[1:])

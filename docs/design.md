@@ -497,6 +497,48 @@ none. `tests/test_mcp_roles.py` fails when a role's env leaves out a server its 
 effect once the kit with it (0.20.1) is installed (`opsctl update` or `./install.sh`, then a listener restart); with an
 older kit the variable is ignored and every server starts.
 
+## Taskmaster (hub contract v3.97)
+The Taskmaster (`agents/taskmaster.md`, Sonnet) tests a finished job on the version that runs, the way the owner would
+use it. The job stays `done`; "checked" is a record beside it on the hub, which also holds the queue and its limits.
+
+1. **Claim.** Every 10 minutes (`opsctl/listen/taskmaster.py`, 144 claims a day per device), when no Taskmaster runs here
+   and usage is not near its limit, the listener claims a check. The lane is idle when no Builder or Qualifier runs or is
+   queued here and no job waits to be claimed; else the hub gives only a check that is 6 hours old. A hub without the
+   routes (404) is logged once and nothing runs.
+2. **Facts, no model** (`opsctl/checks.py`). Is every PR merged or closed, is each merged commit in the version that runs
+   (the updater's `installed.json`), what do `opsctl status` and `opsctl connections` report. Not live yet: released, asked
+   again in an hour, for at most 24 hours; up to 3 jobs are looked at per poll. Only docs changed: `cannot_verify` with
+   the reason "merged and live, nothing to run".
+3. **Run.** An aux run: no build slot, no lease on the job. It gets read-only clones of the versions that run, and the
+   check's token in its env. It is killed after 60 minutes. The check is saved in state.json, so a restarted listener
+   keeps the run. When it ends, its clones and its website copy are removed.
+4. **Result.** `opsctl job check-result`, once. A run that ends without one is tried once more, then the hub settles the
+   check as `cannot_verify`. A stop on the usage limit counts no try.
+
+| Outcome | Meaning | Needs |
+|---|---|---|
+| `confirmed` | the job is checked | every item passed with evidence, one end-to-end test, a tested version per repo, test data gone, every PR merged or closed, no fix job or to-do open |
+| `problems` | something promised does not work | a fix job sent with `opsctl job check-fix`, or the open job that covers it |
+| `waits_owner` | it needs a step only the owner can do | an open to-do (`opsctl job owner-step`) |
+| `cannot_verify` | it could not be tested safely | the reason |
+
+The hub refuses an outcome that lacks what it needs. A job is checked again only when its fix jobs end or the owner ticks a
+to-do. At most 3 fix jobs per check and 2 fix rounds per job, then one owner to-do. A fix job gets no check of its own.
+
+**The website copy.** `opsctl job check-site start` runs a second container of the live website's exact image on a free
+127.0.0.1 port: empty database, test user, scheduler off, no env file, no owner volume, and that commit's mock hub
+(`opsctl/checksite.py`). The live website is never used for tests that write. `sweep` removes a copy that was left over.
+
+**Owner steps.** Builders, Devops and the Taskmaster record a step only the owner can do with `opsctl job owner-step`; the
+same title for the same job is one to-do. Text that looks like it holds a secret is refused.
+
+**The token guards against mistakes, not against a hostile process.** Only the holder of a check can record its result, and
+only the Taskmaster's env gets the token. Another process of the same OS user can read state.json or claim a check itself.
+
+**Limits and off.** One Taskmaster per lane at a time and 24 runs per lane and UTC day. The hub setting `taskmaster_daily`
+changes that; 0 turns it off, and waiting checks stay waiting. `opsctl taskmaster list` shows the lane's checks and
+`opsctl taskmaster dry-run --job <id>` what would run; both only read.
+
 ## Usage limit
 A local usage reading (stream-json rate-limit events, statusline, `opsctl usage near`) or the hub's lane flag near
 the limit stops Builder claims and resumes; the listener PUTs `near_limit` to the hub, which pauses every stage's
@@ -771,7 +813,7 @@ resolves (realpath, no symlink followed) inside this instance's work root, legac
 
 | Kind | What goes | Age |
 |---|---|---|
-| qualify | `<state dir>/qualify/<id>` of a job not live | 2 days |
+| qualify | `<state dir>/qualify/<id>` and `<state dir>/taskmaster/<id>` of a job not live | 2 days |
 | tmp | `<state dir>/tmp/*` (a job's TMPDIR is its id's first 8 characters); this user's `$TMPDIR/{opsctl-,claude-,playwright}*` (not `claude-<uid>`, not a live id) | job folders 2 h, else 1 day |
 | wt | `.wt/<repo>` with no clone; `.wt/<repo>/<id>` not in `git worktree list`, job not live (repo lock held) | - |
 | session | `~/.claude/projects/<name>` of a gone `.wt/<repo>/<id>` or `qualify/<id>`, job not live | 7 days |
@@ -779,6 +821,7 @@ resolves (realpath, no symlink followed) inside this instance's work root, legac
 | branch | a hub repo's `ops/<id>` or job branch of a done, failed or dead job, not live, no open PR (tagged `deleted/...` first unless done) | - |
 | proc | processes of this user with cwd in a job folder of a job not live; orphan (parent 1 or user systemd) claude, node, dev servers and headless browsers with cwd under `.wt` or the state dir (not a clone: may be the owner's). Never the sweep and its ancestors, opsctl, a live agent pid or its children, a process whose or whose ancestor's cwd is a live job's folder, or one whose cwd is elsewhere (the owner's apps). SIGTERM, SIGKILL after 10 s | - |
 | tmux | tmux sessions whose pane path is in a job folder of a job not live | - |
+| site | website copies (docker containers) of a check whose job is not live | - |
 
 Only reported, never removed: hub-repo workflows with no run in 90 days (posted as `unused_workflow` findings of
 auditor `lane-sweep` from a hub-lane device, since `/admin/findings` is admin-only), unit files in

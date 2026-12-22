@@ -223,6 +223,8 @@ def parser():
 def main(argv, github=None, env=None, now=None, run=subprocess.run, out=None, err=None, hub=None, token=None):
     """token: the CLAUDE_CODE_OAUTH_TOKEN opsctl took from its env (opsctl/cli.py), for the claude probes only."""
     from opsctl import claude
+    from opsctl.checks import connections_file
+    from opsctl.settings import write_atomic
     a = parser().parse_args(argv)
     out, err = out or sys.stdout, err or sys.stderr
     env = dict(os.environ if env is None else env)
@@ -241,6 +243,7 @@ def main(argv, github=None, env=None, now=None, run=subprocess.run, out=None, er
                             remembered=load_remembered(cache) if cache else ())
     if cache:
         save_remembered(cache, items)
+        write_atomic(connections_file(state_dir), json.dumps(items) + "\n")
     for w in warnings:
         err.write("opsctl connections: %s\n" % w)
     if a.json:

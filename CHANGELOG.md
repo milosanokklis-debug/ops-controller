@@ -6,6 +6,11 @@
   a repo that is not private goes to a draft security advisory. The text is cleaned of secrets and private data; when
   GitHub refuses, the finding is recorded on the hub job. Agent and kit texts now use it for every follow-up. No loop
   or poll. Kit 0.24.0.
+- New agent, the Taskmaster: tests each finished job on the version that runs, records the result with evidence on the hub,
+  sends problems on as fix jobs and records steps only the owner can do (docs/design.md, Taskmaster; hub v3.97; job
+  cf35d363). It takes no build slot. One new poll: `POST /checks/claim` every 10 minutes. Off: hub setting
+  `taskmaster_daily` 0. New commands: `opsctl taskmaster list|dry-run`, `opsctl job check-result|check-fix|check-site`.
+- `opsctl job owner-step`: Builders, Devops and the Taskmaster record a step only the owner can do as a to-do on the hub.
 - `caveman-report` (kit 0.23.1) asks for short reports in complete sentences instead of dropped articles and fragments, as
   the Opus 5.6 prompting guide advises; labels, verbatim payloads and the attribution are unchanged (job f086d43c).
 - `opsctl job direction` takes an image per option (`--option LETTER IMAGE "NOTE"`, 2 to 5) and works for a Qualifier,

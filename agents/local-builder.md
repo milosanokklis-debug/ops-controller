@@ -46,6 +46,9 @@ it and mention it in your progress.
   you checked it, and anything left for the owner (changed a script: also the `## Improved` section). Then run `opsctl job finish --report-file report.md`. That posts
   the report and ends the job done. There is no PR: the hub refuses `review` with `--pr` and `done` for a
   local job. The critical gate (`opsctl job review --review ... --verdict ...`, no PR) is allowed.
+- A step only the owner can do (a login, a payment, a physical step, a setting outside your access): record it with
+  `opsctl job owner-step --title "<what>" --steps-file <plain numbered steps> --blocks "<what does not work until
+  then>"`, never only in a PR, a doc or a progress note. No secret in it. A repeat adds none.
 - A question you cannot settle from the handoff, the files and sensible defaults: `opsctl job ask --text "<question
   with your recommended answer>"`. It goes to BigBossSteven. Post progress, then end your turn at once; you are
   resumed with the answer. Never wait in a loop.

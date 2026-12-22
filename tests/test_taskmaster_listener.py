@@ -1,0 +1,245 @@
+"""Step 6: the listener starts the Taskmaster. Every 10 minutes one claim, outside the build slots; a running check
+survives a restart; a run that ends without a result is tried once more. Memhub3 and a fake launcher."""
+import os
+from unittest import mock
+
+from opsctl import checks, checksite, state
+from tests.fakes import FakeHandle
+from tests.test_listener import T0, Case
+
+SHA = "a" * 40
+H = 3600
+LONG = 10 ** 6
+
+
+def facts(**kw):
+    return dict({"prs": [], "waits": [], "docs_only": False, "versions": {"me/app": SHA}, "unrecorded": [],
+                 "problems": []}, **kw)
+
+
+class TaskmasterCase(Case):
+    def setUp(self):
+        super().setUp()
+        self.facts = facts()
+        self.stopped, self.lines = [], []
+        for target, name, fake in ((checks, "facts", lambda *a, **kw: self.facts),
+                                   (checksite, "stop", lambda jid, *a, **kw: self.stopped.append(jid))):
+            p = mock.patch.object(target, name, fake)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def make(self, **kw):
+        return super().make(**dict({"taskmaster": True, "gh": lambda repo, argv: (1, ""),
+                                    "log": lambda m: self.lines.append(m)}, **kw))
+
+    def finished(self, waited=0):
+        jid = self.approved()
+        self.w.jobs[jid]["state"] = "done"
+        self.w.queue_check(jid)
+        self.w.checks[-1]["queued_at"] = T0 - waited
+        return jid
+
+    def roles(self):
+        return [env["OPSCTL_ROLE"] for _, env in self.launcher.launched]
+
+    def claims(self):
+        return [c for c in self.hub.calls if c[0] == "claim_check"]
+
+
+class Start(TaskmasterCase):
+    def test_busy_builders_hold_a_check_back_until_it_waited_6_hours_and_it_takes_no_build_slot(self):
+        self.launcher.add(FakeHandle(ticks=LONG, pid=1), FakeHandle(ticks=LONG, pid=2))
+        self.approved()
+        self.run_for(5)
+        self.assertEqual(self.roles(), ["builder"])
+        jid = self.finished(waited=5 * H)
+        self.run_for(700)
+        self.assertEqual(self.roles(), ["builder"])
+        self.w.checks[0]["queued_at"] = self.w.now - 6 * H
+        self.run_for(700)
+        self.assertEqual(self.roles(), ["builder", "taskmaster"])
+        self.assertNotIn(jid, self.L.slots)
+        self.assertIn("%s:taskmaster" % jid, self.L.aux)
+        self.assertEqual({c[1] for c in self.claims()}, {False})
+
+    def test_an_approved_job_that_waits_is_not_idle(self):
+        self.L.max_builds = 0
+        self.approved()
+        self.finished(waited=5 * H)
+        self.run_for(700)
+        self.assertEqual(self.launcher.launched, [])
+        self.assertEqual({c[1] for c in self.claims()}, {False})
+
+    def test_an_idle_lane_starts_it_at_once_with_the_facts_and_the_token_in_its_env_only(self):
+        self.launcher.add(FakeHandle(ticks=LONG, pid=1))
+        self.facts = facts(problems=["connection cloudflare: failed"])
+        jid = self.finished()
+        self.run_for(5)
+        cmd, env = self.launcher.launched[0]
+        self.assertEqual((env["OPSCTL_ROLE"], env["OPSCTL_JOB_ID"], env["OPSCTL_CHECK_ID"]),
+                         ("taskmaster", jid, self.w.checks[0]["id"]))
+        self.assertEqual(env["OPSCTL_CHECK_TOKEN"], self.w.checks[0]["token"])
+        self.assertIn("connection cloudflare: failed", cmd.stdin)
+        self.assertNotIn(env["OPSCTL_CHECK_TOKEN"], cmd.stdin + " ".join(cmd.argv) + "\n".join(self.lines))
+
+    def test_the_code_checks_know_the_jobs_repo_for_a_job_without_prs(self):
+        self.finished()
+        self.launcher.add(FakeHandle(ticks=LONG, pid=1))
+        with mock.patch.object(checks, "facts", return_value=facts()) as f:
+            self.run_for(5)
+        self.assertEqual(f.call_args.kwargs["repo"], "me/app")
+
+    def test_one_claim_in_10_minutes_and_none_while_a_taskmaster_runs(self):
+        self.run_for(1790)
+        self.assertEqual(len(self.claims()), 3)
+        self.launcher.add(FakeHandle(ticks=LONG, pid=1))
+        self.finished(), self.finished()
+        self.run_for(1800)
+        self.assertEqual(self.roles(), ["taskmaster"])
+        self.assertEqual(len(self.claims()), 4)
+
+    def test_nothing_starts_near_the_usage_limit_or_before_it_resets(self):
+        self.finished(waited=9 * H)
+        self.usage.near = True
+        self.run_for(700)
+        self.usage.near = False
+        self.L.usage_until = self.w.now + 5000
+        self.run_for(700)
+        self.assertEqual((self.launcher.launched, self.claims()), ([], []))
+
+    def test_a_job_that_is_not_live_waits_an_hour_and_the_next_one_is_looked_at_in_the_same_poll(self):
+        first, second = self.finished(waited=10), self.finished()
+        seen = iter([facts(waits=["PR is open"]), facts()])
+        self.launcher.add(FakeHandle(ticks=LONG, pid=1))
+        with mock.patch.object(checks, "facts", lambda *a, **kw: next(seen)):
+            self.run_for(5)
+        self.assertEqual(self.launcher.launched[0][1]["OPSCTL_JOB_ID"], second)
+        a = next(c for c in self.w.checks if c["job_id"] == first)
+        self.assertEqual((a["state"], a["tries"], a["reason"]), ("waiting", 0, "PR is open"))
+
+    def test_a_hub_without_the_routes_is_logged_once(self):
+        self.w.check_routes = False
+        self.run_for(2000)
+        self.assertEqual(self.launcher.launched, [])
+        self.assertEqual(len([m for m in self.lines if "taskmaster" in m.lower()]), 1)
+
+    def test_a_hub_over_its_daily_read_limit_is_not_asked_again_before_the_reset(self):
+        from opsctl.hub import HubError
+        quota = HubError("503", 503, {"error": "d1_quota"}, retry_after=5000)
+        with mock.patch.object(self.hub, "claim_check", side_effect=quota) as claim:
+            self.run_for(4900)
+            self.assertEqual(claim.call_count, 1)
+            self.run_for(200)
+            self.assertEqual(claim.call_count, 2)
+
+    def test_a_listener_whose_claims_stopped_on_a_lane_mismatch_never_asks(self):
+        self.finished()
+        self.L.paused = "the hub gave a job of another lane"
+        self.run_for(700)
+        self.assertEqual(self.claims(), [])
+
+    def test_a_listener_without_the_switch_never_asks(self):
+        self.finished()
+        self.run_for(700, L=self.make(taskmaster=False))
+        self.assertEqual(self.claims(), [])
+
+
+class End(TaskmasterCase):
+    def test_a_run_without_a_result_is_tried_once_more_then_cannot_verify(self):
+        self.launcher.add(FakeHandle(ticks=20, pid=1), FakeHandle(ticks=20, pid=2))
+        jid = self.finished()
+        scratch = os.path.join(self.sd, "taskmaster", jid)
+        os.makedirs(scratch)
+        self.run_for(1500)
+        self.assertEqual(self.roles(), ["taskmaster"] * 2)
+        c = self.w.checks[0]
+        self.assertEqual((c["state"], c["outcome"]), ("settled", "cannot_verify"))
+        self.assertIn("without a result", c["reason"])
+        self.assertEqual(self.stopped, [jid, jid])
+        self.assertFalse(os.path.exists(scratch))
+
+    def test_a_run_that_recorded_its_result_is_left_as_it_is(self):
+        self.launcher.add(FakeHandle(ticks=100, pid=1))
+        self.finished()
+        self.run_for(5)
+        c = self.w.checks[0]
+        self.hub.settle_check(c["id"], {"token": c["token"], "outcome": "cannot_verify", "reason": "no safe way",
+                                        "versions": {}, "items": [], "cleaned_up": True})
+        self.run_for(700)
+        self.assertEqual((c["state"], c["reason"], self.roles()), ("settled", "no safe way", ["taskmaster"]))
+        self.assertIsNone(self.L.check)
+
+    def test_a_run_is_stopped_after_60_minutes(self):
+        h = FakeHandle(ticks=LONG, pid=1)
+        self.launcher.add(h, FakeHandle(ticks=LONG, pid=2))
+        self.finished()
+        self.run_for(3590)
+        self.assertFalse(h.killed)
+        self.run_for(100)
+        self.assertTrue(h.killed)
+        self.assertEqual((self.roles(), self.w.checks[0]["tries"]), (["taskmaster"] * 2, 2))
+
+    def test_a_stop_on_the_usage_limit_counts_no_try(self):
+        self.launcher.add(FakeHandle(ticks=20, pid=1))
+        self.finished()
+        with mock.patch.object(self.L, "_limit_hit", lambda log, now: now + 60):
+            self.run_for(100)
+        c = self.w.checks[0]
+        self.assertEqual((c["state"], c["tries"]), ("waiting", 0))
+
+    def test_a_run_that_cannot_start_counts_a_try(self):
+        self.finished()
+        with mock.patch.object(self.L, "prepare", side_effect=RuntimeError("clone failed")):
+            self.run_for(1500)
+        c = self.w.checks[0]
+        self.assertEqual((c["state"], c["outcome"], c["tries"]), ("settled", "cannot_verify", 2))
+
+    def test_a_hub_that_is_away_when_the_run_ends_is_told_later(self):
+        self.launcher.add(FakeHandle(ticks=20, pid=1))
+        self.finished()
+        self.run_for(5)
+        from opsctl.hub import Unreachable
+        with mock.patch.object(self.hub, "release_check", side_effect=Unreachable("no hub")):
+            self.run_for(100)
+        self.assertEqual(self.w.checks[0]["state"], "checking")
+        self.run_for(60)
+        self.assertEqual((self.w.checks[0]["state"], self.w.checks[0]["tries"]), ("waiting", 1))
+
+
+class Secrets(TaskmasterCase):
+    def test_the_claude_token_goes_to_no_command_that_code_runs(self):
+        envs = []
+        L = self.make(env={"PATH": "/bin", "CLAUDE_CODE_OAUTH_TOKEN": "secret-login"})
+        self.launcher.add(FakeHandle(ticks=20, pid=1))
+        self.finished()
+        with mock.patch.object(checks, "facts", lambda prs, gh, env, *a, **kw: envs.append(env) or facts()), \
+                mock.patch.object(checksite, "stop", lambda jid, env, *a, **kw: envs.append(env)):
+            self.run_for(100, L=L)
+        self.assertEqual(len(envs), 2)
+        self.assertNotIn("secret-login", str(envs))
+
+
+class Restart(TaskmasterCase):
+    def test_a_restarted_listener_keeps_the_running_check_and_starts_no_second_run(self):
+        self.launcher.add(FakeHandle(ticks=LONG, pid=77))
+        jid = self.finished()
+        self.finished()
+        self.run_for(5)
+        self.assertEqual(state.load(self.sd)["listener"]["check"]["job_id"], jid)
+        self.alive[77] = True
+        again = self.make()
+        self.run_for(1300, L=again)
+        self.assertEqual(self.roles(), ["taskmaster"])
+        self.assertEqual(self.w.checks[0]["state"], "checking")
+        self.alive[77] = False
+        self.launcher.add(FakeHandle(ticks=LONG, pid=78))
+        self.run_for(60, L=again)
+        self.assertEqual((self.roles(), self.w.checks[0]["tries"]), (["taskmaster"] * 2, 2))
+
+    def test_a_run_that_ended_while_the_listener_was_down_counts_a_try(self):
+        self.launcher.add(FakeHandle(ticks=LONG, pid=77), FakeHandle(ticks=LONG, pid=78))
+        self.finished()
+        self.run_for(5)
+        self.run_for(60, L=self.make())
+        self.assertEqual(self.w.checks[0]["tries"], 2)
+        self.assertEqual(self.roles(), ["taskmaster"] * 2)

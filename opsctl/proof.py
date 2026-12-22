@@ -48,7 +48,7 @@ def is_ref(text):
     return bool(_REF.fullmatch(text))
 
 
-def _claim_item(i, it):
+def claim_item(i, it):
     if not isinstance(it, dict) or it.get("kind") not in CLAIM_KINDS:
         raise Refused("item %d: unknown kind %r (cmd, ref, metric or link)" % (i, it.get("kind") if isinstance(it, dict) else it))
     need, may = CLAIM_KINDS[it["kind"]]
@@ -81,7 +81,7 @@ def parse_claim_proof(path):
         raise Refused("the proof file is not JSON: %s" % e)
     if not isinstance(data, list) or not 1 <= len(data) <= CLAIM_ITEMS:
         raise Refused("the proof file must be a JSON list of 1 to %d items" % CLAIM_ITEMS)
-    items = [_claim_item(i, it) for i, it in enumerate(data, 1)]
+    items = [claim_item(i, it) for i, it in enumerate(data, 1)]
     if len(json.dumps(items)) > CLAIM_MAX:
         raise Refused("the proof is over %d characters (cut the excerpts)" % CLAIM_MAX)
     return items

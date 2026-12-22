@@ -20,22 +20,23 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-from opsctl import direction, followup, gate, handoff as handoff_check, infra, newrepo, proof, qa
+from opsctl import checksite, direction, followup, gate, handoff as handoff_check, infra, newrepo, proof, qa
 from opsctl.agents import BUILDERS, TIERS, is_plan
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
 
 ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments", "attach", "repo-create",
-                "imagegen", "direction", "qa-request", "touched", "proof run", "proof add", "proof list", "proof check",
+                "imagegen", "direction", "qa-request", "touched", "owner-step", "proof run", "proof add", "proof list", "proof check",
                 "followup"},
     "qualifier": {"show", "progress", "ask", "direction", "qualify", "attachments", "attach", "chat", "history", "board", "touched",
                   "new-repo ask", "new-repo create"},
     "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "attach", "kit-fault",
-               "repo-create", "browser"},
+               "repo-create", "browser", "owner-step"},
     "qa-kevin": {"show", "progress", "qa", "proof run", "proof list", "proof check", "followup"},
+    "taskmaster": {"show", "check-result", "check-fix", "check-site", "owner-step"},
     "auditor": {"show", "progress", "finding", "spawn-fix", "target-note", "propose-project", "followup"},
 }
 # OPSCTL_SELFTEST_DIR: the only commands, none posts to a job
@@ -225,6 +226,26 @@ def parser():
     k.add_argument("--evidence-file", required=True, help="error text, where it was seen, the local workaround")
     k.add_argument("--fix", required=True, help="the permanent fix wanted")
     k.add_argument("--related-repo", action="append", default=[], dest="related")
+    c = sub.add_parser("check-result", help="taskmaster: record the one result of this job's check")
+    c.add_argument("--outcome", required=True, choices=("confirmed", "problems", "waits_owner", "cannot_verify"))
+    c.add_argument("--items-file", required=True, help="a JSON list of at most 30 tested items: title, kind (e2e or "
+                   "check), status (pass, fail or skip), where (live or copy), proof: " + PROOF_HELP)
+    c.add_argument("--cleaned-up", required=True, choices=("yes", "no"), help="all test data is removed")
+    c.add_argument("--reason", help="why; required for cannot_verify")
+    c = sub.add_parser("check-fix", help="taskmaster: send one problem on as a fix job, or link the open job that covers it")
+    c.add_argument("--fingerprint", required=True, help="a slug, the same for the same problem")
+    c.add_argument("--title", required=True)
+    c.add_argument("--evidence-file", required=True, help="what you did, what you saw, what you expected")
+    c.add_argument("--fix-file", required=True, help="what done means")
+    c.add_argument("--repo", required=True, help="owner/name of the repo the fix belongs in")
+    c.add_argument("--related-repo", action="append", default=[], dest="related")
+    c.add_argument("--existing-job", help="the open job that already covers it")
+    c = sub.add_parser("check-site", help="taskmaster: a throwaway copy of the live website to test on")
+    c.add_argument("op", choices=("start", "stop"))
+    o = sub.add_parser("owner-step", help="record a step only the owner can do as a to-do of this job; a repeat adds none")
+    o.add_argument("--title", required=True, help="what the owner has to do, in a few words")
+    o.add_argument("--steps-file", required=True, help="plain numbered steps with links; never a secret")
+    o.add_argument("--blocks", required=True, help="what does not work until it is done")
     b = sub.add_parser("browser", help="devops: drive the owner's signed-in Chrome profile of this lane, on the sites "
                        "he allowed, for a web step with no CLI or API; exit 3: the owner was asked, end your turn")
     ops = b.add_subparsers(dest="op", parser_class=_Parser)
@@ -1130,6 +1151,10 @@ def _claim_items(path, what="this"):
         items = proof.parse_claim_proof(path)
     except Refused as e:
         raise Refused("--proof-file: %s" % e)
+    return _redact_items(items)
+
+
+def _redact_items(items):
     return [{k: _redact(v) if isinstance(v, str) and k != "kind" else v for k, v in i.items()} for i in items]
 
 
@@ -2355,10 +2380,23 @@ def _spawn_fix(hub, jid, role, args, env, out):
     return 0
 
 
-def _kit_fault(hub, jid, role, args, env, out):
-    fingerprint = args.fingerprint.lower()
-    if not _FINGERPRINT.match(fingerprint):
+def _fingerprint(args):
+    v = args.fingerprint.lower()
+    if not _FINGERPRINT.match(v):
         raise Refused("--fingerprint must be a slug of a-z, 0-9, '.', '_', '-' (at most 200): %r" % args.fingerprint)
+    return v
+
+
+def _too_old(out, e, cmd, version, then):
+    """Exit 1 for a route this hub does not have yet (404); any other error goes on."""
+    if e.status != 404:
+        raise e
+    out.write("opsctl job: hub too old for %s (needs hub %s); %s\n" % (cmd, version, then))
+    return 1
+
+
+def _kit_fault(hub, jid, role, args, env, out):
+    fingerprint = _fingerprint(args)
     body = {"repo": _related([args.repo], env)[0], "fingerprint": fingerprint, "title": args.title,
             "evidence": _TOKEN.sub("[cut]", _read_text(args.evidence_file, "evidence"))[:20000],
             "fix_wanted": args.fix, "source_job_id": jid}
@@ -2367,13 +2405,101 @@ def _kit_fault(hub, jid, role, args, env, out):
     try:
         r = hub.kit_fault(body)
     except HubError as e:
-        if e.status != 404:
-            raise
-        out.write("opsctl job: hub too old for kit-fault (needs hub v3.53); nothing filed\n")
-        return 1
+        return _too_old(out, e, "kit-fault", "v3.53", "nothing filed")
     kind = "sighting" if r["sighting"] else "filed"
     out.write("%s: %s\n" % (kind, r["job"]["id"]))
     hub.progress(jid, "kit fault %s: hub job %s (%s)" % (kind, r["job"]["id"], fingerprint))
+    return 0
+
+
+def _check(env):
+    """(id, token) of the check the listener claimed for this run."""
+    cid, token = env.get("OPSCTL_CHECK_ID"), env.get("OPSCTL_CHECK_TOKEN")
+    if not cid or not token:
+        raise Refused("no check was claimed for this run (OPSCTL_CHECK_ID and OPSCTL_CHECK_TOKEN unset)")
+    return cid, token
+
+
+def _check_item(i, it):
+    if not isinstance(it, dict):
+        raise Refused("--items-file: item %d must be an object" % i)
+    proofs = it.get("proof", [])
+    if not isinstance(proofs, list):
+        raise Refused("--items-file: item %d: proof must be a list: %s" % (i, PROOF_HELP))
+    try:
+        proofs = [proof.claim_item(n, p) for n, p in enumerate(proofs, 1)]
+    except Refused as e:
+        raise Refused("--items-file: item %d: proof %s" % (i, e))
+    out = {k: _redact(v) if isinstance(v, str) else v for k, v in it.items() if k != "proof"}
+    return dict(out, proof=_redact_items(proofs)) if proofs else out
+
+
+def _check_result(hub, jid, role, args, env, out):
+    cid, token = _check(env)
+    try:
+        items = json.loads(_read_text(args.items_file, "items"))
+    except ValueError as e:
+        raise Refused("--items-file is not JSON: %s" % e)
+    if not isinstance(items, list):
+        raise Refused("--items-file must be a JSON list of items")
+    body = {"token": token, "outcome": args.outcome, "versions": json.loads(env["OPSCTL_CHECK_VERSIONS"]),
+            "items": [_check_item(i, it) for i, it in enumerate(items, 1)], "cleaned_up": args.cleaned_up == "yes"}
+    if args.reason:
+        body["reason"] = _redact(args.reason)
+    c = hub.settle_check(cid, body)
+    out.write("check recorded: %s; end your turn\n" % c["outcome"])
+    return 0
+
+
+def _check_fix(hub, jid, role, args, env, out):
+    cid, token = _check(env)
+    fingerprint = _fingerprint(args)
+    body = {"token": token, "fingerprint": fingerprint, "title": _redact(args.title),
+            "evidence": _redact(_read_text(args.evidence_file, "evidence"))[:20000],
+            "fix_wanted": _redact(_read_text(args.fix_file, "fix")), "repo": _related([args.repo], env)[0]}
+    if args.related:
+        body["related_repos"] = _related(args.related, env)
+    if args.existing_job:
+        body["existing_job_id"] = args.existing_job
+    r = hub.fix_check(cid, body)
+    if r.get("todo"):
+        out.write("no more fix rounds for this job: the owner decides (to-do %s); the outcome is waits_owner\n"
+                  % r["todo"]["id"])
+    else:
+        out.write("%s: %s; the outcome is problems\n" % ("linked to the open job" if r["linked"] else "fix job sent",
+                                                        r["job"]["id"]))
+    return 0
+
+
+def _check_site(hub, jid, role, args, env, out):
+    try:
+        if args.op == "stop":
+            checksite.stop(jid, env, env["OPSCTL_STATE_DIR"])
+            out.write("website copy removed\n")
+            return 0
+        url = checksite.start(jid, env, env["OPSCTL_STATE_DIR"])
+    except checksite.SiteError as e:
+        out.write("opsctl job: no website copy: %s. Record what needs it as a `skip` item with this error\n" % e)
+        return 1
+    out.write("copy of the live build: %s (signed in as %s, empty database, mock hub). Its items have `where` copy. "
+              "Remove it with `opsctl job check-site stop`\n" % (url, checksite.USER))
+    return 0
+
+
+def _owner_step(hub, jid, role, args, env, out):
+    body = {"title": args.title, "steps": _read_text(args.steps_file, "steps"), "blocks": args.blocks}
+    for name, text in body.items():
+        if _redact(text) != text:
+            raise Refused("the %s look like they hold a secret; nothing was sent. Say where the owner finds the value, "
+                          "never the value, and write no `key:` or `password=` in front of other text" % name)
+    slug = re.sub(r"[^a-z0-9]+", "-", args.title.lower()).strip("-")
+    if not slug:
+        raise Refused("--title needs letters or digits: %r" % args.title)
+    try:
+        t = hub.add_owner_todo(jid, dict(body, fingerprint=slug[:200]))
+    except HubError as e:
+        return _too_old(out, e, "owner-step", "v3.97", "nothing recorded. Put the steps in `opsctl job progress` instead")
+    out.write("owner to-do %s: %s\n" % (t["state"], t["id"]))
     return 0
 
 
@@ -2393,10 +2519,7 @@ def _propose_project(hub, jid, role, args, env, out):
     try:
         p = hub.propose_project(jid, body)
     except HubError as e:
-        if e.status != 404:
-            raise
-        out.write("opsctl job: hub too old for propose-project (needs hub v3.65); nothing sent\n")
-        return 1
+        return _too_old(out, e, "propose-project", "v3.65", "nothing sent")
     out.write("project %s proposed; the owner approves it in chat\n" % p.get("id"))
     return 0
 
@@ -2422,4 +2545,5 @@ ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "
            "restart": _restart, "attachments": _attachments, "attach": _attach, "fix-pr": _fix_pr, "repo-create": _repo_create, "ci-push": _ci_push,
            "handback": _handback, "finding": _finding, "followup": _followup, "spawn-fix": _spawn_fix, "target-note": _target_note,
            "propose-project": _propose_project,
+           "check-result": _check_result, "check-fix": _check_fix, "check-site": _check_site, "owner-step": _owner_step,
            "kit-fault": _kit_fault, "touched": _touched, "proof": _proof, "browser": _browser}

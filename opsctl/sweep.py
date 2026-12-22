@@ -88,7 +88,7 @@ STOP_WAIT = 10
 TMP_PREFIXES = ("opsctl-", "claude-", "playwright", "uiforge-", "ui-forge-", "ops-hub-", "verify-", "tdd-check.",
                 "access-", "node-compile-cache")
 JOB_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-SHORT_ID = re.compile(r"^[0-9a-f]{8}$")  # tmp_name() of a JOB_ID
+SHORT_ID = re.compile(r"^[0-9a-f]{8}$")
 DEV = ("claude", "node", "npm", "npx", "next", "next-server", "vite")
 BROWSERS = ("chrome", "chromium", "chromium-browser", "headless_shell", "chrome-headless-shell")
 LOCAL = ("proc", "tmux", "qualify", "tmp", "wt", "session")
@@ -188,7 +188,7 @@ class Sweep:
         if (audit.get("job") or {}).get("id"):
             agents.append((str(audit["job"]["id"]), audit))
         ids |= {str(k).split(":")[0] for k, _ in agents}
-        ids |= {tmp_name(i) for i in ids}  # tmp/ folders carry the short name
+        ids |= {tmp_name(i) for i in ids}
         pids = {v["pid"] for _, v in agents if isinstance(v, dict) and isinstance(v.get("pid"), int)}
         return ids, pids
 

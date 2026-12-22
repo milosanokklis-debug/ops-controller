@@ -13,7 +13,7 @@ import os
 import re
 import sys
 
-from opsctl import config, gate, proof
+from opsctl import config, gate, proof, sweep
 from opsctl.claude import Command, RepoError, parse_repo
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -299,7 +299,7 @@ def _deny_path(p):
 
 def local_deny(job, cwd, env=None):
     """A local-builder's extra deny rules: the worktree roots (<work_root>/.wt and the legacy work root) and, in its
-    state dir, everything but its own local/<job>, attachments/<job> and tmp/<job> (its TMPDIR) folders (listed at
+    state dir, everything but its own local/<job>, attachments/<job> and tmp/<job> (its TMPDIR, short and full name) folders (listed at
     launch). A guard rail: glob rules cannot spare one folder inside a denied tree, and a Bash rule only matches the
     path as written."""
     from opsctl import settings, workspace
@@ -321,7 +321,7 @@ def local_deny(job, cwd, env=None):
                 paths.append(os.path.join(state, n))
                 continue
             try:
-                paths += [os.path.join(state, n, x) for x in sorted(os.listdir(os.path.join(state, n))) if x != jid]
+                paths += [os.path.join(state, n, x) for x in sorted(os.listdir(os.path.join(state, n))) if x not in (jid, sweep.tmp_name(jid))]
             except OSError:
                 pass
     return [r for p in paths for r in _deny_path(p)]
@@ -414,7 +414,7 @@ def env(base, role, job_id, state_dir, gh_token=None, job=None):
     """The agent's env: an allowlist of base (no model API settings, no ambient GitHub or cloud token, nothing that
     names the secrets file), plus the job, the role, the plugin MCP servers the job's agent uses (OPS_MCP_SERVERS;
     unset for Devops) and the mapped account's GH_TOKEN when given. TMPDIR is the job's own folder on disk,
-    <state dir>/tmp/<job id> (created here; /tmp is a small tmpfs, `opsctl sweep` removes it once the job is not
+    <state dir>/tmp/<sweep.tmp_name(job id)> (created here; /tmp is a small tmpfs, `opsctl sweep` removes it once the job is not
     live), and NODE_COMPILE_CACHE one shared folder under <state dir>/cache."""
     jid = str(job_id)
     if not jid or jid in (".", "..") or os.sep in jid:
@@ -422,7 +422,7 @@ def env(base, role, job_id, state_dir, gh_token=None, job=None):
     e = {k: v for k, v in base.items() if _keep(k, v)}
     e["PATH"] = BIN + os.pathsep + e.get("PATH", "")
     e.update(OPSCTL_JOB_ID=jid, OPSCTL_ROLE=role, OPSCTL_STATE_DIR=state_dir,
-             TMPDIR=os.path.join(state_dir, "tmp", jid),
+             TMPDIR=os.path.join(state_dir, "tmp", sweep.tmp_name(jid)),
              NODE_COMPILE_CACHE=os.path.join(state_dir, "cache", "node-compile-cache"))
     os.makedirs(e["TMPDIR"], mode=0o700, exist_ok=True)
     servers = mcp_servers(agent_name(role, job))

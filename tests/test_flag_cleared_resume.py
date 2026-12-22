@@ -178,6 +178,49 @@ class HeldTest(ClearedCase):
         self.run_for(100)
         self.assert_resumed_once(jid)
 
+    def waiting_for_room(self, jid):
+        """The flag is cleared while no build slot is free; the slot waits in `resume`."""
+        self.L.max_builds = 0
+        self.clear(jid, "helpmee")
+        self.run_for(100)
+        self.assertEqual(self.L.slots[jid]["state"], "resume")
+
+    def test_a_hold_flag_raised_while_waiting_for_room_holds_the_resume(self):
+        jid = self.exited(kind="helpmee")
+        self.waiting_for_room(jid)
+        self.launcher.handles.clear()
+        devops = FakeHandle(ticks=10 ** 6, pid=907)
+        self.launcher.add(devops)
+        self.w._set_flag(jid, "stalled", "idle", "watchdog")
+        self.L.max_builds = 2
+        self.run_for(200)
+        self.assertEqual(len(self.builders()), 1)
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=908))
+        self.w.person_clear_flag(jid, "stalled")
+        devops.kill()
+        self.run_for(200)
+        self.assert_resumed_once(jid)
+
+    def test_a_pr_turning_red_while_waiting_for_room_goes_to_the_ci_watch(self):
+        jid = self.review_job(GREEN)
+        self.w._set_flag(jid, "helpmee", "stuck", "owner")
+        self.run_for(100)
+        self.waiting_for_room(jid)
+        devops = FakeHandle(ticks=10 ** 6, pid=909)
+        self.launcher.add(devops)
+        self.gh.views[URL]["statusCheckRollup"] = RED
+        self.run_for(70)
+        self.L.max_builds = 2
+        self.run_for(200)
+        self.assertEqual(len(self.builders()), 1)
+        self.assertEqual(len(self.flags(jid, "devops")), 1)
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=910))
+        self.gh.views[URL]["statusCheckRollup"] = GREEN
+        self.w.person_clear_flag(jid, "devops")
+        devops.kill()
+        self.run_for(200)
+        self.assert_resumed_once(jid)
+
     def test_the_mark_survives_a_listener_restart(self):
         jid = self.exited()
         self.clear(jid)

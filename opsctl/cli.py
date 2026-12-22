@@ -1,5 +1,5 @@
 """Command line: opsctl setup | listen | watchdog | clean | sweep | audit | update | job | project | console |
-connections | status | doctor | init | usage."""
+connections | ui-lib | status | doctor | init | usage."""
 import argparse
 import json
 import os
@@ -78,6 +78,9 @@ def main(argv):
     if argv and argv[0] == "connections":  # this device's logins and OAuth connections (opsctl/connections.py)
         from opsctl import connections
         return connections.main(argv[1:], token=token)
+    if argv and argv[0] == "ui-lib":  # the UI reference library (opsctl/uilib)
+        from opsctl.uilib import cli as uilib
+        return uilib.main(argv[1:])
     if argv and argv[0] == "console":  # the lane console's job board (opsctl/console_cli.py)
         from opsctl import console_cli
         return console_cli.main(argv[1:])

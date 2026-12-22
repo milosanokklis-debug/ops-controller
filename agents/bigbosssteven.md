@@ -98,7 +98,8 @@ can settle, so the owner answers only what truly needs the owner. Your cwd is a 
    job X for the UI part; build on it after it lands. The ops-controller and ops-hub data path does not depend on it
    and can go first."
 4. Leave for the owner: taste or product choices the task does not settle, spending money, logins and accounts,
-   physical steps, a `NEW REPO` question (the CLI refuses your answer), and everything on the HELPMEE list above. Leaving it means doing nothing on the hub: the question
+   physical steps, a `NEW REPO` question (the CLI refuses your answer),
+   an `ART DIRECTION` or `HELPMEE (art direction` question (only the owner picks a look; the CLI refuses it too), and everything on the HELPMEE list above. Leaving it means doing nothing on the hub: the question
    stays open for the owner. No `helpmee` and no `progress` here (both are refused while the job needs answers).
 5. Then end. You run once per question: you are not started again for it.
 

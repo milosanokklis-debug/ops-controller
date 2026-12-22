@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Only the owner answers an art-direction question (`ART DIRECTION (` or `HELPMEE (art direction`): the listener does not
+  start BigBossSteven for one and `opsctl job answer` refuses it (job 9cf2d202).
 - A question that only mentions a token, billing or publishing goes to BigBossSteven (or the project manager) instead
   of straight to the owner as HELPMEE; a request for an owner-only act still reaches the owner (job 1828054a).
 - A job whose Builder resume is queued and only waits for a build slot is no longer flagged by the watchdog (a QA

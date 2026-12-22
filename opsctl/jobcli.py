@@ -18,7 +18,7 @@ import sys
 import tempfile
 import time
 
-from opsctl import gate, handoff as handoff_check, infra, newrepo, proof, qa
+from opsctl import direction, gate, handoff as handoff_check, infra, newrepo, proof, qa
 from opsctl.agents import BUILDERS, TIERS
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
@@ -561,6 +561,8 @@ def _answer(hub, jid, role, args, env, out):
                       "needs_answers job" % (args.question, jid))
     if newrepo.reserved(q.get("text")):
         raise Refused("question %s asks the owner to approve a new repo: leave it open for the owner" % args.question)
+    if direction.reserved(q.get("text")):
+        raise Refused("question %s is about the art direction: leave it open for the owner" % args.question)
     if items:
         _post_claim(hub, jid, "answer", "answer:%s" % args.question, items)
     try:

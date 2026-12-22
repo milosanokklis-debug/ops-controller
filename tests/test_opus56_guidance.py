@@ -40,5 +40,21 @@ class InventoryTest(unittest.TestCase):
             self.assertRegex(conflict, r"^none\b|`[^`]+:\d+", name)
 
 
+class ReportStyleTest(unittest.TestCase):
+    TEXT = (ROOT / "plugins/kit-code/skills/caveman-report/SKILL.md").read_text()
+
+    def test_no_rule_drops_grammar(self):
+        self.assertNotRegex(self.TEXT, r"(?i)drop (articles|grammar)")
+        self.assertNotIn("[thing]", self.TEXT)
+        self.assertRegex(self.TEXT, r"(?i)complete sentences")
+
+    def test_the_contract_stays(self):
+        flat = " ".join(self.TEXT.split())
+        for kept in ("name: caveman-report", "Answer first", "Payload verbatim", "STATUS, CHANGED, VERIFIED, FINDINGS, OPEN",
+                     "their order never change", "security warning", "irreversible action", "JuliusBrussee/caveman",
+                     "Apache-2.0", "NOTICE"):
+            self.assertIn(kept, flat)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -27,7 +27,7 @@ def marker(fingerprint):
 
 _CUT = "[redacted]"
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
-_PASSWORD = r"""(?:password|passwd|pwd|passphrase)\w{0,99}
+_PASSWORD = r"""(?:password|passwd|pwd|passphrase|passcode|(?<![a-z0-9])pw(?![a-z]))\w{0,99}
     | (?!(?-i:(?<![\w-])PASS\s*:\s)) (?<!by)(?<!com)(?<!sur) pass(?![a-z])\w{0,99}"""
 _NAME = _PASSWORD + r""" | (?:key|token|secret)\w{0,99}"""
 _IS = r"""(?:\\?["']\]?)?\s*(?:=>|\?=|[:=]+)\s*"""
@@ -40,14 +40,15 @@ _SECRETS = re.compile(r"""(?imx) gh[pousr]_[a-z0-9]{16,} | github_pat_\w{16,} | 
     | (?<![\w+/])(?-i:(?=\S{0,59}[A-Z])(?=\S{0,59}[a-z]))(?=[a-z0-9+/]*?[a-z0-9+]{24}|(?:[a-z+/]*\d){4})[a-z0-9+/]{60,}=*
       (?:\r?\n[ \t]*(?:(?:[\w./-]+:)?\d+[:\t-][ \t]*)?[a-z0-9+/]+=*(?=\s|\Z))*
     | (?:%(name)s) %(is)s (?:[|>][+-]?\d?|\() [ \t]*(?:\r?\n[ \t]+[^\n]*)+
-    | (?:%(password)s) %(is)s [^\s"'][^\n]*
-    | (?:%(name)s) %(is)s %(value)s (?:\s+value=%(value)s)?
-    | (?:%(name)s) (?:["']\s*,\s*|\s+)["']?value %(is)s %(value)s
+    | (?:(?:key|token|secret)\w{0,99})? (?:%(password)s) %(is)s [^\s"'][^\n]*
+    | (?:%(name)s) %(is)s %(value)s (?:\s*,?\s*["']?value %(is)s %(value)s)?
+    | (?:%(name)s) (?:["']\s*,?\s*|\s+)["']?value %(is)s %(value)s
     | \w_(?:%(name)s)\s+\S{16,}
-    | (?<![\w-])--[\w-]*(?:%(name)s)[\w-]{0,99}\s+\S+
-    | <[\w:.-]*(?:%(name)s)(?:\s[^<>\n]*)?>(?:<!\[CDATA\[)?[^<\n]+(?=</|]]>)
+    | (?<![\w-])--[\w-]*(?:%(name)s)[\w-]{0,99}\s+(?!\s|(?:=>|\?=|[:=]+)\s)\S+
+    | <(?:[\w:.-]+\s+name=["'])?[\w:.-]*(?:%(name)s)["']?(?:\s[^<>\n]*)?>(?:<!\[CDATA\[)?[^<\n]+(?=</|]]>)
     | (?<![\w-])(?:-u\s*|--(?:proxy-)?user[\s=]+)[^\s:]+:\S+
-    | \b(?:sshpass|mysql\w*|mariadb\w*)\b[^\n]{0,200}?\s-p\s*\S+
+    | \b(?:sshpass|mysql\w*|mariadb\w*|docker\s+login)\b[^\n]{0,200}?\s-p\s*\S+
+    | \blogin\s+\S+\s+password\s+\S+ | \bidentified\s+by\s+%(value)s
     | [rs]k_(?:live|test)_\w+ | whsec_\w+ | [?&](?:x-amz-[\w-]+|sig|signature)=[^\s&]+
     | (?:hooks\.slack\.com|discord(?:app)?\.com/api/webhooks|api\.telegram\.org)/\S+
     | (?:authorization|cookie)["']?\]?\s*[:=](?=\s*(?:["']|(?:basic|bearer|digest|token)\s)|[^\n]{0,500}(?:[\d=]|\S{16}))[^\n]+

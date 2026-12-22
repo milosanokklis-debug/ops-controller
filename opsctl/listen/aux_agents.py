@@ -1,6 +1,5 @@
 """BigBossSteven and Devops runs for a job, HELPMEE escalation, and restart requests (CI and QA Kevin hand-backs
 included)."""
-import json
 import os
 import re
 
@@ -9,22 +8,13 @@ from opsctl.hub import HubError
 from opsctl.jobcli import QA_TEXT_MAX
 from opsctl.listen.common import (AUX_TRIES, CI_HANDBACK, ESCALATED, QA_HANDBACK, QA_PASS, _add_dirs,
                                   _open_questions, update_job_device)
-
-
-def _read_request(path):
-    """A restart request file as a dict; {} when it cannot be read or is not a JSON object."""
-    try:
-        with open(path) as f:
-            rq = json.load(f)
-    except (OSError, ValueError):
-        return {}
-    return rq if isinstance(rq, dict) else {}
+from opsctl.updater import _read_json
+from opsctl.usage import _num
 
 
 def _request_age(rq):
     """The request's `at`, its sort key: oldest first, and one without a number before all."""
-    at = rq.get("at")
-    return at if isinstance(at, (int, float)) else 0
+    return rq["at"] if _num(rq.get("at")) else 0
 
 
 class AuxMixin:
@@ -150,9 +140,9 @@ class AuxMixin:
             names = [n for n in os.listdir(d) if n.endswith(".json") and not n.startswith(".")]
         except OSError:
             return
-        for n in sorted(names, key=lambda n: (_request_age(_read_request(os.path.join(d, n))), n)):
+        for n in sorted(names, key=lambda n: (_request_age(_read_json(os.path.join(d, n))), n)):
             p = os.path.join(d, n)
-            rq = _read_request(p)
+            rq = _read_json(p)
             jid = str(rq.get("job_id") or "")
             s = self.slots.get(jid)
             if s is None or n != "%s.json" % jid:

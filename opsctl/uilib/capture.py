@@ -1,0 +1,130 @@
+"""`opsctl ui-lib capture` and `root`: one page at a time through skills/ui-stages/tools/capture.mjs, into the shared
+root when this user may write it, else the private one. A run that stops halfway goes on where it was."""
+import contextlib
+import datetime
+import fcntl
+import json
+import os
+import shutil
+import subprocess
+
+from opsctl import config
+from opsctl.uilib import store
+
+TOOL = os.path.join(config.HERE, "skills", "ui-stages", "tools", "capture.mjs")
+MAX_BYTES = 3 * 1024 ** 3
+MIN_FREE = 15 * 1024 ** 3
+ENTRY_BYTES = 1536 * 1024
+TRIES = 2
+RC_FULL = 3
+
+
+def capture_page(url, folder):
+    """Run capture.mjs: (status, reason). Raises LibraryError when the tool itself fails."""
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "CHROME_BIN", "LANG") if k in os.environ}
+    try:
+        p = subprocess.run(["node", TOOL, url, folder], env=env, capture_output=True, text=True, timeout=180)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise store.LibraryError("capture.mjs did not run: %s" % e)
+    if p.returncode == 2:
+        return "blocked", "not a public web address"
+    if p.returncode not in (0, 3):
+        raise store.LibraryError(p.stderr.strip()[:300] or "capture.mjs exit %d" % p.returncode)
+    result = json.loads(p.stdout)
+    return result["status"], result.get("reason")
+
+
+def tree_size(folder):
+    return sum(os.path.getsize(os.path.join(d, f)) for d, _, files in os.walk(folder) for f in files)
+
+
+def _no_room(root):
+    used, free = tree_size(root), shutil.disk_usage(root).free
+    if used + ENTRY_BYTES > MAX_BYTES:
+        return "the library is full: %s of %s in %s" % (size(used), size(MAX_BYTES), root)
+    if free < MIN_FREE:
+        return "only %s free on the disk, the library keeps %s free" % (size(free), size(MIN_FREE))
+    return None
+
+
+def size(n):
+    return "%.1f GB" % (n / 1024 ** 3) if n >= 1024 ** 3 else "%.1f MB" % (n / 1024 ** 2)
+
+
+@contextlib.contextmanager
+def _locked(st):
+    st.make_private()
+    with open(os.path.join(st.private, "capture.lock"), "w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise store.LibraryError("another capture is running; try again when it is done")
+        yield
+
+
+def run(st, ids, limit, retry, capture_page, say):
+    entries = {e["id"]: e for e in st.entries()}
+    unknown = [i for i in ids if i not in entries]
+    if unknown:
+        raise store.LibraryError("no such entry: %s" % ", ".join(unknown), rc=2)
+    todo = [entries[i] for i in ids] if ids else [e for e in entries.values() if e["kind"] in store.IMAGE_KINDS]
+    with _locked(st):
+        tries_path = os.path.join(st.private, "tries.json")
+        tries = store.read_json(tries_path, {})
+        todo = [e for e in todo if not st.media_dir(e) and (retry or tries.get(e["id"], {}).get("tries", 0) < TRIES)]
+        failed = 0
+        for e in todo[:limit]:
+            root = st.write_root()
+            full = _no_room(root)
+            if full:
+                say("stopped: %s" % full)
+                return RC_FULL
+            with st.new_folder(root, os.path.join("captures", e["id"])) as folder:
+                status, reason = capture_page(e["url"], folder)
+                if status != "ok":
+                    shutil.rmtree(folder, ignore_errors=True)
+            if status == "ok":
+                tries.pop(e["id"], None)
+                say("%s: ok" % e["id"])
+            else:
+                failed += 1
+                tries[e["id"]] = {"tries": tries.get(e["id"], {}).get("tries", 0) + 1, "status": status, "reason": reason,
+                                  "on": datetime.date.today().isoformat()}
+                say("%s: %s: %s" % (e["id"], status, reason))
+            store.write_json(tries_path, tries)
+    say("%d captured, %d failed or blocked" % (len(todo[:limit]) - failed, failed))
+    return 1 if failed else 0
+
+
+def owner_step(st):
+    return "sudo install -d -o %s -g %s -m 0755 %s" % (store.SHARED_WRITER, store.SHARED_WRITER, st.shared)
+
+
+def show_roots(st, say):
+    for name, root in (("shared", st.shared), ("private", st.private)):
+        there = os.path.isdir(root)
+        say("%s: %s (%s)" % (name, root, size(tree_size(root)) if there else "missing"))
+    if not os.path.isdir(st.shared):
+        say("other OS users see no images until the owner runs once:\n  %s\nthen: opsctl ui-lib root --share" % owner_step(st))
+    return 0
+
+
+def share(st, say):
+    """Copy this user's captures of the git library's entries to the shared root; the owner's own sites never."""
+    if not st.can_share():
+        raise store.LibraryError("%s is missing or not writable; the owner runs once: %s" % (st.shared, owner_step(st)))
+    copied = 0
+    with _locked(st):
+        for e in store.read_library(st.library)[0]:
+            src = os.path.join(st.private, "captures", e["id"])
+            if not os.path.isdir(src) or os.path.isdir(os.path.join(st.shared, "captures", e["id"])):
+                continue
+            full = _no_room(st.shared)
+            if full:
+                say("stopped after %d: %s" % (copied, full))
+                return RC_FULL
+            with st.new_folder(st.shared, os.path.join("captures", e["id"])) as folder:
+                shutil.copytree(src, folder)
+            copied += 1
+    say("%d captures copied to %s" % (copied, st.shared))
+    return 0

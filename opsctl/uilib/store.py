@@ -6,8 +6,10 @@ private   ~/.local/share/ui-library (0700): captures while the shared root is mi
 
 A root holds captures/<id>/ (the images and outline.json of one entry).
 """
+import contextlib
 import json
 import os
+import shutil
 
 from opsctl import config
 
@@ -16,10 +18,29 @@ IMAGE_KINDS = ("layouts", "navigation")
 IMAGES = ("desktop", "phone", "desktop-full", "phone-full")
 LIBRARY = os.path.join(config.HERE, "skills", "ui-stages", "library")
 SHARED = "/srv/ui-library"
+SHARED_WRITER = "agent"  # the hub lane's OS user on this PC
 
 
 class LibraryError(Exception):
-    pass
+    def __init__(self, message, rc=1):
+        super().__init__(message)
+        self.rc = rc
+
+
+def read_json(path, default):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return default
+    except ValueError as e:
+        raise LibraryError("%s: not JSON: %s" % (path, e))
+
+
+def write_json(path, data):
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    os.replace(path + ".tmp", path)
 
 
 def read_library(folder):
@@ -59,6 +80,44 @@ class Store:
     def roots(self):
         """The roots to read, best first."""
         return [r for r in (self.shared, self.private) if os.path.isdir(r)]
+
+    def make_private(self):
+        os.makedirs(self.private, exist_ok=True)
+        os.chmod(self.private, 0o700)
+
+    def can_share(self):
+        return os.path.isdir(self.shared) and os.access(self.shared, os.W_OK | os.X_OK)
+
+    def write_root(self):
+        """The root that new captures go to."""
+        if self.can_share():
+            return self.shared
+        self.make_private()
+        return self.private
+
+    @contextlib.contextmanager
+    def new_folder(self, root, rel):
+        """A path to build a folder at; it becomes <root>/<rel> when the block ends well and the folder exists.
+        Shared folders are readable by every user, private ones by this user only."""
+        dir_mode, file_mode = (0o755, 0o644) if root == self.shared else (0o700, 0o600)
+        final = os.path.join(root, rel)
+        parent = os.path.dirname(final)
+        os.makedirs(parent, exist_ok=True)
+        os.chmod(parent, dir_mode)
+        tmp = os.path.join(root, ".new")
+        shutil.rmtree(tmp, ignore_errors=True)
+        yield tmp
+        if os.path.isdir(tmp):
+            os.chmod(tmp, dir_mode)
+            for name in os.listdir(tmp):
+                os.chmod(os.path.join(tmp, name), file_mode)
+            os.rename(tmp, final)
+
+    def entries(self):
+        entries, problems = read_library(self.library)
+        if problems:
+            raise LibraryError("the library is broken (opsctl ui-lib check): %s" % problems[0])
+        return entries
 
     def media_dirs(self, entry):
         return [os.path.join(r, "captures", entry["id"]) for r in self.roots()]

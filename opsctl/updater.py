@@ -1221,7 +1221,7 @@ class Updater:
                     done = False
                 except HubError as e:
                     self.say("could not set HELPMEE on job %s: %s" % (board_job, e))
-                    done = isinstance(e.body, dict) and e.body.get("error") == "job_done"  # hub v3.97: a recurrence
+                    done = isinstance(e.body, dict) and e.body.get("error") == "job_done"  # hub v3.98: a recurrence
                 if not done:
                     tail = "; devops already tried, owner needed"
                     continue

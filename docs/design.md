@@ -303,7 +303,7 @@ and exits 0. Then one update pass runs for the job's repos (see Updates).
 A job is `done` only when each of its PRs is settled: merged, or dropped with a recorded reason. This holds on every
 lane and has no setting. Its PRs are the ones the hub knows (`pr_url`, `pr_urls`, its PR rows) plus every PR
 `gh pr list` shows on the job's branch in each of its repos; an open one nobody reported is recorded on the job. The
-hub (contract v3.97) checks it too: the merge webhook ends the job with its last unsettled PR only, and a complete
+hub (contract v3.98) checks it too: the merge webhook ends the job with its last unsettled PR only, and a complete
 with an unsettled one is refused with `prs_open`. A job with one PR ends as described above.
 - A PR closed on GitHub is not settled by itself while the job is open. The Builder or Devops drops it with
   `opsctl job pr-drop --pr <url> --reason <why>`; the command refuses a PR that is not closed.
@@ -321,7 +321,7 @@ with an unsettled one is refused with `prs_open`. A job with one PR ends as desc
   like any approved job, with its old session and worktree when they are on that device; at most one job a pass, and
   only when it was done in the last 14 days (an older one is settled as dropped, and logged). The hub's guarded update
   lets one device win, refuses a job whose PR another open job has, and sends a job reopened 2 times before to Devops.
-- With a hub before v3.97 the listener logs once that a route is missing and goes on without it. A flag on a done job
+- With a hub before v3.98 the listener logs once that a route is missing and goes on without it. A flag on a done job
   is refused (`job_done`), since the listener reads open jobs only; HELPMEE on a started project's plan job still works.
 
 ## Questions

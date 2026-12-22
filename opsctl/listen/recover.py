@@ -106,7 +106,7 @@ class RecoverMixin:
         except HubError as e:
             self.recover_next[jid] = now + (REOPEN_REFUSED if e.status == 409 else MERGE_REFUSED)
             self.reopen_off = e.status in (404, 422)
-            self.log("job %s: not reopened%s: %s" % (jid, " (a hub before v3.97: not asked again)" if self.reopen_off else "", e))
+            self.log("job %s: not reopened%s: %s" % (jid, " (a hub before v3.98: not asked again)" if self.reopen_off else "", e))
             return False
         self.log("job %s: reopened, %s not merged: %s" % (jid, ", ".join(prs), reason))
         return True
@@ -122,7 +122,7 @@ class RecoverMixin:
         except HubError as e:
             self.net_off = e.status in (404, 422)
             self.log("unfinished PRs of done jobs not read%s: %s" % (
-                " (a hub before v3.97: not asked again)" if self.net_off else "", e))
+                " (a hub before v3.98: not asked again)" if self.net_off else "", e))
             return
         left, began = {}, time.monotonic()
         for r in rows[:NET_PRS]:

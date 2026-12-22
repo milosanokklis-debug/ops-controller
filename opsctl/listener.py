@@ -121,7 +121,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.pr_seen = {}      # PR url -> (read at, ci.read() or None): one gh read per CI_EVERY (memory only)
         self.merge_next = {}   # job id -> next time its PRs are checked for a merge (memory only)
         self.recover_next = {}  # job id -> next recovery try (memory only)
-        self.reopen_off = False  # the hub has no POST /jobs/:id/reopen (before v3.97): asked and logged once (memory only)
+        self.reopen_off = False  # the hub has no POST /jobs/:id/reopen (before v3.98): asked and logged once (memory only)
         self.net_next, self.net_off = 0, False  # the safety net's next pass; a hub without its route (memory only)
         self.resume_next = {}  # job id -> next time a cleared flag is checked against the hub (memory only)
         self.merge_wait = set()  # jobs whose complete waits in the outbox: never sent twice (memory only)

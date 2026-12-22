@@ -1400,7 +1400,7 @@ def _pr_drop(hub, jid, role, args, env, out):
     except HubError as e:
         if e.status != 404 or pr not in agents.job_prs(j, _job_repos(j, env)):
             raise Refused("the hub does not drop %s: %s" % (pr, e))
-        out.write("opsctl job: this hub does not record drops yet (before v3.97); noted in the progress log\n")
+        out.write("opsctl job: this hub does not record drops yet (before v3.98); noted in the progress log\n")
     hub.progress(jid, agents.dropped_entry(pr, reason))
     out.write("PR dropped: %s; it no longer holds the job's done\n" % pr)
     return 0

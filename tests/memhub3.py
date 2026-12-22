@@ -35,12 +35,12 @@ class World:
         self.updates = []          # UpdateResults of timer and manual runs
         self.command_routes = True  # False: an older hub, the command routes answer 404
         self.multi_repo = False    # True: a hub with related_repos on qualify and pr_urls on progress (else 422)
-        self.multi_pr = True       # False: a hub before v3.97, one merged PR ends the job and prs/settle answers 404
-        self.reopens = {}          # v3.97: job id -> how often it was reopened (after 2: review with a devops flag)
+        self.multi_pr = True       # False: a hub before v3.98, one merged PR ends the job and prs/settle answers 404
+        self.reopens = {}          # v3.98: job id -> how often it was reopened (after 2: review with a devops flag)
         self.merged_sent = []      # the merged_prs of each complete
-        self.pr_rows = {}          # v3.97: job id -> PRs in job_prs only
-        self.settled = {}          # v3.97: (job id, PR url) -> "merged" or the reason it was dropped
-        self.done_at = {}          # v3.97: job id -> when it was done (GET /prs?unfinished=1; missing: now)
+        self.pr_rows = {}          # v3.98: job id -> PRs in job_prs only
+        self.settled = {}          # v3.98: (job id, PR url) -> "merged" or the reason it was dropped
+        self.done_at = {}          # v3.98: job id -> when it was done (GET /prs?unfinished=1; missing: now)
         self.done_progress = True  # False: a hub before v3.14, progress on a done job is 409
         self.qualifier_answers = True  # False: a hub before v3.17, a device answering an owner question is 403
         self.complete_queued = False  # True: complete waits in the outbox (returns None, applied on the next flush)
@@ -270,7 +270,7 @@ class World:
 
     # ---- the minute timer
     def webhook_merged(self, pr_url):
-        """The PR webhook: a job of this PR that is not done or dead becomes done (claimed_by kept), from v3.97 only
+        """The PR webhook: a job of this PR that is not done or dead becomes done (claimed_by kept), from v3.98 only
         with its last unsettled PR."""
         for j in self.jobs.values():
             if pr_url not in (self.prs(j) if self.multi_pr else [j.get("pr_url")]):

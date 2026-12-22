@@ -315,7 +315,7 @@ class LeftAloneTest(DoneCase):
         self.half_done()
         self.run_for(1900)
         self.assertEqual((len(self.calls("unfinished_prs")), self.gh.calls), (1, []))
-        self.assertEqual(len([m for m in self.logs if "v3.97" in m]), 1, self.logs)
+        self.assertEqual(len([m for m in self.logs if "v3.98" in m]), 1, self.logs)
 
     def test_a_failing_hub_is_asked_again(self):
         self.w.hub_errors.add("unfinished_prs")

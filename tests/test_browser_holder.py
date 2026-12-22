@@ -15,6 +15,11 @@ from tests.browser_fakes import FakePeer, chrome
 from tests.fakes import tmpdir
 
 
+class FakeHub:
+    def progress(self, jid, text):
+        pass
+
+
 class IdlePeer(FakePeer):
     def __init__(self):
         super().__init__({"location.href": "https://github.com/x"})
@@ -34,7 +39,8 @@ class HolderTest(unittest.TestCase):
         self.peer = IdlePeer()
         self.addCleanup(os.close, self.peer.r)
         self.addCleanup(os.close, self.peer.w)
-        self.holder = bs.Holder(self.env, types.SimpleNamespace(chrome=chrome(self.peer)))
+        self.holder = bs.Holder(self.env, types.SimpleNamespace(chrome=chrome(self.peer)),
+                                FakeHub())
 
     def running(self, yes):
         state.save(self.env["OPSCTL_STATE_DIR"], {"listener": {"aux": {"j1:devops": {}} if yes else {}}})

@@ -15,7 +15,7 @@ class FakePeer:
         self.queue = collections.deque()
         self.sent = []
         self.replies = {}
-        self.page = dict({"document.querySelector('#profile_path')": PROFILE, "ops.stop()": None}, **page or {})
+        self.page = dict({"document.querySelector('#profile_path')": PROFILE, "ops.stop()": ""}, **page or {})
         self.on_send = lambda m: None
 
     def send(self, m):

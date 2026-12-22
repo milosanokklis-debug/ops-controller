@@ -1484,3 +1484,72 @@ class UnslottedFlagTest(Case):
         self.run_for(40)
         self.assertEqual(len(self.launcher.launched), 1)
         self.assertEqual(self.flag_of(self.argv(0), "--agent"), "devops")
+
+
+class BrowserQuestionTest(Case):
+    """A Devops run that asked the owner from the lane browser (HELPMEE (browser ...)) waits, then goes on once."""
+
+    def start(self, asks):
+        """A Builder and a Devops run; asks(jid) happens while Devops runs."""
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=801), *[FakeHandle(ticks=50, pid=802 + i) for i in range(4)])
+        self.run_for(10)
+        self.hub.set_flag(jid, "devops", "a new token is needed")
+        self.run_for(32)
+        self.assertEqual(self.runs(), 1)
+        self.w.now += 1
+        asks(jid)
+        return jid
+
+    def runs(self):
+        return [self.flag_of(c.argv, "--agent") for c, _ in self.launcher.launched].count("devops")
+
+    def ask(self, jid, text="HELPMEE (browser confirm): Click 'Create'?"):
+        self.hub.ask(jid, text, audience="owner")
+        return self.w.questions[-1]["id"]
+
+    def test_no_run_and_no_try_while_open_then_one_run_with_the_answer(self):
+        jid = self.start(self.ask)
+        self.run_for(200)
+        self.assertEqual(self.runs(), 1)
+        tries = {k: v for k, v in self.L.tries.items() if k.startswith("devops:")}
+        self.assertEqual(list(tries.values()), [1])
+        self.w.person_answer(self.w.questions[-1]["id"], "yes, go on")
+        self.run_for(32)
+        self.assertEqual(self.runs(), 2)
+        self.assertIn("yes, go on", self.launcher.launched[-1][0].stdin)
+        self.assertEqual({k: v for k, v in self.L.tries.items() if k.startswith("devops:")}, tries)
+        self.assertEqual(self.w.active_flag(jid, "helpmee"), None)
+
+    def test_the_answer_starts_devops_once(self):
+        self.start(self.ask)
+        self.run_for(30)
+        self.w.person_answer(self.w.questions[-1]["id"], "yes")
+        self.run_for(400)
+        browser = [v for k, v in self.L.tries.items() if k.startswith("devops-browser:")]
+        self.assertEqual(browser, [1])
+
+    def test_a_helpmee_flag_in_place_of_the_question_waits_too_and_is_no_confirmation(self):
+        jid = self.start(lambda j: self.hub.set_flag(j, "helpmee", "HELPMEE (browser sign-in): github.com/login"))
+        self.run_for(200)
+        self.assertEqual(self.runs(), 1)
+        self.w.person_clear_flag(jid, "helpmee")
+        self.run_for(32)
+        self.assertEqual(self.runs(), 2)
+        self.assertIn("never a confirmation", self.launcher.launched[-1][0].stdin)
+
+    def test_an_older_answer_does_not_touch_a_new_flag(self):
+        jid = self.start(self.ask)
+        self.w.person_answer(self.w.questions[-1]["id"], "yes")
+        self.w.active_flag(jid, "devops")["cleared_at"] = self.w.now
+        self.run_for(60)
+        n = self.runs()
+        self.hub.set_flag(jid, "devops", "something else")
+        self.run_for(32)
+        self.assertEqual(self.runs(), n + 1)
+        self.assertEqual([k for k in self.L.tries if k.startswith("devops-browser:")], [])
+
+    def test_other_owner_questions_change_nothing(self):
+        self.start(lambda j: self.ask(j, "HELPMEE: which plan?"))
+        self.run_for(60)
+        self.assertEqual(self.runs(), 2)

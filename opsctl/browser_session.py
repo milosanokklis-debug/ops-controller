@@ -21,7 +21,7 @@ import tempfile
 import time
 import urllib.parse
 
-from opsctl import browser, proof, state
+from opsctl import browser, proof, state, sweep
 
 IDLE_MAX, LIFE_MAX = 600, 1800
 ANSWER_MAX, SETTLE_MAX = 30, 20
@@ -30,12 +30,12 @@ WORLD = "opsctl"
 FLAGS = ("--headless=new", "--remote-debugging-pipe", "--no-startup-window", "--no-first-run",
          "--no-default-browser-check", "--no-proxy-server", "--disable-extensions", "--disable-sync",
          "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--no-pings",
-         "--disable-breakpad", "--enable-automation", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp")
+         "--disable-features=Reporting,NetworkErrorLogging,FetchLaterAPI", "--disable-breakpad", "--enable-automation", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp")
 CHROME_ENV = ("HOME", "PATH", "USER", "LOGNAME", "LANG", "DBUS_SESSION_BUS_ADDRESS")
-# Runs in every page before its own scripts. Fetch does not see WebSocket, WebTransport or WebRTC traffic. A paused
+# Runs in every page before its own scripts. Fetch does not see WebSocket, WebTransport, WebRTC or fetchLater. A paused
 # shared worker runs once its page is left, and window.open hangs the hidden page (both seen with Chrome 156).
 TAKEN = """for (const k of ['WebSocket', 'WebSocketStream', 'WebTransport', 'RTCPeerConnection',
-  'webkitRTCPeerConnection']) delete globalThis[k];
+  'webkitRTCPeerConnection', 'fetchLater']) delete globalThis[k];
 globalThis.open = () => null;
 globalThis.Worker = class extends EventTarget { postMessage() {} terminate() {} };
 globalThis.SharedWorker = class extends EventTarget { port = new MessageChannel().port1 };
@@ -217,19 +217,20 @@ class Chrome:
         self.call("Browser.setDownloadBehavior", behavior="deny")
         self.call("Fetch.enable", patterns=[{"urlPattern": "*"}])
         self.call("Target.setAutoAttach", autoAttach=True, waitForDebuggerOnStart=True, flatten=True)
-        for left in (3, 2, 1, 0):
-            try:
-                self.target = self.call("Target.createTarget", url="about:blank", hidden=True)["targetId"]
-                break
-            except Failed:  # Chrome answers this until its startup is over
-                if not left:
-                    raise
-                self.pump(0.5)
+        try:
+            self.target = self._hidden_page()
+        except Failed:  # Chrome 156 makes a hidden page only beside another page or worker
+            helper = self.call("Target.createTarget", url="about:blank")["targetId"]
+            self.target = self._hidden_page()
+            self.call("Target.closeTarget", targetId=helper)
         if not self.page:
             raise Failed("Chrome gave no page")
         self.call("Emulation.setDeviceMetricsOverride", self.page, width=1280, height=900, deviceScaleFactor=1,
                   mobile=False)
         self._own_profile()
+
+    def _hidden_page(self):
+        return self.call("Target.createTarget", url="about:blank", hidden=True)["targetId"]
 
     def _own_profile(self):
         self.call("Page.navigate", self.page, url="chrome://version")
@@ -302,7 +303,7 @@ class Chrome:
     def _attached(self, p, session):
         info, new = p["targetInfo"], p["sessionId"]
         kind, url = info["type"], info["url"]
-        if kind == "page":
+        if kind == "page" and self.page:
             self._log("closed a popup to %s" % where(url))
             self._send("Target.closeTarget", None, {"targetId": info["targetId"]})
         elif kind == "iframe" or kind == "other" and self.page is None:
@@ -311,7 +312,7 @@ class Chrome:
             self._guard(new)
         elif url.startswith(("chrome-extension://", "chrome://")):
             self._send("Runtime.runIfWaitingForDebugger", new, {})
-        else:  # left paused: Fetch does not see all of a worker's requests
+        elif kind != "page":  # left paused: Fetch does not see all of a worker's requests
             self._log("did not start a %s of %s" % (kind, where(url)))
 
     def _guard(self, session):
@@ -442,6 +443,7 @@ class Session:
         if self.proc:
             with contextlib.suppress(Failed):  # a Chrome that is gone or stuck is ended below
                 self.chrome.call("Page.navigate", self.chrome.page, url="about:blank")
+                self.chrome.pump(self.chrome.quiet)  # what the page sends as it is left is still judged here
                 self.chrome.call("Browser.close")
         if self.peer:
             self.peer.close()
@@ -457,9 +459,51 @@ class Session:
         self.fd = None
 
 
-def _socket_path(env):
+def socket_path(env):
     key = "%s\n%s" % (env["OPSCTL_STATE_DIR"], env["OPSCTL_JOB_ID"])
     return os.path.join(runtime_dir(env), hashlib.sha256(key.encode()).hexdigest()[:16] + ".sock")
+
+
+@contextlib.contextmanager
+def listening(path):
+    """The holder's socket, for this user only."""
+    with contextlib.suppress(FileNotFoundError):  # left by a killed holder: we hold the data dir's lock now
+        os.remove(path)
+    with socket.socket(socket.AF_UNIX) as s:
+        old = os.umask(0o177)
+        try:
+            s.bind(path)
+        finally:
+            os.umask(old)
+        try:
+            s.listen(1)
+            yield s
+        finally:
+            os.remove(path)
+
+
+def job_dir(env):
+    """The session's files in the job's own temp folder, which the sweep removes with the job."""
+    d = os.path.join(env["OPSCTL_STATE_DIR"], "tmp", sweep.tmp_name(env["OPSCTL_JOB_ID"]), "browser")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return d
+
+
+def _log_file(env):
+    return os.path.join(job_dir(env), "session.log")
+
+
+def note_end(env, why):
+    with open(_log_file(env), "a") as f:
+        f.write(why + "\n")
+
+
+def _last_end(env):
+    try:
+        with open(_log_file(env)) as f:
+            return f.read().splitlines()[-1]
+    except (FileNotFoundError, IndexError):
+        return ""
 
 
 def _ask(path, request):
@@ -480,14 +524,15 @@ def _ask(path, request):
 def command(args, env, out):
     """One `opsctl job browser` call: 0 done, 2 refused or failed, 3 the owner was asked (end the turn)."""
     try:
-        path = _socket_path(env)
+        path = socket_path(env)
         answer = _ask(path, {k: v for k, v in vars(args).items() if k in ("op", "url", "ref", "text", "name")})
         if args.op == "open":
             if answer:
                 raise proof.Refused("a browser session of this job is open already")
             answer = _open(env)
         if answer is None:
-            raise proof.Refused("no open session; run `opsctl job browser open`")
+            why = _last_end(env)
+            raise proof.Refused("no open session; run `opsctl job browser open`" + (why and " (the last: %s)" % why))
     except Failed as e:
         answer = 2, "opsctl job browser: %s" % e
     code, text = answer
@@ -497,13 +542,13 @@ def command(args, env, out):
 
 def _open(env):
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    p = subprocess.Popen([sys.executable, "-m", "opsctl.browser_session"], cwd=root, env=dict(env),
-                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                         start_new_session=True)
+    with open(_log_file(env), "w") as log:
+        p = subprocess.Popen([sys.executable, "-m", "opsctl.browser_session"], cwd=root, env=dict(env),
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log, start_new_session=True)
     with p.stdout as f:
         line = f.readline()
     if not line:
-        raise Failed("the session did not start")
+        raise Failed("the session did not start: %s" % _last_end(env))
     return json.loads(line)
 
 
@@ -521,6 +566,7 @@ class Holder:
         if not run:
             return 2, "opsctl job browser: not supported", False
         try:
+            self.chrome.pump(0)
             code, text = run(request)
         except (Failed, proof.Refused) as e:
             code, text = 2, "opsctl job browser: %s" % e
@@ -554,14 +600,14 @@ class Holder:
     def _close(self, request):
         return 0, "session closed"
 
-    def serve(self, listener, clock=time.monotonic):
+    def serve(self, listener, clock=time.monotonic, wait=5):
         """Answer commands until close, 10 idle minutes, 30 in all, or the end of the Devops run."""
         born = used = clock()
         jid = self.env["OPSCTL_JOB_ID"]
         over = False
         while (not over and clock() - used < IDLE_MAX and clock() - born < LIFE_MAX
                and state.aux_running(self.env["OPSCTL_STATE_DIR"], jid, "devops")):
-            ready = select.select([listener, self.chrome.peer], [], [], 5)[0]
+            ready = select.select([listener, self.chrome.peer], [], [], wait)[0]
             if self.chrome.peer in ready:
                 self.chrome.pump(0)
             if listener in ready:
@@ -574,16 +620,16 @@ class Holder:
             try:
                 with conn.makefile("rb") as f:
                     request = json.loads(f.readline(LINE_MAX))
-                code, text, over = self.handle(request)
-                conn.settimeout(5)
-                conn.sendall(json.dumps([code, text]).encode() + b"\n")
             except (OSError, ValueError):  # the caller went away or sent no JSON: nobody to tell
                 return False
+            code, text, over = self.handle(request)
+            with contextlib.suppress(OSError):  # the caller did not wait for its answer
+                conn.sendall(json.dumps([code, text]).encode() + b"\n")
             return over
 
 
 def main(env=None):
-    """The holder process. Its first line of stdout is the answer to `open`."""
+    """The holder process. Its one line of stdout is the answer to `open`."""
     env = os.environ if env is None else env
 
     def answer(code, text):
@@ -596,23 +642,19 @@ def main(env=None):
             raise browser.Unusable("not-set", "This lane has no browser.",
                                    "the owner can set one up with `opsctl browser setup`.")
         browser.usable_dir(env, config)
-        path = _socket_path(env)
-        with contextlib.closing(Session(env, config)) as session, socket.socket(socket.AF_UNIX) as listener:
-            with contextlib.suppress(FileNotFoundError):  # left by a killed holder: we hold the lock now
-                os.remove(path)
-            old = os.umask(0o177)
-            listener.bind(path)
-            os.umask(old)
-            listener.listen(1)
-            holder = Holder(env, session)
-            answer(*holder.handle({"op": "open"})[:2])
-            try:
-                holder.serve(listener)
-            finally:
-                os.remove(path)
+        session = Session(env, config)
     except (browser.Unusable, Failed) as e:
         answer(2, "opsctl job browser: %s No browser step now: send the owner's fix step with HELPMEE." % e)
         return 2
+    with contextlib.closing(session), listening(socket_path(env)) as listener:
+        holder = Holder(env, session)
+        answer(*holder.handle({"op": "open"})[:2])
+        try:
+            holder.serve(listener)
+            why = "closed, idle, 30 minutes old or its Devops run ended"
+        except Failed as e:
+            why = str(e)
+    note_end(env, "\n".join(session.chrome.blocked[holder.told:] + [why]))
     return 0
 
 

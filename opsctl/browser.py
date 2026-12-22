@@ -101,16 +101,21 @@ def sign_in_step(env):
 def usable_dir(env, config):
     """Raise Unusable unless the configured profile is this lane's alone, not Chrome's default and this user's own."""
     d, name = config["user_data_dir"], config["profile"]
+    used = (d, os.path.join(d, name))
     for e in instance.sibling_envs(env):
-        other = load(e)
-        if other and _overlap(d, other["user_data_dir"]):
+        try:
+            other = load(e)
+        except Unusable:
+            raise Unusable("config-unreadable", "The browser.json of another lane (instance %s) cannot be read."
+                           % (instance.name(e) or "default"), "repair that lane's browser setup first.")
+        if other and any(_overlap(u, other["user_data_dir"]) for u in used):
             raise Unusable("other-lane", "That Chrome data dir belongs to another lane.",
                            "give each lane a data dir of its own: " + sign_in_step(env))
-    if any(_overlap(d, x) for x in _default_dirs(env)):
+    if any(_overlap(u, x) for u in used for x in _default_dirs(env)):
         raise Unusable("default-dir", "Chrome refuses automation on its default data dir (since Chrome 136).",
                        sign_in_step(env))
     try:
-        owners = {os.stat(p).st_uid for p in (d, os.path.join(d, name))}
+        owners = {os.stat(p).st_uid for p in used}
     except PermissionError:
         owners = {None}
     except OSError:
@@ -126,11 +131,15 @@ def deny_paths(env):
     out = []
     for e in [env] + instance.sibling_envs(env):
         try:
-            c = load(e)
-        except Unusable:
-            c = {}
-        if c is not None:
-            out += [path(e)] + ([c["user_data_dir"]] if c else [])
+            with open(path(e)) as f:
+                c = json.load(f)
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            c = None
+        out.append(path(e))
+        if isinstance(c, dict) and isinstance(c.get("user_data_dir"), str):  # also of a config load() rejects
+            out.append(c["user_data_dir"])
     return out
 
 

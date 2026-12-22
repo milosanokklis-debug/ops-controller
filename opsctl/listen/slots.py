@@ -1,6 +1,6 @@
 """Build slots and the queue of held Builder jobs (max_builds, max_builds_per_repo, one Builder per branch)."""
 from opsctl import agents, claude, state
-from opsctl.listen.common import plan
+from opsctl.listen.common import _open_questions, plan
 
 LOCAL = "local-builder"
 
@@ -138,6 +138,15 @@ class SlotsMixin:
                 continue
             del self.slots[jid]
             self.start_stage(jid, "builder", job, now)
+
+    def _resume_waiting(self, now):
+        """Builders waiting in `resume` take a free build slot before held and new jobs, not on the next heartbeat."""
+        for jid in sorted(self._of("builder", "resume"), key=lambda j: self.slots[j].get("started_at") or 0):
+            if self._near_now(now) or not self._build_room(jid) or _open_questions(self.jobs.get(jid) or {}):
+                continue
+            job = self._fresh(jid)
+            if isinstance(job, dict):
+                self.after_renew(jid, job, now)
 
     def _pending(self):
         from opsctl.updater import pending_file

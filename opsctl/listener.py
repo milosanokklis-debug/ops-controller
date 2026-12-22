@@ -357,6 +357,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         if self.paused:
             return
         self._resume_paused(now)
+        self._resume_waiting(now)
         self._start_queued(now)
         self._audit_poll(jobs or [], now)
         acts = dict(plan(jobs, self.lane))

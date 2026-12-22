@@ -124,6 +124,10 @@ class HelpmeeTest(Step6):
                 ("Can you get the post published?", publish), ("Is it ok if this gets published?", publish),
                 ("Can you put out a press release?", publish), ("Should the package be publicly published?", publish),
                 ("Can you refresh the token?", secret), ("The API key is missing, can you add it?", secret),
+                ("Can I look at the secrets file?", secret), ("Please supply the API key.", secret),
+                ("The deploy requires a token. Could you provide it?", secret), ("Can I invalidate the API key?", secret),
+                ("Drop the token?", secret), ("Should I make a payment?", money),
+                ("Is a payment of 20 dollars ok?", money), ("Is $20 ok for a domain?", money),
                 ("Delete the production database table?", data), ("Can we change the goal of the job to X?", goal)):
             with self.subTest(text=text):
                 self.assertEqual(rules.needs_owner(text), why)

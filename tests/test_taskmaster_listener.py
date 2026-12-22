@@ -91,7 +91,7 @@ class Start(TaskmasterCase):
 
     def test_the_code_checks_get_a_pr_that_was_dropped_since_github_may_have_reopened_and_merged_it(self):
         jid, prs = self.finished(), ["https://github.com/me/app/pull/%d" % n for n in (1, 2)]
-        self.w.jobs[jid]["pr_urls"] = prs
+        self.w.jobs[jid].update(pr_urls=prs, holder=self.hub.id)
         self.hub.progress(jid, agents.dropped_entry(prs[1], "superseded"))
         self.launcher.add(FakeHandle(ticks=LONG, pid=1))
         with mock.patch.object(checks, "facts", return_value=facts()) as f:

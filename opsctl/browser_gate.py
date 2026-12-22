@@ -14,12 +14,12 @@ import re
 import urllib.parse
 
 from opsctl import agents
-from opsctl.hub import HubError
+from opsctl.hub import MAX_TEXT, HubError
 
 SIGN_IN, CONFIRM = "HELPMEE (browser sign-in)", "HELPMEE (browser confirm)"
 CONFIRM_MAX = 86400
 STORE = "secrets.env"  # in ~/.config/ops: the lane's secret store that agents/devops.md names
-FIELDS_MAX, FIELD_MAX = 12, 80
+FIELD_MAX = 80
 # Rails and GitHub put new values in these on every page load, so two bodies are compared without them.
 FRESH = re.compile(r"authenticity_token|timestamp|timestamp_secret|required_field_\w+")
 _PASSWORD = re.compile("password|passwd|passphrase|passcode", re.I)
@@ -45,7 +45,8 @@ def clean(text):
 
 
 def line(text, cap=FIELD_MAX):
-    return clean(" ".join(str(text).split()))[:cap]
+    text = clean(" ".join(str(text).split()))
+    return text if len(text) <= cap else text[:cap] + "... (cut)"
 
 
 def where(url):
@@ -162,11 +163,13 @@ def _secret_name(name):
                 or {"secret", "code", "key", "token"} & set(words[-1:]))
 
 
+def _name(text):
+    return line(text).encode("utf-8", "backslashreplace").decode() or "(no name)"
+
+
 def _listed(pairs):
-    shown = ["- %s: %r" % (line(k).encode("utf-8", "backslashreplace").decode() or "(no name)",
-                           "(hidden)" if _secret_name(k) and not _SETTING.fullmatch(v) else line(v))
-             for k, v in pairs[:FIELDS_MAX]]
-    return shown + (["- and %d more" % (len(pairs) - FIELDS_MAX)] if len(pairs) > FIELDS_MAX else [])
+    return ["- %s: %r" % (_name(k), "(hidden)" if _secret_name(k) and not _SETTING.fullmatch(v) else line(v))
+            for k, v in pairs]
 
 
 class Action:
@@ -185,13 +188,20 @@ class Action:
         sent = [p for p in sent if not FRESH.fullmatch(p[0])]
         digest = hashlib.sha256(json.dumps([self.url, request["url"], self.label, self.form["title"],
                                              fields, sent]).encode()).hexdigest()[:12]
-        return "\n".join([
+        off = [_name(k) for k, v in fields if v == "off"]
+        text = "\n".join([
             "%s: may Devops click %r on %s?" % (CONFIRM, line(self.label), _address(self.url)),
             "Page title: %s" % line(self.form["title"]),
             "It sends: %s %s" % (request["method"], _address(request["url"])),
             *_listed(_readable(sent)), *(["Not compared, new on each page: %s" % ", ".join(fresh)] if fresh else []),
-            "The form says:" if fields else "The page has no form values.", *_listed(fields), "Form id: %s" % digest,
+            "The form says:" if fields else "The page has no form values.",
+            *_listed([f for f in fields if f[1] != "off"]), *(["Not ticked: %s" % ", ".join(off)] if off else []),
+            "Form id: %s" % digest,
             "Answer `yes` to allow exactly this once within 24 hours; any other answer means no."])
+        if len(text) > MAX_TEXT:
+            raise ValueError("the form is too long for one question, so the owner cannot see all of it: ask him to do "
+                             "this step himself")
+        return text
 
     def known_app(self, request):
         """Authorizing an OAuth app again whose GitHub page says so and names nothing new."""

@@ -644,7 +644,8 @@ Devops' last resort before the owner: a web step with no CLI or API, in the Chro
 - Gate (`opsctl/browser_gate.py`): a sign-in, code, passkey or CAPTCHA element ends the session and asks the owner. Any
   request but GET and HEAD is held unless he answered `yes` to a question that names that page, button, form and
   request (a digest covers the full addresses, the visible form and the body that is really sent, except values a page
-  makes anew each time, which the question names); a body Chrome does not show is never sent. It works once within 24
+  makes anew each time, which the question names); a body Chrome does not show, or a form
+  too long for one question (4000 characters), is never sent. It works once within 24
   hours. Only his own answers count
   (`agents.is_owner`). The one exception: authorizing an already authorized GitHub OAuth app whose page lists nothing.
   A hub that refuses the question gets a `helpmee` flag; clearing it means "signed in", never yes.

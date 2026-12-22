@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Removed the deprecated `ui-builder` and `ui-forge` agents, the five `ui-forge-*` role agents and the `ui-change` and
+  `ui-forge` skills. UI work goes to the stage agents (`ui-tokens`, `ui-components`, `ui-layout`, `ui-state`, `ui-qa`).
+  `opsctl job qualify` refuses the old names, the listener starts neither, and `opsctl setup` deletes the installed
+  copies (`--dry-run` lists them). Setup's imagegen line is now optional information, not an owner step.
+  `shoot.mjs` moved to `skills/ui-stages/tools/`. Kit 0.24.1 (minimal instructions F11, job 9698db56).
 - The hub section every Builder shares (`agents/shared/hub-builder.md`) is 500 words instead of 1,396 and starts with the
   operating loop: a draft PR before the first step, only that step's test per step, the full checks once at the end. The
   Builders' own step and PR rules say the same. No command, flag or gate changes (minimal instructions F4, job cdb4c9be).

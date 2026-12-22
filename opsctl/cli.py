@@ -171,7 +171,8 @@ def taskmaster_cmd(args, out, hub, gh, env, state_dir, lane, owner=None, **where
         out.write("opsctl taskmaster: %s\n" % e)
         return 1
     now = time.time()
-    f = checks.facts(agents.job_prs(job, claude.job_repos(job, owner)), gh, env, state_dir, lane, **where)
+    f = checks.facts(agents.job_prs(job, claude.job_repos(job, owner)), gh, env, state_dir, lane, repo=job.get("repo"),
+                     **where)
     act, why = checks.decide(f, current["queued_at"] if current else now, now)
     out.write("%s: %s\n\n%s" % ({"release": "would wait", "settle": "would settle as cannot_verify",
                                 "run": "would start the Taskmaster"}[act], why,

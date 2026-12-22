@@ -51,6 +51,12 @@ def installed(env, state_dir, here, run):
     return out
 
 
+def _newest(gh, repo):
+    """(the head commit of a repo's default branch, None), or (None, why it is unknown)."""
+    rc, out = gh(repo, ["api", "repos/%s/commits/HEAD" % repo, "--jq", ".sha"])
+    return (out.strip(), None) if rc == 0 else (None, "the version of %s cannot be read (%s)" % (repo, out))
+
+
 def _not_live(pr, inst, env, run):
     """Why a merged PR's commit is not in the version that runs, or None."""
     path, stamp, kind = inst.get(agents.pr_repo(pr["url"]), (None, None, None))
@@ -82,24 +88,33 @@ def _problems(env, state_dir, lane, run):
                                 for i in items if i["state"] != "connected"]
 
 
-def facts(prs, gh, env, state_dir, lane=None, here=config.HERE, run=subprocess.run):
-    """{prs, waits, docs_only, versions, unrecorded, problems} of a job with these PR urls. waits: why it is not ready
-    to test, one line each; versions: {repo: the commit that runs}; unrecorded: merged repos with no install stamp."""
+def facts(prs, gh, env, state_dir, lane=None, here=config.HERE, run=subprocess.run, repo=None):
+    """{prs, waits, docs_only, versions, unrecorded, problems} of a job with these PR urls; `repo`: the job's own, tested
+    when it has no PR. waits: why it is not ready to test, one line each; versions: {repo: the commit that runs};
+    unrecorded: repos with no install stamp."""
     views, inst = [_pr(gh, u) for u in prs], installed(env, state_dir, here, run)
     waits, versions, unrecorded = [], {}, []
     merged = [p for p in views if p["state"] == "merged"]
     for p in views:
-        repo = agents.pr_repo(p["url"])
         if p["state"] == "unknown":
             waits.append("%s cannot be read (%s)" % (p["url"], p["why"]))
         elif p["state"] == "open":
             waits.append("%s is open" % p["url"])
-        elif p["state"] == "merged":
-            why = None if p["docs_only"] else _not_live(p, inst, env, run)
-            stamp = inst.get(repo, (None, None))[1]
+        elif p["state"] == "merged" and not p["docs_only"]:
+            why = _not_live(p, inst, env, run)
             waits += [why] if why else []
-            versions[repo] = stamp if stamp not in (None, "failed") else p["sha"]
-            unrecorded += [repo] if stamp is None and repo not in unrecorded else []
+    shas = {agents.pr_repo(p["url"]): p["sha"] for p in merged}
+    for r in dict.fromkeys([agents.pr_repo(u) for u in prs] or ([repo] if repo else [])):
+        stamp = inst.get(r, (None, None))[1]
+        if stamp not in (None, "failed"):
+            versions[r] = stamp
+            continue
+        unrecorded += [r] if stamp is None else []
+        sha, why = (shas[r], None) if r in shas else _newest(gh, r)
+        if why:
+            waits.append(why)
+        else:
+            versions[r] = sha
     return {"prs": views, "waits": waits, "versions": versions, "unrecorded": unrecorded,
             "docs_only": bool(merged) and not waits and all(p["docs_only"] for p in merged),
             "problems": _problems(env, state_dir, lane, run)}
@@ -128,7 +143,7 @@ def gate(hub, check, f, now):
 def text(f):
     """The facts for the Taskmaster's prompt; what a device or a repo wrote is fenced as data."""
     lines = ["%s: %s%s" % (p["url"], p["state"], " as %s" % p["sha"] if p["sha"] else "") for p in f["prs"]]
-    lines += ["The version of %s to test: %s%s" % (r, sha, " (merged; no install record on this device)"
+    lines += ["The version of %s to test: %s%s" % (r, sha, " (no install record on this device)"
                                                    if r in f["unrecorded"] else "") for r, sha in f["versions"].items()]
     parts = ["\n".join(lines) or "The job has no pull request."]
     if f["waits"]:

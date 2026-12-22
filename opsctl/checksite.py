@@ -7,7 +7,6 @@ import os
 import socket
 import subprocess
 import time
-import urllib.error
 import urllib.request
 
 from opsctl import checks, config
@@ -59,7 +58,7 @@ def _healthy(url):
     try:
         with urllib.request.urlopen(url + "/api/health", timeout=5) as r:
             return r.status == 200
-    except (OSError, urllib.error.URLError):
+    except OSError:
         return False
 
 

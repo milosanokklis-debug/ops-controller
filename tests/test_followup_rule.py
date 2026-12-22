@@ -57,6 +57,12 @@ class TextsTest(unittest.TestCase):
                          "--proof-file", "--pr <url>", "unsure", "`--kind security`", "Closes #<n>"):
                 self.assertIn(need, adapter, path)
 
+    def test_the_pr_body_is_changed_with_a_call_that_works_on_gh_2_46(self):
+        for path in SHARED:
+            with self.subTest(path=path):
+                self.assertNotIn("gh pr edit", flat(path))
+                self.assertIn("gh api -X PATCH repos/<owner/name>/pulls/<n> -F body=@<file>", flat(path))
+
     def test_the_local_builder_files_too(self):
         self.assertIn("opsctl job followup --kind", between(flat("agents/local-builder.md"), "## Hub adapter", "## Critical"))
 

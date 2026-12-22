@@ -18,7 +18,7 @@ import sys
 import tempfile
 import time
 
-from opsctl import gate, handoff as handoff_check, infra, proof, qa
+from opsctl import gate, handoff as handoff_check, infra, newrepo, proof, qa
 from opsctl.agents import BUILDERS, TIERS
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
@@ -26,7 +26,8 @@ from opsctl.hub import HubError
 ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments", "repo-create",
                 "imagegen", "direction", "qa-request", "touched", "proof run", "proof add", "proof list", "proof check"},
-    "qualifier": {"show", "progress", "ask", "qualify", "attachments", "chat", "history", "board", "touched"},
+    "qualifier": {"show", "progress", "ask", "qualify", "attachments", "chat", "history", "board", "touched",
+                  "new-repo ask", "new-repo create"},
     "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "kit-fault",
@@ -74,6 +75,14 @@ def parser():
     g.add_argument("--of", type=int)
     sub.add_parser("ask", help="ask a question (builder: BigBossSteven; qualifier: the owner)").add_argument(
         "--text", required=True)
+    r = sub.add_parser("new-repo", help="qualifier: a new private GitHub repo under the lane's own account, after the "
+                       "owner approved its exact name").add_subparsers(dest="op", parser_class=_Parser, required=True)
+    for op, text in (("ask", "ask the owner to approve the name, then end your turn"),
+                     ("create", "create the repo the owner approved, with a first commit on main")):
+        o = r.add_parser(op, help=text)
+        o.add_argument("--name", required=True, help="name or owner/name (the owner is github.default)")
+        if op == "ask":
+            o.add_argument("--why", required=True, help="one line for the owner: what the repo is for")
     c = sub.add_parser("chat", help="qualifier, PLAN job: print the owner's unread chat messages (instructions) and "
                        "mark them read; --all: the whole chat history, nothing marked read")
     c.add_argument("--all", "--history", dest="all", action="store_true")
@@ -283,7 +292,8 @@ def _run(argv, env, hub, out, gh):
     elif args.job is not None and args.job != jid:
         raise Refused("this session works on job %s only" % jid)
     key = args.action + {"flag": " %s %s" % (getattr(args, "op", ""), getattr(args, "kind", "")),
-                         "proof": " %s" % getattr(args, "op", "")}.get(args.action, "")
+                         "proof": " %s" % getattr(args, "op", ""),
+                         "new-repo": " %s" % getattr(args, "op", "")}.get(args.action, "")
     if key not in ROLE_CMDS[role]:
         raise Refused("%s may not run `%s`" % (role, key))
     if env.get("OPSCTL_SELFTEST_DIR") and key not in SELFTEST_CMDS:
@@ -336,9 +346,19 @@ def _unread(hub, jid):
     return j.get("drive") == "plan" and bool((j.get("chat") or {}).get("unread_owner"))
 
 
+def _no_new_repo(text):
+    if newrepo.reserved(text):
+        raise Refused("a NEW REPO question comes only from `opsctl job new-repo ask`")
+
+
 def _ask(hub, jid, role, args, env, out):
+    _no_new_repo(args.text)
+    return _post_question(hub, jid, role, args.text, out)
+
+
+def _post_question(hub, jid, role, text, out):
     try:
-        ok = hub.ask(jid, args.text, audience=ASK_AUDIENCE[role]) is not False
+        ok = hub.ask(jid, text, audience=ASK_AUDIENCE[role]) is not False
     except HubError as e:
         if e.status == 409 and role == "qualifier" and _unread(hub, jid):
             ok = False
@@ -348,6 +368,45 @@ def _ask(hub, jid, role, args, env, out):
         out.write(UNREAD if role == "qualifier" and _unread(hub, jid) else "opsctl job: the hub refused the question\n")
         return 1
     out.write("asked; end your turn now, you are resumed with the answer\n")
+    return 0
+
+
+def _new_repo(hub, jid, role, args, env, out):
+    from opsctl import accounts, settings
+    try:
+        conf = settings.load(env)
+    except settings.SettingsError as e:
+        raise Refused(str(e))
+    job = _find(hub, jid) or {}
+    if "hub" in (conf["lane"], job.get("lane")):
+        raise Refused("no new repos on the hub lane: the owner makes one by hand and adds it to hub_repos")
+    gh = accounts.GitHub(conf["github"], env)
+    full = newrepo.full_name(args.name, gh.default_login)
+    if args.op == "ask" and newrepo.is_open(job, full):
+        out.write("the question for %s is already open; end your turn now, you are resumed with the answer\n" % full)
+        return 0
+    if job.get("state") != "qualifying":
+        raise Refused("job %s is %s; a new repo is made only while the job is qualifying" % (jid, job.get("state")))
+    if args.op == "ask":
+        why = " ".join(args.why.split())
+        if not why:
+            raise Refused("--why is empty: say in one line what the repo is for")
+        if len(why) > 500:
+            raise Refused("--why has %d characters, at most 500: say in one line what the repo is for" % len(why))
+        newrepo.check_free(gh, full)
+        return _post_question(hub, jid, role, newrepo.question(full, why), out)
+    q = newrepo.approval(job, full, env)
+    try:
+        repo = newrepo.create(gh, full, jid, before_post=lambda: hub.progress(
+            jid, "new repo: creating the private GitHub repo %s (question %s, approved by %s)"
+            % (full, q["id"], q["answered_by"])))
+    except accounts.AccountError as e:
+        out.write("opsctl job: %s\n" % e)
+        return 1
+    created = "new repo: created %s (main at " % repo["url"]
+    if not any(str(p.get("text")).startswith(created) for p in job.get("progress") or []):
+        hub.progress(jid, created + "%s)" % repo["sha"])
+    out.write("created %s, main at %s; go on with --repo %s\n" % (repo["url"], repo["sha"], full))
     return 0
 
 
@@ -377,6 +436,7 @@ MERGE_CI = re.compile(r"--admin|merge (is )?blocked|blocked .*merge|branch prote
 
 
 def _helpmee(hub, jid, role, args, env, out):
+    _no_new_repo(args.text)
     if MERGE_CI.search(args.text):
         raise Refused("a blocked merge or CI is not an owner matter: read `gh pr view <url> --json "
                       "statusCheckRollup,mergeStateStatus`; pending: answer wait for checks; red: devops; CLEAN: "
@@ -499,6 +559,8 @@ def _answer(hub, jid, role, args, env, out):
     if q is None or q.get("answer") is not None or not (q.get("audience") == "steven" or qualifier_q):
         raise Refused("question %s is not an open steven question of job %s, nor an open Qualifier question of a "
                       "needs_answers job" % (args.question, jid))
+    if newrepo.reserved(q.get("text")):
+        raise Refused("question %s asks the owner to approve a new repo: leave it open for the owner" % args.question)
     if items:
         _post_claim(hub, jid, "answer", "answer:%s" % args.question, items)
     try:
@@ -2172,7 +2234,7 @@ def _target_note(hub, jid, role, args, env, out):
     return 0
 
 
-ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "progress": _progress, "ask": _ask, "helpmee": _helpmee, "infra-approve-from-task": _infra_approve_from_task,
+ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "progress": _progress, "ask": _ask, "new-repo": _new_repo, "helpmee": _helpmee, "infra-approve-from-task": _infra_approve_from_task,
            "infra-helpmee": _infra_helpmee, "imagegen": _imagegen,
            "direction": _direction, "answer": _answer,
            "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done,

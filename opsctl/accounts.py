@@ -5,6 +5,7 @@ The token comes from `gh auth token --user <login>` (gh's own keyring) at job st
 `gh auth git-credential` for github.com (gh's helper prefers GH_TOKEN). It is never in argv, state.json or a note.
 A mapped account that is not logged in fails the job; there is no fallback to another account.
 """
+import json
 import subprocess
 
 from opsctl import claude
@@ -82,7 +83,10 @@ class GitHub:
                          timeout=TIMEOUT)
         except (OSError, subprocess.SubprocessError) as e:
             return 1, "", str(e)
-        return p.returncode, (p.stdout or "").strip(), " ".join((p.stderr or "").split())[:200]
+        err = " ".join((p.stderr or "").split())
+        if env.get("GH_TOKEN"):
+            err = err.replace(env["GH_TOKEN"], "[redacted]")
+        return p.returncode, (p.stdout or "").strip(), err[:200]
 
     def login_for(self, repo):
         """The login settings map repo to, or None. No gh call."""
@@ -97,6 +101,11 @@ class GitHub:
         overlay = {"GH_TOKEN": self._token(login, lookup, _norm(repo))}
         overlay.update(git_helper_env(lookup))
         return login, overlay
+
+    def child_env(self, repo, base=None):
+        """The whole env of a process that works on repo: base with only repo's account token. Raises AccountError."""
+        base = base if base is not None else self.env
+        return dict(_lookup(base), **self.env_for(repo, base)[1])
 
     def _token(self, login, lookup, mapped):
         """login's gh token, checked with `gh api user`. Raises AccountError."""
@@ -131,3 +140,14 @@ class GitHub:
         if "HTTP 404" in err:
             return False
         raise AccountError("cannot tell whether %s exists on GitHub: %s" % (_norm(repo), err or "gh api failed"))
+
+    def api(self, env, *args):
+        """The JSON object `gh api <args>` answers with. Raises AccountError with GitHub's error."""
+        rc, out, err = self._gh(["api", *args], env)
+        try:
+            body = json.loads(out) if rc == 0 else None
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            raise AccountError("GitHub refused `gh api %s`: %s" % (" ".join(args[:3]), err or "no JSON in the answer"))
+        return body

@@ -1389,6 +1389,70 @@ class TransientFetchTest(Case):
         self.assertEqual(len(self.hub.board), 1)
 
 
+class CancelRetryTest(Case):
+    """dc4cbbcf: a cancel the hub did not take is tried again on the next pass."""
+    fail_install, causes = CauseTest.fail_install, CauseTest.causes
+    KEY = "step:install ops-qol-agents"
+
+    def cancel_fails(self, status=None):
+        def cancel(jid, note=None):
+            raise HubError("hub unreachable", status=status)
+        self.hub.cancel_job = cancel
+
+    def hub_back(self):
+        del self.hub.cancel_job
+
+    def clean_pass(self):
+        self.run.rc = {}
+        self.advance("ops-qol-agents")
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+
+    def test_unreachable_hub_keeps_the_job_and_the_next_pass_cancels_it(self):
+        self.fail_install()
+        self.cancel_fails()
+        self.clean_pass()
+        self.assertEqual(self.causes()[self.KEY]["board_job"], "b1")
+        self.hub_back()
+        self.clock.t += 180
+        self.clean_pass()
+        self.assertEqual(self.hub.cancelled, [
+            ("b1", "resolved: update pass %s on me@pc no longer fails this" % updater._utc(T0))])
+        self.assertEqual(self.causes(), {})
+
+    def test_failing_again_while_the_cancel_is_owed_sets_no_helpmee(self):
+        self.fail_install()
+        self.cancel_fails(503)
+        self.clean_pass()
+        self.fail_install()
+        self.assertEqual([f[1] for f in self.hub.flags], ["devops"])
+        self.assertEqual(len(self.hub.board), 1)
+        self.assertEqual(self.causes()[self.KEY]["board_job"], "b1")
+
+    def test_failing_again_after_the_owed_cancel_counts_as_new(self):
+        self.fail_install()
+        self.cancel_fails()
+        self.clean_pass()
+        self.hub_back()
+        self.fail_install()
+        self.assertEqual([c[0] for c in self.hub.cancelled], ["b1"])
+        self.assertEqual([f[1] for f in self.hub.flags], ["devops", "devops"])
+        self.assertEqual(self.causes()[self.KEY]["board_job"], "b2")
+
+    def test_retryable_statuses_keep_the_entry(self):
+        self.fail_install()
+        for status in (408, 429, 500):
+            with self.subTest(status):
+                self.cancel_fails(status)
+                self.clean_pass()
+                self.assertIn(self.KEY, self.causes())
+
+    def test_other_4xx_drops_the_entry(self):
+        self.fail_install()
+        self.cancel_fails(404)
+        self.clean_pass()
+        self.assertEqual(self.causes(), {})
+
+
 class NoticeTest(Case):
     """c1fe0551 step 1: one board job per device, instance and failing item; a later good pass closes it."""
     fail_install, causes = CauseTest.fail_install, CauseTest.causes

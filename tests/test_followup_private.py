@@ -62,6 +62,23 @@ LEAKS = {
     "joined pass": "userpass=hunter2hunter2",
     "joined upper case pass": "DBPASS=hunter2hunter2",
     "xml password": "<db.password>hunter2hunter2</db.password>",
+    "suffixed pass": "DB_PASS_PROD=hunter2hunter2",
+    "numbered pass": "pass1: hunter2hunter2",
+    "make default": "DB_PASS ?= hunter2hunter2",
+    "upper case pass without a space": "PASS:hunter2hunter2",
+    "yaml block password": "password: |\n  correct horse battery\n  hunter2",
+    "yaml folded token": "token: >-\n    hunter2hunter2",
+    "wrapped password": "PASSWORD = (\n    'hunter2hunter2')",
+    "kubernetes password": "- name: DB_PASSWORD\n  value: hunter2hunter2",
+    "xml attribute password": '<add key="DbPassword" value="hunter2hunter2"/>',
+    "docker password": "ENV DB_PASSWORD hunter2hunter2hunter2",
+    "xml pwd": "<pwd>hunter2hunter2</pwd>",
+    "xml passwd": "<passwd type='x'>hunter2hunter2</passwd>",
+    "xml cdata": "<password><![CDATA[hunter2hunter2]]></password>",
+    "hugging face token": "hf_" + "hunter2" * 5,
+    "digitalocean token": "dop_v1_" + "hunter2" * 5,
+    "shopify token": "shpat_" + "hunter2" * 5,
+    "pypi token": "pypi-" + "hunter2" * 5,
     "json pass": '{"pass": "hunter2hunter2"}',
     "pass of several words": "DB_PASS: correct horse battery",
     "pass subscript": 'os.environ["DB_PASS"] = "hunter2hunter2"',
@@ -238,7 +255,7 @@ class CleanTest(PrivateCase):
         self.assertNotIn("changed to keep", out)
 
     def test_one_very_long_word_is_cleaned_in_time(self):
-        for word in ("key" * 20000, "--" + "key" * 20000, "pass" * 15000, "password" * 8000):
+        for word in ("key" * 20000, "--" + "key" * 20000, "pass" * 15000, "password" * 8000, "cookie: " * 5000):
             start = time.process_time()
             self.run_(problem=word)
             self.assertLess(time.process_time() - start, 5, word[:12])

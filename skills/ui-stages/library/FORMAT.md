@@ -34,8 +34,10 @@ Style tags: `minimal`, `editorial`, `swiss`, `brutalist`, `playful`, `bold`, `el
   `id` (`side-rail`, `command-palette`, `bottom-tabs`). One entry per pattern; the owner's own sites may repeat one.
 - **colors**: `schemes.light` and/or `schemes.dark`, matching `mode`: `#rrggbb` for each role `background`,
   `surface`, `text`, `muted`, `primary`, `on_primary`, `border`, `accent`. `contrast` per scheme: `text` and `muted` on
-  the background, `on_primary` on primary, one decimal (the checker prints the right numbers). `measured`: true when
-  every value was read from the page or its published tokens, false when we filled in a role ourselves.
+  the background, `on_primary` on primary, one decimal (the checker prints the right numbers). `url` shows where the
+  values come from: the captured page of a layout or navigation entry, or the file or page that publishes the palette
+  or tokens. `measured`: true when every value was read there, false when we filled in a role ourselves (a border, a
+  button label). When `text` contrast is under 4.5, `borrow` names the contrast and what to change.
 - **libraries**: `license` (SPDX id, or what the site says), `framework` (a list), `best_at`.
 
 ## Duplicates

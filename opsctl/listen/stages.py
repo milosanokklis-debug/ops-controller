@@ -180,7 +180,7 @@ class StagesMixin:
         seen = self._branch_prs(jid, job, now)
         if seen is None or (seen and all(m for _, m, _, _ in seen)):
             return False
-        return not any((self._read_pr(jid, pr, now) or {}).get("auto_merge") for pr in self._job_prs(job))
+        return not any((self._read_pr(jid, pr, now) or {}).get("auto_merge") for pr in self._job_prs(job, now))
 
     @staticmethod
     def _mark_flagged(s, job):
@@ -297,18 +297,22 @@ class StagesMixin:
                           % gap)
 
     def _flag_devops(self, jid, job, reason):
-        """One devops flag and note per job and reason; the job is not failed."""
+        """One devops flag and note per job and reason; the job is not failed. False when the hub did not take the flag."""
         if any(f.get("kind") == "devops" and f.get("cleared_at") is None and f.get("reason") == reason
                for f in job.get("flags") or []) or (jid, reason) in self.refused:
-            return  # already said; the lease lapsing hands the job out again
+            return True  # already said; the lease lapsing hands the job out again
         self.refused.add((jid, reason))
         self.log("job %s: %s" % (jid, reason))
+        landed = []
         for call in (lambda: self.hub.set_flag(jid, "devops", reason),  # first: the flag stops a repeat of the note
                      lambda: self.hub.progress(jid, reason)):
             try:
                 call()
+                landed.append(True)
             except HubError as e:
+                landed.append(False)
                 self.log("job %s: could not post the refusal: %s" % (jid, e))
+        return landed[0]
 
     def launch(self, jid, role, job, now, resume=None, text=None, model=None, fail_job=True):
         """model: the one the resumed session started with; None = agents.model_for (the Qualifier's pre-check).

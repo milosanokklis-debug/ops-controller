@@ -27,14 +27,14 @@ from opsctl.hub import HubError
 
 ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments", "attach", "repo-create",
-                "imagegen", "direction", "qa-request", "touched", "owner-step", "proof run", "proof add", "proof list", "proof check",
-                "followup"},
+                "imagegen", "direction", "qa-request", "touched", "owner-step", "proof run", "proof add", "proof list",
+                "proof check", "pr-drop", "followup"},
     "qualifier": {"show", "progress", "ask", "direction", "qualify", "attachments", "attach", "chat", "history", "board", "touched",
                   "new-repo ask", "new-repo create"},
     "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "attach", "kit-fault",
-               "repo-create", "browser", "owner-step"},
+               "repo-create", "pr-drop", "browser", "owner-step"},
     "qa-kevin": {"show", "progress", "qa", "proof run", "proof list", "proof check", "followup"},
     "taskmaster": {"show", "check-result", "check-fix", "check-site", "owner-step"},
     "auditor": {"show", "progress", "finding", "spawn-fix", "target-note", "propose-project", "followup"},
@@ -169,7 +169,11 @@ def parser():
                    help="work lane with an infra estimate: are your final numbers within it and its caps? "
                    "no records FAIL (infra) and asks BigBossSteven")
     sub.add_parser("done", help="builder: every PR is merged; the job is done").add_argument(
-        "--pr", required=True, action="append")
+        "--pr", required=True, action="append", help="a PR of the job; its other recorded PRs are checked too")
+    a = sub.add_parser("pr-drop", help="builder, devops: a PR of a multi-PR job was closed without a merge on purpose; it "
+                       "no longer holds the job's done")
+    a.add_argument("--pr", required=True)
+    a.add_argument("--reason", required=True, help="why its change is not needed, or which PR has it")
     sub.add_parser("finish", help="local-builder: post the report and end the job done (no PR)").add_argument(
         "--report-file", required=True)
     pf = sub.add_parser("proof", help="builder: record and read the job's proofs (hub v3.78); qa-kevin: re-run a "
@@ -413,6 +417,8 @@ def _free_text(text):
     if gate.reserved(text):
         raise Refused("progress text may not start with `gate:` or `qa:`; record the gate with `opsctl job review "
                       "--review --verdict --sha` and ask QA Kevin with `opsctl job qa-request`")
+    if text.lstrip().lower().startswith("pr dropped:"):
+        raise Refused("progress text may not start with `PR dropped:`; drop a closed PR with `opsctl job pr-drop`")
 
 
 def _progress(hub, jid, role, args, env, out):
@@ -1030,6 +1036,14 @@ def _pr_repo(url):
     return pr_repo(url)
 
 
+def _job_repos(job, env):
+    from opsctl import claude
+    try:
+        return claude.job_repos(job, owner=_owner(env))
+    except claude.RepoError as e:
+        raise Refused("the job's repos: %s" % e)
+
+
 def _prs(hub, jid, args, env):
     """The --pr urls, checked; with two or more, each must be on one of the job's repos."""
     prs = []
@@ -1037,14 +1051,10 @@ def _prs(hub, jid, args, env):
         if _valid("pr_url", p) not in prs:
             prs.append(p)
     if len(prs) > 1:
-        from opsctl import claude
         j = _find(hub, jid)
         if j is None:
             raise Refused("job %s not found in this device's lane" % jid)
-        try:
-            repos = claude.job_repos(j, owner=_owner(env))
-        except claude.RepoError as e:
-            raise Refused("the job's repos: %s" % e)
+        repos = _job_repos(j, env)
         bad = [p for p in prs if _pr_repo(p) not in repos]
         if bad:
             raise Refused("PR(s) not on the job's repos (%s): %s" % (", ".join(repos), " ".join(bad)))
@@ -1095,11 +1105,10 @@ def _pr_view(gh, pr):
 
 def _own_pr(job, jid, pr, st, env):
     """None when pr is one of the job's own: on its repos, from its branch, not a fork; else why not."""
-    from opsctl import claude
     try:
-        repos = claude.job_repos(job, owner=_owner(env))
-    except claude.RepoError as e:
-        return "the job's repos: %s" % e
+        repos = _job_repos(job, env)
+    except Refused as e:
+        return str(e)
     want = job.get("branch") or "ops/%s" % jid
     if _pr_repo(pr) not in repos:
         return "%s is not on the job's repos (%s)" % (pr, ", ".join(repos))
@@ -1398,52 +1407,106 @@ def _infra_review(hub, jid, j, args, env, pr, sha):
         pr, sha[:12], why or "see his findings", table, what)
 
 
+def _pr_state(gh, pr):
+    """OPEN, MERGED or CLOSED, or None when gh failed."""
+    rc, st = gh(["pr", "view", pr, "--json", "state", "-q", ".state"])
+    return st.strip()[:40] if rc == 0 else None
+
+
+def _branch_prs(job, jid, repos, gh):
+    """The open and merged PRs GitHub shows on the job's branch in repos, reported or not."""
+    from opsctl import ci
+    branch, found = job.get("branch") or "ops/%s" % jid, []
+    for repo in repos:
+        rc, text = gh(ci.list_argv(repo, branch))
+        try:
+            listed = ci.read_list(text if rc == 0 else "", branch, repos)
+        except ValueError:
+            raise Refused("cannot list the PRs of %s with gh (rc %s)" % (repo, rc))
+        found += [u for u, (state, _, _) in listed.items() if state != "CLOSED"]
+    return found
+
+
+def _pr_drop(hub, jid, role, args, env, out):
+    from opsctl import agents
+    pr = _valid("pr_url", args.pr)
+    reason = agents._one(args.reason, 1000).strip()
+    if not reason:
+        raise Refused("--reason says why the PR is not needed")
+    st = _pr_state(args.gh, pr)
+    if st != "CLOSED":
+        raise Refused("only a PR closed without a merge can be dropped; %s is %s" % (pr, st or "unreadable (gh failed)"))
+    j = _find(hub, jid) or {}
+    try:
+        hub.settle_pr(jid, pr, "dropped", reason)
+    except HubError as e:
+        if e.status != 404 or pr not in agents.job_prs(j, _job_repos(j, env)):
+            raise Refused("the hub does not drop %s: %s" % (pr, e))
+        out.write("opsctl job: this hub does not record drops yet (before v3.98); noted in the progress log\n")
+    hub.progress(jid, agents.dropped_entry(pr, reason))
+    out.write("PR dropped: %s; it no longer holds the job's done\n" % pr)
+    return 0
+
+
+def _not_done(hub, jid, what, out):
+    out.write("opsctl job: not done; %s\n" % what)
+    try:
+        hub.progress(jid, "not done; %s" % what)
+    except HubError:
+        pass
+    return 1
+
+
+def _complete_done(hub, jid, out, said, **fields):
+    try:
+        hub.complete(jid, "done", **fields)
+    except HubError as e:
+        if not 400 <= (e.status or 0) < 500:
+            raise
+        if (_find(hub, jid) or {}).get("state") == "done":  # the listener saw the merge first
+            out.write("job done (already done: the listener saw the merge)\n")
+            return 0
+        out.write("opsctl job: the hub refused done; the job is not finished: %s\n" % e)
+        return 1
+    out.write("job done%s\n" % (" (%s)" % said if said else ""))
+    return 0
+
+
 def _done(hub, jid, role, args, env, out):
+    from opsctl import agents
     prs = _prs(hub, jid, args, env)
     _not_local(hub, jid)
     j = _find(hub, jid) or {}
     if j.get("state") == "done":  # the listener saw the merge first
         out.write("job done (already done: the listener saw the merge)\n")
         return 0
+    repos = _job_repos(j, env) if j.get("repo") else []
+    recorded = agents.job_prs(j, repos)
+    found = list(dict.fromkeys(prs + recorded + (_branch_prs(j, jid, repos, args.gh) if len(repos) > 1 else [])))
+    dropped = [p for p in found if p in agents.dropped_prs(j) and _pr_state(args.gh, p) == "CLOSED"]
+    prs = [p for p in found if p not in dropped] or prs
+    many = len(set(prs + recorded)) > 1
+    closed = [p for p in prs if _pr_state(args.gh, p) == "CLOSED"] if many else []
+    if closed:
+        return _not_done(hub, jid, "closed without a merge: %s. Reopen and merge it, or when its change is not needed: %s"
+                         % (", ".join(closed), "; ".join("opsctl job pr-drop --pr %s --reason <why>" % p for p in closed)), out)
     critical, qa_on = gate.mode(j) == "critical", _qa_required(j, env)
     if critical or qa_on or proof.enforced(j):
         held = _merge_prs(j, jid, prs, args.gh, env, hub, gated=critical, qa_gated=qa_on)
         if held:
             what = "the critical gate" if critical else "QA Kevin's gate" if qa_on else "the merge gate"
-            out.write("opsctl job: not done; %s holds: %s\n" % (what, "; ".join(held)))
-            try:
-                hub.progress(jid, "not done, %s holds: %s" % (what, "; ".join(held)))
-            except HubError:
-                pass
-            return 1
+            return _not_done(hub, jid, "%s holds: %s" % (what, "; ".join(held)), out)
     open_ = []  # every PR must be merged, one or several
     for p in prs:
-        rc, st = args.gh(["pr", "view", p, "--json", "state", "-q", ".state"])
-        if rc != 0 or st.strip() != "MERGED":
-            open_.append("%s (%s)" % (p, st.strip()[:40] if rc == 0 else "gh failed"))
+        st = _pr_state(args.gh, p)
+        if st != "MERGED":
+            open_.append("%s (%s)" % (p, "gh failed" if st is None else st))
     if open_:
-        out.write("opsctl job: not done; not merged: %s\n" % ", ".join(open_))
-        try:
-            hub.progress(jid, "not merged yet: %s" % ", ".join(open_))
-        except HubError:
-            pass
-        return 1
+        return _not_done(hub, jid, "not merged: %s" % ", ".join(open_), out)
     if len(prs) > 1:
         _all_prs(hub, jid, prs, "all PRs merged", out)
-    try:
-        ok = hub.complete(jid, "done", pr_url=prs[0]) is not False
-    except HubError as e:
-        if e.status != 409:
-            raise
-        ok = False
-    if not ok:
-        if (_find(hub, jid) or {}).get("state") == "done":  # the listener saw the merge first
-            out.write("job done (already done: the listener saw the merge)\n")
-            return 0
-        out.write("opsctl job: the hub refused done; the job is not finished\n")
-        return 1
-    out.write("job done\n")
-    return 0
+    return _complete_done(hub, jid, out, None, pr_url=j["pr_url"] if j.get("pr_url") in prs else prs[0],
+                          merged_prs=prs if many else None)
 
 
 def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
@@ -1585,20 +1648,7 @@ def _finish(hub, jid, role, args, env, out):
     parts = [body[i:i + size] for i in range(0, len(body), size)]
     for i, part in enumerate(parts, 1):
         hub.progress(jid, ("report (%d/%d):\n" % (i, len(parts)) if len(parts) > 1 else "report:\n") + part)
-    try:
-        ok = hub.complete(jid, "done", note=report[:NOTE_MAX]) is not False
-    except HubError as e:
-        if e.status != 409:
-            raise
-        ok = False
-    if not ok:
-        if (_find(hub, jid) or {}).get("state") == "done":
-            out.write("job done (already done)\n")
-            return 0
-        out.write("opsctl job: the hub refused done; the job is not finished\n")
-        return 1
-    out.write("job done (report posted)\n")
-    return 0
+    return _complete_done(hub, jid, out, "report posted", note=report[:NOTE_MAX])
 
 
 def _redact(text):
@@ -2540,7 +2590,7 @@ def _target_note(hub, jid, role, args, env, out):
 ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "progress": _progress, "ask": _ask, "new-repo": _new_repo, "helpmee": _helpmee, "infra-approve-from-task": _infra_approve_from_task,
            "infra-helpmee": _infra_helpmee, "imagegen": _imagegen,
            "direction": _direction, "answer": _answer,
-           "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done,
+           "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done, "pr-drop": _pr_drop,
            "finish": _finish, "mode": _mode, "flag": _flag,
            "restart": _restart, "attachments": _attachments, "attach": _attach, "fix-pr": _fix_pr, "repo-create": _repo_create, "ci-push": _ci_push,
            "handback": _handback, "finding": _finding, "followup": _followup, "spawn-fix": _spawn_fix, "target-note": _target_note,

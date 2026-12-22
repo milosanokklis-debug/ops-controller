@@ -1300,6 +1300,21 @@ class CauseTest(Case):
         self.assertEqual(len(self.hub.board), 1)
         self.assertTrue(self.line().endswith("; devops already tried, owner needed"), self.line())
 
+    def test_a_done_board_job_gets_a_new_one_with_its_flag(self):
+        self.fail_install()
+        real = self.hub.set_flag
+
+        def set_flag(jid, kind, reason):
+            if jid == "b1":
+                raise HubError("409 job_done", 409, {"error": "job_done"})
+            real(jid, kind, reason)
+        self.hub.set_flag = set_flag
+        self.fail_install()
+        self.assertEqual(len(self.hub.board), 2)
+        self.assertEqual([f[:2] for f in self.hub.flags if f[0] == "b2"], [("b2", "devops")])
+        self.assertEqual(self.causes()["step:install ops-qol-agents"]["board_job"], "b2")
+        self.assertNotIn("owner needed", self.line())
+
     def test_malformed_cause_entry_counts_as_new(self):
         self.fail_install()
         cid = "step:install ops-qol-agents"

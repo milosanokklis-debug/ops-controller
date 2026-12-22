@@ -3,7 +3,7 @@ survives a restart; a run that ends without a result is tried once more. Memhub3
 import os
 from unittest import mock
 
-from opsctl import checks, checksite, state
+from opsctl import agents, checks, checksite, state
 from tests.fakes import FakeHandle
 from tests.test_listener import T0, Case
 
@@ -88,6 +88,15 @@ class Start(TaskmasterCase):
         with mock.patch.object(checks, "facts", return_value=facts()) as f:
             self.run_for(5)
         self.assertEqual(f.call_args.kwargs["repo"], "me/app")
+
+    def test_the_code_checks_get_a_pr_that_was_dropped_since_github_may_have_reopened_and_merged_it(self):
+        jid, prs = self.finished(), ["https://github.com/me/app/pull/%d" % n for n in (1, 2)]
+        self.w.jobs[jid].update(pr_urls=prs, holder=self.hub.id)
+        self.hub.progress(jid, agents.dropped_entry(prs[1], "superseded"))
+        self.launcher.add(FakeHandle(ticks=LONG, pid=1))
+        with mock.patch.object(checks, "facts", return_value=facts()) as f:
+            self.run_for(5)
+        self.assertEqual(f.call_args.args[0], prs)
 
     def test_one_claim_in_10_minutes_and_none_while_a_taskmaster_runs(self):
         self.run_for(1790)

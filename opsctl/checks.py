@@ -90,7 +90,7 @@ def _problems(env, state_dir, lane, run):
 
 def facts(prs, gh, env, state_dir, lane=None, here=config.HERE, run=subprocess.run, repo=None):
     """{prs, waits, docs_only, versions, unrecorded, problems} of a job with these PR urls; `repo`: the job's own, tested
-    when it has no PR. waits: why it is not ready to test, one line each; versions: {repo: the commit that runs};
+    when no PR merged. waits: why it is not ready to test, one line each; versions: {repo: the commit that runs};
     unrecorded: repos with no install stamp."""
     views, inst = [_pr(gh, u) for u in prs], installed(env, state_dir, here, run)
     waits, versions, unrecorded = [], {}, []
@@ -104,7 +104,8 @@ def facts(prs, gh, env, state_dir, lane=None, here=config.HERE, run=subprocess.r
             why = _not_live(p, inst, env, run)
             waits += [why] if why else []
     shas = {agents.pr_repo(p["url"]): p["sha"] for p in merged}
-    for r in dict.fromkeys([agents.pr_repo(u) for u in prs] or ([repo] if repo else [])):
+    own = [repo] if repo and not merged else []
+    for r in dict.fromkeys([agents.pr_repo(u) for u in prs] + own):
         stamp = inst.get(r, (None, None))[1]
         if stamp not in (None, "failed"):
             versions[r] = stamp

@@ -155,6 +155,11 @@ class JobCase(unittest.TestCase):
 
     def gh(self, argv):
         self.gh_calls.append(list(argv))
+        if argv[:2] == ["pr", "list"]:
+            here = "https://github.com/%s/pull/" % argv[argv.index("-R") + 1]
+            return 0, json.dumps([{"url": u, "state": st, "headRefName": "ops/%s" % self.jid, "headRefOid": "a" * 40,
+                                   "isCrossRepository": False, "mergedAt": None}
+                                  for u, st in self.states.items() if u.startswith(here)])
         url = argv[2]
         return 0, self.states.get(url, "OPEN") + "\n"
 
@@ -172,7 +177,7 @@ class ReviewTest(JobCase):
         self.assertEqual(rc, 0, out)
         j = self.w.jobs[self.jid]
         self.assertEqual((j["state"], j["pr_url"]), ("review", A))
-        self.assertEqual(self.w.progress[-1]["pr_urls"], [A, B])
+        self.assertEqual(j["pr_urls"], [A, B])
 
     def test_AC_2_5_pr_outside_the_jobs_repos_is_refused(self):
         rc, out = self.run_("builder", "review", "--pr", A, "--pr", "https://github.com/other/x/pull/3")
@@ -189,7 +194,7 @@ class ReviewTest(JobCase):
         rc, out = self.run_("builder", "review", "--pr", A, "--pr", B)
         self.assertEqual(rc, 0, out)
         p = self.w.progress[-1]
-        self.assertIsNone(p["pr_urls"])
+        self.assertEqual(self.w.jobs[self.jid]["pr_urls"], [])
         self.assertIn(A, p["text"])
         self.assertIn(B, p["text"])
         self.assertEqual(self.w.jobs[self.jid]["state"], "review")
@@ -367,7 +372,7 @@ class HubTroubleTest(JobCase):
         self.states = {A: "MERGED"}
         rc, out = self.run_("builder", "done", "--pr", A, "--pr", A)
         self.assertEqual(rc, 0, out)
-        self.assertEqual([c[2] for c in self.gh_calls], [A])  # one PR, checked once
+        self.assertEqual([c[2] for c in self.gh_calls if c[1] == "view"], [A])  # one PR, checked once
         self.assertEqual(self.w.jobs[self.jid]["state"], "done")
 
 

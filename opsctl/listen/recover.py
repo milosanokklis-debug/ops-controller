@@ -1,0 +1,155 @@
+"""A job with several PRs that nobody finishes: bring its Builder back, then Devops; and the safety net for jobs that are
+done with a PR still open (design.md "A job with several PRs")."""
+import time
+
+from opsctl import agents, qa
+from opsctl.hub import HubError, seconds
+from opsctl.listen.common import (CI_EVERY, CI_SETTLE, MERGE_REFUSED, NET_EVERY, NET_PRS, NET_SECS, PARTIAL_NOTE,
+                                  PARTIAL_RESUMES, REOPEN_DAYS, REOPEN_REFUSED, _active, _open_questions)
+
+STATUS = {"conflict": "merge conflict with %s", "red": "checks red", "pending": "checks running", "green": "checks green"}
+
+
+def _pr_line(pr, st):
+    if st["merged"]:
+        return "- %s: merged" % pr
+    if not st["open"]:
+        return "- %s: closed without a merge" % pr
+    what = STATUS[st["status"]]
+    return "- %s: open, %s" % (pr, what % agents._one(st["base"], 100) if "%s" in what else what)
+
+
+class RecoverMixin:
+    """Methods of Listener (opsctl/listener.py); no __init__, no state of its own."""
+
+    def _partial_recover(self, j, now):
+        """A review job with two or more PRs, one of them not merged, whose Builder is gone: its dead slot is relaunched,
+        PARTIAL_RESUMES times over the job's life, then Devops is flagged; without a slot here the hub puts the job
+        back in the queue. A job no device holds goes to _unheld. True while it is handled here, so the CI watch leaves
+        it alone."""
+        if not self._in_review(j):
+            return False
+        jid = str(j.get("id"))
+        if jid not in self.slots and not j.get("lease_expires_at"):
+            self._unheld(jid, j, now)
+            return True
+        if len(agents.job_prs(j, self._repos(j))) < 2:
+            return False
+        if (not self._parked(j) if jid in self.slots else self._someone_on_it(jid, j)) or _active(j, "usage") \
+                or _open_questions(j) or (self._qa_on(j) and qa.pending(j)):
+            return False
+        prs = [(pr, self._read_pr(jid, pr, now)) for pr in self._job_prs(j, now)]
+        if any(st is None or (st["auto_merge"] and st["open"]) for _, st in prs):
+            return False
+        left = [pr for pr, st in prs if not st["merged"]]
+        key = "partial:%s" % jid
+        n = self.tries.get(key, 0)
+        if not left or n > PARTIAL_RESUMES:
+            return False
+        if self.recover_next.get(jid, 0) > now:
+            return True
+        if jid not in self.slots:
+            return self._reopen(jid, left, "in review with no Builder slot on the device that holds it", now)
+        if n < PARTIAL_RESUMES and self._resume_held(jid, now):
+            return True
+        self.recover_next[jid] = now + CI_EVERY
+        if n == PARTIAL_RESUMES:
+            reason = "not every PR of the job is merged and its Builder ended %d times: %s" % (n + 1, ", ".join(left))
+            if self._flag_devops(jid, j, reason):
+                self.tries[key] = n + 1
+            else:
+                self.refused.discard((jid, reason))
+            return True
+        self.tries[key] = n + 1
+        lines = "\n".join(_pr_line(pr, st) for pr, st in prs)
+        self._relaunch(jid, self.slots[jid], j, now, fail_job=False,
+                       note=PARTIAL_NOTE % (lines, agents._fact("branch", self._branch(jid, j))))
+        self._ci_note(jid, "listener: the Builder was gone with a PR not merged; resumed (%d/%d):\n%s"
+                      % (n + 1, PARTIAL_RESUMES, lines))
+        return True
+
+    def _unheld(self, jid, j, now):
+        """A review job no device holds: the hub reopened it for Devops, so it has no lease. While the hub keeps it in
+        review it is flagged again CI_SETTLE after Devops cleared its flag, PARTIAL_RESUMES times, then the owner gets a
+        HELPMEE. Nothing else about its PRs holds it: this device may not see the one that is left, QA Kevin runs on a
+        held job only, and an auto-merge can be stuck."""
+        cleared = max((seconds(f.get("cleared_at")) or 0 for f in j.get("flags") or []), default=0)
+        if self._someone_on_it(jid, j) or _active(j, "usage") or _open_questions(j) \
+                or max(self.recover_next.get(jid, 0), cleared + CI_SETTLE) > now:
+            return
+        self.recover_next[jid] = now + CI_EVERY
+        prs = self._job_prs(j, now)
+        left = ", ".join([pr for pr in prs if not (self._read_pr(jid, pr, now) or {}).get("merged")]
+                         or ["one not in its list (%s)" % ", ".join(prs)])
+        key = "unheld:%s" % jid
+        n = self.tries.get(key, 0)
+        if n >= PARTIAL_RESUMES:
+            try:
+                self.hub.set_flag(jid, "helpmee", "no device holds the job, and Devops ended its tries with a PR still not "
+                                                  "settled: %s" % left)
+                self.tries.pop(key)
+            except HubError as e:
+                self.log("job %s: helpmee not set: %s" % (jid, e))
+            return
+        reason = "a PR is still not settled and no Builder can be resumed, since no device holds the job (%d/%d): %s. Merge " \
+                 "it, or drop it with `opsctl job pr-drop`" % (n + 1, PARTIAL_RESUMES, left)
+        self.refused.discard((jid, reason))
+        if self._flag_devops(jid, j, reason):
+            self.tries[key] = n + 1
+
+    def _reopen(self, jid, prs, reason, now):
+        """Ask the hub to put the job back in the build queue. True when it did."""
+        if self.reopen_off:
+            return False
+        try:
+            self.hub.reopen_job(jid, reason, prs)
+        except HubError as e:
+            self.recover_next[jid] = now + (REOPEN_REFUSED if e.status == 409 else MERGE_REFUSED)
+            self.reopen_off = e.status in (404, 422)
+            self.log("job %s: not reopened%s: %s" % (jid, " (a hub before v3.98: not asked again)" if self.reopen_off else "", e))
+            return False
+        self.log("job %s: reopened, %s not merged: %s" % (jid, ", ".join(prs), reason))
+        return True
+
+    def _done_open_prs(self, now):
+        """The safety net, every NET_EVERY: a PR of a done job that is merged or closed on GitHub is settled on the hub;
+        with one still open the job goes back to the build queue, one job a pass."""
+        if self.net_off or now < self.net_next:
+            return
+        self.net_next = now + NET_EVERY
+        try:
+            rows = self.hub.unfinished_prs()
+        except HubError as e:
+            self.net_off = e.status in (404, 422)
+            self.log("unfinished PRs of done jobs not read%s: %s" % (
+                " (a hub before v3.98: not asked again)" if self.net_off else "", e))
+            return
+        left, began = {}, time.monotonic()
+        for r in rows[:NET_PRS]:
+            jid, pr = str(r["job_id"]), str(r["url"])
+            if time.monotonic() - began > NET_SECS:
+                self.log("unfinished PRs of done jobs: gh is slow, the rest waits for the next pass")
+                break
+            st = self._read_pr(jid, pr, now) if agents.PR_URL.fullmatch(pr) else None
+            if st is None:
+                continue
+            if st["merged"]:
+                self._settle(jid, pr, "merged")
+            elif not st["open"]:
+                self._settle(jid, pr, "dropped", "closed on GitHub after the job was done")
+            elif now - seconds(r["job_done_at"]) > REOPEN_DAYS * 86400:
+                self._settle(jid, pr, "dropped", "still open, but the job was done more than %d days ago: not reopened"
+                             % REOPEN_DAYS)
+            else:
+                left.setdefault(jid, []).append(pr)
+        for jid, prs in left.items():
+            if self.recover_next.get(jid, 0) <= now and self._reopen(jid, prs, "done with a PR still open", now):
+                return
+
+    def _settle(self, jid, pr, state, reason=None):
+        try:
+            self.hub.settle_pr(jid, pr, state, reason)
+        except HubError as e:
+            self.log("job %s: %s not settled as %s: %s" % (jid, pr, state, e))
+            return
+        self.log("job %s: %s settled as %s%s" % (jid, pr, state, ": %s" % reason if reason else ""))

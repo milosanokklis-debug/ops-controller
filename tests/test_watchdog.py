@@ -332,6 +332,36 @@ class UnheldTest(WCase):
         self.assertEqual(self.waits(L, [{"repo": "me/a"}, {"repo": "me/b"}], repo="me/c"), 0)
         self.assertEqual(len(L._of("builder", "running")), 2)
 
+    def sibling_full(self):
+        """One own and one sibling Builder fill max_builds=2; a second job then waits, approved, 31 min."""
+        d = os.path.join(self.tmp.name, "sibling")
+        state.save(d, {"listener": {"slots": {"s": {"role": "builder", "state": "running", "pid": 950,
+                                                     "session_id": "s950"}}}})
+        self.alive[950] = True
+        L = self.make(max_builds=2, siblings=[d])
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=900))
+        self.approved(repo="me/a")
+        self.run_for(120, L=L)
+        self.assertEqual(len(L._of("builder", "running")), 1)
+        jid = self.approved(repo="me/b")
+        self.w.jobs[jid]["last_activity_at"] = self.w.now - 1900
+        L._save(self.w.now)
+        return L, jid
+
+    def test_60e6bafd_sibling_full_not_flagged(self):
+        L, jid = self.sibling_full()
+        self.assertEqual(self.wd()[0], 0)
+        self.assertIsNone(self.stalled(jid))
+        self.alive[950] = False
+        L._save(self.w.now)
+        self.assertEqual(self.wd()[0], 1)
+        self.assertIsNotNone(self.stalled(jid))
+
+    def test_60e6bafd_sibling_full_stale_flagged(self):
+        _, jid = self.sibling_full()
+        self.assertEqual(self.wd(at=self.w.now + 600)[0], 1)
+        self.assertIsNotNone(self.stalled(jid))
+
     def test_AC_8_3_fresh_approved_left_alone(self):
         jid = self.approved()
         self.w.jobs[jid]["last_activity_at"] = self.w.now - 60

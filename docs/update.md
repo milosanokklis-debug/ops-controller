@@ -50,13 +50,19 @@ first command (its README).
    and every other git clone directly under the work root (`.wt` and other dot folders are never looked at). The
    fetches run 4 at a time (each with its own 600 s timeout); the fast-forwards, installs and restarts stay one at a
    time. For each: `before` = HEAD; a repo with local changes is `skipped_dirty`, one not on its default branch (or on a
-   detached HEAD) is `skipped_branch`; otherwise `git fetch --no-write-fetch-head origin
+   detached HEAD) is `skipped_branch` (a clean `devops/` branch: see below); otherwise
+   `git fetch --no-write-fetch-head origin
    +refs/heads/<default>:refs/remotes/origin/<default>`, then `git merge --ff-only refs/remotes/origin/<default>`,
    and `after` = HEAD. No `git pull`: it reads FETCH_HEAD, and another git fetching in the same checkout at the
    same time (a Builder's workspace prepare, `opsctl clean`) can leave a second for-merge line there ("Cannot
    fast-forward to multiple branches"). A failed fetch or merge (a diverged checkout) is `failed`, its detail
    starting `git fetch: ` or `git merge --ff-only: `; nothing is stashed or reset. Git runs with the
    repo's mapped GitHub account (token in env only, never in argv or a URL) and `GIT_TERMINAL_PROMPT=0`.
+   A clean checkout on a `devops/` branch is fetched like the others. When that branch is merged into
+   `origin/<default>` (HEAD is its ancestor, or its whole change is there as one squash commit, checked with local git
+   only) the pass runs `git switch <default>`, sets `before` to the new HEAD, notes "returned from <branch> to
+   <default>" and fast-forwards; the local branch stays. Else it is `skipped_branch`, its detail ending "not merged
+   into origin/<default>" or "git switch failed: ...".
    A skipped repo gets a `fix`: for `skipped_dirty` "commit or stash the changes in <path> (git -C <path> status),
    then run opsctl update"; for `skipped_branch` "git -C <path> switch <default>", or how to set `origin/HEAD`
    (`git -C <path> remote set-head origin --auto`) when no default branch is found. The summary names every
@@ -242,8 +248,9 @@ starts no agent on such a job, and the work-mode page never shows one.
 
 Each failing item of a pass is its own cause, keyed per device and instance: `<instance>:<repo name>:<result>` for a
 repo that needs attention, `step:<name>` for a failed step and `crash:<phase>`. A `skipped_dirty` or
-`skipped_branch` repo is the owner's work, and a repo this pass rolled back is covered by its failed check: neither
-gets a job of its own. Any other new item gets `update: <user@host> needs attention`, idempotency key
+`skipped_branch` repo is the owner's work, except a `skipped_branch` on a `devops/` branch, which is Devops'. A repo
+this pass rolled back is covered by its failed check. Neither an owner's repo nor a rolled-back one gets a job of its
+own. Any other new item gets `update: <user@host> needs attention`, idempotency key
 `update-<user@host>-<cause id>` (cause id: `<instance>-<first 10 hex of sha1(item)>`), repo `milosanokklis-debug/ops-controller`, path `.`,
 the devops flag `kit update fix: <line>` and the item's line in the prompt, with the owner's items as context (capped;
 git and installer output in it is data). Devops never discards, stashes or switches local changes. When the hub

@@ -69,6 +69,19 @@ class UpdateDocTest(unittest.TestCase):
         self.assertNotIn("merge-triggered", d)
         self.assertIn("a merge pass for another job on that repo", d)
 
+    def test_4373de1a_devops_branches_and_the_installed_checkouts(self):
+        agent = read("agents", "devops.md")
+        powers = " ".join(self.section(agent, "## Powers").split())
+        self.assertIn("Never switch or commit in the installed checkouts under the work root", powers)
+        failures = " ".join(self.section(agent, "## Update failures").split())
+        for w in ("`devops/`", "git switch", "keep the local branch", "fix-pr"):
+            self.assertIn(w, failures)
+        doc = " ".join(read("docs", "update.md").split())
+        for w in ("returned from <branch> to <default>", "squash", "not merged into origin/<default>"):
+            self.assertIn(w, doc)
+        self.assertIn("`devops/`", " ".join(self.section(read("docs", "update.md"), "## Board job").split()))
+        self.assertIn("4373de1a", read("CHANGELOG.md"))
+
     def test_doc_owner_notices_and_board_job(self):
         doc = read("docs", "update.md")
         n = " ".join(self.section(doc, "## Owner notices").split())

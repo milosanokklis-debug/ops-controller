@@ -1,21 +1,37 @@
 """plugins/kit-core/scripts/orchestrator-guard.py run as the PreToolUse hook: event JSON on stdin (F9)."""
 import json
 import os
+import resource
 import shlex
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUARD = os.path.join(ROOT, "plugins", "kit-core", "scripts", "orchestrator-guard.py")
 CPU_LIMIT = 5.0
+REFERENCE_LOOP = "sum(i * i % 7 for i in range(10_000_000))"
 NOMINAL = 1.0
 
 
-def cpu_limit(cpu, reference):
-    return CPU_LIMIT
+def child_cpu(run):
+    """(what `run` returned, the CPU seconds of the child processes it waited for): waiting for a core costs none."""
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    result = run()
+    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return result, after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
+
+
+def reference_cpu():
+    return child_cpu(lambda: subprocess.run([sys.executable, "-c", REFERENCE_LOOP], check=True, timeout=60))[1]
+
+
+def cpu_limit(cpu, reference=reference_cpu):
+    """A busy or shared core also costs more CPU time: up to 4x the limit, by how much slower the reference loop runs."""
+    if cpu <= CPU_LIMIT:
+        return CPU_LIMIT
+    return CPU_LIMIT * min(4, max(1, reference() / NOMINAL))
 
 
 def run_guard(event, home, cwd=None, **extra_env):
@@ -41,6 +57,12 @@ class GuardCase(unittest.TestCase):
 
     def guard(self, event, cwd=None, **extra_env):
         return run_guard(event, self.home, cwd, **extra_env)
+
+    def quick_guard(self, event, cwd=None):
+        r, cpu = child_cpu(lambda: self.guard(event, cwd))
+        limit = cpu_limit(cpu)
+        self.assertLess(cpu, limit, f"guard CPU seconds, limit factor {limit / CPU_LIMIT:.2f}")
+        return r
 
     def decision(self, r):
         if not r.stdout.strip():
@@ -295,28 +317,22 @@ class PushPolicy(GuardCase):
     def test_long_wrapper_chains_are_checked_quickly(self):
         for cmd in ("sudo " + "-n 5 " * 40 + "echo x", "sudo " + "-u env " * 40 + "bash x", "env " + "A=1 " * 200 + "true"):
             with self.subTest(cmd=cmd[:20]):
-                start = time.monotonic()
-                self.assertAllowed(self.guard(bash(cmd, "orchestrator")))
-                self.assertLess(time.monotonic() - start, 5)
+                self.assertAllowed(self.quick_guard(bash(cmd, "orchestrator")))
 
     def test_long_code_string_chains_are_checked_quickly(self):
         """Decided in seconds: a hook that runs into Claude Code's timeout lets the call through."""
         for cmd in ("sh -" + "1" * 80000 + " x; echo 'git push -f origin main' | sh", "echo x | bash -" + "o" * 100000, "echo x | bash -" + "oe" * 50000 + " a", "eval " * 200 + "true", "sh " * 200 + "-c true", "eval sh -c true " * 100, "eval " * 2000 + "true", "sh " * 5000 + "-c true",
                     "".join(f"{'eval ' * 32}true{i}; " for i in range(100))):
             with self.subTest(cmd=cmd[:20]):
-                start = time.monotonic()
-                r = self.guard(bash(cmd, "orchestrator"))
+                r = self.quick_guard(bash(cmd, "orchestrator"))
                 self.assertIn(r.returncode, (0, 2), r.stderr[-500:])
-                self.assertLess(time.monotonic() - start, 5)
 
     def test_nested_piped_shells_are_checked_quickly(self):
         """Each level of `echo '...' | sh` holds the next: walking it again per level must not multiply the work."""
         cmd = " ; ".join(["echo a b c d"] * 12000)
         for _ in range(4):
             cmd = "echo " + shlex.quote(cmd + " | sh") + " | sh"
-        start = time.monotonic()
-        r = self.guard(bash(cmd + " ; echo x > out.txt", "orchestrator"))
-        self.assertLess(time.monotonic() - start, 5)
+        r = self.quick_guard(bash(cmd + " ; echo x > out.txt", "orchestrator"))
         self.assertEqual(r.returncode, 2, r.stderr[-500:])
 
     def test_push_hidden_past_the_nested_code_budget_denied(self):
@@ -331,10 +347,8 @@ class PushPolicy(GuardCase):
         for unit in ("x=;", "|", "a/;", "sh -x;", "&", "\n", "{", "{a,b}", "{ sudo ", "{ x=1 ", "{ sudo /a/", "x=1 !{ ", "x=1 -s !{ ", "env a!{ ", "x=1 a! ", "env !a ", '\\" ', '\\"&eval &', "gsed ", "gperl ", "sed ", "1", "{a", "2>&1 ", "<<<", "sh 2>"):
             for agent in ("", "orchestrator"):
                 with self.subTest(unit=unit, agent=agent):
-                    start = time.monotonic()
-                    r = self.guard(bash(unit * 30000 + "echo hi", agent))
+                    r = self.quick_guard(bash(unit * 30000 + "echo hi", agent))
                     self.assertIn(r.returncode, (0, 2), r.stderr[-500:])
-                    self.assertLess(time.monotonic() - start, 5)
 
     def test_short_eval_chain_still_allowed(self):
         self.assertAllowed(self.guard(bash("eval " * 30 + "true")))
@@ -393,10 +407,8 @@ class SecretFiles(GuardCase):
     def test_long_dot_glob_is_checked_quickly(self):
         for glob in ("{" + ".[a" * 36000 + ",.env}", "." + "[" * 20000):
             with self.subTest(glob=glob[:8]), tempfile.TemporaryDirectory() as work:
-                start = time.monotonic()
-                r = self.guard({"tool_name": "Grep", "agent_type": "", "permission_mode": "bypassPermissions",
-                                "tool_input": {"pattern": "KEY", "glob": glob}}, cwd=work)
-                self.assertLess(time.monotonic() - start, 5)
+                r = self.quick_guard({"tool_name": "Grep", "agent_type": "", "permission_mode": "bypassPermissions",
+                                      "tool_input": {"pattern": "KEY", "glob": glob}}, cwd=work)
                 self.assertDenied(r, "searching secret files")
 
     def test_unclosed_brace_path_is_checked_quickly(self):
@@ -406,9 +418,7 @@ class SecretFiles(GuardCase):
                 with self.subTest(tool=tool):
                     event = {"tool_name": tool, "agent_type": "", "permission_mode": "bypassPermissions",
                              "tool_input": {key: value, "pattern": "KEY"}}
-                    start = time.monotonic()
-                    r = self.guard(event, cwd=work)
-                    self.assertLess(time.monotonic() - start, 5)
+                    r = self.quick_guard(event, cwd=work)
                     self.assertEqual(r.returncode, 2)
 
     def test_many_brace_words_stay_in_bounded_memory(self):

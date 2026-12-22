@@ -189,7 +189,7 @@ class UpdatesMixin:
 
     def _main_head(self, path):
         """(slug, HEAD, the remote default branch's sha) of the checkout at path, None when it is not on that branch
-        (the pass would skip it) or already has that sha, or why not (one line)."""
+        or a devops/ one (the pass would skip it) or already has that sha, or why not (one line)."""
         try:
             rc, url = self.poll_git(path, ["config", "--get", "remote.origin.url"])
             slug = parse_repo(url) if rc == 0 else None
@@ -197,7 +197,8 @@ class UpdatesMixin:
                 return "no GitHub origin"
             rc, ref = self.poll_git(path, ["symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"])
             branch = ref[len("origin/"):] if rc == 0 and ref.startswith("origin/") else "main"
-            if self.poll_git(path, ["rev-parse", "--abbrev-ref", "HEAD"])[1] != branch:
+            cur = self.poll_git(path, ["rev-parse", "--abbrev-ref", "HEAD"])[1]
+            if cur != branch and not cur.startswith("devops/"):
                 return None
             head = self.poll_git(path, ["rev-parse", "HEAD"])[1]
             rc, out = self.poll_git(path, ["ls-remote", "origin", "refs/heads/" + branch], slug)

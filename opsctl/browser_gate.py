@@ -193,9 +193,11 @@ class Action:
             "%s: may Devops click %r on %s?" % (CONFIRM, line(self.label), _address(self.url)),
             "Page title: %s" % line(self.form["title"]),
             "It sends: %s %s" % (request["method"], _address(request["url"])),
-            *_listed(_readable(sent), MAX_TEXT), *(["Not compared, new on each page: %s" % ", ".join(fresh)] if fresh else []),
+            *_listed(_readable(sent), MAX_TEXT),
+            *(["Not compared, new on each page: %s" % ", ".join(fresh)] if fresh else []),
             "The form says:" if fields else "The page has no form values.",
-            *_listed([f for f in fields if f[1] != "off"]), *(["Off or not ticked: %s" % ", ".join(off)] if off else []),
+            *_listed([f for f in fields if f[1] != "off"]),
+            *(["Off or not ticked: %s" % ", ".join(off)] if off else []),
             "Form id: %s" % digest,
             "Answer `yes` to allow exactly this once within 24 hours; any other answer means no."])
         if len(text) > MAX_TEXT:

@@ -65,7 +65,7 @@ class StagesMixin:
                 h.kill()
                 killed = True
                 if a.get("role") == "devops":
-                    self.tries[a["key"] + ":killed"] = 1
+                    self.tries[a.get("flag_key", a["key"]) + ":killed"] = 1
             if h.poll() is not None:
                 del self.aux_handles[k]
                 a = self.aux.pop(k, {})

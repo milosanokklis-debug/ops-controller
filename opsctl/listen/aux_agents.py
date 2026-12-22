@@ -119,14 +119,13 @@ class AuxMixin:
             return
         ref = f.get("id") or "%s-%s" % (f.get("kind"), f.get("set_at"))
         key = "devops:%s" % ref
-        # only a question answered under this flag counts: an older one's killed run was for another flag
-        ours = asked and asked["ended"] >= (browser_gate.seconds(f.get("set_at")) or 0)
-        browser_key = "devops-browser:%s" % asked["id"] if ours else None
-        killed = self.tries.get(key + ":killed") or ours and self.tries.get(browser_key + ":killed")
-        killed = KILLED_EARLIER if killed else None
-        if ours and not self.tries.get(browser_key):
-            self._launch_aux(jid, "devops", job, now, browser_key,
-                             self._devops_prompt(jid, job, f, killed, self._browser_answer(asked)))
+        killed = KILLED_EARLIER if self.tries.get(key + ":killed") else None
+        browser_key = "devops-browser:%s" % asked["id"] if asked else None
+        if (asked and asked["ended"] >= (browser_gate.seconds(f.get("set_at")) or 0)
+                and not self.tries.get(browser_key)):
+            if self._launch_aux(jid, "devops", job, now, browser_key,
+                                self._devops_prompt(jid, job, f, killed, self._browser_answer(asked))):
+                self.aux["%s:devops" % jid]["flag_key"] = key  # its kill is noted for the flag, not the question
             return
         if self._manager_first(jid, job, f.get("kind"), ref, f.get("reason"), now):
             return

@@ -61,14 +61,18 @@ class TestRoute(unittest.TestCase):
                            ("I have to work tonight", None),
                            ("fix the button in work mode", None),
                            ("I'm done for work today, check my canvas", "personal"),
-                           ("add a tab for work in personal-planner", "hub")):
+                           ("add a tab for work in personal-planner", "hub"),
+                           ("fix the button on the work page", None),
+                           ("the app crashes on my work laptop, fix it in personal-planner", "hub"),
+                           ("build a small tool for personal use", None)):
             with self.subTest(text):
                 self.assertEqual(self.lanes(text), [(lane, text)])
 
     def test_a_lane_that_is_told_or_asked_is_named(self):
         self.assertEqual(self.lanes("ask work what is failing, and tell hub to retry"),
                          [("work", "ask work what is failing"), ("hub", "tell hub to retry")])
-        for text, lane in (("send it to hub", "hub"), ("pass this to the work console", "work"), ("Work.", "work")):
+        for text, lane in (("send it to hub", "hub"), ("On the hub approve it", "hub"),
+                           ("what is open in my work?", "work"), ("pass this to the work console", "work"), ("Work.", "work")):
             with self.subTest(text):
                 self.assertEqual(self.lanes(text), [(lane, text)])
 
@@ -82,6 +86,7 @@ class TestRoute(unittest.TestCase):
                          [("work", "ask work"), (None, "personal what's failing")])
         self.assertEqual(self.lanes("what is blocked in personal, work and hub"),
                          [(None, "what is blocked in personal, work"), ("hub", "hub")])
+        self.assertEqual(self.lanes("is anything waiting in work or hub?"), [(None, "is anything waiting in work or hub?")])
         self.assertEqual(self.lanes("on hub, work on the header"), [("hub", "on hub, work on the header")])
 
     def test_an_explicit_lane_wins_over_a_repo_and_a_personal_word(self):

@@ -39,7 +39,7 @@ PAGE = """<!doctype html><html lang=en><title>Shop</title>""" + STYLE + """
 <footer>End</footer>
 <div id=bar><p>We use cookies to improve your visit.</p><button onclick="fetch('/accepted')">Accept all</button>
 <button onclick="fetch('/rejected');document.getElementById('bar').remove()">Reject all</button></div>""" % {"inj": INJECTION}
-HIDE = PAGE.replace("Reject all", "Manage choices")
+HIDE = PAGE.replace("Reject all", "Allow essential and marketing cookies").replace("/rejected", "/accepted")
 
 
 class Site(http.server.BaseHTTPRequestHandler):
@@ -130,19 +130,26 @@ class GuardTest(Case):
         env = dict(os.environ, NO_PROXY="*", OPSCTL_UI_LIB_ALLOW_LOCAL="1")
         p = run_tree([NODE, os.path.join(TOOLS, "capture.mjs"), "http://127.0.0.1/", self.out, "--allow-local"], 30, env=env)
         self.assertEqual(p.returncode, 2)
+        p = run_tree([NODE, os.path.join(TOOLS, "capture.mjs"), "http://127.0.0.1/", self.out], 30, env=env)
+        self.assertEqual(p.returncode, 2)
+        self.assertIn("not a public address", p.stderr)
 
     def test_AC_2_4_robots_rules(self):
         script = os.path.join(self.tmp, "robots.mjs")
         with open(script, "w") as f:
-            f.write("import { robotsAllow } from %s;\nfor (const [t, p] of JSON.parse(process.argv[2])) console.log(robotsAllow(t, p));"
+            f.write("import { readFileSync } from 'node:fs';\nimport { robotsAllow } from %s;\nfor (const [t, p] of JSON.parse(readFileSync(process.argv[2]))) console.log(robotsAllow(t, p));"
                     % json.dumps("file://" + os.path.join(TOOLS, "lib", "robots.mjs")))
         star = "User-agent: *\nDisallow: /private\nAllow: /private/open\nDisallow: /*.pdf$\n"
         cases = [(star, "/", True), (star, "/private/x", False), (star, "/private/open/1", True), (star, "/a.pdf", False),
                  (star, "/a.pdf?x", True), ("", "/", True), ("User-agent: *\nDisallow:\n", "/", True),
                  ("User-agent: OtherBot\nDisallow: /\n", "/", True),
                  ("User-agent: a\nUser-agent: *\nDisallow: / # all\n", "/x", False),
+                 ("User-agent: *\rDisallow: /x\r", "/x", False), ("User-agent: *\nDisallow: /caf\u00e9\n", "/caf%C3%A9", False),
+                 ("User-agent: *\n" * 18000 + "Disallow: /\n" * 16000, "/", False),
                  ("User-agent: HeadlessChrome\nDisallow: /\n\nUser-agent: *\nAllow: /\n", "/", False)]
-        p = subprocess.run([NODE, script, json.dumps([c[:2] for c in cases])], capture_output=True, text=True, check=True)
+        with open(os.path.join(self.tmp, "cases.json"), "w") as f:
+            json.dump([c[:2] for c in cases], f)
+        p = subprocess.run([NODE, script, f.name], capture_output=True, text=True, check=True, timeout=30)
         self.assertEqual(p.stdout.split(), [str(c[2]).lower() for c in cases])
 
 
@@ -170,7 +177,7 @@ class CaptureTest(Case):
         for view, width in (("desktop", 1440), ("phone", 390)):
             self.assertEqual(o[view]["width"], width)
             self.assertEqual(o[view]["images"], {"total": 1, "loaded": 1})
-            self.assertEqual(o[view]["banner"], "rejected" if view == "desktop" else o[view]["banner"])
+            self.assertEqual(o[view]["banner"], "rejected")
             self.assertNotIn("#ff00aa", json.dumps(o[view]["colors"]), "the cookie banner is still there")
         d = o["desktop"]
         self.assertIn("Fixture Sans", [f[0] for f in d["fonts"]])
@@ -247,6 +254,29 @@ alert('stop'); onbeforeunload=()=>'stay';
         self.capture(no_robots)
         self.assertEqual(self.site.seen, ["/robots.txt"])
 
+    def test_AC_2_7_a_same_site_redirect_obeys_robots_too(self):
+        got = self.capture({"/": html("", 302, Location="/private/p"), "/private/p": html(PAGE),
+                            "/robots.txt": (200, "text/plain", "User-agent: *\nDisallow: /private\n")})
+        self.assertEqual((got["status"], got.get("reason")), ("blocked", "robots.txt disallows it"))
+        self.assert_no_files()
+
+    def test_AC_2_7_a_malformed_answer_fails_the_page_not_the_tool(self):
+        srv = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(srv.close)
+
+        def answer():
+            while True:
+                try:
+                    c = srv.accept()[0]
+                except OSError:
+                    return
+                robots = b"/robots.txt" in c.recv(4000)
+                c.sendall(b"HTTP/1.1 404 x\r\nContent-Length: 0\r\n\r\n" if robots else b"HTTP/1.1 099 x\r\nContent-Length: 0\r\n\r\n")
+                c.close()
+        threading.Thread(target=answer, daemon=True).start()
+        got = self.node(url="http://site.test/", out=self.out, sites={"site.test": srv.getsockname()[1]})
+        self.assertEqual(got["status"], "failed", got)
+
     def test_AC_2_8_time_and_size_limits(self):
         got = self.capture({"/": html(PAGE + "<script>for(;;){}</script>")}, maxMs=6000)
         self.assertEqual(got["status"], "failed", got)
@@ -273,6 +303,8 @@ alert('stop'); onbeforeunload=()=>'stay';
             self.assertIn(flag, args)
         self.assertNotIn("s3cr3t-token", env)
         self.assertNotIn("DBUS_SESSION_BUS_ADDRESS", env)
+        profile = next(a for a in args if a.startswith("--user-data-dir=")).split("=", 1)[1]
+        self.assertIn("HOME=%s\n" % profile, env)
 
 
 if __name__ == "__main__":

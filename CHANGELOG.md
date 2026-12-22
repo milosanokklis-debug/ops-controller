@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- `caveman-report` (kit 0.23.1) asks for short reports in complete sentences instead of dropped articles and fragments, as
+  the Opus 5.6 prompting guide advises; labels, verbatim payloads and the attribution are unchanged (job f086d43c).
 - A Builder that exited with a devops or helpmee flag up is resumed by the listener once that flag is cleared, by
   anyone, instead of sitting dead until the watchdog marks it stalled (job 983da91b). No new loop: at most one
   `GET /jobs/:id` per minute for such a slot.

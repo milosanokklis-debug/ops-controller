@@ -100,6 +100,20 @@ class SiblingBuildersTest(Case):
         self.run_for(35)
         self.assertEqual(self.L.slots[jid]["state"], "running")
 
+    def test_a_waiting_auto_resume_takes_the_floor_before_new_jobs(self):
+        self.L = self.make(max_builds=3, siblings=[self.full_sibling()])
+        jid = self.approved(repo="me/a")
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=101 + i) for i in range(3)])
+        self.run_for(5)
+        del self.L.handles[jid]
+        self.L.slots[jid].update(state="resume", pid=None, auto_resumes=1)
+        second = self.approved(repo="me/b")
+        self.L._poll(self.w.now)
+        self.assertEqual(self.L.slots[jid]["state"], "running")
+        self.assertIn("--resume", self.argv(1))
+        self.assertEqual(self.w.jobs[second]["state"], "approved")
+        self.assertNotIn(second, self.L.slots)
+
     def test_sibling_builders_fill_max_builds(self):
         d = self.sibling({"a": slot(901), "b": slot(902), "q": slot(903, role="qualifier"),
                           "w": slot(904, st="waiting")})

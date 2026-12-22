@@ -1,0 +1,29 @@
+# ops-controller
+
+The PC side of the hub: a listener with no model polls ops-hub and starts one headless Claude Code agent per event.
+Python 3 standard library only. Overview: `README.md`. Design and rules: `docs/design.md`.
+
+## Commands
+- Install: nothing to build for development. Setting up an OS user: `./install.sh --lane personal|work|hub`
+  (`--dry-run` prints the plan).
+- One test: `python3 -m unittest tests.test_claude_md`
+- Full checks: `bash scripts/verify.sh` (generated hub docs are current, then every test; CI runs the same).
+
+## Layout
+- `opsctl/`: the CLI, the listener and the agent prompts (`opsctl/agents.py`).
+- `agents/`: agent definitions. `agents-src/`: the Qualifier template.
+- `plugins/`: the agent kit (skills, subagents, hooks). `skills/`: the UI skills.
+- `tests/`: unittest. `tests/__init__.py` drops the host's `OPSCTL_*`, `OPS_*` and GitHub token variables.
+
+## Invariants
+- Python standard library only.
+- `agents/qualifier.md` and `agents/project-qualifier.md` are generated: edit `agents-src/qualifier.md.tmpl`, then
+  run `python3 scripts/gen_qualifiers.py`.
+- `docs/hub/opsctl.md` is generated: run `python3 scripts/gen_hub_docs.py`.
+- Shared Builder sections are edited in `agents/shared/hub-builder.md`, then copied with
+  `python3 scripts/sync-agent-sections.py`.
+- A user-visible change gets an entry in `CHANGELOG.md`.
+
+## Hub docs
+How the hub works: `opsctl docs guide`.
+Commands and flags: `opsctl docs opsctl`. Hub API: `opsctl docs api`.

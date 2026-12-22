@@ -17,6 +17,14 @@ def flat(text):
 
 
 class QualifierHandoffTest(unittest.TestCase):
+    def test_checks_command_comes_from_the_repos_claude_md(self):
+        item = ("- [ ] The repo's checks pass (proof: `<the full checks command from the repo's CLAUDE.md; "
+                "when it has none, the one you found in the repo>`)")
+        for parts in (("docs", "handoff-template.md"), ("agents", "qualifier.md"), ("agents", "project-qualifier.md")):
+            text = read(*parts)
+            self.assertNotIn("Run the checks with", text, parts)
+            self.assertIn(item, BLOCK.search(text).group(1), parts)
+
     def test_qualify_refusal_is_said(self):
         self.assertIn("qualify refuses a handoff that breaks the template", flat(read("agents", "qualifier.md")))
         self.assertIn("qualify refuses a handoff that breaks the template", flat(read("agents", "project-qualifier.md")))

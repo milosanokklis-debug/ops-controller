@@ -11,7 +11,6 @@ The settings page has a dark mode toggle; the choice is kept across reloads.
 - Repo: me/app; related repos: none
 - Files: `src/settings/Settings.tsx` renders the settings page; `src/theme/tokens.css` holds the light and dark tokens.
 - Attachments: `$OPSCTL_ATTACHMENTS/mockup.png` shows where the toggle goes.
-- Run the checks with: `npm test`
 - Evidence: `src/settings/Settings.tsx:20` renders no theme toggle today
 
 ## Constraints

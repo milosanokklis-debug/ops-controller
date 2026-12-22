@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- `opsctl job direction` takes an image per option (`--option LETTER IMAGE "NOTE"`, 2 to 5) and works for a Qualifier,
+  a Project-Planner and every `ui-*` Builder. It uploads the images, asks the owner once and confirms them. An option
+  without a good image is refused, and `opsctl job ask` refuses an `ART DIRECTION` text. A failed upload or
+  `--failed "<reason>"` gives the owner one `HELPMEE (art direction images)` and exit 3. No loop or poll: at most one
+  hub read and one write per command (job 9cf2d202).
 - `render.mjs` and `lib/cdp.mjs` moved from ui-forge to `skills/ui-stages/tools/` (the old paths forward), and
   `skills/ui-stages/art-direction.md` says how an agent makes the option images and asks the owner (job 9cf2d202).
 - Only the owner answers an art-direction question (`ART DIRECTION (` or `HELPMEE (art direction`): the listener does not

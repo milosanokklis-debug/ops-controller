@@ -917,10 +917,14 @@ class BuilderLoopTest(unittest.TestCase):
 
     def test_AC_7_2_hub_adapter_maps_every_report_event(self):
         for fname in BUILDER_FILES:
-            sec = self.section(self.body(fname)[1], "Hub adapter")
-            for ev in ("REPORT progress", "REPORT ask", "REPORT review", "REPORT done", "REPORT blocked"):
+            body = self.body(fname)[1]
+            sec = self.section(body, "Hub adapter")
+            events = ("REPORT progress", "REPORT ask", "REPORT review", "REPORT done", "REPORT blocked") \
+                if fname == "local-builder.md" else ("`REPORT <event>` is `opsctl job <event>`", "blocked is the devops flag")
+            for ev in events:
                 self.assertIn(ev, sec, fname)
-            for call in ("opsctl job progress", "opsctl job ask", "opsctl job review --review",
+            self.assertIn("opsctl job review --review", body, fname)
+            for call in ("opsctl job progress", "opsctl job ask",
                          "opsctl job flag set --kind devops", "opsctl job mode critical --reason"):
                 self.assertIn(call, sec, fname)
             self.assertIn("opsctl job finish" if fname == "local-builder.md" else "opsctl job done", sec, fname)
@@ -929,8 +933,8 @@ class BuilderLoopTest(unittest.TestCase):
         for fname in ("builder.md", "ui-builder.md", "agent-maker.md"):
             sec = self.section(self.body(fname)[1], "Critical mode")
             for want in ("kit-code:reviewer", "kit-code:simplicity-reviewer", "kit-code:verifier",
-                         "git worktree add --detach", "no worktree isolation", "git worktree remove",
-                         "opsctl job review --review", "--sha", "never run `gh pr merge`", "opsctl job done"):
+                         "git worktree add --detach", "no isolation", "git worktree remove",
+                         "opsctl job review --review", "--sha"):
                 self.assertIn(want, sec, fname)
         fm, body = self.body("ui-builder.md")
         self.assertIn("kit-design:design-auditor", self.section(body, "Critical mode"))
@@ -939,23 +943,16 @@ class BuilderLoopTest(unittest.TestCase):
     def test_merge_rule_matches_the_mode(self):
         for fname in ("builder.md", "ui-builder.md", "ui-forge.md"):
             body = self.body(fname)[1]
-            crit = body.split("## Critical mode\n", 1)[1].split("\n## ", 1)[0]
-            outside = body.replace(crit, "")
-            for line in body.splitlines():
-                if "`gh pr merge`" in line:
-                    self.assertIn(line, crit, fname)
-                    self.assertIn("critical mode", line.lower(), fname)
-            sec = self.section(body, "Critical mode")
-            for want in ("never run `gh pr merge`", "opsctl job done"):
-                self.assertIn(want, sec, fname)
+            self.assertRegex(self.section(body, "Hub adapter"),
+                             r"Light without QA Kevin or `Proof:` lines: on green CI .*Otherwise never merge")
             for want in ("Light mode", "squash-merge", "opsctl job done"):
-                self.assertIn(want, outside, fname)
+                self.assertIn(want, body, fname)
 
     def test_AC_9_4_critical_prs_are_drafts(self):
         for fname in ("builder.md", "ui-builder.md"):
-            sec = self.section(self.body(fname)[1], "Critical mode")
+            sec = self.section(self.body(fname)[1], "Hub adapter")
             self.assertIn("gh pr create --draft", sec, fname)
-            self.assertIn("draft until `opsctl job done`", " ".join(sec.split()), fname)
+            self.assertIn("`opsctl job done` marks the PR ready", sec, fname)
         p = agents.prompt("builder", job(mode="critical", agent="ops-builder"))
         self.assertIn("gh pr create --draft", p)
         self.assertNotIn("--draft", agents.prompt("builder", job(mode="light")))
@@ -1213,7 +1210,7 @@ class PlanDriveTest(unittest.TestCase):
                 self.assertNotRegex(t, r"(?i)allow[- ]merge")
         for n in ("builder.md", "ui-builder.md"):
             with self.subTest(agent=n):
-                self.assertIn("`Drive: plan` changes nothing for you", texts[n])
+                self.assertIn("`Drive: plan` changes nothing", texts[n])
 
     def test_AC_8_4_steven_is_not_started_for_plan_qualifier_questions(self):
         self.assertIn("PLAN", self.read("bigbosssteven.md"))
@@ -1245,10 +1242,10 @@ class RequiredContextDefs(unittest.TestCase):
         self.assertLess(flat.index("opsctl project put-sections"), flat.index("opsctl project start-sections"))
 
     def test_builder_names_reviewers(self):
-        t = self.read("builder.md")
-        i = t.index("Required context")
+        critical = self.read("builder.md").split("\n## Critical mode\n", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("Reviewers and verifier", critical[:critical.index("Required context")])
         for w in ("kit-code:reviewer", "kit-code:simplicity-reviewer", "kit-code:verifier"):
-            self.assertIn(w, t[i:i + 600])
+            self.assertIn(w, critical)
 
 
 class ProjectDefinitionsTest(unittest.TestCase):

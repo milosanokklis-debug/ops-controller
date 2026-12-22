@@ -239,6 +239,10 @@ alert('stop'); onbeforeunload=()=>'stay';
         with self.assertRaises(TimeoutError):
             tcp.accept()
 
+    def test_AC_2_6_a_page_that_keeps_opening_dialogs_does_not_crash_the_tool(self):
+        got = self.capture({"/": html(PAGE + "<script>setInterval(() => alert(1), 5)</script>"), "/lazy.svg": html("x")})
+        self.assertEqual(got, {"status": "ok"})
+
     def test_AC_2_7_blocked_and_failed_pages(self):
         login = {"/": html("", 302, Location="/login?next=x"), "/login": html(PAGE)}
         no_robots = {"/": html(PAGE), "/robots.txt": (200, "text/plain", "User-agent: *\nDisallow: /\n")}

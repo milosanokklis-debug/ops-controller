@@ -74,6 +74,16 @@ class RelaunchTest(PartialCase):
         self.assertEqual((len(self.builders()), len(self.devops_launches())), (3, 2))
         self.assertEqual((len(self.flags(jid, "devops")), len(self.flags(jid, "helpmee"))), (1, 1))
 
+    def test_a_devops_flag_cleared_without_a_fix_brings_no_third_relaunch(self):
+        jid = self.two_prs()
+        self.launcher.add(*[FakeHandle(ticks=20, rc=1, pid=900 + i) for i in range(6)])
+        self.run_for(200)
+        self.assertEqual((len(self.builders()), len(self.flags(jid, "devops"))), (3, 1))
+        self.devops_done(jid)
+        self.run_for(200)
+        self.assertEqual(len(self.builders()), 3)
+        self.assertIn("merge conflict", self.flags(jid, "devops")[1]["reason"])  # the CI watch goes on as for one PR
+
     def test_a_single_pr_job_keeps_the_ci_watch(self):
         jid = self.review_job(GREEN, mergeable="CONFLICTING")
         self.launcher.add(FakeHandle(ticks=LONG, pid=901))
@@ -114,6 +124,11 @@ class HoldTest(PartialCase):
         self.w.progress = [p for p in self.w.progress if "pr=%s" % URL2 not in p["text"]]
         self.hub.progress(jid, qa.request_entry(URL2, HEAD))
         self.launcher.add(FakeHandle(ticks=LONG, pid=950))  # QA Kevin
+        self.quiet(jid)
+
+    def test_a_qa_request_for_an_older_head_still_holds_it(self):
+        jid = self.two_prs(mergeable="MERGEABLE")
+        self.hub.progress(jid, qa.request_entry(URL2, "b" * 40))  # QA Kevin does not start on it
         self.quiet(jid)
 
     def test_an_armed_auto_merge_holds_it(self):

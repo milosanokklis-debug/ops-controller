@@ -80,6 +80,25 @@ class ReplayTest(TwoPrCase):
         self.run_for(120)
         self.assertEqual(self.state(jid), "done")
 
+    def test_an_unreported_open_pr_is_recorded_later_when_the_hub_was_down(self):
+        jid = self.two_prs()
+        self.merge()
+        self.merge(URL2)
+        self.gh.listed = [self.row(jid, THIRD, "OPEN")]
+        self.gh.views[THIRD] = dict(self.gh.views[URL], state="OPEN", mergedAt=None)
+        real, refused = self.hub.progress, []
+
+        def progress(job_id, text, **kw):
+            if THIRD in text and not refused:
+                refused.append(text)
+                raise HubError("http_503", 503)
+            return real(job_id, text, **kw)
+        self.hub.progress = progress
+        self.run_for(300)
+        self.assertEqual(len(refused), 1)
+        self.assertEqual(self.w.jobs[jid]["pr_urls"], [URL, URL2, THIRD])
+        self.assertEqual(len([t for t in self.texts(jid) if THIRD in t]), 1, self.texts(jid))
+
     def test_an_unreported_open_pr_holds_done_on_a_hub_before_v3_97_too(self):
         self.w.multi_pr = False
         jid = self.two_prs()

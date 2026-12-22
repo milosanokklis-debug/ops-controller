@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- A job whose Builder resume is queued and only waits for a build slot is no longer flagged by the watchdog (a QA
+  request reported as lost, or a dead Builder). The listener state gets `resume_blocked`, which the watchdog trusts
+  only while the state is fresh. No new hub read.
+- `opsctl job restart` refuses to replace a queued `qa-handback`, `ci-handback` or `qa-pass` request.
 - Waiting Builder resume and restart requests are served oldest first (by the request's `at`), not by job id, so a
   job no longer waits behind newer requests while build slots are scarce (job 1d4eb3e9). A newer request for the same
   job replaces the old one and moves that job to the back of the line.

@@ -571,7 +571,7 @@ agent can fix it later (job ebb974d3). No agent picks these issues up by itself.
   issue. Its severity is a placeholder. The PR says only that a finding was filed privately; the hub
   job, which is private, gets the link.
 - **Cleaning:** tokens, secrets, email and IP addresses, home folders and host names are taken out before anything is
-  sent, and nobody is @mentioned. A PR of another repo is not named. It works by patterns, so agents still keep private data out of the text.
+  sent, and nobody is @mentioned. `--pr` is named only in an issue of the PR's own repo. It works by patterns, so agents still keep private data out of the text.
 - **When GitHub refuses** (issues off, no right to label, unknown visibility, advisories off, an API error): nothing is
   published, the finding is recorded on the hub job and the command says why.
 - **Who files:** Builders and the kit loop (the PR lists the links), QA Kevin for what he does not block on, and the

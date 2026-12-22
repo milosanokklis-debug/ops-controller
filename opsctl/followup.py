@@ -39,8 +39,7 @@ _SECRETS = re.compile(r"""(?imx) gh[pousr]_[a-z0-9]{16,} | github_pat_\w{16,} | 
     | \b(?:sshpass|mysql\w*|mariadb\w*)\b[^\n]{0,200}?\s-p\s*\S+
     | [rs]k_(?:live|test)_\w+ | whsec_\w+ | [?&](?:x-amz-[\w-]+|sig|signature)=[^\s&]+
     | (?:hooks\.slack\.com|discord(?:app)?\.com/api/webhooks|api\.telegram\.org)/\S+
-    | authorization["']?\s*[:=]\s*["']?(?:(?:basic|bearer|digest|token)\b[^\n]+|(?=\S*\d)\S{8,})
-    | cookie["']?\s*[:=]\s*["']?[^\s=;]+=[^\n]+
+    | (?:authorization|cookie)["']?\s*[:=](?=\s*["']|[^\n]*(?:[\d=]|\S{16}))[^\n]+
     | (?<=://)[^/\s]+@""")
 _EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _IPV4 = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?!\d|\.\d)")

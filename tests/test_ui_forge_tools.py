@@ -4,8 +4,10 @@ import glob
 import json
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -27,6 +29,19 @@ def chromium():
     if glob.glob(os.path.join(base, "chromium-*", "chrome-linux*", "chrome")):
         return True
     return any(os.path.exists(p) for p in ("/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome"))
+
+
+def procs_naming(text):
+    """The pids of the processes whose command line holds text."""
+    out = subprocess.run(["ps", "-A", "-ww", "-o", "pid=,command="], capture_output=True, text=True, check=True).stdout
+    return [int(line.split()[0]) for line in out.splitlines() if text in line]
+
+
+def wait_for(ok, secs=10):
+    end = time.monotonic() + secs
+    while not ok() and time.monotonic() < end:
+        time.sleep(0.1)
+    return ok()
 
 
 def write(path, text):
@@ -326,8 +341,7 @@ class LaunchCleanupTest(Case):
         write(script, "import { launch } from %s;\nawait launch();\nconst { readdirSync } = await import('node:fs');\n"
                       "console.log(readdirSync(process.env.TMPDIR).filter(n => n.startsWith('uiforge-'))[0]);\n"
                       "setInterval(() => {}, 1000);\n" % json.dumps("file://" + os.path.join(TOOLS, "lib", "cdp.mjs")))
-        tmp = os.path.join(self.tmp.name, "t")
-        os.makedirs(tmp)
+        tmp = self.tmp.name
         p = subprocess.Popen([NODE, script], env=dict(os.environ, TMPDIR=tmp), stdout=subprocess.PIPE, text=True)
         self.addCleanup(lambda: p.poll() is None and p.kill())
         profile = os.path.join(tmp, p.stdout.readline().strip())
@@ -335,6 +349,43 @@ class LaunchCleanupTest(Case):
         p.terminate()
         p.wait(timeout=10)
         self.assertFalse(os.path.exists(profile), os.listdir(tmp))
+
+    def start_shoot(self, wait):
+        """shoot.mjs on a local page with its profile under self.tmp; returns (process, the profile path prefix)."""
+        page = os.path.join(self.site, "index.html")
+        write(page, "<!doctype html><title>t</title><h1>x</h1>\n")
+        prefix = os.path.join(self.tmp.name, "uiforge-")
+        # our own profile path only: other jobs run browsers on this machine
+        self.addCleanup(lambda: [os.kill(pid, signal.SIGKILL) for pid in procs_naming(prefix)])
+        p = subprocess.Popen([NODE, os.path.join(TOOLS, "shoot.mjs"), page, os.path.join(self.tmp.name, "shots"),
+                              "--widths", "390", "--wait", str(wait)], env=dict(os.environ, TMPDIR=self.tmp.name),
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        return p, prefix
+
+    def assert_nothing_left(self, prefix):
+        wait_for(lambda: not procs_naming(prefix) and not glob.glob(prefix + "*"))
+        self.assertEqual((procs_naming(prefix), glob.glob(prefix + "*")), ([], []))
+
+    def kill_mid_shoot(self, sig):
+        p, prefix = self.start_shoot(60000)
+        # Chrome is up once it has written its port file
+        self.assertTrue(wait_for(lambda: glob.glob(prefix + "*/DevToolsActivePort"), 30), "Chrome did not start")
+        p.send_signal(sig)
+        p.wait(timeout=10)
+        self.assert_nothing_left(prefix)
+
+    def test_AC_2_1_nothing_left_after_sigkill(self):
+        self.kill_mid_shoot(signal.SIGKILL)
+
+    def test_AC_2_2_nothing_left_after_sighup(self):
+        self.kill_mid_shoot(signal.SIGHUP)
+
+    def test_AC_2_3_no_helper_left_after_a_normal_run(self):
+        p, prefix = self.start_shoot(100)
+        self.assertEqual(p.wait(timeout=60), 0)
+        self.assert_nothing_left(prefix)
 
 
 @unittest.skipUnless(node_major() >= 22 and chromium(), "needs node 22+ and Chromium")

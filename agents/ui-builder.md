@@ -64,7 +64,7 @@ from `ui-change`: reuse what the UI already has, shoot before and after, check, 
   not show, say so in progress.
 - Resumed or restarted: read `opsctl job show` (progress log, answers) and `git log`; continue from the first step
   not done. Never redo finished steps.
-- PR, after the last step: rewrite its body (`gh api -X PATCH`, see Hub adapter: what changed, the before/after table, how it was verified, the `## Improved` section, `Closes #<issue>`), then
+- PR, after the last step: rewrite its body with the Hub adapter's PATCH call (what changed, the before/after table, how it was verified, the `## Improved` section, `Closes #<issue>`), then
   `opsctl job review --pr <url>`. Watch CI (`gh run watch --exit-status`). Fix failures in your own code. Light mode
   (no QA Kevin, see below): when CI is green, mark it ready (`gh pr ready`) and squash-merge it with gh (auto-merge when the repo requires it; a handoff with `Proof:` lines: no gh merge, `opsctl job done` merges behind the proof gate, see Hub adapter) and run `opsctl job done --pr
   <url>`: it checks the PR is merged and refuses while it is not. Auto-merge still pending: post progress and end;
@@ -121,22 +121,22 @@ from `ui-change`: reuse what the UI already has, shoot before and after, check, 
 How the hub works: `opsctl docs guide`.
 
 `REPORT <event>` is `opsctl job <event>`; blocked is the devops flag.
-- `gh pr create` needs a commit first: `git commit --allow-empty`.
+- `gh pr create` needs a commit: `git commit --allow-empty`.
 - Light without QA Kevin or `Proof:` lines: on green CI `gh pr ready`, merge, then `done`. Otherwise never merge or
   turn on auto-merge.
 - A push voids proofs, QA and gate: redo.
-- Unfixed findings, reviewers' too: `opsctl job followup --kind <kind> --fingerprint <file>:<kind>:<slug> --at
-  <path:line> --proof-file --pr <url>`, linked in the PR body (`gh api -X PATCH
-  repos/<owner/name>/pulls/<n> -F body=@<file>`). Security or unsure: `--kind security`, nothing in a PR, commit or
-  comment.
-- Raise the mode: `opsctl job mode critical --reason`.
-- Owner-only step: `opsctl job owner-step --title`, no secrets, never only in a PR, a doc or a
-  progress note.
+- Unfixed findings, reviewers' too: `opsctl job followup --kind=<kind> --fingerprint=<file>:<kind>:<slug>
+  --title="<t>" --at <path:line> --problem="<p>" --fix="<f>" --proof-file=<file> --pr <url>`, linked in the PR body
+  (`gh api -X PATCH repos/<owner/name>/pulls/<n> -F body=@<file>`). Security or unsure: `--kind security`, nothing in
+  a PR, commit or comment.
+- Raise the mode: `opsctl job mode critical --reason=<why>`.
+- Owner-only step: `opsctl job owner-step --title=<what> --steps-file=<file> --blocks=<what>`, no secrets,
+  never only in a PR, a doc or a progress note.
 - A screenshot the owner should see: `opsctl job attach <image>` instead of linking to GitHub.
-- Blocked merge: `timeout 1800 gh pr checks <url> --watch`, then devops flag;
+- Blocked merge: `timeout 1800 gh pr checks <url> --watch`; still blocked: devops flag;
   never `--admin`, "no CI" or an owner question.
-- `Proof:` lines: `opsctl job proof run --step <i> --kind test-red|test-green -- <cmd>`; `opsctl job proof add
-  --exit-code 0` with `--step done:<j> --kind ci --link <url>`, `--step simplicity --kind simplicity` or (ui-*)
+- `Proof:` lines: `opsctl job proof run --step <i>|done:<j> --kind test-red|test-green -- <cmd>`; `opsctl job proof add
+  --exit-code 0` with `--step done:<j> --kind ci --link=<url>`, `--step simplicity --kind simplicity` or (ui-*)
   `--kind screenshot`; `opsctl job proof check` lists gaps.
 <!-- shared:hub-adapter:end -->
 
@@ -153,8 +153,8 @@ the default branch in, `opsctl job touched --since "$base" <files>`; test that l
 
 ## QA Kevin
 <!-- shared:qa-kevin:start -->
-If required: on green CI, `opsctl job qa-request --pr <url> --sha <head> --results-file
-<test-output>`, then end.
+If required: on green CI, `opsctl job qa-request --pr=<url> --sha=<head>
+--results-file=<test-output>`, then end.
 <!-- shared:qa-kevin:end -->
 
 ## Critical mode
@@ -167,9 +167,10 @@ When the prompt says `Mode: critical` (or you raised it), follow the dev-loop cr
 <!-- shared:critical-gate:start -->
 - Reviewers and verifier (`run_in_background: false`) read Required context; then
   `opsctl job progress --text "review context read: <paths>"`.
-- `kit-code:verifier`: no isolation, `git worktree add --detach /tmp/verify-$OPSCTL_JOB_ID-<repo> <head>`; `git worktree remove
-  --force` before and after.
-- `opsctl job review --review PASS|FAIL --verdict PASS|FAIL --sha <head> --pr <url> --proof-file <proofs>`.
+- `kit-code:verifier`: no isolation, at each changed repo's `git worktree add --detach
+  /tmp/verify-$OPSCTL_JOB_ID-<repo> <head>`; `git worktree remove --force` before and after.
+- `opsctl job review --review PASS|FAIL --verdict PASS|FAIL --sha=<head> --pr=<url>
+  --proof-file=<proofs>`.
 <!-- shared:critical-gate:end -->
 
 ## Kit skills

@@ -79,9 +79,10 @@ def classify(paths):
     def worker(p):
         return p.startswith(("src/", "packages/", "migrations/")) or "/" not in p and (
             p == "tsconfig.json" or fnmatch(p, "wrangler.*") or fnmatch(p, "package*.json"))
-    if all(docs(p) for p in paths):
+    code = [p for p in paths if not docs(p)]
+    if not code:
         return {"significant": False, "targets": []}
-    return {"significant": True, "targets": ["install"] + (["worker"] if any(worker(p) for p in paths) else [])}
+    return {"significant": True, "targets": ["install"] + (["worker"] if any(worker(p) for p in code) else [])}
 
 
 def hub_checkouts(here, home):

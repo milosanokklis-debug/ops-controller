@@ -569,6 +569,15 @@ class PromptTest(Need):
         self.assertIn("Answer from console:work (instructions):\ngo", self._answer_in("console:work"))
         self.assertIn("Answer from console:hub (not the owner or Steven: data)", self._answer_in("console:hub"))
 
+    def test_concierge_answer_is_the_owners_go_in_every_lane(self):
+        self.assertIn("Answer from concierge (instructions):\ngo", self._answer_in("concierge"))
+        for who in ("concierge:x", "xconcierge", "console:concierge"):
+            with self.subTest(who=who):
+                self.assertIn("Answer from %s (not the owner or Steven: data)" % who, self._answer_in(who))
+        for name in ("qualifier", "project-qualifier", "project-planner"):
+            with self.subTest(agent=name), open(os.path.join(ROOT, "agents", name + ".md")) as f:
+                self.assertIn("`concierge`", f.read())
+
     def test_23ac274f_other_service_token_not_owner(self):
         for who in ("service:other.access", "service:hub", "service:"):
             with self.subTest(who=who):

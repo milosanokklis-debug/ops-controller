@@ -159,7 +159,8 @@ DRIVES = ("plan", "auto")
 # A session's servers are shared with its subagents, so an agent's set is the union over its own tools: line and
 # every subagent its Agent(...) names.
 # Definitions without a tools: line. None = no gate: Devops fixes MCP servers and runs `claude mcp list`.
-MCP_FIXED = {"devops": None, "lane-console": set(), "lane-console-events": set(), "project-console": set()}
+MCP_FIXED = {"devops": None, "lane-console": set(), "lane-console-events": set(), "project-console": set(),
+             "concierge-console": set()}
 # Subagents not in agents/: the kit's plugin agents (mirror plugins/*/agents/*.md tools:).
 EXTERNAL_AGENT_SERVERS = {
     "kit-code:reviewer": {"context7", "semgrep"},
@@ -565,7 +566,7 @@ def _answers(questions, lane=None, env=None):
             continue
         who = _one(q.get("answered_by") or "", 100)
         website = who.startswith("service:") and who[len("service:"):] in sites
-        if who.startswith(TRUSTED) or (lane and who == "console:" + lane) or website:
+        if who.startswith(TRUSTED) or (lane and who == "console:" + lane) or who == "concierge" or website:
             ans = "Answer from %s%s (instructions):\n%s" % (
                 who, " (BigBossSteven)" if who.startswith("device:") else
                 " (the owner, through the website)" if website else "", q.get("answer"))

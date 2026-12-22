@@ -368,8 +368,8 @@ class PullTest(Case):
         self.assertIn((["./install.sh", "--lane", "personal"], self.repos["ops-qol-agents"]), cmds)
         self.assertIn(["systemctl", "--user", "try-restart", "ops-pc-concierge.service"], self.run.cmds())
 
-    def test_agents_install_lane_hub_maps_to_personal_work_stays(self):
-        for lane, want in (("hub", "personal"), ("work", "work")):
+    def test_agents_install_lane_hub_passes_hub_work_stays(self):
+        for lane, want in (("hub", "hub"), ("work", "work")):
             self.run.log.clear()
             self.advance("ops-qol-agents")
             self.go(lane=lane)

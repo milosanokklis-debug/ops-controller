@@ -302,7 +302,8 @@ v3.69) gives the latest result per device and instance and `converged` across de
 
 Seen on agent@zeepo up to 2026-12-16, and what fixed each:
 1. The ops-qol-agents install on a hub-lane device exited 2 ("--lane personal|work is required"). Fixed by PR #213:
-   the hub lane installs ops-qol-agents as `personal`.
+   the hub lane installs ops-qol-agents as `personal`. Since ops-qol-agents accepts `--lane hub` (it runs Canvas and
+   email only on personal-lane devices), a hub device installs it with `--lane hub`.
 2. `git pull --ff-only` failed with "Cannot fast-forward to multiple branches" on `~/code-hub`, so checkouts fell
    behind. Fixed by PR #204: `git fetch --no-write-fetch-head` plus `git merge --ff-only refs/remotes/origin/<default>`.
 3. The merge marker and queue never drained on the hub instance, so Builder claims were held for hours. Fixed by

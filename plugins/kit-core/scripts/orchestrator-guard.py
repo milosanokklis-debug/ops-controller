@@ -684,6 +684,7 @@ def _spellings(sec):
     return (sec, "~" + tail, "$HOME" + tail, "${HOME}" + tail)
 
 
+@functools.lru_cache(maxsize=None)   # a long command repeats its words; each check costs lstat calls (realpath)
 def names_secret(tok, cwd, sec):
     """True when a token (or the value of an --opt=value / NAME=value token) names the secrets file or its folder:
     by real path, symlink, glob, or a computed name inside that folder (~/.config/ops/$X)."""
@@ -1577,7 +1578,8 @@ TIMEOUT_VALUE_OPTS = {"-k", "-s", "--kill-after", "--signal"}
 LOOP = re.compile(r"\b(while|until)\b|\bfor\b[^;\n]*;\s*do\b")
 SHELL_C = re.compile(r"\b(?:ba|z|da)?sh\s+(?:-\w+\s+)*-c\b|\beval\b")
 CI_WATCH = re.compile(r"\bgh\s+(?:run\s+watch\b|pr\s+checks\b[^;&|\n]*\s--watch(?![=\w-]))")
-WATCH = re.compile(r"(?:^|[;&|])\s*watch\s", re.M)
+# no newline before `watch`: re.M's ^ starts at each line, and \s* over a run of newlines is n**2
+WATCH = re.compile(r"(?:^|[;&|])[^\S\n]*watch\s", re.M)
 
 
 def timeout_seconds(cmd):

@@ -202,6 +202,9 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   restart request is queued, while a QA Kevin request is pending, and in review while a PR is unreadable, red,
   conflicting, or pending with the CI watch still busy on it. A failed launch leaves the slot dead for the watchdog.
   Reads: in memory each poll; while a marked slot's flag is gone, at most one `GET /jobs/:id` per minute per slot.
+- A Devops run killed at `AUX_MAX` (60 min) is noted under its flag's key in the saved `tries`; the next try's prompt
+  tells it to read the earlier progress and the PR first and, when the fix is already pushed, only to restart a dead
+  Builder, clear the flag and end.
 - Any other dead Builder is not relaunched by the listener alone. The watchdog marks the job stalled (dead slot 5
   min, or agent log idle 30 min, or a question with no Steven 30 min, or an unheld job idle 30 min); the listener
   starts Devops; Devops runs `opsctl job restart`; the listener resumes the session (or starts a fresh one from the

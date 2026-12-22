@@ -6,10 +6,15 @@ import re
 from opsctl import agents, rules
 from opsctl.hub import HubError
 from opsctl.jobcli import QA_TEXT_MAX
-from opsctl.listen.common import (AUX_TRIES, CI_HANDBACK, ESCALATED, QA_HANDBACK, QA_PASS, _add_dirs,
+from opsctl.listen.common import (AUX_MAX, AUX_TRIES, CI_HANDBACK, ESCALATED, QA_HANDBACK, QA_PASS, _add_dirs,
                                   _open_questions, update_job_device)
 from opsctl.updater import _read_json
 from opsctl.usage import _num
+
+
+KILLED_EARLIER = ("## The earlier Devops run was killed\nIt was killed after %d min. Read its progress entries and the PR "
+                  "first. If the fix is already pushed, do not redo it: restart the Builder if it is dead (`opsctl job "
+                  "restart`), clear the flag and end." % (AUX_MAX // 60))
 
 
 def _request_age(rq):
@@ -123,7 +128,8 @@ class AuxMixin:
                 except HubError as e:
                     self.log("job %s: helpmee not set: %s" % (jid, e))
             return
-        extra = "\n\n".join(x for x in (self._slot_facts(jid), self._ci_facts(jid)) if x)
+        killed = KILLED_EARLIER if self.tries.get(key + ":killed") else ""
+        extra = "\n\n".join(x for x in (self._slot_facts(jid), self._ci_facts(jid), killed) if x)
         self._launch_aux(jid, "devops", job, now, key, agents.prompt("devops", job, flag=f, extra=extra))
 
     def _slot_facts(self, jid):

@@ -64,6 +64,8 @@ class StagesMixin:
                 self.log("job %s: %s ran over %d min; killed" % (a.get("job_id"), a.get("role"), AUX_MAX // 60))
                 h.kill()
                 killed = True
+                if a.get("role") == "devops":
+                    self.tries[a["key"] + ":killed"] = 1  # the next try is told (aux_agents._devops)
             if h.poll() is not None:
                 del self.aux_handles[k]
                 a = self.aux.pop(k, {})

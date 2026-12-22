@@ -391,6 +391,8 @@ def _new_repo(hub, jid, role, args, env, out):
         why = " ".join(args.why.split())
         if not why:
             raise Refused("--why is empty: say in one line what the repo is for")
+        if len(why) > 500:
+            raise Refused("--why has %d characters, at most 500: say in one line what the repo is for" % len(why))
         newrepo.check_free(gh, full)
         return _post_question(hub, jid, role, newrepo.question(full, why), out)
     q = newrepo.approval(job, full, env)

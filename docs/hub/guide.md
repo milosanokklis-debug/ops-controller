@@ -65,9 +65,9 @@ and every Devops fix and auditor finding.
 
 ## Pull request and merge
 
-1. The Builder pushes its branch after each step and opens a PR. It stays a draft in critical mode and with QA Kevin.
+1. The Builder opens a draft PR before its first step and pushes to it after each one. With a gate it stays a draft.
 2. CI must be green. Red CI sets the `devops` flag; Devops fixes it or hands it back to the Builder.
-3. Light, no QA Kevin, no proofs: the Builder merges, then `opsctl job done` checks the PRs are merged.
+3. Light, no QA Kevin, no proofs: the Builder marks the PR ready and merges, then `opsctl job done` checks it.
 4. Otherwise `opsctl job done` merges, pinned to the head, only when every gate the job has passes there: review and
    verdict PASS (critical), QA Kevin's PASS, the step proofs, and a work-lane job's infra limits. A later push needs
    them again.

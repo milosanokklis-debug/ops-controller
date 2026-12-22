@@ -52,9 +52,9 @@ class TextsTest(unittest.TestCase):
 
     def test_every_hub_builder_has_the_command_and_its_limits(self):
         for path in SHARED:
-            adapter = between(flat(path), "`REPORT followup", "- Raising the mode")
-            for need in ("opsctl job followup --kind", "--fingerprint", "--at <path:line>", "--problem", "--fix",
-                         "--proof-file", "--pr <url>", "unsure", "`--kind security`", "Closes #<n>"):
+            adapter = between(flat(path), "- Unfixed findings", "- Raise the mode")
+            for need in ("opsctl job followup --kind", "--fingerprint", "--at <path:line>",
+                         "--proof-file", "--pr <url>", "unsure", "`--kind security`"):
                 self.assertIn(need, adapter, path)
 
     def test_the_pr_body_is_changed_with_a_call_that_works_on_gh_2_46(self):

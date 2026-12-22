@@ -172,7 +172,7 @@ class ReviewTest(JobCase):
         self.assertEqual(rc, 0, out)
         j = self.w.jobs[self.jid]
         self.assertEqual((j["state"], j["pr_url"]), ("review", A))
-        self.assertEqual(self.w.progress[-1]["pr_urls"], [A, B])
+        self.assertEqual(j["pr_urls"], [A, B])
 
     def test_AC_2_5_pr_outside_the_jobs_repos_is_refused(self):
         rc, out = self.run_("builder", "review", "--pr", A, "--pr", "https://github.com/other/x/pull/3")
@@ -189,7 +189,7 @@ class ReviewTest(JobCase):
         rc, out = self.run_("builder", "review", "--pr", A, "--pr", B)
         self.assertEqual(rc, 0, out)
         p = self.w.progress[-1]
-        self.assertIsNone(p["pr_urls"])
+        self.assertEqual(self.w.jobs[self.jid]["pr_urls"], [])
         self.assertIn(A, p["text"])
         self.assertIn(B, p["text"])
         self.assertEqual(self.w.jobs[self.jid]["state"], "review")

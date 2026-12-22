@@ -35,6 +35,9 @@ class World:
         self.updates = []          # UpdateResults of timer and manual runs
         self.command_routes = True  # False: an older hub, the command routes answer 404
         self.multi_repo = False    # True: a hub with related_repos on qualify and pr_urls on progress (else 422)
+        self.multi_pr = True       # False: a hub before v3.97, one merged PR ends the job and prs/settle answers 404
+        self.merged_sent = []      # the merged_prs of each complete
+        self.settled = {}          # v3.97: (job id, PR url) -> "merged" or the reason it was dropped
         self.done_progress = True  # False: a hub before v3.14, progress on a done job is 409
         self.qualifier_answers = True  # False: a hub before v3.17, a device answering an owner question is 403
         self.complete_queued = False  # True: complete waits in the outbox (returns None, applied on the next flush)
@@ -189,7 +192,7 @@ class World:
         jid = self._id("j")
         j = {"id": jid, "lane": lane, "repo": repo, "path": path, "title": title, "prompt": prompt,
              "flow": flow, "state": "draft" if flow == "v3" else "ready", "lease_expires_at": None, "holder": None,
-             "attempts": 0, "pr_url": None, "note": None, "handoff": None, "brief": None, "agent": None,
+             "attempts": 0, "pr_url": None, "pr_urls": [], "note": None, "handoff": None, "brief": None, "agent": None,
              "tier": None, "mode": None, "reasoning": None, "decision_note": None, "session_ref": None, "branch": None,
              "last_activity_at": None}
         j.update(extra)
@@ -255,11 +258,22 @@ class World:
         if q["audience"] == "owner" and j["state"] in ("building", "review") and not self.open_questions(j["id"], "owner"):
             self._clear_flag(j["id"], "helpmee", actor)
 
+    def prs(self, j):
+        """Every PR the hub knows of the job."""
+        return list(dict.fromkeys(u for u in [j.get("pr_url")] + list(j.get("pr_urls") or []) if u))
+
+    def open_prs(self, j):
+        return [u for u in self.prs(j) if (j["id"], u) not in self.settled]
+
     # ---- the minute timer
     def webhook_merged(self, pr_url):
-        """The PR webhook: every job with this pr_url that is not done or dead becomes done (claimed_by kept)."""
+        """The PR webhook: a job of this PR that is not done or dead becomes done (claimed_by kept), from v3.97 only
+        with its last unsettled PR."""
         for j in self.jobs.values():
-            if j.get("pr_url") == pr_url and j["state"] not in ("done", "dead"):
+            if pr_url not in (self.prs(j) if self.multi_pr else [j.get("pr_url")]):
+                continue
+            self.settled[j["id"], pr_url] = "merged"
+            if j["state"] not in ("done", "dead") and not (self.multi_pr and self.open_prs(j)):
                 j.update(state="done", lease_expires_at=None)
                 self.event("github", "job.done", j["id"])
 
@@ -601,8 +615,8 @@ class DeviceHub:
             _err(422, "bad_body")
         self.w.progress.append({"id": self.w._id("p"), "job_id": jid, "at": self.w.now, "actor": self.actor,
                                 "text": text, "issue_url": kw.get("issue_url"), "pr_url": kw.get("pr_url"),
-                                "step": kw.get("step"), "of": kw.get("of"), "pr_urls": kw.get("pr_urls")})
-        for k in ("pr_url", "session_ref", "branch"):
+                                "step": kw.get("step"), "of": kw.get("of")})
+        for k in ("pr_url", "pr_urls", "session_ref", "branch"):
             if kw.get(k):
                 j[k] = kw[k]
         self._touch(j)
@@ -618,7 +632,7 @@ class DeviceHub:
         j["mode"] = "critical"
         self.w.progress.append({"id": self.w._id("p"), "job_id": jid, "at": self.w.now, "actor": self.actor,
                                 "text": "mode raised to critical: %s" % reason, "issue_url": None, "pr_url": None,
-                                "step": None, "of": None, "pr_urls": None})
+                                "step": None, "of": None})
         self._touch(j)
         return self.w.view(j)
 
@@ -635,20 +649,27 @@ class DeviceHub:
         self._touch(j)
         return True
 
-    def complete(self, jid, result, pr_url=None, note=None):
+    def complete(self, jid, result, pr_url=None, note=None, merged_prs=None):
         self._log("complete", jid, result)
+        self.w.merged_sent.append(merged_prs)
         if self.w.complete_queued:
-            self.w.queued.append(lambda: self._complete(jid, result, pr_url, note))
+            self.w.queued.append(lambda: self._complete(jid, result, pr_url, note, merged_prs))
             return None
-        return self._complete(jid, result, pr_url, note)
+        return self._complete(jid, result, pr_url, note, merged_prs)
 
-    def _complete(self, jid, result, pr_url=None, note=None):
+    def _complete(self, jid, result, pr_url=None, note=None, merged_prs=None):
         j = self._job(jid)
         if not (self._held(j) or self._review_held(j)):
             _err(409, "lease_lost")
         if result == "done":
             if j["state"] not in ("building", "review", "claimed", "running"):
                 _err(409, "bad_state")
+            merged = list(merged_prs or [])
+            known = dict.fromkeys(self.w.prs(j) + [u for u in [pr_url] + merged if u])
+            left = [u for u in known if u not in merged and (jid, u) not in self.w.settled]
+            if self.w.multi_pr and len(known) > 1 and left:
+                _err(409, "prs_open", "the job is not done: %s not merged" % ", ".join(left))
+            self.w.settled.update({(jid, u): "merged" for u in merged})
             j.update(state="done", lease_expires_at=None, pr_url=pr_url or j["pr_url"], note=note)
             for q in self.w.open_questions(jid):
                 q.update(answer="", answered_by="hub", answered_at=self.w.now)
@@ -658,6 +679,16 @@ class DeviceHub:
             self.w._retry(j, "job.failed")
         self._touch(j)
         return True
+
+    def settle_pr(self, jid, url, state, reason=None):
+        self._log("settle_pr", jid, url, state)
+        j = self._job(jid) if self.w.multi_pr else None
+        if j is None or url not in self.w.prs(j):
+            _err(404, "not_found")
+        if state not in ("merged", "dropped") or (state == "dropped" and not reason):
+            _err(422, "bad_body")
+        self.w.settled[jid, url] = reason if state == "dropped" else "merged"
+        return self.w.view(j)
 
     def set_flag(self, jid, kind, reason):
         self._log("set_flag", jid, kind)

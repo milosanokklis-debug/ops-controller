@@ -30,6 +30,7 @@ Style tags: `minimal`, `editorial`, `swiss`, `brutalist`, `playful`, `bold`, `el
 - **layouts**: `sections` (their order, top to bottom), `grid`, `type_scale`, `density` (`airy`, `balanced` or
   `dense`). Needs a capture. One entry per site. `type_scale` comes from `outline.json`: the sizes of `h1` to `h3`,
   the size most text has, then other sizes in use; `largest` is a bigger size outside those tags.
+  Hidden, empty and wrapper headings are left out, and `Phone` gives only the biggest `h1`.
 - **navigation**, **animations**: `how` it works, `phone` (what it does at 390 px), `a11y` (keyboard, focus, screen
   reader), `reduced_motion`. Navigation needs a capture and a `pattern`: the short name of its style, written like an
   `id` (`side-rail`, `command-palette`, `bottom-tabs`). One entry per pattern; the owner's own sites may repeat one.
@@ -38,8 +39,8 @@ Style tags: `minimal`, `editorial`, `swiss`, `brutalist`, `playful`, `bold`, `el
   the background, `on_primary` on primary, one decimal (the checker prints the right numbers). `url` shows where the
   values come from: the captured page of a layout or navigation entry, or the file or page that publishes the palette
   or tokens. `measured`: true when every value was read there, false when we filled in a role ourselves (a border, a
-  button label). When any `contrast` value is under 4.5, `borrow` names the contrast
-  and what to change.
+  button label). When any `contrast` value is under 4.5, `borrow` names the contrast and what to change, and never
+  recommends that failing color.
 - **libraries**: `license` (SPDX id, or what the site says), `framework` (a list), `best_at`.
 
 ## Duplicates

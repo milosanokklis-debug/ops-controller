@@ -107,10 +107,13 @@ class SiblingBuildersTest(Case):
         self.run_for(5)
         del self.L.handles[jid]
         self.L.slots[jid].update(state="resume", pid=None, auto_resumes=1)
+        held = self.approved(repo="me/c")
+        self.L._queue(held, self.hub.claim_stage("approved"), self.w.now)
         second = self.approved(repo="me/b")
         self.L._poll(self.w.now)
         self.assertEqual(self.L.slots[jid]["state"], "running")
         self.assertIn("--resume", self.argv(1))
+        self.assertEqual(self.L.slots[held]["state"], "queued")
         self.assertEqual(self.w.jobs[second]["state"], "approved")
         self.assertNotIn(second, self.L.slots)
 

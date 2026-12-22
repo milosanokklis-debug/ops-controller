@@ -335,4 +335,4 @@ class HubImproverTest(Tree):
                                  [{"key": "ops-builder", "runs": 3}], {"findings": [], "target_notes": []},
                                  position="target 1/2")
         self.assertEqual(hashlib.sha256(p.encode()).hexdigest(),
-                         "db41f4b221a14514661577b8a938a46ba885102fa94c021ecb06b46b83a56121")  # proof-first: RULES names --proof-file
+                         "02639ddf5ffba2c29f2495e8adcc3a3e7f2cf2bc30085c36412efebaa039d080")  # FOLLOWUP section added (job ebb974d3)

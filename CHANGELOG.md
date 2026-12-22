@@ -7,6 +7,11 @@
   are settled, and one job a pass is reopened (14 days back). At most 144 hub reads a day per listener and 20 gh reads
   a pass. Jobs with one PR end as before.
 - The listener's `gh pr list` names its repo, so it no longer lists the PRs of whatever repo it was started in.
+- Findings that are not fixed become GitHub issues (job ebb974d3): new `opsctl job followup` (Builders, QA Kevin, the
+  auditors) files a proven finding once, with the label `agent-finding`, in the repo it concerns. A security finding in
+  a repo that is not private goes to a draft security advisory. The text is cleaned of secrets and private data; when
+  GitHub refuses, the finding is recorded on the hub job. Agent and kit texts now use it for every follow-up. No loop
+  or poll. Kit 0.24.0.
 - New agent, the Taskmaster: tests each finished job on the version that runs, records the result with evidence on the hub,
   sends problems on as fix jobs and records steps only the owner can do (docs/design.md, Taskmaster; hub v3.97; job
   cf35d363). It takes no build slot. One new poll: `POST /checks/claim` every 10 minutes. Off: hub setting

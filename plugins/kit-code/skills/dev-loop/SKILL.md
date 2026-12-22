@@ -17,19 +17,28 @@ One loop, two modes, two adapters. Code rules come from the `code-principles` sk
 - Your model tier is separate from the mode. Keep the tier you were started on.
 
 ## Reporting: REPORT events
-The loop emits five events. Write them through your adapter; never invent other channels.
+The loop emits six events. Write them through your adapter; never invent other channels.
 
 | Event | Kit adapter (agent-kit.sh, protocol lines to the controller) | Hub adapter (opsctl, job board and issue) |
 |---|---|---|
 | `REPORT progress <text>` | `agent-kit.sh report <slug> state=... phase=... note=...` (no message) | `opsctl job progress ...` |
 | `REPORT ask <text>` | `agent-kit.sh ask <slug> "Q <n> <question> => <recommendation>"`, and the same `sup <slug> Q` line to the controller | `opsctl job ask ...` |
 | `REPORT review <text>` | `report review=self\|PASS review_sha=<HEAD>`, and `verdict=PASS verdict_sha=<HEAD>` for critical | `opsctl job review --pr ... --review ... --verdict ... --sha ... --proof-file <file>` |
+| `REPORT followup <finding>` | `gh issue create --label agent-finding` with the fields below | `opsctl job followup ...` |
 | `REPORT done <text>` | `report state=done`; `sup <slug> PR\|CI\|MERGED\|DONE` lines | `opsctl job done` (local work: `opsctl job finish --report-file ...`) |
 | `REPORT blocked <text>` | `report state=blocked blocker=...`; `sup <slug> BLOCKED` (a Sonnet builder: `ESCALATE`) | `opsctl job flag ...` |
 
 Raising the mode is a progress event: kit `agent-kit.sh report <slug> build=critical reason=<why>`; hub
 `opsctl job mode critical --reason <why>`. The mode only goes up, never down. The hub agent file gives its exact
 flags; the kit's are in the build skill and docs/builder-flow.md.
+
+Follow-ups: a finding you do not fix (yours, a reviewer's, one in other code) becomes a GitHub issue through
+`REPORT followup`; it is never only a line in the PR or the report. Every issue has the path:line, what goes wrong and when,
+the proof, a suggested fix, the source PR or job, and the label `agent-finding` (`gh label create` it once when missing).
+Local work: look for an existing open issue with that label on the same finding first and link that one. No
+secrets, private data or host names in an issue. A security finding in a public repo gets no issue and no line in the
+PR: tell only the user (the hub command files it privately); unsure means security. The PR's follow-up list links
+the issues. A PR that fixes an `agent-finding` issue says `Closes #<n>`.
 
 Proofs (hub, a handoff with `Proof:` lines): the evidence of each step is recorded on the job, not only told. Step 3's
 failing run is `opsctl job proof run --step <i> --kind test-red -- <cmd>`, step 4's passing run `--kind test-green`,
@@ -81,7 +90,7 @@ variable shows unexpanded (you read this file by path), the folder is `../../scr
      breaks something and cannot be fixed quickly.
    - An improvement that alone would trigger an escalation to critical stays a follow-up.
    - Result: the PR body (local work: the report) gets a short `## Improved` section: what was improved per file, or
-     "Nothing needed improving" with the files looked at, then the follow-ups.
+     "Nothing needed improving" with the files looked at, then the follow-ups: each one filed with `REPORT followup` and linked.
 5. **Self-clean.** Run the repo's formatter, linter, typecheck and tests (kit: `scripts/verify.sh` when it exists).
    Run `check-diff.py <base>`. Remove or reshape each finding, or keep it with its keep-list reason
    (code-principles). Never delete or weaken an existing test: undo each `test-removed` finding, or keep it only
@@ -123,7 +132,8 @@ After the last step, the default branch merged in and the full checks green:
    keep-list, suppressions). Each gets ONLY the diff `<base>..HEAD`, the AC lines, the must-NOTs and the
    check-diff output, plus the `Improved` text, marked as a claim to check. Never your reasoning or plan. Both preload code-principles or ponytail-review.
 2. **Triage.** Fix every blocker. Fix a major only when it names a concrete failing case or a broken principle;
-   otherwise record it. Minors go in the report, not the code. Only blockers are re-reviewed (one fresh reviewer,
+   otherwise leave it. Minors stay out of the code. File each unfixed major and minor that is a real problem with
+   `REPORT followup`, and link it in the PR. Only blockers are re-reviewed (one fresh reviewer,
    the new diff and the blocker lines). The same blockers twice: stop and report blocked.
 3. Record the review gate at HEAD (kit: `report review=PASS review_sha=<HEAD>`).
 4. **Independent verifier** (kit-code:verifier, in its own worktree at the final sha): re-runs the checks, reads the

@@ -44,6 +44,7 @@ Your prompt holds the target's memory: earlier findings with their fix job and `
    `opsctl job spawn-fix --finding <id> --handoff-file <file> --title "<title>" --agent ops-builder --tier <tier> --mode <mode> [--repo <owner/name>]`
    `--repo` defaults to ops-controller; an ops-hub fix names ops-hub. The fix job starts approved; go on with the
    target at once and never wait for it.
+   A proven finding you start no fix job for: file it with `opsctl job followup` (the command is in your prompt).
 3. End the target: `opsctl job target-note --outcome fixed --text "<findings and fix jobs>"` when you filed or started
    anything, else `--outcome nothing --text "<what you checked>"`. Then end your turn.
 

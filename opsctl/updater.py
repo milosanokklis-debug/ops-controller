@@ -21,7 +21,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from fnmatch import fnmatch
 
-from opsctl import claude, instance, proc, revision, settings, state, workspace
+from opsctl import claude, config, instance, proc, revision, settings, state, workspace
 from opsctl.accounts import GitHub
 from opsctl.hub import HubError
 
@@ -675,14 +675,6 @@ class Updater:
     def hub_checkout(self):
         return next((r for r in self.st["repos"] if r.get("slug") == HUB_SLUG), None)
 
-    def hub_url(self):
-        url = self.env.get("OPS_HUB_URL")
-        if not url:  # the ops-hub CLI's own config, as opsctl setup reads it
-            cfg = os.path.join(self.env.get("XDG_CONFIG_HOME") or os.path.join(self.home, ".config"), "ops-hub",
-                               "config.json")
-            url = _read_json(cfg).get("url")
-        return str(url).rstrip("/") if isinstance(url, str) and url.startswith("https://") else None
-
     def deploy_hub(self):
         """npm ci (when needed), wrangler login check, D1 backup, migrations, deploy, /health; stops at the first
         failure, each step's detail starting with its fix. D1 is never rolled back here. A deploy that did not succeed
@@ -739,7 +731,7 @@ class Updater:
                                                                "update --force (migrations are applied; backup %s)" % (p, backup)):
             return
         self.stamp("hub", r["after"])
-        url = self.hub_url()
+        url = config.hub_url(dict(self.env, HOME=self.home))
         if not url:
             return self.step("hub health", False, "fix: set OPS_HUB_URL or the url in ~/.config/ops-hub/config.json, "
                                                   "then curl -s <hub url>/health")

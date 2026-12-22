@@ -69,6 +69,11 @@ dev-loop reports through REPORT events; on the hub each one is an `opsctl job` c
   review --review PASS|FAIL --verdict PASS|FAIL` (no PR, no sha).
 - `REPORT done <text>`: `opsctl job finish --report-file report.md`.
 - `REPORT blocked <text>`: `opsctl job flag set --kind devops --reason "<text>"` (a question goes through ask).
+- `REPORT followup <finding>`: `opsctl job followup --kind <security|bug|refactor|test|docs|cost|other> --fingerprint
+  <file>:<kind>:<slug> --title "<t>" --at <path:line> --problem "<what goes wrong and when>" --fix "<suggested fix>"
+  --proof-file <file> [--repo <owner/name>]`, the file a JSON list of `{"kind": "cmd", "command", "exit", "excerpt"}` or
+  `{"kind": "ref", "ref": "path:line", "excerpt"}` items. File every finding you do not fix in a repo of the job and
+  paste the line it prints in the report. When unsure whether it is a security finding, use `--kind security`.
 - Raising the mode: `opsctl job mode critical --reason "<why>"`. It never goes down; from then on follow Critical
   mode.
 - Proofs (a handoff with `Proof:` lines): record each check on the job. Each step i: `opsctl job proof run --step <i>

@@ -45,10 +45,11 @@ and the repo's own conventions disagree, the repo wins, and say so in the report
     problems: duplication, dead code, a function doing several jobs, unclear names, missing error handling or tests,
     fragile text matching, a needlessly complicated flow. Fix them. "Nothing needed improving" is a valid result.
     - Scope: only code files the job already changes (scripts and tests count; docs, generated and vendored files do
-      not). Problems elsewhere, or too big for this job, become follow-up lines in the PR. In a very large file,
-      improve the part being worked on and propose the split.
+      not). Problems elsewhere, or too big for this job, are filed as GitHub issues (dev-loop's
+      `REPORT followup`) and linked in the PR. In a very large file, improve the part being worked on and file the
+      split.
     - Behaviour stays the same. Tests cover the code before it is restructured. A bug found on the way: fix it with a
-      test when it is small and in a touched file, else report it.
+      test when it is small and in a touched file, else file it the same way.
     - No abstraction for its own sake (rule 4 holds), no style-only churn. The handoff's Non-goals and must-NOTs
       still win.
 

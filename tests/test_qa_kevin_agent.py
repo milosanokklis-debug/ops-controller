@@ -85,7 +85,8 @@ class KevinTest(unittest.TestCase):
         self.assertNotIn("in full", body)
 
     def test_AC_2_2_kevin_may_show_progress_qa_and_read_or_rerun_proofs(self):
-        self.assertEqual(jobcli.ROLE_CMDS["qa-kevin"], {"show", "progress", "qa", "proof run", "proof list", "proof check"})
+        self.assertEqual(jobcli.ROLE_CMDS["qa-kevin"], {"show", "progress", "qa", "proof run", "proof list", "proof check",
+                                                          "followup"})
 
     def test_AC_2_3_results_and_context_are_data_blocks(self):
         p = agents.prompt("qa-kevin", job(lane="work"), review=review())

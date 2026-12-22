@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-KIT_VERSION = "0.23.1"
+KIT_VERSION = "0.24.0"
 LOCAL = ("kit-core", "kit-code", "kit-design", "kit-stack")
 
 

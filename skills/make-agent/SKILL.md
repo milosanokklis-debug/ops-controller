@@ -49,7 +49,8 @@ Render `templates/agent.md.tmpl` with `string.Template` (no new dependency) into
 
 ### 4. Register it
 Every place that must know the name. Each line is done in this job when that repo is one of the job's repos (its
-repo or a related repo), and is a follow-up line in the PR body (with the section or job that does it) when it is not.
+repo or a related repo), and is
+filed with `opsctl job followup --kind other` and linked in the PR body when it is not.
 - ops-controller `opsctl/agents.py`: a Builder in `BUILDERS` (then `opsctl job qualify --agent <name>` accepts it),
   an auditor in `AUDITORS`, a fixed role in `ROLES`; a subagent outside `agents/` in `EXTERNAL_AGENT_SERVERS`.
 - ops-controller, a Builder only: add the file to `AGENTS` in `scripts/sync-agent-sections.py` and
@@ -76,8 +77,8 @@ The PR body ends with one table row per checklist item:
 |---|---|---|
 | AC-01 | met | `agents/<name>.md:3` description: when, by whom |
 
-Status is `met`, `partly` or `not met`; evidence is `file:line`. A `partly` or `not met` row says why and what
-follow-up job or section fixes it. AC-21 and AC-23 are measured after the agent has run; mark them `not met` with
+Status is `met`, `partly` or `not met`; evidence is `file:line`. A `partly` or `not met` row says why and links
+the `opsctl job followup` issue, job or section that fixes it. AC-21 and AC-23 are measured after the agent has run; mark them `not met` with
 "no runs yet".
 
 ## Sources

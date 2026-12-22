@@ -55,7 +55,7 @@ class SharedSectionsTest(unittest.TestCase):
             text = read(path)
             body = block(text, "qa-kevin")
             with open(path, "w") as f:
-                f.write(text.replace(body, body.replace("draft", "drafty", 1)))
+                f.write(text.replace(body, body.replace("qa-request", "qa-requests", 1)))
             self.assertEqual(sync.check(tmp), ["ui-builder.md: qa-kevin drifted"])
             sync.sync(tmp)
             self.assertEqual(sync.check(tmp), [])

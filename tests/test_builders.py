@@ -266,8 +266,7 @@ class CiWaitTextTest(unittest.TestCase):
         for name in AGENTS:
             with open(os.path.join(root, "agents", name)) as f:
                 text = f.read()
-            for want in ("timeout 1800 gh pr checks <url> --watch", "--pr-url", "never `--admin`", "no CI",
-                         "mergeStateStatus"):
+            for want in ("timeout 1800 gh pr checks <url> --watch", "--pr-url", "never `--admin`", "no CI"):
                 self.assertIn(want, text, name)
         with open(os.path.join(root, "plugins", "kit-code", "skills", "dev-loop", "SKILL.md")) as f:
             text = f.read()

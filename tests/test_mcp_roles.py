@@ -27,7 +27,7 @@ def definitions():
 def listener_agents():
     return sorted(set([n for n, _ in agents.ROLES.values()] + list(agents.PROJECT_QUALIFIERS.values())
                       + list(agents.BUILDERS) + [n for n in definitions() if n.startswith("ui-forge-")]
-                      + [console.AGENT, console.EVENT_AGENT, console.PROJECT_AGENT]))
+                      + [console.AGENT, console.EVENT_AGENT, console.PROJECT_AGENT, console.CONCIERGE_AGENT]))
 
 
 class McpServersTest(unittest.TestCase):

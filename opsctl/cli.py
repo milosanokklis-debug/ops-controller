@@ -1,4 +1,4 @@
-"""Command line: opsctl setup | listen | watchdog | clean | sweep | audit | update | job | project | console |
+"""Command line: opsctl setup | listen | watchdog | clean | sweep | audit | update | job | project | console | concierge |
 connections | browser | status | doctor | init | usage | docs."""
 import argparse
 import json
@@ -86,6 +86,9 @@ def main(argv):
     if argv and argv[0] == "console":  # the lane console's job board (opsctl/console_cli.py)
         from opsctl import console_cli
         return console_cli.main(argv[1:])
+    if argv and argv[0] == "concierge":  # the Concierge's commands in every lane (opsctl/concierge_cli.py)
+        from opsctl import concierge_cli
+        return concierge_cli.main(argv[1:])
     if argv[:2] == ["planner-token", "set"]:  # the website's Access service token, into this user's keyring
         return planner_token_set(sys.stdin, sys.stdout)
     args = parser().parse_args(argv)

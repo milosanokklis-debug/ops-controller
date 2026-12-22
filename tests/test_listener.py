@@ -802,6 +802,178 @@ class FakeSystemctl:
         return [c for c in self.calls if "start" in c]
 
 
+class FakeGit:
+    """The main poll's git: path -> (slug, HEAD, remote sha); records (path, args, slug)."""
+
+    def __init__(self, repos):
+        self.repos, self.calls, self.branch = repos, [], {}  # branch: path -> the checked-out branch (default main)
+        self.ahead = set()  # paths whose HEAD has the remote sha (unpushed local commits)
+
+    def __call__(self, path, args, slug=None):
+        self.calls.append((path, list(args), slug))
+        name, head, remote = self.repos[path]
+        if args[:2] == ["config", "--get"]:
+            return 0, "https://github.com/%s.git" % name
+        if args[0] == "symbolic-ref":
+            return 0, "origin/main"
+        if args[:2] == ["rev-parse", "HEAD"]:
+            return 0, head
+        if args == ["rev-parse", "--abbrev-ref", "HEAD"]:
+            return 0, self.branch.get(path, "main")
+        if args[:2] == ["merge-base", "--is-ancestor"]:
+            return (0 if path in self.ahead else 1), ""
+        if args[0] == "ls-remote":
+            return (0, "%s\trefs/heads/main" % remote) if remote else (2, "")
+        raise AssertionError("unexpected git %s" % args)
+
+    def ls_remotes(self):
+        return [c for c in self.calls if c[1][0] == "ls-remote"]
+
+
+class MainPollTest(Case):
+    """Every UPDATE_POLL the default instance queues a merge pass (main:<repo>@<sha7>) for each hub-repo checkout whose
+    remote default branch moved: merges no job here held. Only ls-remote; nothing fetched."""
+
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        from opsctl import config
+        home = os.path.join(self.tmp.name, "home")
+        self.ctl = os.path.join(self.tmp.name, "live", "ops-controller")
+        paths = [self.ctl] + [os.path.join(home, "code", n) for n in ("ops-qol-agents", "personal-planner", "ops-hub")]
+        for p in paths:
+            os.makedirs(os.path.join(p, ".git"))
+        self.paths = dict(zip(("ops-controller", "ops-qol-agents", "personal-planner", "ops-hub"), paths))
+        self.git = FakeGit({p: ("me/" + n, "a" * 40, "a" * 40) for n, p in self.paths.items()})
+        patcher = mock.patch.object(config, "HERE", self.ctl)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.sc, self.logs = FakeSystemctl(), []
+        self.L = self.make(systemctl=self.sc, poll_git=self.git, log=self.logs.append,
+                           env={"PATH": "/bin", "HOME": home})
+
+    def moved(self, name, sha="b" * 40):
+        p = self.paths[name]
+        self.git.repos[p] = self.git.repos[p][:2] + (sha,)
+
+    def queue(self):
+        from opsctl import updater
+        return updater.merge_queue(self.sd)
+
+    def test_a_remote_move_queues_one_main_entry_and_fetches_nothing(self):
+        self.moved("ops-hub")
+        self.L._main_poll(T0)
+        q = self.queue()
+        self.assertEqual([(e["job_id"], e["repos"], e["queued_at"]) for e in q],
+                         [("main:me/ops-hub@bbbbbbb", ["me/ops-hub"], T0)])
+        self.assertEqual(len(self.git.ls_remotes()), 4)
+        self.assertEqual({c[2] for c in self.git.ls_remotes()}, {"me/" + n for n in self.paths})
+        for _, args, _ in self.git.calls:
+            self.assertNotIn(args[0], ("fetch", "pull", "merge", "reset", "checkout", "switch", "stash"))
+        self.assertEqual(self.sc.starts(), [])
+
+    def test_the_same_sha_twice_queues_one_entry_and_is_retried_at_most_hourly(self):
+        from opsctl import listener as lst, updater
+        self.moved("ops-qol-agents")
+        self.L._main_poll(T0)
+        self.L._main_poll(T0 + lst.UPDATE_POLL)
+        self.assertEqual(len(self.queue()), 1)
+        updater.merge_queue(self.sd, remove=[self.queue()[0]["job_id"]])  # the pass ran; the pull failed
+        self.L._main_poll(T0 + 2 * lst.UPDATE_POLL)
+        self.assertEqual(self.queue(), [])
+        self.L._main_poll(T0 + 3600 + lst.UPDATE_POLL)
+        self.assertEqual(len(self.queue()), 1)
+
+    def test_a_restarted_listener_still_retries_the_same_sha_at_most_hourly(self):
+        from opsctl import listener as lst, updater
+        self.moved("ops-controller")
+        self.L._main_poll(T0)
+        updater.merge_queue(self.sd, remove=[self.queue()[0]["job_id"]])  # rolled back: setup restarts the listener
+        restarted = self.make(systemctl=self.sc, poll_git=self.git, log=self.logs.append, env=self.L.env)
+        restarted._main_poll(T0 + lst.UPDATE_POLL)
+        self.assertEqual(self.queue(), [])
+        restarted._main_poll(T0 + 3600 + lst.UPDATE_POLL)
+        self.assertEqual(len(self.queue()), 1)
+
+    def test_a_new_sha_queues_a_new_entry(self):
+        from opsctl import listener as lst
+        self.moved("ops-hub")
+        self.L._main_poll(T0)
+        self.moved("ops-hub", "c" * 40)
+        self.L._main_poll(T0 + lst.UPDATE_POLL)
+        self.assertEqual([e["job_id"] for e in self.queue()], ["main:me/ops-hub@bbbbbbb", "main:me/ops-hub@ccccccc"])
+
+    def test_polls_only_every_update_poll(self):
+        from opsctl import listener as lst
+        self.L._main_poll(T0)
+        self.L._main_poll(T0 + lst.UPDATE_POLL - 1)
+        self.assertEqual(len(self.git.ls_remotes()), 4)
+        self.assertEqual(lst.UPDATE_POLL, 300)
+
+    def test_a_running_pass_means_no_entry_and_no_ls_remote(self):
+        self.moved("ops-hub")
+        self.sc.active = True
+        self.L._main_poll(T0)
+        self.assertEqual(self.queue(), [])
+        self.assertEqual(self.git.calls, [])
+
+    def test_without_systemctl_or_in_a_named_instance_nothing_polls(self):
+        self.moved("ops-hub")
+        for L in (self.make(systemctl=None, poll_git=self.git),
+                  self.make(systemctl=self.sc, poll_git=self.git, env={"PATH": "/bin", "OPSCTL_INSTANCE": "hub"})):
+            L._main_poll(T0)
+        self.assertEqual(self.git.calls, [])
+        self.assertEqual(self.queue(), [])
+
+    def test_a_remote_equal_to_the_installed_stamp_queues_nothing(self):
+        from opsctl import updater
+        self.moved("ops-qol-agents")
+        os.makedirs(updater.update_dir(self.sd), exist_ok=True)
+        with open(updater.installed_file(self.sd), "w") as f:
+            json.dump({updater.AGENTS: "b" * 40}, f)
+        self.L._main_poll(T0)
+        self.assertEqual(self.queue(), [])
+
+    def test_an_off_branch_checkout_is_not_read_and_queues_nothing(self):
+        self.moved("ops-hub")
+        self.git.branch[self.paths["ops-hub"]] = "feature"
+        self.L._main_poll(T0)
+        self.assertEqual(self.queue(), [])
+        self.assertNotIn(self.paths["ops-hub"], [c[0] for c in self.git.ls_remotes()])
+        self.assertEqual(self.logs, [])
+
+    def test_a_devops_branch_checkout_is_polled_as_the_pass_recovers_it(self):
+        self.moved("ops-hub")
+        self.git.branch[self.paths["ops-hub"]] = "devops/fix"
+        self.L._main_poll(T0)
+        self.assertEqual([e["repos"] for e in self.queue()], [["me/ops-hub"]])
+
+    def test_a_checkout_ahead_of_its_remote_queues_nothing(self):
+        self.moved("ops-hub")
+        self.git.ahead.add(self.paths["ops-hub"])
+        self.L._main_poll(T0)
+        self.assertEqual(self.queue(), [])
+
+    def test_a_missing_checkout_is_not_polled(self):
+        import shutil
+        shutil.rmtree(self.paths["ops-hub"])
+        self.L._main_poll(T0)
+        self.assertEqual(len(self.git.ls_remotes()), 3)
+
+    def test_an_ls_remote_failure_is_logged_once_and_queues_nothing(self):
+        from opsctl import listener as lst
+        self.moved("ops-hub", "")
+        self.L._main_poll(T0)
+        self.L._main_poll(T0 + lst.UPDATE_POLL)
+        self.assertEqual(self.queue(), [])
+        self.assertEqual(len([m for m in self.logs if self.paths["ops-hub"] in m]), 1, self.logs)
+
+    def test_the_listener_poll_runs_it(self):
+        self.moved("ops-hub")
+        self.L._poll(T0)
+        self.assertEqual([e["job_id"] for e in self.queue()], ["main:me/ops-hub@bbbbbbb"])
+
+
 class SweepCommandTest(Case):
     def claim(self, env=None):
         self.sc = FakeSystemctl()

@@ -17,6 +17,7 @@ DOC = os.path.join("docs", "hub", "opsctl.md")
 OWN_PARSER = (("setup", "set up this OS user; see `opsctl setup --help`"),
               ("project", "a project agent's doc and sections calls; see `opsctl project --help`"),
               ("console", "the lane console's job board; see `opsctl console --help`"),
+              ("concierge", "the Concierge's jobs and relays in every lane; see `opsctl concierge --help`"),
               ("connections", "this device's logins and connections; see `opsctl connections --help`"),
               ("browser", "owner only: the Chrome profile Devops may use; see `opsctl browser --help`"),
               ("planner-token set", "store the website's Access token in the keyring, read from stdin"))

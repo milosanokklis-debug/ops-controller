@@ -62,7 +62,7 @@ from opsctl.usage import WINDOWS, _num, utc
 from opsctl.hub import HubError, LeaseLost, quota_line
 from opsctl.listen.common import (  # re-exported: the old module surface
     AUX_MAX, AUX_TRIES, CI_EVERY, CI_HANDBACK, CI_HOLD, CI_QUIET, CI_SETTLE, CMD_BACKOFF, ESCALATED, GONE, MAIN,
-    MERGE_REFUSED, MERGE_SETTLE, QUALIFIERS, RUNNING, UPDATE_UNIT, PidHandle, _active, _add_dirs, _open_questions, _pid_alive,
+    MERGE_REFUSED, MERGE_SETTLE, QUALIFIERS, RUNNING, UPDATE_POLL, UPDATE_UNIT, PidHandle, _active, _add_dirs, _open_questions, _pid_alive,
     _sid, _unheld_qualifying, _utc, dry_run, plan, session_exists, update_job_device, update_notice)
 from opsctl.listen.audit import AuditMixin
 from opsctl.listen.aux_agents import AuxMixin
@@ -74,7 +74,7 @@ from opsctl.listen.qualifier_chat import ChatMixin
 from opsctl.listen.qa_watch import QaWatchMixin
 from opsctl.listen.project_manager import ManagerMixin
 from opsctl.listen.project_scribe import ScribeMixin
-from opsctl.listen.updates import UpdatesMixin, _systemctl
+from opsctl.listen.updates import UpdatesMixin, _systemctl, poll_git
 
 FULL_POLL = 300  # hub v3.43: seconds between full job lists while GET /changes says nothing changed
 CAP_KEYS = {"personal": "project_usage_cap_pct", "work": "project_usage_cap_pct_work", "hub": "project_usage_cap_pct_hub"}
@@ -84,7 +84,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                QaWatchMixin, ScribeMixin, AuditMixin):
     def __init__(self, hub, launcher, state_dir, lane, env, prepare, usage=None, threshold=90, poll=30, beat=60,
                  max_builds=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
-                 session_exists=session_exists, device="this device", systemctl=None, owner=None, gh=None,
+                 session_exists=session_exists, device="this device", systemctl=None, owner=None, gh=None, poll_git=None,
                  ci_attempts=3, max_builds_per_repo=3, qa_kevin=False, siblings=(), connections=False):
         if lane not in settings.LANES:
             raise ValueError("the listener needs the device's lane (personal, work or hub) in the settings")
@@ -104,6 +104,8 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.device = device
         self.systemctl = systemctl  # argv -> (rc, stdout); None: no update commands (tests that do not need them)
         self.next_cmd, self.cmd_off = 0, False
+        self.poll_git = poll_git  # updates.poll_git(): the main poll's git; None: no main poll
+        self.main_next, self.main_err = 0, {}  # the main poll: its next time, path -> its last error (memory only)
         self.conn_on = connections  # hub v3.66 connections reports; False: none (tests that do not need them)
         self.conn_handle, self.conn_cmd, self.conn_next, self.conn_hold, self.conn_off = None, None, 0, 0, False  # (memory only)
         self.update_hold = False
@@ -335,6 +337,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self._check_usage(now)
         self._commands(now)
         self._retry(now)
+        self._main_poll(now)
         self._connections(now)
         try:
             jobs = self._changed_jobs(now)
@@ -537,12 +540,13 @@ def main(env=None, out=None, dry=False):
                               attach=attachments.Fetcher(env, conf, hub=hub, log=lambda m: out.write("opsctl listen: %s\n" % m)))
     lim, scope = settings.limits(conf), conf["agent_limits"]
     warn = lambda m: (out.write("opsctl listen: %s\n" % m), out.flush())  # noqa: E731
+    gh = ci.Gh(GitHub(conf["github"], env), env)
     L = Listener(hub, ProcLauncher(config.logs_dir(sd), limits=lim, scope=scope, log=warn), sd, conf["lane"], child, prep,
                  usage=Usage(sd, logs_dir=config.logs_dir(sd)), threshold=conf["usage_threshold_pct"],
                  device=device_name(env), systemctl=_systemctl, max_builds=conf["max_builds"],
                  max_builds_per_repo=conf["max_builds_per_repo"],
                  owner=conf["github"]["default"], ci_attempts=conf["ci_fix_attempts"], qa_kevin=conf["qa_kevin"],
-                 gh=ci.Gh(GitHub(conf["github"], env), env), siblings=instance.sibling_state_dirs(env), connections=True)
+                 gh=gh, poll_git=poll_git(gh.env_for, env), siblings=instance.sibling_state_dirs(env), connections=True)
     import threading
     from opsctl import console
     say = lambda m: (out.write("opsctl listen: console: %s\n" % m), out.flush())  # noqa: E731

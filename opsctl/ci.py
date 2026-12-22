@@ -63,6 +63,11 @@ def update_argv(repo, number, head):
     return ["api", "-X", "PUT", "repos/%s/pulls/%s/update-branch" % (repo, number), "-f", "expected_head_sha=%s" % head]
 
 
+def without_tokens(env):
+    """env without the listener's own tokens, for a child that gets one repo's account."""
+    return {k: v for k, v in env.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")}
+
+
 class Gh:
     """gh for the listener: gh(repo, argv) -> (rc, stdout; on failure one line of stderr), with the GitHub account the settings map for repo.
     The token is looked up once per repo and kept in memory for TOKEN_TTL seconds; it never reaches argv or a log."""
@@ -71,7 +76,8 @@ class Gh:
         self.github, self.env, self.run = github, dict(env), run
         self.cache = {}  # repo -> (expires, env overlay)
 
-    def _env(self, repo):
+    def env_for(self, repo):
+        """The GitHub account env overlay for repo, from the TOKEN_TTL cache."""
         now = time.time()
         hit = self.cache.get(repo)
         if hit and hit[0] > now:
@@ -82,8 +88,8 @@ class Gh:
 
     def __call__(self, repo, argv):
         try:
-            env = {k: v for k, v in self.env.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")}
-            env.update(self._env(repo))
+            env = without_tokens(self.env)
+            env.update(self.env_for(repo))
             p = self.run(["gh"] + list(argv), env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                          timeout=TIMEOUT)
         except Exception as e:  # account trouble, gh missing, a timeout: the caller logs it and tries next poll

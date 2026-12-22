@@ -37,8 +37,7 @@ class Case(unittest.TestCase):
                     "OPSCTL_SETTINGS": os.path.join(self.home, "settings.json")}
         os.mkdir(self.env["OPSCTL_STATE_DIR"])
         self.lane()
-        self.page = {"location.href": NEW, "ops.stop()": "", "ops.point(": {"x": 5, "y": 5, "label": "Generate token",
-                                                                          "kind": "button"},
+        self.page = {"location.href": NEW, "ops.stop()": "", "ops.point(": {"x": 5, "y": 5, "label": "Generate token"},
                      "ops.form(": {"title": "New token", "text": "", "fields": [["Note", "ci"], ["Expiration", "30 days"]]},
                      "ops.fill(": "type", "ops.tokens()": [],
                      "ops.snapshot()": {"title": "New token", "text": "hello", "controls": []}}
@@ -47,14 +46,14 @@ class Case(unittest.TestCase):
         with open(self.env["OPSCTL_SETTINGS"], "w") as f:
             json.dump({"lane": "personal"}, f)
 
-    def holder(self, post=POST, method="POST", kind="Document"):
+    def holder(self, post=POST, method="POST", kind="Document", **body):
         """A session on a page where a click makes this request."""
         self.peer = FakePeer(self.page)
         c = chrome(self.peer)
 
         def on_send(m):
             if m["method"] == "Input.dispatchMouseEvent" and m["params"]["type"] == "mouseReleased" and post:
-                self.peer.request(post, method=method, kind=kind, rid="W")
+                self.peer.request(post, method=method, kind=kind, rid="W", **body)
         self.peer.on_send = on_send
         return bs.Holder(self.env, types.SimpleNamespace(chrome=c), self.hub, now=lambda: self.w.now)
 
@@ -172,7 +171,7 @@ class ConfirmTest(Case):
         self.click()
         self.answer("yes")
         base = dict(self.page)
-        for change in ({"ops.point(": {"x": 5, "y": 5, "label": "Delete", "kind": "button"}},
+        for change in ({"ops.point(": {"x": 5, "y": 5, "label": "Delete"}},
                        {"ops.form(": {"title": "New token", "text": "", "fields": [["Note", "other"]]}},
                        {"location.href": "https://github.com/settings/apps/new"},
                        {"location.href": NEW + "&target=other"}):
@@ -183,6 +182,36 @@ class ConfirmTest(Case):
         self.assertEqual(self.click(post=POST + "&repo=b")[1], "failed")
         self.assertEqual(self.click(method="DELETE")[1], "failed")
         self.assertEqual(self.click(), (0, "continued"))
+
+    def test_a_yes_counts_for_what_is_really_sent(self):
+        def form(user, token):
+            return b"authenticity_token=%s&timestamp=%s&member=%s&_method=delete" % (token, token, user)
+        self.click(body=form(b"mallory", b"t1"))
+        q = self.questions()[0]["text"]
+        self.assertIn("- member: 'mallory'", q)
+        self.assertIn("Not compared, new on each page: authenticity_token, timestamp", q)
+        self.assertNotIn("t1", q)
+        self.answer("yes")
+        self.assertEqual(self.click(body=form(b"alice", b"t2"))[1], "failed")
+        self.assertEqual(self.click()[1], "failed")
+        self.assertEqual(self.click(body=form(b"mallory", b"t3")), (0, "continued"))
+
+    def test_a_multipart_or_json_body_is_compared_too(self):
+        def parts(user, mark):
+            return {"body": ("--%s\r\nContent-Disposition: form-data; name=\"member\"\r\n\r\n%s\r\n--%s--\r\n"
+                             % (mark, user, mark)).encode(), "body_type": "multipart/form-data; boundary=" + mark}
+        self.click(**parts("mallory", "b1"))
+        self.assertIn("- member: 'mallory'", self.questions()[0]["text"])
+        self.answer("yes")
+        self.assertEqual(self.click(**parts("alice", "b2"))[1], "failed")
+        self.assertEqual(self.click(**parts("mallory", "b3")), (0, "continued"))
+        self.click(body=b'{"member": "mallory"}', body_type="application/json")
+        self.answer("yes")
+        self.assertEqual(self.click(body=b'{"member": "alice"}', body_type="application/json")[1], "failed")
+
+    def test_a_body_that_cannot_be_shown_is_held_and_not_asked(self):
+        code, _ = self.click(body=...)
+        self.assertEqual((code, self.peer.outcome("W"), self.questions()), (2, "failed", []))
 
     def test_any_answer_but_yes_is_a_no_and_is_not_asked_again(self):
         self.click()
@@ -237,13 +266,16 @@ class ConfirmTest(Case):
         self.answer("yes")
         h = self.holder()
         self.hub.job = lambda *a, **k: (_ for _ in ()).throw(HubError("down", 500))
-        self.do("click", h, ref=1)
+        code, text, _ = self.do("click", h, ref=1)
+        self.assertEqual(code, 2)
+        self.assertIn("down", text)
+        self.assertIsNone(self.w.active_flag(self.jid, "helpmee"))
         self.assertEqual(self.peer.outcome("W"), "failed")
 
     def test_a_known_oauth_app_with_no_new_scope_needs_no_question(self):
         url = "https://github.com/login/oauth/authorize"
         self.page["location.href"] = url + "?client_id=1"
-        self.page["ops.point("] = {"x": 5, "y": 5, "label": "Authorize Claude", "kind": "button"}
+        self.page["ops.point("] = {"x": 5, "y": 5, "label": "Authorize Claude"}
 
         def text(t):
             self.page["ops.form("] = {"title": "Authorize", "text": t, "fields": []}
@@ -262,7 +294,7 @@ class ConfirmTest(Case):
     def test_a_known_oauth_app_gets_one_request_per_click(self):
         url = "https://github.com/login/oauth/authorize"
         self.page["location.href"] = url
-        self.page["ops.point("] = {"x": 5, "y": 5, "label": "Authorize Claude", "kind": "button"}
+        self.page["ops.point("] = {"x": 5, "y": 5, "label": "Authorize Claude"}
         self.page["ops.form("] = {"title": "Authorize", "text": "Reauthorization required", "fields": []}
         h = self.holder(post=url)
         self.peer.request(url, method="POST", rid="early")
@@ -289,7 +321,7 @@ class ConfirmTest(Case):
 
     def test_a_label_that_changes_before_the_click_is_not_clicked(self):
         labels = iter(["Cancel", "Delete account"])
-        self.page["ops.point("] = lambda e: {"x": 5, "y": 5, "label": next(labels), "kind": "button"}
+        self.page["ops.point("] = lambda e: {"x": 5, "y": 5, "label": next(labels)}
         self.assertEqual(self.click()[0], 2)
         self.assertEqual(self.inputs(), [])
 
@@ -321,7 +353,7 @@ class LogTest(Case):
         everything = " ".join(codes)
         self.page["ops.snapshot()"] = {"title": everything, "text": "Copy it now: %s bye" % everything, "controls": [
             {"ref": 0, "kind": "a", "label": everything, "path": "/x/" + TOKEN, "disabled": False, "checked": False}]}
-        self.page["ops.point("] = {"x": 5, "y": 5, "label": everything[:120], "kind": "button"}
+        self.page["ops.point("] = {"x": 5, "y": 5, "label": everything[:120]}
         self.page["ops.form("] = {"title": everything, "text": "", "fields": [["Value", everything]]}
         self.page["location.href"] = "https://github.com/reset/" + TOKEN
         said = [self.do(op, **r)[1] for op, r in (("snapshot", {}), ("click", {"ref": 0}), ("type", {"ref": 0, "text": "x"}))]
@@ -387,6 +419,9 @@ class WaitingTest(Case):
     def job(self):
         return self.hub.job(self.jid)
 
+    def test_hub_times_without_a_zone_are_utc(self):
+        self.assertEqual(bg.seconds("2026-12-21T10:00:00"), bg.seconds("2026-12-21T10:00:00Z"))
+
     def test_waiting_names_the_newest_browser_question(self):
         self.assertIsNone(bg.waiting(self.job()))
         self.hub.ask(self.jid, "HELPMEE (other): x", audience="owner")
@@ -443,6 +478,16 @@ class RealPageTest(Case):
         self.answer("yes")
         self.assertEqual(attempt(), 0)
         self.assertEqual([x for x in t3.Site.seen if x[0] != "GET"], [("POST", "ok.localhost", "/made?x=1")])
+
+    def test_a_yes_for_one_row_does_not_send_another_rows_hidden_value(self):
+        row = ("<form method=post action=/remove><input type=hidden name=member value=%s><button>Remove</button></form>")
+        self.assertEqual(self.open(row % "mallory")[0], 0)
+        self.assertEqual(self.h.handle({"op": "click", "ref": 0})[0], 3)
+        self.assertIn("- member: 'mallory'", self.questions(bg.CONFIRM)[0]["text"])
+        self.answer("yes")
+        self.assertEqual(self.open(row % "alice")[0], 0)
+        self.assertEqual(self.h.handle({"op": "click", "ref": 0})[0], 3)
+        self.assertEqual([x for x in t3.Site.seen if x[0] != "GET"], [])
 
     def test_an_edited_text_block_of_the_form_is_part_of_what_the_owner_confirms(self):
         self.assertEqual(self.open("<form method=post action=/made><div contenteditable=true aria-label=Body>first</div>"

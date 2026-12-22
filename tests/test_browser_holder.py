@@ -61,12 +61,12 @@ class HolderTest(unittest.TestCase):
 
     def test_ends_after_thirty_minutes_in_use(self):
         path = bs.socket_path(self.env)
-        now, answers = [0], []
+        now = [0]
 
         def clock():
             now[0] += 100
             if now[0] < 5000:
-                answers.append(ask())
+                ask()
             return now[0]
 
         def ask():

@@ -1,4 +1,5 @@
 """A fake Chrome on the other end of the DevTools pipe, for opsctl/browser_session.py."""
+import base64
 import collections
 
 from opsctl import browser_session as bs
@@ -46,9 +47,13 @@ class FakePeer:
         self.event("Target.attachedToTarget", None, sessionId=session, waitingForDebugger=True,
                    targetInfo={"targetId": target, "type": kind, "url": url})
 
-    def request(self, url, method="GET", kind="Document", rid="R1"):
+    def request(self, url, method="GET", kind="Document", rid="R1", body=None,
+                body_type="application/x-www-form-urlencoded"):
+        """body: the bytes sent; `...` for one Chrome does not show (a file)."""
+        sent = {} if body is None else {
+            "hasPostData": True, "postDataEntries": [{} if body is ... else {"bytes": base64.b64encode(body).decode()}]}
         self.event("Fetch.requestPaused", None, requestId=rid, resourceType=kind,
-                   request={"url": url, "method": method})
+                   request=dict(sent, url=url, method=method, headers={"Content-Type": body_type}))
 
     def calls(self, method):
         return [m.get("params", {}) for m in self.sent if m["method"] == method]

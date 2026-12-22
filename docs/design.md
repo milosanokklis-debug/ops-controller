@@ -206,7 +206,7 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
 - A Devops run killed at `AUX_MAX` (60 min) is noted under its flag's key in the saved `tries`; the next try's prompt
   tells it to read the earlier progress and the PR first and, when the fix is already pushed, only to restart a dead
   Builder, clear the flag and end. The run that carries a lane-browser answer has its own key; a kill of either run is
-  told to the next one, on both launch paths.
+  told to the next one, on both launch paths; an answer from before the flag was set does not count.
 - Any other dead Builder is not relaunched by the listener alone. The watchdog marks the job stalled (dead slot 5
   min, or agent log idle 30 min, or a question with no Steven 30 min, or an unheld job idle 30 min); the listener
   starts Devops; Devops runs `opsctl job restart`; the listener resumes the session (or starts a fresh one from the

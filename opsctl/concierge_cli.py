@@ -23,8 +23,10 @@ POLL_S = 5
 WAIT_S = 590  # Claude Code ends a Bash call at 10 minutes (BASH_MAX_TIMEOUT_MS)
 
 _LANE = r"(personal|work|hub)"
-_EXPLICIT = re.compile(r"\b(?:in|on|for|at|to)\s+(?:the\s+|my\s+)?%s(?![\w-])|\b%s\s+(?:lane|console)\b"
-                       r"|^\s*%s\s*:|^\s*(?:the\s+)?%s\W*$" % ((_LANE,) * 4), re.I)
+_EXPLICIT = re.compile(r"\b(?:in|on|for|ask|tell)\s+(?:the\s+|my\s+)?%s(?!-|\w|\s+mode\b)|\b(?:at|to)\s+(personal|hub)(?![\w-])"
+                       r"|\b%s\s+(?:lane|console)\b|^\s*%s\s*:" % ((_LANE,) * 3), re.I)
+_BARE = re.compile(r"^\s*(?:the\s+)?%s\W*$" % _LANE, re.I)
+_ENDS_WITH_LANE = re.compile(r"(?:^|\b%s(?:\s+(?:lane|console))?)\W*$" % _LANE, re.I)
 _PERSONAL = re.compile(r"\b(canvas|emails?|courses?|homework|scholarships?)\b", re.I)
 _JOB = re.compile(r"\b(?=[\w-]*\d)[0-9a-f]{8}(?:-[0-9a-f-]{1,27})?\b", re.I)
 _JOIN = re.compile(r"(?:\s*[;,.!?]*\s+(?:and\s+then|and\s+also|and|then)\b|\s*[;,.!?]+\s+also\b|\s*;|(?<=[.!?])\s|\n)[\s,]*(?:also\s+)?", re.I)
@@ -132,12 +134,14 @@ class _Board:
         return repo and (repo, sorted({j["lane"] for j in self.jobs() if j.get("repo") == repo}))
 
 
-def _cue(text, board):
-    """(lane or None, why) of the first lane cue in the text, or None when it has none."""
+def _cue(text, before, board):
+    """(lane or None, why) of the first lane cue in the text, or None when it has none.
+
+    A bare lane name counts alone or right after another lane ("in work and hub"), so "build and work" names none."""
     plain = text
     for _, name in _HUB_REPOS:
         plain = name.sub(" ", plain)
-    m = _EXPLICIT.search(plain)
+    m = _EXPLICIT.search(plain) or _ENDS_WITH_LANE.search(before) and _BARE.search(plain)
     if m:
         lane = next(g for g in m.groups() if g).lower()
         return lane, "the request names the %s lane" % lane
@@ -160,10 +164,11 @@ def route_request(text, turn):
     """[{lane, text, why}]: a new part starts at a joiner or sentence end whose text names another lane."""
     board, parts = _Board(turn), []
     joins = [m.span() for m in _JOIN.finditer(text)]
+    before = ""
     for a, b in zip([0] + [e for _, e in joins], [s for s, _ in joins] + [len(text)]):
         if not text[a:b].strip():
             continue
-        cue = _cue(text[a:b], board)
+        cue, before = _cue(text[a:b], before, board), text[a:b]
         if parts and (cue is None or cue[0] == parts[-1]["lane"]):
             parts[-1]["end"] = b
             continue

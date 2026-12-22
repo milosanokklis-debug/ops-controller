@@ -23,10 +23,12 @@ POLL_S = 5
 WAIT_S = 590  # Claude Code ends a Bash call at 10 minutes (BASH_MAX_TIMEOUT_MS)
 
 _LANE = r"(personal|work|hub)"
-_EXPLICIT = re.compile(r"\b(?:in|on|for|ask|tell)\s+(?:the\s+|my\s+)?%s(?!-|\w|\s+mode\b)|\b(?:at|to)\s+(personal|hub)(?![\w-])"
+_EXPLICIT = re.compile(r"\b(?:in|on|ask|tell)\s+(?:the\s+|my\s+)?%s(?!-|\w|\s+mode\b)"
+                       r"|\b(?:at|for|to)\s+(?:the\s+|my\s+)?(personal|hub)(?![\w-])"
                        r"|\b%s\s+(?:lane|console)\b|^\s*%s\s*:" % ((_LANE,) * 3), re.I)
-_BARE = re.compile(r"^\s*(?:the\s+)?%s\W*$" % _LANE, re.I)
-_ENDS_WITH_LANE = re.compile(r"(?:^|\b%s(?:\s+(?:lane|console))?)\W*$" % _LANE, re.I)
+_LISTED = re.compile(r"\b%s\s*,\s*%s(?=\s*(?:,|$))" % (_LANE, _LANE), re.I)
+_STARTS_WITH_LANE = re.compile(r"^\s*(?:the\s+)?%s\b(\W*$)?" % _LANE, re.I)
+_ENDS_WITH_LANE = re.compile(r"\b%s(?:\s+(?:lane|console))?\W*$" % _LANE, re.I)
 _PERSONAL = re.compile(r"\b(canvas|emails?|courses?|homework|scholarships?)\b", re.I)
 _JOB = re.compile(r"\b(?=[\w-]*\d)[0-9a-f]{8}(?:-[0-9a-f-]{1,27})?\b", re.I)
 _JOIN = re.compile(r"(?:\s*[;,.!?]*\s+(?:and\s+then|and\s+also|and|then)\b|\s*[;,.!?]+\s+also\b|\s*;|(?<=[.!?])\s|\n)[\s,]*(?:also\s+)?", re.I)
@@ -141,9 +143,16 @@ def _cue(text, before, board):
     plain = text
     for _, name in _HUB_REPOS:
         plain = name.sub(" ", plain)
-    m = _EXPLICIT.search(plain) or _ENDS_WITH_LANE.search(before) and _BARE.search(plain)
-    if m:
-        lane = next(g for g in m.groups() if g).lower()
+    lanes = {g.lower() for cue in (_EXPLICIT, _LISTED) for m in cue.finditer(plain) for g in m.groups() if g}
+    first = _STARTS_WITH_LANE.search(plain)
+    if first and not lanes and (_ENDS_WITH_LANE.search(before) or not before and first.group(2) is not None):
+        if first.group(2) is None:
+            return None, "it may name the %s lane" % first.group(1).lower()
+        lanes = {first.group(1).lower()}
+    if len(lanes) > 1:
+        return None, "the request names the lanes %s" % " and ".join(sorted(lanes))
+    if lanes:
+        lane = lanes.pop()
         return lane, "the request names the %s lane" % lane
     m = _JOB.search(text)
     if m:

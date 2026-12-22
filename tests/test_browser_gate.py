@@ -158,7 +158,7 @@ class ConfirmTest(Case):
         self.assertEqual(self.click(), (0, "continued"))
 
     def test_only_the_owner_confirms(self):
-        for who in ("device:d1", "console:work", "mcp:x", "service:other", "hub", "", None):
+        for who in ("device:d1", "console:work", "mcp:x", "concierge", "service:other", "hub", "", None):
             self.click()
             self.answer("yes", who)
             self.assertEqual(self.click()[1], "failed", who)

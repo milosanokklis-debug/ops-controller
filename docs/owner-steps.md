@@ -209,6 +209,8 @@ Devops asks you on the job, and goes on after your answer:
   Chrome, answer `done`. Never write a password or code in the answer.
 - `HELPMEE (browser confirm)`: one exact change (page, button, form). `yes` allows it once within 24 hours; anything else
   means no.
+  Answer it on the website or in the lane console: a `yes` through the Concierge does not count. A step that sends a
+  password or key, or more than fits in the question, stays yours to do.
 
 Left out, because their terms do not allow it (read 2026-12-21): `claude.ai` and `claude.com` (Anthropic's Consumer Terms,
 section 3: no access "through automated or non-human means") and `cloudflare.com` (Self-Serve Agreement 2.2.1(e): no

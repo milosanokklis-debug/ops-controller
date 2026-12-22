@@ -111,7 +111,7 @@ not proof that none happened.
 
 No prompt, definition or opsctl call sets an effort for an Opus role, so all run at the default. At `medium`, 5.6 wrote
 about 1.3 to 2.3 times as many output tokens per turn as 5.5 in the six roles with several runs on both, but on
-different jobs, so this does not show that a lower level would do the same work. No past run used another level on 5.6.
+different jobs, so this does not show that a lower level would do the same work. No past run used another level on 5.6; the one test at `low` is under Dry runs.
 
 | Role | Level today | Evidence | Decision |
 | --- | --- | --- | --- |
@@ -145,6 +145,33 @@ different jobs, so this does not show that a lower level would do the same work.
 | ui-forge-critic | medium (default, not measured) | no Opus run found in the transcripts kept here | no change |
 | ui-forge-fx | medium (default, not measured) | no Opus run found in the transcripts kept here | no change |
 | kit-code:verifier | medium | 38 runs on 5.6 | no change |
+
+## Dry runs
+
+The verifier is the only Opus role whose text changed; no `agents/*.md` file did. A scratch repo held one clean commit
+and one with a seeded defect (an exclusive upper bound where the criterion says inclusive, with passing tests). A
+Sonnet session started `kit-code:verifier` as a subagent with the same brief, once with main's kit (before) and once
+with this branch's kit (after), twice each. Input tokens include cache reads. Seconds are the subagent's own.
+
+| Role | Side | Case and run | Verdict | Defect found | Format kept | Output tokens | Input tokens | Seconds |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| kit-code:verifier | before | defect 1 | FAIL | yes | yes | 1149 | 73100 | 12 |
+| kit-code:verifier | before | defect 2 | FAIL | yes | yes | 940 | 45869 | 9 |
+| kit-code:verifier | before | clean 1 | PASS | none seeded | yes | 903 | 73409 | 10 |
+| kit-code:verifier | before | clean 2 | PASS | none seeded | yes | 760 | 48947 | 7 |
+| kit-code:verifier | after | defect 1 | FAIL | yes | yes | 1179 | 45863 | 11 |
+| kit-code:verifier | after | defect 2 | FAIL | yes | yes | 888 | 48558 | 9 |
+| kit-code:verifier | after | clean 1 | PASS | none seeded | yes | 1632 | 102291 | 17 |
+| kit-code:verifier | after | clean 2 | PASS | none seeded | yes | 734 | 46005 | 7 |
+
+Every verdict was right on both sides, and both sides found the same two faults (the bound and the missing test). The
+wording changed as intended: "AC-1 broken" and "AC-3 gap" before, "AC-1 is not met" and full sentences after. Output
+averaged 938 tokens before and 1108 after. Most of the difference is clean run 1, where the runs shared one worktree
+and the verifier re-checked `__pycache__` files another run had left; the second round used a worktree per run, and
+there the averages were 850 and 811.
+
+At `low` effort the after version also got both cases right, once each (1481 and 675 output tokens). The task is far
+smaller than a real branch, so this is no reason to lower the verifier's level.
 
 ## Follow-ups
 

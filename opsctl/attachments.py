@@ -32,7 +32,7 @@ CONFIRM_TRIES, RETRY_WAIT = 3, 2
 MAX_CAPTION = 300
 MAX_IMAGES, MAX_IMAGE_BYTES = 10, 5 * 1024 * 1024
 _IMAGE = re.compile(rb"\x89PNG\r\n\x1a\n|\xff\xd8\xff|RIFF....WEBP", re.S)
-SECRET_DIRS = {".config", ".ssh", ".gnupg", ".aws", "keyrings"}
+SECRET_DIRS = {".config", ".ssh", ".gnupg", ".aws", "keyrings", "opsctl-browser"}
 FOOTER = re.compile(r"^Attachments \(the listener saves them under \$OPSCTL_ATTACHMENTS\):", re.M)
 SOFT = "attachments not available yet: run `opsctl job attachments`"
 _HEX32, _HEX64 = re.compile(r"^[0-9a-f]{32}$"), re.compile(r"^[0-9a-f]{64}$")
@@ -164,20 +164,22 @@ class AttachError(Exception):
     """Why an image was not sent: one line, never a token."""
 
 
-def read_images(paths):
+def read_images(paths, env=os.environ):
     """[(name, bytes)] of an agent's images, or AttachError. The path rules look at the opened file, which is the one
     read, so a link or a later swap cannot lead elsewhere."""
     if len(paths) > MAX_IMAGES:
         raise AttachError("at most %d images per command, got %d" % (MAX_IMAGES, len(paths)))
+    from opsctl import browser
+    profiles = [os.path.realpath(p) for p in browser.deny_paths(env)]
     names = [clean_name(_printable(os.path.basename(p))) for p in paths]
-    return [(name, _read_image(name, p)) for name, p in zip(names, paths)]
+    return [(name, _read_image(name, p, profiles)) for name, p in zip(names, paths)]
 
 
-def _read_image(name, path):
+def _read_image(name, path, profiles):
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
         try:
-            if _secret_place(os.path.abspath(path)) or _secret_place(os.readlink("/proc/self/fd/%d" % fd)):
+            if any(_secret_place(p, profiles) for p in (os.path.abspath(path), os.readlink("/proc/self/fd/%d" % fd))):
                 raise AttachError("%s: refused, it is in a secret location or has a secret's name" % name)
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 raise AttachError("%s: not a regular file" % name)
@@ -194,10 +196,11 @@ def _read_image(name, path):
     return data
 
 
-def _secret_place(real):
+def _secret_place(real, profiles):
     from opsctl.jobcli import _protected
     parts = real.lower().split("/")
-    return _protected(real) or any(p in SECRET_DIRS or p.startswith(".env") for p in parts)
+    return (_protected(real) or any(p in SECRET_DIRS or p.startswith(".env") for p in parts)
+            or any(real == d or real.startswith(d + os.sep) for d in profiles))
 
 
 REFUSALS = {404: "the website knows no such chat in this lane", 405: "the website needs an update",
@@ -259,7 +262,7 @@ def attach(paths, caption, route, query, post, env, out):
     try:
         if len(caption.encode("utf-16-le")) // 2 > MAX_CAPTION:
             raise AttachError("the caption is longer than %d characters" % MAX_CAPTION)
-        images = read_images(paths)
+        images = read_images(paths, env)
         base, auth, missing = site(env, load_conf(env))
         if missing:
             raise AttachError(missing)

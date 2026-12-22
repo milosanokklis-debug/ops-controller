@@ -2221,7 +2221,7 @@ def _followup(hub, jid, role, args, env, out):
     else:
         out.write("%s%s: %s\n" % ("filed" if made else "exists",
                                   " (private: keep this link out of PRs, commits and comments)" if private else "", url))
-        line = "1 security finding filed privately" if private else "%s: %s" % (f["title"], url)
+        line = "1 security finding filed privately" if f["kind"] == "security" else "%s: %s" % (f["title"], url)
         if made:
             hub.progress(jid, "follow-up filed: %s (%s)" % (url, f["fingerprint"]))
     out.write("Line for the PR's follow-up list:\n- %s\n" % line)

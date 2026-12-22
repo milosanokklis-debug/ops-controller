@@ -30,7 +30,7 @@ _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _SECRETS = re.compile(r"""(?imx) gh[pousr]_[a-z0-9]{16,} | github_pat_\w{16,} | glpat-[\w-]{16,} | npm_[a-z0-9]{30,}
     | (?:AKIA|ASIA)[0-9A-Z]{16} | xox[a-z]-[\w-]+ | AIza[\w-]{30,} | eyJ[\w-]+\.[\w-]+\.[\w-]*
     | \A[\s\S]*-----END\ [A-Z\ ]*PRIVATE\ KEY-----
-    | (?<![^\s"'\\:])(?-i:(?=\S{0,59}[A-Z])(?=\S{0,59}[a-z]))[a-z0-9+/]{60,}=*(?![^\s"'\\])
+    | (?<![\w+/])(?-i:(?=\S{0,59}[A-Z])(?=\S{0,59}[a-z]))(?=[a-z0-9+/]*?[a-z0-9+]{24}|(?:[a-z+/]*\d){4})[a-z0-9+/]{60,}=*
       (?:\r?\n[ \t]*(?:(?:[\w./-]+:)?\d+[:\t-][ \t]*)?[a-z0-9+/]+=*(?=\s|\Z))*
     | \b\w*(?:password|passwd|pwd|passphrase)\w*["']?\s*(?:=>|[:=]+)\s*[^\s"'][^\n]*
     | \b\w*(?:key|token|secret|password|passwd|pwd|passphrase)\w*["']?\s*(?:=>|[:=]+)\s*(?:"[^"]*"|'[^']*'|[^\s"']+)

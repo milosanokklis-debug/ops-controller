@@ -239,6 +239,77 @@ class ScopedPassTest(MergeCase):
         self.assertEqual([j for j, _ in self.hub.notes], ["j1"])
 
 
+class MainPollPassTest(MergeCase):
+    """A main poll entry (main:<repo>@<sha7>, no job held): its pass posts no job progress and drops the entry, ok or
+    not; dirty and off-branch checkouts stay skipped."""
+    JID = "main:me/tool@abc1234"
+
+    def test_a_poll_entry_pass_posts_no_progress_and_drops_the_entry(self):
+        new = self.advance("tool")
+        self.entry(self.JID)
+        self.marker(self.JID)
+        self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())
+        res = self.result()
+        self.assertEqual((res["trigger"], self.pulled(), self.head("tool")), ("merge", ["tool"], new))
+        self.assertNotIn("job_id", res)
+        self.assertNotIn("job_id", self.hub.sent[0][2])
+        self.assertEqual(self.hub.notes, [])
+        self.assertEqual(updater.merge_queue(self.sd), [])
+
+    def test_a_poll_entry_beside_a_held_job_posts_only_to_the_job(self):
+        self.advance("tool")
+        self.entry(self.JID)
+        self.entry("j1")
+        os.makedirs(updater.update_dir(self.sd), exist_ok=True)
+        with open(updater.marker_file(self.sd), "w") as f:
+            json.dump({"job_id": self.JID, "job_ids": [self.JID, "j1"], "repos": ["me/tool"], "merged_at": "x"}, f)
+        self.go(trigger="timer")
+        self.assertEqual([j for j, _ in self.hub.notes], ["j1"])
+        self.assertEqual(self.result()["job_id"], "j1")
+        self.assertEqual(updater.merge_queue(self.sd), [])
+
+    def test_a_dirty_checkout_still_ends_skipped_dirty_and_the_entry_goes(self):
+        before = self.head("tool")
+        self.advance("tool")
+        with open(os.path.join(self.repos["tool"], "README"), "a") as f:
+            f.write("mine\n")
+        self.entry(self.JID)
+        self.marker(self.JID)
+        self.go(trigger="timer")
+        self.assertEqual(self.by_name(self.result())["tool"]["result"], "skipped_dirty")
+        self.assertEqual(self.head("tool"), before)
+        self.assertEqual(self.hub.notes, [])
+        self.assertEqual(updater.merge_queue(self.sd), [])
+
+    def test_poll_git_reads_the_remote_and_fetches_nothing(self):
+        from opsctl import config
+        from opsctl.listen import updates
+
+        class Accounts:
+            def __init__(self):
+                self.asked = []
+
+            def env_for(self, slug):
+                self.asked.append(slug)
+                return {}
+        p = self.repos["ops-qol-agents"]
+        tracked = git(p, "rev-parse", "refs/remotes/origin/main")
+        new = self.advance("ops-qol-agents")
+        acc = Accounts()
+        env = {"PATH": os.environ["PATH"], "HOME": self.home}
+        L = listener.Listener(
+            hub=World(now=test_listener.T0).device("d1", "personal"), launcher=FakeLauncher(), state_dir=self.sd,
+            lane="personal", env=env, prepare=lambda job, role: (None, {}), usage=test_listener.StubUsage(),
+            log=lambda m: None, disk_free=lambda: 50.0, systemctl=test_listener.FakeSystemctl(), device="me@pc",
+            session_exists=lambda cwd, sid: True, poll_git=updates.poll_git(acc.env_for, env))
+        with mock.patch.object(config, "HERE", self.repos["ops-controller"]):
+            L._main_poll(test_listener.T0)
+        self.assertEqual([e["job_id"] for e in updater.merge_queue(self.sd)], ["main:me/ops-qol-agents@" + new[:7]])
+        self.assertEqual(git(p, "rev-parse", "refs/remotes/origin/main"), tracked)
+        self.assertNotEqual(self.head("ops-qol-agents"), new)
+        self.assertIn("me/ops-qol-agents", acc.asked)
+
+
 class QuietMergeTest(MergeCase):
     def merge_pass(self):
         self.entry("j1")

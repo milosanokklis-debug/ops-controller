@@ -68,7 +68,7 @@ tool, fresh, and pass files, never one role's reasoning.
    end your turn. While it waits the job keeps its lease without a build slot and the watchdog leaves it alone.
 6. **Answer**: the letter A, B or C, alone or with notes, is a pick: start the director again with that brief, its
    frames and the owner's notes; it writes `DESIGN.md` (§0 records the pick, the round and the notes). Anything else
-   is feedback: save it word for word to `<work>/feedback-r<n>.md` and run round n+1 from step 1. No round cap. But `done` to a `HELPMEE (art direction images)` is no feedback: ask the same round again (step 5).
+   is feedback: save it word for word to `<work>/feedback-r<n>.md` and run round n+1 from step 1. No round cap. An answer to a `HELPMEE (art direction images)` is no feedback: ask the same round again (step 5).
 
 ## Pipeline (after the pick)
 Give each role the site folder, the work folder and only what its row in the `ui-forge` pipeline says it reads.

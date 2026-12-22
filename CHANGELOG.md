@@ -11,7 +11,7 @@
   Project-Planner and the five stage agents point to it; ui-forge asks with the images in the question instead of an
   issue comment, and `docs/owner-steps.md` says how to pick (job 9cf2d202).
 - Only the owner answers an art-direction question (`ART DIRECTION (` or `HELPMEE (art direction`): the listener does not
-  start BigBossSteven for one and `opsctl job answer` refuses it (job 9cf2d202).
+  start BigBossSteven for one, and `opsctl job answer` and `opsctl project answer` refuse it (job 9cf2d202).
 - A Builder that exited with a devops or helpmee flag up is resumed by the listener once that flag is cleared, by
   anyone, instead of sitting dead until the watchdog marks it stalled (job 983da91b). No new loop: at most one
   `GET /jobs/:id` per minute for such a slot.

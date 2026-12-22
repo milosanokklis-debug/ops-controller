@@ -24,13 +24,13 @@ One question line, one short note per option, 2 to 5 options in letter order. Th
 asks. Then end your turn; you are resumed with the answer.
 
 - **A letter**, alone or with notes, is the pick. Apply the notes.
-- **Anything else** asks for changes: make new options from it and ask again with `--round 2` and new images, and so
-  on.
+- **Anything else** asks for changes: make new options from it and ask again with `--round 2` and new images.
 - **Rendering fails twice**: `opsctl job direction --round 1 --failed "<what failed>"`, then end your turn. Never ask
-  without images. The answer `done` to a `HELPMEE (art direction images)` is no feedback: ask the same round again.
+  without images. An answer to a `HELPMEE (art direction images)` is no feedback: ask the same round again.
 
 ## Record the pick
-Write it into the handoff Context, or the project doc for a project, so that no later agent asks again:
+Write it into the handoff Context, the project doc, or (a Builder) your `design/STAGES.md` line, so that no later
+agent asks again:
 
 `Picked direction: round 1, B. Palette #11151c #f2efe6 #e8a33d; type Inter 14/20, tabular numbers; layout full-width
 table with a left filter rail; signature: amber row marker. Owner's notes: larger buttons.`

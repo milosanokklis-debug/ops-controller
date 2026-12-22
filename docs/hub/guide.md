@@ -8,7 +8,7 @@ API: `opsctl docs api` (ops-hub's `docs/api.md`; it says so when that is not ava
 
 - Owner: writes jobs, answers questions, approves handoffs.
 - Lane console: the owner's session for one lane; creates, approves and answers jobs on the owner's behalf.
-- BigBossSteven: answers Builder questions and, for AUTO jobs, the Qualifier's first.
+- BigBossSteven: answers Builder questions and, for `auto`-drive jobs, the Qualifier's first.
 - Qualifier: reads the repos, asks the owner, stores the handoff, brief, Builder, tier and mode.
 - Builder: builds the approved handoff test first and opens the PR. A local-builder works on the PC with no PR.
 - Verifier: in critical mode, an independent check of the branch at the PR head.
@@ -76,7 +76,8 @@ setting is on. The Builder asks with `opsctl job qa-request`. On FAIL it is resu
 ## Questions
 
 - A Builder asks with `opsctl job ask` and ends its turn. BigBossSteven answers. Questions about money, publishing or
-  messaging, secrets or accounts, deleting data or changing the goal go to the owner as a HELPMEE.
+  messaging, secrets or accounts, deleting data or changing the goal go to the owner as a HELPMEE, a
+  question only the owner answers.
 - A Qualifier's question goes to the owner (`needs_answers`). For AUTO jobs BigBossSteven tries first; for PLAN jobs
   the owner answers in the chat.
 - A new repo is asked for with `opsctl job new-repo ask`: only the owner approves it, BigBossSteven leaves it.

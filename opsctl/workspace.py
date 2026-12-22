@@ -5,9 +5,11 @@ branch (job.branch when origin has it, else ops/<job id> from origin's default b
 earlier version made under the legacy root (<legacy_root>/<owner>/.wt/<repo>/<job id>) is used as it is, so an
 in-flight job's Claude session (tied to its cwd) can still be resumed. Clones opsctl uses get the local git
 config opsctl.managed=true when opsctl cloned them itself; the cleaner looks only at those, so the owner's own
-checkout at <work_root>/<repo> is used for jobs but never cleaned. BigBossSteven and Devops use that worktree; the Qualifier gets a scratch
-dir under the state dir and clones nothing itself, and BigBossSteven answering the Qualifier's questions (job
-needs_answers) gets its steven/ subdir. A local-builder job (no repo change, no PR) gets the folder
+checkout at <work_root>/<repo> is used for jobs but never cleaned. Every clone a worktree is made from gets a
+gitleaks-only pre-push hook (opsctl/hooks) unless it has local hooks of its own. BigBossSteven and Devops use that
+worktree; the Qualifier gets a scratch dir under the state dir and clones nothing itself, and BigBossSteven answering
+the Qualifier's questions (job needs_answers) gets its steven/ subdir. A local-builder job (no repo change, no PR)
+gets the folder
 <state>/local/<job id> instead, for its Builder, BigBossSteven and Devops alike: no clone, no worktree, no branch.
 
 A job with `related_repos` (at most 5) gets a worktree in each of them too, on the same branch and in the same
@@ -42,6 +44,7 @@ LOCK_WAIT = 60   # seconds to wait for another process's work on the same clone 
 GIT_TRIES = 4    # attempts of a fetch that failed on another git's .lock file; nothing else is retried (a partial
                  # clone or worktree add leaves files behind)
 _GIT_LOCKED = re.compile(r"cannot lock ref|Unable to create '[^']*\.lock'|\.lock': File exists")
+HOOKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hooks")
 
 
 class WorkspaceError(Exception):
@@ -317,9 +320,13 @@ class Preparer:
         if self.legacy and os.path.isdir(os.path.join(self.legacy, owner, ".wt", name, jid)):
             clone = os.path.join(self.legacy, owner, name)
             wt = os.path.join(self.legacy, owner, ".wt", name, jid)
+        lock = self._repo_lock(os.path.dirname(os.path.dirname(wt)), name)  # clone, fetch, worktree add
         if role in ("steven", "devops", "qa-kevin") and os.path.isdir(wt):
+            if os.path.isdir(os.path.join(clone, ".git")):
+                with lock:
+                    self._scan_pushes(env, clone)
             return wt
-        with self._repo_lock(os.path.dirname(os.path.dirname(wt)), name):  # clone, fetch, worktree add
+        with lock:
             url = self.url_for("%s/%s" % (owner, name))
             if os.path.isdir(os.path.join(clone, ".git")):
                 got = self._git(env, "remote", "get-url", "origin", cwd=clone, check=False).stdout.strip()
@@ -335,6 +342,7 @@ class Preparer:
                 os.makedirs(os.path.dirname(clone), mode=0o700, exist_ok=True)
                 self._git(env, "clone", "-q", "--", url, clone)
             self._git(env, "config", "opsctl.managed", "true", cwd=clone)
+            self._scan_pushes(env, clone)
             if not os.path.isdir(wt):
                 base = self._default(env, clone)
                 if branch == base:
@@ -351,6 +359,13 @@ class Preparer:
                 else:
                     self._git(env, "worktree", "add", "-q", "-b", branch, wt, "origin/%s" % base, cwd=clone)
         return wt
+
+    def _scan_pushes(self, env, clone):
+        """Turn on opsctl's secrets-only pre-push hook, unless the clone has local hooks of its own choosing. Written
+        on every call: it reaches existing clones and follows a moved install."""
+        got = self._git(env, "config", "--local", "--get", "core.hooksPath", cwd=clone, check=False).stdout.strip()
+        if not got or got.rstrip("/").endswith("/opsctl/hooks"):
+            self._git(env, "config", "core.hooksPath", HOOKS, cwd=clone)
 
     def _default(self, env, clone):
         p = self._git(env, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD", cwd=clone, check=False)

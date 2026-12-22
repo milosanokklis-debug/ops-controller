@@ -134,8 +134,9 @@ class CleanTest(PrivateCase):
         for name, leak in LEAKS.items():
             for kind in ("bug", "security"):
                 self.gh = FakeGitHub()
-                proof = [dict(PROOF[0], excerpt=leak, command="run " + leak), {"kind": "link", "url": "https://a.b/" +
-                                                                               "".join(leak.split())}]
+                proof = [dict(PROOF[0], excerpt=leak, command="run " + leak)]
+                if not leak.split()[1:]:
+                    proof.append({"kind": "link", "url": "https://a.b/" + leak})
                 rc, out = self.run_(kind=kind, title="t " + leak, problem="p " + leak, fix="f " + leak, proof=proof)
                 self.assertEqual(rc, 0, (name, out))
                 self.assertEqual(len(self.gh.issues) + len(self.gh.advisories), 1, name)

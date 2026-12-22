@@ -180,7 +180,7 @@ class StagesMixin:
         seen = self._branch_prs(jid, job, now)
         if seen is None or (seen and all(m for _, m, _, _ in seen)):
             return False
-        return not any((self._read_pr(jid, pr, now) or {}).get("auto_merge") for pr in self._job_prs(job))
+        return not any((self._read_pr(jid, pr, now) or {}).get("auto_merge") for pr in self._job_prs(job, now))
 
     @staticmethod
     def _mark_flagged(s, job):

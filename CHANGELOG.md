@@ -21,7 +21,8 @@
   `--failed "<reason>"` gives the owner one `HELPMEE (art direction images)` and exit 3. No loop or poll: at most one
   hub read and one write per command (job 9cf2d202).
 - A job with several PRs is done only when each one is merged, or dropped with `opsctl job pr-drop --pr <url> --reason
-  <why>` (job d781c49c; ops-hub contract v3.98). A Builder that is gone with a PR open gets the job back at most twice,
+  <why>` (job d781c49c; ops-hub contract v3.98). A dropped PR that is reopened or merged after all counts again, with
+  its gates. A Builder that is gone with a PR open gets the job back at most twice,
   then Devops, then the owner. Every 10 minutes the listener looks for done jobs with an open PR: merged and closed PRs
   are settled, and one job a pass is reopened (14 days back). At most 144 hub reads a day per listener and 20 gh reads
   a pass. Jobs with one PR end as before.

@@ -307,6 +307,8 @@ hub (contract v3.98) checks it too: the merge webhook ends the job with its last
 with an unsettled one is refused with `prs_open`. A job with one PR ends as described above.
 - A PR closed on GitHub is not settled by itself while the job is open. The Builder or Devops drops it with
   `opsctl job pr-drop --pr <url> --reason <why>`; the command refuses a PR that is not closed.
+  The progress entry it writes (`PR dropped: ...`, refused as free text) counts only while gh shows the PR closed and
+  not merged. Reopened, it holds the job again; merged, it needs the critical gate and QA Kevin's PASS like any PR.
 - The Builder is gone and a PR is not merged: the listener relaunches it at most 2 times over the job's life, with
   every PR's state (merged, conflict, red checks) in its note, then flags Devops, whose own tries end in a HELPMEE to
   the owner. It waits while a flag, a question, a QA request, auto-merge or a queued restart is active, near the

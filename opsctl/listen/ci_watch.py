@@ -10,9 +10,14 @@ from opsctl.listen.common import CI_BACKOFF_MAX, CI_EVERY, CI_HOLD, CI_SETTLE, C
 class CiWatchMixin:
     """Methods of Listener (opsctl/listener.py); no __init__, no state of its own."""
 
-    def _job_prs(self, job):
-        """The job's PR urls on its repos, without the ones `opsctl job pr-drop` settled."""
-        return [u for u in agents.job_prs(job, self._repos(job)) if u not in agents.dropped_prs(job)]
+    def _job_prs(self, job, now):
+        """The job's PR urls on its repos, without the dropped ones gh shows closed and not merged."""
+        jid, dropped = str(job.get("id")), agents.dropped_prs(job)
+
+        def gone(pr):
+            st = self._read_pr(jid, pr, now)
+            return st is not None and not st["open"] and not st["merged"]
+        return [u for u in agents.job_prs(job, self._repos(job)) if not (u in dropped and gone(u))]
 
     def _read_pr(self, jid, pr, now):
         """ci.read() of one PR, or None when gh failed; read at most once per CI_EVERY (merge check and CI watch
@@ -35,7 +40,7 @@ class CiWatchMixin:
 
     def _listed_prs(self, jid, job):
         """{url: (state, merged_at, head sha)} of the job branch's PRs on each job repo (`gh pr list --head`), without the
-        dropped ones. None when gh failed or answered nonsense."""
+        dropped ones that are closed. None when gh failed or answered nonsense."""
         from opsctl import ci
         branch, repos, dropped = job.get("branch") or "ops/%s" % jid, self._repos(job), agents.dropped_prs(job)
         out = {}
@@ -46,7 +51,7 @@ class CiWatchMixin:
             except ValueError:
                 self.log("job %s: cannot list the PRs of %s (gh rc %s: %s)" % (jid, repo, rc, text if rc else "unreadable"))
                 return None
-        return {u: v for u, v in out.items() if u not in dropped}
+        return {u: v for u, v in out.items() if not (u in dropped and v[0] == "CLOSED")}
 
     def _branch_prs(self, jid, job, now):
         """[(url, merged, merged_at, head sha)] of the job's own PRs: the recorded ones, and the ones `gh pr list` shows on
@@ -54,7 +59,7 @@ class CiWatchMixin:
         recorded PR of a multi-PR job on another branch counts as not merged. None when gh failed."""
         if self.gh is None:
             return None
-        branch, repos, prs = job.get("branch") or "ops/%s" % jid, self._repos(job), self._job_prs(job)
+        branch, repos, prs = job.get("branch") or "ops/%s" % jid, self._repos(job), self._job_prs(job, now)
         out = []
         for pr in prs:
             st = self._read_pr(jid, pr, now)
@@ -97,7 +102,7 @@ class CiWatchMixin:
         prs = [p for p in self._branch_prs(jid, job, now) or [] if not p[1]]
         if not prs:
             return
-        if not job.get("pr_url") and not self._job_prs(job):
+        if not job.get("pr_url") and not self._job_prs(job, now):
             self._ci_note(jid, "listener: PR found", pr_url=prs[0][0])
         views = [(pr, self._read_pr(jid, pr, now)) for pr, _, _, _ in prs]
         sts = [(pr, v["status"]) for pr, v in views if v and v["open"]]
@@ -181,7 +186,7 @@ class CiWatchMixin:
             return
         self.plan_next[jid] = now + CI_EVERY
         self.infra_rev.pop(jid, None)
-        prs = self._job_prs(j)
+        prs = self._job_prs(j, now)
         if not prs:
             return
 
@@ -213,7 +218,7 @@ class CiWatchMixin:
         if jid in self.merge_wait or self.merge_next.get(jid, 0) > now:
             return False
         self.merge_next[jid] = now + CI_EVERY
-        prs = self._job_prs(j)
+        prs = self._job_prs(j, now)
         if not prs:
             return False  # nothing to be merged: never done from here
         branch = j.get("branch") or "ops/%s" % jid
@@ -291,13 +296,13 @@ class CiWatchMixin:
         self.merge_wait.discard(jid)
         h = self.handles.get(jid)
         if jid in self.slots and not (h is not None and h.poll() is None):
-            self._drop(jid, "PR merged, job done" if self._job_prs(job or {}) else "job done", now)
+            self._drop(jid, "PR merged, job done" if self._job_prs(job or {}, now) else "job done", now)
         for pr in [p for p, r in self.ci.items() if r.get("job_id") == jid]:
             self.ci.pop(pr, None)
 
     def _queue_merge(self, jid, job, now, merged_at=None):
         from opsctl.updater import merge_queue
-        if jid in self.merge_seen or not self._job_prs(job or {}):
+        if jid in self.merge_seen or not self._job_prs(job or {}, now):
             return
         self.merge_seen.add(jid)
         merge_queue(self.state_dir, add={"job_id": jid, "repos": self._repos(job), "merged_at": merged_at or _utc(now),
@@ -347,7 +352,7 @@ class CiWatchMixin:
 
     def _ci_owns(self, jid, job, now):
         """A PR of the job is unreadable, red or conflicting, or pending while the CI watch works on it."""
-        for pr in self._job_prs(job):
+        for pr in self._job_prs(job, now):
             st = self._read_pr(jid, pr, now)
             if st is None or (st["open"] and (st["status"] in ("red", "conflict")
                               or (st["status"] == "pending" and (self.ci.get(pr) or {}).get("busy")))):
@@ -358,7 +363,7 @@ class CiWatchMixin:
         if not self._parked(j):
             return
         jid = str(j.get("id"))
-        for pr in self._job_prs(j):
+        for pr in self._job_prs(j, now):
             if self._ci_pr(jid, j, pr, now):
                 return  # one action per job per poll
 

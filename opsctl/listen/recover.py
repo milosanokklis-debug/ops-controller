@@ -38,7 +38,7 @@ class RecoverMixin:
         if (not self._parked(j) if jid in self.slots else self._someone_on_it(jid, j)) or _active(j, "usage") \
                 or _open_questions(j) or (self._qa_on(j) and qa.pending(j)):
             return False
-        prs = [(pr, self._read_pr(jid, pr, now)) for pr in self._job_prs(j)]
+        prs = [(pr, self._read_pr(jid, pr, now)) for pr in self._job_prs(j, now)]
         if any(st is None or (st["auto_merge"] and st["open"]) for _, st in prs):
             return False
         left = [pr for pr, st in prs if not st["merged"]]
@@ -78,7 +78,7 @@ class RecoverMixin:
                 or max(self.recover_next.get(jid, 0), cleared + CI_SETTLE) > now:
             return
         self.recover_next[jid] = now + CI_EVERY
-        prs = self._job_prs(j)
+        prs = self._job_prs(j, now)
         left = ", ".join([pr for pr in prs if not (self._read_pr(jid, pr, now) or {}).get("merged")]
                          or ["one not in its list (%s)" % ", ".join(prs)])
         key = "unheld:%s" % jid

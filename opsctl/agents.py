@@ -509,7 +509,8 @@ def dropped_entry(pr, reason):
 
 
 def dropped_prs(job):
-    """The PRs `opsctl job pr-drop` noted. Only a hint: the hub refuses done while one is not settled there."""
+    """The PRs `opsctl job pr-drop` noted. Only a hint: it counts for a PR GitHub shows closed
+    without a merge, and the hub refuses done while one is not settled there."""
     found = [_DROPPED.match(str(p.get("text"))) for p in job.get("progress") or [] if isinstance(p, dict)]
     return {m.group(1) for m in found if m}
 

@@ -74,6 +74,9 @@ Re-running changes nothing; sign-ins are printed as next commands. Details: [doc
   Exit 0 only when all that ran passed. A hub-lane listener runs it by itself (`--auditor <key> --if-changed`) before
   it claims an audit job whose auditor's files changed, once per files hash.
 - `opsctl job ...`: the hub calls an agent may make, scoped to its job and role (`opsctl job --help`).
+- `opsctl job followup`: files a finding nobody fixes now as one GitHub issue with the label `agent-finding`; a security
+  finding in a repo that is not private becomes a draft security advisory instead
+  ([design](docs/design.md#follow-up-issues)).
 - `opsctl project ...`: the project calls of the Project-Planner, Project Qualifier, project-scribe and project-manager (show, doc, put-doc, put-sections, start-sections, change, new-job, retry, escalate), always on the project of their own job, never a project id (`opsctl project --help`).
 - `opsctl console ...`: the lane console's job board (jobs, job, create, submit, approve, infra-approve, reject, cancel, flag, clear, answer); works only inside a console turn (`OPS_CONSOLE_TOKEN`).
 - `opsctl setup` (install.sh): set up this OS user. `opsctl status`: one read-only view (under 2 s, always rc 0): lane, device, accounts, units, listener state, slots (repo, pid liveness), live builders, last update, dropped reports, controller HEAD. `--json` prints one JSON document; `--hub` adds one read-only hub GET.

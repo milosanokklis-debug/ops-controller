@@ -49,6 +49,7 @@ there are no live cost numbers here; follow-up F8 names the stats to read. Every
   Target: agents/qualifier.md, agents/project-qualifier.md
   Why: 134 of 162 lines are the same text; this audit found them drifted (Budget line, budget trigger). Generate one from the other or move the shared part into one file, with a test that they cannot drift again.
   Size: M. Mode: critical (agent definitions).
+  Done: PR #219 (`scripts/gen_qualifiers.py` renders both files from one template; `tests/test_qualifier_generated.py`).
 - **F2: Shared hub-builder sections**
   Target: agents/builder.md, agents/ui-builder.md, agents/ui-forge.md
   Why: the hand-back, QA Kevin, hub adapter and critical-mode text is copied (84 lines shared by builder and ui-builder) and drifted (the QA route fixed here). A shared skill or a drift test.
@@ -58,22 +59,27 @@ there are no live cost numbers here; follow-up F8 names the stats to read. Every
   Target: plugins/kit-code/skills/ponytail-review
   Why: 33 of 107 preloaded lines are a format the simplicity-reviewer overrides.
   Size: S. Mode: light.
+  Done: PR #221 (the format moved to `output-format.md`).
 - **F4: emil-design-eng digest for agent roles**
   Target: plugins/kit-design/skills/emil-design-eng
   Why: 674 lines loaded in full by two roles on every run; a short digest for agents, upstream text kept with its LICENSE.
   Size: M. Mode: light.
+  Done: PR #223 (`emil-design-eng-digest`, preloaded by ui-forge-builder and ui-forge-fx).
 - **F5: Pin shadcn in the vendored skill**
   Target: plugins/kit-design/skills/shadcn
   Why: an unpinned `npx shadcn@latest` runs at every skill load and is pre-approved; pin to the MCP's version or drop the load-time command, and record the upstream sync rule.
   Size: S. Mode: critical (supply chain).
+  Done: PR #227 (the skill uses the MCP's pin; `tests/test_shadcn_pin.py`).
 - **F6: kit-stack polls only while the pane is open**
   Target: plugins/kit-stack/hooks/register.tsx
   Why: 8640 `agent-kit.sh status` runs per day per open session, also with the pane closed.
   Size: S. Mode: light.
+  Done: PR #225 (the ticker starts with the pane and stops when it closes).
 - **F7: Run the similarity gate**
   Target: skills/ui-forge, agents/ui-forge.md
   Why: `similar.mjs` is a listed gate that no agent runs; decide who handles its exit 3 and wire it into the pipeline.
   Size: S. Mode: critical (agent definitions).
+  Done: PR #229 (`gates.sh` runs it; `agents/ui-forge.md` handles exit 3).
 - **F8: Live cost check of the audited agents**
   Target: agents/ui-builder.md, agents/ui-forge.md, agents/qa-kevin.md, agents/qualifier.md
   Why: this audit had no run stats. Read `GET /admin/usage?by=agent` for cost_usd and num_turns per run and the cache read to cache write ratio, and compare ui-builder before and after the emil-design-eng change.

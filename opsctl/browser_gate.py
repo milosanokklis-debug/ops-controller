@@ -61,7 +61,7 @@ def where(url):
 def _address(url):
     """where(url) and the names of its parameters; the values are in the digest only."""
     names = [k for k, _ in urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query, keep_blank_values=True)]
-    return where(url) + (" (with %s)" % line(", ".join(names)) if names else "")
+    return where(url) + (" (with %s)" % line(", ".join(names), MAX_TEXT) if names else "")
 
 
 def clean_path(path):
@@ -142,16 +142,24 @@ def _flat(name, value):
             or [[name, json.dumps(value, ensure_ascii=False)]])
 
 
+def _object(pairs):
+    if len(dict(pairs)) != len(pairs):
+        raise ValueError("the request's JSON has one name twice, so it is unclear what it does")
+    return dict(pairs)
+
+
 def _readable(pairs):
-    """pairs for the owner: a JSON body by its names; other text that names a password not at all."""
+    """pairs for the owner: a JSON body by its names. ValueError for one he could not read."""
     if len(pairs) != 1 or pairs[0][0] != "(body)":
         return pairs
     try:
-        return _flat("", json.loads(pairs[0][1]))
+        return _flat("", json.loads(pairs[0][1], object_pairs_hook=_object))
     except RecursionError:
         raise ValueError("the request's JSON is nested too deep to show")
-    except ValueError:
-        return [["(body)", "(hidden)" if re.search("passw|secret|code", pairs[0][1], re.I) else pairs[0][1]]]
+    except json.JSONDecodeError:
+        if re.search("passw|secret|code", pairs[0][1], re.I):
+            raise ValueError("the request's text may hold a secret, so it cannot be shown to the owner")
+        return pairs
 
 
 def _secret_name(name):
@@ -163,12 +171,12 @@ def _secret_name(name):
                 or {"secret", "code", "key", "token"} & set(words[-1:]))
 
 
-def _name(text, cap=FIELD_MAX):
-    return line(text, cap).encode("utf-8", "backslashreplace").decode() or "(no name)"
+def _name(text):
+    return line(text, MAX_TEXT).encode("utf-8", "backslashreplace").decode() or "(no name)"
 
 
-def _listed(pairs, cap=FIELD_MAX):
-    return ["- %s: %r" % (_name(k, cap), "(hidden)" if _secret_name(k) and not _SETTING.fullmatch(v) else line(v, cap))
+def _listed(pairs, show):
+    return ["- %s: %r" % (_name(k), "(hidden)" if _secret_name(k) and not _SETTING.fullmatch(v) else show(v))
             for k, v in pairs]
 
 
@@ -193,10 +201,10 @@ class Action:
             "%s: may Devops click %r on %s?" % (CONFIRM, line(self.label), _address(self.url)),
             "Page title: %s" % line(self.form["title"]),
             "It sends: %s %s" % (request["method"], _address(request["url"])),
-            *_listed(_readable(sent), MAX_TEXT),
+            *_listed(_readable(sent), clean),
             *(["Not compared, new on each page: %s" % ", ".join(fresh)] if fresh else []),
             "The form says:" if fields else "The page has no form values.",
-            *_listed([f for f in fields if f[1] != "off"]),
+            *_listed([f for f in fields if f[1] != "off"], line),
             *(["Off or not ticked: %s" % ", ".join(off)] if off else []),
             "Form id: %s" % digest,
             "Answer `yes` to allow exactly this once within 24 hours; any other answer means no."])

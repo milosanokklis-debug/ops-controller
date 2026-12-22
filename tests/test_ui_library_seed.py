@@ -57,6 +57,19 @@ class Seed(unittest.TestCase):
             with self.subTest(id=e["id"]):
                 self.assertEqual(verdict.get(check.host(e["found_on"]["url"])), "use", e["found_on"])
 
+    def layouts_for(self, *uses):
+        return [e["id"] for e in self.of("layouts") if set(uses) & set(e["uses"])]
+
+    def assert_at_least(self, minimums, count):
+        for what, minimum in minimums.items():
+            with self.subTest(what=what):
+                self.assertGreaterEqual(count(what), minimum)
+
+    def test_layout_minimums_app_side(self):
+        self.assertGreaterEqual(len(self.of("layouts")), 80)
+        self.assertGreaterEqual(len(self.layouts_for("dashboard", "app")), 30)
+        self.assert_at_least({"docs": 15, "settings": 5, "sign-in": 5}, lambda use: len(self.layouts_for(use)))
+
 
 if __name__ == "__main__":
     unittest.main()

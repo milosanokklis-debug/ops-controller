@@ -145,6 +145,22 @@ class HelpmeeTest(Step6):
         self.assertEqual(len([q for q in self.w.questions if q["audience"] == "owner"]), 1)
 
 
+class OwnerOnlyPromptTest(unittest.TestCase):
+    """The prompts hold every owner-only rule that rules.py may miss."""
+    WORDS = ("money", "publish", "message", "secret", "create", "rotate", "paste", "account", "deleting data", "goal")
+    LISTS = (("bigbosssteven.md", "## HELPMEE: when the owner must decide", "\n## "),
+             ("project-manager.md", "- `question:<id>`", "\n- `"))
+
+    def test_the_owner_only_lists_name_every_rule(self):
+        root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agents")
+        for name, start, end in self.LISTS:
+            with open(os.path.join(root, name), encoding="utf-8") as f:
+                section = f.read().split(start)[1].split(end)[0].lower()
+            for word in self.WORDS:
+                with self.subTest(agent=name, word=word):
+                    self.assertIn(word, section)
+
+
 class DevopsTest(Step6):
     def test_AC_6_4_devops_on_stalled(self):
         jid = self.approved()

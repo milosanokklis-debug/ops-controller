@@ -79,6 +79,7 @@ dev-loop reports through REPORT events; on the hub each one is an `opsctl job` c
 - Raising the mode: `opsctl job mode critical --reason "<why>"`, while the job is building (before `opsctl job
   review --pr`). It never goes down; from then on follow Critical mode.
 - Right after `gh pr create`: `opsctl job progress --text "PR opened" --pr-url <url>`.
+- A screenshot the owner should see: attach it with `opsctl job attach <image> --caption "..."` instead of linking to GitHub.
 - A merge that looks blocked: before you report it or ask about it, run `timeout 1800 gh pr checks <url> --watch
   --fail-fast --interval 30` in the foreground. Never say "no CI" while `.github/workflows/` has files. Checks green
   and the merge still blocked: `gh pr view <url> --json mergeStateStatus`. Red checks, a conflict or the timeout:

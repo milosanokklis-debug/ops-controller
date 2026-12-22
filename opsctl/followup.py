@@ -27,21 +27,26 @@ def marker(fingerprint):
 
 _CUT = "[redacted]"
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+_PASSWORD = r"""(?:password|passwd|pwd|passphrase)\w{0,99}
+    | (?!(?-i:(?<![\w-])PASS\s*:(?!=))) (?<!by)(?<!com)(?<!sur) pass"""
+_IS = r"""(?:\\?["']\]?)?\s*(?:=>|[:=]+)\s*"""
 _SECRETS = re.compile(r"""(?imx) gh[pousr]_[a-z0-9]{16,} | github_pat_\w{16,} | glpat-[\w-]{16,} | npm_[a-z0-9]{30,}
-    | (?:AKIA|ASIA)[0-9A-Z]{16} | xox[a-z]-[\w-]+ | AIza[\w-]{30,} | eyJ[\w-]+\.[\w-]+\.[\w-]*
+    | (?:AKIA|ASIA)[0-9A-Z]{16} | xox[a-z]-[\w-]+ | AIza[\w-]{30,} | \bya29\.[\w-]+
+    | \bSG\.[\w-]{16,}\.[\w-]{16,} | AGE-SECRET-KEY-1\w+ | eyJ[\w-]+\.[\w-]+\.[\w-]*
     | \A[\s\S]*-----END\ [A-Z\ ]*PRIVATE\ KEY-----
     | (?<![\w+/])(?-i:(?=\S{0,59}[A-Z])(?=\S{0,59}[a-z]))(?=[a-z0-9+/]*?[a-z0-9+]{24}|(?:[a-z+/]*\d){4})[a-z0-9+/]{60,}=*
       (?:\r?\n[ \t]*(?:(?:[\w./-]+:)?\d+[:\t-][ \t]*)?[a-z0-9+/]+=*(?=\s|\Z))*
-    | \b\w*(?:password|passwd|pwd|passphrase)\w*["']?\s*(?:=>|[:=]+)\s*[^\s"'][^\n]*
-    | \b\w*(?:key|token|secret|password|passwd|pwd|passphrase)\w*["']?\s*(?:=>|[:=]+)\s*(?:"[^"]*"|'[^']*'|[^\s"']+)
+    | (?:%(password)s) %(is)s [^\s"'][^\n]*
+    | (?:%(password)s | (?:key|token|secret)\w{0,99}) %(is)s (?:\\?"[^"]*"|\\?'[^']*'|[^\s"']+)
     | \b\w+_(?:key|token|secret)\s+\S{16,}
-    | (?<![\w-])--[\w-]*(?:key|token|secret|password)[\w-]*\s+\S+
+    | (?<![\w-])--(?:[\w-]*(?:key|token|secret|password|passwd|pwd|passphrase)[\w-]{0,99}|[\w-]*(?<!by)pass)\s+\S+
+    | <[\w:.-]*(?:key|token|secret|password|passphrase|pass)>[^<\n]+(?=</)
     | (?<![\w-])(?:-u\s*|--(?:proxy-)?user[\s=]+)[^\s:]+:\S+
     | \b(?:sshpass|mysql\w*|mariadb\w*)\b[^\n]{0,200}?\s-p\s*\S+
     | [rs]k_(?:live|test)_\w+ | whsec_\w+ | [?&](?:x-amz-[\w-]+|sig|signature)=[^\s&]+
     | (?:hooks\.slack\.com|discord(?:app)?\.com/api/webhooks|api\.telegram\.org)/\S+
     | (?:authorization|cookie)["']?\]?\s*[:=](?=\s*(?:["']|(?:basic|bearer|digest|token)\s)|[^\n]*(?:[\d=]|\S{16}))[^\n]+
-    | (?<=://)[^/\s]+@""")
+    | (?<=://)[^/\s]+@""" % {"password": _PASSWORD, "is": _IS})
 _EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _IPV4 = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?!\d|\.\d)")
 _IPV6 = re.compile(r"(?<!\w)[0-9A-Fa-f:]*:[0-9A-Fa-f:]*[0-9A-Fa-f](?!\w)")

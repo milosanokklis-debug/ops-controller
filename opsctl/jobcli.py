@@ -47,7 +47,7 @@ BUCKETS = ("S", "M", "L", "XL")
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _FINGERPRINT = re.compile(r"^[a-z0-9][a-z0-9._-]{0,199}$")
 _TOKEN = re.compile(r"\bgh[pousr]_\w+|\bgithub_pat_\w+|\bsk-[\w-]+|\b(?i:bearer)\s+\S+")
-_SECRET = re.compile(r"""(?i)\b(\w*(?:key|token|secret|password)\w*["']?\s*[=:]\s*["']?)[^\s"']+"""
+_SECRET = re.compile(r"""(?i)((?:key|token|secret|password)\w{0,99}["']?\s*[=:]\s*["']?)[^\s"']+"""
                      r"|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)")
 _FIGMA_ID = re.compile(r"figma\.com/|node-id=", re.I)
 ASK_AUDIENCE = {"builder": "steven", "qualifier": "owner"}
@@ -2210,7 +2210,10 @@ def _own_hosts(env):
         conf = settings.load(env)
     except settings.SettingsError as e:
         raise Refused("cannot tell which host names to keep private: %s" % e)
-    urls = (config.hub_url(instance.hub_env(env)), attachments.planner_url(env, conf))
+    hub_url = config.hub_url(instance.hub_env(env))
+    if not hub_url:
+        raise Refused("cannot tell which host names to keep private: no https hub url in OPS_HUB_URL or the ops-hub config")
+    urls = (hub_url, attachments.planner_url(env, conf))
     hosts = {urlsplit(u).hostname for u in urls if u} | {socket.gethostname().split(".")[0]}
     return sorted(hosts - {None, "", "localhost", "127.0.0.1"})
 

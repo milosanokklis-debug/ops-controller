@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- `opsctl update` returns a clean checkout left on a merged `devops/` branch (squash merges too) to its default
+  branch and updates it; an unmerged one gets a board job for Devops instead of a silent skip. `opsctl job fix-pr`
+  refuses the installed ops-controller checkout (job 4373de1a).
 - A killed ui-forge browser tool (also SIGKILL or SIGHUP) no longer leaves headless Chrome or its profile behind: a
   small `/bin/sh` helper ends them when the tool's pipe closes (job 1a4e21c7).
 - A job's TMPDIR is now `<state dir>/tmp/<first 8 characters of the job id>`: the full id made the path too long for

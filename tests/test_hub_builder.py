@@ -1,8 +1,10 @@
 """Minimal instructions F4: the shared Builder section is short, starts with the operating loop and keeps every call."""
 import os
 import re
+import shlex
 import unittest
 
+from opsctl import jobcli
 from tests.test_agent_shared_sections import AGENTS, CANON, ROOT, block, read
 from tests.test_hub_guide import unknown
 
@@ -34,6 +36,12 @@ class HubBuilderTest(unittest.TestCase):
         self.assertEqual(unknown(self.text), [])
         self.assert_all_in(["opsctl job " + c for c in CALLS], flat(self.text))
 
+    def test_required_flags_are_all_given(self):
+        for call in ("followup", "owner-step", "qa-request", "mode"):
+            cmd = re.search(r"`opsctl job (%s [^`]*)`" % call, flat(self.text)).group(1)
+            with self.subTest(call):
+                jobcli.parser().parse_args(shlex.split(cmd.replace("<kind>", "bug", 1)))
+
     def test_the_two_exceptions_to_the_loop(self):
         self.assert_all_in(("git commit --allow-empty", "gh pr ready", "never merge or turn on auto-merge"), self.adapter)
 
@@ -44,7 +52,7 @@ class HubBuilderTest(unittest.TestCase):
                            flat(block(self.text, "critical-gate")))
 
     def test_ebb974d3_followup(self):
-        self.assert_all_in(("opsctl job followup --kind", "--fingerprint", "--at <path:line>", "--proof-file",
+        self.assert_all_in(("opsctl job followup --kind", "--fingerprint", "--at <path:line>", "--title", "--problem", "--fix", "--proof-file",
                             "reviewers'", "`--kind security`, nothing in a PR, commit or comment",
                             "gh api -X PATCH repos/<owner/name>/pulls/<n> -F body=@<file>"), self.adapter)
         self.assertNotIn("gh pr edit", self.text)
@@ -61,7 +69,7 @@ class HubBuilderTest(unittest.TestCase):
                             "no CI", "owner question"), self.adapter)
 
     def test_2d545751_proofs(self):
-        self.assert_all_in(("opsctl job proof run --step <i> --kind test-red|test-green -- <cmd>",
+        self.assert_all_in(("opsctl job proof run --step <i>|done:<j> --kind test-red|test-green -- <cmd>",
                             "opsctl job proof add --exit-code 0", "--step done:<j> --kind ci", "--kind screenshot",
                             "--step simplicity --kind simplicity", "opsctl job proof check"), self.adapter)
 

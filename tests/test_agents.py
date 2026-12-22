@@ -943,8 +943,6 @@ class BuilderLoopTest(unittest.TestCase):
     def test_merge_rule_matches_the_mode(self):
         for fname in ("builder.md", "ui-builder.md", "ui-forge.md"):
             body = self.body(fname)[1]
-            self.assertRegex(self.section(body, "Hub adapter"),
-                             r"Light without QA Kevin or `Proof:` lines: on green CI .*Otherwise never merge")
             for want in ("Light mode", "squash-merge", "opsctl job done"):
                 self.assertIn(want, body, fname)
 

@@ -15,11 +15,13 @@ export function pageState() {
 // Reject the cookie banner, else hide it. Never accepts. 'rejected', 'hidden' or 'none'.
 export async function dismissBanner() {
   const REJECT = /^(reject|decline|deny|refuse|disagree|opt out|(use |allow )?(only )?(strictly )?(necessary|essential|required)|continue without|no,? thanks|(alle )?ablehnen|nur notwendige|tout refuser|refuser|continuer sans|rechazar|rifiuta|weiger|alles weigeren|avvisa|recusar)/i;
+  const MIXED = /accept|allow all|marketing|analytic|\band\b|&|\+/i;
   const COOKIE = /cookie|consent|gdpr|datenschutz|privacy (choices|preferences|settings)/i;
   const KNOWN = '#onetrust-consent-sdk,#CybotCookiebotDialog,#CybotCookiebotDialogBodyUnderlay,#usercentrics-root,#usercentrics-cmp-ui,#didomi-host,#truste-consent-track,.truste_overlay,.truste_box_overlay,.fc-consent-root,.cc-window,.osano-cm-window,#cookiescript_injected,#iubenda-cs-banner,.qc-cmp2-container,[id^="sp_message_container"],#hs-eu-cookie-confirmation';
   const all = root => [...root.querySelectorAll('*')].flatMap(e => [e, ...(e.shadowRoot ? all(e.shadowRoot) : [])]);
   const visible = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
   const words = e => (e.innerText || e.shadowRoot?.textContent || '').slice(0, 4000);
+  const label = e => (e.innerText || e.value || '').trim();
   const banners = () => {
     const known = [...document.querySelectorAll(KNOWN)].filter(e => visible(e) || [...all(e), ...(e.shadowRoot ? all(e.shadowRoot) : [])].some(visible));
     const floating = all(document).filter(e => {
@@ -33,7 +35,7 @@ export async function dismissBanner() {
   const found = banners();
   if (!found.length) return 'none';
   const button = found.flatMap(b => [...all(b), ...(b.shadowRoot ? all(b.shadowRoot) : [])])
-    .find(e => e.matches('button,[role=button],input[type=button]') && visible(e) && REJECT.test((e.innerText || e.value || '').trim()));
+    .find(e => e.matches('button,[role=button],input[type=button]') && visible(e) && REJECT.test(label(e)) && !MIXED.test(label(e)));
   if (button) { button.click(); await new Promise(r => setTimeout(r, 800)); }
   const left = banners();
   for (const e of left) e.style.setProperty('display', 'none', 'important');

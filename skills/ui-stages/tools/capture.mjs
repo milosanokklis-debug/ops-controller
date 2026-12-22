@@ -7,7 +7,6 @@
 // The page is hostile until proven otherwise: all traffic goes through lib/guard-proxy.mjs, Chrome keeps its sandbox,
 // and nothing the page wrote (text, attributes, URLs) is saved or printed.
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch, newestChrome, sleep } from './lib/cdp.mjs';
@@ -76,7 +75,7 @@ async function open(c, seen, url, route, guard) {
   await sleep(1500);
   const here = await frameUrl(c);
   if (LOGIN.test(here.hostname + here.pathname) && !LOGIN.test(url.hostname + url.pathname)) throw new Stop('blocked', 'it redirects to a login page');
-  if (here.host !== url.host && !await robotsPermit(here, route)) throw new Stop('blocked', 'robots.txt disallows it');
+  if (here.href.split('#')[0] !== url.href.split('#')[0] && !await robotsPermit(here, route)) throw new Stop('blocked', 'robots.txt disallows it');
 }
 
 async function frameUrl(c) {
@@ -138,20 +137,22 @@ export async function capture(target, outDir, { route = publicRoute, maxMs = 900
     if (e instanceof Refused) throw e;
     return { status: 'failed', reason: 'the host was not found' };
   }
-  let c, guard, timer, stop;
+  let c, guard, stop, over = false;
   const stopped = new Promise((_, no) => { stop = no; });
-  timer = setTimeout(() => stop(new Stop('failed', `over the time limit of ${num(maxMs / 1000)} s`)), maxMs);
+  const timer = setTimeout(() => stop(new Stop('failed', `over the time limit of ${num(maxMs / 1000)} s`)), maxMs);
   const work = async () => {
     if (!await robotsPermit(url, route)) throw new Stop('blocked', 'robots.txt disallows it');
+    if (over) return null;
     guard = await startGuard({ route, maxBytes, onLimit: () => stop(new Stop('failed', `over the download limit of ${num(maxBytes / KB / KB)} MB`)) });
     c = await launch({
       chrome: newestChrome(),
-      env: { PATH: '/usr/bin:/bin', HOME: tmpdir(), TMPDIR: tmpdir(), LANG: 'en_US.UTF-8' },
+      isolated: true,
       flags: [`--proxy-server=http://127.0.0.1:${guard.port}`, '--proxy-bypass-list=<-loopback>', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
         '--disable-quic', '--webrtc-ip-handling-policy=disable_non_proxied_udp', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
         '--block-new-web-contents', '--deny-permission-prompts', '--disable-extensions', '--disable-background-networking', '--disable-component-update',
         '--disable-sync', '--no-pings', '--lang=en-US'],
     });
+    if (over) { guard.close(); return c.close(); }
     c.on(m => { if (m.method === 'Inspector.targetCrashed') stop(new Stop('failed', 'the page crashed')); });
     await c.send('Inspector.enable');
     return captureViews(c, url, route, guard);
@@ -165,6 +166,7 @@ export async function capture(target, outDir, { route = publicRoute, maxMs = 900
     if (e instanceof Stop) return { status: e.status, reason: e.message };
     throw e;
   } finally {
+    over = true;
     clearTimeout(timer);
     await c?.close();
     guard?.close();

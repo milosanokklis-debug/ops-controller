@@ -32,9 +32,11 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do rm -rf "$2" && break; sleep 0.2; done`;
 
 const WEBGL = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 
-export async function launch({ chrome = findChrome(), flags = WEBGL, env = process.env } = {}) {
+// isolated: for public pages, nothing of this user's environment and a home inside the throwaway profile.
+export async function launch({ chrome = findChrome(), flags = WEBGL, isolated = false } = {}) {
   // port 0: Chromium picks a free port and writes it to DevToolsActivePort, so parallel runs never share a browser
   const profile = mkdtempSync(join(tmpdir(), 'uiforge-'));
+  const env = isolated ? { PATH: '/usr/bin:/bin', HOME: profile, TMPDIR: tmpdir(), LANG: 'en_US.UTF-8' } : process.env;
   const proc = spawn(chrome, [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--mute-audio',

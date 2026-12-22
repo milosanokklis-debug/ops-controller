@@ -8,25 +8,27 @@ const MAX_BYTES = 512 * 1024, MAX_HOPS = 5;
 
 export function robotsAllow(text, path) {
   const groups = new Map();
-  let names = [], open = false;
-  for (const line of text.split(/\r?\n/)) {
+  let names = new Set(), open = false;
+  for (const line of text.split(/\r\n?|\n/)) {
     const m = /^\s*(user-agent|allow|disallow)\s*:\s*([^#]*)/i.exec(line);
     if (!m) continue;
     const key = m[1].toLowerCase(), value = m[2].trim();
     if (key === 'user-agent') {
-      if (!open) names = [];
+      if (!open) names = new Set();
       open = true;
-      names.push(value.toLowerCase());
+      names.add(value.toLowerCase());
       if (!groups.has(value.toLowerCase())) groups.set(value.toLowerCase(), []);
     } else {
       open = false;
-      if (value) for (const n of names) groups.get(n).push({ allow: key === 'allow', value });
+      if (value) for (const n of names) groups.get(n).push({ allow: key === 'allow', value: encoded(value) });
     }
   }
   const hits = (groups.get(AGENT) ?? groups.get('*') ?? []).filter(r => matches(r.value, path));
   hits.sort((a, b) => b.value.length - a.value.length || b.allow - a.allow);
   return hits[0]?.allow ?? true;
 }
+
+const encoded = rule => rule.replace(/[^\x21-\x7e]+/g, s => encodeURIComponent(s.toWellFormed()));
 
 // '*' is any run of characters and a final '$' the end; matched by hand, since a page's pattern in a RegExp could hang.
 function matches(rule, path) {

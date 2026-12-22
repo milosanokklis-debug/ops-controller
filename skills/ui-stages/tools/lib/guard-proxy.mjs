@@ -69,7 +69,7 @@ export async function startGuard({ route, maxBytes, onLimit }) {
     const up = http.request({ host: to.address, port: to.port, method: req.method, path: url.pathname + url.search, headers, agent: false }, r => {
       const back = { ...r.headers };
       for (const h of HOP) delete back[h];
-      res.writeHead(r.statusCode, back);
+      try { res.writeHead(r.statusCode, back); } catch { return res.destroy(); }
       r.on('data', count);
       r.on('error', () => res.destroy());
       r.pipe(res);

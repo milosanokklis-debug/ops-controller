@@ -260,6 +260,46 @@ class KilledDevopsTest(ClearedCase):
         self.assertIn(KILLED, second)
         self.assertIn("killed after 60 min", second)
 
+    def next_run_after(self, pid):
+        self.launcher.handles.clear()
+        handle = FakeHandle(ticks=10 ** 6, pid=pid)
+        self.launcher.add(handle)
+        return handle
+
+    def asked_from_the_browser(self):
+        jid = self.exited()
+        self.w.now += 1
+        self.hub.ask(jid, "HELPMEE (browser confirm): Click 'Create'?", audience="owner")
+        return jid
+
+    def answer(self):
+        self.w.person_answer(self.w.questions[-1]["id"], "yes")
+        self.run_for(32)
+
+    def test_the_browser_answer_run_is_told_the_earlier_run_was_killed(self):
+        self.asked_from_the_browser()
+        self.next_run_after(905)
+        self.run_for(AUX_MAX + 60)
+        self.assertTrue(self.devops.killed)
+        self.answer()
+        _, second = self.devops_prompts()
+        self.assertIn("owner's answer", second)
+        self.assertIn(KILLED, second)
+
+    def test_the_try_after_a_killed_browser_answer_run_is_told(self):
+        self.asked_from_the_browser()
+        browser = self.next_run_after(905)
+        self.devops.kill()
+        self.run_for(32)
+        self.answer()
+        self.next_run_after(906)
+        self.run_for(AUX_MAX + 60)
+        self.assertTrue(browser.killed)
+        _, second, third = self.devops_prompts()
+        self.assertNotIn(KILLED, second)
+        self.assertNotIn("owner's answer", third)
+        self.assertIn(KILLED, third)
+
     def test_two_killed_tries_then_cleared_flags_resume_the_builder(self):
         jid = self.killed_once()
         self.run_for(AUX_MAX + 60)

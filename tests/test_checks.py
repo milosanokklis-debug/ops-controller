@@ -350,6 +350,20 @@ class MemHubTest(ChecksCase):
             self.hub.fix_check(self.check["id"], dict(body, fingerprint=fp))
         self.refused(409, self.hub.fix_check, self.check["id"], dict(body, fingerprint="d"))
 
+    def test_rounds_that_only_linked_open_jobs_count_so_a_third_one_is_the_owners(self):
+        body = {"title": "Broken", "evidence": "500", "fix_wanted": "200", "repo": CONTROLLER}
+        for n in "12":
+            existing = self.w.create_job(self.w.jobs[self.jid]["lane"], CONTROLLER, "open %s" % n, "p", state="building")
+            linked = self.hub.fix_check(self.check["id"], dict(body, token=self.check["token"], fingerprint=n, existing_job_id=existing))
+            self.assertTrue(linked["linked"])
+            self.hub.settle_check(self.check["id"], self.result(outcome="problems"))
+            self.w.jobs[existing]["state"] = "done"
+            self.w.queue_check(self.jid, "fix_done")
+            self.check = self.hub.claim_check(True)
+        existing = self.w.create_job(self.w.jobs[self.jid]["lane"], CONTROLLER, "open 3", "p", state="building")
+        third = self.hub.fix_check(self.check["id"], dict(body, token=self.check["token"], fingerprint="3", existing_job_id=existing))
+        self.assertEqual((third["linked"], third["todo"]["state"]), (False, "open"))
+
     def test_a_second_run_without_a_result_settles_as_cannot_verify(self):
         self.hub.release_check(self.check["id"], self.check["token"], "it died", failed=True)
         c = self.hub.claim_check(True)

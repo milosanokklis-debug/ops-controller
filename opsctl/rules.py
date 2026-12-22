@@ -4,6 +4,7 @@ a question these patterns miss is still escalated by Steven. Matching errs on th
 import re
 
 W = r"(?:\w+[\s'-]+){0,3}"  # up to three words between a verb and its object
+NEW_REPO = r"^\s*NEW REPO\b"
 GAP = r"[,:]?\s+(?:(?:e\.g\.|i\.e\.|\S*[^\s.?!;])\s+){0,5}?\S*?"
 NEED = (r"(?:\b(?:i|we)(?:['’]\w+)?\s+(?:\w+\s+){0,3}?(?:need|require|want)(?:s|ed)?\b|\bneed(?:s|ed)? you to\b"
         r"|(?:^|[.?!;]\s+)need(?:ed)?\b)")
@@ -14,33 +15,38 @@ MONEY = (r"(?:\b(?:billing|invoices?|credit cards?|payments?|subscriptions?|pric
          r"|\$\s?\d|\d\s?(?:usd|eur|dollars?)\b)")
 CHANGE = (r"creat(?:e|es|ed|ing)|delet(?:e|es|ed|ing)|remov(?:e|es|ed|ing)|clos(?:e|es|ed|ing)"
           r"|shar(?:e|es|ed|ing)|open(?:s|ed|ing)?")
-SECRET_ACT = (r"\b(?:" + CHANGE + r"|giv(?:e|es|en|ing)|gave|get(?:s|ting)?|got|fetch(?:es|ed|ing)?|provid(?:e|es|ed|ing)"
+SECRET_ACT = (r"\b(?:" + CHANGE + r"|giv(?:e|es|en|ing)|gave|get(?:s|ting)?|got|fetch(?:es|ed|ing)?|provid(?:e"
+              r"|es|ed|ing)"
               r"|send(?:s|ing)?|sent|past(?:e|es|ed|ing)|enter(?:s|ed|ing)?|typ(?:e|es|ed|ing)"
               r"|read(?:s|ing)?|print(?:s|ed|ing)?|cat|cop(?:y|ies|ied|ying)|us(?:e|es|ed|ing)"
               r"|set(?:s|ting)?|add(?:s|ed|ing)?|stor(?:e|es|ed|ing)|put(?:s|ting)?"
               r"|mak(?:e|es|ing)|made|generat(?:e|es|ed|ing)|issu(?:e|es|ed|ing)|rotat(?:e|es|ed|ing)"
               r"|renew(?:s|ed|ing)?|reset(?:s|ting)?|revok(?:e|es|ed|ing)|chang(?:e|es|ed|ing)"
-              r"|regenerat(?:e|es|ed|ing)|updat(?:e|es|ed|ing)|refresh(?:es|ed|ing)?|invalidat(?:e|es|ed|ing)|drop(?:s|ped|ping)?|suppl(?:y|ies|ied|ying)"
+              r"|regenerat(?:e|es|ed|ing)|updat(?:e|es|ed|ing)|refresh(?:es|ed|ing)?|invalidat(?:e|es|ed|ing)"
+              r"|drop(?:s|ped|ping)?|suppl(?:y|ies|ied|ying)"
               r"|look(?:s|ed|ing)? at|replac(?:e|es|ed|ing)|upload(?:s|ed|ing)?"
               r"|download(?:s|ed|ing)?|export(?:s|ed|ing)?|show(?:s|ing)?|see|log(?:s|ged|ging)?[ -]?in"
               r"|access(?:es|ed|ing)?(?!\s+service\b)|(?:can|could|may) (?:i|we) have)\b")
 ACCOUNT_ACT = (r"\b(?:" + CHANGE + r"|register(?:s|ed|ing)?|sign(?:s|ed|ing)?[ -]up)\b")
 MONEY_ACT = (r"\b(?:add(?:s|ed|ing)?|enter(?:s|ed|ing)?|us(?:e|es|ed|ing)|start(?:s|ed|ing)?|tak(?:e|es|ing)|took"
              r"|set(?:s|ting)? up|sign(?:s|ed|ing)? up for|approv(?:e|es|ed|ing)|get(?:s|ting)?|got"
-             r"|mak(?:e|es|ing)|made|cho(?:ose|oses|osing|se|sen)|charg(?:e|es|ed|ing)|put(?:s|ting)?|enabl(?:e|es|ed|ing)"
+             r"|mak(?:e|es|ing)|made|cho(?:ose|oses|osing|se|sen)|charg(?:e|es|ed|ing)|put(?:s|ting)?|enabl(?:e"
+             r"|es|ed|ing)"
              r"|activat(?:e|es|ed|ing)|renew(?:s|ed|ing)?|cancel(?:s|led|ling)?|order(?:s|ed|ing)?|cost(?:s|ing)?)\b")
 
 
 def _request(act, thing):
     return (r"(?:" + act + r"|" + NEED + r")" + GAP + thing
-            + r"|" + thing + r"[\s\S]{0,60}?\b(?:rotate|regenerate|renew|update|replace|create|add|paste|give|provide|supply|send|share|read"
-            + r"|reset|revoke) (?:it|one|them)\b"
+            + r"|" + thing + r"[\s\S]{0,60}?\b(?:rotate|regenerate|renew|update|replace|create|add|paste|give"
+            + r"|provide|supply"
+            + r"|send|share|read|reset|revoke) (?:it|one|them)\b"
             + r"|" + thing + r"[^.?!;]{0,40}\bfrom (?:you|the owner)\b"
             + r"|\bwhat(?:['’]s| is) (?:the |our |my )?(?:\w+ )?" + thing + r"\s*\?"
             + r"|" + thing + r"\s+(?:(?:is|are) (?:needed|required)\b|needs? (?:to be \w+|\w+ing)\b)")
 
 
 RULES = (
+    ("creating a GitHub repo", NEW_REPO),
     ("spending money", r"\b(pay(s|ing)?|paid|purchas(e|es|ed|ing)|buy(s|ing)?|bought|spend(s|ing)?|spent"
                        r"|subscri(be|bes|bed|bing) (to )?" + W + r"(pro|paid|premium|team|plan|tier)"
                        r"|upgrad(e|es|ed|ing) to " + W + r"(pro|paid|premium|team|plan|tier))\b"
@@ -51,7 +57,8 @@ RULES = (
                                        r"|(can|could|may|must|shall|should|will)\b[^.?!;]{0,60}?"
                                        r"\bbe (\w+ )?(published|tweeted|announced)"
                                        r"|get(s|ting)?\b[^.?!;]{0,40}?\b(published|tweeted|announced)"
-                                       r"|(writ(e|es|ing)|send(s|ing)?|post(s|ing)?|issu(e|es|ing)|put(s|ting)? out) " + W
+                                       r"|(writ(e|es|ing)|send(s|ing)?|post(s|ing)?|issu(e|es|ing)|put(s"
+                                       r"|ting)? out) " + W
                                        + r"press release"
                                        r"|make " + W + r"public|(send|sends|sending|sent|post|posting) " + W
                                        + r"(emails?|messages?|sms|newsletters?|announcements?)"

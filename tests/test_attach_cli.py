@@ -35,6 +35,11 @@ class ConsoleHub:
         return self.status, {}
 
 
+class RoleTableTest(unittest.TestCase):
+    def test_eb980679_qualifier_keeps_new_repo_and_gets_attach(self):
+        self.assertLessEqual({"attach", "new-repo ask", "new-repo create"}, jobcli.ROLE_CMDS["qualifier"])
+
+
 class Base(ImageCase):
     def setUp(self):
         super().setUp()

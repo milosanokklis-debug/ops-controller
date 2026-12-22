@@ -2,7 +2,7 @@
 import os
 
 from opsctl import agents, claude, state
-from opsctl.listen.common import plan
+from opsctl.listen.common import _open_questions, plan
 
 LOCAL = "local-builder"
 
@@ -16,16 +16,17 @@ class SlotsMixin:
                 if s.get("role") == role and s.get("state") in states and s.get("agent") != LOCAL]
 
     def _claim_full(self):
-        """No new Builder claim fits: running or held Builders are at max_builds."""
-        return max(len(self._of("builder", "running")), len(self._of("builder", "queued"))) >= self.max_builds
+        """The held queue is full: no new Builder claim fits. Running Builders are _build_room's to count."""
+        return len(self._of("builder", "queued")) >= self.max_builds
 
     def _build_room(self, jid=None):
-        """A Builder may run (start, resume or restart) without going over max_builds, nor, for a slot's restart or
-        resume, without room on its repos or with its branch in use by another slot. A local-builder (no repo, no
-        worktree) always may."""
+        """A Builder may run (start, resume or restart): this instance has no running Builder (the floor, when
+        max_builds >= 1), or its own and the siblings' stay under max_builds; and, for a slot's restart or resume,
+        its repos have room and its branch is free. A local-builder (no repo, no worktree) always may."""
         if jid is not None and self.slots.get(jid, {}).get("agent") == LOCAL:
             return True
-        if len([j for j in self._of("builder", "running") if j != jid]) + self._sibling_builders() >= self.max_builds:
+        own = len([j for j in self._of("builder", "running") if j != jid])
+        if (own or self.max_builds < 1) and own + self._sibling_builders() >= self.max_builds:
             return False
         s = self.slots.get(jid) if jid is not None else None
         return s is None or self._repo_room(jid, self._slot_repos(jid, s), self._slot_branch(jid, s))
@@ -150,6 +151,15 @@ class SlotsMixin:
                 continue
             del self.slots[jid]
             self.start_stage(jid, "builder", job, now)
+
+    def _resume_waiting(self, now):
+        """Builders waiting in `resume` take a free build slot before held and new jobs, not on the next heartbeat."""
+        for jid in sorted(self._of("builder", "resume"), key=lambda j: self.slots[j].get("started_at") or 0):
+            if self._near_now(now) or not self._build_room(jid) or _open_questions(self.jobs.get(jid) or {}):
+                continue
+            job = self._fresh(jid)
+            if isinstance(job, dict):
+                self.after_renew(jid, job, now)
 
     def _pending(self):
         from opsctl.updater import pending_file

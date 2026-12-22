@@ -364,6 +364,30 @@ class WorkOwnerTest(Case):
         self.assertEqual(overlay["OPSCTL_REPO"], "me/app")
         self.assertEqual(self.run.probes(), [])
 
+    def test_eb980679_the_qualifier_and_its_steven_start_on_a_missing_repo_of_the_lanes_account(self):
+        for repo in ("me/new-app", "new-app"):
+            P = self.prep(exists=())
+            job = self.job(repo=repo)
+            d, overlay = P(job, "qualifier")
+            self.assertEqual(d, os.path.join(self.sd, "qualify", job["id"]))
+            self.assertEqual(overlay["OPSCTL_REPO"], "me/new-app")
+            self.assertEqual(overlay["GH_TOKEN"], "tok-me")
+            d, overlay = P(dict(job, state="needs_answers"), "steven")
+            self.assertEqual(d, os.path.join(self.sd, "qualify", job["id"], "steven"))
+            self.assertEqual(overlay["OPSCTL_REPO"], "me/new-app")
+            self.assertEqual(self.run.clones(), [])
+            for role, state in (("builder", "building"), ("steven", "building"), ("devops", "building")):
+                with self.assertRaisesRegex(workspace.WorkspaceError, "was not found on GitHub"):
+                    P(dict(job, state=state), role)
+
+    def test_eb980679_every_role_still_fails_on_an_unknown_owner_or_an_unclear_answer(self):
+        for repo, kw in (("personalowner/app", {}), ("acme/app", {"accounts_map": {"acme/*": "me"}}),
+                         ("me/app", {"errors": {"me/app": "HTTP 502: Bad Gateway"}})):
+            P = self.prep(exists=(), **kw)
+            for role, state in (("qualifier", "qualifying"), ("steven", "needs_answers"), ("builder", "building")):
+                with self.assertRaisesRegex(Exception, "was not found|502"):
+                    P(dict(self.job(repo=repo), state=state), role)
+
     def test_qualifier_gets_the_resolved_repo_too(self):
         P = self.prep()
         d, overlay = P(self.job(repo="personalowner/app"), "qualifier")

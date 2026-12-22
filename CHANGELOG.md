@@ -5,6 +5,10 @@
   request reported as lost, or a dead Builder). The listener state gets `resume_blocked`, which the watchdog trusts
   only while the state is fresh. No new hub read.
 - `opsctl job restart` refuses to replace a queued `qa-handback`, `ci-handback` or `qa-pass` request.
+- A lane whose sibling instance fills the build limit still gets a Builder (job 26497037): instances on one PC share
+  the limit, but each may always run at least one Builder, so the PC can run one more than the larger `max_builds`.
+  Above that, new claims now follow the shared limit like restarts and resumes, and a waiting auto-resume takes a free
+  slot before held and new jobs. No new loop or poll: at most one extra `GET /jobs/:id` per waiting auto-resume.
 - A killed ui-forge browser tool (also SIGKILL or SIGHUP) no longer leaves headless Chrome or its profile behind: a
   small `/bin/sh` helper ends them when the tool's pipe closes (job 1a4e21c7).
 - A job's TMPDIR is now `<state dir>/tmp/<first 8 characters of the job id>`: the full id made the path too long for
@@ -20,6 +24,11 @@
   one, logs `repo-create:` to the job, optionally clones it under the work root. On the hub lane it says the repo is
   not in `hub_repos` (the owner's setting, not changed). Devops and Builders are denied `gh repo
   delete|archive|rename|create|edit` and `gh api -X|--method DELETE`. No loop or poll: one run per request.
+- New GitHub repos (job eb980679). `opsctl job new-repo ask|create`, for the Qualifier and the Project-Planner: the
+  owner approves one exact name on the hub, then the lane's own account (`github.default`) gets a private repo with a
+  first commit on main, logged on the job. An existing name, another owner and the hub lane are refused; only the
+  owner's own yes counts. A work-lane job whose repo is missing now reaches the Qualifier instead of failing. No new
+  loop or poll; under 10 GitHub and 5 hub calls per repo. No hub change.
 - `opsctl setup` also writes the 250000 `autoCompactWindow` for `claude-opus-5-6` and `claude-sonnet-5-6`; the 5.5
   entries stay (job 10994bd5).
 - Review jobs whose QA request was lost after a listener restart recover by themselves (job d4b25a19, hub v3.85).

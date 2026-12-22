@@ -40,6 +40,7 @@ globalThis.open = () => null;
 globalThis.Worker = class extends EventTarget { postMessage() {} terminate() {} };
 globalThis.SharedWorker = class extends EventTarget { port = new MessageChannel().port1 };
 if (globalThis.ServiceWorkerContainer) ServiceWorkerContainer.prototype.register = () => new Promise(() => {})"""
+GITHUB_LOGIN = "document.querySelector('meta[name=user-login]')?.content"
 SESSION_GONE = -32001
 
 JS = r"""globalThis.ops = (() => {
@@ -398,6 +399,45 @@ def chrome_binary(env):
     return found
 
 
+def _keyring(env):
+    """Raise Unusable unless the keyring that holds the profile's cookie key is open. A locked one makes every page
+    load wait for a password prompt nobody sees."""
+    argv = ["busctl", "--user", "get-property", "org.freedesktop.secrets", "/org/freedesktop/secrets/aliases/default",
+            "org.freedesktop.Secret.Collection", "Locked"]
+    try:
+        p = subprocess.run(argv, env=dict(env), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+        said = p.stdout.strip() or p.stderr
+    except (OSError, subprocess.TimeoutExpired) as e:
+        said = str(e)
+    if said != "b false" and "was not provided by any .service files" not in said:
+        raise browser.Unusable("keyring", "The login keyring is locked or cannot be reached, so Chrome cannot read the "
+                               "profile's cookies.", "sign in to this PC's desktop (that unlocks the keyring; or unlock "
+                               "\"Login\" in Passwords and Keys), leave it signed in, then run `opsctl browser check`.")
+
+
+def preflight(env, config):
+    """Raise Unusable when a session on this config cannot work."""
+    browser.usable_dir(env, config)
+    chrome_binary(env)
+    _keyring(env)
+
+
+def signed_in(env, config):
+    """{site: "signed in", "signed out" or why it cannot be told} from one short session of the owner's."""
+    out = {}
+    with contextlib.closing(Session(env, config)) as session:
+        for site in browser.sites(config):
+            try:
+                session.chrome.goto("https://%s/" % site)
+                session.chrome.url()
+                out[site] = "cannot tell: this site has no known sign-in mark"
+                if site in browser.SITES:
+                    out[site] = "signed in" if session.chrome.ops(GITHUB_LOGIN) else "signed out"
+            except Failed as e:
+                out[site] = "cannot tell: %s" % e
+    return out
+
+
 class Session:
     """A Chrome process of our own on the configured profile, with its lock and temp dir."""
 
@@ -641,7 +681,7 @@ def main(env=None):
         if config is None:
             raise browser.Unusable("not-set", "This lane has no browser.",
                                    "the owner can set one up with `opsctl browser setup`.")
-        browser.usable_dir(env, config)
+        preflight(env, config)
         session = Session(env, config)
     except (browser.Unusable, Failed) as e:
         answer(2, "opsctl job browser: %s No browser step now: send the owner's fix step with HELPMEE." % e)

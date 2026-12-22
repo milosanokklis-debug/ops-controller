@@ -154,6 +154,8 @@ def parser():
     s = sub.add_parser("setup", help="name the profile; run it in the desktop session where you signed in")
     s.add_argument("--user-data-dir", required=True, help="Chrome's data dir (not its default one)")
     s.add_argument("--profile-name", required=True, help="the profile's folder in it, e.g. Default")
+    c = sub.add_parser("check", help="is the profile usable, and signed in to each allowed site?")
+    c.add_argument("--json", action="store_true")
     sub.add_parser("allow", help="add a site to the automated session's allowlist").add_argument("site")
     sub.add_parser("off", help="forget the profile and the added sites (the profile itself is not touched)")
     return p
@@ -188,6 +190,31 @@ def _setup(args, env, out):
     return 0
 
 
+def _check(args, env, out):
+    from opsctl import browser_session
+    r = {"state": "usable", "text": "Devops can use this lane's Chrome profile.", "fix": "", "sites": {}}
+    try:
+        config = load(env)
+        if config is None:
+            raise Unusable("not-set", "This lane has no browser.", sign_in_step(env))
+        browser_session.preflight(env, config)
+        r["sites"] = browser_session.signed_in(env, config)
+    except Unusable as e:
+        r.update(state=e.state, text=e.text, fix=e.fix)
+    except browser_session.Failed as e:
+        r.update(state="failed", text="Chrome did not work with this profile: %s." % e,
+                 fix="run `opsctl browser check` again; if it stays, set the lane up anew: " + sign_in_step(env))
+    if args.json:
+        out.write(json.dumps(r) + "\n")
+    else:
+        out.write("%s: %s\n" % (r["state"], r["text"]) + (r["fix"] and "Fix: %s\n" % r["fix"]))
+        for site, said in r["sites"].items():
+            out.write("%s: %s\n" % (site, said))
+        if "signed out" in r["sites"].values():
+            out.write("Fix: open the profile in Chrome in this desktop session, sign in there, close it, check again\n")
+    return 0 if r["state"] == "usable" else 2
+
+
 def _allow(args, env, out):
     config = load(env)
     if config is None:
@@ -213,4 +240,4 @@ def _off(args, env, out):
     return 0
 
 
-COMMANDS = {"setup": _setup, "allow": _allow, "off": _off}
+COMMANDS = {"setup": _setup, "check": _check, "allow": _allow, "off": _off}

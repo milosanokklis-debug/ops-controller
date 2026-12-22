@@ -490,9 +490,6 @@ class Updater:
                  for p in glob.glob(os.path.join(wants, "opsctl-listen@?*.service"))}
         return found | ({None} if os.path.lexists(os.path.join(wants, LISTENER)) else set())
 
-    def agents_lane(self):
-        return "personal" if self.lane == "hub" else self.lane
-
     def install(self, kind):
         """Run kind's installer and restart; True when it worked. A success stamps HEAD in installed.json; a failed or
         deferred one stamps "failed", so the next pass runs it again; a skipped one drops the stamp (nothing to run)."""
@@ -521,7 +518,7 @@ class Updater:
             uo = self.agents_user_only()
             if uo is None:
                 return self.step("install %s" % AGENTS_REPO, "skipped", "never set up for this user (no config.json)")
-            argv = ["./install.sh", "--lane", self.agents_lane()] + (["--user-only"] if uo else [])
+            argv = ["./install.sh", "--lane", self.lane] + (["--user-only"] if uo else [])
             rc, out, err = self.sh(argv, cwd=r["path"], timeout=1800)
             if not self.step("install %s" % AGENTS_REPO, rc == 0, "exit %d: %s" % (rc, (err or out)[-400:]) if rc
                              else " ".join(argv)):
@@ -745,7 +742,7 @@ class Updater:
     def plan(self):
         """--dry-run: what a real run would do after the pull. Nothing is written or sent."""
         for kind, what in ((CONTROLLER, "bin/opsctl setup --lane %s --no-pull" % self.lane),
-                           (AGENTS, "./install.sh --lane %s, then try-restart %s" % (self.agents_lane(), CONCIERGE)),
+                           (AGENTS, "./install.sh --lane %s, then try-restart %s" % (self.lane, CONCIERGE)),
                            (PLANNER, "docker tag <running image> %s; docker compose up -d --build" % ROLLBACK_TAG)):
             if self.repo(kind):
                 self.say("would run (when %s moves%s): %s" % (self.repo(kind)["name"],

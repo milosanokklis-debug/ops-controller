@@ -1,6 +1,7 @@
 """The safety net for a done job that still has an open PR: every 10 minutes the listener reads the lane's unfinished
 PRs, settles what GitHub shows merged or closed, and puts one job a pass back in the queue. Stubbed gh and the in-memory hub; no live services."""
 import unittest
+from unittest import mock
 
 from opsctl.hub import CliHub, HubError
 from tests.fakes import FakeHandle, FakeLauncher
@@ -92,8 +93,8 @@ class ReopenTest(DoneCase):
 
     def test_a_refused_job_does_not_stop_the_next_one_and_is_asked_hourly_at_most(self):
         third = "https://github.com/me/lib/pull/9"
-        other = self.half_done(url=third)
         self.half_done()
+        other = self.half_done(url=third)
         self.w.jobs[self.approved()].update(state="awaiting_approval", prompt="finish %s" % URL2)
         self.L._done_open_prs(self.w.now)
         self.assertEqual(self.state(other), "approved")
@@ -136,6 +137,16 @@ class SettleTest(DoneCase):
         self.run_for(700)
         self.assertNotIn((jid, URL2), self.w.settled)
         self.nothing_starts(jid)
+
+
+    def test_a_slow_gh_ends_the_pass_and_the_rest_waits_for_the_next(self):
+        jobs = [self.half_done("MERGED", url="https://github.com/me/lib/pull/%d" % n) for n in (21, 22, 23)]
+        clock = iter(range(0, 10 ** 4, 40))
+        with mock.patch("opsctl.listen.recover.time.monotonic", lambda: next(clock)):
+            self.L._done_open_prs(self.w.now)
+        self.assertEqual(len([k for k in self.w.settled if k[0] in jobs]), 4)  # each job's first PR, and one more
+        self.L._done_open_prs(self.w.now + 600)
+        self.assertEqual(len([k for k in self.w.settled if k[0] in jobs]), 6)
 
 
 class LeftAloneTest(DoneCase):

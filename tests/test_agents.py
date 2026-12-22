@@ -1466,8 +1466,8 @@ class AuditRestAgentFixes(unittest.TestCase):
 
     def test_ui_builder_light_merge_is_qualified_by_qa_kevin(self):
         body = " ".join(self.read("ui-builder.md").split())
-        bullet = body.split("- PR: `gh pr create`", 1)[1].split(" - ", 1)[0]
-        self.assertIn("Light mode (no QA Kevin, see below): when CI is green, squash-merge", bullet)
+        bullet = body.split("- PR, after the last step:", 1)[1].split(" - ", 1)[0]
+        self.assertIn("Light mode (no QA Kevin, see below): when CI is green, mark it ready", bullet)
 
     def test_ui_builder_kit_skills_has_no_required_context_rule(self):
         kit = self.read("ui-builder.md").split("## Kit skills", 1)[1].split("\n## ", 1)[0]

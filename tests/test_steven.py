@@ -112,6 +112,17 @@ class HelpmeeTest(Step6):
                 ("Email the users about the change?", publish), ("Can I make the repo public?", publish),
                 ("Should the notes be published now?", publish), ("We announced it early, fine?", publish),
                 ("Should I write a press release?", publish),
+                ("Can you regenerate the token?", secret), ("Please update the password.", secret),
+                ("What's the API key?", secret), ("Can I have the token?", secret),
+                ("Please upload the private key.", secret), ("Need API key.", secret), ("I\u2019ll need the token.", secret),
+                ("Waiting on the API key from you.", secret), ("Log in with my password?", secret),
+                ("Can I access the credentials?", secret), ("The token expired.\nCan you rotate it?", secret),
+                ("The token expired, can you regenerate it?", secret),
+                ("Can you create, e.g. in the dashboard, a token?", secret),
+                ("Should I enable billing?", money), ("Can I renew the subscription?", money),
+                ("This costs $30 a month, ok?", money), ("Can I order the certificate for $99?", money),
+                ("Can you get the post published?", publish), ("Is it ok if this gets published?", publish),
+                ("Can you put out a press release?", publish), ("Should the package be publicly published?", publish),
                 ("Delete the production database table?", data), ("Can we change the goal of the job to X?", goal)):
             with self.subTest(text=text):
                 self.assertEqual(rules.needs_owner(text), why)
@@ -147,7 +158,8 @@ class HelpmeeTest(Step6):
 
 class OwnerOnlyPromptTest(unittest.TestCase):
     """The prompts hold every owner-only rule that rules.py may miss."""
-    WORDS = ("money", "publish", "messag", "secret", "creat", "rotat", "past", "account", "deleting data", "goal")
+    WORDS = ("money", "publish", "messag", "secret", "creat", "rotat", "past", "deleting a secret", "account",
+             "reading an account", "deleting data", "goal")
     LISTS = (("bigbosssteven.md", "## HELPMEE: when the owner must decide", "\n## "),
              ("project-manager.md", "- `question:<id>`", "\n- `"))
 

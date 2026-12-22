@@ -116,6 +116,21 @@ class Start(TaskmasterCase):
         self.assertEqual(self.launcher.launched, [])
         self.assertEqual(len([m for m in self.lines if "taskmaster" in m.lower()]), 1)
 
+    def test_a_hub_over_its_daily_read_limit_is_not_asked_again_before_the_reset(self):
+        from opsctl.hub import HubError
+        quota = HubError("503", 503, {"error": "d1_quota"}, retry_after=5000)
+        with mock.patch.object(self.hub, "claim_check", side_effect=quota) as claim:
+            self.run_for(4900)
+            self.assertEqual(claim.call_count, 1)
+            self.run_for(200)
+            self.assertEqual(claim.call_count, 2)
+
+    def test_a_listener_whose_claims_stopped_on_a_lane_mismatch_never_asks(self):
+        self.finished()
+        self.L.paused = "the hub gave a job of another lane"
+        self.run_for(700)
+        self.assertEqual(self.claims(), [])
+
     def test_a_listener_without_the_switch_never_asks(self):
         self.finished()
         self.run_for(700, L=self.make(taskmaster=False))

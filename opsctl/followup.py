@@ -30,16 +30,18 @@ _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _SECRETS = re.compile(r"""(?ix) gh[pousr]_[a-z0-9]{16,} | github_pat_\w{16,} | glpat-[\w-]{16,} | npm_[a-z0-9]{30,}
     | (?:AKIA|ASIA)[0-9A-Z]{16} | xox[a-z]-[\w-]+ | AIza[\w-]{30,} | eyJ[\w-]+\.[\w-]+\.[\w-]*
     | \A[\s\S]*-----END\ [A-Z\ ]*PRIVATE\ KEY-----
-    | \b\w*(?:key|token|secret|password)\w*["']?\s*[=:]\s*(?:"[^"]*"|'[^']*')
+    | \b\w*(?:key|token|secret|password|passwd|pwd|passphrase)\w*["']?\s*(?:=>|[:=]+)\s*(?:"[^"]*"|'[^']*'|[^\s"']+)
+    | \b\w+_(?:key|token|secret)\s+\S{16,}
     | (?<![\w-])--[\w-]*(?:key|token|secret|password)[\w-]*\s+\S+
-    | authorization["']?\s*[:=]\s*\S+(?:[ ]\S+)?
+    | (?<![\w-])-u\s+[^\s:]+:\S+ | [rs]k_(?:live|test)_\w+ | hooks\.slack\.com/\S+
+    | (?:authorization|cookie)["']?\s*[:=][^\n]+
     | (?<=://)[^/\s@]+@""")
 _EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _IPV4 = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?!\d|\.\d)")
 _IPV6 = re.compile(r"(?<!\w)[0-9A-Fa-f:]*:[0-9A-Fa-f:]*[0-9A-Fa-f](?!\w)")
 _LOCAL_NAME = re.compile(r"(?i)(?<![\w.-])[\w-]+(?:\.[\w-]+)*\.(?:ts\.net|local)(?![\w(-]|\.\w)")
 _HOME = re.compile(r"""(?<![\w.-])/(?:home|Users)/[^\s/"'`:;,)]+|(?<![\w.-])/root(?![\w-])"""
-                   r"""|[A-Za-z]:\\+Users\\+[^\\\s]+""")
+                   r"""|[A-Za-z]:\\+Users\\+(?:[^\\\n"']+(?=\\)|[^\\\s]+)""")
 
 
 def _ipv6(m):
@@ -67,9 +69,9 @@ def clean(f, redact, hosts, home):
     def text(v):
         return _clean_text(v, redact, hosts, home)
 
-    def whole_words(i):  # the excerpt limit can cut a token in half, and half a token is not recognised
+    def whole_lines(i):  # the excerpt limit can cut a secret in half, and half a secret is not recognised
         cut = len(i.get("excerpt", "")) == EXCERPT_ITEM_MAX
-        return dict(i, excerpt=re.sub(r"^\S+", "", i["excerpt"])) if cut else i
+        return dict(i, excerpt=i["excerpt"].partition("\n")[2]) if cut else i
 
     if text(f["fingerprint"]) != f["fingerprint"]:
         raise ValueError("the fingerprint holds a secret, an address or a host name; choose another one")
@@ -77,7 +79,7 @@ def clean(f, redact, hosts, home):
     for k in ("title", "problem", "fix"):
         out[k] = re.sub(r"@(?=\w)", "@\u200b", out[k])
     out["title"] = " ".join(out["title"].split())[:TITLE_MAX]
-    out["proof"] = [{k: text(v) if isinstance(v, str) else v for k, v in whole_words(i).items()} for i in f["proof"]]
+    out["proof"] = [{k: text(v) if isinstance(v, str) else v for k, v in whole_lines(i).items()} for i in f["proof"]]
     return out
 
 
@@ -154,7 +156,6 @@ def _advisory(gh, repo, f, text):
         if a["state"] in ("draft", "triage") and _has_marker(dict(a, body=a.get("description")), f["fingerprint"]):
             return a["html_url"], False
     fields = [("summary", f["title"]), ("severity", "medium"), ("vulnerabilities[][package][ecosystem]", "other"),
-              ("vulnerabilities[][package][name]", repo),
               ("description", text + "\nThe severity is a placeholder: nobody rated it yet.")]
     return _create(gh, "repos/%s/security-advisories" % repo, fields), True
 

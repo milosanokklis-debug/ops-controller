@@ -33,6 +33,10 @@ MERGE_REFUSED = 3600  # a merged review job whose complete the hub refused (anot
 CI_HOLD = ("stalled", "devops", "helpmee", "question")  # flags that mean someone else is on the job
 AUTO_RESUMES = 2  # a Builder that exits rc 0 with its work unfinished is resumed this often in a row; then stalled
 PARTIAL_RESUMES = 2  # a multi-PR review job whose Builder is gone gets it back this often; then Devops
+NET_EVERY = 600  # the safety net reads the unfinished PRs of done jobs this often,
+NET_PRS = 20     # at most this many of them with gh a pass,
+NET_SECS = 60    # and starts no more gh reads after this long (it runs inside the tick)
+REOPEN_DAYS = 14  # a job done longer ago than this is not reopened for an open PR
 AUTO_NOTE = ("You ended your turn with the job's work unfinished (a background task or subagent still pending?) and "
              "the headless session exited. Continue from the progress log and the branch. Run checks, subagents and "
              "CI waits in the foreground; end your turn only when the job is done, handed to review with its work "

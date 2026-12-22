@@ -206,6 +206,14 @@ class CliHub:
         return self._ok("POST", "/jobs/%s/reopen" % _jid(job_id),
                         {"reason": _cap(reason, 1000), "open_prs": list(open_prs)})[1]
 
+    def unfinished_prs(self):
+        """v3.97: [{url, job_id, job_done_at, ...}], the lane's done jobs' PRs that are neither merged nor dropped, at most 20.
+        An older hub ignores the query and lists every PR, without job_done_at: raised as a 404."""
+        rows = self._ok("GET", "/prs?unfinished=1")[1] or []
+        if any("job_done_at" not in r for r in rows):
+            raise HubError("GET /prs does not know unfinished=1", 404)
+        return rows
+
     def settle_pr(self, job_id, url, state, reason=None):
         """v3.97: one of the job's PRs is settled, state merged or dropped (with a reason)."""
         body = {"url": url, "state": state}

@@ -1,7 +1,12 @@
-"""A job with several PRs that nobody finishes: bring its Builder back, then Devops (design.md "A job with several PRs")."""
+"""A job with several PRs that nobody finishes: bring its Builder back, then Devops; and the safety net for jobs that are
+done with a PR still open (design.md "A job with several PRs")."""
+import time
+
 from opsctl import agents, qa
 from opsctl.hub import HubError
-from opsctl.listen.common import CI_EVERY, MERGE_REFUSED, PARTIAL_NOTE, PARTIAL_RESUMES, _active, _open_questions
+from opsctl.listen.common import (CI_EVERY, MERGE_REFUSED, NET_EVERY, NET_PRS, NET_SECS, PARTIAL_NOTE, PARTIAL_RESUMES,
+                                  REOPEN_DAYS, _active, _open_questions)
+from opsctl.watchdog import _t as _epoch
 
 STATUS = {"conflict": "merge conflict with %s", "red": "checks red", "pending": "checks running", "green": "checks green"}
 
@@ -67,3 +72,46 @@ class RecoverMixin:
             return False
         self.log("job %s: reopened, %s not merged: %s" % (jid, ", ".join(prs), reason))
         return True
+
+    def _done_open_prs(self, now):
+        """The safety net, every NET_EVERY: a PR of a done job that is merged or closed on GitHub is settled on the hub;
+        with one still open the job goes back to the build queue, one job a pass."""
+        if self.net_off or now < self.net_next:
+            return
+        self.net_next = now + NET_EVERY
+        try:
+            rows = self.hub.unfinished_prs()
+        except HubError as e:
+            self.net_off = e.status in (404, 422)
+            self.log("unfinished PRs of done jobs not read%s: %s" % (
+                " (a hub before v3.97: not asked again)" if self.net_off else "", e))
+            return
+        left, began = {}, time.monotonic()
+        for r in rows[:NET_PRS]:
+            jid, pr = str(r["job_id"]), str(r["url"])
+            if time.monotonic() - began > NET_SECS:
+                self.log("unfinished PRs of done jobs: gh is slow, the rest waits for the next pass")
+                break
+            st = self._read_pr(jid, pr, now) if agents.PR_URL.fullmatch(pr) else None
+            if st is None:
+                continue
+            if st["merged"]:
+                self._settle(jid, pr, "merged")
+            elif not st["open"]:
+                self._settle(jid, pr, "dropped", "closed on GitHub after the job was done")
+            elif now - _epoch(r["job_done_at"]) > REOPEN_DAYS * 86400:
+                self._settle(jid, pr, "dropped", "still open, but the job was done more than %d days ago: not reopened"
+                             % REOPEN_DAYS)
+            else:
+                left.setdefault(jid, []).append(pr)
+        for jid, prs in left.items():
+            if self.recover_next.get(jid, 0) <= now and self._reopen(jid, prs, "done with a PR still open", now):
+                return
+
+    def _settle(self, jid, pr, state, reason=None):
+        try:
+            self.hub.settle_pr(jid, pr, state, reason)
+        except HubError as e:
+            self.log("done job %s: %s not settled as %s: %s" % (jid, pr, state, e))
+            return
+        self.log("done job %s: %s settled as %s%s" % (jid, pr, state, ": %s" % reason if reason else ""))

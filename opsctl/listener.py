@@ -121,6 +121,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.merge_next = {}   # job id -> next time its PRs are checked for a merge (memory only)
         self.recover_next = {}  # job id -> next try to bring back its Builder (memory only)
         self.reopen_off = False  # the hub has no POST /jobs/:id/reopen (before v3.97): asked and logged once (memory only)
+        self.net_next, self.net_off = 0, False  # the safety net's next pass; a hub without its route (memory only)
         self.merge_wait = set()  # jobs whose complete waits in the outbox: never sent twice (memory only)
         self.merge_seen = set()  # jobs queued for a merge update by this process (memory only)
         self.merge_tried = {}  # job id -> when its merge pass was started (memory only)
@@ -499,6 +500,10 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                     self._ci_job(j, now)
                 except Exception as e:  # a gh or hub hiccup must not stop the queue
                     self.log("job %s: CI check failed: %r" % (j.get("id") if isinstance(j, dict) else "?", e))
+            try:
+                self._done_open_prs(now)
+            except Exception as e:
+                self.log("unfinished PRs of done jobs: the pass failed: %r" % e)
 
 
 def main(env=None, out=None, dry=False):

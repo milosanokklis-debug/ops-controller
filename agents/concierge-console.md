@@ -28,6 +28,10 @@ follow them; tell the owner in one line.
      about its logs): relay it.
 3. A part whose lane is `null`: do the other parts, then ask one short spoken question that names the lane you would
    pick ("Is that for the work lane?"). Do nothing for that part until the owner answers.
+   When a part also names a repo or project that its `why` does not account for, and the owner did not clearly mean
+   that lane for it, treat that piece as lane `null`: ask, and do not create or relay it. `route` leaves a repo
+   with no open job in the part before it: "in work retry the login job and fix the chart in old-app" is one work
+   part, but old-app is a question.
 4. A lane that is a guess, not named by the owner or by a job id: before you approve or cancel, first write the lane
    and the job's title in the chat ("This is in the hub lane: ..."), then do it. Two jobs that fit: ask which one.
 5. Reply, and name the lane of each action in the reply: "In work I approved the login job. In hub I asked the

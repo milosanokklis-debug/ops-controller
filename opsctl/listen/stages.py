@@ -3,7 +3,8 @@ import re
 
 from opsctl import agents, qa, runs, usage, workspace
 from opsctl.hub import HubError
-from opsctl.listen.common import AUTO_NOTE, AUTO_RESUMES, AUX_MAX, CI_HOLD, _active, _add_dirs, _open_questions
+from opsctl.listen.common import (AUTO_NOTE, AUTO_RESUMES, AUX_MAX, CI_EVERY, CI_HOLD, CLEARED_FLAGS, CLEARED_NOTE,
+                                  _active, _add_dirs, _open_questions)
 from opsctl.listen.qualifier_chat import owner_section
 
 RETRY_RESUME = 300  # a resume after the usage limit that failed to launch is tried again this much later
@@ -63,6 +64,8 @@ class StagesMixin:
                 self.log("job %s: %s ran over %d min; killed" % (a.get("job_id"), a.get("role"), AUX_MAX // 60))
                 h.kill()
                 killed = True
+                if a.get("role") == "devops":
+                    self.tries[a.get("flag_key", a["key"]) + ":killed"] = 1
             if h.poll() is not None:
                 del self.aux_handles[k]
                 a = self.aux.pop(k, {})
@@ -133,6 +136,8 @@ class StagesMixin:
         todo = st == "review" and s.get("role") == "builder" and self._qa_on(job) and qa.pending(job)
         why = ("its QA Kevin request for %s@%s pending" % (todo[0][0], todo[0][1][:12])) if todo else "the job still %s" % st
         s.update(state="dead", dead_at=now, why="exited (rc %s) with %s" % (rc, why))
+        if s.get("role") == "builder":
+            self._mark_flagged(s, job)
         self.log("job %s: %s %s; slot dead, %s" % (jid, s["role"], s["why"],
                                                    "parked for QA Kevin" if todo else "waiting for the watchdog and Devops"))
 
@@ -177,15 +182,49 @@ class StagesMixin:
             return False
         return not any((self._read_pr(jid, pr, now) or {}).get("auto_merge") for pr in self._job_prs(job))
 
+    @staticmethod
+    def _mark_flagged(s, job):
+        """Mark a dead Builder slot whose job has a devops or helpmee flag up; True while it has one."""
+        if not any(_active(job, k) for k in CLEARED_FLAGS):
+            return False
+        s["flagged"] = True
+        return True
+
+    def _flag_cleared(self, j, now):
+        """A marked dead Builder slot whose flag is gone, with nobody else on the job, turns to `resume`
+        (lease.after_renew launches it). At most one GET /jobs/:id per CI_EVERY for each such slot."""
+        jid = str(j.get("id"))
+        s = self.slots.get(jid)
+        if not s or s.get("role") != "builder" or s.get("state") != "dead" or self._mark_flagged(s, j):
+            return
+        if not s.get("flagged") or self.resume_next.get(jid, 0) > now or _open_questions(j) or self._someone_on_it(jid, j):
+            return
+        self.resume_next[jid] = now + CI_EVERY
+        job = self._fresh(jid)
+        if not isinstance(job, dict) or self._cleared_held(jid, job, now):
+            return
+        del s["flagged"]
+        s.update(state="resume", auto_resumes=0, flag_cleared=True, why="its devops or helpmee flag was cleared")
+        self.log("job %s: Builder resumed once a build slot is free: %s" % (jid, s["why"]))
+
+    def _cleared_held(self, jid, job, now):
+        """A cleared-flag resume must wait: a question, someone else on the job, no work left for the Builder, or in
+        review a PR that is the CI watch's."""
+        return bool(_open_questions(job) or self._someone_on_it(jid, job) or not self._unfinished(jid, job, now)
+                    or (job.get("state") == "review" and self._ci_owns(jid, job, now)))
+
     def _resume_unfinished(self, jid, s, job, now, n, answered=()):
-        """Relaunch the slot's session with AUTO_NOTE; n: this resume's number, kept on the new slot."""
-        self._relaunch(jid, s, job, now, answered=answered, note=AUTO_NOTE, fail_job=False)
+        """Relaunch the slot's session with AUTO_NOTE, or CLEARED_NOTE after a cleared flag; n: this resume's number,
+        kept on the new slot."""
+        cleared = s.get("flag_cleared")
+        self._relaunch(jid, s, job, now, answered=answered, note=CLEARED_NOTE if cleared else AUTO_NOTE, fail_job=False)
         new = self.slots.get(jid)
         if new is s or (new or {}).get("state") != "running":
             return False
         new["auto_resumes"] = n
         try:
-            self.hub.progress(jid, "builder auto-resumed by the listener (%d/%d): exited rc 0 with the job still %s"
+            self.hub.progress(jid, "builder resumed by the listener: its devops or helpmee flag was cleared" if cleared
+                              else "builder auto-resumed by the listener (%d/%d): exited rc 0 with the job still %s"
                               % (n, AUTO_RESUMES, job.get("state")))
         except HubError as e:
             self.log("job %s: auto-resume note not posted: %s" % (jid, e))

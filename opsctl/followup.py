@@ -29,7 +29,8 @@ _CUT = "[redacted]"
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _PASSWORD = r"""(?:password|passwd|pwd|passphrase|passcode|(?<![a-z0-9])pw(?![a-z]))\w{0,99}(?!\w)
     | (?!(?-i:(?<![\w-])PASS\s*:\s)) (?<!by)(?<!com)(?<!sur) pass(?![a-z])\w{0,99}(?!\w)"""
-_NAME = _PASSWORD + r""" | (?:key|token|secret)\w{0,99}(?!\w)"""
+_NAME = _PASSWORD + r""" | (?:key|token|secret|credential|sessionid)\w{0,99}(?!\w)
+    | _auth(?!\w) | (?<=")auth(?=")"""
 _IS = r"""(?:\\?["']\]?)?\s{0,99}(?::\s{0,99}[\w.\[\]|]{1,99}(?=\s{0,99}=[^=]))?\s{0,99}(?:=>|\?=|[:=]+)\s{0,99}"""
 _VALUE = r"""(?:[bfru]{1,2}(?=["']))?(?:\\"[^"]*"|\\'[^']*'|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|["'][^\n]*|[^\s"']+)"""
 _SECRETS = re.compile(r"""(?imx) gh[pousr]_[a-z0-9]{16,} | github_pat_\w{16,} | glpat-[\w-]{16,} | npm_[a-z0-9]{30,}
@@ -41,9 +42,10 @@ _SECRETS = re.compile(r"""(?imx) gh[pousr]_[a-z0-9]{16,} | github_pat_\w{16,} | 
       (?:\r?\n[ \t]*(?:(?:[\w./-]+:)?\d+[:\t-][ \t]*)?[a-z0-9+/]+=*(?=\s|\Z))*
     | (?:%(name)s) %(is)s (?:[|>][+-]?\d?|\() [ \t]*(?:(?:\r?\n[ \t]*)+(?<=[ \t])[^\n]+)+
     | (?:(?:key|token|secret)\w{0,99})? (?:%(password)s) %(is)s [^\s"'][^\n]*
-    | (?:%(name)s) %(is)s [^\s"'(]{0,200}(?:\([^\n"']{0,200}|\s*(?:\|\||\?\?|\bor\b)\s*)["'][^\n]*
+    | (?:%(name)s) %(is)s [^\s"'(\[{]{0,200}(?:[(\[{][^\n"']{0,200}|\s*(?:\|\||\?\?|\bor\b)\s*)["'][^\n]*
     | (?:%(name)s) %(is)s %(value)s (?:\s*(?:,\s*)?["']?value %(is)s %(value)s)?
     | (?:%(name)s) (?:["']\s*(?:,\s*)?|\s+)["']?value %(is)s %(value)s
+    | (?-i:[A-Z_]_SECRET=)[^\s"'][^\n]* | \bENV\s+\w*?(?:%(name)s)\s+\S[^\n]*
     | (?:%(password)s)(?:\s*\(\s*|\s+)(?:"[^"\n]+"|'[^'\n]+') | \bdefine\(\s*["']\w*?(?:%(password)s)["']\s*,\s*%(value)s
     | (?:%(name)s) [^\n]{0,99}? ["'](?=[^"'\s]*\d)[^"'\s]{8,}["']
     | \w_(?:%(name)s)\s+\S{16,}

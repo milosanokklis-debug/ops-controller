@@ -78,6 +78,8 @@ Re-running changes nothing; sign-ins are printed as next commands. Details: [doc
   <image>... [--caption "..."]` shows the owner images on the website: in the chat of a PLAN job (Qualifier), else as a
   progress entry on the job page (Builder, Qualifier, Devops). PNG, JPEG or WebP, at most 10 of 5 MB; needs the setup in
   [Job attachments](docs/owner-steps.md#job-attachments-screenshots-from-and-to-the-website-chat).
+  `opsctl job pr-drop --pr <url> --reason <why>` settles a closed PR of a job with several PRs, which is done only when each
+  is merged or dropped ([design](docs/design.md#a-job-with-several-prs)).
 - `opsctl job followup`: files a finding nobody fixes now as one GitHub issue with the label `agent-finding`; a security
   finding in a repo that is not private becomes a draft security advisory instead
   ([design](docs/design.md#follow-up-issues)).

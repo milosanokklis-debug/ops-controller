@@ -32,6 +32,12 @@ MERGE_SETTLE = 120  # a queued merge waits this long for more merges to join its
 MERGE_REFUSED = 3600  # a merged review job whose complete the hub refused (another device's): asked again after this
 CI_HOLD = ("stalled", "devops", "helpmee", "question")  # flags that mean someone else is on the job
 AUTO_RESUMES = 2  # a Builder that exits rc 0 with its work unfinished is resumed this often in a row; then stalled
+PARTIAL_RESUMES = 2  # a multi-PR review job whose Builder is gone gets it back this often; then Devops
+NET_EVERY = 600  # the safety net reads the unfinished PRs of done jobs this often,
+NET_PRS = 20     # at most this many of them with gh a pass,
+NET_SECS = 60    # and starts no more gh reads after this long (it runs inside the tick)
+REOPEN_DAYS = 14  # a job done longer ago than this is not reopened for an open PR
+REOPEN_REFUSED = 6 * 3600  # a reopen the hub refused (another device or job has it): asked again after this
 RUN_RULES = ("Run checks, subagents and CI waits in the foreground; end your turn only when the job is done, handed to "
              "review with its work finished, waiting on a question, or blocked by a flag.")
 AUTO_NOTE = ("You ended your turn with the job's work unfinished (a background task or subagent still pending?) and "
@@ -43,6 +49,12 @@ CI_HANDBACK = ("Devops handed CI back to you: a check on your PR fails because o
                "existing branch %s (the same PR): pull first (the listener may have updated the branch on GitHub), "
                "fix the failing check test first, push (never force, hooks on), watch CI until it is green, then "
                "merge and finish as usual. Devops' note with the failing check output:\n%s")
+PARTIAL_NOTE = ("Your last session ended before every PR of this job was merged. The job is done only when each one is merged, "
+                "or dropped with a reason. The PRs now:\n%s\n"
+                "Finish the open ones on the same branch %s: never open a new PR for it, merge the base branch in (never force, hooks "
+                "on), fix what is red and wait for green CI. On each PR a new head needs a fresh review gate (critical mode) and a "
+                "fresh `opsctl job qa-request` where QA Kevin is required. A PR closed on purpose: `opsctl job pr-drop --pr "
+                "<url> --reason <why>`; otherwise reopen it. Then `opsctl job done` with every merged PR.")
 QA_HANDBACK = ("QA Kevin failed your PR %s at %s. Fix each finding on the same branch and PR: test first, push (never "
                "force, hooks on), wait for green CI, record the critical gate again at the new head if the job is "
                "critical, then run `opsctl job qa-request` again and end your turn. His findings:\n%s")

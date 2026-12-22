@@ -5,6 +5,7 @@ gh 2.46 has neither `gh pr checks --json` nor `gh pr update-branch`, so the list
 branch with the REST update-branch call (GitHub's "Update branch": a merge on the server, pinned to the head sha,
 never a force). Design: docs/design.md, "CI of a job's PR".
 """
+import json
 import subprocess
 import time
 
@@ -53,6 +54,23 @@ def read(view):
 
 def view_argv(pr):
     return ["pr", "view", pr, "--json", VIEW_FIELDS]
+
+
+def list_argv(repo, branch):
+    return ["pr", "list", "-R", repo, "--head", branch, "--state", "all", "--json",
+            "url,state,headRefName,headRefOid,isCrossRepository,mergedAt"]
+
+
+def read_list(text, branch, repos):
+    """{url: (state, merged_at, head sha)} of a `list_argv` answer's PRs from branch itself (no fork) on one of repos.
+    Raises ValueError for anything that is not a list."""
+    from opsctl import agents
+    rows = json.loads(text)
+    if not isinstance(rows, list):
+        raise ValueError("not a list of PRs")
+    return {r["url"]: (r.get("state"), r.get("mergedAt"), str(r.get("headRefOid") or "")) for r in rows
+            if isinstance(r, dict) and isinstance(r.get("url"), str) and agents.PR_URL.fullmatch(r["url"])
+            and agents.pr_repo(r["url"]) in repos and r.get("headRefName") == branch and r.get("isCrossRepository") is False}
 
 
 def behind_argv(repo, base, head):

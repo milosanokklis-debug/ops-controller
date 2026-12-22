@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import unittest
+from unittest import mock
 
 from opsctl import checksite
 from tests import test_sweep
@@ -97,7 +98,7 @@ class SiteTest(unittest.TestCase):
         for fail, healthy, want in (("cp", True, "boom"), (None, False, "did not answer")):
             self.docker.clear()
             self.fail = fail
-            with self.assertRaisesRegex(checksite.SiteError, want):
+            with mock.patch.object(checksite, "START_WAIT", 0), self.assertRaisesRegex(checksite.SiteError, want):
                 self.start(lambda url: healthy)
             self.assertEqual(self.docker[-1][0][1], "rm")
 

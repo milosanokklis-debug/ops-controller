@@ -6,8 +6,9 @@ the job's slot exists, whether the agent runs, waits for an answer (it exited af
 without finishing, or was killed). A Builder that exits rc 0 with its work unfinished (job building, or review
 with a PR unmerged, no QA Kevin request pending and no auto-merge armed; no flag, question or usage pause) gets an
 auto-resume of its session, at most AUTO_RESUMES (2) in a row, in slot state `resume` while it waits for build room;
-past the cap its slot is dead and the job gets a stalled flag. Not after a listener restart. Any other dead agent is
-never relaunched by the listener on its own: the watchdog marks the job stalled and Devops asks for a restart. A
+past the cap its slot is dead and the job gets a stalled flag. Not after a listener restart. A dead Builder whose job
+had a devops or helpmee flag is resumed once that flag is cleared and nobody else is on the job. Any other dead agent
+is never relaunched by the listener on its own: the watchdog marks the job stalled and Devops asks for a restart. A
 dead slot held longer than `hold_dead` is completed failed, so the hub retries the job. An agent that stopped on the
 Claude usage limit is not dead: its slot waits in state `usage` and resumes its session after the reset
 (docs/design.md "Usage limit").
@@ -118,6 +119,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.ci_next = {}      # PR url -> next time its checks may be read (memory only)
         self.pr_seen = {}      # PR url -> (read at, ci.read() or None): one gh read per CI_EVERY (memory only)
         self.merge_next = {}   # job id -> next time its PRs are checked for a merge (memory only)
+        self.resume_next = {}  # job id -> next time a cleared flag is checked against the hub (memory only)
         self.merge_wait = set()  # jobs whose complete waits in the outbox: never sent twice (memory only)
         self.merge_seen = set()  # jobs queued for a merge update by this process (memory only)
         self.merge_tried = {}  # job id -> when its merge pass was started (memory only)
@@ -496,6 +498,12 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                     self._ci_job(j, now)
                 except Exception as e:  # a gh or hub hiccup must not stop the queue
                     self.log("job %s: CI check failed: %r" % (j.get("id") if isinstance(j, dict) else "?", e))
+        for j in jobs:
+            try:
+                if isinstance(j, dict):
+                    self._flag_cleared(j, now)
+            except Exception as e:  # a gh or hub hiccup must not stop the queue
+                self.log("job %s: flag-cleared check failed: %r" % (j.get("id"), e))
 
 
 def main(env=None, out=None, dry=False):

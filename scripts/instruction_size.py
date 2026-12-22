@@ -16,7 +16,7 @@ GROUPS = {
     "agents-shared": ["agents/shared/*.md"],
     "skills": ["skills/*/SKILL.md", "plugins/*/skills/*/SKILL.md"],
     "handoff-template": ["docs/handoff-template.md"],
-    "hub-docs": ["docs/hub/*.md"],
+    "hub-docs": ["docs/hub/*.md", "docs/api.md"],
 }
 
 

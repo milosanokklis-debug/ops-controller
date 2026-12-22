@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- `scripts/instruction_size.py` counts `docs/api.md` in `hub-docs`: the generated API page of ops-hub, with `--root <ops-hub>`
+  (minimal instructions F3, job ae254a18).
 - Findings that are not fixed become GitHub issues (job ebb974d3): new `opsctl job followup` (Builders, QA Kevin, the
   auditors) files a proven finding once, with the label `agent-finding`, in the repo it concerns. A security finding in
   a repo that is not private goes to a draft security advisory. The text is cleaned of secrets and private data; when

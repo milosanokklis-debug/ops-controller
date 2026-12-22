@@ -209,7 +209,7 @@ class SignificanceTest(Case):
 
     def test_classify_docs_and_tests_are_not_significant(self):
         for paths in (self.DOCS, ["docs/a.txt", "docs/x/y.md", "LICENSE", "CHANGELOG.md", "CONTRIBUTING.md"],
-                      ["test/setup.test.ts"], []):
+                      ["test/setup.test.ts"], ["packages/client/test/cli.test.ts", "packages/client/README.md"], []):
             self.assertEqual(updater.classify(paths), {"significant": False, "targets": []}, paths)
 
     def test_classify_code_config_and_unknown_paths_are_significant(self):
@@ -232,7 +232,8 @@ class SignificanceTest(Case):
 
     def test_classify_names_the_hub_worker_target(self):
         for paths in (["src/index.ts"], ["wrangler.toml"], ["package.json"], ["package-lock.json"],
-                      ["migrations/0001_x.sql"], ["packages/client/src/sign.ts"], ["tsconfig.json"]):
+                      ["migrations/0001_x.sql"], ["packages/client/src/sign.ts"], ["tsconfig.json"],
+                      ["src/app/api/x/test/route.ts"], ["packages/client/src/test/x.ts"]):
             self.assertEqual(updater.classify(paths)["targets"], ["install", "worker"], paths)
 
     def test_docs_and_tests_only_move_installs_restarts_and_rebuilds_nothing(self):

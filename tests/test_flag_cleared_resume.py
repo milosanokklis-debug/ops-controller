@@ -147,6 +147,7 @@ class HeldTest(ClearedCase):
                 self.w._set_flag(jid, "helpmee", "stuck", "owner")
                 self.run_for(100)
                 self.gh.views[URL].update(view)
+                self.run_for(70)  # past the listener's cached PR read
                 self.launcher.add(FakeHandle(ticks=10 ** 6, pid=904))  # Devops for the CI flag
                 self.clear(jid, "helpmee")
                 self.run_for(600)

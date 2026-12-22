@@ -28,7 +28,8 @@ Style tags: `minimal`, `editorial`, `swiss`, `brutalist`, `playful`, `bold`, `el
 
 ## By kind
 - **layouts**: `sections` (their order, top to bottom), `grid`, `type_scale`, `density` (`airy`, `balanced` or
-  `dense`). Needs a capture. One entry per site.
+  `dense`). Needs a capture. One entry per site. `type_scale` comes from `outline.json`: the sizes of `h1` to `h3`,
+  the size most text has, then other sizes in use; `largest` is a bigger size outside those tags.
 - **navigation**, **animations**: `how` it works, `phone` (what it does at 390 px), `a11y` (keyboard, focus, screen
   reader), `reduced_motion`. Navigation needs a capture and a `pattern`: the short name of its style, written like an
   `id` (`side-rail`, `command-palette`, `bottom-tabs`). One entry per pattern; the owner's own sites may repeat one.

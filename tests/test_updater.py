@@ -163,15 +163,17 @@ class Case(unittest.TestCase):
         git(path, "remote", "set-head", "origin", "main")
         return path
 
-    def advance(self, name, n=1):
-        """A new commit on origin's main (made from a scratch clone)."""
+    def advance(self, name, n=1, paths=None):
+        """A new commit on origin's main (made from a scratch clone); paths: the files it changes (default f0..)."""
         scratch = os.path.join(self.tmp.name, "scratch-" + name)
         if not os.path.isdir(scratch):
             git(self.origins, "clone", "-q", os.path.join(self.origins, name + ".git"), scratch)
         git(scratch, "pull", "-q", "--ff-only")
         for i in range(n):
-            with open(os.path.join(scratch, "f%d" % i), "a") as f:
-                f.write("x\n")
+            for rel in paths or ["f%d" % i]:
+                os.makedirs(os.path.dirname(os.path.join(scratch, rel)), exist_ok=True)
+                with open(os.path.join(scratch, rel), "a") as f:
+                    f.write("x\n")
             git(scratch, "add", "-A")
             git(scratch, "commit", "-qm", "change")
         git(scratch, "push", "-q", "origin", "main")
@@ -200,6 +202,73 @@ class Case(unittest.TestCase):
     def line(self):
         """The pass's last completed or failed line in its log."""
         return [x[len("update: "):] for x in self.out.getvalue().splitlines() if x.startswith("update: Kit update ")][-1]
+
+
+class SignificanceTest(Case):
+    DOCS = ["README.md", "tests/x.py"]
+
+    def test_classify_docs_and_tests_are_not_significant(self):
+        for paths in (self.DOCS, ["docs/a.txt", "docs/x/y.md", "LICENSE", "CHANGELOG.md", "CONTRIBUTING.md"],
+                      ["test/setup.test.ts"], ["packages/client/test/cli.test.ts", "packages/client/README.md"], []):
+            self.assertEqual(updater.classify(paths), {"significant": False, "targets": []}, paths)
+
+    def test_classify_code_config_and_unknown_paths_are_significant(self):
+        for paths in (["opsctl/x.py"], ["weird"], ["README.md", "setup.sh"], ["scripts/x.sh"],
+                      ["scripts/x.sh", "packages/client/test/cli.test.ts", "packages/client/README.md"]):
+            c = updater.classify(paths)
+            self.assertTrue(c["significant"], paths)
+            self.assertEqual(c["targets"], ["install"], paths)
+
+    def test_classify_a_markdown_file_an_installer_ships_is_significant(self):
+        for paths in (["agents/builder.md"], ["skills/x/SKILL.md"], ["plugins/kit-code/skills/dev-loop/SKILL.md"],
+                      ["plugins/kit-code/agents/reviewer.md"], ["scholarships/criteria.md"], ["sub/notes.md"]):
+            self.assertEqual(updater.classify(paths), {"significant": True, "targets": ["install"]}, paths)
+
+    def test_a_controller_move_changing_only_an_agent_definition_runs_setup(self):
+        self.advance("ops-controller", paths=["agents/x.md"])
+        self.go()  # no live listener here: the check after setup fails and rolls back, which is not under test
+        opsctl = os.path.join(self.repos["ops-controller"], "bin", "opsctl")
+        self.assertIn([opsctl, "setup", "--lane", "personal", "--no-pull"], self.run.cmds())
+        self.assertNotIn("docs/tests only", self.result()["summary"])
+
+    def test_classify_names_the_hub_worker_target(self):
+        for paths in (["src/index.ts"], ["wrangler.toml"], ["package.json"], ["package-lock.json"],
+                      ["migrations/0001_x.sql"], ["packages/client/src/sign.ts"], ["tsconfig.json"],
+                      ["src/app/api/x/test/route.ts"], ["packages/client/src/test/x.ts"]):
+            self.assertEqual(updater.classify(paths)["targets"], ["install", "worker"], paths)
+
+    def test_docs_and_tests_only_move_installs_restarts_and_rebuilds_nothing(self):
+        self.run.container = {"image": "sha256:aaa", "name": "planner:latest", "status": "running", "health": ""}
+        heads = {n: self.advance(n, paths=self.DOCS) for n in ("ops-controller", "ops-qol-agents", "personal-planner")}
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        cmds = self.run.cmds()
+        self.assertFalse([c for c in cmds if "setup" in c or c[0] == "./install.sh" or "try-restart" in c
+                          or c[:3] == ["docker", "compose", "up"] or c[:2] == ["docker", "tag"]], cmds)
+        for n in heads:
+            self.assertEqual(self.head(n), heads[n])
+        with open(updater.installed_file(self.sd)) as f:
+            self.assertEqual(json.load(f), {updater.CONTROLLER: heads["ops-controller"],
+                                            updater.AGENTS: heads["ops-qol-agents"],
+                                            updater.PLANNER: heads["personal-planner"]})
+        self.assertIn("docs/tests only", self.result()["summary"])
+        self.assertEqual(self.result()["status"], "ok")
+
+    def test_a_code_change_beside_docs_still_installs(self):
+        self.advance("ops-qol-agents", paths=["README.md", "install.sh"])
+        self.go()
+        self.assertIn(["./install.sh", "--lane", "personal"], self.run.cmds())
+
+    def test_a_failed_stamp_reruns_the_installer_after_a_docs_only_move(self):
+        os.makedirs(updater.update_dir(self.sd), exist_ok=True)
+        with open(updater.installed_file(self.sd), "w") as f:
+            json.dump({updater.AGENTS: "failed"}, f)
+        self.advance("ops-qol-agents", paths=self.DOCS)
+        self.go()
+        self.assertIn(["./install.sh", "--lane", "personal"], self.run.cmds())
+
+    def test_force_installs_even_without_a_change(self):
+        self.go(force=True)
+        self.assertIn(["./install.sh", "--lane", "personal"], self.run.cmds())
 
 
 class PullTest(Case):
@@ -449,6 +518,22 @@ class StaleListenerTest(Case):
         self.assertEqual(self.go(), 0, self.out.getvalue())
         self.assertEqual(self.setup_cmds(), [])
 
+    def test_a_listener_behind_by_docs_and_tests_only_is_not_stale(self):
+        self.rev(self.head("ops-controller"))
+        self.advance("ops-controller", paths=SignificanceTest.DOCS)
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual(self.go(), 0, self.out.getvalue())  # the next pass: the checkout is current, the record old
+        self.assertEqual(self.setup_cmds(), [])
+
+    def test_a_listener_behind_by_a_code_change_is_still_stale(self):
+        self.rev(self.head("ops-controller"))
+        self.advance("ops-controller", paths=["README.md", "opsctl/x.py"])
+        git(self.repos["ops-controller"], "pull", "-q", "--ff-only")  # moved by hand: the pass finds it current
+        updater.settings.write_atomic(updater.installed_file(self.sd), json.dumps(
+            {updater.CONTROLLER: self.head("ops-controller")}) + "\n", 0o600)
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual(len(self.setup_cmds()), 1, self.out.getvalue())
+
     def test_unknown_listener_start_is_left_alone(self):
         self.assertEqual(self.go(), 0, self.out.getvalue())
         self.assertEqual(self.setup_cmds(), [])
@@ -529,6 +614,26 @@ class LiveCheckoutTest(Case):
         self.assertEqual(setups, [(["--lane", "personal"], None), (["--lane", "hub"], "hub")])  # each restarts its own
         self.assertIn(["systemctl", "--user", "is-active", "opsctl-listen@hub.service"], self.run.cmds())
         self.assertNotIn(["systemctl", "--user", "try-restart", "opsctl-listen@hub.service"], self.run.cmds())
+
+    def test_a_docs_only_move_restarts_no_instance_listener_on_the_next_pass(self):
+        live = self.repos["ops-controller"]
+        self.unit(live)
+        self.wants("opsctl-listen.service", "opsctl-listen@hub.service")
+        cfg = os.path.join(self.home, ".config", "opsctl-hub", "opsctl")
+        os.makedirs(cfg)
+        with open(os.path.join(cfg, "settings.json"), "w") as f:
+            json.dump({"lane": "hub"}, f)
+        self.run.active["opsctl-listen@hub.service"] = True
+        self.run.show["MainPID"] = "4242"
+        hub_sd = os.path.join(self.home, ".local", "state", "opsctl-hub")
+        for sd in (self.sd, hub_sd):
+            os.makedirs(sd, exist_ok=True)
+            with open(os.path.join(sd, "listener-rev.json"), "w") as f:
+                json.dump({"pid": 4242, "sha": self.head("ops-controller"), "here": live, "started_at": None}, f)
+        self.advance("ops-controller", paths=SignificanceTest.DOCS)
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual([a for a in self.run.cmds() if "setup" in a], [], self.out.getvalue())
 
     def test_c1fe0551_default_adoption_check_rolls_the_controller_back(self):
         live = self.repos["ops-controller"]

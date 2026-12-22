@@ -2,14 +2,17 @@
 opsctl-sweep.service (opsctl/sweep.py), which answers the command with its report."""
 import json
 import os
+import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
-from opsctl import config, instance
-from opsctl.claude import Command
+from opsctl import config, instance, settings
+from opsctl.ci import without_tokens
+from opsctl.claude import Command, parse_repo
 from opsctl.connections import RC_NO_ROUTE, RC_QUOTA
 from opsctl.hub import HubError
-from opsctl.updater import last_file, marker_file, merge_queue
-from opsctl.listen.common import CMD_BACKOFF, HOLD_MAX, MARKER_STALE, MERGE_HOLD_MAX, RUNNING, SWEEP_UNIT, SWEEP_UNIT_OF, UPDATE_UNIT, _utc
+from opsctl.updater import POLL_PREFIX, _read_json, hub_checkouts, installed_file, last_file, main_poll_file, marker_file, merge_queue
+from opsctl.listen.common import CMD_BACKOFF, HOLD_MAX, LS_TIMEOUT, MARKER_STALE, MERGE_HOLD_MAX, RUNNING, SWEEP_UNIT, SWEEP_UNIT_OF, UPDATE_POLL, UPDATE_UNIT, _utc
 
 
 CONN_EVERY = 3600  # hub v3.66: the connections report at most hourly, plus one per re-test command
@@ -150,6 +153,65 @@ class UpdatesMixin:
         self.retried = at
         self._start_update("retry due at %s" % at)
 
+    def _main_poll(self, now):
+        """Every UPDATE_POLL the default instance queues a merge pass (job id main:<owner/name>@<sha7>) for each hub
+        repo checkout here whose remote default branch differs from its HEAD and its installed stamp: a merge no job
+        here held. Reads `git ls-remote` only (4 per poll, about 1150 a day); never fetches, the pass pulls. The same
+        sha is queued again at most hourly (a pull that cannot fast-forward, a move that was rolled back)."""
+        if self.poll_git is None or self.systemctl is None or instance.name(self.env) or now < self.main_next:
+            return
+        self.main_next = now + UPDATE_POLL
+        if self._update_active():
+            return
+        home = self.env.get("HOME") or os.path.expanduser("~")
+        found = [(p, k) for p, k in hub_checkouts(config.HERE, home) if os.path.exists(os.path.join(p, ".git"))]
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            heads = list(ex.map(self._main_head, [p for p, _ in found]))
+        stamps, queued = _read_json(installed_file(self.state_dir)), _read_json(main_poll_file(self.state_dir))
+        for (path, kind), got in zip(found, heads):
+            if got is None:
+                continue
+            if isinstance(got, str):
+                if self.main_err.get(path) != got:
+                    self.log("main poll: %s: %s" % (path, got))
+                self.main_err[path] = got
+                continue
+            self.main_err.pop(path, None)
+            slug, head, remote = got
+            last = queued.get(slug)
+            if remote in (head, stamps.get(kind)) or last and last[0] == remote and now - last[1] < CMD_BACKOFF:
+                continue
+            queued[slug] = [remote, now]
+            merge_queue(self.state_dir, add={"job_id": "%s%s@%s" % (POLL_PREFIX, slug, remote[:7]), "repos": [slug],
+                                             "merged_at": _utc(now), "queued_at": now})
+            settings.write_atomic(main_poll_file(self.state_dir), json.dumps(queued) + "\n", 0o600)
+            self.log("main poll: %s is at %s on GitHub; an update pass is queued" % (slug, remote[:7]))
+
+    def _main_head(self, path):
+        """(slug, HEAD, the remote default branch's sha) of the checkout at path, None when it is not on that branch
+        or a devops/ one (the pass would skip it) or already has that sha, or why not (one line)."""
+        try:
+            rc, url = self.poll_git(path, ["config", "--get", "remote.origin.url"])
+            slug = parse_repo(url) if rc == 0 else None
+            if not slug:
+                return "no GitHub origin"
+            rc, ref = self.poll_git(path, ["symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD"])
+            branch = ref[len("origin/"):] if rc == 0 and ref.startswith("origin/") else "main"
+            cur = self.poll_git(path, ["rev-parse", "--abbrev-ref", "HEAD"])[1]
+            if cur != branch and not cur.startswith("devops/"):
+                return None
+            head = self.poll_git(path, ["rev-parse", "HEAD"])[1]
+            rc, out = self.poll_git(path, ["ls-remote", "origin", "refs/heads/" + branch], slug)
+            if rc != 0 or not out.split():
+                return "git ls-remote origin refs/heads/%s exit %d: %s" % (
+                    branch, rc, out[:200] or ("no such branch" if rc == 0 else "no output"))
+            remote = out.split()[0]
+            if remote != head and self.poll_git(path, ["merge-base", "--is-ancestor", remote, "HEAD"])[0] == 0:
+                return None
+        except Exception as e:  # noqa: BLE001 account trouble, a timeout: logged, the next poll tries again
+            return "%s: %s" % (type(e).__name__, " ".join(str(e).split())[:200])
+        return slug, head, remote
+
     def _connections(self, now):
         """Starts `opsctl connections --report` as a detached child: hourly, or for a claimed connections command,
         never while one runs. The probes take tens of seconds, so the listener never runs them itself."""
@@ -183,8 +245,20 @@ class UpdatesMixin:
             self.log("connections: report not started: %s" % e)
 
 
+def poll_git(account_env, env, run=subprocess.run):
+    """The main poll's git: (path, args, slug=None) -> (rc, stdout); with slug, as that repo's GitHub account
+    (account_env(slug): its env overlay, ci.Gh.env_for, whose token cache the CI watch shares)."""
+    base = without_tokens(env)
+
+    def git(path, args, slug=None):
+        e = dict(base, GIT_TERMINAL_PROMPT="0", **(account_env(slug) if slug else {}))
+        p = run(["git", *args], cwd=path, env=e, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                timeout=LS_TIMEOUT)
+        return p.returncode, (p.stdout or "").strip()
+    return git
+
+
 def _systemctl(argv):
-    import subprocess
     try:
         p = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):

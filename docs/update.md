@@ -5,7 +5,7 @@ restart the services, run health checks, roll back what fails, and report the re
 model, like `opsctl clean`. Devops is started only when a pass fails with a cause it can fix, through a devops-flagged
 draft job (see "Board job" below).
 
-Four things start a pass:
+Five things start a pass:
 
 1. by hand: `opsctl update` (`--dry-run` prints the plan and changes nothing; `--force` re-runs the installers
    even when nothing moved)
@@ -16,6 +16,12 @@ Four things start a pass:
 4. a merge: when a hub job this device held turns `done` with its PRs merged (the listener saw the merge with gh,
    the webhook marked it, or the Builder ran `opsctl job done`), the listener queues it and later starts one pass
    scoped to the repos of every queued job (see "After a merge" below)
+5. a merge no job here held (a hand-merged PR, another device's job): the listener's main poll queues it the same
+   way (see "Main poll" below), so every merge to a hub repo's default branch reaches this device within
+   `UPDATE_POLL` (5 min) plus `MERGE_SETTLE`, whoever merged it
+
+A pass updates only what a significant change affects (see "Significant changes" below): a docs/tests only move
+advances the checkout and installs, restarts and deploys nothing.
 
 ## ops-pc-agents was renamed
 The PC agents repo is now ops-qol-agents. A pass moves an old `~/code/ops-pc-agents` checkout to
@@ -168,6 +174,53 @@ error is reported, never retried with sudo.
   removes its marker and claims again. The entries it gave up on hold no more; a newly queued job holds again. The
   listener logs why each hold starts and lifts. A marker older than `MARKER_STALE` (5 min) while the unit is not
   running lapses at once (`merge marker lapsed`): claims resume and the queue branch retries the merge.
+
+## Main poll
+
+Every `UPDATE_POLL` (300 s, `opsctl/listen/common.py`) the default instance's listener runs `git ls-remote origin
+refs/heads/<default branch>` (20 s timeout each, as the repo's GitHub account, whose token comes from the listener's 10 min token cache
+that the CI watch shares) for each hub repo checkout on this
+device: the live ops-controller, `~/code/ops-qol-agents`, `~/code/personal-planner` and `~/code/ops-hub`. Dirty
+checkouts are polled too; so is one on a `devops/` branch, which the pass returns to the default branch once merged; one on any other
+branch is not (the hourly pass reports it). It never fetches, pulls or touches a checkout; the pass does that, so a dirty or off-branch checkout still ends
+`skipped_dirty` / `skipped_branch` and is never forced. When the remote sha differs from the checkout's HEAD and
+from its `installed.json` stamp, it queues a merge.json entry with job id `main:<owner/name>@<sha7>` and that repo,
+and the queue runs as in "After a merge" (settle, marker, one pass scoped to the repo, the bounded Builder-claim
+hold). A `main:` entry has no hub job: its result is posted to no job, the result's `job_id` is left out, and the
+entry is removed after the pass, ok or not. The same sha is queued again at most hourly (a pull that cannot
+fast-forward, a move that was rolled back), also after a listener restart: `update/main-poll.json` holds the last sha
+queued per repo and when. No poll while a pass runs, in a named instance or without systemd. Budget: 4 `ls-remote` per poll,
+about 1150 a day per device, plus at most 2 `gh` calls (`gh auth token`, `gh api user`) per repo per 10 min when the
+cache is cold (at most about 1150 a day, fewer while the CI watch keeps it warm). A failing account lookup is not
+cached: until it is fixed (logged once) it costs 2 `gh` calls per repo per poll, at most about 2300 a day. No hub reads. The hourly timer stays the backstop.
+
+## Significant changes
+
+`classify(paths)` in `opsctl/updater.py` reads the files a repo's HEAD changed since its `installed.json` stamp (no
+stamp: since the pass's `before`). Docs and tests alone are not significant: every path is under `docs/`,
+`tests/` or `test/`, a top-level `*.md`, `LICENSE` or `CHANGELOG*`, or a workspace package's `packages/<name>/test/`
+or `packages/<name>/README.md`. Any other nested `*.md` is significant: `agents/*.md`, `skills/`
+and `plugins/` are agent and skill definitions setup installs, and ops-qol-agents reads `*.md` inputs at run time
+(e.g. `scholarships/criteria.md`). Then the stamp advances to HEAD, nothing is installed, restarted, rebuilt or
+deployed, and the summary ends `docs/tests only: <repos>`. Anything else is significant, an unknown path too (fail
+safe), as is a diff git cannot make (a `failed` stamp). What a significant change runs, per repo:
+
+- ops-controller: `opsctl setup` (restarts the listener)
+- ops-qol-agents: `./install.sh` and the concierge restart
+- personal-planner: the website container rebuild
+- ops-hub (`hub_deploy` on, personal lane: the owner device that opted in; off by default): backup, migrations,
+  deploy and `/health` only when `src/`, `packages/` (the worker bundles `packages/client`), `migrations/`, `wrangler.*`,
+  `package*.json` or `tsconfig.json` changed; a change only to
+  other files (e.g. `scripts/`) deploys nothing (a `skipped` step `hub deploy`). The `hub`
+  stamp is the sha the worker is up to date with (`failed` until a deploy succeeds). So a worker change that a failed
+  deploy, a dead pass or a pull by hand left behind goes out with the next ops-hub merge, whatever that merge changes
+
+A listener (this instance's or a sibling's) behind HEAD by docs and tests alone is not stale: the listener check
+classifies the files between its recorded sha and HEAD the same way, so a later pass does not restart it.
+
+`--force` skips the test and runs everything, as before. The hourly timer runs without `--force`
+(`systemd/opsctl-update.service`), so a change wrongly classified as docs is not deployed until a later
+significant move or `opsctl update --force`.
 
 ## Owner notices
 

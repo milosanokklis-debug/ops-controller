@@ -18,6 +18,10 @@ def agent_of(cmd):
     return cmd.argv[cmd.argv.index("--agent") + 1]
 
 
+MENTION = ("May the live check move to after the merge? The route needs the Access service token, which I may not "
+           "read, so I cannot run it before merging.")
+
+
 class Step6(Case):
     def setUp(self):
         super().setUp()
@@ -79,6 +83,96 @@ class HelpmeeTest(Step6):
                      "Rename the helper to parse_args?"):
             self.assertIsNone(rules.needs_owner(text), text)
 
+    def test_a_mention_alone_is_not_owner_only(self):
+        for text in (MENTION, "Does the billing page test need a stored fixture?",
+                     "Should the parser count tokens per line or per word?",
+                     "The poller publishes an event; should the test wait for it?",
+                     "The card shows $5 a month; round it or keep cents?", "Which file holds the credentials loader?",
+                     "The route needs the token; mock it in the test?", "Should I rename the design tokens file?",
+                     "Should the poller subscribe to the events?", "Does it subscribe to the job queue?",
+                     "Should the worker subscribe to user.created events?"):
+            with self.subTest(text=text):
+                self.assertIsNone(rules.needs_owner(text))
+
+    def test_a_request_is_owner_only(self):
+        secret, money, publish = "secrets or accounts", "spending money", "publishing or messaging anyone"
+        data, goal = "deleting data", "changing what the job is for"
+        for text, why in (
+                ("Should I read the API key from secrets.env?", secret), ("Use the token from the vault?", secret),
+                ("Can you give me the Access service token?", secret),
+                ("I need a new API token, can you create one?", secret), ("Please paste the password here", secret),
+                ("The token expired, can you rotate it?", secret), ("The token expired. Can you rotate it?", secret),
+                ("A new private key is needed", secret), ("The password needs to be reset", secret),
+                ("Can I open `conf/prod/secrets.env`?", secret), ("We need the deploy credentials", secret),
+                ("I need you to sort out the token", secret), ("Can I create a Stripe account?", secret),
+                ("Delete the old accounts?", secret), ("Can I sign up for a Vercel account?", secret),
+                ("Should I pay for the $20/month API plan?", money), ("Can I use the $20/month plan?", money),
+                ("May I add a credit card for billing?", money), ("Should I start the paid subscription?", money),
+                ("Buying a domain ok?", money), ("Can I subscribe to the Pro plan?", money),
+                ("Should I set up billing?", money), ("A subscription is required, ok?", money),
+                ("Can I publish the package to npm?", publish), ("Should I be tweeting it?", publish),
+                ("Email the users about the change?", publish), ("Can I make the repo public?", publish),
+                ("Should the notes be published now?", publish), ("We announced it early, fine?", publish),
+                ("Should I write a press release?", publish),
+                ("Can you regenerate the token?", secret), ("Please update the password.", secret),
+                ("What's the API key?", secret), ("Can I have the token?", secret),
+                ("Please upload the private key.", secret), ("Need API key.", secret), ("I\u2019ll need the token.", secret),
+                ("Waiting on the API key from you.", secret), ("Log in with my password?", secret),
+                ("Can I access the credentials?", secret), ("The token expired.\nCan you rotate it?", secret),
+                ("The token expired, can you regenerate it?", secret),
+                ("Can you create, e.g. in the dashboard, a token?", secret),
+                ("Should I enable billing?", money), ("Can I renew the subscription?", money),
+                ("This costs $30 a month, ok?", money), ("Can I order the certificate for $99?", money),
+                ("Can you get the post published?", publish), ("Is it ok if this gets published?", publish),
+                ("Can you put out a press release?", publish), ("Should the package be publicly published?", publish),
+                ("Can you refresh the token?", secret), ("The API key is missing, can you add it?", secret),
+                ("Can I look at the secrets file?", secret), ("Please supply the API key.", secret),
+                ("The deploy requires a token. Could you provide it?", secret), ("Can I invalidate the API key?", secret),
+                ("Drop the token?", secret), ("Should I make a payment?", money),
+                ("Is a payment of 20 dollars ok?", money), ("Is $20 ok for a domain?", money),
+                ("Can the token be rotated?", secret),
+                ("Should the token be revoked?", secret),
+                ("Should the old API key be deleted?", secret),
+                ("May the password be reset?", secret),
+                ("Should a new token be created?", secret),
+                ("Can the credentials be shared with the reviewer?", secret),
+                ("Can the token be read from the vault?", secret),
+                ("Can the account be deleted?", secret),
+                ("The token has to be replaced.", secret),
+                ("Could you tell me the password?", secret),
+                ("Can I write the token into the config?", secret),
+                ("Can I commit the token?", secret),
+                ("Can I load/source secrets.env?", secret),
+                ("Can I grab the token from the env file?", secret),
+                ("Should the credit card be charged?", money),
+                ("Can the subscription be renewed?", money),
+                ("Should billing be enabled?", money),
+                ("Can I switch to the $20 plan?", money),
+                ("Is a $50 budget approved?", money),
+                ("Should the token have been rotated?", secret), ("Can tokens get revoked?", secret),
+                ("Can I subscribe to Vercel?", money), ("Should I subscribe to the service?", money),
+                ("Can I subscribe to Vercel to get webhooks?", money), ("Should I subscribe us to Vercel?", money),
+                ("Can I subscribe to Confluent for Kafka topics?", money),
+                ("Can I upgrade to the $20 plan?", money),
+                ("Can I upgrade to the $20/month plan?", money),
+                ("Can we upgrade to the $20/month tier?", money),
+                ("Upgrade to $20/month?", money),
+                ("Should I upgrade Vercel to the $20 plan?", money),
+                ("Can I upgrade the subscription?", money),
+                ("Can I subscribe for $20 a month?", money),
+                ("Can we go with the $20 plan?", money),
+                ("Can I extend the subscription?", money),
+                ("The token is old. Should I delete it?", secret),
+                ("The API key expired, can you generate it?", secret),
+                ("The password is in the vault, can I copy it?", secret),
+                ("May I retrieve the token?", secret),
+                ("Can I extract the token from the vault?", secret),
+                ("Can I view the credentials?", secret),
+                ("Is it fine to have it published to npm?", publish),
+                ("Delete the production database table?", data), ("Can we change the goal of the job to X?", goal)):
+            with self.subTest(text=text):
+                self.assertEqual(rules.needs_owner(text), why)
+
     def test_AC_6_2_spend_money_question_becomes_helpmee_without_a_model(self):
         jid = self.builder_waiting(question="Should I pay for the $20/month API plan?")
         self.run_for(120)
@@ -92,6 +186,13 @@ class HelpmeeTest(Step6):
         self.assertIsNone(self.w.active_flag(jid, "question"))
         self.assertEqual(self.L.slots[jid]["state"], "waiting")
 
+    def test_a_mention_only_question_goes_to_steven(self):
+        jid = self.builder_waiting(question=MENTION, extra=(FakeHandle(ticks=10 ** 6, pid=408),))
+        self.run_for(120)
+        self.assertEqual([agent_of(c) for c, _ in self.launcher.launched], ["ops-builder", "bigbosssteven"])
+        self.assertEqual([q for q in self.w.questions if q["audience"] == "owner"], [])
+        self.assertIsNone(self.w.active_flag(jid, "helpmee"))
+
     def test_AC_6_3_steven_twice_then_helpmee(self):
         jid = self.builder_waiting(extra=(FakeHandle(ticks=5, rc=0, pid=406), FakeHandle(ticks=5, rc=0, pid=407)))
         self.run_for(600)
@@ -99,6 +200,23 @@ class HelpmeeTest(Step6):
         self.assertEqual(names, ["ops-builder", "bigbosssteven", "bigbosssteven"])
         self.assertTrue(self.w.active_flag(jid, "helpmee"))
         self.assertEqual(len([q for q in self.w.questions if q["audience"] == "owner"]), 1)
+
+
+class OwnerOnlyPromptTest(unittest.TestCase):
+    """The prompts hold every owner-only rule that rules.py may miss."""
+    WORDS = ("money", "publish", "messag", "secret", "creat", "rotat", "past", "deleting a secret", "account",
+             "reading an account", "deleting data", "goal")
+    LISTS = (("bigbosssteven.md", "## HELPMEE: when the owner must decide", "\n## "),
+             ("project-manager.md", "- `question:<id>`", "\n- `"))
+
+    def test_the_owner_only_lists_name_every_rule(self):
+        root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "agents")
+        for name, start, end in self.LISTS:
+            with open(os.path.join(root, name), encoding="utf-8") as f:
+                section = f.read().split(start)[1].split(end)[0].lower()
+            for word in self.WORDS:
+                with self.subTest(agent=name, word=word):
+                    self.assertIn(word, section)
 
 
 class DevopsTest(Step6):

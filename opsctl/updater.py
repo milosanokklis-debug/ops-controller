@@ -1143,13 +1143,19 @@ class Updater:
     def inst(self):
         return instance.name(self.env) or "default"
 
+    def repo_key(self, r):
+        return "%s:%s:%s" % (r.get("instance") or self.inst(), r["name"], r["result"])
+
+    def save_causes(self, causes):
+        settings.write_atomic(causes_file(self.sd), json.dumps(causes, indent=1) + "\n", 0o600)
+
     def failing(self, res):
         """[(item key or None, line, no job)] of the pass's failing items, the crash first. The owner's items and a
         repo this pass rolled back (its failed check is the item) get no board job."""
         crash = self.st.get("crash")
         rolled = {r["path"] for r in self.st["repos"] if r.get("_rolled")}
         out = [("crash:" + crash["phase"], "crashed in %s: %s" % (crash["phase"], crash["error"]), False)] if crash else []
-        out += [("%s:%s:%s" % (r.get("instance") or self.inst(), r["name"], r["result"]),
+        out += [(self.repo_key(r),
                  "%s %s: %s%s" % (r["path"], r["result"], r["detail"], "; fix: %s" % r["fix"] if r.get("fix") else ""),
                  owners(r) or r["path"] in rolled) for r in res["repos"] if r["result"] in ATTENTION]
         out += [("step:" + x["name"], "step %s failed: %s" % (x["name"], x["detail"]), False)
@@ -1205,14 +1211,14 @@ class Updater:
                 if e.status is None or e.status in (408, 429) or e.status >= 500:
                     left[key] = dict(v, resolved=at)
         if left != known:
-            settings.write_atomic(causes_file(self.sd), json.dumps(left, indent=1) + "\n", 0o600)
+            self.save_causes(left)
         return left
 
     def board(self, res, items, known, owner):
         """Each fixable failing item's Devops: a board job with a devops flag the first time, HELPMEE on its board job
         when the same item fails again (the suffix for the failed line)."""
         tail = ""
-        network = {"%s:%s:failed" % (r.get("instance") or self.inst(), r["name"]) for r in res["repos"]
+        network = {self.repo_key(r) for r in res["repos"]
                    if r["result"] == "failed" and NETWORK_ERROR.match(r["detail"])}
         for key, line in items:
             entry = known[key] if isinstance(known.get(key), dict) else {}
@@ -1224,7 +1230,7 @@ class Updater:
                 if not since or since > _utc(self.now() - BACKOFF[0] * 60):
                     if not since:
                         known[key] = {"at": res["finished_at"], "transient": True}
-                        settings.write_atomic(causes_file(self.sd), json.dumps(known, indent=1) + "\n", 0o600)
+                        self.save_causes(known)
                     self.say("%s: network error, no job yet; the retry handles it" % key)
                     continue
             if board_job:
@@ -1252,7 +1258,7 @@ class Updater:
                         idem, re.sub(r"\W", "", res["finished_at"]))))
                 self.hub.set_flag(str(j["id"]), "devops", _cap("kit update fix: " + line, FLAG_MAX))
                 known[key] = {"at": res["finished_at"], "board_job": str(j["id"])}
-                settings.write_atomic(causes_file(self.sd), json.dumps(known, indent=1) + "\n", 0o600)
+                self.save_causes(known)
                 self.say("posted to the board (job %s, %s)" % (j["id"], key))
             except (HubError, KeyError, TypeError, AttributeError, OSError) as e:
                 self.say("could not post to the board: %s" % e)

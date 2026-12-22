@@ -239,6 +239,34 @@ class ConfirmTest(Case):
         text("Reauthorization required\nClaude by anthropic")
         self.assertEqual(self.click(post="https://github.com/settings/tokens")[1], "failed")
 
+    def test_a_known_oauth_app_gets_one_request_per_click(self):
+        url = "https://github.com/login/oauth/authorize"
+        self.page["location.href"] = url
+        self.page["ops.point("] = {"x": 5, "y": 5, "label": "Authorize Claude", "kind": "button"}
+        self.page["ops.form("] = {"title": "Authorize", "text": "Reauthorization required", "fields": []}
+        h = self.holder(post=url)
+        self.peer.request(url, method="POST", rid="early")
+        first = self.peer.on_send
+
+        def twice(m):
+            first(m)
+            if m["method"] == "Input.dispatchMouseEvent" and m["params"]["type"] == "mouseReleased":
+                self.peer.request(url, method="POST", rid="W2")
+        self.peer.on_send = twice
+        self.do("click", h, ref=1)
+        self.assertEqual([self.peer.outcome(r) for r in ("early", "W", "W2")], ["failed", "continued", "failed"])
+
+    def test_a_change_the_question_has_no_room_for_needs_a_new_yes(self):
+        def note(v):
+            self.page["ops.form("] = {"title": "New token", "text": "", "fields": [["Note", "x" * 90 + v]]}
+        note("a")
+        self.click()
+        self.answer("yes")
+        note("b")
+        self.assertEqual(self.click()[1], "failed")
+        note("a")
+        self.assertEqual(self.click()[1], "continued")
+
     def test_a_label_that_changes_before_the_click_is_not_clicked(self):
         labels = iter(["Cancel", "Delete account"])
         self.page["ops.point("] = lambda e: {"x": 5, "y": 5, "label": next(labels), "kind": "button"}
@@ -312,6 +340,14 @@ class SaveTokenTest(Case):
     def test_the_store_is_made_when_missing(self):
         self.assertEqual(self.do("save-token", name="NEW_TOKEN")[0], 0)
         self.assertEqual(stat.S_IMODE(os.stat(self.store).st_mode), 0o600)
+
+    def test_a_linked_store_is_not_followed(self):
+        os.makedirs(os.path.dirname(self.store))
+        os.symlink(os.path.join(self.home, "elsewhere"), self.store)
+        code, text, _ = self.do("save-token", name="NEW_TOKEN")
+        self.assertEqual(code, 2)
+        self.assertIn("could not be written", text)
+        self.assertFalse(os.path.exists(os.path.join(self.home, "elsewhere")))
 
     def test_an_existing_name_a_bad_name_and_an_unclear_page_are_refused(self):
         self.do("save-token", name="NEW_TOKEN")

@@ -99,5 +99,16 @@ class ChecklistGuidanceTest(unittest.TestCase):
         self.assertRegex(flat, r"(?i)effort.*only with evidence")
 
 
+class DryRunTest(unittest.TestCase):
+    def test_changed_roles_have_before_and_after_runs(self):
+        changed = {f for r in table("Guide patterns") for f in re.findall(r"`([^`]+)`", r[3]) if f.startswith("agents/")}
+        runs = {}
+        for role, side, *result in table("Dry runs"):
+            self.assertTrue(all(result), role)
+            runs.setdefault(role, set()).add(side)
+        for role in {"kit-code:verifier"} | changed:
+            self.assertLessEqual({"before", "after"}, runs.get(role, set()), role)
+
+
 if __name__ == "__main__":
     unittest.main()

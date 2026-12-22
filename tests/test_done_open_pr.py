@@ -92,17 +92,17 @@ class ReopenTest(DoneCase):
         self.L._done_open_prs(self.w.now + 600)
         self.assertEqual([self.state(j) for j in jobs], ["approved", "approved"])
 
-    def test_a_refused_job_does_not_stop_the_next_one_and_is_asked_hourly_at_most(self):
+    def test_a_refused_job_does_not_stop_the_next_one_and_is_asked_every_6_hours(self):
         third = "https://github.com/me/lib/pull/9"
         self.half_done()
         other = self.half_done(url=third)
         self.w.jobs[self.approved()].update(state="awaiting_approval", prompt="finish %s" % URL2)
         self.L._done_open_prs(self.w.now)
         self.assertEqual(self.state(other), "approved")
-        for i in range(1, 6):
+        for i in range(1, 36):
             self.L._done_open_prs(self.w.now + 600 * i)
         self.assertEqual(len(self.calls("reopen_job")), 2)
-        self.L._done_open_prs(self.w.now + 3600)
+        self.L._done_open_prs(self.w.now + 21600)
         self.assertEqual(len(self.calls("reopen_job")), 3)
 
     def test_after_two_reopens_devops_gets_it(self):

@@ -61,14 +61,10 @@ tool, fresh, and pass files, never one role's reasoning.
    ops/<job id>-directions` (absent in round 1), `git hash-object -w` the frames and the three briefs, `git mktree`
    for a tree that keeps the earlier rounds (the tip's tree) and adds `r<n>/`, `git commit-tree` with `-p <tip>` when
    the branch exists, then `git push origin <sha>:refs/heads/ops/<job id>-directions` (a plain push). Never the job
-   branch, never the `-shots` branch. Then one comment on the job's issue (`gh issue comment`): per direction its
-   letter, its note and its images embedded with sha-pinned URLs
-   `https://github.com/<owner>/<repo>/blob/<sha>/r<n>/<file>?raw=true`. Check it renders (`gh issue view
-   --comments`); when the images do not show, say so in progress.
-5. **Ask**: `opsctl job direction --round <n> --text "A: <note> <url> | B: <note> <url> | C: <note> <url> | issue:
-   <comment url> | your suggestion: <letter, why> | Reply A, B or C to pick (notes welcome), or write what to
-   change for a new round."` It asks the owner with the prefix `ART DIRECTION (round <n>): `. Only directions-branch
-   URLs; never a Figma URL, file key, node id or session id. Post progress (`round <n> asked, <k> generations`) and
+   branch, never the `-shots` branch.
+5. **Ask**: `opsctl job direction --round <n> --text "Which direction? I suggest <letter>: <why>" --option A
+   <work>/frames/r<n>/<A's style frame> "<A's note>"`, and the same `--option` for B and C. The images show in the
+   owner's question. Never a Figma URL, file key, node id or session id. Post progress (`round <n> asked, <k> generations`) and
    end your turn. While it waits the job keeps its lease without a build slot and the watchdog leaves it alone.
 6. **Answer**: the letter A, B or C, alone or with notes, is a pick: start the director again with that brief, its
    frames and the owner's notes; it writes `DESIGN.md` (§0 records the pick, the round and the notes). Anything else

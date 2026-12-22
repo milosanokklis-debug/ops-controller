@@ -7,7 +7,9 @@
   `--failed "<reason>"` gives the owner one `HELPMEE (art direction images)` and exit 3. No loop or poll: at most one
   hub read and one write per command (job 9cf2d202).
 - `render.mjs` and `lib/cdp.mjs` moved from ui-forge to `skills/ui-stages/tools/` (the old paths forward), and
-  `skills/ui-stages/art-direction.md` says how an agent makes the option images and asks the owner (job 9cf2d202).
+  `skills/ui-stages/art-direction.md` says how an agent makes the option images and asks the owner. The Qualifiers, the
+  Project-Planner and the five stage agents point to it; ui-forge asks with the images in the question instead of an
+  issue comment, and `docs/owner-steps.md` says how to pick (job 9cf2d202).
 - Only the owner answers an art-direction question (`ART DIRECTION (` or `HELPMEE (art direction`): the listener does not
   start BigBossSteven for one and `opsctl job answer` refuses it (job 9cf2d202).
 - `opsctl console attach <image>... [--caption]` and `opsctl job attach <image>... [--caption]` (Builder, Qualifier,

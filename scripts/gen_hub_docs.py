@@ -31,7 +31,8 @@ def _usage(action):
     flags = "`, `".join(action.option_strings)
     if action.nargs == 0:
         return flags
-    return "%s %s" % (flags, value or action.metavar or action.dest.upper())
+    metavar = action.metavar or action.dest.upper()
+    return "%s %s" % (flags, value or (" ".join(metavar) if isinstance(metavar, tuple) else metavar))
 
 
 def _argument(parser, action):

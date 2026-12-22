@@ -111,7 +111,8 @@ not proof that none happened.
 
 No prompt, definition or opsctl call sets an effort for an Opus role, so all run at the default. At `medium`, 5.6 wrote
 about 1.3 to 2.3 times as many output tokens per turn as 5.5 in the six roles with several runs on both, but on
-different jobs, so this does not show that a lower level would do the same work. No past run used another level on 5.6; the one test at `low` is under Dry runs.
+different jobs, so this does not show that a lower level would do the same work. No past run used another level on
+5.6; the one test at `low` is under Dry runs.
 
 | Role | Level today | Evidence | Decision |
 | --- | --- | --- | --- |

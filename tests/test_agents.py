@@ -49,7 +49,7 @@ def job(**kw):
     return j
 
 
-BUILDER_FILES = {"builder.md": "ops-builder", "ui-builder.md": "ui-builder", "local-builder.md": "local-builder",
+BUILDER_FILES = {"builder.md": "ops-builder", "local-builder.md": "local-builder",
                  "agent-maker.md": "agent-maker",
                  "agent-researcher.md": "agent-researcher"}
 BROWSER_MCP = ("mcp__plugin_kit-core_playwright__*", "mcp__plugin_kit-core_chrome-devtools__*")
@@ -239,7 +239,7 @@ class Need(unittest.TestCase):
 class DefinitionsTest(unittest.TestCase):
     def test_AC_3_1_frontmatter(self):
         want = {"qualifier.md": "qualifier", "builder.md": "ops-builder", "bigbosssteven.md": "bigbosssteven",
-                "devops.md": "devops", "ui-builder.md": "ui-builder", "local-builder.md": "local-builder"}
+                "devops.md": "devops", "local-builder.md": "local-builder"}
         for fname, name in want.items():
             p = os.path.join(ROOT, "agents", fname)
             self.assertTrue(os.path.isfile(p), p)
@@ -816,18 +816,18 @@ class HardeningTest(Need):
 
 
 class BuildersTest(Need):
-    """Three Builder definitions under the one "builder" role; job.agent picks which."""
+    """The Builder definitions under the one "builder" role; job.agent picks which."""
 
     def argv(self, **kw):
         return agents.command("builder", job(**kw), cwd="/w", session_id=SID).argv
 
     def test_agent_picks_the_definition(self):
-        for a in ("ops-builder", "ui-builder", "local-builder"):
+        for a in ("ops-builder", "ui-layout", "local-builder"):
             self.assertEqual(self.argv(agent=a)[self.argv(agent=a).index("--agent") + 1], a)
         for a in (None, "", "builder"):
             argv = self.argv(agent=a)
             self.assertEqual(argv[argv.index("--agent") + 1], "ops-builder", a)
-        self.assertEqual(agents.builder_agent(job(agent="ui-builder")), "ui-builder")
+        self.assertEqual(agents.builder_agent(job(agent="ui-layout")), "ui-layout")
 
     def test_unknown_agent_raises_in_command_only(self):
         with self.assertRaises(ValueError):
@@ -837,11 +837,11 @@ class BuildersTest(Need):
         self.assertIn("Agent: (withheld", p)
 
     def test_tier_still_from_the_job(self):
-        argv = self.argv(agent="ui-builder", tier="opus")
+        argv = self.argv(agent="ui-layout", tier="opus")
         self.assertEqual(argv[argv.index("--model") + 1], "opus")
 
     def test_prompt_head_and_local_close(self):
-        self.assertIn("You are the ui-builder for hub job j7", agents.prompt("builder", job(agent="ui-builder")))
+        self.assertIn("You are the ui-layout for hub job j7", agents.prompt("builder", job(agent="ui-layout")))
         p = agents.prompt("builder", job(agent="local-builder"))
         self.assertIn("You are the local-builder", p)
         self.assertIn("opsctl job finish", p)
@@ -886,7 +886,7 @@ class ModePromptTest(unittest.TestCase):
 
     def test_AC_4_5_a_critical_builder_cannot_merge_by_hand(self):
         rule = "Bash(gh pr merge*)"
-        for agent in ("ops-builder", "ui-builder"):
+        for agent in ("ops-builder", "ui-layout"):
             argv = agents.command("builder", job(mode="critical", agent=agent), cwd="/w", session_id=SID).argv
             deny = argv[argv.index("--disallowedTools"):]
             self.assertIn(rule, deny, agent)
@@ -1115,7 +1115,7 @@ class QualifierCapsTest(Need):
                          ("12000", "8000"))
 
     def test_ops_builder_caps_only(self):
-        for agent, capped in ((None, True), ("ops-builder", True), ("ui-builder", False)):
+        for agent, capped in ((None, True), ("ops-builder", True), ("ui-layout", False)):
             with self.subTest(agent=agent):
                 j = job(agent=agent)
                 argv = agents.command("builder", j, cwd="/w", env=self.ENV, state_dir="/st", session_id=SID).argv
@@ -1158,7 +1158,6 @@ class QualifierTierTest(Need):
             ({"prompt": "Small UI change", "related_repos": ["me/api"]}, "opus"),
             ({"prompt": "Small UI change", "decision_note": "redo"}, "opus"),
             ({"prompt": "Small UI change " + "x" * 1600}, "sonnet"),
-            ({"prompt": "Use ui-forge for a new landing page"}, "opus"),
             ({"prompt": "a full redesign of the site"}, "opus"),
             ({"prompt": "system design for the queue"}, "opus"),
             ({"prompt": "move login to OAuth: auth and security"}, "opus"),

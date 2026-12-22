@@ -26,7 +26,7 @@ def definitions():
 
 def listener_agents():
     return sorted(set([n for n, _ in agents.ROLES.values()] + list(agents.PROJECT_QUALIFIERS.values())
-                      + list(agents.BUILDERS) + [n for n in definitions() if n.startswith("ui-forge-")]
+                      + list(agents.BUILDERS)
                       + [console.AGENT, console.EVENT_AGENT, console.PROJECT_AGENT, console.CONCIERGE_AGENT]))
 
 
@@ -44,9 +44,6 @@ class McpServersTest(unittest.TestCase):
         self.assertEqual(agents.mcp_servers("ops-builder"), {"context7", "semgrep"})
         self.assertEqual(agents.mcp_servers("local-builder"), {"context7", "semgrep"})
         self.assertEqual(agents.mcp_servers("qa-kevin"), {"semgrep"})
-        for name in ("ui-builder", "ui-forge"):
-            with self.subTest(name=name):
-                self.assertTrue({"context7", "semgrep", "playwright", "chrome-devtools"} <= agents.mcp_servers(name))
 
     def test_devops_is_not_gated(self):
         self.assertIsNone(agents.mcp_servers("devops"))
@@ -131,8 +128,6 @@ class EnvTest(unittest.TestCase):
         self.assertEqual(env("qualifier")["OPS_MCP_SERVERS"], "")
         self.assertEqual(env("builder", agent="ops-builder")["OPS_MCP_SERVERS"], "context7,semgrep")
         self.assertEqual(env("builder", agent="local-builder")["OPS_MCP_SERVERS"], "context7,semgrep")
-        self.assertTrue({"playwright", "chrome-devtools"} <= listed(env("builder", agent="ui-builder")))
-        self.assertTrue({"playwright", "chrome-devtools"} <= listed(env("builder", agent="ui-forge")))
         self.assertEqual(env("qa-kevin")["OPS_MCP_SERVERS"], "semgrep")
         self.assertEqual(env("scribe")["OPS_MCP_SERVERS"], "")
         self.assertEqual(env("manager", project_role="plan")["OPS_MCP_SERVERS"], "")
@@ -157,8 +152,8 @@ class ListenerLaunchTest(test_listener.Case):
         self.run_for(5)
         self.assertEqual(self.envs(), [("qualifier", "")])
 
-    def test_ui_builder_then_steven_and_devops(self):
-        jid = self.approved(agent="ui-builder")
+    def test_ui_stage_builder_then_steven_and_devops(self):
+        jid = self.approved(agent="ui-layout")
         self.launcher.add(FakeHandle(ticks=10 ** 6, pid=102))
         self.run_for(10)
         self.hub.ask(jid, "stdlib json or a new dep?")
@@ -168,7 +163,7 @@ class ListenerLaunchTest(test_listener.Case):
         for pid in range(104, 110):
             self.launcher.add(FakeHandle(ticks=20, rc=0, pid=pid))
         self.run_for(120)
-        ui = ",".join(sorted(agents.mcp_servers("ui-builder")))
+        ui = ",".join(sorted(agents.mcp_servers("ui-layout")))
         self.assertEqual(dict(self.envs()), {"builder": ui, "steven": "", "devops": None})
         self.assertEqual(len(set(self.envs())), 3)
 

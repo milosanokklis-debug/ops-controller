@@ -80,10 +80,6 @@ class DirectionTest(test_jobcli.Case):
         self.as_builder()
         self.asked_with_three_images("builder")
 
-    def test_ui_forge_asks_the_same_way(self):
-        self.as_builder("ui-forge")
-        self.asked_with_three_images("builder")
-
     def test_a_qualifier_asks_with_an_image_per_option(self):
         self.qualifying()
         self.asked_with_three_images("qualifier")
@@ -175,7 +171,7 @@ class DirectionTest(test_jobcli.Case):
         self.refused(*self.options(), n=0)
 
     def test_figma_ids_never_reach_the_owner(self):
-        self.ready("ui-forge")
+        self.ready()
         for bad in ("see https://www.figma.com/design/AbC123/x", "node-id=1-2"):
             with self.subTest(bad=bad):
                 self.refused(*self.options(), text=bad)

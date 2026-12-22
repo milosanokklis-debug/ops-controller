@@ -18,6 +18,10 @@ def agent_of(cmd):
     return cmd.argv[cmd.argv.index("--agent") + 1]
 
 
+MENTION = ("May the live check move to after the merge? The route needs the Access service token, which I may not "
+           "read, so I cannot run it before merging.")  # job a09ac6d9, question 1cade9d1
+
+
 class Step6(Case):
     def setUp(self):
         super().setUp()
@@ -78,6 +82,39 @@ class HelpmeeTest(Step6):
         for text in ("Use stdlib json or add a dependency?", "Which test runner does the repo use?",
                      "Rename the helper to parse_args?"):
             self.assertIsNone(rules.needs_owner(text), text)
+
+    def test_a_mention_alone_is_not_owner_only(self):
+        for text in (MENTION, "Does the billing page test need a stored fixture?",
+                     "Should the parser count tokens per line or per word?",
+                     "The poller publishes an event; should the test wait for it?",
+                     "The card shows $5 a month; round it or keep cents?", "Which file holds the credentials loader?",
+                     "The route needs the token; mock it in the test?", "Should I rename the design tokens file?"):
+            with self.subTest(text=text):
+                self.assertIsNone(rules.needs_owner(text))
+
+    def test_a_request_is_owner_only(self):
+        secret, money, publish = "secrets or accounts", "spending money", "publishing or messaging anyone"
+        data, goal = "deleting data", "changing what the job is for"
+        for text, why in (
+                ("Should I read the API key from secrets.env?", secret), ("Use the token from the vault?", secret),
+                ("Can you give me the Access service token?", secret),
+                ("I need a new API token, can you create one?", secret), ("Please paste the password here", secret),
+                ("The token expired, can you rotate it?", secret), ("The token expired. Can you rotate it?", secret),
+                ("A new private key is needed", secret), ("The password needs to be reset", secret),
+                ("Can I open `conf/prod/secrets.env`?", secret), ("We need the deploy credentials", secret),
+                ("I need you to sort out the token", secret), ("Can I create a Stripe account?", secret),
+                ("Delete the old accounts?", secret), ("Can I sign up for a Vercel account?", secret),
+                ("Should I pay for the $20/month API plan?", money), ("Can I use the $20/month plan?", money),
+                ("May I add a credit card for billing?", money), ("Should I start the paid subscription?", money),
+                ("Buying a domain ok?", money), ("Can I subscribe to the Pro plan?", money),
+                ("Should I set up billing?", money), ("A subscription is required, ok?", money),
+                ("Can I publish the package to npm?", publish), ("Should I be tweeting it?", publish),
+                ("Email the users about the change?", publish), ("Can I make the repo public?", publish),
+                ("Should the notes be published now?", publish), ("We announced it early, fine?", publish),
+                ("Should I write a press release?", publish),
+                ("Delete the production database table?", data), ("Can we change the goal of the job to X?", goal)):
+            with self.subTest(text=text):
+                self.assertEqual(rules.needs_owner(text), why)
 
     def test_AC_6_2_spend_money_question_becomes_helpmee_without_a_model(self):
         jid = self.builder_waiting(question="Should I pay for the $20/month API plan?")

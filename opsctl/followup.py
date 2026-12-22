@@ -27,11 +27,11 @@ def marker(fingerprint):
 
 _CUT = "[redacted]"
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
-_PASSWORD = r"""(?:password|passwd|pwd|passphrase|passcode|(?<![a-z0-9])pw(?![a-z]))\w{0,99}
-    | (?!(?-i:(?<![\w-])PASS\s*:\s)) (?<!by)(?<!com)(?<!sur) pass(?![a-z])\w{0,99}"""
-_NAME = _PASSWORD + r""" | (?:key|token|secret)\w{0,99}"""
-_IS = r"""(?:\\?["']\]?)?\s*(?:=>|\?=|[:=]+)\s*"""
-_VALUE = r"""(?:\\"[^"]*"|\\'[^']*'|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|["'][^\n]*|[^\s"']+)"""
+_PASSWORD = r"""(?:password|passwd|pwd|passphrase|passcode|(?<![a-z0-9])pw(?![a-z]))\w{0,99}(?!\w)
+    | (?!(?-i:(?<![\w-])PASS\s*:\s)) (?<!by)(?<!com)(?<!sur) pass(?![a-z])\w{0,99}(?!\w)"""
+_NAME = _PASSWORD + r""" | (?:key|token|secret)\w{0,99}(?!\w)"""
+_IS = r"""(?:\\?["']\]?)?\s{0,99}(?::\s{0,99}[\w.\[\]|]{1,99}(?=\s{0,99}=[^=]))?\s{0,99}(?:=>|\?=|[:=]+)\s{0,99}"""
+_VALUE = r"""(?:[bfru]{1,2}(?=["']))?(?:\\"[^"]*"|\\'[^']*'|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|["'][^\n]*|[^\s"']+)"""
 _SECRETS = re.compile(r"""(?imx) gh[pousr]_[a-z0-9]{16,} | github_pat_\w{16,} | glpat-[\w-]{16,} | npm_[a-z0-9]{30,}
     | \b(?:hf_|dop_v1_|shp(?:at|ca|pa|ss)_|pypi-)[\w-]{30,}
     | (?:AKIA|ASIA)[0-9A-Z]{16} | xox[a-z]-[\w-]+ | AIza[\w-]{30,} | \bya29\.[\w-]+
@@ -45,6 +45,7 @@ _SECRETS = re.compile(r"""(?imx) gh[pousr]_[a-z0-9]{16,} | github_pat_\w{16,} | 
     | (?:%(name)s) %(is)s %(value)s (?:\s*(?:,\s*)?["']?value %(is)s %(value)s)?
     | (?:%(name)s) (?:["']\s*(?:,\s*)?|\s+)["']?value %(is)s %(value)s
     | (?:%(password)s)(?:\s*\(\s*|\s+)(?:"[^"\n]+"|'[^'\n]+') | \bdefine\(\s*["']\w*?(?:%(password)s)["']\s*,\s*%(value)s
+    | (?:%(name)s) [^\n]{0,99}? ["'](?=[^"'\s]*\d)[^"'\s]{8,}["']
     | \w_(?:%(name)s)\s+\S{16,}
     | (?<![\w-])--[\w-]{0,99}(?:%(name)s)[\w-]{0,99}\s+(?!\s|(?:=>|\?=|[:=]+)\s)\S+
     | <(?:[\w:.-]+\s+(?:name|key)=["'])?[\w:.-]*(?:%(name)s)["']?(?:\s[^<>\n]*)?>(?:<!\[CDATA\[)?[^<\n]+(?=</|]]>)

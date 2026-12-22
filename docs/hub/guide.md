@@ -79,6 +79,8 @@ setting is on. The Builder asks with `opsctl job qa-request`. On FAIL it is resu
   messaging, secrets or accounts, deleting data or changing the goal go to the owner as a HELPMEE.
 - A Qualifier's question goes to the owner (`needs_answers`). For AUTO jobs BigBossSteven tries first; for PLAN jobs
   the owner answers in the chat.
+- A new repo is asked for with `opsctl job new-repo ask`: only the owner approves it, BigBossSteven leaves it.
+  `new-repo create` then makes it private. Never on the hub lane.
 - The asker is resumed, or started fresh, once every question is answered.
 
 ## Flags

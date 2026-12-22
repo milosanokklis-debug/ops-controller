@@ -120,6 +120,25 @@ ask a question (builder: BigBossSteven; qualifier: the owner)
 - `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
 - `--text TEXT` (required)
 
+### `opsctl job new-repo`
+
+qualifier: a new private GitHub repo under the lane's own account, after the owner approved its exact name
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+
+### `opsctl job new-repo ask`
+
+ask the owner to approve the name, then end your turn
+
+- `--name NAME` (required): name or owner/name (the owner is github.default)
+- `--why WHY` (required): one line for the owner: what the repo is for
+
+### `opsctl job new-repo create`
+
+create the repo the owner approved, with a first commit on main
+
+- `--name NAME` (required): name or owner/name (the owner is github.default)
+
 ### `opsctl job chat`
 
 qualifier, PLAN job: print the owner's unread chat messages (instructions) and mark them read; --all: the whole chat history, nothing marked read

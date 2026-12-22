@@ -30,13 +30,27 @@ SECRET_ACT = (r"\b(?:" + CHANGE + r"|giv(?:e|es|en|ing)|gave|get(?:s|ting)?|got|
 ACCOUNT_ACT = (r"\b(?:" + CHANGE + r"|register(?:s|ed|ing)?|sign(?:s|ed|ing)?[ -]up)\b")
 MONEY_ACT = (r"\b(?:add(?:s|ed|ing)?|enter(?:s|ed|ing)?|us(?:e|es|ed|ing)|start(?:s|ed|ing)?|tak(?:e|es|ing)|took"
              r"|set(?:s|ting)? up|sign(?:s|ed|ing)? up for|approv(?:e|es|ed|ing)|get(?:s|ting)?|got"
-             r"|mak(?:e|es|ing)|made|cho(?:ose|oses|osing|se|sen)|charg(?:e|es|ed|ing)|put(?:s|ting)?|enabl(?:e"
+             r"|mak(?:e|es|ing)|made|switch(?:es|ed|ing)? to"
+             r"|cho(?:ose|oses|osing|se|sen)|charg(?:e|es|ed|ing)|put(?:s|ting)?|enabl(?:e"
              r"|es|ed|ing)"
              r"|activat(?:e|es|ed|ing)|renew(?:s|ed|ing)?|cancel(?:s|led|ling)?|order(?:s|ed|ing)?|cost(?:s|ing)?)\b")
 
 
-def _request(act, thing):
+SECRET_DONE = (r"given|got|gotten|fetched|provided|sent|shared|pasted|entered|typed|read|opened|printed|copied|used"
+               r"|set|added|stored|put|created|made|generated|issued|rotated|renewed|reset|revoked|changed|regenerated"
+               r"|updated|refreshed|invalidated|dropped|supplied|looked at|replaced|uploaded|downloaded|exported|shown"
+               r"|seen|logged in|accessed|deleted|removed|closed|told|written|committed|loaded|sourced|grabbed")
+ACCOUNT_DONE = r"created|deleted|removed|closed|shared|opened|registered|signed up"
+MONEY_DONE = (r"added|entered|used|started|taken|set up|signed up for|approved|gotten|made|chosen|charged|put"
+              r"|enabled|activated|renewed|cancell?ed|ordered|switched")
+# verbs common in code talk: they count only right before the secret
+SECRET_NEAR = (r"\b(?:tell(?:s|ing)? me|writ(?:e|es|ing)|commit(?:s|ting)?|load(?:s|ing)?|sourc(?:e|es|ing)"
+               r"|grab(?:s|bing)?)\s+(?:(?:the|a|an|my|our|this|that)\s+)?")
+
+
+def _request(act, thing, done):
     return (r"(?:" + act + r"|" + NEED + r")" + GAP + thing
+            + r"|" + thing + r"(?:[^.?!;]|\.(?!\s)){0,40}?\b(?:be|been|get|gets) (?:\w+ )?(?:" + done + r")\b"
             + r"|" + thing + r"[\s\S]{0,60}?\b(?:rotate|regenerate|renew|update|replace|create|add|paste|give"
             + r"|provide|supply"
             + r"|send|share|read|reset|revoke) (?:it|one|them)\b"
@@ -50,8 +64,8 @@ RULES = (
     ("spending money", r"\b(pay(s|ing)?|paid|purchas(e|es|ed|ing)|buy(s|ing)?|bought|spend(s|ing)?|spent"
                        r"|subscri(be|bes|bed|bing) (to )?" + W + r"(pro|paid|premium|team|plan|tier)"
                        r"|upgrad(e|es|ed|ing) to " + W + r"(pro|paid|premium|team|plan|tier))\b"
-                       r"|\bis\b[^.?!;]{0,30}?" + MONEY + r"[^.?!;]{0,30}?\bok(ay)?\b"
-                       r"|" + _request(MONEY_ACT, MONEY)),
+                       r"|\bis\b[^.?!;]{0,30}?" + MONEY + r"[^.?!;]{0,30}?\b(ok(ay)?|approved)\b"
+                       r"|" + _request(MONEY_ACT, MONEY, MONEY_DONE)),
     ("publishing or messaging anyone", r"\b(publish(ing)?|tweet(ing)?|announc(e|ing)"
                                        r"|(i|we)('\w+)? (\w+ ){0,3}(published|tweeted|announced)"
                                        r"|(can|could|may|must|shall|should|will)\b[^.?!;]{0,60}?"
@@ -64,7 +78,8 @@ RULES = (
                                        + r"(emails?|messages?|sms|newsletters?|announcements?)"
                                        r"|(email|emailing|message|messaging|contact|contacting|dm) " + W
                                        + r"(users?|customers?|team|someone|people|clients?))\b"),
-    ("secrets or accounts", _request(SECRET_ACT, SECRET) + r"|" + _request(ACCOUNT_ACT, ACCOUNT)),
+    ("secrets or accounts", _request(SECRET_ACT, SECRET, SECRET_DONE) + r"|" + SECRET_NEAR + SECRET
+                            + r"|" + _request(ACCOUNT_ACT, ACCOUNT, ACCOUNT_DONE)),
     ("deleting data", r"\b(delet(e|es|ed|ing)|drop(s|ped|ping)?|wip(e|es|ed|ing)|eras(e|es|ed|ing)|purg(e|es|ed|ing)"
                       r"|truncat(e|es|ed|ing))\b.{0,40}\b(data|database|db|tables?|records|buckets?|backups?"
                       r"|production|prod|users?)\b"),

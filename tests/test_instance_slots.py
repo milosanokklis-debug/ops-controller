@@ -4,6 +4,7 @@ import os
 import unittest
 
 from opsctl import state
+from tests.fakes import FakeHandle
 from tests.test_listener import Case
 
 try:
@@ -43,11 +44,85 @@ class SiblingBuildersTest(Case):
         state.save(d, {"listener": {"slots": slots}})
         return d
 
+    def run_own(self, L):
+        L.slots["own"] = {"job_id": "own", "role": "builder", "state": "running", "pid": 1, "repos": ["me/own"],
+                          "branch": "ops/own"}
+
+    def full_sibling(self):
+        self.alive.update({900 + i: True for i in range(6)})
+        return self.sibling({str(i): slot(900 + i) for i in range(6)})
+
+    def test_a_lane_with_no_running_builder_always_has_room(self):
+        d = self.full_sibling()
+        L = self.make(max_builds=3, siblings=[d])
+        self.assertTrue(L._build_room())
+        self.run_own(L)
+        self.assertFalse(L._build_room())
+        self.assertTrue(L._build_room("own"))
+        self.assertFalse(self.make(max_builds=0, siblings=[d])._build_room())
+
+    def test_restart_of_a_dead_builder_runs_under_a_full_sibling(self):
+        self.L = self.make(max_builds=3, siblings=[self.full_sibling()])
+        jid = self.approved()
+        self.launcher.add(FakeHandle(ticks=1, rc=1, pid=101), FakeHandle(ticks=10 ** 6, pid=102))
+        self.run_for(35)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        requests = os.path.join(self.sd, "requests")
+        os.makedirs(requests, exist_ok=True)
+        with open(os.path.join(requests, "%s.json" % jid), "w") as f:
+            json.dump({"job_id": jid}, f)
+        self.run_for(35)
+        self.assertEqual(self.L.slots[jid]["state"], "running")
+        self.assertEqual(len(self.launcher.launched), 2)
+
+    def two_running_sibling_and_one_own(self, logs):
+        self.alive.update({901: True, 902: True})
+        self.L = self.make(max_builds=3, siblings=[self.sibling({"a": slot(901), "b": slot(902)})], log=logs.append)
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=101 + i) for i in range(3)])
+
+    def test_no_new_claim_past_the_shared_limit(self):
+        logs = []
+        self.two_running_sibling_and_one_own(logs)
+        self.approved(repo="me/a")
+        self.run_for(35)
+        second = self.approved(repo="me/b")
+        local = self.approved(repo="me/c", path="docs", agent="local-builder")
+        self.run_for(65)
+        self.assertEqual(self.w.jobs[second]["state"], "approved")
+        self.assertNotIn(second, self.L.slots)
+        self.assertEqual(self.L.slots[local]["state"], "running")
+        self.assertTrue([m for m in logs if second in m and "all build slots are busy" in m], logs)
+
+    def test_the_first_builder_is_claimed_past_the_shared_limit(self):
+        self.two_running_sibling_and_one_own([])
+        self.L.max_builds = 1
+        jid = self.approved()
+        self.run_for(35)
+        self.assertEqual(self.L.slots[jid]["state"], "running")
+
+    def test_a_waiting_auto_resume_takes_the_floor_before_new_jobs(self):
+        self.L = self.make(max_builds=3, siblings=[self.full_sibling()])
+        jid = self.approved(repo="me/a")
+        self.launcher.add(*[FakeHandle(ticks=10 ** 6, pid=101 + i) for i in range(3)])
+        self.run_for(5)
+        del self.L.handles[jid]
+        self.L.slots[jid].update(state="resume", pid=None, auto_resumes=1)
+        held = self.approved(repo="me/c")
+        self.L._queue(held, self.hub.claim_stage("approved"), self.w.now)
+        second = self.approved(repo="me/b")
+        self.L._poll(self.w.now)
+        self.assertEqual(self.L.slots[jid]["state"], "running")
+        self.assertIn("--resume", self.argv(1))
+        self.assertEqual(self.L.slots[held]["state"], "queued")
+        self.assertEqual(self.w.jobs[second]["state"], "approved")
+        self.assertNotIn(second, self.L.slots)
+
     def test_sibling_builders_fill_max_builds(self):
         d = self.sibling({"a": slot(901), "b": slot(902), "q": slot(903, role="qualifier"),
                           "w": slot(904, st="waiting")})
         self.alive.update({901: True, 902: True, 903: True, 904: True})
         L = self.make(max_builds=2, siblings=[d])
+        self.run_own(L)
         self.assertFalse(L._build_room())
         self.alive.update({901: False, 902: False})
         self.assertTrue(L._build_room())
@@ -56,7 +131,11 @@ class SiblingBuildersTest(Case):
         d = self.sibling({"a": slot(901)})
         self.alive[901] = True
         self.assertTrue(self.make(max_builds=2, siblings=[d])._build_room())
-        self.assertFalse(self.make(max_builds=1, siblings=[d])._build_room())
+        L = self.make(max_builds=1, siblings=[d])
+        self.assertTrue(L._build_room())
+        self.run_own(L)
+        L.max_builds = 2
+        self.assertFalse(L._build_room())
 
     def test_missing_or_bad_sibling_counts_zero(self):
         bad = os.path.join(self.tmp.name, "bad")

@@ -147,6 +147,7 @@ class HelpmeeTest(Step6):
                 ("Should billing be enabled?", money),
                 ("Can I switch to the $20 plan?", money),
                 ("Is a $50 budget approved?", money),
+                ("Should the token have been rotated?", secret), ("Can tokens get revoked?", secret),
                 ("Delete the production database table?", data), ("Can we change the goal of the job to X?", goal)):
             with self.subTest(text=text):
                 self.assertEqual(rules.needs_owner(text), why)

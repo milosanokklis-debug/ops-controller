@@ -18,7 +18,7 @@ KINDS = ("stalled", "question", "helpmee", "devops", "usage")
 def _err(status, code, detail=None):
     if status == 409 and code == "lease_lost":
         raise LeaseLost(code, status, {"error": code})
-    raise HubError(code, status, {"error": code, **({"detail": detail} if detail else {})})
+    raise HubError("%s: %s" % (code, detail) if detail else code, status, {"error": code, **({"detail": detail} if detail else {})})
 
 
 class World:

@@ -234,7 +234,7 @@ class CiWatchMixin:
             return False
         merged = [(pr, st["merged_at"]) for pr, st in seen]
         if len(self._repos(j)) > 1:
-            extra = self._unreported(jid, j, prs)
+            extra = self._unreported(jid, j, prs, now)
             if extra is None or self._gate_holds(jid, j, [(pr, head) for pr, _, head in extra]):
                 return False
             merged += [(pr, at) for pr, at, _ in extra]
@@ -262,7 +262,7 @@ class CiWatchMixin:
         self._merged(jid, j, now, merged_at=max(at or "" for _, at in merged) or None, note=note)
         return True
 
-    def _unreported(self, jid, job, prs):
+    def _unreported(self, jid, job, prs, now):
         """[(url, merged_at, head)] of the merged PRs on the job's branch nobody reported. None, so not done yet, when
         one is still open (recorded on the job, once) or gh failed."""
         listed = self._listed_prs(jid, job)
@@ -271,9 +271,12 @@ class CiWatchMixin:
         new = {u: v for u, v in listed.items() if u not in prs}
         still_open = [u for u, (state, _, _) in new.items() if state == "OPEN"]
         if still_open and not all(u in self.closed_noted for u in still_open):
-            self.closed_noted = (self.closed_noted + still_open)[-200:]
-            self._ci_note(jid, "listener: %s is open on the job's branch and was not reported; the job is done once it is "
-                               "merged too" % ", ".join(still_open), pr_urls=agents.job_prs(job, self._repos(job)) + still_open)
+            if self._ci_note(jid, "listener: %s is open on the job's branch and was not reported; the job is done once it "
+                                  "is merged too" % ", ".join(still_open),
+                             pr_urls=agents.job_prs(job, self._repos(job)) + still_open):
+                self.closed_noted = (self.closed_noted + still_open)[-200:]
+            elif jid not in self.slots:
+                self.merge_next[jid] = now + MERGE_REFUSED
         return None if still_open else [(u, at, head) for u, (state, at, head) in new.items() if state == "MERGED"]
 
     def _merged(self, jid, job, now, merged_at=None, note=None):
@@ -351,10 +354,13 @@ class CiWatchMixin:
                 return  # one action per job per poll
 
     def _ci_note(self, jid, text, **fields):
+        """True when the hub took it."""
         try:
             self.hub.progress(jid, text, **fields)
         except HubError as e:
             self.log("job %s: CI note not posted: %s" % (jid, e))
+            return False
+        return True
 
     def _ci_pr(self, jid, job, pr, now):
         """Read one PR's CI and act on it. True when it acted."""

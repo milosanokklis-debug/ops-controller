@@ -92,6 +92,19 @@ class Seed(unittest.TestCase):
         self.assertEqual(len({e["pattern"] for e in menus}), len(menus))
         self.assertGreaterEqual(sum(bool({"dashboard", "app", "docs"} & set(e["uses"])) for e in menus), 10)
 
+    def test_color_minimums(self):
+        palettes = self.of("colors")
+        pages = {check.host(e["url"]) for e in self.of("layouts") + self.of("navigation")}
+        paired = sum(check.host(e["url"]) in pages for e in palettes)
+        self.assertGreaterEqual(len(palettes), 200)
+        self.assertGreaterEqual(paired, 80)
+        self.assertGreaterEqual(len(palettes) - paired, 60)
+        self.assert_at_least({"dark": 70, "light": 100}, lambda mode: sum(mode in e["schemes"] for e in palettes))
+        for e in palettes:
+            if min(c["text"] for c in e["contrast"].values()) < 4.5:
+                with self.subTest(id=e["id"]):
+                    self.assertIn("contrast", e["borrow"].lower())
+
     def test_no_note_is_used_twice(self):
         for field in ("why", "borrow"):
             texts = Counter(" ".join(e[field].lower().split()) for e in self.entries)

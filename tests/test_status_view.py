@@ -154,6 +154,7 @@ class GatherTest(Base):
         self.assertIn("hub: unreachable (x [2J y)", out)
         self.assertIn("dropped: 3, last: x [2J y", out)
 
+
 class ParTest(unittest.TestCase):
     def test_runs_concurrently_and_drops_what_misses_the_deadline(self):
         together = threading.Barrier(3, timeout=10)  # breaks unless all three are running at once

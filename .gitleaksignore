@@ -1,0 +1,5 @@
+# Exact findings that are made-up test values, not secrets (tests/test_followup_private.py, PR #505).
+# They sit in old commits of a pushed branch that CI scans and that we do not force-push.
+1e3e36b543d66a6ce8fe03b6285a1d6233f24b58:tests/test_followup_private.py:generic-api-key:20
+1e3e36b543d66a6ce8fe03b6285a1d6233f24b58:tests/test_followup_private.py:stripe-access-token:23
+20acb2a3680e39af0c45b5a87d24b5dbd1a545f1:tests/test_followup_private.py:generic-api-key:14

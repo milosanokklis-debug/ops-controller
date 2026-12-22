@@ -47,11 +47,15 @@ class RecoverMixin:
             return self._reopen(jid, left, "in review with no Builder slot on the device that holds it", now)
         if n < PARTIAL_RESUMES and self._resume_held(jid, now):
             return True
-        self.tries[key], self.recover_next[jid] = n + 1, now + CI_EVERY
+        self.recover_next[jid] = now + CI_EVERY
         if n == PARTIAL_RESUMES:
-            self._flag_devops(jid, j, "not every PR of the job is merged and its Builder ended %d times: %s"
-                              % (n + 1, ", ".join(left)))
+            reason = "not every PR of the job is merged and its Builder ended %d times: %s" % (n + 1, ", ".join(left))
+            if self._flag_devops(jid, j, reason):
+                self.tries[key] = n + 1
+            else:
+                self.refused.discard((jid, reason))
             return True
+        self.tries[key] = n + 1
         lines = "\n".join(_pr_line(pr, st) for pr, st in prs)
         self._relaunch(jid, self.slots[jid], j, now, fail_job=False,
                        note=PARTIAL_NOTE % (lines, agents._fact("branch", self._branch(jid, j))))
@@ -112,6 +116,6 @@ class RecoverMixin:
         try:
             self.hub.settle_pr(jid, pr, state, reason)
         except HubError as e:
-            self.log("done job %s: %s not settled as %s: %s" % (jid, pr, state, e))
+            self.log("job %s: %s not settled as %s: %s" % (jid, pr, state, e))
             return
-        self.log("done job %s: %s settled as %s%s" % (jid, pr, state, ": %s" % reason if reason else ""))
+        self.log("job %s: %s settled as %s%s" % (jid, pr, state, ": %s" % reason if reason else ""))

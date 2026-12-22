@@ -1371,6 +1371,7 @@ def _done(hub, jid, role, args, env, out):
         return 0
     repos = _job_repos(j, env) if j.get("repo") else []
     recorded, dropped = agents.job_prs(j, repos), agents.dropped_prs(j)
+    prs = [p for p in prs if p not in dropped] or prs
     others = recorded + (_branch_prs(j, jid, repos, args.gh) if len(repos) > 1 else [])
     prs += [p for p in dict.fromkeys(others) if p not in prs and p not in dropped]
     many = len(set(prs + recorded)) > 1

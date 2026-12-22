@@ -46,8 +46,15 @@ def wait_for(ok, secs=10):
 
 
 def run_tree(argv, timeout, **kw):
-    """Run a tool or gates.sh and return the finished process."""
-    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, **kw)
+    """Run a tool or gates.sh in its own session; on timeout kill that whole process group, then raise."""
+    p = subprocess.Popen(argv, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **kw)
+    try:
+        out, err = p.communicate(timeout=timeout)
+    except BaseException:
+        os.killpg(p.pid, signal.SIGKILL)
+        p.communicate()
+        raise
+    return subprocess.CompletedProcess(argv, p.returncode, out, err)
 
 
 def write(path, text):

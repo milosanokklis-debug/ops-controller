@@ -251,7 +251,7 @@ class CiWatchMixin:
             if not (isinstance(job, dict) and job.get("state") == "done" and jid in self.slots):
                 if jid not in self.slots:
                     self.merge_next[jid] = now + MERGE_REFUSED  # another device's job: quiet
-                    for pr, _ in merged if len(merged) > 1 else []:  # held by nobody: the hub ends it with the last PR
+                    for pr, _ in merged if len(agents.job_prs(j, self._repos(j))) > 1 else []:  # held by nobody: the hub ends it with the last PR
                         self._settle(jid, pr, "merged")
                 elif job and self._parked(job):
                     self._flag_devops(jid, job, "the hub refuses done although %s: it holds another PR of the job as not "

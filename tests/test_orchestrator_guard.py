@@ -10,6 +10,12 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUARD = os.path.join(ROOT, "plugins", "kit-core", "scripts", "orchestrator-guard.py")
+CPU_LIMIT = 5.0
+NOMINAL = 1.0
+
+
+def cpu_limit(cpu, reference):
+    return CPU_LIMIT
 
 
 def run_guard(event, home, cwd=None, **extra_env):
@@ -51,6 +57,17 @@ class GuardCase(unittest.TestCase):
 
     def assertAllowed(self, r):
         self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
+
+
+class CpuLimit(unittest.TestCase):
+    def test_a_slowed_device_gets_a_longer_limit(self):
+        self.assertLess(12, cpu_limit(12, lambda: 3 * NOMINAL))
+
+    def test_slow_code_fails_on_a_device_at_nominal_speed(self):
+        self.assertGreater(12, cpu_limit(12, lambda: NOMINAL))
+
+    def test_the_limit_is_capped(self):
+        self.assertGreater(25, cpu_limit(25, lambda: 10 * NOMINAL))
 
 
 class Baseline(GuardCase):

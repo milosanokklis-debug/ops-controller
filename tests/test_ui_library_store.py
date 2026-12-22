@@ -91,6 +91,19 @@ class CaptureTest(StoreCase):
         self.assertEqual(self.capture("--missing", tool=Tool(**broken))[2], ["a"])
         self.assertEqual(self.capture("--missing")[2], [])
 
+    def test_AC_3_1_entries_given_up_on_are_named_with_the_way_to_retry(self):
+        broken = {"layout_a": ("broken", None)}
+        for _ in range(2):
+            self.capture("--missing", tool=Tool(**broken))
+        for argv in (("--missing",), ("layout-a",)):
+            rc, out, urls = self.capture(*argv)
+            self.assertEqual((rc, urls), (1, []))
+            self.assertRegex(out, "layout-a: skipped.*the tool failed.*--retry")
+        self.assertEqual(self.capture("layout-a", "--retry")[::2], (0, ["a"]))
+
+    def test_AC_3_1_an_id_given_twice_is_captured_once(self):
+        self.assertEqual(self.capture("layout-a", "layout-a")[::2], (0, ["a"]))
+
     def test_AC_3_1_a_limit_below_one_is_a_usage_error(self):
         for argv in (("capture", "--missing", "--limit", "-1"), ("search", "--kind", "layouts", "--limit", "0")):
             with self.assertRaises(SystemExit) as e, mock.patch("sys.stderr"):

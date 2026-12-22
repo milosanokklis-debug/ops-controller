@@ -2161,7 +2161,8 @@ def _followup_repo(hub, jid, args, env):
     job = _find(hub, jid)
     if job is None:
         raise Refused("job %s not found in this device's lane" % jid)
-    asked = set(_related([args.repo], env)) if args.repo else set()
+    named = _related([args.repo], env) if args.repo else []
+    asked = set(named)
     if args.pr:
         asked.add(_pr_repo(_valid("pr_url", args.pr)))
     try:
@@ -2173,7 +2174,7 @@ def _followup_repo(hub, jid, args, env):
     foreign = sorted(asked - set(repos))
     if foreign:
         raise Refused("not on the repos this job may use (%s): %s" % (", ".join(repos), ", ".join(foreign)))
-    return _related([args.repo], env)[0] if args.repo else repos[0]
+    return (named or repos)[0]
 
 
 def _own_hosts(env):
@@ -2199,14 +2200,17 @@ def _followup(hub, jid, role, args, env, out):
         raise Refused("--at must be path:line inside the repo: %r" % f["at"][:80])
     f["proof"] = proof.parse_claim_proof(args.proof_file)
     try:
-        f = followup.clean(f, _redact, _own_hosts(env), env.get("HOME") or os.path.expanduser("~"))
+        f, changed = followup.clean(f, _redact, _own_hosts(env), env.get("HOME") or os.path.expanduser("~"))
     except ValueError as e:
         raise Refused(str(e))
+    if changed:
+        out.write("private-looking text was replaced in: %s\n" % ", ".join(changed))
     if env.get("OPSCTL_SELFTEST_DIR"):
         out.write("followup selftest-%d filed\n" % _selftest_log(env, "followups.jsonl", f))
         return 0
     repo = _followup_repo(hub, jid, args, env)
-    source = "Hub job `%s`%s." % (jid, ", " + args.pr if args.pr else "")
+    same_repo_pr = args.pr and _pr_repo(args.pr) == repo
+    source = "Hub job `%s`%s." % (jid, ", " + args.pr if same_repo_pr else "")
     text = followup.body(f, source)
     try:
         url, made, private = followup.publish(args.gh, repo, f, text)

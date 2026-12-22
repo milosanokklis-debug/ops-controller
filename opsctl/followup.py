@@ -27,20 +27,26 @@ def marker(fingerprint):
 
 _CUT = "[redacted]"
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
-_SECRETS = re.compile(r"""(?ix) gh[pousr]_[a-z0-9]{16,} | github_pat_\w{16,} | glpat-[\w-]{16,} | npm_[a-z0-9]{30,}
+_SECRETS = re.compile(r"""(?imx) gh[pousr]_[a-z0-9]{16,} | github_pat_\w{16,} | glpat-[\w-]{16,} | npm_[a-z0-9]{30,}
     | (?:AKIA|ASIA)[0-9A-Z]{16} | xox[a-z]-[\w-]+ | AIza[\w-]{30,} | eyJ[\w-]+\.[\w-]+\.[\w-]*
     | \A[\s\S]*-----END\ [A-Z\ ]*PRIVATE\ KEY-----
+    | ^[ \t]*(?-i:(?=\S*[A-Z])(?=\S*[a-z]))[a-z0-9+/]{60,}=*[ \t]*$(?:\n[ \t]*[a-z0-9+/]+=*[ \t]*$)*
+    | \b\w*(?:password|passwd|pwd|passphrase)\w*["']?\s*(?:=>|[:=]+)\s*[^\s"'][^\n]*
     | \b\w*(?:key|token|secret|password|passwd|pwd|passphrase)\w*["']?\s*(?:=>|[:=]+)\s*(?:"[^"]*"|'[^']*'|[^\s"']+)
     | \b\w+_(?:key|token|secret)\s+\S{16,}
     | (?<![\w-])--[\w-]*(?:key|token|secret|password)[\w-]*\s+\S+
-    | (?<![\w-])-u\s+[^\s:]+:\S+ | [rs]k_(?:live|test)_\w+ | hooks\.slack\.com/\S+
-    | (?:authorization|cookie)["']?\s*[:=][^\n]+
-    | (?<=://)[^/\s@]+@""")
+    | (?<![\w-])(?:-u\s*|--(?:proxy-)?user[\s=]+)[^\s:]+:\S+
+    | \b(?:sshpass|mysql\w*|mariadb\w*)\b[^\n]{0,200}?\s-p\s*\S+
+    | [rs]k_(?:live|test)_\w+ | whsec_\w+ | [?&](?:x-amz-[\w-]+|sig|signature)=[^\s&]+
+    | (?:hooks\.slack\.com|discord(?:app)?\.com/api/webhooks|api\.telegram\.org)/\S+
+    | authorization["']?\s*[:=]\s*["']?(?:(?:basic|bearer|digest|token)\b[^\n]+|(?=\S*\d)\S{8,})
+    | cookie["']?\s*[:=]\s*["']?[^\s=;]+=[^\n]+
+    | (?<=://)[^/\s]+@""")
 _EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _IPV4 = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?!\d|\.\d)")
 _IPV6 = re.compile(r"(?<!\w)[0-9A-Fa-f:]*:[0-9A-Fa-f:]*[0-9A-Fa-f](?!\w)")
 _LOCAL_NAME = re.compile(r"(?i)(?<![\w.-])[\w-]+(?:\.[\w-]+)*\.(?:ts\.net|local)(?![\w(-]|\.\w)")
-_HOME = re.compile(r"""(?<![\w.-])/(?:home|Users)/[^\s/"'`:;,)]+|(?<![\w.-])/root(?![\w-])"""
+_HOME = re.compile(r"""(?<![\w.-])(?:/var)?/(?:home|Users)/[^\s/"'`:;,)]+|(?<!\w)-(?:home|Users)-[^\s/-]+(?=-)|(?<![\w.-])/root(?![\w-])"""
                    r"""|[A-Za-z]:\\+Users\\+(?:[^\\\n"']+(?=\\)|[^\\\s]+)""")
 
 
@@ -64,23 +70,25 @@ def _clean_text(text, redact, hosts, home):
 
 
 def clean(f, redact, hosts, home):
-    """f without tokens and secrets, email and IP addresses, home folders, local names and hosts; nobody is
-    @mentioned and the title is one line of at most TITLE_MAX. Raises ValueError when the fingerprint holds any."""
+    """(f, changed): f without tokens and secrets, email and IP addresses, home folders, local names and hosts; nobody is
+    @mentioned and the title is one line of at most TITLE_MAX. changed names the fields that held any. Raises ValueError when the fingerprint holds any."""
     def text(v):
         return _clean_text(v, redact, hosts, home)
 
-    def whole_lines(i):  # the excerpt limit can cut a secret in half, and half a secret is not recognised
+    def without_half_a_secret(i):
         cut = len(i.get("excerpt", "")) == EXCERPT_ITEM_MAX
         return dict(i, excerpt=i["excerpt"].partition("\n")[2]) if cut else i
 
     if text(f["fingerprint"]) != f["fingerprint"]:
         raise ValueError("the fingerprint holds a secret, an address or a host name; choose another one")
+    items = [without_half_a_secret(i) for i in f["proof"]]
     out = {k: text(v) for k, v in f.items() if k != "proof"}
+    out["proof"] = [{k: text(v) if isinstance(v, str) else v for k, v in i.items()} for i in items]
+    changed = [k for k in out if out[k] != (items if k == "proof" else f[k])]
     for k in ("title", "problem", "fix"):
         out[k] = re.sub(r"@(?=\w)", "@\u200b", out[k])
     out["title"] = " ".join(out["title"].split())[:TITLE_MAX]
-    out["proof"] = [{k: text(v) if isinstance(v, str) else v for k, v in whole_lines(i).items()} for i in f["proof"]]
-    return out
+    return out, changed
 
 
 def _item(i):
@@ -120,9 +128,8 @@ def _listed(gh, path):
     return [_json(line, what) for line in lines if line.strip()]
 
 
-def _has_marker(item, fingerprint):
-    text = item.get("body") or ""
-    return marker(fingerprint) in (line.rstrip() for line in text.splitlines())
+def _has_marker(text, fingerprint):
+    return marker(fingerprint) in (line.rstrip() for line in (text or "").splitlines())
 
 
 def _create(gh, path, fields):
@@ -138,7 +145,7 @@ def _issue(gh, repo, info, f, text):
         raise NotFiled("no right to label issues in %s" % repo)
     listed = _listed(gh, "repos/%s/issues?labels=%s&state=all&per_page=100" % (repo, LABEL))
     for i in listed:
-        if (i["state"] == "open" or i.get("state_reason") == "not_planned") and _has_marker(i, f["fingerprint"]):
+        if (i["state"] == "open" or i.get("state_reason") == "not_planned") and _has_marker(i.get("body"), f["fingerprint"]):
             return i["html_url"], False
     if not listed:
         try:
@@ -153,7 +160,7 @@ def _issue(gh, repo, info, f, text):
 
 def _advisory(gh, repo, f, text):
     for a in _listed(gh, "repos/%s/security-advisories?per_page=100" % repo):
-        if a["state"] in ("draft", "triage") and _has_marker(dict(a, body=a.get("description")), f["fingerprint"]):
+        if a["state"] in ("draft", "triage") and _has_marker(a.get("description"), f["fingerprint"]):
             return a["html_url"], False
     fields = [("summary", f["title"]), ("severity", "medium"), ("vulnerabilities[][package][ecosystem]", "other"),
               ("description", text + "\nThe severity is a placeholder: nobody rated it yet.")]

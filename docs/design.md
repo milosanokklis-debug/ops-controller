@@ -568,9 +568,10 @@ agent can fix it later (job ebb974d3). No agent picks these issues up by itself.
   marker line. The command lists the labelled issues and compares markers, without GitHub text search. An open issue,
   or one closed as "not planned", is reused (`exists: <url>`); one closed as completed is filed again.
 - **Private route:** a `security` finding in a repo that is not private becomes a draft security advisory, never an
-  issue. Its severity is a placeholder. The PR and the hub job say only that a finding was filed privately.
+  issue. Its severity is a placeholder. The PR says only that a finding was filed privately; the hub
+  job, which is private, gets the link.
 - **Cleaning:** tokens, secrets, email and IP addresses, home folders and host names are taken out before anything is
-  sent, and nobody is @mentioned. It works by patterns, so agents still keep private data out of the text.
+  sent, and nobody is @mentioned. A PR of another repo is not named. It works by patterns, so agents still keep private data out of the text.
 - **When GitHub refuses** (issues off, no right to label, unknown visibility, advisories off, an API error): nothing is
   published, the finding is recorded on the hub job and the command says why.
 - **Who files:** Builders and the kit loop (the PR lists the links), QA Kevin for what he does not block on, and the

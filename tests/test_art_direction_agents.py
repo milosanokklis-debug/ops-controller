@@ -59,11 +59,14 @@ class AgentPointerTest(unittest.TestCase):
         self.assertIn("--option A <work>/frames/r<n>/", text)
         self.assertNotIn("issue: <comment url>", text)
 
-    def test_done_on_the_image_helpmee_repeats_the_round(self):
+    def test_an_answer_to_the_image_helpmee_repeats_the_round(self):
         for path in ("skills/ui-stages/art-direction.md", "agents/ui-forge.md"):
             text = " ".join(read(os.path.join(ROOT, path)).split())
-            self.assertIn("`done` to a `HELPMEE (art direction images)` is no feedback: ask the same round again", text,
+            self.assertIn("An answer to a `HELPMEE (art direction images)` is no feedback: ask the same round again", text,
                           path)
+
+    def test_a_builder_records_the_pick_in_the_design_ledger(self):
+        self.assertIn("design/STAGES.md", read(os.path.join(STAGES, "art-direction.md")))
 
 
 class OwnerDocsTest(unittest.TestCase):

@@ -11,16 +11,16 @@ LEAKS = {
     "github token": "ghp_" + "a1B2" * 9,
     "coloured token": "\x1b[31mghp_" + "c3D4" * 9 + "\x1b[0m",
     "aws key": "AKIA" + "ABCD1234" * 2,
-    "slack token": "xoxb-123456-abcdef",
+    "slack token": "xoxb" + "-123456-abcdef",
     "jwt": "eyJhbGciOi.eyJzdWIiOi.c2lnbmF0dXJl",
     "assigned secret": "API_TOKEN=hunter2hunter2",
     "quoted secret": 'password = "correct horse battery"',
     "go assignment": 'token := "hunter2hunter2"',
     "ruby hash": "password => 'hunter2hunter2'",
-    "passwd": "passwd=hunter2hunter2",
+    "passwd": "passwd=" + "hunter2hunter2",
     "pwd": "pwd: hunter2hunter2",
     "curl login": "curl -u admin:hunter2hunter2",
-    "stripe key": "sk_live_hunter2hunter2hunter2",
+    "stripe key": "sk_" + "live_hunter2hunter2hunter2",
     "long curl login": "curl --user admin:hunter2hunter2",
     "joined curl login": "curl -uadmin:hunter2hunter2",
     "sshpass": "sshpass -p hunter2hunter2 ssh box",
@@ -34,7 +34,10 @@ LEAKS = {
     "authorization header": "Authorization: Basic hunter2hunter2",
     "other authorization scheme": "Authorization: ApiKey hunter2hunter2",
     "authorization without a digit": "Authorization: SSWS correcthorsebattery",
+    "short basic login": "curl -H 'Authorization: Basic " + "dXNlcjpwYXNz'",
+    "authorization token": "Authorization: token battery",
     "aws authorization": "Authorization: AWS4-HMAC-SHA256 Credential=AK/x, Signature=hunter2hunter2",
+    "numbered key body": "  12: " + "MIIEowIBAAKCAQEA" * 4 + "\n  13: MIIEshort==",
     "cookie value": "session_cookie = 'horse'",
     "cut key body": "log\n" + "MIIEowIBAAKCAQEA" * 4 + "\nMIIEshort==",
     "cookie": "Cookie: a=1; session=hunter2hunter2",
@@ -61,7 +64,7 @@ LEAKS = {
     "hub host": "https://HUB.example.org/jobs",
     "planner host": "plan.example.org",
 }
-GONE = ("a1B2", "c3D4", "ABCD1234", "xoxb", "eyJ", "hunter2", "horse", "battery", "MIIE", "jane", "smith", "192.168", "fe80", "2001:db8",
+GONE = ("a1B2", "c3D4", "ABCD1234", "xoxb", "eyJ", "hunter2", "horse", "battery", "dXNlcjpwYXNz", "MIIE", "jane", "smith", "192.168", "fe80", "2001:db8",
         "zeebox", "tail1234", "printer", "hub.example", "plan.example", "bob")
 
 
@@ -202,11 +205,16 @@ class CleanTest(PrivateCase):
         out = self.run_(title=title, problem=text)[1]
         self.assertEqual(self.gh.issues[0]["title"], title)
         self.assertIn(text, self.gh.issues[0]["body"])
-        self.assertNotIn("private-looking", out)
+        self.assertNotIn("changed to keep", out)
 
     def test_the_agent_is_told_which_fields_were_changed(self):
         out = self.run_(title="Fails at 10.1.2.3", fix="ask @octocat", proof=[dict(PROOF[0], excerpt="10.1.2.3")])[1]
-        self.assertIn("private-looking text was replaced in: title, proof\n", out)
+        self.assertIn("changed to keep private data out: title, proof\n", out)
+
+    def test_a_dropped_excerpt_of_one_long_line_is_reported(self):
+        out = self.run_(proof=[dict(PROOF[0], excerpt="y" * 700)])[1]
+        self.assertIn("changed to keep private data out: proof\n", out)
+        self.assertIn("[redacted]", self.gh.issues[0]["body"])
 
     def test_the_pr_of_another_repo_is_not_named_in_the_issue(self):
         self.run_("--repo", OTHER, "--pr", PR)

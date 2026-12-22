@@ -6,6 +6,12 @@
   cf35d363). It takes no build slot. One new poll: `POST /checks/claim` every 10 minutes. Off: hub setting
   `taskmaster_daily` 0. New commands: `opsctl taskmaster list|dry-run`, `opsctl job check-result|check-fix|check-site`.
 - `opsctl job owner-step`: Builders, Devops and the Taskmaster record a step only the owner can do as a to-do on the hub.
+- `opsctl console attach <image>... [--caption]` and `opsctl job attach <image>... [--caption]` (Builder, Qualifier,
+  Devops; job 79d05d29): an agent shows the owner images in the console, a PLAN job's chat or the job page. opsctl checks
+  each file (PNG, JPEG or WebP by content, 5 MB, 10 per command, never from a secret location), stores it on the website
+  with the Access token, posts one hub text that names the images, then confirms them. Needs the website's agent-images
+  update and `planner_url` per listener instance (`docs/owner-steps.md`, "Job attachments"). No loop or poll: per command
+  one hub write (and one job read for a Qualifier's `job attach`).
 - `opsctl job ci-push` pushes a fix onto any PR of a multi-repo job (the one on the checkout's repo), not only the one
   in `pr_url` (job f2563334).
 - A question that only mentions a token, billing or publishing goes to BigBossSteven (or the project manager) instead

@@ -74,6 +74,7 @@ Read logs bounded: `tail -n 200` or `grep` the agent logs, and pipe `gh run view
   `opsctl job owner-step --title "<what>" --steps-file <plain numbered steps> --blocks "<what does not work until
   then>"`, never only in a PR, a doc or a progress note. No secret in it. A repeat adds none.
 - A new empty repo is asked for: `opsctl job repo-create --name <name> [--description <t>] [--readme] [--public] [--clone]` (private, under the lane's account; write "repo-create" in notes). Existing owner repos are never pushed to directly, deleted, archived or renamed.
+- A screenshot the owner should see: attach it with `opsctl job attach <image> --caption "..."` instead of linking to GitHub.
 
 ## Kit faults
 The kit is opsctl, the listener, the agent definitions, skills, plugins, the hub, the settings the setup ships, and the

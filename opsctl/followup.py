@@ -31,7 +31,7 @@ _PASSWORD = r"""(?:password|passwd|pwd|passphrase|passcode|(?<![a-z0-9])pw(?![a-
     | (?!(?-i:(?<![\w-])PASS\s*:\s)) (?<!by)(?<!com)(?<!sur) pass(?![a-z])\w{0,99}"""
 _NAME = _PASSWORD + r""" | (?:key|token|secret)\w{0,99}"""
 _IS = r"""(?:\\?["']\]?)?\s*(?:=>|\?=|[:=]+)\s*"""
-_VALUE = r"""(?:\\?"[^"]*"|\\?'[^']*'|[^\s"']+)"""
+_VALUE = r"""(?:\\"[^"]*"|\\'[^']*'|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|["'][^\n]*|[^\s"']+)"""
 _SECRETS = re.compile(r"""(?imx) gh[pousr]_[a-z0-9]{16,} | github_pat_\w{16,} | glpat-[\w-]{16,} | npm_[a-z0-9]{30,}
     | \b(?:hf_|dop_v1_|shp(?:at|ca|pa|ss)_|pypi-)[\w-]{30,}
     | (?:AKIA|ASIA)[0-9A-Z]{16} | xox[a-z]-[\w-]+ | AIza[\w-]{30,} | \bya29\.[\w-]+
@@ -39,13 +39,14 @@ _SECRETS = re.compile(r"""(?imx) gh[pousr]_[a-z0-9]{16,} | github_pat_\w{16,} | 
     | \A[\s\S]*-----END\ [A-Z\ ]*PRIVATE\ KEY-----
     | (?<![\w+/])(?-i:(?=\S{0,59}[A-Z])(?=\S{0,59}[a-z]))(?=[a-z0-9+/]*?[a-z0-9+]{24}|(?:[a-z+/]*\d){4})[a-z0-9+/]{60,}=*
       (?:\r?\n[ \t]*(?:(?:[\w./-]+:)?\d+[:\t-][ \t]*)?[a-z0-9+/]+=*(?=\s|\Z))*
-    | (?:%(name)s) %(is)s (?:[|>][+-]?\d?|\() [ \t]*(?:\r?\n[ \t]+[^\n]*)+
+    | (?:%(name)s) %(is)s (?:[|>][+-]?\d?|\() [ \t]*(?:(?:\r?\n[ \t]*)+(?<=[ \t])[^\n]+)+
     | (?:(?:key|token|secret)\w{0,99})? (?:%(password)s) %(is)s [^\s"'][^\n]*
-    | (?:%(name)s) %(is)s %(value)s (?:\s*,?\s*["']?value %(is)s %(value)s)?
-    | (?:%(name)s) (?:["']\s*,?\s*|\s+)["']?value %(is)s %(value)s
+    | (?:%(name)s) %(is)s %(value)s (?:\s*(?:,\s*)?["']?value %(is)s %(value)s)?
+    | (?:%(name)s) (?:["']\s*(?:,\s*)?|\s+)["']?value %(is)s %(value)s
+    | (?:%(password)s)(?:\s*\(\s*|\s+)(?:"[^"\n]+"|'[^'\n]+') | \bdefine\(\s*["']\w*?(?:%(password)s)["']\s*,\s*%(value)s
     | \w_(?:%(name)s)\s+\S{16,}
     | (?<![\w-])--[\w-]*(?:%(name)s)[\w-]{0,99}\s+(?!\s|(?:=>|\?=|[:=]+)\s)\S+
-    | <(?:[\w:.-]+\s+name=["'])?[\w:.-]*(?:%(name)s)["']?(?:\s[^<>\n]*)?>(?:<!\[CDATA\[)?[^<\n]+(?=</|]]>)
+    | <(?:[\w:.-]+\s+(?:name|key)=["'])?[\w:.-]*(?:%(name)s)["']?(?:\s[^<>\n]*)?>(?:<!\[CDATA\[)?[^<\n]+(?=</|]]>)
     | (?<![\w-])(?:-u\s*|--(?:proxy-)?user[\s=]+)[^\s:]+:\S+
     | \b(?:sshpass|mysql\w*|mariadb\w*|docker\s+login)\b[^\n]{0,200}?\s-p\s*\S+
     | \blogin\s+\S+\s+password\s+\S+ | \bidentified\s+by\s+%(value)s
@@ -55,7 +56,7 @@ _SECRETS = re.compile(r"""(?imx) gh[pousr]_[a-z0-9]{16,} | github_pat_\w{16,} | 
     | (?<=://)[^/\s]+@""" % {"name": _NAME, "password": _PASSWORD, "is": _IS, "value": _VALUE})
 _EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _IPV4 = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?!\d|\.\d)")
-_IPV6 = re.compile(r"(?<!\w)[0-9A-Fa-f:]*:[0-9A-Fa-f:]*[0-9A-Fa-f](?!\w)")
+_IPV6 = re.compile(r"(?<!\w)[0-9A-Fa-f:]{0,39}:[0-9A-Fa-f:]{0,39}[0-9A-Fa-f](?!\w)")
 _LOCAL_NAME = re.compile(r"(?i)(?<![\w.-])[\w-]+(?:\.[\w-]+)*\.(?:ts\.net|local)(?![\w(-]|\.\w)")
 _HOME = re.compile(r"""(?<![\w.-])(?:/var)?/(?:home|Users)/[^\s/"'`:;,)]+|(?<!\w)-(?:home|Users)-[^\s/-]+(?=-)|(?<![\w.-])/root(?![\w-])"""
                    r"""|[A-Za-z]:\\+Users\\+(?:[^\\\n"']+(?=\\)|[^\\\s]+)""")

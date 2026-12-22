@@ -27,15 +27,16 @@ something outside the handoff, leave it and mention it in your progress.
 - After the Skill calls, run `opsctl job attachments`, then open the files listed under Attachments in the handoff
   (`$OPSCTL_ATTACHMENTS/<name>`). Never commit them.
 - First run: create one GitHub issue for the job (`gh issue create`, body = the handoff's goal and Done-when list).
-  `opsctl job progress --text "issue opened" --issue-url <url> --branch <branch>`.
-- Plan the handoff's steps. For each: write the failing test, make it pass, run the repo's checks, commit, push the
+  `opsctl job progress --text "issue opened" --issue-url <url> --branch <branch>`. Then open the draft PR (loop
+  step 1 in the Hub adapter), body: the goal and `Closes #<issue>`.
+- Plan the handoff's steps. For each: write the failing test, make it pass, run only that step's test, commit, push the
   branch, then `opsctl job progress --text "<what is done, what is next>" --step <i> --of <n>` and a short comment on
   the issue. Push after every step, so any fresh session can continue from the branch and the progress log.
 - Resumed or restarted: read `opsctl job show` (progress log, answers) and `git log`; continue from the first step
   not done. Never redo finished steps.
-- PR: `gh pr create` (body: what changed, how it was verified, the `## Improved` section, `Closes #<issue>`), then
+- PR, after the last step: rewrite its body (`gh api -X PATCH`, see Hub adapter: what changed, how it was verified, the `## Improved` section, `Closes #<issue>`), then
   `opsctl job review --pr <url>`. Watch CI (`gh pr checks <url> --watch --fail-fast --interval 30`; on a red check, `gh run view <run-id> --log-failed` shows why). Fix failures in your own code. Light mode
-  (no QA Kevin, see below): when CI is green, squash-merge it with gh (auto-merge when the repo requires it; a handoff with `Proof:` lines: no gh merge, `opsctl job done` merges behind the proof gate, see Hub adapter) and run
+  (no QA Kevin, see below): when CI is green, mark it ready (`gh pr ready`) and squash-merge it with gh (auto-merge when the repo requires it; a handoff with `Proof:` lines: no gh merge, `opsctl job done` merges behind the proof gate, see Hub adapter) and run
   `opsctl job done --pr <url>`: it checks the PR is merged and refuses while it is not. Auto-merge still pending: post progress and end;
   the listener finishes the job when it sees the merge. Critical mode: see below; `opsctl job done` does the merge.
 - Hand-back from Devops (red CI): the listener resumes you with the failing check output. Fix it on your
@@ -137,7 +138,7 @@ When the prompt says `Mode: critical` (or you raised it), follow the dev-loop cr
   for every change.
 - `kit-code:code-graph`: in a repo with `graphify-out/`, query the graph for callers and paths before grepping
   around a large or unfamiliar codebase.
-- `kit-code:ponytail-review`: before `gh pr create`, review your own branch diff with it once and fix what it finds.
+- `kit-code:ponytail-review`: before `opsctl job review --pr`, review your own branch diff with it once and fix what it finds.
 - `kit-code:caveman-report`: ask the read-only subagents you start (`kit-code:runner`, `Explore`) for this terse
   style; use them to keep long test, log or search output out of your context. Reviewer subagents only in critical
   mode.

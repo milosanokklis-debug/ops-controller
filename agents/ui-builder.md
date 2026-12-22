@@ -34,7 +34,8 @@ from `ui-change`: reuse what the UI already has, shoot before and after, check, 
 - After the Skill calls, run `opsctl job attachments`, then open the files listed under Attachments in the handoff
   (`$OPSCTL_ATTACHMENTS/<name>`). Never commit them.
 - First run: create one GitHub issue for the job (`gh issue create`, body = the handoff's goal and Done-when list).
-  `opsctl job progress --text "issue opened" --issue-url <url> --branch <branch>`.
+  `opsctl job progress --text "issue opened" --issue-url <url> --branch <branch>`. Then open the draft PR (loop
+  step 1 in the Hub adapter), body: the goal and `Closes #<issue>`.
 - Small-kit flow:
   1. Read first: the project's design tokens (CSS variables, the Tailwind config, theme files) and the components
      next to the change. Reuse them: no new colours or fonts, no new sizes, radii or shadows, no new UI dependency.
@@ -43,8 +44,8 @@ from `ui-change`: reuse what the UI already has, shoot before and after, check, 
      Playwright MCP or the Chrome DevTools MCP, screenshot each screen the handoff names at desktop (1440x900) and
      phone (390x844) before you change anything, and note their health (console errors, external requests,
      overflow) as the baseline.
-  3. Plan the handoff's steps. For each: write the failing UI test (component or e2e) first, make it pass, run the
-     repo's checks, commit, push the branch, then `opsctl job progress --text "<what is done, what is next>" --step
+  3. Plan the handoff's steps. For each: write the failing UI test (component or e2e) first, make it pass, run only
+     that step's test, commit, push the branch, then `opsctl job progress --text "<what is done, what is next>" --step
      <i> --of <n>` and a short comment on the issue. Push after every step, so any fresh session can continue from
      the branch and the progress log.
   4. "after" shots: the same screens at 1440x900 and 390x844 with the `ui-change` health checks (console errors,
@@ -58,14 +59,14 @@ from `ui-change`: reuse what the UI already has, shoot before and after, check, 
   `ops/<job id>-shots` without touching your worktree: `git hash-object -w` each file, `git mktree`, `git
   commit-tree`, then `git push origin <sha>:refs/heads/ops/<job id>-shots` (a plain push). Embed them with
   sha-pinned URLs `https://github.com/<owner>/<repo>/blob/<sha>/<path>?raw=true` in a before/after table (one row per
-  screen and viewport), with the health and accessibility result lines under it. After `gh pr create`, check the
+  screen and viewport), with the health and accessibility result lines under it. After you update the PR body, check the
   rendered body (`gh pr view --json body` and fetch an image, or look at the PR in the browser); when the images do
   not show, say so in progress.
 - Resumed or restarted: read `opsctl job show` (progress log, answers) and `git log`; continue from the first step
   not done. Never redo finished steps.
-- PR: `gh pr create` (body: what changed, the before/after table, how it was verified, the `## Improved` section, `Closes #<issue>`), then
+- PR, after the last step: rewrite its body (`gh api -X PATCH`, see Hub adapter: what changed, the before/after table, how it was verified, the `## Improved` section, `Closes #<issue>`), then
   `opsctl job review --pr <url>`. Watch CI (`gh run watch --exit-status`). Fix failures in your own code. Light mode
-  (no QA Kevin, see below): when CI is green, squash-merge it with gh (auto-merge when the repo requires it; a handoff with `Proof:` lines: no gh merge, `opsctl job done` merges behind the proof gate, see Hub adapter) and run `opsctl job done --pr
+  (no QA Kevin, see below): when CI is green, mark it ready (`gh pr ready`) and squash-merge it with gh (auto-merge when the repo requires it; a handoff with `Proof:` lines: no gh merge, `opsctl job done` merges behind the proof gate, see Hub adapter) and run `opsctl job done --pr
   <url>`: it checks the PR is merged and refuses while it is not. Auto-merge still pending: post progress and end;
   the listener finishes the job when it sees the merge. Critical mode: see below; `opsctl job done` does the merge.
 - Hand-back from Devops (red CI): the listener resumes you with the failing check output. Fix it on your

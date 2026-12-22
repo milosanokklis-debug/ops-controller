@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- The hub section every Builder shares (`agents/shared/hub-builder.md`) is 500 words instead of 1,396 and starts with the
+  operating loop: a draft PR before the first step, only that step's test per step, the full checks once at the end. The
+  Builders' own step and PR rules say the same. No command, flag or gate changes (minimal instructions F4, job cdb4c9be).
 - Each hub repo has a short `CLAUDE.md` (commands, layout, invariants, hub docs). The handoff template drops the
   "Run the checks with" line; its checks item names the command from the repo's `CLAUDE.md`, or the one the Qualifier
   found (minimal instructions F1, job 78b0f7dd).

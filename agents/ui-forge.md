@@ -125,10 +125,10 @@ role that changed files, so a fresh session can continue from the branch and the
   fresh on another device with no work folder: rebuild `<work>/directions` and `<work>/frames` from
   `ops/<job id>-directions` (`git fetch`, then `git archive` or `git show`) and the progress log, and the feedback
   files from the answered questions; never regenerate a published round.
-- PR: `gh pr create` (body: what changed, the picked direction in one line with its letter and round, the
+- PR, after the last step: rewrite its body (`gh api -X PATCH`, see Hub adapter: what changed, the picked direction in one line with its letter and round, the
   before/after table, the asset tiers used, how it was verified, the `## Improved` section, `Closes #<issue>`), then `opsctl job review --pr <url>`.
-  Watch CI (`gh run watch --exit-status`). Fix failures in your own code. Light mode: when CI is green, squash-merge
-  it with gh (auto-merge when the repo requires it; a handoff with `Proof:` lines: no gh merge, `opsctl job done` merges behind the proof gate, see Hub adapter) and run `opsctl job done --pr <url>`: it checks the PR is merged
+  Watch CI (`gh run watch --exit-status`). Fix failures in your own code. Light mode: when CI is green, mark it ready (`gh pr ready`) and
+  squash-merge it with gh (auto-merge when the repo requires it; a handoff with `Proof:` lines: no gh merge, `opsctl job done` merges behind the proof gate, see Hub adapter) and run `opsctl job done --pr <url>`: it checks the PR is merged
   and refuses while it is not. Critical mode: see below; `opsctl job done` does the merge.
 - Hand-back from Devops (red CI): fix it on your existing branch and the same PR. Pull first (`git merge
   origin/<branch>`), fix, push (never forced), watch CI, then finish as your mode says; with QA Kevin required, run

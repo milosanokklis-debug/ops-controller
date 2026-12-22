@@ -5,7 +5,7 @@ import json
 import os
 import unittest
 
-from opsctl import qa
+from opsctl import agents, qa
 from opsctl.hub import HubError
 from tests.fakes import FakeHandle
 from tests.test_ci_watch import GREEN, HEAD, RED
@@ -201,6 +201,16 @@ class SlotlessTest(PartialCase):
         self.merge(URL2)
         self.run_for(300)
         self.assertEqual((self.state(jid), len(self.builders())), ("done", 1))
+
+    def test_a_job_nobody_holds_ends_too_when_its_other_pr_was_dropped(self):
+        jid = self.slotless(merged=False)
+        self.w.jobs[jid]["holder"] = None
+        self.gh.views[URL2].update(state="CLOSED")
+        self.hub.settle_pr(jid, URL2, "dropped", "not needed")
+        self.hub.progress(jid, agents.dropped_entry(URL2, "not needed"))
+        self.merge()
+        self.run_for(300)
+        self.assertEqual(self.state(jid), "done")
 
     def test_another_devices_job_is_refused_and_asked_hourly_at_most(self):
         jid = self.slotless()

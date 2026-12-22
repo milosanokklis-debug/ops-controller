@@ -189,6 +189,33 @@ class RestartTest(ParallelCase):
         self.assertEqual(builders(self.L), [a])
 
 
+    def test_1d4eb3e9_a_request_replaced_during_the_poll_is_served_as_replaced(self):
+        self.L = self.make(max_builds=2)
+        first, last = self.job("p1"), self.job("p2")
+        self.handles(2)
+        self.run_for(40)
+        d = os.path.join(self.sd, "requests")
+        os.makedirs(d, exist_ok=True)
+
+        def request(jid, at, note):
+            with open(os.path.join(d, "%s.json" % jid), "w") as f:
+                json.dump({"job_id": jid, "note": note, "at": at}, f)
+
+        request(first, 1000.0, "restart")
+        request(last, 2000.0, "the older note")
+        fresh = self.L._fresh
+
+        def replace_then_read(jid):
+            if jid == first:
+                request(last, 3000.0, "the newer note")
+            return fresh(jid)
+
+        self.L._fresh = replace_then_read
+        self.handles(2)
+        self.run_for(35)
+        self.assertIn("the newer note", self.launcher.launched[-1][0].stdin)
+
+
 class PerJobWatchTest(MergeCase):
     qa_passed = (PR1, PR2)
 

@@ -1826,12 +1826,25 @@ def _fix_checks(top, base, out):
         raise Refused("scripts/verify.sh (from origin/%s) failed, nothing pushed: %s" % (base, tail))
 
 
+def _not_installed(top, env):
+    """Refuses the checkout a listener runs from: a devops/ branch left there stops its kit updates."""
+    from opsctl import updater
+    home = env.get("HOME") or os.path.expanduser("~")
+    for unit in (updater.LISTENER, updater.INSTANCE_LISTENER):
+        live = updater.live_controller(home, env, (unit,))
+        if live and os.path.realpath(live) == os.path.realpath(top):
+            raise Refused("nothing pushed: %s is the installed ops-controller checkout. Clone the repo under your "
+                          "cwd, `git fetch %s <branch>:<branch>` into the clone, run fix-pr there, then "
+                          "`git -C %s switch <default branch>` to put this checkout back" % (top, top, top))
+
+
 def _fix_pr(hub, jid, role, args, env, out):
     """Devops' only way to change one of the owner's repos: from devops/<topic>, checks green, a plain push (never
     force, never main), a PR and auto-merge (squash) so it lands once CI and the required checks pass. A fix that
     changes CI or the checks gets its PR without auto-merge: the owner merges it."""
     items = _claim_items(args.proof_file, what="a fix")
     top, branch = _checkout(args.dir)
+    _not_installed(top, env)
     if not DEVOPS_BRANCH.match(branch):
         raise Refused("the checkout is on %r: a fix is pushed only from a branch devops/<short-topic>, never main"
                       % (branch or "a detached HEAD"))

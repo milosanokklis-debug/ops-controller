@@ -339,6 +339,56 @@ class LocalBuilderClaimTest(SlotCase):
         self.assertEqual(builders(self.L), sorted([a, loc]))
 
 
+class RestartOrderTest(SlotCase):
+    def request(self, jid, **rq):
+        d = os.path.join(self.sd, "requests")
+        os.makedirs(d, exist_ok=True)
+        p = os.path.join(d, "%s.json" % jid)
+        with open(p, "w") as f:
+            json.dump(dict({"job_id": jid, "note": "restart"}, **rq), f)
+        return p
+
+    def two_dead_builders(self):
+        """Two jobs of this device whose Builders exited after opening a PR, then room for only one Builder; the
+        ids come back in filename order."""
+        self.L = self.make(max_builds=2)
+        jobs = [self.approved(repo="me/app"), self.approved(repo="me/other")]
+        self.launcher.add(FakeHandle(ticks=40, rc=0, pid=101), FakeHandle(ticks=40, rc=0, pid=102))
+        self.run_for(40)
+        for jid in jobs:
+            self.hub.report(jid, "PR open", state="review", pr_url="https://github.com/me/app/pull/7")
+        self.run_for(100)
+        self.assertEqual(builders(self.L, "dead"), sorted(jobs))
+        self.L.max_builds = 1
+        self.launcher.add(FakeHandle(ticks=LONG, pid=103))
+        return sorted(jobs)
+
+    def test_1d4eb3e9_restart_requests_are_served_oldest_first(self):
+        first, last = self.two_dead_builders()
+        younger = self.request(first, at=2000.0)
+        older = self.request(last, at=1000.0)
+        self.run_for(35)
+        self.assertEqual(builders(self.L), [last])
+        self.assertFalse(os.path.exists(older))
+        self.assertTrue(os.path.exists(younger))
+
+    def test_1d4eb3e9_a_request_without_a_numeric_at_goes_first(self):
+        first, last = self.two_dead_builders()
+        self.request(first, at=1000.0)
+        self.request(last, at="soon")
+        self.run_for(35)
+        self.assertEqual(builders(self.L), [last])
+
+    def test_1d4eb3e9_a_request_that_is_not_an_object_is_dropped(self):
+        self.L = self.make(log=(logs := []).append)
+        p = self.request("j9")
+        with open(p, "w") as f:
+            f.write("[1]")
+        self.run_for(35)
+        self.assertFalse(os.path.exists(p))
+        self.assertIn("restart request j9.json: no job of this device; dropped", logs)
+
+
 class RestartOfUnclaimedJobTest(SlotCase):
     def test_restart_of_a_job_without_a_slot_says_it_is_not_claimed_yet(self):
         self.L = self.make(log=(logs := []).append)

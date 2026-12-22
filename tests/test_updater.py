@@ -1330,6 +1330,65 @@ class CauseTest(Case):
         self.assertEqual(len(self.causes()), 1)
 
 
+class TransientFetchTest(Case):
+    """dc4cbbcf: a network error in git fetch gets a board job only when it still fails 15 minutes later."""
+    causes = CauseTest.causes
+    DNS = "fatal: unable to access 'https://github.com/o/tool.git/': Could not resolve host: github.com"
+
+    def fetch_pass(self, err=DNS):
+        def run(argv, cwd=None, **kw):
+            if err and argv[:2] == ["git", "fetch"] and cwd == self.repos["tool"]:
+                return subprocess.CompletedProcess(argv, 128, "", err)
+            return self.run(argv, cwd=cwd, **kw)
+        return self.go(run=run)
+
+    def test_one_network_failure_makes_no_job_and_retries(self):
+        self.assertEqual(self.fetch_pass(), 1)
+        self.assertEqual((self.hub.board, self.hub.flags), ([], []))
+        self.assertEqual(self.result()["status"], "failed")
+        self.assertIn("retry", self.result())
+        self.assertEqual(self.causes(), {"default:tool:failed": {"at": updater._utc(T0), "transient": True}})
+
+    def test_still_failing_after_15_minutes_makes_one_job(self):
+        self.fetch_pass()
+        self.clock.t = T0 + 3 * 60
+        self.fetch_pass()
+        self.assertEqual(self.hub.board, [])
+        self.assertEqual(self.causes()["default:tool:failed"]["at"], updater._utc(T0))
+        self.clock.t = T0 + 15 * 60
+        self.fetch_pass()
+        self.assertEqual(len(self.hub.board), 1)
+        self.assertEqual([f[1] for f in self.hub.flags], ["devops"])
+        self.assertEqual(self.causes()["default:tool:failed"]["board_job"], "b1")
+
+    def test_clean_pass_between_clears_the_entry(self):
+        self.fetch_pass()
+        self.fetch_pass(None)
+        self.assertEqual(self.causes(), {})
+        self.clock.t += 15 * 60
+        self.fetch_pass()
+        self.assertEqual(self.hub.board, [])
+
+    def test_the_listed_network_errors_wait(self):
+        for err in ("ssh: Could not resolve hostname github.com: Temporary failure in name resolution",
+                    "Failed to connect to github.com port 443 after 3 ms: Couldn't connect to server",
+                    "ssh: connect to host github.com port 22: Connection refused",
+                    "Recv failure: Connection reset by peer", "Connection timed out", "Operation timed out",
+                    "ssh: connect to host github.com port 22: Network is unreachable"):
+            with self.subTest(err):
+                self.fetch_pass(err)
+                self.assertEqual(self.hub.board, [])
+
+    def test_other_error_makes_a_job_at_once(self):
+        self.fetch_pass("fatal: Authentication failed for 'https://github.com/o/tool.git/'")
+        self.assertEqual(len(self.hub.board), 1)
+
+    def test_other_error_after_a_network_one_makes_a_job_at_once(self):
+        self.fetch_pass()
+        self.fetch_pass("The requested URL returned error: 403")
+        self.assertEqual(len(self.hub.board), 1)
+
+
 class NoticeTest(Case):
     """c1fe0551 step 1: one board job per device, instance and failing item; a later good pass closes it."""
     fail_install, causes = CauseTest.fail_install, CauseTest.causes

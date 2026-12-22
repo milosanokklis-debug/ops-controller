@@ -91,6 +91,9 @@ class TestRoute(unittest.TestCase):
         self.assertIsNone(part["lane"])
         self.assertIn("personal and work", part["why"])
 
+    def test_a_repo_with_no_open_job_has_no_lane(self):
+        self.assertEqual(self.lanes("fix the chart in old-app"), [(None, "fix the chart in old-app")])
+
     def test_personal_words(self):
         for w in ("canvas", "email", "course", "homework", "scholarship", "Emails"):
             with self.subTest(w):

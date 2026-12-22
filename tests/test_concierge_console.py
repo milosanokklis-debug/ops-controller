@@ -194,6 +194,14 @@ class Definition(unittest.TestCase):
         self.assertRegex(self.body, r"name the lane [^.]*reply|reply[^.]* names? the lane")
         self.assertRegex(self.body, r"`null`[^.]*ask")
 
+    def test_a_repo_the_why_does_not_account_for_is_asked_not_filed(self):
+        turn = " ".join(self.body.split("## Each turn")[1].split("## ")[0].split())
+        item = turn.split(" 3. ")[1].split(" 4. ")[0]
+        for n in ("also names a repo or project that its `why` does not account for", "did not clearly mean that lane",
+                  "lane `null`", "do not create or relay it"):
+            with self.subTest(n):
+                self.assertIn(n, item)
+
     def test_a_guessed_lane_is_said_before_approve_or_cancel(self):
         self.assertRegex(self.body, r"guess[^.]*(approve|cancel)[^.]*lane")
 

@@ -22,9 +22,8 @@ STORE = "secrets.env"  # in ~/.config/ops: the lane's secret store that agents/d
 FIELDS_MAX, FIELD_MAX = 12, 80
 # Rails and GitHub put new values in these on every page load, so two bodies are compared without them.
 FRESH = re.compile(r"authenticity_token|timestamp|timestamp_secret|required_field_\w+")
-# A field's name, not a setting's: `client_secret` and `code`, but not `secret_scanning` or `code_review`.
-_PASSWORD = re.compile(r"password|passwd|passphrase|passcode|(^|[^a-z])((pwd|pin|t?otp)([^a-z]|$)|"
-                       r"(secret|code)([^a-z]*value)?[^a-z]*$)", re.I)
+_PASSWORD = re.compile("password|passwd|passphrase|passcode", re.I)
+_WORD = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])")
 _SETTING = re.compile(r'"?(on|off|true|false|null|[01]|enabled?|disabled?)?"?')
 
 TOKEN = r"gh[pousr]_[A-Za-z0-9]{20,255}|github_pat_[A-Za-z0-9_]{20,255}"
@@ -139,7 +138,7 @@ def _flat(name, value):
     """A JSON value as [name, value] pairs, one per leaf."""
     items = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ()
     return ([p for k, v in items for p in _flat("%s.%s" % (name, k) if name else str(k), v)]
-            or [[name, json.dumps(value)]])
+            or [[name, json.dumps(value, ensure_ascii=False)]])
 
 
 def _readable(pairs):
@@ -148,13 +147,25 @@ def _readable(pairs):
         return pairs
     try:
         return _flat("", json.loads(pairs[0][1]))
+    except RecursionError:
+        raise ValueError("the request's JSON is nested too deep to show")
     except ValueError:
         return [["(body)", "(hidden)" if re.search("passw|secret|code", pairs[0][1], re.I) else pairs[0][1]]]
 
 
+def _secret_name(name):
+    """`client_secret`, `clientSecret` and `code` hold a secret; `secret_scanning` and `code_review` are settings."""
+    words = [w.lower() for w in _WORD.findall(name)]
+    if words[-1:] == ["value"]:
+        words.pop()
+    return bool(_PASSWORD.search(name) or {"pwd", "pin", "otp", "totp"} & set(words)
+                or {"secret", "code", "key", "token"} & set(words[-1:]))
+
+
 def _listed(pairs):
     shown = ["- %s: %r" % (line(k).encode("utf-8", "backslashreplace").decode() or "(no name)",
-                           "(hidden)" if _PASSWORD.search(k) and not _SETTING.fullmatch(v) else line(v)) for k, v in pairs[:FIELDS_MAX]]
+                           "(hidden)" if _secret_name(k) and not _SETTING.fullmatch(v) else line(v))
+             for k, v in pairs[:FIELDS_MAX]]
     return shown + (["- and %d more" % (len(pairs) - FIELDS_MAX)] if len(pairs) > FIELDS_MAX else [])
 
 

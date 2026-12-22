@@ -1,5 +1,6 @@
 """`opsctl job followup`: what must never reach a public page, and what happens when GitHub cannot take a finding."""
 import json
+import time
 import unittest
 from unittest import mock
 
@@ -51,6 +52,24 @@ LEAKS = {
     "flag secret": "--password hunter2hunter2",
     "url login": "https://bob:hunter2hunter2@git.example.com/x",
     "key body": "MIIEabcdef\n-----END RSA PRIVATE KEY-----",
+    "env pass": "DB_PASS=hunter2hunter2",
+    "yaml pass": "SMTP_PASS: hunter2hunter2",
+    "bare pass": "pass: hunter2hunter2",
+    "dashed pass": "db-pass := hunter2hunter2",
+    "ruby pass": "redis_pass => 'hunter2hunter2'",
+    "camel case pass": "dbPass = hunter2hunter2",
+    "assigned upper case pass": "PASS=hunter2hunter2",
+    "json pass": '{"pass": "hunter2hunter2"}',
+    "pass of several words": "DB_PASS: correct horse battery",
+    "pass subscript": 'os.environ["DB_PASS"] = "hunter2hunter2"',
+    "password subscript": "config['password'] = 'hunter2hunter2'",
+    "escaped json password": '{\\"password\\": \\"hunter2hunter2\\"}',
+    "escaped json token": '{\\"token\\": \\"hunter2hunter2\\"}',
+    "flag pass": "--db-pass hunter2hunter2",
+    "flag passphrase": "--passphrase hunter2hunter2",
+    "google oauth token": "ya29." + "hunter2hunter2_x-y",
+    "sendgrid key": "SG." + "hunter2hunter2abc" + "." + "hunter2hunter2abcdef",
+    "age key": "AGE-SECRET-" + "KEY-1HUNTER2HUNTER2HUNTER2",
     "email": "jane.doe@example.com",
     "ipv4": "192.168.7.21",
     "ipv6": "fe80::1c2d:3e4f",
@@ -206,6 +225,20 @@ class CleanTest(PrivateCase):
         self.run_(problem=text)
         self.assertIn(text, self.gh.issues[0]["body"])
 
+    def test_words_and_test_output_with_pass_stay_as_they_are(self):
+        text = ("PASS: test_x\n--- PASS: TestLogin (0.00s)\n3 passes: ok\npassed: 12\nbypass: the guard is skipped\n"
+                "compass=north\nbypass_guard = on\nMSG.first.second\n--bypass-cache now")
+        out = self.run_(proof=[dict(PROOF[0], excerpt=text)])[1]
+        for line in text.splitlines():
+            self.assertIn("    %s\n" % line, self.gh.issues[0]["body"])
+        self.assertNotIn("changed to keep", out)
+
+    def test_one_very_long_word_is_cleaned_in_time(self):
+        for word in ("key" * 20000, "--" + "key" * 20000, "pass" * 15000, "password" * 8000):
+            start = time.process_time()
+            self.run_(problem=word)
+            self.assertLess(time.process_time() - start, 5, word[:12])
+
     def test_a_finding_about_authorization_keeps_its_words(self):
         title, text = "Authorization: any user can delete jobs", "Cookie: the HttpOnly flag is missing"
         out = self.run_(title=title, problem=text)[1]
@@ -242,6 +275,12 @@ class CleanTest(PrivateCase):
         with mock.patch("opsctl.settings.load", side_effect=settings.SettingsError("bad")):
             rc, out = self.run_("--repo", OTHER)
         self.assertEqual((rc, self.gh.calls), (2, []), out)
+
+    def test_an_unknown_hub_address_stops_the_filing(self):
+        for url in ("", "http://hub.example.org"):
+            self.extra_env = {"OPS_HUB_URL": url}
+            rc, out = self.run_()
+            self.assertEqual((rc, self.gh.calls), (2, []), out)
 
 
 if __name__ == "__main__":

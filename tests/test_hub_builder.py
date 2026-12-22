@@ -1,8 +1,9 @@
 """Minimal instructions F4: the shared Builder section is short, starts with the operating loop and keeps every call."""
 import os
+import re
 import unittest
 
-from tests.test_agent_shared_sections import CANON, ROOT, block, read
+from tests.test_agent_shared_sections import AGENTS, CANON, ROOT, block, read
 from tests.test_hub_guide import unknown
 
 PLAN = os.path.join(ROOT, "docs", "plans", "minimal-instructions.md")
@@ -67,6 +68,31 @@ class HubBuilderTest(unittest.TestCase):
     def test_3e6b0eb3_proof_file(self):
         for call in ("review --review", "followup"):
             self.assertRegex(flat(self.text), r"opsctl job %s [^`]*--proof-file" % call)
+
+
+class OwnTextTest(unittest.TestCase):
+    """The agents' text around the shared blocks agrees with the loop: draft PR first, full checks once at the end."""
+
+    def own(self, name):
+        return flat(re.sub(r"<!-- shared:(\S+):start -->.*?<!-- shared:\1:end -->", "",
+                           read(os.path.join(ROOT, "agents", name)), flags=re.S))
+
+    def test_no_agent_opens_its_pr_after_the_steps(self):
+        for name in AGENTS:
+            with self.subTest(name):
+                self.assertNotRegex(self.own(name), r"PR: `gh pr create`|(before|[Aa]fter) `gh pr create`")
+
+    def test_the_step_and_pr_bullets_follow_the_loop(self):
+        for name in ("builder.md", "agent-maker.md", "agent-researcher.md", "ui-builder.md"):
+            text = self.own(name)
+            with self.subTest(name):
+                self.assertNotRegex(text, r"run the repo's checks")
+                self.assertLess(text.index("draft PR"), text.index("Plan the handoff's steps"))
+                pr = text.split("- PR, after the last step:", 1)[1].split("Hand-back from Devops", 1)[0]
+                for want in ("## Improved", "Closes #<issue>", "opsctl job review --pr <url>"):
+                    self.assertIn(want, pr)
+                self.assertIn("gh issue create", text)
+        self.assertRegex(self.own("ui-builder.md"), r'"before" shots first.*"after" shots')
 
 
 if __name__ == "__main__":

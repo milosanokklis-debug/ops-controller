@@ -129,6 +129,13 @@ class HelpmeeTest(Step6):
         self.assertIsNone(self.w.active_flag(jid, "question"))
         self.assertEqual(self.L.slots[jid]["state"], "waiting")
 
+    def test_a_mention_only_question_goes_to_steven(self):
+        jid = self.builder_waiting(question=MENTION, extra=(FakeHandle(ticks=10 ** 6, pid=408),))
+        self.run_for(120)
+        self.assertEqual([agent_of(c) for c, _ in self.launcher.launched], ["ops-builder", "bigbosssteven"])
+        self.assertEqual([q for q in self.w.questions if q["audience"] == "owner"], [])
+        self.assertIsNone(self.w.active_flag(jid, "helpmee"))
+
     def test_AC_6_3_steven_twice_then_helpmee(self):
         jid = self.builder_waiting(extra=(FakeHandle(ticks=5, rc=0, pid=406), FakeHandle(ticks=5, rc=0, pid=407)))
         self.run_for(600)

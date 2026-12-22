@@ -52,6 +52,27 @@ class TestRoute(unittest.TestCase):
                 self.assertEqual(self.lanes(text), [(lane, text)])
         self.assertEqual(self.hub.calls, [])  # an explicit lane needs no hub read
 
+    def test_the_verb_and_the_place_work_name_no_lane(self):
+        for text, lane in (("on hub, fix the login button and get it to work", "hub"),
+                           ("on hub, make it build and work", "hub"),
+                           ("check my canvas and make the sync to work", "personal"),
+                           ("cancel aa11bb22. I will be at work", "personal"),
+                           ("get the budget app to work again", None),
+                           ("I have to work tonight", None),
+                           ("fix the button in work mode", None)):
+            with self.subTest(text):
+                self.assertEqual(self.lanes(text), [(lane, text)])
+
+    def test_a_lane_that_is_told_or_asked_is_named(self):
+        self.assertEqual(self.lanes("ask work what is failing, and tell hub to retry"),
+                         [("work", "ask work what is failing"), ("hub", "tell hub to retry")])
+        for text, lane in (("send it to hub", "hub"), ("pass this to the work console", "work"), ("Work.", "work")):
+            with self.subTest(text):
+                self.assertEqual(self.lanes(text), [(lane, text)])
+
+    def test_a_bare_lane_name_goes_on_from_the_lane_before_it(self):
+        self.assertEqual([x[0] for x in self.lanes("what is open in the hub lane and work?")], ["hub", "work"])
+
     def test_an_explicit_lane_wins_over_a_repo_and_a_personal_word(self):
         self.assertEqual(self.lanes("in work add my canvas export to ops-hub")[0][0], "work")
 

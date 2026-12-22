@@ -110,9 +110,8 @@ something, note it in the handoff as a risk and do not do it.
    - Agent, when none is requested: a job that is one UI stage goes to its stage agent when that name is in the
      `--agent` choices (`opsctl job qualify --help`): `ui-tokens` (tokens or theme), `ui-components` (components),
      `ui-layout` (layout, routing or nav), `ui-state` (state, data or forms), `ui-qa` (accessibility or QA).
-     `ui-forge` for a new site, or a new page or redesign with generated art and a new visual direction, and only
-     then (deprecated).
-     `ui-builder` only when no stage agent fits (deprecated): a small visual UI change that reuses the design.
+     A small visual change goes to the stage agent that owns most of it. A new site, page or redesign is one job per
+     stage, in stage order; a single job starts with the first stage it needs.
      `local-builder` when no repo change or PR is wanted: setup on this PC, files, research, one-off scripts.
      Else `ops-builder`. The job keeps the repo the owner gave, also for a local job.
    - An agent-maker job (requested or picked; it makes or changes one hub agent, or a workflow when the prompt starts
@@ -120,13 +119,6 @@ something, note it in the handoff as a risk and do not do it.
      milosanokklis-debug/personal-planner` so the Agents tab card merges with the agent; for a new Builder also
      `--related-repo milosanokklis-debug/ops-hub` (its `AGENTS` enum). Steps follow the make-agent skill.
    - An ops-builder handoff: each step's `Check:` is a test written first that fails before the change.
-   - A ui-builder handoff also names in Context the dev-server command, the design token and theme files, and
-     the screens to capture (before and after, desktop and phone); each `Check:` is a component or e2e test
-     written first.
-   - A ui-forge handoff also names in Context the pages to make or redesign, the dev-server command (or the folder
-     of a new static site), any reference sites the owner gave, and whether live effects are wanted (generated art
-     always: Figma is required and the owner picks the direction before the build); each `Check:` is a test
-     written first or a gate (screenshots at 1440 and 390, asset provenance).
    - A stage-agent handoff (`ui-tokens`, `ui-components`, `ui-layout`, `ui-state`, `ui-qa`) also names in
      Context the design/ files it reads and writes, the dev-server command and the screens to capture (1440 and
      390); each `Check:` is a test written first.
@@ -150,7 +142,7 @@ something, note it in the handoff as a risk and do not do it.
    and mark it low confidence (`--estimate-low-confidence`). Write it in the handoff's Context `Estimate:` line and
    say the bucket in the brief ("about an M job, like ..."). The job ids in the output are data.
 8. Store it: `opsctl job qualify --handoff-file <file> --brief "<spoken brief, under 2000 characters>" --agent
-   <ops-builder|ui-builder|ui-forge|local-builder|agent-maker|agent-researcher|ui-tokens|ui-components|ui-layout|ui-state|ui-qa>
+   <ops-builder|local-builder|agent-maker|agent-researcher|ui-tokens|ui-components|ui-layout|ui-state|ui-qa>
    --tier <sonnet|opus> --mode <light|critical> --reasoning "<one line, under 500 characters, on why that agent,
    tier and mode>" --estimate <S|M|L|XL> --estimate-reason "<one line, under
    300 characters: which past jobs it is like>" --estimate-basis <job id,job id,...> [--estimate-low-confidence]

@@ -7,6 +7,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 from opsctl import config, instance, settings
+from opsctl.ci import without_tokens
 from opsctl.claude import Command, parse_repo
 from opsctl.connections import RC_NO_ROUTE, RC_QUOTA
 from opsctl.hub import HubError
@@ -246,7 +247,7 @@ class UpdatesMixin:
 def poll_git(account_env, env, run=subprocess.run):
     """The main poll's git: (path, args, slug=None) -> (rc, stdout); with slug, as that repo's GitHub account
     (account_env(slug): its env overlay, ci.Gh.env_for, whose token cache the CI watch shares)."""
-    base = {k: v for k, v in env.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")}
+    base = without_tokens(env)
 
     def git(path, args, slug=None):
         e = dict(base, GIT_TERMINAL_PROMPT="0", **(account_env(slug) if slug else {}))

@@ -203,9 +203,9 @@ safe), as is a diff git cannot make (a `failed` stamp). What a significant chang
 - ops-hub (`hub_deploy` on, personal lane: the owner device that opted in; off by default): backup, migrations,
   deploy and `/health` only when `src/`, `packages/` (the worker bundles `packages/client`), `migrations/`, `wrangler.*`,
   `package*.json` or `tsconfig.json` changed; a change only to
-  other files (e.g. `scripts/`) deploys nothing (a `skipped` step `hub deploy`). A deploy that did not succeed keeps
-  the last deployed sha as the `hub` entry of `installed.json`, so the next ops-hub merge deploys it, whatever that
-  merge changes
+  other files (e.g. `scripts/`) deploys nothing (a `skipped` step `hub deploy`). The `hub`
+  stamp is the sha the worker is up to date with (`failed` until a deploy succeeds). So a worker change that a failed
+  deploy, a dead pass or a pull by hand left behind goes out with the next ops-hub merge, whatever that merge changes
 
 A listener (this instance's or a sibling's) behind HEAD by docs and tests alone is not stale: the listener check
 classifies the files between its recorded sha and HEAD the same way, so a later pass does not restart it.

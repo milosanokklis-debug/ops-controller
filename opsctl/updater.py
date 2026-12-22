@@ -97,8 +97,7 @@ def swept_file(state_dir):
 
 
 def installed_file(state_dir):
-    """{kind: the HEAD sha its installer last ran at successfully}, and "hub" while a worker deploy that started has not
-    succeeded: the sha the worker was last deployed from."""
+    """{kind: the HEAD sha its installer last ran at successfully, or "failed"}; kind "hub" is the worker deploy."""
     return os.path.join(update_dir(state_dir), "installed.json")
 
 
@@ -654,15 +653,15 @@ class Updater:
                                                       "--force" % r["result"])
         if not (r["result"] == "updated" or self.force and r["result"] == "current"):
             return  # the checkout did not move
-        deployed = self.stamps.get("hub") or r["before"]
         if not self.force:
-            c = self.change(r, deployed)
+            c = self.change(r, self.stamps.get("hub") or r["before"])
             if not c["significant"]:
                 return self.docs_only(r)
             if "worker" not in c["targets"]:
+                self.stamp("hub", r["after"])
                 return self.step("hub deploy", "skipped", "no worker change (src/, packages/, migrations/, "
                                                           "wrangler.*, package*.json, tsconfig.json)")
-        self.stamp("hub", deployed)
+        self.stamp("hub", "failed")
         p = r["path"]
 
         def wr(name, argv, fix, timeout=900):
@@ -697,7 +696,7 @@ class Updater:
         if not wr("hub deploy", ["npx", "wrangler", "deploy"], "cd %s && npx wrangler deploy, then run opsctl "
                                                                "update --force (migrations are applied; backup %s)" % (p, backup)):
             return
-        self.stamp("hub", None)
+        self.stamp("hub", r["after"])
         url = self.hub_url()
         if not url:
             return self.step("hub health", False, "fix: set OPS_HUB_URL or the url in ~/.config/ops-hub/config.json, "
@@ -738,6 +737,9 @@ class Updater:
                 return self.report()
         if self.dry:
             return self.plan()
+        hub = self.hub_checkout()
+        if hub and hub["before"] and self.hub_deploy and self.lane == "personal" and "hub" not in self.stamps:
+            self.stamp("hub", hub["before"])
         if self.moved(CONTROLLER) and self.repo(CONTROLLER)["result"] == "updated":
             return self.reexec()
         return None

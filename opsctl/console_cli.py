@@ -6,6 +6,7 @@ device's own lane; another lane's job is 403 wrong_lane. Prints the hub's JSON r
 In a project console's turn (hub v3.76) they act on that project only (403 wrong_project); `project show` prints
 the project in a data block and `project note` logs a note in it. There (OPS_CONSOLE_PROJECT set) `create` exits 1
 "project link missing" unless the hub's answer is a change job of that project.
+`opsctl console attach` stores images on the website and posts one console message that shows them.
 `opsctl console connections` prints one line per connection instead: lane/device name: state, error and fix.
 Exit 0 done, 1 hub refusal or hub unreachable, 2 refused here (bad usage or no token; nothing was sent).
 """
@@ -15,6 +16,7 @@ import os
 import sys
 from urllib.parse import quote, urlencode
 
+from opsctl import attachments
 from opsctl.agents import AUDITORS, data_block
 from opsctl.hub import FLAGS, HubError
 from opsctl.jobcli import Refused, _Parser
@@ -93,6 +95,9 @@ def parser():
     hm = cn.add_parser("helpmee", help="send the owner one notification with the fix step")
     hm.add_argument("device")
     hm.add_argument("name")
+    at = sub.add_parser("attach", help="show the owner images (PNG, JPEG, WebP) in this console")
+    at.add_argument("images", nargs="+")
+    at.add_argument("--caption", help="one line shown with the images")
     h = sub.add_parser("history", help="archived console sessions; with an id, that session's messages")
     h.add_argument("id", nargs="?")
     h.add_argument("--limit", type=int)
@@ -227,7 +232,11 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
         if not a.cmd:
             raise Refused("a command is needed (opsctl console --help)")
         project = env.get("OPS_CONSOLE_PROJECT")
-        method, path, body = route(a, stdin, env.get("OPS_CONSOLE_LANE"), project)
+        lane = env.get("OPS_CONSOLE_LANE")
+        if a.cmd != "attach":
+            method, path, body = route(a, stdin, lane, project)
+        elif lane not in LANES:
+            raise Refused("no OPS_CONSOLE_LANE: attach works only inside a lane console turn")
     except Refused as e:
         out.write("opsctl console: %s\n" % e)
         return 2
@@ -235,6 +244,10 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
     if not token:
         out.write("opsctl console: no %s: these commands work only inside a lane console turn\n" % TOKEN_ENV)
         return 2
+    if a.cmd == "attach":
+        def post(text):
+            hub(env).turn(token).append([{"kind": "text", "body": {"text": text}}])
+        return attachments.attach(a.images, a.caption, "/api/ops/console-attachments", {"lane": lane}, post, env, out)
     try:
         status, data = hub(env).turn(token).call(method, path, body)
     except HubError as e:

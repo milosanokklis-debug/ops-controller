@@ -11,7 +11,7 @@ import os
 import re
 import subprocess
 
-from opsctl import agents
+from opsctl import agents, followup
 
 FILE_CAP = 150_000  # characters of file text per target; the rest is read from the checkout
 MEMORY_CAP = 40_000
@@ -246,11 +246,23 @@ SYSTEM_RULES = """## Rules for this run (hub-improver, target `system`: the whol
   owner approves in chat, and each approved recommendation becomes its own section job.
 %s""" % (SYSTEM_NOTES, _MEMORY, _END)
 
+FOLLOWUP = """## Findings that get no fix now
+- A proven finding that gets no fix job, owner handoff or project proposal also becomes a GitHub issue, so another
+  agent can fix it later. After `opsctl job finding`, run with the same fingerprint and proof file:
+  `opsctl job followup --kind <%s> --fingerprint <the finding's> --title "<t>"
+  --at <path:line> --problem "<what goes wrong and when>" --fix "<suggested fix>" --proof-file <file> [--repo <owner/name>]`
+  It files each fingerprint once. When unsure whether it is a security finding, use `--kind security`: in a public
+  repo it goes to a private advisory.
+- An idea without proof is not a finding: no issue.
+- Before you write a fix handoff, look for the finding's issue: `gh issue list -R <owner/name> --label %s
+  --state open --json url,body` (its body holds the fingerprint). When there is one, name its URL in the handoff's
+  Context with "the PR says `Closes #<n>`". A private advisory: name its URL there and say the owner closes it.""" % ("|".join(followup.KINDS), followup.LABEL)
+
 
 OWNER_LOOP = """## Owner-loop rule (owner decision, hard)
 Never propose a finding, fix or fix job that adds, removes, moves or softens an `opsctl job ask` question, an owner
 approval or reject, a plan go, a brief, or where BigBossSteven answers instead of the owner. When such a point looks
-wrong, write it only in the notes as "owner decision, not changed"."""
+wrong, write it only in the notes as "owner decision, not changed": no finding and no issue."""
 OWNER_APPROVAL = """## Owner approval (agent-improver)
 - Every improvement, a notes-only update included, goes out as a handoff with `opsctl job spawn-fix ...
   --owner-approval`: it waits for the owner's approval and nothing builds before that.
@@ -292,6 +304,7 @@ def session_prompt(job, target, files, stats, memory, cut=False, position=None, 
         head,
         "## Target\n%s%s" % (agents._one(target, 200), " (%s)" % position if position else ""),
         SYSTEM_RULES if auditor == "hub-improver" else RULES,
+        FOLLOWUP,
         OWNER_LOOP if auditor in ("agent-improver", "hub-improver") else "",
         OWNER_APPROVAL if auditor == "agent-improver" else "",
         UNCHANGED if short_check else "",

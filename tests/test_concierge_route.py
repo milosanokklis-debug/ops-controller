@@ -59,7 +59,9 @@ class TestRoute(unittest.TestCase):
                            ("cancel aa11bb22. I will be at work", "personal"),
                            ("get the budget app to work again", None),
                            ("I have to work tonight", None),
-                           ("fix the button in work mode", None)):
+                           ("fix the button in work mode", None),
+                           ("I'm done for work today, check my canvas", "personal"),
+                           ("add a tab for work in personal-planner", "hub")):
             with self.subTest(text):
                 self.assertEqual(self.lanes(text), [(lane, text)])
 
@@ -72,6 +74,15 @@ class TestRoute(unittest.TestCase):
 
     def test_a_bare_lane_name_goes_on_from_the_lane_before_it(self):
         self.assertEqual([x[0] for x in self.lanes("what is open in the hub lane and work?")], ["hub", "work"])
+
+    def test_a_part_that_names_two_lanes_is_not_guessed(self):
+        self.assertEqual(self.lanes("in hub approve it, in work reject it"),
+                         [(None, "in hub approve it, in work reject it")])
+        self.assertEqual(self.lanes("ask work and personal what's failing"),
+                         [("work", "ask work"), (None, "personal what's failing")])
+        self.assertEqual(self.lanes("what is blocked in personal, work and hub"),
+                         [(None, "what is blocked in personal, work"), ("hub", "hub")])
+        self.assertEqual(self.lanes("on hub, work on the header"), [("hub", "on hub, work on the header")])
 
     def test_an_explicit_lane_wins_over_a_repo_and_a_personal_word(self):
         self.assertEqual(self.lanes("in work add my canvas export to ops-hub")[0][0], "work")

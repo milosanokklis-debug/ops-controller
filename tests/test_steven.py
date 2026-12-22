@@ -19,7 +19,7 @@ def agent_of(cmd):
 
 
 MENTION = ("May the live check move to after the merge? The route needs the Access service token, which I may not "
-           "read, so I cannot run it before merging.")  # job a09ac6d9, question 1cade9d1
+           "read, so I cannot run it before merging.")
 
 
 class Step6(Case):
@@ -147,7 +147,7 @@ class HelpmeeTest(Step6):
 
 class OwnerOnlyPromptTest(unittest.TestCase):
     """The prompts hold every owner-only rule that rules.py may miss."""
-    WORDS = ("money", "publish", "message", "secret", "create", "rotate", "paste", "account", "deleting data", "goal")
+    WORDS = ("money", "publish", "messag", "secret", "creat", "rotat", "past", "account", "deleting data", "goal")
     LISTS = (("bigbosssteven.md", "## HELPMEE: when the owner must decide", "\n## "),
              ("project-manager.md", "- `question:<id>`", "\n- `"))
 

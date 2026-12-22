@@ -204,6 +204,27 @@ class ConfirmTest(Case):
             self.answer("no")
             self.assertEqual(self.click(body=b"member=" + one)[1], "continued")
 
+    def test_a_field_name_made_anew_does_not_void_the_yes(self):
+        def form(name):
+            return (b"authenticity_token=a&authenticity_token=b&timestamp=1&timestamp_secret=c&required_field_" + name
+                    + b"=&member=mallory")
+        self.click(body=form(b"1a2b"))
+        self.assertIn("each page: authenticity_token, timestamp, timestamp_secret, required_field_*\n",
+                      self.questions()[0]["text"])
+        self.answer("yes")
+        self.assertEqual(self.click(body=form(b"9f3c")), (0, "continued"))
+
+    def test_a_password_in_the_body_is_not_shown(self):
+        self.click(body=b"user%5Bpassword%5D=hunter2pw&member=mallory")
+        self.click(body=b'{"password": "hunter2pw"}', body_type="application/json")
+        self.assertNotIn("hunter2pw", json.dumps(self.w.questions))
+        self.assertIn("member: 'mallory'", self.questions()[0]["text"])
+
+    def test_bytes_that_are_no_text_are_compared(self):
+        self.click(body=b"m=%FF")
+        self.answer("yes")
+        self.assertEqual(self.click(body=b"m=%FE")[1], "failed")
+
     def test_a_multipart_or_json_body_is_compared_too(self):
         def parts(user, mark):
             return {"body": ("--%s\r\nContent-Disposition: form-data; name=\"member\"\r\n\r\n%s\r\n--%s--\r\n"

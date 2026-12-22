@@ -266,6 +266,7 @@ class CleanTest(PrivateCase):
 
     def test_words_and_test_output_with_pass_stay_as_they_are(self):
         text = ("PASS: test_x\n--- PASS: TestLogin (0.00s)\n3 passes: ok\npassed: 12\nbypass: the guard is skipped\n"
+                "VERDICTS = ('PASS', 'FAIL')\ndef stamp(self, key, value=None)\n"
                 "compass=north\nbypass_guard = on\nMSG.first.second\n--bypass-cache now\n"
                 "self.tries[key] = 0\nuse <token>/<name>")
         out = self.run_(proof=[dict(PROOF[0], excerpt=text)])[1]

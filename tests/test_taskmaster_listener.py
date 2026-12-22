@@ -82,6 +82,13 @@ class Start(TaskmasterCase):
         self.assertIn("connection cloudflare: failed", cmd.stdin)
         self.assertNotIn(env["OPSCTL_CHECK_TOKEN"], cmd.stdin + " ".join(cmd.argv) + "\n".join(self.lines))
 
+    def test_the_code_checks_know_the_jobs_repo_for_a_job_without_prs(self):
+        self.finished()
+        self.launcher.add(FakeHandle(ticks=LONG, pid=1))
+        with mock.patch.object(checks, "facts", return_value=facts()) as f:
+            self.run_for(5)
+        self.assertEqual(f.call_args.kwargs["repo"], "me/app")
+
     def test_one_claim_in_10_minutes_and_none_while_a_taskmaster_runs(self):
         self.run_for(1790)
         self.assertEqual(len(self.claims()), 3)

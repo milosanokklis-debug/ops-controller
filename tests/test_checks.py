@@ -167,6 +167,19 @@ class GateTest(ChecksCase):
         self.assertFalse(self.facts({pr(CONTROLLER, 1): docs, pr(CONTROLLER, 2): view("OPEN")})["docs_only"])
         self.assertFalse(self.facts({pr(CONTROLLER, 1): view("CLOSED", files=("README.md",))})["docs_only"])
 
+    def test_a_repo_without_a_merged_pr_still_has_a_version_to_test(self):
+        newest = lambda repo, argv: (0, SHA) if argv[:2] == ["api", "repos/%s/commits/HEAD" % repo] else (1, "no")
+        for repo, gh, versions in ((CONTROLLER, None, {CONTROLLER: self.sha[CONTROLLER][0]}), ("o/other", newest, {"o/other": SHA})):
+            with self.subTest(repo=repo):
+                f = checks.facts([], gh, self.env, self.sd, here=self.here, run=self.run_cmd, repo=repo)
+                self.assertEqual((f["waits"], f["versions"], f["docs_only"]), ([], versions, False))
+        self.assertEqual(self.facts({pr(CONTROLLER, 1): view("CLOSED")})["versions"], {CONTROLLER: self.sha[CONTROLLER][0]})
+
+    def test_a_version_github_does_not_give_waits(self):
+        f = checks.facts([], lambda repo, argv: (1, "HTTP 502"), self.env, self.sd, here=self.here, run=self.run_cmd, repo="o/other")
+        self.assertEqual(f["versions"], {})
+        self.assertIn("HTTP 502", f["waits"][0])
+
     def test_a_job_without_prs_starts_the_agent(self):
         self.assertTrue(self.gate({})[0])
 
@@ -265,6 +278,12 @@ class CommandTest(ChecksCase):
         self.assertIn("Done when: the button works", out)
         self.assertEqual({c[0] for c in self.hub.calls}, {"job", "job_check"})
         self.assertEqual(self.hub.job_check(self.jid)["current"]["state"], "waiting")
+
+    def test_dry_run_of_a_job_without_prs_prints_the_version_to_test(self):
+        self.w.jobs[self.jid]["pr_urls"] = []
+        rc, out = self.taskmaster("dry-run", "--job", self.jid)
+        self.assertEqual(rc, 0)
+        self.assertIn("The version of %s to test: %s" % (CONTROLLER, self.sha[CONTROLLER][0]), out)
 
     def test_dry_run_on_a_hub_without_the_check_routes_still_prints_the_facts(self):
         self.w.check_routes = False

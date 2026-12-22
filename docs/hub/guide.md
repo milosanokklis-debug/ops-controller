@@ -75,8 +75,8 @@ setting is on. The Builder asks with `opsctl job qa-request`. On FAIL it is resu
 
 ## Questions
 
-- A Builder asks with `opsctl job ask` and ends its turn. BigBossSteven answers. Questions about money, publishing or
-  messaging, secrets or accounts, deleting data or changing the goal go to the owner as a HELPMEE, a
+- A Builder asks with `opsctl job ask` and ends its turn. BigBossSteven answers. A question that asks to spend money,
+  publish or message, act on a secret or account, delete data or change the goal goes to the owner as a HELPMEE, a
   question only the owner answers.
 - A Qualifier's question goes to the owner (`needs_answers`). For AUTO jobs BigBossSteven tries first; for PLAN jobs
   the owner answers in the chat.

@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- A question that only mentions a token, billing or publishing goes to BigBossSteven (or the project manager) instead
+  of straight to the owner as HELPMEE; a request for an owner-only act still reaches the owner (job 1828054a).
 - A job whose Builder resume is queued and only waits for a build slot is no longer flagged by the watchdog (a QA
   request reported as lost, or a dead Builder). The listener state gets `resume_blocked`, which the watchdog trusts
   only while the state is fresh. No new hub read.

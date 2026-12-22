@@ -7,6 +7,7 @@ import unittest
 
 from tests.agentsim import ScriptLauncher
 from tests.test_listener import SIDS, Case
+from tests.test_steven import MENTION
 
 
 def agents_of(launcher):
@@ -67,6 +68,15 @@ class QualifierStevenTest(Case):
         self.assertEqual(agents_of(self.launcher), ["qualifier"])
         self.assertEqual(self.w.jobs[self.jid]["state"], "needs_answers")
         self.assertIsNone(self.owner_q()[0]["answer"])
+        self.no_escalation()
+
+    def test_b_a_mention_only_question_reaches_steven(self):
+        self.start([("qualifier", ask(MENTION), 3), ("bigbosssteven", None, 3)])
+        self.run_for(300)
+        self.assertEqual(agents_of(self.launcher), ["qualifier", "bigbosssteven"])
+        prompt = self.launcher.launched[1][0].stdin
+        self.assertIn(MENTION, prompt)
+        self.assertNotIn("Questions left for the owner by the listener", prompt)
         self.no_escalation()
 
     def test_c_steven_ends_without_answering_and_is_not_restarted(self):

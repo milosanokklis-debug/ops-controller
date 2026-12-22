@@ -282,7 +282,7 @@ class World:
     def tick(self, now):
         self.now = now
         for j in self.jobs.values():
-            if j["lease_expires_at"] is not None and j["lease_expires_at"] <= now:
+            if j["state"] != "review" and j["lease_expires_at"] is not None and j["lease_expires_at"] <= now:
                 self._retry(j, "job.lease_expired")
 
     def _retry(self, j, event):
@@ -646,7 +646,7 @@ class DeviceHub:
         if pr_url:
             j["pr_url"] = pr_url
         if state == "review" and j["state"] == "building":
-            j.update(state="review", holder=self.id, lease_expires_at=None)
+            j.update(state="review", holder=self.id)
         j["note"] = note
         self._touch(j)
         return True

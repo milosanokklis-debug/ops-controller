@@ -3,6 +3,7 @@ PRs, settles what GitHub shows merged or closed, and puts one job a pass back in
 import unittest
 from unittest import mock
 
+from opsctl import qa
 from opsctl.hub import CliHub, HubError
 from tests.fakes import FakeHandle, FakeLauncher
 from tests.test_ci_watch import GREEN, HEAD
@@ -119,25 +120,32 @@ class NobodyHoldsItTest(DoneCase):
         self.gh.views.update({URL: self.pr("MERGED", headRefName="ops/%s" % jid),
                               URL2: self.pr(headRefName="ops/%s" % jid, **second)})
         self.w.reopens[jid] = 2
+        self.next_devops_run()
         self.run_for(1)
         self.assertEqual((self.state(jid), self.w.jobs[jid]["lease_expires_at"]), ("review", None))
         return jid
+
+    def next_devops_run(self):
+        self.devops = FakeHandle(ticks=LONG, pid=950)
+        self.launcher.add(self.devops)
 
     def active(self, jid, kind):
         return [f for f in self.flags(jid, kind) if f["cleared_at"] is None]
 
     def devops_clears(self, jid):
         self.assertEqual(len(self.active(jid, "devops")), 1)
+        self.run_for(5)
         self.hub.clear_flag(jid, "devops")
+        self.devops.killed = True
+        self.next_devops_run()
 
-    def to_the_owner(self, jid):
-        for _ in range(3):
+    def to_the_owner(self, jid, tries=3):
+        for _ in range(tries):
             self.devops_clears(jid)
             self.run_for(1000)
         self.assertEqual(self.active(jid, "devops"), [])
         (f,) = self.active(jid, "helpmee")
-        self.assertIn(URL2, f["reason"])
-        self.assertNotIn(URL + ",", f["reason"])
+        self.assertIn("Devops ended its tries with a PR still not merged: %s" % URL2, f["reason"])
 
     def test_devops_gets_it_twice_more_then_the_owner(self):
         for second in ({"mergeable": "CONFLICTING"}, {"mergeable": "MERGEABLE"}):
@@ -149,6 +157,15 @@ class NobodyHoldsItTest(DoneCase):
                 self.assertEqual((self.state(jid), self.w.reopens[jid], len(self.calls("reopen_job"))), ("review", 3, 1))
                 self.run_for(4000)
                 self.assertEqual(len(self.flags(jid, "helpmee")), 1)
+
+    def test_an_auto_merge_that_cannot_happen_or_an_old_qa_request_does_not_strand_it(self):
+        for name in ("auto-merge", "qa request"):
+            with self.subTest(name):
+                self.setUp()
+                jid = self.parked(**({"autoMergeRequest": {"enabledAt": "x"}} if name == "auto-merge" else {}))
+                if name == "qa request":
+                    self.w.progress.append({"job_id": jid, "at": self.w.now, "text": qa.request_entry(URL2, HEAD)})
+                self.to_the_owner(jid)
 
     def test_a_cleared_flag_leaves_15_minutes_for_the_checks_and_the_merge(self):
         jid = self.parked()
@@ -164,7 +181,7 @@ class NobodyHoldsItTest(DoneCase):
         self.to_the_owner(jid)
         self.w._clear_flag(jid, "helpmee", "person:owner")
         self.run_for(1000)
-        self.to_the_owner(jid)
+        self.to_the_owner(jid, tries=2)
 
     def test_a_flag_the_hub_did_not_take_is_not_counted(self):
         jid = self.parked()

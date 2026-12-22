@@ -12,7 +12,7 @@ Copied from upstream on 2026-10-23 and committed under plugins/ (this folder). T
 
 Adapted (kit-owned, derived from an upstream skill):
 
-- **caveman-report** (kit-code): the report-writing rules of `skills/caveman` from [JuliusBrussee/caveman@1e91f13](https://github.com/JuliusBrussee/caveman/tree/1e91f1306d602d4ca23618701b1185575ae1869b/skills/caveman), Apache-2.0 (LICENSE, LICENSE-MIT and NOTICE copied into the folder; the change is stated in the skill). Modes, slash commands and hooks removed; the kit's REPORT labels kept.
+- **caveman-report** (kit-code): the report-writing rules of `skills/caveman` from [JuliusBrussee/caveman@1e91f13](https://github.com/JuliusBrussee/caveman/tree/1e91f1306d602d4ca23618701b1185575ae1869b/skills/caveman), Apache-2.0 (LICENSE, LICENSE-MIT and NOTICE copied into the folder; the change is stated in the skill). Modes, slash commands and hooks removed, the drop-articles and fragment rules replaced by complete sentences; the kit's REPORT labels kept.
 
 Pinned or fetched instead of vendored (not synced by `sync`):
 

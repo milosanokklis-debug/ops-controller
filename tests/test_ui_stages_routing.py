@@ -6,6 +6,7 @@ from unittest import mock
 
 from opsctl import agents
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STAGES = ("ui-tokens", "ui-components", "ui-layout", "ui-state", "ui-qa")
 
 
@@ -55,6 +56,18 @@ class RequestedAgentTest(unittest.TestCase):
     def test_no_field_no_line(self):
         self.assertNotIn("Requested agent", qualifier_prompt())
         self.assertNotIn("Requested agent", qualifier_prompt(requested_agent=None))
+
+
+class UiWorkRoutingTest(unittest.TestCase):
+    def test_ui_work_goes_to_the_stage_agents(self):
+        for path in ("agents-src/qualifier.md.tmpl", "agents/qualifier.md", "agents/project-qualifier.md"):
+            with open(os.path.join(ROOT, path)) as f:
+                text = " ".join(f.read().split())
+            with self.subTest(path):
+                self.assertNotRegex(text, r"ui-(builder|forge)")
+                self.assertIn("A small visual change goes to the stage agent that owns most of it.", text)
+                self.assertIn("A new site, page or redesign is one job per stage, in stage order; a single job starts "
+                              "with the first stage it needs.", text)
 
 
 if __name__ == "__main__":

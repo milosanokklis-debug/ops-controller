@@ -68,12 +68,6 @@ class GeneratedTest(unittest.TestCase):
                            "ui-tokens", "ui-components", "ui-layout", "ui-state", "ui-qa",
                            "agent-maker|agent-researcher|ui-tokens|ui-components|ui-layout|ui-state|ui-qa"):
                 self.assertIn(needle, out, "%s: %s" % (v, needle))
-            builder = [l for l in out.splitlines() if "`ui-builder` only when" in l]
-            self.assertTrue(builder, v)
-            self.assertIn("deprecated", " ".join(builder).lower())
-            forge = [l for l in out.splitlines() if "`ui-forge` for a new site" in l]
-            self.assertTrue(forge, v)
-            self.assertIn("deprecated", out[out.index("`ui-forge` for a new site"):].split(".")[0])
             self.assertIn("(withheld: not a valid agent)", out)
 
     def test_agent_maker_jobs_bring_the_catalog_repos(self):

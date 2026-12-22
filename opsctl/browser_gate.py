@@ -23,8 +23,9 @@ FIELDS_MAX, FIELD_MAX = 12, 80
 # Rails and GitHub put new values in these on every page load, so two bodies are compared without them.
 FRESH = re.compile(r"authenticity_token|timestamp|timestamp_secret|required_field_\w+")
 # A field's name, not a setting's: `client_secret` and `code`, but not `secret_scanning` or `code_review`.
-_PASSWORD = re.compile(r"(^|[^a-z])(passw(or)?d|pwd|passphrase|passcode|pin|t?otp|(secret|code)([^a-z]*value)?[^a-z]*$)"
-                       r"([^a-z]|$)", re.I)
+_PASSWORD = re.compile(r"password|passwd|passphrase|passcode|(^|[^a-z])((pwd|pin|t?otp)([^a-z]|$)|"
+                       r"(secret|code)([^a-z]*value)?[^a-z]*$)", re.I)
+_SETTING = re.compile(r'"?(on|off|true|false|null|[01]|enabled?|disabled?)?"?')
 
 TOKEN = r"gh[pousr]_[A-Za-z0-9]{20,255}|github_pat_[A-Za-z0-9_]{20,255}"
 # Also looks like a secret: any long run with a digit in it, and recovery codes such as 1a2b3-c4d5e.
@@ -153,7 +154,7 @@ def _readable(pairs):
 
 def _listed(pairs):
     shown = ["- %s: %r" % (line(k).encode("utf-8", "backslashreplace").decode() or "(no name)",
-                           "(hidden)" if _PASSWORD.search(k) else line(v)) for k, v in pairs[:FIELDS_MAX]]
+                           "(hidden)" if _PASSWORD.search(k) and not _SETTING.fullmatch(v) else line(v)) for k, v in pairs[:FIELDS_MAX]]
     return shown + (["- and %d more" % (len(pairs) - FIELDS_MAX)] if len(pairs) > FIELDS_MAX else [])
 
 

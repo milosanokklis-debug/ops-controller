@@ -2,6 +2,7 @@
 import io
 import os
 import unittest
+from unittest import mock
 
 from opsctl import qa, state
 from tests.agentsim import ScriptLauncher
@@ -514,6 +515,42 @@ class UsagePauseTest(unittest.TestCase):
     def test_S6_dead_slot_without_the_flag_still_stalls(self):
         slot = {"state": "dead", "role": "builder", "dead_at": self.NOW - 600, "why": "exited (rc 1)"}
         self.assertIn("dead for 10 min", self.verdict(self.job(), slot))
+
+
+class ResumeQueuedTest(WCase):
+    NOW = 10 ** 9
+    PR = "https://github.com/me/app/pull/21"
+
+    def run_watchdog(self, slot="dead", qa_pending=True, saved_age=0, listed=("j1",), idle=0):
+        job = {"id": "j1", "flow": "v3", "state": "review", "flags": [], "questions": [], "progress":
+               [{"at": self.NOW - 34 * 60, "text": qa.request_entry(self.PR, "c" * 40)}] if qa_pending else []}
+        state.update(self.sd, listener={"saved_at": self.NOW - saved_age, "resume_blocked": list(listed),
+                                        "slots": {"j1": {"role": "builder", "state": slot, "log": "l",
+                                                         "dead_at": self.NOW - 3600}}})
+        kinds = []
+
+        class Hub:
+            def set_flag(self, jid, kind, reason):
+                kinds.append(kind)
+
+        with mock.patch.object(watchdog.progress, "list_jobs", return_value=([job], None)):
+            watchdog.run(Hub(), self.sd, self.NOW, out=io.StringIO(), mtime=lambda p: self.NOW - idle,
+                         pid_alive=lambda pid, sid: True)
+        return kinds
+
+    def test_queued_resume_with_a_pending_qa_request_is_not_flagged(self):
+        self.assertEqual(self.run_watchdog(), [])
+
+    def test_queued_resume_of_a_dead_builder_is_not_flagged(self):
+        self.assertEqual(self.run_watchdog(qa_pending=False), [])
+
+    def test_stale_state_or_unlisted_job_is_flagged(self):
+        self.assertEqual(self.run_watchdog(saved_age=600), ["devops"])
+        self.assertEqual(self.run_watchdog(listed=("other",)), ["devops"])
+        self.assertEqual(self.run_watchdog(qa_pending=False, listed=()), ["stalled"])
+
+    def test_listed_running_slot_with_an_idle_log_is_stalled(self):
+        self.assertEqual(self.run_watchdog(slot="running", qa_pending=False, idle=3600), ["stalled"])
 
 
 if __name__ == "__main__":

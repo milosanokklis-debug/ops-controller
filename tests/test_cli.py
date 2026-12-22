@@ -14,6 +14,9 @@ class HelpTest(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         for cmd in ("listen", "status", "init", "update"):
             self.assertIn(cmd, p.stdout)
+        usage = " ".join(p.stdout.split("\n\n")[0].split())
+        for cmd in ("docs", "project", "console", "connections"):
+            self.assertIn("," + cmd + ",", usage.replace(" ", ""))
 
 
 class UpdateCliTest(unittest.TestCase):

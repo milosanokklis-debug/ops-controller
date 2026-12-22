@@ -504,6 +504,35 @@ class RestartTest(Case):
         self.assertIn("restart", self.w.progress[-1]["text"])
 
 
+class RestartKeepsHandbackTest(Case):
+    def restart_over(self, content):
+        self.building()
+        os.makedirs(os.path.join(self.sd, "requests"), exist_ok=True)
+        rq = os.path.join(self.sd, "requests", "%s.json" % self.jid)
+        with open(rq, "w") as f:
+            f.write(content)
+        posted = len(self.w.progress)
+        rc, out = self.run_("devops", "restart", "--note", "x")
+        with open(rq) as f:
+            return rc, out, f.read(), len(self.w.progress) - posted
+
+    def test_a_queued_handback_is_never_replaced(self):
+        for kind in ("qa-handback", "ci-handback", "qa-pass"):
+            with self.subTest(kind):
+                queued = json.dumps({"job_id": self.jid, "kind": kind, "note": "findings"})
+                rc, out, after, posted = self.restart_over(queued)
+                self.assertNotEqual(rc, 0, out)
+                self.assertIn(kind, out)
+                self.assertEqual((after, posted), (queued, 0))
+
+    def test_a_plain_restart_or_broken_request_is_replaced(self):
+        for content in (json.dumps({"job_id": self.jid, "note": "old"}), "{broken", "[]"):
+            with self.subTest(content):
+                rc, out, after, _ = self.restart_over(content)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(json.loads(after)["note"], "x")
+
+
 if __name__ == "__main__":
     unittest.main()
 

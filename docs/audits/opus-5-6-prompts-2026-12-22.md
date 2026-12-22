@@ -13,7 +13,8 @@ Sources, read 2026-12-22:
 
 The best-practices page adds three things to check: aggressive wording such as "CRITICAL: You MUST", "if in doubt, use
 the tool" rules, and requests to write reasoning in the reply. A search of the files below found all-caps wording only
-in two vendored skills, `emil-design-eng` and `shadcn` (see their rows), and none of the other two.
+in two vendored skills, `emil-design-eng` and `shadcn` (see their rows), and no
+"if in doubt" rule or request to write out reasoning.
 
 The rule against telling the model not to think comes from the Opus 5.5 guide, which the 5.6 guide points to:
 https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5
@@ -65,10 +66,11 @@ means no hit was a conflict; it does not mean every line was read.
 | `agents/shared/hub-builder.md` | copied into every Builder | none |
 | `agents-src/qualifier.md.tmpl` | source of both qualifiers | none; `--reasoning` is a one-line justification, not a reasoning dump |
 | `skills/make-agent/templates/agent.md.tmpl` | source of new agents | none |
-| `plugins/kit-code/agents/verifier.md` | always (`model: opus`) | `plugins/kit-code/agents/verifier.md:7` preloads caveman-report, so it read the rule above. Fixed there; this file is unchanged |
+| `plugins/kit-code/agents/verifier.md` | always (`model: opus`) | `plugins/kit-code/agents/verifier.md:7` preloads caveman-report, so it read the "Drop articles" rule (see the caveman-report row). Fixed there; this file is unchanged |
 | `opsctl/agents.py` | prompts of every listener-started role | none |
 | `opsctl/audit.py` | auditor session prompts | none |
 | `opsctl/console.py` | console turn prompts | none |
+| `scripts/independent-review.sh` | only with `REVIEW_MODEL=opus`; Sonnet by default | none |
 | `ops-pc-agents: src/slides/plan.ts` | always (`model: "opus"`) | none; it has strict word limits, see Follow-ups |
 | `ops-pc-agents: src/slides/review.ts` | always (`model: "opus"`) | none; same word limits |
 | `skills/agent-research/SKILL.md` | loaded by its Opus role | none |
@@ -76,6 +78,7 @@ means no hit was a conflict; it does not mean every line was read.
 | `skills/ui-change/SKILL.md` | loaded by its Opus role | none |
 | `skills/ui-forge/SKILL.md` | loaded by its Opus role | none |
 | `skills/ui-stages/SKILL.md` | loaded by its Opus role | none |
+| `skills/ui-stages/art-direction.md` | read by the Qualifiers, the Project-Planner and the UI stage Builders (added by #515) | none |
 | `plugins/kit-code/skills/caveman-report/SKILL.md` | loaded by Builders or the verifier | `plugins/kit-code/skills/caveman-report/SKILL.md:16` and `:18` (before this job): a fragment pattern and "Drop articles", against the guide's "Make writing easier to follow". Fixed in step 2 |
 | `plugins/kit-code/skills/code-graph/SKILL.md` | loaded by Builders or the verifier | none |
 | `plugins/kit-code/skills/code-principles/SKILL.md` | loaded by Builders or the verifier | none |

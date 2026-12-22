@@ -4,7 +4,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILDERS = ("builder", "local-builder", "agent-maker", "ui-tokens", "ui-components", "ui-layout", "ui-state",
-            "ui-qa", "ui-builder")
+            "ui-qa")
 CHECKERS = ("agents/qa-kevin.md", "plugins/kit-code/agents/verifier.md")
 
 

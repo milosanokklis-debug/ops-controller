@@ -54,16 +54,9 @@ class AgentPointerTest(unittest.TestCase):
             self.assertNotIn("Never ask the owner. ", text, name)
             self.assertIn("no `Picked direction:`", text, name)
 
-    def test_ui_forge_asks_with_an_image_per_option(self):
-        text = self.agent("ui-forge")
-        self.assertIn("--option A <work>/frames/r<n>/", text)
-        self.assertNotIn("issue: <comment url>", text)
-
     def test_an_answer_to_the_image_helpmee_repeats_the_round(self):
-        for path in ("skills/ui-stages/art-direction.md", "agents/ui-forge.md"):
-            text = " ".join(read(os.path.join(ROOT, path)).split())
-            self.assertIn("An answer to a `HELPMEE (art direction images)` is no feedback: ask the same round again", text,
-                          path)
+        text = " ".join(read(os.path.join(STAGES, "art-direction.md")).split())
+        self.assertIn("An answer to a `HELPMEE (art direction images)` is no feedback: ask the same round again", text)
 
     def test_a_builder_records_the_pick_in_the_design_ledger(self):
         self.assertIn("design/STAGES.md", read(os.path.join(STAGES, "art-direction.md")))

@@ -56,7 +56,7 @@ class Reviewers(unittest.TestCase):
 
 class AgentsPoint(unittest.TestCase):
     FILES = tuple("agents/%s.md" % n for n in (
-        "builder", "agent-maker", "agent-researcher", "local-builder", "ui-builder", "ui-forge", "ui-tokens",
+        "builder", "agent-maker", "agent-researcher", "local-builder", "ui-tokens",
         "ui-components", "ui-layout", "ui-state", "ui-qa", "bigbosssteven")) + (
         "skills/make-agent/templates/agent.md.tmpl",)
 
@@ -75,7 +75,7 @@ class ReviewerBriefs(unittest.TestCase):
     """Whoever briefs a reviewer or verifier hands over the `Improved` text, or a missing one fails a good build."""
 
     def test_each_critical_brief_carries_the_improved_text(self):
-        for n in ("builder", "agent-maker", "agent-researcher", "ui-builder", "ui-forge"):
+        for n in ("builder", "agent-maker", "agent-researcher"):
             t = flat(read("agents/%s.md" % n))
             self.assertIn("`Improved` text", t.split("each with only the diff")[1].split("Fix blockers")[0], n)
         t = read("plugins/kit-core/skills/build/SKILL.md")

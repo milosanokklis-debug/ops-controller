@@ -292,7 +292,15 @@ qa-kevin: record your verdict on a PR at its head; it goes to the job and the PR
 builder: every PR is merged; the job is done
 
 - `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+- `--pr PR` (required): a PR of the job; its other recorded PRs are checked too
+
+### `opsctl job pr-drop`
+
+builder, devops: a PR of a multi-PR job was closed without a merge on purpose; it no longer holds the job's done
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
 - `--pr PR` (required)
+- `--reason REASON` (required): why its change is not needed, or which PR has it
 
 ### `opsctl job finish`
 

@@ -96,6 +96,8 @@ class CliHub:
             data = json.loads(out) if out else None
         except ValueError:
             data = out
+        if status == 422 and body and "merged_prs" in body:  # a hub before v3.97 does not know the field
+            return self.call(method, path, {k: v for k, v in body.items() if k != "merged_prs"})
         return status, data
 
     def _ok(self, method, path, body=None):
@@ -183,13 +185,27 @@ class CliHub:
             body["hit"] = True
         return 200 <= self.call("PUT", "/usage", body)[0] < 300
 
-    def complete(self, job_id, result, pr_url=None, note=None):
-        body = {"result": result}
+    def complete(self, job_id, result, pr_url=None, note=None, merged_prs=None):
+        """merged_prs (v3.97): the PRs of a multi-PR job seen merged; the hub refuses done (409 prs_open) while another
+        one is open. An agent's call has no outbox: its refusal raises with the hub's reason."""
+        path, body = "/queue/%s/complete" % _jid(job_id), {"result": result}
         if pr_url:
             body["pr_url"] = pr_url
         if note:
             body["note"] = _cap(note)
-        return self._deliver("POST", "/queue/%s/complete" % _jid(job_id), body)
+        if merged_prs:
+            body["merged_prs"] = list(merged_prs)
+        if self.outbox is None:
+            self._held(path, body)
+            return True
+        return self._deliver("POST", path, body)
+
+    def settle_pr(self, job_id, url, state, reason=None):
+        """v3.97: one of the job's PRs is settled, state merged or dropped (with a reason)."""
+        body = {"url": url, "state": state}
+        if reason:
+            body["reason"] = _cap(reason, 2000)
+        return self._ok("POST", "/jobs/%s/prs/settle" % _jid(job_id), body)[1]
 
     # ---- contract v3, device routes (docs/contract.md "Contract v3: coding jobs"). These answer at once, never
     # through the outbox: the caller (listener or an agent's `opsctl job`) needs the result or the refusal.

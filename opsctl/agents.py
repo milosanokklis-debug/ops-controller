@@ -460,6 +460,32 @@ def pr_repo(url):
     return "/".join(url.split("/")[3:5]).lower()
 
 
+def job_prs(job, repos):
+    """The job's PR urls (pr_url, its pr_urls, then progress pr_urls): valid, unique and on one of repos."""
+    urls = [job.get("pr_url")]
+    for p in [job] + [p for p in job.get("progress") or [] if isinstance(p, dict)]:
+        if isinstance(p.get("pr_urls"), list):
+            urls += p["pr_urls"]
+    out = []
+    for u in urls:
+        if isinstance(u, str) and PR_URL.fullmatch(u) and u not in out and pr_repo(u) in repos:
+            out.append(u)
+    return out
+
+
+_DROPPED = re.compile(r"PR dropped: (%s) \(" % PR_URL.pattern)
+
+
+def dropped_entry(pr, reason):
+    return "PR dropped: %s (%s)" % (pr, reason)
+
+
+def dropped_prs(job):
+    """The PRs `opsctl job pr-drop` noted. Only a hint: the hub refuses done while one is not settled there."""
+    found = [_DROPPED.match(str(p.get("text"))) for p in job.get("progress") or [] if isinstance(p, dict)]
+    return {m.group(1) for m in found if m}
+
+
 _BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,99}")
 
 

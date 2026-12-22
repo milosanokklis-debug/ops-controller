@@ -11,15 +11,8 @@ class CiWatchMixin:
     """Methods of Listener (opsctl/listener.py); no __init__, no state of its own."""
 
     def _job_prs(self, job):
-        """The job's PR urls (pr_url, then any pr_urls in progress) that are on one of the job's repos."""
-        urls = [job.get("pr_url")] + [u for p in job.get("progress") or [] if isinstance(p, dict)
-                                      for u in (p.get("pr_urls") if isinstance(p.get("pr_urls"), list) else [])]
-        repos, out = set(self._repos(job)), []
-        for u in urls:
-            if isinstance(u, str) and agents.PR_URL.fullmatch(u) and u not in out:
-                if agents.pr_repo(u) in repos:
-                    out.append(u)
-        return out
+        """The job's PR urls on its repos, without the ones `opsctl job pr-drop` settled."""
+        return [u for u in agents.job_prs(job, self._repos(job)) if u not in agents.dropped_prs(job)]
 
     def _read_pr(self, jid, pr, now):
         """ci.read() of one PR, or None when gh failed; read at most once per CI_EVERY (merge check and CI watch
@@ -40,41 +33,57 @@ class CiWatchMixin:
         self.pr_seen[pr] = (now, st)
         return st
 
+    def _listed_prs(self, jid, job):
+        """{url: (state, merged_at, head sha)} of the job branch's PRs on each job repo (`gh pr list --head`), without the
+        dropped ones. None when gh failed or answered nonsense."""
+        from opsctl import ci
+        branch, repos, dropped = job.get("branch") or "ops/%s" % jid, self._repos(job), agents.dropped_prs(job)
+        out = {}
+        for repo in repos:
+            rc, text = self.gh(repo, ci.list_argv(repo, branch))
+            try:
+                out.update(ci.read_list(text if rc == 0 else "", branch, repos))
+            except ValueError:
+                self.log("job %s: cannot list the PRs of %s (gh rc %s: %s)" % (jid, repo, rc, text if rc else "unreadable"))
+                return None
+        return {u: v for u, v in out.items() if u not in dropped}
+
     def _branch_prs(self, jid, job, now):
-        """[(url, merged, merged_at, head sha)] of the job branch's PRs: the job's own PR urls, else `gh pr list --head` on each
-        job repo (a Builder that exited before it reported). None when gh failed or answered nonsense."""
+        """[(url, merged, merged_at, head sha)] of the job's own PRs: the recorded ones, and the ones `gh pr list` shows on
+        its branch when none is recorded (a Builder that exited before it reported) or the job has several repos. A
+        recorded PR of a multi-PR job on another branch counts as not merged. None when gh failed."""
         if self.gh is None:
             return None
-        branch = job.get("branch") or "ops/%s" % jid
+        branch, repos, prs = job.get("branch") or "ops/%s" % jid, self._repos(job), self._job_prs(job)
         out = []
-        prs = self._job_prs(job)
         for pr in prs:
             st = self._read_pr(jid, pr, now)
             if st is None:
                 return None
-            if not st["cross"] and st["branch"] == branch:
-                out.append((pr, bool(st["merged"]), st["merged_at"], st["head"]))
-        if prs:
+            own = not st["cross"] and st["branch"] == branch
+            if own or len(prs) > 1 or len(repos) > 1:
+                out.append((pr, own and bool(st["merged"]), st["merged_at"], st["head"]))
+        if prs and len(repos) == 1:
             return out
-        repos = self._repos(job)
-        for repo in repos:
-            rc, text = self.gh(repo, ["pr", "list", "--head", branch, "--state", "all", "--json",
-                                      "url,state,headRefName,headRefOid,isCrossRepository,mergedAt"])
-            try:
-                rows = json.loads(text) if rc == 0 else None
-            except ValueError:
-                rows = None
-            if not isinstance(rows, list):
-                self.log("job %s: cannot list the PRs of %s (gh rc %s: %s)" % (jid, repo, rc, text if rc else "unreadable"))
-                return None
-            for r in rows:
-                u = r.get("url") if isinstance(r, dict) else None
-                if not (isinstance(u, str) and agents.PR_URL.fullmatch(u) and agents.pr_repo(u) in repos):
-                    continue
-                if r.get("headRefName") != branch or r.get("isCrossRepository") is not False:
-                    continue
-                out.append((u, r.get("state") == "MERGED", r.get("mergedAt"), str(r.get("headRefOid") or "")))
-        return out
+        listed = self._listed_prs(jid, job)
+        if listed is None:
+            return None
+        return out + [(u, state == "MERGED", at, head) for u, (state, at, head) in listed.items()
+                      if u not in prs and not (prs and state == "CLOSED")]
+
+    def _complete_done(self, jid, job, prs, note, pr_url=None):
+        """Complete the job done with its merged PRs (a multi-PR job names them all to the hub). True when it landed,
+        None when it waits in the outbox, False when the hub refused it, "error" on a hub error (logged)."""
+        many = len(prs) > 1 or len(agents.job_prs(job, self._repos(job))) > 1
+        try:
+            return self.hub.complete(jid, "done", pr_url=pr_url, note=note, merged_prs=prs if many else None)
+        except LeaseLost:
+            return False
+        except HubError as e:
+            if e.status in (403, 404, 409):
+                return False
+            self.log("job %s: complete done failed: %s" % (jid, e))
+            return "error"
 
     def _helpmee_recheck(self, jid, s, job, now):
         """A Builder waiting HELPMEE_RECHECK_SECS on owner questions only: its PR green resumes it, red or conflicting
@@ -116,15 +125,9 @@ class CiWatchMixin:
             return False
         urls = ", ".join(u for u, _, _, _ in seen)
         note = "merged: %s (Builder exited rc 0; seen by the listener)" % urls
-        try:
-            r = self.hub.complete(jid, "done", pr_url=seen[0][0], note=note)
-        except LeaseLost:
-            r = False
-        except HubError as e:
-            r = False if e.status in (403, 404, 409) else "error"
-            if r == "error":
-                self.log("job %s: complete after the Builder exit failed: %s" % (jid, e))
-                return False
+        r = self._complete_done(jid, job, [u for u, _, _, _ in seen], note, pr_url=seen[0][0])
+        if r == "error":
+            return False
         if r is None:
             self.merge_wait.add(jid)
             self.slots.pop(jid, None)
@@ -221,20 +224,21 @@ class CiWatchMixin:
                 if not st["open"] and not st["merged"] and jid in self.slots and pr not in self.closed_noted:
                     self.closed_noted = (self.closed_noted + [pr])[-200:]
                     self._ci_note(jid, "%s was closed without a merge; the job stays in review (reopen or merge "
-                                       "it, or fail the job on the website)" % pr)
+                                       "it, %sor fail the job on the website)"
+                                  % (pr, "drop it with `opsctl job pr-drop`, " if len(prs) > 1 else ""))
             return False
         if self._gate_holds(jid, j, [(pr, st["head"]) for pr, st in seen]):
             return False
-        urls = ", ".join(prs)
-        try:
-            r = self.hub.complete(jid, "done", note="merged: %s (seen by the listener)" % urls)
-        except LeaseLost:
-            r = False
-        except HubError as e:
-            r = False if e.status in (403, 404, 409) else "error"
-            if r == "error":
-                self.log("job %s: complete after the merge failed: %s" % (jid, e))
+        merged = [(pr, st["merged_at"]) for pr, st in seen]
+        if len(self._repos(j)) > 1:
+            extra = self._unreported(jid, j, prs)
+            if extra is None or self._gate_holds(jid, j, [(pr, head) for pr, _, head in extra]):
                 return False
+            merged += [(pr, at) for pr, at, _ in extra]
+        note = "merged: %s (seen by the listener)" % ", ".join(pr for pr, _ in merged)
+        r = self._complete_done(jid, j, [pr for pr, _ in merged], note)
+        if r == "error":
+            return False
         if r is None:
             self.merge_wait.add(jid)  # queued in the outbox: the job list shows done once it lands
             self.log("job %s: PRs merged; complete queued in the outbox" % jid)
@@ -246,9 +250,22 @@ class CiWatchMixin:
                     self.merge_next[jid] = now + MERGE_REFUSED  # another device's job: quiet
                 return False
             j = job  # the webhook marked it done first
-        self._merged(jid, j, now, merged_at=max(st["merged_at"] for _, st in seen) or None,
-                     note="merged: %s (seen by the listener)" % urls)
+        self._merged(jid, j, now, merged_at=max(at or "" for _, at in merged) or None, note=note)
         return True
+
+    def _unreported(self, jid, job, prs):
+        """[(url, merged_at, head)] of the merged PRs on the job's branch nobody reported. None, so not done yet, when
+        one is still open (recorded on the job, once) or gh failed."""
+        listed = self._listed_prs(jid, job)
+        if listed is None:
+            return None
+        new = {u: v for u, v in listed.items() if u not in prs}
+        still_open = [u for u, (state, _, _) in new.items() if state == "OPEN"]
+        if still_open and not all(u in self.closed_noted for u in still_open):
+            self.closed_noted = (self.closed_noted + still_open)[-200:]
+            self._ci_note(jid, "listener: %s is open on the job's branch and was not reported; the job is done once it is "
+                               "merged too" % ", ".join(still_open), pr_urls=agents.job_prs(job, self._repos(job)) + still_open)
+        return None if still_open else [(u, at, head) for u, (state, at, head) in new.items() if state == "MERGED"]
 
     def _merged(self, jid, job, now, merged_at=None, note=None):
         """A job this device held is done with its PRs merged: note it, queue the merge update, drop the slot

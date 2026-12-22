@@ -301,7 +301,7 @@ with an unsettled one is refused with `prs_open`. A job with one PR ends as desc
   every PR's state (merged, conflict, red checks) in its note, then flags Devops, whose own tries end in a HELPMEE to
   the owner. It waits while a flag, a question, a QA request, auto-merge or a queued restart is active, near the
   usage limit and without a free build slot. A review job this device holds without a slot goes back to the build
-  queue through the hub.
+  queue through the hub; a refusal (another device holds it) is asked again after 6 hours.
 - A job the hub reopened for Devops is in review, held by no device (it has no lease). With a PR still not merged 15
   minutes after Devops cleared its flag, the listener flags Devops again, twice, then the owner gets a HELPMEE that
   names the PRs. A HELPMEE cleared with the PR still open starts this again.

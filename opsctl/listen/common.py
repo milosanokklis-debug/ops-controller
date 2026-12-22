@@ -37,6 +37,7 @@ NET_EVERY = 600  # the safety net reads the unfinished PRs of done jobs this oft
 NET_PRS = 20     # at most this many of them with gh a pass,
 NET_SECS = 60    # and starts no more gh reads after this long (it runs inside the tick)
 REOPEN_DAYS = 14  # a job done longer ago than this is not reopened for an open PR
+REOPEN_REFUSED = 6 * 3600  # a reopen the hub refused (another device or job has it): asked again after this
 AUTO_NOTE = ("You ended your turn with the job's work unfinished (a background task or subagent still pending?) and "
              "the headless session exited. Continue from the progress log and the branch. Run checks, subagents and "
              "CI waits in the foreground; end your turn only when the job is done, handed to review with its work "

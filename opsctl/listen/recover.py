@@ -5,7 +5,7 @@ import time
 from opsctl import agents, qa
 from opsctl.hub import HubError, seconds
 from opsctl.listen.common import (CI_EVERY, CI_SETTLE, MERGE_REFUSED, NET_EVERY, NET_PRS, NET_SECS, PARTIAL_NOTE,
-                                  PARTIAL_RESUMES, REOPEN_DAYS, _active, _open_questions)
+                                  PARTIAL_RESUMES, REOPEN_DAYS, REOPEN_REFUSED, _active, _open_questions)
 
 STATUS = {"conflict": "merge conflict with %s", "red": "checks red", "pending": "checks running", "green": "checks green"}
 
@@ -99,7 +99,7 @@ class RecoverMixin:
         try:
             self.hub.reopen_job(jid, reason, prs)
         except HubError as e:
-            self.recover_next[jid] = now + MERGE_REFUSED
+            self.recover_next[jid] = now + (REOPEN_REFUSED if e.status == 409 else MERGE_REFUSED)
             self.reopen_off = e.status in (404, 422)
             self.log("job %s: not reopened%s: %s" % (jid, " (a hub before v3.97: not asked again)" if self.reopen_off else "", e))
             return False

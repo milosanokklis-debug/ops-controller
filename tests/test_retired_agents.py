@@ -2,6 +2,8 @@
 import argparse
 import io
 import os
+import re
+import subprocess
 import tempfile
 import unittest
 
@@ -88,3 +90,26 @@ class SetupTest(unittest.TestCase):
         for rel in ("agents/ui-builder.md", "agents/ui-forge-fx.md", "skills/ui-forge", "skills/ui-change"):
             self.assertIn("would remove: " + self.path(rel), out)
         self.assertEqual([r for r in OLD_FILES if not os.path.exists(self.path(r))], [])
+
+
+class LeftoverNamesTest(unittest.TestCase):
+    """The old names stay only in setup's removal list, the sweep prefixes and the qa catalog entries taken from ui-forge."""
+
+    SEARCHED = ("agents", "agents-src", "skills", "opsctl", "scripts", "plugins", "README.md", "docs/design.md",
+                "docs/owner-steps.md", "docs/handoff-template.md", "docs/hub")
+    ALLOWED = {"opsctl/setup.py": r"(?s)\nRETIRED = \{.*?\}\n", "opsctl/sweep.py": r'ui-forge-(?=[",])'}
+
+    def test_no_other_file_names_a_retired_agent_or_skill(self):
+        listed = subprocess.run(["git", "ls-files", "-z", "--", *self.SEARCHED], cwd=ROOT, capture_output=True, text=True,
+                                check=True).stdout.split("\0")
+        paths = [p for p in listed if p and not p.startswith("skills/ui-stages/catalog/qa/")]
+        self.assertIn("agents/builder.md", paths)
+        found = []
+        for path in paths:
+            with open(os.path.join(ROOT, path), encoding="utf-8", errors="replace") as f:
+                text = f.read()
+            if path in self.ALLOWED:
+                text = re.sub(self.ALLOWED[path], "", text)
+            if re.search(r"ui-(forge|builder|change)\b", path + text):
+                found.append(path)
+        self.assertEqual(found, [])

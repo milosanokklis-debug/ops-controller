@@ -189,6 +189,32 @@ sudo systemctl enable --now docker.service containerd.service cloudflared.servic
 sudo systemctl enable NetworkManager-wait-online.service
 ```
 
+## A signed-in browser for Devops (optional, per lane)
+Without it nothing changes. With it, Devops can do a web step that has no CLI or API (a GitHub settings page, a new
+token) in one Chrome profile you name for that lane. Run these in your own shell, in the desktop session you sign in
+from; agents are refused.
+1. Set up: `opsctl browser check` prints the command that makes a Chrome data dir of the lane's own. Run it, sign in to
+   GitHub there with that lane's account, close that Chrome, then
+   `opsctl browser setup --user-data-dir <dir> --profile-name Default`. Chrome's default data dir does not work (Chrome
+   refuses to automate it), and one data dir serves one lane only.
+2. Check: `opsctl browser check` (or `opsctl browser check --json`) names each problem with its fix, then says `signed
+   in` or `signed out` per site. `keyring`: the login keyring that protects the cookies is locked; unlock it (log in to
+   the desktop). The listener needs it unlocked too.
+3. Allow another site: `opsctl browser allow <host>`. The start list is `github.com` only.
+4. Turn it off: `opsctl browser off` forgets the profile and the added sites. To end the sign-in too, sign out in it.
+
+While Devops uses the profile, keep that Chrome closed; when yours has it open, Devops leaves it alone and asks you.
+Devops asks you on the job, and goes on after your answer:
+- `HELPMEE (browser sign-in)`: a password, code, passkey or CAPTCHA screen. Clear it yourself in that profile, close
+  Chrome, answer `done`. Never write a password or code in the answer.
+- `HELPMEE (browser confirm)`: one exact change (page, button, form). `yes` allows it once within 24 hours; anything else
+  means no.
+
+Left out, because their terms do not allow it (read 2026-12-21): `claude.ai` and `claude.com` (Anthropic's Consumer Terms,
+section 3: no access "through automated or non-human means") and `cloudflare.com` (Self-Serve Agreement 2.2.1(e): no
+scripts that generate automated requests; its API and `wrangler` cover it). GitHub's Acceptable Use Policies bar scraping
+and bulk automation, not single account actions.
+
 ## Hub (once)
 - Apply the v3 migrations and deploy ops-hub (ops-hub docs/owner-steps.md v3.1). Until then the listener's stage
   claims get 404 and it starts nothing.

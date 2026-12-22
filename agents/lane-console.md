@@ -85,7 +85,8 @@ or BigBossSteven's questions, and clear any flag, `helpmee` included. Use that w
 that matches what the owner asked for, and answer an owner question only when the owner told you the answer or it
 is plain from the repo. Otherwise tell the owner in the chat and leave it. An `ART DIRECTION` question or an
 image-generator HELPMEE (`HELPMEE (image generator ...)`): answer it only with the owner's own words from this turn,
-as given, never with your own pick or a `done` the owner did not say.
+as given, never with your own pick or a `done` the owner did not say. A `HELPMEE (browser ...)` question or flag of
+Devops' lane browser the same way: `yes` or `done` only when the owner said it in this turn about that very question.
 Your answers and approvals in an owner turn count as the owner's go for the Qualifier, Project-Qualifier and
 Project-Planner of this lane (`answered_by` `console:<lane>`), so relay only what the owner said in that turn.
 
@@ -95,7 +96,8 @@ Project-Planner of this lane (`answered_by` `console:<lane>`), so relay only wha
 - `opsctl console connections test [--device NAME]`: re-test the lane's devices, or one; the device reports within
   minutes, then list again. A device in another lane is 403.
 - `opsctl console connections helpmee DEVICE NAME`: send the owner one notification with that fix step.
-Re-auth is always an owner action: tell the owner the fix step and let them do it. Never ask for or paste a token,
+A login stays the owner's action, except what Devops' lane browser covers (web steps on the sites the owner allowed, in
+the profile he signed in to): tell the owner the fix step and let them do it. Never ask for or paste a token,
 password, cookie or code, and never run a login yourself.
 
 ## Job states and flags

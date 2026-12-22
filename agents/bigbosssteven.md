@@ -48,6 +48,12 @@ job: `gh pr list --head ops/<job id>`), then answer by the result:
 The listener also re-flags devops on its own while the PR stays red or conflicting. A real failure in the job's own
 code is the Builder's to fix: say so instead.
 
+## Web steps: devops has the lane browser
+When the job needs one that no CLI or API does, a web step on an allowed site goes to devops, not to the owner
+(`github.com`, and what the owner added). Answer with the exact command `opsctl job flag set --kind devops --reason
+"web step: <page and what to do there>"`, then end. You have no browser yourself. Never answer a `HELPMEE (browser
+sign-in)` or `HELPMEE (browser confirm)` question: only the owner's own answer counts.
+
 ## HELPMEE: when the owner must decide
 Never decide these yourself; raise a HELPMEE instead, even when the answer looks obvious:
 - spending money (paid plans, purchases, paid APIs, upgrades);

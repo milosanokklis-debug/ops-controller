@@ -1,8 +1,9 @@
 """`opsctl update`: one pass that brings this device up to date (no model). docs/update.md has the details.
 
 Gate (no building job but those held here, no live agent here), then every repo is fetched and fast-forwarded (dirty
-or off-branch ones are skipped), installers re-run for the repos that moved, services restart, health checks run and a
-failed check rolls that repo back. The result goes to $STATE/update/last.json and to the hub through the outbox;
+or off-branch ones are skipped; a merged devops/ branch first returns to the default one), installers re-run for the
+repos that moved, services restart, health checks run and a failed check
+rolls that repo back. The result goes to $STATE/update/last.json and to the hub through the outbox;
 the work-mode page shows the last result per device, and a new fixable failure cause goes to
 the board as one devops-flagged draft job (a repeat cause raises HELPMEE instead).
 When ops-controller itself moved, the rest of the pass runs from the new code (`--phase post --state-file`).
@@ -161,6 +162,11 @@ def live_controller(home, env, names=(LISTENER, INSTANCE_LISTENER)):
             path = os.path.dirname(os.path.dirname(words[0]))
             return path if os.path.exists(os.path.join(path, ".git")) else None
     return None
+
+
+def owners(r):
+    """A skipped repo that is the owner's to fix: any but one on a devops/ branch, which is Devops'."""
+    return r["result"] in OWNER_FIX and not r["detail"].startswith("on devops/")
 
 
 def is_worktree(path):
@@ -416,7 +422,7 @@ class Updater:
         if self.merged(r, ref):
             rc, _, err = self.git(r, "switch", base)
             if rc == 0:
-                r["before"] = r["after"] = self.git(r, "rev-parse", "HEAD")[1]
+                r["before"] = self.git(r, "rev-parse", "HEAD")[1]
                 r["detail"] = "returned from %s to %s" % (branch, base)
                 return True
             why = "git switch failed: " + err
@@ -1066,7 +1072,7 @@ class Updater:
         out = [("crash:" + crash["phase"], "crashed in %s: %s" % (crash["phase"], crash["error"]), False)] if crash else []
         out += [("%s:%s:%s" % (r.get("instance") or self.inst(), r["name"], r["result"]),
                  "%s %s: %s%s" % (r["path"], r["result"], r["detail"], "; fix: %s" % r["fix"] if r.get("fix") else ""),
-                 r["result"] in OWNER_FIX and not r["detail"].startswith("on devops/") or r["path"] in rolled) for r in res["repos"] if r["result"] in ATTENTION]
+                 owners(r) or r["path"] in rolled) for r in res["repos"] if r["result"] in ATTENTION]
         out += [("step:" + x["name"], "step %s failed: %s" % (x["name"], x["detail"]), False)
                 for x in res["steps"] if x["result"] == "failed"]
         if not out and res["status"] not in ("ok", "partial"):

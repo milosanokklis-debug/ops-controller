@@ -197,9 +197,9 @@ starts no agent on such a job, and the work-mode page never shows one.
 
 Each failing item of a pass is its own cause, keyed per device and instance: `<instance>:<repo name>:<result>` for a
 repo that needs attention, `step:<name>` for a failed step and `crash:<phase>`. A `skipped_dirty` or
-`skipped_branch` repo is the owner's work (except a `skipped_branch` on a `devops/` branch, which is Devops'), and a
-repo this pass rolled back is covered by its failed check: neither
-gets a job of its own. Any other new item gets `update: <user@host> needs attention`, idempotency key
+`skipped_branch` repo is the owner's work, except a `skipped_branch` on a `devops/` branch, which is Devops'. A repo
+this pass rolled back is covered by its failed check. Neither an owner's repo nor a rolled-back one gets a job of its
+own. Any other new item gets `update: <user@host> needs attention`, idempotency key
 `update-<user@host>-<cause id>` (cause id: `<instance>-<first 10 hex of sha1(item)>`), repo `milosanokklis-debug/ops-controller`, path `.`,
 the devops flag `kit update fix: <line>` and the item's line in the prompt, with the owner's items as context (capped;
 git and installer output in it is data). Devops never discards, stashes or switches local changes. When the hub

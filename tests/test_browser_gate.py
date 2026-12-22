@@ -395,11 +395,19 @@ class ConfirmTest(Case):
         for s in scopes:
             self.assertIn("- scopes: '%s'" % s, q)
             self.assertIn("- %s: 'on'" % s, q)
-        self.assertIn("\nNot ticked: admin:org, gist\n", q)
+        self.assertIn("\nOff or not ticked: admin:org, gist\n", q)
 
     def test_a_cut_value_says_so(self):
-        self.assertIn("- note: '%s... (cut)'" % ("x" * 80), self.sending(b"note=" + b"x" * 81))
-        self.assertNotIn("(cut)", self.sending(b"note=" + b"x" * 80))
+        self.assertIn("- note: '%s... (cut)'" % ("x" * 80), self.question([["note", "x" * 81]]))
+        self.assertNotIn("(cut)", self.question([["note", "x" * 80]]))
+
+    def test_what_is_sent_is_never_cut(self):
+        scope = "read:user user:email notifications read:org gist workflow write:packages admin:org delete_repo"
+        name = "permission[" + "a" * 80 + "][write]"
+        for q in (self.sending(b"scope=" + scope.replace(" ", "+").encode()),
+                  self.sending(json.dumps({"scope": scope}).encode(), "application/json")):
+            self.assertIn(scope, q)
+        self.assertIn("- %s: '1'" % name, self.sending(name.encode() + b"=1"))
 
     def test_a_question_too_long_for_the_hub_is_held_and_not_asked(self):
         def body(n):

@@ -78,6 +78,9 @@ Re-running changes nothing; sign-ins are printed as next commands. Details: [doc
   <image>... [--caption "..."]` shows the owner images on the website: in the chat of a PLAN job (Qualifier), else as a
   progress entry on the job page (Builder, Qualifier, Devops). PNG, JPEG or WebP, at most 10 of 5 MB; needs the setup in
   [Job attachments](docs/owner-steps.md#job-attachments-screenshots-from-and-to-the-website-chat).
+- `opsctl job followup`: files a finding nobody fixes now as one GitHub issue with the label `agent-finding`; a security
+  finding in a repo that is not private becomes a draft security advisory instead
+  ([design](docs/design.md#follow-up-issues)).
 - `opsctl project ...`: the project calls of the Project-Planner, Project Qualifier, project-scribe and project-manager (show, doc, put-doc, put-sections, start-sections, change, new-job, retry, escalate), always on the project of their own job, never a project id (`opsctl project --help`).
 - `opsctl browser setup|check|allow|off`: owner only: the signed-in Chrome profile Devops may use for this lane's web steps
   (none by default; [docs/owner-steps.md](docs/owner-steps.md#a-signed-in-browser-for-devops-optional-per-lane)).

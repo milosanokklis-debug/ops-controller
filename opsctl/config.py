@@ -1,4 +1,5 @@
 """Where things live. Env: OPSCTL_STATE_DIR, OPS_HUB_CLI."""
+import json
 import os
 import sys
 
@@ -33,6 +34,19 @@ def hub_cli(env=os.environ):
         return "ops-hub"
     local = os.path.join(HERE, "node_modules", ".bin", "ops-hub")
     return local if os.path.exists(local) else "ops-hub"
+
+
+def hub_url(env):
+    """The hub's https url: OPS_HUB_URL, else the url in the ops-hub CLI's own config; None when neither has one."""
+    url = env.get("OPS_HUB_URL")
+    if not url:
+        base = env.get("XDG_CONFIG_HOME") or os.path.join(env.get("HOME") or os.path.expanduser("~"), ".config")
+        try:
+            with open(os.path.join(base, "ops-hub", "config.json")) as f:
+                url = json.load(f).get("url")
+        except (OSError, ValueError, AttributeError):
+            return None
+    return url.rstrip("/") if isinstance(url, str) and url.startswith("https://") else None
 
 
 _warned = set()

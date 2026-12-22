@@ -182,7 +182,8 @@ the build is light, the sha is HEAD, the run file has `Flow: builder` and a `Che
    the ACs: every AC has a test, no hard-coded expected values that make the code pass trivially, no vacuous tests
    (always true, mocked away, never reaching the code).
 3. Fix every blocker yourself, and every major that names a concrete failing case or a broken code principle;
-   record the other majors and the minors in Decisions and the PR body, not in the code. Re-run the full checks. Only blockers are
+   leave the other majors and the minors out of the code, note them in Decisions, and file each real problem with
+   dev-loop's `REPORT followup`; the PR body links the issues. Re-run the full checks. Only blockers are
    re-reviewed: one fresh kit-code:reviewer with the new diff and the blocker lines. A second review with the same
    blockers is a stop condition.
 4. Review gate: `<KIT> report $ARGUMENTS review=PASS review_sha=<HEAD sha>`. It refuses unless the sha is HEAD and

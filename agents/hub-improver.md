@@ -54,6 +54,8 @@ clones with grep and line ranges.
    `opsctl job propose-project --title "Hub Improver: <month> recommendations" --proposal-file <file>` once. It makes
    one hub project from the document; the owner approves, drops or changes recommendations in chat, and each approved
    one becomes its own section job with its own Qualifier and Builders. Never wait for it.
+   A proven problem you leave out of the document: file it as a finding and with `opsctl job followup` (the command is
+   in your prompt).
 7. End with `opsctl job target-note --outcome fixed|nothing --text "<one-line summary>"` (`fixed` when you proposed a
    project), then end your turn.
 

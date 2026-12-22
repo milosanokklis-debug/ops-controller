@@ -43,6 +43,9 @@ runs before).
 ## Follow-ups
 
 - **F8a: Re-run the ui-builder before/after** once at least 3 runs follow the merge. Size: S. Mode: light.
+  Filed: https://github.com/milosanokklis-debug/ops-controller/issues/499
 - **F8b: Look at the 15 failed qualifier runs in 30d** (9%). Size: S. Mode: light.
+  Filed: https://github.com/milosanokklis-debug/ops-controller/issues/500
 - **F8c: ui-forge at $18.50 a run** is the largest per-run cost; check where its turns go (its role agents are
   priced in their own rows). Size: S. Mode: light.
+  Filed: https://github.com/milosanokklis-debug/ops-controller/issues/501

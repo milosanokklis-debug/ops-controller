@@ -626,6 +626,27 @@ neither `max_builds` nor the Qualifier limit (`opsctl/listen/audit.py`).
   the lease kept and the usage flag set; after it the same target runs in a new session. The cycle is saved in
   state.json (`listener.audit`), so a restarted listener resumes at the saved target.
 
+## Follow-up issues
+A proven finding that a job, reviewer or audit does not fix becomes a GitHub issue in the repo it concerns, so another
+agent can fix it later (job ebb974d3). No agent picks these issues up by itself.
+- **Command:** `opsctl job followup` (roles builder, qa-kevin and auditor; `opsctl/followup.py`). The proof file has
+  the same rules as `opsctl job finding`. The repo must be one of the job's repos, or on the hub lane a hub repo.
+- **One issue per finding:** the label is `agent-finding` and the body holds the finding's fingerprint in a hidden
+  marker line. The command lists the labelled issues and compares markers, without GitHub text search. An open issue,
+  or one closed as "not planned", is reused (`exists: <url>`); one closed as completed is filed again.
+- **Private route:** a `security` finding in a repo that is not private becomes a draft security advisory, never an
+  issue. Its severity is a placeholder. The PR says only that a finding was filed privately; the hub
+  job, which is private, gets the link.
+- **Cleaning:** before anything is sent, the command takes out tokens, secrets, email and IP addresses, home folders
+  and host names. Nobody is @mentioned. An issue names `--pr` only when it is the PR's own repo. Without a readable
+  https hub url the command refuses, because it cannot tell the hub's host name. Cleaning works by patterns, so agents
+  still keep private data out of the text.
+- **When GitHub refuses** (issues off, no right to label, unknown visibility, advisories off, an API error): nothing is
+  published, the finding is recorded on the hub job and the command says why.
+- **Who files:** Builders and the kit loop (the PR lists the links), QA Kevin for what he does not block on, and the
+  auditors for a finding that gets no fix job. An audit self-test writes a local file instead.
+- **Cost:** a few GitHub API calls per finding; no loop, poll or cron.
+
 ## Lane console
 One short-lived owner session per lane, the lane console (hub contract v3.16 and v3.22, `agents/lane-console.md`).
 The owner talks to it from the hub's work screen; the hub also wakes it with event batches when a job of the lane

@@ -12,31 +12,35 @@ import os
 import re
 import shlex
 import shutil
+import socket
 import statistics
 import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import urlsplit
 
-from opsctl import checksite, direction, gate, handoff as handoff_check, infra, newrepo, proof, qa
+from opsctl import checksite, direction, followup, gate, handoff as handoff_check, infra, newrepo, proof, qa
 from opsctl.agents import BUILDERS, TIERS, is_plan
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
 
 ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments", "attach", "repo-create",
-                "imagegen", "direction", "qa-request", "touched", "owner-step", "proof run", "proof add", "proof list", "proof check"},
+                "imagegen", "direction", "qa-request", "touched", "owner-step", "proof run", "proof add", "proof list", "proof check",
+                "followup"},
     "qualifier": {"show", "progress", "ask", "direction", "qualify", "attachments", "attach", "chat", "history", "board", "touched",
                   "new-repo ask", "new-repo create"},
     "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "attach", "kit-fault",
                "repo-create", "browser", "owner-step"},
-    "qa-kevin": {"show", "progress", "qa", "proof run", "proof list", "proof check"},
+    "qa-kevin": {"show", "progress", "qa", "proof run", "proof list", "proof check", "followup"},
     "taskmaster": {"show", "check-result", "check-fix", "check-site", "owner-step"},
-    "auditor": {"show", "progress", "finding", "spawn-fix", "target-note", "propose-project"},
+    "auditor": {"show", "progress", "finding", "spawn-fix", "target-note", "propose-project", "followup"},
 }
-SELFTEST_CMDS = {"finding", "spawn-fix", "target-note"}  # OPSCTL_SELFTEST_DIR: the only commands, none posts to a job
+# OPSCTL_SELFTEST_DIR: the only commands, none posts to a job
+SELFTEST_CMDS = {"finding", "spawn-fix", "target-note", "followup"}
 SELFTEST_REPO = "milosanokklis-debug/ops-controller"  # the self-test's fixtures live in this repo
 METRICS = ("cost_usd", "num_turns", "duration_ms", "tokens", "failure_rate")  # hub v3.42 finding metric names
 OUTCOMES = {"fixed": "fixed", "nothing": "nothing to do"}  # target-note --outcome -> the note's [tag]
@@ -44,7 +48,7 @@ BUCKETS = ("S", "M", "L", "XL")
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _FINGERPRINT = re.compile(r"^[a-z0-9][a-z0-9._-]{0,199}$")
 _TOKEN = re.compile(r"\bgh[pousr]_\w+|\bgithub_pat_\w+|\bsk-[\w-]+|\b(?i:bearer)\s+\S+")
-_SECRET = re.compile(r"""(?i)\b(\w*(?:key|token|secret|password)\w*["']?\s*[=:]\s*["']?)[^\s"']+"""
+_SECRET = re.compile(r"""(?i)((?:key|token|secret|password)\w{0,99}["']?\s*[=:]\s*["']?)[^\s"']+"""
                      r"|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)")
 _FIGMA_ID = re.compile(r"figma\.com/|node-id=", re.I)
 ASK_AUDIENCE = {"builder": "steven", "qualifier": "owner"}
@@ -268,6 +272,18 @@ def parser():
     a.add_argument("--baseline", type=float, help="the metric's value now, from the stats (needs a metric item in "
                    "the proof)")
     a.add_argument("--proof-file", help="required: " + PROOF_HELP)
+    a = sub.add_parser("followup", help="builder, qa-kevin, auditor: file a finding nobody fixes now as a GitHub issue "
+                       "(once per fingerprint) and print its line for the PR's follow-up list")
+    a.add_argument("--kind", required=True, choices=followup.KINDS)
+    a.add_argument("--fingerprint", required=True, help="stable id of the problem, the same on every run")
+    a.add_argument("--title", required=True)
+    a.add_argument("--at", required=True, help="path:line in the repo")
+    a.add_argument("--problem", required=True, help="what goes wrong and when")
+    a.add_argument("--fix", required=True, help="the suggested fix")
+    a.add_argument("--proof-file", required=True, help=PROOF_HELP)
+    a.add_argument("--repo", help="owner/name: another repo of the job, or on the hub lane a hub repo (default: the "
+                   "job's repo)")
+    a.add_argument("--pr", help="the PR the finding came from")
     a = sub.add_parser("spawn-fix", help="auditor: start an approved fix job for a finding with your handoff, or "
                        "with --owner-approval send the handoff for the owner to approve first; does not wait for it")
     a.add_argument("--finding", required=True)
@@ -2244,6 +2260,82 @@ def _finding(hub, jid, role, args, env, out):
     return 0
 
 
+def _followup_repo(hub, jid, args, env):
+    """The repo to file on: one of the job's, or on the hub lane one of the hub_repos setting; --pr likewise."""
+    from opsctl import claude
+    job = _find(hub, jid)
+    if job is None:
+        raise Refused("job %s not found in this device's lane" % jid)
+    named = _related([args.repo], env) if args.repo else []
+    asked = set(named)
+    if args.pr:
+        asked.add(_pr_repo(_valid("pr_url", args.pr)))
+    try:
+        repos = claude.job_repos(job, owner=_owner(env))
+        if job.get("lane") == "hub" and asked - set(repos):
+            repos += [claude.parse_repo(r, owner=_owner(env)) for r in hub.get_settings().get("hub_repos") or []]
+    except claude.RepoError as e:
+        raise Refused("the repos of the job or the hub lane: %s" % e)
+    foreign = sorted(asked - set(repos))
+    if foreign:
+        raise Refused("not on the repos this job may use (%s): %s" % (", ".join(repos), ", ".join(foreign)))
+    return (named or repos)[0]
+
+
+def _own_hosts(env):
+    """The host names that must never be published: this device, the hub and the planner."""
+    from opsctl import attachments, config, instance, settings
+    try:
+        conf = settings.load(env)
+    except settings.SettingsError as e:
+        raise Refused("cannot tell which host names to keep private: %s" % e)
+    hub_url = config.hub_url(instance.hub_env(env))
+    if not hub_url:
+        raise Refused("cannot tell which host names to keep private: no https hub url in OPS_HUB_URL or the ops-hub config")
+    urls = (hub_url, attachments.planner_url(env, conf))
+    hosts = {urlsplit(u).hostname for u in urls if u} | {socket.gethostname().split(".")[0]}
+    return sorted(hosts - {None, "", "localhost", "127.0.0.1"})
+
+
+def _followup(hub, jid, role, args, env, out):
+    if not followup.FINGERPRINT.fullmatch(args.fingerprint):
+        raise Refused("--fingerprint must be 1 to 200 of A-Za-z0-9 . _ : / # @ + -: %r" % args.fingerprint[:80])
+    f = {k: getattr(args, k).strip() for k in ("kind", "fingerprint", "title", "at", "problem", "fix")}
+    empty = [k for k, v in f.items() if not v]
+    if empty:
+        raise Refused("empty --%s" % ", --".join(empty))
+    if not proof.is_ref(f["at"]) or f["at"].startswith(("/", "~")):
+        raise Refused("--at must be path:line inside the repo: %r" % f["at"][:80])
+    f["proof"] = proof.parse_claim_proof(args.proof_file)
+    try:
+        f, changed = followup.clean(f, _redact, _own_hosts(env), env.get("HOME") or os.path.expanduser("~"))
+    except ValueError as e:
+        raise Refused(str(e))
+    if changed:
+        out.write("changed to keep private data out: %s\n" % ", ".join(changed))
+    if env.get("OPSCTL_SELFTEST_DIR"):
+        out.write("followup selftest-%d filed\n" % _selftest_log(env, "followups.jsonl", f))
+        return 0
+    repo = _followup_repo(hub, jid, args, env)
+    same_repo_pr = args.pr and _pr_repo(args.pr) == repo
+    source = "Hub job `%s`%s." % (jid, ", " + args.pr if same_repo_pr else "")
+    text = followup.body(f, source)
+    try:
+        url, made, private = followup.publish(args.gh, repo, f, text)
+    except followup.NotFiled as e:
+        _post_chunks(hub, jid, "follow-up not filed on GitHub", "%s\n%s\n%s" % (e, f["title"], text))
+        out.write("not filed on GitHub: %s; recorded on the hub job\n" % e)
+        line = "1 finding recorded on the hub job"
+    else:
+        out.write("%s%s: %s\n" % ("filed" if made else "exists",
+                                  " (private: keep this link out of PRs, commits and comments)" if private else "", url))
+        line = "1 security finding filed privately" if f["kind"] == "security" else "%s: %s" % (f["title"], url)
+        if made:
+            hub.progress(jid, "follow-up filed: %s (%s)" % (url, f["fingerprint"]))
+    out.write("Line for the PR's follow-up list:\n- %s\n" % line)
+    return 0
+
+
 def _spawn_fix(hub, jid, role, args, env, out):
     if not _ID.match(args.finding):
         raise Refused("bad finding id: %r" % args.finding)
@@ -2451,7 +2543,7 @@ ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "
            "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done,
            "finish": _finish, "mode": _mode, "flag": _flag,
            "restart": _restart, "attachments": _attachments, "attach": _attach, "fix-pr": _fix_pr, "repo-create": _repo_create, "ci-push": _ci_push,
-           "handback": _handback, "finding": _finding, "spawn-fix": _spawn_fix, "target-note": _target_note,
+           "handback": _handback, "finding": _finding, "followup": _followup, "spawn-fix": _spawn_fix, "target-note": _target_note,
            "propose-project": _propose_project,
            "check-result": _check_result, "check-fix": _check_fix, "check-site": _check_site, "owner-step": _owner_step,
            "kit-fault": _kit_fault, "touched": _touched, "proof": _proof, "browser": _browser}

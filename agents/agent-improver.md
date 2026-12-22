@@ -67,6 +67,7 @@ undo an earlier fix unless its `after_fix` is `worse`.
    in full (format below). With no other handoff, file one `--kind notes` finding and send its notes handoff with
    `--agent ops-builder --tier sonnet --mode light --owner-approval` (its `Proof:` is the checklist evidence it
    records). Never wait for a fix job.
+   A proven finding you send no handoff for: file it with `opsctl job followup` (the command is in your prompt).
 7. End with `opsctl job target-note --outcome fixed|nothing --text "<one-line summary>"` (`fixed` when you filed or
    started anything), then end your turn.
 

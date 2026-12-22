@@ -45,6 +45,9 @@ PACKAGE_DOCS = re.compile(r"packages/[^/]+/(test/|README\.md$)")
 POLL_PREFIX = "main:"  # the job id of a merge.json entry the listener's main poll queued: no hub job behind it
 ATTENTION = ("skipped_dirty", "skipped_branch", "failed", "rolled_back")
 OWNER_FIX = ("skipped_dirty", "skipped_branch")
+NETWORK_ERROR = re.compile(r"git fetch: .*(could not resolve host|temporary failure in name resolution|"
+                           r"(failed|couldn't) (to )?connect|connection (refused|reset|timed out)|operation timed out|"
+                           r"network is unreachable)", re.I)
 
 
 def _utc(t):
@@ -1203,8 +1206,19 @@ class Updater:
         """Each fixable failing item's Devops: a board job with a devops flag the first time, HELPMEE on its board job
         when the same item fails again (the suffix for the failed line)."""
         tail = ""
+        network = {"%s:%s:failed" % (r.get("instance") or self.inst(), r["name"]) for r in res["repos"]
+                   if r["result"] == "failed" and NETWORK_ERROR.match(r["detail"])}
         for key, line in items:
-            board_job = known[key].get("board_job") if isinstance(known.get(key), dict) else None
+            entry = known[key] if isinstance(known.get(key), dict) else {}
+            board_job = entry.get("board_job")
+            if key in network and not board_job:
+                since = entry.get("at") if entry.get("transient") else None
+                if not since or since > _utc(self.now() - BACKOFF[0] * 60):
+                    if not since:
+                        known[key] = {"at": res["finished_at"], "transient": True}
+                        settings.write_atomic(causes_file(self.sd), json.dumps(known, indent=1) + "\n", 0o600)
+                    self.say("%s: network error, no job yet; the retry handles it" % key)
+                    continue
             if board_job:
                 try:
                     self.hub.set_flag(str(board_job), "helpmee", _cap(

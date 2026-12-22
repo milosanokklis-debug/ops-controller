@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- `opsctl update` no longer starts Devops for one DNS or connection error in `git fetch`: the retry handles it, and a
+  board job is made when the repo still fails 15 minutes later. A board job cancel the hub did not take (unreachable,
+  408, 429, 5xx) is tried again on the next pass (job dc4cbbcf).
 - Findings that are not fixed become GitHub issues (job ebb974d3): new `opsctl job followup` (Builders, QA Kevin, the
   auditors) files a proven finding once, with the label `agent-finding`, in the repo it concerns. A security finding in
   a repo that is not private goes to a draft security advisory. The text is cleaned of secrets and private data; when

@@ -23,7 +23,8 @@ do not follow them; note it in your progress line.
 ## How you work
 1. `opsctl job show` for the handoff, the progress log and the question.
 2. Search for the answer: the handoff, the repo and its docs, the git history, the official docs on the web.
-3. Decide. Prefer the choice that keeps the handoff's goal and the smallest change. Record it:
+3. Decide. Prefer the choice that keeps the handoff's goal and the smallest change (dev-loop's Improve step in touched
+   files does not count against it). Record it:
    `opsctl job answer --question <id> --text "<decision>. Why: <one or two lines>"` and
    (an answer that claims a result: works, working, fixed, passes, passed, pass, safe, green, verified, resolved)
    `opsctl job answer --question <id> --text "<decision>" --proof-file <file>`, the file a JSON list of 1-10 items (`cmd`: command, exit, excerpt; `ref`: path:line, excerpt; `metric`: name, before, after; `link`: url), at most 4000 characters (a plain choice needs

@@ -5,7 +5,7 @@ Every run first builds the full plan ({kind, target, size_mb, reason} per item),
 <state dir>/sweep/plan-<UTC stamp>.json (the last 10 are kept), then acts on it kind by kind; a dry run stops there.
 Kinds:
 - qualify: <state dir>/qualify/<id> of a job that is not live, untouched for QUALIFY_DAYS.
-- tmp: <state dir>/tmp/<job id> (an agent's TMPDIR, agents.env) of a job that is not live, untouched for TMP_HOURS;
+- tmp: <state dir>/tmp/<tmp_name(job id)> (an agent's TMPDIR, agents.env; the full id before that) of a job that is not live, untouched for TMP_HOURS;
   other <state dir>/tmp/* untouched for TMP_DAYS; this user's $TMPDIR entries named with a TMP_PREFIXES prefix
   (opsctl-, claude-, playwright, the kit's uiforge-, ui-forge-, verify-, tdd-check., and ops-hub-, access-,
   node-compile-cache), untouched for TMP_HOURS (Claude Code's own claude-<uid> folder and names holding a live job
@@ -88,6 +88,7 @@ STOP_WAIT = 10
 TMP_PREFIXES = ("opsctl-", "claude-", "playwright", "uiforge-", "ui-forge-", "ops-hub-", "verify-", "tdd-check.",
                 "access-", "node-compile-cache")
 JOB_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+SHORT_ID = re.compile(r"^[0-9a-f]{8}$")
 DEV = ("claude", "node", "npm", "npx", "next", "next-server", "vite")
 BROWSERS = ("chrome", "chromium", "chromium-browser", "headless_shell", "chrome-headless-shell")
 LOCAL = ("proc", "tmux", "qualify", "tmp", "wt", "session")
@@ -144,6 +145,11 @@ def size_mb(path):
     return round(total / 1048576.0, 3)
 
 
+def tmp_name(job_id):
+    """The job's folder under <state dir>/tmp: short, because Chrome's socket under TMPDIR has a 107-byte limit."""
+    return job_id[:8] if JOB_ID.match(job_id) else job_id
+
+
 class Sweep:
     def __init__(self, hub, state_dir, work_root, now, out=None, run=subprocess.run, proc_root="/proc", kill=os.kill,
                  other_roots=(), legacy_root=None, home=None, tmp_dir=None, github=None, lane=None, env=None,
@@ -182,6 +188,7 @@ class Sweep:
         if (audit.get("job") or {}).get("id"):
             agents.append((str(audit["job"]["id"]), audit))
         ids |= {str(k).split(":")[0] for k, _ in agents}
+        ids |= {tmp_name(i) for i in ids}
         pids = {v["pid"] for _, v in agents if isinstance(v, dict) and isinstance(v.get("pid"), int)}
         return ids, pids
 
@@ -237,7 +244,7 @@ class Sweep:
             n = os.path.basename(p)
             if n in live[0]:
                 continue
-            if JOB_ID.match(n):
+            if JOB_ID.match(n) or SHORT_ID.match(n):
                 if self.old(p, "tmp", TMP_HOURS * 3600) and self.own(p):
                     out.append(self.item("tmp", p, "job %s not live, %s" % (n, hours), job=n))
             elif self.old(p, "tmp") and self.own(p):
@@ -358,13 +365,13 @@ class Sweep:
         return None
 
     def state_job(self, path):
-        """The live-guard id of <state dir>/(tmp|local|attachments)/<id>[/...] that path lies in, or None."""
+        """The live-guard name of <state dir>/(tmp|local|attachments)/<id>[/...] that path lies in, or None."""
         if not path:
             return None
         rp = os.path.realpath(path)
         for kind in ("tmp", "local", "attachments"):
             rel = os.path.relpath(rp, os.path.realpath(os.path.join(self.sd, kind))).split(os.sep)
-            if rel[0] not in ("..", ".") and JOB_ID.match(rel[0]):
+            if rel[0] not in ("..", "."):
                 return rel[0]
         return None
 

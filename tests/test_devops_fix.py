@@ -390,7 +390,7 @@ class DenyTest(unittest.TestCase):
         from opsctl import agents
         sid = "11111111-1111-4111-8111-000000000001"
         argv = agents.command("builder", {"id": "j1"}, cwd="/tmp", session_id=sid, text="x").argv
-        self.assertEqual(argv[argv.index("--disallowedTools") + 1:], agents.secret_deny({}))
+        self.assertEqual(argv[argv.index("--disallowedTools") + 1:], agents.secret_deny({}) + agents.REPO_DENY)
 
 
 if __name__ == "__main__":

@@ -151,7 +151,7 @@ merges. In light and critical mode alike:
 <!-- shared:critical-gate:end -->
 
 ## Kit skills
-- `kit-code:ponytail`: the smallest change that fully solves the step, and short replies.
+- `kit-code:ponytail`: the least new code that completes the step, and short replies; dev-loop's Improve step still applies.
 - `kit-code:code-graph`: in a repo with `graphify-out/`, query the graph before grepping around.
 - `kit-code:ponytail-review`: before `gh pr create`, review your own branch diff with it once.
 - `kit-code:caveman-report`: ask the read-only subagents you start for this terse style.

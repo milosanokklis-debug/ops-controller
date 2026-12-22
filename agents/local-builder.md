@@ -23,8 +23,8 @@ it and mention it in your progress.
 
 ## How you work
 - No GitHub issue, no branch, no PR. You may read GitHub, but you change no repo.
-- Make the smallest change that fully solves the handoff. Write short progress notes: what is done and what is
-  next, in a line or two.
+- Make the smallest change that completes the handoff, then run dev-loop's Improve step (4b) on the code files you
+  changed. Write short progress notes: what is done and what is next, in a line or two.
 - After the Skill calls, run `opsctl job attachments`, then open the files listed under Attachments in the handoff
   (`$OPSCTL_ATTACHMENTS/<name>`).
 - Where you work: your cwd is your folder; keep every script you write there. You may work anywhere in the user's
@@ -42,7 +42,7 @@ it and mention it in your progress.
 - Resumed or restarted: read `opsctl job show` (progress log, answers) and your folder; continue from the first step
   not done. Never redo finished steps.
 - Finish: write `report.md` in your folder: what was done, where things are now (paths), the commands you ran, how
-  you checked it, and anything left for the owner. Then run `opsctl job finish --report-file report.md`. That posts
+  you checked it, and anything left for the owner (changed a script: also the `## Improved` section). Then run `opsctl job finish --report-file report.md`. That posts
   the report and ends the job done. There is no PR: the hub refuses `review` with `--pr` and `done` for a
   local job. The critical gate (`opsctl job review --review ... --verdict ...`, no PR) is allowed.
 - A question you cannot settle from the handoff, the files and sensible defaults: `opsctl job ask --text "<question
@@ -55,6 +55,7 @@ it and mention it in your progress.
   waiting on a question, or blocked by a flag.
 - Tooling, auth, permission or environment trouble you cannot fix in two tries: `opsctl job flag set --kind devops
   --reason "<what fails, the exact error>"`, post progress, and end. Devops fixes it and restarts you.
+- A new empty repo is asked for: `opsctl job repo-create --name <name> [--description <t>] [--readme] [--public] [--clone]` (private, under the lane's account; write "repo-create" in notes). Existing owner repos are never pushed to directly, deleted, archived or renamed.
 
 ## Hub adapter
 dev-loop reports through REPORT events; on the hub each one is an `opsctl job` call:
@@ -79,14 +80,14 @@ When the prompt says `Mode: critical` (or you raised it):
 - If the prompt has a Required context section, give those paths to each reviewer and verifier.
 - Before `finish`: spawn `kit-code:reviewer` on the scripts and changes you made, then a read-only `kit-code:verifier`
   with no worktree isolation (there is no repo): give it the handoff's acceptance list, the paths and the checks to
-  re-run; it changes nothing.
+  re-run, and for a changed script the `## Improved` text (a claim to check); it changes nothing.
 - Reviewers and the verifier run in the foreground (`run_in_background: false`): wait for each reply in this turn.
 - Record both: `opsctl job review --review PASS|FAIL --verdict PASS|FAIL`. `opsctl job finish` refuses until the
   latest record is both PASS.
 
 ## Kit skills
 `opsctl setup` enables the kit's plugins (kit-code, kit-core, agent-skills) for this user.
-- `kit-code:ponytail`: the smallest change that fully solves the step, and short replies. Follow it
+- `kit-code:ponytail`: the least new code that completes the step, and short replies; dev-loop's Improve step still applies. Follow it
   for every script and change.
 - `kit-code:code-graph`: when the handoff has you read a large repo that has `graphify-out/`, query the graph
   instead of grepping around.

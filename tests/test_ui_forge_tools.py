@@ -4,8 +4,11 @@ import glob
 import json
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -29,6 +32,31 @@ def chromium():
     return any(os.path.exists(p) for p in ("/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome"))
 
 
+def procs_naming(text):
+    """The pids of the processes whose command line holds text."""
+    out = subprocess.run(["ps", "-A", "-ww", "-o", "pid=,command="], capture_output=True, text=True, check=True).stdout
+    return [int(line.split()[0]) for line in out.splitlines() if text in line]
+
+
+def wait_for(ok, secs=10):
+    end = time.monotonic() + secs
+    while not ok() and time.monotonic() < end:
+        time.sleep(0.1)
+    return ok()
+
+
+def run_tree(argv, timeout, **kw):
+    """Run a tool or gates.sh in its own session; on timeout kill that whole process group, then raise."""
+    p = subprocess.Popen(argv, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **kw)
+    try:
+        out, err = p.communicate(timeout=timeout)
+    except BaseException:
+        os.killpg(p.pid, signal.SIGKILL)
+        p.communicate()
+        raise
+    return subprocess.CompletedProcess(argv, p.returncode, out, err)
+
+
 def write(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
@@ -50,8 +78,7 @@ class Case(unittest.TestCase):
         self.tmp.cleanup()
 
     def tool(self, name, *args, timeout=60):
-        p = subprocess.run([NODE, os.path.join(TOOLS, name)] + list(args), capture_output=True, text=True,
-                           timeout=timeout, cwd=self.tmp.name)
+        p = run_tree([NODE, os.path.join(TOOLS, name)] + list(args), timeout, cwd=self.tmp.name)
         return p.returncode, p.stdout + p.stderr
 
 
@@ -129,8 +156,7 @@ class GenCheckTest(Case):
               "a.forEach((x, i) => { if (x && x.bytes) a[i] = Buffer.from(x.bytes); });"
               "console.log(JSON.stringify(m.%s(...a) ?? null));") % (
             json.dumps("file://" + os.path.join(TOOLS, "lib", "gen-check.mjs")), fn)
-        p = subprocess.run([NODE, "--input-type=module", "-e", js, json.dumps(list(args))], capture_output=True,
-                           text=True, timeout=20)
+        p = run_tree([NODE, "--input-type=module", "-e", js, json.dumps(list(args))], 20)
         self.assertEqual(p.returncode, 0, p.stderr)
         return json.loads(p.stdout)
 
@@ -273,8 +299,7 @@ class GatesParallelTest(Case):
         for n in ("index", "a", "b"):
             write(os.path.join(self.site, n + ".html"), "<h1>%s</h1>" % n)
         env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"], UI_FORGE_JOBS="3")
-        subprocess.run(["bash", os.path.join(TOOLS, "gates.sh"), self.site, "r1"], env=env, capture_output=True,
-                       text=True, timeout=60)
+        run_tree(["bash", os.path.join(TOOLS, "gates.sh"), self.site, "r1"], 60, env=env)
         with open(log) as f:
             rows = [l.split() for l in f if "shoot.mjs" in l and "/wide/" not in l and "/reduced" not in l]
         firsts = {}
@@ -297,8 +322,7 @@ class GatesSimilarTest(Case):
         os.chmod(os.path.join(bindir, "node"), 0o755)
         write(os.path.join(self.site, "index.html"), "<h1>x</h1>")
         env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
-        p = subprocess.run(["bash", os.path.join(TOOLS, "gates.sh"), self.site, "r1", *extra], env=env,
-                           capture_output=True, text=True, timeout=60)
+        p = run_tree(["bash", os.path.join(TOOLS, "gates.sh"), self.site, "r1", *extra], 60, env=env)
         with open(os.path.join(self.site, "shots", "r1", "gates.txt")) as f:
             gates = f.read()
         calls = open(log).read() if os.path.exists(log) else ""
@@ -326,8 +350,7 @@ class LaunchCleanupTest(Case):
         write(script, "import { launch } from %s;\nawait launch();\nconst { readdirSync } = await import('node:fs');\n"
                       "console.log(readdirSync(process.env.TMPDIR).filter(n => n.startsWith('uiforge-'))[0]);\n"
                       "setInterval(() => {}, 1000);\n" % json.dumps("file://" + os.path.join(TOOLS, "lib", "cdp.mjs")))
-        tmp = os.path.join(self.tmp.name, "t")
-        os.makedirs(tmp)
+        tmp = self.tmp.name
         p = subprocess.Popen([NODE, script], env=dict(os.environ, TMPDIR=tmp), stdout=subprocess.PIPE, text=True)
         self.addCleanup(lambda: p.poll() is None and p.kill())
         profile = os.path.join(tmp, p.stdout.readline().strip())
@@ -335,6 +358,56 @@ class LaunchCleanupTest(Case):
         p.terminate()
         p.wait(timeout=10)
         self.assertFalse(os.path.exists(profile), os.listdir(tmp))
+
+    def start_shoot(self, wait):
+        """shoot.mjs on a local page with its profile under self.tmp; returns (process, the profile path prefix)."""
+        page = os.path.join(self.site, "index.html")
+        write(page, "<!doctype html><title>t</title><h1>x</h1>\n")
+        prefix = os.path.join(self.tmp.name, "uiforge-")
+        self.addCleanup(lambda: [os.kill(pid, signal.SIGKILL) for pid in procs_naming(prefix)])
+        p = subprocess.Popen([NODE, os.path.join(TOOLS, "shoot.mjs"), page, os.path.join(self.tmp.name, "shots"),
+                              "--widths", "390", "--wait", str(wait)], env=dict(os.environ, TMPDIR=self.tmp.name),
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        return p, prefix
+
+    def assert_nothing_left(self, prefix):
+        wait_for(lambda: not procs_naming(prefix) and not glob.glob(prefix + "*"))
+        self.assertEqual((procs_naming(prefix), glob.glob(prefix + "*")), ([], []))
+
+    def kill_mid_shoot(self, sig):
+        p, prefix = self.start_shoot(60000)
+        self.assertTrue(wait_for(lambda: glob.glob(prefix + "*/DevToolsActivePort"), 30), "Chrome did not start")
+        p.send_signal(sig)
+        p.wait(timeout=10)
+        self.assert_nothing_left(prefix)
+
+    def test_AC_2_1_nothing_left_after_sigkill(self):
+        self.kill_mid_shoot(signal.SIGKILL)
+
+    def test_AC_2_2_nothing_left_after_sighup(self):
+        self.kill_mid_shoot(signal.SIGHUP)
+
+    def test_AC_3_1_a_timed_out_gates_run_leaves_nothing_running(self):
+        write(os.path.join(self.site, "index.html"), "<!doctype html><title>t</title><script>for (;;) {}</script>\n")
+        self.addCleanup(lambda: [os.kill(pid, signal.SIGKILL) for pid in procs_naming(self.tmp.name)])
+        chrome_up = threading.Event()
+        watcher = threading.Thread(target=lambda: wait_for(
+            lambda: glob.glob(os.path.join(self.tmp.name, "uiforge-*", "DevToolsActivePort")), 30) and chrome_up.set())
+        watcher.start()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            run_tree(["bash", os.path.join(TOOLS, "gates.sh"), self.site, "r1"], 30,
+                     env=dict(os.environ, TMPDIR=self.tmp.name))
+        watcher.join()
+        self.assertTrue(chrome_up.is_set(), "no shoot was running at the timeout")
+        wait_for(lambda: not procs_naming(self.tmp.name))
+        self.assertEqual(procs_naming(self.tmp.name), [])
+
+    def test_AC_2_3_no_helper_left_after_a_normal_run(self):
+        p, prefix = self.start_shoot(100)
+        self.assertEqual(p.wait(timeout=60), 0)
+        self.assert_nothing_left(prefix)
 
 
 @unittest.skipUnless(node_major() >= 22 and chromium(), "needs node 22+ and Chromium")
@@ -355,8 +428,7 @@ class GatesTest(Case):
         page = "<!doctype html><html lang=en><head><title>%s</title></head><body><h1>%s</h1></body></html>\n"
         write(os.path.join(self.site, "index.html"), page % ("Home", "Home"))
         write(os.path.join(self.site, "about.html"), page % ("About", "About"))
-        p = subprocess.run(["bash", os.path.join(TOOLS, "gates.sh"), self.site, "r1"], capture_output=True,
-                           text=True, timeout=300)
+        p = run_tree(["bash", os.path.join(TOOLS, "gates.sh"), self.site, "r1"], 300)
         out = os.path.join(self.site, "shots", "r1")
         self.assertTrue(os.path.exists(os.path.join(out, "gates.txt")), p.stdout + p.stderr)
         with open(os.path.join(out, "gates.txt")) as f:

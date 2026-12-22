@@ -148,8 +148,9 @@ error is reported, never retried with sudo.
   listener's hourly retry), fetches and fast-forwards only the clones directly under that work root whose origin is
   one of the jobs' repos (every clone there when an entry names none), then converges that instance (see
   "Instances"), and writes that instance's `update/last.json` (`trigger: "merge"`, its own status: `failed` when a repo
-  failed, `skipped` when none of the repos is cloned there). The result goes as progress to those jobs (through that
-  instance's own ops-hub identity, as `CliHub` sets it up for the instance), their
+  failed, `skipped` when none of the repos is cloned there) and posts it to the hub as that instance's own device
+  (`POST /d/v1/updates`), so its lane's "Updated" badge stays current. The result also goes as
+  progress to those jobs (through that instance's own ops-hub identity, as `CliHub` sets it up for the instance), their
   entries go, ok or failed, and the marker goes once none of its jobs is still queued; the pass logs `cleared N
   entries of <state dir>`. The pass's own summary ends with `<name> instance: <its summary>`, and a failed one adds
   the failed step `merges of <name> instance`, so the pass is `failed` (exit 1) too. Unreadable settings of that
@@ -253,7 +254,8 @@ v3.69) gives the latest result per device and instance and `converged` across de
 
 Seen on agent@zeepo up to 2026-12-16, and what fixed each:
 1. The ops-qol-agents install on a hub-lane device exited 2 ("--lane personal|work is required"). Fixed by PR #213:
-   the hub lane installs ops-qol-agents as `personal`.
+   the hub lane installs ops-qol-agents as `personal`. Since ops-qol-agents accepts `--lane hub` (it runs Canvas and
+   email only on personal-lane devices), a hub device installs it with `--lane hub`.
 2. `git pull --ff-only` failed with "Cannot fast-forward to multiple branches" on `~/code-hub`, so checkouts fell
    behind. Fixed by PR #204: `git fetch --no-write-fetch-head` plus `git merge --ff-only refs/remotes/origin/<default>`.
 3. The merge marker and queue never drained on the hub instance, so Builder claims were held for hours. Fixed by

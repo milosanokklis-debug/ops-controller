@@ -1,6 +1,21 @@
 # Changelog
 
 ## Unreleased
+- A killed ui-forge browser tool (also SIGKILL or SIGHUP) no longer leaves headless Chrome or its profile behind: a
+  small `/bin/sh` helper ends them when the tool's pipe closes (job 1a4e21c7).
+- A job's TMPDIR is now `<state dir>/tmp/<first 8 characters of the job id>`: the full id made the path too long for
+  Chrome's socket, so browser tests and tools aborted in job sessions (job 1a4e21c7). Sweep, the watchdog and the
+  deny rules handle both the short and the old full name.
+- ui-forge screenshot tools start Chromium with `--password-store=basic`: on a PC with a locked keyring every web request hung.
+- The push guard stays under its 5 s limit on long commands.
+- Builders improve the code files they change as a standard step (job ee8aace2): code-principles rule 14, dev-loop
+  step 4b, a `## Improved` section in the PR, checked by the reviewers and QA Kevin (check 8). A PR opened before this
+  lacks the section, so QA Kevin may FAIL it once; the Builder then adds it. Kit 0.22.0.
+- `opsctl job repo-create --name <name> [--description] [--readme] [--public] [--clone]` (Devops and Builders, job
+  bfb72ebb): creates a new empty GitHub repo under `github.default` (private unless `--public`), refuses an existing
+  one, logs `repo-create:` to the job, optionally clones it under the work root. On the hub lane it says the repo is
+  not in `hub_repos` (the owner's setting, not changed). Devops and Builders are denied `gh repo
+  delete|archive|rename|create|edit` and `gh api -X|--method DELETE`. No loop or poll: one run per request.
 - New GitHub repos (job eb980679). `opsctl job new-repo ask|create`, for the Qualifier and the Project-Planner: the
   owner approves one exact name on the hub, then the lane's own account (`github.default`) gets a private repo with a
   first commit on main, logged on the job. An existing name, another owner and the hub lane are refused; only the

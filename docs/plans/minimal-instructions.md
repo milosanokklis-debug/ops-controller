@@ -67,6 +67,7 @@ Each is stated once per session, in one place, and backed by a hook or opsctl wh
 - The Builder operating loop (below): draft PR at the start, one push per step with only that step's test, full build and checks once at the end, then `opsctl job done`.
 - The hub processes: progress, ask, devops flag after two failed tries, hand-back from devops.
 - Which `service:` and `console:` answers count as the owner's (PR #309, #304): shortened, not removed.
+- Improving touched code: code-principles rule 14 and dev-loop step 4b, with the `## Improved` section the reviewers check.
 - Per-step proofs gated for every Builder (PR #318, #321): prose may shrink, the gate stays in opsctl.
 
 Routes and workflows stay the same. No follow-up changes a hub route, job state, flag kind, opsctl command or flag, the step order of a workflow, or the merge gate. The one exception is F11, which deletes the deprecated ui-forge and ui-builder agents. Follow-ups only shorten and merge instruction text, generate text from one source, and add read-only docs.

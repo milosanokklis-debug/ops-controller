@@ -100,7 +100,7 @@ Rules (report a break under AC-03 or AC-05):
 - Keep a prompt that works. Add one of the guide's texts only for a problem seen in this setup's runs, and name the
   job. The guide wrote them for direct API callers, so Claude Code agents do not need them by default.
 - Remove rules that drop grammar for brevity, requests to write out reasoning in the reply (they can be refused), and
-  old "don't think" rules.
+  old "don't think" rules (from the Opus 5.5 guide, which the first page points to).
 - An API call to Opus 5.6 sends no disabled thinking, `budget_tokens`, forced `tool_choice`, sampling parameters or
   prefill: each can return a 400 error.
 - Start at `medium` effort. Change a level only with evidence from past runs or a comparison test.

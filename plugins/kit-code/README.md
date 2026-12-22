@@ -12,8 +12,8 @@ file), so only that agent pays for them:
 - `dev-loop` (kit-owned, the build loop in light and critical mode with the kit and hub adapters): the kit builder
   and the hub builders. A main session does not preload `skills:`, so builders load it (and code-principles) themselves.
 - `ponytail` (vendored ruleset, smallest complete change; points at code-principles for the rules): coder.
-- `caveman-report` (adapted from caveman, short reports in complete sentences, labels unchanged): runner, reviewer, simplicity-reviewer,
-  verifier, kit-design's design-auditor.
+- `caveman-report` (adapted from caveman, short reports in complete sentences, labels unchanged): runner, reviewer,
+  simplicity-reviewer, verifier, kit-design's design-auditor.
 - `code-graph` (kit-owned, drives the pinned graphify CLI offline): coder builds and queries; reviewer queries.
 The reviewer also gets the Semgrep MCP server (`semgrep mcp`, from the semgrep binary that `setup` installs).
 

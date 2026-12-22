@@ -12,7 +12,14 @@ Sources, read 2026-12-22:
   https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices
 
 The best-practices page adds three things to check: aggressive wording such as "CRITICAL: You MUST", "if in doubt, use
-the tool" rules, and requests to write reasoning in the reply. A search of the files below found none of them.
+the tool" rules, and requests to write reasoning in the reply. A search of the files below found one all-caps "MUST", in
+the vendored `emil-design-eng` skill (see its row), and nothing else.
+
+The rule against telling the model not to think comes from the Opus 5.5 guide, which the 5.6 guide points to:
+https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5
+
+Builders ask their read-only subagents for "this terse style", meaning caveman-report. That is a request to be short,
+not to drop grammar, so those lines stay; PRs #505 and #514 also edit the Builder files.
 
 The alias `opus` resolves to `claude-opus-5-6` (Claude Code 2.1.354). Every call goes through `claude`; none sets
 thinking, `budget_tokens`, `tool_choice`, sampling parameters, prefill or `--effort`. ops-hub sends nothing to Claude.
@@ -80,6 +87,10 @@ means no hit was a conflict; it does not mean every line was read.
 | `plugins/kit-core/skills/find-skills/SKILL.md` | loaded by an Opus main session | none |
 | `plugins/kit-core/skills/supervise/SKILL.md` | loaded by an Opus main session | none |
 | `plugins/kit-core/skills/talkdown/SKILL.md` | loaded by an Opus main session | none |
+| `plugins/kit-design/skills/emil-design-eng/SKILL.md` | loaded by Opus UI roles | none; line 40 has an all-caps "MUST" in vendored text. The advice to soften such wording is about Opus 4.5 and 4.6 overusing tools, and this line sets a table format |
+| `plugins/kit-design/skills/emil-design-eng-digest/SKILL.md` | loaded by Opus UI roles | none |
+| `plugins/kit-design/skills/shadcn/SKILL.md` | loaded by Opus UI roles | none; vendored |
+| `plugins/kit-design/skills/ui-references/SKILL.md` | loaded by Opus UI roles | none |
 
 ## Guide patterns
 
@@ -119,7 +130,7 @@ different jobs, so this does not show that a lower level would do the same work.
 | bigbosssteven | medium | 18 runs on 5.6 | no change |
 | qa-kevin | medium | 14 runs on 5.6 | no change |
 | project-manager | medium | none on 5.6; 21 runs on 5.5 | no change |
-| project-planner | medium | 1 runs on 5.6 | no change |
+| project-planner | medium | 1 run on 5.6 | no change |
 | lane-console | medium | 17 runs on 5.6 | no change |
 | project-console | medium (default, not measured) | no Opus run found in the transcripts kept here | no change |
 | concierge-console | medium (default, not measured) | no Opus run found in the transcripts kept here | no change |

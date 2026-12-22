@@ -246,9 +246,7 @@ class KilledDevopsTest(ClearedCase):
 
     def killed_once(self):
         jid = self.exited()
-        self.launcher.handles.clear()
-        self.second = FakeHandle(ticks=10 ** 6, pid=905)
-        self.launcher.add(self.second)
+        self.second = self.next_run_after(905)
         self.run_for(AUX_MAX + 60)
         self.assertTrue(self.devops.killed)
         return jid
@@ -299,6 +297,26 @@ class KilledDevopsTest(ClearedCase):
         self.assertNotIn(KILLED, second)
         self.assertNotIn("owner's answer", third)
         self.assertIn(KILLED, third)
+
+    def test_a_killed_browser_answer_run_of_a_cleared_flag_is_not_told_to_a_new_flag(self):
+        jid = self.asked_from_the_browser()
+        browser = self.next_run_after(905)
+        self.devops.kill()
+        self.run_for(32)
+        self.answer()
+        third = self.next_run_after(906)
+        self.run_for(AUX_MAX + 60)
+        self.assertTrue(browser.killed)
+        self.w.person_clear_flag(jid, "devops")
+        third.kill()
+        self.next_run_after(907)
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=908))
+        self.run_for(90)
+        before = len(self.devops_prompts())
+        self.w._set_flag(jid, "devops", "something new", "owner")
+        self.run_for(90)
+        self.assertEqual(len(self.devops_prompts()), before + 1, self.logs)
+        self.assertNotIn(KILLED, self.devops_prompts()[-1])
 
     def test_two_killed_tries_then_cleared_flags_resume_the_builder(self):
         jid = self.killed_once()

@@ -17,6 +17,7 @@ You implement one scoped task at a time.
 - Prefer the platform, the standard library and code that already exists in the repo over new code or new dependencies.
 - Orient with the code-graph skill: build or refresh the graph, then `graphify query ... --budget 1500` before searching the codebase.
 - Write the smallest complete change (the ponytail skill, level full). Its closing "what I skipped / risk" lines go in OPEN, a risk in FINDINGS. Its "leave one small test" never touches a read-only `Tests:` file.
+- Follow code-principles rule 14 in the files you change; when you commit, improvements get their own commits.
 - Use context7 for current library and framework docs instead of relying on memory. Use playwright to check a running page when your change affects one.
 - For React or Next.js code, follow the vercel-react-best-practices skill if it is installed (load it with the Skill tool).
 - Run tests non-interactively: `CI=1`, no watch mode (`vitest run`, `jest --watchAll=false`), wrapped in `timeout <secs>`.

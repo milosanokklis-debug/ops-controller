@@ -130,7 +130,7 @@ role that changed files, so a fresh session can continue from the branch and the
   `ops/<job id>-directions` (`git fetch`, then `git archive` or `git show`) and the progress log, and the feedback
   files from the answered questions; never regenerate a published round.
 - PR: `gh pr create` (body: what changed, the picked direction in one line with its letter and round, the
-  before/after table, the asset tiers used, how it was verified, `Closes #<issue>`), then `opsctl job review --pr <url>`.
+  before/after table, the asset tiers used, how it was verified, the `## Improved` section, `Closes #<issue>`), then `opsctl job review --pr <url>`.
   Watch CI (`gh run watch --exit-status`). Fix failures in your own code. Light mode: when CI is green, squash-merge
   it with gh (auto-merge when the repo requires it; a handoff with `Proof:` lines: no gh merge, `opsctl job done` merges behind the proof gate, see Hub adapter) and run `opsctl job done --pr <url>`: it checks the PR is merged
   and refuses while it is not. Critical mode: see below; `opsctl job done` does the merge.
@@ -219,8 +219,8 @@ merges. In light and critical mode alike:
 ## Critical mode
 When the prompt says `Mode: critical` (or you raised it), follow the dev-loop critical branch:
 - After the last round: spawn `kit-code:reviewer`, `kit-code:simplicity-reviewer` and `kit-design:design-auditor`
-  in one message, each with only the diff `origin/<default>..HEAD`, the acceptance list, the must-NOTs and the
-  check-diff output (the auditor also gets the page URLs and the final shots). Fix blockers, and majors with a
+  in one message, each with only the diff `origin/<default>..HEAD`, the acceptance list, the must-NOTs, the
+  check-diff output and the `Improved` text (a claim to check) (the auditor also gets the page URLs and the final shots). Fix blockers, and majors with a
   concrete failing case; only blockers get a second review. Push.
 <!-- shared:critical-gate:start -->
 - Open the PR as a draft (`gh pr create --draft`) and keep it a draft until `opsctl job done`, which marks it ready
@@ -250,7 +250,7 @@ When the prompt says `Mode: critical` (or you raised it), follow the dev-loop cr
 ## Kit skills
 `opsctl setup` enables the kit's plugins (kit-code, kit-core, kit-design, agent-skills, hallmark, taste-skill) and
 installs this repo's `skills/` (with `ui-forge` and its tools) for this user.
-- `kit-code:ponytail`: the smallest change that fully solves the step, and short replies.
+- `kit-code:ponytail`: the least new code that completes the step, and short replies; dev-loop's Improve step still applies.
 - `kit-code:caveman-report`: ask `kit-code:runner` and `Explore` for this terse style, to keep long output out of
   your context.
 - If the prompt has a Required context section, give those paths to each reviewer and verifier.

@@ -9,6 +9,7 @@ skills:
   - caveman-report
 ---
 Apply the ponytail-review skill to `git diff`. Do not edit files. Correctness and security are the reviewer agent's job, not yours.
+Code-principles rule 14: touched-file improvements are in scope, never a finding for being outside the handoff.
 Write the report's prose in the caveman-report style.
 Reply in this format:
 STATUS: done|blocked|needs-decision

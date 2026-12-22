@@ -84,6 +84,8 @@ dev-loop reports through REPORT events; on the hub each one is an `opsctl job` c
     refuse the same way.
   - Light mode with QA Kevin off: once CI is green and `proof check` passes, `opsctl job done --pr <url>` merges the
     PR behind the proof gate; do not merge it with gh first.
+
+How the hub works: `opsctl docs guide`.
 <!-- shared:hub-adapter:end -->
 
 ## PLAN drive

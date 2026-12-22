@@ -1,4 +1,6 @@
 """Build slots and the queue of held Builder jobs (max_builds, max_builds_per_repo, one Builder per branch)."""
+import os
+
 from opsctl import agents, claude, state
 from opsctl.listen.common import _open_questions, plan
 
@@ -28,6 +30,17 @@ class SlotsMixin:
             return False
         s = self.slots.get(jid) if jid is not None else None
         return s is None or self._repo_room(jid, self._slot_repos(jid, s), self._slot_branch(jid, s))
+
+    def _resume_held(self, jid, now):
+        """A Builder's restart or resume waits: usage near the limit, or no build slot for it."""
+        return self._near_now(now) or not self._build_room(jid)
+
+    def _resume_blocked(self, now):
+        """Ids of the Builder slots whose queued request file _restarts keeps for now (_resume_held): the watchdog
+        does not flag their dead slot."""
+        d = os.path.join(self.state_dir, "requests")
+        return sorted(j for j, s in self.slots.items() if s.get("role") == "builder"
+                      and os.path.exists(os.path.join(d, "%s.json" % j)) and self._resume_held(j, now))
 
     def _build_blocked(self, full):
         """Ids of the listed approved jobs no Builder claim or start fits now (full: build_full; the update hold, usage

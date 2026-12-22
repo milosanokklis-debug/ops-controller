@@ -19,6 +19,7 @@ class LeaseMixin:
                 "progress": self.progress, "audit": self.audit,
                 "selftest_tried": self.selftest_tried,
                 "build_full": full, "build_blocked": self._build_blocked(full),
+                "resume_blocked": self._resume_blocked(now),
                 "busy_repos": sorted(self._busy_repos()), "update_hold": self.update_hold,
                 "project_capped": bool(self.cap and self.cap["blocked"])}
         key = repr(snap)
@@ -124,7 +125,7 @@ class LeaseMixin:
             s = self.slots.get(jid)
         if not s or s.get("state") not in ("waiting", "resume") or not isinstance(job, dict) or _open_questions(job):
             return
-        if s["role"] == "builder" and (self._near_now(now) or not self._build_room(jid)):
+        if s["role"] == "builder" and self._resume_held(jid, now):
             return
         seen = set(s.get("seen_q") or [])
         answered = [q for q in job.get("questions") or [] if q.get("answer") is not None and q.get("id") not in seen]

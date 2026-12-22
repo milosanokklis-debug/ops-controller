@@ -160,7 +160,7 @@ class AuxMixin:
                 self.log("restart request %s: the job is held and nothing runs yet; dropped" % n)
                 os.remove(p)
                 continue
-            if s["role"] == "builder" and (self._near_now(now) or not self._build_room(jid)):
+            if s["role"] == "builder" and self._resume_held(jid, now):
                 continue  # kept until usage is ok again and a build slot is open
             qa_ref = "%s:%s" % (jid, agents._one(rq.get("sha"), 64))
             if rq.get("kind") == "qa-handback" and self._manager_held("manager:qa-fail:" + qa_ref, now):

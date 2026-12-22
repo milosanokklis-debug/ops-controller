@@ -1,10 +1,8 @@
 # Changelog
 
 ## Unreleased
-- UI reference library, part 1 (job 6da7e87f): `opsctl ui-lib search|show|pick|check|capture|add-own|root` and the
-  first 27 entries (layouts, navigation, colors, libraries, animations) in `skills/ui-stages/library`. Screenshots and
-  the owner's own sites stay on the PC, never in git. The capture tool refuses local and private addresses and obeys
-  robots.txt. One owner step per PC: docs/owner-steps.md. No timer or poll. Kit 0.23.0 (ui-references points to it).
+- `opsctl job ci-push` pushes a fix onto any PR of a multi-repo job (the one on the checkout's repo), not only the one
+  in `pr_url` (job f2563334).
 - A question that only mentions a token, billing or publishing goes to BigBossSteven (or the project manager) instead
   of straight to the owner as HELPMEE; a request for an owner-only act still reaches the owner (job 1828054a).
 - A job whose Builder resume is queued and only waits for a build slot is no longer flagged by the watchdog (a QA
@@ -627,3 +625,7 @@
   `opsctl browser setup`, `opsctl browser check`, `opsctl browser allow` and `opsctl browser off` for the owner,
   `opsctl job browser` for a running Devops. Off until the owner sets it up. Only `github.com` at first; sign-in screens
   and every change go to the owner as `HELPMEE (browser ...)`, and Devops goes on after his answer. No new poll.
+- UI reference library, part 1 (job 6da7e87f): `opsctl ui-lib search|show|pick|check|capture|add-own|root` and the
+  first 27 entries (layouts, navigation, colors, libraries, animations) in `skills/ui-stages/library`. Screenshots and
+  the owner's own sites stay on the PC, never in git. The capture tool refuses local and private addresses and obeys
+  robots.txt. One owner step per PC: docs/owner-steps.md. No timer or poll. Kit 0.23.0 (ui-references points to it).

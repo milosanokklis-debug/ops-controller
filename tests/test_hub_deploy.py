@@ -178,6 +178,14 @@ class DeployTest(DeployCase):
         self.assertEqual(self.wr(), [])
         self.assertIn("docs/tests only: ops-hub", self.result()["summary"])
 
+    def test_a_failed_first_deploy_by_force_is_due_at_the_next_merge(self):
+        self.run.rc[("npx", "wrangler", "deploy")] = 1
+        self.assertEqual(self.go(force=True), 1)
+        del self.run.rc[("npx", "wrangler", "deploy")]
+        self.advance("ops-hub", paths=["README.md"])
+        self.go()
+        self.assertEqual(self.steps()["hub deploy"]["result"], "ok")
+
     def test_npm_ci_only_when_node_modules_is_missing(self):
         os.rmdir(os.path.join(self.hubrepo, "node_modules"))
         self.advance("ops-hub")

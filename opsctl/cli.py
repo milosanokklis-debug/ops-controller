@@ -16,7 +16,7 @@ GONE = ("opsctl run (the old controller loop) is gone: coding jobs run through `
 def parser():
     p = argparse.ArgumentParser(prog="opsctl", description="the PC side of the event-driven coding setup")
     sub = p.add_subparsers(dest="cmd",
-                           metavar="{setup,listen,watchdog,clean,sweep,audit,update,project,console,connections,status,doctor,init,usage,docs,job,planner-token}")
+                           metavar="{setup,listen,watchdog,clean,sweep,audit,update,project,console,connections,browser,status,doctor,init,usage,docs,job,planner-token}")
     sub.add_parser("setup", help="set up this OS user: lane, logins, units, device (opsctl setup --help)")
     li = sub.add_parser("listen", help="the event-driven listener: start per-event agents for this lane's jobs")
     li.add_argument("--dry-run", action="store_true", help="print what it would start for each job, then exit")

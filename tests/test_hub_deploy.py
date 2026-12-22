@@ -129,6 +129,11 @@ class DeployTest(DeployCase):
         self.assertNotEqual(self.wr(), [])
         self.assertNotEqual(self.steps()["hub deploy"]["result"], "skipped")
 
+    def test_a_worker_file_with_a_non_ascii_name_deploys(self):
+        self.advance("ops-hub", paths=["src/\u00e9.ts"])
+        self.go()
+        self.assertNotEqual(self.steps()["hub deploy"]["result"], "skipped")
+
     def test_npm_ci_only_when_node_modules_is_missing(self):
         os.rmdir(os.path.join(self.hubrepo, "node_modules"))
         self.advance("ops-hub")

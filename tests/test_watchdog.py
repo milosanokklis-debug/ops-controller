@@ -2,6 +2,7 @@
 import io
 import os
 import unittest
+from unittest import mock
 
 from opsctl import qa, state
 from tests.agentsim import ScriptLauncher
@@ -332,6 +333,36 @@ class UnheldTest(WCase):
         self.assertEqual(self.waits(L, [{"repo": "me/a"}, {"repo": "me/b"}], repo="me/c"), 0)
         self.assertEqual(len(L._of("builder", "running")), 2)
 
+    def sibling_full(self):
+        """One own and one sibling Builder fill max_builds=2; a second job then waits, approved, 31 min."""
+        d = os.path.join(self.tmp.name, "sibling")
+        state.save(d, {"listener": {"slots": {"s": {"role": "builder", "state": "running", "pid": 950,
+                                                     "session_id": "s950"}}}})
+        self.alive[950] = True
+        L = self.make(max_builds=2, siblings=[d])
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=900))
+        self.approved(repo="me/a")
+        self.run_for(120, L=L)
+        self.assertEqual(len(L._of("builder", "running")), 1)
+        jid = self.approved(repo="me/b")
+        self.w.jobs[jid]["last_activity_at"] = self.w.now - 1900
+        L._save(self.w.now)
+        return L, jid
+
+    def test_60e6bafd_sibling_full_not_flagged(self):
+        L, jid = self.sibling_full()
+        self.assertEqual(self.wd()[0], 0)
+        self.assertIsNone(self.stalled(jid))
+        self.alive[950] = False
+        L._save(self.w.now)
+        self.assertEqual(self.wd()[0], 1)
+        self.assertIsNotNone(self.stalled(jid))
+
+    def test_60e6bafd_sibling_full_stale_flagged(self):
+        _, jid = self.sibling_full()
+        self.assertEqual(self.wd(at=self.w.now + 600)[0], 1)
+        self.assertIsNotNone(self.stalled(jid))
+
     def test_AC_8_3_fresh_approved_left_alone(self):
         jid = self.approved()
         self.w.jobs[jid]["last_activity_at"] = self.w.now - 60
@@ -486,6 +517,42 @@ class UsagePauseTest(unittest.TestCase):
         self.assertIn("dead for 10 min", self.verdict(self.job(), slot))
 
 
+class ResumeQueuedTest(WCase):
+    NOW = 10 ** 9
+    PR = "https://github.com/me/app/pull/21"
+
+    def run_watchdog(self, slot="dead", qa_pending=True, saved_age=0, listed=("j1",), idle=0):
+        job = {"id": "j1", "flow": "v3", "state": "review", "flags": [], "questions": [], "progress":
+               [{"at": self.NOW - 34 * 60, "text": qa.request_entry(self.PR, "c" * 40)}] if qa_pending else []}
+        state.update(self.sd, listener={"saved_at": self.NOW - saved_age, "resume_blocked": list(listed),
+                                        "slots": {"j1": {"role": "builder", "state": slot, "log": "l",
+                                                         "dead_at": self.NOW - 3600}}})
+        kinds = []
+
+        class Hub:
+            def set_flag(self, jid, kind, reason):
+                kinds.append(kind)
+
+        with mock.patch.object(watchdog.progress, "list_jobs", return_value=([job], None)):
+            watchdog.run(Hub(), self.sd, self.NOW, out=io.StringIO(), mtime=lambda p: self.NOW - idle,
+                         pid_alive=lambda pid, sid: True)
+        return kinds
+
+    def test_queued_resume_with_a_pending_qa_request_is_not_flagged(self):
+        self.assertEqual(self.run_watchdog(), [])
+
+    def test_queued_resume_of_a_dead_builder_is_not_flagged(self):
+        self.assertEqual(self.run_watchdog(qa_pending=False), [])
+
+    def test_stale_state_or_unlisted_job_is_flagged(self):
+        self.assertEqual(self.run_watchdog(saved_age=600), ["devops"])
+        self.assertEqual(self.run_watchdog(listed=("other",)), ["devops"])
+        self.assertEqual(self.run_watchdog(qa_pending=False, listed=()), ["stalled"])
+
+    def test_listed_running_slot_with_an_idle_log_is_stalled(self):
+        self.assertEqual(self.run_watchdog(slot="running", qa_pending=False, idle=3600), ["stalled"])
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -626,6 +693,15 @@ class TmpPassTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.forge))
         self.assertTrue(os.path.isdir(self.live))
         self.assertEqual(self.posts, [])
+
+    def test_AC_1_5_watchdog_cleans_short_and_full_job_folders(self):
+        tmp, done = os.path.join(self.sd, "tmp"), "bbbbbbbb-2222-4222-8222-222222222222"
+        old = self.now - 3 * 3600
+        for n in (self.L[:8], done, done[:8]):
+            os.makedirs(os.path.join(tmp, n))
+            os.utime(os.path.join(tmp, n), (old, old))
+        self.wd()
+        self.assertEqual(sorted(os.listdir(tmp)), sorted([self.L, self.L[:8]]))
 
     def test_watchdog_hub_down_removes_nothing(self):
         self.down = True

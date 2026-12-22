@@ -23,9 +23,16 @@ into that chat.
    `doc_version`, sections, changes) and `opsctl project doc` for the current doc. Run `opsctl job attachments` and
    open what it lists. Need an earlier draft that is not in your prompt? `opsctl job chat --all` (read-only).
 2. Read the repos the project names (`gh repo view`, `gh api`, a shallow clone with `--depth 1` into a temp dir under
-   your cwd). Never push, open PRs, edit a checkout or change anything on GitHub. A project that names no repos:
+   your cwd). Never push, open PRs, edit a checkout or change anything on GitHub, except `opsctl job new-repo create`
+   as below. A project that names no repos:
    pick each section's repo from the lane's repos (on the hub lane only the hub_repos); when you cannot tell, ask
    the owner in the chat with a short list of the likely repos (2 to 4) and the one you would pick.
+   A repo the plan needs does not exist (`gh` gives a 404, or no repo of the lane fits a new product): when it is the
+   only open question, run `opsctl job new-repo ask --name <name or owner/name> --why "<one line>"` and end your turn.
+   After the owner's yes run `opsctl job new-repo create --name <same>`, then go on and name the repo in
+   `put-sections`. When the answer gives another name, run `new-repo ask` again with that name. A job that has a repo
+   may only create that exact name or a related repo. A new repo has no CI: its first section adds a check workflow.
+   On the hub lane never: the owner makes the repo and adds it to hub_repos.
 3. Draft, as your final reply:
    - **The project doc** (markdown): goal, non-goals, the architecture and the contracts between repos, the
      decisions made and why, conventions every section follows, risks. It is the shared context every section's

@@ -1,8 +1,9 @@
 """`opsctl update`: one pass that brings this device up to date (no model). docs/update.md has the details.
 
 Gate (no building job but those held here, no live agent here), then every repo is fetched and fast-forwarded (dirty
-or off-branch ones are skipped), installers re-run for the repos that moved, services restart, health checks run and a
-failed check rolls that repo back. The result goes to $STATE/update/last.json and to the hub through the outbox;
+or off-branch ones are skipped; a merged devops/ branch first returns to the default one), installers re-run for the
+repos that moved, services restart, health checks run and a failed check
+rolls that repo back. The result goes to $STATE/update/last.json and to the hub through the outbox;
 the work-mode page shows the last result per device, and a new fixable failure cause goes to
 the board as one devops-flagged draft job (a repeat cause raises HELPMEE instead).
 When ops-controller itself moved, the rest of the pass runs from the new code (`--phase post --state-file`).
@@ -161,6 +162,11 @@ def live_controller(home, env, names=(LISTENER, INSTANCE_LISTENER)):
             path = os.path.dirname(os.path.dirname(words[0]))
             return path if os.path.exists(os.path.join(path, ".git")) else None
     return None
+
+
+def owners(r):
+    """A skipped repo that is the owner's to fix: any but one on a devops/ branch, which is Devops'."""
+    return r["result"] in OWNER_FIX and not r["detail"].startswith("on devops/")
 
 
 def is_worktree(path):
@@ -371,7 +377,7 @@ class Updater:
                 r["fix"] = "commit or stash the changes in %s (git -C %s status), then run opsctl update" % (p, p)
             return False
         base, cur = self.default_branch(r), self.git(r, "rev-parse", "--abbrev-ref", "HEAD")[1]
-        if not base or cur != base:
+        if not base or cur != base and not cur.startswith("devops/"):
             r.update(result="skipped_branch", detail="on %s, not the default branch %s" % (
                 cur if cur != "HEAD" else "a detached HEAD", base or "(none found)"))
             r["fix"] = ("git -C %s switch %s" % (p, base) if base else
@@ -380,6 +386,8 @@ class Updater:
             return False
         if self.dry:
             r["detail"] = "would run: git fetch origin %s && git merge --ff-only origin/%s" % (base, base)
+            if cur != base:
+                r["detail"] = "would check %s and switch to %s if merged; %s" % (cur, base, r["detail"])
             return False
         try:
             r["_env"] = self.git_env(r)
@@ -391,11 +399,42 @@ class Updater:
         if rc != 0:
             r.update(result="failed", detail=_cap("git fetch: " + err))
             return False
-        r["_base"] = base
+        r.update(_base=base, _branch=cur)
         return True
 
+    def merged(self, r, ref):
+        """HEAD's whole change is in ref: HEAD is its ancestor, or it landed there as one squash commit."""
+        if self.git(r, "merge-base", "--is-ancestor", "HEAD", ref)[0] == 0:
+            return True
+        rc, fork, _ = self.git(r, "merge-base", "HEAD", ref)
+        if rc != 0:
+            return False
+        rc, squash, _ = self.git(r, "-c", "user.name=opsctl", "-c", "user.email=opsctl@localhost", "commit-tree",
+                                 "HEAD^{tree}", "-p", fork, "-m", "x")
+        if rc != 0:
+            return False
+        rc, out, _ = self.git(r, "cherry", ref, squash)
+        return rc == 0 and out.startswith("-")
+
+    def leave_branch(self, r, branch, base):
+        """Switches a clean devops/ checkout back to base when its branch is merged; False leaves it skipped."""
+        ref, why = "refs/remotes/origin/" + base, "not merged into origin/" + base
+        if self.merged(r, ref):
+            rc, _, err = self.git(r, "switch", base)
+            if rc == 0:
+                r["before"] = self.git(r, "rev-parse", "HEAD")[1]
+                r["detail"] = "returned from %s to %s" % (branch, base)
+                return True
+            why = "git switch failed: " + err
+        r.update(result="skipped_branch", detail=_cap("on %s, not the default branch %s: %s" % (branch, base, why)),
+                 fix="git -C %s switch %s" % (r["path"], base))
+        return False
+
     def merge(self, r):
-        rc, _, err = self.git(r, "merge", "--ff-only", "--quiet", "refs/remotes/origin/" + r.pop("_base"))
+        base, branch = r.pop("_base"), r.pop("_branch")
+        if branch != base and not self.leave_branch(r, branch, base):
+            return
+        rc, _, err = self.git(r, "merge", "--ff-only", "--quiet", "refs/remotes/origin/" + base)
         r["after"] = self.git(r, "rev-parse", "HEAD")[1] or r["before"]
         if rc != 0:
             r.update(result="failed", detail=_cap("git merge --ff-only: " + err))
@@ -958,8 +997,8 @@ class Updater:
                 self.step("merges of " + label, False, res["summary"])
 
     def sibling_pass(self, sd, ids, n, on):
-        """Pull every checkout of instance n's work root and converge it when its listener is enabled (on), write its
-        last.json, post the result to its queued jobs ids and drop their entries; the result."""
+        """Pull every checkout of instance n's work root and converge it when its listener is enabled (on), send the
+        result to its last.json and the hub, post it to its queued jobs ids and drop their entries; the result."""
         queued = {str(e["job_id"]): e for e in merge_queue(sd)}
         ids = [i for i in ids if i in queued]
         env = instance.env_for(self.env, n)
@@ -996,7 +1035,7 @@ class Updater:
             elif on:
                 sub.converge(self)
         res = sub.result()
-        settings.write_atomic(last_file(sd), json.dumps(res, indent=1) + "\n", 0o600)
+        sub.send(res)
         if ids:
             sub.notify(res)
             self.say("cleared %d entries of %s (jobs %s)" % (len(ids), sd, ", ".join(ids)))
@@ -1033,7 +1072,7 @@ class Updater:
         out = [("crash:" + crash["phase"], "crashed in %s: %s" % (crash["phase"], crash["error"]), False)] if crash else []
         out += [("%s:%s:%s" % (r.get("instance") or self.inst(), r["name"], r["result"]),
                  "%s %s: %s%s" % (r["path"], r["result"], r["detail"], "; fix: %s" % r["fix"] if r.get("fix") else ""),
-                 r["result"] in OWNER_FIX or r["path"] in rolled) for r in res["repos"] if r["result"] in ATTENTION]
+                 owners(r) or r["path"] in rolled) for r in res["repos"] if r["result"] in ATTENTION]
         out += [("step:" + x["name"], "step %s failed: %s" % (x["name"], x["detail"]), False)
                 for x in res["steps"] if x["result"] == "failed"]
         if not out and res["status"] not in ("ok", "partial"):
@@ -1053,7 +1092,7 @@ class Updater:
             return
         more = " (+%d more)" % (len(items) - 1) if items[1:] else ""
         tail = self.board(res, [(k, line) for k, line, nojob in items if not nojob], known,
-                          [line for k, line, _ in items if k and k.endswith(OWNER_FIX)])
+                          [line for k, line, nojob in items if nojob and k and k.endswith(OWNER_FIX)])
         self.say("Kit update failed on %s: %s%s%s" % (self.device, items[0][1], more, tail))
 
     def resolve(self, res, failing):

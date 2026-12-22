@@ -8,6 +8,13 @@ from opsctl.hub import HubError
 from opsctl.jobcli import QA_TEXT_MAX
 from opsctl.listen.common import (AUX_TRIES, CI_HANDBACK, ESCALATED, QA_HANDBACK, QA_PASS, _add_dirs,
                                   _open_questions, update_job_device)
+from opsctl.updater import _read_json
+from opsctl.usage import _num
+
+
+def _request_age(rq):
+    """The request's `at`, its sort key: oldest first, and one without a number before all."""
+    return rq["at"] if _num(rq.get("at")) else 0
 
 
 class AuxMixin:
@@ -130,19 +137,12 @@ class AuxMixin:
     def _restarts(self, now):
         d = os.path.join(self.state_dir, "requests")
         try:
-            names = sorted(os.listdir(d))
+            names = [n for n in os.listdir(d) if n.endswith(".json") and not n.startswith(".")]
         except OSError:
             return
-        import json
-        for n in names:
-            if not n.endswith(".json") or n.startswith("."):
-                continue
+        for n in sorted(names, key=lambda n: (_request_age(_read_json(os.path.join(d, n))), n)):
             p = os.path.join(d, n)
-            try:
-                with open(p) as f:
-                    rq = json.load(f)
-            except (OSError, ValueError):
-                rq = {}
+            rq = _read_json(p)
             jid = str(rq.get("job_id") or "")
             s = self.slots.get(jid)
             if s is None or n != "%s.json" % jid:
@@ -160,7 +160,7 @@ class AuxMixin:
                 self.log("restart request %s: the job is held and nothing runs yet; dropped" % n)
                 os.remove(p)
                 continue
-            if s["role"] == "builder" and (self._near_now(now) or not self._build_room(jid)):
+            if s["role"] == "builder" and self._resume_held(jid, now):
                 continue  # kept until usage is ok again and a build slot is open
             qa_ref = "%s:%s" % (jid, agents._one(rq.get("sha"), 64))
             if rq.get("kind") == "qa-handback" and self._manager_held("manager:qa-fail:" + qa_ref, now):

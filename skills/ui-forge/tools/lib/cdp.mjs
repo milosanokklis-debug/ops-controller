@@ -20,22 +20,31 @@ export function findChrome() {
   throw new Error('No Chromium found. Set CHROME_BIN to a Chrome/Chromium binary.');
 }
 
+const REAPER = `read -r line; [ "$line" = done ] && exit 0
+kill -9 "-$1" 2>/dev/null
+for _ in 1 2 3 4 5 6 7 8 9 10; do rm -rf "$2" && break; sleep 0.2; done`;
+
 export async function launch() {
   // port 0: Chromium picks a free port and writes it to DevToolsActivePort, so parallel runs never share a browser
   const profile = mkdtempSync(join(tmpdir(), 'uiforge-'));
   const proc = spawn(findChrome(), [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--mute-audio',
-    '--password-store=basic',  // a locked desktop keyring would stall every web request, forever
+    '--password-store=basic', '--use-mock-keychain',  // a locked desktop keyring would stall every web request, forever
     '--use-angle=swiftshader', '--enable-unsafe-swiftshader', 'about:blank',
   ], { stdio: 'ignore', detached: true });  // own process group: close() ends its helpers too
+  const reaper = spawn('/bin/sh', ['-c', REAPER, 'sh', String(proc.pid), profile],
+    { stdio: ['pipe', 'ignore', 'ignore'], detached: true });
+  reaper.unref(); reaper.stdin.unref();
+  const disarm = () => reaper.stdin.end('done\n');
   const drop = () => {
     try { process.kill(-proc.pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
     finally { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+    disarm();
   };
   const onSignal = sig => process.exit(128 + constants.signals[sig]);
-  const release = () => { process.off('exit', drop); process.off('SIGINT', onSignal); process.off('SIGTERM', onSignal); };
-  process.once('exit', drop); process.once('SIGINT', onSignal); process.once('SIGTERM', onSignal);
+  const release = () => { process.off('exit', drop); process.off('SIGINT', onSignal); process.off('SIGTERM', onSignal); process.off('SIGHUP', onSignal); };
+  process.once('exit', drop); process.once('SIGINT', onSignal); process.once('SIGTERM', onSignal); process.once('SIGHUP', onSignal);
   let wsUrl;
   for (let i = 0; i < 100 && !wsUrl; i++) {
     try {
@@ -67,6 +76,7 @@ export async function launch() {
     await Promise.race([exited, sleep(5000)]);
     await sleep(200);
     rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    disarm();
     release();
   };
   return { send, evaluate, close, on: fn => listeners.push(fn) };

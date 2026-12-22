@@ -7,7 +7,8 @@ reads last_activity_at. A job waiting on the owner (needs_answers, awaiting_appr
 never stalled, nor one that already has an active stalled or devops flag, nor one paused for the Claude usage
 limit (a usage slot or an active usage flag: the listener resumes it after the reset). An approved job is also
 left alone while a fresh listener state says it waits on purpose: build slots full, its repo (or a related repo) at
-max_builds_per_repo (state.json listener.busy_repos), or an update hold (listener.update_hold).
+max_builds_per_repo (state.json listener.busy_repos), or an update hold (listener.update_hold). A dead slot is left
+alone too while its queued resume waits for a build slot (listener.resume_blocked).
 While a run of the lane is stopped on the limit (state.json listener.usage_until) the pass flags nothing.
 A review job whose QA Kevin request is pending QA_LOST_SECS with no Kevin run and no live Builder gets a devops flag
 instead (the request is read from the listener's saved progress log, listener.progress).
@@ -63,9 +64,10 @@ def _open(job, audience=None):
             if q.get("answer") is None and (audience is None or q.get("audience") == audience)]
 
 
-def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False, ci_fixing=False):
+def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False, ci_fixing=False,
+            resume_queued=False):
     """Why the job is stuck, or None. ci_fixing: the listener is fixing this review job's CI (its Builder is dead
-    on purpose until the checks are green)."""
+    on purpose until the checks are green). resume_queued: its Builder's resume waits for a build slot."""
     st = job.get("state")
     if st in OWNER_WAIT or _open(job, "owner") or _active(job, "stalled") or _active(job, "devops") \
             or _active(job, "helpmee") or _active(job, "usage") or (slot or {}).get("state") == "usage":
@@ -75,6 +77,8 @@ def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False, ci_
         age = now - (_t(q.get("set_at")) or now)
         if age >= IDLE_SECS:
             return "question open %d min with no BigBossSteven running" % (age // 60)
+    if resume_queued and (slot or {}).get("state") == "dead":
+        return None
     todo = st == "review" and not ci_fixing and "%s:qa-kevin" % job.get("id") not in aux and qa.pending(job)
     if todo and (not slot or slot.get("state") == "dead"):
         pr, sha = todo[0]
@@ -194,6 +198,7 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, e
         owner = None
     busy = li.get("busy_repos") if isinstance(li.get("busy_repos"), list) else []
     blocked = li.get("build_blocked") if isinstance(li.get("build_blocked"), list) else []
+    queued = li.get("resume_blocked") if not stale and isinstance(li.get("resume_blocked"), list) else []
     n = 0
     for j in jobs or []:
         if not isinstance(j, dict) or j.get("flow") != "v3":
@@ -209,7 +214,7 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, e
             j = dict(j, progress=entries)
         why = verdict(j, slots.get(jid), aux, now, mtime, gone,
                       bool((li.get("near") and not stale) or li.get("paused") or held),
-                      ci_fixing=j.get("state") == "review" and jid in fixing)
+                      ci_fixing=j.get("state") == "review" and jid in fixing, resume_queued=jid in queued)
         if not why:
             continue
         kind = "devops" if why.startswith(QA_LOST[:16]) else "stalled"

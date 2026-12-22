@@ -5,7 +5,7 @@ import struct
 import tempfile
 import unittest
 
-from tests.test_ui_forge_tools import NODE, ROOT, chromium, node_major, run_tree, write
+from tests.test_ui_stages_tools import NODE, ROOT, chromium, node_major, run_tree, write
 
 STAGES = os.path.join(ROOT, "skills", "ui-stages")
 

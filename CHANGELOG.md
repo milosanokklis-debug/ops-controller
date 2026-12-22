@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Each hub repo has a short `CLAUDE.md` (commands, layout, invariants, hub docs). The handoff template drops the
+  "Run the checks with" line; its checks item names the command from the repo's `CLAUDE.md`, or the one the Qualifier
+  found (minimal instructions F1, job 78b0f7dd).
 - `scripts/instruction_size.py` counts `docs/api.md` in `hub-docs`: the generated API page of ops-hub, with `--root <ops-hub>`
   (minimal instructions F3, job ae254a18).
 - Findings that are not fixed become GitHub issues (job ebb974d3): new `opsctl job followup` (Builders, QA Kevin, the

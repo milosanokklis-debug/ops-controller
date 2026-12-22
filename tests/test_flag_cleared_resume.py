@@ -5,6 +5,7 @@ import os
 import unittest
 
 from opsctl import qa
+from opsctl.listen.common import AUX_MAX
 from tests.fakes import FakeHandle
 from tests.test_ci_watch import GREEN, HEAD, PENDING, RED, URL, WatchCase
 
@@ -191,6 +192,42 @@ class HeldTest(ClearedCase):
         self.run_for(900)
         self.assertEqual(len(self.builders()), 2)  # the one failed try
         self.assertEqual(self.L.slots[jid]["state"], "dead")
+
+
+KILLED = "## The earlier Devops run was killed"
+
+
+class KilledDevopsTest(ClearedCase):
+    def devops_prompts(self):
+        return [c.stdin for c, _ in self.launcher.launched if c.argv[c.argv.index("--agent") + 1] == "devops"]
+
+    def killed_once(self):
+        jid = self.exited()
+        self.launcher.handles.clear()
+        self.second = FakeHandle(ticks=10 ** 6, pid=905)
+        self.launcher.add(self.second)
+        self.run_for(AUX_MAX + 60)
+        self.assertTrue(self.devops.killed)
+        return jid
+
+    def test_the_next_try_is_told_the_earlier_run_was_killed(self):
+        self.killed_once()
+        first, second = self.devops_prompts()
+        self.assertNotIn(KILLED, first)
+        self.assertIn(KILLED, second)
+        self.assertIn("killed after 60 min", second)
+
+    def test_two_killed_tries_then_cleared_flags_resume_the_builder(self):
+        jid = self.killed_once()
+        self.run_for(AUX_MAX + 60)
+        self.assertTrue(self.second.killed)
+        self.assertEqual([f["kind"] for f in self.w.flags if f["job_id"] == jid], ["devops", "helpmee"])
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=906))
+        self.w.person_clear_flag(jid, "devops")
+        self.w.person_clear_flag(jid, "helpmee")
+        self.run_for(600)
+        self.assert_resumed_once(jid)
+        self.assertNotIn("stalled", [f["kind"] for f in self.w.flags])
 
 
 if __name__ == "__main__":

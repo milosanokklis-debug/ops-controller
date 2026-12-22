@@ -7,6 +7,8 @@
   are settled, and one job a pass is reopened (14 days back). At most 144 hub reads a day per listener and 20 gh reads
   a pass. Jobs with one PR end as before.
 - The listener's `gh pr list` names its repo, so it no longer lists the PRs of whatever repo it was started in.
+- `opsctl job ci-push` pushes a fix onto any PR of a multi-repo job (the one on the checkout's repo), not only the one
+  in `pr_url` (job f2563334).
 - A question that only mentions a token, billing or publishing goes to BigBossSteven (or the project manager) instead
   of straight to the owner as HELPMEE; a request for an owner-only act still reaches the owner (job 1828054a).
 - A job whose Builder resume is queued and only waits for a build slot is no longer flagged by the watchdog (a QA
@@ -625,3 +627,7 @@
   Agents run straight from `~/.claude/agents`; job repos are cloned to `~/code/<repo>` (settings `work_root`) with a
   worktree per job; run state lives under opsctl's own state dir. `opsctl run` (v1) and `--kit` are removed; setup
   migrates a home set up by an earlier version (see docs/owner-steps.md).
+- Devops can do web steps with no CLI or API in a Chrome profile the owner names per lane (job 65284186):
+  `opsctl browser setup`, `opsctl browser check`, `opsctl browser allow` and `opsctl browser off` for the owner,
+  `opsctl job browser` for a running Devops. Off until the owner sets it up. Only `github.com` at first; sign-in screens
+  and every change go to the owner as `HELPMEE (browser ...)`, and Devops goes on after his answer. No new poll.

@@ -67,7 +67,7 @@ class HubDocsTest(unittest.TestCase):
         self.assertNotIn("--state-file", doc)
         self.assertIn("`--kind {stalled,question,helpmee,devops}` (required)", section(doc, "opsctl job flag"))
         self.assertIn("`{set,clear}`", section(doc, "opsctl job flag"))
-        for name in ("setup", "project", "console", "connections", "planner-token set"):
+        for name in ("setup", "project", "console", "connections", "browser", "planner-token set"):
             self.assertIn("`opsctl %s`" % name, doc)
 
     def test_positional_arguments_are_marked_required_or_not(self):

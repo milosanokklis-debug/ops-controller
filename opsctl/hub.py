@@ -8,6 +8,7 @@ import json
 import os
 import re
 import subprocess
+from datetime import datetime, timezone
 from urllib.parse import quote
 
 from opsctl import instance
@@ -61,6 +62,19 @@ def _jid(job_id):
     if s in ("", ".", ".."):
         raise HubError("bad job id: %r" % s)
     return quote(s, safe="")
+
+
+def seconds(v):
+    """A hub time as epoch seconds, or None. Hub times are ISO 8601 UTC strings; the test hub uses numbers."""
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return float(v)
+    if isinstance(v, str) and v:
+        try:
+            d = datetime.fromisoformat(v.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).timestamp()
+    return None
 
 
 def _cap(s, cap=MAX_TEXT):

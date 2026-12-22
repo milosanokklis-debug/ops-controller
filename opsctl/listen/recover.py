@@ -3,10 +3,9 @@ done with a PR still open (design.md "A job with several PRs")."""
 import time
 
 from opsctl import agents, qa
-from opsctl.hub import HubError
+from opsctl.hub import HubError, seconds
 from opsctl.listen.common import (CI_EVERY, MERGE_REFUSED, NET_EVERY, NET_PRS, NET_SECS, PARTIAL_NOTE, PARTIAL_RESUMES,
                                   REOPEN_DAYS, _active, _open_questions)
-from opsctl.watchdog import _t as _epoch
 
 STATUS = {"conflict": "merge conflict with %s", "red": "checks red", "pending": "checks running", "green": "checks green"}
 
@@ -103,7 +102,7 @@ class RecoverMixin:
                 self._settle(jid, pr, "merged")
             elif not st["open"]:
                 self._settle(jid, pr, "dropped", "closed on GitHub after the job was done")
-            elif now - _epoch(r["job_done_at"]) > REOPEN_DAYS * 86400:
+            elif now - seconds(r["job_done_at"]) > REOPEN_DAYS * 86400:
                 self._settle(jid, pr, "dropped", "still open, but the job was done more than %d days ago: not reopened"
                              % REOPEN_DAYS)
             else:

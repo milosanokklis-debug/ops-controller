@@ -32,7 +32,7 @@ ROLE_CMDS = {
     "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "kit-fault",
-               "repo-create", "pr-drop"},
+               "repo-create", "pr-drop", "browser"},
     "qa-kevin": {"show", "progress", "qa", "proof run", "proof list", "proof check"},
     "auditor": {"show", "progress", "finding", "spawn-fix", "target-note", "propose-project"},
 }
@@ -219,6 +219,21 @@ def parser():
     k.add_argument("--evidence-file", required=True, help="error text, where it was seen, the local workaround")
     k.add_argument("--fix", required=True, help="the permanent fix wanted")
     k.add_argument("--related-repo", action="append", default=[], dest="related")
+    b = sub.add_parser("browser", help="devops: drive the owner's signed-in Chrome profile of this lane, on the sites "
+                       "he allowed, for a web step with no CLI or API; exit 3: the owner was asked, end your turn")
+    ops = b.add_subparsers(dest="op", parser_class=_Parser)
+    ops.required = True
+    ops.add_parser("open", help="start the session (one at a time; it ends after 10 idle minutes, 30 in all)")
+    ops.add_parser("goto", help="open an https page of an allowed site").add_argument("--url", required=True)
+    ops.add_parser("snapshot", help="the page's text and its controls with their refs (data)")
+    ops.add_parser("click", help="click a control").add_argument("--ref", required=True, type=int)
+    o = ops.add_parser("type", help="fill a text field, or pick a select's option; never a password or a code")
+    o.add_argument("--ref", required=True, type=int)
+    o.add_argument("--text", required=True)
+    ops.add_parser("screenshot", help="save a masked screenshot and print its path")
+    ops.add_parser("save-token", help="move the new token on the page into the lane's secrets file"
+                   ).add_argument("--name", required=True, help="its variable name, e.g. GH_DEPLOY_TOKEN")
+    ops.add_parser("close", help="end the session")
     a = sub.add_parser("finding", help="auditor: file a finding on the current target (the job's auditor, "
                        "$OPSCTL_AUDIT_TARGET); a duplicate of open or merged work prints `duplicate: skipped`")
     a.add_argument("--kind", required=True)
@@ -253,6 +268,13 @@ def parser():
     t.add_argument("--text")
     t.add_argument("--text-file", help="read the note from this file (up to 10,000 characters)")
     return p
+
+
+def _browser(hub, jid, role, args, env, out):
+    from opsctl import browser_session, state
+    if not state.aux_running(env["OPSCTL_STATE_DIR"], jid, "devops"):
+        raise Refused("no Devops run of job %s is in the listener's state" % jid)
+    return browser_session.command(args, env, out)
 
 
 def _find(hub, jid):
@@ -1191,19 +1213,12 @@ def _qa_request(hub, jid, role, args, env, out):
     return 0
 
 
-def _kevin_running(env, jid):
-    """The listener's state shows a QA Kevin run for this job (a guard rail: OPSCTL_ROLE is only an env var)."""
-    from opsctl import state
-    aux = (state.load(env["OPSCTL_STATE_DIR"]).get("listener") or {}).get("aux") or {}
-    return isinstance(aux, dict) and "%s:qa-kevin" % jid in aux
-
-
 def _qa(hub, jid, role, args, env, out):
     """QA Kevin's verdict at the PR head: the reserved entry, his findings as progress and a PR comment, and a request
     file so the listener resumes the Builder (qa-handback on FAIL; qa-pass once every requested PR passed)."""
-    from opsctl import settings
+    from opsctl import settings, state
     d = _qa_dir(env, jid)
-    if not _kevin_running(env, jid):
+    if not state.aux_running(env["OPSCTL_STATE_DIR"], jid, "qa-kevin"):
         raise Refused("no QA Kevin run of job %s is in the listener's state" % jid)
     if os.path.exists(os.path.join(env["OPSCTL_STATE_DIR"], "requests", "%s.json" % jid)):
         raise Refused("a request for job %s is pending; end, the listener acts on it first" % jid)
@@ -2078,29 +2093,40 @@ def _ci_scan(top, branch, base, sha):
 
 
 def _ci_push(hub, jid, role, args, env, out):
-    """Devops' fix for a red check on the job's own PR: from the job's branch (never main or any other), the default
-    branch's scripts/verify.sh green, a plain push (never forced, hooks on), and a progress entry."""
+    """Devops' fix for a red check on one of the job's PRs (the one on the checkout's repo): from the job's branch
+    (never main or any other), the default branch's scripts/verify.sh green, a plain push (never forced, hooks on),
+    and a progress entry."""
     items = _claim_items(args.proof_file, what="a CI fix")
     j = _find(hub, jid)
     if j is None or j.get("state") != "review":
         raise Refused("job %s has no open PR (state %s)" % (jid, (j or {}).get("state") or "unknown"))
-    from opsctl.agents import PR_URL
+    from opsctl import claude
+    from opsctl.agents import job_prs
     want = j.get("branch") or "ops/%s" % jid
     _valid("branch", want)
-    pr = j.get("pr_url")
-    if not (isinstance(pr, str) and PR_URL.fullmatch(pr)):
-        raise Refused("job %s has no valid pr_url" % jid)
-    rc, head = args.gh(["pr", "view", pr, "--json", "headRefName", "-q", ".headRefName"])
-    if rc != 0 or head.strip() != want:
-        raise Refused("the PR's head branch (%s) is not the job's branch %s" % (
-            head.strip()[:100] if rc == 0 else "gh failed", want))
+    try:
+        prs = job_prs(j, claude.job_repos(j, owner=_owner(env)))
+    except claude.RepoError as e:
+        raise Refused("the job's repos: %s" % e)
+    if not prs:
+        raise Refused("job %s has no valid PR on its repos" % jid)
     top, branch = _checkout(args.dir)
     if branch != want:
         raise Refused("the checkout is on %r: a CI fix is pushed only from the job's branch %s"
                       % (branch or "a detached HEAD", want))
     repo = _fix_remote(top, env, hub, jid)
-    if repo != _pr_repo(pr):
-        raise Refused("the checkout is %s, but the job's PR is on %s" % (repo, _pr_repo(pr)))
+    mine = [p for p in prs if _pr_repo(p) == repo]
+    if not mine:
+        raise Refused("the checkout is %s, but the job's PRs are on %s"
+                      % (repo, ", ".join(sorted({_pr_repo(p) for p in prs}))))
+    heads = []
+    for pr in mine:
+        rc, head = args.gh(["pr", "view", pr, "--json", "headRefName", "-q", ".headRefName"])
+        if rc == 0 and head.strip() == want:
+            break
+        heads.append(head.strip()[:100] if rc == 0 else "gh failed")
+    else:
+        raise Refused("the PR's head branch (%s) is not the job's branch %s" % (", ".join(heads), want))
     base, sha = _fetched(top, branch)
     if branch in (base, "main", "master"):
         raise Refused("never on the default branch")
@@ -2299,4 +2325,4 @@ ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "
            "restart": _restart, "attachments": _attachments, "fix-pr": _fix_pr, "repo-create": _repo_create, "ci-push": _ci_push,
            "handback": _handback, "finding": _finding, "spawn-fix": _spawn_fix, "target-note": _target_note,
            "propose-project": _propose_project,
-           "kit-fault": _kit_fault, "touched": _touched, "proof": _proof}
+           "kit-fault": _kit_fault, "touched": _touched, "proof": _proof, "browser": _browser}

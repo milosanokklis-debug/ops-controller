@@ -160,7 +160,13 @@ def taskmaster_cmd(args, out, hub, gh, env, state_dir, lane, owner=None, **where
         job = hub.job(args.job)
         if job is None:
             raise HubError("no such job in lane %s: %s" % (lane, args.job))
-        current = hub.job_check(args.job)["current"]
+        try:
+            current = hub.job_check(args.job)["current"]
+        except HubError as e:
+            if e.status != 404:
+                raise
+            current = None
+            out.write("this hub has no checks yet (before contract v3.96)\n")
     except HubError as e:
         out.write("opsctl taskmaster: %s\n" % e)
         return 1

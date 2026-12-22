@@ -2029,8 +2029,9 @@ def _ci_scan(top, branch, base, sha):
 
 
 def _ci_push(hub, jid, role, args, env, out):
-    """Devops' fix for a red check on one of the job's PRs (the checkout's repo): from the job's branch (never main or any other), the default
-    branch's scripts/verify.sh green, a plain push (never forced, hooks on), and a progress entry."""
+    """Devops' fix for a red check on one of the job's PRs (the one on the checkout's repo): from the job's branch
+    (never main or any other), the default branch's scripts/verify.sh green, a plain push (never forced, hooks on),
+    and a progress entry."""
     items = _claim_items(args.proof_file, what="a CI fix")
     j = _find(hub, jid)
     if j is None or j.get("state") != "review":

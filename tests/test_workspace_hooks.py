@@ -94,6 +94,14 @@ class HooksCase(Case):
         self.prepare()
         self.assertEqual(out(clone, "config", "--local", "core.hooksPath"), now)
 
+    def test_step2_devops_reusing_a_worktree_turns_the_scan_on(self):
+        self.prepare()
+        clone = os.path.join(self.root, "app")
+        now = out(clone, "config", "--local", "core.hooksPath")
+        git(clone, "config", "--unset", "core.hooksPath")  # a worktree made before opsctl set it
+        self.P(self.job(), "devops")
+        self.assertEqual(out(clone, "config", "--local", "core.hooksPath"), now)
+
 
 if __name__ == "__main__":
     unittest.main()

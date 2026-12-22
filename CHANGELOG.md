@@ -6,6 +6,8 @@
   cf35d363). It takes no build slot. One new poll: `POST /checks/claim` every 10 minutes. Off: hub setting
   `taskmaster_daily` 0. New commands: `opsctl taskmaster list|dry-run`, `opsctl job check-result|check-fix|check-site`.
 - `opsctl job owner-step`: Builders, Devops and the Taskmaster record a step only the owner can do as a to-do on the hub.
+- `caveman-report` (kit 0.23.1) asks for short reports in complete sentences instead of dropped articles and fragments, as
+  the Opus 5.6 prompting guide advises; labels, verbatim payloads and the attribution are unchanged (job f086d43c).
 - `opsctl job direction` takes an image per option (`--option LETTER IMAGE "NOTE"`, 2 to 5) and works for a Qualifier,
   a Project-Planner and every `ui-*` Builder. It uploads the images, asks the owner once and confirms them. An option
   without a good image is refused, and `opsctl job ask` refuses an `ART DIRECTION` text. A failed upload or

@@ -15,6 +15,7 @@ INHERIT = ["ui-forge-director", "ui-forge-assets", "ui-forge-builder", "ui-forge
 PROMPTS = ["agents/%s.md" % n for n in ALWAYS + BY_TIER + INHERIT] + [
     "agents/shared/hub-builder.md", "agents-src/qualifier.md.tmpl", "skills/make-agent/templates/agent.md.tmpl",
     "plugins/kit-code/agents/verifier.md", "opsctl/agents.py", "opsctl/audit.py", "opsctl/console.py",
+    "scripts/independent-review.sh", "skills/ui-stages/art-direction.md",
     "ops-pc-agents: src/slides/plan.ts", "ops-pc-agents: src/slides/review.ts",
 ] + ["skills/%s/SKILL.md" % n for n in ("agent-research", "make-agent", "ui-change", "ui-forge", "ui-stages")] + [
     "plugins/kit-code/skills/%s/SKILL.md" % n for n in

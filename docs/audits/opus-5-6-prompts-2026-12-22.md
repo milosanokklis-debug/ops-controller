@@ -80,3 +80,78 @@ means no hit was a conflict; it does not mean every line was read.
 | `plugins/kit-core/skills/find-skills/SKILL.md` | loaded by an Opus main session | none |
 | `plugins/kit-core/skills/supervise/SKILL.md` | loaded by an Opus main session | none |
 | `plugins/kit-core/skills/talkdown/SKILL.md` | loaded by an Opus main session | none |
+
+## Guide patterns
+
+One row per pattern in the guide's "Where to start" table. Evidence is from the session transcripts and listener logs
+kept on this device on 2026-12-22. Searches for refusals, limits and split lists were by pattern, so "none found" is
+not proof that none happened.
+
+| Pattern | Decision | Evidence | File changed |
+| --- | --- | --- | --- |
+| Calibrate effort | not used | Every measured run is at `medium`, the guide's start level. See Effort | none |
+| Keep research focused | not used | 5.6 verifiers read more per run than 5.5 ones (median tool output 177 KB against 44 KB), but on different jobs, and the guide does not recommend its text for coding | none |
+| Ask for progress updates | not used | All 5.6 Builder runs called a tool first, but their first action has to be loading skills, nobody watches the session, and progress goes to the hub | none |
+| Reduce unnecessary check-ins | not used | Qualifiers in bb1fa03d, 34167efb, 34435377, a4d68cbd and 53efdeab asked twice about a duplicate job because they have no cancel command, not out of caution. The guide's text also weakens instruction following | none |
+| Speed up slow commands | not used | Verifiers in d781c49c, 6da7e87f and 9cf2d202 waited 10 minutes or more on parts of a test suite. They already split the suite, and dev-loop forbids extra parallel test runs on this shared PC, which the guide's text would ask for | none |
+| Use the 1-hour cache for long commands | not used | Main sessions already request the 1-hour cache. Verifier subagents get 5 minutes, and 23 of their turns followed a command over 5 minutes with a mostly cold cache. Claude Code sets this, not a prompt: see Follow-ups | none |
+| Leave room for compaction summaries | not used | Claude Code does the compaction and sets its limits. The logs do not show whether a summary was cut off | none |
+| Ask for full detail in written work | not used | No run found where missing detail in a report caused a problem | none |
+| Make writing easier to follow | used | Verifier reports in e29044c2 and 983da91b (both 5.6) dropped articles and verbs, as the skill told them to, which makes findings harder to read | `plugins/kit-code/skills/caveman-report/SKILL.md` |
+| Keep replies within a word limit | not used | No opsctl refusal for an over-long text found in 5.6 runs. The slides planner's logs were not on this device | none |
+| Have the model work out calculations | not used | No role replies with only a number | none |
+| Keep quotes and code blocks under their bullets | not used | No split list found in the text or the opsctl and gh commands of 5.6 runs | none |
+| Ask for more polished visual work | not used | No 5.6 run of a UI role yet, so nothing to judge | none |
+| Ask for time estimates | not used | Size estimates are S to XL from past jobs, not durations | none |
+| Open the system message with an introductory line | not used | opsctl sends prompts as user messages, never a system message after tool results | none |
+| Handle safeguard refusals | not used | No refusal in any 5.6 run | none |
+| Tell the model about a refusal | not used | No refusal in any 5.6 run | none |
+
+## Effort
+
+No prompt, definition or opsctl call sets an effort for an Opus role, so all run at the default. At `medium`, 5.6 wrote
+about 1.3 to 2.3 times as many output tokens per turn as 5.5 in the six roles with several runs on both, but on
+different jobs, so this does not show that a lower level would do the same work. No past run used another level on 5.6.
+
+| Role | Level today | Evidence | Decision |
+| --- | --- | --- | --- |
+| bigbosssteven | medium | 18 runs on 5.6 | no change |
+| qa-kevin | medium | 14 runs on 5.6 | no change |
+| project-manager | medium | none on 5.6; 21 runs on 5.5 | no change |
+| project-planner | medium | 1 runs on 5.6 | no change |
+| lane-console | medium | 17 runs on 5.6 | no change |
+| project-console | medium (default, not measured) | no Opus run found in the transcripts kept here | no change |
+| concierge-console | medium (default, not measured) | no Opus run found in the transcripts kept here | no change |
+| builder | medium | 7 runs on 5.6 | no change |
+| ui-builder | medium (default, not measured) | no Opus run found in the transcripts kept here | no change |
+| ui-forge | medium (default, not measured) | no Opus run found in the transcripts kept here | no change |
+| local-builder | medium (default, not measured) | no Opus run found in the transcripts kept here | no change |
+| agent-maker | medium (default, not measured) | no Opus run found in the transcripts kept here | no change |
+| agent-researcher | medium (default, not measured) | no Opus run found in the transcripts kept here | no change |
+| ui-tokens | medium (default, not measured) | no Opus run found in the transcripts kept here | no change |
+| ui-components | medium (default, not measured) | no Opus run found in the transcripts kept here | no change |
+| ui-layout | medium (default, not measured) | no Opus run found in the transcripts kept here | no change |
+| ui-state | medium (default, not measured) | no Opus run found in the transcripts kept here | no change |
+| ui-qa | medium (default, not measured) | no Opus run found in the transcripts kept here | no change |
+| qualifier | medium | 34 runs on 5.6 | no change |
+| project-qualifier | medium | none on 5.6; 13 runs on 5.5 | no change |
+| agent-audit | medium | none on 5.6; 43 runs on 5.5 | no change |
+| hub-audit | medium | none on 5.6; 84 runs on 5.5 | no change |
+| agent-improver | medium | none on 5.6; 27 runs on 5.5 | no change |
+| hub-improver | medium (default, not measured) | no Opus run found in the transcripts kept here | no change |
+| ui-forge-director | medium (default, not measured) | no Opus run found in the transcripts kept here | no change |
+| ui-forge-assets | medium (default, not measured) | no Opus run found in the transcripts kept here | no change |
+| ui-forge-builder | medium (default, not measured) | no Opus run found in the transcripts kept here | no change |
+| ui-forge-critic | medium (default, not measured) | no Opus run found in the transcripts kept here | no change |
+| ui-forge-fx | medium (default, not measured) | no Opus run found in the transcripts kept here | no change |
+| kit-code:verifier | medium | 38 runs on 5.6 | no change |
+
+## Follow-ups
+
+Not done here; each is outside this job's scope.
+- Give the Qualifier a way to close a duplicate job, so it does not ask twice (the five jobs above).
+- Check whether Claude Code can give subagents the 1-hour cache, for the verifier's long test runs.
+- The verifier is stopped at about 5 minutes per command, so it splits `scripts/verify.sh` by hand (65284186), and in
+  ad673d27 one run ended without a verdict. A supported way to run it in parts would help.
+- ops-pc-agents: the slides planner has strict word limits and one retry. If its runs fail on a limit, try the guide's
+  word-limit text there.

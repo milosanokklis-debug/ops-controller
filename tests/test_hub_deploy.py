@@ -134,6 +134,20 @@ class DeployTest(DeployCase):
         self.go()
         self.assertNotEqual(self.steps()["hub deploy"]["result"], "skipped")
 
+    def test_a_failed_worker_deploy_is_retried_by_the_next_merge_whatever_it_changes(self):
+        for later in (["scripts/x.sh"], ["README.md"]):
+            with self.subTest(later):
+                self.run.rc[("npx", "wrangler", "deploy")] = 1
+                self.advance("ops-hub", paths=["src/a.ts"])
+                self.assertEqual(self.go(), 1)
+                del self.run.rc[("npx", "wrangler", "deploy")]
+                self.advance("ops-hub", paths=later)
+                self.assertEqual(self.go(), 0, self.out.getvalue())
+                self.assertEqual(self.steps()["hub deploy"]["result"], "ok")
+                self.advance("ops-hub", paths=["scripts/x.sh"])
+                self.go()
+                self.assertEqual(self.steps()["hub deploy"]["result"], "skipped")
+
     def test_npm_ci_only_when_node_modules_is_missing(self):
         os.rmdir(os.path.join(self.hubrepo, "node_modules"))
         self.advance("ops-hub")

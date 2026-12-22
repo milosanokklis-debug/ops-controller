@@ -26,7 +26,7 @@ from opsctl.hub import HubError
 ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments", "attach", "repo-create",
                 "imagegen", "direction", "qa-request", "touched", "proof run", "proof add", "proof list", "proof check"},
-    "qualifier": {"show", "progress", "ask", "qualify", "attachments", "chat", "history", "board", "touched",
+    "qualifier": {"show", "progress", "ask", "qualify", "attachments", "attach", "chat", "history", "board", "touched",
                   "new-repo ask", "new-repo create"},
     "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",

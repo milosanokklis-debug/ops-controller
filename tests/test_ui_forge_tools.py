@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS = os.path.join(ROOT, "skills", "ui-forge", "tools")
@@ -259,6 +260,21 @@ class LocalOnlyTest(Case):
             rc, out = self.tool("render.mjs", url, os.path.join(self.tmp.name, "x.png"), timeout=20)
             self.assertEqual(rc, 2, out)
         self.assertFalse(os.path.exists(out_dir))
+
+    def test_AC_3_5_chrome_starts_without_the_os_keyring(self):
+        """A locked desktop keyring makes headless Chrome hang on external requests."""
+        fake = os.path.join(self.tmp.name, "chrome")
+        seen = os.path.join(self.tmp.name, "args")
+        write(fake, "#!/bin/sh\nprintf '%%s\\n' \"$@\" > '%s'\n" % seen)
+        os.chmod(fake, 0o755)
+        write(os.path.join(self.site, "index.html"), "<!doctype html><title>t</title>\n")
+        with mock.patch.dict(os.environ, CHROME_BIN=fake):
+            rc, out = self.tool("shoot.mjs", os.path.join(self.site, "index.html"), os.path.join(self.tmp.name, "shots"))
+        self.assertEqual(rc, 1, out)
+        with open(seen) as f:
+            args = f.read().split()
+        self.assertIn("--password-store=basic", args)
+        self.assertIn("--use-mock-keychain", args)
 
 
 class GatesParallelTest(Case):

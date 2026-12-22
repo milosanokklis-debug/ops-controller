@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- ui-forge screenshot tools start Chromium with `--password-store=basic`: on a PC with a locked keyring every web request hung.
+- The push guard stays under its 5 s limit on long commands.
 - Builders improve the code files they change as a standard step (job ee8aace2): code-principles rule 14, dev-loop
   step 4b, a `## Improved` section in the PR, checked by the reviewers and QA Kevin (check 8). A PR opened before this
   lacks the section, so QA Kevin may FAIL it once; the Builder then adds it. Kit 0.22.0.

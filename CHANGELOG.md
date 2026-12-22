@@ -635,3 +635,7 @@
   `opsctl browser setup`, `opsctl browser check`, `opsctl browser allow` and `opsctl browser off` for the owner,
   `opsctl job browser` for a running Devops. Off until the owner sets it up. Only `github.com` at first; sign-in screens
   and every change go to the owner as `HELPMEE (browser ...)`, and Devops goes on after his answer. No new poll.
+- UI reference library, part 1 (job 6da7e87f): `opsctl ui-lib search|show|pick|check|capture|add-own|root` and the
+  first 27 entries (layouts, navigation, colors, libraries, animations) in `skills/ui-stages/library`. Screenshots and
+  the owner's own sites stay on the PC, never in git. The capture tool refuses local and private addresses and obeys
+  robots.txt. One owner step per PC: docs/owner-steps.md. No timer or poll. Kit 0.23.0 (ui-references points to it).

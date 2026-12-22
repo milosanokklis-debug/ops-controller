@@ -19,7 +19,9 @@ PROMPTS = ["agents/%s.md" % n for n in ALWAYS + BY_TIER + INHERIT] + [
 ] + ["skills/%s/SKILL.md" % n for n in ("agent-research", "make-agent", "ui-change", "ui-forge", "ui-stages")] + [
     "plugins/kit-code/skills/%s/SKILL.md" % n for n in
     ("caveman-report", "code-graph", "code-principles", "dev-loop", "ponytail", "ponytail-review")] + [
-    "plugins/kit-core/skills/%s/SKILL.md" % n for n in ("build", "checkin", "find-skills", "supervise", "talkdown")]
+    "plugins/kit-core/skills/%s/SKILL.md" % n for n in ("build", "checkin", "find-skills", "supervise", "talkdown")] + [
+    "plugins/kit-design/skills/%s/SKILL.md" % n for n in
+    ("emil-design-eng", "emil-design-eng-digest", "shadcn", "ui-references")]
 
 
 def table(heading):
@@ -104,6 +106,7 @@ class DryRunTest(unittest.TestCase):
         changed = {f for r in table("Guide patterns") for f in re.findall(r"`([^`]+)`", r[3]) if f.startswith("agents/")}
         runs = {}
         for role, side, *result in table("Dry runs"):
+            self.assertEqual(len(result), 7, role)
             self.assertTrue(all(result), role)
             runs.setdefault(role, set()).add(side)
         for role in {"kit-code:verifier"} | changed:

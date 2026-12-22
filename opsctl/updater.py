@@ -1177,6 +1177,7 @@ class Updater:
     def resolve(self, res, failing):
         """Cancels the board job of each recorded item this pass shows fixed and drops it from causes.json: a repo
         item once its repo ran here, a step once it ran ok or the pass had no failure, others (a crash) at once.
+        A cancel the hub did not take (unreachable, 408, 429, 5xx) stays as "resolved" and is tried again.
         Returns the items left."""
         known = _read_json(causes_file(self.sd))
         ran = {"%s:%s:" % (r.get("instance") or self.inst(), r["name"]) for r in res["repos"]}
@@ -1184,20 +1185,25 @@ class Updater:
         clean = res["status"] in ("ok", "partial")
         left = {}
         for key, v in known.items():
-            fixed = key not in failing and (key in ok or clean if key.startswith("step:") else
-                                            any(key.startswith(p) for p in ran) if key.count(":") >= 2 else True)
+            owed = v.get("resolved") if isinstance(v, dict) else None
+            fixed = owed or key not in failing and (
+                key in ok or clean if key.startswith("step:") else
+                any(key.startswith(p) for p in ran) if key.count(":") >= 2 else True)
             if not fixed:
                 left[key] = v
                 continue
             jid = v.get("board_job") if isinstance(v, dict) else None
             if not jid:
                 continue
+            at = owed or res["finished_at"]
             try:
                 self.hub.cancel_job(str(jid), "resolved: update pass %s on %s no longer fails this" % (
-                    res["finished_at"], self.device))
+                    at, self.device))
                 self.say("%s no longer fails: cancelled its job %s" % (key, jid))
             except HubError as e:
                 self.say("%s no longer fails; could not cancel its job %s: %s" % (key, jid, e))
+                if e.status is None or e.status in (408, 429) or e.status >= 500:
+                    left[key] = dict(v, resolved=at)
         if left != known:
             settings.write_atomic(causes_file(self.sd), json.dumps(left, indent=1) + "\n", 0o600)
         return left
@@ -1211,6 +1217,8 @@ class Updater:
         for key, line in items:
             entry = known[key] if isinstance(known.get(key), dict) else {}
             board_job = entry.get("board_job")
+            if entry.get("resolved"):
+                continue
             if key in network and not board_job:
                 since = entry.get("at") if entry.get("transient") else None
                 if not since or since > _utc(self.now() - BACKOFF[0] * 60):

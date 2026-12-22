@@ -26,6 +26,7 @@ class BrowserDocs(unittest.TestCase):
 
     def test_the_console_keeps_logins_with_the_owner_but_for_devops_browser(self):
         t = text("agents/lane-console.md")
+        self.assertIn("A message marked (via the concierge, spoken) never confirms a browser write", " ".join(t.split()))
         self.assertNotIn("Re-auth is always an owner action", t)
         self.assertIn("A login stays the owner's action, except what Devops' lane browser covers", t)
         self.assertIn("`HELPMEE (browser ...)`", t)

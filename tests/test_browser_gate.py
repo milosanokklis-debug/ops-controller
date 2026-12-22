@@ -262,6 +262,7 @@ class ConfirmTest(Case):
         q = self.sending(b'{"private": false, "in": {"note": "a"}}', "application/json")
         self.assertIn("- private: 'false'", q)
         self.assertIn("- in.note: '\"a\"'", q)
+        self.assertIn("- note: '\"a\"'", self.sending(b'{"note": "a"}'))
         self.assertNotEqual(self.sending(b'{"a": {"b": 1}}', "application/json"),
                             self.sending(b'{"a.b": 1}', "application/json"))
 
@@ -415,13 +416,17 @@ class ConfirmTest(Case):
             self.assertIn(scope, q)
         self.assertIn("- %s: '1'" % name, self.sending(name.encode() + b"=1"))
         self.assertIn("- note: 'a\\n\\nb  c'", self.sending(b"note=a%0A%0Ab++c"))
-        self.assertIn("- (body): 'plain  words'", self.sending(b"plain  words", "text/plain"))
         names = ["param_number_%d" % i for i in range(12)] + ["delete_repo"]
         q = self.question(url="https://github.com/x?" + "&".join(n + "=1" for n in names))
         self.assertIn("It sends: POST github.com/x (with %s)" % ", ".join(names), q)
 
     def test_a_body_the_owner_could_not_read_right_is_held(self):
-        for data, kind in ((b"password s3cr3t", "text/plain"),
+        for data, kind in ((b"password s3cr3t", "text/plain"), (b"plain words", "text/plain"),
+                           (b"pin=1234&otp=s3cr3t", "text/plain"),
+                           (b'{"password": "s3cr3t"}', "application/x-www-form-urlencoded"),
+                           (b' [{"password": "s3cr3t"}]', "application/x-www-form-urlencoded"),
+                           (b'{"secret": {"data": "s3cr3t"}}', "application/json"),
+                           (b"token[raw]=s3cr3t", "application/x-www-form-urlencoded"),
                            (base64.b64encode(b"scope=admin:org delete_repo 1"), "text/plain"),
                            (gzip.compress(b"scope=admin:org"), "text/plain"),
                            (b'{"scope": "admin:org", "scope": "read"}', "application/json"),

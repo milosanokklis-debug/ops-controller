@@ -20,6 +20,7 @@ SIGN_IN, CONFIRM = "HELPMEE (browser sign-in)", "HELPMEE (browser confirm)"
 CONFIRM_MAX = 86400
 STORE = "secrets.env"  # in ~/.config/ops: the lane's secret store that agents/devops.md names
 FIELD_MAX = 80
+HIMSELF = ": ask him to do this step himself"
 # Rails and GitHub put new values in these on every page load, so two bodies are compared without them.
 FRESH = re.compile(r"authenticity_token|timestamp|timestamp_secret|required_field_\w+")
 _PASSWORD = re.compile("password|passwd|passphrase|passcode", re.I)
@@ -157,8 +158,9 @@ def _readable(pairs):
     except RecursionError:
         raise ValueError("the request's JSON is nested too deep to show")
     except json.JSONDecodeError:
-        if re.search("passw|secret|code", pairs[0][1], re.I):
-            raise ValueError("the request's text may hold a secret, so it cannot be shown to the owner")
+        data = pairs[0][1]
+        if re.search("passw|secret|code", data, re.I) or clean(data) != data or not "".join(data.split()).isprintable():
+            raise ValueError("the request sends something that cannot be shown to the owner" + HIMSELF)
         return pairs
 
 
@@ -175,9 +177,12 @@ def _name(text):
     return line(text, MAX_TEXT).encode("utf-8", "backslashreplace").decode() or "(no name)"
 
 
+def _hides(name, value):
+    return _secret_name(name) and not _SETTING.fullmatch(value)
+
+
 def _listed(pairs, show):
-    return ["- %s: %r" % (_name(k), "(hidden)" if _secret_name(k) and not _SETTING.fullmatch(v) else show(v))
-            for k, v in pairs]
+    return ["- %s: %r" % (_name(k), "(hidden)" if _hides(k, v) else show(v)) for k, v in pairs]
 
 
 class Action:
@@ -196,12 +201,17 @@ class Action:
         sent = [p for p in sent if not FRESH.fullmatch(p[0])]
         digest = hashlib.sha256(json.dumps([self.url, request["url"], self.label, self.form["title"],
                                              fields, sent]).encode()).hexdigest()[:12]
+        shown = _readable(sent)
+        secret = [_name(k) for k, v in shown if _hides(k, v)]
+        if secret:
+            raise ValueError("the request sends a secret or key (%s) the owner would not see%s"
+                             % (", ".join(secret), HIMSELF))
         off = [_name(k) for k, v in fields if v == "off"]
         text = "\n".join([
             "%s: may Devops click %r on %s?" % (CONFIRM, line(self.label), _address(self.url)),
             "Page title: %s" % line(self.form["title"]),
             "It sends: %s %s" % (request["method"], _address(request["url"])),
-            *_listed(_readable(sent), clean),
+            *_listed(shown, clean),
             *(["Not compared, new on each page: %s" % ", ".join(fresh)] if fresh else []),
             "The form says:" if fields else "The page has no form values.",
             *_listed([f for f in fields if f[1] != "off"], line),
@@ -209,8 +219,7 @@ class Action:
             "Form id: %s" % digest,
             "Answer `yes` to allow exactly this once within 24 hours; any other answer means no."])
         if len(text) > MAX_TEXT:
-            raise ValueError("the form is too long for one question, so the owner cannot see all of it: ask him to do "
-                             "this step himself")
+            raise ValueError("the form is too long for one question, so the owner cannot see all of it" + HIMSELF)
         return text
 
     def known_app(self, request):

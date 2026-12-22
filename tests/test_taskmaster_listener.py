@@ -199,6 +199,19 @@ class End(TaskmasterCase):
         self.assertEqual((self.w.checks[0]["state"], self.w.checks[0]["tries"]), ("waiting", 1))
 
 
+class Secrets(TaskmasterCase):
+    def test_the_claude_token_goes_to_no_command_that_code_runs(self):
+        envs = []
+        L = self.make(env={"PATH": "/bin", "CLAUDE_CODE_OAUTH_TOKEN": "secret-login"})
+        self.launcher.add(FakeHandle(ticks=20, pid=1))
+        self.finished()
+        with mock.patch.object(checks, "facts", lambda prs, gh, env, *a, **kw: envs.append(env) or facts()), \
+                mock.patch.object(checksite, "stop", lambda jid, env, *a, **kw: envs.append(env)):
+            self.run_for(100, L=L)
+        self.assertEqual(len(envs), 2)
+        self.assertNotIn("secret-login", str(envs))
+
+
 class Restart(TaskmasterCase):
     def test_a_restarted_listener_keeps_the_running_check_and_starts_no_second_run(self):
         self.launcher.add(FakeHandle(ticks=LONG, pid=77))

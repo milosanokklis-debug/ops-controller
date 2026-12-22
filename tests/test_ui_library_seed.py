@@ -3,6 +3,7 @@ import os
 import re
 import subprocess
 import unittest
+from collections import Counter
 
 from opsctl import config
 from opsctl.uilib import check, store
@@ -69,6 +70,27 @@ class Seed(unittest.TestCase):
         self.assertGreaterEqual(len(self.of("layouts")), 80)
         self.assertGreaterEqual(len(self.layouts_for("dashboard", "app")), 30)
         self.assert_at_least({"docs": 15, "settings": 5, "sign-in": 5}, lambda use: len(self.layouts_for(use)))
+
+    def test_layout_minimums_and_spread(self):
+        layouts = self.of("layouts")
+        self.assertGreaterEqual(len(layouts), 200)
+        self.assert_at_least({"homepage": 30, "landing": 30, "portfolio": 20, "shop": 20, "blog": 15, "pricing": 10},
+                             lambda use: len(self.layouts_for(use)))
+        self.assertLessEqual(sum(e["uses"] == ["landing"] for e in layouts), 60)
+        self.assert_at_least({"dark": 50, "light": 80},
+                             lambda mode: sum(e["mode"] in (mode, "both") for e in layouts))
+        styles = Counter(style for e in layouts for style in e["styles"])
+        self.assert_at_least(dict.fromkeys(check.STYLES, 3), styles.__getitem__)
+        self.assertLessEqual(max(styles.values()), 0.4 * len(layouts), styles.most_common(1))
+        lists = Counter(e["found_on"]["name"] for e in layouts)
+        self.assertGreaterEqual(len(lists), 8)
+        self.assertLessEqual(max(lists.values()), 0.3 * len(layouts), lists.most_common(1))
+
+    def test_no_note_is_used_twice(self):
+        for field in ("why", "borrow"):
+            texts = Counter(" ".join(e[field].lower().split()) for e in self.entries)
+            with self.subTest(field=field):
+                self.assertEqual([text for text, times in texts.items() if times > 1], [])
 
 
 if __name__ == "__main__":

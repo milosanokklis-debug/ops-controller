@@ -40,6 +40,8 @@ LEAKS = {
     "numbered key body": "  12: " + "MIIEowIBAAKCAQEA" * 4 + "\n  13: MIIEshort==",
     "grep of a key body": "k.pem:12:" + "MIIEowIBAAKCAQEA" * 4 + "\r\nk.pem:13:MIIEshort==",
     "quoted key body": '"' + "MIIEowIBAAKCAQEA" * 4 + '"',
+    **{"key body in " + s: s.replace("K", "MIIEowIBAAKCAQEA" * 4) for s in (
+        "`K`", "(K)", "[K]", "<k>K</k>", "K.", "K, then", "K;", "|K|", "12|K", "-K", "x=K")},
     "authorization subscript": 'headers["Authorization"] = "token battery"',
     "cookie value": "session_cookie = 'horse'",
     "cut key body": "log\n" + "MIIEowIBAAKCAQEA" * 4 + "\nMIIEshort==",
@@ -132,8 +134,9 @@ class SecurityTest(PrivateCase):
 
     def test_a_private_repo_gets_an_issue_for_a_security_finding_too(self):
         self.gh = FakeGitHub("private")
-        self.run_(kind="security")
+        out = self.run_(kind="security")[1]
         self.assertEqual((len(self.gh.issues), len(self.gh.advisories)), (1, 0))
+        self.assertTrue(out.endswith("\n- 1 security finding filed privately\n"), out)
 
 
 class FallbackTest(PrivateCase):

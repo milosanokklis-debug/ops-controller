@@ -28,6 +28,7 @@ ROLES = {
     "qa-kevin": ("qa-kevin", "opus"),
     "scribe": ("project-scribe", "sonnet"),
     "manager": ("project-manager", "opus"),
+    "taskmaster": ("taskmaster", "sonnet"),
     "auditor": ("agent-audit", None),  # hub v3.42: the definition is job.auditor (AUDITORS), the model its tier
 }
 AUDITORS = ("agent-audit", "hub-audit", "agent-improver", "hub-improver")
@@ -123,6 +124,10 @@ STEVEN_DENY = (AUDIT_DENY + ["Bash(*%s*)" % c for c in _STEVEN_WRITE] + ["Bash(g
 FORGE_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
 MANAGER_DENY = (QA_DENY + FORGE_DENY + ["Bash(*git *%s*)" % c for c in _MANAGER_GIT]
                 + ["Bash(*%s*)" % c for c in _MANAGER_GH])
+# The Taskmaster tests what runs and never changes it: `opsctl job check-site` runs docker itself.
+TASKMASTER_DENY = MANAGER_DENY + ["Bash(*%s*)" % c for c in (
+    "opsctl update", "opsctl setup", "wrangler", "run deploy", "scripts/deploy", "docker ", "systemctl *start",
+    "systemctl *stop", "systemctl *enable", "systemctl *disable", "systemctl *mask", "systemctl *kill")]
 TRUSTED = ("person:", "mcp:", "device:")  # answered_by prefixes whose answers are instructions (not "hub", "github")
 # The owner's site's Access client id (not a secret); ops-hub's OWNER_SITE_CLIENT_IDS lists the same id (contract v3.70).
 OWNER_SITE_CLIENTS = ("45b0373162fb2babb8ee6c21711538cb.access",)
@@ -407,6 +412,8 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
         argv += list(STEVEN_DENY)
     if role in ("manager", "scribe"):
         argv += list(MANAGER_DENY)
+    if role == "taskmaster":
+        argv += list(TASKMASTER_DENY)
     if role == "builder" and name == "ui-forge":
         argv += list(FORGE_DENY)
     return Command(argv=argv, cwd=cwd, stdin=text)
@@ -426,12 +433,15 @@ def _keep(k, v):
     return k in KEEP or k.startswith(KEEP_PREFIX)
 
 
-def env(base, role, job_id, state_dir, gh_token=None, job=None):
+def env(base, role, job_id, state_dir, gh_token=None, job=None, check=None):
     """The agent's env: an allowlist of base (no model API settings, no ambient GitHub or cloud token, nothing that
     names the secrets file), plus the job, the role, the plugin MCP servers the job's agent uses (OPS_MCP_SERVERS;
     unset for Devops) and the mapped account's GH_TOKEN when given. TMPDIR is the job's own folder on disk,
     <state dir>/tmp/<sweep.tmp_name(job id)> (created here; /tmp is a small tmpfs, `opsctl sweep` removes it once the job is not
-    live), and NODE_COMPILE_CACHE one shared folder under <state dir>/cache."""
+    live), and NODE_COMPILE_CACHE one shared folder under <state dir>/cache. check: the Taskmaster's claimed check
+    {id, token, versions}; no other role gets its token."""
+    if check and role != "taskmaster":
+        raise ValueError("a check's token goes to the taskmaster only, not to %r" % role)
     jid = str(job_id)
     if not jid or jid in (".", "..") or os.sep in jid:
         raise ValueError("job id %r cannot name a folder" % jid)
@@ -450,6 +460,9 @@ def env(base, role, job_id, state_dir, gh_token=None, job=None):
     if caps:
         e["BASH_MAX_OUTPUT_LENGTH"] = str(caps[0])
         e["CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS"] = str(caps[1])
+    if check:
+        e.update(OPSCTL_CHECK_ID=check["id"], OPSCTL_CHECK_TOKEN=check["token"],
+                 OPSCTL_CHECK_VERSIONS=json.dumps(check["versions"], sort_keys=True))
     if gh_token:
         e["GH_TOKEN"] = gh_token
     return e

@@ -207,7 +207,7 @@ class Preparer:
         scratch = role == "qualifier" or (role == "steven" and job.get("state") == "needs_answers")
         if not job.get("repo"):  # hub v3.51: the Qualifier picks it, with the lane's default account
             local = job.get("agent") == "local-builder" and job.get("project_id")  # a workspace job (hub v3.76)
-            if not (scratch or local):
+            if not (scratch or local or role == "taskmaster"):
                 raise WorkspaceError("the job has no main repo")
             jid, primary, related = self._jid(job), "", []
         else:
@@ -263,6 +263,17 @@ class Preparer:
             for r in [primary] + related:
                 paths[r] = os.path.join(d, r.split("/", 1)[1])
                 self._git(env, "clone", "-q", *history, "--", self.url_for(r), paths[r])
+            overlay["OPSCTL_WORKTREES"] = json.dumps(paths, sort_keys=True)
+            return d, overlay
+        if role == "taskmaster":  # the versions that run (checks.facts), remade for every run
+            d = os.path.join(self.state_dir, "taskmaster", jid)
+            shutil.rmtree(d, ignore_errors=True)
+            os.makedirs(d, mode=0o700)
+            paths = {}
+            for r, sha in job["versions"].items():
+                paths[r] = os.path.join(d, r.split("/", 1)[1])
+                self._git(env, "clone", "-q", "--filter=blob:none", "--no-checkout", "--", self.url_for(r), paths[r])
+                self._git(env, "checkout", "-q", "--detach", sha, cwd=paths[r])
             overlay["OPSCTL_WORKTREES"] = json.dumps(paths, sort_keys=True)
             return d, overlay
         branch = job.get("branch") or "ops/%s" % jid

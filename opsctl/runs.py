@@ -20,7 +20,8 @@ import re
 
 from opsctl.usage import utc
 
-ROLES = ("qualifier", "builder", "steven", "devops", "console", "auditor", "qa-kevin", "scribe", "manager")
+ROLES = ("qualifier", "builder", "steven", "devops", "console", "auditor", "qa-kevin", "scribe", "manager",
+         "taskmaster")
 HUB_ROLE = {"qa-kevin": "qa", "manager": "scribe"}  # the hub's RUN_ROLES name for a listener role, where they differ
 OUTCOMES = ("done", "error", "killed", "unknown")
 KEYS = frozenset(("run_key", "role", "job_id", "started_at", "ended_at", "outcome", "model", "input_tokens",

@@ -28,7 +28,7 @@ ID_ACCOUNT, SECRET_ACCOUNT = "planner-access-client-id", "planner-access-client-
 TIMEOUT = 5          # seconds for the whole fetch of one job
 MAX_FILES, MAX_BYTES = 20, 25 * 1024 * 1024
 UPLOAD_TIMEOUT = 30
-CONFIRM_TRIES, RETRY_WAIT = 3, 2  # the wait in seconds between tries
+CONFIRM_TRIES, RETRY_WAIT = 3, 2
 MAX_CAPTION = 300
 MAX_IMAGES, MAX_IMAGE_BYTES = 10, 5 * 1024 * 1024
 _IMAGE = re.compile(rb"\x89PNG\r\n\x1a\n|\xff\xd8\xff|RIFF....WEBP", re.S)
@@ -175,7 +175,7 @@ def read_images(paths):
 def _read_image(path):
     name = clean_name(os.path.basename(path))
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)  # NONBLOCK: a pipe must not hang the open
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
         try:
             if _secret_place(os.path.abspath(path)) or _secret_place(os.readlink("/proc/self/fd/%d" % fd)):
                 raise AttachError("%s: refused, it is in a secret location or has a secret's name" % name)

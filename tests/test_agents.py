@@ -663,9 +663,9 @@ class EnvTest(Need):
             self.assertEqual(e["TMPDIR"], t)
             self.assertEqual(os.stat(t).st_mode & 0o777, 0o700)
             self.assertEqual(e["OPSCTL_JOB_ID"], jid)
-        # Chrome's singleton socket adds 45 characters to TMPDIR; a Unix socket path holds 107
         hub = os.path.join("/home/agent/.local/state/opsctl-hub", "tmp", sweep.tmp_name(jid))
-        self.assertLessEqual(len(hub), 62)
+        chrome_socket_suffix, unix_socket_path_max = 45, 107
+        self.assertLessEqual(len(hub) + chrome_socket_suffix, unix_socket_path_max)
 
     def test_AC_1_2_local_deny_spares_both_names_of_its_own_tmp_folder(self):
         jid, other = "aaaaaaaa-1111-4111-8111-111111111111", "bbbbbbbb-2222-4222-8222-222222222222"

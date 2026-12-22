@@ -20,7 +20,6 @@ export function findChrome() {
   throw new Error('No Chromium found. Set CHROME_BIN to a Chrome/Chromium binary.');
 }
 
-// Outlives a tool that is killed: its stdin closes without "done", so it ends Chrome's group and removes the profile.
 const REAPER = `read -r line; [ "$line" = done ] && exit 0
 kill -9 "-$1" 2>/dev/null
 for _ in 1 2 3 4 5 6 7 8 9 10; do rm -rf "$2" && break; sleep 0.2; done`;
@@ -32,13 +31,15 @@ export async function launch() {
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--mute-audio',
     '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
-    '--password-store=basic',  // else Chrome holds every web request while the desktop keyring is locked
+    // a locked desktop keyring holds every web request:
+    // https://chromium.googlesource.com/chromium/src/+/main/docs/linux/password_storage.md
+    '--password-store=basic',
     'about:blank',
   ], { stdio: 'ignore', detached: true });  // own process group: close() ends its helpers too
   const reaper = spawn('/bin/sh', ['-c', REAPER, 'sh', String(proc.pid), profile],
     { stdio: ['pipe', 'ignore', 'ignore'], detached: true });
   reaper.unref(); reaper.stdin.unref();
-  const disarm = () => reaper.stdin.end('done\n');  // only after our own cleanup: pid may be reused later
+  const disarm = () => reaper.stdin.end('done\n');
   const drop = () => {
     try { process.kill(-proc.pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
     finally { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }

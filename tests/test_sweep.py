@@ -195,8 +195,8 @@ class QualifyTmpTest(Base):
 
     def test_AC_1_3_short_and_full_job_folders(self):
         live, dead = "aaaaaaaa-1111-4111-8111-111111111111", "bbbbbbbb-2222-4222-8222-222222222222"
-        twin = "aaaaaaaa-2222-4222-8222-222222222222"  # done, but its short name is the live job's
-        self.hub.all += [{"id": live, "state": "building"}, {"id": twin, "state": "done"}]
+        done_same_short_name = "aaaaaaaa-2222-4222-8222-222222222222"
+        self.hub.all += [{"id": live, "state": "building"}, {"id": done_same_short_name, "state": "done"}]
         tmp = os.path.join(self.sd, "tmp")
         keep = [self.folder(os.path.join(tmp, n), 3 / 24) for n in (live, live[:8])]
         gone = [self.folder(os.path.join(tmp, n), 3 / 24) for n in (dead, dead[:8])]

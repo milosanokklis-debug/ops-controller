@@ -364,7 +364,6 @@ class LaunchCleanupTest(Case):
         page = os.path.join(self.site, "index.html")
         write(page, "<!doctype html><title>t</title><h1>x</h1>\n")
         prefix = os.path.join(self.tmp.name, "uiforge-")
-        # our own profile path only: other jobs run browsers on this machine
         self.addCleanup(lambda: [os.kill(pid, signal.SIGKILL) for pid in procs_naming(prefix)])
         p = subprocess.Popen([NODE, os.path.join(TOOLS, "shoot.mjs"), page, os.path.join(self.tmp.name, "shots"),
                               "--widths", "390", "--wait", str(wait)], env=dict(os.environ, TMPDIR=self.tmp.name),
@@ -379,7 +378,6 @@ class LaunchCleanupTest(Case):
 
     def kill_mid_shoot(self, sig):
         p, prefix = self.start_shoot(60000)
-        # Chrome is up once it has written its port file
         self.assertTrue(wait_for(lambda: glob.glob(prefix + "*/DevToolsActivePort"), 30), "Chrome did not start")
         p.send_signal(sig)
         p.wait(timeout=10)
@@ -393,7 +391,6 @@ class LaunchCleanupTest(Case):
 
     def test_AC_3_1_a_timed_out_gates_run_leaves_nothing_running(self):
         write(os.path.join(self.site, "index.html"), "<!doctype html><title>t</title><script>for (;;) {}</script>\n")
-        # our own temp folder only: node names a page in it, Chrome a profile in it
         self.addCleanup(lambda: [os.kill(pid, signal.SIGKILL) for pid in procs_naming(self.tmp.name)])
         chrome_up = threading.Event()
         watcher = threading.Thread(target=lambda: wait_for(

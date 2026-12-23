@@ -1404,6 +1404,94 @@ class TransientFetchTest(Case):
         self.assertEqual(len(self.hub.board), 1)
 
 
+class SiblingTransientFetchTest(Case):
+    """b4b2dd9b: another instance whose repos fail only on a network error waits 15 minutes for its board job too."""
+    causes = CauseTest.causes
+    wants = LiveCheckoutTest.wants
+    DNS = TransientFetchTest.DNS
+    AUTH = "fatal: Authentication failed for 'https://github.com/o/tool.git/'"
+    KEY = "step:merges of hub instance"
+
+    def setUp(self):
+        super().setUp()
+        cfg = os.path.join(self.home, ".config", "opsctl-hub", "opsctl")
+        os.makedirs(cfg)
+        with open(os.path.join(cfg, "settings.json"), "w") as f:
+            json.dump({"lane": "hub"}, f)
+        self.hubtool, self.hubweb = (self.make_repo(n, os.path.join(self.home, "code-hub", n))
+                                     for n in ("hubtool", "hubweb"))
+        self.wants("opsctl-listen@hub.service")
+        self.run.active["opsctl-listen@hub.service"] = True
+
+    def fetch_pass(self, errors):
+        """One pass in which git fetch fails in each clone of errors {path: stderr}."""
+        def run(argv, cwd=None, **kw):
+            if argv[:2] == ["git", "fetch"] and cwd in errors:
+                return subprocess.CompletedProcess(argv, 128, "", errors[cwd])
+            return self.run(argv, cwd=cwd, **kw)
+        return self.go(run=run)
+
+    def keys(self):
+        """The cause keys that have a board job."""
+        return sorted(k for k, v in self.causes().items() if "board_job" in v)
+
+    def test_one_network_failure_waits_15_minutes_for_one_job(self):
+        self.assertEqual(self.fetch_pass({self.hubtool: self.DNS}), 1, self.out.getvalue())
+        self.assertEqual((self.hub.board, self.hub.flags), ([], []))
+        self.assertEqual(self.result()["status"], "failed")
+        self.assertIn("retry", self.result())
+        self.assertEqual(self.causes(), {self.KEY: {"at": updater._utc(T0), "transient": True}})
+        self.clock.t = T0 + 3 * 60
+        self.fetch_pass({self.hubtool: self.DNS})
+        self.assertEqual(self.hub.board, [])
+        self.clock.t = T0 + 15 * 60
+        self.fetch_pass({self.hubtool: self.DNS})
+        self.assertEqual(len(self.hub.board), 1)
+        self.assertEqual([f[1] for f in self.hub.flags], ["devops"])
+        self.assertEqual(self.keys(), [self.KEY])
+
+    def test_auth_error_makes_a_job_at_once(self):
+        self.fetch_pass({self.hubtool: self.AUTH})
+        self.assertEqual(self.keys(), [self.KEY])
+
+    def test_mixed_causes_make_a_job_at_once(self):
+        self.fetch_pass({self.hubtool: self.DNS, self.hubweb: self.AUTH})
+        self.assertEqual(self.keys(), [self.KEY])
+
+    def test_auth_error_after_a_network_one_makes_a_job_at_once(self):
+        self.fetch_pass({self.hubtool: self.DNS})
+        self.fetch_pass({self.hubtool: self.AUTH})
+        self.assertEqual(self.keys(), [self.KEY])
+
+    def test_failed_listener_check_gets_its_job_while_the_merges_wait(self):
+        self.run.show["MainPID"] = "4242"
+        hub_sd = os.path.join(self.home, ".local", "state", "opsctl-hub")
+        os.makedirs(hub_sd)
+        with open(os.path.join(hub_sd, "listener-rev.json"), "w") as f:
+            json.dump({"pid": 4242, "sha": "0" * 40}, f)
+
+        def setup_stops_the_listener(argv):
+            if argv[1:4] == ["setup", "--lane", "hub"]:
+                self.run.active["opsctl-listen@hub.service"] = False
+        self.run.hook = setup_stops_the_listener
+        self.fetch_pass({self.hubtool: self.DNS})
+        self.assertEqual(self.keys(), ["step:check listener (hub)"], self.out.getvalue())
+        self.assertEqual(len(self.hub.board), 1)
+
+    def test_network_failure_in_both_instances_makes_no_job(self):
+        self.fetch_pass({self.repos["tool"]: self.DNS, self.hubtool: self.DNS})
+        self.assertEqual((self.hub.board, self.hub.flags), ([], []))
+
+    def test_recovered_instance_waits_again_though_the_pass_still_fails(self):
+        self.fetch_pass({self.hubtool: self.DNS})
+        self.clock.t = T0 + 3 * 60
+        self.fetch_pass({self.repos["tool"]: self.AUTH})
+        self.clock.t = T0 + 15 * 60
+        self.fetch_pass({self.hubtool: self.DNS})
+        self.assertNotIn(self.KEY, self.keys())
+        self.assertEqual(self.causes()[self.KEY]["at"], updater._utc(T0 + 15 * 60))
+
+
 class CancelRetryTest(Case):
     """dc4cbbcf: a cancel the hub did not take is tried again on the next pass."""
     fail_install, causes = CauseTest.fail_install, CauseTest.causes

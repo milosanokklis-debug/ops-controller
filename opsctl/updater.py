@@ -681,25 +681,20 @@ class Updater:
     def deploy_hub(self):
         """npm ci (when needed), wrangler login check, D1 backup, migrations, deploy, /health; stops at the first
         failure, each step's detail starting with its fix. D1 is never rolled back here. A deploy that did not succeed
-        is due again at the next move, whatever that changes."""
+        is due again at the next pass that covers ops-hub, moved or not. With no deploy due, a recorded health failure
+        is checked again."""
         r = self.hub_checkout()
         if not self.hub_deploy or self.lane != "personal" or not r:
             return
         if r["result"] == "failed" or r["result"].startswith("skipped"):
             return self.step("hub deploy", "skipped", "the ops-hub pull was %s; fix that, then run opsctl update "
                                                       "--force" % r["result"])
-        if not (r["result"] == "updated" or self.force and r["result"] == "current"):
-            return  # the checkout did not move
-        if not self.force:
-            c = self.change(r, self.stamps.get("hub") or r["before"])
-            if not c["significant"]:
-                return self.docs_only(r)
-            if "worker" not in c["targets"]:
-                self.stamp("hub", r["after"])
-                return self.step("hub deploy", "skipped", "no worker change (src/, packages/, migrations/, "
-                                                          "wrangler.*, package*.json, tsconfig.json)")
-        self.stamp("hub", "failed")
         p = r["path"]
+        if not self.deploy_due(r):
+            if "step:hub health" in _read_json(causes_file(self.sd)):
+                self.hub_health(p)
+            return
+        self.stamp("hub", "failed")
 
         def wr(name, argv, fix, timeout=900):
             rc, out, err = self.sh(argv, cwd=p, timeout=timeout)
@@ -734,6 +729,28 @@ class Updater:
                                                                "update --force (migrations are applied; backup %s)" % (p, backup)):
             return
         self.stamp("hub", r["after"])
+        self.hub_health(p)
+
+    def deploy_due(self, r):
+        """True when the pulled ops-hub checkout r needs a deploy now: it moved, the last deploy failed, or --force.
+        A move with nothing to deploy advances the stamp."""
+        failed = self.stamps.get("hub") == "failed"
+        if not (r["result"] == "updated" or r["result"] == "current" and (self.force or failed)):
+            return False
+        if not self.force:
+            c = self.change(r, self.stamps.get("hub") or r["before"])
+            if not c["significant"]:
+                self.docs_only(r)
+                return False
+            if "worker" not in c["targets"]:
+                self.stamp("hub", r["after"])
+                self.step("hub deploy", "skipped", "no worker change (src/, packages/, migrations/, "
+                                                   "wrangler.*, package*.json, tsconfig.json)")
+                return False
+        return True
+
+    def hub_health(self, p):
+        """The deployed worker's /health (p: the ops-hub checkout, named in the fix), a few tries; step "hub health"."""
         url = config.hub_url(dict(self.env, HOME=self.home))
         if not url:
             return self.step("hub health", False, "fix: set OPS_HUB_URL or the url in ~/.config/ops-hub/config.json, "
@@ -865,7 +882,7 @@ class Updater:
         self.say("would roll back a repo whose check fails (git reset --hard <before>; website: %s, "
                  "docker compose up -d --no-build)" % ROLLBACK_TAG)
         if self.hub_deploy and self.lane == "personal" and self.hub_checkout():
-            self.say("would deploy the hub (when worker files of %s change%s): npx wrangler whoami; npx wrangler d1 export %s --remote "
+            self.say("would deploy the hub (when worker files of %s change or the last deploy failed%s): npx wrangler whoami; npx wrangler d1 export %s --remote "
                      "--output ~/.local/state/ops/ops-hub-<UTC>.sql; npx wrangler d1 migrations apply %s --remote; "
                      "npx wrangler deploy; then <hub url>/health must answer \"ok\":true" % (
                          self.hub_checkout()["name"], " or with --force" if not self.force else "", HUB_DB, HUB_DB))
@@ -1182,17 +1199,22 @@ class Updater:
 
     def resolve(self, res, failing):
         """Cancels the board job of each recorded item this pass shows fixed and drops it from causes.json: a repo
-        item once its repo ran here, a step once it ran ok or the pass had no failure, others (a crash) at once.
+        item once its repo ran here, a step once it ran ok or the pass had no failure, others (a crash) at once. A hub
+        step is stricter, as a pass can skip it: once it ran ok, or the hub stamp shows the worker up to date ("hub
+        health": only once it ran ok).
         A cancel the hub did not take (unreachable, 408, 429, 5xx) stays as "resolved" and is tried again.
         Returns the items left."""
         known = _read_json(causes_file(self.sd))
         ran = {"%s:%s:" % (r.get("instance") or self.inst(), r["name"]) for r in res["repos"]}
         ok = {"step:" + s["name"] for s in res["steps"] if s["result"] == "ok"}
         clean = res["status"] in ("ok", "partial")
+        deployed = _read_json(installed_file(self.sd)).get("hub") not in (None, "failed")
         left = {}
         for key, v in known.items():
             owed = v.get("resolved") if isinstance(v, dict) else None
             fixed = owed or key not in failing and (
+                key in ok if key == "step:hub health" else
+                key in ok or deployed if key.startswith("step:hub ") else
                 key in ok or clean if key.startswith("step:") else
                 any(key.startswith(p) for p in ran) if key.count(":") >= 2 else True)
             if not fixed:

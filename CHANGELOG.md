@@ -4,6 +4,9 @@
 - A lane console event turn can no longer answer a job's question: `opsctl console answer` refuses there, for every
   drive, so such an answer is never read as the owner's. Owner turns, Concierge-relayed ones too, answer as before
   (job 76d428b2).
+- A failed hub worker deploy is tried again by every `opsctl update` pass that covers ops-hub, and its board job stays
+  open until the deploy step ran ok or the worker is up to date. A failed `/health` is checked again without a deploy
+  (job f9baf71c).
 - `opsctl docs guide` names both ways a repo is created: the Qualifier's `new-repo ask` and `create` with the owner's
   approval, and a Builder's or Devops's `repo-create` (job 4b929d7b).
 - The UI reference library is filled (job 8872d181, part 2 of 3): 262 page layouts, 53 navigation systems, 255 color

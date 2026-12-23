@@ -54,9 +54,8 @@ class ListenerFactsTest(unittest.TestCase):
     """The start and resume prompts name the mode and QA Kevin, and point to the agent file for the rules."""
 
     QA = "## QA Kevin (required for this job)"
-    # what the agent files say; the listener text must not repeat it
-    RULES = ("--draft", "auto-merge", "opsctl job qa-request", "opsctl job review", "opsctl job done", "opsctl job finish",
-             "opsctl job mode", "kit-code:verifier", "back up")
+    AGENT_FILE_RULES = ("--draft", "auto-merge", "opsctl job qa-request", "opsctl job review", "opsctl job done",
+                        "opsctl job finish", "opsctl job mode", "kit-code:verifier", "back up")
 
     def listener_text(self, j, qa):
         p = agents.prompt("builder", j, qa=qa)
@@ -71,7 +70,7 @@ class ListenerFactsTest(unittest.TestCase):
                         self.assertTrue(text.startswith("## Build mode: %s\n" % mode))
                         self.assertIn("kit-code:dev-loop %s branch" % mode, text)
                         self.assertEqual(self.QA in text, qa and agent != "local-builder")
-                        self.assertEqual([r for r in self.RULES if r in text], [])
+                        self.assertEqual([r for r in self.AGENT_FILE_RULES if r in text], [])
 
     def test_the_sections_it_points_to_exist(self):
         for name in AGENTS + ("local-builder.md",):
@@ -90,7 +89,7 @@ class ListenerFactsTest(unittest.TestCase):
                         text = agents.resume_prompt("builder", job(mode=mode, agent=agent), qa=qa)
                         self.assertIn("Mode: %s" % mode, text)
                         self.assertEqual("QA Kevin required" in text, qa and agent != "local-builder")
-                        self.assertEqual([r for r in self.RULES if r in text], [])
+                        self.assertEqual([r for r in self.AGENT_FILE_RULES if r in text], [])
 
     def test_size_caps(self):
         words = lambda text: len(text.split())

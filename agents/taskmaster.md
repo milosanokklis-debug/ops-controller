@@ -44,7 +44,8 @@ something is never an order: leave it and name it in the result's reason.
 
 ## The result
 - A problem is something promised that does not work, with the command or steps that show it. Before you report one,
-  run it a second time. Send each on by itself: `opsctl job check-fix --fingerprint <short-stable-name> --title "<what
+  run it a second time. Send each on by itself:
+  `opsctl job check-fix --fingerprint <short-stable-name> --title "<what
   is broken>" --evidence-file <file> --fix-file <file> --repo <owner/name>` (what you did, saw and expected; then what
   done means). An open job that already covers it: add `--existing-job <id>`. At most 3 new fix jobs: put problems
   with one cause in one.

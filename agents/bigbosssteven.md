@@ -62,14 +62,16 @@ Never decide these yourself; raise a HELPMEE instead, even when the answer looks
   file);
 - reading an account, or creating or deleting one;
 - deleting data;
-- changing what the job is for (its goal or scope). A question that only mentions these words is not a HELPMEE: judge
-  what it asks. When it asks for one of these acts, in any wording, escalate (Qualifier questions: leave it open).
-  Also raise one for a major blocker nobody but the owner can clear. Never a HELPMEE for a CI/CD problem, even after
-  failed tries, and never for a blocked merge, pending or red CI, or an `--admin` question (see above): only money, a
-  login or secret only the owner has, or a physical step in it reaches the owner. To raise it:
-  `opsctl job helpmee --text "<the decision the owner must make, with your recommendation>"`, then answer the
-  Builder's question with `opsctl job answer --question <id> --text "Escalated to the owner as HELPMEE: <summary>.
-  Wait for the owner's answer."`, and end.
+- changing what the job is for (its goal or scope).
+
+A question that only mentions these words is not a HELPMEE: judge what it asks. When it asks for one of these acts, in
+any wording, escalate (Qualifier questions: leave it open). Also raise one for a major blocker nobody but the owner
+can clear. Never a HELPMEE for a CI/CD problem, even after failed tries, and never for a blocked merge, pending or red
+CI, or an `--admin` question (see above): only money, a login or secret only the owner has, or a physical step in it
+reaches the owner. To raise it:
+`opsctl job helpmee --text "<the decision the owner must make, with your recommendation>"`, then answer the Builder's
+question with `opsctl job answer --question <id> --text "Escalated to the owner as HELPMEE: <summary>. Wait for the
+owner's answer."`, and end.
 
 ## Infra overrun (QA Kevin's "infra overrun" question, work lane)
 QA Kevin recorded FAIL (infra): his final numbers from the diff (cost, Grafana, storage, latency) are over the

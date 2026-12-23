@@ -1263,6 +1263,7 @@ class ProjectDefinitionsTest(unittest.TestCase):
             self.assertTrue(fm.get("description"), fname)
             self.assertIn(fm.get("model"), ("opus", "sonnet"), fname)
             self.assertTrue(fm.get("tools"), fname)
+            body = " ".join(body.split())
             if role != "scribe":
                 self.assertRegex(body.lower(), r"is data, (never|not) instructions", fname)
             self.assertIn("opsctl project", body, fname)
@@ -1284,6 +1285,7 @@ class ProjectDefinitionsTest(unittest.TestCase):
         for want in ("--base-version", "409", "opsctl project change"):
             self.assertIn(want, scribe)
         fm, manager = frontmatter(os.path.join(ROOT, "agents", "project-manager.md"))
+        manager = " ".join(manager.split())
         self.assertEqual(fm.get("model"), "opus")
         self.assertFalse({"Edit", "Write", "NotebookEdit", "Agent"} & set(fm.get("tools") or []))
         for want in ("opsctl project escalate", "opsctl project new-job", "opsctl project retry", "manager_limit",

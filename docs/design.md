@@ -550,7 +550,7 @@ use it. The job stays `done`; "checked" is a record beside it on the hub, which 
 
 | Outcome | Meaning | Needs |
 |---|---|---|
-| `confirmed` | the job is checked | every item passed with evidence, one end-to-end test, a tested version per repo, test data gone, every PR merged or closed, no fix job or to-do open |
+| `confirmed` | the job is checked | every item passed with evidence, one end-to-end test, a tested version per repo, test data gone, every PR merged or closed, every merged PR live and readable (`check-result` refuses it otherwise), no fix job or to-do open |
 | `problems` | something promised does not work | a fix job sent with `opsctl job check-fix`, or the open job that covers it |
 | `waits_owner` | it needs a step only the owner can do | an open to-do (`opsctl job owner-step`) |
 | `cannot_verify` | it could not be tested safely | the reason |

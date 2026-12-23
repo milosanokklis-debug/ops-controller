@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Builders read each standing rule once: the listener prompt names only the build mode and whether QA Kevin is
+  required, and the QA Kevin, draft PR, critical gate and data rules are in the agent files or the prompt, not both.
+  No route, command or merge gate changed (job c94faacd).
 - UI library screenshots no longer show cookie banners that are part of the page, like GOV.UK's: they are rejected or
   hidden, never accepted. Each view starts without the other's cookies (job 134843ae).
 - A job with several PRs whose Builder is gone no longer loops through Devops in silence: when Devops clears its flag

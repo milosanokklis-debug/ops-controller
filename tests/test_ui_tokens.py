@@ -107,6 +107,83 @@ class BuildTest(unittest.TestCase):
         self.assertNotIn("Traceback", r.stderr)
 
 
+class DirectionTest(unittest.TestCase):
+    """The color scheme and typefaces of a written direction, given as `palette` and `fonts`."""
+    LIGHT = {"background": "#fffaf0", "surface": "#f3ead8", "text": "#1d1a14", "muted": "#5f5847", "primary": "#0b5d3b",
+             "on_primary": "#ffffff", "border": "#d9cdb4", "accent": "#d9480f"}
+    DARK = {"background": "#12140f", "surface": "#1c2018", "text": "#f2efe6", "muted": "#a9a898", "primary": "#8fd6a8",
+            "on_primary": "#0b1f14", "border": "#33382c", "accent": "#ff9d5c"}
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out = os.path.join(tmp.name, "out")
+        self.brief = os.path.join(tmp.name, "brief.json")
+
+    def run_build(self, **brief):
+        with open(self.brief, "w") as f:
+            json.dump(brief, f)
+        return run("build", self.brief, self.out)
+
+    def built(self, **brief):
+        r = self.run_build(**brief)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(os.path.join(self.out, "tokens.json")) as f, open(os.path.join(self.out, "tokens.css")) as g:
+            return json.load(f), g.read()
+
+    def test_a_two_mode_palette_and_a_display_font_reach_the_tokens(self):
+        data, css = self.built(palette={"light": self.LIGHT, "dark": self.DARK},
+                               fonts={"sans": ["Source Sans 3", "sans-serif"], "display": ["Fraunces", "serif"]})
+        for mode, scheme in (("light", self.LIGHT), ("dark", self.DARK)):
+            got = {k: t["$value"] for k, t in data["color"][mode].items()}
+            self.assertEqual(got, {"background": scheme["background"], "surface": scheme["surface"],
+                                   "foreground": scheme["text"], "muted-foreground": scheme["muted"],
+                                   "primary": scheme["primary"], "primary-foreground": scheme["on_primary"],
+                                   "border": scheme["border"], "accent": scheme["accent"]})
+            for name, value in got.items():
+                self.assertIn("  --%s: %s;" % (name, value), css)
+        self.assertIn("  --color-accent: var(--accent);", css)
+        self.assertEqual(data["font"]["display"], {"$value": ["Fraunces", "serif"], "$type": "fontFamily"})
+        self.assertIn('  --font-sans: "Source Sans 3", sans-serif;', css)
+        self.assertIn("  --font-display: Fraunces, serif;", css)
+        r = run("check", os.path.join(self.out, "tokens.json"))
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "ok"))
+
+    def test_the_ramps_follow_the_palette(self):
+        data, _ = self.built(palette={"light": dict(self.LIGHT, primary="#111111")})
+        for step in data["palette"]["primary"].values():
+            self.assertLess(float(step["$value"].split()[1]), 0.01, "a black primary gives no colored ramp")
+
+    def test_a_palette_with_one_mode_builds_that_mode(self):
+        data, css = self.built(palette={"dark": self.DARK})
+        self.assertEqual(list(data["color"]), ["dark"])
+        self.assertNotIn(":root {\n  --background", css)
+
+    def test_a_low_contrast_palette_is_refused_naming_the_pair(self):
+        r = self.run_build(palette={"light": dict(self.LIGHT, muted="#b8b09c")})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("color.light.muted-foreground on color.light.background", r.stderr)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_a_bad_palette_or_font_is_refused_naming_the_key(self):
+        for key, value in (("palette", {}), ("palette", {"dim": self.DARK}), ("palette", {"light": {"background": "#fff"}}),
+                           ("palette", {"light": dict(self.LIGHT, accent="red")}), ("palette", []), ("fonts", {"display": ["A"]}),
+                           ("fonts", {"sans": []}), ("fonts", {"sans": "Inter"}), ("fonts", {"sans": ["a; } body {"]})):
+            r = self.run_build(**{key: value})
+            self.assertEqual(r.returncode, 1, value)
+            self.assertIn("invalid %s=" % key, r.stderr)
+        r = self.run_build(palette={"light": self.LIGHT}, modes=["light", "dark"])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("invalid modes=", r.stderr)
+
+    def test_a_brief_without_the_keys_gives_the_same_output_as_before(self):
+        with open(BRIEF) as f:
+            self.built(**json.load(f))
+        for name in ("tokens.json", "tokens.css"):
+            with open(os.path.join(self.out, name)) as new, open(os.path.join(os.path.dirname(BRIEF), name)) as old:
+                self.assertEqual(new.read(), old.read(), name)
+
+
 class CheckTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

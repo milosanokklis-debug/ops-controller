@@ -313,9 +313,13 @@ with an unsettled one is refused with `prs_open`. A job with one PR ends as desc
   not merged. Reopened, it holds the job again; merged, it needs the critical gate and QA Kevin's PASS like any PR.
 - The Builder is gone and a PR is not merged: the listener relaunches it at most 2 times over the job's life, with
   every PR's state (merged, conflict, red checks) in its note, then flags Devops, whose own tries end in a HELPMEE to
-  the owner. It waits while a flag, a question, a QA request, auto-merge or a queued restart is active, near the
-  usage limit and without a free build slot. A review job this device holds without a slot goes back to the build
-  queue through the hub; a refusal (another device holds it) is asked again after 6 hours.
+  the owner. When Devops clears its flag with a PR still not settled, the listener flags it again 15 minutes after the
+  clear, twice, then the owner gets a HELPMEE that names the PRs. The watchdog's `stalled` flags count as Devops tries
+  too, and those past the last try do not put the HELPMEE off; the CI watch's flags do not count, and it keeps a red
+  or conflicting PR. A HELPMEE cleared with a PR still open starts the count again.
+  The listener waits while a flag, a question, a QA request, auto-merge or a queued restart is active, and for a
+  relaunch also near the usage limit and without a free build slot. A review job this device holds without a slot goes
+  back to the build queue through the hub; a refusal (another device holds it) is asked again after 6 hours.
 - A job the hub reopened for Devops is in review, held by no device (it has no lease). While the hub keeps it there, 15
   minutes after Devops cleared its flag the listener flags Devops again, twice, then the owner gets a HELPMEE that names
   the PRs. A HELPMEE cleared with the job still in review starts this again. Once gh shows every PR merged, from any

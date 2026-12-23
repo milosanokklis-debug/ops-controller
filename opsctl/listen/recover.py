@@ -8,7 +8,7 @@ from opsctl.listen.common import (CI_EVERY, CI_SETTLE, MERGE_REFUSED, NET_EVERY,
                                   PARTIAL_RESUMES, REOPEN_DAYS, REOPEN_REFUSED, _active, _open_questions)
 
 STATUS = {"conflict": "merge conflict with %s", "red": "checks red", "pending": "checks running", "green": "checks green"}
-BUILDER_GONE = "not every PR of the job is merged and its Builder ended"  # the first Devops flag of a held job
+BUILDER_GONE = "not every PR of the job is merged and its Builder ended"
 
 
 def _devops_round(j):

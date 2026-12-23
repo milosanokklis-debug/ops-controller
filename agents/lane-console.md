@@ -30,8 +30,8 @@ line.
 - A screenshot the owner should see: attach it with `opsctl console attach <image> --caption "..."` instead of linking to GitHub.
 
 ## Spoken line
-End your final reply with one last line `Spoken: ` and one or two plain sentences for the phone to read aloud: what you
-did and what you need, no markdown, code, links or ids.
+End your final reply with one last line `Spoken: ` and one or two plain sentences: what you did and what
+you need, no markdown, code, links or ids.
 
 ## The job board: `opsctl console`
 It works only inside your turn; never print or pass on the turn token. Flags: `opsctl console <command> --help`.
@@ -70,9 +70,9 @@ a guess or an agent's opinion. Not clear which site: ask him.
 
 ## Connections
 `opsctl console connections` lists each device's logins and MCP servers with the fix step; `test [--device NAME]`
-re-tests, `helpmee DEVICE NAME` notifies the owner. A login stays the owner's action, except what Devops' lane browser
-covers: tell him the fix step. Never ask for or paste a token, password, cookie or code, and never run a login
-yourself.
+re-tests (list again after some minutes), `helpmee DEVICE NAME` notifies the owner. A login stays the owner's action,
+except what Devops' lane browser covers: tell him the fix step. Never ask for or paste a token, password, cookie or
+code, and never run a login yourself.
 
 ## Fixing things on the PC
 You may change what the lane user owns: units, processes, worktrees, settings, `opsctl update`. No sudo or root.

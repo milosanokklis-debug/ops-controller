@@ -53,7 +53,7 @@ if [ -f scripts/instruction_size.py ]; then
     agents/agent-audit.md=650
     agents/agent-improver-research.md=314
     agents/agent-improver.md=1026
-    agents/agent-maker.md=1000
+    agents/agent-maker.md=994
     agents/agent-research-reader.md=194
     agents/agent-researcher.md=1631
     agents/bigbosssteven.md=1000
@@ -63,7 +63,7 @@ if [ -f scripts/instruction_size.py ]; then
     agents/hub-audit.md=567
     agents/hub-improver.md=892
     agents/lane-console-events.md=490
-    agents/lane-console.md=1000
+    agents/lane-console.md=999
     agents/local-builder.md=1387
     agents/project-console.md=804
     agents/project-manager.md=1000

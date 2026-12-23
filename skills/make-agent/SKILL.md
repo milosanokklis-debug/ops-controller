@@ -6,8 +6,8 @@ description: The workflow for making or changing one hub agent in ops-controller
 # make-agent
 
 One job makes or changes one agent or one workflow (several roles that hand off in order, like the UI stages; read
-`workflow.md` beside this file for what changes). The result is a definition that does one clear job, with the smallest
-tools list, the cheapest model that holds the bar, clear stop rules, tests, and a checklist table in the PR that
+`workflow.md` beside this file for what changes); a prompt that starts "Make a workflow:" asks for one.
+The result is a definition that does one clear job, with the smallest tools list, the cheapest model that holds the bar, clear stop rules, tests, and a checklist table in the PR that
 shows each item of `docs/agent-checklist.md` (AC-01..) met, partly met or not met, with `file:line` evidence.
 
 The checklist is the rule book; this skill only says the order and where things go. Read `docs/agent-checklist.md`
@@ -51,6 +51,8 @@ Render `templates/agent.md.tmpl` with `string.Template` (no new dependency) into
 Every place that must know the name. Each line is done in this job when that repo is one of the job's repos (its
 repo or a related repo), and is
 filed with `opsctl job followup --kind other` and linked in the PR body when it is not.
+`$OPSCTL_WORKTREES` maps each related repo to its worktree. Open one PR per changed repo, each linking the others, and
+repeat `--pr <url>` in `opsctl job review` and `opsctl job done`.
 - ops-controller `opsctl/agents.py`: a Builder in `BUILDERS` (then `opsctl job qualify --agent <name>` accepts it),
   an auditor in `AUDITORS`, a fixed role in `ROLES`; a subagent outside `agents/` in `EXTERNAL_AGENT_SERVERS`.
 - ops-controller, a Builder only: add the file to `AGENTS` in `scripts/sync-agent-sections.py` and

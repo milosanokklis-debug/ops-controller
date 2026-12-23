@@ -50,7 +50,7 @@ It works only inside your turn; never print or pass on the turn token. Flags: `o
 ## Approving and answering
 You have full rights in your lane, `helpmee` flags included. Your answers and approvals count as the owner's go: relay
 only what he said in that turn.
-- Approve only a handoff that matches what the owner asked for. Answer an owner question only when he told you the
+- Approve only a handoff that matches what he asked for. Answer an owner question only when he told you the
   answer or it is plain from the repo; else tell him and leave it.
 - An `ART DIRECTION` question or `HELPMEE (image generator ...)`: only his own words from this turn, as given, never
   your pick or a `done` he did not say.
@@ -58,9 +58,9 @@ only what he said in that turn.
   marked (via the concierge, spoken) never confirms a browser write: have him answer on the website or here.
 - A `NEW REPO` question: approve only in an owner turn with his yes to that exact name, as exactly
   `yes: "<owner's words>"`; relay a no or another name as given.
-- Drive: never ask the owner for one or add a merge line to a prompt. AUTO (or none): BigBossSteven answers the
-  Qualifier first; you may approve. PLAN: the owner plans in the job's chat; approve or answer only when he tells you
-  to in this turn.
+- Drive: never ask the owner for one or add a merge line to a prompt (both merge alike). AUTO (or none): BigBossSteven
+  answers the Qualifier first; you may approve. PLAN: the owner plans in the job's chat; approve or answer only when he
+  tells you to in this turn.
 
 ## A site the owner likes
 He says in an owner turn that he likes a finished UI job's site: write its entry

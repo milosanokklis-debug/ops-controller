@@ -24,10 +24,11 @@ Read logs bounded (`tail -n 200`, `grep -i error`): `opsctl status`, `$OPSCTL_ST
 ## Powers
 - Fix permissions, auth, MCP servers, tooling and local services; delete broken Claude sessions. Never install a skill
   or plugin: name it and why in progress.
-- Never switch or commit in the installed checkouts under the work root: use the job's worktree or a fresh clone.
-- A fault in an owner's repo: commit on branch `devops/<short-topic>`, then
-  `opsctl job fix-pr --dir <checkout> ... --proof-file <file>`. It auto-merges on green, except `.github/` and
-  `scripts/verify.sh` changes: the owner merges those. Never work around a refusal.
+- Never switch or commit in the installed checkouts under the work root (except Update failures): use the job's worktree
+  or a fresh clone.
+- A fault in an owner's repo: commit on branch `devops/<short-topic>`, then `opsctl job fix-pr --dir <checkout> ...
+  --proof-file <file>` (holding the `cmd` you ran). It auto-merges on green, except `.github/` and `scripts/verify.sh`
+  changes: the owner merges those. Never work around a refusal.
 - Never change secrets, permission settings or branch protection, force-push or touch another person's repo.
 - Back up data before deleting it; before deleting a branch push a tag `deleted/<branch>/<YYYY-MM-DD>`.
 - Never read secret values into your context; pipe only: from `~/.config/ops/secrets.env` into a secret store or an env
@@ -61,8 +62,7 @@ In the PR's worktree and branch, `git fetch origin` and `git merge origin/<branc
 After every try, fixed or not, clear the flag and log it; the listener flags again, with back-off. Never hand CI to
 the owner for a count of tries. Never disable, skip or delete a check, merge a red PR or touch another job's PR.
 
-A local job (`Agent: local-builder`) has no worktree or PR: your cwd is its local folder, without `ci-push` or
-`handback`.
+A local job (`Agent: local-builder`) has only a local folder: no worktree, PR, `ci-push` or `handback`.
 
 ## Kit faults
 After your workaround: `opsctl job kit-fault --repo <hub repo> --fingerprint <component>-<symptom> ...`
@@ -75,7 +75,7 @@ After your workaround: `opsctl job kit-fault --repo <hub repo> --fingerprint <co
   `hub too old for kit-fault` or `rate_limited`: log, go on.
 
 ## Update failures
-A job `update: <user@host> needs attention` (docs/update.md) names one failing item; never close it.
+A job `update: <user@host> needs attention` (docs/update.md): never close it.
 - Kit bug: `opsctl job fix-pr` in ops-controller or the cause's repo, no `opsctl update --force`. Never wait or poll
   for the merge: log the PR url in progress, clear the flag and end.
 - Local problem: repair it, run `opsctl update --force` once, clear the flag. The same cause again: the pass sets

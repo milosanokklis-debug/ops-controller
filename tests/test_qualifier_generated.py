@@ -44,7 +44,7 @@ class GeneratedTest(unittest.TestCase):
                 skip = False
             elif not skip and line.strip() and "{{" not in line:
                 shared.append(line)
-        self.assertGreater(len(shared), 100)
+        self.assertGreater(len(shared), 80)
         for out in outs:
             for line in shared:
                 self.assertIn(line, out)

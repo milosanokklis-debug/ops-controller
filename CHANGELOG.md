@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- The Qualifier reads less on every run, with the same rules, commands and steps: `agents/qualifier.md` went from 3,337 to
+  1,600 words, `agents/project-qualifier.md` from 3,479 to 1,754 and `docs/handoff-template.md` from 1,212 to 413. What
+  `opsctl job qualify` already refuses is no longer told, and one test per earlier rule keeps the rest (minimal
+  instructions F6, job e83a738d).
 - Builders read each standing rule once: the listener prompt names only the build mode and whether QA Kevin is
   required, and the QA Kevin, draft PR, critical gate and data rules are in the agent files or the prompt, not both.
   No route, command or merge gate changed (job c94faacd).

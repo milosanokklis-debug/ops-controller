@@ -3,6 +3,9 @@
 ## Unreleased
 - UI library screenshots no longer show cookie banners that are part of the page, like GOV.UK's: they are rejected or
   hidden, never accepted. Each view starts without the other's cookies (job 134843ae).
+- A job with several PRs whose Builder is gone no longer loops through Devops in silence: when Devops clears its flag
+  with a PR still open, or closed and not dropped, it is flagged twice more, 15 minutes after each clear, then the owner
+  gets one HELPMEE that names the PRs; the watchdog's stalled flags count too (job ec49ad72).
 - The Taskmaster can no longer mark a job checked while a merged change is not live or a PR cannot be read:
   `opsctl job check-result` refuses `confirmed`, and the Taskmaster records `cannot_verify` instead (job 6e221d40).
 - A Builder waiting on an owner question is resumed once its red PR turns green: the listener goes on re-checking after

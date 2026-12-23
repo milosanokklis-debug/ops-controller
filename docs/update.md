@@ -123,8 +123,8 @@ first command (its README).
    again, also when nothing new was merged (each try that reaches the backup step writes a new D1 dump). A dirty or
    off-branch checkout is skipped, never forced, and the board job stays. The job of `hub npm ci`,
    `hub wrangler login`, `hub backup`, `hub migrations` or `hub deploy` is cancelled once that step ran ok or the
-   `hub` stamp shows the worker up to date. A failed `hub health` is checked again, without a deploy, by each pass
-   that covers ops-hub and has no deploy due; its job is cancelled only once that check ran ok. Turning `hub_deploy`
+   `hub` stamp shows the worker up to date. A failed `hub health` that got its board job is checked again, without a
+   deploy, by each pass that covers ops-hub and has no deploy due; its job is cancelled only once that check ran ok. Turning `hub_deploy`
    off stops the tries but does not close the job.
 9. **Report.** The result is kept in `$STATE/update/last.json` (shown by `opsctl status`) and sent through the
    outbox: to `/d/v1/commands/:id/result` for a command, else to `/d/v1/updates`. The result also carries
@@ -222,8 +222,8 @@ safe), as is a diff git cannot make (a `failed` stamp). What a significant chang
   `package*.json` or `tsconfig.json` changed; a change only to
   other files (e.g. `scripts/`) deploys nothing (a `skipped` step `hub deploy`). The `hub`
   stamp is the sha the worker is up to date with (`failed` until a deploy succeeds). So a worker change that a failed
-  deploy left behind is retried by the next pass that covers ops-hub (see step 8), and one that a dead pass or a pull
-  by hand left behind goes out with the next ops-hub merge, whatever that merge changes
+  deploy left behind is retried by the next pass that covers ops-hub (see step 8). One that a dead pass or a pull
+  by hand left behind goes out with the next ops-hub merge, whatever that merge changes.
 
 A listener (this instance's or a sibling's) behind HEAD by docs and tests alone is not stale: the listener check
 classifies the files between its recorded sha and HEAD the same way, so a later pass does not restart it.

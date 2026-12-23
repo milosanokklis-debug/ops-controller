@@ -41,7 +41,6 @@ CONTROLLER, AGENTS, PLANNER = "controller", "agents", "planner"
 AGENTS_REPO, LEGACY_AGENTS_REPO = "ops-qol-agents", "ops-pc-agents"
 HUB_SLUG, HUB_DB = "milosanokklis-debug/ops-hub", "ops-hub"
 HEALTH_TRIES = 3
-HUB_DEPLOY_STEPS = {"step:hub " + s for s in ("npm ci", "wrangler login", "backup", "migrations", "deploy")}
 PACKAGE_DOCS = re.compile(r"packages/[^/]+/(test/|README\.md$)")
 POLL_PREFIX = "main:"  # the job id of a merge.json entry the listener's main poll queued: no hub job behind it
 ATTENTION = ("skipped_dirty", "skipped_branch", "failed", "rolled_back")
@@ -1215,7 +1214,7 @@ class Updater:
             owed = v.get("resolved") if isinstance(v, dict) else None
             fixed = owed or key not in failing and (
                 key in ok if key == "step:hub health" else
-                key in ok or deployed if key in HUB_DEPLOY_STEPS else
+                key in ok or deployed if key.startswith("step:hub ") else
                 key in ok or clean if key.startswith("step:") else
                 any(key.startswith(p) for p in ran) if key.count(":") >= 2 else True)
             if not fixed:

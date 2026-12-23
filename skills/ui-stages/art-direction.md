@@ -30,8 +30,7 @@ asks. Then end your turn; you are resumed with the answer.
   without images. An answer to a `HELPMEE (art direction images)` is no feedback: ask the same round again.
 
 ## Record the pick
-Write it into the handoff Context, the project doc, or (a Builder) your `design/STAGES.md` line, so that no later
-agent asks again:
+Copy the picked `direction.md`, without its title, under this line in the handoff Context or project doc, so that no
+later agent asks again. The first stage writes it to `design/direction.md` and names it in its `design/STAGES.md` line.
 
-`Picked direction: round 1, B. Palette #11151c #f2efe6 #e8a33d; type Inter 14/20, tabular numbers; layout full-width
-table with a left filter rail; signature: amber row marker. Owner's notes: larger buttons.`
+`Picked direction: round 1, B. Owner's notes: larger buttons.`

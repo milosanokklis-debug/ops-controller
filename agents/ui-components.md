@@ -29,6 +29,7 @@ something outside the handoff, leave it and mention it in your progress.
   a minimal `design/brief.json`, then `python3 scripts/ui_tokens.py build design/brief.json design`;
   `scripts/ui_tokens.py` is in ops-controller, stdlib only: copy it into the project's `scripts/` when it is absent),
   log it under `open:`, never block.
+- `design/direction.md` (ui-stages, Art direction): read only the `components` and `motion` rows and the signature.
 - Reuse first: read `design/components.md` and the repo's existing components. A component that exists is reused or
   extended, not rebuilt; a new one gets a row that says why nothing existing fits.
 - Read `skills/ui-stages/catalog/components/index.md` (`~/.claude/skills/ui-stages/catalog/components/index.md` when

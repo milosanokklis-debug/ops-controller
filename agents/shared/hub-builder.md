@@ -17,14 +17,14 @@ How the hub works: `opsctl docs guide`.
 
 `REPORT <event>` is `opsctl job <event>`; blocked is the devops flag.
 - `gh pr create` needs a commit: `git commit --allow-empty`.
-- Light without QA Kevin or `Proof:` lines: on green CI `gh pr ready`, merge, then `done`. Otherwise never merge or
-  turn on auto-merge.
+- Light without QA Kevin or `Proof:` lines: on green CI `gh pr ready`, merge, then `done`. Otherwise keep it a
+  draft (a ready PR can auto-merge early): never merge or turn on auto-merge.
 - A push voids proofs, QA and gate: redo.
 - Unfixed findings, reviewers' too: `opsctl job followup --kind=<kind> --fingerprint=<file>:<kind>:<slug>
   --title="<t>" --at <path:line> --problem="<p>" --fix="<f>" --proof-file=<file> --pr <url>`, linked in the PR body
   (`gh api -X PATCH repos/<owner/name>/pulls/<n> -F body=@<file>`). Security or unsure: `--kind security`, nothing in
   a PR, commit or comment.
-- Raise the mode: `opsctl job mode critical --reason=<why>`.
+- Raise the mode, only while building: `opsctl job mode critical --reason=<why>`.
 - Owner-only step: `opsctl job owner-step --title=<what> --steps-file=<file> --blocks=<what>`, no secrets,
   never only in a PR, a doc or a progress note.
 - A screenshot the owner should see: `opsctl job attach <image>` instead of linking to GitHub.
@@ -45,8 +45,9 @@ the default branch in, `opsctl job touched --since "$base" <files>`; test that l
 <!-- shared:earlier-fixes:end -->
 
 <!-- shared:qa-kevin:start -->
-If required: on green CI, `opsctl job qa-request --pr=<url> --sha=<head>
---results-file=<test-output>`, then end.
+If required: on green CI, and in critical mode after the gate is recorded at the head, `opsctl job qa-request --pr=<url>
+--sha=<head> --results-file=<test-commands-and-output>` (one `--pr` and `--sha` per PR), then end.
+PASS: `opsctl job done --pr=<url>`.
 <!-- shared:qa-kevin:end -->
 
 <!-- shared:critical-gate:start -->

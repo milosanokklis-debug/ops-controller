@@ -5,6 +5,9 @@
   1,600 words, `agents/project-qualifier.md` from 3,479 to 1,754 and `docs/handoff-template.md` from 1,212 to 406. What
   `opsctl job qualify` already refuses is no longer told, and one test per earlier rule keeps the rest (minimal
   instructions F6, job e83a738d).
+- Builders read each standing rule once: the listener prompt names only the build mode and whether QA Kevin is
+  required, and the QA Kevin, draft PR, critical gate and data rules are in the agent files or the prompt, not both.
+  No route, command or merge gate changed (job c94faacd).
 - UI agents build a new look from the reference library instead of Figma (job b87f6397, part 3 of 3).
   `skills/ui-stages/direction.md` is the method: search, look at 8 images at most, combine a layout, navigation,
   colors, components and motion from different sites, and write `design/direction.md`. New

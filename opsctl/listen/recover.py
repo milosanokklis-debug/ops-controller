@@ -11,19 +11,18 @@ STATUS = {"conflict": "merge conflict with %s", "red": "checks red", "pending": 
 BUILDER_GONE = "not every PR of the job is merged and its Builder ended"  # the first Devops flag of a held job
 
 
-def _last_clear(j):
-    return max((seconds(f.get("cleared_at")) or 0 for f in j.get("flags") or []), default=0)
-
-
-def _devops_tries(j):
-    """How many cleared flags Devops had since the held job's first one, or since its newest helpmee; the CI watch's
-    flags do not count."""
-    flags = [(f.get("kind"), str(f.get("reason") or ""), seconds(f.get("set_at")) or 0, f.get("cleared_at"))
-             for f in j.get("flags") or []]
-    first = min((at for _, why, at, _ in flags if why.startswith(BUILDER_GONE)), default=0)
-    start = max([first] + [at for kind, _, at, _ in flags if kind == "helpmee"])
-    return sum(kind == "devops" and cleared is not None and at >= start and not why.startswith("CI: ")
-               for kind, why, at, cleared in flags)
+def _devops_round(j):
+    """(tries, settle from) of a held job. tries: the cleared devops and stalled flags since its first Devops flag, or since
+    its newest helpmee; the CI watch's do not count. settle from: the newest clear, without the tries past the last
+    one allowed, so a watchdog that flags the job every 30 minutes cannot put the helpmee off for good."""
+    flags = [dict(f, at=seconds(f.get("set_at")) or 0, why=str(f.get("reason") or "")) for f in j.get("flags") or []]
+    first = min((f["at"] for f in flags if f["why"].startswith(BUILDER_GONE)), default=0)
+    start = max([first] + [f["at"] for f in flags if f["kind"] == "helpmee"])
+    cleared = [f for f in flags if f["cleared_at"] is not None]
+    tries = [f for f in cleared if f["kind"] in ("devops", "stalled") and f["at"] >= start
+             and not f["why"].startswith("CI: ")]
+    extra = tries[PARTIAL_RESUMES + 1:]
+    return len(tries), max((seconds(f["cleared_at"]) or 0 for f in cleared if f not in extra), default=0)
 
 
 def _pr_line(pr, st):
@@ -93,8 +92,9 @@ class RecoverMixin:
         review it is flagged again CI_SETTLE after Devops cleared its flag, PARTIAL_RESUMES times, then the owner gets a
         HELPMEE. Nothing else about its PRs holds it: this device may not see the one that is left, QA Kevin runs on a
         held job only, and an auto-merge can be stuck."""
+        cleared = max((seconds(f.get("cleared_at")) or 0 for f in j.get("flags") or []), default=0)
         if self._someone_on_it(jid, j) or _active(j, "usage") or _open_questions(j) \
-                or max(self.recover_next.get(jid, 0), _last_clear(j) + CI_SETTLE) > now:
+                or max(self.recover_next.get(jid, 0), cleared + CI_SETTLE) > now:
             return
         self.recover_next[jid] = now + CI_EVERY
         prs = self._job_prs(j, now)
@@ -123,10 +123,10 @@ class RecoverMixin:
         """The Builder of a held job used its relaunches and Devops its first flag: CI_SETTLE after each clear Devops is
         flagged again until it had PARTIAL_RESUMES + 1 tries, then the owner gets a HELPMEE. A cleared HELPMEE starts
         the count again."""
-        if max(self.recover_next.get(jid, 0), _last_clear(j) + CI_SETTLE) > now:
+        n, settle_from = _devops_round(j)
+        if max(self.recover_next.get(jid, 0), settle_from + CI_SETTLE) > now:
             return
         self.recover_next[jid] = now + CI_EVERY
-        n = _devops_tries(j)
         if n > PARTIAL_RESUMES:
             self._ask_owner(jid, "the Builder is gone, and Devops ended its tries with a PR still not merged or dropped: %s"
                             % left)

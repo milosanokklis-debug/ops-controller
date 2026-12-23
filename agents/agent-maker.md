@@ -24,7 +24,7 @@ it and mention it in your progress.
 - Resumed: read `opsctl job show` and `git log`; continue at the first open step.
 - PR, after the last step: rewrite its body (what changed, how verified, `## Improved`, `Closes #<issue>`, checklist
   table), then `opsctl job review --pr <url>`, watch CI, fix your own failures. When the Hub
-  adapter allows merging: gh squash (auto-merge if the repo requires it; pending: post progress, end).
+  adapter allows merging: squash-merge with gh (auto-merge if the repo requires it; pending: post progress, end).
 - Run subagents, checks and CI waits in the foreground (`run_in_background: false`). Never end the turn while a
   background task or subagent is pending; end it only when the job is done, in review with the QA request or gate
   recorded, waiting on a question or blocked by a flag.

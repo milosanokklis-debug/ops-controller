@@ -52,9 +52,9 @@ export async function dismissBanner() {
   };
   const { over, flow } = banners();
   if (!over.length && !flow.length) return 'none';
-  // A reject button in a form is not clicked in the page flow: the submit could leave the page.
+  // A reject button in a form or a link is not clicked in the page flow: it could leave the page.
   const button = [...over, ...flow].flatMap(b => inside(b)
-    .filter(e => !(flow.includes(b) && (e.form || e.closest('form')))))
+    .filter(e => !(flow.includes(b) && (e.form || e.closest('form,a')))))
     .find(e => e.matches('button,[role=button],input[type=button]') && visible(e) && REJECT.test(label(e)) && !MIXED.test(label(e)));
   if (button) { button.click(); await new Promise(r => setTimeout(r, 800)); }
   const now = banners();

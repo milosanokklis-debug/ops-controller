@@ -48,8 +48,10 @@ into that chat.
      whole project from those guesses and the number of sections. With fewer than 5 rows (or "no history"), still
      pick one and mark it low confidence. The per-section guesses go in the project doc; the whole project's bucket
      goes with the sections (step 4).
-   A project with a new site, page or look and no pick yet: before you write the sections, let the owner pick from
-   images as `~/.claude/skills/ui-stages/art-direction.md` says, and write `Picked direction:` into the project doc.
+   A project with a new site, page or look and no pick yet: before you write the sections, build the options in
+   your scratch folder with `~/.claude/skills/ui-stages/direction.md` and let the owner pick from images as
+   `~/.claude/skills/ui-stages/art-direction.md` says. Copy the picked `direction.md` into the project doc under
+   `Picked direction:`.
    Check the plan before you ask: every section names one `repo` (one Builder job, one PR per repo), a summary that says how it is
    checked, and a `depends_on` that names only earlier keys of this plan (no unknown key, no cycle).
    Then `opsctl job ask --text "<what you need from the owner, or: is this plan good to go?>"` and end your turn.

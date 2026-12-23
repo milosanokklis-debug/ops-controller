@@ -791,6 +791,17 @@ every OS user can read the shared root. Which list sites may be read is in docs/
 The seed test (`tests/test_ui_library_seed.py`) holds the owner's minimum counts per kind, page type, mode and style, so
 removing entries below them fails CI. A site that changed or closed is replaced, not only deleted.
 
+**The direction step** (`skills/ui-stages/direction.md`) turns the library into one written look before a new page or a
+redesign. The Qualifier or Project-Planner (or a stage agent that finds no pick) searches each kind, opens at most 8
+images and writes `direction.md`: a layout, navigation, colors, components and motion, each with what is taken and why.
+`opsctl ui-lib check-direction` refuses unknown ids, layout, navigation and colors that share a site, and one of those
+that another project picked in the last 90 days. The owner picks between two or three rendered previews
+(`opsctl job direction`); no Figma. The pick travels as `Picked direction:` and lands in `design/direction.md`, where
+each stage reads its own rows and ui-qa compares the result. `ui_tokens.py` takes its colors and typefaces as `palette`
+and `fonts`. Limits: `recent.json` is per OS user, so reuse between lanes is not seen; without `/srv/ui-library` the
+other users capture their short list or use the notes. The lane console runs `add-own` only when the owner says in his
+own turn that he likes a finished site. `docs/ui-direction-proof` compares pages made with and without the step.
+
 ## Lane browser
 Devops' last resort before the owner: a web step with no CLI or API, in the Chrome profile the owner named for the lane.
 - Config (`opsctl/browser.py`): `browser.json` (0600) next to the instance's `settings.json`, written only by the owner's

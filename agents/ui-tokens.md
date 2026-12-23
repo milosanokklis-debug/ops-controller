@@ -34,6 +34,10 @@ something outside the handoff, leave it and mention it in your progress.
   (writes `design/tokens.json` and `design/tokens.css`). `scripts/ui_tokens.py` is in ops-controller, stdlib only: copy it
   into the project's `scripts/` when it is absent. When the repo has its own token tool (Style Dictionary, a
   `@theme` block), adapt to it instead: keep `tokens.json` in DTCG form and generate the CSS its way.
+- `design/direction.md` (ui-stages, Art direction): read only the `colors` row and the signature. The scheme is the
+  brief's `palette` (`schemes` in `opsctl ui-lib show <id>`, changed only as `take` says), its typefaces are `fonts`.
+  A pair `build` refuses: darken or lighten its text color just enough, and note it in the STAGES.md line.
+  A dark-only palette needs `<html class="dark">`.
 - Run `python3 scripts/ui_tokens.py check design/tokens.json`: it must print `ok` (types present, aliases resolve,
   every listed contrast pair at 4.5:1 or more in light and dark). Fix the brief or the tokens, never the check.
 - Import `design/tokens.css` from the app's global CSS (a Next.js `app/globals.css`) when it is not yet there.

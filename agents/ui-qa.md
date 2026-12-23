@@ -43,6 +43,8 @@ something outside the handoff, leave it and mention it in your progress.
   needs a new token goes back as an open finding for `tokens`, a component variant change for `components`, a route
   or nav change for `layout`, a data state for `state`. Never fix them yourself and never weaken a check.
 - Shoot each page at 1440 and 390 (`node skills/ui-forge/tools/shoot.mjs` or headless Chromium) after the fixes.
+- `design/direction.md` (ui-stages, Art direction): read the whole file and compare the 1440 and 390 shots with it. A
+  mismatch is a finding with `check: direction` and its owning stage.
 - Write `design/qa-report.md`: first line `PASS` or `FAIL`; one finding per line `- <file>:<line> - <issue> | check:
   <id> | stage: <tokens|components|layout|state|qa> | fixed|open`, grouped under a `## <file>` heading;
   `screens: <the shots at 1440 and 390>`; `checks: <the catalog ids and rule ids you ran>`. PASS needs no open

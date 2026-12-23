@@ -109,7 +109,7 @@ def _recent_path(st):
     return os.path.join(st.private, "recent.json")
 
 
-def _read_recent(st):
+def read_recent(st):
     empty = {"shown": [], "picked": []}
     return dict(empty, **store.read_json(_recent_path(st), empty))
 
@@ -123,7 +123,7 @@ def search(st, a, say):
     of_kind = [e for e in st.entries() if e["kind"] == a.kind]
     filters = _filters(st, a)
     found = _matching(of_kind, filters.values())
-    recent = _read_recent(st)
+    recent = read_recent(st)
     chosen = _varied(st, found, a.limit, recent, random.Random(a.seed))
     for e in chosen:
         say(_result(st, e, a.mode))
@@ -141,11 +141,15 @@ def search(st, a, say):
     return 0
 
 
-def pick(st, ids, project, say):
-    st.named(ids)
+def require_project(project):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._/-]{0,79}", project):
         raise store.LibraryError("--project: give a short plain name", rc=2)
-    recent = _read_recent(st)
+
+
+def pick(st, ids, project, say):
+    st.named(ids)
+    require_project(project)
+    recent = read_recent(st)
     recent["picked"] += [{"id": i, "project": project, "on": datetime.date.today().isoformat()} for i in ids]
     _remember(st, recent)
     say("noted: %s for %s" % (", ".join(ids), project))

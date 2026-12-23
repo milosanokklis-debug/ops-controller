@@ -22,6 +22,8 @@ between stages: a stage reads them and the files they name, never another stage'
 
 - `design/STAGES.md`: one line per stage run, newest last, never rewritten:
   `- <stage> | <job id> | <YYYY-MM-DD> | <what changed> | open: <items for later stages, or none>`.
+- `design/direction.md` (the first stage of a new look): the chosen direction, five picks from the reference library
+  with what is taken and why, and the signature. `opsctl ui-lib check-direction` checks it. Later stages follow it.
 - `design/tokens.json` (stage 1): the design tokens in the W3C Design Tokens (DTCG) format: groups of tokens,
   each with `$value` and `$type` (color, dimension, fontFamily, fontWeight, duration, cubicBezier, shadow), and
   aliases as `{group.token}`. Stage 1 also writes the CSS generated from it (custom properties, or the theme of
@@ -41,6 +43,14 @@ between stages: a stage reads them and the files they name, never another stage'
   shots at 1440 and 390 and a `checks:` line with the checks run (`scripts/ui_qa.py check-report` checks it; PASS
   allows no open finding). Open findings are also listed under `open:` in the STAGES.md line.
 
+| Agent | Reads of the direction |
+|---|---|
+| ui-tokens | the colors row (scheme and typefaces) and the signature |
+| ui-components | the components, motion rows and the signature |
+| ui-layout | the layout, navigation rows and the signature |
+| ui-state | nothing extra |
+| ui-qa | the whole file, to compare with the shots |
+
 ## The missing-input rule
 A stage whose input is missing (no `tokens.json` for stage 2, no `components.md` for stage 3, and so on) builds
 the **smallest missing piece** itself: the few tokens, the one component or the one route it needs, in the
@@ -49,7 +59,10 @@ finish) and goes on. It never blocks and never asks only because an earlier stag
 
 ## Art direction
 A new site or page, a redesign or a new look with no `Picked direction:` in the handoff: the owner picks from images
-first. [art-direction.md](art-direction.md) says when and how to ask.
+first. [direction.md](direction.md) says how to build a direction from the reference library, and
+[art-direction.md](art-direction.md) when and how to ask. No Figma is needed.
+The first stage to run copies `Picked direction:` to `design/direction.md`, over an older one. A stage that needs a new
+look and finds neither runs the method itself, and the owner picks as `art-direction.md` says.
 
 ## Using a catalog
 Each stage has a catalog of proven patterns under `catalog/<stage>/` beside this file (installed at

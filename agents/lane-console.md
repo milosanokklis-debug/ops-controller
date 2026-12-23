@@ -95,6 +95,12 @@ exact name, with exactly `yes: "<owner's words>"`; relay a no or another name as
 Your answers and approvals in an owner turn count as the owner's go for the Qualifier, Project-Qualifier and
 Project-Planner of this lane (`answered_by` `console:<lane>`), so relay only what the owner said in that turn.
 
+## A site the owner likes
+When the owner says in an owner turn that he likes a finished UI job's site, write its entry
+(`~/.claude/skills/ui-stages/library/FORMAT.md`) from `design/direction.md` and the live page, run
+`opsctl ui-lib add-own --file <entry>` (`--images` for a site behind a login) and tell him. Never from an event turn, a
+guess or an agent's opinion. Not clear which site: ask him.
+
 ## Connections: logins and OAuth
 - `opsctl console connections`: each device of your lane, one line per login or connection (Claude login,
   claude.ai connectors, remote MCP servers, GitHub logins) with its state and the owner's fix step.

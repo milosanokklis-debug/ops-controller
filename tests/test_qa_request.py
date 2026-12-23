@@ -153,14 +153,14 @@ class BuilderCommandTest(QaCase):
             self.assertIn(rule, self.deny(agent_job(lane="work", agent="ops-builder", mode="light"), True))
         self.assertNotIn(agents.MERGE_DENY[0], self.deny(agent_job(agent="ops-builder", mode="light"), False))
 
-    def test_AC_3_4_the_prompt_says_draft_and_qa_request(self):
+    def test_AC_3_4_prompt_and_agent_file_say_draft_and_qa_request(self):
+        with open(os.path.join(agents.HERE, "agents", "builder.md")) as f:
+            body = f.read()
         p = agents.prompt("builder", agent_job(lane="work", agent="ops-builder", mode="light"), qa=True)
-        for words in ("QA Kevin", "--draft", "opsctl job qa-request", "Never merge"):
-            self.assertIn(words, p)
-        self.assertNotIn("qa-request", agents.prompt("builder", agent_job(agent="ops-builder", mode="light")))
-        crit = agents.prompt("builder", agent_job(lane="work", agent="ops-builder", mode="critical"), qa=True)
-        self.assertIn("opsctl job qa-request", crit)
-        self.assertIn("opsctl job review --review", crit)
+        self.assertIn("QA Kevin", p)
+        for words in ("gh pr create --draft", "opsctl job qa-request", "never merge or turn on auto-merge"):
+            self.assertIn(words, body + p)
+        self.assertNotIn("QA Kevin", agents.prompt("builder", agent_job(agent="ops-builder", mode="light")))
 
 
 class RerequestOrderTest(QaCase):

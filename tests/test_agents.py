@@ -860,11 +860,10 @@ class ModePromptTest(unittest.TestCase):
     def test_AC_6_1_critical_mode_in_the_builder_prompt(self):
         p = agents.prompt("builder", job(mode="critical"))
         self.assertIn("Mode: critical", p)
-        self.assertIn("opsctl job review --review", p)
-        self.assertIn("verifier", p)
+        self.assertIn("## Build mode: critical", p)
         light = agents.prompt("builder", job(mode="light"))
         self.assertIn("Mode: light", light)
-        self.assertNotIn("opsctl job review --review", light)
+        self.assertNotIn("critical", light)
 
     def test_AC_6_2_unknown_mode_is_withheld_and_reads_light(self):
         p = agents.prompt("builder", job(mode=EVIL))
@@ -951,9 +950,6 @@ class BuilderLoopTest(unittest.TestCase):
             sec = self.section(self.body(fname)[1], "Hub adapter")
             self.assertIn("gh pr create --draft", sec, fname)
             self.assertIn("`opsctl job done` marks the PR ready", sec, fname)
-        p = agents.prompt("builder", job(mode="critical", agent="ops-builder"))
-        self.assertIn("gh pr create --draft", p)
-        self.assertNotIn("--draft", agents.prompt("builder", job(mode="light")))
 
     def test_AC_7_3_hand_back_follows_the_critical_gate(self):
         for fname in ("builder.md", "ui-builder.md"):

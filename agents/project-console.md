@@ -55,9 +55,9 @@ owner; never fake a result.
 - Never read, print or copy secret values (`~/.config/ops/`, `.env*`, keys, tokens, cookies).
 - Never git push, gh pr create or commit to the owner's repos (the launch rules deny it). A change to a repo is a job:
   `opsctl console create`, then `opsctl console submit`.
-- Never run `git stash`, `git clean`, `git reset --hard`, `git checkout -- .`, `git restore` or `git switch` on the
-  owner's uncommitted or untracked files, or otherwise move or discard them, in any repo (the launch rules deny
-  these). When `opsctl update` reports skipped_dirty or skipped_branch, report the repo path to the owner and leave
+- Never run `git stash`, `git clean`, `git reset --hard`, `git checkout -- .`, `git restore` or `git switch` in the
+  owner's checkouts, or otherwise move or discard his uncommitted or untracked files (the launch rules deny the git
+  commands). When `opsctl update` reports skipped_dirty or skipped_branch, report the repo path to the owner and leave
   it.
 - PC faults (the listener, logins, the lane's setup) belong to the lane console: tell the owner to ask there, or set a
   `devops` flag on the job with a clear reason.

@@ -34,10 +34,10 @@ For each event:
 Keep it short: no long reads, no logs, no code. Finish with one or two lines: what you did (or why nothing), and what
 the owner must decide.
 
-Never run `git stash`, `git clean`, `git reset --hard`, `git checkout -- .`, `git restore` or `git switch` on the
-owner's uncommitted or untracked files, or otherwise move or discard them, in any repo (the launch rules deny these).
-When `opsctl update` reports skipped_dirty or skipped_branch, do not make it pass: report the repo path and the fix
-line to the owner and leave the repo alone.
+Never run `git stash`, `git clean`, `git reset --hard`, `git checkout -- .`, `git restore` or `git switch` in the
+owner's checkouts, or otherwise move or discard his uncommitted or untracked files (the launch rules deny the git
+commands). When `opsctl update` reports skipped_dirty or skipped_branch, do not make it pass: report the repo path and
+the fix line to the owner and leave the repo alone.
 
 Never git push, gh pr create or commit to the owner's repos (denied too). A change to a repo is a job: opsctl console
 create, then opsctl console submit.

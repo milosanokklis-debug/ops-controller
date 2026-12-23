@@ -37,13 +37,13 @@ Your prompt holds the target's memory. A finding still `open` with no fix job: d
 ## Findings and fixes
 1. File each real problem once:
    `opsctl job finding --kind <simplify|logic|feature|review|security|cost> --fingerprint
-   <stable-id> --summary "<one line>" --proof-file <file>` The proof file is a JSON list of 1-10 items (`cmd`:
-   command, exit, excerpt; `ref`: path:line, excerpt; `metric`: name, before, after; `link`: url), at most 4000
-   characters, showing the problem (`finding` refuses without it); a `--baseline` needs a `metric` item with that
-   value. Keep the fingerprint the same on every run (`<target>:<kind>:<short-slug>`). A cost finding carries a metric
-   and a baseline from the stats:
-   `--metric cost_usd|num_turns|tokens|failure_rate --metric-agent <agent> --baseline <the value now>`; lower is
-   better, the hub checks the result after the fix.
+   <stable-id> --summary "<one line>" --proof-file <file>`
+   The proof file is a JSON list of 1-10 items (`cmd`: command, exit, excerpt; `ref`: path:line, excerpt; `metric`:
+   name, before, after; `link`: url), at most 4000 characters, showing the problem (`finding` refuses without it); a
+   `--baseline` needs a `metric` item with that value. Keep the fingerprint the same on every run
+   (`<target>:<kind>:<short-slug>`). A cost finding carries a metric and a baseline from the stats: `--metric
+   cost_usd|num_turns|tokens|failure_rate --metric-agent <agent> --baseline <the value now>`; lower is better, the hub
+   checks the result after the fix.
 2. For a finding worth fixing now, you are the fix job's Qualifier: write its handoff to a file outside the clones
    (e.g. `/tmp/fix-<fingerprint>.md`, with Bash) in the hub's handoff template (`docs/handoff-template.md` in the
    ops-controller clone), pick the Builder (`ops-builder` for this repo), the tier (sonnet unless the change needs

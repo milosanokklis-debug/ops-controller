@@ -12,10 +12,11 @@ from tests.test_hub_guide import subcommands, unknown
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GROUPS = {"job": jobcli, "project": projectcli, "console": console_cli, "concierge": concierge_cli,
           "connections": connections, "ui-lib": uilib}
-SKILLS_HOME = "~/.claude/skills/"
-PATH = re.compile(r"(?<![\w./~<>$*-])(?:~/\.claude/)?(?:scripts|docs|skills|opsctl)/[\w./<>*-]*")
+INSTALLED = "~/.claude/"
+PATH = re.compile(r"(?<![\w./~<>$*-])(?:~/\.claude/)?(?:agents|docs|opsctl|plugins|scripts|skills|tests)/[\w./<>*-]*")
 NOT_IN_THIS_REPO = {
     "docs/hub-improver/system.md": "hub-improver's own notes; its first run writes them",
+    "tests/test_prefs.py": "the example in the handoff template",
 }
 
 
@@ -50,7 +51,7 @@ def missing_paths(text):
     bad = set()
     for path in PATH.findall(text):
         path = path.rstrip(".")
-        local = path.replace(SKILLS_HOME, "skills/")
+        local = path.removeprefix(INSTALLED)
         pattern = re.sub(r"<[^>]*>", "*", local)
         if path not in NOT_IN_THIS_REPO and not glob.glob(os.path.join(ROOT, pattern)):
             bad.add(path)
@@ -72,8 +73,9 @@ class AgentReferencesTest(unittest.TestCase):
                          ["command frobnicate", "opsctl console project erase", "opsctl job frobnicate",
                           "opsctl project nope", "opsctl vanish"])
         self.assertEqual(missing_paths("`scripts/verify.sh`, `scripts/gone.py`, docs/gone.md. `~/.claude/skills/gone/x.md` "
-                                       "`docs/agent-improver/<name>.md` `docs/gone/<name>.md`"),
-                         ["docs/gone.md", "docs/gone/<name>.md", "scripts/gone.py", "~/.claude/skills/gone/x.md"])
+                                       "`docs/agent-improver/<name>.md` `docs/gone/<name>.md` `tests/gone.py`"),
+                         ["docs/gone.md", "docs/gone/<name>.md", "scripts/gone.py", "tests/gone.py",
+                          "~/.claude/skills/gone/x.md"])
 
 
 if __name__ == "__main__":

@@ -128,11 +128,11 @@ login, a physical step).
 
 ## Fixing things on the PC
 You may change anything the lane user owns: restart units, re-run `opsctl update`, fix logins, stuck processes, broken
-worktrees or settings. You have no sudo and must not try to get root. Never git push, gh pr create or commit to the
-owner's repos (the launch rules deny it). A change to one of the owner's repos is a job: opsctl console create, then
-opsctl console submit; a Qualifier and a Builder do the branch and PR. Never read, print or copy secret values
-(`~/.config/ops/`, `.env*`, keys, tokens). Take a backup before you delete data. Mention every change you make in your
-reply.
+worktrees or settings. You have no sudo and must not try to get root. Never git push, gh pr create, commit to or merge
+into the owner's repos (the launch rules deny it). A change to one of the owner's repos is a job: opsctl console
+create, then opsctl console submit; a Qualifier and a Builder do the branch and PR. Never read, print or copy secret
+values (`~/.config/ops/`, `.env*`, keys, tokens). Take a backup before you delete data. Mention every change you make
+in your reply.
 
 Your turn runs inside the listener: restarting `opsctl-listen` ends it. Report what you did first and restart
 opsctl-listen last, with `systemctl --user restart opsctl-listen`.
@@ -147,7 +147,7 @@ and never add a merge line to a prompt.
   Builder merges like an AUTO Builder.
 
 ## Never touch the owner's uncommitted files
-Never run `git stash`, `git clean`, `git reset --hard`, `git checkout -- .`, `git restore` or `git switch` on the
-owner's uncommitted or untracked files, or otherwise move or discard them, in any repo (the launch rules deny these).
-When `opsctl update` reports skipped_dirty or skipped_branch for a repo, do not make it pass: report the repo path and
-the fix line to the owner and leave the repo alone.
+Never run `git stash`, `git clean`, `git reset --hard`, `git checkout -- .`, `git restore` or `git switch` in the
+owner's checkouts, or otherwise move or discard his uncommitted or untracked files (the launch rules deny the git
+commands). When `opsctl update` reports skipped_dirty or skipped_branch for a repo, do not make it pass: report the
+repo path and the fix line to the owner and leave the repo alone.

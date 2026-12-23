@@ -27,11 +27,12 @@ Your prompt holds the target's memory. A finding still `open` with no fix job: d
 ## Findings and fixes
 1. File each real problem once:
    `opsctl job finding --kind <review|simplify|refactor|security|speed> --fingerprint
-   <stable-id> --summary "<one line>" --proof-file <file>` The proof file is a JSON list of 1-10 items (`cmd`:
-   command, exit, excerpt; `ref`: path:line, excerpt; `metric`: name, before, after; `link`: url), at most 4000
-   characters, showing the problem (`finding` refuses without it); a `--baseline` needs a `metric` item with that
-   value. Keep the fingerprint the same on every run (`<target>:<kind>:<short-slug>`). A speed finding (duration_ms)
-   or a review finding about failures (failure_rate) carries a metric and a baseline from the stats:
+   <stable-id> --summary "<one line>" --proof-file <file>`
+   The proof file is a JSON list of 1-10 items (`cmd`: command, exit, excerpt; `ref`: path:line, excerpt; `metric`:
+   name, before, after; `link`: url), at most 4000 characters, showing the problem (`finding` refuses without it); a
+   `--baseline` needs a `metric` item with that value. Keep the fingerprint the same on every run
+   (`<target>:<kind>:<short-slug>`). A speed finding (duration_ms) or a review finding about failures (failure_rate)
+   carries a metric and a baseline from the stats:
    `--metric duration_ms|failure_rate --metric-repo <owner/name> --baseline <the value now>`; lower is better, the hub
    checks it after the fix.
 2. For a finding worth fixing now, you are the fix job's Qualifier: write its handoff to a file outside the clones

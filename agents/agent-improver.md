@@ -42,13 +42,13 @@ the memory first and build on them; do not redo what they settle.
    text, a mid-session model or effort switch) and tool output size. Only cuts that keep quality.
 5. File each real problem once:
    `opsctl job finding --kind <checklist|enhance|reference|cost|notes> --fingerprint
-   <target>:<kind>:<slug> --summary "<one line>" --proof-file <file>` The proof file is a JSON list of 1-10 items
-   (`cmd`: command, exit, excerpt; `ref`: path:line, excerpt; `metric`: name, before, after; `link`: url), at most
-   4000 characters, showing the problem (`finding` refuses without it); a `--baseline` needs a `metric` item with that
-   value. (a checklist one uses `<target>:checklist:AC-nn`). Each finding names its goal from the checklist's
-   `## Goals`: start the summary with `[<goal>]`; a goal you add yourself says why it matters. A cost finding carries
-   a metric and a baseline from the stats:
-   `--metric cost_usd|num_turns|tokens|failure_rate --metric-agent <agent> --baseline <the value now>`.
+   <target>:<kind>:<slug> --summary "<one line>" --proof-file <file>`
+   The proof file is a JSON list of 1-10 items (`cmd`: command, exit, excerpt; `ref`: path:line, excerpt; `metric`:
+   name, before, after; `link`: url), at most 4000 characters, showing the problem (`finding` refuses without it); a
+   `--baseline` needs a `metric` item with that value. (a checklist one uses `<target>:checklist:AC-nn`). Each finding
+   names its goal from the checklist's `## Goals`: start the summary with `[<goal>]`; a goal you add yourself says why
+   it matters. A cost finding carries a metric and a baseline from the stats: `--metric
+   cost_usd|num_turns|tokens|failure_rate --metric-agent <agent> --baseline <the value now>`.
 6. Send each improvement to the owner as a handoff. You are the fix job's Qualifier: write its handoff to a file
    outside the clones (e.g. `/tmp/fix-<slug>.md`, with Bash) in the hub's handoff template
    (`docs/handoff-template.md`), with three more lines under Context:

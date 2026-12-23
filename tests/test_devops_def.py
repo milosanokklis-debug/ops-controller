@@ -16,7 +16,7 @@ class DevopsDefinition(unittest.TestCase):
 
     def test_repo_create_and_the_never_delete_rule_in_devops_and_builders(self):
         for name in ("devops", "builder", "local-builder"):
-            text = (pathlib.Path(__file__).resolve().parent.parent / "agents" / (name + ".md")).read_text()
+            text = " ".join((pathlib.Path(__file__).resolve().parent.parent / "agents" / (name + ".md")).read_text().split())
             self.assertIn("opsctl job repo-create", text, name)
             self.assertIn("Existing owner repos are never pushed to directly, deleted, archived or renamed", text, name)
 

@@ -142,7 +142,7 @@ class ForegroundTest(unittest.TestCase):
         """Jobs b54bbc28, 10bdbd58: a Builder backgrounded the verifier and ended its turn; headless -p exited."""
         for fname in ("builder.md", "ui-builder.md", "ui-forge.md", "local-builder.md", "agent-maker.md", "agent-researcher.md"):
             with open(os.path.join(ROOT, "agents", fname)) as f:
-                body = f.read()
+                body = " ".join(f.read().split())
             with self.subTest(kit=fname):
                 self.assertIn("run_in_background: false", body)
                 self.assertIn("Never end the turn while a background task or subagent is pending", body)
@@ -266,7 +266,7 @@ class DefinitionsTest(unittest.TestCase):
             self.assertIn("## What is an instruction", body, fname)
             self.assertIn(" ".join(never.split()), " ".join(body.split()), fname)
             self.assertIn("opsctl job ask", body, fname)
-            self.assertIn("never ask the owner", body.lower(), fname)
+            self.assertIn("never ask the owner", " ".join(body.lower().split()), fname)
         ui = read("ui-builder.md")
         for want in ("1440x900", "390x844", "before", "after", "Playwright", "Chrome DevTools",
                      "frontend-ui-engineering", "accessibility-engineering", "opsctl job review", "-shots"):

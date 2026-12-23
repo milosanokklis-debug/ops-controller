@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- A failed hub worker deploy is tried again by every `opsctl update` pass that covers ops-hub, and its board job stays
+  open until the deploy step ran ok or the worker is up to date. A failed `/health` is checked again without a deploy
+  (job f9baf71c).
 - The UI reference library is filled (job 8872d181, part 2 of 3): 262 page layouts, 53 navigation systems, 255 color
   schemes, 61 component libraries and 63 animations. Each layout and navigation note was checked against its
   screenshots. A navigation entry now needs a `pattern`, one entry per pattern. New `opsctl ui-lib sheet` writes a

@@ -107,7 +107,8 @@ first command (its README).
    `rolled_back` (check passes) or `failed`.
 8. **Hub deploy** (opt-in: settings `hub_deploy: true`, personal lane only, the owner's device), when the ops-hub
    checkout (found by its origin `milosanokklis-debug/ops-hub`, e.g. `~/code/ops-hub` or `<work_root>/ops-hub`)
-   moved in this pass or with `--force`, and its pull neither failed nor was skipped. Like setup.sh's hub step, in
+   moved in this pass, the last deploy failed, or with `--force`, and its pull neither failed nor was skipped. Like
+   setup.sh's hub step, in
    the checkout and with stdin closed: `npm ci` (only when `node_modules` is missing); `npx wrangler whoami` (not
    logged in: the step fails with "cd <path> && npx wrangler login" and nothing else runs); the D1 backup
    `npx wrangler d1 export ops-hub --remote --output ~/.local/state/ops/ops-hub-<UTC>.sql` (dir 0700, file 0600;
@@ -117,6 +118,14 @@ first command (its README).
    Each stage is a step (`hub backup`, `hub migrations`, ...) whose detail starts with its fix; any failure makes
    the pass `failed` and puts the step on the board. D1 is never rolled back by the pass. wrangler uses its own
    login; no env file is read. `--dry-run` prints this plan.
+
+   **After a failed hub deploy** the `hub` stamp is `failed`, so every pass that covers ops-hub runs the deploy
+   again, also when nothing new was merged (each try that reaches the backup step writes a new D1 dump). A dirty or
+   off-branch checkout is skipped, never forced, and the board job stays. The job of `hub npm ci`,
+   `hub wrangler login`, `hub backup`, `hub migrations` or `hub deploy` is cancelled once that step ran ok or the
+   `hub` stamp shows the worker up to date. A failed `hub health` is checked again, without a deploy, by each pass
+   that covers ops-hub and has no deploy due; its job is cancelled only once that check ran ok. Turning `hub_deploy`
+   off stops the tries but does not close the job.
 9. **Report.** The result is kept in `$STATE/update/last.json` (shown by `opsctl status`) and sent through the
    outbox: to `/d/v1/commands/:id/result` for a command, else to `/d/v1/updates`. The result also carries
    `instance`, `versions` (`{instance: {repo: sha}}` for every instance the pass covered) and `retry`. A failing
@@ -213,7 +222,8 @@ safe), as is a diff git cannot make (a `failed` stamp). What a significant chang
   `package*.json` or `tsconfig.json` changed; a change only to
   other files (e.g. `scripts/`) deploys nothing (a `skipped` step `hub deploy`). The `hub`
   stamp is the sha the worker is up to date with (`failed` until a deploy succeeds). So a worker change that a failed
-  deploy, a dead pass or a pull by hand left behind goes out with the next ops-hub merge, whatever that merge changes
+  deploy left behind is retried by the next pass that covers ops-hub (see step 8), and one that a dead pass or a pull
+  by hand left behind goes out with the next ops-hub merge, whatever that merge changes
 
 A listener (this instance's or a sibling's) behind HEAD by docs and tests alone is not stale: the listener check
 classifies the files between its recorded sha and HEAD the same way, so a later pass does not restart it.
@@ -269,7 +279,7 @@ item in it fails again, the pass makes no new job: it sets HELPMEE on the record
 still fails after a devops fix: <line>; devops already tried, owner needed`). A later pass that no longer fails an
 item cancels its board job (`resolved: update pass <finished_at> on <device> no longer fails this`) and drops it
 from the file: a repo item once that repo ran clean, a step item once that step ran ok or the pass was `ok` or
-`partial`. When the hub does not take the cancel (unreachable, 408, 429 or 5xx), the entry stays with `resolved` (that
+`partial` (a hub deploy or health step is stricter: see "After a failed hub deploy" in step 8). When the hub does not take the cancel (unreachable, 408, 429 or 5xx), the entry stays with `resolved` (that
 pass's time): each later pass tries the cancel again, and until it goes through the item gets no HELPMEE and no new
 job. Any other 4xx drops the entry. The same daily sweep also cancels this device's leftover `update: <device> needs attention` drafts
 (`created_by` this device) that no item in the file names (`resolved: no update pass on <device> tracks this job any

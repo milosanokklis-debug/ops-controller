@@ -629,38 +629,21 @@ def _answers(questions, lane=None, env=None):
 
 
 QA_STAGE = ("## QA Kevin (required for this job)\nEvery PR of this job needs QA Kevin's PASS at its head before it "
-            "merges. Open the PR as a draft (`gh pr create --draft`) and keep it a draft. Never merge it yourself, nor "
-            "turn on auto-merge. When CI is green%s, write the local test command(s) you ran and their output to a file "
-            "and run `opsctl job qa-request --pr <url> --sha <head sha> --results-file <file>` (one --pr and --sha "
-            "per PR), then end your turn. On his FAIL you are resumed with his findings: fix each on the same "
-            "branch and ask him again. On his PASS you are resumed to run `opsctl job done --pr <url>`, which marks "
-            "the PR ready and merges it at that head. A push after his PASS needs a new pass.")
+            "merges: follow the QA Kevin section of your system prompt.")
+
+
+def _names_qa(job, qa):
+    return qa and agent_name("builder", job) != "local-builder"
 
 
 def _build_mode(job, qa=False):
-    """The builder's mode section: the dev-loop branch it follows and how opsctl enforces it; with qa, the QA Kevin
-    stage after it."""
-    critical = gate.mode(job) == "critical"
-    local = agent_name("builder", job) == "local-builder"
-    stage = "\n\n" + QA_STAGE % (" and the critical gate is recorded at the head" if critical else "") \
-        if qa and not local else ""
-    if not critical:
-        return ("## Build mode: light\nFollow the kit-code:dev-loop light branch: you alone, the code-principles "
-                "self-review checklist, no reviewer subagents. If an escalation trigger hits, run `opsctl job mode "
-                "critical --reason \"<why>\"` while the job is building and follow the critical gate from then on."
-                + stage)
-    if local:
-        return ("## Build mode: critical\nFollow the kit-code:dev-loop critical branch: snapshot or back up before "
-                "any destructive step; before finish run kit-code:reviewer on your changes, then a read-only "
-                "kit-code:verifier (no worktree isolation) checks the results. Record it with "
-                "`opsctl job review --review PASS|FAIL --verdict PASS|FAIL`; `opsctl job finish` refuses until both are PASS.")
-    return ("## Build mode: critical\nFollow the kit-code:dev-loop critical branch: kit-code:reviewer and "
-            "kit-code:simplicity-reviewer on the diff, then the independent kit-code:verifier at the PR head. Record "
-            "them with `opsctl job review --review PASS|FAIL --verdict PASS|FAIL --sha <head sha> --pr <url>`. Open the PR "
-            "as a draft (`gh pr create --draft`) and keep it a draft: a repo's own auto-merge would merge a ready PR "
-            "before the gate, and `opsctl job review` refuses one. Never merge the PR yourself: `opsctl job done` "
-            "marks it ready and merges it only when both are PASS at the head and CI is green; "
-            "a push after the verdict needs a new review and verdict." + stage)
+    """The builder's per-job facts: its build mode and whether QA Kevin is required. The rules are in its agent file."""
+    if gate.mode(job) == "critical":
+        text = ("## Build mode: critical\nFollow the kit-code:dev-loop critical branch and the Critical mode section of "
+                "your system prompt.")
+    else:
+        text = "## Build mode: light\nFollow the kit-code:dev-loop light branch."
+    return _join(text, QA_STAGE if _names_qa(job, qa) else "").rstrip("\n")
 
 
 def _join(*parts):
@@ -816,8 +799,7 @@ def resume_prompt(role, job, answered=(), extra=None, qa=False, env=None):
     return _join("Hub job %s: your questions were answered. %s" % ((job or {}).get("id"), RULE),
                  "Mode: %s (follow its gate, see your system prompt)%s" % (
                      mode if mode in MODES else "light",
-                     "; QA Kevin required: draft PR, `opsctl job qa-request` after green CI, never merge by hand"
-                     if qa else "")
+                     "; QA Kevin required (follow the QA Kevin section)" if _names_qa(job, qa) else "")
                  if role == "builder" else "",
                  _answers(answered, (job or {}).get("lane"), env), extra or "",
                  "Carry on from where you stopped.")

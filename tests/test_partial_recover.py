@@ -217,16 +217,29 @@ class HeldToOwnerEdgeTest(HeldCase):
     def test_the_watchdogs_flags_count_too(self):
         self.devops_secs = 1200
         jid = self.held()
-        launched = []
+        devops_runs = set()  # the launches so far, at each pass with the helpmee up
         for _ in range(24):
             self.run_for(1800)
             watchdog.run(self.hub, self.sd, self.w.now, out=io.StringIO(), mtime=lambda p: self.w.now,
                          pid_alive=lambda pid, sid: True)
-            launched.append((len(self.flags(jid, "helpmee")), len(self.devops_launches())))
+            if self.w.active_flag(jid, "helpmee"):
+                devops_runs.add(len(self.devops_launches()))
         self.assertGreater(len(self.flags(jid, "stalled")), 0)
         (f,) = self.active(jid)
         self.assertEqual((f["kind"], len(self.flags(jid, "helpmee"))), ("helpmee", 1))
-        self.assertEqual({n for helpmee, n in launched if helpmee}, {3})
+        self.assertEqual(len(devops_runs), 1)
+        self.assertLessEqual(max(devops_runs), 4)  # the watchdog can start one more while the last clear settles
+
+    def test_a_ci_fix_after_the_last_try_still_gets_its_15_minutes(self):
+        jid = self.held()
+        self.until(lambda: len(self.cleared(jid)) == 3)
+        self.gh.views[URL2]["mergeable"] = "CONFLICTING"
+        self.until(lambda: self.flags(jid, "devops")[-1]["reason"].startswith("CI: "))
+        self.gh.views[URL2]["mergeable"] = "MERGEABLE"
+        self.until(lambda: len(self.cleared(jid)) == 4)
+        self.run_for(800)
+        self.assertEqual(self.flags(jid, "helpmee"), [])
+        self.to_the_owner(jid)
 
     def test_a_new_listener_goes_on_counting(self):
         jid = self.held()

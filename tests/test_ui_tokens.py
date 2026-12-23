@@ -151,8 +151,9 @@ class DirectionTest(unittest.TestCase):
 
     def test_the_ramps_follow_the_palette(self):
         data, _ = self.built(palette={"light": dict(self.LIGHT, primary="#111111")})
-        for step in data["palette"]["primary"].values():
-            self.assertLess(float(step["$value"].split()[1]), 0.01, "a black primary gives no colored ramp")
+        for ramp in data["palette"].values():
+            for step in ramp.values():
+                self.assertLess(float(step["$value"].split()[1]), 0.01, "a black primary gives no colored ramp")
 
     def test_a_palette_with_one_mode_builds_that_mode(self):
         data, css = self.built(palette={"dark": self.DARK})

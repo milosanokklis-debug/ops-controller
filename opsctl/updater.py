@@ -220,6 +220,7 @@ class Updater:
         alive(pid, session_id): that agent process lives (opsctl/proc.py)."""
         self.make_hub = make_hub or (lambda env, sd: hub)
         self.tag = None  # a sibling instance's pass: its name ("default" for the default one), on its steps
+        self.sibling_network, self.sibling_clean = set(), set()
         self.alive = alive or (lambda pid, sid: bool(pid) and proc.is_ours(pid, sid))
         self.hub, self.sd, self.here, self.root, self.lane, self.device = hub, state_dir, here, work_root, lane, device
         env = dict(os.environ if env is None else env)
@@ -1064,6 +1065,7 @@ class Updater:
         for sd in instance.sibling_state_dirs(self.env):
             n = instance.of_state_dir(self.env, sd)
             label = "%s instance" % (n or "default")
+            name = "merges of " + label
             known = self.st.get("sibling_jobs") or {}
             ids = known.get(sd) or []
             if n not in on and (sd not in known or not ids and not os.path.exists(marker_file(sd))):
@@ -1084,13 +1086,19 @@ class Updater:
                         except FileNotFoundError:
                             pass
                 except Exception as e:
-                    self.step("merges of " + label, False, "%s: %s" % (type(e).__name__, e))
+                    self.step(name, False, "%s: %s" % (type(e).__name__, e))
                     continue
             self.st.setdefault("versions", {}).update(res.get("versions") or {})
             self.st["steps"] += [s for s in res["steps"] if s.get("instance")]
             self.st.setdefault("siblings", []).append("%s: %s" % (label, res["summary"]))
-            if any(r["result"] == "failed" for r in res["repos"]) or not res["repos"] and res["status"] == "failed":
-                self.step("merges of " + label, False, res["summary"])
+            failed = [r for r in res["repos"] if r["result"] == "failed"]
+            key = "step:" + name
+            if failed or not res["repos"] and res["status"] == "failed":
+                self.step(name, False, res["summary"])
+                if n in on and failed and all(NETWORK_ERROR.match(r["detail"]) for r in failed):
+                    self.sibling_network.add(key)
+            else:
+                self.sibling_clean.add(key)
 
     def sibling_pass(self, sd, ids, n, on):
         """Pull every checkout of instance n's work root and converge it when its listener is enabled (on), send the
@@ -1201,7 +1209,7 @@ class Updater:
         """Cancels the board job of each recorded item this pass shows fixed and drops it from causes.json: a repo
         item once its repo ran here, a step once it ran ok or the pass had no failure, others (a crash) at once. A hub
         step is stricter, as a pass can skip it: once it ran ok, or the hub stamp shows the worker up to date ("hub
-        health": only once it ran ok).
+        health": only once it ran ok). A sibling's waiting network error also ends once its repos ran without a failure.
         A cancel the hub did not take (unreachable, 408, 429, 5xx) stays as "resolved" and is tried again.
         Returns the items left."""
         known = _read_json(causes_file(self.sd))
@@ -1212,10 +1220,11 @@ class Updater:
         left = {}
         for key, v in known.items():
             owed = v.get("resolved") if isinstance(v, dict) else None
+            recovered = key in self.sibling_clean and isinstance(v, dict) and v.get("transient")
             fixed = owed or key not in failing and (
                 key in ok if key == "step:hub health" else
                 key in ok or deployed if key.startswith("step:hub ") else
-                key in ok or clean if key.startswith("step:") else
+                key in ok or clean or recovered if key.startswith("step:") else
                 any(key.startswith(p) for p in ran) if key.count(":") >= 2 else True)
             if not fixed:
                 left[key] = v
@@ -1240,8 +1249,8 @@ class Updater:
         """Each fixable failing item's Devops: a board job with a devops flag the first time, HELPMEE on its board job
         when the same item fails again (the suffix for the failed line)."""
         tail = ""
-        network = {self.repo_key(r) for r in res["repos"]
-                   if r["result"] == "failed" and NETWORK_ERROR.match(r["detail"])}
+        network = self.sibling_network | {self.repo_key(r) for r in res["repos"]
+                                          if r["result"] == "failed" and NETWORK_ERROR.match(r["detail"])}
         for key, line in items:
             entry = known[key] if isinstance(known.get(key), dict) else {}
             board_job = entry.get("board_job")

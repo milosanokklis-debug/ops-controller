@@ -53,6 +53,8 @@ ACCEPT_ONLY = IN_FLOW % """<div style="background:#ff00aa"><p>We use cookies on 
 <div><button onclick="fetch('/accepted')">Accept cookies</button></div></div>"""
 IN_FORM = IN_FLOW % """<form action="/submitted" class=cookie-notice style="background:#ff00aa"><p>We use cookies on this site.</p>
 <button name=c value=1>Accept cookies</button><button name=c value=0>Reject cookies</button></form>"""
+LINK_REJECT = IN_FLOW % """<div class=cookie-banner style="background:#ff00aa"><p>We use cookies on this site.</p>
+<button onclick="fetch('/accepted')">Accept cookies</button> <a role=button href="/left-page">Reject cookies</a></div>"""
 CONTENT = "<!doctype html><html lang=en><title>Blog</title>" + STYLE + SITE % """
 <div style="background:#ff00aa;height:300px"><h2>About cookies</h2><p>A cookie is a small file.</p><button>Read more</button></div>
 <div style="background:#ff00aa;height:300px"><p>Our cookie recipe club.</p><button>Accept invitation</button></div>"""
@@ -234,12 +236,13 @@ class CaptureTest(Case):
         self.assertIn("#0044cc", text)
 
     def test_an_in_flow_banner_without_a_safe_reject_button_is_hidden(self):
-        for name, page in (("accept only", ACCEPT_ONLY), ("reject in a form", IN_FORM)):
+        for name, page in (("accept only", ACCEPT_ONLY), ("reject in a form", IN_FORM),
+                           ("reject is a link", LINK_REJECT)):
             with self.subTest(name):
                 banner, text = self.banners(page)
                 self.assertEqual(banner, ("hidden", "hidden"))
                 self.assertNotIn("/accepted", self.site.seen)
-                self.assertFalse([p for p in self.site.seen if p.startswith("/submitted")])
+                self.assertFalse([p for p in self.site.seen if p.startswith(("/submitted", "/left-page"))])
                 self.assertNotIn("#ff00aa", text)
                 self.assertIn("#0044cc", text)
 

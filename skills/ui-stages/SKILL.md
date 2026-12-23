@@ -61,8 +61,8 @@ finish) and goes on. It never blocks and never asks only because an earlier stag
 A new site or page, a redesign or a new look with no `Picked direction:` in the handoff: the owner picks from images
 first. [direction.md](direction.md) says how to build a direction from the reference library, and
 [art-direction.md](art-direction.md) when and how to ask. No Figma is needed.
-The first stage to run copies `Picked direction:` to `design/direction.md`. A stage that needs a new look and finds
-neither of the two runs the method itself.
+The first stage to run copies `Picked direction:` to `design/direction.md`, over an older one. A stage that needs a new
+look and finds neither runs the method itself, and the owner picks as `art-direction.md` says.
 
 ## Using a catalog
 Each stage has a catalog of proven patterns under `catalog/<stage>/` beside this file (installed at

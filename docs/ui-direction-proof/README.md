@@ -78,6 +78,8 @@ Round 2:
 Round 1 named three faults of the library pages: many parts at one size below the top block, a signature drawing that
 needed a note to be understood, and one color or one dark line used for everything. `direction.md` got three rules under
 Taste: rank before you draw, the signature reads without a note, one color has one meaning.
+The review after round 2 added a contrast line to the method (one library scheme in three has a text pair below 4.5:1) and
+shortened two links. No page was built with that last wording.
 
 ## The picks
 

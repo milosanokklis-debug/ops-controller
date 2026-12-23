@@ -30,6 +30,9 @@ class StageAgentTest(unittest.TestCase):
         self.assertIn("the whole file", self.rule("ui-qa"))
         self.assertIn("nothing", self.rule("ui-state"))
 
+    def test_ui_tokens_may_fix_a_pair_the_build_refuses(self):
+        self.assertRegex(flat("agents", "ui-tokens.md"), r"`build` refuses.{0,120}STAGES\.md")
+
     def test_ui_qa_files_a_mismatch_with_its_owning_stage(self):
         text = flat("agents", "ui-qa.md")
         self.assertIn("`check: direction`", text)

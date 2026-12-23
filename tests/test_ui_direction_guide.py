@@ -1,4 +1,5 @@
 """The method that turns the reference library into one written direction, and what each UI stage reads of it."""
+import glob
 import os
 import re
 import shlex
@@ -46,11 +47,17 @@ class DirectionGuideTest(unittest.TestCase):
         self.assertRegex(self.flat, r"(?i)skip.{0,80}small change")
         self.assertRegex(self.flat, r"only for the (chosen|picked) direction")
 
-    def test_the_taste_rules_link_to_entries_that_exist(self):
-        links = re.findall(r"\((catalog/qa/[^)]+\.md)\)", self.text)
-        self.assertGreaterEqual(len(links), 2)
-        for link in links:
-            self.assertTrue(os.path.isfile(os.path.join(STAGES, link)), link)
+    def test_the_taste_rules_name_entries_that_exist(self):
+        named = re.findall(r"`(catalog/qa/[^`]+\.md)`", self.text)
+        self.assertGreaterEqual(len(named), 2)
+        for pattern in named:
+            self.assertTrue(glob.glob(os.path.join(STAGES, pattern)), pattern)
+
+    def test_a_redesign_does_not_stop_at_the_old_direction(self):
+        self.assertRegex(self.flat, r"`design/direction\.md` exists and no new look is asked")
+
+    def test_it_says_which_pairs_need_contrast(self):
+        self.assertIn("4.5:1", self.flat)
 
 
 class OtherGuidesTest(unittest.TestCase):
@@ -59,6 +66,7 @@ class OtherGuidesTest(unittest.TestCase):
         self.assertLess(len(text.split()), 350)
         self.assertIn("(direction.md)", text)
         self.assertIn("two or three", text)
+        self.assertIn("opsctl ui-lib pick", text)
         self.assertRegex(text, r"[Nn]o Figma")
 
     def test_the_ledger_lists_the_file_and_what_each_stage_reads(self):

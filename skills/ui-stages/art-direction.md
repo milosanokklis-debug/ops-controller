@@ -5,7 +5,7 @@ existing UI, when `design/tokens.json` or the task already settles the look, or 
 `Picked direction:`. Only the owner picks.
 
 ## Make the options
-1. Follow [direction.md](direction.md): one search, then two or three clearly different directions from it, each with
+1. Follow [direction.md](direction.md): one round of searches, then two or three clearly different directions from it, each with
    its own picks: palette, type and layout all differ. No Figma is needed.
 2. Make each one self-contained local HTML file of the **same screen** with the job's real content (no lorem, external
    request, secrets or customer data).
@@ -30,7 +30,7 @@ asks. Then end your turn; you are resumed with the answer.
   without images. An answer to a `HELPMEE (art direction images)` is no feedback: ask the same round again.
 
 ## Record the pick
-Copy the picked `direction.md`, without its title, under this line in the handoff Context or project doc, so that no
-later agent asks again. The first stage writes it to `design/direction.md` and names it in its `design/STAGES.md` line.
+Run `opsctl ui-lib pick` for it. Copy its `direction.md`, without the title, under this line in the handoff Context or
+project doc. The first stage writes it to `design/direction.md` and names it in its `design/STAGES.md` line.
 
 `Picked direction: round 1, B. Owner's notes: larger buttons.`

@@ -375,8 +375,9 @@ class DefinitionsTest(unittest.TestCase):
 
     def test_steven_and_qualifier_know_the_qualifier_question_flow(self):
         meta, body = frontmatter(os.path.join(ROOT, "agents", "bigbosssteven.md"))
+        body = " ".join(body.split())
         for w in ("## Qualifier questions (job needs_answers)", "opsctl job board", "opsctl job answer",
-                  "Leaving it means doing nothing on the hub", "Never write as the owner", "Wait for\n   job X"):
+                  "Leaving it means doing nothing on the hub", "Never write as the owner", "Wait for job X"):
             self.assertIn(w, body)
         self.assertIn("Qualifier", str(meta))
         _, q = frontmatter(os.path.join(ROOT, "agents", "qualifier.md"))

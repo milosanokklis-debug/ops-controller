@@ -1,7 +1,7 @@
 import pathlib
 import unittest
 
-TEXT = (pathlib.Path(__file__).resolve().parent.parent / "agents" / "devops.md").read_text()
+TEXT = " ".join((pathlib.Path(__file__).resolve().parent.parent / "agents" / "devops.md").read_text().split())
 
 
 class DevopsDefinition(unittest.TestCase):

@@ -451,7 +451,7 @@ class StevenCiRoutingTest(unittest.TestCase):
 
     def test_helpmee_list_excludes_ci_cd(self):
         helpmee = self.t.split("## HELPMEE")[1].split("\n## ")[0]
-        self.assertIn("Never a HELPMEE for a CI/CD problem", helpmee)
+        self.assertIn("Never a HELPMEE for a CI/CD problem", " ".join(helpmee.split()))
 
     def test_2cc83fc1_steven_reads_pr_before_merge_answer(self):
         ci = self.t.split("## CI/CD problems")[1].split("\n## ")[0]

@@ -152,7 +152,7 @@ class TestNoTouchRule(unittest.TestCase):
     def bodies(self):
         for name in ("lane-console.md", "lane-console-events.md"):
             with open(os.path.join(ROOT, "agents", name)) as f:
-                yield name, f.read()
+                yield name, " ".join(f.read().split())
 
     def test_both_agents_forbid_touching_owner_files_and_say_report(self):
         for name, body in self.bodies():
@@ -181,7 +181,7 @@ class TestRepoChangesGoThroughAJob(unittest.TestCase):
     def test_both_agents_carry_the_repo_rule(self):
         for name in ("lane-console.md", "lane-console-events.md"):
             with open(os.path.join(ROOT, "agents", name)) as f:
-                body = f.read()
+                body = " ".join(f.read().split())
             for needle in REPO_RULE_NEEDLES:
                 with self.subTest(agent=name, needle=needle):
                     self.assertIn(needle, body)

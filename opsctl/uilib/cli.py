@@ -4,7 +4,7 @@ import argparse
 import os
 import sys
 
-from opsctl.uilib import capture, check, own, search, store
+from opsctl.uilib import capture, check, own, search, sheet, store
 
 
 def _count(text):
@@ -38,6 +38,7 @@ def parser():
     c.add_argument("--missing", action="store_true", help="every layout and navigation entry with no capture yet")
     c.add_argument("--limit", type=_count, help="at most this many pages")
     c.add_argument("--retry", action="store_true", help="also pages that failed twice")
+    sub.add_parser("sheet", help="write one page with every entry and its images on this PC (never in git); prints its path")
     c = sub.add_parser("add-own", help="add a site the owner made and likes: kept on this PC, never in git; a work-lane "
                                        "site is seen by the work lane only")
     c.add_argument("--file", required=True, help="one entry as JSON (skills/ui-stages/library/FORMAT.md)")
@@ -71,6 +72,8 @@ def main(argv, env=None, library=store.LIBRARY, shared=store.SHARED, out=None, e
             if bool(a.ids) == a.missing:
                 raise store.LibraryError("give ids or --missing", rc=2)
             return capture.run(st, a.ids, a.limit, a.retry, capture_page, say)
+        if a.cmd == "sheet":
+            return sheet.write(st, say)
         if a.cmd == "add-own":
             return own.add(st, a.file, a.images, a.shared, capture_page, say)
         return capture.share(st, say) if a.share else capture.show_roots(st, say)

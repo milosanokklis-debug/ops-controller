@@ -64,6 +64,15 @@ class OwnTest(unittest.TestCase):
         self.assertEqual({n: os.path.getsize(os.path.join(self.pc.library, n)) for n in os.listdir(self.pc.library)}, library)
         self.assertEqual(subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True).stdout, before)
 
+    def test_an_own_site_may_repeat_a_navigation_pattern(self):
+        pc = fakes.Pc(os.path.join(self.tmp, "nav"), [entry("navigation", "lib", pattern="side-rail")], lane="work")
+        path = os.path.join(self.tmp, "nav.json")
+        with open(path, "w") as f:
+            json.dump(entry("navigation", "mine", pattern="side-rail"), f)
+        rc, out, err = pc.run("add-own", "--file", path, capture_page=Tool())
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual(pc.run("check")[0], 0)
+
     def test_AC_5_1_another_lane_cannot_tell_that_a_work_site_exists(self):
         self.assertEqual(self.add()[0], 0)
         with open(os.path.join(self.pc.private, "own", "work", "layout-mine", "entry.json"), "w") as f:

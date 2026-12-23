@@ -28,15 +28,22 @@ Style tags: `minimal`, `editorial`, `swiss`, `brutalist`, `playful`, `bold`, `el
 
 ## By kind
 - **layouts**: `sections` (their order, top to bottom), `grid`, `type_scale`, `density` (`airy`, `balanced` or
-  `dense`). Needs a capture. One entry per site.
+  `dense`). Needs a capture. One entry per site. `type_scale` comes from `outline.json`: the sizes of `h1` to `h3`,
+  the size most text has, then other sizes in use; `largest` is a bigger size outside those tags.
+  Hidden, empty and wrapper headings are left out, and `Phone` gives only the biggest `h1`.
 - **navigation**, **animations**: `how` it works, `phone` (what it does at 390 px), `a11y` (keyboard, focus, screen
-  reader), `reduced_motion`. Navigation needs a capture.
+  reader), `reduced_motion`. Navigation needs a capture and a `pattern`: the short name of its style, written like an
+  `id` (`side-rail`, `command-palette`, `bottom-tabs`). One entry per pattern; the owner's own sites may repeat one.
 - **colors**: `schemes.light` and/or `schemes.dark`, matching `mode`: `#rrggbb` for each role `background`,
   `surface`, `text`, `muted`, `primary`, `on_primary`, `border`, `accent`. `contrast` per scheme: `text` and `muted` on
-  the background, `on_primary` on primary, one decimal (the checker prints the right numbers). `measured`: true when
-  every value was read from the page or its published tokens, false when we filled in a role ourselves.
+  the background, `on_primary` on primary, one decimal (the checker prints the right numbers). `url` shows where the
+  values come from: the captured page of a layout or navigation entry, or the file or page that publishes the palette
+  or tokens. `measured`: true when every value was read there, false when we filled in a role ourselves (a border, a
+  button label); a label we fill in reaches 4.5. When any `contrast` value is under 4.5, `borrow` names the contrast
+  and what to change, and never gives the hex of the color to fix (`primary` for `on_primary`).
 - **libraries**: `license` (SPDX id, or what the site says), `framework` (a list), `best_at`.
 
 ## Duplicates
-A repeated `id`, two entries of one kind with the same URL, two layouts on one host (`www.` ignored), and two
-palettes of the same mode whose roles differ by less than 0.03 on average (OKLab) are refused.
+A repeated `id`, two entries of one kind with the same URL, two layouts on one host (`www.` ignored), two
+navigation entries with one `pattern`, and two palettes of the same mode whose roles differ by less than 0.03 on
+average (OKLab) are refused.

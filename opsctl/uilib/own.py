@@ -20,7 +20,7 @@ def _read(path):
 
 
 def _refuse_bad(st, e):
-    problems = check.format_problems(e) or [p for p in check.duplicate_problems(st.entries() + [e])
+    problems = check.format_problems(e) or [p for p in check.duplicate_problems(st.entries() + [dict(e, own=st.lane())])
                                             if p.startswith(e["id"] + ": ")]
     if problems:
         raise store.LibraryError("\n".join(problems), rc=2)

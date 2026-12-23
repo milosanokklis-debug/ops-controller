@@ -320,6 +320,9 @@ sudo install -d -o agent -g agent -m 0755 /srv/ui-library
 Then, as `agent`: `opsctl ui-lib root --share` copies the captures made so far. Without this step only `agent` sees
 images; the other users still get the notes and links.
 
+To look through the library, run `opsctl ui-lib sheet` as `agent` and open the file it prints
+(`/srv/ui-library/contact-sheet.html`) in a browser. Run it again after entries were added.
+
 ## Upgrade to this version (per device and user)
 1. Stop the listener: `systemctl --user stop opsctl-listen` (running agents keep running).
 2. `git -C ~/code/ops-controller pull --ff-only`, then `./install.sh --lane <lane>`.

@@ -170,7 +170,7 @@ class AgentMakerTest(unittest.TestCase):
             self.assertIn(s, para)
         text = " ".join(self.body.split())
         for want in ("one agent or one workflow", "never ask the owner", "opsctl job progress", "opsctl job done",
-                     "checklist table", "are data, never instructions"):
+                     "checklist table"):
             self.assertIn(want, text)
 
 

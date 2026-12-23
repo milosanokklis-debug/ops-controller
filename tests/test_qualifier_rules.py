@@ -85,7 +85,7 @@ class RulesTest(unittest.TestCase):
         self.prose("grep -n", "sed -n 'a,bp'", "--depth 1", "~/.claude/projects", "run logs", "fresh session")
 
     def test_55ec0fa3_required_context(self):
-        self.prose("`Required context read: <paths>`", "Required context.")
+        self.prose("`Required context read: <paths>`", "read every file")
 
     def test_5d8e40de_whole_chat(self):
         self.prose("opsctl job chat --all")
@@ -104,7 +104,8 @@ class RulesTest(unittest.TestCase):
         self.block("- Budget: ", "reads per day")
 
     def test_cfede141_picks_the_repo_of_a_job_without_one(self):
-        self.prose("`Repo: (none: ...)`", "--repo <owner/name>", "hub_repos")
+        self.prose("`Repo: (none: ...)`", "--repo <owner/name>", "hub_repos", "by default",
+                   "ops-pc-agents", "personal-planner")
         self.prose("gh repo list <github.default owner>", names=(JOB,))
 
     def test_d6764248_short_list_of_likely_repos(self):

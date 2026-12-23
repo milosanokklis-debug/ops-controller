@@ -467,7 +467,7 @@ def chrome_binary(env):
                                ("google-chrome", "google-chrome-stable"))), None)
     if not found:
         raise browser.Unusable("chrome-missing", "Google Chrome is not installed on this PC.",
-                               "install Google Chrome, then run `opsctl browser check`.")
+                               "install Google Chrome, then run `%s`." % browser.command(env, "check"))
     return found
 
 
@@ -484,7 +484,8 @@ def _keyring(env):
     if said != "b false" and "was not provided by any .service files" not in said:
         raise browser.Unusable("keyring", "The login keyring is locked or cannot be reached, so Chrome cannot read the "
                                "profile's cookies.", "sign in to this PC's desktop (that unlocks the keyring; or unlock "
-                               "\"Login\" in Passwords and Keys), leave it signed in, then run `opsctl browser check`.")
+                               "\"Login\" in Passwords and Keys), leave it signed in, then run `%s`."
+                               % browser.command(env, "check"))
 
 
 def preflight(env, config):
@@ -844,7 +845,7 @@ def main(env=None):
         config = browser.load(env)
         if config is None:
             raise browser.Unusable("not-set", "This lane has no browser.",
-                                   "the owner can set one up with `opsctl browser setup`.")
+                                   "the owner can set one up with `%s`." % browser.command(env, "setup"))
         waiting = browser_gate.waiting(hub.job(env["OPSCTL_JOB_ID"]) or {})
         if waiting and waiting["open"]:
             answer(3, "The owner has not answered the last browser question yet. End your turn now.")

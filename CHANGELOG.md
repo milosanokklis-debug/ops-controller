@@ -4,6 +4,8 @@
 - One DNS or connection error in another instance's `git fetch` (the hub instance on a device that runs both) no longer
   starts Devops: its `merges of <name> instance` step gets a board job only when it still fails 15 minutes later
   (job b4b2dd9b).
+- The `opsctl browser` commands that opsctl prints for the hub lane now start with `OPSCTL_INSTANCE=hub`, so run as
+  printed they no longer act on the default lane; the owner steps show each command for the hub lane (job 63b6bc93).
 - A lane console event turn can no longer answer a job's question: `opsctl console answer` refuses there, for every
   drive, so such an answer is never read as the owner's. Owner turns, Concierge-relayed ones too, answer as before
   (job 76d428b2).

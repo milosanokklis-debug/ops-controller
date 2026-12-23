@@ -39,6 +39,12 @@ def path(env=os.environ):
     return os.path.join(os.path.dirname(settings.path(env)), "browser.json")
 
 
+def command(env, args):
+    """`opsctl browser <args>` as the owner's plain shell must run it to act on env's instance."""
+    n = instance.name(env)
+    return ("OPSCTL_INSTANCE=%s " % n if n else "") + "opsctl browser " + args
+
+
 def load(env=os.environ):
     """This lane's {user_data_dir, profile, sites, desktop}, or None when the owner set none. Unusable when the file
     cannot be trusted."""
@@ -56,7 +62,7 @@ def load(env=os.environ):
         sound = False
     if not sound:
         raise Unusable("config-unreadable", "The lane's browser.json cannot be read.",
-                       "run `opsctl browser off`, then `opsctl browser setup` again.")
+                       "run `%s`, then `%s` again." % (command(env, "off"), command(env, "setup")))
     return c
 
 
@@ -95,7 +101,8 @@ def sign_in_step(env):
         lane = None
     d = os.path.join(home, ".local", "share", "opsctl-browser", lane or instance.name(env) or "default")
     return ("run `mkdir -p %s && google-chrome --user-data-dir=%s`, sign in to the sites once, close that Chrome, then "
-            "run `opsctl browser setup --user-data-dir %s --profile-name Default`." % ((shlex.quote(d),) * 3))
+            "run `%s`." % (shlex.quote(d), shlex.quote(d),
+                           command(env, "setup --user-data-dir %s --profile-name Default" % shlex.quote(d))))
 
 
 def usable_dir(env, config):
@@ -186,7 +193,7 @@ def _setup(args, env, out):
               "sites": old["sites"], "desktop": {k: env[k] for k in DESKTOP if env.get(k)}}
     usable_dir(env, config)
     _save(env, config)
-    out.write("saved for this lane; now run `opsctl browser check`\n")
+    out.write("saved for this lane; now run `%s`\n" % command(env, "check"))
     return 0
 
 
@@ -203,7 +210,7 @@ def _check(args, env, out):
         r.update(state=e.state, text=e.text, fix=e.fix)
     except browser_session.Failed as e:
         r.update(state="failed", text="Chrome did not work with this profile: %s." % e,
-                 fix="run `opsctl browser check` again; if it stays, set the lane up anew: " + sign_in_step(env))
+                 fix="run `%s` again; if it stays, set the lane up anew: %s" % (command(env, "check"), sign_in_step(env)))
     if args.json:
         out.write(json.dumps(r) + "\n")
     else:

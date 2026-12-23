@@ -35,7 +35,7 @@
 ## Steps
 1. **<One change to finish, test and push on its own>**
    Files: `<path>`, `<path>`
-   Check: <the test written first, e.g. new test in `tests/test_prefs.py`: given a stored dark theme, when the page loads, then the toggle is on; it fails before the change.>
+   Check: <the test written first, e.g. in `tests/test_prefs.py`: given a stored dark theme, when the page loads, then the toggle is on; it fails before the change.>
    Proof: <the exact command, e.g. `python3 -m unittest tests.test_prefs`>
 2. **<Next step goal>**
    Files: `<every file the step changes>`

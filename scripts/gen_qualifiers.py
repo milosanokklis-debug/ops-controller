@@ -13,7 +13,7 @@ VARIANTS = {
     "job": {
         "file": "qualifier.md",
         "name": "qualifier",
-        "description": "Turns a hub coding job into a handoff ready for approval. Started by the opsctl listener, one run per stage.",
+        "description": "Turns a hub coding job into a handoff ready for approval. Started by the opsctl listener.",
     },
     "project": {
         "file": "project-qualifier.md",

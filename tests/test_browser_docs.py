@@ -46,6 +46,12 @@ class BrowserDocs(unittest.TestCase):
                         self.assertIn(flag, options, (name, rest))
         self.assertEqual(seen, {k: set(v) for k, v in known.items()})
 
+    def test_the_owners_steps_show_each_command_for_the_hub_lane(self):
+        section = text("docs/owner-steps.md").split("## A signed-in browser for Devops")[1].split(" ## ")[0]
+        for sub in commands(browser.parser()):
+            self.assertIn("OPSCTL_INSTANCE=hub opsctl browser " + sub, section)
+        self.assertIn("Without `OPSCTL_INSTANCE` they act on the default lane", section)
+
     def test_the_owners_steps_cover_the_sites_left_out_and_design_the_limits(self):
         steps = text("docs/owner-steps.md")
         for host in list(browser.SITES) + list(browser.BARRED):

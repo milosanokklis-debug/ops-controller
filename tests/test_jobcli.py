@@ -427,7 +427,7 @@ class EstimateTest(Case):
     def test_history_lines_and_quartiles(self):
         self.w.history = [self.row(1, 10, 30, estimate={"bucket": "M"}, rejects=1), self.row(2, None, 40),
                           self.row(3, 20, 25), self.row(4, None, None), self.row(5, 30, 50, repo="o/other"),
-                          self.row(6, 5, 9, steps=None, agent="ui-layout")]
+                          self.row(6, 5, 9, steps=None, agent="ui-builder")]
         rc, out = self.run_("qualifier", "history", "--repo", "o/r")
         self.assertEqual(rc, 0, out)
         self.assertIn(("job_history", "o/r", None), self.hub.calls)
@@ -435,7 +435,7 @@ class EstimateTest(Case):
         self.assertEqual(len(lines), 6, out)
         self.assertEqual(lines[0], "job1 o/r agent=ops-builder tier=sonnet steps=3 builder=10 wall=30 rejects=1 estimate=M")
         self.assertEqual(lines[1], "job2 o/r agent=ops-builder tier=sonnet steps=3 builder=- wall=40 rejects=0 estimate=-")
-        self.assertIn("job6 o/r agent=ui-layout tier=sonnet steps=- builder=5 wall=9", lines[4])
+        self.assertIn("job6 o/r agent=ui-builder tier=sonnet steps=- builder=5 wall=9", lines[4])
         # sized by builder minutes, else wall minutes: 10, 40, 20, 5 (job4 has neither)
         self.assertEqual(lines[5], "quartiles of minutes: S<=8.75 M<=15 L<=25 XL>25 (5 jobs, 4 with minutes)")
 
@@ -684,8 +684,8 @@ class BuildersTest(Case):
         base = ("qualify", "--handoff-file", hf, "--brief", "b", "--tier", "sonnet", "--mode", "light", "--reasoning",
                 "ui work", *EST)
         self.refused("qualifier", *base, "--agent", "evil")
-        self.assertEqual(self.run_("qualifier", *base, "--agent", "ui-layout")[0], 0)
-        self.assertEqual(self.w.jobs[self.jid]["agent"], "ui-layout")
+        self.assertEqual(self.run_("qualifier", *base, "--agent", "ui-builder")[0], 0)
+        self.assertEqual(self.w.jobs[self.jid]["agent"], "ui-builder")
 
     def _qualify_refused(self, *extra):
         if self.w.jobs[self.jid]["state"] != "qualifying":
@@ -765,7 +765,7 @@ class BuildersTest(Case):
         self.refused("builder", "finish", "--report-file", self.report("  \n"))
         self.refused("builder", "finish", "--report-file", os.path.join(self.sd, "missing.md"))
         self.refused("qualifier", "finish", "--report-file", self.report("r"))
-        for a in ("ops-builder", "ui-layout", None):
+        for a in ("ops-builder", "ui-builder", None):
             self.w.jobs[self.jid]["agent"] = a
             self.refused("builder", "finish", "--report-file", self.report("r"))
         self.assertEqual(self.w.jobs[self.jid]["state"], "building")
@@ -776,7 +776,7 @@ class BuildersTest(Case):
         self.refused("builder", "done", "--pr", self.PR)
 
     def test_ui_job_reviews_and_is_done(self):
-        self.agent("ui-layout")
+        self.agent("ui-builder")
         self.assertEqual(self.run_("builder", "review", "--pr", self.PR)[0], 0)
         self.assertEqual(self.run_("builder", "done", "--pr", self.PR)[0], 0)
         self.assertEqual(self.w.jobs[self.jid]["state"], "done")

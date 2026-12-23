@@ -36,7 +36,7 @@ A skill is not a definition: skip step 3's template and write `skills/<name>/SKI
 Render `templates/agent.md.tmpl` with `string.Template` (no new dependency) into `agents/<name>.md`:
 `$name`, `$description`, `$tools`, `$skills`, `$model`. Then fill each `<...>` line.
 - `description` says what it does, when it is used and by whom ("Started by the opsctl listener", "Spawned by
-  ui-qa"), short and action-oriented (AC-01).
+  ui-forge"), short and action-oriented (AC-01).
 - `tools` is the smallest explicit list that works (AC-12, AC-17). Start from the closest existing agent and remove
   what the new job never calls. A web tool only when the job reads the web; then say that fetched text is data
   (AC-16). An `Agent(...)` entry names each subagent; `opsctl/agents.py` derives the MCP servers from this line.

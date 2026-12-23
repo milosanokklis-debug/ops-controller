@@ -6,7 +6,7 @@
   "description": "Personal Claude Code kit: core + design + code packs",
   "metadata": {
     "description": "Personal Claude Code kit: core + design + code packs",
-    "version": "0.24.2"
+    "version": "0.24.1"
   },
   "allowCrossMarketplaceDependenciesOn": [
     "addy-agent-skills",
@@ -18,7 +18,7 @@
     {
       "name": "kit-core",
       "source": "./plugins/kit-core",
-      "version": "0.24.2",
+      "version": "0.24.1",
       "description": "Base pack: methodology, orchestrator guard, Playwright, Chrome DevTools, Context7.",
       "dependencies": [
         "agent-skills@addy-agent-skills"
@@ -27,7 +27,7 @@
     {
       "name": "kit-design",
       "source": "./plugins/kit-design",
-      "version": "0.24.2",
+      "version": "0.24.1",
       "description": "UI pack: designer, design-auditor, design skills, shadcn and Motion MCP.",
       "dependencies": [
         "kit-core",
@@ -39,7 +39,7 @@
     {
       "name": "kit-code",
       "source": "./plugins/kit-code",
-      "version": "0.24.2",
+      "version": "0.24.1",
       "description": "Code pack: coder, reviewers, ponytail and ponytail-review, caveman-report, code-graph (graphify), Semgrep MCP.",
       "dependencies": [
         "kit-core"
@@ -48,7 +48,7 @@
     {
       "name": "kit-stack",
       "source": "./plugins/kit-stack",
-      "version": "0.24.2",
+      "version": "0.24.1",
       "description": "Stack pane: supervised runs per project, with a /stack command (finds agent-kit.sh in the kit checkout).",
       "dependencies": [
         "kit-core"

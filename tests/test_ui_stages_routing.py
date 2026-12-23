@@ -5,8 +5,8 @@ import unittest
 from unittest import mock
 
 from opsctl import agents
+from tests.test_agents import frontmatter
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STAGES = ("ui-tokens", "ui-components", "ui-layout", "ui-state", "ui-qa")
 
 
@@ -25,7 +25,7 @@ class BuildersTest(unittest.TestCase):
                 names = agents.builders()
         self.assertIn("ui-tokens", names)
         self.assertNotIn("ui-qa", names)
-        for name in ("ops-builder", "local-builder", "agent-maker"):
+        for name in ("ops-builder", "ui-builder", "ui-forge", "local-builder", "agent-maker"):
             self.assertIn(name, names)
 
     def test_repo_today_has_no_stage_builder(self):
@@ -58,16 +58,14 @@ class RequestedAgentTest(unittest.TestCase):
         self.assertNotIn("Requested agent", qualifier_prompt(requested_agent=None))
 
 
-class UiWorkRoutingTest(unittest.TestCase):
-    def test_ui_work_goes_to_the_stage_agents(self):
-        for path in ("agents-src/qualifier.md.tmpl", "agents/qualifier.md", "agents/project-qualifier.md"):
-            with open(os.path.join(ROOT, path)) as f:
-                text = " ".join(f.read().split())
-            with self.subTest(path):
-                self.assertNotRegex(text, r"ui-(builder|forge)")
-                self.assertIn("A small visual change goes to the stage agent that owns most of it.", text)
-                self.assertIn("A new site, page or redesign is one job per stage, in stage order; a single job starts "
-                              "with the first stage it needs.", text)
+class DeprecationTest(unittest.TestCase):
+    def test_ui_builder_and_ui_forge_are_deprecated_and_still_builders(self):
+        for name in ("ui-builder", "ui-forge"):
+            fm, _ = frontmatter(os.path.join(agents.AGENTS_DIR, name + ".md"))
+            self.assertTrue(fm["description"].startswith(
+                "DEPRECATED: use the ui-stages agents (ui-tokens, ui-components, ui-layout, ui-state, ui-qa); "),
+                fm["description"][:80])
+            self.assertIn(name, agents.BUILDERS)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// shoot.mjs: screenshots and a health report of a local page.
+// shoot.mjs: screenshots and a health report of a local page, the machine gate for the critique loop.
 // Usage: node shoot.mjs <file-or-local-url> <out-dir> [--widths 1440,390] [--stops 6] [--wait 1500] [--reduced-motion]
 // Writes <out-dir>/<width>-<n>.png per scroll stop and report.json (console errors, exceptions, external requests,
 // horizontal overflow, fonts declared vs loaded, h1 count, images without alt).
@@ -11,7 +11,7 @@ import { launch, sleep, isExternal, isLocal, blockExternal } from './lib/cdp.mjs
 
 const args = process.argv.slice(2);
 if (args.length < 2) { console.error('usage: shoot.mjs <file-or-local-url> <out-dir> [--widths 1440,390] [--stops 6] [--wait 1500] [--reduced-motion]'); process.exit(2); }
-if (!isLocal(args[0])) { console.error(`REFUSED: ${args[0]} is not a local page; capture.mjs takes public ones`); process.exit(2); }
+if (!isLocal(args[0])) { console.error(`REFUSED: ${args[0]} is not a local page; reference sites are captured by the director with the browser MCP`); process.exit(2); }
 const opt = (n, d) => { const i = args.indexOf('--' + n); return i > -1 ? args[i + 1] : d; };
 const target = /^(https?|file):/.test(args[0]) ? args[0] : pathToFileURL(resolve(args[0])).href;
 const outDir = resolve(args[1]);

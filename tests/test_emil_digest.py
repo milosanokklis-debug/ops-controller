@@ -1,4 +1,4 @@
-"""The emil-design-eng digest: a short agent copy of the upstream skill, with its LICENSE."""
+"""The emil-design-eng digest: a short agent copy of the upstream skill, with its LICENSE, loaded by the ui-forge roles."""
 import os
 import unittest
 
@@ -24,6 +24,13 @@ class EmilDigestTest(unittest.TestCase):
         self.assertIn("github.com/emilkowalski/skills", text)
         with open(os.path.join(DIGEST, "LICENSE"), "rb") as a, open(os.path.join(UPSTREAM, "LICENSE"), "rb") as b:
             self.assertEqual(a.read(), b.read())
+
+    def test_ui_forge_roles_preload_only_the_digest(self):
+        for role in ("builder", "fx"):
+            fm, body = frontmatter(os.path.join(ROOT, "agents", "ui-forge-%s.md" % role))
+            skills = fm.get("skills") or []
+            self.assertIn("kit-design:emil-design-eng-digest", skills)
+            self.assertNotIn("kit-design:emil-design-eng", skills)
 
 
 if __name__ == "__main__":

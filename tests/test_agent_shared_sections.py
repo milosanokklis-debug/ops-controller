@@ -1,4 +1,4 @@
-"""F2: the hub-builder sections shared by the hub Builders come from agents/shared/hub-builder.md."""
+"""F2: the hub-builder sections shared by builder, ui-builder and ui-forge come from agents/shared/hub-builder.md."""
 import importlib.util
 import os
 import re
@@ -11,7 +11,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CANON = os.path.join(ROOT, "agents", "shared", "hub-builder.md")
 SCRIPT = os.path.join(ROOT, "scripts", "sync-agent-sections.py")
-AGENTS = ("builder.md", "agent-maker.md", "agent-researcher.md", "ui-tokens.md", "ui-components.md", "ui-layout.md", "ui-state.md", "ui-qa.md")
+AGENTS = ("builder.md", "ui-builder.md", "ui-forge.md", "agent-maker.md", "agent-researcher.md", "ui-tokens.md", "ui-components.md", "ui-layout.md", "ui-state.md", "ui-qa.md")
 BLOCKS = ("hub-adapter", "plan-drive", "qa-kevin", "critical-gate")
 
 
@@ -51,12 +51,12 @@ class SharedSectionsTest(unittest.TestCase):
         sync = load_sync()
         with tempfile.TemporaryDirectory() as tmp:
             shutil.copytree(os.path.join(ROOT, "agents"), os.path.join(tmp, "agents"))
-            path = os.path.join(tmp, "agents", "ui-layout.md")
+            path = os.path.join(tmp, "agents", "ui-builder.md")
             text = read(path)
             body = block(text, "qa-kevin")
             with open(path, "w") as f:
                 f.write(text.replace(body, body.replace("qa-request", "qa-requests", 1)))
-            self.assertEqual(sync.check(tmp), ["ui-layout.md: qa-kevin drifted"])
+            self.assertEqual(sync.check(tmp), ["ui-builder.md: qa-kevin drifted"])
             sync.sync(tmp)
             self.assertEqual(sync.check(tmp), [])
 
@@ -64,11 +64,11 @@ class SharedSectionsTest(unittest.TestCase):
         sync = load_sync()
         with tempfile.TemporaryDirectory() as tmp:
             shutil.copytree(os.path.join(ROOT, "agents"), os.path.join(tmp, "agents"))
-            path = os.path.join(tmp, "agents", "ui-qa.md")
+            path = os.path.join(tmp, "agents", "ui-forge.md")
             text = read(path)
             with open(path, "w") as f:
                 f.write(text.replace("<!-- shared:plan-drive:end -->", ""))
-            self.assertEqual(sync.check(tmp), ["ui-qa.md: plan-drive missing"])
+            self.assertEqual(sync.check(tmp), ["ui-forge.md: plan-drive missing"])
 
     def test_check_mode_exits_0_on_the_repo(self):
         r = subprocess.run([sys.executable, SCRIPT, "--check"], cwd=ROOT, capture_output=True, text=True)

@@ -1,4 +1,4 @@
-"""The Builder definitions (ops-builder, ui-layout, local-builder...) under the one "builder" role: the listener starts
+"""Three Builder definitions (ops-builder, ui-builder, local-builder) under the one "builder" role: the listener starts
 the one job.agent names, and max_builds, the repo lock, leases and the dead-slot path are the same for all three."""
 import os
 import unittest
@@ -104,21 +104,21 @@ class SameRulesTest(BuildersCase):
     def test_max_builds_counts_every_agent(self):
         self.L = self.make(max_builds=2)
         a = self.approved(repo="me/a", agent="agent-maker")
-        b = self.approved(repo="me/b", agent="ui-layout")
+        b = self.approved(repo="me/b", agent="ui-builder")
         self.launcher.add(*[FakeHandle(ticks=LONG, pid=101 + i) for i in range(3)])
         self.run_for(35)
         c = self.approved(repo="me/c", agent="ops-builder")
         self.run_for(200)
         self.assertEqual(running_builders(self.L), sorted([a, b]))
         self.assertEqual(self.w.jobs[c]["state"], "approved")
-        self.assertEqual(sorted(self.agent_of(i) for i in range(2)), ["agent-maker", "ui-layout"])
+        self.assertEqual(sorted(self.agent_of(i) for i in range(2)), ["agent-maker", "ui-builder"])
 
     def test_AC_2_2_per_repo_cap_counts_every_builder_agent(self):
         self.L = self.make(max_builds=4, max_builds_per_repo=2)
         a = self.approved(repo="me/app", agent="agent-maker")
         self.launcher.add(*[FakeHandle(ticks=LONG, pid=101 + i) for i in range(3)])
         self.run_for(35)
-        b = self.approved(repo="me/app", path="web", agent="ui-layout")
+        b = self.approved(repo="me/app", path="web", agent="ui-builder")
         c = self.approved(repo="me/app", path="api")  # the hub hands it out; the listener holds it
         self.run_for(200)
         self.assertEqual(running_builders(self.L), sorted([a, b]))
@@ -126,14 +126,14 @@ class SameRulesTest(BuildersCase):
         self.assertEqual(len(self.launcher.launched), 2)
 
     def test_ui_job_reviews_and_is_done(self):
-        jid = self.approved(agent="ui-layout")
+        jid = self.approved(agent="ui-builder")
 
         def ships(a):
-            assert "You are the ui-layout" in a.cmd.stdin, a.cmd.stdin
+            assert "You are the ui-builder" in a.cmd.stdin, a.cmd.stdin
             a.job("review", "--pr", PR)
             a.job("done", "--pr", PR)
 
-        self.launcher = ScriptLauncher(self.hub, [("ui-layout", ships, 3)])
+        self.launcher = ScriptLauncher(self.hub, [("ui-builder", ships, 3)])
         L = self.make(launcher=self.launcher)
         self.run_for(120, L=L)
         self.assertEqual((self.w.jobs[jid]["state"], self.w.jobs[jid]["pr_url"]), ("done", PR))
@@ -222,11 +222,11 @@ class SameRulesTest(BuildersCase):
         self.assert_refused(jid, "agent")
 
     def test_AC_2_3_agent_and_tier_start_as_before(self):
-        self.approved(agent="ui-layout", tier="opus")
+        self.approved(agent="ui-builder", tier="opus")
         self.launcher.add(FakeHandle(ticks=LONG, pid=101))
         self.run_for(35)
         argv = self.launcher.launched[0][0].argv
-        self.assertEqual((self.agent_of(), self.flag_of(argv, "--model")), ("ui-layout", "opus"))
+        self.assertEqual((self.agent_of(), self.flag_of(argv, "--model")), ("ui-builder", "opus"))
 
 
 class UnknownAgentTest(BuildersCase):

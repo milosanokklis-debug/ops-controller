@@ -1,7 +1,8 @@
 # make-agent: one workflow
 
 Read this when the job asks for a workflow: several roles that hand work to each other in a set order, like the
-five UI stages (`skills/ui-stages/SKILL.md`). Everything in `SKILL.md` still holds; this file says what changes.
+five UI stages (`skills/ui-stages/SKILL.md`) or the ui-forge roles (`agents/ui-forge*.md`). Everything in
+`SKILL.md` still holds; this file says what changes.
 
 ## One workflow, not two agents
 A workflow is one job when every role reads what an earlier role wrote and the roles share one rule book. Roles
@@ -13,7 +14,7 @@ BigBossSteven (`opsctl job ask`) about the rest, as for any second agent.
    of the same kind (links, licence, what to take and what to leave).
 2. **Simplest kind, per role.** Each role is registered by its own kind (`SKILL.md` step 2): a role that owns a hub
    job end to end is a Builder (the UI stages, one job each); a role started by another role with `Agent(...)` is a
-   subagent (`ui-qa-checker` under `ui-qa`). A workflow with one starting
+   subagent (the ui-forge director, critic and the rest under the ui-forge Builder). A workflow with one starting
    Builder and subagents under it is simpler than one Builder per role; pick it unless each role must run alone.
 3. **Definitions.** The shared rule book first: render `templates/workflow.md.tmpl` into `skills/<workflow>/SKILL.md`
    with `string.Template`: `$name`, `$description`, `$roles` (the role names in order, comma separated),

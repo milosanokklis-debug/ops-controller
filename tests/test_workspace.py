@@ -414,7 +414,7 @@ class LocalJobTest(Case):
         self.assertFalse(os.path.exists(self.root))
 
     def test_other_builders_still_get_the_worktree(self):
-        for a in ("ops-builder", "ui-layout", "builder"):
+        for a in ("ops-builder", "ui-builder", "builder"):
             cwd, overlay = self.P(self.job(agent=a), "builder")
             self.assertEqual(cwd, os.path.join(self.root, ".wt", "app", "j1"))
             self.assertEqual(overlay["OPSCTL_BRANCH"], "ops/j1")

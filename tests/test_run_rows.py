@@ -236,9 +236,9 @@ class AgentRowsTest(Rows):
         return self.rows("builder")[-1]
 
     def test_builder_row_names_the_jobs_agent(self):
-        jid = self.approved(agent="ui-layout")
+        jid = self.approved(agent="ui-forge")
         self.L.jobs[jid] = dict(self.w.jobs[jid])
-        self.assertEqual(self.row(jid, "11-1.json")["agent"], "ui-layout")
+        self.assertEqual(self.row(jid, "11-1.json")["agent"], "ui-forge")
 
     def test_a_launched_builder_ends_with_its_agent(self):
         jid = self.approved()
@@ -310,16 +310,16 @@ class RealAgentKeptTest(Rows):
         return [r.get("agent") for r in self.rows("builder") if r["job_id"] == jid]
 
     def test_adopted_run_that_ended_while_down(self):
-        jid = self.approved(agent="ui-layout")
+        jid = self.approved(agent="ui-forge")
         self.launcher.add(self.handle("40-1.json", 401, 10 ** 6, 0, res(7, 1, 0, 0, 9.0, 0.5)))
         self.run_for(10)
         self.run_for(5, L=self.make())  # pid 401 is not alive: it ended while the listener was down
-        self.assertEqual(self.agents_of(jid), ["ui-layout", "ui-layout"])
+        self.assertEqual(self.agents_of(jid), ["ui-forge", "ui-forge"])
 
     def test_dropped_run_whose_job_is_gone(self):
-        jid = self.approved(agent="ui-layout")
+        jid = self.approved(agent="ui-forge")
         self.launcher.add(self.handle("41-1.json", 402, 10 ** 6, 0, res(7, 1, 0, 0, 9.0, 0.5)))
         self.run_for(10)
         self.L.jobs.pop(jid, None)
         self.L._drop(jid, "job gone", T0 + 50)
-        self.assertEqual(self.agents_of(jid), ["ui-layout", "ui-layout"])
+        self.assertEqual(self.agents_of(jid), ["ui-forge", "ui-forge"])

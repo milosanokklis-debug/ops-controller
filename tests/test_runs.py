@@ -130,8 +130,8 @@ class AgentTest(Base):
 
     def test_end_row_carries_a_valid_agent(self):
         body = runs.run_report("builder", "j1", self.log(res(1, 1, 0, 0, 0.1)), 1700000000, 1700000100, None,
-                               agent="ui-layout")
-        self.assertEqual(body["agent"], "ui-layout")
+                               agent="ui-forge")
+        self.assertEqual(body["agent"], "ui-forge")
         self.assertTrue(set(body) <= runs.KEYS)
 
     def test_invalid_agent_is_dropped(self):

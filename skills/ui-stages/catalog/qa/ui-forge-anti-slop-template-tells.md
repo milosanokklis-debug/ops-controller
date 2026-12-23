@@ -1,7 +1,7 @@
 ---
 id: ui-forge-anti-slop-template-tells
 title: ui-forge anti-slop: template tells
-source: https://github.com/milosanokklis-debug/ops-controller/blob/6566a4e773b01eb9b011c8f34deb66a8082d1b68/skills/ui-forge/references/anti-slop.md
+source: https://github.com/milosanokklis-debug/ops-controller/blob/main/skills/ui-forge/references/anti-slop.md
 license: MIT
 copied: false
 read_on: 2026-12-17

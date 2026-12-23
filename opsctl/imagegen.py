@@ -1,8 +1,9 @@
-"""Is the hosted image generator signed in for this OS user? A job that needs Figma image generation uses
-generate_image through the claude.ai Figma connector, which headless `claude -p` sessions of every lane user on the
-owner's Claude account reach once the owner connects it. opsctl never signs in; setup only says how to connect it.
-Signed out, `opsctl job imagegen` raises a HELPMEE with the link (or, when the check or Figma itself fails, a
-"failing" HELPMEE with the error); the job waits until Figma works and the owner answers `done`."""
+"""Is the hosted image generator signed in for this OS user? ui-forge generates art with Figma's generate_image
+through the claude.ai Figma connector, which headless `claude -p` sessions of every lane user on the owner's Claude
+account reach once the owner connects it. opsctl never signs in. Figma is required for ui-forge: signed
+out, setup lists the owner step and `opsctl job imagegen` raises a HELPMEE with the link (or, when the check or
+Figma itself fails, a "failing" HELPMEE with the error); the ui-forge job waits until Figma works and the owner
+answers `done`."""
 import re
 import subprocess
 
@@ -38,11 +39,11 @@ def state(probe):
 
 
 def helpmee(user):
-    return ("%s: a job needs Figma image generation for OS user %s. Open %s, %s. The job waits until "
+    return ("%s: ui-forge needs Figma image generation for OS user %s. Open %s, %s. The ui-forge job waits until "
             "Figma works; answer `done` once signed in." % (HELPMEE_PREFIX, user or "?", SIGNIN_URL, STEP))
 
 
 def failing(user, error):
-    return ("%s: %s. Figma image generation fails for OS user %s. Check %s (sign in again, or wait for "
-            "the quota). The job waits until Figma works; answer `done` once it does."
+    return ("%s: %s. ui-forge's Figma image generation fails for OS user %s. Check %s (sign in again, or wait for "
+            "the quota). The ui-forge job waits until Figma works; answer `done` once it does."
             % (FAILING_PREFIX, error, user or "?", SIGNIN_URL))

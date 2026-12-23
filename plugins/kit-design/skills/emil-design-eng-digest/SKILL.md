@@ -1,6 +1,6 @@
 ---
 name: emil-design-eng-digest
-description: Condensed agent digest of Emil Kowalski's emil-design-eng skill - when to animate, easing and duration, springs, component motion rules, transforms, clip-path, gestures, performance, reduced motion, stagger, debugging.
+description: Condensed agent digest of Emil Kowalski's emil-design-eng skill - when to animate, easing and duration, springs, component motion rules, transforms, clip-path, gestures, performance, reduced motion, stagger, debugging. Preloaded by the ui-forge builder and fx roles.
 ---
 
 # Emil design engineering: agent digest

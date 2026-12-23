@@ -169,15 +169,22 @@ class SetupTest(Need):
             s.imagegen()
             return out.getvalue(), s.todo, calls
 
-    def test_AC_2_5_setup_says_how_to_connect_figma_without_an_owner_step(self):
+    def test_AC_2_5_setup_lists_the_owner_step(self):
         out, todo, calls = self.step(SIGNED_OUT)
-        self.assertEqual(todo, 0, out)
-        self.assertIn("optional", out)
+        self.assertEqual(todo, 1, out)
         self.assertIn(LINK, out)
         self.assertEqual(calls, [["claude", "mcp", "list"]])
         out, todo, _ = self.step(SIGNED_IN)
         self.assertEqual(todo, 0, out)
         self.assertIn("[imagegen] ok", out)
+
+    def test_AC_6_1_setup_says_figma_is_required(self):
+        out, todo, _ = self.step(SIGNED_OUT)
+        self.assertIn("required", out)
+        self.assertNotIn("code-made", out)
+        self.assertNotIn("optional", out)
+        out, _, _ = self.step(NO_FIGMA)
+        self.assertNotIn("code-made", out)
 
     def test_AC_6_2_docs_say_figma_is_required(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

@@ -7,12 +7,7 @@
   `opsctl ui-lib check-direction` checks that file. `scripts/ui_tokens.py` takes `palette` and `fonts`. Qualifiers and
   the Project-Planner record the owner's pick, each stage reads its own rows, and ui-qa reports a mismatch as
   `check: direction`. Tell the lane console you like a finished site and it joins the library.
-  `docs/ui-direction-proof` compares four pages made with and without it. Kit 0.24.2.
-- Removed the deprecated `ui-builder` and `ui-forge` agents, the five `ui-forge-*` role agents and the `ui-change` and
-  `ui-forge` skills. UI work goes to the stage agents (`ui-tokens`, `ui-components`, `ui-layout`, `ui-state`, `ui-qa`).
-  `opsctl job qualify` refuses the old names, the listener starts neither, and `opsctl setup` deletes the installed
-  copies (`--dry-run` lists them). Setup's imagegen line is now optional information, not an owner step.
-  `shoot.mjs` moved to `skills/ui-stages/tools/`. Kit 0.24.1 (minimal instructions F11, job 9698db56).
+  `docs/ui-direction-proof` compares four pages made with and without it. Kit 0.24.1.
 - UI library screenshots no longer show cookie banners that are part of the page, like GOV.UK's: they are rejected or
   hidden, never accepted. Each view starts without the other's cookies (job 134843ae).
 - A job with several PRs whose Builder is gone no longer loops through Devops in silence: when Devops clears its flag

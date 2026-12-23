@@ -130,7 +130,7 @@ class StaleTest(Case):
 
 
     def shots(self, jid, age_days):
-        """A UI Builder's screenshot branch: one plumbing commit pushed to ops/<job>-shots, never checked out."""
+        """A ui-builder's screenshot branch: one plumbing commit pushed to ops/<job>-shots, never checked out."""
         when = "%d +0000" % (self.now - age_days * DAY)
         env = dict(os.environ, GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when, GIT_AUTHOR_NAME="a",
                    GIT_AUTHOR_EMAIL="a@b", GIT_COMMITTER_NAME="a", GIT_COMMITTER_EMAIL="a@b")

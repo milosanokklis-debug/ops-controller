@@ -1059,7 +1059,7 @@ class FootprintTest(Case):
         for n in ("stray.md", "Explore.md", "ops-builder.md"):
             with open(os.path.join(c, "agents", n), "w") as f:
                 f.write("---\nname: x\n---\n")
-        for n in ("synced", "ui-stages"):
+        for n in ("synced", "ui-change"):
             os.makedirs(os.path.join(c, "skills", n))
         fake_tools.set_markets(b.home, {
             "old-kit": fake_tools.directory(os.path.join(b.home, "code", "new_ai_setup")),
@@ -1086,7 +1086,7 @@ class FootprintTest(Case):
         for want in ("stray.md", "synced", "old-kit", "new_ai_setup", "/opt/hooks/start.sh", "other.service",
                      "dangling.service"):
             self.assertIn(want, outside)
-        for no in ("hallmark", "Explore", "ops-builder", "ui-stages", "agent-kit", "kit-code", "figma",
+        for no in ("hallmark", "Explore", "ops-builder", "ui-change", "agent-kit", "kit-code", "figma",
                    "opsctl-listen", "superpowers", "/dev/null"):
             self.assertNotIn(no, outside)
         self.assertIn("superpowers-marketplace", personal)

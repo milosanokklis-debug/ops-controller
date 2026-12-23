@@ -9,7 +9,7 @@ DEV_LOOP = "plugins/kit-code/skills/dev-loop/SKILL.md"
 PRINCIPLES = "plugins/kit-code/skills/code-principles/SKILL.md"
 KIT_BUILD = "plugins/kit-core/skills/build/SKILL.md"
 SHARED = ("agents/shared/hub-builder.md",) + tuple("agents/%s.md" % n for n in (
-    "builder", "agent-maker", "agent-researcher", "ui-tokens", "ui-components", "ui-layout",
+    "builder", "agent-maker", "agent-researcher", "ui-builder", "ui-forge", "ui-tokens", "ui-components", "ui-layout",
     "ui-state", "ui-qa"))
 
 

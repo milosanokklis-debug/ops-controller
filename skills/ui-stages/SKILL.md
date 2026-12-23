@@ -1,6 +1,6 @@
 ---
 name: ui-stages
-description: The shared rule book of the five UI stage agents (ui-tokens, ui-components, ui-layout, ui-state, ui-qa). The design/ ledger each stage reads and writes, the missing-input rule, how to read a stage catalog, and the catalog entry format with its license rule. Loaded by every stage agent and read by the Qualifier before it qualifies a stage job.
+description: The shared rule book of the five UI stage agents (ui-tokens, ui-components, ui-layout, ui-state, ui-qa). The design/ ledger each stage reads and writes, the missing-input rule, how to read a stage catalog, and the catalog entry format with its license rule. Loaded by every stage agent and read by the Qualifier before it qualifies a stage job. Not for ui-builder or ui-forge jobs.
 ---
 
 # ui-stages

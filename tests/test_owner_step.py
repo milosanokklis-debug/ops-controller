@@ -72,7 +72,7 @@ class OwnerStep(Case):
 
 class AgentTexts(unittest.TestCase):
     def test_the_agents_record_an_owner_step_with_the_command_and_never_only_in_text(self):
-        for name in ("shared/hub-builder", "builder", "local-builder", "devops"):
+        for name in ("shared/hub-builder", "builder", "ui-builder", "local-builder", "devops"):
             with self.subTest(agent=name):
                 with open(os.path.join(ROOT, "agents", name + ".md"), encoding="utf-8") as f:
                     text = " ".join(f.read().split())

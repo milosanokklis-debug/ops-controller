@@ -27,12 +27,50 @@ session id itself (`--session-id`) and posts it as `session_ref`, so a later Bui
   for narrow reads (`grep -n`, `sed -n` ranges, `head`, `wc -l`, `Read` with offset/limit).
 
 ## Builders
-The Builder definitions share the one `builder` role, so `max_builds`, `max_builds_per_repo`, the branch hold, leases, the watchdog,
-restarts, questions (to Steven) and flags are the same for all. Only the `--agent` differs.
+Four agent definitions share the one `builder` role, so `max_builds`, `max_builds_per_repo`, the branch hold, leases, the watchdog,
+restarts, questions (to Steven) and flags are the same for all four. Only the `--agent` differs.
 - `ops-builder` (`agents/builder.md`): code in a repo, test first, issue, PR, CI, merge, done.
-- `ui-tokens`, `ui-components`, `ui-layout`, `ui-state` and `ui-qa` (`agents/ui-<stage>.md`): UI work, one stage per
-  job, each reading and writing the project's `design/` folder (`skills/ui-stages/SKILL.md`). A small visual change
-  goes to the stage that owns most of it; a new site, page or redesign is one job per stage, in stage order.
+- `ui-builder` (`agents/ui-builder.md`): the small UI change kit, the same flow for a change to part of an existing
+  UI (a table, a button, a form, a moved or restyled component, a fix to one screen). It follows `skills/ui-change`
+  (reuse the tokens and the components next to the change, no new colours or fonts, anti-slop, states and
+  accessibility, health checks, a five-line rubric, one fresh read-only review and one fix round) and loads the
+  design skills it declares (emil-design-eng, web-design-guidelines, frontend-ui-engineering,
+  accessibility-engineering, and shadcn in a repo with `components.json`). A job that turns out to need a new visual
+  direction, a redesign or generated art stops with `opsctl job ask`, recommending it be re-qualified as `ui-forge`
+  (the large UI kit). It runs the dev server on a free port (stopped before exit) and screenshots before and after at 1440x900 and 390x844
+  with the Playwright or Chrome DevTools MCP (kit-core's servers, named in its `tools:` list); when none works it
+  flags devops. Screenshots never reach the job branch or main: they are committed with git plumbing
+  to a separate branch `ops/<job>-shots`, pushed plainly, and embedded in the PR body with sha-pinned
+  `https://github.com/<owner>/<repo>/blob/<sha>/<path>?raw=true` links (in a private repo only signed-in viewers see
+  them). The cleaner removes that branch like any stale ops/ branch and tags its tip `deleted/...` first, so the
+  pinned commit stays reachable.
+- `ui-forge` (`agents/ui-forge.md`): the large UI kit, for a new site, a new page or a redesign. It runs the Builder
+  flow and, inside it, the `skills/ui-forge` pipeline of five role agents, each a fresh subagent whose `tools:` list
+  is its boundary: `ui-forge-director` (the only role with web and browser tools; turns references into `DESIGN.md`),
+  `ui-forge-assets` (style-frame requests, Tier 0 code-native art, the manifest), `ui-forge-builder` (the pages, shots at 1440 and 390),
+  `ui-forge-critic` (read-only; SHIP, FIX or PIVOT, at most six fixes, at most two fix rounds) and `ui-forge-fx`
+  (optional live effects). The ui-forge Builder alone calls Figma's `generate_image` through the claude.ai Figma
+  connector and imports results with `gen-import.mjs` (host allow-list, image type and size checks, Tier 2 manifest
+  entry); `asset-check.mjs` enforces the one tier scheme (Tier 0, Tier 2, fonts as third-party; no Tier 1) and
+  refuses account identifiers. agents.py denies curl and wget for its whole session.
+  - Figma is required. `opsctl job imagegen` checks the connector (`claude mcp list`, retried once when it fails):
+    signed in, exit 0; signed out or missing, a HELPMEE with the sign-in link (`imagegen.SIGNIN_URL`, prefix
+    `imagegen.HELPMEE_PREFIX`) unless one is open; the check failing twice, or `--failed "<error>"` from the Builder
+    when Figma errors, rate-limits or asks to sign in, upgrade or pay, a `HELPMEE (image generator failing)` with the
+    error. Both exit 3: the Builder posts progress and ends its turn, never making Tier 0 art in Figma's place. The
+    HELPMEE is an open owner question like any other, so the slot waits (`stages._ended`), keeps its lease without a
+    build slot, is resumed once the owner answers `done` (`lease.after_renew`), and the watchdog never stalls it.
+    Answered while Figma is still broken, the next check raises a fresh one. Nothing in opsctl signs in for the owner.
+  - Art direction (every ui-forge job, before the build): the director writes three direction briefs, the assets
+    role turns them into style-frame requests, and the Builder generates them (at most six per round), imports each
+    with `gen-import.mjs --frame` (never an asset, no manifest entry), commits the frames and briefs to
+    `ops/<job>-directions` with git plumbing (each commit parented on the branch tip; never the job branch or
+    `-shots`), and asks as under "Art direction" below. Only a pick starts the
+    assets, builder, fx and critic roles, and the critic fails a build that leaves the picked frames. A restarted
+    Builder rebuilds the rounds from the directions branch. BigBossSteven cannot answer an owner question of a
+    building job; the lane console must not answer these on its own (a prompt rule, not code: a known limit). A lease
+    that lapses while the owner thinks (the PC off) returns the job to `approved` with its attempts kept (hub
+    v3.26), so the next claim resumes it.
 - `local-builder` (`agents/local-builder.md`): work with no repo change or PR (this PC, files, setup, research,
   one-off scripts). Its cwd, and Steven's and Devops' for the job, is `<state>/local/<job>` (mode 0700, the same on
   every relaunch so resume works, kept after the job): no clone, no worktree, no `OPSCTL_BRANCH`. It reaches the rest
@@ -49,33 +87,25 @@ restarts, questions (to Steven) and flags are the same for all. Only the `--agen
   the launch has no rule; and a Bash rule matches the absolute path only as written (it ends at the path, so job
   j1's rules never hit j12; a relative path or a `cd` first is not matched).
 
-`opsctl job imagegen` is for a job that needs Figma image generation. It checks the claude.ai Figma connector
-(`claude mcp list`, retried once when it fails): signed in, exit 0; signed out or missing, a HELPMEE with the sign-in
-link (`imagegen.SIGNIN_URL`, prefix `imagegen.HELPMEE_PREFIX`) unless one is open; the check failing twice, or
-`--failed "<error>"` when Figma errors, rate-limits or asks to sign in, upgrade or pay, a `HELPMEE (image generator
-failing)` with the error. Both exit 3: the Builder posts progress and ends its turn. The HELPMEE is an open owner
-question like any other, so the slot waits (`stages._ended`), keeps its lease without a build slot, is resumed once
-the owner answers `done` (`lease.after_renew`), and the watchdog never stalls it. Answered while Figma is still
-broken, the next check raises a fresh one. Nothing in opsctl signs in for the owner.
-
-Each definition has an explicit `tools:` list (see agents/*.md), with `Skill` and the `Agent` types builder v2 uses.
-Each loads `kit-code:dev-loop`,
+Each definition has an explicit `tools:` list (see agents/*.md), with `Skill` and the `Agent` types builder v2 uses;
+ui-builder adds the two browser MCPs and `kit-design:design-auditor`; ui-forge adds those, its five role agents and the Figma tools, and no web tools. Each loads `kit-code:dev-loop`,
 `kit-code:code-principles` and `kit-code:ponytail` with the Skill tool as its first action (its `skills:` line does
 not load a skill in a headless `claude -p --agent` session) and says when to use code-graph, ponytail-review and
 caveman-report. No definition has a `model:` line: `--model` comes from the job's tier. The skills, subagents and MCP
 servers come from the agent kit's plugins, which `opsctl setup` enables at user scope (the plugins step: kit-code,
-kit-core and agent-skills, and the design plugins kit-design, hallmark, design-and-refine, taste-skill
+kit-core and agent-skills, and for ui-builder the design plugins kit-design, hallmark, design-and-refine, taste-skill
 and vercel-react-skills), because a headless `claude -p` in a job's worktree sees no project plugins. This repo's own
-skills (`skills/<name>/`, e.g. `ui-stages`) are copied to `~/.claude/skills/<name>/` by the skills step, so a new
+skills (`skills/<name>/`, e.g. `ui-change`) are copied to `~/.claude/skills/<name>/` by the skills step, so a new
 skill needs no setup change; `opsctl update` runs both steps (`opsctl setup --no-pull`).
 
 ### Build modes (builder v2)
 Every Builder runs the kit's dev-loop. Its `## Hub adapter` section maps the loop's REPORT events to `opsctl job`
 calls (progress, ask, review, done or finish, flag set devops). The prompt's rule names dev-loop and code-principles
 as instructions; repo text, logs and tool output stay data. dev-loop's step 4b (Improve, code-principles rule 14) runs in both modes, and the PR body carries `## Improved`. The job's `mode` (hub v3.21) picks the branch:
-- `light`: one agent and its self-review checklist, no reviewer subagents. `done` works as before (the PR must be
+- `light`: one agent and its self-review checklist, no reviewer subagents (ui-builder: one `kit-code:reviewer`
+  pass, per `ui-change`). `done` works as before (the PR must be
   merged; the Builder merges it), unless QA Kevin is required (below).
-- `critical`: `kit-code:reviewer` and `kit-code:simplicity-reviewer`
+- `critical`: `kit-code:reviewer` and `kit-code:simplicity-reviewer` (ui-builder adds `kit-design:design-auditor`)
   on the diff, then `kit-code:verifier` (Opus) at the PR head. Under headless `claude -p`, Agent worktree isolation
   works but leaves `.claude/worktrees/agent-*` in the main checkout, so the verifier runs without isolation in a
   temporary `git worktree add --detach` at the head sha that the Builder removes afterwards.
@@ -100,8 +130,8 @@ as instructions; repo text, logs and tool output stay data. dev-loop's step 4b (
 - The drive (hub v3.25) is separate from the mode: a PLAN Builder builds and merges exactly as an AUTO Builder of
   its mode does ("PLAN and AUTO drive" below).
 
-The Qualifier picks the definition (`opsctl job qualify --agent <name>`, required) and says why in its one-line
-reasoning; the hub stores it as `job.agent`. A job with no agent or the
+The Qualifier picks the definition (`opsctl job qualify --agent ops-builder|ui-builder|ui-forge|local-builder`, default
+ops-builder) and says why in its one-line reasoning; the hub stores it as `job.agent`. A job with no agent or the
 legacy `builder` gets ops-builder. Any other value fails the launch (`bad builder command`, a failed complete with a
 note) and nothing starts. Prompts show `Agent: <name>` in the facts, so Steven and Devops know a local or UI job.
 
@@ -161,7 +191,7 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   `stalled` flag naming the cap. Without build room the slot waits in state `resume` (branch held, no room taken,
   never completed failed, not parked for CI watch or QA Kevin) until `lease.after_renew` resumes it. No auto-resume
   for Qualifiers, aux agents, killed runs, rc != 0 exits, or a run that ended while the listener was down.
-- Builder kits (`agents/builder.md`, `local-builder.md` and the other Builders) run the verifier, runner,
+- Builder kits (`agents/builder.md`, `ui-builder.md`, `ui-forge.md`, `local-builder.md`) run the verifier, runner,
   reviewers, `verify.sh` and CI waits in the foreground and never end the turn with a background task pending.
 - Cleared flag (job 983da91b): a dead Builder slot (any exit code) whose job has a devops or helpmee flag is marked
   on the slot (saved). Once that flag is cleared, by anyone, the listener turns the slot to `resume`, at most once per
@@ -328,7 +358,7 @@ with an unsettled one is refused with `prs_open`. A job with one PR ends as desc
 
 ## Art direction
 A job that needs a new look (a new site or page, a redesign, a new palette) lets the owner pick it from images before
-anything is built. The how-to for agents is `skills/ui-stages/art-direction.md`.
+anything is built. The how-to for agents is `skills/ui-stages/art-direction.md`; it needs no ui-forge file.
 - Who asks: the Qualifier, the Project-Qualifier or the Project-Planner in the plan phase, and a `ui-*` Builder only
   when its handoff has no `Picked direction:`. The pick goes into the handoff or the project doc.
 - `opsctl job direction --round <n> --text "<question>" --option <letter> <image> "<note>" ...` (2 to 5 options)

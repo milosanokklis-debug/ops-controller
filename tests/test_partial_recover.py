@@ -1,11 +1,12 @@
 """A review job with several PRs, one of them unmerged, whose Builder is gone: the listener relaunches the Builder at
 most twice, naming each PR's state, then asks Devops (whose own limit ends with the owner). A job with one PR keeps
 the CI watch's path. Stubbed gh and the in-memory hub; no live services."""
+import io
 import json
 import os
 import unittest
 
-from opsctl import agents, qa
+from opsctl import agents, qa, watchdog
 from opsctl.hub import HubError
 from tests.fakes import FakeHandle
 from tests.test_ci_watch import GREEN, HEAD, RED
@@ -133,23 +134,23 @@ class RelaunchTest(PartialCase):
 
 
 class ClearingDevops(FakeHandle):
-    """A Devops run that fixes nothing and clears the flag that is up as it ends."""
+    """A Devops run of `secs` that fixes nothing and clears the flag that is up as it ends."""
 
-    def __init__(self, hub, jid, ticks):
-        super().__init__(ticks=ticks, pid=950)
-        self.hub, self.jid = hub, jid
+    def __init__(self, hub, jid, secs):
+        super().__init__(pid=950)
+        self.hub, self.jid, self.ends = hub, jid, hub.w.now + secs
 
     def poll(self):
-        rc = super().poll()
-        if rc == 0:
-            for kind in ("devops", "stalled"):
-                self.hub.clear_flag(self.jid, kind)
-        return rc
+        if self.hub.w.now < self.ends:
+            return None
+        for kind in ("devops", "stalled"):
+            self.hub.clear_flag(self.jid, kind)
+        return 0
 
 
 class HeldCase(PartialCase):
     """This device holds the job with a dead Builder slot; every later Builder run exits rc 1."""
-    devops_ticks = 20
+    devops_secs = 20
 
     def held(self, state="OPEN", **second):
         jid = self.two_prs(**dict({"mergeable": "MERGEABLE", "state": state}, **second))
@@ -157,7 +158,7 @@ class HeldCase(PartialCase):
         def launch(cmd, env):
             self.launcher.launched.append((cmd, env))
             if cmd.argv[cmd.argv.index("--agent") + 1] == "devops":
-                return ClearingDevops(self.hub, jid, self.devops_ticks)
+                return ClearingDevops(self.hub, jid, self.devops_secs)
             return FakeHandle(ticks=20, rc=1, pid=901)
         self.launcher.launch = launch
         return jid
@@ -186,6 +187,90 @@ class HeldToOwnerTest(HeldCase):
                 self.run_for(12 * 3600)
                 self.assertEqual((len(self.w.flags), len(self.launcher.launched)), before)
                 self.assertEqual(self.state(jid), "review")
+
+
+class HeldToOwnerEdgeTest(HeldCase):
+    def until(self, done, secs=4000):
+        for _ in range(secs):
+            if done():
+                return
+            self.run_for(1)
+        self.fail("not reached in %d s" % secs)
+
+    def cleared(self, jid):
+        return [f for f in self.flags(jid, "devops") if f["cleared_at"] is not None]
+
+    def to_the_owner(self, jid):
+        self.until(lambda: self.w.active_flag(jid, "helpmee"))
+
+    def refuse_once(self, kind):
+        real, refused = self.hub.set_flag, []
+
+        def set_flag(jid, k, reason):
+            if k == kind and not refused:
+                refused.append(reason)
+                raise HubError("http_503", 503)
+            return real(jid, k, reason)
+        self.hub.set_flag = set_flag
+        return refused
+
+    def test_the_watchdogs_flags_count_too(self):
+        self.devops_secs = 1200
+        jid = self.held()
+        launched = []
+        for _ in range(24):
+            self.run_for(1800)
+            watchdog.run(self.hub, self.sd, self.w.now, out=io.StringIO(), mtime=lambda p: self.w.now,
+                         pid_alive=lambda pid, sid: True)
+            launched.append((len(self.flags(jid, "helpmee")), len(self.devops_launches())))
+        self.assertGreater(len(self.flags(jid, "stalled")), 0)
+        (f,) = self.active(jid)
+        self.assertEqual((f["kind"], len(self.flags(jid, "helpmee"))), ("helpmee", 1))
+        self.assertEqual({n for helpmee, n in launched if helpmee}, {3})
+
+    def test_a_new_listener_goes_on_counting(self):
+        jid = self.held()
+        self.until(lambda: self.cleared(jid))
+        self.run_for(200)
+        self.L = self.make(systemctl=self.sc, device="me@pc")
+        self.to_the_owner(jid)
+        self.assertEqual(len(self.flags(jid, "devops")), 3)
+
+    def test_a_merge_soon_after_the_clear_ends_the_job(self):
+        jid = self.held()
+        self.until(lambda: self.cleared(jid))
+        self.run_for(600)
+        self.merge(URL2)
+        self.run_for(600)
+        self.assertEqual((self.state(jid), len(self.flags(jid, "devops")), self.flags(jid, "helpmee")), ("done", 1, []))
+
+    def test_a_helpmee_the_owner_cleared_starts_a_new_round(self):
+        jid = self.held()
+        self.to_the_owner(jid)
+        self.w.person_clear_flag(jid, "helpmee")
+        self.run_for(800)
+        self.assertEqual(self.active(jid), [])
+        self.to_the_owner(jid)
+        self.run_for(4000)
+        self.assertEqual((len(self.flags(jid, "devops")), len(self.flags(jid, "helpmee"))), (6, 2))
+
+    def test_a_flag_the_hub_refused_is_set_later_and_not_counted(self):
+        for kind in ("devops", "helpmee"):
+            with self.subTest(kind):
+                self.setUp()
+                jid = self.held()
+                self.until(lambda: self.cleared(jid))
+                refused = self.refuse_once(kind)
+                self.to_the_owner(jid)
+                self.assertEqual((len(refused), len(self.flags(jid, "devops"))), (1, 3))
+
+    def test_a_conflict_stays_with_the_ci_watch(self):
+        jid = self.held(mergeable="CONFLICTING")
+        self.run_for(6 * 3600)
+        self.assertEqual(self.flags(jid, "helpmee"), [])
+        later = [f["reason"] for f in self.flags(jid, "devops")[1:]]
+        self.assertTrue(later)
+        self.assertEqual([r for r in later if not r.startswith("CI: ")], [])
 
 
 class HoldTest(PartialCase):

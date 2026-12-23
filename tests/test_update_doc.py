@@ -90,6 +90,11 @@ class UpdateDocTest(unittest.TestCase):
         for w in ("`transient`", "`resolved`", "git fetch", "15 minutes"):
             self.assertIn(w, b)
 
+    def test_b4b2dd9b_board_job_covers_other_instances(self):
+        b = " ".join(self.section(read("docs", "update.md"), "## Board job").split())
+        self.assertIn("`merges of <name> instance`", b)
+        self.assertNotIn("Failed steps, installers", b)
+
     def test_doc_owner_notices_and_board_job(self):
         doc = read("docs", "update.md")
         n = " ".join(self.section(doc, "## Owner notices").split())

@@ -59,8 +59,8 @@ export async function dismissBanner() {
   if (button) { button.click(); await new Promise(r => setTimeout(r, 800)); }
   const now = banners();
   const left = [...now.over, ...now.flow];
-  // A box that stays without its buttons holds the "you have rejected" message.
-  const gone = [...new Set([...left, ...flow.filter(visible)])];
+  const confirmations = flow.filter(visible); // without their buttons now, so banners() no longer finds them
+  const gone = [...new Set([...left, ...confirmations])];
   for (const e of gone) e.style.setProperty('display', 'none', 'important');
   for (const e of [document.documentElement, document.body]) if (gone.length && getComputedStyle(e).overflowY === 'hidden') e.style.setProperty('overflow', 'visible', 'important');
   return button && !left.length ? 'rejected' : 'hidden';

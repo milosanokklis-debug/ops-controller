@@ -272,7 +272,10 @@ the pass time appended to the key.
 A repo whose `git fetch` fails with a DNS or connection error (the host does not resolve, or the connection fails, is
 refused, reset or times out, or the network is unreachable) gets no job at once: the file records `{"at",
 "transient": true}` and the retry handles it. That `transient` entry becomes a job when the repo still fails 15 minutes or more after that `at`. Any
-other error gets the job at once. Failed steps, installers, auth, HTTP and merge errors never wait.
+other error gets the job at once. Another instance's failed repos show as one `merges of <name> instance` step: it waits
+the same 15 minutes when every failed repo of that instance failed on such an error. Its `transient` entry is also dropped
+once that instance ran with no failed repo. Any other cause (mixed errors, its setup or listener check) gets the job at
+once. Installers and auth, HTTP and merge errors never wait.
 
 `$STATE/update/causes.json` (0600) records `{item: {"at", "board_job"}}`. When an
 item in it fails again, the pass makes no new job: it sets HELPMEE on the recorded board job (`kit update on <device>

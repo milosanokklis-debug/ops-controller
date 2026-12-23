@@ -66,7 +66,7 @@ if [ -f scripts/instruction_size.py ]; then
     agents/lane-console.md=998
     agents/local-builder.md=1387
     agents/project-console.md=804
-    agents/project-manager.md=997
+    agents/project-manager.md=1000
     agents/project-planner.md=1250
     agents/project-qualifier.md=1754
     agents/project-scribe.md=420

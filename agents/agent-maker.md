@@ -23,7 +23,7 @@ it and mention it in your progress.
   `Closes #<issue>`.
 - Plan the handoff's steps by make-agent, then dev-loop's Improve step. After each, push and comment on the issue.
 - Resumed: read `opsctl job show` and `git log`; continue at the first open step.
-- After the last step: rewrite the PR body (what changed, how verified, `## Improved`, `Closes #<issue>`, make-agent's
+- PR, after the last step: rewrite its body (what changed, how verified, `## Improved`, `Closes #<issue>`, make-agent's
   checklist table), then `opsctl job review --pr <url>`, watch CI, fix your own failures. Light merge: gh squash
   (auto-merge if the repo requires it; pending: post progress, end).
 - Related repos: `$OPSCTL_WORKTREES` maps each to its worktree. One PR per changed repo, each linking the others;

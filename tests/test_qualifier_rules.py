@@ -55,7 +55,7 @@ class RulesTest(unittest.TestCase):
         self.prose("--related-repo <owner/name>", "at most 5")
 
     def test_pr53_local_builder(self):
-        self.prose("`local-builder` when no repo change or PR is wanted")
+        self.prose("`local-builder` when no repo change or PR is wanted", "no test-first or PR steps")
 
     def test_pr55_bigbosssteven_answers_first(self):
         self.prose("BigBossSteven may answer first", "`device:<id>`", "treat Steven's answer exactly like the owner's")
@@ -85,7 +85,7 @@ class RulesTest(unittest.TestCase):
         self.prose("grep -n", "sed -n 'a,bp'", "--depth 1", "~/.claude/projects", "run logs", "fresh session")
 
     def test_55ec0fa3_required_context(self):
-        self.prose("`Required context read: <paths>`")
+        self.prose("`Required context read: <paths>`", "Required context.")
 
     def test_5d8e40de_whole_chat(self):
         self.prose("opsctl job chat --all")
@@ -127,6 +127,7 @@ class RulesTest(unittest.TestCase):
         self.block("- Overlapping jobs: ", "- Do not undo: ", "- Carry forward: ")
 
     def test_629d4ad4_checkable_steps(self):
+        self.prose('"None."')
         self.block("Check: ", "fails before the change", "Proof: ")
 
     def test_e49a4457_revision_rewrites_the_handoff(self):
@@ -187,7 +188,8 @@ class RulesTest(unittest.TestCase):
         self.block("the full checks command from the repo's CLAUDE.md")
 
     def test_9698db56_ui_routing_on_main(self):
-        self.prose("ui-builder|ui-forge|", "`ui-forge` for a new site", "`ui-builder` only when no stage agent fits")
+        self.prose("ui-builder|ui-forge|", "`ui-forge` for a new site", "generated art and a new visual direction",
+                   "`ui-builder` only when no stage agent fits", "that reuses the design")
 
 
 if __name__ == "__main__":

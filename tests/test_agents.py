@@ -1180,7 +1180,7 @@ class PlanDriveTest(unittest.TestCase):
                 q = self.read(n)
                 for want in ("PLAN", "opsctl job chat", "never ask the owner whether the handoff is good"):
                     self.assertIn(want, q)
-                self.assertRegex(q, r"final reply,? (then|and) `opsctl job qualify` in the same turn")
+                self.assertIn("final reply and `opsctl job qualify` in the same turn", q)
                 self.assertNotIn("owner's go", q)
                 self.assertNotRegex(q, r"(?i)good to go\?|is this plan good to go")
 

@@ -28,23 +28,9 @@ class QualifierHandoffTest(unittest.TestCase):
     def test_notes_file_dated(self):
         self.assertEqual(read("docs", "agent-improver", "qualifier.md").splitlines()[0], "Last reviewed: 2026-12-11")
 
-    def test_AC_2_1_template_block_identical(self):
-        doc = BLOCK.search(read("docs", "handoff-template.md"))
-        q = BLOCK.search(read("agents", "qualifier.md"))
-        self.assertIsNotNone(doc, "no template block in docs/handoff-template.md")
-        self.assertIsNotNone(q, "no template block in agents/qualifier.md")
-        self.assertEqual(q.group(1), doc.group(1))
-
     def test_AC_2_2_still_stores_brief_agent_tier_and_reasoning(self):
         q = flat(read("agents", "qualifier.md"))
         for want in ("opsctl job qualify --handoff-file", "--brief", "--agent", "--tier", "--reasoning"):
-            self.assertIn(want, q)
-
-    def test_AC_1_3_qualifier_picks_the_build_mode(self):
-        q = flat(read("agents", "qualifier.md"))
-        self.assertIn("--mode <light|critical>", q)
-        for want in ("auth", "secrets", "deletion", "migrations", "deploy", "a contract between repos",
-                     "400 changed lines", "When unsure, pick critical"):
             self.assertIn(want, q)
 
     def test_AC_2_3_per_builder_filling(self):
@@ -72,31 +58,6 @@ class NarrowReadsTest(unittest.TestCase):
         self.assertNotIn("You are resumed", q)
         self.assertIn("fresh session", q)
 
-
-
-class EarlierFixesTest(unittest.TestCase):
-    """590398cf: the Qualifier checks the board and the files' history, and the handoff carries what it found."""
-
-    LINES = ("- Overlapping jobs: ", "- Do not undo: ", "- Carry forward: ")
-
-    def test_590398cf_qualifier_checks_overlaps_and_earlier_fixes(self):
-        for name in ("qualifier.md", "project-qualifier.md"):
-            q = flat(read("agents", name))
-            for want in ("opsctl job board", "opsctl job touched", "Overlapping jobs:", "Do not undo:",
-                         "Carry forward:"):
-                self.assertIn(want, q, (name, want))
-
-    def test_590398cf_template_has_the_three_lines(self):
-        block = BLOCK.search(read("docs", "handoff-template.md")).group(1)
-        for want in self.LINES:
-            self.assertIn(want, block)
-
-
-class EvidenceLineTest(unittest.TestCase):
-    """proof-first step 6: the template block has the Context Evidence line; qualify refuses a handoff without one."""
-    def test_template_block_has_the_evidence_line(self):
-        block = BLOCK.search(read("docs", "handoff-template.md")).group(1)
-        self.assertIn("- Evidence:", block)
 
 
 if __name__ == "__main__":

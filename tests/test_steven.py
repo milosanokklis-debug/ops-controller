@@ -459,7 +459,7 @@ class StevenCiRoutingTest(unittest.TestCase):
                      "Wait for checks", "no --admin"):
             self.assertIn(want, ci)
         helpmee = self.t.split("## HELPMEE")[1].split("\n## ")[0]
-        self.assertIn("never for a blocked merge, pending or red CI, or an `--admin` question", helpmee)
+        self.assertIn("never for a blocked merge, pending or red CI, or an `--admin` question", " ".join(helpmee.split()))
 
     def test_steven_itself_cannot_set_flags(self):
         from opsctl.jobcli import ROLE_CMDS

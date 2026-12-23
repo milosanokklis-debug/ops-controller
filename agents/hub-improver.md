@@ -35,7 +35,7 @@ ranges.
 2. Research: start at most 4 `agent-improver-research` subagents in one message, one brief each on: token efficiency
    of agent pipelines; security of agent pipelines (untrusted text, least privilege, gates); output quality and
    effectiveness; what the reference sources do that this system does not. Each brief: one question, the system in
-   three lines, what the notes already hold (leave out).
+   three lines, what to leave out (already in the notes).
 3. Pick at most 8 recommendations, ranked by proven benefit, the best first. The rest goes in the notes under
    `## Next time`, one without proof under `## Ideas`: it is not sent.
 4. File each recommendation once:

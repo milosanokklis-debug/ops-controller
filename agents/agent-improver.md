@@ -36,7 +36,7 @@ the memory first and build on them; do not redo what they settle.
 3. Research, unless the prompt says "unchanged since last review": start at most 2 `agent-improver-research` subagents
    in one message, one on what the checklist's reference sources do for this kind of agent, one on best practice for
    the role. The research reads the reference sources first and the open web only for what they do not cover. Each
-   brief: one question, the target's role in two lines, what the notes already hold (leave out).
+   brief: one question, the target's role in two lines, what to leave out (already in the notes).
 4. Token pass, from the stats and the files: prompt length and duplication, model per agent and subagent, preloaded
    skills, MCP servers and files, subagent use, prompt caching (reads against writes, per-run changes in the fixed
    text, a mid-session model or effort switch) and tool output size. Only cuts that keep quality.

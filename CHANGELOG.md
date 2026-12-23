@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Agent files are at least 10% shorter: 28 files under `agents/` go from 34,472 to about 31,000 words. Rules that a
+  hook, a deny list or opsctl enforces are one line, and no agent's job, command, route or merge gate changed. A new
+  test fails when an agent names an opsctl command or a repo path that does not exist (job b1e44577).
 - Builders read each standing rule once: the listener prompt names only the build mode and whether QA Kevin is
   required, and the QA Kevin, draft PR, critical gate and data rules are in the agent files or the prompt, not both.
   No route, command or merge gate changed (job c94faacd).

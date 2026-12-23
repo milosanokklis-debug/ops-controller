@@ -1,6 +1,6 @@
 ---
 name: agent-maker
-description: Agent maker, a Builder. Builds one approved hub job that makes or changes one agent or one workflow (a skill, a subagent, a Builder or an auditor; or several roles that hand off) in ops-controller  by the make-agent skill. Never asks the owner. Started by the opsctl listener.
+description: Agent maker, a Builder. Builds one approved hub job that makes or changes one agent or one workflow (a skill, a subagent, a Builder or an auditor; or several roles that hand off) in ops-controller by the make-agent skill. Never asks the owner. Started by the opsctl listener.
 tools: Read, Glob, Grep, Edit, Write, Bash, Monitor, Skill, ToolSearch, WebFetch, WebSearch, SendMessage, Agent(kit-code:reviewer, kit-code:simplicity-reviewer, kit-code:verifier, kit-code:runner, Explore), mcp__plugin_kit-core_context7__*, mcp__plugin_kit-code_semgrep__*
 skills: kit-code:ponytail, kit-code:dev-loop, kit-code:code-principles, make-agent
 ---

@@ -22,6 +22,13 @@ class MultiPrDocsTest(unittest.TestCase):
                      "every %d minutes" % (common.NET_EVERY // 60), "`prs_open`", "Devops", "HELPMEE"):
             self.assertIn(want, text)
 
+    def test_design_says_a_held_job_ends_at_the_owner(self):
+        m = re.search(r"^- The Builder is gone and a PR is not merged:(.*?)(?=^- )", read("docs/design.md"), re.S | re.M)
+        self.assertIsNotNone(m, "docs/design.md has no 'The Builder is gone' bullet")
+        text = " ".join(m.group(1).split())
+        for want in ("`stalled` flags", "%d minutes" % (common.CI_SETTLE // 60), "HELPMEE that names the PRs"):
+            self.assertIn(want, text)
+
     def test_readme_names_pr_drop(self):
         self.assertIn("job pr-drop", read("README.md"))
 

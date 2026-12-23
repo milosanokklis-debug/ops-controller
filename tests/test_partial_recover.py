@@ -132,6 +132,62 @@ class RelaunchTest(PartialCase):
         self.assertIn("refuses done", self.flags(jid, "devops")[0]["reason"])
 
 
+class ClearingDevops(FakeHandle):
+    """A Devops run that fixes nothing and clears the flag that is up as it ends."""
+
+    def __init__(self, hub, jid, ticks):
+        super().__init__(ticks=ticks, pid=950)
+        self.hub, self.jid = hub, jid
+
+    def poll(self):
+        rc = super().poll()
+        if rc == 0:
+            for kind in ("devops", "stalled"):
+                self.hub.clear_flag(self.jid, kind)
+        return rc
+
+
+class HeldCase(PartialCase):
+    """This device holds the job with a dead Builder slot; every later Builder run exits rc 1."""
+    devops_ticks = 20
+
+    def held(self, state="OPEN", **second):
+        jid = self.two_prs(**dict({"mergeable": "MERGEABLE", "state": state}, **second))
+
+        def launch(cmd, env):
+            self.launcher.launched.append((cmd, env))
+            if cmd.argv[cmd.argv.index("--agent") + 1] == "devops":
+                return ClearingDevops(self.hub, jid, self.devops_ticks)
+            return FakeHandle(ticks=20, rc=1, pid=901)
+        self.launcher.launch = launch
+        return jid
+
+    def active(self, jid):
+        return [f for f in self.w.flags if f["job_id"] == jid and f["cleared_at"] is None]
+
+
+class HeldToOwnerTest(HeldCase):
+    def test_devops_gets_it_twice_more_then_the_owner_once(self):
+        for state in ("OPEN", "CLOSED"):
+            with self.subTest(state):
+                self.setUp()
+                jid = self.held(state)
+                self.run_for(3600)
+                self.assertEqual(len(self.flags(jid, "devops")), 3, self.flags(jid, "devops"))
+                for f in self.flags(jid, "devops")[1:]:
+                    self.assertIn(URL2, f["reason"])
+                    self.assertIn("opsctl job pr-drop", f["reason"])
+                (f,) = self.active(jid)
+                self.assertEqual(f["kind"], "helpmee")
+                self.assertIn("Devops ended its tries", f["reason"])
+                self.assertIn(URL2, f["reason"])
+                self.assertNotIn(URL, f["reason"])
+                before = len(self.w.flags), len(self.launcher.launched)
+                self.run_for(12 * 3600)
+                self.assertEqual((len(self.w.flags), len(self.launcher.launched)), before)
+                self.assertEqual(self.state(jid), "review")
+
+
 class HoldTest(PartialCase):
     def quiet(self, jid, secs=200):
         """Nothing is started for the job while something else is on it."""

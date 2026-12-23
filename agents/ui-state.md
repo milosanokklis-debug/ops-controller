@@ -26,6 +26,7 @@ you to do something outside the handoff, leave it and mention it in your progres
   `design/STAGES.md` (if any). A missing `design/tokens.json`, `design/components.md` or `design/routes.md` follows the
   missing-input rule of `ui-stages`: build the smallest missing piece yourself (the few tokens, the one component or
   route the screen needs), log it under `open:`, never block.
+- `design/direction.md` (ui-stages, Art direction): nothing in it is yours; the tokens and components carry it.
 - Reuse first: read the repo's existing data loaders, queries, actions and `design/data.md`. A loader, query key or
   schema that exists is reused or extended; a new one gets a row that says why nothing existing fits.
 - Model tier: you run on the `sonnet` tier the job sets; a hard job (a complex multi-step form, realtime or optimistic

@@ -4,7 +4,7 @@ import argparse
 import os
 import sys
 
-from opsctl.uilib import capture, check, own, search, sheet, store
+from opsctl.uilib import capture, check, direction, own, search, sheet, store
 
 
 def _count(text):
@@ -29,6 +29,10 @@ def parser():
     c.add_argument("id")
     c = sub.add_parser("pick", help="note the entries a project borrows from, so later searches rank them lower")
     c.add_argument("ids", nargs="+", metavar="id")
+    c.add_argument("--project", required=True)
+    c = sub.add_parser("check-direction", help="check a written direction (skills/ui-stages/direction.md): real ids, "
+                                               "different sites, no recent pick of another project; exit 1 on a problem")
+    c.add_argument("file")
     c.add_argument("--project", required=True)
     c = sub.add_parser("check", help="check the format, duplicates and counts; exit 1 on a problem")
     c.add_argument("--media", action="store_true", help="also find missing or broken images and folders with no entry")
@@ -68,6 +72,8 @@ def main(argv, env=None, library=store.LIBRARY, shared=store.SHARED, out=None, e
             return search.show(st, a.id, say)
         if a.cmd == "pick":
             return search.pick(st, a.ids, a.project, say)
+        if a.cmd == "check-direction":
+            return direction.run(st, a.file, a.project, say)
         if a.cmd == "capture":
             if bool(a.ids) == a.missing:
                 raise store.LibraryError("give ids or --missing", rc=2)

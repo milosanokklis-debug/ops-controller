@@ -331,6 +331,9 @@ images; the other users still get the notes and links.
 To look through the library, run `opsctl ui-lib sheet` as `agent` and open the file it prints
 (`/srv/ui-library/contact-sheet.html`) in a browser. Run it again after entries were added.
 
+To add a site we made for you, tell the lane console "I like the new stock page, add it to the library". It adds only
+what you name. A site of the work lane stays visible to the work lane only.
+
 ## Upgrade to this version (per device and user)
 1. Stop the listener: `systemctl --user stop opsctl-listen` (running agents keep running).
 2. `git -C ~/code/ops-controller pull --ff-only`, then `./install.sh --lane <lane>`.

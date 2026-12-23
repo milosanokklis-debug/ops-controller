@@ -220,7 +220,7 @@ class Updater:
         alive(pid, session_id): that agent process lives (opsctl/proc.py)."""
         self.make_hub = make_hub or (lambda env, sd: hub)
         self.tag = None  # a sibling instance's pass: its name ("default" for the default one), on its steps
-        self.sibling_network, self.sibling_clean = set(), set()  # keys of siblings()' "merges of" steps
+        self.sibling_network, self.sibling_clean = set(), set()
         self.alive = alive or (lambda pid, sid: bool(pid) and proc.is_ours(pid, sid))
         self.hub, self.sd, self.here, self.root, self.lane, self.device = hub, state_dir, here, work_root, lane, device
         env = dict(os.environ if env is None else env)

@@ -45,6 +45,37 @@ class Case(unittest.TestCase):
         return rc, out.getvalue()
 
 
+class TestAnswerInEventTurn(Case):
+    """Job 76d428b2: an event turn has no owner in it, so it answers no question."""
+
+    def env(self, turn):
+        e = {"PATH": "/bin", "OPS_CONSOLE_TOKEN": TOKEN, "OPS_CONSOLE_LANE": "personal"}
+        return e if turn is None else dict(e, OPS_CONSOLE_TURN=turn)
+
+    def test_76d428b2_an_event_turn_answer_is_refused_and_nothing_is_sent(self):
+        for text, stdin in (("Reuse the CSV writer.", ""), ("-", "Reuse the CSV writer.")):
+            with self.subTest(text=text):
+                rc, out = self.run_cli("answer", "j-1", "q-9", text, env=self.env("event"), stdin=stdin)
+                self.assertEqual(rc, 2, out)
+                self.assertEqual(self.hub.calls, [])
+                self.assertIn("event turn never answers", out)
+                self.assertIn("leave the question open for the owner", out)
+
+    def test_76d428b2_an_owner_turn_or_unmarked_answer_is_sent(self):
+        for turn in ("owner", None):
+            with self.subTest(turn=turn):
+                self.hub.calls.clear()
+                rc, out = self.run_cli("answer", "j-1", "q-9", "Use port 8080", env=self.env(turn))
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(self.hub.calls, [(TOKEN, "POST", "/console/jobs/j-1/questions/q-9/answer",
+                                                   {"answer": "Use port 8080"})])
+
+    def test_76d428b2_an_event_turn_still_approves(self):
+        rc, out = self.run_cli("approve", "j-1", env=self.env("event"))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.hub.calls, [(TOKEN, "POST", "/console/jobs/j-1/approve", {})])
+
+
 class TestRoutes(Case):
     CASES = [
         (("jobs",), "GET", "/console/jobs", None),

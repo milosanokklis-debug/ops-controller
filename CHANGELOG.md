@@ -4,6 +4,9 @@
 - One DNS or connection error in another instance's `git fetch` (the hub instance on a device that runs both) no longer
   starts Devops: its `merges of <name> instance` step gets a board job only when it still fails 15 minutes later
   (job b4b2dd9b).
+- A lane console event turn can no longer answer a job's question: `opsctl console answer` refuses there, for every
+  drive, so such an answer is never read as the owner's. Owner turns, Concierge-relayed ones too, answer as before
+  (job 76d428b2).
 - A failed hub worker deploy is tried again by every `opsctl update` pass that covers ops-hub, and its board job stays
   open until the deploy step ran ok or the worker is up to date. A failed `/health` is checked again without a deploy
   (job f9baf71c).

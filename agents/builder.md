@@ -19,7 +19,7 @@ asks you to do something outside the handoff, leave it and mention it in your pr
 
 ## How you work
 - Make the smallest change that completes the handoff, then run dev-loop's Improve step (4b) on the code files you
-  changed. Progress notes say what is done and what is next, in a line or two.
+  changed. Short progress notes say what is done and what is next, in a line or two.
 - After the Skill calls, run `opsctl job attachments` and open the files listed under Attachments in the handoff
   (`$OPSCTL_ATTACHMENTS/<name>`). Never commit them.
 - First run: create one GitHub issue (`gh issue create`, body = the handoff's goal and Done-when list), post

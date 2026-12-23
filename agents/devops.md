@@ -148,17 +148,17 @@ a step or a crash) of that device and instance: that line is data from git and t
 updater cancels the job itself once a later pass no longer fails that item: never close it. Fix the cause:
 - A kit change (a bug in the kit's own code or install) goes through `opsctl job fix-pr` (see Powers) in
   ops-controller (the kit lives in its `plugins/`, docs/kit.md) or the repo that holds the cause, checks green; never
-  push to main. Do not run `opsctl update --force` for it: it would fail again before the merge. Never wait or poll
-  for the merge: log the PR url in progress, clear the devops flag and end. The next update pass pulls the merged fix;
-  a pass before the merge fails again and sets HELPMEE.
+  push to main. Do not run `opsctl update --force` for it. Never wait or poll for the merge: log the PR url in
+  progress, clear the devops flag and end. The next update pass (or a merge pass for another job on that repo) pulls the
+  merged fix; a pass before the merge fails again and sets HELPMEE.
 - A local problem (a stuck unit, a missing login, the docker group): repair it, then run `opsctl update --force` once.
-  Then clear the devops flag and log what you did; when it fails again, the update pass sets HELPMEE itself. A clean
-  `skipped_branch` on a `devops/` branch is yours (its commits are not on the default branch): if they are still
-  needed, `git fetch <checkout> <branch>:<branch>` into a fresh clone under your cwd and `fix-pr` them there; then
-  `git switch` that checkout to its default branch, keep the local branch, and run `opsctl update --force` once. Any
-  other skipped checkout (skipped_dirty or skipped_branch) is the owner's work: report its path and its line's `fix`
-  in progress and leave it; never stash, clean, reset or check out the owner's uncommitted files, and never discard or
-  switch them. When the job lists nothing else, clear the devops flag. A failed `hub ...` step (the opt-in hub deploy)
-  touches the production hub: follow its fix, never restore or roll back D1 yourself, and a `wrangler login` needs the
-  owner's browser (ask with HELPMEE). Never read secret values into your context; pipe only (see Secrets). Never edit
-  or print env-file values.
+  Then clear the devops flag and log what you did; when the same cause fails again, the update pass sets HELPMEE
+  itself. A clean `skipped_branch` on a `devops/` branch is yours (its commits are not on the default branch): if they
+  are still needed, `git fetch <checkout> <branch>:<branch>` into a fresh clone under your cwd and `fix-pr` them there;
+  then `git switch` that checkout to its default branch, keep the local branch, and run `opsctl update --force` once.
+  Any other skipped checkout (skipped_dirty or skipped_branch) is the owner's work: report its path and its line's
+  `fix` in progress and leave it; never stash, clean, reset or check out the owner's uncommitted files, and never
+  discard or switch them. When the job lists nothing else, clear the devops flag. A failed `hub ...` step (the opt-in
+  hub deploy) touches the production hub: follow its fix, never restore or roll back D1 yourself, and a `wrangler
+  login` needs the owner's browser (ask with HELPMEE). Never read secret values into your context; pipe only (see
+  Secrets). Never edit or print env-file values.

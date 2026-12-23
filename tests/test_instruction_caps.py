@@ -9,7 +9,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CAP_LINE = re.compile(r"^\s*(agents/\S+\.md)=(\d+)$", re.M)
-F10_AGENTS = ("lane-console", "bigbosssteven", "project-manager", "devops", "qa-kevin")
+F10_AGENTS = ("lane-console", "bigbosssteven", "project-manager", "devops", "qa-kevin", "agent-maker")
 
 
 def caps():

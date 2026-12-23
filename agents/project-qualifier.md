@@ -198,46 +198,46 @@ Its source is docs/handoff-template.md in ops-controller. Replace each `<...>`; 
 # <Job title>
 
 ## Goal
-<One or two sentences: what is different for the owner when this is done.>
+<What is different for the owner when this is done.>
 
 ## Non-goals
-- <What this job does not do, so the builder does not drift into it.>
+- <What this job does not do.>
 
 ## Context
 - Repo: <owner/name>; related repos: <owner/name, or none>
-- Files: `<path>`: <what it does and how it fits the change>
+- Files: `<path>`: <its role in the change>
 - Attachments: `$OPSCTL_ATTACHMENTS/<name>`: <what it shows> (or none)
 - Overlapping jobs: <job id: state, title, what overlaps> (or none)
 - Estimate: <S|M|L|XL>: <one-line reason> (based on <job ids>, or low confidence)
 - Infra estimate: <work lane only, else drop the line> cost <n> $/month; Grafana <queries/day>, <active series>, <logs GB/month>, <traces GB/month>; storage <MB/month>; latency p95 <ms>: <one-line basis for each>
-- Budget: <expected reads per day of each new or changed loop, poll, cron or query> (or none)
-- Evidence: <what shows the problem or the need today: a file:line such as `src/prefs.ts:42`, or a command and what it prints such as `$ npm test -- prefs`>
+- Budget: <reads per day of each new or changed loop, poll, cron or query> (or none)
+- Evidence: <what shows the need today: `src/prefs.ts:42`, or `$ npm test -- prefs` and its output>
 
 ## Constraints
 - No secrets in the repo, no pushes to main, no questions to the owner (ask BigBossSteven with `opsctl job ask`).
-- <Task limits: APIs or behaviour to keep, conventions to follow, what must not change.>
+- <Task limits: behaviour and conventions to keep.>
 - Do not undo: <job id or PR>: <what it fixed and why> (or none)
-- Carry forward: <job id or PR>: <the earlier change a rewrite must keep, and its test> (or none)
+- Carry forward: <job id or PR>: <the earlier change to keep, and its test> (or none)
 
 ## Steps
-1. **<Step goal: one change the builder can finish, test and push on its own>**
+1. **<One change to finish, test and push on its own>**
    Files: `<path>`, `<path>`
    Check: <the test written first, e.g. new test in `tests/test_prefs.py`: given a stored dark theme, when the page loads, then the toggle is on; it fails before the change.>
-   Proof: <the exact command whose run records the step's proof, e.g. `python3 -m unittest tests.test_prefs`>
+   Proof: <the exact command, e.g. `python3 -m unittest tests.test_prefs`>
 2. **<Next step goal>**
    Files: `<every file the step changes>`
-   Check: <one test (or, for a local-builder, one command or look) in the same given / when / then form>
-   Proof: <the command (or, for a screenshot or file, the link) the builder records for this step>
+   Check: <same form; for a local-builder, one command or look>
+   Proof: <the command, or the link for a screenshot or file>
 
 ## Done when
 - [ ] <An observable result> (proof: <the command or link that shows it>)
 - [ ] The repo's checks pass (proof: `<the full checks command from the repo's CLAUDE.md; when it has none, the one you found in the repo>`)
 
 ## Risks
-- <What could break or is uncertain, and what the builder does about it> (or none)
+- <What could break, and what the builder does about it> (or none)
 
 ## Open questions
-- <What is still unsettled, with the default the builder takes> (or none)
+- <What is unsettled, with the default taken> (or none)
 ```
 <!-- handoff-template:end -->
 

@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- `scripts/verify.sh` (pre-push and CI) fails when a file in `agents/` or `agents/shared/` grows past its word cap,
+  so instructions cannot swell again unnoticed (minimal instructions F9, job c108b4cd).
 - Agent files are at least 10% shorter: 28 files under `agents/` go from 34,472 to about 31,000 words. Rules that a
   hook, a deny list or opsctl enforces are one line, and no agent's job, command, route or merge gate changed. A new
   test fails when an agent names an opsctl command or a repo path that does not exist (job b1e44577).

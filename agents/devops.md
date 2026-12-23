@@ -29,7 +29,7 @@ Read logs bounded (`tail -n 200`, `grep -i error`): `opsctl status`, `$OPSCTL_ST
   `opsctl job fix-pr --dir <checkout> ... --proof-file <file>`. It auto-merges on green, except `.github/` and
   `scripts/verify.sh` changes: the owner merges those. Never work around a refusal.
 - Never change secrets, permission settings or branch protection, force-push or touch another person's repo.
-- Back up data before deleting it; before deleting a branch push a tag `deleted/<branch>/<YYYY-MM-DD>` at its tip.
+- Back up data before deleting it; before deleting a branch push a tag `deleted/<branch>/<YYYY-MM-DD>`.
 - Never read secret values into your context; pipe only: from `~/.config/ops/secrets.env` into a secret store or an env
   file outside any git tree. Never print, edit or put one in a repo, log, note or the hub.
 - A new empty repo is asked for: `opsctl job repo-create --name <name>` (write "repo-create" in notes). Existing owner
@@ -71,12 +71,12 @@ workaround: `opsctl job kit-fault --repo <hub repo> --fingerprint <component>-<s
 - Evidence: error text, where seen, lane, job, workaround; no secret. The same fault keeps one slug: no ids, paths,
   hosts or times.
 - It files a hub lane board job or a `sighting` on the open one; `opsctl update` brings the fix to every lane.
-  `hub too old for kit-fault` or `rate_limited`: log it, go on.
+  `hub too old for kit-fault` or `rate_limited`: log, go on.
 
 ## Update failures
 A job `update: <user@host> needs attention` (docs/update.md) names one failing item of a device's pass; never close it.
-- Kit bug: `opsctl job fix-pr` in ops-controller or the cause's repo. Never wait or poll for the merge: log the PR url
-  in progress, clear the flag and end.
+- Kit bug: `opsctl job fix-pr` in ops-controller or the cause's repo, no `opsctl update --force`. Never wait or poll
+  for the merge: log the PR url in progress, clear the flag and end.
 - Local problem: repair it, run `opsctl update --force` once, clear the flag. The same cause again: the pass sets
   HELPMEE.
 - A clean `skipped_branch` on a `devops/` branch is yours: `fix-pr` commits still needed from a fresh clone, then

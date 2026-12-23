@@ -51,9 +51,8 @@ class TestDefinition(unittest.TestCase):
 
     def test_AC_6_2_names_what_the_console_must_know(self):
         for needle in ("opsctl console", "journalctl --user -u opsctl-listen", "OPS_CONSOLE_LANE", "sudo",
-                       "other lane", "opsctl console job", "systemctl --user", "qualifier", "ops-builder",
-                       "bigbosssteven", "devops", "helpmee", "awaiting_approval", "~/.config/opsctl/settings.json",
-                       "~/code/.wt", "data"):
+                       "other lane", "opsctl console job", "systemctl --user", "devops", "helpmee",
+                       "`opsctl docs guide`", "~/.config/opsctl/settings.json", "~/code/.wt", "data"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, self.body)
 
@@ -236,12 +235,14 @@ class TestEventsAgentNeverAnswers(unittest.TestCase):
 
 
 class TestConciergeReplies(unittest.TestCase):
-    def test_agent_has_a_concierge_replies_section(self):
-        text = read()
-        self.assertIn("## Replies through the concierge", text)
-        section = text.split("## Replies through the concierge", 1)[1].split("\n## ", 1)[0]
-        self.assertRegex(section, r"three short")
-        self.assertRegex(section, r"read aloud")
+    def test_3fe638d5_the_prompt_carries_the_concierge_style_only_on_a_spoken_message(self):
+        from opsctl import console
+        for via, wanted in (("concierge", True), (None, False)):
+            body = {"text": "retry it", "via": via}
+            out = console.prompt("personal", {"kind": "owner", "messages": [{"role": "owner", "body": body}]})
+            with self.subTest(via=via):
+                self.assertEqual("one to three short plain sentences" in out, wanted)
+                self.assertEqual("read aloud" in out, wanted)
 
     def test_v3_89_every_owner_reply_ends_with_a_spoken_line(self):
         text = read()
@@ -251,7 +252,6 @@ class TestConciergeReplies(unittest.TestCase):
         self.assertRegex(section, r"(?i)last line")
         self.assertRegex(section, r"(?i)one or two plain sentences")
         self.assertRegex(section, r"(?i)no markdown, code, links or ids")
-        self.assertIn("## Replies through the concierge", text)
 
 
 if __name__ == "__main__":

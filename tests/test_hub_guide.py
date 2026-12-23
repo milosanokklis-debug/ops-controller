@@ -54,6 +54,18 @@ class HubGuideTest(unittest.TestCase):
         self.assertEqual(sorted(rows(text, "Flags")), sorted(hub.FLAGS))
         self.assertLessEqual(len(text.splitlines()), 120)
 
+    def test_both_ways_to_create_a_repo_name_their_roles(self):
+        bullets = [" ".join(b.split()) for b in re.split(r"^(?=- |\d+\. |#|\n)", self.guide(), flags=re.M)]
+        ask = [b for b in bullets if "opsctl job new-repo ask" in b]
+        create = [b for b in bullets if "opsctl job repo-create" in b]
+        self.assertEqual((len(ask), len(create)), (1, 1))
+        for word in ("Qualifier", "owner approves"):
+            self.assertIn(word, ask[0])
+        for word in ("Builder", "Devops", "--public"):
+            self.assertIn(word, create[0])
+        self.assertEqual([r for r, c in jobcli.ROLE_CMDS.items() if "new-repo ask" in c], ["qualifier"])
+        self.assertEqual([r for r, c in jobcli.ROLE_CMDS.items() if "repo-create" in c], ["builder", "devops"])
+
     def test_checker_reports_each_unknown_name(self):
         sample = ("Run `opsctl job frobnicate`, `opsctl job proof erase` and `opsctl job progress --text x`.\n"
                   "Set `opsctl job flag set --kind devop`.\n"

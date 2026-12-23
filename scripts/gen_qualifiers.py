@@ -13,12 +13,12 @@ VARIANTS = {
     "job": {
         "file": "qualifier.md",
         "name": "qualifier",
-        "description": "Turns a hub coding job into a handoff ready for approval. Reads the repos, asks the owner short questions through the hub, then stores the handoff, a spoken brief, the Builder tier, a size estimate and one line of reasoning. Started by the opsctl listener, one run per stage.",
+        "description": "Turns a hub coding job into a handoff ready for approval. Started by the opsctl listener, one run per stage.",
     },
     "project": {
         "file": "project-qualifier.md",
         "name": "project-qualifier",
-        "description": "Turns a hub project's section or change job into a handoff ready for approval. Reads the project doc and the job's section, checks them against the repos, then sizes and qualifies like the Qualifier under the job's drive (PLAN or AUTO). Started by the opsctl listener for project_role section and change jobs.",
+        "description": "Turns a hub project's section or change job into a handoff ready for approval. Started by the opsctl listener.",
     },
 }
 BLOCK = re.compile(r"^\{\{#(job|project)\}\}\n(.*?)^\{\{/\1\}\}\n", re.S | re.M)

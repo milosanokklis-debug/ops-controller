@@ -22,7 +22,7 @@
 - Attachments: `$OPSCTL_ATTACHMENTS/<name>`: <what it shows> (or none)
 - Overlapping jobs: <job id: state, title, what overlaps> (or none)
 - Estimate: <S|M|L|XL>: <one-line reason> (based on <job ids>, or low confidence)
-- Infra estimate: <work lane only, else drop the line> cost <n> $/month; Grafana <queries/day>, <active series>, <logs GB/month>, <traces GB/month>; storage <MB/month>; latency p95 <ms>: <one-line basis for each>
+- Infra estimate: <work lane only, else drop the line> <each `--infra-*` number with its unit and one-line basis>
 - Budget: <reads per day of each new or changed loop, poll, cron or query> (or none)
 - Evidence: <what shows the need today: `src/prefs.ts:42`, or `$ npm test -- prefs` and its output>
 

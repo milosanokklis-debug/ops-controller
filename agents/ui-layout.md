@@ -28,6 +28,7 @@ something outside the handoff, leave it and mention it in your progress.
   `design/STAGES.md` (if any). A missing `design/tokens.json` or `design/components.md` follows the missing-input rule of
   `ui-stages`: build the smallest missing piece yourself (the few tokens, the one component the shell needs), log it
   under `open:`, never block.
+- `design/direction.md` (ui-stages, Art direction): read only the `layout` and `navigation` rows and the signature.
 - Reuse first: read the repo's existing layouts and `design/routes.md`. A layout that exists is reused or extended;
   a new one gets a row that says why nothing existing fits.
 - Read `skills/ui-stages/catalog/layout/index.md` (`~/.claude/skills/ui-stages/catalog/layout/index.md` when

@@ -185,6 +185,10 @@ class RulesTest(unittest.TestCase):
     def test_9cf2d202_art_direction_from_images(self):
         self.prose("~/.claude/skills/ui-stages/art-direction.md", "from images", "`Picked direction:`")
 
+    def test_b87f6397_direction_built_then_copied(self):
+        self.prose("scratch folder with `~/.claude/skills/ui-stages/direction.md`", "the picked `direction.md` into Context",
+                   "`Picked direction:`")
+
     def test_78b0f7dd_checks_command(self):
         self.block("the full checks command from the repo's CLAUDE.md")
 

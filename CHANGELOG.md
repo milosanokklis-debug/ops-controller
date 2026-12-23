@@ -1,10 +1,17 @@
 # Changelog
 
 ## Unreleased
-- The Qualifier reads less on every run, with the same rules, commands and steps: `agents/qualifier.md` went from 3,327 to
-  1,600 words, `agents/project-qualifier.md` from 3,469 to 1,754 and `docs/handoff-template.md` from 1,212 to 406. What
+- The Qualifier reads less on every run, with the same rules, commands and steps: `agents/qualifier.md` went from 3,337 to
+  1,600 words, `agents/project-qualifier.md` from 3,479 to 1,754 and `docs/handoff-template.md` from 1,212 to 406. What
   `opsctl job qualify` already refuses is no longer told, and one test per earlier rule keeps the rest (minimal
   instructions F6, job e83a738d).
+- UI agents build a new look from the reference library instead of Figma (job b87f6397, part 3 of 3).
+  `skills/ui-stages/direction.md` is the method: search, look at 8 images at most, combine a layout, navigation,
+  colors, components and motion from different sites, and write `design/direction.md`. New
+  `opsctl ui-lib check-direction` checks that file. `scripts/ui_tokens.py` takes `palette` and `fonts`. Qualifiers and
+  the Project-Planner record the owner's pick, each stage reads its own rows, and ui-qa reports a mismatch as
+  `check: direction`. Tell the lane console you like a finished site and it joins the library.
+  `docs/ui-direction-proof` compares four pages made with and without it. Kit 0.24.1.
 - UI library screenshots no longer show cookie banners that are part of the page, like GOV.UK's: they are rejected or
   hidden, never accepted. Each view starts without the other's cookies (job 134843ae).
 - A job with several PRs whose Builder is gone no longer loops through Devops in silence: when Devops clears its flag

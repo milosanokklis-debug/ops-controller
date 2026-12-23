@@ -24,7 +24,7 @@ Fetch these with WebFetch when you need the real page; do not quote them from me
 | https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-motion | The prefers-reduced-motion media query reference (MDN). |
 
 On a hub PC, `opsctl ui-lib search` finds good sites with screenshots and notes on what to borrow: the library in
-`skills/ui-stages/library`. New sites go there, not in this table. Code that may be copied is in the ui-stages catalog.
+`skills/ui-stages/library`. `~/.claude/skills/ui-stages/direction.md` says how to choose from it. New sites go there, not in this table. Code that may be copied is in the ui-stages catalog.
 
 ## Rules
 

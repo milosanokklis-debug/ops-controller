@@ -53,6 +53,11 @@ class DefinitionTest(unittest.TestCase):
                      "smallest missing piece", "used: <ids>", "ui_tokens.py build", "ui_tokens.py check"):
             self.assertIn(want, text)
 
+    def test_a_direction_sets_the_palette_and_fonts(self):
+        line = next(ln for ln in " ".join(self.body.split()).split(" - ") if "`palette`" in ln)
+        for want in ("design/direction.md", "`fonts`", "opsctl ui-lib show"):
+            self.assertIn(want, line)
+
     def test_is_a_registered_builder(self):
         self.assertIn("ui-tokens", agents.BUILDERS)
 

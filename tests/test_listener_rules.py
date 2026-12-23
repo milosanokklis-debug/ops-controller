@@ -29,11 +29,13 @@ class AgentFileRulesTest(unittest.TestCase):
         for name in AGENTS:
             with self.subTest(name):
                 sec = section(name, "QA Kevin")
-                self.assertRegex(sec, r"green CI.*critical: .*gate.* at the head.*opsctl job qa-request")
+                self.assertRegex(sec, r"green CI.*critical mode after the gate .*at the head.*opsctl job qa-request")
                 self.assertRegex(sec, r"one `--pr` and `--sha` per PR")
-                self.assertRegex(sec, r"test commands and their output")
+                self.assertIn("--results-file=<test-commands-and-output>", sec)
                 self.assertRegex(sec, r"PASS: `opsctl job done --pr")
-                self.assertRegex(sec, r"FAIL: .*ask again")
+                adapter = section(name, "Hub adapter")
+                self.assertRegex(adapter, r"QA FAIL: pull, fix on the same branch and PR, push")
+                self.assertIn("A push voids proofs, QA and gate: redo", adapter)
 
     def test_pr83_draft_until_done(self):
         for name in AGENTS:

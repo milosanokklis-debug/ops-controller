@@ -737,7 +737,7 @@ class Updater:
         A move with nothing to deploy advances the stamp."""
         failed = self.stamps.get("hub") == "failed"
         if not (r["result"] == "updated" or r["result"] == "current" and (self.force or failed)):
-            return False  # the checkout did not move and the last deploy did not fail
+            return False
         if not self.force:
             c = self.change(r, self.stamps.get("hub") or r["before"])
             if not c["significant"]:

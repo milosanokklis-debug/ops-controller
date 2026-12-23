@@ -11,7 +11,7 @@
 # <Job title>
 
 ## Goal
-<What is different for the owner when this is done.>
+<One or two sentences: what changes for the owner.>
 
 ## Non-goals
 - <What this job does not do.>
@@ -28,7 +28,7 @@
 
 ## Constraints
 - No secrets in the repo, no pushes to main, no questions to the owner (ask BigBossSteven with `opsctl job ask`).
-- <Task limits: behaviour and conventions to keep.>
+- <Task limits: APIs, behaviour and conventions to keep, what must not change.>
 - Do not undo: <job id or PR>: <what it fixed and why> (or none)
 - Carry forward: <job id or PR>: <the earlier change to keep, and its test> (or none)
 
@@ -47,7 +47,7 @@
 - [ ] The repo's checks pass (proof: `<the full checks command from the repo's CLAUDE.md; when it has none, the one you found in the repo>`)
 
 ## Risks
-- <What could break, and what the builder does about it> (or none)
+- <What could break or is uncertain, and what the builder does about it> (or none)
 
 ## Open questions
 - <What is unsettled, with the default taken> (or none)

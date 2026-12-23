@@ -60,6 +60,9 @@ class RulesTest(unittest.TestCase):
     def test_pr55_bigbosssteven_answers_first(self):
         self.prose("BigBossSteven may answer first", "`device:<id>`", "treat Steven's answer exactly like the owner's")
 
+    def test_the_block_asks_for_limits_and_uncertainty(self):
+        self.block("One or two sentences", "what must not change", "is uncertain")
+
     def test_pr65_one_template(self):
         with open(os.path.join(ROOT, "docs", "handoff-template.md"), encoding="utf-8") as f:
             doc = BLOCK.search(f.read()).group(1)
@@ -82,7 +85,7 @@ class RulesTest(unittest.TestCase):
         self.prose("Drive: plan", "`opsctl job qualify`", "same turn", "AUTO")
 
     def test_pr102_narrow_reads_and_fresh_sessions(self):
-        self.prose("grep -n", "sed -n 'a,bp'", "--depth 1", "~/.claude/projects", "run logs", "fresh session")
+        self.prose("grep -n", "sed -n 'a,bp'", "through `head` or `tail`", "--depth 1", "~/.claude/projects", "run logs", "fresh session")
 
     def test_55ec0fa3_required_context(self):
         self.prose("`Required context read: <paths>`", "read every file")
@@ -95,7 +98,7 @@ class RulesTest(unittest.TestCase):
                    "never write the doc", "under Risks", names=(PROJECT,))
 
     def test_10bdbd58_size_estimate(self):
-        self.prose("opsctl job history", "S bottom quarter", "XL top quarter", "--estimate <S|M|L|XL>",
+        self.prose("opsctl job history", "when that has few rows", "S bottom quarter", "XL top quarter", "--estimate <S|M|L|XL>",
                    "--estimate-reason", "--estimate-basis", "--estimate-low-confidence")
         self.block("- Estimate: <S|M|L|XL>")
 
@@ -112,7 +115,7 @@ class RulesTest(unittest.TestCase):
         self.prose("short list of the likely repos (2 to 4)")
 
     def test_804ca104_work_lane_infra_estimate(self):
-        self.prose("Work lane", "--infra-cost", "--infra-cost-basis", "`Infra estimate:`", "25 dollars a month")
+        self.prose("Work lane", "--infra-cost", "--infra-cost-basis", "25 dollars a month")
         self.block("- Infra estimate: <work lane only")
 
     def test_4accbaf1_both_critical_lists_have_the_loop_rule(self):

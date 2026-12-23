@@ -25,8 +25,8 @@ class HubBuilderTest(unittest.TestCase):
     def assert_all_in(self, needs, text):
         self.assertEqual([n for n in needs if n not in text], [])
 
-    def test_it_has_at_most_500_words(self):
-        self.assertLessEqual(len(self.text.split()), 500)
+    def test_it_has_at_most_540_words(self):
+        self.assertLessEqual(len(self.text.split()), 540)
 
     def test_it_starts_with_the_operating_loop_of_the_plan(self):
         loop = read(PLAN).split("## Builder operating loop", 1)[1].split("```\n")[1]

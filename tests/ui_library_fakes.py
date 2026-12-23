@@ -29,6 +29,8 @@ def entry(kind, name="a", **over):
          "mode": "light", "found_on": {"name": "Gallery", "url": "https://gallery.example.com/", "award": None},
          "read_on": "2026-12-01", "why": WHY, "borrow": BORROW}
     e.update(copy.deepcopy(EXTRA[kind]))
+    if kind == "navigation":
+        e["pattern"] = "%s-%s" % (HOST[kind], name)
     e.update(over)
     return e
 

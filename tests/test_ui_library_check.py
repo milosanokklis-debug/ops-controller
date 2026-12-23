@@ -72,6 +72,21 @@ class CheckTest(unittest.TestCase):
         near = dict(fakes.PALETTE, surface="#f4f4f5")
         self.assert_problem([entry("colors"), entry("colors", "b", schemes={"light": near})], "color-b", "color-a", "palette")
 
+    def test_navigation_pattern_is_required_and_unique(self):
+        without = entry("navigation")
+        without.pop("pattern", None)
+        self.assert_problem([without], "nav-a", "missing field pattern")
+        self.assert_problem([entry("navigation", pattern="Side rail")], "nav-a", "pattern")
+        rail = [entry("navigation", pattern="side-rail"), entry("navigation", "b", pattern="side-rail")]
+        self.assert_problem(rail, "nav-b", "nav-a", "pattern")
+        self.check(rail[:1])
+        own = os.path.join(self.pc.private, "own", "personal", "nav-b")
+        os.makedirs(own)
+        with open(os.path.join(own, "entry.json"), "w") as f:
+            json.dump(rail[1], f)
+        rc, out, _ = self.pc.run("check")
+        self.assertEqual((rc, "navigation: 2" in out), (0, True), out)
+
     def test_AC_1_3_two_kinds_may_share_a_site_and_different_palettes_pass(self):
         green = dict(fakes.PALETTE, background="#0b1f16", surface="#123024", text="#ffffff", primary="#7fe0a8",
                      on_primary="#0b1f16", muted="#9fc4b0", border="#1f4a38", accent="#ffd166")

@@ -14,8 +14,8 @@ plugins the hub Builders use (kit-code, with kit-core and agent-skills, and the 
 scope; the guard step checks that nothing the hub uses still points into the kit's former repo; the tools step
 installs the kit's CLI tools (semgrep, graphify) as uv tools; the skills step copies this repo's skills/<name>/ to
 ~/.claude/skills/<name>/; the agents and skills steps also remove the RETIRED copies. Nothing else needs to be
-installed or cloned: opsctl clones each job's repo itself when the job starts. A home set up by an earlier version is migrated (the `migrate` step): the listener is stopped, the old
-state is moved, and the units step starts it again; the old setup's folder is left as it is.
+installed or cloned: opsctl clones each job's repo itself when the job starts. A home set up by an earlier version is
+migrated (the `migrate` step): the listener is stopped, the old state is moved, and the units step starts it again; the old setup's folder is left as it is.
 """
 import argparse
 import json
@@ -54,7 +54,6 @@ KIT_INSTALL = {"kit-code@agent-kit": ("agent-skills@addy-agent-skills", "kit-cor
                "kit-design@agent-kit": ("agent-skills@addy-agent-skills", "kit-core@agent-kit", "hallmark@hallmark",
                                         "design-and-refine@design-plugins", "taste-skill@agent-kit"),
                "vercel-react-skills@agent-kit": ()}
-# agents and skills this repo no longer ships; their copies under ~/.claude are removed
 RETIRED = {"agents": ("ui-builder.md", "ui-forge.md", "ui-forge-director.md", "ui-forge-assets.md",
                       "ui-forge-builder.md", "ui-forge-critic.md", "ui-forge-fx.md"),
            "skills": ("ui-change", "ui-forge")}

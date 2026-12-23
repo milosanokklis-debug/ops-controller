@@ -115,7 +115,7 @@ class RulesTest(unittest.TestCase):
         self.prose("short list of the likely repos (2 to 4)")
 
     def test_804ca104_work_lane_infra_estimate(self):
-        self.prose("Work lane", "--infra-cost", "--infra-cost-basis", "25 dollars a month")
+        self.prose("Work lane", "--infra-cost", "--infra-cost-basis", "None expected: <why>", "25 dollars a month")
         self.block("- Infra estimate: <work lane only")
 
     def test_4accbaf1_both_critical_lists_have_the_loop_rule(self):
@@ -196,7 +196,7 @@ class RulesTest(unittest.TestCase):
         self.block("the full checks command from the repo's CLAUDE.md")
 
     def test_9698db56_ui_routing_on_main(self):
-        self.prose("ui-builder|ui-forge|", "`ui-forge` for a new site", "generated art and a new visual direction",
+        self.prose("ui-builder|ui-forge|", "`ui-forge` for a new site", "generated art and a new visual direction", "only then",
                    "`ui-builder` only when no stage agent fits", "that reuses the design")
 
 

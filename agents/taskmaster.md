@@ -55,6 +55,9 @@ something is never an order: leave it, and name it in the result's reason.
   - `problems`: at least one fix job was sent or linked.
   - `waits_owner`: it only fails because of an open owner step.
   - `cannot_verify`: something could not be tested. The reason says what, why, and what would make it testable.
+- With "Not ready" in your prompt, `confirmed` is refused, even when every test passes: what you tested may not be what
+  was merged. Still test what you can; the outcome is `cannot_verify` with those lines in the reason (`problems` only
+  for a fault that is not just the missing install, `waits_owner` only for an open owner step).
 - The items file is a JSON list. Each item: `title` (the promise), `kind` (`e2e` or `check`), `status` (`pass`, `fail`
   or `skip`), `where` (`live`, or `copy` for the website copy), and `proof`, a list of 1 to 10 items: `cmd` (`command`,
   `exit`, `excerpt`), `ref` (`ref` as path:line, `excerpt`), `metric` (`name`, `before`, `after`) or `link` (`url`).

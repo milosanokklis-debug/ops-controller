@@ -38,7 +38,9 @@ class Case(unittest.TestCase):
     def run_(self, *argv, role="taskmaster", **env):
         e = {"OPSCTL_JOB_ID": self.jid, "OPSCTL_ROLE": role, "OPSCTL_STATE_DIR": self.dir,
              "OPSCTL_SETTINGS": os.path.join(self.dir, "settings.json"), "OPSCTL_CHECK_ID": self.check["id"],
-             "OPSCTL_CHECK_TOKEN": self.check["token"], "OPSCTL_CHECK_VERSIONS": json.dumps({"me/app": SHA}), **env}
+             "OPSCTL_CHECK_TOKEN": self.check["token"], "OPSCTL_CHECK_VERSIONS": json.dumps({"me/app": SHA}),
+             "OPSCTL_CHECK_NOT_READY": "[]", **env}
+        e = {k: v for k, v in e.items() if v is not None}
         out = io.StringIO()
         return jobcli.main(list(argv), env=e, hub=self.hub, out=out), out.getvalue()
 
@@ -106,6 +108,27 @@ class ResultTest(Case):
         self.assertEqual(self.result("cannot_verify", [item(proof=proof)], "--reason", "saw " + TOKEN)[0], 0)
         self.assertNotIn(TOKEN, json.dumps(self.state()))
         self.assertIn("[redacted]", self.state()["reason"])
+
+    def test_confirmed_is_refused_while_the_job_is_not_ready(self):
+        url = "https://github.com/me/app/pull/1"
+        for why in (url + " is merged as abc but not live: def runs", url + " cannot be read (HTTP 502)"):
+            with self.subTest(why=why):
+                rc, out = self.result("confirmed", [item()], OPSCTL_CHECK_NOT_READY=json.dumps([why]))
+                self.assertEqual(rc, 2, out)
+                self.assertIn(why, out)
+                self.assertIn("cannot_verify", out)
+                self.assertEqual(self.state()["state"], "checking")
+        rc, out = self.result("cannot_verify", [item()], "--reason", why, OPSCTL_CHECK_NOT_READY=json.dumps([why]))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.state()["outcome"], "cannot_verify")
+
+    def test_confirmed_is_refused_when_the_readiness_is_unknown(self):
+        for bad in (None, "", "not json", "{}", "null", '""', "0"):
+            with self.subTest(value=bad):
+                rc, out = self.result("confirmed", [item()], OPSCTL_CHECK_NOT_READY=bad)
+                self.assertEqual(rc, 2, out)
+                self.assertIn("cannot_verify", out)
+                self.assertEqual(self.state()["state"], "checking")
 
 
 class FixTest(Case):

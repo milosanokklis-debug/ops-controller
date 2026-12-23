@@ -21,6 +21,10 @@ class Docs(unittest.TestCase):
         for word in OUTCOMES + ("taskmaster_daily", "guards against mistakes", "check-site", "owner-step"):
             self.assertIn(word, text)
 
+    def test_confirmed_needs_every_merged_pr_live(self):
+        row = next(line for line in read("design.md").splitlines() if line.startswith("| `confirmed` |"))
+        self.assertIn("every merged PR live", row)
+
     def test_the_owner_steps_say_how_to_turn_it_off(self):
         self.assertIn("taskmaster_daily", read("owner-steps.md"))
 

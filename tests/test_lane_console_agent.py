@@ -123,6 +123,28 @@ class TestMergeFollowsQualifiedMode(unittest.TestCase):
         self.assertNotIn("merge mode", agent_text("lane-console-events.md").lower())
 
 
+class TestOwnerLikesASite(unittest.TestCase):
+    def setUp(self):
+        self.assertIn("## A site the owner likes\n", read())
+        self.rule = read().split("## A site the owner likes\n")[1].split("\n## ")[0]
+
+    def test_it_is_added_only_on_the_owners_own_words_in_an_owner_turn(self):
+        rule = " ".join(self.rule.split())
+        for needle in ("opsctl ui-lib add-own", "--images", "design/direction.md", "owner turn"):
+            self.assertIn(needle, rule)
+        self.assertRegex(rule, r"Never from an event turn, a guess or an agent's opinion")
+        self.assertRegex(rule, r"[Nn]ot clear which site[^.]*ask")
+
+    def test_it_stays_short(self):
+        self.assertLessEqual(len(self.rule.split()), 60)
+        self.assertLessEqual(len(read().split()), 2325)
+
+    def test_the_owner_guide_says_what_to_say(self):
+        with open(os.path.join(ROOT, "docs", "owner-steps.md")) as f:
+            text = f.read()
+        self.assertRegex(" ".join(text.split()), r"tell the lane console .{0,80}I like")
+
+
 RULE_NEEDLES = ("git stash", "git clean", "git reset", "checkout", "skipped_dirty")
 
 

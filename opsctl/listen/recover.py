@@ -8,6 +8,22 @@ from opsctl.listen.common import (CI_EVERY, CI_SETTLE, MERGE_REFUSED, NET_EVERY,
                                   PARTIAL_RESUMES, REOPEN_DAYS, REOPEN_REFUSED, _active, _open_questions)
 
 STATUS = {"conflict": "merge conflict with %s", "red": "checks red", "pending": "checks running", "green": "checks green"}
+BUILDER_GONE = "not every PR of the job is merged and its Builder ended"  # the first Devops flag of a held job
+
+
+def _last_clear(j):
+    return max((seconds(f.get("cleared_at")) or 0 for f in j.get("flags") or []), default=0)
+
+
+def _devops_tries(j):
+    """How many cleared flags Devops had since the held job's first one, or since its newest helpmee; the CI watch's
+    flags do not count."""
+    flags = [(f.get("kind"), str(f.get("reason") or ""), seconds(f.get("set_at")) or 0, f.get("cleared_at"))
+             for f in j.get("flags") or []]
+    first = min((at for _, why, at, _ in flags if why.startswith(BUILDER_GONE)), default=0)
+    start = max([first] + [at for kind, _, at, _ in flags if kind == "helpmee"])
+    return sum(kind == "devops" and cleared is not None and at >= start and not why.startswith("CI: ")
+               for kind, why, at, cleared in flags)
 
 
 def _pr_line(pr, st):
@@ -24,9 +40,9 @@ class RecoverMixin:
 
     def _partial_recover(self, j, now):
         """A review job with two or more PRs, one of them not merged, whose Builder is gone: its dead slot is relaunched,
-        PARTIAL_RESUMES times over the job's life, then Devops is flagged; without a slot here the hub puts the job
-        back in the queue. A job no device holds goes to _unheld. True while it is handled here, so the CI watch leaves
-        it alone."""
+        PARTIAL_RESUMES times over the job's life, then Devops is flagged and _held_to_owner takes over; without a slot
+        here the hub puts the job back in the queue. A job no device holds goes to _unheld. True while it is handled here,
+        so the CI watch leaves it alone."""
         if not self._in_review(j):
             return False
         jid = str(j.get("id"))
@@ -44,7 +60,11 @@ class RecoverMixin:
         left = [pr for pr, st in prs if not st["merged"]]
         key = "partial:%s" % jid
         n = self.tries.get(key, 0)
-        if not left or n > PARTIAL_RESUMES:
+        if not left:
+            return False
+        if n > PARTIAL_RESUMES:
+            if jid in self.slots and not any(self._ci_watched(jid, j, pr, st) for pr, st in prs):
+                self._held_to_owner(jid, j, ", ".join(left), now)
             return False
         if self.recover_next.get(jid, 0) > now:
             return True
@@ -54,7 +74,7 @@ class RecoverMixin:
             return True
         self.recover_next[jid] = now + CI_EVERY
         if n == PARTIAL_RESUMES:
-            reason = "not every PR of the job is merged and its Builder ended %d times: %s" % (n + 1, ", ".join(left))
+            reason = "%s %d times: %s" % (BUILDER_GONE, n + 1, ", ".join(left))
             if self._flag_devops(jid, j, reason):
                 self.tries[key] = n + 1
             else:
@@ -73,9 +93,8 @@ class RecoverMixin:
         review it is flagged again CI_SETTLE after Devops cleared its flag, PARTIAL_RESUMES times, then the owner gets a
         HELPMEE. Nothing else about its PRs holds it: this device may not see the one that is left, QA Kevin runs on a
         held job only, and an auto-merge can be stuck."""
-        cleared = max((seconds(f.get("cleared_at")) or 0 for f in j.get("flags") or []), default=0)
         if self._someone_on_it(jid, j) or _active(j, "usage") or _open_questions(j) \
-                or max(self.recover_next.get(jid, 0), cleared + CI_SETTLE) > now:
+                or max(self.recover_next.get(jid, 0), _last_clear(j) + CI_SETTLE) > now:
             return
         self.recover_next[jid] = now + CI_EVERY
         prs = self._job_prs(j, now)
@@ -84,18 +103,47 @@ class RecoverMixin:
         key = "unheld:%s" % jid
         n = self.tries.get(key, 0)
         if n >= PARTIAL_RESUMES:
-            try:
-                self.hub.set_flag(jid, "helpmee", "no device holds the job, and Devops ended its tries with a PR still not "
-                                                  "settled: %s" % left)
+            if self._ask_owner(jid, "no device holds the job, and Devops ended its tries with a PR still not settled: %s"
+                               % left):
                 self.tries.pop(key)
-            except HubError as e:
-                self.log("job %s: helpmee not set: %s" % (jid, e))
             return
         reason = "a PR is still not settled and no Builder can be resumed, since no device holds the job (%d/%d): %s. Merge " \
                  "it, or drop it with `opsctl job pr-drop`" % (n + 1, PARTIAL_RESUMES, left)
         self.refused.discard((jid, reason))
         if self._flag_devops(jid, j, reason):
             self.tries[key] = n + 1
+
+    def _ci_watched(self, jid, j, pr, st):
+        """The CI watch acts on this PR: open on the job's branch, and red, conflicting, or pending after its try."""
+        return (st["open"] and not st["cross"] and st["branch"] == self._branch(jid, j)
+                and (st["status"] in ("red", "conflict")
+                     or (st["status"] == "pending" and bool((self.ci.get(pr) or {}).get("busy")))))
+
+    def _held_to_owner(self, jid, j, left, now):
+        """The Builder of a held job used its relaunches and Devops its first flag: CI_SETTLE after each clear Devops is
+        flagged again until it had PARTIAL_RESUMES + 1 tries, then the owner gets a HELPMEE. A cleared HELPMEE starts
+        the count again."""
+        if max(self.recover_next.get(jid, 0), _last_clear(j) + CI_SETTLE) > now:
+            return
+        self.recover_next[jid] = now + CI_EVERY
+        n = _devops_tries(j)
+        if n > PARTIAL_RESUMES:
+            self._ask_owner(jid, "the Builder is gone, and Devops ended its tries with a PR still not merged or dropped: %s"
+                            % left)
+            return
+        reason = "a PR is still not merged and the Builder is gone (Devops try %d/%d): %s. Merge each one, or drop it with " \
+                 "`opsctl job pr-drop`" % (n + 1, PARTIAL_RESUMES + 1, left)
+        self.refused.discard((jid, reason))
+        self._flag_devops(jid, j, reason)
+
+    def _ask_owner(self, jid, reason):
+        """Set a HELPMEE. True when the hub took it."""
+        try:
+            self.hub.set_flag(jid, "helpmee", reason)
+        except HubError as e:
+            self.log("job %s: helpmee not set: %s" % (jid, e))
+            return False
+        return True
 
     def _reopen(self, jid, prs, reason, now):
         """Ask the hub to put the job back in the build queue. True when it did."""

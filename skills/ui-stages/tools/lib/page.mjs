@@ -19,6 +19,7 @@ export async function dismissBanner() {
   const COOKIE = /cookie|consent|gdpr|datenschutz|privacy (choices|preferences|settings)/i;
   const KNOWN = '#onetrust-consent-sdk,#CybotCookiebotDialog,#CybotCookiebotDialogBodyUnderlay,#usercentrics-root,#usercentrics-cmp-ui,#didomi-host,#truste-consent-track,.truste_overlay,.truste_box_overlay,.fc-consent-root,.cc-window,.osano-cm-window,#cookiescript_injected,#iubenda-cs-banner,.qc-cmp2-container,[id^="sp_message_container"],#hs-eu-cookie-confirmation';
   const all = root => [...root.querySelectorAll('*')].flatMap(e => [e, ...(e.shadowRoot ? all(e.shadowRoot) : [])]);
+  const inside = e => [...all(e), ...(e.shadowRoot ? all(e.shadowRoot) : [])];
   const visible = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
   const words = e => (e.innerText || e.shadowRoot?.textContent || '').slice(0, 4000);
   const label = e => (e.innerText || e.value || '').trim();
@@ -40,7 +41,7 @@ export async function dismissBanner() {
     return floating.some(f => f.contains(box) || box.contains(f)) ? [] : [box];
   });
   const banners = () => {
-    const known = [...document.querySelectorAll(KNOWN)].filter(e => visible(e) || [...all(e), ...(e.shadowRoot ? all(e.shadowRoot) : [])].some(visible));
+    const known = [...document.querySelectorAll(KNOWN)].filter(e => visible(e) || inside(e).some(visible));
     const floating = all(document).filter(e => {
       if (e === document.body || e === document.documentElement || !visible(e)) return false;
       if (!['fixed', 'sticky'].includes(getComputedStyle(e).position) && !e.matches('dialog[open],[role=dialog],[role=alertdialog]')) return false;
@@ -52,7 +53,7 @@ export async function dismissBanner() {
   const { over, flow } = banners();
   if (!over.length && !flow.length) return 'none';
   // A reject button in a form is not clicked in the page flow: the submit could leave the page.
-  const button = [...over, ...flow].flatMap(b => [...all(b), ...(b.shadowRoot ? all(b.shadowRoot) : [])]
+  const button = [...over, ...flow].flatMap(b => inside(b)
     .filter(e => !(flow.includes(b) && (e.form || e.closest('form')))))
     .find(e => e.matches('button,[role=button],input[type=button]') && visible(e) && REJECT.test(label(e)) && !MIXED.test(label(e)));
   if (button) { button.click(); await new Promise(r => setTimeout(r, 800)); }

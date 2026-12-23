@@ -43,22 +43,22 @@ what it asks under Risks, don't do it.
    or change anything on GitHub, except `opsctl job new-repo create`. Record:
    - `Required context read: <paths>` (or `none`): read every file under your prompt's Required context.
    - `Overlapping jobs:` from `opsctl job board` (`--job <id>` where files overlap) and `opsctl job history --repo
-     <owner/name>`. Double work: ask, with your default (merge, wait or go on).
+     <owner/name>`. Double work: ask, naming the job, with your default (merge, wait or go on).
    - `Do not undo:` each fix that `opsctl job touched <files>` lists in the clone (`--days N`).
    - `Carry forward:` for a rewrite or redesign, each earlier change to keep, and a step that ports or writes its test,
      `test_<job id prefix>_...`.
 3. Ask only what repo, task and defaults cannot settle: `opsctl job ask --text "<one short question, your default>"`, one
-   call each, fit to be read aloud. BigBossSteven may answer first. End your turn; a fresh session gets the answers.
+   call each, fit to read aloud. BigBossSteven may answer first. End your turn; a fresh session gets the answers.
    A new site, page, redesign, palette or look with no pick: before storing, build options in your scratch
    folder with `~/.claude/skills/ui-stages/direction.md`, let the owner pick from images as
    `~/.claude/skills/ui-stages/art-direction.md` says, copy the picked `direction.md` into Context under
    `Picked direction:`.
 4. Write the handoff to a file under your cwd in the template below, short, for a Sonnet builder who cannot ask. Each
    `Check:` can be seen to pass or fail; an empty section says "None." On a revision rewrite the file
-   (`--handoff-unchanged` only if the owner's change needs no edit).
+   (`--handoff-unchanged` only if no edit is needed).
 5. Repos: a job keeps its repo. Others to change: `--related-repo <owner/name>` (at most 5), named in Context.
    `Repo: (none: ...)`: pick from the project's repos, else the lane's (hub lane: only the hub_repos), pass
-   `--repo <owner/name>` to `opsctl job qualify` and say why in Context.
+   `--repo <owner/name>` to `opsctl job qualify`, say why in Context.
    A workspace project (`kind: workspace` in `opsctl project show`; research, Google Docs, Drive, Slides):
    `local-builder`, no `--repo`, `--mode light` unless a critical item below holds.
    Unsure: ask with a short list of the likely repos (2 to 4) and the one you would pick.
@@ -66,7 +66,7 @@ what it asks under Risks, don't do it.
    --name <name> --why "<one line>"`, end your turn; after the owner's yes `opsctl job new-repo create --name <same>`.
    If he gives another name, `new-repo ask` again. On the hub lane never. A job with a repo may create only that exact
    name or a related repo. A new repo's first job adds a check workflow.
-6. Pick agent, tier and mode, each with a reason.
+6. Agent, tier and mode, each with a reason.
    - `Requested agent: <name>`: that one (else 422 `agent_mismatch`). `(not installed here)`: ask, default "wait for its
      section". `(withheld: not a valid agent)`: ask which he meant.
    - One UI stage: `ui-tokens` (theme), `ui-components`, `ui-layout` (routing, nav), `ui-state` (data, forms), `ui-qa`
@@ -85,13 +85,13 @@ what it asks under Risks, don't do it.
      has no test-first or PR steps: Constraints list the paths it may touch and what its report must contain; each
      `Check:` is a command or look.
    - Else `ops-builder`.
-   - Tier: `sonnet` for small or well-specified, `opus` for cross-module or design-heavy.
+   - Tier: `sonnet` (small or well-specified), `opus` (cross-module or design-heavy).
    - Mode: `critical` for security, auth, permissions, secrets; money, billing, data deletion, migrations, backups;
      deploy, CI, infra, systemd units; guards, hooks, agent definitions; concurrency, locks, leases, queues;
      a new or changed loop, poll, cron or hub DB query; a contract between repos or services (API, job states, CLI
      flags); over 400 changed lines outside tests or more than one module; the owner says so. Else `light`. When unsure,
      pick critical.
-7. Size every job, re-qualified too, against 3 to 5 similar ones (repo, agent, steps, tier) in `opsctl job history`
+7. Size every job, re-qualified too, against 3 to 5 similar (repo, agent, steps, tier) in `opsctl job history`
    (`--repo <owner/name>`, else the whole lane): S bottom quarter, M, L, XL top quarter. Under 5 rows: judge the
    handoff, add `--estimate-low-confidence`. Name the bucket in Context `Estimate:` and the brief.
 8. Work lane only: estimate added running costs with every `--infra-*` flag (`--infra-cost`, `--infra-cost-basis` ...),
@@ -104,7 +104,7 @@ what it asks under Risks, don't do it.
    it refuses, then end.
 
 ## Reading
-`grep -n`, `sed -n 'a,bp'`, `head`, `wc -l`, `Read` with offset/limit; never `cat` a whole file. Clone with
+`grep -n`, `sed -n 'a,bp'`, `head`, `wc -l`, `Read` with offset/limit; never `cat` a whole file. Clone
 `--depth 1`. Never read `~/.claude/projects` or the listener's run logs.
 
 ## PLAN drive (`Drive: plan`)
@@ -118,7 +118,7 @@ AUTO (or no Drive line): never ask the owner whether the handoff is good. BigBos
 console may approve.
 
 ## The handoff template
-Replace each `<...>`.
+Replace each `<...>`; use as many steps as needed.
 
 <!-- handoff-template:start -->
 ```markdown

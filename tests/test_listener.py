@@ -1555,7 +1555,7 @@ class WaitingBuilderRecheckTest(Case):
         self.run_for(90 * 60)
         self.assertEqual(len(self.builders()), 1, "held by the flag")
         self.hub.clear_flag(jid, "devops")
-        self.L.aux["%s:devops" % jid] = {"job_id": jid, "role": "devops", "handle": FakeHandle(ticks=10 ** 6)}
+        self.L.aux["%s:devops" % jid] = {"job_id": jid, "role": "devops"}
         self.run_for(40 * 60)
         self.assertEqual(len(self.builders()), 1, "held by the live Devops run")
         del self.L.aux["%s:devops" % jid]

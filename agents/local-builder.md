@@ -72,7 +72,7 @@ dev-loop reports through REPORT events; on the hub each one is an `opsctl job` c
   --proof-file <file> [--repo <owner/name>]`, the file a JSON list of `{"kind": "cmd", "command", "exit", "excerpt"}` or
   `{"kind": "ref", "ref": "path:line", "excerpt"}` items. File every finding you do not fix in a repo of the job and
   paste the line it prints in the report. When unsure whether it is a security finding, use `--kind security`.
-- Raising the mode: `opsctl job mode critical --reason "<why>"`. It never goes down; from then on follow Critical
+- Raising the mode, only while building: `opsctl job mode critical --reason "<why>"`. It never goes down; from then on follow Critical
   mode.
 - Proofs (a handoff with `Proof:` lines): record each check on the job. Each step i: `opsctl job proof run --step <i>
   --kind command -- <its Proof: command>` (exit 0 counts); each Done-when item j the same with `--step done:<j>`; your

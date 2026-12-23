@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- The Qualifier reads less on every run, with the same rules, commands and steps: `agents/qualifier.md` went from 3,327 to
+  1,596 words, `agents/project-qualifier.md` from 3,469 to 1,752 and `docs/handoff-template.md` from 1,212 to 408. What
+  `opsctl job qualify` already refuses is no longer told, and one test per earlier rule keeps the rest (minimal
+  instructions F6, job e83a738d).
 - UI library screenshots no longer show cookie banners that are part of the page, like GOV.UK's: they are rejected or
   hidden, never accepted. Each view starts without the other's cookies (job 134843ae).
 - A job with several PRs whose Builder is gone no longer loops through Devops in silence: when Devops clears its flag

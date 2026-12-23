@@ -97,7 +97,8 @@ the diff, acceptance list, must-NOTs, check-diff output and `Improved` text. The
 
 ## Kit skills
 - `kit-code:code-graph` first in a repo with `graphify-out/`; `kit-code:ponytail-review` once on your diff before
-  `review --pr`; `kit-code:runner` and `Explore`, in `kit-code:caveman-report` style, for long output.
+  `review --pr` (fix what it finds); `kit-code:runner` and `Explore`, in `kit-code:caveman-report` style,
+  for long output.
 - A kit tool or MCP server fails to load: devops flag, never a silent skip.
 
 ## Never

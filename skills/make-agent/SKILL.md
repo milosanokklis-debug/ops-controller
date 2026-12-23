@@ -18,6 +18,10 @@ once before step 2 and check against it, not against memory.
 A progress note says what is done and what is next, in a line or two. A question the handoff, the code and sensible
 defaults do not settle goes to BigBossSteven (`opsctl job ask`): then end the turn, never wait in a loop.
 
+In a job with related repos `$OPSCTL_WORKTREES` maps each repo to its worktree. Commit and push in each one you change,
+open one PR per changed repo, each linking the others, and repeat `--pr <url>` in `opsctl job review` and
+`opsctl job done`.
+
 ## Steps
 
 ### 1. Research note
@@ -57,8 +61,6 @@ Render `templates/agent.md.tmpl` with `string.Template` (no new dependency) into
 Every place that must know the name. Each line is done in this job when that repo is one of the job's repos (its
 repo or a related repo), and is
 filed with `opsctl job followup --kind other` and linked in the PR body when it is not.
-`$OPSCTL_WORKTREES` maps each related repo to its worktree. Open one PR per changed repo, each linking the others, and
-repeat `--pr <url>` in `opsctl job review` and `opsctl job done`.
 - ops-controller `opsctl/agents.py`: a Builder in `BUILDERS` (then `opsctl job qualify --agent <name>` accepts it),
   an auditor in `AUDITORS`, a fixed role in `ROLES`; a subagent outside `agents/` in `EXTERNAL_AGENT_SERVERS`.
 - ops-controller, a Builder only: add the file to `AGENTS` in `scripts/sync-agent-sections.py` and

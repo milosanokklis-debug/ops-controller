@@ -53,7 +53,7 @@ if [ -f scripts/instruction_size.py ]; then
     agents/agent-audit.md=650
     agents/agent-improver-research.md=314
     agents/agent-improver.md=1026
-    agents/agent-maker.md=994
+    agents/agent-maker.md=998
     agents/agent-research-reader.md=194
     agents/agent-researcher.md=1631
     agents/bigbosssteven.md=1000

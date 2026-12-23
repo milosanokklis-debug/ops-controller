@@ -82,8 +82,10 @@ setting is on. The Builder asks with `opsctl job qa-request`. On FAIL it is resu
   question only the owner answers.
 - A Qualifier's question goes to the owner (`needs_answers`). For AUTO jobs BigBossSteven tries first; for PLAN jobs
   the owner answers in the chat.
-- A new repo is asked for with `opsctl job new-repo ask`: only the owner approves it, BigBossSteven leaves it.
-  `new-repo create` then makes it private. Never on the hub lane.
+- A Qualifier asks for a new repo with `opsctl job new-repo ask`: only the owner approves it, BigBossSteven leaves
+  it. After the owner approves, `new-repo create` makes it private. Never on the hub lane.
+- A Builder or Devops makes a new empty repo the task asks for with `opsctl job repo-create`: no approval step,
+  private unless `--public`, refuses an existing repo. On the hub lane the owner still adds it to `hub_repos`.
 - The asker is resumed, or started fresh, once every question is answered.
 
 ## Flags

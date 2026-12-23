@@ -1450,6 +1450,20 @@ class SiblingTransientFetchTest(Case):
         self.assertEqual([f[1] for f in self.hub.flags], ["devops"])
         self.assertEqual(self.keys(), [self.KEY])
 
+    def test_merge_only_pass_of_a_disabled_instance_gets_its_job_at_once(self):
+        os.remove(os.path.join(self.home, ".config", "systemd", "user", "default.target.wants",
+                               "opsctl-listen@hub.service"))
+        updater.merge_queue(os.path.join(self.home, ".local", "state", "opsctl-hub"), add={"job_id": "77"})
+        self.hub.progress = lambda jid, text: None
+        self.fetch_pass({self.hubtool: self.DNS})
+        self.assertEqual(self.keys(), [self.KEY], self.out.getvalue())
+
+    def test_unreadable_settings_make_a_job_at_once(self):
+        with open(os.path.join(self.home, ".config", "opsctl-hub", "opsctl", "settings.json"), "w") as f:
+            f.write("{")
+        self.fetch_pass({})
+        self.assertIn(self.KEY, self.keys(), self.out.getvalue())
+
     def test_auth_error_makes_a_job_at_once(self):
         self.fetch_pass({self.hubtool: self.AUTH})
         self.assertEqual(self.keys(), [self.KEY])

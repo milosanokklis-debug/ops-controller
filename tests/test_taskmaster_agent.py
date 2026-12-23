@@ -38,6 +38,13 @@ class DefinitionTest(unittest.TestCase):
                      "Never without evidence", "Done when", "follow-ups", "Clean up"):
             self.assertIn(want, self.text)
 
+    def test_it_names_the_outcome_for_a_job_that_is_not_ready(self):
+        rule = next(line for line in self.text.split(" - ") if "Not ready" in line)
+        for want in ("`confirmed` is refused", "`cannot_verify`", "those lines in the reason",
+                     "`problems` only for a fault that is not just the missing install",
+                     "`waits_owner` only for an open owner step"):
+            self.assertIn(want, rule)
+
 
 class RoleTest(unittest.TestCase):
     def setUp(self):

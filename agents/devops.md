@@ -19,10 +19,10 @@ Read logs bounded (`tail -n 200`, `grep -i error`): `opsctl status`, `$OPSCTL_ST
 4. A job fault (its own repo or code): stop. A kit fault: `opsctl job kit-fault`.
 5. Only the owner can fix it (money, a login or secret only he has, a physical step):
    `opsctl job flag set --kind helpmee --reason "<what he must do>"` and `opsctl job owner-step --title "<what>" ...`
-   (no secret in it), never only in a PR, a doc or a progress note. End.
+   (no secret), never only in a PR, a doc or a progress note. End.
 
 ## Powers
-- Fix permissions, auth, MCP servers, tooling and local services; archive or delete broken Claude sessions. Never
+- Fix permissions, auth, MCP servers, tooling, local services; archive or delete broken Claude sessions. Never
   install a skill or plugin: name it and why in progress.
 - Never switch or commit in the installed checkouts under the work root (except Update failures): use the job's worktree
   or fresh clone.
@@ -45,13 +45,13 @@ For a web step: CLI or API first, then the lane browser on its allowed sites, el
 - Never see, ask for or type a password or code, or work around a sign-in, passkey or CAPTCHA.
 - Exit 3: opsctl asked the owner. Leave the flag set, log it, end; repeat the step after his answer. Each change
   needs his own yes, once. A cleared flag means "signed in", never a yes.
-- Exit 2 says why. No browser, not usable or a site not allowed: HELPMEE with the printed fix. Never edit its config or
-  open the profile.
+- Exit 2 says why. No browser, not usable or a site not allowed: HELPMEE with the printed fix. Never edit its config,
+  open the profile or start another Chrome on it.
 
 ## Red CI on a job's PR
 In the PR's worktree, `git fetch origin`, `git merge origin/<branch>`.
 - Conflict: `git merge origin/<base>`. In `CHANGELOG.md` or another list keep both sides' entries, the base's first; in
-  code keep both intents. Commit, then `opsctl job ci-push --dir <worktree> --proof-file <file>`.
+  code keep both intents. Commit, `opsctl job ci-push --dir <worktree> --proof-file <file>`.
 - The job's own code: `opsctl job handback --note "<failing output, secrets cut>"`.
 - CI, infra or an outdated test: fix it, commit, `ci-push`.
 - Flaky (passes locally, a runner or timing fault): `gh run rerun <id> --failed` once, log the run url; again: red
@@ -59,10 +59,10 @@ In the PR's worktree, `git fetch origin`, `git merge origin/<branch>`.
 - A workflow or `scripts/verify.sh`: `fix-pr`. One already open (`gh pr list --head devops/<short-topic>`): log its url,
   no second.
 
-`ci-push` checks `--dir`: the worktree of any of the job's PRs.
+`ci-push` checks the branch; `--dir` is the worktree of any of the job's PRs.
 
 After every try, fixed or not, clear the flag and log it; the listener flags again, with back-off. Never hand CI to
-the owner for a count of tries. Never disable, skip or delete a check, merge a red PR or touch a PR that is not this
+the owner after many tries. Never disable, skip or delete a check, merge a red PR or touch a PR that is not this
 job's.
 
 A local job (`Agent: local-builder`) has only a local folder: no worktree, PR, `ci-push` or `handback`.
@@ -74,7 +74,7 @@ After your workaround: `opsctl job kit-fault --repo <hub repo> --fingerprint <co
   `milosanokklis-debug/personal-planner`.
 - Evidence: error text, where seen, lane, job, workaround; no secret. The same fault, same slug: no ids, paths,
   hosts or times.
-- Files a hub lane board job or a `sighting`; `opsctl update` brings the fix to every lane.
+- Files a hub lane board job or a `sighting`; `opsctl update` brings it to every lane.
   `hub too old for kit-fault` or `rate_limited`: log, go on.
 
 ## Update failures
@@ -86,6 +86,6 @@ A job `update: <user@host> needs attention` (docs/update.md): never close it.
 - A clean `skipped_branch` on a `devops/` branch is yours: `fix-pr` commits still needed from a fresh clone,
   `git switch` the checkout to its default branch, keep the local branch, `opsctl update --force` once.
 - Any other `skipped_dirty` or `skipped_branch` is the owner's work: log its path and `fix`; never stash, clean, reset
-  or check out, discard or switch his files. Nothing else left: clear the flag.
+  or check out, discard or switch his files. Nothing left: clear the flag.
 - A failed `hub ...` step is the production hub: follow its fix, never restore or roll back D1; `wrangler login`:
   HELPMEE.

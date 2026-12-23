@@ -82,8 +82,8 @@ How the hub works: `opsctl docs guide`.
 
 `REPORT <event>` is `opsctl job <event>`; blocked is the devops flag.
 - `gh pr create` needs a commit: `git commit --allow-empty`.
-- Light without QA Kevin or `Proof:` lines: on green CI `gh pr ready`, merge, then `done`. Otherwise never merge or
-  turn on auto-merge.
+- Light without QA Kevin or `Proof:` lines: on green CI `gh pr ready`, merge, then `done`. Otherwise keep it a
+  draft (a ready PR can auto-merge before the gate): never merge or turn on auto-merge.
 - A push voids proofs, QA and gate: redo.
 - Unfixed findings, reviewers' too: `opsctl job followup --kind=<kind> --fingerprint=<file>:<kind>:<slug>
   --title="<t>" --at <path:line> --problem="<p>" --fix="<f>" --proof-file=<file> --pr <url>`, linked in the PR body
@@ -113,8 +113,9 @@ the default branch in, `opsctl job touched --since "$base" <files>`; test that l
 
 ## QA Kevin
 <!-- shared:qa-kevin:start -->
-If required: on green CI, `opsctl job qa-request --pr=<url> --sha=<head>
---results-file=<test-output>`, then end.
+If required: on green CI (critical: and the gate recorded at the head), `opsctl job qa-request --pr=<url> --sha=<head>
+--results-file=<file>` (your test commands and their output; one `--pr` and `--sha` per PR), then end.
+FAIL: fix each finding, ask again. PASS: `opsctl job done --pr=<url>`.
 <!-- shared:qa-kevin:end -->
 
 ## Critical mode

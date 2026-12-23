@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- UI agents build a new look from the reference library instead of Figma (job b87f6397, part 3 of 3).
+  `skills/ui-stages/direction.md` is the method: search, look at 8 images at most, combine a layout, navigation,
+  colors, components and motion from different sites, and write `design/direction.md`. New
+  `opsctl ui-lib check-direction` checks that file. `scripts/ui_tokens.py` takes `palette` and `fonts`. Qualifiers and
+  the Project-Planner record the owner's pick, each stage reads its own rows, and ui-qa reports a mismatch as
+  `check: direction`. Tell the lane console you like a finished site and it joins the library. Kit 0.24.2.
 - Removed the deprecated `ui-builder` and `ui-forge` agents, the five `ui-forge-*` role agents and the `ui-change` and
   `ui-forge` skills. UI work goes to the stage agents (`ui-tokens`, `ui-components`, `ui-layout`, `ui-state`, `ui-qa`).
   `opsctl job qualify` refuses the old names, the listener starts neither, and `opsctl setup` deletes the installed

@@ -21,7 +21,7 @@ import time
 from urllib.parse import urlsplit
 
 from opsctl import checksite, direction, followup, gate, handoff as handoff_check, infra, newrepo, proof, qa
-from opsctl.agents import BUILDERS, TIERS, is_plan
+from opsctl.agents import BUILDERS, TIERS, data_block, is_plan
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
 
@@ -2484,8 +2484,23 @@ def _check_item(i, it):
     return dict(out, proof=_redact_items(proofs)) if proofs else out
 
 
+def _ready(env):
+    """confirmed needs the listener's word that nothing was left to wait for: OPSCTL_CHECK_NOT_READY is []."""
+    try:
+        waits = json.loads(env.get("OPSCTL_CHECK_NOT_READY", ""))
+    except ValueError:
+        waits = None
+    if waits == []:
+        return
+    why = (data_block("not-ready", "\n".join(map(str, waits))) if isinstance(waits, list)
+           else "OPSCTL_CHECK_NOT_READY is missing or not a JSON list")
+    raise Refused("confirmed needs a job that was ready to test; record cannot_verify with the reason:\n%s" % why)
+
+
 def _check_result(hub, jid, role, args, env, out):
     cid, token = _check(env)
+    if args.outcome == "confirmed":
+        _ready(env)
     try:
         items = json.loads(_read_text(args.items_file, "items"))
     except ValueError as e:

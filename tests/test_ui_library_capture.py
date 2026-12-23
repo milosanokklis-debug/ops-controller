@@ -40,6 +40,24 @@ PAGE = """<!doctype html><html lang=en><title>Shop</title>""" + STYLE + """
 <div id=bar><p>We use cookies to improve your visit.</p><button onclick="fetch('/accepted')">Accept all</button>
 <button onclick="fetch('/rejected');document.getElementById('bar').remove()">Reject all</button></div>""" % {"inj": INJECTION}
 HIDE = PAGE.replace("Reject all", "Allow essential and marketing cookies").replace("/rejected", "/accepted")
+# In-flow banners, shaped like GOV.UK's: no fixed position, no dialog.
+SITE = """<header><a href="/two">Two</a></header><main><h1>Title</h1><p>Body text of this page, long enough to count.</p>%s</main>"""
+IN_FLOW = "<!doctype html><html lang=en><title>Gov</title>" + STYLE + "<div class=wrap>%s" + SITE % "" + "</div>"
+GOV = IN_FLOW % """<div id=global-cookie-message class="cookie-banner" role=region aria-label="Cookies on this site" style="background:#ff00aa">
+<div id=ask><h2>Cookies on this site</h2><p>We use some essential cookies to make this service work.</p>
+<button type=submit onclick="fetch('/accepted')">Accept additional cookies</button>
+<button type=submit onclick="fetch('/rejected');document.cookie='seen=1';ask.hidden=true;done.hidden=false">Reject additional cookies</button></div>
+<div id=done hidden><p>You have rejected additional cookies.</p><button>Hide cookie message</button></div></div>
+<script>if (document.cookie) document.getElementById('global-cookie-message').remove()</script>"""
+ACCEPT_ONLY = IN_FLOW % """<div style="background:#ff00aa"><p>We use cookies on this site.</p>
+<div><button onclick="fetch('/accepted')">Accept cookies</button></div></div>"""
+IN_FORM = IN_FLOW % """<form action="/submitted" class=cookie-notice style="background:#ff00aa"><p>We use cookies on this site.</p>
+<button name=c value=1>Accept cookies</button><button name=c value=0>Reject cookies</button></form>"""
+LINK_REJECT = IN_FLOW % """<div class=cookie-banner style="background:#ff00aa"><p>We use cookies on this site.</p>
+<button onclick="fetch('/accepted')">Accept cookies</button> <a role=button href="/left-page">Reject cookies</a></div>"""
+CONTENT = "<!doctype html><html lang=en><title>Blog</title>" + STYLE + SITE % """
+<div style="background:#ff00aa;height:300px"><h2>About cookies</h2><p>A cookie is a small file.</p><button>Read more</button></div>
+<div style="background:#ff00aa;height:300px"><p>Our cookie recipe club.</p><button>Accept invitation</button></div>"""
 
 
 class Site(http.server.BaseHTTPRequestHandler):
@@ -198,6 +216,40 @@ class CaptureTest(Case):
             o = json.load(f)
         self.assertEqual((o["desktop"]["banner"], o["phone"]["banner"]), ("hidden", "hidden"))
         self.assertNotIn("#ff00aa", json.dumps(o))
+
+    def outline(self):
+        with open(os.path.join(self.out, "outline.json")) as f:
+            return json.load(f)
+
+    def banners(self, page):
+        got = self.capture({"/": html(page)})
+        self.assertEqual(got, {"status": "ok"})
+        o = self.outline()
+        return (o["desktop"]["banner"], o["phone"]["banner"]), json.dumps(o)
+
+    def test_an_in_flow_banner_is_rejected_and_its_confirmation_hidden(self):
+        banner, text = self.banners(GOV)
+        self.assertEqual(banner, ("rejected", "rejected"))
+        self.assertIn("/rejected", self.site.seen)
+        self.assertNotIn("/accepted", self.site.seen)
+        self.assertNotIn("#ff00aa", text)
+        self.assertIn("#0044cc", text)
+
+    def test_an_in_flow_banner_without_a_safe_reject_button_is_hidden(self):
+        for name, page in (("accept only", ACCEPT_ONLY), ("reject in a form", IN_FORM),
+                           ("reject is a link", LINK_REJECT)):
+            with self.subTest(name):
+                banner, text = self.banners(page)
+                self.assertEqual(banner, ("hidden", "hidden"))
+                self.assertNotIn("/accepted", self.site.seen)
+                self.assertFalse([p for p in self.site.seen if p.startswith(("/submitted", "/left-page"))])
+                self.assertNotIn("#ff00aa", text)
+                self.assertIn("#0044cc", text)
+
+    def test_content_that_only_mentions_cookies_stays(self):
+        banner, text = self.banners(CONTENT)
+        self.assertEqual(banner, ("none", "none"))
+        self.assertIn("#ff00aa", text)
 
     def test_AC_2_6_a_hostile_page_reaches_nothing_local(self):
         tcp = socket.create_server(("127.0.0.1", 0))

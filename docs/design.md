@@ -254,7 +254,9 @@ A hub job's PR with red CI never waits on the owner.
   1 h (`HELPMEE_RECHECK_SECS`), at most every 30 min (`HELPMEE_RECHECK_EVERY`), with gh only (no hub reads): the
   job's PRs, or `gh pr list --head <branch>` when the job has none (then posted as its `pr_url`). Every open PR green:
   the listener resumes the Builder to merge normally, without `--admin`; red or conflicting: it sets the devops flag.
-  Pending or a gh failure: nothing. One action per waiting period; the owner question stays open. A Builder never
+  Pending or a gh failure: nothing. At most one devops flag per waiting period; the re-check goes on after it, holds
+  while Devops is on the job (flag up, a live run or a queued restart request) and resumes the Builder once the PRs are
+  green. The owner question stays open. A Builder never
   calls a merge blocked before `gh pr checks --watch`, and `opsctl job helpmee` refuses a merge or CI question.
 
 ## A merged PR makes the job done
@@ -281,9 +283,13 @@ with an unsettled one is refused with `prs_open`. A job with one PR ends as desc
   not merged. Reopened, it holds the job again; merged, it needs the critical gate and QA Kevin's PASS like any PR.
 - The Builder is gone and a PR is not merged: the listener relaunches it at most 2 times over the job's life, with
   every PR's state (merged, conflict, red checks) in its note, then flags Devops, whose own tries end in a HELPMEE to
-  the owner. It waits while a flag, a question, a QA request, auto-merge or a queued restart is active, near the
-  usage limit and without a free build slot. A review job this device holds without a slot goes back to the build
-  queue through the hub; a refusal (another device holds it) is asked again after 6 hours.
+  the owner. When Devops clears its flag with a PR still not settled, the listener flags it again 15 minutes after the
+  clear, twice, then the owner gets a HELPMEE that names the PRs. The watchdog's `stalled` flags count as Devops tries
+  too, and those past the last try do not put the HELPMEE off; the CI watch's flags do not count, and it keeps a red
+  or conflicting PR. A HELPMEE cleared with a PR still open starts the count again.
+  The listener waits while a flag, a question, a QA request, auto-merge or a queued restart is active, and for a
+  relaunch also near the usage limit and without a free build slot. A review job this device holds without a slot goes
+  back to the build queue through the hub; a refusal (another device holds it) is asked again after 6 hours.
 - A job the hub reopened for Devops is in review, held by no device (it has no lease). While the hub keeps it there, 15
   minutes after Devops cleared its flag the listener flags Devops again, twice, then the owner gets a HELPMEE that names
   the PRs. A HELPMEE cleared with the job still in review starts this again. Once gh shows every PR merged, from any
@@ -514,7 +520,7 @@ use it. The job stays `done`; "checked" is a record beside it on the hub, which 
 
 | Outcome | Meaning | Needs |
 |---|---|---|
-| `confirmed` | the job is checked | every item passed with evidence, one end-to-end test, a tested version per repo, test data gone, every PR merged or closed, no fix job or to-do open |
+| `confirmed` | the job is checked | every item passed with evidence, one end-to-end test, a tested version per repo, test data gone, every PR merged or closed, every merged PR live and readable (`check-result` refuses it otherwise), no fix job or to-do open |
 | `problems` | something promised does not work | a fix job sent with `opsctl job check-fix`, or the open job that covers it |
 | `waits_owner` | it needs a step only the owner can do | an open to-do (`opsctl job owner-step`) |
 | `cannot_verify` | it could not be tested safely | the reason |

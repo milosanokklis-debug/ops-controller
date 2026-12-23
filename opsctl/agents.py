@@ -435,7 +435,7 @@ def env(base, role, job_id, state_dir, gh_token=None, job=None, check=None):
     unset for Devops) and the mapped account's GH_TOKEN when given. TMPDIR is the job's own folder on disk,
     <state dir>/tmp/<sweep.tmp_name(job id)> (created here; /tmp is a small tmpfs, `opsctl sweep` removes it once the job is not
     live), and NODE_COMPILE_CACHE one shared folder under <state dir>/cache. check: the Taskmaster's claimed check
-    {id, token, versions}; no other role gets its token."""
+    {id, token, versions, not_ready}; no other role gets its token."""
     if check and role != "taskmaster":
         raise ValueError("a check's token goes to the taskmaster only, not to %r" % role)
     jid = str(job_id)
@@ -458,7 +458,8 @@ def env(base, role, job_id, state_dir, gh_token=None, job=None, check=None):
         e["CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS"] = str(caps[1])
     if check:
         e.update(OPSCTL_CHECK_ID=check["id"], OPSCTL_CHECK_TOKEN=check["token"],
-                 OPSCTL_CHECK_VERSIONS=json.dumps(check["versions"], sort_keys=True))
+                 OPSCTL_CHECK_VERSIONS=json.dumps(check["versions"], sort_keys=True),
+                 OPSCTL_CHECK_NOT_READY=json.dumps(check["not_ready"]))
     if gh_token:
         e["GH_TOKEN"] = gh_token
     return e

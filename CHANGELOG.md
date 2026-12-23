@@ -13,6 +13,20 @@
   `opsctl job qualify` refuses the old names, the listener starts neither, and `opsctl setup` deletes the installed
   copies (`--dry-run` lists them). Setup's imagegen line is now optional information, not an owner step.
   `shoot.mjs` moved to `skills/ui-stages/tools/`. Kit 0.24.1 (minimal instructions F11, job 9698db56).
+- UI library screenshots no longer show cookie banners that are part of the page, like GOV.UK's: they are rejected or
+  hidden, never accepted. Each view starts without the other's cookies (job 134843ae).
+- A job with several PRs whose Builder is gone no longer loops through Devops in silence: when Devops clears its flag
+  with a PR still open, or closed and not dropped, it is flagged twice more, 15 minutes after each clear, then the owner
+  gets one HELPMEE that names the PRs; the watchdog's stalled flags count too (job ec49ad72).
+- The Taskmaster can no longer mark a job checked while a merged change is not live or a PR cannot be read:
+  `opsctl job check-result` refuses `confirmed`, and the Taskmaster records `cannot_verify` instead (job 6e221d40).
+- A Builder waiting on an owner question is resumed once its red PR turns green: the listener goes on re-checking after
+  the one devops flag, holds while Devops is on the job, and never merges or answers the question (job f0fc176b).
+- One DNS or connection error in another instance's `git fetch` (the hub instance on a device that runs both) no longer
+  starts Devops: its `merges of <name> instance` step gets a board job only when it still fails 15 minutes later
+  (job b4b2dd9b).
+- The `opsctl browser` commands that opsctl prints for the hub lane now start with `OPSCTL_INSTANCE=hub`, so run as
+  printed they no longer act on the default lane; the owner steps show each command for the hub lane (job 63b6bc93).
 - A lane console event turn can no longer answer a job's question: `opsctl console answer` refuses there, for every
   drive, so such an answer is never read as the owner's. Owner turns, Concierge-relayed ones too, answer as before
   (job 76d428b2).

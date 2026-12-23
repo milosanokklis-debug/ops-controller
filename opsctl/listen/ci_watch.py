@@ -92,11 +92,14 @@ class CiWatchMixin:
 
     def _helpmee_recheck(self, jid, s, job, now):
         """A Builder waiting HELPMEE_RECHECK_SECS on owner questions only: its PR green resumes it, red or conflicting
-        sets devops; at most one action per waiting period, one PR read per HELPMEE_RECHECK_EVERY, no hub reads."""
+        sets devops (one devops flag per waiting period; green still resumes after it). Nothing while Devops is on the
+        job; one PR read per HELPMEE_RECHECK_EVERY, no hub reads."""
         since, open_q = s.get("waiting_since"), _open_questions(job)
         if s.get("role") != "builder" or since is None or now - since < HELPMEE_RECHECK_SECS \
                 or job.get("state") != "building" or not open_q or any(q.get("audience") != "owner" for q in open_q) \
-                or s.get("recheck_done") == since or now - (s.get("rechecked_at") or 0) < HELPMEE_RECHECK_EVERY:
+                or now - (s.get("rechecked_at") or 0) < HELPMEE_RECHECK_EVERY or _active(job, "devops") \
+                or self._aux_running(jid, "devops") \
+                or os.path.exists(os.path.join(self.state_dir, "requests", "%s.json" % jid)):
             return
         s["rechecked_at"] = now
         prs = [p for p in self._branch_prs(jid, job, now) or [] if not p[1]]
@@ -108,9 +111,10 @@ class CiWatchMixin:
         sts = [(pr, v["status"]) for pr, v in views if v and v["open"]]
         bad = [(pr, st) for pr, st in sts if st in ("red", "conflict")]
         if bad:
-            s["recheck_done"] = since
-            self._flag_devops(jid, job, "builder waited %d h on an owner question; PR %s CI %s: devops"
-                              % ((now - since) // 3600, bad[0][0], bad[0][1]))
+            if s.get("recheck_done") != since:
+                s["recheck_done"] = since
+                self._flag_devops(jid, job, "builder waited %d h on an owner question; PR %s CI %s: devops"
+                                  % ((now - since) // 3600, bad[0][0], bad[0][1]))
         elif sts and all(v for _, v in views) and all(st == "green" for _, st in sts) and not self._near_now(now) \
                 and self._build_room(jid):
             urls = " ".join(pr for pr, _ in sts)

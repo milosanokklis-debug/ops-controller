@@ -58,7 +58,7 @@ class TaskmasterMixin:
                          repo=job.get("repo"))
         if not checks.gate(self.hub, check, f, now):
             return False
-        self.check["versions"] = f["versions"]
+        self.check.update(versions=f["versions"], not_ready=f["waits"])
         if not self._launch_aux(jid, "taskmaster", dict(job, versions=f["versions"]), now, self._check_key(),
                                 agents.prompt("taskmaster", job, extra=checks.text(f)), check=self.check):
             raise RuntimeError("the Taskmaster could not be launched")

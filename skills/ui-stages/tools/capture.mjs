@@ -112,6 +112,7 @@ async function captureViews(c, url, route, guard) {
   for (const view of VIEWS) {
     const { name, width, height, mobile } = view;
     await c.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
+    await c.send('Network.clearBrowserCookies'); // each view meets the cookie banner again
     await open(c, seen, url, route, guard);
     const state = await inPage(c, pageState);
     if (state.bot || seen.challenge) throw new Stop('blocked', 'bot check');

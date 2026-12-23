@@ -22,24 +22,46 @@ export async function dismissBanner() {
   const visible = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
   const words = e => (e.innerText || e.shadowRoot?.textContent || '').slice(0, 4000);
   const label = e => (e.innerText || e.value || '').trim();
+  const ACCEPT = /^(accept|allow|agree|i (accept|agree)|got it|ok(ay)?\b|understood|(alle )?akzeptieren|tout accepter|accepter|aceptar|accetta|accepteren)/i;
+  const short = t => t.length < 3500 && COOKIE.test(t);
+  // In the page flow: the box around an accept or reject button, up to the outermost one named for cookies, else the
+  // smallest one whose own text (not its buttons and links) mentions them. Never one that could be a page wrapper.
+  const inFlow = floating => all(document).flatMap(b => {
+    if (!b.matches('button,[role=button],input[type=button],input[type=submit]') || !visible(b) || !(REJECT.test(label(b)) || ACCEPT.test(label(b)))) return [];
+    const chain = [];
+    for (let e = b.parentElement; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+      if (e.matches('main,article,header,nav,footer') || e.querySelector('main,h1,nav,footer') || words(e).length >= 3500) break;
+      chain.push(e);
+    }
+    const named = e => /cookie|consent/i.test(`${e.id} ${e.getAttribute('class')} ${e.getAttribute('aria-label')}`);
+    const prose = e => [...e.querySelectorAll('a,button,[role=button]')].reduce((t, c) => t.replace(label(c), ''), words(e));
+    const box = chain.findLast(e => named(e) && short(words(e))) ?? chain.find(e => COOKIE.test(prose(e)));
+    if (!box || !visible(box) || box.closest('main,article') && !named(box)) return [];
+    return floating.some(f => f.contains(box) || box.contains(f)) ? [] : [box];
+  });
   const banners = () => {
     const known = [...document.querySelectorAll(KNOWN)].filter(e => visible(e) || [...all(e), ...(e.shadowRoot ? all(e.shadowRoot) : [])].some(visible));
     const floating = all(document).filter(e => {
       if (e === document.body || e === document.documentElement || !visible(e)) return false;
       if (!['fixed', 'sticky'].includes(getComputedStyle(e).position) && !e.matches('dialog[open],[role=dialog],[role=alertdialog]')) return false;
-      const t = words(e);
-      return t.length < 3500 && COOKIE.test(t) && !e.querySelector('main,h1');
+      return short(words(e)) && !e.querySelector('main,h1');
     });
-    return [...new Set([...known, ...floating])];
+    const over = [...new Set([...known, ...floating])];
+    return { over, flow: [...new Set(inFlow(over))] };
   };
-  const found = banners();
-  if (!found.length) return 'none';
-  const button = found.flatMap(b => [...all(b), ...(b.shadowRoot ? all(b.shadowRoot) : [])])
+  const { over, flow } = banners();
+  if (!over.length && !flow.length) return 'none';
+  // A reject button in a form is not clicked in the page flow: the submit could leave the page.
+  const button = [...over, ...flow].flatMap(b => [...all(b), ...(b.shadowRoot ? all(b.shadowRoot) : [])]
+    .filter(e => !(flow.includes(b) && (e.form || e.closest('form')))))
     .find(e => e.matches('button,[role=button],input[type=button]') && visible(e) && REJECT.test(label(e)) && !MIXED.test(label(e)));
   if (button) { button.click(); await new Promise(r => setTimeout(r, 800)); }
-  const left = banners();
-  for (const e of left) e.style.setProperty('display', 'none', 'important');
-  for (const e of [document.documentElement, document.body]) if (left.length && getComputedStyle(e).overflowY === 'hidden') e.style.setProperty('overflow', 'visible', 'important');
+  const now = banners();
+  const left = [...now.over, ...now.flow];
+  // A box that stays without its buttons holds the "you have rejected" message.
+  const gone = [...new Set([...left, ...flow.filter(visible)])];
+  for (const e of gone) e.style.setProperty('display', 'none', 'important');
+  for (const e of [document.documentElement, document.body]) if (gone.length && getComputedStyle(e).overflowY === 'hidden') e.style.setProperty('overflow', 'visible', 'important');
   return button && !left.length ? 'rejected' : 'hidden';
 }
 

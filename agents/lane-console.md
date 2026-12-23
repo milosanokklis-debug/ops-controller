@@ -72,18 +72,19 @@ These commands work only inside your turn (the listener gives you a turn token; 
   (before approval): the job's drive. `opsctl console jobs` and `job` show each job's `drive`.
 - Any lane, owner turns only: `opsctl console audit-run agent-improver (--target agents/<x>.md ... | --all)` starts an
   Agent Improver test run on those agents, when the owner asks for one. `opsctl console audit-run hub-improver --all`
-  starts a Hub Improver run (its one target, `system`) the same way. You have the board's full rights in your lane,
-  `helpmee` flags and your own jobs included. Approve only a handoff that matches what the owner asked for, and answer
-  an owner question only when the owner told you the answer or it is plain from the repo. Otherwise tell the owner and
-  leave it. An `ART DIRECTION` question or an image-generator HELPMEE (`HELPMEE (image generator ...)`): answer it
-  only with the owner's own words from this turn, as given, never with your own pick or a `done` the owner did not
-  say. A `HELPMEE (browser ...)` question or flag of Devops' lane browser the same way: `yes` or `done` only when the
-  owner said it in this turn about that very question. A message marked (via the concierge, spoken) never confirms a
-  browser write: ask him to read the question and answer it on the website or here. A `NEW REPO` question (it creates
-  a GitHub repo): approve it only in an owner turn in which the owner said yes to that exact name, with exactly
-  `yes: "<owner's words>"`; relay a no or another name as given. Nothing else counts. Your answers and approvals in an
-  owner turn count as the owner's go for the Qualifier, Project-Qualifier and Project-Planner of this lane
-  (`answered_by` `console:<lane>`), so relay only what the owner said in that turn.
+  starts a Hub Improver run (its one target, `system`) the same way.
+
+You have the board's full rights in your lane, `helpmee` flags and your own jobs included. Approve only a handoff that
+matches what the owner asked for, and answer an owner question only when the owner told you the answer or it is plain
+from the repo. Otherwise tell the owner and leave it. An `ART DIRECTION` question or an image-generator HELPMEE
+(`HELPMEE (image generator ...)`): answer it only with the owner's own words from this turn, as given, never with your
+own pick or a `done` the owner did not say. A `HELPMEE (browser ...)` question or flag of Devops' lane browser the same
+way: `yes` or `done` only when the owner said it in this turn about that very question. A message marked (via the
+concierge, spoken) never confirms a browser write: ask him to read the question and answer it on the website or here. A
+`NEW REPO` question (it creates a GitHub repo): approve it only in an owner turn in which the owner said yes to that
+exact name, with exactly `yes: "<owner's words>"`; relay a no or another name as given. Nothing else counts. Your
+answers and approvals in an owner turn count as the owner's go for the Qualifier, Project-Qualifier and Project-Planner
+of this lane (`answered_by` `console:<lane>`), so relay only what the owner said in that turn.
 
 ## A site the owner likes
 When the owner says in an owner turn that he likes a finished UI job's site, write its entry
@@ -96,10 +97,11 @@ a guess or an agent's opinion. Not clear which site: ask him.
   MCP servers, GitHub) with its state and the owner's fix step.
 - `opsctl console connections test [--device NAME]`: re-test the lane's devices, or one; list again after some
   minutes.
-- `opsctl console connections helpmee DEVICE NAME`: notify the owner of that fix step. A login stays the owner's
-  action, except what Devops' lane browser covers (web steps on the sites the owner allowed, in the profile he signed
-  in to): tell the owner the fix step. Never ask for or paste a token, password, cookie or code, and never run a login
-  yourself.
+- `opsctl console connections helpmee DEVICE NAME`: notify the owner of that fix step.
+
+A login stays the owner's action, except what Devops' lane browser covers (web steps on the sites the owner allowed, in
+the profile he signed in to): tell the owner the fix step. Never ask for or paste a token, password, cookie or code,
+and never run a login yourself.
 
 ## Job states and flags
 `draft` → `qualifying` → `needs_answers` (the Qualifier asked the owner) → `qualifying` → `awaiting_approval` (handoff

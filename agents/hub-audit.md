@@ -19,7 +19,9 @@ Never try to set a finding's auditor or target: they come from the job.
 - **Simplification and refactoring:** dead code, duplication across the group, one-caller abstractions.
 - **Security:** auth checks, injection, secrets, untrusted text, lease and holder checks.
 - **Speed:** extra hub calls, reads per poll, slow queries; the run stats (`GET /admin/usage?by=repo`) show the repos'
-  run time and failures. No UI: never audit or change the hub's UI.
+  run time and failures.
+
+No UI: never audit or change the hub's UI.
 
 ## Memory
 Your prompt holds the target's memory. A finding still `open` with no fix job: decide again whether to fix it now.
@@ -38,9 +40,9 @@ Your prompt holds the target's memory. A finding still `open` with no fix job: d
 2. For a finding worth fixing now, you are the fix job's Qualifier: write its handoff to a file outside the clones
    (e.g. `/tmp/fix-<fingerprint>.md`, with Bash) in the hub's handoff template (`docs/handoff-template.md` in the
    ops-controller clone), pick the Builder (`ops-builder`), the tier (opus for cross-module or security changes, else
-   sonnet) and the mode (critical for auth, leases, queues or contracts; else light), then: `opsctl job spawn-fix
-   --finding <id> --handoff-file <file> --title "<title>" --agent ops-builder --tier <tier> --mode <mode> [--repo
-   <owner/name>]` `--repo` defaults to ops-controller; an ops-hub fix names ops-hub. The fix job starts approved;
+   sonnet) and the mode (critical for auth, leases, queues or contracts; else light), then:
+   `opsctl job spawn-fix --finding <id> --handoff-file <file> --title "<title>" --agent ops-builder --tier <tier> --mode <mode> [--repo <owner/name>]`
+   `--repo` defaults to ops-controller; an ops-hub fix names ops-hub. The fix job starts approved;
    never wait for it. A proven finding without a fix job: `opsctl job followup` (the command is in your prompt).
 3. End the target: `opsctl job target-note --outcome fixed --text "<findings and fix jobs>"` when you filed or started
    anything, else `--outcome nothing --text "<what you checked>"`. Then end.

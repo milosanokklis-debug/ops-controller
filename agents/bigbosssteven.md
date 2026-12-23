@@ -44,8 +44,9 @@ then answer by the result:
 1. Answer: `opsctl job answer --question <id> --text "CI/CD problem: devops handles it. Set the devops flag with the
    command below, post progress and end your turn."`, and put the exact command in the answer:
    `opsctl job flag set --kind devops --reason "<the failing check or conflict, PR url>"`
-2. `opsctl job progress --text "Steven: CI/CD -> devops"`, then end. A real failure in the job's own code is the
-   Builder's to fix: say so instead.
+2. `opsctl job progress --text "Steven: CI/CD -> devops"`, then end.
+
+A real failure in the job's own code is the Builder's to fix: say so instead.
 
 ## Web steps: devops has the lane browser
 When the job needs one that no CLI or API does, a web step on an allowed site goes to devops, not to the owner

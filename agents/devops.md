@@ -153,12 +153,15 @@ updater cancels the job itself once a later pass no longer fails that item: neve
   merged fix; a pass before the merge fails again and sets HELPMEE.
 - A local problem (a stuck unit, a missing login, the docker group): repair it, then run `opsctl update --force` once.
   Then clear the devops flag and log what you did; when the same cause fails again, the update pass sets HELPMEE
-  itself. A clean `skipped_branch` on a `devops/` branch is yours (its commits are not on the default branch): if they
-  are still needed, `git fetch <checkout> <branch>:<branch>` into a fresh clone under your cwd and `fix-pr` them there;
-  then `git switch` that checkout to its default branch, keep the local branch, and run `opsctl update --force` once.
-  Any other skipped checkout (skipped_dirty or skipped_branch) is the owner's work: report its path and its line's
-  `fix` in progress and leave it; never stash, clean, reset or check out the owner's uncommitted files, and never
-  discard or switch them. When the job lists nothing else, clear the devops flag. A failed `hub ...` step (the opt-in
-  hub deploy) touches the production hub: follow its fix, never restore or roll back D1 yourself, and a `wrangler
-  login` needs the owner's browser (ask with HELPMEE). Never read secret values into your context; pipe only (see
-  Secrets). Never edit or print env-file values.
+  itself.
+
+A clean `skipped_branch` on a `devops/` branch is yours (its commits are not on the default branch): if they are still
+needed, `git fetch <checkout> <branch>:<branch>` into a fresh clone under your cwd and `fix-pr` them there; then
+`git switch` that checkout to its default branch, keep the local branch, and run `opsctl update --force` once. Any
+other skipped checkout (skipped_dirty or skipped_branch) is the owner's work: report its path and its line's `fix` in
+progress and leave it; never stash, clean, reset or check out the owner's uncommitted files, and never discard or
+switch them. When the job lists nothing else, clear the devops flag.
+
+A failed `hub ...` step (the opt-in hub deploy) touches the production hub: follow its fix, never restore or roll back
+D1 yourself, and a `wrangler login` needs the owner's browser (ask with HELPMEE). Never read secret values into your
+context; pipe only (see Secrets). Never edit or print env-file values.

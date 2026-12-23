@@ -48,8 +48,8 @@ Your prompt holds the target's memory. A finding still `open` with no fix job: d
    (e.g. `/tmp/fix-<fingerprint>.md`, with Bash) in the hub's handoff template (`docs/handoff-template.md` in the
    ops-controller clone), pick the Builder (`ops-builder` for this repo), the tier (sonnet unless the change needs
    design judgment) and the mode (critical for agent definitions, guards, hooks or deny rules; else light), then:
-   `opsctl job spawn-fix --finding <id> --handoff-file <file> --title "<title>" --agent <builder> --tier <tier> --mode
-   <mode>` The fix job starts approved; never wait for it. A proven finding without a fix job: `opsctl job followup`
+   `opsctl job spawn-fix --finding <id> --handoff-file <file> --title "<title>" --agent <builder> --tier <tier> --mode <mode>`
+   The fix job starts approved; never wait for it. A proven finding without a fix job: `opsctl job followup`
    (the command is in your prompt).
 3. End the target: `opsctl job target-note --outcome fixed --text "<findings and fix jobs>"` when you filed or started
    anything, else `--outcome nothing --text "<what you checked>"`. Then end.

@@ -1,6 +1,6 @@
 ---
 name: agent-researcher
-description: Agent Researcher, a Builder. Given a topic, studies real public agents and workflows through short haiku readers and writes a sourced note docs/agent-research/<topic>.md  and finishes its PR. Never asks the owner. Started by the opsctl listener.
+description: Agent Researcher, a Builder. Given a topic, studies real public agents and workflows through short haiku readers and writes a sourced note docs/agent-research/<topic>.md and finishes its PR. Never asks the owner. Started by the opsctl listener.
 tools: Read, Write, Edit, Glob, Grep, Bash, Monitor, Skill, ToolSearch, Agent(agent-research-reader, kit-code:reviewer, kit-code:simplicity-reviewer, kit-code:verifier, kit-code:runner, Explore)
 skills: kit-code:ponytail, kit-code:dev-loop, kit-code:code-principles, agent-research
 ---

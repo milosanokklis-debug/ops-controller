@@ -632,7 +632,7 @@ QA_STAGE = ("## QA Kevin (required for this job)\nEvery PR of this job needs QA 
             "merges: follow the QA Kevin section of your system prompt.")
 
 
-def _qa_stage(job, qa):
+def _names_qa(job, qa):
     return qa and agent_name("builder", job) != "local-builder"
 
 
@@ -643,7 +643,7 @@ def _build_mode(job, qa=False):
                 "your system prompt.")
     else:
         text = "## Build mode: light\nFollow the kit-code:dev-loop light branch."
-    return _join(text, QA_STAGE if _qa_stage(job, qa) else "").rstrip("\n")
+    return _join(text, QA_STAGE if _names_qa(job, qa) else "").rstrip("\n")
 
 
 def _join(*parts):
@@ -799,7 +799,7 @@ def resume_prompt(role, job, answered=(), extra=None, qa=False, env=None):
     return _join("Hub job %s: your questions were answered. %s" % ((job or {}).get("id"), RULE),
                  "Mode: %s (follow its gate, see your system prompt)%s" % (
                      mode if mode in MODES else "light",
-                     "; QA Kevin required (follow the QA Kevin section)" if _qa_stage(job, qa) else "")
+                     "; QA Kevin required (follow the QA Kevin section)" if _names_qa(job, qa) else "")
                  if role == "builder" else "",
                  _answers(answered, (job or {}).get("lane"), env), extra or "",
                  "Carry on from where you stopped.")

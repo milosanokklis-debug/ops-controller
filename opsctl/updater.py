@@ -1091,9 +1091,10 @@ class Updater:
             self.st["steps"] += [s for s in res["steps"] if s.get("instance")]
             self.st.setdefault("siblings", []).append("%s: %s" % (label, res["summary"]))
             failed = [r for r in res["repos"] if r["result"] == "failed"]
-            key = "step:merges of " + label
+            name = "merges of " + label
+            key = "step:" + name
             if failed or not res["repos"] and res["status"] == "failed":
-                self.step("merges of " + label, False, res["summary"])
+                self.step(name, False, res["summary"])
                 if failed and all(NETWORK_ERROR.match(r["detail"]) for r in failed):
                     self.sibling_network.add(key)
             else:

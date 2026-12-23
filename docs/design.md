@@ -774,6 +774,13 @@ and private addresses and connects to the address it checked, so a page cannot r
 It obeys robots.txt, also where that names Claude, and records a login or bot check as `blocked`. The outline keeps
 sizes, counts, colors and font names, never page text. A page that failed twice is skipped until `--retry`.
 
+`sheet` writes `contact-sheet.html` in the root that captures go to: every entry with its images, notes and swatches, to
+look through in a browser. It has no script and loads only local images. The owner's own sites are left out, because
+every OS user can read the shared root. Which list sites may be read is in docs/ui-library-sources.md.
+
+The seed test (`tests/test_ui_library_seed.py`) holds the owner's minimum counts per kind, page type, mode and style, so
+removing entries below them fails CI. A site that changed or closed is replaced, not only deleted.
+
 ## Lane browser
 Devops' last resort before the owner: a web step with no CLI or API, in the Chrome profile the owner named for the lane.
 - Config (`opsctl/browser.py`): `browser.json` (0600) next to the instance's `settings.json`, written only by the owner's

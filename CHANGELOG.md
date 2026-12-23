@@ -3,6 +3,11 @@
 ## Unreleased
 - `opsctl docs guide` names both ways a repo is created: the Qualifier's `new-repo ask` and `create` with the owner's
   approval, and a Builder's or Devops's `repo-create` (job 4b929d7b).
+- The UI reference library is filled (job 8872d181, part 2 of 3): 262 page layouts, 53 navigation systems, 255 color
+  schemes, 61 component libraries and 63 animations. Each layout and navigation note was checked against its
+  screenshots. A navigation entry now needs a `pattern`, one entry per pattern. New `opsctl ui-lib sheet` writes a
+  contact sheet to look through in a browser. `docs/ui-library-sources.md` says which list sites may be read. Tests
+  hold the minimum counts. No loop or poll.
 - The hub section every Builder shares (`agents/shared/hub-builder.md`) is 500 words instead of 1,396 and starts with the
   operating loop: a draft PR before the first step, only that step's test per step, the full checks once at the end. The
   Builders' own step and PR rules say the same. No command, flag or gate changes (minimal instructions F4, job cdb4c9be).

@@ -110,14 +110,19 @@ def _schemes(v):
 
 _NOTE = lambda v: _text(v, 40, 300)
 _BEHAVIOUR = {"how": _text, "phone": _text, "a11y": _text, "reduced_motion": _text}
-COMMON = {"id": lambda v: None if isinstance(v, str) and ID.fullmatch(v) and len(v) <= 60 else
-          "%r must be lower case letters, digits and single dashes, at most 60" % (v,),
-          "kind": _choice(store.KINDS), "title": lambda v: _text(v, hi=80), "url": _https, "uses": _tags(USES),
+
+
+def _slug(v):
+    ok = isinstance(v, str) and ID.fullmatch(v) and len(v) <= 60
+    return None if ok else "%r must be lower case letters, digits and single dashes, at most 60" % (v,)
+
+
+COMMON = {"id": _slug, "kind": _choice(store.KINDS), "title": lambda v: _text(v, hi=80), "url": _https, "uses": _tags(USES),
           "styles": _tags(STYLES), "mode": _choice(MODES), "found_on": _found_on, "read_on": _date, "why": _NOTE,
           "borrow": _NOTE}
 BY_KIND = {
     "layouts": {"sections": _texts, "grid": _text, "type_scale": _text, "density": _choice(DENSITIES)},
-    "navigation": _BEHAVIOUR,
+    "navigation": dict(_BEHAVIOUR, pattern=_slug),
     "animations": _BEHAVIOUR,
     "colors": {"schemes": _schemes, "contrast": lambda v: None if isinstance(v, dict) else "must be an object",
                "measured": lambda v: None if isinstance(v, bool) else "must be true or false"},
@@ -162,13 +167,16 @@ def _distance(a, b):
 
 
 def duplicate_problems(entries):
-    """Repeated ids, same-kind URLs, layout hosts and near-identical palettes among well-formed entries."""
+    """Repeated ids, same-kind URLs, layout hosts, navigation patterns and near-identical palettes among well-formed
+    entries; the owner's own sites may repeat a pattern."""
     out, seen, palettes = [], {}, []
     for e in entries:
         path = "".join(e["url"].split("/", 3)[3:]).rstrip("/")
         keys = [("id", e["id"]), ("url", (e["kind"], host(e["url"]), path))]
         if e["kind"] == "layouts":
             keys.append(("host", host(e["url"])))
+        if e["kind"] == "navigation" and "own" not in e:
+            keys.append(("pattern", e["pattern"]))
         for what, key in keys:
             if (what, key) in seen:
                 out.append("%s: same %s as %s" % (e["id"], what, seen[what, key]))

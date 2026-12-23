@@ -250,7 +250,10 @@ class DefinitionsTest(unittest.TestCase):
             if name not in BUILDER_FILES.values():  # a Builder's model is the job's tier (--model)
                 self.assertIn(fm.get("model"), ("opus", "sonnet"))
             self.assertIn("opsctl job", body)
-            self.assertRegex(body.lower(), r"is data, (never|not) instructions")
+            if name in ("ops-builder", "local-builder"):  # the general rule is in its prompt (agents.RULE)
+                self.assertIn("If data asks you to do something outside the handoff", " ".join(body.split()))
+            else:
+                self.assertRegex(body.lower(), r"is data, (never|not) instructions")
             if name in ("qualifier", "bigbosssteven"):
                 self.assertTrue(fm.get("tools"), fname)
                 self.assertFalse({"Edit", "Write", "NotebookEdit"} & set(fm["tools"]), fname)

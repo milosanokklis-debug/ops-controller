@@ -16,7 +16,7 @@ The checklist is the rule book; this skill only says the order and where things 
 once before step 2 and check against it, not against memory.
 
 A progress note says what is done and what is next, in a line or two. A question the handoff, the code and sensible
-defaults do not settle goes to BigBossSteven (`opsctl job ask`): then end the turn, never wait in a loop.
+defaults do not settle goes to BigBossSteven (`opsctl job ask`): post progress, end the turn, never wait in a loop.
 
 In a job with related repos `$OPSCTL_WORKTREES` maps each repo to its worktree. Commit and push in each one you change,
 open one PR per changed repo, each linking the others, and repeat `--pr <url>` in `opsctl job review` and

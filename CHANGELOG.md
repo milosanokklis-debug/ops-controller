@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- A Builder waiting on an owner question is resumed once its red PR turns green: the listener goes on re-checking after
+  the one devops flag, holds while Devops is on the job, and never merges or answers the question (job f0fc176b).
 - One DNS or connection error in another instance's `git fetch` (the hub instance on a device that runs both) no longer
   starts Devops: its `merges of <name> instance` step gets a board job only when it still fails 15 minutes later
   (job b4b2dd9b).

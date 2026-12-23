@@ -104,8 +104,8 @@ class RulesTest(unittest.TestCase):
         self.block("- Budget: ", "reads per day")
 
     def test_cfede141_picks_the_repo_of_a_job_without_one(self):
-        self.prose("`Repo: (none: ...)`", "--repo <owner/name>", "hub_repos", "by default",
-                   "ops-pc-agents", "personal-planner")
+        self.prose("`Repo: (none: ...)`", "--repo <owner/name>", "hub_repos")
+        self.prose("by default", "ops-pc-agents", "personal-planner", names=("qualifier.md",))
         self.prose("gh repo list <github.default owner>", names=(JOB,))
 
     def test_d6764248_short_list_of_likely_repos(self):

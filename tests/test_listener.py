@@ -1515,6 +1515,67 @@ class WaitingBuilderRecheckTest(Case):
         self.assertEqual(self.w.jobs[jid]["pr_url"], self.URL)
         self.assertEqual(len([p for p in self.w.progress if p["job_id"] == jid and p["text"] == "listener: PR found"]), 1)
 
+    def red_with_devops(self):
+        """A waiting Builder whose red PR got the devops flag, and the handle of the running Devops."""
+        from tests.test_ci_watch import RED
+        jid = self.waiting(RED)
+        devops = self.launcher.handles[0]
+        self.run_for(61 * 60)
+        self.assertEqual((len(self.launcher.launched), len(self.devops(jid))), (2, 1))
+        return jid, devops
+
+    def devops_done(self, jid, devops):
+        self.hub.clear_flag(jid, "devops")
+        devops.ticks = 0
+
+    def turn_green(self):
+        from tests.test_ci_watch import GREEN
+        self.gh.views[self.URL]["statusCheckRollup"] = GREEN
+
+    def builders(self):
+        return [c for c, _ in self.launcher.launched if self.flag_of(c.argv, "--agent") == "ops-builder"]
+
+    def test_f0fc176b_red_then_green_resumes_builder_once(self):
+        jid, devops = self.red_with_devops()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=503))
+        self.turn_green()
+        self.devops_done(jid, devops)
+        self.run_for(31 * 60)
+        self.assertEqual(len(self.builders()), 2)
+        self.assertIn("checks are green", self.builders()[1].stdin)
+        self.run_for(3 * 3600)
+        self.assertEqual(len(self.builders()), 2)
+        self.assertTrue(self.w.open_questions(jid), "the owner question must stay open")
+
+    def test_f0fc176b_green_waits_for_devops(self):
+        self.L._devops = lambda *a: None  # no Devops run, so each hold is seen on its own
+        from tests.test_ci_watch import GREEN
+        jid = self.waiting(GREEN)
+        self.hub.set_flag(jid, "devops", "other")
+        self.run_for(90 * 60)
+        self.assertEqual(len(self.builders()), 1, "held by the flag")
+        self.hub.clear_flag(jid, "devops")
+        self.L.aux["%s:devops" % jid] = {"job_id": jid, "role": "devops", "handle": FakeHandle(ticks=10 ** 6)}
+        self.run_for(40 * 60)
+        self.assertEqual(len(self.builders()), 1, "held by the live Devops run")
+        del self.L.aux["%s:devops" % jid]
+        request = os.path.join(self.L.state_dir, "requests", "%s.json" % jid)
+        os.makedirs(os.path.dirname(request), exist_ok=True)
+        with open(request, "w") as f:
+            json.dump({"job_id": jid}, f)
+        self.run_for(40 * 60)
+        self.assertEqual(len(self.builders()), 1, "held by the queued restart request")
+        os.remove(request)
+        self.run_for(10 * 60)
+        self.assertEqual(len(self.builders()), 2)
+
+    def test_f0fc176b_still_red_after_clear_flags_once(self):
+        jid, devops = self.red_with_devops()
+        self.devops_done(jid, devops)
+        self.run_for(3 * 3600)
+        self.assertEqual(len([c for c in self.hub.calls if c[:3] == ("set_flag", jid, "devops")]), 1)
+        self.assertEqual(len(self.builders()), 1)
+
 
 class LocalBuilderSlotTest(Case):
     def slot(self, jid, agent, state="running", repo="me/app"):

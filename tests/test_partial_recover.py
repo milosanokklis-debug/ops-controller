@@ -9,7 +9,7 @@ import unittest
 from opsctl import agents, qa, watchdog
 from opsctl.hub import HubError
 from tests.fakes import FakeHandle
-from tests.test_ci_watch import GREEN, HEAD, RED
+from tests.test_ci_watch import GREEN, HEAD, PENDING, RED
 from tests.test_merge import URL, URL2
 from tests.test_multi_pr_done import TwoPrCase
 
@@ -276,6 +276,31 @@ class HeldToOwnerEdgeTest(HeldCase):
                 refused = self.refuse_once(kind)
                 self.to_the_owner(jid)
                 self.assertEqual((len(refused), len(self.flags(jid, "devops"))), (1, 3))
+
+    def test_the_ci_watchs_flags_do_not_count(self):
+        jid = self.held()
+        self.until(lambda: self.cleared(jid))
+        self.gh.views[URL2]["mergeable"] = "CONFLICTING"
+        self.until(lambda: len(self.cleared(jid)) == 2)
+        self.gh.views[URL2]["mergeable"] = "MERGEABLE"
+        self.to_the_owner(jid)
+        self.assertEqual([f["reason"].startswith("CI: ") for f in self.flags(jid, "devops")], [False, True, False, False])
+
+    def test_a_pr_the_ci_watch_leaves_alone_reaches_the_owner(self):
+        for view in ({"headRefName": "devops/fix", "statusCheckRollup": RED},
+                     {"isCrossRepository": True, "statusCheckRollup": RED}, {"statusCheckRollup": PENDING}):
+            with self.subTest(view):
+                self.setUp()
+                jid = self.held(**view)
+                self.to_the_owner(jid)
+                self.assertEqual(len(self.flags(jid, "devops")), 3)
+
+    def test_checks_pending_after_a_ci_fix_stay_with_the_ci_watch(self):
+        jid = self.held(statusCheckRollup=PENDING)
+        self.until(lambda: self.cleared(jid))
+        self.L.ci[URL2] = {"job_id": jid, "attempts": 1, "busy": True, "acted_at": self.w.now}
+        self.run_for(4000)
+        self.assertEqual((len(self.flags(jid, "devops")), self.flags(jid, "helpmee")), (1, []))
 
     def test_a_conflict_stays_with_the_ci_watch(self):
         jid = self.held(mergeable="CONFLICTING")

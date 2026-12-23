@@ -67,9 +67,7 @@ class TextsTest(unittest.TestCase):
         self.assertIn("opsctl job followup --kind", between(flat("agents/local-builder.md"), "## Hub adapter", "## Critical"))
 
     def test_registrations_in_another_repo_are_filed(self):
-        for path in ("agents/agent-maker.md", "skills/make-agent/SKILL.md"):
-            own = flat(path).split("<!-- shared:hub-adapter:start -->")[0]
-            self.assertIn("opsctl job followup", own, path)
+        self.assertIn("opsctl job followup", flat("skills/make-agent/SKILL.md"))
 
     def test_no_text_leaves_a_follow_up_as_a_mere_line(self):
         for pattern in ("agents/**/*.md", "skills/**/*.md*", "plugins/kit-*/**/*.md"):

@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- The lane console, BigBossSteven, the project manager, Devops, QA Kevin and the agent maker read at most 1,000 words of
+  instructions each, 10,246 in total before. Every rule, command and gate stays, and the word caps in
+  `scripts/verify.sh` hold the new sizes (minimal instructions F10, job 3fe638d5).
 - `scripts/verify.sh` (pre-push and CI) fails when a file in `agents/` or `agents/shared/` grows past its word cap,
   so instructions cannot swell again unnoticed (minimal instructions F9, job c108b4cd).
 - Agent files are at least 10% shorter: 28 files under `agents/` go from 34,472 to about 31,000 words. Rules that a

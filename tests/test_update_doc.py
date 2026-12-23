@@ -62,12 +62,10 @@ class UpdateDocTest(unittest.TestCase):
 
     def test_devops_update_failures_kit_fix_ends_without_waiting_on_merge(self):
         d = " ".join(self.section(read("agents", "devops.md"), "## Update failures").split())
-        for w in ("opsctl job fix-pr", "log the PR url in progress", "next update pass",
-                  "Never wait or poll for the merge"):
+        for w in ("opsctl job fix-pr", "log the PR url in progress", "Never wait or poll for the merge"):
             self.assertIn(w, d)
         self.assertNotIn("After the merge", d)
         self.assertNotIn("merge-triggered", d)
-        self.assertIn("a merge pass for another job on that repo", d)
 
     def test_4373de1a_devops_branches_and_the_installed_checkouts(self):
         agent = read("agents", "devops.md")

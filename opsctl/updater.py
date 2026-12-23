@@ -1065,6 +1065,7 @@ class Updater:
         for sd in instance.sibling_state_dirs(self.env):
             n = instance.of_state_dir(self.env, sd)
             label = "%s instance" % (n or "default")
+            name = "merges of " + label
             known = self.st.get("sibling_jobs") or {}
             ids = known.get(sd) or []
             if n not in on and (sd not in known or not ids and not os.path.exists(marker_file(sd))):
@@ -1085,17 +1086,16 @@ class Updater:
                         except FileNotFoundError:
                             pass
                 except Exception as e:
-                    self.step("merges of " + label, False, "%s: %s" % (type(e).__name__, e))
+                    self.step(name, False, "%s: %s" % (type(e).__name__, e))
                     continue
             self.st.setdefault("versions", {}).update(res.get("versions") or {})
             self.st["steps"] += [s for s in res["steps"] if s.get("instance")]
             self.st.setdefault("siblings", []).append("%s: %s" % (label, res["summary"]))
             failed = [r for r in res["repos"] if r["result"] == "failed"]
-            name = "merges of " + label
             key = "step:" + name
             if failed or not res["repos"] and res["status"] == "failed":
                 self.step(name, False, res["summary"])
-                if failed and all(NETWORK_ERROR.match(r["detail"]) for r in failed):
+                if n in on and failed and all(NETWORK_ERROR.match(r["detail"]) for r in failed):
                     self.sibling_network.add(key)
             else:
                 self.sibling_clean.add(key)

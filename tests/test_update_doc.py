@@ -82,6 +82,9 @@ class UpdateDocTest(unittest.TestCase):
         self.assertIn("`devops/`", " ".join(self.section(read("docs", "update.md"), "## Board job").split()))
         self.assertIn("4373de1a", read("CHANGELOG.md"))
 
+    def test_f9baf71c_doc_says_what_follows_a_failed_hub_deploy(self):
+        self.assertIn("After a failed hub deploy", read("docs", "update.md"))
+
     def test_dc4cbbcf_board_job_section(self):
         b = " ".join(self.section(read("docs", "update.md"), "## Board job").split())
         for w in ("`transient`", "`resolved`", "git fetch", "15 minutes"):

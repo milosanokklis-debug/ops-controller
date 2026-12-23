@@ -878,5 +878,5 @@ services restart and are health-checked, and a failed check rolls that repo back
 board as one devops-flagged draft job per failing item, closed by the next pass that no longer fails it (for the owner: Devops never discards, stashes or
 switches local changes). After a merge, once no agent is starting here, the listener starts one pass scoped to the merged job's
 repos (`trigger: "merge"`) and the result goes to the job as progress. On the owner's personal device, the opt-in
-setting `hub_deploy` also deploys the ops-hub worker when its checkout moved (D1 backup first, then migrations,
-deploy and `/health`). The pass and the hub's command routes: [update.md](update.md).
+setting `hub_deploy` also deploys the ops-hub worker when its checkout moved or the last deploy failed (D1 backup first,
+then migrations, deploy and `/health`). The pass and the hub's command routes: [update.md](update.md).

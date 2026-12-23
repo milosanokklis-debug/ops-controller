@@ -271,6 +271,77 @@ class DeployTest(DeployCase):
             self.assertIn(w, out)
 
 
+class RetryTest(DeployCase):
+    def fail_deploy(self):
+        self.run.rc[("npx", "wrangler", "deploy")] = 1
+        self.advance("ops-hub")
+        self.assertEqual(self.go(), 1, self.out.getvalue())
+        del self.run.rc[("npx", "wrangler", "deploy")]
+        self.run.log.clear()
+
+    def stamped(self):
+        with open(updater.installed_file(self.sd)) as f:
+            return json.load(f).get("hub")
+
+    def causes(self):
+        with open(updater.causes_file(self.sd)) as f:
+            return json.load(f)
+
+    def dirty(self, repo):
+        path = os.path.join(repo, "local-edit")
+        with open(path, "w") as f:
+            f.write("mine\n")
+        return path
+
+    def test_f9baf71c_a_failed_deploy_is_retried_when_nothing_moved(self):
+        self.dirty(self.repos["tool"])
+        self.fail_deploy()
+        self.go()
+        self.assertEqual(self.result()["status"], "partial")
+        self.assertEqual(self.wr(), ["whoami", "d1 export", "d1 migrations", "deploy", "health"])
+        self.assertEqual(self.stamped(), git(self.hubrepo, "rev-parse", "HEAD"))
+        self.assertEqual([jid for jid, _ in self.hub.cancelled], ["b1"])
+        self.run.log.clear()
+        self.go()
+        self.assertEqual(self.wr(), [])
+
+    def test_f9baf71c_a_pass_that_skips_the_hub_steps_keeps_the_job(self):
+        self.fail_deploy()
+        self.dirty(self.hubrepo)
+        self.go()
+        self.assertEqual(self.result()["status"], "partial")
+        self.assertEqual(self.wr(), [])
+        self.assertEqual(self.hub.cancelled, [])
+        self.assertIn("step:hub deploy", self.causes())
+
+    def test_f9baf71c_a_step_that_no_longer_needs_to_run_is_cancelled_by_the_deploy(self):
+        os.rmdir(os.path.join(self.hubrepo, "node_modules"))
+        self.run.rc[("npm", "ci")] = 1
+        self.advance("ops-hub")
+        self.assertEqual(self.go(), 1, self.out.getvalue())
+        self.assertIn("step:hub npm ci", self.causes())
+        os.makedirs(os.path.join(self.hubrepo, "node_modules"))
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual([jid for jid, _ in self.hub.cancelled], ["b1"])
+
+    def test_f9baf71c_a_failed_health_check_is_checked_again_without_a_deploy(self):
+        self.run.health = '{"ok":false}'
+        self.advance("ops-hub")
+        self.assertEqual(self.go(), 1, self.out.getvalue())
+        self.run.log.clear()
+        self.assertEqual(self.go(), 1, self.out.getvalue())
+        self.assertEqual(set(self.wr()), {"health"})
+        self.assertEqual(self.hub.cancelled, [])
+        self.run.health = '{"ok":true}'
+        self.run.log.clear()
+        self.assertEqual(self.go(), 0, self.out.getvalue())
+        self.assertEqual(self.wr(), ["health"])
+        self.assertEqual([jid for jid, _ in self.hub.cancelled], ["b1"])
+        self.run.log.clear()
+        self.go()
+        self.assertEqual(self.wr(), [])
+
+
 class SettingTest(unittest.TestCase):
     def test_hub_deploy_is_a_validated_bool(self):
         from tests.fakes import tmpdir

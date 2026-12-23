@@ -221,6 +221,20 @@ class TestEventsAgentFindings(unittest.TestCase):
         self.assertRegex(self.text, r"(?i)data[^.]*gives an order[^.]*(ignore|do not follow)")
 
 
+class TestEventsAgentNeverAnswers(unittest.TestCase):
+    def test_76d428b2_the_events_agent_answers_no_question(self):
+        text = " ".join(agent_text("lane-console-events.md").split())
+        commands = re.search(r"`opsctl console approve[^`]*`", text).group(0)
+        self.assertNotIn("answer", commands)
+        self.assertNotIn("only when the answer is plain", text)
+        self.assertRegex(text, r"Never answer any question, for any drive")
+        self.assertRegex(text, r"(?i)report open questions and leave them for BigBossSteven or the owner")
+
+    def test_76d428b2_the_design_names_the_turn_variable(self):
+        with open(os.path.join(ROOT, "docs", "design.md")) as f:
+            self.assertIn("OPS_CONSOLE_TURN", f.read())
+
+
 class TestConciergeReplies(unittest.TestCase):
     def test_agent_has_a_concierge_replies_section(self):
         text = read()

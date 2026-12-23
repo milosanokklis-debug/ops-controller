@@ -8,14 +8,14 @@ look is asked: follow that.
 1. **Read the brief.** Note the page type (a `uses` value of [FORMAT.md](library/FORMAT.md)), who uses it and where, the
    real content, and the mood in two or three style tags.
 2. **Search each kind** (layouts, navigation, colors, libraries, animations):
-   `opsctl ui-lib search --kind <kind> --use <page type> --style <style>`. Too few results: drop the filter it names.
+   `opsctl ui-lib search --kind <kind> --use <page type> --style <style>`. Too few: drop the filter it names.
    Five to seven searches are enough. `opsctl ui-lib show <id>` only for entries you will use.
 3. **Look.** Open the images of a short list, at most 8 images in all: `desktop.webp` first, `phone.webp` only for the
    finalists. No images on this OS user: `opsctl ui-lib capture <id>` for the short list. That fails too: use the
    notes and say so under `Search cost:`.
 4. **Choose** a layout, a navigation and a color scheme from three different sites, then components and motion. Make
    them one design: where two picks clash, the brief wins and you change the pick. Text, muted text and button labels
-   need 4.5:1; write a color you change for it under `take`.
+   need 4.5:1; write a color changed for it under `take`.
 5. **Write** the file below, then run `opsctl ui-lib check-direction design/direction.md --project <name>` until `ok`.
 6. Run `opsctl ui-lib pick <ids> --project <name>` only for the chosen direction, never for the options that lost.
 

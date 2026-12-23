@@ -661,6 +661,10 @@ sudo, no deny list).
 - Drive (v3.25): `opsctl console create --drive plan|auto` and `opsctl console drive <id> plan|auto` (owner turns
   only; the hub refuses them, and approving or answering for a PLAN job, in an event turn). Event turns approve an
   AUTO handoff that matches the task and never act for a PLAN job.
+- Event turns never answer a question, for any drive: the answer would be stored as `console:<lane>` and read as the
+  owner's. The listener sets `OPS_CONSOLE_TURN` (`event` or `owner`) from the claim's kind, and `opsctl console answer`
+  refuses in an `event` turn. The check is in opsctl, not the hub, which stores a Concierge-relayed owner message as
+  an event turn; a process that unsets the variable or calls the hub itself is not stopped.
 - Wake rules: on an event claim the listener reads `GET /console/jobs` once. An event starts a model run only when
   its job has `created_by` `console:<lane>` (or `created_by` `service:hub` with `project_role` `section`: a project
   section the hub created in the lane), `drive` auto and a current state of draft, qualifying, needs_answers or
@@ -859,5 +863,5 @@ services restart and are health-checked, and a failed check rolls that repo back
 board as one devops-flagged draft job per failing item, closed by the next pass that no longer fails it (for the owner: Devops never discards, stashes or
 switches local changes). After a merge, once no agent is starting here, the listener starts one pass scoped to the merged job's
 repos (`trigger: "merge"`) and the result goes to the job as progress. On the owner's personal device, the opt-in
-setting `hub_deploy` also deploys the ops-hub worker when its checkout moved (D1 backup first, then migrations,
-deploy and `/health`). The pass and the hub's command routes: [update.md](update.md).
+setting `hub_deploy` also deploys the ops-hub worker when its checkout moved or the last deploy failed (D1 backup first,
+then migrations, deploy and `/health`). The pass and the hub's command routes: [update.md](update.md).

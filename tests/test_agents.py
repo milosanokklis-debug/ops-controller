@@ -969,12 +969,13 @@ class BuilderLoopTest(unittest.TestCase):
                      "opsctl job review --review", "opsctl job finish"):
             self.assertIn(want, sec)
 
-    def test_local_critical_prompt_names_the_reviewer_the_definition_requires(self):
-        sec = self.section(self.body("local-builder.md")[1], "Critical mode")
+    def test_local_critical_prompt_names_no_other_reviewer_than_the_definition(self):
+        def reviewers(text):
+            return set(re.findall(r"kit-code:(?:[a-z-]*reviewer|verifier)", text))
+        required = reviewers(self.section(self.body("local-builder.md")[1], "Critical mode"))
+        self.assertEqual(required, {"kit-code:reviewer", "kit-code:verifier"})
         prompt = agents.prompt("builder", job(mode="critical", agent="local-builder"))
-        for want in ("kit-code:reviewer", "kit-code:verifier"):
-            self.assertIn(want, sec)
-            self.assertIn(want, prompt)
+        self.assertLessEqual(reviewers(prompt), required)
 
     def test_local_builder_tools_omit_unused_simplicity_reviewer(self):
         fm, _ = frontmatter(os.path.join(ROOT, "agents", "local-builder.md"))

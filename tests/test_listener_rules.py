@@ -77,7 +77,7 @@ class ListenerFactsTest(unittest.TestCase):
         for name in AGENTS + ("local-builder.md",):
             j = job(mode="critical", agent=hub_name(name))
             text = self.listener_text(j, True)
-            named = re.findall(r"the (.+?) section of your system prompt", text)
+            named = re.findall(r"the ([A-Z][A-Za-z ]+) section of your system prompt", text)
             self.assertEqual(named, ["Critical mode"] + ["QA Kevin"] * (name != "local-builder.md"), name)
             for title in named:
                 self.assertTrue(section(name, title), name)

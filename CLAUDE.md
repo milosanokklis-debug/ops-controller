@@ -22,6 +22,8 @@ Python 3 standard library only. Overview: `README.md`. Design and rules: `docs/d
 - `docs/hub/opsctl.md` is generated: run `python3 scripts/gen_hub_docs.py`.
 - Shared Builder sections are edited in `agents/shared/hub-builder.md`, then copied with
   `python3 scripts/sync-agent-sections.py`.
+- Agent files have word caps in `scripts/verify.sh`: lower a cap when a file shrinks, raise one only with a reason
+  in the PR; a new agent file adds a line.
 - A user-visible change gets an entry in `CHANGELOG.md`.
 
 ## Hub docs

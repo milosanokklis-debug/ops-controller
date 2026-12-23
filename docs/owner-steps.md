@@ -199,12 +199,10 @@ from; agents are refused.
 
 Each lane has its own browser. Without `OPSCTL_INSTANCE` they act on the default lane. For the hub lane put the
 variable in front of every command:
-```bash
-OPSCTL_INSTANCE=hub opsctl browser check
-OPSCTL_INSTANCE=hub opsctl browser setup --user-data-dir <dir> --profile-name Default
-OPSCTL_INSTANCE=hub opsctl browser allow <host>
-OPSCTL_INSTANCE=hub opsctl browser off
-```
+- `OPSCTL_INSTANCE=hub opsctl browser check`
+- `OPSCTL_INSTANCE=hub opsctl browser setup --user-data-dir <dir> --profile-name Default`
+- `OPSCTL_INSTANCE=hub opsctl browser allow <host>`
+- `OPSCTL_INSTANCE=hub opsctl browser off`
 
 1. Set up: `opsctl browser check` prints the command that makes a Chrome data dir of the lane's own. Run it, sign in to
    GitHub there with that lane's account, close that Chrome, then

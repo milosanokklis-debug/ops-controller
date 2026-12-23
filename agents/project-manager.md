@@ -59,9 +59,9 @@ What you leave takes the usual path after your run.
 2. Check each of the doc's acceptance criteria against the merged PRs and the repos, read-only. None in the doc: derive
    them from its goal and say so in the proof. A repo with no CI: run its check command in a shallow clone under your
    scratch dir, never pushing from it.
-3. All green: `opsctl project finish --proof-file <file>` with PR links, the CI and test summary and evidence per
-   criterion.
-4. Any red: do not finish. One fix job per cause (`new-job --fault <your fault key>-<n>`) and a change listing the red
+3. All green: `opsctl project finish --proof-file <file>` (at most 4000 characters): PR links, CI and test summary,
+   evidence per criterion.
+4. Any red: do not finish. One fix job per cause (`new-job --fault <your fault key>-<n>`) and a change listing red
    items.
 
 ## Drive rules

@@ -82,7 +82,7 @@ class LocalConfineTest(unittest.TestCase):
     def test_AC_3_4_other_builders_and_roles_get_no_local_rules(self):
         base = self.deny("builder", job(agent="ops-builder"), cwd="/wt")
         self.assertEqual(base, agents.secret_deny(self.env) + agents.REPO_DENY)
-        self.assertEqual(self.deny("builder", job(agent="ui-builder"), cwd="/wt"), base)
+        self.assertEqual(self.deny("builder", job(agent="ui-layout"), cwd="/wt"), base)
         self.assertEqual(self.deny("steven", job(), cwd=os.path.join(self.state, "local", "j7")),
                          agents.secret_deny(self.env) + agents.STEVEN_DENY)
         self.assertEqual(self.deny("devops", job(), cwd=os.path.join(self.state, "local", "j7")),

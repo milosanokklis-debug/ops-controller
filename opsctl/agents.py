@@ -42,7 +42,7 @@ STAGE_AGENTS = ("ui-tokens", "ui-components", "ui-layout", "ui-state", "ui-qa")
 
 
 def builders():
-    return ("ops-builder", "ui-builder", "ui-forge", "local-builder", "agent-maker", "agent-researcher") + tuple(
+    return ("ops-builder", "local-builder", "agent-maker", "agent-researcher") + tuple(
         s for s in STAGE_AGENTS if os.path.isfile(os.path.join(AGENTS_DIR, s + ".md")))
 
 
@@ -54,7 +54,7 @@ DEFAULT_TIER = "sonnet"
 QUALIFIER_HARD = {
     "prompt_chars": 1500,
     "small_ui": re.compile(r"\bsmall ui change\b", re.I),
-    "words": re.compile(r"\b(security|auth|architecture|migration|multi-repo|system design|ui-forge|redesign)\b", re.I),
+    "words": re.compile(r"\b(security|auth|architecture|migration|multi-repo|system design|redesign)\b", re.I),
 }
 _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
@@ -93,8 +93,6 @@ CONSOLE_DENY = (["Bash(gh pr create*)", "Bash(gh pr merge*)", "Bash(gh api*/merg
 # QA Kevin reviews and records a verdict; he never changes, approves, readies, closes or merges the PR.
 QA_DENY = MERGE_DENY + ["Bash(git push*)", "Bash(*git push*)", "Bash(*gh pr review*--approve*)", "Bash(*gh pr ready*)",
                         "Bash(*gh pr close*)", "Bash(*gh pr edit*)"]
-# ui-forge's clean-room roles get no web tools (their tools: lists); a subagent cannot deny a Bash pattern, so the
-# whole ui-forge session goes without curl and wget (image downloads go through gen-import's host allow-list).
 # An auditor reads scratch clones and files findings; fixes go through fix jobs, so it never edits or pushes.
 AUDIT_DENY = ["Edit", "Write", "NotebookEdit", "Bash(git push*)", "Bash(*git push*)"] + MERGE_DENY
 _STEVEN_GH = ("gh pr close", "gh pr edit", "gh pr ready", "gh pr create")
@@ -121,8 +119,8 @@ _STEVEN_WRITE = tuple(c for c in _MANAGER_GH if c not in ("gh api", "gh issue"))
 STEVEN_DENY = (AUDIT_DENY + ["Bash(*%s*)" % c for c in _STEVEN_WRITE] + ["Bash(git %s*)" % v for v in _STEVEN_GIT]
                + ["Bash(*git %s *)" % v for v in _STEVEN_GIT] + ["Bash(*git %s)" % v for v in _STEVEN_GIT]
                + ["Bash(*git -*%s*)" % v for v in _STEVEN_GIT])
-FORGE_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
-MANAGER_DENY = (QA_DENY + FORGE_DENY + ["Bash(*git *%s*)" % c for c in _MANAGER_GIT]
+NET_DENY = ["Bash(curl*)", "Bash(*curl *)", "Bash(wget*)", "Bash(*wget *)"]
+MANAGER_DENY = (QA_DENY + NET_DENY + ["Bash(*git *%s*)" % c for c in _MANAGER_GIT]
                 + ["Bash(*%s*)" % c for c in _MANAGER_GH])
 # The Taskmaster tests what runs and never changes it: `opsctl job check-site` runs docker itself.
 TASKMASTER_DENY = MANAGER_DENY + ["Bash(*%s*)" % c for c in (
@@ -159,7 +157,7 @@ _PLANNER_GH = ["*gh%s%s*" % (sp, g) for g in _PLANNER_GROUPS for sp in (" ", "  
 _PLANNER_GH += ["*gh -* %s*" % g for g in _PLANNER_GROUPS]
 _PLANNER_GH += ["*gh *%s* %s" % (g, v) for g, vs in _PLANNER_VERBS.items() for v in vs]
 _PLANNER_GH += ["*gh *%s* %s *" % (g, v) for g, vs in _PLANNER_VERBS.items() for v in vs]
-PLANNER_DENY = (QA_DENY + FORGE_DENY + ["Bash(*git *push*)"] + ["Bash(%s)" % c for c in _PLANNER_GH]
+PLANNER_DENY = (QA_DENY + NET_DENY + ["Bash(*git *push*)"] + ["Bash(%s)" % c for c in _PLANNER_GH]
                 + ["Bash(*gh api*--method*)", "Bash(*gh api*-X*)", "Bash(*gh api*--input*)", "Bash(*gh api* -f*)",
                    "Bash(*gh api* -F*)", "Bash(*gh api*--field*)", "Bash(*gh api*--raw-field*)"])
 MODES = ("light", "critical")
@@ -414,8 +412,6 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
         argv += list(MANAGER_DENY)
     if role == "taskmaster":
         argv += list(TASKMASTER_DENY)
-    if role == "builder" and name == "ui-forge":
-        argv += list(FORGE_DENY)
     return Command(argv=argv, cwd=cwd, stdin=text)
 
 

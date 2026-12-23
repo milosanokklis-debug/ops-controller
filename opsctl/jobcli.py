@@ -105,7 +105,7 @@ def parser():
     t.add_argument("--since", help="only commits after this ref (e.g. the merge-base), instead of --days")
     sub.add_parser("helpmee", help="steven: ask the owner (HELPMEE)").add_argument("--text", required=True)
     i = sub.add_parser("imagegen", help="builder: does the image generator work? Signed in: exit 0. Signed out or "
-                       "failing: one HELPMEE to the owner, exit 3; the ui-forge job waits until Figma works and the "
+                       "failing: one HELPMEE to the owner, exit 3; the job waits until Figma works and the "
                        "owner answers `done`")
     i.add_argument("--failed", help="Figma failed with this error (no URLs, keys or ids): blocked, one HELPMEE")
     d = sub.add_parser("direction", help="qualifier, ui-* builder: ask the owner to pick an art direction from "

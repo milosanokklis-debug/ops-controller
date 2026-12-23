@@ -49,7 +49,7 @@ def job(**kw):
     return j
 
 
-BUILDER_FILES = {"builder.md": "ops-builder", "ui-builder.md": "ui-builder", "local-builder.md": "local-builder",
+BUILDER_FILES = {"builder.md": "ops-builder", "local-builder.md": "local-builder",
                  "agent-maker.md": "agent-maker",
                  "agent-researcher.md": "agent-researcher"}
 BROWSER_MCP = ("mcp__plugin_kit-core_playwright__*", "mcp__plugin_kit-core_chrome-devtools__*")
@@ -57,9 +57,6 @@ V2_AGENTS = "Agent(kit-code:reviewer, kit-code:simplicity-reviewer, kit-code:ver
 LOCAL_AGENTS = "Agent(kit-code:reviewer, kit-code:verifier, kit-code:runner, Explore)"
 RESEARCHER_AGENTS = ("Agent(agent-research-reader, kit-code:reviewer, "
                      "kit-code:simplicity-reviewer, kit-code:verifier, kit-code:runner, Explore)")
-UI_AGENTS = ("Agent(kit-code:reviewer, kit-code:simplicity-reviewer, kit-code:verifier, kit-code:runner, Explore, "
-             "kit-design:design-auditor)")
-
 
 class BuilderToolsTest(unittest.TestCase):
     """The hub Builders: an explicit tools list, the kit skills they preload, and no model of their own."""
@@ -73,19 +70,13 @@ class BuilderToolsTest(unittest.TestCase):
         for fname in BUILDER_FILES:
             tools = self.fm(fname)[0].get("tools")
             self.assertTrue(tools, fname)
-            agents_tool = {"ui-builder.md": UI_AGENTS, "agent-researcher.md": RESEARCHER_AGENTS,
-                           "local-builder.md": LOCAL_AGENTS}.get(fname, V2_AGENTS)
+            agents_tool = {"agent-researcher.md": RESEARCHER_AGENTS, "local-builder.md": LOCAL_AGENTS}.get(fname, V2_AGENTS)
             for t in ("Read", "Edit", "Write", "Bash", "Skill", "ToolSearch", agents_tool):
                 self.assertIn(t, tools, fname)
             if fname == "agent-researcher.md":
                 self.assertIn("Monitor", tools, fname)
 
-    def test_AC_2_2_ui_builder_declares_browser_mcp_and_ui_skills(self):
-        fm, _ = self.fm("ui-builder.md")
-        for t in BROWSER_MCP:
-            self.assertIn(t, fm.get("tools") or [])
-        for s in ("agent-skills:frontend-ui-engineering", "agent-skills:accessibility-engineering"):
-            self.assertIn(s, fm.get("skills") or [])
+    def test_AC_2_2_code_builders_have_no_browser_mcp(self):
         for fname in ("builder.md", "local-builder.md"):
             tools = self.fm(fname)[0].get("tools") or []
             for t in BROWSER_MCP:
@@ -111,9 +102,7 @@ class BuilderToolsTest(unittest.TestCase):
 
     def test_AC_7_1_first_action_loads_skills_with_the_skill_tool(self):
         base = ["kit-code:ponytail", "kit-code:code-principles"]
-        want = {"builder.md": base, "local-builder.md": base,
-                "ui-builder.md": base + ["agent-skills:frontend-ui-engineering",
-                                  "agent-skills:accessibility-engineering"]}
+        want = {"builder.md": base, "local-builder.md": base}
         for fname, skills in want.items():
             fm, body = self.fm(fname)
             first = [ln for ln in body.splitlines() if "First action" in ln]
@@ -135,97 +124,16 @@ class BuilderToolsTest(unittest.TestCase):
             fm, _ = self.fm(fname)
             self.assertIn("kit-code:ponytail", fm.get("skills") or [], fname)
 
-DESIGN_SKILLS = ("ui-change", "kit-design:emil-design-eng", "vercel-react-skills:web-design-guidelines",
-                 "agent-skills:frontend-ui-engineering", "agent-skills:accessibility-engineering", "kit-design:shadcn")
+
 class ForegroundTest(unittest.TestCase):
     def test_builder_kits_keep_checks_in_the_foreground(self):
         """Jobs b54bbc28, 10bdbd58: a Builder backgrounded the verifier and ended its turn; headless -p exited."""
-        for fname in ("builder.md", "ui-builder.md", "ui-forge.md", "local-builder.md", "agent-maker.md", "agent-researcher.md"):
+        for fname in ("builder.md", "local-builder.md", "agent-maker.md", "agent-researcher.md"):
             with open(os.path.join(ROOT, "agents", fname)) as f:
                 body = f.read()
             with self.subTest(kit=fname):
                 self.assertIn("run_in_background: false", body)
                 self.assertIn("Never end the turn while a background task or subagent is pending", body)
-
-
-UI_CHANGE = os.path.join(ROOT, "skills", "ui-change", "SKILL.md")
-
-
-class SmallUiKitTest(unittest.TestCase):
-    """ui-builder is the small UI change kit: skills/ui-change and the design skills it declares and loads."""
-
-    def ui(self):
-        fm, body = frontmatter(os.path.join(ROOT, "agents", "ui-builder.md"))
-        self.assertIsNotNone(fm)
-        return fm, body
-
-    def test_AC_3_1_ui_change_skill_is_short_and_has_the_rules(self):
-        self.assertTrue(os.path.isfile(UI_CHANGE), UI_CHANGE)
-        fm, body = frontmatter(UI_CHANGE)
-        self.assertEqual((fm or {}).get("name"), "ui-change")
-        self.assertTrue(fm.get("description"))
-        with open(UI_CHANGE) as f:
-            self.assertLess(len(f.read().splitlines()), 150)
-        text = " ".join(body.lower().split())
-        for want in ("gradient", "emoji", "lorem ipsum",  # anti-slop
-                     "rubric", "console errors", "external requests", "overflow", "fonts", "1440", "390",
-                     "contrast", "focus", "label", "no new colours, fonts", "generated", "ui-forge"):
-            self.assertIn(want, text)
-
-    def test_AC_3_2_ui_builder_declares_and_loads_the_design_skills(self):
-        fm, body = self.ui()
-        for s in DESIGN_SKILLS:
-            self.assertIn(s, fm.get("skills") or [])
-        first = [ln for ln in body.splitlines() if "First action" in ln][0]
-        para = body[body.index(first):].split("\n\n", 1)[0]
-        for s in ("ui-change", "kit-design:emil-design-eng", "vercel-react-skills:web-design-guidelines",
-                  "agent-skills:frontend-ui-engineering"):
-            self.assertIn(s, para)
-        self.assertIn("kit-design:shadcn", para)
-        self.assertIn("components.json", para)
-
-    def test_AC_3_3_says_when_to_use_each_design_skill(self):
-        _, body = self.ui()
-        section = body.split("## Design skills", 1)
-        self.assertEqual(len(section), 2, "ui-builder has no '## Design skills' section")
-        section = section[1].split("\n## ", 1)[0]
-        for s in ("ui-change", "emil-design-eng", "web-design-guidelines", "frontend-ui-engineering",
-                  "accessibility-engineering", "shadcn"):
-            self.assertIn(s, section)
-
-    def test_AC_3_4_small_kit_flow(self):
-        _, body = self.ui()
-        text = " ".join(body.split())
-        for want in ("no new colours or fonts", "1440x900", "390x844", "console errors", "external requests",
-                     "overflow", "one fresh read-only reviewer", "one fix round", "ui-forge"):
-            self.assertIn(want, text)
-        ask = [ln for ln in body.split("\n\n") if "ui-forge" in ln]
-        self.assertTrue(any("opsctl job ask" in p for p in ask), "the ui-forge stop goes through opsctl job ask")
-        for never in ("art director", "asset maker", "imagegen"):
-            self.assertNotIn(never, text.lower())
-
-    def test_AC_3_5_hub_builder_contract_kept(self):
-        fm, body = self.ui()
-        self.assertEqual(fm.get("name"), "ui-builder")
-        text = " ".join(body.split())
-        for want in ("gh issue create", "opsctl job progress", "--step <i>", "Push after every step",
-                     "ops/<job id>-shots", "gh pr create", "opsctl job review --pr", "gh run watch --exit-status",
-                     "opsctl job done --pr", "never ask the owner", "flag set --kind devops",
-                     "a browser MCP that does not work", "## Kit skills", "## Never"):
-            self.assertIn(want, text)
-
-    def test_AC_3_6_setup_installs_the_ui_change_skill(self):
-        import argparse
-        import io
-        import tempfile
-        from opsctl.setup import Setup
-        with tempfile.TemporaryDirectory() as home:
-            Setup(argparse.Namespace(dry_run=False), {"HOME": home, "USER": "u", "PATH": "/bin"}, io.StringIO(),
-                  here=ROOT).skills()
-            got = os.path.join(home, ".claude", "skills", "ui-change", "SKILL.md")
-            self.assertTrue(os.path.isfile(got))
-            with open(got) as f, open(UI_CHANGE) as want:
-                self.assertEqual(f.read(), want.read())
 
 
 class Need(unittest.TestCase):
@@ -239,7 +147,7 @@ class Need(unittest.TestCase):
 class DefinitionsTest(unittest.TestCase):
     def test_AC_3_1_frontmatter(self):
         want = {"qualifier.md": "qualifier", "builder.md": "ops-builder", "bigbosssteven.md": "bigbosssteven",
-                "devops.md": "devops", "ui-builder.md": "ui-builder", "local-builder.md": "local-builder"}
+                "devops.md": "devops", "local-builder.md": "local-builder"}
         for fname, name in want.items():
             p = os.path.join(ROOT, "agents", fname)
             self.assertTrue(os.path.isfile(p), p)
@@ -260,16 +168,12 @@ class DefinitionsTest(unittest.TestCase):
             with open(os.path.join(ROOT, "agents", n)) as f:
                 return f.read()
         never = read("builder.md").split("## Never", 1)[1].strip()
-        for fname in ("ui-builder.md", "local-builder.md"):
+        for fname in ("ui-layout.md", "local-builder.md"):
             fm, body = frontmatter(os.path.join(ROOT, "agents", fname))
             self.assertIn("## What is an instruction", body, fname)
             self.assertIn(" ".join(never.split()), " ".join(body.split()), fname)
             self.assertIn("opsctl job ask", body, fname)
             self.assertIn("never ask the owner", body.lower(), fname)
-        ui = read("ui-builder.md")
-        for want in ("1440x900", "390x844", "before", "after", "Playwright", "Chrome DevTools",
-                     "frontend-ui-engineering", "accessibility-engineering", "opsctl job review", "-shots"):
-            self.assertIn(want, ui)
         local = read("local-builder.md")
         for want in ("opsctl job finish --report-file report.md", "report.md", "~/code/.wt"):
             self.assertIn(want, local)
@@ -281,7 +185,7 @@ class DefinitionsTest(unittest.TestCase):
             with open(os.path.join(ROOT, "agents", n)) as f:
                 return f.read()
         q = read("qualifier.md")
-        for want in ("ops-builder", "ui-builder", "local-builder", "--agent", "under 500 characters"):
+        for want in ("ops-builder", "ui-layout", "local-builder", "--agent", "under 500 characters"):
             self.assertIn(want, q)
         self.assertNotIn("always builder", " ".join(q.split()))
         for n in ("bigbosssteven.md", "devops.md"):
@@ -364,7 +268,7 @@ class DefinitionsTest(unittest.TestCase):
             Setup(argparse.Namespace(dry_run=False), {"HOME": home, "USER": "u", "PATH": "/bin"}, io.StringIO(),
                   here=ROOT).agents()
             got = set(os.listdir(os.path.join(home, ".claude", "agents")))
-        self.assertLessEqual({"ops-builder.md", "ui-builder.md", "local-builder.md"}, got)
+        self.assertLessEqual({"ops-builder.md", "ui-layout.md", "local-builder.md"}, got)
         self.assertNotIn("builder.md", got)
 
     def test_AC_3_1_steven_escalation_rules_written(self):
@@ -816,18 +720,18 @@ class HardeningTest(Need):
 
 
 class BuildersTest(Need):
-    """Three Builder definitions under the one "builder" role; job.agent picks which."""
+    """The Builder definitions under the one "builder" role; job.agent picks which."""
 
     def argv(self, **kw):
         return agents.command("builder", job(**kw), cwd="/w", session_id=SID).argv
 
     def test_agent_picks_the_definition(self):
-        for a in ("ops-builder", "ui-builder", "local-builder"):
+        for a in ("ops-builder", "ui-layout", "local-builder"):
             self.assertEqual(self.argv(agent=a)[self.argv(agent=a).index("--agent") + 1], a)
         for a in (None, "", "builder"):
             argv = self.argv(agent=a)
             self.assertEqual(argv[argv.index("--agent") + 1], "ops-builder", a)
-        self.assertEqual(agents.builder_agent(job(agent="ui-builder")), "ui-builder")
+        self.assertEqual(agents.builder_agent(job(agent="ui-layout")), "ui-layout")
 
     def test_unknown_agent_raises_in_command_only(self):
         with self.assertRaises(ValueError):
@@ -837,11 +741,11 @@ class BuildersTest(Need):
         self.assertIn("Agent: (withheld", p)
 
     def test_tier_still_from_the_job(self):
-        argv = self.argv(agent="ui-builder", tier="opus")
+        argv = self.argv(agent="ui-layout", tier="opus")
         self.assertEqual(argv[argv.index("--model") + 1], "opus")
 
     def test_prompt_head_and_local_close(self):
-        self.assertIn("You are the ui-builder for hub job j7", agents.prompt("builder", job(agent="ui-builder")))
+        self.assertIn("You are the ui-layout for hub job j7", agents.prompt("builder", job(agent="ui-layout")))
         p = agents.prompt("builder", job(agent="local-builder"))
         self.assertIn("You are the local-builder", p)
         self.assertIn("opsctl job finish", p)
@@ -886,7 +790,7 @@ class ModePromptTest(unittest.TestCase):
 
     def test_AC_4_5_a_critical_builder_cannot_merge_by_hand(self):
         rule = "Bash(gh pr merge*)"
-        for agent in ("ops-builder", "ui-builder"):
+        for agent in ("ops-builder", "ui-layout"):
             argv = agents.command("builder", job(mode="critical", agent=agent), cwd="/w", session_id=SID).argv
             deny = argv[argv.index("--disallowedTools"):]
             self.assertIn(rule, deny, agent)
@@ -930,24 +834,21 @@ class BuilderLoopTest(unittest.TestCase):
             self.assertIn("opsctl job finish" if fname == "local-builder.md" else "opsctl job done", sec, fname)
 
     def test_AC_7_3_critical_mode_for_pr_builders(self):
-        for fname in ("builder.md", "ui-builder.md", "agent-maker.md"):
+        for fname in ("builder.md", "agent-maker.md"):
             sec = self.section(self.body(fname)[1], "Critical mode")
             for want in ("kit-code:reviewer", "kit-code:simplicity-reviewer", "kit-code:verifier",
                          "git worktree add --detach", "no isolation", "git worktree remove",
                          "opsctl job review --review", "--sha"):
                 self.assertIn(want, sec, fname)
-        fm, body = self.body("ui-builder.md")
-        self.assertIn("kit-design:design-auditor", self.section(body, "Critical mode"))
-        self.assertIn(UI_AGENTS, fm.get("tools") or [])
 
     def test_merge_rule_matches_the_mode(self):
-        for fname in ("builder.md", "ui-builder.md", "ui-forge.md"):
+        for fname in ("builder.md", "agent-maker.md"):
             body = self.body(fname)[1]
             for want in ("Light mode", "squash-merge", "opsctl job done"):
                 self.assertIn(want, body, fname)
 
     def test_AC_9_4_critical_prs_are_drafts(self):
-        for fname in ("builder.md", "ui-builder.md"):
+        for fname in ("builder.md", "agent-maker.md"):
             sec = self.section(self.body(fname)[1], "Hub adapter")
             self.assertIn("gh pr create --draft", sec, fname)
             self.assertIn("`opsctl job done` marks the PR ready", sec, fname)
@@ -956,7 +857,7 @@ class BuilderLoopTest(unittest.TestCase):
         self.assertNotIn("--draft", agents.prompt("builder", job(mode="light")))
 
     def test_AC_7_3_hand_back_follows_the_critical_gate(self):
-        for fname in ("builder.md", "ui-builder.md"):
+        for fname in ("builder.md", "agent-maker.md"):
             body = " ".join(self.body(fname)[1].split())
             bullet = body.split("- Hand-back from Devops", 1)[1].split(" - ", 1)[0]
             self.assertIn("Critical mode:", bullet, fname)
@@ -1115,7 +1016,7 @@ class QualifierCapsTest(Need):
                          ("12000", "8000"))
 
     def test_ops_builder_caps_only(self):
-        for agent, capped in ((None, True), ("ops-builder", True), ("ui-builder", False)):
+        for agent, capped in ((None, True), ("ops-builder", True), ("ui-layout", False)):
             with self.subTest(agent=agent):
                 j = job(agent=agent)
                 argv = agents.command("builder", j, cwd="/w", env=self.ENV, state_dir="/st", session_id=SID).argv
@@ -1158,7 +1059,6 @@ class QualifierTierTest(Need):
             ({"prompt": "Small UI change", "related_repos": ["me/api"]}, "opus"),
             ({"prompt": "Small UI change", "decision_note": "redo"}, "opus"),
             ({"prompt": "Small UI change " + "x" * 1600}, "sonnet"),
-            ({"prompt": "Use ui-forge for a new landing page"}, "opus"),
             ({"prompt": "a full redesign of the site"}, "opus"),
             ({"prompt": "system design for the queue"}, "opus"),
             ({"prompt": "move login to OAuth: auth and security"}, "opus"),
@@ -1206,7 +1106,7 @@ class PlanDriveTest(unittest.TestCase):
         for n, t in texts.items():
             with self.subTest(file=n):
                 self.assertNotRegex(t, r"(?i)allow[- ]merge")
-        for n in ("builder.md", "ui-builder.md"):
+        for n in ("builder.md", "ui-layout.md"):
             with self.subTest(agent=n):
                 self.assertIn("`Drive: plan` changes nothing", texts[n])
 
@@ -1228,7 +1128,7 @@ class RequiredContextDefs(unittest.TestCase):
             return f.read()
 
     def test_mention_required_context(self):
-        for n in ("qualifier", "builder", "local-builder", "ui-builder", "ui-forge"):
+        for n in ("qualifier", "builder", "local-builder", "ui-layout"):
             self.assertIn("Required context", self.read(n + ".md"), n)
 
     def test_project_planner_marks_sections_to_start_together(self):
@@ -1455,31 +1355,6 @@ class AuditRestAgentFixes(unittest.TestCase):
 
     def test_project_qualifier_keeps_the_budget_rule(self):
         self.assertIn("a new or changed loop, poll, cron or hub DB query", self.read("project-qualifier.md"))
-
-    def test_ui_builders_route_hand_back_through_qa_request(self):
-        for n in ("ui-builder.md", "ui-forge.md"):
-            body = " ".join(self.read(n).split())
-            bullet = body.split("- Hand-back from Devops", 1)[1].split(" - ", 1)[0]
-            self.assertIn("`opsctl job qa-request` again instead of merging", bullet, n)
-
-    def test_ui_builder_light_merge_is_qualified_by_qa_kevin(self):
-        body = " ".join(self.read("ui-builder.md").split())
-        bullet = body.split("- PR, after the last step:", 1)[1].split(" - ", 1)[0]
-        self.assertIn("Light mode (no QA Kevin, see below): when CI is green, mark it ready", bullet)
-
-    def test_ui_builder_kit_skills_has_no_required_context_rule(self):
-        kit = self.read("ui-builder.md").split("## Kit skills", 1)[1].split("\n## ", 1)[0]
-        self.assertNotIn("Required context", kit)
-
-    def test_ui_builder_loads_emil_only_for_motion(self):
-        body = self.read("ui-builder.md")
-        first = body[body.index("First action"):].split("\n\n", 1)[0]
-        flat = " ".join(first.split())
-        self.assertRegex(flat, r"`kit-design:emil-design-eng` only when the change (adds or )?touches an interaction")
-
-    def test_critic_reads_the_picked_frames_before_the_shots(self):
-        body = " ".join(self.read("ui-forge-critic.md").split())
-        self.assertLess(body.index("picked frames"), body.index("Read every PNG"))
 
     def test_project_qualifier_saves_project_reads_to_a_file(self):
         body = " ".join(self.read("project-qualifier.md").split())

@@ -1,7 +1,7 @@
 # The handoff template
 
-The Qualifier writes every hub job's handoff in this template, and the Builder (any of them: ops-builder, ui-builder,
-local-builder, or a later one) works from it. `agents/qualifier.md` embeds the block below word for word, because the
+The Qualifier writes every hub job's handoff in this template, and the Builder (any of them: ops-builder, a UI
+stage agent, local-builder, or a later one) works from it. `agents/qualifier.md` embeds the block below word for word, because the
 Qualifier runs from the installed copy and cannot read this file. `tests/test_qualifier_handoff.py` keeps the two
 identical, and `tests/handoff_check.py` reads the required sections from this block:
 
@@ -89,8 +89,6 @@ it before the merge.
 
 ## Filling it per builder
 - ops-builder: each `Check:` is a test written first that fails before the change.
-- ui-builder: Context also names the dev-server command, the design token and theme files, and the screens to
-  capture (before and after, desktop and phone); each `Check:` is a component or e2e test written first.
 - local-builder (no repo change, no PR): Constraints lists the paths it may touch and what its report must contain
   (what was done, where things are now, commands run, how it was checked, what is left); each `Check:` is the
   command or look that confirms the step worked.

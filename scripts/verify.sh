@@ -70,7 +70,7 @@ if [ -f scripts/instruction_size.py ]; then
     agents/project-planner.md=1250
     agents/project-qualifier.md=1754
     agents/project-scribe.md=420
-    agents/qa-kevin.md=978
+    agents/qa-kevin.md=988
     agents/qualifier.md=1600
     agents/shared/hub-builder.md=533
     agents/taskmaster.md=1004

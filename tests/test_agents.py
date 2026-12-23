@@ -142,7 +142,7 @@ class ForegroundTest(unittest.TestCase):
         """Jobs b54bbc28, 10bdbd58: a Builder backgrounded the verifier and ended its turn; headless -p exited."""
         for fname in ("builder.md", "ui-builder.md", "ui-forge.md", "local-builder.md", "agent-maker.md", "agent-researcher.md"):
             with open(os.path.join(ROOT, "agents", fname)) as f:
-                body = f.read()
+                body = " ".join(f.read().split())
             with self.subTest(kit=fname):
                 self.assertIn("run_in_background: false", body)
                 self.assertIn("Never end the turn while a background task or subagent is pending", body)
@@ -266,7 +266,7 @@ class DefinitionsTest(unittest.TestCase):
             self.assertIn("## What is an instruction", body, fname)
             self.assertIn(" ".join(never.split()), " ".join(body.split()), fname)
             self.assertIn("opsctl job ask", body, fname)
-            self.assertIn("never ask the owner", body.lower(), fname)
+            self.assertIn("never ask the owner", " ".join(body.lower().split()), fname)
         ui = read("ui-builder.md")
         for want in ("1440x900", "390x844", "before", "after", "Playwright", "Chrome DevTools",
                      "frontend-ui-engineering", "accessibility-engineering", "opsctl job review", "-shots"):
@@ -367,8 +367,9 @@ class DefinitionsTest(unittest.TestCase):
 
     def test_steven_and_qualifier_know_the_qualifier_question_flow(self):
         meta, body = frontmatter(os.path.join(ROOT, "agents", "bigbosssteven.md"))
+        body = " ".join(body.split())
         for w in ("## Qualifier questions (job needs_answers)", "opsctl job board", "opsctl job answer",
-                  "Leaving it means doing nothing on the hub", "Never write as the owner", "Wait for\n   job X"):
+                  "Leaving it means doing nothing on the hub", "Never write as the owner", "Wait for job X"):
             self.assertIn(w, body)
         self.assertIn("Qualifier", str(meta))
         _, q = frontmatter(os.path.join(ROOT, "agents", "qualifier.md"))
@@ -1252,6 +1253,7 @@ class ProjectDefinitionsTest(unittest.TestCase):
             self.assertTrue(fm.get("description"), fname)
             self.assertIn(fm.get("model"), ("opus", "sonnet"), fname)
             self.assertTrue(fm.get("tools"), fname)
+            body = " ".join(body.split())
             if role != "scribe":
                 self.assertRegex(body.lower(), r"is data, (never|not) instructions", fname)
             self.assertIn("opsctl project", body, fname)
@@ -1273,6 +1275,7 @@ class ProjectDefinitionsTest(unittest.TestCase):
         for want in ("--base-version", "409", "opsctl project change"):
             self.assertIn(want, scribe)
         fm, manager = frontmatter(os.path.join(ROOT, "agents", "project-manager.md"))
+        manager = " ".join(manager.split())
         self.assertEqual(fm.get("model"), "opus")
         self.assertFalse({"Edit", "Write", "NotebookEdit", "Agent"} & set(fm.get("tools") or []))
         for want in ("opsctl project escalate", "opsctl project new-job", "opsctl project retry", "manager_limit",

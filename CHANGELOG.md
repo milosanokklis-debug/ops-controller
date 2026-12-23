@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Agent files are at least 10% shorter: 28 files under `agents/` go from 34,472 to about 31,000 words. Rules that a
+  hook, a deny list or opsctl enforces are one line, and no agent's job, command, route or merge gate changed. A new
+  test fails when an agent names an opsctl command or a repo path that does not exist (job b1e44577).
 - The Qualifier reads less on every run, with the same rules, commands and steps: `agents/qualifier.md` went from 3,337 to
   1,600 words, `agents/project-qualifier.md` from 3,479 to 1,754 and `docs/handoff-template.md` from 1,212 to 413. What
   `opsctl job qualify` already refuses is no longer told, and one test per earlier rule keeps the rest (minimal

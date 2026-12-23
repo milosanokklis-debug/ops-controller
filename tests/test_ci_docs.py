@@ -23,7 +23,7 @@ class AgentsTest(unittest.TestCase):
         self.assertIn("any of the job's PRs", " ".join(para.split()))
 
     def test_devops_has_a_playbook_for_every_ci_fault(self):
-        t = text("agents", "devops.md")
+        t = " ".join(text("agents", "devops.md").split())
         for want in ("git merge origin/<base>", "CHANGELOG.md", "keep both", "gh run rerun <id> --failed",
                      "gh run view <id> --log-failed", "workflow", "back-off", "fixed or not", "already open"):
             self.assertIn(want, t)

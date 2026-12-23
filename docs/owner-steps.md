@@ -196,6 +196,16 @@ sudo systemctl enable NetworkManager-wait-online.service
 Without it nothing changes. With it, Devops can do a web step that has no CLI or API (a GitHub settings page, a new
 token) in one Chrome profile you name for that lane. Run these in your own shell, in the desktop session you sign in
 from; agents are refused.
+
+Each lane has its own browser. Without `OPSCTL_INSTANCE` they act on the default lane. For the hub lane put the
+variable in front of every command:
+```bash
+OPSCTL_INSTANCE=hub opsctl browser check
+OPSCTL_INSTANCE=hub opsctl browser setup --user-data-dir <dir> --profile-name Default
+OPSCTL_INSTANCE=hub opsctl browser allow <host>
+OPSCTL_INSTANCE=hub opsctl browser off
+```
+
 1. Set up: `opsctl browser check` prints the command that makes a Chrome data dir of the lane's own. Run it, sign in to
    GitHub there with that lane's account, close that Chrome, then
    `opsctl browser setup --user-data-dir <dir> --profile-name Default`. Chrome's default data dir does not work (Chrome

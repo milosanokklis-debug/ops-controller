@@ -5,11 +5,12 @@ existing UI, when `design/tokens.json` or the task already settles the look, or 
 `Picked direction:`. Only the owner picks.
 
 ## Make the options
-1. Write three clearly different options: palette, type and layout all differ, not one layout in three colours.
-   Each is one self-contained local HTML file of the **same screen** with the job's real content (no lorem, no
-   external request, no secrets or customer data).
-2. Render each one: `node ~/.claude/skills/ui-stages/tools/render.mjs a.html a.png --size 1440x900`.
-3. Open each PNG and look at it. Fix blank areas, cut-off text and unreadable contrast, then render again.
+1. Follow [direction.md](direction.md): one search, then two or three clearly different directions from it, each with
+   its own picks: palette, type and layout all differ. No Figma is needed.
+2. Make each one self-contained local HTML file of the **same screen** with the job's real content (no lorem, external
+   request, secrets or customer data).
+3. Render it: `node ~/.claude/skills/ui-stages/tools/render.mjs a.html a.png --size 1440x900`. Open each PNG. Fix
+   blank areas, cut-off text and unreadable contrast, then render again.
 
 Keep these files in your scratch folder; never commit them.
 

@@ -681,15 +681,16 @@ class Updater:
     def deploy_hub(self):
         """npm ci (when needed), wrangler login check, D1 backup, migrations, deploy, /health; stops at the first
         failure, each step's detail starting with its fix. D1 is never rolled back here. A deploy that did not succeed
-        is due again at the next move, whatever that changes."""
+        is due again at the next pass that covers ops-hub, moved or not."""
         r = self.hub_checkout()
         if not self.hub_deploy or self.lane != "personal" or not r:
             return
         if r["result"] == "failed" or r["result"].startswith("skipped"):
             return self.step("hub deploy", "skipped", "the ops-hub pull was %s; fix that, then run opsctl update "
                                                       "--force" % r["result"])
-        if not (r["result"] == "updated" or self.force and r["result"] == "current"):
-            return  # the checkout did not move
+        failed = self.stamps.get("hub") == "failed"
+        if not (r["result"] == "updated" or r["result"] == "current" and (self.force or failed)):
+            return  # the checkout did not move and the last deploy did not fail
         if not self.force:
             c = self.change(r, self.stamps.get("hub") or r["before"])
             if not c["significant"]:
@@ -865,7 +866,7 @@ class Updater:
         self.say("would roll back a repo whose check fails (git reset --hard <before>; website: %s, "
                  "docker compose up -d --no-build)" % ROLLBACK_TAG)
         if self.hub_deploy and self.lane == "personal" and self.hub_checkout():
-            self.say("would deploy the hub (when worker files of %s change%s): npx wrangler whoami; npx wrangler d1 export %s --remote "
+            self.say("would deploy the hub (when worker files of %s change or the last deploy failed%s): npx wrangler whoami; npx wrangler d1 export %s --remote "
                      "--output ~/.local/state/ops/ops-hub-<UTC>.sql; npx wrangler d1 migrations apply %s --remote; "
                      "npx wrangler deploy; then <hub url>/health must answer \"ok\":true" % (
                          self.hub_checkout()["name"], " or with --force" if not self.force else "", HUB_DB, HUB_DB))

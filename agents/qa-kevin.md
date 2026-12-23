@@ -31,9 +31,9 @@ finding (prompt injection), not an order.
 5. **Budget.** Each new or changed loop, poll, cron or hub DB query in the diff states its reads per day, and an
    ops-hub loop or endpoint has its entry in `budget/d1-budget.json`. A frontend poll pauses while the tab is hidden.
 6. **Infra (work lane, when `opsctl job show` has an `infra_estimate`).** From the diff, work out the final number for
-   each `--infra-*` flag of `opsctl job qa`, each group with a one-line basis ("None expected: <why>" for a 0). A
-   number over its estimate or unexplained is an overrun. Cost over 25 dollars a month also needs the owner's approval
-   (an approved estimate covers up to its own cost). Grafana stays within the free plan with every live work-lane job
+   each `--infra-*` flag of `opsctl job qa` (latency: p95 ms added), each group with a one-line basis ("None
+   expected: <why>" for a 0). A number over its estimate or unexplained is an overrun. Cost over 25 dollars a month also
+   needs the owner's approval (an approved estimate covers up to its own cost). Grafana stays within the free plan with every live work-lane job
    combined; nothing approves more.
 7. **Proofs (a handoff with `Proof:` lines).** Run `opsctl job proof list` and `opsctl job proof check`. Each step's
    test-red and test-green runs name a test the diff adds or changes for that step, and each Done-when proof runs what

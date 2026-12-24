@@ -41,10 +41,17 @@ def _unfenced(text):
 EVIDENCE = r"(?m)^- Evidence:.*([^\s:`]+:[1-9]\d*(-[1-9]\d*)?\b|`\$ [^`]+`)"
 
 
+STEP = re.compile(r"(?m)^\d+\. ")
+DONE_ITEM = re.compile(r"(?m)^- \[[ xX]\] (?=\S)")
 MARK = "(after merge)"
 # Words that put an item after the merge; "after the merge webhook fails" names a thing, not a time.
 AFTER = re.compile(r"(?i)\b(after (the )?(merge|deploy(ment)?)\b(?![ -](webhook|script|hook|job|step|workflow))"
                    r"|once (it is |it's |the PR is )?merged\b|post-(merge|deploy)\b|open the PR, (merge|deploy)\b)")
+
+
+def label(key):
+    """How a message names a proof key: "step 3", "done:2"."""
+    return key if ":" in key else "step " + key
 
 
 def _title(step):
@@ -55,8 +62,8 @@ def _title(step):
 
 def _items(text):
     """[(proof key, title or item text)]: the steps in order, then the Done-when items."""
-    steps = re.split(r"(?m)^\d+\. ", _body(text, "Steps"))[1:]
-    done = re.split(r"(?m)^- \[[ xX]\] (?=\S)", _body(text, "Done when"))[1:]
+    steps = STEP.split(_body(text, "Steps"))[1:]
+    done = DONE_ITEM.split(_body(text, "Done when"))[1:]
     return [(str(i), _title(s)) for i, s in enumerate(steps, 1)] + [
         ("done:%d" % j, " ".join(d.split())) for j, d in enumerate(done, 1)]
 
@@ -72,7 +79,7 @@ def _after_merge_problems(text):
         m = None if key in marked else AFTER.search(re.sub(r"`[^`]*`", "", words))
         if m:
             out.append("%s says '%s': start it with '%s' when only the merge or deploy can prove it, or reword it so it "
-                       "is proven before the merge" % (key if ":" in key else "step " + key, m.group(0), MARK))
+                       "is proven before the merge" % (label(key), m.group(0), MARK))
     steps = [key for key, _ in _items(text) if ":" not in key]
     if steps and set(steps) <= set(marked):
         return out + ["every step is marked '%s': at least one step must be proven before the merge" % MARK]
@@ -121,9 +128,9 @@ def _body(text, name):
 
 def steps(text):
     """How many numbered steps the handoff's '## Steps' has."""
-    return len(re.findall(r"(?m)^\d+\. ", _body(text, "Steps")))
+    return len(STEP.findall(_body(text, "Steps")))
 
 
 def done_items(text):
     """How many '- [ ]' items the handoff's '## Done when' has."""
-    return len(re.findall(r"(?m)^- \[[ xX]\] \S", _body(text, "Done when")))
+    return len(DONE_ITEM.findall(_body(text, "Done when")))

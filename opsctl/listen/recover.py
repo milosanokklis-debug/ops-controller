@@ -98,17 +98,22 @@ class RecoverMixin:
             return
         self.recover_next[jid] = now + CI_EVERY
         prs = self._job_prs(j, now)
-        left = ", ".join([pr for pr in prs if not (self._read_pr(jid, pr, now) or {}).get("merged")]
-                         or ["one not in its list (%s)" % ", ".join(prs)])
+        due = ", ".join(self._after_merge_due(jid, j, now))
+        if due:
+            problem, left, fix = "an after-merge item is not proven", due, "Prove each one with `opsctl job proof run`"
+        else:
+            problem, fix = "a PR is still not settled", "Merge it, or drop it with `opsctl job pr-drop`"
+            left = ", ".join([pr for pr in prs if not (self._read_pr(jid, pr, now) or {}).get("merged")]
+                             or ["one not in its list (%s)" % ", ".join(prs)])
         key = "unheld:%s" % jid
         n = self.tries.get(key, 0)
         if n >= PARTIAL_RESUMES:
-            if self._ask_owner(jid, "no device holds the job, and Devops ended its tries with a PR still not settled: %s"
-                               % left):
+            if self._ask_owner(jid, "no device holds the job, and Devops ended its tries with %s: %s"
+                               % (problem.replace(" is ", " ", 1), left)):
                 self.tries.pop(key)
             return
-        reason = "a PR is still not settled and no Builder can be resumed, since no device holds the job (%d/%d): %s. Merge " \
-                 "it, or drop it with `opsctl job pr-drop`" % (n + 1, PARTIAL_RESUMES, left)
+        reason = "%s and no Builder can be resumed, since no device holds the job (%d/%d): %s. %s" \
+                 % (problem, n + 1, PARTIAL_RESUMES, left, fix)
         self.refused.discard((jid, reason))
         if self._flag_devops(jid, j, reason):
             self.tries[key] = n + 1

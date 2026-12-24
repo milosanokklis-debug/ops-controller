@@ -128,7 +128,7 @@ class MergedTest(AfterMergeCase):
         self.assertEqual((self.state(jid), self.count("complete"), len(self.builders())), ("review", 0, 1))
         self.assertEqual([f for f in self.w.flags if f["job_id"] == jid], [])
 
-    def test_f25e64b8_a_failed_proof_read_is_tried_again_at_the_next_check(self):
+    def test_f25e64b8_a_failed_proof_read_is_tried_again_soon(self):
         jid = self.job(ticks=10 ** 6)
         self.prove(jid, "3", "done:2")
         self.w.proof_routes = False
@@ -138,6 +138,49 @@ class MergedTest(AfterMergeCase):
         self.w.proof_routes = True
         self.run_for(300)
         self.assertEqual(self.state(jid), "done")
+
+    def busy(self, jid, minutes):
+        for _ in range(minutes):
+            self.hub.progress(jid, "still deploying")
+            self.run_for(60)
+
+    def test_f25e64b8_a_job_that_keeps_changing_has_its_proofs_read_at_most_ten_times_an_hour(self):
+        jid = self.job(ticks=10 ** 6)
+        self.merge()
+        self.busy(jid, 60)
+        self.assertIn(self.count("proofs"), range(5, 11))
+        self.busy(jid, 60)
+        self.assertLessEqual(self.count("proofs"), 17)
+        self.stays(jid)
+
+    def test_f25e64b8_failing_proof_reads_are_at_most_ten_an_hour(self):
+        jid = self.job(ticks=10 ** 6)
+        self.w.proof_routes = False
+        self.merge()
+        self.run_for(3600)
+        self.assertIn(self.count("proofs"), range(5, 11))
+        self.assertEqual(self.state(jid), "review")
+
+    def test_f25e64b8_a_busy_job_is_completed_within_ten_minutes_of_its_last_proof(self):
+        jid = self.job(ticks=10 ** 6)
+        self.merge()
+        self.busy(jid, 40)
+        self.prove(jid, "3", "done:2")
+        self.busy(jid, 12)
+        self.assertEqual(self.state(jid), "done")
+
+    def test_f25e64b8_a_builder_exit_reads_the_new_proofs_at_once(self):
+        jid = self.job(ticks=10 ** 6, rc=0)
+        self.merge()
+        self.busy(jid, 40)
+        read = self.count("proofs")
+        self.busy(jid, 1)
+        while self.count("proofs") == read:
+            self.busy(jid, 1)
+        self.prove(jid, "3", "done:2")
+        self.L.handles[jid].ticks = 0
+        self.run_for(90)
+        self.assertEqual((self.state(jid), len(self.builders())), ("done", 1))
 
     def test_f25e64b8_a_builder_that_exits_while_building_does_not_end_the_job(self):
         jid = self.job(ticks=20, rc=0)
@@ -198,6 +241,20 @@ class ResumeTest(AfterMergeCase):
         self.w._clear_flag(jid, "helpmee", "person:owner")
         self.run_for(300)
         self.assertEqual(len(self.builders()), 2 + AUTO_RESUMES)
+
+    def test_f25e64b8_the_owner_is_not_asked_while_the_open_items_cannot_be_read(self):
+        jid = self.job(rc=1)
+        self.w.proof_routes = False
+        self.merge()
+        self.run_for(60)
+        self.L.slots[jid]["auto_resumes"] = AUTO_RESUMES + 1
+        self.run_for(600)
+        self.assertEqual(self.flags(jid, "helpmee"), [])
+        self.w.proof_routes = True
+        self.run_for(660)
+        asked = self.flags(jid, "helpmee")
+        self.assertEqual(len(asked), 1)
+        self.assertIn("3, done:2", asked[0]["reason"])
 
     def test_f25e64b8_an_open_question_or_flag_holds_the_resume(self):
         jid = self.job(rc=1)

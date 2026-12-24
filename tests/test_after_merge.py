@@ -279,6 +279,10 @@ def read(path):
 
 
 class RulesTest(unittest.TestCase):
+    def test_f25e64b8_a_blocked_merge_is_a_devops_flag_only_when_it_stays_blocked(self):
+        for path in ("agents/shared/hub-builder.md", "agents/builder.md"):
+            self.assertIn("--watch`; still blocked: devops flag;", read(path), path)
+
     def test_f25e64b8_the_template_and_both_qualifiers_show_the_marker_and_the_rule(self):
         for path in ("docs/handoff-template.md", "agents/qualifier.md", "agents/project-qualifier.md"):
             self.assertIn("- [ ] (after merge) <", read(path), path)

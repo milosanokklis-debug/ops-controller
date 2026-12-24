@@ -67,6 +67,16 @@ class MergedTest(AfterMergeCase):
         self.assertEqual(self.state(jid), "done")
         self.assertEqual(self.queue(), [])
 
+    def test_f25e64b8_the_saved_queue_mark_ends_with_the_job(self):
+        jid = self.job(ticks=10 ** 6)
+        self.merge()
+        self.run_for(300)
+        self.assertEqual(self.L.tries.get("merged:%s" % jid), 1)
+        self.prove(jid, "3", "done:2")
+        self.run_for(180)
+        self.assertEqual(self.state(jid), "done")
+        self.assertNotIn("merged:%s" % jid, self.L.tries)  # else the merge of a reopened job queues no pass
+
     def test_f25e64b8_items_proven_before_the_listener_looks_end_the_job_as_before(self):
         jid = self.job()
         self.prove(jid, "3", "done:2")

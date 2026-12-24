@@ -129,7 +129,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.merge_wait = set()  # jobs whose complete waits in the outbox: never sent twice (memory only)
         self.merge_seen = set()  # jobs queued for a merge update by this process (memory only)
         self.after_merge = {}  # job id -> (its state when its proofs were read, the open after-merge items) (memory only)
-        self.unread_since = {}  # job id -> when gh first failed to read the PRs of a job no device holds (memory only)
+        self.unended = {}  # id of a job no device holds -> since when its PRs are unreadable, or merged and all proven (memory only)
         self.after_merge_wait = {}  # job id -> (when its proofs may be read again, the wait before that) (memory only)
         self.merge_tried = {}  # job id -> when its merge pass was started (memory only)
         self.closed_noted = []  # PR urls closed without a merge that got their one note (saved)

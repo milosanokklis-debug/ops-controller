@@ -316,15 +316,6 @@ class CiWatchMixin:
         seen = self._branch_prs(jid, job, now) if job.get("after_merge") else None
         return self._after_merge_open(jid, job, now) if seen and all(m for _, m, _, _ in seen) else []
 
-    def _unheld_merged(self, jid, job, prs, now):
-        """Whether an unheld job's PRs are all merged as _merge_check counts them: on any branch, and none open on the
-        job's branch that nobody reported. None when gh failed."""
-        views = [self._read_pr(jid, pr, now) for pr in prs]
-        listed = self._listed_prs(jid, job) if len(self._repos(job)) > 1 else {}
-        if None in views or listed is None:
-            return None
-        return bool(views) and all(v["merged"] for v in views) and all(st != "OPEN" for st, _, _ in listed.values())
-
     def _after_merge_resume(self, jid, j, now):
         """The parked Builder of a merged job with open after-merge items is resumed as after an unfinished exit; past the
         cap one `stalled` flag is set, and once that is cleared the owner gets one HELPMEE. A cleared HELPMEE or devops

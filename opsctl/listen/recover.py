@@ -91,29 +91,39 @@ class RecoverMixin:
         """A review job no device holds: the hub reopened it for Devops, so it has no lease. While the hub keeps it in
         review it is flagged again CI_SETTLE after Devops cleared its flag, PARTIAL_RESUMES times, then the owner gets a
         HELPMEE. Nothing else about its PRs holds it: this device may not see the one that is left, QA Kevin runs on a
-        held job only, and an auto-merge can be stuck."""
+        held job only, and an auto-merge can be stuck. With after-merge items, a PR gh cannot read waits CI_SETTLE, and
+        the merge check tries done again once the last item is proven."""
         cleared = max((seconds(f.get("cleared_at")) or 0 for f in j.get("flags") or []), default=0)
-        if self._someone_on_it(jid, j) or _active(j, "usage") or _open_questions(j) \
-                or max(self.recover_next.get(jid, 0), cleared + CI_SETTLE) > now:
+        if self._someone_on_it(jid, j) or _active(j, "usage") or _open_questions(j):
+            self.unread_since.pop(jid, None)
+            return
+        if max(self.recover_next.get(jid, 0), cleared + CI_SETTLE) > now:
             return
         self.recover_next[jid] = now + CI_EVERY
         prs = self._job_prs(j, now)
-        merged = self._unheld_merged(jid, j, prs, now) if j.get("after_merge") else False
-        if merged is None and now - self.unread_since.setdefault(jid, now) < CI_SETTLE:
-            return
-        self.unread_since.pop(jid, None)
-        due = self._after_merge_open(jid, j, now) if merged else []
-        if due is None:
-            return
+        merged = [(self._read_pr(jid, pr, now) or {}).get("merged") for pr in prs]
+        unread, due = False, []
+        if j.get("after_merge") and prs:
+            unread = None in merged and False not in merged
+            if unread and now - self.unread_since.setdefault(jid, now) < CI_SETTLE:
+                return
+            self.unread_since.pop(jid, None)
+            if all(merged):
+                was = self.after_merge.get(jid, (None, None))[1]
+                due = self._after_merge_open(jid, j, now)
+                if due == [] and was != []:
+                    self.merge_next.pop(jid, None)
+                    return
+                if due is None:
+                    return
         if due:
             what, problem, fix = "an after-merge item", "not proven", "Prove each one with `opsctl job proof run`"
             left = ", ".join(due)
         else:
             what, problem, fix = "a PR", "still not settled", "Merge it, or drop it with `opsctl job pr-drop`"
-            if merged is None:
+            if unread:
                 problem, fix = "not readable with gh", "Check `gh` on this device, then the PR"
-            left = ", ".join([pr for pr in prs if not (self._read_pr(jid, pr, now) or {}).get("merged")]
-                             or ["one not in its list (%s)" % ", ".join(prs)])
+            left = ", ".join([pr for pr, m in zip(prs, merged) if not m] or ["one not in its list (%s)" % ", ".join(prs)])
         key = "unheld:%s" % jid
         n = self.tries.get(key, 0)
         if n >= PARTIAL_RESUMES:

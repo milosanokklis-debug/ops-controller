@@ -582,6 +582,22 @@ class AllDroppedTest(PartialCase):
         self.run_for(300)
         self.assertEqual((self.state(jid), told), ("done", []))
 
+    def test_65fda917_the_watchdog_does_not_bring_devops_back(self):
+        jid = self.dropped()
+
+        def launch(cmd, env):
+            self.launcher.launched.append((cmd, env))
+            return ClearingDevops(self.hub, jid, 20)
+        self.launcher.launch = launch
+        self.hub.set_flag(jid, "stalled", "builder dead for 15 min (exited (rc 1) with the job still review)")
+        for _ in range(24):
+            self.run_for(1800)
+            watchdog.run(self.hub, self.sd, self.w.now, out=io.StringIO(), mtime=lambda p: self.w.now,
+                         pid_alive=lambda pid, sid: True)
+        self.assertEqual((self.state(jid), self.flagged(jid)), ("done", ["stalled"]))
+        self.assertLessEqual(len(self.devops_launches()), 1)
+        self.assertEqual(len(self.builders()), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

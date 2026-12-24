@@ -422,6 +422,12 @@ class DoneTest(JobCase):
         self.w.settled.pop((self.jid, B))
         self.held_naming("the hub refused done")
 
+    def test_65fda917_a_one_pr_job_with_its_pr_dropped_stays_as_it_was(self):
+        self.w.jobs[self.jid].update(pr_urls=[A], related_repos=[])
+        self.states = {A: "CLOSED"}
+        self.run_("builder", "pr-drop", "--pr", A, "--reason", "not needed")
+        self.held_naming("%s (CLOSED)" % A)
+
 
 class HubClientTest(unittest.TestCase):
     def client(self, answers):

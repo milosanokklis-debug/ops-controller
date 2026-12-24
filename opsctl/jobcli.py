@@ -1484,8 +1484,14 @@ def _done(hub, jid, role, args, env, out):
     recorded = agents.job_prs(j, repos)
     found = list(dict.fromkeys(prs + recorded + (_branch_prs(j, jid, repos, args.gh) if len(repos) > 1 else [])))
     dropped = [p for p in found if p in agents.dropped_prs(j) and _pr_state(args.gh, p) == "CLOSED"]
-    prs = [p for p in found if p not in dropped] or prs
+    left = [p for p in found if p not in dropped]
     many = len(set(prs + recorded)) > 1
+    if many and not left:
+        left = _branch_prs(j, jid, repos, args.gh)
+        if not left:
+            note = agents.all_dropped_note(dropped, j)
+            return _complete_done(hub, jid, out, note, note=note)
+    prs = left or prs
     closed = [p for p in prs if _pr_state(args.gh, p) == "CLOSED"] if many else []
     if closed:
         return _not_done(hub, jid, "closed without a merge: %s. Reopen and merge it, or when its change is not needed: %s"

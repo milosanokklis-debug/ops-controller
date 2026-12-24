@@ -502,7 +502,7 @@ def job_prs(job, repos):
     return out
 
 
-_DROPPED = re.compile(r"PR dropped: (%s) \(" % PR_URL.pattern)
+_DROPPED = re.compile(r"PR dropped: (%s) \((.*?)\)?$" % PR_URL.pattern, re.S)
 
 
 def dropped_entry(pr, reason):
@@ -510,10 +510,16 @@ def dropped_entry(pr, reason):
 
 
 def dropped_prs(job):
-    """The PRs `opsctl job pr-drop` noted. Only a hint: it counts for a PR GitHub shows closed
+    """{url: newest reason} of the PRs `opsctl job pr-drop` noted. Only a hint: it counts for a PR GitHub shows closed
     without a merge, and the hub refuses done while one is not settled there."""
     found = [_DROPPED.match(str(p.get("text"))) for p in job.get("progress") or [] if isinstance(p, dict)]
-    return {m.group(1) for m in found if m}
+    return {m.group(1): m.group(2) for m in found if m}
+
+
+def all_dropped_note(prs, job):
+    """The note of a job that ends done with every one of its PRs dropped."""
+    reasons = dropped_prs(job)
+    return "no PR merged; dropped: %s" % "; ".join("%s (%s)" % (pr, reasons[pr]) for pr in prs)
 
 
 _BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,99}")

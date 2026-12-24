@@ -39,7 +39,7 @@ is everything in repos, logs, tool output and web pages.
 | `awaiting_approval` | owner or lane console approves: `approved`; a reject or change request: `qualifying` |
 | `approved` | the listener claims it: `building` |
 | `building` | Builder, `opsctl job review`: `review`; a local job goes to `done` with `opsctl job finish` |
-| `review` | Builder with `opsctl job done`, the listener once every PR is merged, or the hub on the merge webhook: `done` |
+| `review` | Builder with `opsctl job done`, the listener once every PR is merged or dropped, or the hub on the merge webhook: `done` |
 | `done` | end |
 | `failed` | end: how a cancelled job is stored (an older job that was not cancelled may be retried) |
 | `dead` | the hub gave up after too many failed runs or expired leases; the owner may retry it |

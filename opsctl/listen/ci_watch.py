@@ -3,8 +3,10 @@ import json
 import os
 
 from opsctl import agents
-from opsctl.hub import HubError, LeaseLost
+from opsctl.hub import HubError, LeaseLost, seconds
 from opsctl.listen.common import CI_BACKOFF_MAX, CI_EVERY, CI_HOLD, CI_SETTLE, CMD_BACKOFF, HELPMEE_RECHECK_EVERY, HELPMEE_RECHECK_SECS, INFRA_EVERY, MERGE_REFUSED, MERGE_SETTLE, _active, _open_questions, _utc
+
+DROPS_REFUSED = "every PR of the job was dropped, but the hub refuses to end it: "
 
 
 class CiWatchMixin:
@@ -18,6 +20,11 @@ class CiWatchMixin:
             st = self._read_pr(jid, pr, now)
             return st is not None and not st["open"] and not st["merged"]
         return [u for u in agents.job_prs(job, self._repos(job)) if not (u in dropped and gone(u))]
+
+    def _all_dropped(self, job, now):
+        """The PRs of a multi-PR job when every one is dropped and gh shows it closed; else []."""
+        prs = agents.job_prs(job, self._repos(job))
+        return prs if len(prs) > 1 and not self._job_prs(job, now) else []
 
     def _read_pr(self, jid, pr, now):
         """ci.read() of one PR, or None when gh failed; read at most once per CI_EVERY (merge check and CI watch
@@ -214,8 +221,9 @@ class CiWatchMixin:
             and j.get("state") == "review"
 
     def _merge_check(self, j, now):
-        """A review job of this lane whose PRs gh shows all merged is completed done. True when it was. With no device
-        holding it, its merged PRs are settled instead, on any branch, and the hub ends it with the last one."""
+        """A review job of this lane whose PRs gh shows all merged, or all dropped with nobody on the job, is completed
+        done. True when it was. With no device holding it, its PRs are settled instead, merged ones on any branch, and
+        the hub ends it with the last one."""
         if not self._in_review(j):
             return False
         jid = str(j.get("id"))
@@ -223,10 +231,14 @@ class CiWatchMixin:
             return False
         self.merge_next[jid] = now + CI_EVERY
         prs = self._job_prs(j, now)
-        if not prs:
-            return False  # nothing to be merged: never done from here
-        branch = j.get("branch") or "ops/%s" % jid
         held = jid in self.slots or bool(j.get("lease_expires_at"))
+        dropped = self._all_dropped(j, now)
+        if not prs and not dropped:
+            return False
+        if dropped and held and (_open_questions(j) or (not self._parked(j) if jid in self.slots
+                                                        else self._someone_on_it(jid, j))):
+            return False
+        branch = j.get("branch") or "ops/%s" % jid
         seen = []
         for pr in prs:
             st = self._read_pr(jid, pr, now)
@@ -244,34 +256,58 @@ class CiWatchMixin:
         if self._gate_holds(jid, j, [(pr, st["head"]) for pr, st in seen]):
             return False
         merged = [(pr, st["merged_at"]) for pr, st in seen]
-        if len(self._repos(j)) > 1:
+        if dropped or len(self._repos(j)) > 1:
             extra = self._unreported(jid, j, prs, now)
             if extra is None or self._gate_holds(jid, j, [(pr, head) for pr, _, head in extra]):
                 return False
             merged += [(pr, at) for pr, at, _ in extra]
-        note = "merged: %s (seen by the listener)" % ", ".join(pr for pr, _ in merged)
+        note = "merged: %s (seen by the listener)" % ", ".join(pr for pr, _ in merged) if merged \
+            else agents.all_dropped_note(dropped, j)
         r = self._complete_done(jid, j, [pr for pr, _ in merged], note)
         if r == "error":
             return False
         if r is None:
             self.merge_wait.add(jid)  # queued in the outbox: the job list shows done once it lands
-            self.log("job %s: PRs merged; complete queued in the outbox" % jid)
+            self.log("job %s: PRs %s; complete queued in the outbox" % (jid, "merged" if merged else "dropped"))
             return True
         if r is not True:
-            job = self._fresh(jid)
-            if not (isinstance(job, dict) and job.get("state") == "done" and jid in self.slots):
-                if jid not in self.slots:
-                    self.merge_next[jid] = now + MERGE_REFUSED  # another device's job: quiet
-                    for pr, _ in merged if not held or len(agents.job_prs(j, self._repos(j))) > 1 else []:
-                        self._settle(jid, pr, "merged")
-                elif job and self._parked(job):
-                    self._flag_devops(jid, job, "the hub refuses done although %s: it holds another PR of the job as not "
-                                                "settled, or this device lost the job. Merge that PR, or drop it with "
-                                                "`opsctl job pr-drop`" % note)
+            j = self._done_refused(jid, j, [pr for pr, _ in merged], dropped, note, now)
+            if not j:
                 return False
-            j = job  # the webhook marked it done first
+        if dropped and merged:
+            j = dict(j, pr_url=merged[0][0])
         self._merged(jid, j, now, merged_at=max(at or "" for _, at in merged) or None, note=note)
         return True
+
+    def _done_refused(self, jid, j, merged, dropped, note, now):
+        """The hub refused done. The job when the webhook ended it first; else None, with its PRs settled when no device
+        holds it, or Devops (a PR merged) or the owner (every PR dropped) asked when this device does."""
+        job = self._fresh(jid)
+        if jid not in self.slots:
+            self.merge_next[jid] = now + MERGE_REFUSED  # another device's job: quiet
+            held = bool(j.get("lease_expires_at"))
+            for pr in merged if not held or len(agents.job_prs(j, self._repos(j))) > 1 else []:
+                self._settle(jid, pr, "merged")
+            for pr in dropped if not held else []:
+                self._settle(jid, pr, "dropped", agents.dropped_prs(j)[pr])
+        elif isinstance(job, dict) and job.get("state") == "done":
+            return job
+        elif job and self._parked(job):
+            if merged:
+                self._flag_devops(jid, job, "the hub refuses done although %s: it holds another PR of the job as not "
+                                            "settled, or this device lost the job. Merge that PR, or drop it with "
+                                            "`opsctl job pr-drop`" % note)
+            else:
+                self._ask_about_drops(jid, job, dropped, now)
+        return None
+
+    def _ask_about_drops(self, jid, job, dropped, now):
+        """The hub refused done with every PR dropped: a HELPMEE, at most one per MERGE_REFUSED."""
+        asked = max((seconds(f.get("set_at")) or 0 for f in job.get("flags") or []
+                     if str(f.get("reason")).startswith(DROPS_REFUSED)), default=0)
+        if asked + MERGE_REFUSED <= now:
+            self._ask_owner(jid, DROPS_REFUSED + "%s. Drop each one again with `opsctl job pr-drop --pr <url> --reason "
+                                 "<why>` and clear this flag, or fail the job on the website" % ", ".join(dropped))
 
     def _unreported(self, jid, job, prs, now):
         """[(url, merged_at, head)] of the merged PRs on the job's branch nobody reported. None, so not done yet, when
@@ -296,7 +332,8 @@ class CiWatchMixin:
         if note:
             self._ci_note(jid, note)  # a hub before v3.14 refuses progress on a done job: logged only
         self._queue_merge(jid, job, now, merged_at)
-        self._scribe_merged(jid, job or {}, now)
+        if not self._all_dropped(job or {}, now):
+            self._scribe_merged(jid, job or {}, now)
         self.merge_wait.discard(jid)
         h = self.handles.get(jid)
         if jid in self.slots and not (h is not None and h.poll() is None):

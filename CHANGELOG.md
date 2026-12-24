@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- A job with several PRs that were all closed and dropped with a reason ends `done`, with "no PR merged" and the reasons
+  in its note: through `opsctl job done`, or through the listener when its Builder is gone. It stayed in review for good,
+  and the watchdog brought Devops back again and again (job 65fda917).
 - A merge on ops-qol-agents updates and reinstalls it in its own merge pass again, when the merge entry or the
   checkout's `origin` still uses the old name `ops-pc-agents`. It was reported "not cloned on this device" and waited
   for the hourly timer (job cabe2c2e).

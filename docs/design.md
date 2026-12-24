@@ -311,6 +311,10 @@ with an unsettled one is refused with `prs_open`. A job with one PR ends as desc
   `opsctl job pr-drop --pr <url> --reason <why>`; the command refuses a PR that is not closed.
   The progress entry it writes (`PR dropped: ...`, refused as free text) counts only while gh shows the PR closed and
   not merged. Reopened, it holds the job again; merged, it needs the critical gate and QA Kevin's PASS like any PR.
+- Every PR is dropped: the job ends `done` with no PR merged and the reasons in its note, by `opsctl job done` or, once
+  its Builder is gone and no question or flag is open, by the listener. An open PR on the branch that nobody reported
+  holds it; a merged one ends it like any merged PR, through the gates. When the hub refuses (it does not have a drop),
+  the owner gets a HELPMEE that names the PRs, at most hourly, and never Devops.
 - The Builder is gone and a PR is not merged: the listener relaunches it at most 2 times over the job's life, with
   every PR's state (merged, conflict, red checks) in its note, then flags Devops, whose own tries end in a HELPMEE to
   the owner. When Devops clears its flag with a PR still not settled, the listener flags it again 15 minutes after the

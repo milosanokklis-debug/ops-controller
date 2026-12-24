@@ -315,7 +315,7 @@ qa-kevin: record your verdict on a PR at its head; it goes to the job and the PR
 
 ### `opsctl job done`
 
-builder: every PR is merged; the job is done
+builder: every PR is merged or dropped; the job is done
 
 - `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
 - `--pr PR` (required): a PR of the job; its other recorded PRs are checked too

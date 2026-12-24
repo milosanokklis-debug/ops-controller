@@ -168,7 +168,7 @@ def parser():
     r.add_argument("--infra-agree", choices=["yes", "no"],
                    help="work lane with an infra estimate: are your final numbers within it and its caps? "
                    "no records FAIL (infra) and asks BigBossSteven")
-    sub.add_parser("done", help="builder: every PR is merged; the job is done").add_argument(
+    sub.add_parser("done", help="builder: every PR is merged or dropped; the job is done").add_argument(
         "--pr", required=True, action="append", help="a PR of the job; its other recorded PRs are checked too")
     a = sub.add_parser("pr-drop", help="builder, devops: a PR of a multi-PR job was closed without a merge on purpose; it "
                        "no longer holds the job's done")

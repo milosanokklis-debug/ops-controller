@@ -272,8 +272,8 @@ The first time, on each device and user: `git -C ~/code/ops-controller pull --ff
 - Multi-repo jobs: a job keeps its main `repo` and may list up to 5 `related_repos` (owner/name). The Qualifier
   adds them when the task spans the website, the hub, the PC agents or opsctl; the hub stores them. The Builder gets
   a worktree per repo on the same branch `ops/<job id>`, opens one PR per repo it changed (each linking the others),
-  reports every PR url, and the job is done only when every PR is merged. All of a job's repos must use the same
-  GitHub account in the settings. A hub that does not return `related_repos` yet gives single-repo jobs, as before.
+  reports every PR url, and the job is done only when every PR is merged, or dropped with a reason. All of a job's
+  repos must use the same GitHub account in the settings. A hub that does not return `related_repos` yet gives single-repo jobs, as before.
 - Devops fixes: when Devops finds a fault in one of your repos (code, repo config, CI), it fixes it on a branch
   `devops/<topic>`, and `opsctl job fix-pr` runs the default branch's `scripts/verify.sh` on the fix, checks every
   pushed commit, pushes the branch, opens the PR and

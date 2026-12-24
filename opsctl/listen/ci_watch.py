@@ -140,7 +140,7 @@ class CiWatchMixin:
         if self._gate_holds(jid, job, [(u, h) for u, _, _, h in seen]):
             return False
         if self._after_merge_open(jid, job, now) != []:
-            self._queue_merge(jid, job, now, max(a or "" for _, _, a, _ in seen) or None)
+            self._queue_merge(jid, job, now, max(a or "" for _, _, a, _ in seen) or None, held=True)
             return False
         urls = ", ".join(u for u, _, _, _ in seen)
         note = "merged: %s (Builder exited rc 0; seen by the listener)" % urls
@@ -265,7 +265,7 @@ class CiWatchMixin:
                 return False
             merged += [(pr, at) for pr, at, _ in extra]
         if merged and jid in self.slots and self._after_merge_open(jid, j, now) != []:
-            self._queue_merge(jid, j, now, max(at or "" for _, at in merged) or None)
+            self._queue_merge(jid, j, now, max(at or "" for _, at in merged) or None, held=True)
             self._after_merge_resume(jid, j, now)
             return False
         note = "merged: %s (seen by the listener)" % ", ".join(pr for pr, _ in merged) if merged \
@@ -380,13 +380,16 @@ class CiWatchMixin:
         for pr in [p for p, r in self.ci.items() if r.get("job_id") == jid]:
             self.ci.pop(pr, None)
 
-    def _queue_merge(self, jid, job, now, merged_at=None):
+    def _queue_merge(self, jid, job, now, merged_at=None, held=False):
+        """Queue the job's update pass, once. held: open after-merge items keep the job from done, and that pass may
+        restart the listener meanwhile, so the mark is saved until the job is done."""
         from opsctl.updater import merge_queue
         key = "merged:%s" % jid
-        if jid in self.merge_seen or self.tries.get(key) or not self._job_prs(job or {}, now):
+        queued = self.tries.get(key) if held else self.tries.pop(key, None)
+        if jid in self.merge_seen or queued or not self._job_prs(job or {}, now):
             return
         self.merge_seen.add(jid)
-        if (job or {}).get("after_merge"):  # its pass may restart the listener before the job is done
+        if held:
             self.tries[key] = 1
         merge_queue(self.state_dir, add={"job_id": jid, "repos": self._repos(job), "merged_at": merged_at or _utc(now),
                                          "queued_at": now})

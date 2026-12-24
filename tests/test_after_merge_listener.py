@@ -159,21 +159,23 @@ class MergedTest(AfterMergeCase):
         self.run_for(300)
         self.assertIn("3, done:2", self.flags(jid, "devops")[0]["reason"])
 
-    def test_f25e64b8_an_unheld_job_is_completed_once_devops_proved_its_items(self):
+    def proven_by_devops(self):
         jid = self.unheld()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=940))
         self.run_for(120)
         self.assertEqual(len(self.flags(jid, "devops")), 1)
         self.prove(jid, "3", "done:2")
-        self.hub.clear_flag(jid, "devops")
+        self.devops_done(jid)
+        return jid
+
+    def test_f25e64b8_an_unheld_job_is_completed_once_devops_proved_its_items(self):
+        jid = self.proven_by_devops()
         self.run_for(1200)
         self.assertEqual(self.state(jid), "done")
         self.assertEqual(len(self.flags(jid, "devops")), 1)
 
     def test_f25e64b8_a_proven_unheld_job_the_hub_still_refuses_is_flagged(self):
-        jid = self.unheld()
-        self.run_for(120)
-        self.prove(jid, "3", "done:2")
-        self.hub.clear_flag(jid, "devops")
+        jid = self.proven_by_devops()
         self.hub.complete = lambda *a, **kw: self.fail_done()
         self.run_for(1200)
         self.assertIn("not settled", self.flags(jid, "devops")[1]["reason"])

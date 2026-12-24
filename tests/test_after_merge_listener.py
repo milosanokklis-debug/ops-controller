@@ -142,7 +142,7 @@ class ResumeTest(AfterMergeCase):
         self.run_for(300)
         self.assertEqual(len(self.builders()), 1)
         self.launcher.add(FakeHandle(ticks=10 ** 6, pid=901))
-        self.hub.clear_flag(jid, "helpmee")
+        self.w._clear_flag(jid, "helpmee", "person:owner")
         self.run_for(300)
         self.assertEqual(len(self.builders()), 2)
         self.assertIn("3, done:2", self.builders()[1].stdin)

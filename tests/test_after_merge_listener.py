@@ -112,6 +112,19 @@ class MergedTest(AfterMergeCase):
         self.assertIn("3, done:2", flags[0]["reason"])
         self.assertNotIn("not settled", flags[0]["reason"])
 
+    def test_f25e64b8_nobody_is_asked_about_an_unheld_job_while_its_open_items_are_not_known(self):
+        jid = self.job(rc=1)
+        self.run_for(60)
+        self.L.slots.pop(jid)
+        self.w.jobs[jid].update(holder=None, lease_expires_at=None)
+        self.w.proof_routes = False
+        self.merge()
+        self.run_for(300)
+        self.assertEqual((self.flags(jid, "devops"), self.flags(jid, "helpmee")), ([], []))
+        self.w.proof_routes = True
+        self.run_for(660)
+        self.assertIn("3, done:2", self.flags(jid, "devops")[0]["reason"])
+
     def test_f25e64b8_items_proven_before_the_listener_looks_end_the_job_as_before(self):
         jid = self.job()
         self.prove(jid, "3", "done:2")
@@ -255,6 +268,19 @@ class ResumeTest(AfterMergeCase):
         asked = self.flags(jid, "helpmee")
         self.assertEqual(len(asked), 1)
         self.assertIn("3, done:2", asked[0]["reason"])
+
+    def test_f25e64b8_a_queued_resume_waits_while_the_open_items_are_not_known(self):
+        jid = self.job(ticks=10 ** 6)
+        self.merge()
+        self.run_for(300)
+        self.L.slots[jid].update(state="resume", auto_resumes=1)
+        self.hub.progress(jid, "still deploying")
+        self.L.after_merge_wait[jid] = (self.w.now + 240, 240)
+        self.L.after_renew(jid, self.hub.job(jid), self.w.now)
+        self.assertEqual((self.L.slots[jid]["state"], len(self.builders())), ("resume", 1))
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=901))
+        self.L.after_renew(jid, self.hub.job(jid), self.w.now + 240)
+        self.assertEqual((self.L.slots[jid]["state"], len(self.builders())), ("running", 2))
 
     def test_f25e64b8_a_refused_done_is_no_devops_flag_while_the_open_items_are_not_known(self):
         jid = self.job(rc=1)

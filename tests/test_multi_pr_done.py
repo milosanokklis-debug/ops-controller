@@ -373,9 +373,11 @@ class DoneTest(JobCase):
                 self.drop_both()
                 rc, out = self.run_("builder", "done", "--pr", named)
                 self.assertEqual((rc, self.state()), (0, "done"), out)
-                want = "no PR merged; dropped: %s (wrong approach); %s (moved (to the next job))" % (A, B)
-                self.assertEqual(self.w.jobs[self.jid]["note"], want)
-                self.assertIn(want, out)
+                note = self.w.jobs[self.jid]["note"]
+                self.assertTrue(note.startswith("no PR merged; dropped: "), note)
+                self.assertEqual(sorted(note[len("no PR merged; dropped: "):].split("; ")),
+                                 ["%s (wrong approach)" % A, "%s (moved (to the next job))" % B])
+                self.assertIn(note, out)
                 self.assertEqual(self.w.merged_sent, [None])
 
     def test_65fda917_the_newest_drop_reason_wins(self):

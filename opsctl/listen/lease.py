@@ -134,8 +134,10 @@ class LeaseMixin:
         if s["state"] == "resume":
             if s.get("flag_cleared") and self._cleared_held(jid, job, now):  # it may have changed while waiting for room
                 s.update(state="dead", dead_at=now, flagged=True)
-            elif not (self._unfinished(jid, job, now)
-                      and self._resume_unfinished(jid, s, job, now, s["auto_resumes"], answered=answered)):
+                return
+            todo = self._unfinished(jid, job, now)
+            if todo is not None and not (todo and self._resume_unfinished(jid, s, job, now, s["auto_resumes"],
+                                                                          answered=answered)):
                 s.update(state="dead", dead_at=now)
             return
         self._relaunch(jid, s, job, now, answered=answered)

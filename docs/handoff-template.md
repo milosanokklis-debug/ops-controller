@@ -1,6 +1,5 @@
 # The handoff template
 
-- The Qualifier writes each handoff in this template; the Builder works from it.
 - Edit the block here and in `agents-src/qualifier.md.tmpl`: they stay identical.
 - Check a file: `python3 tests/handoff_check.py <handoff.md>` (rules: `opsctl/handoff.py`).
 - An empty section says "None."
@@ -45,6 +44,7 @@
 ## Done when
 - [ ] <An observable result> (proof: <the command or link that shows it>)
 - [ ] The repo's checks pass (proof: `<the full checks command from the repo's CLAUDE.md; when it has none, the one you found in the repo>`)
+- [ ] (after merge) <What only the merged code shows> (proof: <the command>)
 
 ## Risks
 - <What could break or is uncertain, and what the builder does about it> (or none)

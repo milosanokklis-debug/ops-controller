@@ -78,6 +78,7 @@ class World:
         self.checks = []           # v3.97 the Taskmaster's checks (with their plain token)
         self.check_fixes = []
         self.owner_todos = []
+        self.after_merge = True    # False: a hub before v3.101, after_merge on qualify is 422, its route 404
         self.check_routes = True   # False: a hub before v3.97, the check and to-do routes answer 404
 
     # ---- helpers
@@ -272,6 +273,16 @@ class World:
     def open_prs(self, j):
         return [u for u in self.prs(j) if (j["id"], u) not in self.settled]
 
+    def after_merge_open(self, j, merged=()):
+        """v3.101: the after-merge items without a passing proof; none when every PR was dropped and this write merges none."""
+        prs = self.prs(j)
+        if prs and not merged and all(self.settled.get((j["id"], u), "merged") != "merged" for u in prs):
+            return []
+        good = {p["step"] for p in self.proofs if p["job_id"] == j["id"] and p["kind"] not in ("test-red", "rerun")
+                and (p.get("exit_code") == 0 or (p.get("exit_code") is None and p.get("link")
+                                                 and p["kind"] in ("screenshot", "file", "commit")))}
+        return [k for k in j.get("after_merge") or [] if k not in good]
+
     # ---- v3.97 the Taskmaster's checks
     def queue_check(self, jid, trigger="done"):
         """What loop:checks does for a finished job: one waiting check, unless one is open."""
@@ -299,7 +310,7 @@ class World:
             if pr_url not in (self.prs(j) if self.multi_pr else [j.get("pr_url")]):
                 continue
             self.settled[j["id"], pr_url] = "merged"
-            if j["state"] not in ("done", "dead") and not (self.multi_pr and self.open_prs(j)):
+            if j["state"] not in ("done", "dead") and not (self.multi_pr and self.open_prs(j)) and not self.after_merge_open(j, [pr_url]):
                 j.update(state="done", lease_expires_at=None)
                 self.event("github", "job.done", j["id"])
 
@@ -490,8 +501,11 @@ class DeviceHub:
         return True
 
     def qualify(self, jid, handoff, brief, agent, tier, reasoning, related_repos=None, mode=None, estimate=None,
-                repo=None, infra_estimate=None):
+                repo=None, infra_estimate=None, after_merge=None):
         self._log("qualify", jid)
+        self.w.qualify_after_merge = after_merge
+        if after_merge is not None and not self.w.after_merge:
+            _err(422, "bad_body", "unknown field(s): after_merge")
         if infra_estimate is not None and not self.w.infra:
             _err(422, "bad_body", "unknown field(s): infra_estimate")
         if estimate is not None and not self.w.estimates:
@@ -512,7 +526,7 @@ class DeviceHub:
         if repo is not None and not j["repo"]:
             j["repo"] = repo
         j.update(state="awaiting_approval", holder=None, lease_expires_at=None, handoff=handoff, brief=brief,
-                 agent=agent, tier=tier, reasoning=reasoning, mode=mode or "light", estimate=estimate)
+                 agent=agent, tier=tier, reasoning=reasoning, mode=mode or "light", estimate=estimate, after_merge=list(after_merge or []))
         if infra_estimate is not None:
             j["infra_estimate"] = dict(copy.deepcopy(infra_estimate), approval=None)
         if related_repos is not None:
@@ -695,6 +709,9 @@ class DeviceHub:
             left = [u for u in known if u not in merged and (jid, u) not in self.w.settled]
             if self.w.multi_pr and len(known) > 1 and left:
                 _err(409, "prs_open", "the job is not done: %s not merged" % ", ".join(left))
+            due = self.w.after_merge_open(j, merged)
+            if due:
+                _err(409, "after_merge_open", "the job is not done: no passing proof yet for the after-merge items %s" % ", ".join(due))
             self.w.settled.update({(jid, u): "merged" for u in merged})
             j.update(state="done", lease_expires_at=None, pr_url=pr_url or j["pr_url"], note=note)
             for q in self.w.open_questions(jid):
@@ -714,7 +731,7 @@ class DeviceHub:
         if state not in ("merged", "dropped") or (state == "dropped" and not reason):
             _err(422, "bad_body")
         self.w.settled[jid, url] = reason if state == "dropped" else "merged"
-        if j["state"] == "review" and j["holder"] is None and not self.w.open_prs(j):  # nobody is left to complete it
+        if j["state"] == "review" and j["holder"] is None and not self.w.open_prs(j) and not self.w.after_merge_open(j):  # nobody is left to complete it
             j["state"] = "done"
         return self.w.view(j)
 

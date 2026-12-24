@@ -4,7 +4,7 @@ import os
 
 from opsctl import agents
 from opsctl.hub import HubError, LeaseLost, seconds
-from opsctl.listen.common import CI_BACKOFF_MAX, CI_EVERY, CI_HOLD, CI_SETTLE, CMD_BACKOFF, HELPMEE_RECHECK_EVERY, HELPMEE_RECHECK_SECS, INFRA_EVERY, MERGE_REFUSED, MERGE_SETTLE, _active, _open_questions, _utc
+from opsctl.listen.common import AFTER_MERGE_EVERY, AUTO_RESUMES, CI_BACKOFF_MAX, CI_EVERY, CI_HOLD, CI_SETTLE, CMD_BACKOFF, HELPMEE_RECHECK_EVERY, HELPMEE_RECHECK_SECS, INFRA_EVERY, MERGE_REFUSED, MERGE_SETTLE, _active, _open_questions, _utc
 
 DROPS_REFUSED = "every PR of the job was dropped, but the hub refuses to end it: "
 
@@ -139,6 +139,9 @@ class CiWatchMixin:
             return False
         if self._gate_holds(jid, job, [(u, h) for u, _, _, h in seen]):
             return False
+        if self._after_merge_open(jid, job, now) != []:
+            self._queue_merge(jid, job, now, max(a or "" for _, _, a, _ in seen) or None)
+            return False
         urls = ", ".join(u for u, _, _, _ in seen)
         note = "merged: %s (Builder exited rc 0; seen by the listener)" % urls
         r = self._complete_done(jid, job, [u for u, _, _, _ in seen], note, pr_url=seen[0][0])
@@ -198,7 +201,7 @@ class CiWatchMixin:
         self.plan_next[jid] = now + CI_EVERY
         self.infra_rev.pop(jid, None)
         prs = self._job_prs(j, now)
-        if not prs:
+        if not prs or (j.get("after_merge") and all((self._read_pr(jid, pr, now) or {}).get("merged") for pr in prs)):
             return
 
         def gh(argv):
@@ -261,6 +264,10 @@ class CiWatchMixin:
             if extra is None or self._gate_holds(jid, j, [(pr, head) for pr, _, head in extra]):
                 return False
             merged += [(pr, at) for pr, at, _ in extra]
+        if merged and jid in self.slots and self._after_merge_open(jid, j, now) != []:
+            self._queue_merge(jid, j, now, max(at or "" for _, at in merged) or None)
+            self._after_merge_resume(jid, j, now)
+            return False
         note = "merged: %s (seen by the listener)" % ", ".join(pr for pr, _ in merged) if merged \
             else agents.all_dropped_note(dropped, j)
         r = self._complete_done(jid, j, [pr for pr, _ in merged], note)
@@ -279,6 +286,52 @@ class CiWatchMixin:
         self._merged(jid, j, now, merged_at=max(at or "" for _, at in merged) or None, note=note)
         return True
 
+    def _after_merge_open(self, jid, job, now):
+        """The keys of the job's after-merge items without a passing proof; None while they are not known. The proofs (at
+        most 300 rows) are read only when the job changed (each proof bumps its last activity) or the last read failed.
+        The wait after a read doubles from CI_EVERY to AFTER_MERGE_EVERY, so a job that changes all day, or a hub that
+        never answers, costs at most 148 reads a day per job; a Builder exit starts it again (4 more reads at most)."""
+        from opsctl import proof
+        if not job.get("after_merge"):
+            return []
+        rev = [job["after_merge"], job.get("last_activity_at")]
+        seen, known = self.after_merge.get(jid, (None, None))
+        if seen == rev:
+            return known
+        due, wait = self.after_merge_wait.get(jid, (0, CI_EVERY / 2))
+        if due > now:
+            return None
+        wait = min(wait * 2, AFTER_MERGE_EVERY)
+        try:
+            open_ = proof.after_merge_open(job, self.hub.proofs(jid))
+        except HubError as e:
+            self.log("job %s: proofs not read: %s" % (jid, e))
+            self.after_merge_wait[jid] = (now + wait, wait)
+            return None
+        self.after_merge[jid], self.after_merge_wait[jid] = (rev, open_), (now + wait, wait)
+        return open_
+
+    def _after_merge_due(self, jid, job, now):
+        """The open after-merge items of a job whose PRs are all merged, None while they are not known; else []."""
+        seen = self._branch_prs(jid, job, now) if job.get("after_merge") else None
+        return self._after_merge_open(jid, job, now) if seen and all(m for _, m, _, _ in seen) else []
+
+    def _after_merge_resume(self, jid, j, now):
+        """The parked Builder of a merged job with open after-merge items is resumed as after an unfinished exit; past the
+        cap one `stalled` flag is set, and once that is cleared the owner gets one HELPMEE. A cleared HELPMEE or devops
+        flag resumes it on its own path (stages._flag_cleared)."""
+        s = self.slots[jid]
+        if not self._parked(j) or _open_questions(j) or s.get("flagged"):
+            return
+        if (s.get("auto_resumes") or 0) > AUTO_RESUMES:
+            open_ = self._after_merge_open(jid, j, now)
+            if open_ and not any(_active(j, kind) for kind in ("stalled", "helpmee", "usage")):
+                self._ask_owner(jid, "merged, but its Builder ended %d times without proving the after-merge items %s. Clear "
+                                     "this flag to start it again" % (s["auto_resumes"], ", ".join(open_)))
+            return
+        if not self._auto_resume(jid, s, j, 0, now) and _active(self._fresh(jid) or {}, "stalled"):
+            s["auto_resumes"] = AUTO_RESUMES + 1
+
     def _done_refused(self, jid, j, merged, dropped, note, now):
         """The hub refused done. The job when the webhook ended it first; else None, with its PRs settled when no device
         holds it, or Devops (a PR merged) or the owner (every PR dropped) asked when this device does."""
@@ -292,7 +345,7 @@ class CiWatchMixin:
                 self._settle(jid, pr, "dropped", agents.dropped_prs(j)[pr])
         elif isinstance(job, dict) and job.get("state") == "done":
             return job
-        elif job and self._parked(job):
+        elif job and self._parked(job) and not (merged and self._after_merge_open(jid, job, now) != []):
             if merged:
                 self._flag_devops(jid, job, "the hub refuses done although %s: it holds another PR of the job as not "
                                             "settled, or this device lost the job. Merge that PR, or drop it with "
@@ -342,10 +395,16 @@ class CiWatchMixin:
             self.ci.pop(pr, None)
 
     def _queue_merge(self, jid, job, now, merged_at=None):
+        """Queue the job's update pass, once. With after-merge items the pass may restart the listener before the job is
+        done, so the PRs it was queued for are saved; a retried job with other PRs gets its own pass."""
         from opsctl.updater import merge_queue
-        if jid in self.merge_seen or not self._job_prs(job or {}, now):
+        key = "merged:%s" % jid
+        prs, queued = sorted(self._job_prs(job or {}, now)), self.tries.get(key)
+        if not prs or (queued == prs if queued else jid in self.merge_seen):
             return
         self.merge_seen.add(jid)
+        if job.get("after_merge"):
+            self.tries[key] = prs
         merge_queue(self.state_dir, add={"job_id": jid, "repos": self._repos(job), "merged_at": merged_at or _utc(now),
                                          "queued_at": now})
         self.log("job %s: merged; an update pass for %s is queued" % (jid, ", ".join(self._repos(job))))

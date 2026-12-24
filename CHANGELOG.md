@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- A handoff marks a step or Done-when item that only the merged code can prove with `(after merge)`. QA Kevin and the
+  merge no longer wait for its proof, and the job ends `done` only once it is proven after the merge. Such a handoff
+  could never pass its own gate before. The listener keeps the merged job open and brings its Builder back to prove the
+  open items. `opsctl console after-merge <id> --items 3,done:2 --reason "<why>"` changes the list on a job in review
+  (owner turns only). Needs hub v3.101 (job f25e64b8).
 - A job with several PRs that were all closed and dropped with a reason ends `done`, with "no PR merged" and the reasons
   in its note: through `opsctl job done`, or through the listener when its Builder is gone. It stayed in review for good,
   and the watchdog brought Devops back again and again (job 65fda917).

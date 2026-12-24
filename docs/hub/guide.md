@@ -63,6 +63,11 @@ A handoff with `Proof:` lines needs the evidence of each step recorded (`opsctl 
 `opsctl job proof check` names what is missing. Claims need a proof file too: an answer that says "works" or "fixed",
 and every Devops fix and auditor finding.
 
+A step or Done-when item that only the merged code can prove starts with `(after merge)` in the handoff. The gate before
+the merge skips it, and the job stays in `review` until it has a passing proof, recorded after every PR is merged. The
+owner or the lane console (in an owner turn) can change the list: `opsctl console after-merge <id> --items 3,done:2
+--reason "<why>"`.
+
 ## Pull request and merge
 
 1. The Builder opens a draft PR before its first step and pushes to it after each one. With a gate it stays a draft.

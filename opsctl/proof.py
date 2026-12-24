@@ -98,13 +98,22 @@ def _passing(p):
     return p.get("exit_code") == 0 or (p.get("exit_code") is None and p.get("kind") in LINK_ONLY_KINDS and bool(p.get("link")))
 
 
+def after_merge_open(job, proofs):
+    """The keys of the job's after-merge items (hub v3.101) that hold `done`: one passing proof with its key proves an
+    item, at any sha. The hub holds `done` by the same rule."""
+    proven_keys = {p.get("step") for p in proofs if _passing(p)}
+    return [key for key in (job or {}).get("after_merge") or [] if key not in proven_keys]
+
+
 def missing(job, proofs, heads):
     """Why the job's proofs do not cover it yet, each reason naming its step ([] = proven). heads: {repo: PR head
     sha} for a PR job (a proof counts only at the head of its repo's PR; no repo: any head), None for a local job (no
     sha match). Every step and Done-when item needs a passing proof at a head; every step of a PR agent also a
-    passing test-green run at a head and a failing test-red run (any sha); one simplicity proof at a head; a ui-* job one screenshot at a head."""
+    passing test-green run at a head and a failing test-red run (any sha); one simplicity proof at a head; a ui-* job one screenshot at a head.
+    The after-merge items are left out: see after_merge_open."""
     job = job or {}
     agent = job.get("agent") or ""
+    later = job.get("after_merge") or []
 
     def at_head(p):
         if heads is None:
@@ -123,6 +132,8 @@ def missing(job, proofs, heads):
 
     out = []
     for i in range(1, handoff.steps(job.get("handoff")) + 1):
+        if str(i) in later:
+            continue
         out += need(str(i), "step %d" % i)
         if agent != "local-builder" and not any(p.get("step") == str(i) and p.get("kind") == "test-green" and _passing(p)
                                                 and at_head(p) for p in proofs):
@@ -131,7 +142,8 @@ def missing(job, proofs, heads):
                                                 and p.get("exit_code") not in (None, 0) for p in proofs):
             out.append("step %d: no failing test-red run (write the test first)" % i)
     for j in range(1, handoff.done_items(job.get("handoff")) + 1):
-        out += need("done:%d" % j, "done:%d" % j)
+        if "done:%d" % j not in later:
+            out += need("done:%d" % j, "done:%d" % j)
     out += need("simplicity", "simplicity")
     if agent.startswith("ui-") and not any(p.get("kind") == "screenshot" and at_head(p) for p in proofs):
         out.append("ui: no screenshot proof at the PR head")

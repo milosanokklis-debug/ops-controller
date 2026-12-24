@@ -74,6 +74,11 @@ def parser():
     d = sub.add_parser("drive", help="set a job's drive (owner turns only, before approval)")
     d.add_argument("id")
     d.add_argument("drive", choices=("plan", "auto"))
+    am = sub.add_parser("after-merge", help="set which steps and Done-when items are proven after the merge (owner "
+                        "turns only; hub v3.101)")
+    am.add_argument("id")
+    am.add_argument("--items", required=True, help='proof steps, e.g. 3,done:2; they replace the list, "" clears it')
+    am.add_argument("--reason", required=True, help="why, in the owner's words")
     f = sub.add_parser("flag", help="set a flag")
     f.add_argument("id")
     f.add_argument("kind", choices=FLAGS)
@@ -208,6 +213,9 @@ def route(a, stdin, lane, project=None):
         return "POST", base + "/infra-approve", {}
     if a.cmd == "drive":
         return "POST", base + "/drive", {"drive": a.drive}
+    if a.cmd == "after-merge":
+        return "POST", base + "/after-merge", {"items": [x.strip() for x in a.items.split(",") if x.strip()],
+                                               "reason": a.reason}
     if a.cmd == "flag":
         return "POST", base + "/flags", {"kind": a.kind, "reason": a.reason}
     if a.cmd == "clear":
@@ -261,6 +269,8 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
     if not 200 <= status < 300:
         d = data if isinstance(data, dict) else {"detail": data}
         out.write("opsctl console: %s %s: %d %s: %s\n" % (method, path, status, d.get("error"), d.get("detail")))
+        if a.cmd == "after-merge" and status == 404:
+            out.write("opsctl console: no such job in this lane, or the hub is older than v3.101: update the hub\n")
         return 1
     if a.cmd == "create" and project:
         d = data if isinstance(data, dict) else {}

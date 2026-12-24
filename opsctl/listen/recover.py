@@ -91,24 +91,45 @@ class RecoverMixin:
         """A review job no device holds: the hub reopened it for Devops, so it has no lease. While the hub keeps it in
         review it is flagged again CI_SETTLE after Devops cleared its flag, PARTIAL_RESUMES times, then the owner gets a
         HELPMEE. Nothing else about its PRs holds it: this device may not see the one that is left, QA Kevin runs on a
-        held job only, and an auto-merge can be stuck."""
+        held job only, and an auto-merge can be stuck. With after-merge items and no PR seen unmerged, it is flagged
+        only after CI_SETTLE of PRs gh cannot read, or of done tried again each CI_EVERY with every item proven."""
         cleared = max((seconds(f.get("cleared_at")) or 0 for f in j.get("flags") or []), default=0)
-        if self._someone_on_it(jid, j) or _active(j, "usage") or _open_questions(j) \
-                or max(self.recover_next.get(jid, 0), cleared + CI_SETTLE) > now:
+        if self._someone_on_it(jid, j) or _active(j, "usage") or _open_questions(j):
+            self.unended.pop(jid, None)
+            return
+        if max(self.recover_next.get(jid, 0), cleared + CI_SETTLE) > now:
             return
         self.recover_next[jid] = now + CI_EVERY
         prs = self._job_prs(j, now)
-        left = ", ".join([pr for pr in prs if not (self._read_pr(jid, pr, now) or {}).get("merged")]
-                         or ["one not in its list (%s)" % ", ".join(prs)])
+        merged = [(self._read_pr(jid, pr, now) or {}).get("merged") for pr in prs]
+        unread, due = None in merged and False not in merged, []
+        if j.get("after_merge") and prs and False not in merged:
+            due = [] if unread else self._after_merge_open(jid, j, now)
+            if due is None:
+                return
+            if not due:
+                if now - self.unended.setdefault(jid, now) < CI_SETTLE:
+                    self.merge_next.pop(jid, None)
+                    self.merge_wait.discard(jid)
+                    return
+            self.unended.pop(jid, None)
+        if due:
+            what, problem, fix = "an after-merge item", "not proven", "Prove each one with `opsctl job proof run`"
+            left = ", ".join(due)
+        else:
+            what, problem, fix = "a PR", "still not settled", "Merge it, or drop it with `opsctl job pr-drop`"
+            if unread and j.get("after_merge"):
+                problem, fix = "not readable with gh", "Check `gh` on this device, then the PR"
+            left = ", ".join([pr for pr, m in zip(prs, merged) if not m] or ["one not in its list (%s)" % ", ".join(prs)])
         key = "unheld:%s" % jid
         n = self.tries.get(key, 0)
         if n >= PARTIAL_RESUMES:
-            if self._ask_owner(jid, "no device holds the job, and Devops ended its tries with a PR still not settled: %s"
-                               % left):
+            if self._ask_owner(jid, "no device holds the job, and Devops ended its tries with %s: %s"
+                               % ("%s %s" % (what, problem), left)):
                 self.tries.pop(key)
             return
-        reason = "a PR is still not settled and no Builder can be resumed, since no device holds the job (%d/%d): %s. Merge " \
-                 "it, or drop it with `opsctl job pr-drop`" % (n + 1, PARTIAL_RESUMES, left)
+        reason = "%s is %s and no Builder can be resumed, since no device holds the job (%d/%d): %s. %s" \
+                 % (what, problem, n + 1, PARTIAL_RESUMES, left, fix)
         self.refused.discard((jid, reason))
         if self._flag_devops(jid, j, reason):
             self.tries[key] = n + 1

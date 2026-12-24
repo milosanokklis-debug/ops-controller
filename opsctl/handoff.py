@@ -41,6 +41,53 @@ def _unfenced(text):
 EVIDENCE = r"(?m)^- Evidence:.*([^\s:`]+:[1-9]\d*(-[1-9]\d*)?\b|`\$ [^`]+`)"
 
 
+STEP = re.compile(r"(?m)^\d+\. ")
+DONE_ITEM = re.compile(r"(?m)^- \[[ xX]\] (?=\S)")
+MARK = "(after merge)"
+AFTER_MERGE_WORDS = re.compile(
+    r"(?i)\b(after (the )?(merge|deploy(ment)?)\b(?![ -](webhook|script|hook|job|step|workflow))"
+    r"|once (it is |it's |the PR is )?merged\b|post-(merge|deploy)\b|open the PR, (merge|deploy)\b)")
+
+
+def label(key):
+    """How a message names a proof key: "step 3", "done:2"."""
+    return key if ":" in key else "step " + key
+
+
+def _title(step):
+    """A step's title on one line: its leading **bold** text, else its first line."""
+    m = re.match(r"\*\*(.+?)\*\*", step, re.S)
+    return " ".join((m.group(1) if m else step.split("\n")[0]).split())
+
+
+def _items(text):
+    """[(proof key, title or item text)]: the steps in order, then the Done-when items."""
+    steps = STEP.split(_body(text, "Steps"))[1:]
+    done = DONE_ITEM.split(_body(text, "Done when"))[1:]
+    return [(str(i), _title(s)) for i, s in enumerate(steps, 1)] + [
+        ("done:%d" % j, " ".join(d.split())) for j, d in enumerate(done, 1)]
+
+
+def after_merge(text):
+    """The proof keys of the steps and Done-when items marked `(after merge)`: proven only once the PRs are merged."""
+    return [key for key, words in _items(text) if words.startswith(MARK)]
+
+
+def _after_merge_problems(text):
+    out, items, marked = [], _items(text), after_merge(text)
+    for key, words in items:
+        m = None if key in marked else AFTER_MERGE_WORDS.search(re.sub(r"`[^`]*`", "", words))
+        if m:
+            out.append("%s says '%s': start it with '%s' when only the merge or deploy can prove it, or reword it so it "
+                       "is proven before the merge" % (label(key), m.group(0), MARK))
+    steps = [key for key, _ in items if ":" not in key]
+    if steps and set(steps) <= set(marked):
+        return out + ["every step is marked '%s': at least one step must be proven before the merge" % MARK]
+    first = next((i for i, key in enumerate(steps) if key in marked), len(steps))
+    return out + ["step %s comes after a step marked '%s': marked steps come last" % (key, MARK)
+                  for key in steps[first:] if key not in marked]
+
+
 def problems(text):
     required = required_sections()
     text = _unfenced(text)
@@ -72,7 +119,7 @@ def problems(text):
         out.append("Context: Evidence needs a file:line or command")
     if "Done when" in body and not re.search(r"(?m)^- \[ \] \S", body["Done when"]):
         out.append("Done when has no '- [ ]' item")
-    return out
+    return out + _after_merge_problems(text)
 
 
 def _body(text, name):
@@ -81,9 +128,9 @@ def _body(text, name):
 
 def steps(text):
     """How many numbered steps the handoff's '## Steps' has."""
-    return len(re.findall(r"(?m)^\d+\. ", _body(text, "Steps")))
+    return len(STEP.findall(_body(text, "Steps")))
 
 
 def done_items(text):
     """How many '- [ ]' items the handoff's '## Done when' has."""
-    return len(re.findall(r"(?m)^- \[[ xX]\] \S", _body(text, "Done when")))
+    return len(DONE_ITEM.findall(_body(text, "Done when")))

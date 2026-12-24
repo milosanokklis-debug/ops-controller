@@ -19,6 +19,7 @@ RUNNING = ("active", "activating", "deactivating", "reloading")  # a running one
 CI_EVERY = 60     # a job PR's checks are read at most this often
 HELPMEE_RECHECK_SECS = 3600  # a Builder waiting this long on owner questions gets its PR re-checked
 HELPMEE_RECHECK_EVERY = 1800  # and at most this often
+AFTER_MERGE_EVERY = 600  # the proofs of a merged job with open after-merge items: the longest wait between two reads
 INFRA_EVERY = 3600  # a PLAN job held by the infra gate retries this often (or when its infra review changes)
 CI_SETTLE = 900   # after a fix, the same red result counts again only after this long (CI needs time to restart)
 CI_BACKOFF_MAX = 4  # the wait after a try doubles every ci_attempts tries, up to CI_SETTLE * 2**4 (4h)
@@ -42,6 +43,9 @@ RUN_RULES = ("Run checks, subagents and CI waits in the foreground; end your tur
              "review with its work finished, waiting on a question, or blocked by a flag.")
 AUTO_NOTE = ("You ended your turn with the job's work unfinished (a background task or subagent still pending?) and "
              "the headless session exited. Continue from the progress log and the branch. " + RUN_RULES)
+AFTER_MERGE_NOTE = ("Every PR of this job is merged, and these after-merge items still need a proof: %s. Prove each one now "
+                    "(`opsctl job proof run --step <item> --kind command -- <cmd>`), then run `opsctl job done` again. An item "
+                    "you cannot prove yet: ask, or set a flag that says what it waits for. " + RUN_RULES)
 CLEARED_FLAGS = ("devops", "helpmee")  # a dead Builder whose job had one is resumed once it is cleared
 CLEARED_NOTE = ("The devops or helpmee flag on your job was cleared after your session had exited. See what was fixed "
                 "(progress log, answers), then continue from the progress log and the branch. " + RUN_RULES)

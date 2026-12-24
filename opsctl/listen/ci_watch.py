@@ -290,8 +290,7 @@ class CiWatchMixin:
         """The keys of the job's after-merge items without a passing proof; None while they are not known. The proofs (at
         most 300 rows) are read only when the job changed (each proof bumps its last activity) or the last read failed.
         The wait after a read doubles from CI_EVERY to AFTER_MERGE_EVERY, so a job that changes all day, or a hub that
-        never answers, costs at most 148 reads a day; a newly proven item or a Builder exit starts it again (4 more
-        reads at most)."""
+        never answers, costs at most 148 reads a day per job; a Builder exit starts it again (4 more reads at most)."""
         from opsctl import proof
         if not job.get("after_merge"):
             return []
@@ -309,18 +308,16 @@ class CiWatchMixin:
             self.log("job %s: proofs not read: %s" % (jid, e))
             self.after_merge_wait[jid] = (now + wait, wait)
             return None
-        if open_ != known:
-            wait = CI_EVERY
         self.after_merge[jid], self.after_merge_wait[jid] = (rev, open_), (now + wait, wait)
         return open_
 
     def _after_merge_due(self, jid, job, now):
-        """The open after-merge items of a job whose PRs are all merged, as last read; else []."""
+        """The open after-merge items of a job whose PRs are all merged, as last read, None when never read; else []."""
         seen = self._branch_prs(jid, job, now) if job.get("after_merge") else None
         if not seen or not all(m for _, m, _, _ in seen):
             return []
         open_ = self._after_merge_open(jid, job, now)
-        return (self.after_merge.get(jid, (None, None))[1] if open_ is None else open_) or []
+        return self.after_merge.get(jid, (None, None))[1] if open_ is None else open_
 
     def _after_merge_resume(self, jid, j, now):
         """The parked Builder of a merged job with open after-merge items is resumed as after an unfinished exit; past the

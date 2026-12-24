@@ -98,9 +98,11 @@ class RecoverMixin:
             return
         self.recover_next[jid] = now + CI_EVERY
         prs = self._job_prs(j, now)
-        due = ", ".join(self._after_merge_due(jid, j, now))
+        due = self._after_merge_due(jid, j, now)
+        if due is None:
+            return
         if due:
-            problem, left, fix = "an after-merge item is not proven", due, "Prove each one with `opsctl job proof run`"
+            problem, left, fix = "an after-merge item is not proven", ", ".join(due), "Prove each one with `opsctl job proof run`"
         else:
             problem, fix = "a PR is still not settled", "Merge it, or drop it with `opsctl job pr-drop`"
             left = ", ".join([pr for pr in prs if not (self._read_pr(jid, pr, now) or {}).get("merged")]

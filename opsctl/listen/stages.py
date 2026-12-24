@@ -172,7 +172,7 @@ class StagesMixin:
     def _unfinished(self, jid, job, now):
         """The job's next move is its Builder's, and no flag says someone else is on it: building, or review with a
         PR neither merged nor dropped (gh read it), no QA Kevin request pending and no auto-merge armed (the listener
-        sees that merge itself), or with every PR merged and an after-merge item not proven."""
+        sees that merge itself), or with every PR merged and an after-merge item not proven (None: not known yet)."""
         if any(_active(job, k) for k in CI_HOLD + ("usage",)):
             return False
         if job.get("state") == "building":
@@ -181,7 +181,8 @@ class StagesMixin:
             return False
         seen = self._branch_prs(jid, job, now)
         if seen and all(m for _, m, _, _ in seen):
-            return bool(self._after_merge_open(jid, job, now))
+            open_ = self._after_merge_open(jid, job, now)
+            return None if open_ is None else bool(open_)
         if seen is None or (not seen and self._all_dropped(job, now)):
             return False
         return not any((self._read_pr(jid, pr, now) or {}).get("auto_merge") for pr in self._job_prs(job, now))
@@ -221,7 +222,7 @@ class StagesMixin:
         """Relaunch the slot's session with AUTO_NOTE, CLEARED_NOTE after a cleared flag, and AFTER_MERGE_NOTE when
         after-merge items are due; n: this resume's number, kept on the new slot."""
         cleared = s.get("flag_cleared")
-        due = ", ".join(self._after_merge_due(jid, job, now))
+        due = ", ".join(self._after_merge_due(jid, job, now) or [])
         note = "\n".join([CLEARED_NOTE] * bool(cleared) + [AFTER_MERGE_NOTE % due] * bool(due)) or AUTO_NOTE
         self._relaunch(jid, s, job, now, answered=answered, note=note, fail_job=False)
         new = self.slots.get(jid)

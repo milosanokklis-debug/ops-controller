@@ -74,13 +74,13 @@ def after_merge(text):
 
 
 def _after_merge_problems(text):
-    out, marked = [], after_merge(text)
-    for key, words in _items(text):
+    out, items, marked = [], _items(text), after_merge(text)
+    for key, words in items:
         m = None if key in marked else AFTER.search(re.sub(r"`[^`]*`", "", words))
         if m:
             out.append("%s says '%s': start it with '%s' when only the merge or deploy can prove it, or reword it so it "
                        "is proven before the merge" % (label(key), m.group(0), MARK))
-    steps = [key for key, _ in _items(text) if ":" not in key]
+    steps = [key for key, _ in items if ":" not in key]
     if steps and set(steps) <= set(marked):
         return out + ["every step is marked '%s': at least one step must be proven before the merge" % MARK]
     first = next((i for i, key in enumerate(steps) if key in marked), len(steps))

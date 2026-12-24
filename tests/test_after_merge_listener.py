@@ -174,13 +174,55 @@ class MergedTest(AfterMergeCase):
         self.assertEqual(self.state(jid), "done")
         self.assertEqual(len(self.flags(jid, "devops")), 1)
 
+    def once(self, name, answer):
+        """The hub's or listener's next call of `name` gets `answer` (an exception is raised); later ones are real."""
+        owner = self.hub if hasattr(self.hub, name) else self.L
+        real, left = getattr(owner, name), [answer]
+
+        def call(*a, **kw):
+            if not left:
+                return real(*a, **kw)
+            if isinstance(left[0], Exception):
+                raise left.pop()
+            return left.pop()
+        setattr(owner, name, call)
+        return left
+
+    def ends_without_a_second_flag(self, jid, left):
+        self.run_for(1800)
+        self.assertEqual((left, self.state(jid), len(self.flags(jid, "devops"))), ([], "done", 1))
+
+    def test_f25e64b8_one_hub_error_on_done_flags_nobody(self):
+        jid = self.proven_by_devops()
+        self.ends_without_a_second_flag(jid, self.once("complete", HubError("boom", 500)))
+
+    def test_f25e64b8_a_queued_done_that_never_lands_is_tried_again(self):
+        jid = self.proven_by_devops()
+        self.ends_without_a_second_flag(jid, self.once("complete", None))
+
+    def test_f25e64b8_one_hub_error_on_the_settled_pr_flags_nobody(self):
+        jid = self.proven_by_devops()
+        self.hub.complete = lambda *a, **kw: self.refuse()
+        self.ends_without_a_second_flag(jid, self.once("settle_pr", HubError("boom", 500)))
+
+    def test_f25e64b8_one_failed_pr_list_flags_nobody(self):
+        jid = self.proven_by_devops()
+        self.w.multi_repo = True
+        self.w.jobs[jid].update(related_repos=["me/lib"], pr_urls=[URL, URL2])
+        self.gh.views[URL2] = dict(self.gh.views[URL])
+        self.ends_without_a_second_flag(jid, self.once("_listed_prs", None))
+
     def test_f25e64b8_a_proven_unheld_job_the_hub_still_refuses_is_flagged(self):
         jid = self.proven_by_devops()
         self.hub.complete = self.hub.settle_pr = lambda *a, **kw: self.refuse()
-        self.run_for(1200)
+        self.run_for(2400)
         self.assertIn("not settled", self.flags(jid, "devops")[1]["reason"])
+        self.assertLessEqual(self.refusals, 40)
+
+    refusals = 0
 
     def refuse(self):
+        self.refusals += 1
         raise HubError("refused", 409)
 
     def test_f25e64b8_two_gh_failures_with_a_flag_between_are_not_one_long_failure(self):

@@ -769,6 +769,9 @@ def _qualify(hub, jid, role, args, env, out):
     if not handoff.strip():
         raise Refused("the handoff file is empty")
     _check_handoff(handoff, "qualify")
+    after_merge = handoff_check.after_merge(handoff)
+    if after_merge and args.agent == "local-builder":
+        raise Refused("a local-builder job has no merge: remove '%s' from %s" % (handoff_check.MARK, ", ".join(after_merge)))
     related = _related(args.related, env)
     repo = _related([args.repo], env)[0] if args.repo else None
     job = hub.job(jid) or {}
@@ -778,7 +781,7 @@ def _qualify(hub, jid, role, args, env, out):
     if repo is None and not job.get("repo") and not (args.agent == "local-builder" and job.get("project_id")):
         raise Refused("this job has no main repo: pass --repo owner/name")
     kw = dict(handoff=handoff, brief=args.brief, agent=args.agent, tier=args.tier, mode=args.mode,
-              reasoning=" ".join(args.reasoning.split()), repo=repo)
+              reasoning=" ".join(args.reasoning.split()), repo=repo, after_merge=after_merge or None)
     work = job.get("lane") == "work"
     opt = {"estimate": _estimate(args), "related_repos": related or None,
            "infra_estimate": _infra_estimate(hub, jid, args, env, work, out)}
@@ -790,6 +793,9 @@ def _qualify(hub, jid, role, args, env, out):
             if e.status == 409 and _unread(hub, jid):
                 out.write(UNREAD)
                 return 1
+            if after_merge and _unknown_field(e, "after_merge"):
+                raise Refused("this hub does not take '%s' items yet (before v3.101), so nothing was sent: update the hub "
+                              "(flag devops), then run opsctl job qualify again" % handoff_check.MARK)
             drop = _old_hub_field(e, opt)
             if drop is None:
                 raise
@@ -900,16 +906,19 @@ OLD_HUB = {
 }
 
 
+def _unknown_field(e, name):
+    body = json.dumps(e.body)
+    return e.status == 422 and "unknown field" in body and re.search(r"\b%s\b" % name, body)
+
+
 def _old_hub_field(e, opt):
     """The optional field an older hub refused: the estimate only when the 422 calls it an unknown field;
     related_repos on any 422 (hubs before multi-repo jobs gave no detail)."""
     if e.status != 422:
         return None
-    body = json.dumps(e.body)
-    if opt.get("infra_estimate") is not None and "unknown field" in body and "infra_estimate" in body:
-        return "infra_estimate"
-    if opt["estimate"] is not None and "unknown field" in body and re.search(r"\bestimate\b", body):
-        return "estimate"
+    for name in ("infra_estimate", "estimate"):
+        if opt.get(name) is not None and _unknown_field(e, name):
+            return name
     return "related_repos" if opt["related_repos"] is not None else None
 
 
@@ -2397,6 +2406,9 @@ def _spawn_fix(hub, jid, role, args, env, out):
         raise Refused("bad finding id: %r" % args.finding)
     handoff = _read_text(args.handoff_file, "handoff")
     _check_handoff(handoff, "spawn-fix")
+    after_merge = handoff_check.after_merge(handoff)
+    if after_merge:
+        raise Refused("a fix job is proven before its merge: remove '%s' from %s" % (handoff_check.MARK, ", ".join(after_merge)))
     selftest = bool(env.get("OPSCTL_SELFTEST_DIR"))
     job = {"repo": SELFTEST_REPO, "auditor": env.get("OPSCTL_SELFTEST_AUDITOR")} if selftest else _find(hub, jid) or {}
     if job.get("auditor") == "hub-improver":

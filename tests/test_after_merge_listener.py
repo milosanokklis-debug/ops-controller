@@ -176,11 +176,11 @@ class MergedTest(AfterMergeCase):
 
     def test_f25e64b8_a_proven_unheld_job_the_hub_still_refuses_is_flagged(self):
         jid = self.proven_by_devops()
-        self.hub.complete = lambda *a, **kw: self.fail_done()
+        self.hub.complete = self.hub.settle_pr = lambda *a, **kw: self.refuse()
         self.run_for(1200)
         self.assertIn("not settled", self.flags(jid, "devops")[1]["reason"])
 
-    def fail_done(self):
+    def refuse(self):
         raise HubError("refused", 409)
 
     def test_f25e64b8_two_gh_failures_with_a_flag_between_are_not_one_long_failure(self):

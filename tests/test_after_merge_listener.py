@@ -73,6 +73,7 @@ class MergedTest(AfterMergeCase):
         self.run_for(300)
         merge_queue(self.sd, remove=[jid])
         self.L = self.make(systemctl=self.sc, device="me@pc")
+        self.run_for(5)
         self.assertEqual(self.queue(), [])
 
     def test_f25e64b8_every_later_sign_of_the_same_merge_queues_no_second_pass(self):
@@ -193,7 +194,7 @@ class ResumeTest(AfterMergeCase):
         asked = self.flags(jid, "helpmee")
         self.assertEqual(len(asked), 1)
         self.assertIn("3, done:2", asked[0]["reason"])
-        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=950))
+        self.launcher.handles[:] = [FakeHandle(ticks=10 ** 6, pid=950)]
         self.w._clear_flag(jid, "helpmee", "person:owner")
         self.run_for(300)
         self.assertEqual(len(self.builders()), 2 + AUTO_RESUMES)

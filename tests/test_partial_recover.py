@@ -421,5 +421,167 @@ class SlotlessTest(PartialCase):
         self.assertEqual(len(self.reopens()), 1)
 
 
+class AllDroppedTest(PartialCase):
+    """Job 65fda917: both PRs closed on purpose and dropped with a reason, and nobody left to run `opsctl job done`."""
+    drops = ((URL, "wrong approach"), (URL2, "moved to the next job"))
+
+    def drop(self, jid):
+        for pr, why in self.drops:
+            self.hub.settle_pr(jid, pr, "dropped", why)
+
+    def dropped(self, ticks=20, rc=1, hub_knows=True, **second):
+        jid = self.two_prs(ticks=ticks, rc=rc, merged=False, **second)
+        for pr, why in self.drops:
+            self.gh.views[pr].update(state="CLOSED")
+            self.hub.progress(jid, agents.dropped_entry(pr, why))
+        if hub_knows:
+            self.drop(jid)
+        return jid
+
+    def ended(self, jid):
+        self.assertEqual(self.state(jid), "done")
+        note = self.w.jobs[jid]["note"]
+        self.assertTrue(note.startswith("no PR merged; dropped: "), note)
+        for pr, why in self.drops:
+            self.assertIn("%s (%s)" % (pr, why), note)
+        self.assertNotIn(jid, self.L.slots)
+        self.assertEqual((len(self.launcher.launched), self.queue()), (1, []))
+
+    def flagged(self, jid):
+        return [f["kind"] for f in self.w.flags if f["job_id"] == jid]
+
+    def completes(self):
+        return [c for c in self.hub.calls if c[0] == "complete"]
+
+    def test_65fda917_every_pr_dropped_and_the_builder_gone_ends_done(self):
+        for rc in (1, 0):
+            with self.subTest(rc=rc):
+                self.setUp()
+                jid = self.dropped(rc=rc)
+                self.run_for(300)
+                self.ended(jid)
+                self.assertEqual(self.flagged(jid), [])
+
+    def test_65fda917_a_running_builder_keeps_it_in_review(self):
+        jid = self.dropped(ticks=LONG)
+        self.run_for(600)
+        self.assertEqual((self.state(jid), self.completes()), ("review", []))
+
+    def test_65fda917_an_open_question_keeps_it_in_review(self):
+        jid = self.dropped(ticks=LONG)
+        self.hub.ask(jid, "open a new PR instead?")
+        self.L.slots[jid]["state"] = "dead"
+        self.run_for(60)
+        self.assertEqual((self.state(jid), self.completes()), ("review", []))
+
+    def test_65fda917_an_unreported_open_pr_keeps_it_in_review(self):
+        extra = "https://github.com/me/app/pull/99"
+        for related in (["me/lib"], []):
+            with self.subTest(related):
+                self.setUp()
+                jid = self.dropped()
+                if not related:
+                    second = "https://github.com/me/app/pull/81"
+                    self.w.jobs[jid].update(related_repos=[], pr_urls=[URL, second])
+                    self.w.settled[jid, second] = "not needed"
+                    self.gh.views[second] = self.gh.views[URL2]
+                    self.hub.progress(jid, agents.dropped_entry(second, "not needed"))
+                self.gh.listed = [self.row(jid, extra, "OPEN")]
+                self.gh.views[extra] = dict(self.gh.views[URL], state="OPEN")
+                self.run_for(55)
+                self.assertEqual((self.state(jid), self.completes()), ("review", []))
+                self.assertIn(extra, self.w.jobs[jid]["pr_urls"])
+
+    def test_65fda917_an_unreported_merged_pr_goes_through_the_gate(self):
+        extra = "https://github.com/me/lib/pull/99"
+        for passed in (False, True):
+            with self.subTest(passed=passed):
+                self.setUp()
+                jid = self.dropped()
+                if passed:
+                    self.qa_pass(jid, extra)
+                self.gh.listed = [self.row(jid, extra, "MERGED")]
+                self.run_for(300)
+                if passed:
+                    self.assertEqual((self.state(jid), self.w.merged_sent), ("done", [[extra]]))
+                    self.assertIn("merged: %s" % extra, self.w.jobs[jid]["note"])
+                    self.assertEqual([e["job_id"] for e in self.queue()], [jid])
+                else:
+                    self.assertEqual((self.state(jid), self.completes()), ("review", []))
+                    self.assertIn("job merged without", self.flags(jid, "helpmee")[0]["reason"])
+
+    def test_65fda917_a_failed_list_or_read_keeps_it_in_review(self):
+        for broken in ("list", "view"):
+            with self.subTest(broken):
+                self.setUp()
+                jid = self.dropped()
+                if broken == "list":
+                    self.gh.listed = "nonsense"
+                else:
+                    del self.gh.views[URL2]
+                self.run_for(120)
+                self.assertEqual((self.state(jid), self.completes()), ("review", []))
+
+    def test_65fda917_drops_the_hub_does_not_have_reach_the_owner_once(self):
+        jid = self.dropped(hub_knows=False)
+        self.run_for(4 * 3600)
+        self.assertEqual((self.state(jid), self.flagged(jid)), ("review", ["helpmee"]))
+        reason = self.flags(jid, "helpmee")[0]["reason"]
+        for want in (URL, URL2, "opsctl job pr-drop", "website"):
+            self.assertIn(want, reason)
+        self.assertEqual((len(self.launcher.launched), len(self.completes())), (1, 1))
+        self.drop(jid)
+        self.w.person_clear_flag(jid, "helpmee")
+        self.run_for(120)
+        self.ended(jid)
+
+    def test_65fda917_the_owner_is_asked_again_hourly_at_most(self):
+        jid = self.dropped(hub_knows=False)
+        self.run_for(120)
+        self.w.person_clear_flag(jid, "helpmee")
+        self.L = self.make(systemctl=self.sc, device="me@pc")
+        self.run_for(3000)
+        self.assertEqual(self.flagged(jid), ["helpmee"])
+        self.run_for(1000)
+        self.assertEqual(self.flagged(jid), ["helpmee", "helpmee"])
+        self.assertEqual(len(self.launcher.launched), 1)
+
+    def test_65fda917_a_job_no_device_holds_ends_done(self):
+        jid = self.dropped(ticks=LONG, hub_knows=False)
+        self.L.slots.pop(jid)
+        self.L.handles.pop(jid)
+        self.w.jobs[jid].update(holder=None, lease_expires_at=None)
+        self.run_for(300)
+        self.assertEqual((self.state(jid), self.flagged(jid)), ("done", []))
+        self.assertEqual([self.w.settled[jid, pr] for pr, _ in self.drops], [why for _, why in self.drops])
+
+    def test_65fda917_another_devices_job_is_left_alone_for_an_hour(self):
+        jid = self.dropped(ticks=LONG)
+        self.L.slots.pop(jid)
+        self.L.handles.pop(jid)
+        self.w.jobs[jid]["holder"] = "d2"
+        self.run_for(3000)
+        self.assertEqual((self.state(jid), len(self.completes()), self.flagged(jid)), ("review", 1, []))
+
+    def test_65fda917_a_complete_in_the_outbox_is_sent_once(self):
+        jid = self.dropped()
+        self.w.complete_queued = True
+        flush, self.hub.flush = self.hub.flush, lambda: 0  # the hub is down: the outbox keeps it
+        self.run_for(600)
+        self.assertEqual((self.state(jid), len(self.completes())), ("review", 1))
+        self.hub.flush = flush
+        self.run_for(60)
+        self.assertEqual(len(self.completes()), 1)
+        self.ended(jid)
+
+    def test_65fda917_a_project_doc_is_not_told_it_merged(self):
+        jid = self.dropped()
+        self.w.jobs[jid].update(project_id="p1", project_role="section", section_key="s1")
+        told = []
+        self.L._scribe = lambda key, job, text, now: told.append(text)
+        self.run_for(300)
+        self.assertEqual((self.state(jid), told), ("done", []))
+
+
 if __name__ == "__main__":
     unittest.main()

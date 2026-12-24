@@ -67,15 +67,49 @@ class MergedTest(AfterMergeCase):
         self.assertEqual(self.state(jid), "done")
         self.assertEqual(self.queue(), [])
 
-    def test_f25e64b8_the_saved_queue_mark_ends_with_the_job(self):
-        jid = self.job(ticks=10 ** 6)
+    def ran_and_restarted(self, jid):
+        from opsctl.updater import merge_queue
         self.merge()
         self.run_for(300)
-        self.assertEqual(self.L.tries.get("merged:%s" % jid), 1)
-        self.prove(jid, "3", "done:2")
-        self.run_for(180)
-        self.assertEqual(self.state(jid), "done")
-        self.assertNotIn("merged:%s" % jid, self.L.tries)  # else the merge of a reopened job queues no pass
+        merge_queue(self.sd, remove=[jid])
+        self.L = self.make(systemctl=self.sc, device="me@pc")
+        self.assertEqual(self.queue(), [])
+
+    def test_f25e64b8_every_later_sign_of_the_same_merge_queues_no_second_pass(self):
+        jid = self.job(ticks=10 ** 6)
+        self.ran_and_restarted(jid)
+        for _ in range(2):  # the lost lease and the exited Builder both report the done job
+            self.L._queue_merge(jid, self.hub.job(jid), self.w.now)
+        self.assertEqual(self.queue(), [])
+
+    def test_f25e64b8_a_retried_job_with_a_new_pr_queues_its_own_pass(self):
+        jid = self.job(ticks=10 ** 6)
+        self.ran_and_restarted(jid)
+        self.w.jobs[jid].update(pr_url=URL.replace("80", "81"), pr_urls=None)
+        self.L._queue_merge(jid, self.hub.job(jid), self.w.now)
+        self.assertEqual([e["job_id"] for e in self.queue()], [jid])
+
+    def test_f25e64b8_a_merged_plan_job_is_not_noted_as_merged_again(self):
+        jid = self.job(rc=1)
+        self.w.jobs[jid]["drive"] = "plan"
+        self.merge()
+        self.launcher.add(*[FakeHandle(ticks=5, rc=1, pid=910 + i) for i in range(6)])
+        self.run_for(1800)
+        notes = [p["text"] for p in self.w.progress if p["job_id"] == jid and "merged by the listener" in p["text"]]
+        self.assertEqual(notes, [])
+        self.assertEqual(self.state(jid), "review")
+
+    def test_f25e64b8_a_merged_job_nobody_holds_asks_devops_for_the_open_items(self):
+        jid = self.job(rc=1)
+        self.run_for(60)
+        self.L.slots.pop(jid)
+        self.w.jobs[jid].update(holder=None, lease_expires_at=None)
+        self.merge()
+        self.run_for(300)
+        flags = self.flags(jid, "devops")
+        self.assertEqual(len(flags), 1)
+        self.assertIn("3, done:2", flags[0]["reason"])
+        self.assertNotIn("not settled", flags[0]["reason"])
 
     def test_f25e64b8_items_proven_before_the_listener_looks_end_the_job_as_before(self):
         jid = self.job()
@@ -143,7 +177,7 @@ class ResumeTest(AfterMergeCase):
         self.assertIn("done:2", stalled[0]["reason"])
         self.stays(jid)
 
-    def test_f25e64b8_a_cleared_stall_does_not_set_another(self):
+    def test_f25e64b8_a_cleared_stall_asks_the_owner_once(self):
         jid = self.job(rc=1)
         self.merge()
         self.launcher.add(*[FakeHandle(ticks=5, rc=1, pid=910 + i) for i in range(6)])
@@ -156,6 +190,13 @@ class ResumeTest(AfterMergeCase):
         self.run_for(600)
         self.assertEqual(len(self.flags(jid, "stalled")), 1)
         self.assertEqual(len(self.builders()), 1 + AUTO_RESUMES)
+        asked = self.flags(jid, "helpmee")
+        self.assertEqual(len(asked), 1)
+        self.assertIn("3, done:2", asked[0]["reason"])
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=950))
+        self.w._clear_flag(jid, "helpmee", "person:owner")
+        self.run_for(300)
+        self.assertEqual(len(self.builders()), 2 + AUTO_RESUMES)
 
     def test_f25e64b8_an_open_question_or_flag_holds_the_resume(self):
         jid = self.job(rc=1)

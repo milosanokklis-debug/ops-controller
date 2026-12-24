@@ -126,10 +126,12 @@ class ResumeTest(AfterMergeCase):
         jid = self.job(rc=1)
         self.merge()
         self.launcher.add(*[FakeHandle(ticks=5, rc=1, pid=910 + i) for i in range(6)])
-        self.run_for(600)
-        for h in self.L.aux_handles.values():
-            h.kill()
+        for _ in range(60):
+            if self.flags(jid, "stalled"):
+                break
+            self.run_for(10)
         self.hub.clear_flag(jid, "stalled")
+        self.assertEqual(self.flags(jid, "helpmee"), [])
         self.run_for(600)
         self.assertEqual(len(self.flags(jid, "stalled")), 1)
         self.assertEqual(len(self.builders()), 1 + AUTO_RESUMES)

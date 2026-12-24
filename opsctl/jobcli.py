@@ -1451,8 +1451,9 @@ def _pr_states(job, jid, gh, env):
 
 
 def _after_merge_held(hub, jid, job):
-    """proof.after_merge_open for the job; its proofs are read only when it has after-merge items."""
-    return proof.after_merge_open(job, _job_proofs(hub, jid)) if job.get("after_merge") else []
+    """A reason for each open after-merge item of the job; its proofs are read only when it has such items."""
+    open_ = proof.after_merge_open(job, _job_proofs(hub, jid)) if job.get("after_merge") else []
+    return ["%s: no passing proof" % (key if ":" in key else "step %s" % key) for key in open_]
 
 
 def _pr_drop(hub, jid, role, args, env, out):

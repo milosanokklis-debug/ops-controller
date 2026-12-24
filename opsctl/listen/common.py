@@ -42,6 +42,10 @@ RUN_RULES = ("Run checks, subagents and CI waits in the foreground; end your tur
              "review with its work finished, waiting on a question, or blocked by a flag.")
 AUTO_NOTE = ("You ended your turn with the job's work unfinished (a background task or subagent still pending?) and "
              "the headless session exited. Continue from the progress log and the branch. " + RUN_RULES)
+AFTER_MERGE_NOTE = ("Every PR of this job is merged, and these after-merge items still need a proof: %s. Prove each one now "
+                    "(`opsctl job proof run --step <item> --kind command -- <cmd>`), then run `opsctl job done` again. An item "
+                    "you cannot prove yet: ask, or set a flag that says what it waits for. " + RUN_RULES)
+AFTER_MERGE_EVERY = 3600  # the proofs of a merged job with open after-merge items are read when it changes, or this often
 CLEARED_FLAGS = ("devops", "helpmee")  # a dead Builder whose job had one is resumed once it is cleared
 CLEARED_NOTE = ("The devops or helpmee flag on your job was cleared after your session had exited. See what was fixed "
                 "(progress log, answers), then continue from the progress log and the branch. " + RUN_RULES)

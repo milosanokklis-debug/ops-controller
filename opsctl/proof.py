@@ -98,15 +98,11 @@ def _passing(p):
     return p.get("exit_code") == 0 or (p.get("exit_code") is None and p.get("kind") in LINK_ONLY_KINDS and bool(p.get("link")))
 
 
-def _name(key):
-    return key if ":" in key else "step %s" % key
-
-
 def after_merge_open(job, proofs):
-    """Why the job's after-merge items (hub v3.101) hold `done`, each reason naming its item: one passing proof with
-    its key proves an item, at any sha. The hub holds `done` by the same rule."""
+    """The keys of the job's after-merge items (hub v3.101) that hold `done`: one passing proof with its key proves an
+    item, at any sha. The hub holds `done` by the same rule."""
     proven_keys = {p.get("step") for p in proofs if _passing(p)}
-    return ["%s: no passing proof" % _name(key) for key in (job or {}).get("after_merge") or [] if key not in proven_keys]
+    return [key for key in (job or {}).get("after_merge") or [] if key not in proven_keys]
 
 
 def missing(job, proofs, heads):

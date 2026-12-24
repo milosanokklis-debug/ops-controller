@@ -353,6 +353,73 @@ class DoneTest(JobCase):
         self.assertEqual(self.run_("builder", "done", "--pr", A)[0], 0)
         self.assertEqual(self.state(), "done")
 
+    def drop_both(self, first=A, second=B):
+        self.states.update({first: "CLOSED", second: "CLOSED"})
+        for pr, why in ((first, "wrong approach"), (second, "moved (to the next job)")):
+            rc, out = self.run_("builder", "pr-drop", "--pr", pr, "--reason", why)
+            self.assertEqual(rc, 0, out)
+
+    def held_naming(self, pr, *absent):
+        rc, out = self.run_("builder", "done", "--pr", A)
+        self.assertEqual((rc, self.state()), (1, "review"), out)
+        self.assertIn(pr, out)
+        for other in absent:
+            self.assertNotIn(other, out)
+
+    def test_65fda917_every_pr_dropped_ends_done_with_the_reasons(self):
+        for named in (A, B):
+            with self.subTest(named):
+                self.setUp()
+                self.drop_both()
+                rc, out = self.run_("builder", "done", "--pr", named)
+                self.assertEqual((rc, self.state()), (0, "done"), out)
+                want = "no PR merged; dropped: %s (wrong approach); %s (moved (to the next job))" % (A, B)
+                self.assertEqual(self.w.jobs[self.jid]["note"], want)
+                self.assertIn(want, out)
+                self.assertEqual(self.w.merged_sent, [None])
+
+    def test_65fda917_the_newest_drop_reason_wins(self):
+        self.drop_both()
+        self.run_("builder", "pr-drop", "--pr", A, "--reason", "second thoughts")
+        self.assertEqual(self.run_("builder", "done", "--pr", A)[0], 0)
+        self.assertIn("%s (second thoughts)" % A, self.w.jobs[self.jid]["note"])
+        self.assertNotIn("wrong approach", self.w.jobs[self.jid]["note"])
+
+    def test_65fda917_a_closed_pr_without_a_drop_still_holds_it(self):
+        self.states = {A: "CLOSED", B: "CLOSED"}
+        self.run_("builder", "pr-drop", "--pr", A, "--reason", "not needed")
+        self.held_naming(B, A)
+
+    def test_65fda917_an_unreported_open_pr_holds_it_in_a_one_repo_job_too(self):
+        second, extra = "https://github.com/me/app/pull/91", "https://github.com/me/app/pull/92"
+        for related, last in ((["me/site"], B), ([], second)):
+            with self.subTest(related):
+                self.setUp()
+                self.w.jobs[self.jid].update(related_repos=related, pr_urls=[A, last])
+                self.drop_both(A, last)
+                self.states[extra] = "OPEN"
+                self.held_naming(extra, A, last)
+                self.states[extra] = "MERGED"
+                rc, out = self.run_("builder", "done", "--pr", A)
+                self.assertEqual((rc, self.state()), (0, "done"), out)
+                self.assertEqual(self.w.merged_sent, [[extra]])
+
+    def test_65fda917_a_pr_reopened_after_its_drop_holds_it(self):
+        self.drop_both()
+        self.states[B] = "OPEN"
+        self.held_naming("%s (OPEN)" % B, A)
+
+    def test_65fda917_a_dropped_pr_gh_cannot_read_holds_it(self):
+        self.drop_both()
+        real = self.gh
+        self.gh = lambda argv: (1, "HTTP 404") if argv[:3] == ["pr", "view", B] else real(argv)
+        self.held_naming("%s (gh failed)" % B, A)
+
+    def test_65fda917_the_hubs_refusal_is_told(self):
+        self.drop_both()
+        self.w.settled.pop((self.jid, B))
+        self.held_naming("the hub refused done")
+
 
 class HubClientTest(unittest.TestCase):
     def client(self, answers):

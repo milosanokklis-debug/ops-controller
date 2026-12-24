@@ -234,7 +234,7 @@ class CiWatchMixin:
         held = jid in self.slots or bool(j.get("lease_expires_at"))
         dropped = self._all_dropped(j, now)
         if not prs and not dropped:
-            return False  # nothing to be merged: never done from here
+            return False
         if dropped and held and (_open_questions(j) or (not self._parked(j) if jid in self.slots
                                                         else self._someone_on_it(jid, j))):
             return False
@@ -271,26 +271,35 @@ class CiWatchMixin:
             self.log("job %s: PRs %s; complete queued in the outbox" % (jid, "merged" if merged else "dropped"))
             return True
         if r is not True:
-            job = self._fresh(jid)
-            if not (isinstance(job, dict) and job.get("state") == "done" and jid in self.slots):
-                if jid not in self.slots:
-                    self.merge_next[jid] = now + MERGE_REFUSED  # another device's job: quiet
-                    for pr, _ in merged if not held or len(agents.job_prs(j, self._repos(j))) > 1 else []:
-                        self._settle(jid, pr, "merged")
-                    for pr in dropped if not held else []:
-                        self._settle(jid, pr, "dropped", agents.dropped_prs(j)[pr])
-                elif job and self._parked(job) and not merged:
-                    self._ask_about_drops(jid, job, dropped, now)
-                elif job and self._parked(job):
-                    self._flag_devops(jid, job, "the hub refuses done although %s: it holds another PR of the job as not "
-                                                "settled, or this device lost the job. Merge that PR, or drop it with "
-                                                "`opsctl job pr-drop`" % note)
+            j = self._done_refused(jid, j, [pr for pr, _ in merged], dropped, note, now)
+            if not j:
                 return False
-            j = job  # the webhook marked it done first
         if dropped and merged:
             j = dict(j, pr_url=merged[0][0])
         self._merged(jid, j, now, merged_at=max(at or "" for _, at in merged) or None, note=note)
         return True
+
+    def _done_refused(self, jid, j, merged, dropped, note, now):
+        """The hub refused done. The job when the webhook ended it first; else None, with its PRs settled when no device
+        holds it, or Devops (a PR merged) or the owner (every PR dropped) asked when this device does."""
+        job = self._fresh(jid)
+        if jid not in self.slots:
+            self.merge_next[jid] = now + MERGE_REFUSED  # another device's job: quiet
+            held = bool(j.get("lease_expires_at"))
+            for pr in merged if not held or len(agents.job_prs(j, self._repos(j))) > 1 else []:
+                self._settle(jid, pr, "merged")
+            for pr in dropped if not held else []:
+                self._settle(jid, pr, "dropped", agents.dropped_prs(j)[pr])
+        elif isinstance(job, dict) and job.get("state") == "done":
+            return job
+        elif job and self._parked(job):
+            if merged:
+                self._flag_devops(jid, job, "the hub refuses done although %s: it holds another PR of the job as not "
+                                            "settled, or this device lost the job. Merge that PR, or drop it with "
+                                            "`opsctl job pr-drop`" % note)
+            else:
+                self._ask_about_drops(jid, job, dropped, now)
+        return None
 
     def _ask_about_drops(self, jid, job, dropped, now):
         """The hub refused done with every PR dropped: a HELPMEE, at most one per MERGE_REFUSED."""

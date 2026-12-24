@@ -195,7 +195,7 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   complete the job. It queues the merge's update pass once (`tries["merged:<id>"]`, saved, since that pass restarts
   the listener) and resumes the parked Builder, whatever its exit code, with a note naming the open items; the same
   `AUTO_RESUMES` cap and `stalled` flag apply. The proofs are read when the job changed, else at most hourly; while the
-  hub cannot give them, the job is neither completed nor resumed. Once every item is proven, the job is completed as below.
+  hub cannot give them, the job is neither completed nor resumed, and they are read again at the next check. Once every item is proven, the job is completed as below.
 - Builder kits (`agents/builder.md`, `ui-builder.md`, `ui-forge.md`, `local-builder.md`) run the verifier, runner,
   reviewers, `verify.sh` and CI waits in the foreground and never end the turn with a background task pending.
 - Cleared flag (job 983da91b): a dead Builder slot (any exit code) whose job has a devops or helpmee flag is marked

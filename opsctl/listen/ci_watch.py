@@ -300,7 +300,7 @@ class CiWatchMixin:
             open_ = proof.after_merge_open(job, self.hub.proofs(jid))
         except HubError as e:
             self.log("job %s: proofs not read: %s" % (jid, e))
-            open_ = None
+            return None
         self.after_merge[jid] = (rev, now, open_)
         return open_
 

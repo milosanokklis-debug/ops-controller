@@ -256,6 +256,14 @@ class ResumeTest(AfterMergeCase):
         self.assertEqual(len(asked), 1)
         self.assertIn("3, done:2", asked[0]["reason"])
 
+    def test_f25e64b8_a_refused_done_is_no_devops_flag_while_the_open_items_are_not_known(self):
+        jid = self.job(rc=1)
+        self.run_for(60)
+        self.L._after_merge_open(jid, self.hub.job(jid), self.w.now)
+        self.hub.progress(jid, "still deploying")
+        self.L._done_refused(jid, self.hub.job(jid), [URL], [], "merged: %s" % URL, self.w.now)
+        self.assertEqual(self.flags(jid, "devops"), [])
+
     def test_f25e64b8_an_open_question_or_flag_holds_the_resume(self):
         jid = self.job(rc=1)
         self.run_for(60)

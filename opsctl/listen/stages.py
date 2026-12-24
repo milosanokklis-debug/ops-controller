@@ -109,6 +109,7 @@ class StagesMixin:
                                                if q.get("audience") == "owner"], "at": now}
 
     def _ended(self, jid, s, rc, now):
+        self.after_merge_wait.pop(jid, None)
         job = self._fresh(jid)
         known = job is not False
         if job is False:
@@ -180,7 +181,7 @@ class StagesMixin:
             return False
         seen = self._branch_prs(jid, job, now)
         if seen and all(m for _, m, _, _ in seen):
-            return bool(self._after_merge_open(jid, job))
+            return bool(self._after_merge_open(jid, job, now))
         if seen is None or (not seen and self._all_dropped(job, now)):
             return False
         return not any((self._read_pr(jid, pr, now) or {}).get("auto_merge") for pr in self._job_prs(job, now))

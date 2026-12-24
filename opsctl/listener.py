@@ -129,6 +129,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.merge_wait = set()  # jobs whose complete waits in the outbox: never sent twice (memory only)
         self.merge_seen = set()  # jobs queued for a merge update by this process (memory only)
         self.after_merge = {}  # job id -> (its state when its proofs were read, the open after-merge items) (memory only)
+        self.after_merge_wait = {}  # job id -> (when its proofs may be read again, the wait before that) (memory only)
         self.merge_tried = {}  # job id -> when its merge pass was started (memory only)
         self.closed_noted = []  # PR urls closed without a merge that got their one note (saved)
         os.makedirs(state_dir, mode=0o700, exist_ok=True)

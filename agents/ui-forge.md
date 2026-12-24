@@ -168,14 +168,14 @@ How the hub works: `opsctl docs guide`.
   draft and never merge or turn on auto-merge.
 - A push voids proofs, QA and gate: redo.
 - Unfixed findings, reviewers' too: `opsctl job followup --kind=<kind> --fingerprint=<file>:<kind>:<slug>
-  --title="<t>" --at <path:line> --problem="<p>" --fix="<f>" --proof-file=<file> --pr <url>`, linked in the PR
+  --title="<t>" --at <path:line> --problem="<p>" --fix="<f>" --proof-file=<file> --pr <url>`, linked in PR
   (`gh api -X PATCH repos/<owner/name>/pulls/<n> -F body=@<file>`). Security or unsure: `--kind security`, nothing in
   a PR, commit or comment.
 - Raise the mode, only while building: `opsctl job mode critical --reason=<why>`.
 - Owner-only step: `opsctl job owner-step --title=<what> --steps-file=<file> --blocks=<what>`, no secrets,
   never only in a PR, a doc or a progress note.
 - A screenshot the owner should see: `opsctl job attach <image>` instead of linking to GitHub.
-- Blocked merge: `timeout 1800 gh pr checks <url> --watch`, then devops flag;
+- Blocked merge: `timeout 1800 gh pr checks <url> --watch`; still blocked: devops flag;
   never `--admin`, "no CI" or an owner question.
 - `Proof:` lines: `opsctl job proof run --step <i>|done:<j> --kind test-red|test-green -- <cmd>`; `opsctl job proof add
   --exit-code 0` with `--step done:<j> --kind ci --link=<url>`, `--step simplicity --kind simplicity` or (ui-*)

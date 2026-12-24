@@ -19,6 +19,7 @@ RUNNING = ("active", "activating", "deactivating", "reloading")  # a running one
 CI_EVERY = 60     # a job PR's checks are read at most this often
 HELPMEE_RECHECK_SECS = 3600  # a Builder waiting this long on owner questions gets its PR re-checked
 HELPMEE_RECHECK_EVERY = 1800  # and at most this often
+AFTER_MERGE_EVERY = 600  # the proofs of a merged job with open after-merge items: the longest wait between two reads
 INFRA_EVERY = 3600  # a PLAN job held by the infra gate retries this often (or when its infra review changes)
 CI_SETTLE = 900   # after a fix, the same red result counts again only after this long (CI needs time to restart)
 CI_BACKOFF_MAX = 4  # the wait after a try doubles every ci_attempts tries, up to CI_SETTLE * 2**4 (4h)

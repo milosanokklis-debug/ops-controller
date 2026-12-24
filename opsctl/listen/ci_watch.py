@@ -4,7 +4,7 @@ import os
 
 from opsctl import agents
 from opsctl.hub import HubError, LeaseLost, seconds
-from opsctl.listen.common import AUTO_RESUMES, CI_BACKOFF_MAX, CI_EVERY, CI_HOLD, CI_SETTLE, CMD_BACKOFF, HELPMEE_RECHECK_EVERY, HELPMEE_RECHECK_SECS, INFRA_EVERY, MERGE_REFUSED, MERGE_SETTLE, _active, _open_questions, _utc
+from opsctl.listen.common import AFTER_MERGE_EVERY, AUTO_RESUMES, CI_BACKOFF_MAX, CI_EVERY, CI_HOLD, CI_SETTLE, CMD_BACKOFF, HELPMEE_RECHECK_EVERY, HELPMEE_RECHECK_SECS, INFRA_EVERY, MERGE_REFUSED, MERGE_SETTLE, _active, _open_questions, _utc
 
 DROPS_REFUSED = "every PR of the job was dropped, but the hub refuses to end it: "
 
@@ -139,7 +139,7 @@ class CiWatchMixin:
             return False
         if self._gate_holds(jid, job, [(u, h) for u, _, _, h in seen]):
             return False
-        if self._after_merge_open(jid, job) != []:
+        if self._after_merge_open(jid, job, now) != []:
             self._queue_merge(jid, job, now, max(a or "" for _, _, a, _ in seen) or None)
             return False
         urls = ", ".join(u for u, _, _, _ in seen)
@@ -264,7 +264,7 @@ class CiWatchMixin:
             if extra is None or self._gate_holds(jid, j, [(pr, head) for pr, _, head in extra]):
                 return False
             merged += [(pr, at) for pr, at, _ in extra]
-        if merged and jid in self.slots and self._after_merge_open(jid, j) != []:
+        if merged and jid in self.slots and self._after_merge_open(jid, j, now) != []:
             self._queue_merge(jid, j, now, max(at or "" for _, at in merged) or None)
             self._after_merge_resume(jid, j, now)
             return False
@@ -286,28 +286,41 @@ class CiWatchMixin:
         self._merged(jid, j, now, merged_at=max(at or "" for _, at in merged) or None, note=note)
         return True
 
-    def _after_merge_open(self, jid, job):
-        """The keys of the job's after-merge items without a passing proof; None when the hub cannot give the proofs.
-        They are read only when the job changed: each proof bumps its last activity."""
+    def _after_merge_open(self, jid, job, now):
+        """The keys of the job's after-merge items without a passing proof; None while they are not known. The proofs (at
+        most 300 rows) are read only when the job changed (each proof bumps its last activity) or the last read failed.
+        The wait after a read doubles from CI_EVERY to AFTER_MERGE_EVERY, so a job that changes all day, or a hub that
+        never answers, costs at most 148 reads a day; a newly proven item or a Builder exit starts it again (4 more
+        reads at most)."""
         from opsctl import proof
         if not job.get("after_merge"):
             return []
         rev = [job["after_merge"], job.get("last_activity_at")]
-        seen = self.after_merge.get(jid)
-        if seen and seen[0] == rev:
-            return seen[1]
+        seen, known = self.after_merge.get(jid, (None, None))
+        if seen == rev:
+            return known
+        due, wait = self.after_merge_wait.get(jid, (0, CI_EVERY / 2))
+        if due > now:
+            return None
+        wait = min(wait * 2, AFTER_MERGE_EVERY)
         try:
             open_ = proof.after_merge_open(job, self.hub.proofs(jid))
         except HubError as e:
             self.log("job %s: proofs not read: %s" % (jid, e))
+            self.after_merge_wait[jid] = (now + wait, wait)
             return None
-        self.after_merge[jid] = (rev, open_)
+        if open_ != known:
+            wait = CI_EVERY
+        self.after_merge[jid], self.after_merge_wait[jid] = (rev, open_), (now + wait, wait)
         return open_
 
     def _after_merge_due(self, jid, job, now):
-        """The open after-merge items of a job whose PRs are all merged; else []."""
+        """The open after-merge items of a job whose PRs are all merged, as last read; else []."""
         seen = self._branch_prs(jid, job, now) if job.get("after_merge") else None
-        return (self._after_merge_open(jid, job) or []) if seen and all(m for _, m, _, _ in seen) else []
+        if not seen or not all(m for _, m, _, _ in seen):
+            return []
+        open_ = self._after_merge_open(jid, job, now)
+        return (self.after_merge.get(jid, (None, None))[1] if open_ is None else open_) or []
 
     def _after_merge_resume(self, jid, j, now):
         """The parked Builder of a merged job with open after-merge items is resumed as after an unfinished exit; past the
@@ -317,9 +330,10 @@ class CiWatchMixin:
         if not self._parked(j) or _open_questions(j) or s.get("flagged"):
             return
         if (s.get("auto_resumes") or 0) > AUTO_RESUMES:
-            if not any(_active(j, kind) for kind in ("stalled", "helpmee", "usage")):
+            open_ = self._after_merge_open(jid, j, now)
+            if open_ and not any(_active(j, kind) for kind in ("stalled", "helpmee", "usage")):
                 self._ask_owner(jid, "merged, but its Builder ended %d times without proving the after-merge items %s. Clear "
-                                     "this flag to start it again" % (s["auto_resumes"], ", ".join(self._after_merge_due(jid, j, now))))
+                                     "this flag to start it again" % (s["auto_resumes"], ", ".join(open_)))
             return
         if not self._auto_resume(jid, s, j, 0, now) and _active(self._fresh(jid) or {}, "stalled"):
             s["auto_resumes"] = AUTO_RESUMES + 1
@@ -337,7 +351,7 @@ class CiWatchMixin:
                 self._settle(jid, pr, "dropped", agents.dropped_prs(j)[pr])
         elif isinstance(job, dict) and job.get("state") == "done":
             return job
-        elif job and self._parked(job) and not (merged and self._after_merge_open(jid, job)):
+        elif job and self._parked(job) and not (merged and self._after_merge_open(jid, job, now) != []):
             if merged:
                 self._flag_devops(jid, job, "the hub refuses done although %s: it holds another PR of the job as not "
                                             "settled, or this device lost the job. Merge that PR, or drop it with "

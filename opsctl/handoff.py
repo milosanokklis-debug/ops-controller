@@ -44,9 +44,9 @@ EVIDENCE = r"(?m)^- Evidence:.*([^\s:`]+:[1-9]\d*(-[1-9]\d*)?\b|`\$ [^`]+`)"
 STEP = re.compile(r"(?m)^\d+\. ")
 DONE_ITEM = re.compile(r"(?m)^- \[[ xX]\] (?=\S)")
 MARK = "(after merge)"
-# Words that put an item after the merge; "after the merge webhook fails" names a thing, not a time.
-AFTER = re.compile(r"(?i)\b(after (the )?(merge|deploy(ment)?)\b(?![ -](webhook|script|hook|job|step|workflow))"
-                   r"|once (it is |it's |the PR is )?merged\b|post-(merge|deploy)\b|open the PR, (merge|deploy)\b)")
+AFTER_MERGE_WORDS = re.compile(
+    r"(?i)\b(after (the )?(merge|deploy(ment)?)\b(?![ -](webhook|script|hook|job|step|workflow))"
+    r"|once (it is |it's |the PR is )?merged\b|post-(merge|deploy)\b|open the PR, (merge|deploy)\b)")
 
 
 def label(key):
@@ -76,7 +76,7 @@ def after_merge(text):
 def _after_merge_problems(text):
     out, items, marked = [], _items(text), after_merge(text)
     for key, words in items:
-        m = None if key in marked else AFTER.search(re.sub(r"`[^`]*`", "", words))
+        m = None if key in marked else AFTER_MERGE_WORDS.search(re.sub(r"`[^`]*`", "", words))
         if m:
             out.append("%s says '%s': start it with '%s' when only the merge or deploy can prove it, or reword it so it "
                        "is proven before the merge" % (label(key), m.group(0), MARK))

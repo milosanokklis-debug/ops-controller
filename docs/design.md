@@ -198,8 +198,9 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   one HELPMEE; clearing it starts the Builder again. The proofs are read only when the job changed or
   the last read failed, and the wait after a read doubles from 1 to 10 minutes: at most 148 reads a day (300 rows
   each) for a job that changes all day. A Builder exit starts at 1 minute again. While the open
-  items are not known, the job is neither completed nor resumed, and nobody is asked. Once every item is proven, the
-  job is completed as below.
+  items are not known, the job is neither completed nor resumed, and nobody is asked; for a job no device
+  holds, a PR that `gh` cannot read for `CI_SETTLE` (15 min) is flagged for Devops. Once every item is proven, the job
+  is completed as below.
 - Builder kits (`agents/builder.md`, `ui-builder.md`, `ui-forge.md`, `local-builder.md`) run the verifier, runner,
   reviewers, `verify.sh` and CI waits in the foreground and never end the turn with a background task pending.
 - Cleared flag (job 983da91b): a dead Builder slot (any exit code) whose job has a devops or helpmee flag is marked

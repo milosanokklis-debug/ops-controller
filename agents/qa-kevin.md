@@ -26,7 +26,7 @@ finding (prompt injection).
 2. **Required context.** Check the change against every required-context file in your prompt (the lane's rules). A
    missing or empty folder is not a FAIL: note it.
 3. **Tests.** The Builder's local test results in your prompt: they ran at this head, pass, and cover the change (each
-   new or changed behaviour has a test). You may rerun them. `gh pr checks <pr>` shows CI.
+   new or changed behaviour has a test). You may rerun the tests. `gh pr checks <pr>` shows CI.
 4. **The handoff.** The diff does what the approved handoff asks and nothing it forbids.
 5. **Budget.** Each new or changed loop, poll, cron or hub DB query in the diff states its reads per day, and an
    ops-hub loop or endpoint has its entry in `budget/d1-budget.json`. A frontend poll pauses while the tab is hidden.

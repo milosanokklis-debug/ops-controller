@@ -6,11 +6,13 @@ from unittest import mock
 
 from opsctl import agents, handoff, jobcli
 from tests.test_audit_cli import Case as AuditCase
+from tests.test_console_cli import Case as ConsoleCase
 from tests.test_gate import OTHER, PR, PR2
 from tests.test_jobcli import EST, GOOD_HANDOFF, Case
 from tests.test_proof_gate import HANDOFF, OLD_HANDOFF, full, p
 from tests.test_qa_request import QaCase
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 THIRD = """3. **(after merge) Pull once from prod**
    Files: none
    Check: the first pull prints a new file.
@@ -244,3 +246,54 @@ class GateTest(QaCase):
             rc, out = self.run_("builder", "done", "--pr", PR, "--pr", PR2)
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.state(), "done")
+
+
+class ConsoleTest(ConsoleCase):
+    def test_f25e64b8_the_console_posts_the_items_and_the_reason(self):
+        rc, _ = self.run_cli("after-merge", "j1", "--items", "3, done:2", "--reason", "needs the live timer")
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.hub.calls[-1][1:], ("POST", "/console/jobs/j1/after-merge",
+                                                 {"items": ["3", "done:2"], "reason": "needs the live timer"}))
+
+    def test_f25e64b8_empty_items_clear_the_list(self):
+        rc, _ = self.run_cli("after-merge", "j1", "--items", "", "--reason", "provable before the merge")
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.hub.calls[-1][3]["items"], [])
+
+    def test_f25e64b8_items_and_reason_are_required(self):
+        for argv in (("--items", "3"), ("--reason", "x")):
+            rc, _ = self.run_cli("after-merge", "j1", *argv)
+            self.assertNotEqual(rc, 0)
+        self.assertEqual(self.hub.calls, [])
+
+    def test_f25e64b8_an_older_hub_without_the_route_is_named(self):
+        self.hub.replies.append((404, {"error": "not_found", "detail": None}))
+        rc, out = self.run_cli("after-merge", "j1", "--items", "3", "--reason", "x")
+        self.assertEqual(rc, 1)
+        self.assertIn("update the hub", out)
+
+
+def read(path):
+    with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+        return " ".join(f.read().split())
+
+
+class RulesTest(unittest.TestCase):
+    def test_f25e64b8_the_template_and_both_qualifiers_show_the_marker_and_the_rule(self):
+        for path in ("docs/handoff-template.md", "agents/qualifier.md", "agents/project-qualifier.md"):
+            self.assertIn("- [ ] (after merge) <", read(path), path)
+        for path in ("agents/qualifier.md", "agents/project-qualifier.md"):
+            self.assertIn("Opening the PR, merging and routine deploys are never steps", read(path), path)
+            self.assertIn("provable only after the merge starts with `(after merge)` and comes last", read(path), path)
+
+    def test_f25e64b8_every_builder_proves_the_marked_items_after_the_merge(self):
+        carriers = [p for p in ("agents/" + f for f in os.listdir(os.path.join(ROOT, "agents")) if f.endswith(".md")) if "shared:hub-adapter:start" in read(p)]
+        self.assertGreater(len(carriers), 5)
+        for path in carriers:
+            self.assertRegex(read(path), r"`\(after merge\)` items: prove them once every PR is merged, then run `opsctl job done` again")
+
+    def test_f25e64b8_qa_kevin_and_the_lane_console_know_the_marker(self):
+        qa = read("agents/qa-kevin.md")
+        self.assertIn("An `after merge:` line is no gap", qa)
+        self.assertIn("provable before the merge is a finding", qa)
+        self.assertRegex(read("agents/lane-console.md"), r"`after-merge <id> --items [^`]*--reason [^`]*`[^-]*owner turns only")

@@ -93,6 +93,17 @@ class MergedTest(AfterMergeCase):
         self.assertEqual((self.state(jid), self.count("complete"), len(self.builders())), ("review", 0, 1))
         self.assertEqual([f for f in self.w.flags if f["job_id"] == jid], [])
 
+    def test_f25e64b8_a_failed_proof_read_is_tried_again_at_the_next_check(self):
+        jid = self.job(ticks=10 ** 6)
+        self.prove(jid, "3", "done:2")
+        self.w.proof_routes = False
+        self.merge()
+        self.run_for(300)
+        self.assertEqual(self.state(jid), "review")
+        self.w.proof_routes = True
+        self.run_for(300)
+        self.assertEqual(self.state(jid), "done")
+
     def test_f25e64b8_a_builder_that_exits_while_building_does_not_end_the_job(self):
         jid = self.job(ticks=20, rc=0)
         self.w.jobs[jid].update(state="building", lease_expires_at=self.w.now + 900)

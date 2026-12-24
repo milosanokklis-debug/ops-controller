@@ -211,6 +211,12 @@ def is_worktree(path):
     return os.path.isfile(os.path.join(path, ".git")) or ".wt" in os.path.realpath(path).split(os.sep)
 
 
+def current_name(slug):
+    """owner/name with the agents repo's old name replaced by the new one: a merge entry and a checkout's origin may
+    each still use either."""
+    return slug and re.sub("/%s$" % LEGACY_AGENTS_REPO, "/" + AGENTS_REPO, slug)
+
+
 class Updater:
     def __init__(self, hub, state_dir, here, work_root, lane, device, home=None, run=subprocess.run,
                  now=time.time, sleep=time.sleep, env=None, out=None, github=None, dry=False, force=False,
@@ -386,10 +392,10 @@ class Updater:
         for r in out:
             r["slug"] = self.slug(r)
         want = self.st.get("repo_filter")
-        if want is not None:  # a merge pass: only the job's repos; jobs from before the rename name the old slug
-            want = [re.sub("/%s$" % LEGACY_AGENTS_REPO, "/" + AGENTS_REPO, w) for w in want]
-            out = [r for r in out if r["slug"] in want]
-            found = {r["slug"] for r in out}
+        if want is not None:
+            want = list(dict.fromkeys(current_name(w) for w in want))
+            out = [r for r in out if current_name(r["slug"]) in want]
+            found = {current_name(r["slug"]) for r in out}
             self.st["missing"] = [w for w in want if w not in found]
         return out
 
@@ -1132,8 +1138,9 @@ class Updater:
             sub.pull(repos)
             for r in repos:
                 sub.say("%s: %s%s" % (r["path"], r["result"], " (%s)" % r["detail"] if r["detail"] else ""))
-            found = {r.get("slug") for r in sub.st["repos"]}
-            sub.st["missing"] = [w for w in want or [] if w.lower() not in found]
+            found = {current_name(r.get("slug")) for r in sub.st["repos"]}
+            want = want and list(dict.fromkeys(current_name(w.lower()) for w in want))
+            sub.st["missing"] = [w for w in want or [] if w not in found]
             if want is not None and len(sub.st["missing"]) == len(want) and not sub.st["repos"]:
                 sub.st["skipped"] = "%s not cloned in %s" % (", ".join(want), root)
             elif on:

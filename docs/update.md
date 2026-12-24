@@ -27,8 +27,9 @@ advances the checkout and installs, restarts and deploys nothing.
 The PC agents repo is now ops-qol-agents. A pass moves an old `~/code/ops-pc-agents` checkout to
 `~/code/ops-qol-agents` before it pulls (step `migrate ops-qol-agents checkout`), leaves a symlink at the old path
 and points a GitHub `origin` at the new name (ssh stays ssh; the old URL also redirects). When both paths exist it
-moves nothing and the step says `skipped`, naming both. A merge pass for a job that names the old slug
-`<owner>/ops-pc-agents` pulls ops-qol-agents. ops-qol-agents moves its own config, data and keychain entries on its
+moves nothing and the step says `skipped`, naming both. A merge pass matches `<owner>/ops-pc-agents` and
+`<owner>/ops-qol-agents` as one repo, whichever the job or poll entry names and whichever the checkout's `origin`
+still has, the hub instance's copy too. ops-qol-agents moves its own config, data and keychain entries on its
 first command (its README).
 
 ## The pass

@@ -239,6 +239,65 @@ class ScopedPassTest(MergeCase):
         self.assertEqual([j for j, _ in self.hub.notes], ["j1"])
 
 
+class RenamedAgentsRepoTest(MergeCase):
+    """The agents checkout's origin and the merge entry may each still use the old name ops-pc-agents."""
+    OLD, NEW = "me/ops-pc-agents", "me/ops-qol-agents"
+
+    def merge_of(self, *names, jid="j1"):
+        ids = [jid + str(i) for i in range(len(names))]
+        for i, name in zip(ids, names):
+            self.entry(i, repos=[name])
+        os.makedirs(updater.update_dir(self.sd), exist_ok=True)
+        with open(updater.marker_file(self.sd), "w") as f:
+            json.dump({"job_id": ids[0], "job_ids": ids, "repos": list(names), "merged_at": "x"}, f)
+        new = self.advance("ops-qol-agents", paths=["install.sh"])
+        self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())
+        return new
+
+    def assert_deployed(self, new):
+        self.assertEqual(self.head("ops-qol-agents"), new)
+        self.assertEqual(self.pulled(), ["ops-qol-agents"])
+        self.assertIn((["./install.sh", "--lane", "personal"], self.repos["ops-qol-agents"]), self.run.log)
+        self.assertIn(["systemctl", "--user", "try-restart", "ops-pc-concierge.service"], self.run.cmds())
+        self.assertIn("1 updated", self.result()["summary"])
+        self.assertNotIn("not cloned", self.out.getvalue() + json.dumps(self.result()))
+
+    def test_cabe2c2e_old_origin_old_entry_is_deployed(self):
+        self.slug(self.repos["ops-qol-agents"], self.OLD)
+        self.assert_deployed(self.merge_of(self.OLD))
+
+    def test_cabe2c2e_old_origin_new_entry_is_deployed(self):
+        self.slug(self.repos["ops-qol-agents"], self.OLD)
+        self.assert_deployed(self.merge_of(self.NEW))
+
+    def test_cabe2c2e_old_origin_main_poll_entry_is_deployed_and_dropped(self):
+        self.slug(self.repos["ops-qol-agents"], self.OLD)
+        self.assert_deployed(self.merge_of(self.OLD, jid="main:%s@abc123" % self.OLD))
+        self.assertEqual(updater.merge_queue(self.sd), [])
+
+    def test_cabe2c2e_entries_for_both_names_pull_the_checkout_once(self):
+        self.slug(self.repos["ops-qol-agents"], self.OLD)
+        self.assert_deployed(self.merge_of(self.OLD, self.NEW))
+
+    def hub_pass(self, origin, entry):
+        hub_sd = os.path.join(self.home, ".local", "state", "opsctl-hub")
+        updater.merge_queue(hub_sd, add={"job_id": "h1", "repos": [entry], "merged_at": "x"})
+        path = os.path.join(self.home, "code-hub", "ops-pc-agents")
+        git(self.origins, "clone", "-q", os.path.join(self.origins, "ops-qol-agents.git"), path)
+        self.slug(path, origin)
+        new = self.advance("ops-qol-agents")
+        self.assertEqual(self.go(trigger="timer"), 0, self.out.getvalue())
+        self.assertEqual(git(path, "rev-parse", "HEAD"), new)
+        last = updater._read_json(updater.last_file(hub_sd))
+        self.assertNotIn("not cloned", self.out.getvalue() + json.dumps(last))
+
+    def test_cabe2c2e_hub_old_entry_new_origin_is_not_missing(self):
+        self.hub_pass(origin=self.NEW, entry=self.OLD)
+
+    def test_cabe2c2e_hub_new_entry_old_origin_is_not_missing(self):
+        self.hub_pass(origin=self.OLD, entry=self.NEW)
+
+
 class MainPollPassTest(MergeCase):
     """A main poll entry (main:<repo>@<sha7>, no job held): its pass posts no job progress and drops the entry, ok or
     not; dirty and off-branch checkouts stay skipped."""

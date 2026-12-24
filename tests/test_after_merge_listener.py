@@ -1,9 +1,10 @@
 """The listener and a job with after-merge items (hub v3.101): the merge does not end it, the update pass is queued once,
 its parked Builder comes back to prove the open items, and the proven job is completed. Fake gh, in-memory hub."""
+from opsctl.hub import HubError
 from opsctl.listen.common import AUTO_RESUMES
 from tests.fakes import FakeHandle
 from tests.test_ci_watch import GREEN, URL
-from tests.test_merge import MergeCase
+from tests.test_merge import URL2, MergeCase
 
 
 class AfterMergeCase(MergeCase):
@@ -155,6 +156,48 @@ class MergedTest(AfterMergeCase):
 
     def test_f25e64b8_an_unheld_job_merged_from_another_branch_names_its_open_items(self):
         jid = self.unheld(headRefName="feature/other")
+        self.run_for(300)
+        self.assertIn("3, done:2", self.flags(jid, "devops")[0]["reason"])
+
+    def test_f25e64b8_an_unheld_job_is_completed_once_devops_proved_its_items(self):
+        jid = self.unheld()
+        self.run_for(120)
+        self.assertEqual(len(self.flags(jid, "devops")), 1)
+        self.prove(jid, "3", "done:2")
+        self.hub.clear_flag(jid, "devops")
+        self.run_for(1200)
+        self.assertEqual(self.state(jid), "done")
+        self.assertEqual(len(self.flags(jid, "devops")), 1)
+
+    def test_f25e64b8_a_proven_unheld_job_the_hub_still_refuses_is_flagged(self):
+        jid = self.unheld()
+        self.run_for(120)
+        self.prove(jid, "3", "done:2")
+        self.hub.clear_flag(jid, "devops")
+        self.hub.complete = lambda *a, **kw: self.fail_done()
+        self.run_for(1200)
+        self.assertIn("not settled", self.flags(jid, "devops")[1]["reason"])
+
+    def fail_done(self):
+        raise HubError("refused", 409)
+
+    def test_f25e64b8_two_gh_failures_with_a_flag_between_are_not_one_long_failure(self):
+        jid = self.unheld()
+        self.gh.fail = True
+        self.run_for(60)
+        self.hub.set_flag(jid, "helpmee", "which prod host?")
+        self.gh.fail = False
+        self.run_for(1200)
+        self.gh.fail = True
+        self.w._clear_flag(jid, "helpmee", "person:owner")
+        self.run_for(1080)
+        self.assertEqual(self.flags(jid, "devops"), [])
+
+    def test_f25e64b8_an_unheld_job_of_two_repos_names_its_open_items(self):
+        jid = self.unheld()
+        self.w.multi_repo = True
+        self.w.jobs[jid].update(related_repos=["me/lib"], pr_urls=[URL, URL2])
+        self.gh.views[URL2] = dict(self.gh.views[URL])
         self.run_for(300)
         self.assertIn("3, done:2", self.flags(jid, "devops")[0]["reason"])
 

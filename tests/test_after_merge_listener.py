@@ -125,6 +125,44 @@ class MergedTest(AfterMergeCase):
         self.run_for(660)
         self.assertIn("3, done:2", self.flags(jid, "devops")[0]["reason"])
 
+    def unheld(self, **view):
+        jid = self.job(rc=1)
+        self.run_for(60)
+        self.L.slots.pop(jid)
+        self.w.jobs[jid].update(holder=None, lease_expires_at=None)
+        self.merge()
+        self.gh.views[URL].update(view)
+        return jid
+
+    def test_f25e64b8_a_short_gh_failure_flags_no_merged_pr_as_not_settled(self):
+        jid = self.unheld()
+        self.gh.fail = True
+        self.run_for(300)
+        self.assertEqual(self.flags(jid, "devops"), [])
+        self.gh.fail = False
+        self.run_for(300)
+        self.assertEqual(len(self.flags(jid, "devops")), 1)
+        self.assertIn("3, done:2", self.flags(jid, "devops")[0]["reason"])
+
+    def test_f25e64b8_a_pr_gh_never_reads_is_still_flagged(self):
+        jid = self.unheld()
+        self.gh.fail = True
+        self.run_for(1200)
+        flags = self.flags(jid, "devops")
+        self.assertEqual(len(flags), 1)
+        self.assertIn("a PR is not readable with gh", flags[0]["reason"])
+        self.assertIn(URL, flags[0]["reason"])
+
+    def test_f25e64b8_an_unheld_job_merged_from_another_branch_names_its_open_items(self):
+        jid = self.unheld(headRefName="feature/other")
+        self.run_for(300)
+        self.assertIn("3, done:2", self.flags(jid, "devops")[0]["reason"])
+
+    def test_f25e64b8_an_unheld_job_with_an_open_pr_is_flagged_for_the_pr(self):
+        jid = self.unheld(state="OPEN", mergedAt=None)
+        self.run_for(300)
+        self.assertIn("a PR is still not settled", self.flags(jid, "devops")[0]["reason"])
+
     def test_f25e64b8_items_proven_before_the_listener_looks_end_the_job_as_before(self):
         jid = self.job()
         self.prove(jid, "3", "done:2")

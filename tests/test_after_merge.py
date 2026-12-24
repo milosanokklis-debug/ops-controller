@@ -290,7 +290,7 @@ class RulesTest(unittest.TestCase):
         carriers = [p for p in ("agents/" + f for f in os.listdir(os.path.join(ROOT, "agents")) if f.endswith(".md")) if "shared:hub-adapter:start" in read(p)]
         self.assertGreater(len(carriers), 5)
         for path in carriers:
-            self.assertRegex(read(path), r"`\(after merge\)` items: prove them once every PR is merged, then run `opsctl job done` again")
+            self.assertRegex(read(path), r"`\(after merge\)` items: prove them after the merge, then `opsctl job done` again")
 
     def test_f25e64b8_qa_kevin_and_the_lane_console_know_the_marker(self):
         qa = read("agents/qa-kevin.md")

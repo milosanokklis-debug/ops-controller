@@ -141,10 +141,6 @@ class SlotsMixin:
         """Slots in the order they go: the hub's priority now, then the oldest by their slot's `since` time."""
         return sorted(jids, key=lambda j: (priority(self.jobs.get(j)), self.slots[j].get(since) or 0))
 
-    def _fits(self, jid):
-        s = self.slots[jid]
-        return self._repo_room(jid, s.get("repos") or [], self._slot_branch(jid, s))
-
     def _outranked(self, held, now):
         """A listed approved job is more urgent than this held one, could start now, and may be claimed for it."""
         if len(self._of("builder", "queued")) > self.max_builds:
@@ -159,8 +155,8 @@ class SlotsMixin:
         """Start held jobs, by priority, then oldest first, whose repos are free, while a build slot is open and usage
         is ok. A more urgent approved job is claimed first, with at most one claim per poll. Returns that job."""
         claimed, asked, tried = None, False, set()
-        while not self._near_now(now) and self._build_room():
-            held = [j for j in self._of("builder", "queued") if j not in tried and self._fits(j)]
+        while not self._near_now(now):
+            held = [j for j in self._of("builder", "queued") if j not in tried and self._build_room(j)]
             if not held:
                 break
             jid = self._by_priority(held, "queued_at")[0]
@@ -169,7 +165,7 @@ class SlotsMixin:
                 asked = True
                 claimed = self._claim("approved", "builder", now, exclude=sorted(busy), ahead_of=jid)
                 if claimed and agents.agent_name("builder", claimed) == LOCAL:
-                    break  # it took no build slot: the next claim gets the job this slot is for
+                    break
                 continue
             tried.add(jid)
             job = self._fresh(jid)

@@ -235,11 +235,13 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
 - Waiting jobs go by the hub's `priority` (v3.103: 0 most urgent to 3; missing or invalid: 2), read from the last job
   list, then by the time they waited. So a priority changed on the hub counts from the next poll, and a hub that sends
   none gives oldest first. This holds for held jobs, and among themselves for auto-resumes, usage resumes and restart
-  requests, which all still go before held jobs. Before a held job takes a slot, a listed approved job with a lower
-  number that has room is claimed first (`exclude_repos`: only the repos at their limit), also while the held queue
-  is full; an equal one waits. At most one such claim per poll, none during an update hold or while more than
-  `max_builds` jobs are held. A claimed job that is no more urgent than the held one is held too. A running job is
-  never stopped, and a job on a full repo does not hold up the others.
+  requests, which all still go before held jobs. A running job is never stopped, and a
+  job on a full repo does not hold up the others.
+- Before a held job takes a slot, a listed approved job with a lower number that has room is claimed first, also
+  while the held queue is full. An equal one waits. The claim excludes only the repos at their limit. There is at most
+  one such claim per poll, and none during an update hold or while more than `max_builds` jobs are held. A claimed job
+  that is no more urgent than the held one is held too. When the claim gives a local-builder, the slot waits one poll
+  for the urgent job.
 - Instances on one PC (lanes) share the limit: each counts the others' running Builders against its own
   `max_builds`. Each may always run at least one Builder (`max_builds` 1 or more), so the PC can run one more than
   the larger `max_builds`. Above that first one, starts, resumes, restarts and new claims all follow the shared

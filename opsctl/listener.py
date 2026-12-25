@@ -386,7 +386,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self._audit_poll(jobs or [], now)
         acts = dict(plan(jobs, self.lane))
         if claimed:
-            acts.pop(claimed["id"], None)  # listed as approved before the claim
+            acts.pop(claimed["id"], None)
         self.unclaimed = {k: v for k, v in self.unclaimed.items() if acts.get(k) == "builder"}
         hold = self._hold_builders(now)
         for stage, role in (("qualifying", "qualifier"), ("approved", "builder")):

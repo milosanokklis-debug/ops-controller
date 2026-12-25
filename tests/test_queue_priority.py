@@ -123,6 +123,18 @@ class ResumeOrderTest(PriorityCase):
         self.poll()
         self.assert_urgent_first()
 
+    def test_auto_resumes_on_the_heartbeat(self):
+        self.wait("resume", auto_resumes=1)
+        self.L._renew_all(self.w.now)
+        self.assert_urgent_first()
+
+    def test_the_heartbeat_keeps_the_order_of_equal_priorities(self):
+        self.w.jobs[self.urgent]["priority"] = 2
+        self.poll()
+        self.wait("resume", auto_resumes=1)
+        self.L._renew_all(self.w.now)
+        self.assertEqual((self.state(self.old), self.state(self.urgent)), ("running", "resume"))
+
     def test_resumes_after_the_usage_limit(self):
         self.wait("usage", resume_at=self.w.now - 10)
         self.poll()

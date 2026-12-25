@@ -5,7 +5,7 @@ import re
 
 from opsctl import agents, browser_gate, direction, rules
 from opsctl.hub import HubError
-from opsctl.jobcli import QA_TEXT_MAX
+from opsctl.jobcli import NOT_ACHIEVED, QA_TEXT_MAX
 from opsctl.listen.common import (AUX_MAX, AUX_TRIES, CI_HANDBACK, ESCALATED, QA_HANDBACK, QA_PASS, _add_dirs,
                                   _open_questions, update_job_device)
 from opsctl.updater import _read_json
@@ -76,7 +76,8 @@ class AuxMixin:
             return
         q = open_q[0]
         why = rules.needs_owner(q.get("text"))
-        if why is None and self._manager_first(jid, job, "question", q["id"], q.get("text"), now):
+        ends_job = str(q.get("text")).startswith(NOT_ACHIEVED)  # only BigBossSteven approves that
+        if why is None and not ends_job and self._manager_first(jid, job, "question", q["id"], q.get("text"), now):
             return
         key = "steven:%s" % q["id"]
         if why is None and self.tries.get(key, 0) >= AUX_TRIES:

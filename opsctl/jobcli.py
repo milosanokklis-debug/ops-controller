@@ -1716,11 +1716,11 @@ def _not_achieved(hub, jid, role, j, reason, report, path, env, out):
     """Ends a local job whose steps could not run as failed, never as a pass, so no proof or critical gate applies:
     BigBossSteven approves the reason first. One approval ends one run (the hub's rule), so a retried job asks again."""
     states = proof.item_states(j, _job_proofs(hub, jid))
-    if states and all(state == "proven" for _, _, state in states):
+    if states and all(result == "proven" for _, _, result in states):
         raise Refused("every step and Done-when item is proven: end with `opsctl job finish --report-file ...`")
     head = "%s %s" % (NOT_ACHIEVED, reason)
-    text = "\n".join([head] + ["%s: %s (%s)" % (handoff_check.label(key), state, title[:ITEM_TITLE_MAX])
-                               for key, title, state in states])
+    text = "\n".join([head] + ["%s: %s (%s)" % (handoff_check.label(key), result, title[:ITEM_TITLE_MAX])
+                               for key, title, result in states])
     asked = [q for q in j.get("questions") or [] if q.get("audience") == "steven" and q["text"].startswith(NOT_ACHIEVED)]
     if any(q.get("answer") is None for q in asked):
         out.write("BigBossSteven has not answered yet; end your turn now, you are resumed with the answer\n")
@@ -1930,12 +1930,16 @@ def _refuse_queued_handback(env, jid, so):
                       "free, %s" % (kind, so))
 
 
+def _slot(env, jid):
+    return ((state.load(env["OPSCTL_STATE_DIR"]).get("listener") or {}).get("slots") or {}).get(jid) or {}
+
+
 def _parked_on(env, jid):
     """The job that `jid` is parked on, or asked to be parked on, on this device; else None."""
     rq = _queued(env, jid)
     if rq:
         return rq.get("until_job")
-    slot = ((state.load(env["OPSCTL_STATE_DIR"]).get("listener") or {}).get("slots") or {}).get(jid) or {}
+    slot = _slot(env, jid)
     return slot.get("parked_on") if slot.get("state") == "parked" else None
 
 
@@ -1950,6 +1954,8 @@ def _park(hub, jid, role, args, env, out):
     st = (_find(hub, jid) or {}).get("state")
     if st != "building":
         raise Refused("only a building job is parked; this one is %s" % (st or "unknown"))
+    if _slot(env, jid).get("state") in (None, "queued"):
+        raise Refused("no Builder of job %s was started on this device: nothing to park" % jid)
     try:
         waits_for = _find(hub, other)
     except HubError as e:

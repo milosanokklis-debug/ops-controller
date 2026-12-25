@@ -81,17 +81,18 @@ restarts, questions (to Steven) and flags are the same for all four. Only the `-
   with the report's start as the note and no `pr_url` (the hub allows that already). `finish` refuses any other
   agent; `review`, `done` and Devops' `handback` refuse a local job. With no PR, no merge update is queued; a local
   Builder that exits rc 0 without finishing is auto-resumed (Leases and liveness), then leaves a dead slot (the
-  watchdog and Devops path). A local job whose steps could not run ends with `finish --not-achieved --reason <why>`
-  (hub v3.102, job 90eed52a): the first call asks Steven a `NOT ACHIEVED: <why>` question that lists every step and
-  Done-when item as proven, failed or not run; once he answered `APPROVED`, the same command posts the report and
-  completes the job `not_achieved` with that question's id. The hub checks the approval and stores `failed`, never
-  `done`, with no retry. No proof or critical gate applies, since the end claims nothing; one approval ends one run. An
-  older hub answers 422: the command refuses with "update the hub" and the job stays open. The listener never ends a
-  job this way. Its command also carries deny rules (`agents.local_deny`) for `<work_root>/.wt`, the legacy work root and everything in the state dir but
+  watchdog and Devops path). Its command also carries deny rules (`agents.local_deny`) for `<work_root>/.wt`, the legacy work root and everything in the state dir but
   its own `local/<job>` and `attachments/<job>` (the other jobs' folders, listed at launch, `qualify/`, state files).
   A guard rail like the secret rules: a glob cannot spare one folder in a denied tree, so a job folder made after
   the launch has no rule; and a Bash rule matches the absolute path only as written (it ends at the path, so job
   j1's rules never hit j12; a relative path or a `cd` first is not matched).
+- A local job whose steps could not run ends with `finish --not-achieved --reason <why>` (hub v3.102, job 90eed52a):
+  the first call asks Steven a `NOT ACHIEVED: <why>` question that lists every step and Done-when item as proven,
+  failed or not run; once he answered `APPROVED`, the same command posts the report and completes the job
+  `not_achieved` with that question's id. The hub checks the approval and stores `failed`, never `done`, with no
+  retry. No proof or critical gate applies, since the end claims nothing; one approval ends one run. An older hub
+  answers 422: the command refuses with "update the hub" and the job stays open. The listener never ends a job this
+  way.
 
 Each definition has an explicit `tools:` list (see agents/*.md), with `Skill` and the `Agent` types builder v2 uses;
 ui-builder adds the two browser MCPs and `kit-design:design-auditor`; ui-forge adds those, its five role agents and the Figma tools, and no web tools. Each loads `kit-code:dev-loop`,

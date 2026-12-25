@@ -121,7 +121,7 @@ class StagesMixin:
         if st == "done" and s.get("role") == "builder":
             self._queue_merge(jid, job, now)  # the Builder merged and ran `opsctl job done` itself
         self._qualifier_asked(jid, s, job, now)
-        if job is None or st in ("done", "failed", "cancelled", "dead", "needs_answers", "awaiting_approval", "approved", "draft"):
+        if job is None or st in ENDED + ("needs_answers", "awaiting_approval", "approved", "draft"):
             self.slots.pop(jid, None)
             self.log("job %s: %s ended, job %s" % (jid, s["role"], st or "gone"))
             return
@@ -149,7 +149,7 @@ class StagesMixin:
 
     def _take_parks(self, now):
         for jid, s in self.slots.items():
-            if s.get("role") == "builder" and s.get("state") in PARKABLE:
+            if s.get("state") in PARKABLE:
                 self._take_park(jid, s, (self.jobs.get(jid) or {}).get("state", "building"), now)
 
     def _take_park(self, jid, s, job_state, now):

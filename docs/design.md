@@ -161,7 +161,7 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   and base, the results and each required-context file in data blocks, or the line that the folder is missing or
   empty. The watchdog leaves the dead Builder slot alone while he runs.
 - A Builder that exits (any rc, an adopted pid gone at a listener restart included) with its QA request pending
-  parks for him: the slot is dead with a `why` naming the request, and the log says "parked for QA Kevin". A stale
+  parks for him: the slot is dead with a `why` naming the request, and the log says "waiting for QA Kevin". A stale
   HELPMEE no longer holds him off: the listener asks the hub once (`stale-helpmee:<flag id>` in tries) to clear a
   helpmee older than the job's newest progress entry, and the hub (contract v3.85) clears it only when a job state
   change came after it; a 403 is logged once, and the recovery posts `recovery: HELPMEE "<reason>" is stale (job moved

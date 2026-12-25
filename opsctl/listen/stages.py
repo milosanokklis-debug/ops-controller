@@ -145,7 +145,7 @@ class StagesMixin:
         if s.get("role") == "builder":
             self._mark_flagged(s, job)
         self.log("job %s: %s %s; slot dead, %s" % (jid, s["role"], s["why"],
-                                                   "parked for QA Kevin" if todo else "waiting for the watchdog and Devops"))
+                                                   "waiting for QA Kevin" if todo else "waiting for the watchdog and Devops"))
 
     def _take_parks(self, now):
         for jid, s in self.slots.items():
@@ -175,13 +175,13 @@ class StagesMixin:
 
     def _clear_usage(self, jid, s):
         """Clear the usage flag of a slot being parked: left up, it would hold the Builder back later. A failure that
-        may pass is tried again at each poll (_unpark); a hub without that flag answers 4xx."""
+        may pass is tried again at each poll (_unpark); a hub without that flag refuses it for good."""
         s.pop("usage_flag", None)
         try:
             self.hub.clear_flag(jid, "usage")
         except HubError as e:
             self.log("job %s: usage flag not cleared: %s" % (jid, e))
-            if e.status is None or e.status >= 500:
+            if e.status in (None, 429) or e.status >= 500:
                 s["usage_flag"] = True
 
     def _unpark(self, jobs, now):

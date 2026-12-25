@@ -23,7 +23,7 @@ from urllib.parse import urlsplit
 from opsctl import checksite, direction, followup, gate, handoff as handoff_check, infra, newrepo, proof, qa, state
 from opsctl.agents import BUILDERS, TIERS, data_block, is_plan
 from opsctl.claude import MAX_RELATED
-from opsctl.hub import HubError
+from opsctl.hub import MAX_TEXT, HubError
 from opsctl.listen.common import ENDED, ESCALATED_HEAD
 from opsctl.updater import _read_json
 
@@ -1278,7 +1278,6 @@ def _read_text(path, what):
 
 def _post_chunks(hub, jid, title, text):
     """text as progress entries that fit the client's text cap, each starting with title (never a reserved entry)."""
-    from opsctl.hub import MAX_TEXT
     size = MAX_TEXT - 80
     parts = [text[i:i + size] for i in range(0, len(text), size)]
     for i, part in enumerate(parts, 1):
@@ -1700,7 +1699,6 @@ def _finish(hub, jid, role, args, env, out):
 
 
 def _post_report(hub, jid, report, path, env):
-    from opsctl.hub import MAX_TEXT
     body = report[:REPORT_MAX]
     if len(report) > REPORT_MAX:
         body += "\n\n(report cut at %d characters; the full report is %s on %s)" % (REPORT_MAX, path,
@@ -1746,7 +1744,8 @@ def _not_achieved(hub, jid, role, j, reason, report, path, env, out):
         return _post_question(hub, jid, role, text, out)
     if not q["answer"].startswith("APPROVED"):
         raise Refused("BigBossSteven did not approve ending this job as not achieved: %s" % q["answer"])
-    if not _report_posted(j, q["answered_at"]):
+    kept = _report_posted(j, q["answered_at"])
+    if not kept:
         _post_report(hub, jid, "%s\n\n%s" % (text, report), path, env)
     try:
         hub.complete(jid, "not_achieved", note=reason, question_id=q["id"])
@@ -1756,7 +1755,7 @@ def _not_achieved(hub, jid, role, j, reason, report, path, env, out):
         if isinstance(e.body, dict) and e.body.get("error") == "not_approved":
             return _post_question(hub, jid, role, text, out)
         raise
-    out.write("job ended as not achieved (report posted)\n")
+    out.write("job ended as not achieved (%s)\n" % ("the report posted earlier was kept" if kept else "report posted"))
     return 0
 
 

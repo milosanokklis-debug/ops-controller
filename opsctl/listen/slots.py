@@ -155,7 +155,9 @@ class SlotsMixin:
     def _resume_waiting(self, now):
         """Builders waiting in `resume` take a free build slot before held and new jobs, not on the next heartbeat."""
         for jid in sorted(self._of("builder", "resume"), key=lambda j: self.slots[j].get("started_at") or 0):
-            if self._near_now(now) or not self._build_room(jid) or _open_questions(self.jobs.get(jid) or {}):
+            known = self.jobs.get(jid) or {}
+            if self._near_now(now) or not self._build_room(jid) or _open_questions(known) \
+                    or self._merge_held(jid, known, now):
                 continue
             job = self._fresh(jid)
             if isinstance(job, dict):

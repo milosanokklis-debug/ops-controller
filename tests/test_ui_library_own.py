@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from tests import ui_library_fakes as fakes
-from tests.test_ui_library_store import Tool
+from tests.test_ui_library_store import Tool, no_disk_floor
 from tests.ui_library_fakes import entry
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -16,6 +16,7 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"x" * 50
 
 class OwnTest(unittest.TestCase):
     def setUp(self):
+        no_disk_floor(self)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = tmp.name

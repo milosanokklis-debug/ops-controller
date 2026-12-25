@@ -39,8 +39,17 @@ class Tool:
         return "ok", None
 
 
+def no_disk_floor(case):
+    """The library's free-space floor off for one test: the host's temporary disk can be smaller than it."""
+    from opsctl.uilib import capture
+    patch = mock.patch.object(capture, "MIN_FREE", 0)
+    patch.start()
+    case.addCleanup(patch.stop)
+
+
 class StoreCase(unittest.TestCase):
     def setUp(self):
+        no_disk_floor(self)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.pc = fakes.Pc(tmp.name, SITES)

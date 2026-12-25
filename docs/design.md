@@ -229,9 +229,17 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   (normalised owner/name) while its slot runs or waits; a dead slot takes no room. Its branch (`job.branch`, else
   `ops/<job id>`) is held on each of its repos while its slot runs, waits or is dead, so two jobs on one branch
   never run at once. The hub picks the approved job a claim returns (it no longer holds one job per repo), so a job
-  without room becomes a `queued` slot: lease renewed, nothing launched, started oldest first once its repos have
+  without room becomes a `queued` slot: lease renewed, nothing launched, started once its repos have
   room, its branch is free, a slot is open and usage is ok. A restart or resume of a slot waits for room on its
   repos too. Qualifiers have their own limit (2).
+- Waiting jobs go by the hub's `priority` (v3.103: 0 most urgent to 3; missing or invalid: 2), read from the last job
+  list, then by the time they waited. So a priority changed on the hub counts from the next poll, and a hub that sends
+  none gives oldest first. This holds for held jobs, and among themselves for auto-resumes, usage resumes and restart
+  requests, which all still go before held jobs. Before a held job takes a slot, a listed approved job with a lower
+  number that has room is claimed first (`exclude_repos`: only the repos at their limit), also while the held queue
+  is full; an equal one waits. At most one such claim per poll, none during an update hold or while more than
+  `max_builds` jobs are held. A claimed job that is no more urgent than the held one is held too. A running job is
+  never stopped, and a job on a full repo does not hold up the others.
 - Instances on one PC (lanes) share the limit: each counts the others' running Builders against its own
   `max_builds`. Each may always run at least one Builder (`max_builds` 1 or more), so the PC can run one more than
   the larger `max_builds`. Above that first one, starts, resumes, restarts and new claims all follow the shared
@@ -593,7 +601,7 @@ reset time: one hour. Ordinary errors are not hits.
   note "<role> paused for the Claude usage limit; continues about <UTC>". The lease is renewed; `hold_dead` never
   applies, so attempts never grow. A usage slot holds its branch but takes no build room.
 - Each poll, before queued starts and claims (and even near the threshold), every usage slot whose `resume_at`
-  passed is relaunched oldest first (a Builder needs build room), resuming the same session ("The Claude usage
+  passed is relaunched by priority, then oldest first (a Builder needs build room), resuming the same session ("The Claude usage
   limit reset; continue exactly where you stopped."; the Qualifier starts fresh as always). The usage flag is
   cleared and "<role> resumed after the usage limit" posted. A new hit pauses it again.
 - Steven, Devops and QA Kevin: a run that ends on a hit gives its try back. `listener.usage_until` (state.json) is

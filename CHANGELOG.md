@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Waiting jobs start by the hub's priority (0 first), then the oldest. It was oldest first. A priority changed on the hub
+  counts from the next poll, and a more urgent approved job gets a free build slot before a job the PC already holds.
+  Running jobs and the slot, repo and branch limits stay as they were. A hub before v3.103 sends no priority: same order as
+  before (job 7e9e1538).
 - A local job whose steps could not run ends honestly: `opsctl job finish --not-achieved --reason "<why>" --report-file
   <file>` asks BigBossSteven, and after his `APPROVED` posts the report and ends the job `failed` with the note "not
   achieved: <why>", never `done`. A Builder could only leave such a job open or make up a proof before. Needs hub

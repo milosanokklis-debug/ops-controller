@@ -42,15 +42,17 @@ class SlotsMixin:
         return sorted(j for j, s in self.slots.items() if s.get("role") == "builder"
                       and os.path.exists(os.path.join(d, "%s.json" % j)) and self._resume_held(j, now))
 
+    def _unslotted(self):
+        """(id, job) of the listed approved Builder jobs that have no slot here."""
+        jobs = {str(j.get("id")): j for j in self.listed if isinstance(j, dict)}
+        return [(str(jid), jobs[str(jid)]) for jid, act in plan(self.listed, self.lane)
+                if act == "builder" and str(jid) not in self.slots]
+
     def _build_blocked(self, full):
         """Ids of the listed approved jobs no Builder claim or start fits now (full: build_full; the update hold, usage
         near the limit, or the job's repos without room or its branch in use): the watchdog does not flag them."""
-        jobs = {str(j.get("id")): j for j in self.listed if isinstance(j, dict)}
         out = []
-        for jid, act in plan(self.listed, self.lane):
-            jid, job = str(jid), jobs[str(jid)]
-            if act != "builder" or jid in self.slots:
-                continue
+        for jid, job in self._unslotted():
             local = agents.agent_name("builder", job) == LOCAL
             if (self.update_hold or self.near or (full and not (local and self.agent_claim_ok))
                     or (not local and not self._repo_room(jid, self._repos(job), self._branch(jid, job)))):
@@ -139,14 +141,37 @@ class SlotsMixin:
         """Slots in the order they go: the hub's priority now, then the oldest by their slot's `since` time."""
         return sorted(jids, key=lambda j: (priority(self.jobs.get(j)), self.slots[j].get(since) or 0))
 
+    def _fits(self, jid):
+        s = self.slots[jid]
+        return self._repo_room(jid, s.get("repos") or [], self._slot_branch(jid, s))
+
+    def _outranked(self, held, now):
+        """A listed approved job is more urgent than this held one, could start now, and may be claimed for it."""
+        if len(self._of("builder", "queued")) > self.max_builds:
+            return False
+        return (any(priority(job) < priority(self.jobs.get(held)) and agents.agent_name("builder", job) != LOCAL
+                    and self._repo_room(jid, self._repos(job), self._branch(jid, job))
+                    and not (job.get("project_role") in ("plan", "section") and self._projects_capped(now))
+                    for jid, job in self._unslotted())
+                and not self._hold_builders(now))
+
     def _start_queued(self, now):
-        """Start held jobs, by priority, then oldest first, whose repos are free, while a build slot is open and usage is ok."""
-        for jid in self._by_priority(self._of("builder", "queued"), "queued_at"):
-            if self._near_now(now) or not self._build_room():
-                return
-            s = self.slots[jid]
-            if not self._repo_room(jid, s.get("repos") or [], self._slot_branch(jid, s)):
+        """Start held jobs, by priority, then oldest first, whose repos are free, while a build slot is open and usage
+        is ok. A more urgent approved job is claimed first, with at most one claim per poll. Returns that job."""
+        claimed, asked, tried = None, False, set()
+        while not self._near_now(now) and self._build_room():
+            held = [j for j in self._of("builder", "queued") if j not in tried and self._fits(j)]
+            if not held:
+                break
+            jid = self._by_priority(held, "queued_at")[0]
+            busy = self._busy_repos()
+            if not asked and len(busy) <= 60 and (self.repo_claim_ok or not busy) and self._outranked(jid, now):
+                asked = True
+                claimed = self._claim("approved", "builder", now, exclude=sorted(busy), ahead_of=jid)
+                if claimed and agents.agent_name("builder", claimed) == LOCAL:
+                    break  # it took no build slot: the next claim gets the job this slot is for
                 continue
+            tried.add(jid)
             job = self._fresh(jid)
             if job is False:
                 continue  # the hub did not answer: try again next poll
@@ -155,6 +180,7 @@ class SlotsMixin:
                 continue
             del self.slots[jid]
             self.start_stage(jid, "builder", job, now)
+        return claimed
 
     def _resume_waiting(self, now):
         """Builders waiting in `resume` take a free build slot before held and new jobs, not on the next heartbeat."""

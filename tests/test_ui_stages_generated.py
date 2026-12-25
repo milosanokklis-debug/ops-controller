@@ -65,5 +65,26 @@ class GeneratedTest(unittest.TestCase):
         self.assertIn("qaa", r.stderr)
 
 
+class ContentTest(unittest.TestCase):
+    ROWS = {"tokens": {"colors"}, "components": {"components", "motion"}, "layout": {"layout", "navigation"},
+            "state": set(), "qa": set()}
+    ALL_ROWS = set().union(*ROWS.values())
+
+    def agent(self, stage):
+        with open(os.path.join(ROOT, "agents", "ui-%s.md" % stage), encoding="utf-8") as f:
+            return " ".join(f.read().split())
+
+    def test_81b8aaf9_each_file_is_at_most_1300_words(self):
+        self.assertEqual({s: n for s in STAGES if (n := len(self.agent(s).split())) > 1300}, {})
+
+    def test_81b8aaf9_each_stage_keeps_its_direction_rows(self):
+        for stage, rows in self.ROWS.items():
+            with self.subTest(stage):
+                rule = self.agent(stage).split("- `design/direction.md`", 1)[1].split(".", 1)[0]
+                self.assertEqual({r for r in self.ALL_ROWS if "`%s`" % r in rule}, rows)
+                self.assertEqual("nothing in it is yours" in rule, stage == "state")
+                self.assertEqual("read the whole file" in rule, stage == "qa")
+
+
 if __name__ == "__main__":
     unittest.main()

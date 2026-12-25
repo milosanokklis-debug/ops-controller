@@ -56,6 +56,12 @@ class StoreCase(unittest.TestCase):
 
 
 class CaptureTest(StoreCase):
+    def test_37f61636_captures_ignore_the_hosts_free_disk(self):
+        full = mock.Mock(free=6 * 10**9)
+        with mock.patch("shutil.disk_usage", return_value=full):
+            rc, out, _ = self.capture("layout-a")
+        self.assertEqual(rc, 0, out)
+
     def test_AC_3_1_a_killed_run_resumes_with_the_unfinished_entries_only(self):
         with self.assertRaises(KeyboardInterrupt):
             self.capture("--missing", tool=Tool(layout_b=("killed", None)))

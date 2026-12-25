@@ -1,5 +1,6 @@
 """F5: the five ui-stage agent files are rendered from agents-src/ui-stage.md.tmpl."""
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -84,6 +85,17 @@ class ContentTest(unittest.TestCase):
                 self.assertEqual({r for r in self.ALL_ROWS if "`%s`" % r in rule}, rows)
                 self.assertEqual("nothing in it is yours" in rule, stage == "state")
                 self.assertEqual("read the whole file" in rule, stage == "qa")
+
+    def test_81b8aaf9_each_stage_names_every_script_its_scripts_import(self):
+        for stage in STAGES:
+            with self.subTest(stage):
+                text = self.agent(stage)
+                named = set(re.findall(r"scripts/(ui_\w+)\.py", text))
+                self.assertTrue(named)
+                for name in named:
+                    with open(os.path.join(ROOT, "scripts", name + ".py"), encoding="utf-8") as f:
+                        needs = set(re.findall(r"^import (ui_\w+)", f.read(), re.M))
+                    self.assertLessEqual(needs, named, name)
 
 
 if __name__ == "__main__":

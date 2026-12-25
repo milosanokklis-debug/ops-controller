@@ -166,7 +166,7 @@ class DevopsParksTest(ParkCase):
         count, branches = self.L._repo_load()
         self.assertEqual(count, {})
         self.assertEqual(branches, {("me/app", "ops/%s" % jid)})
-        second = self.approved()
+        second = self.approved(path="b")
         self.run_for(60)
         self.assertEqual(self.state_of(second), "running")
 
@@ -246,6 +246,38 @@ class BuilderParksTest(ParkCase):
         self.assertEqual(self.state_of(jid), "dead")
         self.assertFalse(self.requested(jid))
 
+    def test_a_parked_builder_whose_run_hit_the_usage_limit_is_parked_not_paused(self):
+        jid = self.running(ticks=60, rc=1)
+        self.park(jid, role="builder")
+        self.L._limit_hit = lambda log, now: now + 120
+        self.run_for(900)
+        self.assertEqual(self.state_of(jid), "parked")
+        self.assertEqual(len(self.builders()), 1)
+
+    def test_an_answer_reaches_a_builder_that_asked_and_parked_and_it_parks_after_that_run(self):
+        jid = self.running(ticks=60)
+        self.hub.ask(jid, "which one?", audience="owner")
+        self.park(jid, role="builder")
+        self.run_for(200)
+        self.assertEqual(self.state_of(jid), "waiting")
+        self.launcher.add(FakeHandle(ticks=60, rc=0, pid=902))
+        self.w.person_answer(self.w.questions[-1]["id"], "the first")
+        self.run_for(400)
+        self.assertEqual(self.state_of(jid), "parked")
+        self.assertIn("the first", self.builders()[1].stdin)
+        self.assertEqual(len(self.builders()), 2)
+
+    def test_a_second_park_changes_the_job_it_waits_for(self):
+        jid = self.parked()
+        self.other, first = self.draft(), self.other
+        self.park(jid)
+        self.w.jobs[first]["state"] = "done"
+        self.run_for(700)
+        self.assertEqual(self.state_of(jid), "parked")
+        self.end_other()
+        self.run_for(700)
+        self.assert_unparked_once(jid)
+
     def same_tick(self, rc):
         """The request lands after the exit was reaped, in the same tick."""
         jid = self.running(ticks=60, rc=rc)
@@ -321,6 +353,11 @@ class RefusalTest(ParkCase):
         self.run_for(60)
         self.assertEqual(self.state_of(first), "parked")
         self.refused(second, "parked on", other=first)
+        third = self.approved(repo="me/three")
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=903))
+        self.run_for(35)
+        self.park(second, other=third, role="builder")
+        self.refused(third, "parked on", other=first)  # through the second job
 
     def test_a_queued_hand_back_is_not_overwritten(self):
         jid = self.running(ticks=10 ** 6)

@@ -75,8 +75,8 @@ class AuxMixin:
         if not open_q:
             return
         q = open_q[0]
-        why = rules.needs_owner(q.get("text"))
         ends_job = str(q.get("text")).startswith(NOT_ACHIEVED)  # only BigBossSteven approves that
+        why = None if ends_job else rules.needs_owner(q.get("text"))
         if why is None and not ends_job and self._manager_first(jid, job, "question", q["id"], q.get("text"), now):
             return
         key = "steven:%s" % q["id"]

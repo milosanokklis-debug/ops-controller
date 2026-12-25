@@ -92,7 +92,8 @@ restarts, questions (to Steven) and flags are the same for all four. Only the `-
   `not_achieved` with that question's id. The hub checks the approval and stores `failed`, never `done`, with no
   retry. No proof or critical gate applies, since the end claims nothing; one approval ends one run. An older hub
   answers 422: the command refuses with "update the hub" and the job stays open. The listener never ends a job this
-  way.
+  way. It passes this question straight to Steven: no project manager and no owner-word check (`rules.py`), since step
+  titles often hold such words and the answer only ends the job. A plain `opsctl job ask` cannot start with that prefix.
 
 Each definition has an explicit `tools:` list (see agents/*.md), with `Skill` and the `Agent` types builder v2 uses;
 ui-builder adds the two browser MCPs and `kit-design:design-auditor`; ui-forge adds those, its five role agents and the Figma tools, and no web tools. Each loads `kit-code:dev-loop`,

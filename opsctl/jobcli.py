@@ -459,6 +459,8 @@ def _ask(hub, jid, role, args, env, out):
     _no_new_repo(args.text)
     if args.text.lstrip().upper().startswith("ART DIRECTION"):
         raise Refused("an art-direction question needs an image per option: ask it with `opsctl job direction`")
+    if args.text.lstrip().startswith(NOT_ACHIEVED):
+        raise Refused("a NOT ACHIEVED question comes only from `opsctl job finish --not-achieved`")
     return _post_question(hub, jid, role, args.text, out)
 
 

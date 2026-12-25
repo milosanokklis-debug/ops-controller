@@ -90,14 +90,14 @@ def _killpg(pid, sig):
         pass
 
 
-def console_env(base, lane, state_dir, token, project=None):
+def console_env(base, lane, state_dir, token, project=None, kind=None):
     """The console's env: the agents' allowlist of base (the Claude token stays, ambient cloud and GitHub tokens
-    do not), opsctl's bin first on PATH, the lane, the turn token, a project console's project and no plugin MCP
-    servers. base is not changed."""
+    do not), opsctl's bin first on PATH, the lane, the turn token, the claim's kind (event, else owner), a project
+    console's project and no plugin MCP servers. base is not changed."""
     e = {k: v for k, v in base.items() if agents._keep(k, v)}
     e["PATH"] = agents.BIN + os.pathsep + e.get("PATH", "")
     e.update(OPSCTL_ROLE="console", OPSCTL_STATE_DIR=state_dir, OPS_CONSOLE_LANE=lane, OPS_CONSOLE_TOKEN=token,
-             OPS_MCP_SERVERS="")
+             OPS_CONSOLE_TURN="event" if kind == "event" else "owner", OPS_MCP_SERVERS="")
     if project:
         e["OPS_CONSOLE_PROJECT"] = project
     return e
@@ -582,7 +582,7 @@ class _Terminal:
         if any(paths for _, paths, _ in files):
             argv += ["--add-dir", self.c.attachments_root()]
         argv += ["--disallowedTools"] + agents.secret_deny(self.env) + agents.CONSOLE_DENY  # the secrets file stays Devops' alone
-        env = console_env(self.env, self.lane, self.state_dir, c["token"], project)
+        env = console_env(self.env, self.lane, self.state_dir, c["token"], project, c.get("kind"))
         try:
             handle = self.launcher.launch(Command(argv=argv, cwd=self.home, stdin=prompt(self.lane, c, note, files, project and (project, c.get("project_title")))), env)
         except Exception as e:  # noqa: BLE001  # no claude on PATH, no home: the turn ends at once instead of holding the console
@@ -817,7 +817,7 @@ class _Terminal:
         from opsctl.console_stream import LineReader, Translator
         argv = _ARGV[t.agent] + ["--resume", t.sid, "--disallowedTools"]
         argv += agents.secret_deny(self.env) + agents.CONSOLE_DENY
-        env = console_env(self.env, self.lane, self.state_dir, t.token, t.project)
+        env = console_env(self.env, self.lane, self.state_dir, t.token, t.project, t.kind)
         t.paused_until = None
         try:
             h = self.launcher.launch(Command(argv=argv, cwd=self.home, stdin=CONTINUE + "\n"), env)

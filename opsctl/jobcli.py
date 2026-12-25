@@ -21,7 +21,7 @@ import time
 from urllib.parse import urlsplit
 
 from opsctl import checksite, direction, followup, gate, handoff as handoff_check, infra, newrepo, proof, qa
-from opsctl.agents import BUILDERS, TIERS, is_plan
+from opsctl.agents import BUILDERS, TIERS, data_block, is_plan
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
 
@@ -168,7 +168,7 @@ def parser():
     r.add_argument("--infra-agree", choices=["yes", "no"],
                    help="work lane with an infra estimate: are your final numbers within it and its caps? "
                    "no records FAIL (infra) and asks BigBossSteven")
-    sub.add_parser("done", help="builder: every PR is merged; the job is done").add_argument(
+    sub.add_parser("done", help="builder: every PR is merged or dropped; the job is done").add_argument(
         "--pr", required=True, action="append", help="a PR of the job; its other recorded PRs are checked too")
     a = sub.add_parser("pr-drop", help="builder, devops: a PR of a multi-PR job was closed without a merge on purpose; it "
                        "no longer holds the job's done")
@@ -769,6 +769,9 @@ def _qualify(hub, jid, role, args, env, out):
     if not handoff.strip():
         raise Refused("the handoff file is empty")
     _check_handoff(handoff, "qualify")
+    after_merge = handoff_check.after_merge(handoff)
+    if after_merge and args.agent == "local-builder":
+        raise Refused("a local-builder job has no merge: remove '%s' from %s" % (handoff_check.MARK, ", ".join(after_merge)))
     related = _related(args.related, env)
     repo = _related([args.repo], env)[0] if args.repo else None
     job = hub.job(jid) or {}
@@ -778,7 +781,7 @@ def _qualify(hub, jid, role, args, env, out):
     if repo is None and not job.get("repo") and not (args.agent == "local-builder" and job.get("project_id")):
         raise Refused("this job has no main repo: pass --repo owner/name")
     kw = dict(handoff=handoff, brief=args.brief, agent=args.agent, tier=args.tier, mode=args.mode,
-              reasoning=" ".join(args.reasoning.split()), repo=repo)
+              reasoning=" ".join(args.reasoning.split()), repo=repo, after_merge=after_merge or None)
     work = job.get("lane") == "work"
     opt = {"estimate": _estimate(args), "related_repos": related or None,
            "infra_estimate": _infra_estimate(hub, jid, args, env, work, out)}
@@ -790,6 +793,9 @@ def _qualify(hub, jid, role, args, env, out):
             if e.status == 409 and _unread(hub, jid):
                 out.write(UNREAD)
                 return 1
+            if after_merge and _unknown_field(e, "after_merge"):
+                raise Refused("this hub does not take '%s' items yet (before v3.101), so nothing was sent: update the hub "
+                              "(flag devops), then run opsctl job qualify again" % handoff_check.MARK)
             drop = _old_hub_field(e, opt)
             if drop is None:
                 raise
@@ -900,16 +906,19 @@ OLD_HUB = {
 }
 
 
+def _unknown_field(e, name):
+    body = json.dumps(e.body)
+    return e.status == 422 and "unknown field" in body and re.search(r"\b%s\b" % name, body)
+
+
 def _old_hub_field(e, opt):
     """The optional field an older hub refused: the estimate only when the 422 calls it an unknown field;
     related_repos on any 422 (hubs before multi-repo jobs gave no detail)."""
     if e.status != 422:
         return None
-    body = json.dumps(e.body)
-    if opt.get("infra_estimate") is not None and "unknown field" in body and "infra_estimate" in body:
-        return "infra_estimate"
-    if opt["estimate"] is not None and "unknown field" in body and re.search(r"\bestimate\b", body):
-        return "estimate"
+    for name in ("infra_estimate", "estimate"):
+        if opt.get(name) is not None and _unknown_field(e, name):
+            return name
     return "related_repos" if opt["related_repos"] is not None else None
 
 
@@ -1427,6 +1436,26 @@ def _branch_prs(job, jid, repos, gh):
     return found
 
 
+def _known_prs(job, jid, repos, gh):
+    """The PRs the job recorded; for a job with related repos also those on its branch that it did not report yet."""
+    from opsctl import agents
+    return list(dict.fromkeys(agents.job_prs(job, repos) + (_branch_prs(job, jid, repos, gh) if len(repos) > 1 else [])))
+
+
+def _pr_states(job, jid, gh, env):
+    """{url: OPEN, MERGED, CLOSED, DROPPED (closed and dropped with a reason) or None (gh failed)} of the job's PRs."""
+    from opsctl import agents
+    dropped = agents.dropped_prs(job)
+    states = {pr: _pr_state(gh, pr) for pr in _known_prs(job, jid, _job_repos(job, env), gh)}
+    return {pr: "DROPPED" if st == "CLOSED" and pr in dropped else st for pr, st in states.items()}
+
+
+def _after_merge_held(hub, jid, job):
+    """A reason for each open after-merge item of the job; its proofs are read only when it has such items."""
+    open_ = proof.after_merge_open(job, _job_proofs(hub, jid)) if job.get("after_merge") else []
+    return ["%s: no passing proof" % handoff_check.label(key) for key in open_]
+
+
 def _pr_drop(hub, jid, role, args, env, out):
     from opsctl import agents
     pr = _valid("pr_url", args.pr)
@@ -1482,10 +1511,16 @@ def _done(hub, jid, role, args, env, out):
         return 0
     repos = _job_repos(j, env) if j.get("repo") else []
     recorded = agents.job_prs(j, repos)
-    found = list(dict.fromkeys(prs + recorded + (_branch_prs(j, jid, repos, args.gh) if len(repos) > 1 else [])))
+    found = list(dict.fromkeys(prs + _known_prs(j, jid, repos, args.gh)))
     dropped = [p for p in found if p in agents.dropped_prs(j) and _pr_state(args.gh, p) == "CLOSED"]
-    prs = [p for p in found if p not in dropped] or prs
+    left = [p for p in found if p not in dropped]
     many = len(set(prs + recorded)) > 1
+    if many and not left:
+        left = _branch_prs(j, jid, repos, args.gh)
+        if not left:
+            note = agents.all_dropped_note(dropped, j)
+            return _complete_done(hub, jid, out, note, note=note)
+    prs = left or prs
     closed = [p for p in prs if _pr_state(args.gh, p) == "CLOSED"] if many else []
     if closed:
         return _not_done(hub, jid, "closed without a merge: %s. Reopen and merge it, or when its change is not needed: %s"
@@ -1503,6 +1538,10 @@ def _done(hub, jid, role, args, env, out):
             open_.append("%s (%s)" % (p, "gh failed" if st is None else st))
     if open_:
         return _not_done(hub, jid, "not merged: %s" % ", ".join(open_), out)
+    due = _after_merge_held(hub, jid, j)
+    if due:
+        return _not_done(hub, jid, "merged, and these after-merge items still need a proof: %s. Prove each one (opsctl job "
+                         "proof run|add), then run opsctl job done again" % "; ".join(due), out)
     if len(prs) > 1:
         _all_prs(hub, jid, prs, "all PRs merged", out)
     return _complete_done(hub, jid, out, None, pr_url=j["pr_url"] if j.get("pr_url") in prs else prs[0],
@@ -1688,6 +1727,19 @@ def _proof_fields(role, args):
     return {"step": step, "kind": kind, "repo": repo or _cwd_repo()}
 
 
+def _after_merge_ready(hub, jid, step, args, env):
+    """Refuses a proof of an after-merge item until every PR of the job is merged or dropped."""
+    j = _find(hub, jid) or {}
+    if step not in (j.get("after_merge") or []):
+        return
+    states = _pr_states(j, jid, args.gh, env)
+    if not states:
+        raise Refused("%s is proven after the merge, and the job has no PR yet" % step)
+    waiting = ["%s (%s)" % (pr, st or "gh failed") for pr, st in states.items() if st not in ("MERGED", "DROPPED")]
+    if waiting:
+        raise Refused("%s is proven after the merge; not merged yet: %s" % (step, ", ".join(waiting)))
+
+
 def _post_proof(hub, jid, p, out):
     try:
         hub.add_proof(jid, {k: v for k, v in p.items() if v is not None})
@@ -1709,6 +1761,7 @@ def _proof_run(hub, jid, role, args, env, out):
     cmd = args.cmd
     if not cmd:
         raise Refused("proof run needs the command after --")
+    _after_merge_ready(hub, jid, p["step"], args, env)
     try:
         r = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            text=True, errors="replace")
@@ -1734,6 +1787,7 @@ def _proof_add(hub, jid, role, args, env, out):
     if p["kind"] in ("test-red", "test-green", "lint", "typecheck") and not (args.command and args.excerpt_file):
         raise Refused("a %s proof added by hand needs --command and --excerpt-file (its run's output); "
                       "prefer `proof run`" % p["kind"])
+    _after_merge_ready(hub, jid, p["step"], args, env)
     excerpt = None
     if args.excerpt_file:
         excerpt = _redact(_read_text(args.excerpt_file, "excerpt"))[-proof.EXCERPT_MAX:]
@@ -1749,11 +1803,12 @@ def _proof_list(hub, jid, role, args, env, out):
 
 
 def _proof_check(hub, jid, role, args, env, out):
-    """proof.missing at the heads of the job's PRs (before any PR: the cwd's HEAD; a local job: no sha)."""
+    """proof.missing at the heads of the job's PRs (before any PR: the cwd's HEAD; a local job: no sha). An open
+    after-merge item is only listed until the PRs are merged, then missing."""
     j = _find(hub, jid)
     if j is None:
         raise Refused("job %s not found in this device's lane" % jid)
-    if not proof.enforced(j):
+    if not proof.enforced(j) and not j.get("after_merge"):
         out.write("the job's handoff has no Proof: lines: the proof gate does not apply\n")
         return 0
     if j.get("agent") == "local-builder":
@@ -1762,7 +1817,16 @@ def _proof_check(hub, jid, role, args, env, out):
         prs = [u for u in (j.get("pr_urls") or [j.get("pr_url")]) if u]
         heads = {_pr_repo(pr): _pr_view(args.gh, pr)["head"] for pr in prs} or {_cwd_repo(): _cwd_head()}
     held = _proofs_held(j, jid, hub, heads)
-    out.write("".join("missing: %s\n" % h for h in held) or "every step, Done-when item and simplicity check is proven\n")
+    due = _after_merge_held(hub, jid, j)
+    states = set(_pr_states(j, jid, args.gh, env).values()) if due else set()
+    later = []
+    if not states or states - {"MERGED", "DROPPED"}:
+        later = due
+    elif "MERGED" in states:
+        held += ["proof: %s" % d for d in due]
+    out.write("".join("after merge: %s\n" % d for d in later))
+    out.write("".join("missing: %s\n" % h for h in held) or "every%s step, Done-when item and simplicity check is proven\n"
+              % (" other" if later else ""))
     return 1 if held else 0
 
 
@@ -2391,6 +2455,9 @@ def _spawn_fix(hub, jid, role, args, env, out):
         raise Refused("bad finding id: %r" % args.finding)
     handoff = _read_text(args.handoff_file, "handoff")
     _check_handoff(handoff, "spawn-fix")
+    after_merge = handoff_check.after_merge(handoff)
+    if after_merge:
+        raise Refused("a fix job is proven before its merge: remove '%s' from %s" % (handoff_check.MARK, ", ".join(after_merge)))
     selftest = bool(env.get("OPSCTL_SELFTEST_DIR"))
     job = {"repo": SELFTEST_REPO, "auditor": env.get("OPSCTL_SELFTEST_AUDITOR")} if selftest else _find(hub, jid) or {}
     if job.get("auditor") == "hub-improver":
@@ -2484,8 +2551,23 @@ def _check_item(i, it):
     return dict(out, proof=_redact_items(proofs)) if proofs else out
 
 
+def _ready(env):
+    """confirmed needs the listener's word that nothing was left to wait for: OPSCTL_CHECK_NOT_READY is []."""
+    try:
+        waits = json.loads(env.get("OPSCTL_CHECK_NOT_READY", ""))
+    except ValueError:
+        waits = None
+    if waits == []:
+        return
+    why = (data_block("not-ready", "\n".join(map(str, waits))) if isinstance(waits, list)
+           else "OPSCTL_CHECK_NOT_READY is missing or not a JSON list")
+    raise Refused("confirmed needs a job that was ready to test; record cannot_verify with the reason:\n%s" % why)
+
+
 def _check_result(hub, jid, role, args, env, out):
     cid, token = _check(env)
+    if args.outcome == "confirmed":
+        _ready(env)
     try:
         items = json.loads(_read_text(args.items_file, "items"))
     except ValueError as e:

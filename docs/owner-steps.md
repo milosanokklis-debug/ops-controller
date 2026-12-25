@@ -196,6 +196,14 @@ sudo systemctl enable NetworkManager-wait-online.service
 Without it nothing changes. With it, Devops can do a web step that has no CLI or API (a GitHub settings page, a new
 token) in one Chrome profile you name for that lane. Run these in your own shell, in the desktop session you sign in
 from; agents are refused.
+
+Each lane has its own browser. Without `OPSCTL_INSTANCE` they act on the default lane. For the hub lane put the
+variable in front of every command:
+- `OPSCTL_INSTANCE=hub opsctl browser check`
+- `OPSCTL_INSTANCE=hub opsctl browser setup --user-data-dir <dir> --profile-name Default`
+- `OPSCTL_INSTANCE=hub opsctl browser allow <host>`
+- `OPSCTL_INSTANCE=hub opsctl browser off`
+
 1. Set up: `opsctl browser check` prints the command that makes a Chrome data dir of the lane's own. Run it, sign in to
    GitHub there with that lane's account, close that Chrome, then
    `opsctl browser setup --user-data-dir <dir> --profile-name Default`. Chrome's default data dir does not work (Chrome
@@ -264,8 +272,9 @@ The first time, on each device and user: `git -C ~/code/ops-controller pull --ff
 - Multi-repo jobs: a job keeps its main `repo` and may list up to 5 `related_repos` (owner/name). The Qualifier
   adds them when the task spans the website, the hub, the PC agents or opsctl; the hub stores them. The Builder gets
   a worktree per repo on the same branch `ops/<job id>`, opens one PR per repo it changed (each linking the others),
-  reports every PR url, and the job is done only when every PR is merged. All of a job's repos must use the same
-  GitHub account in the settings. A hub that does not return `related_repos` yet gives single-repo jobs, as before.
+  reports every PR url, and the job is done only when every PR is merged, or dropped with a reason. All of a job's
+  repos must use the same GitHub account in the settings. A hub that does not return `related_repos` yet gives
+  single-repo jobs, as before.
 - Devops fixes: when Devops finds a fault in one of your repos (code, repo config, CI), it fixes it on a branch
   `devops/<topic>`, and `opsctl job fix-pr` runs the default branch's `scripts/verify.sh` on the fix, checks every
   pushed commit, pushes the branch, opens the PR and
@@ -322,6 +331,9 @@ images; the other users still get the notes and links.
 
 To look through the library, run `opsctl ui-lib sheet` as `agent` and open the file it prints
 (`/srv/ui-library/contact-sheet.html`) in a browser. Run it again after entries were added.
+
+To add a site we made for you, tell the lane console "I like the new stock page, add it to the library". It adds only
+what you name. A site of the work lane stays visible to the work lane only.
 
 ## Upgrade to this version (per device and user)
 1. Stop the listener: `systemctl --user stop opsctl-listen` (running agents keep running).

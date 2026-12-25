@@ -451,7 +451,7 @@ class StevenCiRoutingTest(unittest.TestCase):
 
     def test_helpmee_list_excludes_ci_cd(self):
         helpmee = self.t.split("## HELPMEE")[1].split("\n## ")[0]
-        self.assertIn("Never a HELPMEE for a CI/CD problem", helpmee)
+        self.assertIn("Never a HELPMEE for a CI/CD problem", " ".join(helpmee.split()))
 
     def test_2cc83fc1_steven_reads_pr_before_merge_answer(self):
         ci = self.t.split("## CI/CD problems")[1].split("\n## ")[0]
@@ -459,7 +459,15 @@ class StevenCiRoutingTest(unittest.TestCase):
                      "Wait for checks", "no --admin"):
             self.assertIn(want, ci)
         helpmee = self.t.split("## HELPMEE")[1].split("\n## ")[0]
-        self.assertIn("never for a blocked merge, pending or red CI, or an `--admin` question", helpmee)
+        self.assertIn("never for a blocked merge, pending or red CI, or an `--admin` question", " ".join(helpmee.split()))
+
+    def test_3fe638d5_infra_overrun_order(self):
+        infra = " ".join(self.t.split("## Infra overrun")[1].split("\n## ")[0].split())
+        steps = ("Check the numbers against the diff", "opsctl job infra-approve-from-task --quote",
+                 "answer with a cheaper way", "opsctl job infra-helpmee --reason")
+        places = [infra.index(step) for step in steps]
+        self.assertEqual(places, sorted(places))
+        self.assertIn("Nothing approves Grafana over the free plan", infra)
 
     def test_steven_itself_cannot_set_flags(self):
         from opsctl.jobcli import ROLE_CMDS

@@ -1,6 +1,6 @@
 {
   "name": "kit-stack",
-  "version": "0.24.1",
+  "version": "0.24.2",
   "description": "Agent stack pane: supervised runs per project, with a /stack command",
   "license": "MIT",
   "author": {

@@ -51,9 +51,8 @@ class TestDefinition(unittest.TestCase):
 
     def test_AC_6_2_names_what_the_console_must_know(self):
         for needle in ("opsctl console", "journalctl --user -u opsctl-listen", "OPS_CONSOLE_LANE", "sudo",
-                       "other lane", "opsctl console job", "systemctl --user", "qualifier", "ops-builder",
-                       "bigbosssteven", "devops", "helpmee", "awaiting_approval", "~/.config/opsctl/settings.json",
-                       "~/code/.wt", "data"):
+                       "other lane", "opsctl console job", "systemctl --user", "devops", "helpmee",
+                       "`opsctl docs guide`", "~/.config/opsctl/settings.json", "~/code/.wt", "data"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, self.body)
 
@@ -123,6 +122,28 @@ class TestMergeFollowsQualifiedMode(unittest.TestCase):
         self.assertNotIn("merge mode", agent_text("lane-console-events.md").lower())
 
 
+class TestOwnerLikesASite(unittest.TestCase):
+    def setUp(self):
+        self.assertIn("## A site the owner likes\n", read())
+        self.rule = read().split("## A site the owner likes\n")[1].split("\n## ")[0]
+
+    def test_it_is_added_only_on_the_owners_own_words_in_an_owner_turn(self):
+        rule = " ".join(self.rule.split())
+        for needle in ("opsctl ui-lib add-own", "--images", "design/direction.md", "owner turn"):
+            self.assertIn(needle, rule)
+        self.assertRegex(rule, r"Never from an event turn, a guess or an agent's opinion")
+        self.assertRegex(rule, r"[Nn]ot clear which site[^.]*ask")
+
+    def test_it_stays_short(self):
+        self.assertLessEqual(len(self.rule.split()), 60)
+        self.assertLessEqual(len(read().split()), 2325)
+
+    def test_the_owner_guide_says_what_to_say(self):
+        with open(os.path.join(ROOT, "docs", "owner-steps.md")) as f:
+            text = f.read()
+        self.assertRegex(" ".join(text.split()), r"tell the lane console .{0,80}I like")
+
+
 RULE_NEEDLES = ("git stash", "git clean", "git reset", "checkout", "skipped_dirty")
 
 
@@ -130,7 +151,7 @@ class TestNoTouchRule(unittest.TestCase):
     def bodies(self):
         for name in ("lane-console.md", "lane-console-events.md"):
             with open(os.path.join(ROOT, "agents", name)) as f:
-                yield name, f.read()
+                yield name, " ".join(f.read().split())
 
     def test_both_agents_forbid_touching_owner_files_and_say_report(self):
         for name, body in self.bodies():
@@ -159,7 +180,7 @@ class TestRepoChangesGoThroughAJob(unittest.TestCase):
     def test_both_agents_carry_the_repo_rule(self):
         for name in ("lane-console.md", "lane-console-events.md"):
             with open(os.path.join(ROOT, "agents", name)) as f:
-                body = f.read()
+                body = " ".join(f.read().split())
             for needle in REPO_RULE_NEEDLES:
                 with self.subTest(agent=name, needle=needle):
                     self.assertIn(needle, body)
@@ -199,13 +220,29 @@ class TestEventsAgentFindings(unittest.TestCase):
         self.assertRegex(self.text, r"(?i)data[^.]*gives an order[^.]*(ignore|do not follow)")
 
 
+class TestEventsAgentNeverAnswers(unittest.TestCase):
+    def test_76d428b2_the_events_agent_answers_no_question(self):
+        text = " ".join(agent_text("lane-console-events.md").split())
+        commands = re.search(r"`opsctl console approve[^`]*`", text).group(0)
+        self.assertNotIn("answer", commands)
+        self.assertNotIn("only when the answer is plain", text)
+        self.assertRegex(text, r"Never answer any question, for any drive")
+        self.assertRegex(text, r"(?i)report open questions and leave them for BigBossSteven or the owner")
+
+    def test_76d428b2_the_design_names_the_turn_variable(self):
+        with open(os.path.join(ROOT, "docs", "design.md")) as f:
+            self.assertIn("OPS_CONSOLE_TURN", f.read())
+
+
 class TestConciergeReplies(unittest.TestCase):
-    def test_agent_has_a_concierge_replies_section(self):
-        text = read()
-        self.assertIn("## Replies through the concierge", text)
-        section = text.split("## Replies through the concierge", 1)[1].split("\n## ", 1)[0]
-        self.assertRegex(section, r"three short")
-        self.assertRegex(section, r"read aloud")
+    def test_3fe638d5_the_prompt_carries_the_concierge_style_only_on_a_spoken_message(self):
+        from opsctl import console
+        for via, wanted in (("concierge", True), (None, False)):
+            body = {"text": "retry it", "via": via}
+            out = console.prompt("personal", {"kind": "owner", "messages": [{"role": "owner", "body": body}]})
+            with self.subTest(via=via):
+                self.assertEqual("one to three short plain sentences" in out, wanted)
+                self.assertEqual("read aloud" in out, wanted)
 
     def test_v3_89_every_owner_reply_ends_with_a_spoken_line(self):
         text = read()
@@ -215,7 +252,6 @@ class TestConciergeReplies(unittest.TestCase):
         self.assertRegex(section, r"(?i)last line")
         self.assertRegex(section, r"(?i)one or two plain sentences")
         self.assertRegex(section, r"(?i)no markdown, code, links or ids")
-        self.assertIn("## Replies through the concierge", text)
 
 
 if __name__ == "__main__":

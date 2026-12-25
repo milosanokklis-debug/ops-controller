@@ -47,6 +47,46 @@ if [ -f scripts/gen_hub_docs.py ]; then
   python3 scripts/gen_hub_docs.py --check
 fi
 
+if [ -f scripts/instruction_size.py ]; then
+  caps=(
+    agents/Explore.md=181
+    agents/agent-audit.md=650
+    agents/agent-improver-research.md=314
+    agents/agent-improver.md=1026
+    agents/agent-maker.md=999
+    agents/agent-research-reader.md=194
+    agents/agent-researcher.md=1631
+    agents/bigbosssteven.md=999
+    agents/builder.md=1598
+    agents/concierge-console.md=1125
+    agents/devops.md=1000
+    agents/hub-audit.md=567
+    agents/hub-improver.md=892
+    agents/lane-console-events.md=490
+    agents/lane-console.md=1000
+    agents/local-builder.md=1387
+    agents/project-console.md=804
+    agents/project-manager.md=1000
+    agents/project-planner.md=1250
+    agents/project-qualifier.md=1704
+    agents/project-scribe.md=420
+    agents/qa-kevin.md=992
+    agents/qualifier.md=1550
+    agents/shared/hub-builder.md=533
+    agents/taskmaster.md=1004
+    agents/ui-components.md=1380
+    agents/ui-layout.md=1386
+    agents/ui-qa-checker.md=172
+    agents/ui-qa.md=1479
+    agents/ui-state.md=1465
+    agents/ui-tokens.md=1342
+  )
+  python3 scripts/instruction_size.py "${caps[@]/#/--max-words=}" >/dev/null || {
+    echo "verify: shorten the file, or edit its cap line in scripts/verify.sh (deleted file: remove the line)" >&2
+    exit 1
+  }
+fi
+
 # Python: stdlib unittest only (no pytest needed here or in CI).
 if [ -d tests ]; then
   python3 -m unittest discover -s tests -t . -q

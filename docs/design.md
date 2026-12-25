@@ -161,6 +161,16 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   `stalled` flag naming the cap. Without build room the slot waits in state `resume` (branch held, no room taken,
   never completed failed, not parked for CI watch or QA Kevin) until `lease.after_renew` resumes it. No auto-resume
   for Qualifiers, aux agents, killed runs, rc != 0 exits, or a run that ended while the listener was down.
+- After-merge items (`job.after_merge`, hub v3.101): with every PR merged and an item not proven, the listener does
+  not complete the job. It queues the merge's update pass once (`tries["merged:<id>"]`, saved, since that pass
+  restarts the listener) and resumes the parked Builder, whatever its exit code, with a note naming the open items;
+  the same `AUTO_RESUMES` cap and `stalled` flag apply. Once a `stalled` flag set this way is cleared, the owner gets
+  one HELPMEE; clearing it starts the Builder again. The proofs are read only when the job changed or
+  the last read failed, and the wait after a read doubles from 1 to 10 minutes: at most 148 reads a day (300 rows
+  each) for a job that changes all day. A Builder exit starts at 1 minute again. While the open
+  items are not known, the job is neither completed nor resumed, and nobody is asked. Once every item is
+  proven, the job is completed as below. For a job no device holds, done is tried again each minute; Devops is flagged
+  when that fails, or `gh` cannot read a PR, for `CI_SETTLE` (15 min).
 - Builder kits (`agents/builder.md`, `local-builder.md` and the other Builders) run the verifier, runner,
   reviewers, `verify.sh` and CI waits in the foreground and never end the turn with a background task pending.
 - Cleared flag (job 983da91b): a dead Builder slot (any exit code) whose job has a devops or helpmee flag is marked
@@ -254,7 +264,9 @@ A hub job's PR with red CI never waits on the owner.
   1 h (`HELPMEE_RECHECK_SECS`), at most every 30 min (`HELPMEE_RECHECK_EVERY`), with gh only (no hub reads): the
   job's PRs, or `gh pr list --head <branch>` when the job has none (then posted as its `pr_url`). Every open PR green:
   the listener resumes the Builder to merge normally, without `--admin`; red or conflicting: it sets the devops flag.
-  Pending or a gh failure: nothing. One action per waiting period; the owner question stays open. A Builder never
+  Pending or a gh failure: nothing. At most one devops flag per waiting period; the re-check goes on after it, holds
+  while Devops is on the job (flag up, a live run or a queued restart request) and resumes the Builder once the PRs are
+  green. The owner question stays open. A Builder never
   calls a merge blocked before `gh pr checks --watch`, and `opsctl job helpmee` refuses a merge or CI question.
 
 ## A merged PR makes the job done
@@ -279,11 +291,19 @@ with an unsettled one is refused with `prs_open`. A job with one PR ends as desc
   `opsctl job pr-drop --pr <url> --reason <why>`; the command refuses a PR that is not closed.
   The progress entry it writes (`PR dropped: ...`, refused as free text) counts only while gh shows the PR closed and
   not merged. Reopened, it holds the job again; merged, it needs the critical gate and QA Kevin's PASS like any PR.
+- Every PR is dropped: the job ends `done` with no PR merged and the reasons in its note, by `opsctl job done` or, once
+  its Builder is gone and no question or flag is open, by the listener. An open PR on the branch that nobody reported
+  holds it; a merged one ends it like any merged PR, through the gates. When the hub refuses (it does not have a drop),
+  the owner gets a HELPMEE that names the PRs, at most hourly, and never Devops.
 - The Builder is gone and a PR is not merged: the listener relaunches it at most 2 times over the job's life, with
   every PR's state (merged, conflict, red checks) in its note, then flags Devops, whose own tries end in a HELPMEE to
-  the owner. It waits while a flag, a question, a QA request, auto-merge or a queued restart is active, near the
-  usage limit and without a free build slot. A review job this device holds without a slot goes back to the build
-  queue through the hub; a refusal (another device holds it) is asked again after 6 hours.
+  the owner. When Devops clears its flag with a PR still not settled, the listener flags it again 15 minutes after the
+  clear, twice, then the owner gets a HELPMEE that names the PRs. The watchdog's `stalled` flags count as Devops tries
+  too, and those past the last try do not put the HELPMEE off; the CI watch's flags do not count, and it keeps a red
+  or conflicting PR. A HELPMEE cleared with a PR still open starts the count again.
+  The listener waits while a flag, a question, a QA request, auto-merge or a queued restart is active, and for a
+  relaunch also near the usage limit and without a free build slot. A review job this device holds without a slot goes
+  back to the build queue through the hub; a refusal (another device holds it) is asked again after 6 hours.
 - A job the hub reopened for Devops is in review, held by no device (it has no lease). While the hub keeps it there, 15
   minutes after Devops cleared its flag the listener flags Devops again, twice, then the owner gets a HELPMEE that names
   the PRs. A HELPMEE cleared with the job still in review starts this again. Once gh shows every PR merged, from any
@@ -514,7 +534,7 @@ use it. The job stays `done`; "checked" is a record beside it on the hub, which 
 
 | Outcome | Meaning | Needs |
 |---|---|---|
-| `confirmed` | the job is checked | every item passed with evidence, one end-to-end test, a tested version per repo, test data gone, every PR merged or closed, no fix job or to-do open |
+| `confirmed` | the job is checked | every item passed with evidence, one end-to-end test, a tested version per repo, test data gone, every PR merged or closed, every merged PR live and readable (`check-result` refuses it otherwise), no fix job or to-do open |
 | `problems` | something promised does not work | a fix job sent with `opsctl job check-fix`, or the open job that covers it |
 | `waits_owner` | it needs a step only the owner can do | an open to-do (`opsctl job owner-step`) |
 | `cannot_verify` | it could not be tested safely | the reason |
@@ -661,6 +681,10 @@ sudo, no deny list).
 - Drive (v3.25): `opsctl console create --drive plan|auto` and `opsctl console drive <id> plan|auto` (owner turns
   only; the hub refuses them, and approving or answering for a PLAN job, in an event turn). Event turns approve an
   AUTO handoff that matches the task and never act for a PLAN job.
+- Event turns never answer a question, for any drive: the answer would be stored as `console:<lane>` and read as the
+  owner's. The listener sets `OPS_CONSOLE_TURN` (`event` or `owner`) from the claim's kind, and `opsctl console answer`
+  refuses in an `event` turn. The check is in opsctl, not the hub, which stores a Concierge-relayed owner message as
+  an event turn; a process that unsets the variable or calls the hub itself is not stopped.
 - Wake rules: on an event claim the listener reads `GET /console/jobs` once. An event starts a model run only when
   its job has `created_by` `console:<lane>` (or `created_by` `service:hub` with `project_role` `section`: a project
   section the hub created in the lane), `drive` auto and a current state of draft, qualifying, needs_answers or
@@ -750,6 +774,17 @@ every OS user can read the shared root. Which list sites may be read is in docs/
 
 The seed test (`tests/test_ui_library_seed.py`) holds the owner's minimum counts per kind, page type, mode and style, so
 removing entries below them fails CI. A site that changed or closed is replaced, not only deleted.
+
+**The direction step** (`skills/ui-stages/direction.md`) turns the library into one written look before a new page or a
+redesign. The Qualifier or Project-Planner (or a stage agent that finds no pick) searches each kind, opens at most 8
+images and writes `direction.md`: a layout, navigation, colors, components and motion, each with what is taken and why.
+`opsctl ui-lib check-direction` refuses unknown ids, layout, navigation and colors that share a site, and one of those
+that another project picked in the last 90 days. The owner picks between two or three rendered previews
+(`opsctl job direction`); no Figma. The pick travels as `Picked direction:` and lands in `design/direction.md`, where
+each stage reads its own rows and ui-qa compares the result. `ui_tokens.py` takes its colors and typefaces as `palette`
+and `fonts`. Limits: `recent.json` is per OS user, so reuse between lanes is not seen; without `/srv/ui-library` the
+other users capture their short list or use the notes. The lane console runs `add-own` only when the owner says in his
+own turn that he likes a finished site. `docs/ui-direction-proof` compares pages made with and without the step.
 
 ## Lane browser
 Devops' last resort before the owner: a web step with no CLI or API, in the Chrome profile the owner named for the lane.
@@ -848,5 +883,5 @@ services restart and are health-checked, and a failed check rolls that repo back
 board as one devops-flagged draft job per failing item, closed by the next pass that no longer fails it (for the owner: Devops never discards, stashes or
 switches local changes). After a merge, once no agent is starting here, the listener starts one pass scoped to the merged job's
 repos (`trigger: "merge"`) and the result goes to the job as progress. On the owner's personal device, the opt-in
-setting `hub_deploy` also deploys the ops-hub worker when its checkout moved (D1 backup first, then migrations,
-deploy and `/health`). The pass and the hub's command routes: [update.md](update.md).
+setting `hub_deploy` also deploys the ops-hub worker when its checkout moved or the last deploy failed (D1 backup first,
+then migrations, deploy and `/health`). The pass and the hub's command routes: [update.md](update.md).

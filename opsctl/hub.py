@@ -278,7 +278,7 @@ class CliHub:
         return data
 
     def qualify(self, job_id, handoff, brief, agent, tier, reasoning, related_repos=None, mode=None, estimate=None,
-                repo=None, infra_estimate=None):
+                repo=None, infra_estimate=None, after_merge=None):
         body = {"handoff": handoff, "brief": brief, "agent": agent, "tier": tier, "reasoning": reasoning}
         if repo is not None:  # hub v3.51: the main repo of a job created without one
             body["repo"] = repo
@@ -290,6 +290,8 @@ class CliHub:
             body["estimate"] = estimate
         if infra_estimate is not None:  # a hub before v3.60 answers 422 to the unknown field
             body["infra_estimate"] = infra_estimate
+        if after_merge:  # a hub before v3.101 answers 422 to the unknown field
+            body["after_merge"] = after_merge
         return self._held("/queue/%s/qualify" % _jid(job_id), body)
 
     def put_infra_review(self, job_id, review):

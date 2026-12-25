@@ -5,11 +5,12 @@ existing UI, when `design/tokens.json` or the task already settles the look, or 
 `Picked direction:`. Only the owner picks.
 
 ## Make the options
-1. Write three clearly different options: palette, type and layout all differ, not one layout in three colours.
-   Each is one self-contained local HTML file of the **same screen** with the job's real content (no lorem, no
-   external request, no secrets or customer data).
-2. Render each one: `node ~/.claude/skills/ui-stages/tools/render.mjs a.html a.png --size 1440x900`.
-3. Open each PNG and look at it. Fix blank areas, cut-off text and unreadable contrast, then render again.
+1. Follow [direction.md](direction.md): one round of searches, then two or three clearly different directions from it, each with
+   its own picks: palette, type and layout all differ. No Figma is needed.
+2. Make each one self-contained local HTML file of the **same screen** with the job's real content (no lorem, external
+   request, secrets or customer data).
+3. Render it: `node ~/.claude/skills/ui-stages/tools/render.mjs a.html a.png --size 1440x900`. Open each PNG. Fix
+   blank areas, cut-off text and unreadable contrast, then render again.
 
 Keep these files in your scratch folder; never commit them.
 
@@ -29,8 +30,7 @@ asks. Then end your turn; you are resumed with the answer.
   without images. An answer to a `HELPMEE (art direction images)` is no feedback: ask the same round again.
 
 ## Record the pick
-Write it into the handoff Context, the project doc, or (a Builder) your `design/STAGES.md` line, so that no later
-agent asks again:
+Run `opsctl ui-lib pick` for it. Copy its `direction.md`, without the title, under this line in the handoff Context or
+project doc. The first stage writes it to `design/direction.md` and names it in its `design/STAGES.md` line.
 
-`Picked direction: round 1, B. Palette #11151c #f2efe6 #e8a33d; type Inter 14/20, tabular numbers; layout full-width
-table with a left filter rail; signature: amber row marker. Owner's notes: larger buttons.`
+`Picked direction: round 1, B. Owner's notes: larger buttons.`

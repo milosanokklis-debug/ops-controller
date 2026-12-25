@@ -1,11 +1,64 @@
 # Changelog
 
 ## Unreleased
+- A handoff marks a step or Done-when item that only the merged code can prove with `(after merge)`. QA Kevin and the
+  merge no longer wait for its proof, and the job ends `done` only once it is proven after the merge. Such a handoff
+  could never pass its own gate before. The listener keeps the merged job open and brings its Builder back to prove the
+  open items. `opsctl console after-merge <id> --items 3,done:2 --reason "<why>"` changes the list on a job in review
+  (owner turns only). Needs hub v3.101 (job f25e64b8).
+- A job with several PRs that were all closed and dropped with a reason ends `done`, with "no PR merged" and the reasons
+  in its note: through `opsctl job done`, or through the listener when its Builder is gone. It stayed in review for good,
+  and the watchdog brought Devops back again and again (job 65fda917).
+- A merge on ops-qol-agents updates and reinstalls it in its own merge pass again, when the merge entry or the
+  checkout's `origin` still uses the old name `ops-pc-agents`. It was reported "not cloned on this device" and waited
+  for the hourly timer (job cabe2c2e).
+- The lane console, BigBossSteven, the project manager, Devops, QA Kevin and the agent maker read at most 1,000 words of
+  instructions each, 10,246 in total before. Every rule, command and gate stays, and the word caps in
+  `scripts/verify.sh` hold the new sizes (minimal instructions F10, job 3fe638d5).
+- `scripts/verify.sh` (pre-push and CI) fails when a file in `agents/` or `agents/shared/` grows past its word cap,
+  so instructions cannot swell again unnoticed (minimal instructions F9, job c108b4cd).
+- Agent files are at least 10% shorter: 28 files under `agents/` go from 34,472 to about 31,000 words. Rules that a
+  hook, a deny list or opsctl enforces are one line, and no agent's job, command, route or merge gate changed. A new
+  test fails when an agent names an opsctl command or a repo path that does not exist (job b1e44577).
+- The Qualifier reads less on every run, with the same rules, commands and steps: `agents/qualifier.md` went from 3,337 to
+  1,600 words, `agents/project-qualifier.md` from 3,479 to 1,754 and `docs/handoff-template.md` from 1,212 to 413. What
+  `opsctl job qualify` already refuses is no longer told, and one test per earlier rule keeps the rest (minimal
+  instructions F6, job e83a738d).
+- Builders read each standing rule once: the listener prompt names only the build mode and whether QA Kevin is
+  required, and the QA Kevin, draft PR, critical gate and data rules are in the agent files or the prompt, not both.
+  No route, command or merge gate changed (job c94faacd).
+- UI agents build a new look from the reference library instead of Figma (job b87f6397, part 3 of 3).
+  `skills/ui-stages/direction.md` is the method: search, look at 8 images at most, combine a layout, navigation,
+  colors, components and motion from different sites, and write `design/direction.md`. New
+  `opsctl ui-lib check-direction` checks that file. `scripts/ui_tokens.py` takes `palette` and `fonts`. Qualifiers and
+  the Project-Planner record the owner's pick, each stage reads its own rows, and ui-qa reports a mismatch as
+  `check: direction`. Tell the lane console you like a finished site and it joins the library.
+  `docs/ui-direction-proof` compares four pages made with and without it. Kit 0.24.1.
+- UI library screenshots no longer show cookie banners that are part of the page, like GOV.UK's: they are rejected or
+  hidden, never accepted. Each view starts without the other's cookies (job 134843ae).
+- A job with several PRs whose Builder is gone no longer loops through Devops in silence: when Devops clears its flag
+  with a PR still open, or closed and not dropped, it is flagged twice more, 15 minutes after each clear, then the owner
+  gets one HELPMEE that names the PRs; the watchdog's stalled flags count too (job ec49ad72).
+- The Taskmaster can no longer mark a job checked while a merged change is not live or a PR cannot be read:
+  `opsctl job check-result` refuses `confirmed`, and the Taskmaster records `cannot_verify` instead (job 6e221d40).
+- A Builder waiting on an owner question is resumed once its red PR turns green: the listener goes on re-checking after
+  the one devops flag, holds while Devops is on the job, and never merges or answers the question (job f0fc176b).
+- One DNS or connection error in another instance's `git fetch` (the hub instance on a device that runs both) no longer
+  starts Devops: its `merges of <name> instance` step gets a board job only when it still fails 15 minutes later
+  (job b4b2dd9b).
+- The `opsctl browser` commands that opsctl prints for the hub lane now start with `OPSCTL_INSTANCE=hub`, so run as
+  printed they no longer act on the default lane; the owner steps show each command for the hub lane (job 63b6bc93).
+- A lane console event turn can no longer answer a job's question: `opsctl console answer` refuses there, for every
+  drive, so such an answer is never read as the owner's. Owner turns, Concierge-relayed ones too, answer as before
+  (job 76d428b2).
+- A failed hub worker deploy is tried again by every `opsctl update` pass that covers ops-hub, and its board job stays
+  open until the deploy step ran ok or the worker is up to date. A failed `/health` is checked again without a deploy
+  (job f9baf71c).
 - Removed the deprecated `ui-builder` and `ui-forge` agents, the five `ui-forge-*` role agents and the `ui-change` and
   `ui-forge` skills. UI work goes to the stage agents (`ui-tokens`, `ui-components`, `ui-layout`, `ui-state`, `ui-qa`).
   `opsctl job qualify` refuses the old names, the listener starts neither, and `opsctl setup` deletes the installed
   copies (`--dry-run` lists them). Setup's imagegen line is now optional information, not an owner step.
-  `shoot.mjs` moved to `skills/ui-stages/tools/`. Kit 0.24.1 (minimal instructions F11, job 9698db56).
+  `shoot.mjs` moved to `skills/ui-stages/tools/`. Kit 0.24.2 (minimal instructions F11, job 9698db56).
 - `opsctl docs guide` names both ways a repo is created: the Qualifier's `new-repo ask` and `create` with the owner's
   approval, and a Builder's or Devops's `repo-create` (job 4b929d7b).
 - The UI reference library is filled (job 8872d181, part 2 of 3): 262 page layouts, 53 navigation systems, 255 color

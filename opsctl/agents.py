@@ -435,7 +435,7 @@ def env(base, role, job_id, state_dir, gh_token=None, job=None, check=None):
     unset for Devops) and the mapped account's GH_TOKEN when given. TMPDIR is the job's own folder on disk,
     <state dir>/tmp/<sweep.tmp_name(job id)> (created here; /tmp is a small tmpfs, `opsctl sweep` removes it once the job is not
     live), and NODE_COMPILE_CACHE one shared folder under <state dir>/cache. check: the Taskmaster's claimed check
-    {id, token, versions}; no other role gets its token."""
+    {id, token, versions, not_ready}; no other role gets its token."""
     if check and role != "taskmaster":
         raise ValueError("a check's token goes to the taskmaster only, not to %r" % role)
     jid = str(job_id)
@@ -458,7 +458,8 @@ def env(base, role, job_id, state_dir, gh_token=None, job=None, check=None):
         e["CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS"] = str(caps[1])
     if check:
         e.update(OPSCTL_CHECK_ID=check["id"], OPSCTL_CHECK_TOKEN=check["token"],
-                 OPSCTL_CHECK_VERSIONS=json.dumps(check["versions"], sort_keys=True))
+                 OPSCTL_CHECK_VERSIONS=json.dumps(check["versions"], sort_keys=True),
+                 OPSCTL_CHECK_NOT_READY=json.dumps(check["not_ready"]))
     if gh_token:
         e["GH_TOKEN"] = gh_token
     return e
@@ -497,7 +498,7 @@ def job_prs(job, repos):
     return out
 
 
-_DROPPED = re.compile(r"PR dropped: (%s) \(" % PR_URL.pattern)
+_DROPPED = re.compile(r"PR dropped: (%s) \((.*?)\)?$" % PR_URL.pattern, re.S)
 
 
 def dropped_entry(pr, reason):
@@ -505,10 +506,16 @@ def dropped_entry(pr, reason):
 
 
 def dropped_prs(job):
-    """The PRs `opsctl job pr-drop` noted. Only a hint: it counts for a PR GitHub shows closed
+    """{url: newest reason} of the PRs `opsctl job pr-drop` noted. Only a hint: it counts for a PR GitHub shows closed
     without a merge, and the hub refuses done while one is not settled there."""
     found = [_DROPPED.match(str(p.get("text"))) for p in job.get("progress") or [] if isinstance(p, dict)]
-    return {m.group(1) for m in found if m}
+    return {m.group(1): m.group(2) for m in found if m}
+
+
+def all_dropped_note(prs, job):
+    """The note of a job that ends done with every one of its PRs dropped."""
+    reasons = dropped_prs(job)
+    return "no PR merged; dropped: %s" % "; ".join("%s (%s)" % (pr, reasons[pr]) for pr in prs)
 
 
 _BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,99}")
@@ -624,38 +631,21 @@ def _answers(questions, lane=None, env=None):
 
 
 QA_STAGE = ("## QA Kevin (required for this job)\nEvery PR of this job needs QA Kevin's PASS at its head before it "
-            "merges. Open the PR as a draft (`gh pr create --draft`) and keep it a draft. Never merge it yourself, nor "
-            "turn on auto-merge. When CI is green%s, write the local test command(s) you ran and their output to a file "
-            "and run `opsctl job qa-request --pr <url> --sha <head sha> --results-file <file>` (one --pr and --sha "
-            "per PR), then end your turn. On his FAIL you are resumed with his findings: fix each on the same "
-            "branch and ask him again. On his PASS you are resumed to run `opsctl job done --pr <url>`, which marks "
-            "the PR ready and merges it at that head. A push after his PASS needs a new pass.")
+            "merges: follow the QA Kevin section of your system prompt.")
+
+
+def _names_qa(job, qa):
+    return qa and agent_name("builder", job) != "local-builder"
 
 
 def _build_mode(job, qa=False):
-    """The builder's mode section: the dev-loop branch it follows and how opsctl enforces it; with qa, the QA Kevin
-    stage after it."""
-    critical = gate.mode(job) == "critical"
-    local = agent_name("builder", job) == "local-builder"
-    stage = "\n\n" + QA_STAGE % (" and the critical gate is recorded at the head" if critical else "") \
-        if qa and not local else ""
-    if not critical:
-        return ("## Build mode: light\nFollow the kit-code:dev-loop light branch: you alone, the code-principles "
-                "self-review checklist, no reviewer subagents. If an escalation trigger hits, run `opsctl job mode "
-                "critical --reason \"<why>\"` while the job is building and follow the critical gate from then on."
-                + stage)
-    if local:
-        return ("## Build mode: critical\nFollow the kit-code:dev-loop critical branch: snapshot or back up before "
-                "any destructive step; before finish run kit-code:reviewer on your changes, then a read-only "
-                "kit-code:verifier (no worktree isolation) checks the results. Record it with "
-                "`opsctl job review --review PASS|FAIL --verdict PASS|FAIL`; `opsctl job finish` refuses until both are PASS.")
-    return ("## Build mode: critical\nFollow the kit-code:dev-loop critical branch: kit-code:reviewer and "
-            "kit-code:simplicity-reviewer on the diff, then the independent kit-code:verifier at the PR head. Record "
-            "them with `opsctl job review --review PASS|FAIL --verdict PASS|FAIL --sha <head sha> --pr <url>`. Open the PR "
-            "as a draft (`gh pr create --draft`) and keep it a draft: a repo's own auto-merge would merge a ready PR "
-            "before the gate, and `opsctl job review` refuses one. Never merge the PR yourself: `opsctl job done` "
-            "marks it ready and merges it only when both are PASS at the head and CI is green; "
-            "a push after the verdict needs a new review and verdict." + stage)
+    """The builder's per-job facts: its build mode and whether QA Kevin is required. The rules are in its agent file."""
+    if gate.mode(job) == "critical":
+        text = ("## Build mode: critical\nFollow the kit-code:dev-loop critical branch and the Critical mode section of "
+                "your system prompt.")
+    else:
+        text = "## Build mode: light\nFollow the kit-code:dev-loop light branch."
+    return _join(text, QA_STAGE if _names_qa(job, qa) else "").rstrip("\n")
 
 
 def _join(*parts):
@@ -811,8 +801,7 @@ def resume_prompt(role, job, answered=(), extra=None, qa=False, env=None):
     return _join("Hub job %s: your questions were answered. %s" % ((job or {}).get("id"), RULE),
                  "Mode: %s (follow its gate, see your system prompt)%s" % (
                      mode if mode in MODES else "light",
-                     "; QA Kevin required: draft PR, `opsctl job qa-request` after green CI, never merge by hand"
-                     if qa else "")
+                     "; QA Kevin required (follow the QA Kevin section)" if _names_qa(job, qa) else "")
                  if role == "builder" else "",
                  _answers(answered, (job or {}).get("lane"), env), extra or "",
                  "Carry on from where you stopped.")

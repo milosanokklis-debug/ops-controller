@@ -1,5 +1,6 @@
 """Step 6: the listener starts the Taskmaster. Every 10 minutes one claim, outside the build slots; a running check
 survives a restart; a run that ends without a result is tried once more. Memhub3 and a fake launcher."""
+import json
 import os
 from unittest import mock
 
@@ -97,6 +98,16 @@ class Start(TaskmasterCase):
         with mock.patch.object(checks, "facts", return_value=facts()) as f:
             self.run_for(5)
         self.assertEqual(f.call_args.args[0], prs)
+
+    def test_a_job_still_not_live_after_a_day_runs_with_the_reasons_for_check_result(self):
+        why = "https://github.com/me/app/pull/1 is merged as abc but not live: def runs"
+        for waits in ([why], []):
+            with self.subTest(waits=waits):
+                self.launcher.add(FakeHandle(ticks=20, pid=1))
+                self.facts = facts(waits=waits)
+                self.finished(waited=25 * H)
+                self.run_for(700)
+                self.assertEqual(json.loads(self.launcher.launched[-1][1]["OPSCTL_CHECK_NOT_READY"]), waits)
 
     def test_one_claim_in_10_minutes_and_none_while_a_taskmaster_runs(self):
         self.run_for(1790)

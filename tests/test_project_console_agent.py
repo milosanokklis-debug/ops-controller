@@ -17,7 +17,7 @@ class TestDefinition(unittest.TestCase):
         m = re.match(r"^---\n(.*?)\n---\n", text, re.S)
         self.assertIsNotNone(m, "frontmatter")
         self.front = dict(l.split(": ", 1) for l in m.group(1).splitlines() if ": " in l)
-        self.body = text[m.end():]
+        self.body = " ".join(text[m.end():].split())
 
     def test_frontmatter_names_the_agent_the_listener_starts(self):
         from opsctl import console

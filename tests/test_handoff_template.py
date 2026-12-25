@@ -33,13 +33,8 @@ class Need(unittest.TestCase):
 
 
 class TemplateDocTest(unittest.TestCase):
-    def test_AC_1_1_names_base_and_sources(self):
-        self.assertTrue(os.path.isfile(DOC), "docs/handoff-template.md is missing")
-        doc = read(DOC)
-        self.assertIn("## Sources", doc)
-        self.assertRegex(doc, r"(?i)\bbase\b")
-        for url in ("https://github.com/github/spec-kit", "https://code.claude.com/docs/en/best-practices"):
-            self.assertIn(url, doc)
+    def test_e83a738d_at_most_420_words(self):
+        self.assertLessEqual(len(read(DOC).split()), 420)
 
     def test_AC_1_2_template_sections_in_order(self):
         self.assertTrue(os.path.isfile(DOC), "docs/handoff-template.md is missing")

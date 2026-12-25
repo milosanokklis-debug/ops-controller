@@ -1076,6 +1076,40 @@ class TestUsage(Case):
         self.assertEqual(len(self.launcher.launched), 1)
 
 
+class TestTurnKindEnv(Case):
+    """Job 76d428b2: the console process learns from the claim whether its turn is an owner's or an event turn."""
+
+    def kinds(self):
+        return [env.get("OPS_CONSOLE_TURN") for _, env in self.launcher.launched]
+
+    def test_76d428b2_an_event_claim_is_marked_event(self):
+        self.hub.event("job-1")
+        self.hub.jobs = [row("job-1")]
+        self.run_for(3)
+        self.assertEqual(self.kinds(), ["event"])
+
+    def test_76d428b2_owner_and_concierge_claims_are_marked_owner(self):
+        for body in ({"text": "status?"}, {"text": "retry it", "via": "concierge"}):
+            with self.subTest(body=body):
+                self.hub.waiting.append({"seq": 1, "role": "owner", "kind": "text", "body": body})
+                self.run_for(3)
+                self.assertEqual(self.kinds()[-1], "owner")
+                self.proc().result(SIDS[0])
+                self.proc().exit(0)
+                self.run_for(70)
+
+    def test_76d428b2_an_event_turn_resumed_after_a_usage_pause_is_still_event(self):
+        self.hub.event("job-1")
+        self.hub.jobs = [row("job-1")]
+        self.run_for(3)
+        self.proc().write({"type": "rate_limit_event",
+                           "rate_limit_info": {"status": "rejected", "resetsAt": self.now + 600}})
+        self.proc().result(SIDS[0], error=True, text="You've hit your limit \u00b7 resets 3pm")
+        self.proc().exit(1)
+        self.run_for(800)
+        self.assertEqual(self.kinds(), ["event", "event"])
+
+
 class TestSpokenRule(unittest.TestCase):
     def test_concierge_message_marks_the_line_and_adds_the_spoken_rule(self):
         claim = {"kind": "owner", "messages": [{"role": "owner", "body": {"text": "retry it", "via": "concierge"}},

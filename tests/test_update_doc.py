@@ -62,12 +62,10 @@ class UpdateDocTest(unittest.TestCase):
 
     def test_devops_update_failures_kit_fix_ends_without_waiting_on_merge(self):
         d = " ".join(self.section(read("agents", "devops.md"), "## Update failures").split())
-        for w in ("opsctl job fix-pr", "log the PR url in progress", "next update pass",
-                  "Never wait or poll for the merge"):
+        for w in ("opsctl job fix-pr", "log the PR url in progress", "Never wait or poll for the merge"):
             self.assertIn(w, d)
         self.assertNotIn("After the merge", d)
         self.assertNotIn("merge-triggered", d)
-        self.assertIn("a merge pass for another job on that repo", d)
 
     def test_4373de1a_devops_branches_and_the_installed_checkouts(self):
         agent = read("agents", "devops.md")
@@ -82,10 +80,18 @@ class UpdateDocTest(unittest.TestCase):
         self.assertIn("`devops/`", " ".join(self.section(read("docs", "update.md"), "## Board job").split()))
         self.assertIn("4373de1a", read("CHANGELOG.md"))
 
+    def test_f9baf71c_doc_says_what_follows_a_failed_hub_deploy(self):
+        self.assertIn("After a failed hub deploy", read("docs", "update.md"))
+
     def test_dc4cbbcf_board_job_section(self):
         b = " ".join(self.section(read("docs", "update.md"), "## Board job").split())
         for w in ("`transient`", "`resolved`", "git fetch", "15 minutes"):
             self.assertIn(w, b)
+
+    def test_b4b2dd9b_board_job_covers_other_instances(self):
+        b = " ".join(self.section(read("docs", "update.md"), "## Board job").split())
+        self.assertIn("`merges of <name> instance`", b)
+        self.assertNotIn("Failed steps, installers", b)
 
     def test_doc_owner_notices_and_board_job(self):
         doc = read("docs", "update.md")

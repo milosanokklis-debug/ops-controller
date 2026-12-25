@@ -3,8 +3,8 @@ import re
 
 from opsctl import agents, qa, runs, usage, workspace
 from opsctl.hub import HubError
-from opsctl.listen.common import (AUTO_NOTE, AUTO_RESUMES, AUX_MAX, CI_EVERY, CI_HOLD, CLEARED_FLAGS, CLEARED_NOTE,
-                                  _active, _add_dirs, _open_questions)
+from opsctl.listen.common import (AFTER_MERGE_NOTE, AUTO_NOTE, AUTO_RESUMES, AUX_MAX, CI_EVERY, CI_HOLD, CLEARED_FLAGS,
+                                  CLEARED_NOTE, _active, _add_dirs, _open_questions)
 from opsctl.listen.qualifier_chat import owner_section
 
 RETRY_RESUME = 300  # a resume after the usage limit that failed to launch is tried again this much later
@@ -109,6 +109,7 @@ class StagesMixin:
                                                if q.get("audience") == "owner"], "at": now}
 
     def _ended(self, jid, s, rc, now):
+        self.after_merge_wait.pop(jid, None)
         job = self._fresh(jid)
         known = job is not False
         if job is False:
@@ -148,7 +149,7 @@ class StagesMixin:
             return False
         n = s.get("auto_resumes") or 0
         if n >= AUTO_RESUMES:
-            self._stalled(jid, job, n + 1)
+            self._stalled(jid, job, n + 1, self._after_merge_due(jid, job, now))
             return False
         if self._near_now(now) or not self._build_room(jid):
             s.update(state="resume", auto_resumes=n + 1, why="exited rc 0 with the job still %s" % job.get("state"))
@@ -156,10 +157,11 @@ class StagesMixin:
             return True
         return self._resume_unfinished(jid, s, job, now, n + 1)
 
-    def _stalled(self, jid, job, times):
+    def _stalled(self, jid, job, times, due):
         last = [p.get("text") for p in job.get("progress") or [] if isinstance(p, dict) and p.get("text")]
-        reason = ("Builder exited rc 0 %d times with the job still %s (auto-resume cap reached): last progress: %s"
-                  % (times, job.get("state"), last[-1] if last else "none"))[:2000]
+        what = ("exited %d times with after-merge items not proven: %s" % (times, ", ".join(due)) if due
+                else "exited rc 0 %d times with the job still %s" % (times, job.get("state")))
+        reason = ("Builder %s (auto-resume cap reached): last progress: %s" % (what, last[-1] if last else "none"))[:2000]
         self.log("job %s: %s" % (jid, reason))
         for call in (lambda: self.hub.set_flag(jid, "stalled", reason), lambda: self.hub.progress(jid, reason)):
             try:
@@ -169,8 +171,8 @@ class StagesMixin:
 
     def _unfinished(self, jid, job, now):
         """The job's next move is its Builder's, and no flag says someone else is on it: building, or review with a
-        PR unmerged (gh read it), no QA Kevin request pending and no auto-merge armed (the listener sees that merge
-        itself)."""
+        PR neither merged nor dropped (gh read it), no QA Kevin request pending and no auto-merge armed (the listener
+        sees that merge itself), or with every PR merged and an after-merge item not proven (None: not known yet)."""
         if any(_active(job, k) for k in CI_HOLD + ("usage",)):
             return False
         if job.get("state") == "building":
@@ -178,7 +180,10 @@ class StagesMixin:
         if job.get("state") != "review" or (self._qa_on(job) and qa.pending(job)):
             return False
         seen = self._branch_prs(jid, job, now)
-        if seen is None or (seen and all(m for _, m, _, _ in seen)):
+        if seen and all(m for _, m, _, _ in seen):
+            open_ = self._after_merge_open(jid, job, now)
+            return None if open_ is None else bool(open_)
+        if seen is None or (not seen and self._all_dropped(job, now)):
             return False
         return not any((self._read_pr(jid, pr, now) or {}).get("auto_merge") for pr in self._job_prs(job, now))
 
@@ -214,18 +219,21 @@ class StagesMixin:
                     or (job.get("state") == "review" and self._ci_owns(jid, job, now)))
 
     def _resume_unfinished(self, jid, s, job, now, n, answered=()):
-        """Relaunch the slot's session with AUTO_NOTE, or CLEARED_NOTE after a cleared flag; n: this resume's number,
-        kept on the new slot."""
+        """Relaunch the slot's session with AUTO_NOTE, CLEARED_NOTE after a cleared flag, and AFTER_MERGE_NOTE when
+        after-merge items are due; n: this resume's number, kept on the new slot."""
         cleared = s.get("flag_cleared")
-        self._relaunch(jid, s, job, now, answered=answered, note=CLEARED_NOTE if cleared else AUTO_NOTE, fail_job=False)
+        due = ", ".join(self._after_merge_due(jid, job, now) or [])
+        note = "\n".join([CLEARED_NOTE] * bool(cleared) + [AFTER_MERGE_NOTE % due] * bool(due)) or AUTO_NOTE
+        self._relaunch(jid, s, job, now, answered=answered, note=note, fail_job=False)
         new = self.slots.get(jid)
         if new is s or (new or {}).get("state") != "running":
             return False
         new["auto_resumes"] = n
         try:
             self.hub.progress(jid, "builder resumed by the listener: its devops or helpmee flag was cleared" if cleared
-                              else "builder auto-resumed by the listener (%d/%d): exited rc 0 with the job still %s"
-                              % (n, AUTO_RESUMES, job.get("state")))
+                              else "builder auto-resumed by the listener (%d/%d): %s"
+                              % (n, AUTO_RESUMES, "merged, after-merge items not proven: %s" % due if due
+                                 else "exited rc 0 with the job still %s" % job.get("state")))
         except HubError as e:
             self.log("job %s: auto-resume note not posted: %s" % (jid, e))
         return True

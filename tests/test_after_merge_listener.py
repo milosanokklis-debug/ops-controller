@@ -508,7 +508,7 @@ class HoldTest(AfterMergeCase):
         self.run_for(90)
         self.merge()
         self.L._read_pr(jid, URL, self.w.now)
-        self.L.pr_seen[URL] = (self.w.now, dict(self.L.pr_seen[URL][1], open=True, merged=False))  # read before the merge
+        self.L.pr_seen[URL] = (self.w.now, dict(self.L.pr_seen[URL][1], open=True, merged=False))
         self.L.merge_next[jid] = self.w.now + 600
         self.L.handles[jid].ticks = 0
         self.run_for(30)

@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- A local job whose steps could not run ends honestly: `opsctl job finish --not-achieved --reason "<why>" --report-file
+  <file>` asks BigBossSteven, and after his `APPROVED` posts the report and ends the job `failed` with the note "not
+  achieved: <why>", never `done`. A Builder could only leave such a job open or make up a proof before. Needs hub
+  v3.102; an older hub refuses and the job stays open (job 90eed52a).
+- `opsctl job park --until-job <id> --reason "<why>"` holds a job's Builder until another job has ended. The listener
+  then starts it once, with the other job's id and state. Devops could only restart such a Builder before, and it
+  stopped again each time (job 90eed52a).
 - A handoff marks a step or Done-when item that only the merged code can prove with `(after merge)`. QA Kevin and the
   merge no longer wait for its proof, and the job ends `done` only once it is proven after the merge. Such a handoff
   could never pass its own gate before. The listener keeps the merged job open and brings its Builder back to prove the

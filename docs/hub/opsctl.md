@@ -334,6 +334,8 @@ local-builder: post the report and end the job done (no PR)
 
 - `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
 - `--report-file REPORT_FILE` (required)
+- `--not-achieved`: the steps could not run: the first call asks BigBossSteven, the next one, once he approved, ends the job failed as not achieved (hub v3.102)
+- `--reason REASON`: with --not-achieved: why, at most 1000 characters
 
 ### `opsctl job proof`
 
@@ -394,6 +396,14 @@ devops: ask the listener to restart the Builder
 
 - `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
 - `--note NOTE`
+
+### `opsctl job park`
+
+builder, devops: hold this job's Builder until another job has ended; the listener resumes it then
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+- `--until-job UNTIL_JOB` (required): id of the job to wait for, in this lane and not ended
+- `--reason REASON` (required): why, at most 1000 characters
 
 ### `opsctl job fix-pr`
 

@@ -81,7 +81,13 @@ restarts, questions (to Steven) and flags are the same for all four. Only the `-
   with the report's start as the note and no `pr_url` (the hub allows that already). `finish` refuses any other
   agent; `review`, `done` and Devops' `handback` refuse a local job. With no PR, no merge update is queued; a local
   Builder that exits rc 0 without finishing is auto-resumed (Leases and liveness), then leaves a dead slot (the
-  watchdog and Devops path). Its command also carries deny rules (`agents.local_deny`) for `<work_root>/.wt`, the legacy work root and everything in the state dir but
+  watchdog and Devops path). A local job whose steps could not run ends with `finish --not-achieved --reason <why>`
+  (hub v3.102, job 90eed52a): the first call asks Steven a `NOT ACHIEVED: <why>` question that lists every step and
+  Done-when item as proven, failed or not run; once he answered `APPROVED`, the same command posts the report and
+  completes the job `not_achieved` with that question's id. The hub checks the approval and stores `failed`, never
+  `done`, with no retry. No proof or critical gate applies, since the end claims nothing; one approval ends one run. An
+  older hub answers 422: the command refuses with "update the hub" and the job stays open. The listener never ends a
+  job this way. Its command also carries deny rules (`agents.local_deny`) for `<work_root>/.wt`, the legacy work root and everything in the state dir but
   its own `local/<job>` and `attachments/<job>` (the other jobs' folders, listed at launch, `qualify/`, state files).
   A guard rail like the secret rules: a glob cannot spare one folder in a denied tree, so a job folder made after
   the launch has no rule; and a Bash rule matches the absolute path only as written (it ends at the path, so job
@@ -211,6 +217,18 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   conflicting, or pending with the CI watch still busy on it. The same is checked again when a waiting slot launches;
   if held it goes back to dead, still marked. A failed launch leaves the slot dead for the watchdog.
   Reads: in memory each poll; while a marked slot's flag is gone, at most one `GET /jobs/:id` per minute per slot.
+- Parked (job 90eed52a): `opsctl job park --until-job <id> --reason <why>` (Builder or Devops) writes a `park` request
+  file. The listener gives the Builder slot the state `parked` (saved, with `parked_on`): a slot with no agent running
+  at once (`stages._take_parks`, before renewals and polls), a running one when its run ends; the request never kills a
+  run. The slot keeps its lease and branch, takes no build room, and nothing relaunches, fails or flags it. A Builder
+  with an open question waits for the answer first and is parked after that run. `stages._unpark` turns the slot to
+  `resume` once the other job is over or gone and nobody else is on this one (a flag, an open question, a live aux run,
+  a queued request); the Builder is told the other job's id and state. `opsctl job restart` relaunches it at once. The
+  command refuses a job that is not `building`, a job that has ended or cannot be read here, a queued hand-back, and a
+  chain of parked jobs that leads back to this one on this device. Two jobs parked on each other from different devices
+  are not detected.
+  Reads: none while the poll list shows the other job; else one `GET /jobs/:id`, which normally finds it over, repeated
+  at most every `PARK_EVERY` (10 min: 144 a day per parked slot) when the read fails or the list was cut.
 - A Devops run killed at `AUX_MAX` (60 min) is noted under its flag's key in the saved `tries`; the next try's prompt
   tells it to read the earlier progress and the PR first and, when the fix is already pushed, only to restart a dead
   Builder, clear the flag and end. The run that carries a lane-browser answer has its own key; a kill of either run is

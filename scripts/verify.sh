@@ -59,12 +59,12 @@ if [ -f scripts/instruction_size.py ]; then
     agents/bigbosssteven.md=999
     agents/builder.md=1598
     agents/concierge-console.md=1125
-    agents/devops.md=1000
+    agents/devops.md=999
     agents/hub-audit.md=567
     agents/hub-improver.md=892
     agents/lane-console-events.md=490
     agents/lane-console.md=1000
-    agents/local-builder.md=1387
+    agents/local-builder.md=1384
     agents/project-console.md=804
     agents/project-manager.md=1000
     agents/project-planner.md=1250

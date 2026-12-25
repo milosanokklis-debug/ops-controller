@@ -91,7 +91,7 @@ class OwnTextTest(unittest.TestCase):
                 self.assertNotRegex(self.own(name), r"PR: `gh pr create`|(before|[Aa]fter) `gh pr create`")
 
     def test_the_step_and_pr_bullets_follow_the_loop(self):
-        for name in ("builder.md", "agent-maker.md", "agent-researcher.md", "ui-builder.md"):
+        for name in ("builder.md", "agent-maker.md", "agent-researcher.md"):
             text = self.own(name)
             with self.subTest(name):
                 self.assertNotRegex(text, r"run the repo's checks")
@@ -100,7 +100,6 @@ class OwnTextTest(unittest.TestCase):
                 for want in ("## Improved", "Closes #<issue>", "opsctl job review --pr <url>"):
                     self.assertIn(want, pr)
                 self.assertIn("gh issue create", text)
-        self.assertRegex(self.own("ui-builder.md"), r'"before" shots first.*"after" shots')
 
 
 if __name__ == "__main__":

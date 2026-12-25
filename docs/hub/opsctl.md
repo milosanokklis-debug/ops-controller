@@ -196,7 +196,7 @@ steven: ask the owner (HELPMEE)
 
 ### `opsctl job imagegen`
 
-builder: does the image generator work? Signed in: exit 0. Signed out or failing: one HELPMEE to the owner, exit 3; the ui-forge job waits until Figma works and the owner answers `done`
+builder: does the image generator work? Signed in: exit 0. Signed out or failing: one HELPMEE to the owner, exit 3; the job waits until Figma works and the owner answers `done`
 
 - `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
 - `--failed FAILED`: Figma failed with this error (no URLs, keys or ids): blocked, one HELPMEE
@@ -250,7 +250,7 @@ qualifier: store the handoff and brief
 - `--tier {opus,sonnet}` (required): the Builder's model (required)
 - `--mode {light,critical}` (required): how the job is built: light (one agent) or critical (reviewers and a verifier gate the merge)
 - `--reasoning REASONING` (required)
-- `--agent {ops-builder,ui-builder,ui-forge,local-builder,agent-maker,agent-researcher,ui-tokens,ui-components,ui-layout,ui-state,ui-qa}` (required): the Builder definition that runs the job (required; say why in --reasoning)
+- `--agent {ops-builder,local-builder,agent-maker,agent-researcher,ui-tokens,ui-components,ui-layout,ui-state,ui-qa}` (required): the Builder definition that runs the job (required; say why in --reasoning)
 - `--estimate {S,M,L,XL}` (required): the size against past done jobs (`opsctl job history`): S bottom quarter .. XL top
 - `--estimate-reason ESTIMATE_REASON` (required): one line: which past jobs it is like and why
 - `--estimate-basis ESTIMATE_BASIS`: comma-separated ids of the past jobs compared with (at most 10)
@@ -576,7 +576,7 @@ auditor: start an approved fix job for a finding with your handoff, or with --ow
 - `--finding FINDING` (required)
 - `--handoff-file HANDOFF_FILE` (required)
 - `--title TITLE` (required)
-- `--agent {ops-builder,ui-builder,ui-forge,local-builder,agent-maker,agent-researcher,ui-tokens,ui-components,ui-layout,ui-state,ui-qa}` (required)
+- `--agent {ops-builder,local-builder,agent-maker,agent-researcher,ui-tokens,ui-components,ui-layout,ui-state,ui-qa}` (required)
 - `--tier {opus,sonnet}` (required)
 - `--mode {light,critical}` (required)
 - `--brief BRIEF`

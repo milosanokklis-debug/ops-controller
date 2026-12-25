@@ -68,23 +68,16 @@ if [ -f scripts/instruction_size.py ]; then
     agents/project-console.md=804
     agents/project-manager.md=1000
     agents/project-planner.md=1250
-    agents/project-qualifier.md=1754
+    agents/project-qualifier.md=1704
     agents/project-scribe.md=420
     agents/qa-kevin.md=992
-    agents/qualifier.md=1600
+    agents/qualifier.md=1550
     agents/shared/hub-builder.md=533
     agents/taskmaster.md=1004
-    agents/ui-builder.md=2409
     agents/ui-components.md=1380
-    agents/ui-forge-assets.md=511
-    agents/ui-forge-builder.md=399
-    agents/ui-forge-critic.md=300
-    agents/ui-forge-director.md=503
-    agents/ui-forge-fx.md=327
-    agents/ui-forge.md=3076
     agents/ui-layout.md=1386
     agents/ui-qa-checker.md=172
-    agents/ui-qa.md=1480
+    agents/ui-qa.md=1479
     agents/ui-state.md=1465
     agents/ui-tokens.md=1342
   )

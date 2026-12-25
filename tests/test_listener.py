@@ -1584,7 +1584,7 @@ class LocalBuilderSlotTest(Case):
 
     def test_3bcfd613_local_builder_not_counted(self):
         self.slot("r1", "ops-builder", repo="me/a")
-        self.slot("r2", "ui-builder", repo="me/b")
+        self.slot("r2", "ui-layout", repo="me/b")
         self.slot("l1", "local-builder")
         self.assertFalse(self.L._build_room())
         del self.L.slots["r2"]

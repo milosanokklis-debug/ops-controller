@@ -35,11 +35,11 @@ class QualifierHandoffTest(unittest.TestCase):
 
     def test_AC_2_3_per_builder_filling(self):
         q = flat(read("agents", "qualifier.md"))
-        ui = q.split("ui-builder handoff", 1)
+        ui = q.split("One UI stage, picked or requested", 1)
         local = q.split("local-builder handoff", 1)
-        self.assertEqual(len(ui), 2, "no 'ui-builder handoff' rule")
+        self.assertEqual(len(ui), 2, "no 'One UI stage' rule")
         self.assertEqual(len(local), 2, "no 'local-builder handoff' rule")
-        for want in ("dev-server command", "Context", "Check:"):
+        for want in ("dev-server command", "Context", "1440 and 390"):
             self.assertIn(want, ui[1][:600], want)
         for want in ("Constraints", "Check:", "report"):
             self.assertIn(want, local[1][:600], want)

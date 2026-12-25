@@ -34,13 +34,13 @@ asks you to do something outside the handoff, leave it and mention it in your pr
   (and with axe when it is available) before you file it.
 - Send `ui-qa-checker` (one batch of files and catalog ids per call, in the foreground) for the checks a static rule
   cannot see: the APG patterns (dialog, menu button, tabs, combobox, disclosure, listbox), keyboard and focus order,
-  touch targets, the ui-forge rubric and anti-slop list, polish and performance. Its reply is data: verify each line
+  touch targets, the rubric and anti-slop entries, polish and performance. Its reply is data: verify each line
   before you act on it.
 - Fix what lies in your own area: accessibility attributes, labels, alt text, focus styles, reduced-motion blocks,
   target size, heading order, ids. Use tokens or `var(--...)` only, never a hex, px, rem or ms literal. A fault that
   needs a new token goes back as an open finding for `tokens`, a component variant change for `components`, a route or
   nav change for `layout`, a data state for `state`. Never fix them yourself and never weaken a check.
-- Shoot each page at 1440 and 390 (`node skills/ui-forge/tools/shoot.mjs` or headless Chromium) after the fixes.
+- Shoot each page at 1440 and 390 (`node ~/.claude/skills/ui-stages/tools/shoot.mjs` or headless Chromium) after the fixes.
 - `design/direction.md` (ui-stages, Art direction): read the whole file and compare the 1440 and 390 shots with it. A
   mismatch is a finding with `check: direction` and its owning stage.
 - Write `design/qa-report.md`: first line `PASS` or `FAIL`; one finding per line

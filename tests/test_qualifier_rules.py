@@ -195,9 +195,9 @@ class RulesTest(unittest.TestCase):
     def test_78b0f7dd_checks_command(self):
         self.block("the full checks command from the repo's CLAUDE.md")
 
-    def test_9698db56_ui_routing_on_main(self):
-        self.prose("ui-builder|ui-forge|", "`ui-forge` for a new site", "generated art and a new visual direction", "only then",
-                   "`ui-builder` only when no stage agent fits", "that reuses the design")
+    def test_9698db56_ui_work_goes_to_the_stage_agents(self):
+        self.prose("<ops-builder|local-builder|", "A small visual change goes to the stage agent that owns most of it",
+                   "one job per stage, in stage order")
 
 
 if __name__ == "__main__":

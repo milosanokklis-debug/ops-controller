@@ -10,7 +10,7 @@ import tempfile
 import threading
 import unittest
 
-from tests.test_ui_forge_tools import NODE, chromium, node_major, run_tree
+from tests.test_ui_stages_tools import NODE, chromium, node_major, run_tree
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS = os.path.join(ROOT, "skills", "ui-stages", "tools")

@@ -14,7 +14,7 @@ class SkillsTest(unittest.TestCase):
         self.here = os.path.join(self.tmp.name, "checkout")
         self.home = os.path.join(self.tmp.name, "home")
         os.makedirs(self.home)
-        self.files = {os.path.join("ui-change", "SKILL.md"): "---\nname: ui-change\n---\nRules.\n",
+        self.files = {os.path.join("ui-stages", "SKILL.md"): "---\nname: ui-stages\n---\nRules.\n",
                       os.path.join("x", "SKILL.md"): "---\nname: x\n---\n",
                       os.path.join("x", "references", "r.md"): "reference\n"}
         for rel, text in self.files.items():
@@ -56,7 +56,7 @@ class SkillsTest(unittest.TestCase):
 
     def test_AC_2_3_dry_run_writes_nothing(self):
         out = self.skills(dry=True)
-        self.assertIn("[skills] would write: " + self.installed(os.path.join("ui-change", "SKILL.md")), out)
+        self.assertIn("[skills] would write: " + self.installed(os.path.join("ui-stages", "SKILL.md")), out)
         self.assertFalse(os.path.exists(os.path.join(self.home, ".claude", "skills")))
 
     def test_AC_2_4_a_users_own_skill_is_left_alone(self):

@@ -61,7 +61,7 @@ def missing_paths(text):
 class AgentReferencesTest(unittest.TestCase):
     def test_every_agent_names_only_commands_and_paths_that_exist(self):
         files = sorted(glob.glob(os.path.join(ROOT, "agents", "*.md")))
-        self.assertGreater(len(files), 30)
+        self.assertGreater(len(files), 25)
         for path in files:
             with self.subTest(agent=os.path.basename(path)), open(path, encoding="utf-8") as f:
                 text = f.read()

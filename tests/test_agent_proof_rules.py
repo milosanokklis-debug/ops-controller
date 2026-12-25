@@ -54,7 +54,7 @@ class AgentProofRulesTest(unittest.TestCase):
         self.assertIn("Proof:", text)
 
     def test_builders_record_the_gate_with_a_proof_file(self):
-        for name in ("builder", "ui-builder", "ui-forge"):
+        for name in ("builder", "agent-maker", "ui-layout"):
             text = flat(read("agents", name + ".md"))
             self.assertRegex(text, r"opsctl job review --review[^`]*--proof-file", name)
 

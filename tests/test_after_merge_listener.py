@@ -616,3 +616,16 @@ class HoldTest(AfterMergeCase):
         self.pass_ran(jid)
         self.run_for(90)
         self.released(jid)
+
+    def test_880184bb_a_merged_pr_nobody_recorded_is_recorded_and_held(self):
+        jid = self.job(ticks=20, rc=0)
+        self.w.jobs[jid].update(state="building", lease_expires_at=self.w.now + 900, pr_url=None, pr_urls=None)
+        self.merge()
+        self.gh.listed = [dict(self.gh.views[URL], url=URL)]
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=901))
+        self.run_for(600)
+        self.held(jid)
+        self.assertEqual(self.w.jobs[jid]["pr_url"], URL)
+        self.pass_ran(jid)
+        self.run_for(90)
+        self.released(jid)

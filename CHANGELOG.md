@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- The Builder reads prod logs (Loki) and traces (Tempo) itself, with named Grafana Cloud MCP read tools, to diagnose its
+  job's failure. It could only set a devops flag and wait before (job 92fd8b04).
 - A local job whose steps could not run ends honestly: `opsctl job finish --not-achieved --reason "<why>" --report-file
   <file>` asks BigBossSteven, and after his `APPROVED` posts the report and ends the job `failed` with the note "not
   achieved: <why>", never `done`. A Builder could only leave such a job open or make up a proof before. Needs hub

@@ -359,6 +359,15 @@ class RefusalTest(ParkCase):
         self.park(second, other=third, role="builder")
         self.refused(third, "parked on", other=first)  # through the second job
 
+    def test_a_job_with_no_builder_started_on_this_device_is_refused(self):
+        jid = self.dead()
+        self.L.slots[jid]["state"] = "queued"
+        self.L._save(self.w.now)
+        self.refused(jid, "no Builder", role="devops")
+        del self.L.slots[jid]
+        self.L._save(self.w.now)
+        self.refused(jid, "no Builder", role="devops")
+
     def test_a_queued_hand_back_is_not_overwritten(self):
         jid = self.running(ticks=10 ** 6)
         os.makedirs(os.path.join(self.sd, "requests"), exist_ok=True)

@@ -120,11 +120,13 @@ def missing(job, proofs, heads):
     """Why the job's proofs do not cover it yet, each reason naming its step ([] = proven). heads: {repo: PR head
     sha} for a PR job (a proof counts only at the head of its repo's PR; no repo: any head), None for a local job (no
     sha match). Every step and Done-when item needs a passing proof at a head; every step of a PR agent also a
-    passing test-green run at a head and a failing test-red run (any sha); one simplicity proof at a head; a ui-* job one screenshot at a head.
+    passing test-green run at a head and a failing test-red run (any sha), unless its `Files:` line says none;
+    one simplicity proof at a head; a ui-* job one screenshot at a head.
     The after-merge items are left out: see after_merge_open."""
     job = job or {}
     agent = job.get("agent") or ""
     later = job.get("after_merge") or []
+    no_files = handoff.record_only(job.get("handoff"))
 
     def at_head(p):
         if heads is None:
@@ -146,6 +148,8 @@ def missing(job, proofs, heads):
         if str(i) in later:
             continue
         out += need(str(i), "step %d" % i)
+        if i in no_files:
+            continue
         if agent != "local-builder" and not any(p.get("step") == str(i) and p.get("kind") == "test-green" and _passing(p)
                                                 and at_head(p) for p in proofs):
             out.append("step %d: no passing test-green run at the head" % i)

@@ -601,8 +601,8 @@ reset time: one hour. Ordinary errors are not hits.
   note "<role> paused for the Claude usage limit; continues about <UTC>". The lease is renewed; `hold_dead` never
   applies, so attempts never grow. A usage slot holds its branch but takes no build room.
 - Each poll, before queued starts and claims (and even near the threshold), every usage slot whose `resume_at`
-  passed is relaunched by priority, then oldest first (a Builder needs build room), resuming the same session ("The Claude usage
-  limit reset; continue exactly where you stopped."; the Qualifier starts fresh as always). The usage flag is
+  passed is relaunched by priority, then oldest first (a Builder needs build room), resuming the same session
+  ("The Claude usage limit reset; continue exactly where you stopped."; the Qualifier starts fresh as always). The usage flag is
   cleared and "<role> resumed after the usage limit" posted. A new hit pauses it again.
 - Steven, Devops and QA Kevin: a run that ends on a hit gives its try back. `listener.usage_until` (state.json) is
   set to the resume time; no aux run starts before it, then the usual triggers start it again (no HELPMEE).

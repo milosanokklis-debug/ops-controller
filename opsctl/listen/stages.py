@@ -164,10 +164,7 @@ class StagesMixin:
             self.log("job %s: park request dropped, the job is %s" % (jid, job_state))
             return False
         if s.get("state") == "usage":
-            try:
-                self.hub.clear_flag(jid, "usage")
-            except HubError as e:
-                self.log("job %s: usage flag not cleared: %s" % (jid, e))
+            self._clear_usage(jid, s)
         for k in ("flagged", "flag_cleared", "unparked"):
             s.pop(k, None)
         s.update(state="parked", parked_on=str(rq.get("until_job")), dead_at=None,
@@ -176,11 +173,25 @@ class StagesMixin:
         self.log("job %s: Builder %s" % (jid, s["why"]))
         return True
 
+    def _clear_usage(self, jid, s):
+        """Clear the usage flag of a slot being parked: left up, it would hold the Builder back later. A failure that
+        may pass is tried again at each poll (_unpark); a hub without that flag answers 4xx."""
+        s.pop("usage_flag", None)
+        try:
+            self.hub.clear_flag(jid, "usage")
+        except HubError as e:
+            self.log("job %s: usage flag not cleared: %s" % (jid, e))
+            if e.status is None or e.status >= 500:
+                s["usage_flag"] = True
+
     def _unpark(self, jobs, now):
         """A parked slot whose other job has ended turns to `resume` (lease.after_renew launches it), unless someone
         else is on its own job. The poll list answers for free; a job it does not show is read once per PARK_EVERY."""
         listed = {str(j.get("id")): j for j in jobs if isinstance(j, dict)}
         for jid, s in self.slots.items():
+            if s.get("state") == "parked" and s.get("usage_flag"):
+                self._clear_usage(jid, s)
+                continue
             if s.get("state") != "parked" or self._someone_on_it(jid, listed.get(jid) or self.jobs.get(jid) or {}):
                 continue
             on = s["parked_on"]

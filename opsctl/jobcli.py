@@ -24,7 +24,7 @@ from opsctl import checksite, direction, followup, gate, handoff as handoff_chec
 from opsctl.agents import BUILDERS, TIERS, data_block, is_plan
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
-from opsctl.listen.common import ENDED
+from opsctl.listen.common import ENDED, ESCALATED_HEAD
 from opsctl.updater import _read_json
 
 ROLE_CMDS = {
@@ -1711,12 +1711,22 @@ def _post_report(hub, jid, report, path, env):
         hub.progress(jid, ("report (%d/%d):\n" % (i, len(parts)) if len(parts) > 1 else "report:\n") + part)
 
 
+def _report_posted(j, since):
+    """A whole report (its last part) was posted on the job at or after `since`."""
+    for p in j.get("progress") or []:
+        m = re.match(r"report(?: \((\d+)/(\d+)\))?:\n", p.get("text") or "")
+        if m and m.group(1) == m.group(2) and p["at"] >= since:
+            return True
+    return False
+
+
 NOT_ACHIEVED = "NOT ACHIEVED:"
 
 
 def _not_achieved(hub, jid, role, j, reason, report, path, env, out):
     """Ends a local job whose steps could not run as failed, never as a pass, so no proof or critical gate applies:
-    BigBossSteven approves the reason first. One approval ends one run (the hub's rule), so a retried job asks again."""
+    BigBossSteven approves the reason first. One approval ends one run (the hub's rule), so a retried job asks again.
+    The report goes first, once per approval: the hub takes none after the end."""
     states = proof.item_states(j, _job_proofs(hub, jid))
     if states and all(result == "proven" for _, _, result in states):
         raise Refused("every step and Done-when item is proven: end with `opsctl job finish --report-file ...`")
@@ -1728,11 +1738,16 @@ def _not_achieved(hub, jid, role, j, reason, report, path, env, out):
         out.write("BigBossSteven has not answered yet; end your turn now, you are resumed with the answer\n")
         return 0
     q = next((q for q in reversed(asked) if q["text"].split("\n")[0] == head), None)
-    if q is None:
+    escalated = q is not None and q["answer"].startswith(ESCALATED_HEAD)
+    if escalated and any(x.get("audience") == "owner" and x.get("answer") is None for x in j["questions"]):
+        out.write("the owner has not answered yet; end your turn now, you are resumed with the answer\n")
+        return 0
+    if q is None or escalated:
         return _post_question(hub, jid, role, text, out)
     if not q["answer"].startswith("APPROVED"):
         raise Refused("BigBossSteven did not approve ending this job as not achieved: %s" % q["answer"])
-    _post_report(hub, jid, "%s\n\n%s" % (text, report), path, env)
+    if not _report_posted(j, q["answered_at"]):
+        _post_report(hub, jid, "%s\n\n%s" % (text, report), path, env)
     try:
         hub.complete(jid, "not_achieved", note=reason, question_id=q["id"])
     except HubError as e:

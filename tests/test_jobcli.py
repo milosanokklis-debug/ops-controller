@@ -127,6 +127,11 @@ class RolesTest(Case):
         self.assertEqual(rc, 2, (role, argv))
         self.assertEqual(len(self.sent()), n, (role, argv))
 
+    def test_a_plain_ask_cannot_pose_as_a_not_achieved_question(self):
+        self.building()
+        for text in ("NOT ACHIEVED: may I buy the plan?", " NOT ACHIEVED: may I buy the plan?"):
+            self.refused("builder", "ask", "--text", text)
+
     def test_AC_4_3_builder_limits(self):
         self.building()
         self.hub.ask(self.jid, "q?")

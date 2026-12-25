@@ -193,6 +193,16 @@ class HelpmeeTest(Step6):
         self.assertEqual([q for q in self.w.questions if q["audience"] == "owner"], [])
         self.assertIsNone(self.w.active_flag(jid, "helpmee"))
 
+    def test_a_not_achieved_question_with_owner_words_in_its_steps_goes_to_steven(self):
+        text = ("NOT ACHIEVED: we need the API key of the service\n"
+                "step 2: not run (Delete the old records and publish the page)")
+        self.assertIsNotNone(rules.needs_owner(text))
+        jid = self.builder_waiting(question=text, extra=(FakeHandle(ticks=10 ** 6, pid=408),))
+        self.run_for(120)
+        self.assertEqual([agent_of(c) for c, _ in self.launcher.launched], ["ops-builder", "bigbosssteven"])
+        self.assertEqual([q for q in self.w.questions if q["audience"] == "owner"], [])
+        self.assertIsNone(self.w.active_flag(jid, "helpmee"))
+
     def test_AC_6_3_steven_twice_then_helpmee(self):
         jid = self.builder_waiting(extra=(FakeHandle(ticks=5, rc=0, pid=406), FakeHandle(ticks=5, rc=0, pid=407)))
         self.run_for(600)

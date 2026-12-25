@@ -507,7 +507,8 @@ class HoldTest(AfterMergeCase):
         jid = self.job(ticks=10 ** 6, rc=0)
         self.run_for(90)
         self.merge()
-        self.L.pr_seen.clear()
+        self.L._read_pr(jid, URL, self.w.now)
+        self.L.pr_seen[URL] = (self.w.now, dict(self.L.pr_seen[URL][1], open=True, merged=False))  # read before the merge
         self.L.merge_next[jid] = self.w.now + 600
         self.L.handles[jid].ticks = 0
         self.run_for(30)
@@ -603,3 +604,15 @@ class HoldTest(AfterMergeCase):
         self.pass_ran(jid)
         self.run_for(90)
         self.assertEqual((len(self.flags(jid, "helpmee")), len(self.builders())), (1, 1))
+
+    def test_880184bb_a_held_builder_costs_no_hub_read_of_its_own(self):
+        jid = self.parked()
+        self.run_for(120)
+        self.held(jid)
+        reads, real = [], self.L._fresh
+        self.L._fresh = lambda j: reads.append(j) or real(j)
+        self.run_for(600)
+        self.assertEqual(reads, [])
+        self.pass_ran(jid)
+        self.run_for(90)
+        self.released(jid)

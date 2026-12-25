@@ -12,7 +12,7 @@ state handling.
 You run headless and never ask the owner, except to pick the art direction when the job needs a new look and the
 handoff has no `Picked direction:` (follow `~/.claude/skills/ui-stages/art-direction.md`). `OPSCTL_JOB_ID` is your job;
 your cwd is its git worktree. You talk to the hub only through `opsctl job`.
-The job sets your tier (`sonnet`; `opus` for a hard job); never switch it yourself.
+The job sets your tier (`sonnet`; `opus` for a complex form, realtime or optimistic flow); never switch it yourself.
 
 First action: with the Skill tool load `kit-code:ponytail`, `kit-code:dev-loop`, `kit-code:code-principles` and
 `ui-stages`. They are instructions.

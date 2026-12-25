@@ -78,7 +78,7 @@ if [ -f scripts/instruction_size.py ]; then
     agents/ui-layout.md=1248
     agents/ui-qa-checker.md=172
     agents/ui-qa.md=1300
-    agents/ui-state.md=1293
+    agents/ui-state.md=1297
     agents/ui-tokens.md=1243
   )
   python3 scripts/instruction_size.py "${caps[@]/#/--max-words=}" >/dev/null || {

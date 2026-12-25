@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from opsctl.uilib import capture
 from tests import ui_library_fakes as fakes
 from tests.ui_library_fakes import entry
 
@@ -43,6 +44,9 @@ class StoreCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        floor = mock.patch.object(capture, "MIN_FREE", 0)
+        floor.start()
+        self.addCleanup(floor.stop)
         self.pc = fakes.Pc(tmp.name, SITES)
         self.captures = os.path.join(self.pc.private, "captures")
 
@@ -125,7 +129,6 @@ class CaptureTest(StoreCase):
         self.assertIn("another", out)
 
     def test_AC_3_2_the_size_cap_and_the_disk_floor_stop_with_exit_3_and_delete_nothing(self):
-        from opsctl.uilib import capture
         self.capture("layout-a")
         with mock.patch.object(capture, "MAX_BYTES", 100):
             rc, out, urls = self.capture("--missing")
@@ -138,7 +141,6 @@ class CaptureTest(StoreCase):
         self.assertEqual(os.listdir(self.captures), ["layout-a"])
 
     def test_AC_3_2_the_cap_counts_both_roots(self):
-        from opsctl.uilib import capture
         self.capture("layout-a")
         os.makedirs(self.pc.shared)
         with mock.patch.object(capture, "MAX_BYTES", capture.ENTRY_BYTES + 100):

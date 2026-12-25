@@ -86,6 +86,12 @@ class FinishTest(FinishCase):
         self.assertEqual(self.end("the copy is not reachable either")[0], 0)
         self.assertEqual(len(self.asked()), 2)
 
+    def test_a_question_the_hub_closed_unanswered_is_asked_again(self):
+        self.end()
+        self.answer("(closed: the job left this run unanswered)")
+        rc, out = self.end()
+        self.assertEqual((rc, len(self.asked())), (0, 2), out)
+
     def test_an_approval_covers_its_own_reason_only(self):
         self.end()
         self.answer("APPROVED")

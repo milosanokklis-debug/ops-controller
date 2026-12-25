@@ -629,3 +629,23 @@ class HoldTest(AfterMergeCase):
         self.pass_ran(jid)
         self.run_for(90)
         self.released(jid)
+
+    def test_880184bb_a_merged_pr_the_hub_failed_to_record_is_still_held(self):
+        jid = self.job(ticks=20, rc=0)
+        self.w.jobs[jid].update(state="building", lease_expires_at=self.w.now + 900, pr_url=None, pr_urls=None)
+        self.merge()
+        self.gh.listed = [dict(self.gh.views[URL], url=URL)]
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=901))
+        progress = self.hub.progress
+
+        def refused(job_id, text, **kw):
+            if "pr_url" in kw:
+                raise HubError("down", 500)
+            return progress(job_id, text, **kw)
+        self.hub.progress = refused
+        self.run_for(600)
+        self.held(jid)
+        self.assertIsNone(self.w.jobs[jid]["pr_url"])
+        self.pass_ran(jid)
+        self.run_for(90)
+        self.released(jid)

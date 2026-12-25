@@ -131,6 +131,17 @@ def steps(text):
     return len(STEP.findall(_body(text, "Steps")))
 
 
+def record_only(text):
+    """The numbers of the steps that change no file: every 'Files:' line of the step says just `none`, with an optional
+    note in brackets."""
+    out = set()
+    for i, step in enumerate(STEP.split(_body(text, "Steps"))[1:], 1):
+        files = re.findall(r"(?m)^\s*(?:\*\*)?Files:(?:\*\*)?(.*)$", step)
+        if files and all(re.fullmatch(r"\s*none\s*(\([^()]*\))?\s*", f) for f in files):
+            out.add(i)
+    return out
+
+
 def done_items(text):
     """How many '- [ ]' items the handoff's '## Done when' has."""
     return len(DONE_ITEM.findall(_body(text, "Done when")))

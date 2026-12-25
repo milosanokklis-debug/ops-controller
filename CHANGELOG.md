@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- The hub Builders know that the update pass deploys ops-hub where `hub_deploy` is on: they wait for it, and flag Devops
+  when the hub is still old after it, instead of asking the owner for a deploy (job 880184bb).
 - After a merge, the listener brings a Builder back for its after-merge proofs only once the update pass that deploys the
   merge has run, or after 20 minutes without a pass (3 hours while one runs). It came back at once before, tested the
   old hub, and asked the owner for a deploy that ran by itself minutes later (job 880184bb).

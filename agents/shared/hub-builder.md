@@ -34,6 +34,8 @@ How the hub works: `opsctl docs guide`.
   --exit-code 0` with `--step done:<j> --kind ci --link=<url>`, `--step simplicity --kind simplicity` or (ui-*)
   `--kind screenshot`; gaps: `opsctl job proof check`.
 - `(after merge)` items: prove them after the merge, then `opsctl job done` again.
+  With `hub_deploy` on, the update pass deploys ops-hub. Not live yet: end the turn, the listener resumes you; still old
+  after the pass: devops flag, never an owner step.
 <!-- shared:hub-adapter:end -->
 
 <!-- shared:plan-drive:start -->

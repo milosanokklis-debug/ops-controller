@@ -2,7 +2,7 @@
 import os
 
 from opsctl import agents, claude, state
-from opsctl.listen.common import _open_questions, plan
+from opsctl.listen.common import _open_questions, plan, priority
 
 LOCAL = "local-builder"
 
@@ -135,9 +135,13 @@ class SlotsMixin:
         self.log("job %s: held until a build slot, room on its repos (%s) and its branch %s are free"
                  % (jid, ", ".join(self._repos(job)), self._branch(jid, job)))
 
+    def _by_priority(self, jids, since):
+        """Slots in the order they go: the hub's priority now, then the oldest by their slot's `since` time."""
+        return sorted(jids, key=lambda j: (priority(self.jobs.get(j)), self.slots[j].get(since) or 0))
+
     def _start_queued(self, now):
-        """Start held jobs, oldest first, whose repos are free, while a build slot is open and usage is ok."""
-        for jid in sorted(self._of("builder", "queued"), key=lambda j: self.slots[j].get("queued_at") or 0):
+        """Start held jobs, by priority, then oldest first, whose repos are free, while a build slot is open and usage is ok."""
+        for jid in self._by_priority(self._of("builder", "queued"), "queued_at"):
             if self._near_now(now) or not self._build_room():
                 return
             s = self.slots[jid]
@@ -154,7 +158,7 @@ class SlotsMixin:
 
     def _resume_waiting(self, now):
         """Builders waiting in `resume` take a free build slot before held and new jobs, not on the next heartbeat."""
-        for jid in sorted(self._of("builder", "resume"), key=lambda j: self.slots[j].get("started_at") or 0):
+        for jid in self._by_priority(self._of("builder", "resume"), "started_at"):
             if self._near_now(now) or not self._build_room(jid) or _open_questions(self.jobs.get(jid) or {}):
                 continue
             job = self._fresh(jid)

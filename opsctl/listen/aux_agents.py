@@ -185,6 +185,8 @@ class AuxMixin:
                 self.log("restart request %s: the job is held and nothing runs yet; dropped" % n)
                 os.remove(p)
                 continue
+            if rq.get("kind") == "park":
+                continue  # stages._take_parks reads it once no agent runs in the slot
             if s["role"] == "builder" and self._resume_held(jid, now):
                 continue  # kept until usage is ok again and a build slot is open
             qa_ref = "%s:%s" % (jid, agents._one(rq.get("sha"), 64))

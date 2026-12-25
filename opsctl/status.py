@@ -199,7 +199,7 @@ def job_lines(d):
         if s["pid"] is not None:
             extra.append("pid %d %s" % (s["pid"], "live" if s["alive"] else "gone"))
         extra = "; ".join(extra)
-        if s["state"] == "dead" and s["why"]:
+        if s["state"] in ("dead", "parked") and s["why"]:
             extra = "%s: %s" % (extra, s["why"]) if extra else s["why"]
         lines.append("job %s: %s %s%s%s" % (s["job_id"], s["role"] or "?", s["state"] or "?",
                                             " in %s" % s["cwd"] if s["cwd"] else "",

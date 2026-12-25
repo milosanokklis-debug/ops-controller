@@ -1,11 +1,14 @@
-"""Starting, reaping and relaunching a job's Qualifier or Builder."""
+"""Starting, reaping, parking and relaunching a job's Qualifier or Builder."""
+import os
 import re
 
 from opsctl import agents, qa, runs, usage, workspace
 from opsctl.hub import HubError
 from opsctl.listen.common import (AFTER_MERGE_NOTE, AUTO_NOTE, AUTO_RESUMES, AUX_MAX, CI_EVERY, CI_HOLD, CLEARED_FLAGS,
-                                  CLEARED_NOTE, _active, _add_dirs, _open_questions)
+                                  CLEARED_NOTE, ENDED, PARK_EVERY, PARKABLE, UNPARKED_NOTE, _active, _add_dirs,
+                                  _open_questions)
 from opsctl.listen.qualifier_chat import owner_section
+from opsctl.updater import _read_json
 
 RETRY_RESUME = 300  # a resume after the usage limit that failed to launch is tried again this much later
 FRESH = ("This is a fresh session: your earlier session is not resumed; the answers, progress log and any stored "
@@ -129,6 +132,8 @@ class StagesMixin:
         if s.get("role") == "builder" and rc == 0 and st == "building" and self._builder_exit_done(jid, job, now):
             return
         resume_at = self._limit_hit(s.get("log"), now)
+        if self._take_park(jid, s, st, now):
+            return
         if resume_at:
             self._pause(jid, s, resume_at, now)
             return
@@ -141,6 +146,57 @@ class StagesMixin:
             self._mark_flagged(s, job)
         self.log("job %s: %s %s; slot dead, %s" % (jid, s["role"], s["why"],
                                                    "parked for QA Kevin" if todo else "waiting for the watchdog and Devops"))
+
+    def _take_parks(self, now):
+        for jid, s in self.slots.items():
+            if s.get("role") == "builder" and s.get("state") in PARKABLE:
+                self._take_park(jid, s, (self.jobs.get(jid) or {}).get("state", "building"), now)
+
+    def _take_park(self, jid, s, job_state, now):
+        """Park the slot when `opsctl job park` left a request for it (_unpark ends it). No agent runs in the slot.
+        The request is dropped when the job is no longer building. True when the slot is parked now."""
+        path = os.path.join(self.state_dir, "requests", "%s.json" % jid)
+        rq = _read_json(path)
+        if s.get("role") != "builder" or rq.get("kind") != "park":
+            return False
+        os.remove(path)
+        if job_state != "building":
+            self.log("job %s: park request dropped, the job is %s" % (jid, job_state))
+            return False
+        if s.get("state") == "usage":
+            try:
+                self.hub.clear_flag(jid, "usage")
+            except HubError as e:
+                self.log("job %s: usage flag not cleared: %s" % (jid, e))
+        for k in ("flagged", "flag_cleared", "unparked"):
+            s.pop(k, None)
+        s.update(state="parked", parked_on=str(rq.get("until_job")), dead_at=None,
+                 why="parked until job %s ends: %s" % (rq.get("until_job"), rq.get("note")))
+        self.park_next.pop(jid, None)
+        self.log("job %s: Builder %s" % (jid, s["why"]))
+        return True
+
+    def _unpark(self, jobs, now):
+        """A parked slot whose other job has ended turns to `resume` (lease.after_renew launches it), unless someone
+        else is on its own job. The poll list answers for free; a job it does not show is read once per PARK_EVERY."""
+        listed = {str(j.get("id")): j for j in jobs if isinstance(j, dict)}
+        for jid, s in self.slots.items():
+            if s.get("state") != "parked" or self._someone_on_it(jid, listed.get(jid) or self.jobs.get(jid) or {}):
+                continue
+            on = s["parked_on"]
+            other = listed.get(on)
+            if other is None:
+                if self.park_next.get(jid, 0) > now:
+                    continue
+                self.park_next[jid] = now + PARK_EVERY
+                other = self._fresh(on)
+                if other is False:
+                    continue
+            ended = other.get("state") if other else "gone"
+            if other and ended not in ENDED:
+                continue
+            s.update(state="resume", auto_resumes=0, unparked=[on, ended], why="job %s is %s" % (on, ended))
+            self.log("job %s: Builder resumed once a build slot is free: %s" % (jid, s["why"]))
 
     def _auto_resume(self, jid, s, job, rc, now):
         """A Builder that exited rc 0 with its work unfinished is resumed in its session, at most AUTO_RESUMES times
@@ -219,18 +275,21 @@ class StagesMixin:
                     or (job.get("state") == "review" and self._ci_owns(jid, job, now)))
 
     def _resume_unfinished(self, jid, s, job, now, n, answered=()):
-        """Relaunch the slot's session with AUTO_NOTE, CLEARED_NOTE after a cleared flag, and AFTER_MERGE_NOTE when
-        after-merge items are due; n: this resume's number, kept on the new slot."""
-        cleared = s.get("flag_cleared")
+        """Relaunch the slot's session with AUTO_NOTE, UNPARKED_NOTE after a park, CLEARED_NOTE after a cleared flag,
+        and AFTER_MERGE_NOTE when after-merge items are due; n: this resume's number, kept on the new slot."""
+        cleared, unparked = s.get("flag_cleared"), s.get("unparked")
         due = ", ".join(self._after_merge_due(jid, job, now) or [])
-        note = "\n".join([CLEARED_NOTE] * bool(cleared) + [AFTER_MERGE_NOTE % due] * bool(due)) or AUTO_NOTE
+        notes = [UNPARKED_NOTE % tuple(unparked)] if unparked else []
+        notes += [CLEARED_NOTE] * bool(cleared) + [AFTER_MERGE_NOTE % due] * bool(due)
+        note = "\n".join(notes) or AUTO_NOTE
         self._relaunch(jid, s, job, now, answered=answered, note=note, fail_job=False)
         new = self.slots.get(jid)
         if new is s or (new or {}).get("state") != "running":
             return False
         new["auto_resumes"] = n
         try:
-            self.hub.progress(jid, "builder resumed by the listener: its devops or helpmee flag was cleared" if cleared
+            self.hub.progress(jid, "builder unparked by the listener: job %s is %s" % tuple(unparked) if unparked
+                              else "builder resumed by the listener: its devops or helpmee flag was cleared" if cleared
                               else "builder auto-resumed by the listener (%d/%d): %s"
                               % (n, AUTO_RESUMES, "merged, after-merge items not proven: %s" % due if due
                                  else "exited rc 0 with the job still %s" % job.get("state")))

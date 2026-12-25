@@ -20,21 +20,23 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-from opsctl import checksite, direction, followup, gate, handoff as handoff_check, infra, newrepo, proof, qa
+from opsctl import checksite, direction, followup, gate, handoff as handoff_check, infra, newrepo, proof, qa, state
 from opsctl.agents import BUILDERS, TIERS, data_block, is_plan
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import HubError
+from opsctl.listen.common import ENDED
+from opsctl.updater import _read_json
 
 ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments", "attach", "repo-create",
                 "imagegen", "direction", "qa-request", "touched", "owner-step", "proof run", "proof add", "proof list",
-                "proof check", "pr-drop", "followup"},
+                "proof check", "pr-drop", "followup", "park"},
     "qualifier": {"show", "progress", "ask", "direction", "qualify", "attachments", "attach", "chat", "history", "board", "touched",
                   "new-repo ask", "new-repo create"},
     "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "attach", "kit-fault",
-               "repo-create", "pr-drop", "browser", "owner-step"},
+               "repo-create", "pr-drop", "browser", "owner-step", "park"},
     "qa-kevin": {"show", "progress", "qa", "proof run", "proof list", "proof check", "followup"},
     "taskmaster": {"show", "check-result", "check-fix", "check-site", "owner-step"},
     "auditor": {"show", "progress", "finding", "spawn-fix", "target-note", "propose-project", "followup"},
@@ -209,6 +211,10 @@ def parser():
     f.add_argument("--kind", required=True, choices=["stalled", "question", "helpmee", "devops"])
     f.add_argument("--reason")
     sub.add_parser("restart", help="devops: ask the listener to restart the Builder").add_argument("--note", default="")
+    x = sub.add_parser("park", help="builder, devops: hold this job's Builder until another job has ended; the listener "
+                                    "resumes it then")
+    x.add_argument("--until-job", required=True, help="id of the job to wait for, in this lane and not ended")
+    x.add_argument("--reason", required=True, help="why, at most %d characters" % REASON_MAX)
     x = sub.add_parser("fix-pr", help="devops: push a repo fix from its devops/<topic> branch as a PR with auto-merge")
     x.add_argument("--dir", required=True, help="the checkout, on branch devops/<topic> with the fix committed")
     x.add_argument("--title", required=True)
@@ -318,7 +324,7 @@ def parser():
 
 
 def _browser(hub, jid, role, args, env, out):
-    from opsctl import browser_session, state
+    from opsctl import browser_session
     if not state.aux_running(env["OPSCTL_STATE_DIR"], jid, "devops"):
         raise Refused("no Devops run of job %s is in the listener's state" % jid)
     return browser_session.command(args, env, out)
@@ -1912,6 +1918,65 @@ def _request(env, jid, role, note, kind=None, **extra):
     os.replace(tmp, os.path.join(d, "%s.json" % jid))
 
 
+def _queued(env, jid):
+    """The job's request the listener has not taken yet, {} when there is none."""
+    return _read_json(os.path.join(env.get("OPSCTL_STATE_DIR") or "", "requests", "%s.json" % jid))
+
+
+def _refuse_queued_handback(env, jid, so):
+    kind = _queued(env, jid).get("kind")
+    if kind in ("qa-handback", "ci-handback", "qa-pass"):
+        raise Refused("a %s is queued for this job: the listener resumes the Builder with it when a build slot is "
+                      "free, %s" % (kind, so))
+
+
+def _parked_on(env, jid):
+    """The job that `jid` is parked on, or asked to be parked on, on this device; else None."""
+    rq = _queued(env, jid)
+    if rq:
+        return rq.get("until_job")
+    slot = ((state.load(env["OPSCTL_STATE_DIR"]).get("listener") or {}).get("slots") or {}).get(jid) or {}
+    return slot.get("parked_on") if slot.get("state") == "parked" else None
+
+
+def _park(hub, jid, role, args, env, out):
+    other, reason = args.until_job, " ".join(args.reason.split())
+    if not reason or len(reason) > REASON_MAX:
+        raise Refused("--reason says why this job waits, in 1 to %d characters" % REASON_MAX)
+    if not _ID.match(other):
+        raise Refused("--until-job %r is not a job id" % other)
+    if other == jid:
+        raise Refused("job %s cannot wait for itself" % jid)
+    st = (_find(hub, jid) or {}).get("state")
+    if st != "building":
+        raise Refused("only a building job is parked; this one is %s" % (st or "unknown"))
+    try:
+        waits_for = _find(hub, other)
+    except HubError as e:
+        raise Refused("job %s cannot be read in this lane: %s" % (other, e))
+    if waits_for is None:
+        raise Refused("job %s cannot be read in this lane: the hub does not know it" % other)
+    if waits_for.get("state") in ENDED:
+        raise Refused("job %s has already ended (%s): nothing to wait for" % (other, waits_for["state"]))
+    _refuse_queued_handback(env, jid, "so it is not parked")
+    seen, at = [], other
+    while at and at not in seen:
+        seen.append(at)
+        at = _parked_on(env, at)
+        if at == jid:
+            raise Refused("job %s is itself parked on this job (%s): neither would ever start"
+                          % (other, " -> ".join(seen + [jid])))
+    _request(env, jid, role, reason, kind="park", until_job=other)
+    text = "parked until job %s ends: %s" % (other, reason)
+    try:
+        hub.progress(jid, "%s: %s" % (role, text))
+    except HubError as e:
+        out.write("opsctl job: park logged locally only (hub said: %s)\n" % e)
+    out.write("%s. The listener resumes the Builder then. %s\n" % (
+        text, "Clear the flag and end your turn." if role == "devops" else "Push your work and end your turn now."))
+    return 0
+
+
 def _restart(hub, jid, role, args, env, out):
     try:
         approved = (hub.job(jid) or {}).get("state") == "approved"
@@ -1920,14 +1985,7 @@ def _restart(hub, jid, role, args, env, out):
     if approved:
         out.write("job %s is approved, not claimed yet: nothing to restart; it starts when a build slot is free\n" % jid)
         return 0
-    try:
-        with open(os.path.join(env.get("OPSCTL_STATE_DIR") or "", "requests", "%s.json" % jid)) as f:
-            kind = json.load(f).get("kind")
-    except (OSError, ValueError, AttributeError):
-        kind = None
-    if kind in ("qa-handback", "ci-handback", "qa-pass"):
-        raise Refused("a %s is queued for this job: the listener resumes the Builder with it when a build slot is "
-                      "free, so no restart is needed" % kind)
+    _refuse_queued_handback(env, jid, "so no restart is needed")
     _request(env, jid, role, args.note[:2000])
     try:
         hub.progress(jid, "devops: restart requested%s" % (": " + args.note if args.note else ""))
@@ -2721,7 +2779,7 @@ ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "
            "direction": _direction, "answer": _answer,
            "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done, "pr-drop": _pr_drop,
            "finish": _finish, "mode": _mode, "flag": _flag,
-           "restart": _restart, "attachments": _attachments, "attach": _attach, "fix-pr": _fix_pr, "repo-create": _repo_create, "ci-push": _ci_push,
+           "restart": _restart, "park": _park, "attachments": _attachments, "attach": _attach, "fix-pr": _fix_pr, "repo-create": _repo_create, "ci-push": _ci_push,
            "handback": _handback, "finding": _finding, "followup": _followup, "spawn-fix": _spawn_fix, "target-note": _target_note,
            "propose-project": _propose_project,
            "check-result": _check_result, "check-fix": _check_fix, "check-site": _check_site, "owner-step": _owner_step,

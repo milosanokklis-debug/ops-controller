@@ -52,6 +52,7 @@ _SECRET = re.compile(r"""(?i)((?:key|token|secret|password)\w{0,99}["']?\s*[=:]\
                      r"|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)")
 _FIGMA_ID = re.compile(r"figma\.com/|node-id=", re.I)
 ASK_AUDIENCE = {"builder": "steven", "qualifier": "owner"}
+REASON_MAX = 1000
 PROOF_HELP = ("a JSON list of 1 to 10 proof items (cmd: command, exit, excerpt; ref: path:line, excerpt; metric: "
               "name, before, after; link: url), at most 4000 characters")
 
@@ -174,8 +175,11 @@ def parser():
                        "no longer holds the job's done")
     a.add_argument("--pr", required=True)
     a.add_argument("--reason", required=True, help="why its change is not needed, or which PR has it")
-    sub.add_parser("finish", help="local-builder: post the report and end the job done (no PR)").add_argument(
-        "--report-file", required=True)
+    a = sub.add_parser("finish", help="local-builder: post the report and end the job done (no PR)")
+    a.add_argument("--report-file", required=True)
+    a.add_argument("--not-achieved", action="store_true", help="the steps could not run: the first call asks BigBossSteven, "
+                   "the next one, once he approved, ends the job failed as not achieved (hub v3.102)")
+    a.add_argument("--reason", help="with --not-achieved: why, at most %d characters" % REASON_MAX)
     pf = sub.add_parser("proof", help="builder: record and read the job's proofs (hub v3.78); qa-kevin: re-run a "
                         "sample with --step qa --kind rerun")
     ops = pf.add_subparsers(dest="op", parser_class=_Parser)
@@ -1650,13 +1654,15 @@ def _merge_at(gh, pr, head):
     return None if merged else "%s is not merged yet after the merge call" % pr
 
 
-REPORT_MAX, NOTE_MAX = 10000, 2000
+REPORT_MAX, NOTE_MAX, ITEM_TITLE_MAX = 10000, 2000, 120
 
 
 def _finish(hub, jid, role, args, env, out):
     """A local-builder job ends done with its report: the report as progress (at most REPORT_MAX characters, in
     entries that fit the client's text cap) and its start as the done note. No PR."""
-    from opsctl.hub import MAX_TEXT
+    reason = " ".join((args.reason or "").split())
+    if args.not_achieved != bool(reason) or len(reason) > REASON_MAX:
+        raise Refused("--not-achieved and --reason go together, the reason at most %d characters" % REASON_MAX)
     j = _find(hub, jid)
     if j is None:
         raise Refused("job %s not found in this device's lane" % jid)
@@ -1673,12 +1679,20 @@ def _finish(hub, jid, role, args, env, out):
     if j.get("state") == "done":
         out.write("job done (already done)\n")
         return 0
+    if args.not_achieved:
+        return _not_achieved(hub, jid, role, j, reason, report, path, env, out)
     why = gate.check(j, gate.LOCAL, None, _job_proofs(hub, jid)) if gate.mode(j) == "critical" else None
     if why:
         raise Refused("critical job: %s; a read-only verifier checks the results first" % why)
     held = _proofs_held(j, jid, hub, None)
     if held:
         raise Refused("proofs missing: %s (opsctl job proof run|add, then finish again)" % "; ".join(held))
+    _post_report(hub, jid, report, path, env)
+    return _complete_done(hub, jid, out, "report posted", note=report[:NOTE_MAX])
+
+
+def _post_report(hub, jid, report, path, env):
+    from opsctl.hub import MAX_TEXT
     body = report[:REPORT_MAX]
     if len(report) > REPORT_MAX:
         body += "\n\n(report cut at %d characters; the full report is %s on %s)" % (REPORT_MAX, path,
@@ -1687,7 +1701,40 @@ def _finish(hub, jid, role, args, env, out):
     parts = [body[i:i + size] for i in range(0, len(body), size)]
     for i, part in enumerate(parts, 1):
         hub.progress(jid, ("report (%d/%d):\n" % (i, len(parts)) if len(parts) > 1 else "report:\n") + part)
-    return _complete_done(hub, jid, out, "report posted", note=report[:NOTE_MAX])
+
+
+NOT_ACHIEVED = "NOT ACHIEVED:"
+
+
+def _not_achieved(hub, jid, role, j, reason, report, path, env, out):
+    """Ends a local job whose steps could not run as failed, never as a pass, so no proof or critical gate applies:
+    BigBossSteven approves the reason first. One approval ends one run (the hub's rule), so a retried job asks again."""
+    states = proof.item_states(j, _job_proofs(hub, jid))
+    if states and all(state == "proven" for _, _, state in states):
+        raise Refused("every step and Done-when item is proven: end with `opsctl job finish --report-file ...`")
+    head = "%s %s" % (NOT_ACHIEVED, reason)
+    text = "\n".join([head] + ["%s: %s (%s)" % (handoff_check.label(key), state, title[:ITEM_TITLE_MAX])
+                               for key, title, state in states])
+    asked = [q for q in j.get("questions") or [] if q.get("audience") == "steven" and q["text"].startswith(NOT_ACHIEVED)]
+    if any(q.get("answer") is None for q in asked):
+        out.write("BigBossSteven has not answered yet; end your turn now, you are resumed with the answer\n")
+        return 0
+    q = next((q for q in reversed(asked) if q["text"].split("\n")[0] == head), None)
+    if q is None:
+        return _post_question(hub, jid, role, text, out)
+    if not q["answer"].startswith("APPROVED"):
+        raise Refused("BigBossSteven did not approve ending this job as not achieved: %s" % q["answer"])
+    _post_report(hub, jid, "%s\n\n%s" % (text, report), path, env)
+    try:
+        hub.complete(jid, "not_achieved", note=reason, question_id=q["id"])
+    except HubError as e:
+        if e.status == 422:
+            raise Refused("the hub does not take not_achieved (needs hub v3.102): update the hub; the job stays open")
+        if isinstance(e.body, dict) and e.body.get("error") == "not_approved":
+            return _post_question(hub, jid, role, text, out)
+        raise
+    out.write("job ended as not achieved (report posted)\n")
+    return 0
 
 
 def _redact(text):

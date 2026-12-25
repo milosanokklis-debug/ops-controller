@@ -197,7 +197,7 @@ class DevopsParksTest(ParkCase):
     def test_a_usage_flag_the_hub_did_not_clear_is_cleared_later_and_the_builder_still_resumes(self):
         jid = self.dead()
         self.L._pause(jid, self.L.slots[jid], self.w.now + 300, self.w.now)
-        clear, down = self.hub.clear_flag, [HubError("down", status=503)]
+        clear, down = self.hub.clear_flag, [HubError("down", status=503), HubError("slow down", status=429)]
 
         def flaky(*args):
             if down:

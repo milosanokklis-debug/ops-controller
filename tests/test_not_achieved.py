@@ -127,6 +127,15 @@ class FinishTest(FinishCase):
         self.end()
         self.assertEqual(len(self.reports()), 1)
 
+    def test_the_end_says_when_an_earlier_posted_report_was_kept(self):
+        self.end()
+        self.answer("APPROVED")
+        self.w.not_achieved = False
+        self.end()
+        self.w.not_achieved = True
+        self.assertIn("the report posted earlier was kept", self.end()[1])
+        self.assertEqual((self.job["state"], len(self.reports())), ("failed", 1))
+
     def test_a_report_cut_off_halfway_is_posted_again(self):
         self.end()
         self.answer("APPROVED")

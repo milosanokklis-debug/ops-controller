@@ -43,7 +43,7 @@ class QaLostRestartTest(KevinCase):
         self.assertEqual(s["state"], "dead")
         self.assertIn("QA Kevin request for %s@%s pending" % (URL, HEAD[:12]), s["why"])
         ended = [m for m in self.logs if jid in m and "slot dead" in m]
-        self.assertTrue(ended and "parked for QA Kevin" in ended[-1], ended)
+        self.assertTrue(ended and "waiting for QA Kevin" in ended[-1], ended)
         self.assertNotIn("waiting for the watchdog and Devops", ended[-1])
         self.launcher.add(FakeHandle(ticks=10 ** 6, pid=960))
         self.run_for(120, L=L2)

@@ -24,13 +24,19 @@ def _read(path):
         return f.read()
 
 
-def _blocks(root):
+def shared_blocks(root):
     return {m.group(2): m.group(3) for m in _pattern("[a-z-]+").finditer(_read(os.path.join(root, CANON)))}
+
+
+def fill(text, blocks):
+    for name, want in blocks.items():
+        text = _pattern(name).sub(lambda m: m.group(1) + want + m.group(4), text)
+    return text
 
 
 def _run(root, write):
     problems = []
-    blocks = _blocks(root)
+    blocks = shared_blocks(root)
     for agent in AGENTS:
         path = os.path.join(root, "agents", agent)
         text = new = _read(path)
@@ -40,7 +46,7 @@ def _run(root, write):
                 problems.append("%s: %s missing" % (agent, name))
             elif found[0][2] != want:
                 if write:
-                    new = _pattern(name).sub(lambda m: m.group(1) + want + m.group(4), new)
+                    new = fill(new, {name: want})
                 else:
                     problems.append("%s: %s drifted" % (agent, name))
         if new != text:

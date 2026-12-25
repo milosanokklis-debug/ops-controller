@@ -74,12 +74,12 @@ if [ -f scripts/instruction_size.py ]; then
     agents/qualifier.md=1550
     agents/shared/hub-builder.md=533
     agents/taskmaster.md=1004
-    agents/ui-components.md=1380
-    agents/ui-layout.md=1386
+    agents/ui-components.md=1266
+    agents/ui-layout.md=1248
     agents/ui-qa-checker.md=172
-    agents/ui-qa.md=1479
-    agents/ui-state.md=1465
-    agents/ui-tokens.md=1342
+    agents/ui-qa.md=1300
+    agents/ui-state.md=1297
+    agents/ui-tokens.md=1243
   )
   python3 scripts/instruction_size.py "${caps[@]/#/--max-words=}" >/dev/null || {
     echo "verify: shorten the file, or edit its cap line in scripts/verify.sh (deleted file: remove the line)" >&2

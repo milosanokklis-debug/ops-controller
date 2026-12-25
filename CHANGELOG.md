@@ -19,6 +19,9 @@
 - A merge on ops-qol-agents updates and reinstalls it in its own merge pass again, when the merge entry or the
   checkout's `origin` still uses the old name `ops-pc-agents`. It was reported "not cloned on this device" and waited
   for the hourly timer (job cabe2c2e).
+- The five UI stage agents (`agents/ui-*.md`) are rendered from one template, `agents-src/ui-stage.md.tmpl`, by
+  `scripts/gen_ui_stages.py`, and each is at most 1,300 words. What a stage reads, writes, runs and asks stays the same
+  (minimal instructions F5, job 81b8aaf9).
 - The lane console, BigBossSteven, the project manager, Devops, QA Kevin and the agent maker read at most 1,000 words of
   instructions each, 10,246 in total before. Every rule, command and gate stays, and the word caps in
   `scripts/verify.sh` hold the new sizes (minimal instructions F10, job 3fe638d5).

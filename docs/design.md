@@ -172,7 +172,11 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   for Qualifiers, aux agents, killed runs, rc != 0 exits, or a run that ended while the listener was down.
 - After-merge items (`job.after_merge`, hub v3.101): with every PR merged and an item not proven, the listener does
   not complete the job. It queues the merge's update pass once (`tries["merged:<id>"]`, saved, since that pass
-  restarts the listener) and resumes the waiting Builder, whatever its exit code, with a note naming the open items;
+  restarts the listener) and resumes the waiting Builder, whatever its exit code, with a note naming the open items.
+  It does so only once that pass has removed the queue entry (job 880184bb), since the proofs may need the deploy the
+  pass does. Until then the slot waits in `resume`: no auto-resume is counted, no flag is set, and a restarted listener
+  still waits, as the hold is read from the queue file. The hold ends `MERGE_HOLD_MAX` (20 min) after the merge was
+  queued, or after `HOLD_MAX` (3 h) while the update unit runs. Without `systemctl` nothing is held. For the resume
   the same `AUTO_RESUMES` cap and `stalled` flag apply. Once a `stalled` flag set this way is cleared, the owner gets
   one HELPMEE; clearing it starts the Builder again. The proofs are read only when the job changed or
   the last read failed, and the wait after a read doubles from 1 to 10 minutes: at most 148 reads a day (300 rows

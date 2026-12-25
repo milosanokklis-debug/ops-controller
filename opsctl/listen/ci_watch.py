@@ -4,7 +4,7 @@ import os
 
 from opsctl import agents
 from opsctl.hub import HubError, LeaseLost, seconds
-from opsctl.listen.common import AFTER_MERGE_EVERY, AUTO_RESUMES, CI_BACKOFF_MAX, CI_EVERY, CI_HOLD, CI_SETTLE, CMD_BACKOFF, HELPMEE_RECHECK_EVERY, HELPMEE_RECHECK_SECS, INFRA_EVERY, MERGE_REFUSED, MERGE_SETTLE, _active, _open_questions, _utc
+from opsctl.listen.common import AFTER_MERGE_EVERY, AUTO_RESUMES, CI_BACKOFF_MAX, CI_EVERY, CI_HOLD, CI_SETTLE, CMD_BACKOFF, HELPMEE_RECHECK_EVERY, HELPMEE_RECHECK_SECS, HOLD_MAX, INFRA_EVERY, MERGE_HOLD_MAX, MERGE_REFUSED, MERGE_SETTLE, _active, _open_questions, _utc
 
 DROPS_REFUSED = "every PR of the job was dropped, but the hub refuses to end it: "
 
@@ -140,7 +140,6 @@ class CiWatchMixin:
         if self._gate_holds(jid, job, [(u, h) for u, _, _, h in seen]):
             return False
         if self._after_merge_open(jid, job, now) != []:
-            self._queue_merge(jid, job, now, max(a or "" for _, _, a, _ in seen) or None)
             return False
         urls = ", ".join(u for u, _, _, _ in seen)
         note = "merged: %s (Builder exited rc 0; seen by the listener)" % urls
@@ -161,6 +160,28 @@ class CiWatchMixin:
         self._merged(jid, dict(fresh, pr_url=fresh.get("pr_url") or seen[0][0]), now,
                      merged_at=max(a or "" for _, _, a, _ in seen) or None, note=note)
         return True
+
+    def _queue_ended_merge(self, jid, job, now):
+        """A Builder ended with every PR on its branch merged and after-merge items open: the update pass is queued before
+        anyone decides on a resume, so that _merge_held sees it."""
+        seen = self._branch_prs(jid, job, now) if job.get("after_merge") else None
+        if seen and all(m for _, m, _, _ in seen) and self._after_merge_open(jid, job, now) != [] \
+                and not self._gate_holds(jid, job, [(u, h) for u, _, _, h in seen]):
+            self._queue_merge(jid, job, now, max(a or "" for _, _, a, _ in seen) or None)
+
+    def _merge_held(self, jid, job, now):
+        """The merge of a job with after-merge items still waits for the update pass that deploys it, so its Builder is not
+        resumed yet: at most MERGE_HOLD_MAX after it was queued, or HOLD_MAX while the update unit runs. The PRs it was
+        queued for were all merged then; a job that has other PRs since is not held."""
+        from opsctl.updater import merge_queue
+        if self.systemctl is None or not job.get("after_merge") \
+                or self.tries.get("merged:%s" % jid) != sorted(self._job_prs(job, now)):
+            return False
+        entry = next((e for e in merge_queue(self.state_dir) if str(e["job_id"]) == jid), None)
+        if entry is None:
+            return False
+        waited = now - (entry.get("queued_at") or 0)
+        return waited < MERGE_HOLD_MAX or (waited < HOLD_MAX and self._update_active())
 
     def _gate_holds(self, jid, job, heads):
         """A critical job whose merged PRs [(url, head)] lack review and verdict PASS at their head, or a QA Kevin job
@@ -317,15 +338,16 @@ class CiWatchMixin:
         return self._after_merge_open(jid, job, now) if seen and all(m for _, m, _, _ in seen) else []
 
     def _after_merge_resume(self, jid, j, now):
-        """The parked Builder of a merged job with open after-merge items is resumed as after an unfinished exit; past the
-        cap one `stalled` flag is set, and once that is cleared the owner gets one HELPMEE. A cleared HELPMEE or devops
-        flag resumes it on its own path (stages._flag_cleared)."""
+        """The parked Builder of a merged job with open after-merge items is resumed as after an unfinished exit, once the
+        update pass ran (_merge_held); past the cap one `stalled` flag is set, and once that is cleared the owner gets one
+        HELPMEE. A cleared HELPMEE or devops flag resumes it on its own path (stages._flag_cleared)."""
         s = self.slots[jid]
         if not self._parked(j) or _open_questions(j) or s.get("flagged"):
             return
         if (s.get("auto_resumes") or 0) > AUTO_RESUMES:
             open_ = self._after_merge_open(jid, j, now)
-            if open_ and not any(_active(j, kind) for kind in ("stalled", "helpmee", "usage")):
+            if open_ and not any(_active(j, kind) for kind in ("stalled", "helpmee", "usage")) \
+                    and not self._merge_held(jid, j, now):
                 self._ask_owner(jid, "merged, but its Builder ended %d times without proving the after-merge items %s. Clear "
                                      "this flag to start it again" % (s["auto_resumes"], ", ".join(open_)))
             return

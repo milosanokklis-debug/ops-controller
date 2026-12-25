@@ -163,14 +163,20 @@ class CiWatchMixin:
 
     def _queue_ended_merge(self, jid, job, now):
         """A Builder ended with every PR on its branch merged and after-merge items open: the update pass is queued before
-        anyone decides on a resume, so that _merge_held sees it. The PRs are read again: the merge may be seconds old."""
+        anyone decides on a resume, so that _merge_held sees it. The PRs are read again: the merge may be seconds old.
+        One the Builder never reported is recorded on the job."""
         if not job.get("after_merge"):
             return
         for pr in self._job_prs(job, now):
             self.pr_seen.pop(pr, None)
         seen = self._branch_prs(jid, job, now)
-        if seen and all(m for _, m, _, _ in seen) and self._after_merge_open(jid, job, now) != [] \
+        if self._after_merge_due(jid, job, now) != [] \
                 and not self._gate_holds(jid, job, [(u, h) for u, _, _, h in seen]):
+            if not self._job_prs(job, now):
+                urls = [u for u, _, _, _ in seen]
+                found = {"pr_urls": urls} if len(urls) > 1 else {"pr_url": urls[0]}
+                self._ci_note(jid, "listener: merged PR found", **found)
+                job.update(found)
             self._queue_merge(jid, job, now, max(a or "" for _, _, a, _ in seen) or None)
 
     def _merge_held(self, jid, job, now):

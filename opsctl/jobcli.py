@@ -1719,6 +1719,7 @@ def _report_posted(j, since):
 
 
 NOT_ACHIEVED = "NOT ACHIEVED:"
+HUB_CLOSED = "(closed: "  # the hub's own answer to a question still open when its run ended
 
 
 def _not_achieved(hub, jid, role, j, reason, report, path, env, out):
@@ -1740,7 +1741,7 @@ def _not_achieved(hub, jid, role, j, reason, report, path, env, out):
     if escalated and any(x.get("audience") == "owner" and x.get("answer") is None for x in j["questions"]):
         out.write("the owner has not answered yet; end your turn now, you are resumed with the answer\n")
         return 0
-    if q is None or escalated:
+    if q is None or escalated or q["answer"].startswith(HUB_CLOSED):
         return _post_question(hub, jid, role, text, out)
     if not q["answer"].startswith("APPROVED"):
         raise Refused("BigBossSteven did not approve ending this job as not achieved: %s" % q["answer"])

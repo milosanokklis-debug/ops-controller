@@ -161,7 +161,7 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   and base, the results and each required-context file in data blocks, or the line that the folder is missing or
   empty. The watchdog leaves the dead Builder slot alone while he runs.
 - A Builder that exits (any rc, an adopted pid gone at a listener restart included) with its QA request pending
-  parks for him: the slot is dead with a `why` naming the request, and the log says "waiting for QA Kevin". A stale
+  waits for him: the slot is dead with a `why` naming the request, and the log says "waiting for QA Kevin". A stale
   HELPMEE no longer holds him off: the listener asks the hub once (`stale-helpmee:<flag id>` in tries) to clear a
   helpmee older than the job's newest progress entry, and the hub (contract v3.85) clears it only when a job state
   change came after it; a 403 is logged once, and the recovery posts `recovery: HELPMEE "<reason>" is stale (job moved
@@ -202,7 +202,7 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   for Qualifiers, aux agents, killed runs, rc != 0 exits, or a run that ended while the listener was down.
 - After-merge items (`job.after_merge`, hub v3.101): with every PR merged and an item not proven, the listener does
   not complete the job. It queues the merge's update pass once (`tries["merged:<id>"]`, saved, since that pass
-  restarts the listener) and resumes the parked Builder, whatever its exit code, with a note naming the open items;
+  restarts the listener) and resumes the waiting Builder, whatever its exit code, with a note naming the open items;
   the same `AUTO_RESUMES` cap and `stalled` flag apply. Once a `stalled` flag set this way is cleared, the owner gets
   one HELPMEE; clearing it starts the Builder again. The proofs are read only when the job changed or
   the last read failed, and the wait after a read doubles from 1 to 10 minutes: at most 148 reads a day (300 rows

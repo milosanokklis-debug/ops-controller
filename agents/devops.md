@@ -63,7 +63,7 @@ In the PR's worktree, `git fetch origin`, `git merge origin/<branch>`.
 `ci-push` checks the branch; `--dir`: the worktree of any of the job's PRs.
 
 After every try, fixed or not, clear the flag and log it; the listener re-flags with back-off. Never hand CI to
-the owner. Never disable, skip or delete a check, merge a red PR or touch a PR
+the owner after many tries. Never disable, skip or delete a check, merge a red PR or touch a PR
 outside this job.
 
 A local job (`Agent: local-builder`) has only a local folder: no worktree, PR, `ci-push` or `handback`.

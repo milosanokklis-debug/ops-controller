@@ -6,6 +6,7 @@ import unittest
 from unittest import mock
 
 from opsctl import hub as hubmod
+from opsctl.listen.common import ESCALATED
 from tests.agentsim import ScriptLauncher
 from tests.test_builders import BuildersCase
 from tests.test_gate import GateCase
@@ -116,6 +117,40 @@ class FinishTest(FinishCase):
         self.assertEqual(rc, 2)
         self.assertIn("update the hub", out)
         self.assertEqual(self.job["state"], "building")
+
+    def test_the_report_is_posted_once_for_one_approval(self):
+        self.w.not_achieved = False
+        self.end()
+        self.answer("APPROVED")
+        self.end()
+        self.w.now += 60
+        self.end()
+        self.assertEqual(len(self.reports()), 1)
+
+    def test_a_retried_job_posts_no_report_before_its_new_approval(self):
+        self.end()
+        self.answer("APPROVED")
+        self.end()
+        self.w.now += 60
+        self.job["state"] = "approved"
+        self.hub.claim_stage("approved")
+        self.end()
+        self.assertEqual((len(self.reports()), len(self.asked())), (1, 2))
+        self.w.now += 60
+        self.answer("APPROVED")
+        self.assertEqual(self.end()[0], 0)
+        self.assertEqual((len(self.reports()), self.job["state"]), (2, "failed"))
+
+    def test_an_escalated_question_waits_for_the_owner_and_is_then_asked_again(self):
+        self.end()
+        self.hub.ask(self.jid, "HELPMEE: may this job end?", audience="owner")
+        self.w.person_answer(self.asked()[0]["id"], ESCALATED % "BigBossSteven could not answer it in 2 tries")
+        rc, out = self.end()
+        self.assertEqual((rc, len(self.asked())), (0, 2), out)
+        self.assertIn("end your turn", out)
+        self.answer("It may end.")
+        self.assertEqual(self.end()[0], 0)
+        self.assertEqual((self.asked()[-1]["audience"], len(self.asked())), ("steven", 3))
 
     def test_a_retried_job_asks_for_a_new_approval(self):
         self.end()

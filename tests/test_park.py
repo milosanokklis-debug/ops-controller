@@ -4,6 +4,7 @@ import io
 import json
 import os
 import unittest
+from unittest import mock
 
 from opsctl import jobcli, status, watchdog
 from opsctl.hub import HubError
@@ -192,6 +193,33 @@ class DevopsParksTest(ParkCase):
         self.end_other()
         self.run_for(700)
         self.assert_unparked_once(jid)
+
+    def test_a_usage_flag_the_hub_did_not_clear_is_cleared_later_and_the_builder_still_resumes(self):
+        jid = self.dead()
+        self.L._pause(jid, self.L.slots[jid], self.w.now + 300, self.w.now)
+        clear, down = self.hub.clear_flag, [HubError("down", status=503)]
+
+        def flaky(*args):
+            if down:
+                raise down.pop()
+            return clear(*args)
+        self.hub.clear_flag = flaky
+        self.park(jid)
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=902))
+        self.run_for(300)
+        self.assertEqual(self.state_of(jid), "parked")
+        self.assertIsNone(self.w.active_flag(jid, "usage"))
+        self.end_other()
+        self.run_for(700)
+        self.assert_unparked_once(jid)
+
+    def test_a_hub_without_a_usage_flag_is_asked_to_clear_it_once(self):
+        jid = self.dead()
+        self.L._pause(jid, self.L.slots[jid], self.w.now + 300, self.w.now)
+        self.hub.clear_flag = mock.Mock(side_effect=HubError("no such flag", status=404))
+        self.park(jid)
+        self.run_for(300)
+        self.assertEqual((self.state_of(jid), self.hub.clear_flag.call_count), ("parked", 1))
 
     def test_a_slot_that_waits_for_build_room_is_parked(self):
         jid = self.dead()

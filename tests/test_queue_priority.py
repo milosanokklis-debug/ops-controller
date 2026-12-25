@@ -157,7 +157,6 @@ class UrgentClaimTest(PriorityCase):
         self.finish(run)
         self.poll()
         self.assertEqual((self.state(held), self.state(urgent)), ("queued", "running"))
-        self.assertEqual([m for m in self.logs if urgent in m and "not claimed" in m and "held queue" in m], [])
 
     def test_also_with_the_held_queue_full_and_a_priority_raised_later(self):
         self.setup_slots(max_builds=2)
@@ -169,6 +168,13 @@ class UrgentClaimTest(PriorityCase):
         self.finish(run)
         self.poll()
         self.assertEqual([self.state(j) for j in held + [urgent, run2]], ["queued", "queued", "running", "running"])
+
+    def test_the_claimed_job_is_not_logged_as_not_claimed(self):
+        self.held(priority=2)
+        urgent = self.job(priority=0)
+        self.poll()
+        self.assertEqual(self.state(urgent), "running")
+        self.assertEqual([m for m in self.logs if urgent in m and "not claimed" in m], [])
 
     def test_an_equal_priority_does_not_jump_the_held_job(self):
         held, new = self.held(priority=1), self.job(priority=1)

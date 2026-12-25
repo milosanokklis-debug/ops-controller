@@ -127,6 +127,13 @@ class FinishTest(FinishCase):
         self.end()
         self.assertEqual(len(self.reports()), 1)
 
+    def test_a_report_cut_off_halfway_is_posted_again(self):
+        self.end()
+        self.answer("APPROVED")
+        self.hub.progress(self.jid, "report (1/2):\nNOT ACHIEVED: " + WHY)
+        self.assertEqual(self.end()[0], 0)
+        self.assertEqual(len(self.reports()), 2)
+
     def test_a_retried_job_posts_no_report_before_its_new_approval(self):
         self.end()
         self.answer("APPROVED")

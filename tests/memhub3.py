@@ -36,6 +36,7 @@ class World:
         self.command_routes = True  # False: an older hub, the command routes answer 404
         self.multi_repo = False    # True: a hub with related_repos on qualify and pr_urls on progress (else 422)
         self.multi_pr = True       # False: a hub before v3.98, one merged PR ends the job and prs/settle answers 404
+        self.not_achieved = True   # False: a hub before v3.102, complete answers 422 to not_achieved
         self.reopens = {}          # v3.98: job id -> how often it was reopened (after 2: review with a devops flag)
         self.merged_sent = []      # the merged_prs of each complete
         self.pr_rows = {}          # v3.98: job id -> PRs in job_prs only
@@ -689,16 +690,18 @@ class DeviceHub:
         self._touch(j)
         return True
 
-    def complete(self, jid, result, pr_url=None, note=None, merged_prs=None):
+    def complete(self, jid, result, pr_url=None, note=None, merged_prs=None, question_id=None):
         self._log("complete", jid, result)
         self.w.merged_sent.append(merged_prs)
         if self.w.complete_queued:
-            self.w.queued.append(lambda: self._complete(jid, result, pr_url, note, merged_prs))
+            self.w.queued.append(lambda: self._complete(jid, result, pr_url, note, merged_prs, question_id))
             return None
-        return self._complete(jid, result, pr_url, note, merged_prs)
+        return self._complete(jid, result, pr_url, note, merged_prs, question_id)
 
-    def _complete(self, jid, result, pr_url=None, note=None, merged_prs=None):
+    def _complete(self, jid, result, pr_url=None, note=None, merged_prs=None, question_id=None):
         j = self._job(jid)
+        if result == "not_achieved":
+            return self._not_achieved(j, note, question_id)
         if not (self._held(j) or self._review_held(j)):
             _err(409, "lease_lost")
         if result == "done":
@@ -720,6 +723,24 @@ class DeviceHub:
         else:
             j["note"] = note
             self.w._retry(j, "job.failed")
+        self._touch(j)
+        return True
+
+    def _not_achieved(self, j, note, question_id):
+        """v3.102: the holder's building local job ends failed once Steven approved; one approval ends one run."""
+        if not self.w.not_achieved or not note or not question_id:
+            _err(422, "bad_body")
+        if j.get("agent") != "local-builder" or j["state"] != "building" or not self._held(j):
+            _err(409, "bad_state")
+        ended = max([e["at"] for e in self.w.events if e["type"] == "job.not_achieved" and e["subject_id"] == j["id"]] or [0])
+        q = next((q for q in self.w.questions if q["id"] == question_id and q["job_id"] == j["id"]), None)
+        if (q is None or q["audience"] != "steven" or not q["text"].startswith("NOT ACHIEVED:")
+                or not (q["answer"] or "").startswith("APPROVED") or q["asked_at"] <= ended):
+            _err(409, "not_approved")
+        j.update(state="failed", note="not achieved: %s" % note, holder=None, lease_expires_at=None)
+        for q in self.w.open_questions(j["id"]):
+            q.update(answer="", answered_by="hub", answered_at=self.w.now)
+        self.w.event(self.actor, "job.not_achieved", j["id"])
         self._touch(j)
         return True
 

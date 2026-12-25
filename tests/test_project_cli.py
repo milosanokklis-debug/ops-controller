@@ -368,6 +368,15 @@ class ProjectCli(unittest.TestCase):
         self.assertEqual(rc, 2, out)
         self.assertIsNone(self.w.questions[-1]["answer"])
 
+    def test_manager_cannot_approve_a_not_achieved_question(self):
+        self.w.projects[self.pid]["drive"] = "auto"
+        self.w.questions.append({"id": "q3", "job_id": self.section, "text": "NOT ACHIEVED: no result yet\nstep 1: not run (One)",
+                                 "answer": None, "answered_at": None, "audience": "steven", "answered_by": None})
+        rc, out = self.run_("manager", self.plan, "answer", "--question", "q3", "--text", "APPROVED: it waits")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("BigBossSteven", out)
+        self.assertIsNone(self.w.questions[-1]["answer"])
+
     SHA = "a" * 40
 
     def done_section(self, pr):

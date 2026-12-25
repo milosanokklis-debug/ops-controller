@@ -20,21 +20,23 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-from opsctl import checksite, direction, followup, gate, handoff as handoff_check, infra, newrepo, proof, qa
+from opsctl import checksite, direction, followup, gate, handoff as handoff_check, infra, newrepo, proof, qa, state
 from opsctl.agents import BUILDERS, TIERS, data_block, is_plan
 from opsctl.claude import MAX_RELATED
-from opsctl.hub import HubError
+from opsctl.hub import MAX_TEXT, HubError
+from opsctl.listen.common import ENDED, ESCALATED_HEAD
+from opsctl.updater import _read_json
 
 ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments", "attach", "repo-create",
                 "imagegen", "direction", "qa-request", "touched", "owner-step", "proof run", "proof add", "proof list",
-                "proof check", "pr-drop", "followup"},
+                "proof check", "pr-drop", "followup", "park"},
     "qualifier": {"show", "progress", "ask", "direction", "qualify", "attachments", "attach", "chat", "history", "board", "touched",
                   "new-repo ask", "new-repo create"},
     "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "attach", "kit-fault",
-               "repo-create", "pr-drop", "browser", "owner-step"},
+               "repo-create", "pr-drop", "browser", "owner-step", "park"},
     "qa-kevin": {"show", "progress", "qa", "proof run", "proof list", "proof check", "followup"},
     "taskmaster": {"show", "check-result", "check-fix", "check-site", "owner-step"},
     "auditor": {"show", "progress", "finding", "spawn-fix", "target-note", "propose-project", "followup"},
@@ -52,6 +54,7 @@ _SECRET = re.compile(r"""(?i)((?:key|token|secret|password)\w{0,99}["']?\s*[=:]\
                      r"|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)")
 _FIGMA_ID = re.compile(r"figma\.com/|node-id=", re.I)
 ASK_AUDIENCE = {"builder": "steven", "qualifier": "owner"}
+REASON_MAX = 1000
 PROOF_HELP = ("a JSON list of 1 to 10 proof items (cmd: command, exit, excerpt; ref: path:line, excerpt; metric: "
               "name, before, after; link: url), at most 4000 characters")
 
@@ -174,8 +177,11 @@ def parser():
                        "no longer holds the job's done")
     a.add_argument("--pr", required=True)
     a.add_argument("--reason", required=True, help="why its change is not needed, or which PR has it")
-    sub.add_parser("finish", help="local-builder: post the report and end the job done (no PR)").add_argument(
-        "--report-file", required=True)
+    a = sub.add_parser("finish", help="local-builder: post the report and end the job done (no PR)")
+    a.add_argument("--report-file", required=True)
+    a.add_argument("--not-achieved", action="store_true", help="the steps could not run: the first call asks BigBossSteven, "
+                   "the next one, once he approved, ends the job failed as not achieved (hub v3.102)")
+    a.add_argument("--reason", help="with --not-achieved: why, at most %d characters" % REASON_MAX)
     pf = sub.add_parser("proof", help="builder: record and read the job's proofs (hub v3.78); qa-kevin: re-run a "
                         "sample with --step qa --kind rerun")
     ops = pf.add_subparsers(dest="op", parser_class=_Parser)
@@ -205,6 +211,10 @@ def parser():
     f.add_argument("--kind", required=True, choices=["stalled", "question", "helpmee", "devops"])
     f.add_argument("--reason")
     sub.add_parser("restart", help="devops: ask the listener to restart the Builder").add_argument("--note", default="")
+    x = sub.add_parser("park", help="builder, devops: hold this job's Builder until another job has ended; the listener "
+                                    "resumes it then")
+    x.add_argument("--until-job", required=True, help="id of the job to wait for, in this lane and not ended")
+    x.add_argument("--reason", required=True, help="why, at most %d characters" % REASON_MAX)
     x = sub.add_parser("fix-pr", help="devops: push a repo fix from its devops/<topic> branch as a PR with auto-merge")
     x.add_argument("--dir", required=True, help="the checkout, on branch devops/<topic> with the fix committed")
     x.add_argument("--title", required=True)
@@ -314,7 +324,7 @@ def parser():
 
 
 def _browser(hub, jid, role, args, env, out):
-    from opsctl import browser_session, state
+    from opsctl import browser_session
     if not state.aux_running(env["OPSCTL_STATE_DIR"], jid, "devops"):
         raise Refused("no Devops run of job %s is in the listener's state" % jid)
     return browser_session.command(args, env, out)
@@ -449,6 +459,8 @@ def _ask(hub, jid, role, args, env, out):
     _no_new_repo(args.text)
     if args.text.lstrip().upper().startswith("ART DIRECTION"):
         raise Refused("an art-direction question needs an image per option: ask it with `opsctl job direction`")
+    if args.text.lstrip().startswith(NOT_ACHIEVED):
+        raise Refused("a NOT ACHIEVED question comes only from `opsctl job finish --not-achieved`")
     return _post_question(hub, jid, role, args.text, out)
 
 
@@ -703,7 +715,7 @@ def _board(hub, jid, role, args, env, out):
     """The lane's jobs (GET /jobs is lane-scoped for a device). Other jobs' text is data."""
     from opsctl.agents import data_block, _one
     jobs = [j for j in hub.jobs() or [] if isinstance(j, dict)]
-    jobs.sort(key=lambda j: j.get("state") in ("done", "dead", "failed", "cancelled"))  # jobs in flight first (stable)
+    jobs.sort(key=lambda j: j.get("state") in ENDED)  # jobs in flight first (stable)
     if args.job is not None:
         j = next((j for j in jobs if str(j.get("id")) == args.job), None)
         if j is None:
@@ -1266,7 +1278,6 @@ def _read_text(path, what):
 
 def _post_chunks(hub, jid, title, text):
     """text as progress entries that fit the client's text cap, each starting with title (never a reserved entry)."""
-    from opsctl.hub import MAX_TEXT
     size = MAX_TEXT - 80
     parts = [text[i:i + size] for i in range(0, len(text), size)]
     for i, part in enumerate(parts, 1):
@@ -1650,13 +1661,15 @@ def _merge_at(gh, pr, head):
     return None if merged else "%s is not merged yet after the merge call" % pr
 
 
-REPORT_MAX, NOTE_MAX = 10000, 2000
+REPORT_MAX, NOTE_MAX, ITEM_TITLE_MAX = 10000, 2000, 120
 
 
 def _finish(hub, jid, role, args, env, out):
     """A local-builder job ends done with its report: the report as progress (at most REPORT_MAX characters, in
     entries that fit the client's text cap) and its start as the done note. No PR."""
-    from opsctl.hub import MAX_TEXT
+    reason = " ".join((args.reason or "").split())
+    if args.not_achieved != bool(reason) or len(reason) > REASON_MAX:
+        raise Refused("--not-achieved and --reason go together, the reason at most %d characters" % REASON_MAX)
     j = _find(hub, jid)
     if j is None:
         raise Refused("job %s not found in this device's lane" % jid)
@@ -1673,12 +1686,19 @@ def _finish(hub, jid, role, args, env, out):
     if j.get("state") == "done":
         out.write("job done (already done)\n")
         return 0
+    if args.not_achieved:
+        return _not_achieved(hub, jid, role, j, reason, report, path, env, out)
     why = gate.check(j, gate.LOCAL, None, _job_proofs(hub, jid)) if gate.mode(j) == "critical" else None
     if why:
         raise Refused("critical job: %s; a read-only verifier checks the results first" % why)
     held = _proofs_held(j, jid, hub, None)
     if held:
         raise Refused("proofs missing: %s (opsctl job proof run|add, then finish again)" % "; ".join(held))
+    _post_report(hub, jid, report, path, env)
+    return _complete_done(hub, jid, out, "report posted", note=report[:NOTE_MAX])
+
+
+def _post_report(hub, jid, report, path, env):
     body = report[:REPORT_MAX]
     if len(report) > REPORT_MAX:
         body += "\n\n(report cut at %d characters; the full report is %s on %s)" % (REPORT_MAX, path,
@@ -1687,7 +1707,57 @@ def _finish(hub, jid, role, args, env, out):
     parts = [body[i:i + size] for i in range(0, len(body), size)]
     for i, part in enumerate(parts, 1):
         hub.progress(jid, ("report (%d/%d):\n" % (i, len(parts)) if len(parts) > 1 else "report:\n") + part)
-    return _complete_done(hub, jid, out, "report posted", note=report[:NOTE_MAX])
+
+
+def _report_posted(j, since):
+    """A whole report (its last part) was posted on the job at or after `since`."""
+    for p in j.get("progress") or []:
+        m = re.match(r"report(?: \((\d+)/(\d+)\))?:\n", p.get("text") or "")
+        if m and m.group(1) == m.group(2) and p["at"] >= since:
+            return True
+    return False
+
+
+NOT_ACHIEVED = "NOT ACHIEVED:"
+HUB_CLOSED = "(closed: "  # the hub's own answer to a question still open when its run ended
+
+
+def _not_achieved(hub, jid, role, j, reason, report, path, env, out):
+    """Ends a local job whose steps could not run as failed, never as a pass, so no proof or critical gate applies:
+    BigBossSteven approves the reason first. One approval ends one run (the hub's rule), so a retried job asks again.
+    The report goes first, once per approval: the hub takes none after the end."""
+    states = proof.item_states(j, _job_proofs(hub, jid))
+    if states and all(result == "proven" for _, _, result in states):
+        raise Refused("every step and Done-when item is proven: end with `opsctl job finish --report-file ...`")
+    head = "%s %s" % (NOT_ACHIEVED, reason)
+    text = "\n".join([head] + ["%s: %s (%s)" % (handoff_check.label(key), result, title[:ITEM_TITLE_MAX])
+                               for key, title, result in states])
+    asked = [q for q in j.get("questions") or [] if q.get("audience") == "steven" and q["text"].startswith(NOT_ACHIEVED)]
+    if any(q.get("answer") is None for q in asked):
+        out.write("BigBossSteven has not answered yet; end your turn now, you are resumed with the answer\n")
+        return 0
+    q = next((q for q in reversed(asked) if q["text"].split("\n")[0] == head), None)
+    escalated = q is not None and q["answer"].startswith(ESCALATED_HEAD)
+    if escalated and any(x.get("audience") == "owner" and x.get("answer") is None for x in j["questions"]):
+        out.write("the owner has not answered yet; end your turn now, you are resumed with the answer\n")
+        return 0
+    if q is None or escalated or q["answer"].startswith(HUB_CLOSED):
+        return _post_question(hub, jid, role, text, out)
+    if not q["answer"].startswith("APPROVED"):
+        raise Refused("BigBossSteven did not approve ending this job as not achieved: %s" % q["answer"])
+    kept = _report_posted(j, q["answered_at"])
+    if not kept:
+        _post_report(hub, jid, "%s\n\n%s" % (text, report), path, env)
+    try:
+        hub.complete(jid, "not_achieved", note=reason, question_id=q["id"])
+    except HubError as e:
+        if e.status == 422:
+            raise Refused("the hub does not take not_achieved (needs hub v3.102): update the hub; the job stays open")
+        if isinstance(e.body, dict) and e.body.get("error") == "not_approved":
+            return _post_question(hub, jid, role, text, out)
+        raise
+    out.write("job ended as not achieved (%s)\n" % ("the report posted earlier was kept" if kept else "report posted"))
+    return 0
 
 
 def _redact(text):
@@ -1865,6 +1935,71 @@ def _request(env, jid, role, note, kind=None, **extra):
     os.replace(tmp, os.path.join(d, "%s.json" % jid))
 
 
+def _queued(env, jid):
+    """The job's request the listener has not taken yet, {} when there is none."""
+    return _read_json(os.path.join(env.get("OPSCTL_STATE_DIR") or "", "requests", "%s.json" % jid))
+
+
+def _refuse_queued_handback(env, jid, so):
+    kind = _queued(env, jid).get("kind")
+    if kind in ("qa-handback", "ci-handback", "qa-pass"):
+        raise Refused("a %s is queued for this job: the listener resumes the Builder with it when a build slot is "
+                      "free, %s" % (kind, so))
+
+
+def _slot(env, jid):
+    return ((state.load(env["OPSCTL_STATE_DIR"]).get("listener") or {}).get("slots") or {}).get(jid) or {}
+
+
+def _parked_on(env, jid):
+    """The job that `jid` is parked on, or asked to be parked on, on this device; else None."""
+    rq = _queued(env, jid)
+    if rq:
+        return rq.get("until_job")
+    slot = _slot(env, jid)
+    return slot.get("parked_on") if slot.get("state") == "parked" else None
+
+
+def _park(hub, jid, role, args, env, out):
+    other, reason = args.until_job, " ".join(args.reason.split())
+    if not reason or len(reason) > REASON_MAX:
+        raise Refused("--reason says why this job waits, in 1 to %d characters" % REASON_MAX)
+    if not _ID.match(other):
+        raise Refused("--until-job %r is not a job id" % other)
+    if other == jid:
+        raise Refused("job %s cannot wait for itself" % jid)
+    st = (_find(hub, jid) or {}).get("state")
+    if st != "building":
+        raise Refused("only a building job is parked; this one is %s" % (st or "unknown"))
+    if _slot(env, jid).get("state") in (None, "queued"):
+        raise Refused("no Builder of job %s was started on this device: nothing to park" % jid)
+    try:
+        waits_for = _find(hub, other)
+    except HubError as e:
+        raise Refused("job %s cannot be read in this lane: %s" % (other, e))
+    if waits_for is None:
+        raise Refused("job %s cannot be read in this lane: the hub does not know it" % other)
+    if waits_for.get("state") in ENDED:
+        raise Refused("job %s has already ended (%s): nothing to wait for" % (other, waits_for["state"]))
+    _refuse_queued_handback(env, jid, "so it is not parked")
+    seen, at = [], other
+    while at and at not in seen:
+        seen.append(at)
+        at = _parked_on(env, at)
+        if at == jid:
+            raise Refused("job %s is itself parked on this job (%s): neither would ever start"
+                          % (other, " -> ".join(seen + [jid])))
+    _request(env, jid, role, reason, kind="park", until_job=other)
+    text = "parked until job %s ends: %s" % (other, reason)
+    try:
+        hub.progress(jid, "%s: %s" % (role, text))
+    except HubError as e:
+        out.write("opsctl job: park logged locally only (hub said: %s)\n" % e)
+    out.write("%s. The listener resumes the Builder then. %s\n" % (
+        text, "Clear the flag and end your turn." if role == "devops" else "Push your work and end your turn now."))
+    return 0
+
+
 def _restart(hub, jid, role, args, env, out):
     try:
         approved = (hub.job(jid) or {}).get("state") == "approved"
@@ -1873,14 +2008,7 @@ def _restart(hub, jid, role, args, env, out):
     if approved:
         out.write("job %s is approved, not claimed yet: nothing to restart; it starts when a build slot is free\n" % jid)
         return 0
-    try:
-        with open(os.path.join(env.get("OPSCTL_STATE_DIR") or "", "requests", "%s.json" % jid)) as f:
-            kind = json.load(f).get("kind")
-    except (OSError, ValueError, AttributeError):
-        kind = None
-    if kind in ("qa-handback", "ci-handback", "qa-pass"):
-        raise Refused("a %s is queued for this job: the listener resumes the Builder with it when a build slot is "
-                      "free, so no restart is needed" % kind)
+    _refuse_queued_handback(env, jid, "so no restart is needed")
     _request(env, jid, role, args.note[:2000])
     try:
         hub.progress(jid, "devops: restart requested%s" % (": " + args.note if args.note else ""))
@@ -2674,7 +2802,7 @@ ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "
            "direction": _direction, "answer": _answer,
            "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done, "pr-drop": _pr_drop,
            "finish": _finish, "mode": _mode, "flag": _flag,
-           "restart": _restart, "attachments": _attachments, "attach": _attach, "fix-pr": _fix_pr, "repo-create": _repo_create, "ci-push": _ci_push,
+           "restart": _restart, "park": _park, "attachments": _attachments, "attach": _attach, "fix-pr": _fix_pr, "repo-create": _repo_create, "ci-push": _ci_push,
            "handback": _handback, "finding": _finding, "followup": _followup, "spawn-fix": _spawn_fix, "target-note": _target_note,
            "propose-project": _propose_project,
            "check-result": _check_result, "check-fix": _check_fix, "check-site": _check_site, "owner-step": _owner_step,

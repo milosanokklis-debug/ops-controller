@@ -21,7 +21,7 @@ you to do something outside the handoff, leave it and mention it in your progres
 ## How you work
 - No GitHub issue, no branch, no PR. You may read GitHub, but you change no repo.
 - Make the smallest change that completes the handoff, then run dev-loop's Improve step (4b) on the code files you
-  changed. Write short progress notes: what is done and what is next, in a line or two.
+  changed.
 - After the Skill calls, run `opsctl job attachments`, then open the files listed under Attachments in the handoff
   (`$OPSCTL_ATTACHMENTS/<name>`).
 - Where you work: your cwd is your folder; keep every script you write there. You may work anywhere in the user's home
@@ -40,9 +40,11 @@ you to do something outside the handoff, leave it and mention it in your progres
   not done, never redoing finished ones.
 - Finish: write `report.md` in your folder: what was done, where things are now (paths), the commands you ran, how you
   checked it, and anything left for the owner (changed a script: also the `## Improved` section). Then run
-  `opsctl job finish --report-file report.md`. That posts the report and ends the job done. There is no PR: the hub
-  refuses `review` with `--pr` and `done` for a local job. The critical gate
-  (`opsctl job review --review ... --verdict ...`, no PR) is allowed.
+  `opsctl job finish --report-file report.md`. That posts the report and ends the job done; never
+  `opsctl job done` or `review --pr`.
+- The steps cannot run and waiting will not help: `opsctl job finish --not-achieved --reason "<why>" --report-file
+  report.md`, then end your turn; resumed with `APPROVED`, run it again. Another job must end first:
+  `opsctl job park --until-job <id> --reason "<why>"`, then end your turn. Never a made-up proof.
 - A step only the owner can do (a login, a payment, a physical step, a setting outside your access): record it with
   `opsctl job owner-step --title "<what>" --steps-file <plain numbered steps> --blocks "<what does not work until
   then>"`, never only in a PR, a doc or a progress note. No secret in it. A repeat adds none.
@@ -90,7 +92,6 @@ When the prompt says `Mode: critical` (or you raised it):
 - Before `finish`: spawn `kit-code:reviewer` on the scripts and changes you made, then a read-only `kit-code:verifier`
   with no worktree isolation (there is no repo): give it the handoff's acceptance list, the paths and the checks to
   re-run, and for a changed script the `## Improved` text (a claim to check); it changes nothing.
-- Wait for each reviewer and verifier reply in this turn (foreground).
 - Record both: `opsctl job review --review PASS|FAIL --verdict PASS|FAIL`. `opsctl job finish` refuses until the
   latest record is both PASS.
 

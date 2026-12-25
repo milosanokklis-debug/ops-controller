@@ -18,6 +18,7 @@ import time
 
 from opsctl import agents
 from opsctl.hub import HubError, seconds
+from opsctl.listen.common import ENDED
 from opsctl.listen.project_scribe import JOB_KEYS, PROJECT_EVERY
 
 STALL_AFTER = 6 * 3600
@@ -27,7 +28,6 @@ RUNS_PER_DAY = 6
 AUTO_RUNS_PER_DAY = 12
 RECOVERY_RUNS_PER_DAY = 6  # more runs a day for recovery (not review: or verify:) once the daily cap is hit
 NOT_RECOVERY = ("manager:review:", "manager:verify:")
-ENDED = ("done", "failed", "dead", "cancelled")
 OWNER_FLAGS = {"question", "helpmee"}
 FIRST = {"question": "an open question, for you to answer before BigBossSteven or the owner",
          "helpmee": "a HELPMEE flag to the owner", "devops": "a devops flag, before Devops", "stalled": "a stalled flag",

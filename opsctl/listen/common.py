@@ -6,9 +6,11 @@ import time
 import uuid
 
 GONE = {403, 404}
+ENDED = ("done", "failed", "dead", "cancelled")  # job states that are over
 AUX_TRIES = 2  # Steven per question, Devops per flag; then HELPMEE
 AUX_MAX = 3600  # a Steven or Devops run longer than this is killed (it counts as a try)
-ESCALATED = "Escalated to the owner as HELPMEE (%s). Wait for the owner's answer."
+ESCALATED_HEAD = "Escalated to the owner as HELPMEE"
+ESCALATED = ESCALATED_HEAD + " (%s). Wait for the owner's answer."
 MAIN = ("qualifier", "builder")  # roles that hold a job's lease, one slot per job
 QUALIFIERS = 2  # Qualifiers at once; they never count toward max_builds
 UPDATE_UNIT = "opsctl-update.service"
@@ -49,6 +51,10 @@ AFTER_MERGE_NOTE = ("Every PR of this job is merged, and these after-merge items
 CLEARED_FLAGS = ("devops", "helpmee")  # a dead Builder whose job had one is resumed once it is cleared
 CLEARED_NOTE = ("The devops or helpmee flag on your job was cleared after your session had exited. See what was fixed "
                 "(progress log, answers), then continue from the progress log and the branch. " + RUN_RULES)
+PARK_EVERY = 600  # a parked slot's other job is read at most this often once the poll list does not show it
+PARKABLE = ("dead", "resume", "usage", "parked")  # slots a park request parks at once: no agent runs in them
+UNPARKED_NOTE = ("The listener started you again: you were parked until job %s ended, and it is %s now. Continue "
+                 "from the progress log and the branch. " + RUN_RULES)
 CI_HANDBACK = ("Devops handed CI back to you: a check on your PR fails because of the job's own code. Fix it on the "
                "existing branch %s (the same PR): pull first (the listener may have updated the branch on GitHub), "
                "fix the failing check test first, push (never force, hooks on), watch CI until it is green, then "

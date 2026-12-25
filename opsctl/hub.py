@@ -199,9 +199,10 @@ class CliHub:
             body["hit"] = True
         return 200 <= self.call("PUT", "/usage", body)[0] < 300
 
-    def complete(self, job_id, result, pr_url=None, note=None, merged_prs=None):
+    def complete(self, job_id, result, pr_url=None, note=None, merged_prs=None, question_id=None):
         """merged_prs (v3.98): the PRs of a multi-PR job seen merged; the hub refuses done (409 prs_open) while another
-        one is open. An agent's call has no outbox: its refusal raises with the hub's reason."""
+        one is open. An agent's call has no outbox: its refusal raises with the hub's reason. question_id (v3.102):
+        BigBossSteven's approved question, for the result not_achieved."""
         path, body = "/queue/%s/complete" % _jid(job_id), {"result": result}
         if pr_url:
             body["pr_url"] = pr_url
@@ -209,6 +210,8 @@ class CliHub:
             body["note"] = _cap(note)
         if merged_prs:
             body["merged_prs"] = list(merged_prs)
+        if question_id:
+            body["question_id"] = question_id
         if self.outbox is None:
             self._held(path, body)
             return True

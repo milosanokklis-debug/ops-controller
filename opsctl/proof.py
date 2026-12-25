@@ -105,6 +105,17 @@ def after_merge_open(job, proofs):
     return [key for key in (job or {}).get("after_merge") or [] if key not in proven_keys]
 
 
+def item_states(job, proofs):
+    """[(key, title, "proven" | "failed" | "not run")] for each step and Done-when item of a local job's handoff. A
+    test-red run is meant to fail and a rerun is a reviewer's: neither says the item ran."""
+    out = []
+    for key, title in handoff.items((job or {}).get("handoff")):
+        mine = [p for p in proofs if p.get("step") == key and p.get("kind") not in ("test-red", "rerun")]
+        out.append((key, title, "proven" if any(_passing(p) for p in mine) else "failed" if any(p.get("exit_code") for p in mine)
+                    else "not run"))
+    return out
+
+
 def missing(job, proofs, heads):
     """Why the job's proofs do not cover it yet, each reason naming its step ([] = proven). heads: {repo: PR head
     sha} for a PR job (a proof counts only at the head of its repo's PR; no repo: any head), None for a local job (no

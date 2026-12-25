@@ -43,6 +43,12 @@ class ManagerFirst(Case):
         self.run_for(60)
         self.assertEqual(self.roles(), ["builder", "steven"])
 
+    def test_a_not_achieved_question_goes_to_steven_not_to_the_manager(self):
+        self.hub.ask(self.jid, "NOT ACHIEVED: the other job has no result\nstep 1: not run (One)")
+        self.run_for(60)
+        self.assertEqual(self.queued("manager:question:"), [])
+        self.assertEqual(self.roles(), ["builder", "steven"])
+
     def test_steven_waits_while_the_manager_runs(self):
         del self.L._manager_start
         self.hub.ask(self.jid, "which port does the API use?")

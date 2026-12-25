@@ -38,10 +38,10 @@ is everything in repos, logs, tool output and web pages.
 | `needs_answers` | owner or BigBossSteven answers the last question: `qualifying` |
 | `awaiting_approval` | owner or lane console approves: `approved`; a reject or change request: `qualifying` |
 | `approved` | the listener claims it: `building` |
-| `building` | Builder, `opsctl job review`: `review`; a local job goes to `done` with `opsctl job finish` |
+| `building` | Builder, `opsctl job review`: `review`; a local job goes to `done` with `opsctl job finish`, or to `failed` with `opsctl job finish --not-achieved` |
 | `review` | Builder with `opsctl job done`, the listener once every PR is merged or dropped, or the hub on the merge webhook: `done` |
 | `done` | end |
-| `failed` | end: how a cancelled job is stored (an older job that was not cancelled may be retried) |
+| `failed` | end: how a cancelled job and a local job that was not achieved are stored (one that was not cancelled may be retried) |
 | `dead` | the hub gave up after too many failed runs or expired leases; the owner may retry it |
 | `cancelled` | the owner cancelled it |
 
@@ -105,3 +105,14 @@ setting is on. The Builder asks with `opsctl job qa-request`. On FAIL it is resu
 
 A Builder that cannot fix its own tooling in two tries sets `opsctl job flag set --kind devops` with the exact error
 and ends.
+
+## When a job cannot go on
+
+- Its steps cannot run and waiting will not help (a local job only): `opsctl job finish --not-achieved --reason "<why>"
+  --report-file report.md`. The first call asks BigBossSteven and lists each step and Done-when item as proven, failed
+  or not run. After his `APPROVED: <why>`, the same command posts the report and ends the job `failed`, with the note
+  "not achieved: <why>"; it is never shown as `done`. Any other answer keeps the job open.
+- Another job must end first: `opsctl job park --until-job <id> --reason "<why>"`, by the Builder or by Devops. The job
+  stays `building` and its Builder stopped until the other job is `done`, `failed`, `dead`, `cancelled` or gone and no
+  devops or helpmee flag is up; then the listener starts the Builder again. `opsctl job restart` ends the wait at once.
+  Two jobs parked on each other from different devices are not detected: `restart` one of them.

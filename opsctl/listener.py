@@ -126,6 +126,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.reopen_off = False  # the hub has no POST /jobs/:id/reopen (before v3.98): asked and logged once (memory only)
         self.net_next, self.net_off = 0, False  # the safety net's next pass; a hub without its route (memory only)
         self.resume_next = {}  # job id -> next time a cleared flag is checked against the hub (memory only)
+        self.park_next = {}  # parked job id -> next time the job it waits for may be read (memory only)
         self.merge_wait = set()  # jobs whose complete waits in the outbox: never sent twice (memory only)
         self.merge_seen = set()  # jobs queued for a merge update by this process (memory only)
         self.after_merge = {}  # job id -> (its state when its proofs were read, the open after-merge items) (memory only)
@@ -188,6 +189,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
             self.next_poll = self.next_beat = now
         self.hub.flush()
         self._reap(now)
+        self._take_parks(now)
         self._chat_tick(now)
         if now >= self.next_beat:
             self.next_beat = now + self.beat
@@ -521,6 +523,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                     self._flag_cleared(j, now)
             except Exception as e:  # a gh or hub hiccup must not stop the queue
                 self.log("job %s: flag-cleared check failed: %r" % (j.get("id"), e))
+        self._unpark(jobs, now)
 
 
 def main(env=None, out=None, dry=False):

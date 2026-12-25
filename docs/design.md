@@ -86,6 +86,15 @@ restarts, questions (to Steven) and flags are the same for all four. Only the `-
   A guard rail like the secret rules: a glob cannot spare one folder in a denied tree, so a job folder made after
   the launch has no rule; and a Bash rule matches the absolute path only as written (it ends at the path, so job
   j1's rules never hit j12; a relative path or a `cd` first is not matched).
+- A local job whose steps could not run ends with `finish --not-achieved --reason <why>` (hub v3.102, job 90eed52a):
+  the first call asks Steven a `NOT ACHIEVED: <why>` question that lists every step and Done-when item as proven,
+  failed or not run; once he answered `APPROVED`, the same command posts the report and completes the job
+  `not_achieved` with that question's id. The hub checks the approval and stores `failed`, never `done`, with no
+  retry. No proof or critical gate applies, since the end claims nothing; one approval ends one run. An older hub
+  answers 422: the command refuses with "update the hub" and the job stays open. The listener never ends a job this
+  way. It passes this question straight to Steven: no project manager and no owner-word check (`rules.py`), since step
+  titles often hold such words and an approval permits only the end. `opsctl job ask` refuses that prefix,
+  and `opsctl project answer` refuses to answer such a question.
 
 Each definition has an explicit `tools:` list (see agents/*.md), with `Skill` and the `Agent` types builder v2 uses;
 ui-builder adds the two browser MCPs and `kit-design:design-auditor`; ui-forge adds those, its five role agents and the Figma tools, and no web tools. Each loads `kit-code:dev-loop`,
@@ -152,7 +161,7 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   and base, the results and each required-context file in data blocks, or the line that the folder is missing or
   empty. The watchdog leaves the dead Builder slot alone while he runs.
 - A Builder that exits (any rc, an adopted pid gone at a listener restart included) with its QA request pending
-  parks for him: the slot is dead with a `why` naming the request, and the log says "parked for QA Kevin". A stale
+  waits for him: the slot is dead with a `why` naming the request, and the log says "waiting for QA Kevin". A stale
   HELPMEE no longer holds him off: the listener asks the hub once (`stale-helpmee:<flag id>` in tries) to clear a
   helpmee older than the job's newest progress entry, and the hub (contract v3.85) clears it only when a job state
   change came after it; a 403 is logged once, and the recovery posts `recovery: HELPMEE "<reason>" is stale (job moved
@@ -193,7 +202,7 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   for Qualifiers, aux agents, killed runs, rc != 0 exits, or a run that ended while the listener was down.
 - After-merge items (`job.after_merge`, hub v3.101): with every PR merged and an item not proven, the listener does
   not complete the job. It queues the merge's update pass once (`tries["merged:<id>"]`, saved, since that pass
-  restarts the listener) and resumes the parked Builder, whatever its exit code, with a note naming the open items;
+  restarts the listener) and resumes the waiting Builder, whatever its exit code, with a note naming the open items;
   the same `AUTO_RESUMES` cap and `stalled` flag apply. Once a `stalled` flag set this way is cleared, the owner gets
   one HELPMEE; clearing it starts the Builder again. The proofs are read only when the job changed or
   the last read failed, and the wait after a read doubles from 1 to 10 minutes: at most 148 reads a day (300 rows
@@ -211,6 +220,18 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   conflicting, or pending with the CI watch still busy on it. The same is checked again when a waiting slot launches;
   if held it goes back to dead, still marked. A failed launch leaves the slot dead for the watchdog.
   Reads: in memory each poll; while a marked slot's flag is gone, at most one `GET /jobs/:id` per minute per slot.
+- Parked (job 90eed52a): `opsctl job park --until-job <id> --reason <why>` (Builder or Devops) writes a `park` request
+  file. The listener gives the Builder slot the state `parked` (saved, with `parked_on`): a slot with no agent running
+  at once (`stages._take_parks`, before renewals and polls), a running one when its run ends; the request never kills a
+  run. The slot keeps its lease and branch, takes no build room, and nothing relaunches, fails or flags it. A Builder
+  with an open question waits for the answer first and is parked after that run. `stages._unpark` turns the slot to
+  `resume` once the other job is over or gone and nobody else is on this one (a flag, an open question, a live aux run,
+  a queued request); the Builder is told the other job's id and state. `opsctl job restart` relaunches it at once. The
+  command refuses a job that is not `building`, a job that has ended or cannot be read here, a queued hand-back, and a
+  chain of parked jobs that leads back to this one on this device. Two jobs parked on each other from different devices
+  are not detected.
+  Reads: none while the poll list shows the other job; else one `GET /jobs/:id`, which normally finds it over, repeated
+  at most every `PARK_EVERY` (10 min: 144 a day per parked slot) when the read fails or the list was cut.
 - A Devops run killed at `AUX_MAX` (60 min) is noted under its flag's key in the saved `tries`; the next try's prompt
   tells it to read the earlier progress and the PR first and, when the fix is already pushed, only to restart a dead
   Builder, clear the flag and end. The run that carries a lane-browser answer has its own key; a kill of either run is

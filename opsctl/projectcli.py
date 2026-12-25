@@ -9,8 +9,8 @@ import sys
 
 from opsctl import ci, direction, proof, qa, rules
 from opsctl.hub import HubError
-from opsctl.jobcli import (PROOF_HELP, _ID, Refused, _Parser, _claim_items, _estimate, _gh, _old_hub_field,
-                           _qa_required, estimate_args)
+from opsctl.jobcli import (NOT_ACHIEVED, PROOF_HELP, _ID, Refused, _Parser, _claim_items, _estimate, _gh,
+                           _old_hub_field, _qa_required, estimate_args)
 
 READ = {"show", "doc"}
 CLAIM_PROOF_HELP = "required when the text claims (works, fixed, passes...); stored with the change: " + PROOF_HELP
@@ -212,6 +212,8 @@ def _run(argv, env, hub, out, gh):
             out.write(json.dumps(x, sort_keys=True) + "\n")
     elif args.action == "answer":
         q = _question(hub, p, args.question)
+        if str(q.get("text")).startswith(NOT_ACHIEVED):
+            raise Refused("only BigBossSteven approves question %s (it ends a job as not achieved): leave it open" % q["id"])
         why = "art direction" if direction.reserved(q.get("text")) else rules.needs_owner(q.get("text"))
         if why:
             raise Refused("question %s is the owner's (%s): leave it open" % (q["id"], why))

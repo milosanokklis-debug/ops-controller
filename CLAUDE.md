@@ -11,7 +11,7 @@ Python 3 standard library only. Overview: `README.md`. Design and rules: `docs/d
 
 ## Layout
 - `opsctl/`: the CLI, the listener and the agent prompts (`opsctl/agents.py`).
-- `agents/`: agent definitions. `agents-src/`: the Qualifier template.
+- `agents/`: agent definitions. `agents-src/`: the Qualifier and ui-stage templates.
 - `plugins/`: the agent kit (skills, subagents, hooks). `skills/`: the UI skills.
 - `tests/`: unittest. `tests/__init__.py` drops the host's `OPSCTL_*`, `OPS_*` and GitHub token variables.
 
@@ -19,6 +19,8 @@ Python 3 standard library only. Overview: `README.md`. Design and rules: `docs/d
 - Python standard library only.
 - `agents/qualifier.md` and `agents/project-qualifier.md` are generated: edit `agents-src/qualifier.md.tmpl`, then
   run `python3 scripts/gen_qualifiers.py`.
+- `agents/ui-tokens.md`, `ui-components`, `ui-layout`, `ui-state` and `ui-qa` are generated: edit
+  `agents-src/ui-stage.md.tmpl`, then run `python3 scripts/gen_ui_stages.py`.
 - `docs/hub/opsctl.md` is generated: run `python3 scripts/gen_hub_docs.py`.
 - Shared Builder sections are edited in `agents/shared/hub-builder.md`, then copied with
   `python3 scripts/sync-agent-sections.py`.

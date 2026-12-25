@@ -82,6 +82,13 @@ class BuilderToolsTest(unittest.TestCase):
             for t in BROWSER_MCP:
                 self.assertNotIn(t, tools, fname)
 
+    def test_AC_1_builder_grafana_tools_are_the_named_reads_only(self):
+        reads = ("list_datasources", "get_datasource", "query_loki_logs", "list_loki_label_names",
+                 "list_loki_label_values", "search_tempo_traces", "get_tempo_trace")
+        prefixes = ("mcp__claude_ai_Grafana_Cloud__", "mcp__grafana__")
+        got = [t for t in self.fm("builder.md")[0]["tools"] if t.startswith(prefixes)]
+        self.assertEqual(sorted(got), sorted(p + r for p in prefixes for r in reads))
+
     def test_AC_2_3_no_model_line_the_tier_decides(self):
         for fname, name in BUILDER_FILES.items():
             self.assertNotIn("model", self.fm(fname)[0], fname)

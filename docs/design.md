@@ -176,8 +176,9 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   It does so only once that pass has removed the queue entry (job 880184bb), since the proofs may need the deploy the
   pass does. Until then the slot waits in `resume`: no auto-resume is counted, no flag is set, and a restarted listener
   still waits, as the hold is read from the queue file. The hold ends `MERGE_HOLD_MAX` (20 min) after the merge was
-  queued, or after `HOLD_MAX` (3 h) while the update unit runs. Without `systemctl` nothing is held. For the resume
-  the same `AUTO_RESUMES` cap and `stalled` flag apply. Once a `stalled` flag set this way is cleared, the owner gets
+  queued, or after `HOLD_MAX` (3 h) while the update unit runs. Without `systemctl` nothing is held. When
+  `gh` cannot show the PRs as the Builder of a building job exits, they are read again once a minute, and the Builder
+  waits for that at most `MERGE_HOLD_MAX` too. For the resume the same `AUTO_RESUMES` cap and `stalled` flag apply. Once a `stalled` flag set this way is cleared, the owner gets
   one HELPMEE; clearing it starts the Builder again. The proofs are read only when the job changed or
   the last read failed, and the wait after a read doubles from 1 to 10 minutes: at most 148 reads a day (300 rows
   each) for a job that changes all day. A Builder exit starts at 1 minute again. While the open

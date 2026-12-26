@@ -261,7 +261,9 @@ class StagesMixin:
         if seen and all(m for _, m, _, _ in seen):
             open_ = self._after_merge_open(jid, job, now)
             return None if open_ is None or (open_ and self._merge_held(jid, job, now)) else bool(open_)
-        if seen is None or (not seen and self._all_dropped(job, now)):
+        if seen is None:
+            return None if self._merge_held(jid, job, now) else False
+        if not seen and self._all_dropped(job, now):
             return False
         return not any((self._read_pr(jid, pr, now) or {}).get("auto_merge") for pr in self._job_prs(job, now))
 

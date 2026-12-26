@@ -164,17 +164,16 @@ class CiWatchMixin:
     def _queue_ended_merge(self, jid, job, now):
         """A Builder ended with every PR on its branch merged and after-merge items open: the update pass is queued before
         anyone decides on a resume, so that _merge_held sees it. The PRs are read again: the merge may be seconds old.
-        One the Builder never reported is recorded on the job. PRs of a building job that gh cannot show are read again by
-        _resume_waiting (`merge_unread`: since when)."""
+        One the Builder never reported is recorded on the job. PRs that gh cannot show are read again by _resume_waiting
+        (`merge_unread`: since when, and the last read)."""
         s = self.slots[jid]
         if not job.get("after_merge") or self.gh is None:
             return
         for pr in self._job_prs(job, now):
             self.pr_seen.pop(pr, None)
         seen = self._branch_prs(jid, job, now)
-        if seen is None and job.get("state") == "building":
-            s.setdefault("merge_unread", now)
-            self.merge_next[jid] = now + CI_EVERY
+        if seen is None:
+            s["merge_unread"] = [(s.get("merge_unread") or [now])[0], now]
             return
         s.pop("merge_unread", None)
         if seen and all(m for _, m, _, _ in seen) and self._after_merge_open(jid, job, now) != [] \
@@ -186,6 +185,11 @@ class CiWatchMixin:
                 job.update(found)
             self._queue_merge(jid, job, now, max(a or "" for _, _, a, _ in seen) or None)
 
+    def _merge_unread(self, jid, now):
+        """When gh last failed to show the PRs of the job's ended Builder; None once it did, or after MERGE_HOLD_MAX."""
+        since, last = (self.slots.get(jid) or {}).get("merge_unread") or (None, None)
+        return last if since is not None and now - since < MERGE_HOLD_MAX else None
+
     def _merge_held(self, jid, job, now):
         """The merge of a job with after-merge items still waits for the update pass that deploys it, so its Builder is not
         resumed yet: at most MERGE_HOLD_MAX after it was queued, or HOLD_MAX while the update unit runs. The PRs it was
@@ -194,8 +198,7 @@ class CiWatchMixin:
         from opsctl.updater import merge_queue
         if self.systemctl is None or not job.get("after_merge"):
             return False
-        unread = (self.slots.get(jid) or {}).get("merge_unread")
-        if unread is not None and now - unread < MERGE_HOLD_MAX:
+        if self._merge_unread(jid, now) is not None:
             return True
         if sorted(self._job_prs(job, now)) not in ([], self.tries.get("merged:%s" % jid)):
             return False

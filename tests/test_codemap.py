@@ -192,6 +192,8 @@ class UpdatePassTest(test_updater.Case):
         path = self.make_repo("ops-hub", os.path.join(self.home, "code-hub", "ops-hub"))
         self.slug(path, HUB)
         self.advance("ops-hub", paths=["one.py"])
+        test_updater.LiveCheckoutTest.wants(self, "opsctl-listen@hub.service")
+        self.run.active["opsctl-listen@hub.service"] = True
         self.go()
         self.assertEqual((mapped(path), status(path)), (["README", "one.py"], ""), self.out.getvalue())
 

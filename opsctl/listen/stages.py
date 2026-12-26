@@ -343,10 +343,10 @@ class StagesMixin:
                 self.log("job %s: usage pause not posted: %s" % (jid, e))
 
     def _resume_paused(self, now):
-        """Slots paused for the usage limit whose resume time passed continue their session, oldest first, ahead of
-        queued and new work and whatever the usage threshold says. A Builder still needs build room."""
+        """Slots paused for the usage limit whose resume time passed continue their session, by priority, then oldest
+        first, ahead of queued and new work and whatever the usage threshold says. A Builder still needs build room."""
         due = [j for j, s in self.slots.items() if s.get("state") == "usage" and now >= (s.get("resume_at") or 0)]
-        for jid in sorted(due, key=lambda j: self.slots[j]["resume_at"]):
+        for jid in self._by_priority(due, "resume_at"):
             s = self.slots[jid]
             if s.get("role") == "builder" and not self._build_room(jid):
                 continue

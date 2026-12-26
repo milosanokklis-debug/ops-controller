@@ -7,7 +7,7 @@ from opsctl import agents, browser_gate, direction, rules
 from opsctl.hub import HubError
 from opsctl.jobcli import NOT_ACHIEVED, QA_TEXT_MAX
 from opsctl.listen.common import (AUX_MAX, AUX_TRIES, CI_HANDBACK, ESCALATED, QA_HANDBACK, QA_PASS, _add_dirs,
-                                  _open_questions, update_job_device)
+                                  _open_questions, priority, update_job_device)
 from opsctl.updater import _read_json
 from opsctl.usage import _num
 
@@ -18,7 +18,7 @@ KILLED_EARLIER = ("## The earlier Devops run was killed\nIt was killed after %d 
 
 
 def _request_age(rq):
-    """The request's `at`, its sort key: oldest first, and one without a number before all."""
+    """The request's `at`, its sort key within one priority: oldest first, and one without a number before all."""
     return rq["at"] if _num(rq.get("at")) else 0
 
 
@@ -166,7 +166,8 @@ class AuxMixin:
             names = [n for n in os.listdir(d) if n.endswith(".json") and not n.startswith(".")]
         except OSError:
             return
-        for n in sorted(names, key=lambda n: (_request_age(_read_json(os.path.join(d, n))), n)):
+        for n in sorted(names, key=lambda n: (priority(self.jobs.get(n[:-len(".json")])),
+                                              _request_age(_read_json(os.path.join(d, n))), n)):
             p = os.path.join(d, n)
             rq = _read_json(p)
             jid = str(rq.get("job_id") or "")

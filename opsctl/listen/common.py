@@ -120,6 +120,12 @@ def _active(job, kind):
     return None
 
 
+def priority(job):
+    """The hub's priority, 0 (most urgent) to 3 (v3.103). A hub that sends none, or not one of these, means 2."""
+    p = (job or {}).get("priority")
+    return p if type(p) is int and 0 <= p <= 3 else 2
+
+
 def _unheld_qualifying(j):
     return j.get("state") == "qualifying" and not j.get("lease_expires_at") and not j.get("holder")
 

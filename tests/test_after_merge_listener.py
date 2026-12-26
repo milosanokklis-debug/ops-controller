@@ -1,7 +1,12 @@
 """The listener and a job with after-merge items (hub v3.101): the merge does not end it, the update pass is queued once,
 its parked Builder comes back to prove the open items, and the proven job is completed. Fake gh, in-memory hub."""
+import json
+import os
+
 from opsctl.hub import HubError
-from opsctl.listen.common import AUTO_RESUMES
+from opsctl.listen.common import AUTO_RESUMES, HOLD_MAX, MERGE_HOLD_MAX
+from opsctl.updater import merge_queue
+from opsctl.watchdog import verdict
 from tests.fakes import FakeHandle
 from tests.test_ci_watch import GREEN, URL
 from tests.test_merge import URL2, MergeCase
@@ -23,11 +28,17 @@ class AfterMergeCase(MergeCase):
     def builders(self):
         return [c for c, e in self.launcher.launched if c.argv[c.argv.index("--agent") + 1] == "ops-builder"]
 
-    def stays(self, jid):
+    def stays(self, jid, queued=True):
         self.assertEqual(self.state(jid), "review")
         self.assertIn(jid, self.L.slots)
         self.assertEqual(self.flags(jid, "devops"), [])
+        self.assertEqual([e["job_id"] for e in self.queue()], [jid] if queued else [])
+
+    def pass_ran(self, jid):
+        """The update pass that deployed the merge ended."""
         self.assertEqual([e["job_id"] for e in self.queue()], [jid])
+        merge_queue(self.sd, remove=[jid])
+        self.sc.active = False
 
 
 class MergedTest(AfterMergeCase):
@@ -327,7 +338,9 @@ class MergedTest(AfterMergeCase):
         self.launcher.add(FakeHandle(ticks=10 ** 6, pid=901))
         self.run_for(300)
         self.assertEqual((self.state(jid), self.count("complete")), ("building", 0))
-        self.assertEqual([e["job_id"] for e in self.queue()], [jid])
+        self.pass_ran(jid)
+        self.run_for(90)
+        self.assertEqual((self.state(jid), self.count("complete")), ("building", 0))
         self.assertIn("3, done:2", self.builders()[1].stdin)
 
 
@@ -340,29 +353,35 @@ class ResumeTest(AfterMergeCase):
         self.launcher.add(FakeHandle(ticks=10 ** 6, pid=901))
         self.merge()
         self.run_for(300)
+        self.pass_ran(jid)
+        self.run_for(300)
         self.assertEqual(len(self.builders()), 2)
         said = self.builders()[1].stdin
         self.assertIn("done:2", said)
         self.assertIn("opsctl job done", said)
         self.assertNotIn("3, done:2", said)
         self.assertEqual(self.L.slots[jid]["state"], "running")
-        self.stays(jid)
+        self.stays(jid, queued=False)
 
     def test_f25e64b8_a_builder_that_never_proves_them_is_stalled_at_the_cap(self):
         jid = self.job(rc=0)
         self.merge()
         self.launcher.add(*[FakeHandle(ticks=30, rc=i % 2, pid=910 + i) for i in range(6)])
+        self.run_for(300)
+        self.pass_ran(jid)
         self.run_for(1200)
         self.assertEqual(len(self.builders()), 1 + AUTO_RESUMES)
         stalled = self.flags(jid, "stalled")
         self.assertEqual(len(stalled), 1)
         self.assertIn("done:2", stalled[0]["reason"])
-        self.stays(jid)
+        self.stays(jid, queued=False)
 
     def test_f25e64b8_a_cleared_stall_asks_the_owner_once(self):
         jid = self.job(rc=1)
         self.merge()
         self.launcher.add(*[FakeHandle(ticks=5, rc=1, pid=910 + i) for i in range(6)])
+        self.run_for(300)
+        self.pass_ran(jid)
         for _ in range(60):
             if self.flags(jid, "stalled"):
                 break
@@ -385,7 +404,9 @@ class ResumeTest(AfterMergeCase):
         self.w.proof_routes = False
         self.merge()
         self.run_for(60)
-        self.L.slots[jid]["auto_resumes"] = AUTO_RESUMES + 1
+        self.pass_ran(jid)
+        self.L.slots[jid].update(state="dead", auto_resumes=AUTO_RESUMES + 1)
+        self.L.slots[jid].pop("merge_held", None)
         self.run_for(600)
         self.assertEqual(self.flags(jid, "helpmee"), [])
         self.w.proof_routes = True
@@ -398,6 +419,7 @@ class ResumeTest(AfterMergeCase):
         jid = self.job(ticks=10 ** 6)
         self.merge()
         self.run_for(300)
+        self.pass_ran(jid)
         self.L.slots[jid].update(state="resume", auto_resumes=1)
         self.hub.progress(jid, "still deploying")
         self.L.after_merge_wait[jid] = (self.w.now + 240, 240)
@@ -423,7 +445,313 @@ class ResumeTest(AfterMergeCase):
         self.run_for(300)
         self.assertEqual(len(self.builders()), 1)
         self.launcher.add(FakeHandle(ticks=10 ** 6, pid=901))
+        self.pass_ran(jid)
         self.w._clear_flag(jid, "helpmee", "person:owner")
         self.run_for(300)
         self.assertEqual(len(self.builders()), 2)
         self.assertIn("3, done:2", self.builders()[1].stdin)
+
+
+class HoldTest(AfterMergeCase):
+    """Job 880184bb: no after-merge resume while the merge waits for the update pass that deploys it."""
+
+    def held(self, jid, resumes=None):
+        self.assertEqual((len(self.builders()), self.L.slots[jid]["state"]), (1, "resume"))
+        self.assertEqual(self.L.slots[jid].get("auto_resumes"), resumes)
+        self.assertEqual([k for k in ("stalled", "helpmee", "devops") if any(
+            f.get("cleared_at") is None for f in self.flags(jid, k))], [])
+        self.assertIn(self.state(jid), ("review", "building"))
+        self.assertIsNone(verdict(self.hub.job(jid), self.L.slots[jid], {}, self.w.now, lambda path: self.w.now))
+        self.assertEqual([e["job_id"] for e in self.queue()], [jid])
+
+    def released(self, jid):
+        self.assertEqual(len(self.builders()), 2)
+        self.assertIn("3, done:2", self.builders()[-1].stdin)
+        self.assertEqual(self.L.slots[jid]["state"], "running")
+
+    def parked(self):
+        jid = self.job(rc=1)
+        self.run_for(120)
+        self.merge()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=901))
+        return jid
+
+    def test_880184bb_a_parked_builder_waits_for_the_update_pass(self):
+        jid = self.parked()
+        self.run_for(1000)
+        self.held(jid)
+        self.pass_ran(jid)
+        self.run_for(90)
+        self.released(jid)
+        self.assertEqual(self.L.slots[jid]["auto_resumes"], 1)
+
+    def exits_after_the_merge(self, state):
+        jid = self.job(ticks=20, rc=0)
+        if state == "building":
+            self.w.jobs[jid].update(state="building", lease_expires_at=self.w.now + 900)
+        self.merge()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=901))
+        self.run_for(1000)
+        return jid
+
+    def test_880184bb_a_builder_that_exits_after_the_merge_waits_too(self):
+        for state in ("review", "building"):
+            with self.subTest(state):
+                self.setUp()
+                jid = self.exits_after_the_merge(state)
+                self.held(jid)
+                self.assertEqual((self.state(jid), self.queue()[0]["merged_at"]), (state, "2026-11-29T10:00:00Z"))
+                self.pass_ran(jid)
+                self.run_for(90)
+                self.released(jid)
+                self.assertEqual(self.L.slots[jid]["auto_resumes"], 1)
+
+    def test_880184bb_an_exit_right_after_the_merge_is_held_before_the_merge_check_sees_it(self):
+        jid = self.job(ticks=10 ** 6, rc=0)
+        self.run_for(90)
+        self.merge()
+        self.L._read_pr(jid, URL, self.w.now)
+        self.L.pr_seen[URL] = (self.w.now, dict(self.L.pr_seen[URL][1], open=True, merged=False))
+        self.L.merge_next[jid] = self.w.now + 600
+        self.L.handles[jid].ticks = 0
+        self.run_for(30)
+        self.held(jid)
+
+    def test_880184bb_a_flag_cleared_during_the_hold_waits_for_the_pass(self):
+        for state in ("review", "building"):
+            with self.subTest(state):
+                self.setUp()
+                jid = self.job(ticks=10 ** 6, rc=1)
+                if state == "building":
+                    self.w.jobs[jid].update(state="building", lease_expires_at=self.w.now + 900)
+                self.run_for(30)
+                self.hub.set_flag(jid, "devops", "the deploy is missing")
+                self.merge()
+                devops = FakeHandle(ticks=10 ** 6, pid=940)
+                self.launcher.add(devops, FakeHandle(ticks=10 ** 6, pid=901))
+                self.L.handles[jid].ticks = 0
+                self.run_for(120)
+                self.w._clear_flag(jid, "devops", "person:owner")
+                devops.kill()
+                self.run_for(600)
+                self.held(jid, resumes=0)
+                self.pass_ran(jid)
+                self.run_for(120)
+                self.released(jid)
+
+    def test_880184bb_a_restarted_listener_still_holds(self):
+        for state in ("review", "building"):
+            with self.subTest(state):
+                self.setUp()
+                jid = self.exits_after_the_merge(state)
+                self.L = self.make(systemctl=self.sc, device="me@pc")
+                self.run_for(150)
+                self.held(jid)
+                self.pass_ran(jid)
+                self.run_for(90)
+                self.released(jid)
+
+    def test_880184bb_a_pass_that_never_runs_holds_for_twenty_minutes_at_most(self):
+        jid = self.parked()
+        self.run_for(60)
+        queued = self.queue()[0]["queued_at"]
+        self.L._start_update = lambda why: None
+        self.run_for(int(queued + MERGE_HOLD_MAX - self.w.now) - 5)
+        self.held(jid)
+        self.run_for(90)
+        self.released(jid)
+        self.assertEqual([e["job_id"] for e in self.queue()], [jid])
+
+    def test_880184bb_a_running_pass_holds_for_three_hours_at_most(self):
+        jid = self.parked()
+        self.run_for(MERGE_HOLD_MAX + 600)
+        self.assertTrue(self.sc.active)
+        self.held(jid)
+        merge_queue(self.sd, remove=[jid])
+        merge_queue(self.sd, add={"job_id": jid, "repos": ["me/app"], "queued_at": self.w.now - HOLD_MAX + 60})
+        self.run_for(30)
+        self.held(jid)
+        self.run_for(90)
+        self.released(jid)
+
+    def test_880184bb_without_systemctl_nothing_is_held(self):
+        jid = self.job(rc=1)
+        self.L.systemctl = None
+        self.run_for(60)
+        self.merge()
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=901))
+        self.run_for(120)
+        self.released(jid)
+
+    def test_880184bb_a_new_open_pr_is_not_held_by_the_old_merge(self):
+        jid = self.exits_after_the_merge("building")
+        new = URL.replace("80", "81")
+        self.gh.views[new] = dict(self.gh.views[URL], state="OPEN", mergedAt=None)
+        self.w.jobs[jid].update(pr_url=new, pr_urls=None)
+        self.run_for(90)
+        self.assertEqual(len(self.builders()), 2)
+
+    def test_880184bb_items_proven_during_the_hold_end_the_job(self):
+        jid = self.parked()
+        self.run_for(300)
+        self.held(jid)
+        self.prove(jid, "3", "done:2")
+        self.run_for(300)
+        self.assertEqual((self.state(jid), len(self.builders())), ("done", 1))
+
+    def test_880184bb_a_builder_past_the_cap_asks_nobody_during_the_hold(self):
+        jid = self.parked()
+        self.L.slots[jid]["auto_resumes"] = AUTO_RESUMES + 1
+        self.run_for(300)
+        self.assertEqual((self.flags(jid, "helpmee"), self.flags(jid, "stalled"), len(self.builders())), ([], [], 1))
+        self.pass_ran(jid)
+        self.run_for(90)
+        self.assertEqual((len(self.flags(jid, "helpmee")), len(self.builders())), (1, 1))
+
+    def test_880184bb_a_held_builder_costs_no_hub_read_of_its_own(self):
+        jid = self.parked()
+        self.run_for(120)
+        self.held(jid)
+        reads, real = [], self.L._fresh
+        self.L._fresh = lambda j: reads.append(j) or real(j)
+        self.run_for(600)
+        self.assertEqual(reads, [])
+        self.pass_ran(jid)
+        self.run_for(90)
+        self.released(jid)
+
+    def exits_building(self, recorded=True):
+        """A Builder about to exit rc 0 with its job still building and its PR merged, seconds ago."""
+        jid = self.job(ticks=20, rc=0)
+        self.w.jobs[jid].update(state="building", lease_expires_at=self.w.now + 900)
+        self.merge()
+        if not recorded:
+            self.w.jobs[jid].update(pr_url=None, pr_urls=None)
+            self.gh.listed = [dict(self.gh.views[URL], url=URL)]
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=901))
+        return jid
+
+    def gh_fails(self, command, *numbers):
+        """The given calls (1 = the first) of `gh pr <command>` fail from the Builder's exit on."""
+        calls, real = [], self.L.gh
+
+        def gh(repo, argv):
+            if argv[:2] == ["pr", command] and not self.L.handles:
+                calls.append(argv)
+                if len(calls) in numbers:
+                    return 1, "HTTP 502"
+            return real(repo, argv)
+        self.L.gh = gh
+        return calls
+
+    def test_880184bb_a_merged_pr_nobody_recorded_is_recorded_and_held(self):
+        jid = self.exits_building(recorded=False)
+        self.run_for(600)
+        self.held(jid)
+        self.assertEqual(self.w.jobs[jid]["pr_url"], URL)
+        self.pass_ran(jid)
+        self.run_for(90)
+        self.released(jid)
+
+    def test_880184bb_a_merged_pr_the_hub_failed_to_record_is_still_held(self):
+        jid = self.exits_building(recorded=False)
+        progress = self.hub.progress
+
+        def refused(job_id, text, **kw):
+            if "pr_url" in kw:
+                raise HubError("down", 500)
+            return progress(job_id, text, **kw)
+        self.hub.progress = refused
+        self.run_for(600)
+        self.held(jid)
+        self.assertIsNone(self.w.jobs[jid]["pr_url"])
+        self.pass_ran(jid)
+        self.run_for(90)
+        self.released(jid)
+
+    def test_880184bb_a_failed_pr_list_at_the_exit_is_read_again(self):
+        for failing in ((1,), (2,), (1, 2, 3)):
+            with self.subTest(failing=failing):
+                self.setUp()
+                jid = self.exits_building(recorded=False)
+                self.gh_fails("list", *failing)
+                self.run_for(600)
+                self.held(jid)
+                self.pass_ran(jid)
+                self.run_for(90)
+                self.released(jid)
+
+    def test_880184bb_a_failed_pr_view_at_the_exit_is_read_again(self):
+        for failing in ((1,), (1, 2, 3)):
+            with self.subTest(failing=failing):
+                self.setUp()
+                jid = self.exits_building()
+                self.gh_fails("view", *failing)
+                self.run_for(600)
+                self.held(jid)
+                self.pass_ran(jid)
+                self.run_for(90)
+                self.released(jid)
+
+    def test_880184bb_a_gh_that_stays_down_holds_the_builder_for_a_limited_time(self):
+        jid = self.exits_building()
+        calls = self.gh_fails("view", *range(1, 10 ** 4))
+        self.run_for(MERGE_HOLD_MAX - 120)
+        self.assertEqual((len(self.builders()), self.L.slots[jid]["state"], self.queue()), (1, "resume", []))
+        self.assertLessEqual(len(calls), MERGE_HOLD_MAX // 60)
+        self.run_for(300)
+        self.assertEqual((len(self.builders()), self.L.slots[jid]["state"]), (2, "running"))
+
+    def test_880184bb_a_merge_without_its_gate_queues_no_pass_at_the_exit(self):
+        jid = self.exits_building()
+        self.w.jobs[jid]["mode"] = "critical"
+        self.run_for(300)
+        self.assertEqual(self.queue(), [])
+        self.assertEqual(len(self.flags(jid, "helpmee")), 1)
+
+    def test_880184bb_a_failed_pr_list_holds_a_review_builder_of_two_repos_too(self):
+        for failing in ((1,), (1, 2, 3)):
+            with self.subTest(failing=failing):
+                self.setUp()
+                jid = self.job(ticks=20, rc=0)
+                self.w.multi_repo = True
+                self.w.jobs[jid].update(related_repos=["me/lib"], pr_urls=[URL, URL2])
+                self.merge()
+                self.gh.views[URL2] = dict(self.gh.views[URL])
+                self.launcher.add(FakeHandle(ticks=10 ** 6, pid=901))
+                self.gh_fails("list", *failing)
+                self.run_for(600)
+                self.held(jid)
+                self.pass_ran(jid)
+                self.run_for(90)
+                self.released(jid)
+
+    def test_880184bb_the_retry_ends_with_the_hold_also_without_build_room(self):
+        jid = self.exits_building()
+        calls = self.gh_fails("view", *range(1, 10 ** 4))
+        self.L._build_room = lambda j=None: False
+        self.run_for(MERGE_HOLD_MAX + 60)
+        n = len(calls)
+        self.run_for(3600)
+        self.assertEqual((len(calls), self.L.slots[jid]["state"]), (n, "resume"))
+
+    def test_880184bb_a_park_ends_the_hold(self):
+        jid = self.exits_building()
+        self.gh_fails("view", *range(1, 10 ** 4))
+        self.run_for(300)
+        self.assertTrue(self.L._merge_held(jid, self.hub.job(jid), self.w.now))
+        os.makedirs(os.path.join(self.sd, "requests"), exist_ok=True)
+        with open(os.path.join(self.sd, "requests", "%s.json" % jid), "w") as f:
+            json.dump({"kind": "park", "until_job": "j9", "note": "waits for j9"}, f)
+        self.L._take_park(jid, self.L.slots[jid], "building", self.w.now)
+        self.assertEqual(self.L.slots[jid]["state"], "parked")
+        self.assertFalse(self.L._merge_held(jid, self.hub.job(jid), self.w.now))
+        self.assertNotIn("merge_held", self.L.slots[jid])
+
+    def test_880184bb_a_review_builder_waits_while_gh_stays_down(self):
+        jid = self.job(ticks=20, rc=0)
+        self.merge()
+        self.gh_fails("view", *range(1, 10 ** 4))
+        self.run_for(MERGE_HOLD_MAX - 120)
+        self.assertEqual((len(self.builders()), self.L.slots[jid]["state"]), (1, "resume"))
+        self.assertIsNone(verdict(self.hub.job(jid), self.L.slots[jid], {}, self.w.now, lambda path: self.w.now))

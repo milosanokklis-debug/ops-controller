@@ -2,7 +2,7 @@
 import os
 
 from opsctl import agents, claude, state
-from opsctl.listen.common import _open_questions, plan, priority
+from opsctl.listen.common import CI_EVERY, _open_questions, plan, priority
 
 LOCAL = "local-builder"
 
@@ -181,7 +181,12 @@ class SlotsMixin:
     def _resume_waiting(self, now):
         """Builders waiting in `resume` take a free build slot before held and new jobs, not on the next heartbeat."""
         for jid in self._by_priority(self._of("builder", "resume"), "started_at"):
-            if self._near_now(now) or not self._build_room(jid) or _open_questions(self.jobs.get(jid) or {}):
+            known = self.jobs.get(jid) or {}
+            unread = self._merge_unread(jid, now)
+            if unread is not None and now - unread >= CI_EVERY:
+                self._queue_ended_merge(jid, known, now)
+            if self._near_now(now) or not self._build_room(jid) or _open_questions(known) \
+                    or self._merge_held(jid, known, now):
                 continue
             job = self._fresh(jid)
             if isinstance(job, dict):

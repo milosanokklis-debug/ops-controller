@@ -129,6 +129,8 @@ class StagesMixin:
             s.update(state="waiting", waiting_since=now)
             self.log("job %s: %s waits for an answer" % (jid, s["role"]))
             return
+        if s.get("role") == "builder":
+            self._queue_ended_merge(jid, job, now)
         if s.get("role") == "builder" and rc == 0 and st == "building" and self._builder_exit_done(jid, job, now):
             return
         resume_at = self._limit_hit(s.get("log"), now)
@@ -165,7 +167,7 @@ class StagesMixin:
             return False
         if s.get("state") == "usage":
             self._clear_usage(jid, s)
-        for k in ("flagged", "flag_cleared", "unparked"):
+        for k in ("flagged", "flag_cleared", "unparked", "merge_held", "merge_unread"):
             s.pop(k, None)
         s.update(state="parked", parked_on=str(rq.get("until_job")), dead_at=None,
                  why="parked until job %s ends: %s" % (rq.get("until_job"), rq.get("note")))
@@ -211,8 +213,16 @@ class StagesMixin:
 
     def _auto_resume(self, jid, s, job, rc, now):
         """A Builder that exited rc 0 with its work unfinished is resumed in its session, at most AUTO_RESUMES times
-        in a row; without build room its slot waits in `resume` (lease.after_renew resumes it). True for either."""
-        if s.get("role") != "builder" or rc != 0 or not self._unfinished(jid, job, now):
+        in a row; without build room, or while its merge waits for the update pass (not counted), its slot waits in
+        `resume` (lease.after_renew resumes it). True for each."""
+        if s.get("role") != "builder" or rc != 0:
+            return False
+        todo = self._unfinished(jid, job, now)
+        if todo is None and self._merge_held(jid, job, now):
+            s.update(state="resume", merge_held=True, why="its merge waits for the update pass")
+            self.log("job %s: Builder not resumed yet: %s" % (jid, s["why"]))
+            return True
+        if not todo:
             return False
         n = s.get("auto_resumes") or 0
         if n >= AUTO_RESUMES:
@@ -239,18 +249,21 @@ class StagesMixin:
     def _unfinished(self, jid, job, now):
         """The job's next move is its Builder's, and no flag says someone else is on it: building, or review with a
         PR neither merged nor dropped (gh read it), no QA Kevin request pending and no auto-merge armed (the listener
-        sees that merge itself), or with every PR merged and an after-merge item not proven (None: not known yet)."""
+        sees that merge itself), or with every PR merged and an after-merge item not proven. None: not known yet, or the
+        merge still waits for its update pass."""
         if any(_active(job, k) for k in CI_HOLD + ("usage",)):
             return False
         if job.get("state") == "building":
-            return True
+            return None if self._merge_held(jid, job, now) else True
         if job.get("state") != "review" or (self._qa_on(job) and qa.pending(job)):
             return False
         seen = self._branch_prs(jid, job, now)
         if seen and all(m for _, m, _, _ in seen):
             open_ = self._after_merge_open(jid, job, now)
-            return None if open_ is None else bool(open_)
-        if seen is None or (not seen and self._all_dropped(job, now)):
+            return None if open_ is None or (open_ and self._merge_held(jid, job, now)) else bool(open_)
+        if seen is None:
+            return None if self._merge_held(jid, job, now) else False
+        if not seen and self._all_dropped(job, now):
             return False
         return not any((self._read_pr(jid, pr, now) or {}).get("auto_merge") for pr in self._job_prs(job, now))
 
@@ -281,8 +294,8 @@ class StagesMixin:
 
     def _cleared_held(self, jid, job, now):
         """A cleared-flag resume must wait: a question, someone else on the job, no work left for the Builder, or in
-        review a PR that is the CI watch's."""
-        return bool(_open_questions(job) or self._someone_on_it(jid, job) or not self._unfinished(jid, job, now)
+        review a PR that is the CI watch's. Work not known yet waits in `resume` (lease.after_renew)."""
+        return bool(_open_questions(job) or self._someone_on_it(jid, job) or self._unfinished(jid, job, now) is False
                     or (job.get("state") == "review" and self._ci_owns(jid, job, now)))
 
     def _resume_unfinished(self, jid, s, job, now, n, answered=()):

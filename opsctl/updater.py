@@ -871,9 +871,10 @@ class Updater:
     def refresh_maps(self):
         """The codebase map of each hub checkout this pass moved; a failure is only logged."""
         for r in self.st["repos"]:
-            why = codemap.refresh(r["path"], r.get("slug"), self.env) if r["result"] in ("updated", "rolled_back") else None
-            if why:
-                self.say(why)
+            if r["result"] in ("updated", "rolled_back"):
+                why = codemap.refresh(r["path"], r.get("slug"), self.env)
+                if why:
+                    self.say(why)
 
     def start_stopped(self):
         """Start the units that were active before the pass and are inactive after it (checks and rollbacks done)."""

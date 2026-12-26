@@ -84,10 +84,16 @@ def norm(item):
     return "%s:%s" % (path, name.rpartition(".")[2]) if path else item
 
 
+def last_answer(text):
+    """What the last ANSWER line lists; None without one."""
+    found = re.findall(r"^\W*ANSWER\W*:(.*)$", text or "", re.M)
+    return found[-1].strip(" *") if found else None
+
+
 def grade(text, expect):
     """The last ANSWER line lists exactly the expected items, in any order."""
-    found = re.findall(r"^\W*ANSWER\W*:(.*)$", text or "", re.M)
-    return bool(found) and {norm(x) for x in found[-1].split(",") if norm(x)} == {norm(x) for x in expect}
+    answer = last_answer(text)
+    return answer is not None and {norm(x) for x in answer.split(",") if norm(x)} == {norm(x) for x in expect}
 
 
 class Bench:
@@ -148,9 +154,8 @@ class Bench:
             allowed += ["Bash(%s %s:*)" % (arm, c) for c in QUERIES[arm]]
         elif arm == "spannercg":
             allowed.append("mcp__spannercg__spannercg_explore")
-            server = {"command": self.real(arm), "args": ["serve", "--mcp"]}
             pairs = ["%s=%s" % kv for kv in self.tool_env(arm, q["repo"]).items()]
-            server = {"command": "env", "args": ["-i", *pairs, server["command"], *server["args"]]}
+            server = {"command": "env", "args": ["-i", *pairs, self.real(arm), "serve", "--mcp"]}
             extra = ["--mcp-config", json.dumps({"mcpServers": {"spannercg": server}})]
         argv = ["claude", "-p", "--model", MODEL, "--output-format", "json", "--no-session-persistence",
                 "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--tools",
@@ -170,9 +175,8 @@ class Bench:
         u = got["usage"]
         tokens = {k: u[k] for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens",
                                     "output_tokens")}
-        text = got.get("result") or ""
-        answers = re.findall(r"^\W*ANSWER\W*:(.*)$", text, re.M)
-        return dict(row, correct=grade(text, q["expect"]), answer=answers[-1].strip(" *") if answers else None,
+        text = got.get("result")
+        return dict(row, correct=grade(text, q["expect"]), answer=last_answer(text),
                     **tokens, total_tokens=sum(tokens.values()), cost_usd=round(got["total_cost_usd"], 4),
                     turns=got["num_turns"], seconds=round(got["duration_ms"] / 1000, 1))
 

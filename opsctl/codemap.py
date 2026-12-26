@@ -11,7 +11,7 @@ import subprocess
 PACKAGE, VERSION = "@colbymchenry/codegraph", "1.6.7"
 REPOS = tuple("milosanokklis-debug/" + n for n in ("ops-hub", "ops-controller", "personal-planner"))
 FOLDER = ".codegraph"
-TIMEOUT = 60  # seconds; the slowest hub repo took under 10
+TIMEOUT = 60
 
 
 def tool(home):

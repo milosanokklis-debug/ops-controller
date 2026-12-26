@@ -833,30 +833,67 @@ class GuardTest(Case):
 
 
 class ToolsTest(Case):
-    """Step 5: the kit's CLI tools (semgrep for the reviewer's MCP server, graphify for code-graph) at their pins."""
+    """Step 5: the kit's CLI tools (semgrep for the reviewer's MCP server, CodeGraph for code-graph) at their pins."""
 
     def uv_calls(self, n=0):
         return [c[2:] for c in self.calls()[n:] if c[0] == "uv"]
 
-    def test_step5_missing_tools_are_installed_with_uv_then_ok(self):
+    def npm_calls(self, n=0):
+        return [c[2:] for c in self.calls()[n:] if c[0] == "npm" and "codegraph" in c[-1]]
+
+    def test_step5_missing_tools_are_installed_then_ok(self):
         b = self.box()
         b.sign_in("alice@example.com")
         out = self.ok(b.run("--lane", "personal"))
-        self.assertEqual(self.uv_calls(), [["tool", "install", "semgrep==1.183.0"],
-                                           ["tool", "install", "--force", "graphifyy==0.9.108"]])
+        self.assertEqual(self.uv_calls(), [["tool", "install", "semgrep==1.183.0"]])
+        self.assertEqual(self.npm_calls(), [self.npm_install(b)])
         self.assertIn("[tools] run: uv tool install semgrep==1.183.0", out)
         n = len(self.calls())
         out = self.ok(b.run("--lane", "personal"))
-        self.assertEqual(self.uv_calls(n), [])
-        self.assertIn("[tools] ok: semgrep 1.183.0, graphify 0.9.108", out)
+        self.assertEqual((self.uv_calls(n), self.npm_calls(n)), ([], []))
+        self.assertIn("[tools] ok: semgrep 1.183.0", out)
+        self.assertIn("[tools] ok: codegraph 1.6.7", out)
+
+    def npm_install(self, b):
+        return ["install", "--ignore-scripts", "--prefix", os.path.join(b.home, ".local", "share", "opsctl-codegraph"),
+                "@colbymchenry/codegraph@1.6.7"]
 
     def test_step5_a_wrong_version_is_reinstalled(self):
         b = self.box()
         b.sign_in("alice@example.com")
-        fake_tools.make_cli(b.bin, "semgrep", "1.183.0")
-        fake_tools.make_cli(b.bin, "graphify", "graphify 0.9.1")
         self.ok(b.run("--lane", "personal"))
-        self.assertEqual(self.uv_calls(), [["tool", "install", "--force", "graphifyy==0.9.108"]])
+        fake_tools.make_cli(b.bin, "semgrep", "1.0.0")
+        real = os.path.join(b.home, ".local", "share", "opsctl-codegraph", "node_modules", ".bin")
+        fake_tools.make_cli(real, "codegraph", "1.6.0")
+        n = len(self.calls())
+        self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.uv_calls(n), [["tool", "install", "semgrep==1.183.0"]])
+        self.assertEqual(self.npm_calls(n), [self.npm_install(b)])
+
+    def test_step5_codegraph_runs_without_the_callers_tokens_telemetry_or_downloads(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        self.ok(b.run("--lane", "personal"))
+        real = os.path.join(b.home, ".local", "share", "opsctl-codegraph", "node_modules", ".bin", "codegraph")
+        with open(real, "w") as f:
+            f.write('#!/bin/sh\necho "args: $*"\nenv\n')
+        p = subprocess.run([os.path.join(b.home, ".local", "bin", "codegraph"), "callers", "a b"], text=True, check=True,
+                           env=dict(b.env, GH_TOKEN="ghp_x", ANTHROPIC_API_KEY="k"), capture_output=True)
+        got = p.stdout.splitlines()
+        self.assertEqual(got[0], "args: callers a b")
+        for want in ("CODEGRAPH_TELEMETRY=0", "DO_NOT_TRACK=1", "CODEGRAPH_NO_DAEMON=1", "CODEGRAPH_NO_DOWNLOAD=1",
+                     "HOME=" + b.home):
+            self.assertIn(want, got)
+        self.assertNotIn("GH_TOKEN", p.stdout)
+        self.assertNotIn("ANTHROPIC", p.stdout)
+
+    def test_step5_a_failed_codegraph_download_is_a_next_step_not_a_failed_setup(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        b.fake("npm_fails", "1")
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertEqual(len([x for x in out.splitlines() if x.startswith("[tools] next:") and "CodeGraph" in x]), 1, out)
+        self.assertFalse(os.path.exists(os.path.join(b.home, ".local", "bin", "codegraph")))
 
     def test_step5_no_uv_is_an_owner_step(self):
         b = self.box()
@@ -873,7 +910,8 @@ class ToolsTest(Case):
         b.sign_in("alice@example.com")
         out = self.ok(b.run("--lane", "personal", "--dry-run"))
         self.assertIn("[tools] would run: uv tool install semgrep==1.183.0", out)
-        self.assertEqual(self.uv_calls(), [])
+        self.assertIn("[tools] would run: npm install --ignore-scripts", out)
+        self.assertEqual((self.uv_calls(), self.npm_calls()), ([], []))
 
 
 class ClaudeSettingsTest(Case):

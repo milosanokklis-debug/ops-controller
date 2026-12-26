@@ -870,6 +870,15 @@ class ToolsTest(Case):
         self.assertEqual(self.uv_calls(n), [["tool", "install", "semgrep==1.183.0"]])
         self.assertEqual(self.npm_calls(n), [self.npm_install(b)])
 
+    def test_step5_the_users_own_codegraph_does_not_count_as_installed(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        own = os.path.join(b.home, ".local", "bin")
+        os.makedirs(own)
+        fake_tools.make_cli(own, "codegraph", "1.6.7")
+        self.ok(b.run("--lane", "personal"))
+        self.assertEqual(self.npm_calls(), [self.npm_install(b)])
+
     def test_step5_codegraph_runs_without_the_callers_tokens_telemetry_or_downloads(self):
         b = self.box()
         b.sign_in("alice@example.com")

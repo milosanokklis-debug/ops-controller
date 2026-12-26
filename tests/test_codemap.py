@@ -17,6 +17,7 @@ except ImportError:  # red: the module does not exist yet
 HUB = "milosanokklis-debug/ops-hub"
 FAKE = """#!/bin/sh
 echo "$PWD $*" >> "$HOME/calls"
+env > "$HOME/env"
 case "$(cat "$HOME/mode" 2>/dev/null)" in
   fail) exit 3;;
   hang) sleep 300 & echo $! > "$HOME/child"; wait;;
@@ -99,6 +100,11 @@ class PreparedWorktreeTest(test_workspace.Case):
         wt = self.prepare()
         self.assertEqual((mapped(wt), status(wt)), (["a.py"], ""))
         self.assertIn("init --local-only", calls(self.home)[0])
+
+    def test_the_tool_never_sees_the_jobs_github_token(self):
+        self.prepare()
+        with open(os.path.join(self.home, "env")) as f:
+            self.assertNotIn("ghp_mapped", f.read())
 
     def test_a_resumed_worktree_is_refreshed_and_excluded_once(self):
         wt = self.prepare()

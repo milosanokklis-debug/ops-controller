@@ -86,6 +86,9 @@ def main(argv):
     if argv and argv[0] == "connections":  # this device's logins and OAuth connections (opsctl/connections.py)
         from opsctl import connections
         return connections.main(argv[1:], token=token)
+    if argv and argv[0] == "claude-login":  # a Claude sign-in the owner started on the site (opsctl/claude_login.py)
+        from opsctl import claude_login
+        return claude_login.main(argv[1:])
     if argv and argv[0] == "ui-lib":  # the UI reference library (opsctl/uilib)
         from opsctl.uilib import cli as uilib
         return uilib.main(argv[1:])

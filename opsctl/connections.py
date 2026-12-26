@@ -66,22 +66,30 @@ def _item(name, kind, state, at, detail=None, error=None, account=None):
     return i
 
 
-def _run(run, argv, timeout, env):
-    """(stdout, None) or (None, why)."""
+def _is_object(s):
+    try:
+        return isinstance(json.loads(s or ""), dict)
+    except ValueError:
+        return False
+
+
+def _run(run, argv, timeout, env, json_on_error=False):
+    """(stdout, None) or (None, why). json_on_error: a JSON object on stdout is an answer whatever the exit code
+    (`claude auth status` exits 1 when it is signed out)."""
     try:
         p = run(argv, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return None, "%s timed out after %d s" % (" ".join(argv[:3]), timeout)
     except OSError as e:
         return None, "%s did not start: %s" % (" ".join(argv[:3]), e)
-    if p.returncode != 0:
+    if p.returncode != 0 and not (json_on_error and _is_object(p.stdout)):
         return None, "%s exit %s: %s" % (" ".join(argv[:3]), p.returncode, p.stderr or p.stdout)
     return p.stdout or "", None
 
 
 def claude_login(run, env, now):
     at = _utc(now)
-    out, why = _run(run, ["claude", "auth", "status", "--json"], AUTH_TIMEOUT, env)
+    out, why = _run(run, ["claude", "auth", "status", "--json"], AUTH_TIMEOUT, env, json_on_error=True)
     if why:
         return _item("claude-login", "claude_login", "unknown", at, error=why)
     try:

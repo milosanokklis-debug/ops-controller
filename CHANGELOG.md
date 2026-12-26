@@ -6,10 +6,15 @@
 - After a merge, the listener brings a Builder back for its after-merge proofs only once the update pass that deploys the
   merge has run, or after 20 minutes without a pass (3 hours while one runs). It came back at once before, tested the
   old hub, and asked the owner for a deploy that ran by itself minutes later (job 880184bb).
+- The Builder reads prod logs (Loki) and traces (Tempo) itself, with named Grafana Cloud MCP read tools, to diagnose its
+  job's failure. It could only set a devops flag and wait before (job 92fd8b04).
 - Waiting jobs start by the hub's priority (0 first), then the oldest. It was oldest first. A priority changed on the hub
   counts from the next poll, and a more urgent approved job gets a free build slot before a job the PC already holds.
   Running jobs and the slot, repo and branch limits stay as they were. A hub before v3.103 sends no priority: same order as
   before (job 7e9e1538).
+- A handoff step that changes no file (`Files: none`, such as recording an owner step) needs one passing proof and no
+  `test-red` or `test-green` run. `qa-request` and `done` could never pass for such a job without a staged failing run
+  (job 92fd8b04).
 - A local job whose steps could not run ends honestly: `opsctl job finish --not-achieved --reason "<why>" --report-file
   <file>` asks BigBossSteven, and after his `APPROVED` posts the report and ends the job `failed` with the note "not
   achieved: <why>", never `done`. A Builder could only leave such a job open or make up a proof before. Needs hub

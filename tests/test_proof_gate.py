@@ -54,6 +54,18 @@ class MissingTest(unittest.TestCase):
     def test_complete_set_is_clear(self):
         self.assertEqual(proof.missing(self.job, full(), self.heads), [])
 
+    def test_a_record_only_step_needs_no_red_or_green_run(self):
+        job = dict(self.job, handoff=HANDOFF.replace("2. **Two**\n", "2. **Two**\n   Files: none (hub record only)\n"))
+        proofs = [x for x in full() if x["step"] != "2"]
+        self.assertEqual(proof.missing(job, proofs + [p("2", "command")], self.heads), [])
+        self.assertEqual(proof.missing(job, proofs, self.heads), ["step 2: no passing proof"])
+
+    def test_a_step_that_names_a_file_still_needs_red_and_green(self):
+        for files in ("Files: `a.py`", "Files: none yet, then `a.py`", "Files: none\n   Files: `a.py`"):
+            job = dict(self.job, handoff=HANDOFF.replace("2. **Two**\n", "2. **Two**\n   %s\n" % files))
+            proofs = [x for x in full() if x["step"] != "2"] + [p("2", "command")]
+            self.assertEqual(len(proof.missing(job, proofs, self.heads)), 2, files)
+
     def test_missing_step_is_named(self):
         why = proof.missing(self.job, full(steps=(1, 3)), self.heads)
         self.assertTrue(any("step 2" in w for w in why), why)

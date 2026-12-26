@@ -3,7 +3,7 @@ import time
 
 from opsctl import metrics, progress, state
 from opsctl.hub import HubError, LeaseLost
-from opsctl.listen.common import GONE, MAIN, PidHandle, _open_questions, _utc
+from opsctl.listen.common import GONE, MAIN, PidHandle, _open_questions, priority, _utc
 
 
 class LeaseMixin:
@@ -89,7 +89,7 @@ class LeaseMixin:
         self.log("job %s: %s; slot dropped" % (jid, why))
 
     def _renew_all(self, now):
-        for jid in list(self.slots):
+        for jid in sorted(self.slots, key=lambda j: priority(self.jobs.get(j))):
             try:  # a job in review has no lease (the PR is open); its slot stays for the watchdog
                 job = self.jobs.get(jid) if (self.jobs.get(jid) or {}).get("state") == "review" else self.hub.renew(jid)
             except LeaseLost:

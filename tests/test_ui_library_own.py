@@ -5,7 +5,9 @@ import stat
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
+from opsctl.uilib import capture
 from tests import ui_library_fakes as fakes
 from tests.test_ui_library_store import Tool
 from tests.ui_library_fakes import entry
@@ -19,6 +21,9 @@ class OwnTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = tmp.name
+        floor = mock.patch.object(capture, "MIN_FREE", 0)
+        floor.start()
+        self.addCleanup(floor.stop)
         self.pc = fakes.Pc(self.tmp, [entry("layouts", "lib")], lane="work")
 
     def add(self, *argv, tool=None, **over):

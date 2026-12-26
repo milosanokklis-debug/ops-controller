@@ -21,8 +21,11 @@ one repo. A job counts on its repo and every repo in its `related_repos` while i
 dead slot takes no room. A job's branch (job.branch, else ops/<job id>) is held on each of its repos while its slot
 runs, waits or is dead (its worktree stays on it): two jobs on one branch never run at once. The hub picks the
 approved job a claim returns, so a job without room here is held as a "queued" slot: its lease is renewed, nothing
-runs, and it starts (oldest first) once its repos have room, its branch is free, a build slot is open and usage is
-not near the limit. A restart or resume waits for room on its repos too. Qualifiers have their own limit (QUALIFIERS) and never count toward max_builds. A held slot runs nothing, so it takes no build slot: only
+runs, and it starts (by the hub's priority, 0 to 3 and 2 when it sends none, then the oldest) once its repos have room,
+its branch is free, a build slot is open and usage is not near the limit. Before a held job takes a slot, a more urgent
+approved job that has room is claimed, at most one such claim per poll, also while the held queue is full. Resumes
+follow the same order and go before held jobs. A running job is never stopped for a more urgent one. A restart or
+resume waits for room on its repos too. Qualifiers have their own limit (QUALIFIERS) and never count toward max_builds. A held slot runs nothing, so it takes no build slot: only
 running Builders count toward max_builds (held slots have their own cap of `max_builds`, so claims on a busy repo
 cannot pile up). While held slots are full, a build slot is free and a repo is at max_builds_per_repo, the claim asks
 the hub (v3.86) to skip the busy and held repos, so a job on a free repo still starts, only while such a job is listed
@@ -64,7 +67,7 @@ from opsctl.hub import HubError, LeaseLost, quota_line
 from opsctl.listen.common import (  # re-exported: the old module surface
     AUX_MAX, AUX_TRIES, CI_EVERY, CI_HANDBACK, CI_HOLD, CI_QUIET, CI_SETTLE, CMD_BACKOFF, ESCALATED, GONE, MAIN,
     MERGE_REFUSED, MERGE_SETTLE, QUALIFIERS, RUNNING, UPDATE_POLL, UPDATE_UNIT, PidHandle, _active, _add_dirs, _open_questions, _pid_alive,
-    _sid, _unheld_qualifying, _utc, dry_run, plan, session_exists, update_job_device, update_notice)
+    _sid, _unheld_qualifying, _utc, dry_run, plan, priority, session_exists, update_job_device, update_notice)
 from opsctl.listen.audit import AuditMixin
 from opsctl.listen.aux_agents import AuxMixin
 from opsctl.listen.ci_watch import CiWatchMixin
@@ -377,9 +380,13 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
             return
         self._resume_paused(now)
         self._resume_waiting(now)
-        self._start_queued(now)
+        claimed = self._start_queued(now)
+        if self.paused:
+            return
         self._audit_poll(jobs or [], now)
         acts = dict(plan(jobs, self.lane))
+        if claimed:
+            acts.pop(claimed["id"], None)
         self.unclaimed = {k: v for k, v in self.unclaimed.items() if acts.get(k) == "builder"}
         hold = self._hold_builders(now)
         for stage, role in (("qualifying", "qualifier"), ("approved", "builder")):
@@ -408,37 +415,47 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                     continue
                 else:
                     agent = LOCAL
-            try:
-                job = self.hub.claim_stage(stage, exclude_projects=self._projects_capped(now), agent=agent,
-                                           exclude_repos=exclude)
-            except HubError as e:
-                self.log("claim %s failed: %s" % (stage, e))
-                continue
-            if not job:
-                if role == "builder":
-                    self._unclaimed(acts, "the hub's claim gave no job")
-                continue
-            jid = str(job.get("id"))
-            if jid in self.slots:  # our lease lapsed and the hub handed the job out again: one agent per job
-                self._drop(jid, "claimed again after the lease lapsed", now)
-            if job.get("lane") not in (None, self.lane):
-                self.paused = "the hub gave job %s of lane %s to this %s device" % (jid, job.get("lane"), self.lane)
-                self.log("lane mismatch: %s; claims stopped, check the device registration" % self.paused)
+            job = self._claim(stage, role, now, agent, exclude)
+            if self.paused:
                 return
-            self.jobs[jid] = job
-            local = role == "builder" and agents.agent_name("builder", job) == LOCAL
-            if agent and not local:
-                self.agent_claim_ok = False
-                self.log("the hub ignores the claim agent filter (before v3.83): local-builders wait for a build slot")
-            if set(exclude) & set(self._repos(job)):
-                self.repo_claim_ok = False
-                self.log("the hub ignores the claim exclude_repos filter (before v3.86): claims stop while the held "
-                         "queue is full")
-            if (role == "builder" and not local and not agents.builder_gap(job)
-                    and (agent or not self._repo_room(jid, self._repos(job), self._branch(jid, job)))):
-                self._queue(jid, job, now)
-            else:
-                self.start_stage(jid, role, job, now)
+            if job is None and role == "builder":
+                self._unclaimed(acts, "the hub's claim gave no job")
+
+    def _claim(self, stage, role, now, agent=None, exclude=(), ahead_of=None):
+        """Claim one job and start it, or hold it when it has no room. ahead_of: a held job's id; the claimed job is
+        held too unless it is more urgent. Returns the job, None when the hub had none, False when the claim failed or
+        stopped all claims (self.paused)."""
+        try:
+            job = self.hub.claim_stage(stage, exclude_projects=self._projects_capped(now), agent=agent,
+                                       exclude_repos=exclude)
+        except HubError as e:
+            self.log("claim %s failed: %s" % (stage, e))
+            return False
+        if not job:
+            return None
+        jid = str(job.get("id"))
+        yields = ahead_of is not None and priority(job) >= priority(self.jobs.get(ahead_of))
+        if jid in self.slots:  # our lease lapsed and the hub handed the job out again: one agent per job
+            self._drop(jid, "claimed again after the lease lapsed", now)
+        if job.get("lane") not in (None, self.lane):
+            self.paused = "the hub gave job %s of lane %s to this %s device" % (jid, job.get("lane"), self.lane)
+            self.log("lane mismatch: %s; claims stopped, check the device registration" % self.paused)
+            return False
+        self.jobs[jid] = job
+        local = role == "builder" and agents.agent_name("builder", job) == LOCAL
+        if agent and not local:
+            self.agent_claim_ok = False
+            self.log("the hub ignores the claim agent filter (before v3.83): local-builders wait for a build slot")
+        if set(exclude) & set(self._repos(job)):
+            self.repo_claim_ok = False
+            self.log("the hub ignores the claim exclude_repos filter (before v3.86): claims stop while the held "
+                     "queue is full")
+        if (role == "builder" and not local and not agents.builder_gap(job)
+                and (agent or yields or not self._repo_room(jid, self._repos(job), self._branch(jid, job)))):
+            self._queue(jid, job, now)
+        else:
+            self.start_stage(jid, role, job, now)
+        return job
 
     def _unclaimed(self, acts, why):
         for jid, act in acts.items():

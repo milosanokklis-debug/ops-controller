@@ -639,6 +639,7 @@ class HoldTest(AfterMergeCase):
                     return 1, "HTTP 502"
             return real(repo, argv)
         self.L.gh = gh
+        return calls
 
     def test_880184bb_a_merged_pr_nobody_recorded_is_recorded_and_held(self):
         jid = self.exits_building(recorded=False)
@@ -691,10 +692,10 @@ class HoldTest(AfterMergeCase):
 
     def test_880184bb_a_gh_that_stays_down_holds_the_builder_for_a_limited_time(self):
         jid = self.exits_building()
-        self.gh_fails("view", *range(1, 10 ** 4))
+        calls = self.gh_fails("view", *range(1, 10 ** 4))
         self.run_for(MERGE_HOLD_MAX - 120)
         self.assertEqual((len(self.builders()), self.L.slots[jid]["state"], self.queue()), (1, "resume", []))
-        self.assertLess(len(self.gh.calls), 60)
+        self.assertLessEqual(len(calls), MERGE_HOLD_MAX // 60)
         self.run_for(300)
         self.assertEqual((len(self.builders()), self.L.slots[jid]["state"]), (2, "running"))
 

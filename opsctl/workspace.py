@@ -21,6 +21,7 @@ Several Builders may work on one repo at once (listener max_builds_per_repo), ea
 and `worktree add` on the shared clone run under a per-repo lock: an flock on <root>/.wt/.locks/<repo> (the
 legacy layout locks <legacy>/<owner>/.wt/.locks/<repo>), waited for up to LOCK_WAIT seconds. A fetch that fails
 because another git (a Builder's own fetch in its worktree) holds one of git's .lock files is retried a few times.
+A hub repo's worktree gets its codebase map (opsctl/codemap.py) after that lock is released.
 
 Git runs with the GitHub account the settings map for the repo (accounts.GitHub): its GH_TOKEN and gh's credential
 helper, never another account. The token stays in env, never in argv or a remote URL.
@@ -32,9 +33,10 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 
-from opsctl import attachments, claude, instance
+from opsctl import attachments, claude, codemap, instance
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _PART = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$")
@@ -358,6 +360,9 @@ class Preparer:
                     self._git(env, "worktree", "add", "-q", "-b", branch, wt, "origin/%s" % branch, cwd=clone)
                 else:
                     self._git(env, "worktree", "add", "-q", "-b", branch, wt, "origin/%s" % base, cwd=clone)
+        why = codemap.refresh(wt, "%s/%s" % (owner, name), env)
+        if why:
+            print(why, file=sys.stderr)
         return wt
 
     def _scan_pushes(self, env, clone):

@@ -29,8 +29,10 @@ no longer puts the `agent-kit.sh` line into hub job sessions (`OPSCTL_JOB_ID` se
   `agent-kit` source in `~/.claude/plugins/known_marketplaces.json` or in `extraKnownMarketplaces` in
   `~/.claude/settings.json`, the `installPath` of a user-scope kit plugin in `installed_plugins.json`, or a symlink in
   `~/.claude/agents` or `~/.claude/skills`. Another marketplace that points there is listed as info only.
-- **tools**: semgrep 1.183.0 (the reviewer's and verifier's MCP server) and graphify 0.9.108 (PyPI `graphifyy`,
-  kit-code's code-graph) as uv tools. Without `uv` it is a `next:` line for the owner.
+- **tools**: semgrep 1.183.0 (the reviewer's and verifier's MCP server) as a uv tool (without `uv` a `next:`
+  line for the owner), and CodeGraph 1.6.7 (npm, kit-code's code-graph) in `~/.local/share/opsctl-codegraph`, started
+  by the wrapper `~/.local/bin/codegraph`: no telemetry, daemon, download or caller's token reaches it. A failed
+  CodeGraph download is a `next:` line, never a failed setup.
 
 The npx MCP servers and the Playwright browser download on first use.
 
@@ -39,6 +41,14 @@ skills in `~/.claude` not from `agents/` or `skills/`, marketplaces and enabled 
 hooks and systemd user units whose paths are outside the hub checkouts. Not listed: agent-skills@addy-agent-skills,
 hallmark@hallmark, design-and-refine@design-plugins and figma@synced (the claude.ai Figma connector), which the roles
 use on purpose (`ALLOWED` in opsctl/footprint.py). The owner's own marketplaces are on the `personal:` line.
+
+## The codebase map
+ops-hub, ops-controller and personal-planner get a CodeGraph index in `.codegraph/` (`opsctl/codemap.py`; why this
+tool: `docs/codemap-comparison.md`). It is built or refreshed when a Builder's worktree is prepared, new or resumed,
+and after the update pass fast-forwards one of their checkouts. There is no hook, watcher or poll. The folder is listed
+in the clone's `.git/info/exclude`, so `git status` stays clean. A refresh stops after 60 seconds. When it fails, the
+map is removed, one line goes to the log, and the job or the pass goes on without a map. Other repos get none. To
+rebuild one by hand, delete its `.codegraph/` and run `codegraph init --local-only .`.
 
 ## Changing a kit plugin
 Edit it under `plugins/`, then bump its version in `plugins/<name>/.claude-plugin/plugin.json` and the same entry

@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-KIT_VERSION = "0.24.2"
+KIT_VERSION = "0.25.0"
 LOCAL = ("kit-core", "kit-code", "kit-design", "kit-stack")
 
 
@@ -48,6 +48,28 @@ class MarketplaceTest(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(base, "agents", name + ".md")) or
                             os.path.isfile(os.path.join(base, "skills", name, "SKILL.md")),
                             "%s:%s does not resolve in plugins/" % (plugin, name))
+
+
+class CodebaseMapNoteTest(unittest.TestCase):
+    def test_step4_agents_are_sent_to_the_map_that_setup_installs(self):
+        """The map moved from graphify to CodeGraph: no instruction or installer text may name the old tool."""
+        files = subprocess.run(["git", "ls-files", "-z", "agents", "agents-src", "skills", "plugins/kit-code", "opsctl",
+                                "install.sh", ".claude-plugin"], cwd=ROOT, capture_output=True, text=True,
+                               check=True).stdout.split("\0")
+        bad = []
+        for rel in filter(None, files):
+            with open(os.path.join(ROOT, rel), "rb") as f:
+                if b"graphify" in f.read().lower():
+                    bad.append(rel)
+        self.assertEqual(bad, [])
+
+    def test_step4_the_skill_says_how_to_ask_refresh_and_check_the_map(self):
+        with open(os.path.join(ROOT, "plugins", "kit-code", "skills", "code-graph", "SKILL.md")) as f:
+            skill = f.read()
+        for want in (".codegraph/", "codegraph callers", "codegraph impact", "codegraph explore", "codegraph sync .",
+                     "confirm", "codegraph install"):
+            self.assertIn(want, skill)
+        self.assertLess(len(skill.split()), 300)
 
 
 class NoOldKitTest(unittest.TestCase):

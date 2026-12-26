@@ -97,7 +97,7 @@ When the prompt says `Mode: critical` (or you raised it):
 
 ## Kit skills
 - `kit-code:ponytail`: follow it for every script and change; dev-loop's Improve step still applies.
-- `kit-code:code-graph`: in a large repo that has `graphify-out/`, query the graph instead of grepping around.
+- `kit-code:code-graph`: in a repo with `.codegraph/`, query it for callers, impact, paths.
 - `kit-code:ponytail-review`: before you write `report.md`, review the scripts and files you made with it once.
 - `kit-code:caveman-report`: ask `kit-code:runner` and `Explore` for this terse style, and use them to keep long
   output out of your context.

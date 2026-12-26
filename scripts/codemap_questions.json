@@ -1,0 +1,36 @@
+{
+  "repos": {
+    "ops-hub": {"url": "https://github.com/milosanokklis-debug/ops-hub.git", "commit": "920573c1637f58d5ecffd7e9aa689ccd16d08df6"},
+    "ops-controller": {"url": "https://github.com/milosanokklis-debug/ops-controller.git", "commit": "a8fba38c48d89850b4659552e09f76f9330a732d"},
+    "personal-planner": {"url": "https://github.com/milosanokklis-debug/personal-planner.git", "commit": "a4f725fcc1e9cd7556810bb715161b8a4bf08e6a"}
+  },
+  "questions": [
+    {"id": "hub-callers", "repo": "ops-hub",
+     "ask": "Who calls `hashTurnToken`? List every function under src/ that calls it, each as <file path>:<function name>.",
+     "expect": ["src/routes/checks.ts:held", "src/routes/checks.ts:claim", "src/routes/console-turn.ts:turnOf", "src/routes/console-turn.ts:claim"]},
+    {"id": "hub-impact", "repo": "ops-hub",
+     "ask": "What breaks if the parameters of `jobInsert` change? List every file under src/ that contains a call to it, including the file that defines it if it also calls it.",
+     "expect": ["src/projects.ts", "src/routes/projects.ts", "src/routes/checks.ts", "src/routes/kit-faults.ts", "src/loops/scheduled.ts"]},
+    {"id": "hub-path", "repo": "ops-hub",
+     "ask": "How does `tick` in src/tick.ts reach `requestReplan`? Name only the functions between them on that call chain (not `tick` or `requestReplan`).",
+     "expect": ["hubLoops", "eveningCheckin"]},
+    {"id": "controller-callers", "repo": "ops-controller",
+     "ask": "Who calls `sweep.tmp_name`? List every function or method under opsctl/ that calls it, each as <file path>:<function name>.",
+     "expect": ["opsctl/agents.py:env", "opsctl/agents.py:local_deny", "opsctl/browser_session.py:job_dir", "opsctl/sweep.py:live"]},
+    {"id": "controller-impact", "repo": "ops-controller",
+     "ask": "What breaks if the return type of `instance.sibling_state_dirs` changes? List every file under opsctl/ that calls it.",
+     "expect": ["opsctl/sweep.py", "opsctl/status.py", "opsctl/updater.py", "opsctl/listener.py", "opsctl/checks.py", "opsctl/listen/updates.py"]},
+    {"id": "controller-path", "repo": "ops-controller",
+     "ask": "How does `Preparer.__call__` in opsctl/workspace.py reach `Preparer._canonical`? Name only the methods between them on that call chain (not `__call__` or `_canonical`).",
+     "expect": ["_worktree", "_renamed"]},
+    {"id": "planner-callers", "repo": "personal-planner",
+     "ask": "Who calls `assertPublicUrl`? List every function under src/ that calls it, each as <file path>:<function name>.",
+     "expect": ["src/lib/integrations/ics-source.ts:addIcsAccount", "src/lib/integrations/academic.ts:addAcademicSource", "src/lib/integrations/canvas.ts:addCanvasAccount", "src/lib/integrations/http.ts:fetchUserUrl", "src/lib/integrations/http.ts:fetchJsonPages"]},
+    {"id": "planner-impact", "repo": "personal-planner",
+     "ask": "What breaks if `localDays` in src/lib/planner/place/overflow.ts changes? List the functions in src/lib/planner/place/ that call it, plus the functions in that folder that call one of those (two levels, function names only).",
+     "expect": ["findMissingRoutines", "makeCtx", "goalCheck", "validate", "place", "findTaskSlot", "placeProjects"]},
+    {"id": "planner-path", "repo": "personal-planner",
+     "ask": "How does `scheduleReplan` in src/lib/triage/replan.ts reach `runPlanner`? Name only the functions between them on that call chain (not `scheduleReplan` or `runPlanner`).",
+     "expect": ["drain", "runReplan"]}
+  ]
+}

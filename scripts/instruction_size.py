@@ -10,7 +10,7 @@ import json
 import os
 import sys
 
-SKIP = {".git", "node_modules", "graphify-out"}
+SKIP = {".git", "node_modules", ".codegraph"}
 GROUPS = {
     "agents": ["agents/*.md"],
     "agents-shared": ["agents/shared/*.md"],

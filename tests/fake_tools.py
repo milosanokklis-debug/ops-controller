@@ -257,22 +257,28 @@ def make_cli(d, name, version_line):
 
 
 def _uv(a):
-    """`uv tool install [--force] <pkg>==<version>` puts the tool's CLI next to the fakes (semgrep prints its version,
-    graphify (PyPI graphifyy) prints `graphify <version>`)."""
+    """`uv tool install [--force] <pkg>==<version>` puts the tool's CLI next to the fakes (semgrep prints its version)."""
     if a[:2] != ["tool", "install"]:
         return 2
     pkg, _, ver = a[-1].partition("==")
     d = os.path.dirname(os.path.abspath(sys.argv[0]))
     if pkg == "semgrep":
         make_cli(d, "semgrep", ver)
-    elif pkg == "graphifyy":
-        make_cli(d, "graphify", "graphify " + ver)
     else:
         return 2
 
 
 def _npm(a):
-    pass
+    """`npm install --ignore-scripts --prefix <dir> <CodeGraph>@<version>` puts a fake CodeGraph under <dir>; every
+    other npm command does nothing."""
+    pkg, _, ver = a[-1].rpartition("@")
+    if pkg != "@colbymchenry/codegraph":
+        return 0
+    if _read("npm_fails"):
+        return 1
+    d = os.path.join(a[a.index("--prefix") + 1], "node_modules", ".bin")
+    os.makedirs(d, exist_ok=True)
+    make_cli(d, "codegraph", ver)
 
 
 def _secret_tool(a):

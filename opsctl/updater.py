@@ -21,7 +21,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from fnmatch import fnmatch
 
-from opsctl import claude, config, instance, proc, revision, settings, state, workspace
+from opsctl import claude, codemap, config, instance, proc, revision, settings, state, workspace
 from opsctl.accounts import GitHub
 from opsctl.hub import HubError
 
@@ -865,7 +865,16 @@ class Updater:
                 self.rollback(kind, check)
         self.start_stopped()
         self.deploy_hub()
+        self.refresh_maps()
         return self.report()
+
+    def refresh_maps(self):
+        """The codebase map of each hub checkout this pass moved; a failure is only logged."""
+        for r in self.st["repos"]:
+            if r["result"] in ("updated", "rolled_back"):
+                why = codemap.refresh(r["path"], r.get("slug"), self.env)
+                if why:
+                    self.say(why)
 
     def start_stopped(self):
         """Start the units that were active before the pass and are inactive after it (checks and rollbacks done)."""
@@ -1145,6 +1154,7 @@ class Updater:
                 sub.st["skipped"] = "%s not cloned in %s" % (", ".join(want), root)
             elif on:
                 sub.converge(self)
+            sub.refresh_maps()
         res = sub.result()
         sub.send(res)
         if ids:

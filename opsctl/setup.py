@@ -12,7 +12,7 @@ The prune step drops plugin registry entries that point into /tmp scratch dirs.
 The plugins step registers the kit's marketplace (agent-kit, this checkout's plugins/) and enables the kit's Claude
 plugins the hub Builders use (kit-code, with kit-core and agent-skills, and the design plugins) at user
 scope; the guard step checks that nothing the hub uses still points into the kit's former repo; the tools step
-installs the kit's CLI tools (semgrep, graphify) as uv tools; the skills step copies this repo's skills/<name>/ to
+installs the kit's CLI tools (semgrep with uv, CodeGraph with npm); the skills step copies this repo's skills/<name>/ to
 ~/.claude/skills/<name>/; the agents and skills steps also remove the RETIRED copies. Nothing else needs to be
 installed or cloned: opsctl clones each job's repo itself when the job starts. A home set up by an earlier version is
 migrated (the `migrate` step): the listener is stopped, the old state is moved, and the units step starts it again; the old setup's folder is left as it is.
@@ -25,7 +25,7 @@ import shutil
 import stat
 import subprocess
 
-from opsctl import claude, config, device, imagegen, instance, revision, settings, state
+from opsctl import claude, codemap, config, device, imagegen, instance, revision, settings, state
 
 CLIENT_VERSION = "0.4.1"  # 0.4.1: the CLI no longer cuts piped output at 64 KiB
 CLIENT_TAG, CLIENT_TGZ = "client-v" + CLIENT_VERSION, "ops-hub-client-%s.tgz" % CLIENT_VERSION
@@ -59,9 +59,7 @@ RETIRED = {"agents": ("ui-builder.md", "ui-forge.md", "ui-forge-director.md", "u
            "skills": ("ui-change", "ui-forge")}
 OLD_KIT = "new_ai_setup"  # the kit's former repo (docs/kit.md): nothing the hub uses may point into it
 OLD_KIT_REPO = "milosanokklis-debug/" + OLD_KIT
-# the kit's CLI tools, as uv tools: (command, PyPI package, pinned version, uv install flags)
-KIT_TOOLS = (("semgrep", "semgrep", "1.183.0", ()),  # the reviewer's and verifier's MCP server; update on purpose
-             ("graphify", "graphifyy", "0.9.108", ("--force",)))  # kit-code's code-graph skill; CLI only
+SEMGREP = "1.183.0"  # the reviewer's and verifier's MCP server; update on purpose
 PROBE_TIMEOUT = 20
 AUTOCOMPACT_WINDOW = 250000
 AUTOCOMPACT_MODELS = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5")
@@ -532,21 +530,28 @@ class Setup:
             self.failed.append("guard")
 
     def tools(self):
-        """The kit's CLI tools at their pinned versions (uv tools in ~/.local/bin); without uv, the owner's step."""
-        stale = []
-        for cmd, pkg, want, flags in KIT_TOOLS:
-            rc, out = self.probe([cmd, "--version"], timeout=60)
-            if rc != 0 or want not in out.split():
-                stale.append((pkg, want, flags))
-        if not stale:
-            self.say("tools", "ok: " + ", ".join("%s %s" % (c, v) for c, _, v, _ in KIT_TOOLS))
+        """The kit's CLI tools at their pinned versions: semgrep (a uv tool; without uv, the owner's step) and
+        CodeGraph (npm, for the codebase map)."""
+        if self.has("semgrep", SEMGREP):
+            self.say("tools", "ok: semgrep " + SEMGREP)
+        elif shutil.which("uv", path=self.env.get("PATH")):
+            self.run("tools", ["uv", "tool", "install", "semgrep==" + SEMGREP])
+        else:
+            self.owner("tools", "install uv (https://docs.astral.sh/uv/), then run setup again: it installs semgrep==%s"
+                       % SEMGREP)
+        if os.path.exists(codemap.binary(self.home)) and self.has(codemap.tool(self.home), codemap.VERSION):
+            self.say("tools", "ok: codegraph " + codemap.VERSION)
+        elif not self.run("tools", ["npm", "install", "--ignore-scripts", "--prefix", codemap.prefix(self.home),
+                                    "%s@%s" % (codemap.PACKAGE, codemap.VERSION)]):
+            self.failed.remove("tools")  # network or npm, not a fault in setup: work goes on without a map
+            self.owner("tools", "CodeGraph (the codebase map) could not be installed; check the network and npm, then "
+                                "run setup again")
             return
-        if not shutil.which("uv", path=self.env.get("PATH")):
-            self.owner("tools", "install uv (https://docs.astral.sh/uv/), then run setup again: it installs %s"
-                       % ", ".join("%s==%s" % (p, v) for p, v, _ in stale))
-            return
-        for pkg, want, flags in stale:
-            self.run("tools", ["uv", "tool", "install", *flags, "%s==%s" % (pkg, want)])
+        self.write("tools", codemap.tool(self.home), codemap.shim(self.home), 0o755)
+
+    def has(self, cmd, version):
+        rc, out = self.probe([cmd, "--version"], timeout=60)
+        return rc == 0 and version in out.split()
 
     def imagegen(self):
         """The hosted image generator (opsctl/imagegen.py), for a job that needs Figma image generation: optional."""

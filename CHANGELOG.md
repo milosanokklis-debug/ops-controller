@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Agents get a map of the code in ops-hub, ops-controller and personal-planner: who calls a function, what a change
+  reaches, how two parts connect. Setup installs CodeGraph 1.6.7 (free, local, no telemetry) in place of graphify. The map
+  is built when a Builder's worktree is prepared and refreshed after the update pass moves a hub checkout; a failure
+  never fails the job or the pass. `scripts/codemap_bench.py` reruns the comparison behind the choice, reported in
+  `docs/codemap-comparison.md`: no map, graphify and CodeGraph each answered every question, and CodeGraph used 4% fewer
+  tokens than no map, which can be chance. A graphify installed before stays until you run `uv tool uninstall graphifyy`. Kit 0.25.0 (job cfa01c7d).
 - The Builder reads prod logs (Loki) and traces (Tempo) itself, with named Grafana Cloud MCP read tools, to diagnose its
   job's failure. It could only set a devops flag and wait before (job 92fd8b04).
 - Waiting jobs start by the hub's priority (0 first), then the oldest. It was oldest first. A priority changed on the hub

@@ -5,8 +5,10 @@
   reaches, how two parts connect. Setup installs CodeGraph 1.6.7 (free, local, no telemetry) in place of graphify. The map
   is built when a Builder's worktree is prepared and refreshed after the update pass moves a hub checkout; a failure
   never fails the job or the pass. `scripts/codemap_bench.py` reruns the comparison behind the choice, reported in
-  `docs/codemap-comparison.md`: all tools answered every question, and CodeGraph used 4% fewer tokens than no map, which
-  can be chance. A graphify installed before stays until you run `uv tool uninstall graphifyy`. Kit 0.25.0 (job cfa01c7d).
+  `docs/codemap-comparison.md`: no map, graphify and CodeGraph each answered every question, and CodeGraph used 4% fewer
+  tokens than no map, which can be chance. A graphify installed before stays until you run `uv tool uninstall graphifyy`. Kit 0.25.0 (job cfa01c7d).
+- The Builder reads prod logs (Loki) and traces (Tempo) itself, with named Grafana Cloud MCP read tools, to diagnose its
+  job's failure. It could only set a devops flag and wait before (job 92fd8b04).
 - Waiting jobs start by the hub's priority (0 first), then the oldest. It was oldest first. A priority changed on the hub
   counts from the next poll, and a more urgent approved job gets a free build slot before a job the PC already holds.
   Running jobs and the slot, repo and branch limits stay as they were. A hub before v3.103 sends no priority: same order as

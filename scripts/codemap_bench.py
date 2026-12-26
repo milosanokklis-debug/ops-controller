@@ -288,7 +288,7 @@ def main(argv=None):
     with open(a.out, "w") as f:
         json.dump(results, f, indent=1)
         f.write("\n")
-    print(summary_table(results))
+    print(summary_table(results), question_table(results), sep="\n\n")
     for d in ("src", "tools", "bin"):
         shutil.rmtree(os.path.join(bench.work, d), ignore_errors=True)
     print("raw rows: %s; work folder: %s" % (a.out, bench.work))

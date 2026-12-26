@@ -3,8 +3,8 @@
 **CodeGraph 1.6.7 is the map the agents use.** Measured on 2026-12-25 with `python3 scripts/codemap_bench.py`; the raw rows
 are in [codemap-results.json](codemap-results.json).
 
-The gain is small. Every arm answered all nine questions correctly, and CodeGraph used 4% fewer tokens than no map.
-graphify used 8% more. With one run per question, a gap this size can be chance.
+The gain is small. No map, graphify and CodeGraph each answered all nine questions correctly, and CodeGraph used 4%
+fewer tokens than no map. graphify used 8% more. With one run per question, a gap this size can be chance.
 
 ## How it was tested
 

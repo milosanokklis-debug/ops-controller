@@ -5,6 +5,9 @@
   counts from the next poll, and a more urgent approved job gets a free build slot before a job the PC already holds.
   Running jobs and the slot, repo and branch limits stay as they were. A hub before v3.103 sends no priority: same order as
   before (job 7e9e1538).
+- A handoff step that changes no file (`Files: none`, such as recording an owner step) needs one passing proof and no
+  `test-red` or `test-green` run. `qa-request` and `done` could never pass for such a job without a staged failing run
+  (job 92fd8b04).
 - A local job whose steps could not run ends honestly: `opsctl job finish --not-achieved --reason "<why>" --report-file
   <file>` asks BigBossSteven, and after his `APPROVED` posts the report and ends the job `failed` with the note "not
   achieved: <why>", never `done`. A Builder could only leave such a job open or make up a proof before. Needs hub

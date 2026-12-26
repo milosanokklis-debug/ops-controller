@@ -250,6 +250,8 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   (`<work_root>/.wt/.locks/<repo>`, waited for up to 60 s); a fetch that fails on a git `.lock` file held by a
   Builder's own git is retried. CI watch, the merge check and the update gate work per job and per PR, so several
   jobs on one repo are watched, completed and waited for one by one.
+- After that lock is released, a hub repo's worktree gets its codebase map, built or refreshed in at most 60 seconds;
+  the update pass does the same for the hub checkouts it moves. A failure is logged only (docs/kit.md).
 - Work lane: before anything is fetched or cloned, the job's primary repo is checked with `gh api repos/<owner/name>`
   (the job's account). An owner that is not `github.default` and has no `github.accounts` entry (`owner/name` or
   `owner/*`) counts as the personal one; it, and a repo that is not found, fall back to `<github.default>/<name>`

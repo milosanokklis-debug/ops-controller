@@ -131,8 +131,8 @@ each one to `./install.sh`, which saves it in the opsctl settings. A bad value s
 The Builders need the agent kit's Claude plugins. The kit lives in this checkout (`plugins/`, docs/kit.md), so no extra
 repo access is needed: `./install.sh` (its plugins step, also run by `opsctl update`) registers the kit's marketplace
 from the checkout and enables the plugins for this user. Its tools step installs the kit's CLI
-tools as uv tools at pinned versions (semgrep for the reviewer's MCP server, graphify for the code graph); without
-`uv` it prints a `next:` line, and the step stays undone until you install uv and run setup again.
+tools at pinned versions: semgrep (a uv tool, for the reviewer's MCP server) and CodeGraph (npm, for the codebase map).
+Without `uv`, or when CodeGraph cannot be downloaded, it prints a `next:` line; run setup again after fixing it.
 
 The `webhook` step skips the work lane, but first prints the manual step for each work repo: open
 `https://github.com/<owner>/<repo>/settings/hooks/new`, payload URL `https://hub.example.com/p/github`, content type

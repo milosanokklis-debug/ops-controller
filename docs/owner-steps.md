@@ -43,7 +43,7 @@ What a full setup does, in order:
      `claude plugin update <id> --scope user`. Any other marketplace this user already has is left as it is.
    - guard: fails setup and names the path when `agent-kit`'s source, a user-scope kit plugin's install path, or a
      symlink in `~/.claude/agents` or `~/.claude/skills` still points into the kit's former repo (docs/kit.md).
-   - tools: semgrep and graphify as uv tools at their pinned versions (without `uv`, a `next:` line).
+   - tools: semgrep (uv; without it a `next:` line) and CodeGraph (npm) at their pinned versions.
    - imagegen: checks (`claude mcp list`) that the claude.ai Figma connector is connected; while it is not,
      it prints the sign-in link (below) as optional: only a job that needs Figma image generation uses it
 6. settings `~/.config/opsctl/settings.json` (lane, the repo-to-account map), and `~/.config/ops/secrets.env`

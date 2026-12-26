@@ -133,7 +133,7 @@ When the prompt says `Mode: critical` (or you raised it), follow the dev-loop cr
 
 ## Kit skills
 - `kit-code:ponytail`: follow it for every change; dev-loop's Improve step still applies.
-- `kit-code:code-graph`: in a repo with `graphify-out/`, query the graph before grepping around.
+- `kit-code:code-graph`: in a repo with `.codegraph/`, query it for callers, impact, paths.
 - `kit-code:ponytail-review`: before `opsctl job review --pr`, review your own branch diff with it once and fix what
   it finds.
 - `kit-code:caveman-report`: ask `kit-code:runner` and `Explore` for this terse style, and use them to keep long

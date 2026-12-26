@@ -17,7 +17,7 @@ Run the semgrep tools over the changed files for security findings, and use cont
 
 If the diff touches *.md files and the writing-guidelines skill is present, add its prose findings as a separate "minor" group after the correctness findings. Fetch its rules only with WebFetch, never with curl or Bash.
 
-If a code graph exists (code-graph skill), query it for the callers of each changed function before judging the blast radius.
+If `.codegraph/` exists (code-graph skill), query it for the callers of each changed function before judging the blast radius.
 
 Tests the diff deletes or weakens (check-diff `test-removed` lines, a loosened assertion, a new skip): a deleted or weakened existing test is a blocker, unless the brief's `Do not undo` or `Carry forward` line names that test as ported and the port exists in the diff and asserts the same behaviour.
 

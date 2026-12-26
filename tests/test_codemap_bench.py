@@ -1,5 +1,5 @@
-"""Job cfa01c7d step 1: scripts/codemap_bench.py compares the codebase maps with fake tools, grades answers in
-code, and never publishes a number measured on Spanner Omni."""
+"""Job cfa01c7d steps 1 and 2: scripts/codemap_bench.py compares the codebase maps with fake tools, grades answers in
+code, and never publishes a number measured on Spanner Omni; the report holds the raw rows' tables."""
 import json
 import os
 import subprocess
@@ -181,6 +181,22 @@ class GradeTest(unittest.TestCase):
         self.assertFalse(grade("ANSWER: g, src/a.py:f, h", want))
         self.assertFalse(grade("g, src/a.py:f", want))
         self.assertFalse(grade("", want))
+
+
+class ReportTest(unittest.TestCase):
+    def test_report_holds_the_tables_of_the_raw_rows_and_no_omni_number(self):
+        with open(os.path.join(ROOT, "docs", "codemap-results.json")) as f:
+            results = json.load(f)
+        with open(os.path.join(ROOT, "docs", "codemap-comparison.md")) as f:
+            report = f.read()
+        bench = load()
+        self.assertIn(bench.summary_table(results), report)
+        self.assertIn(bench.question_table(results), report)
+        self.assertEqual({r["arm"] for r in results["rows"] + results["index"]}, {"none", "graphify", "codegraph"})
+        self.assertEqual(len(results["rows"]), 27)
+        for line in report.splitlines():
+            if line.startswith("| SpannerCG"):
+                self.assertIn("withheld", line)
 
 
 if __name__ == "__main__":

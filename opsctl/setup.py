@@ -539,7 +539,7 @@ class Setup:
         else:
             self.owner("tools", "install uv (https://docs.astral.sh/uv/), then run setup again: it installs semgrep==%s"
                        % SEMGREP)
-        if self.has(codemap.tool(self.home), codemap.VERSION):
+        if os.path.exists(codemap.binary(self.home)) and self.has(codemap.tool(self.home), codemap.VERSION):
             self.say("tools", "ok: codegraph " + codemap.VERSION)
         elif not self.run("tools", ["npm", "install", "--ignore-scripts", "--prefix", codemap.prefix(self.home),
                                     "%s@%s" % (codemap.PACKAGE, codemap.VERSION)]):

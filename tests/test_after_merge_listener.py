@@ -617,12 +617,31 @@ class HoldTest(AfterMergeCase):
         self.run_for(90)
         self.released(jid)
 
-    def test_880184bb_a_merged_pr_nobody_recorded_is_recorded_and_held(self):
+    def exits_building(self, recorded=True):
+        """A Builder about to exit rc 0 with its job still building and its PR merged, seconds ago."""
         jid = self.job(ticks=20, rc=0)
-        self.w.jobs[jid].update(state="building", lease_expires_at=self.w.now + 900, pr_url=None, pr_urls=None)
+        self.w.jobs[jid].update(state="building", lease_expires_at=self.w.now + 900)
         self.merge()
-        self.gh.listed = [dict(self.gh.views[URL], url=URL)]
+        if not recorded:
+            self.w.jobs[jid].update(pr_url=None, pr_urls=None)
+            self.gh.listed = [dict(self.gh.views[URL], url=URL)]
         self.launcher.add(FakeHandle(ticks=10 ** 6, pid=901))
+        return jid
+
+    def gh_fails(self, command, *numbers):
+        """The given calls (1 = the first) of `gh pr <command>` fail from the Builder's exit on."""
+        calls, real = [], self.L.gh
+
+        def gh(repo, argv):
+            if argv[:2] == ["pr", command] and not self.L.handles:
+                calls.append(argv)
+                if len(calls) in numbers:
+                    return 1, "HTTP 502"
+            return real(repo, argv)
+        self.L.gh = gh
+
+    def test_880184bb_a_merged_pr_nobody_recorded_is_recorded_and_held(self):
+        jid = self.exits_building(recorded=False)
         self.run_for(600)
         self.held(jid)
         self.assertEqual(self.w.jobs[jid]["pr_url"], URL)
@@ -631,11 +650,7 @@ class HoldTest(AfterMergeCase):
         self.released(jid)
 
     def test_880184bb_a_merged_pr_the_hub_failed_to_record_is_still_held(self):
-        jid = self.job(ticks=20, rc=0)
-        self.w.jobs[jid].update(state="building", lease_expires_at=self.w.now + 900, pr_url=None, pr_urls=None)
-        self.merge()
-        self.gh.listed = [dict(self.gh.views[URL], url=URL)]
-        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=901))
+        jid = self.exits_building(recorded=False)
         progress = self.hub.progress
 
         def refused(job_id, text, **kw):
@@ -649,3 +664,43 @@ class HoldTest(AfterMergeCase):
         self.pass_ran(jid)
         self.run_for(90)
         self.released(jid)
+
+    def test_880184bb_a_failed_pr_list_at_the_exit_is_read_again(self):
+        for failing in ((1,), (2,), (1, 2, 3)):
+            with self.subTest(failing=failing):
+                self.setUp()
+                jid = self.exits_building(recorded=False)
+                self.gh_fails("list", *failing)
+                self.run_for(600)
+                self.held(jid)
+                self.pass_ran(jid)
+                self.run_for(90)
+                self.released(jid)
+
+    def test_880184bb_a_failed_pr_view_at_the_exit_is_read_again(self):
+        for failing in ((1,), (1, 2, 3)):
+            with self.subTest(failing=failing):
+                self.setUp()
+                jid = self.exits_building()
+                self.gh_fails("view", *failing)
+                self.run_for(600)
+                self.held(jid)
+                self.pass_ran(jid)
+                self.run_for(90)
+                self.released(jid)
+
+    def test_880184bb_a_gh_that_stays_down_holds_the_builder_for_a_limited_time(self):
+        jid = self.exits_building()
+        self.gh_fails("view", *range(1, 10 ** 4))
+        self.run_for(MERGE_HOLD_MAX - 120)
+        self.assertEqual((len(self.builders()), self.L.slots[jid]["state"], self.queue()), (1, "resume", []))
+        self.assertLess(len(self.gh.calls), 60)
+        self.run_for(300)
+        self.assertEqual((len(self.builders()), self.L.slots[jid]["state"]), (2, "running"))
+
+    def test_880184bb_a_merge_without_its_gate_queues_no_pass_at_the_exit(self):
+        jid = self.exits_building()
+        self.w.jobs[jid]["mode"] = "critical"
+        self.run_for(300)
+        self.assertEqual(self.queue(), [])
+        self.assertEqual(len(self.flags(jid, "helpmee")), 1)

@@ -156,6 +156,8 @@ class SlotsMixin:
         """Builders waiting in `resume` take a free build slot before held and new jobs, not on the next heartbeat."""
         for jid in sorted(self._of("builder", "resume"), key=lambda j: self.slots[j].get("started_at") or 0):
             known = self.jobs.get(jid) or {}
+            if self.slots[jid].get("merge_unread") and self.merge_next.get(jid, 0) <= now:
+                self._queue_ended_merge(jid, known, now)
             if self._near_now(now) or not self._build_room(jid) or _open_questions(known) \
                     or self._merge_held(jid, known, now):
                 continue

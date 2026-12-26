@@ -167,7 +167,7 @@ class StagesMixin:
             return False
         if s.get("state") == "usage":
             self._clear_usage(jid, s)
-        for k in ("flagged", "flag_cleared", "unparked", "merge_held"):
+        for k in ("flagged", "flag_cleared", "unparked", "merge_held", "merge_unread"):
             s.pop(k, None)
         s.update(state="parked", parked_on=str(rq.get("until_job")), dead_at=None,
                  why="parked until job %s ends: %s" % (rq.get("until_job"), rq.get("note")))

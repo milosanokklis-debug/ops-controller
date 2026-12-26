@@ -164,13 +164,20 @@ class CiWatchMixin:
     def _queue_ended_merge(self, jid, job, now):
         """A Builder ended with every PR on its branch merged and after-merge items open: the update pass is queued before
         anyone decides on a resume, so that _merge_held sees it. The PRs are read again: the merge may be seconds old.
-        One the Builder never reported is recorded on the job."""
-        if not job.get("after_merge"):
+        One the Builder never reported is recorded on the job. PRs of a building job that gh cannot show are read again by
+        _resume_waiting (`merge_unread`: since when)."""
+        s = self.slots[jid]
+        if not job.get("after_merge") or self.gh is None:
             return
         for pr in self._job_prs(job, now):
             self.pr_seen.pop(pr, None)
         seen = self._branch_prs(jid, job, now)
-        if self._after_merge_due(jid, job, now) != [] \
+        if seen is None and job.get("state") == "building":
+            s.setdefault("merge_unread", now)
+            self.merge_next[jid] = now + CI_EVERY
+            return
+        s.pop("merge_unread", None)
+        if seen and all(m for _, m, _, _ in seen) and self._after_merge_open(jid, job, now) != [] \
                 and not self._gate_holds(jid, job, [(u, h) for u, _, _, h in seen]):
             if not self._job_prs(job, now):
                 urls = [u for u, _, _, _ in seen]
@@ -182,10 +189,15 @@ class CiWatchMixin:
     def _merge_held(self, jid, job, now):
         """The merge of a job with after-merge items still waits for the update pass that deploys it, so its Builder is not
         resumed yet: at most MERGE_HOLD_MAX after it was queued, or HOLD_MAX while the update unit runs. The PRs it was
-        queued for were all merged then; a job that has other PRs since is not held, one with none recorded is."""
+        queued for were all merged then; a job that has other PRs since is not held, one with none recorded is.
+        Until gh has shown the PRs of a Builder that ended, the merge may be there: held for MERGE_HOLD_MAX at most."""
         from opsctl.updater import merge_queue
-        if self.systemctl is None or not job.get("after_merge") \
-                or sorted(self._job_prs(job, now)) not in ([], self.tries.get("merged:%s" % jid)):
+        if self.systemctl is None or not job.get("after_merge"):
+            return False
+        unread = (self.slots.get(jid) or {}).get("merge_unread")
+        if unread is not None and now - unread < MERGE_HOLD_MAX:
+            return True
+        if sorted(self._job_prs(job, now)) not in ([], self.tries.get("merged:%s" % jid)):
             return False
         entry = next((e for e in merge_queue(self.state_dir) if str(e["job_id"]) == jid), None)
         if entry is None:

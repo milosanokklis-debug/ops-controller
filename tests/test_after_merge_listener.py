@@ -1,5 +1,8 @@
 """The listener and a job with after-merge items (hub v3.101): the merge does not end it, the update pass is queued once,
 its parked Builder comes back to prove the open items, and the proven job is completed. Fake gh, in-memory hub."""
+import json
+import os
+
 from opsctl.hub import HubError
 from opsctl.listen.common import AUTO_RESUMES, HOLD_MAX, MERGE_HOLD_MAX
 from opsctl.updater import merge_queue
@@ -452,8 +455,8 @@ class ResumeTest(AfterMergeCase):
 class HoldTest(AfterMergeCase):
     """Job 880184bb: no after-merge resume while the merge waits for the update pass that deploys it."""
 
-    def held(self, jid, builders=1, resumes=None):
-        self.assertEqual((len(self.builders()), self.L.slots[jid]["state"]), (builders, "resume"))
+    def held(self, jid, resumes=None):
+        self.assertEqual((len(self.builders()), self.L.slots[jid]["state"]), (1, "resume"))
         self.assertEqual(self.L.slots[jid].get("auto_resumes"), resumes)
         self.assertEqual([k for k in ("stalled", "helpmee", "devops") if any(
             f.get("cleared_at") is None for f in self.flags(jid, k))], [])
@@ -461,8 +464,8 @@ class HoldTest(AfterMergeCase):
         self.assertIsNone(verdict(self.hub.job(jid), self.L.slots[jid], {}, self.w.now, lambda path: self.w.now))
         self.assertEqual([e["job_id"] for e in self.queue()], [jid])
 
-    def released(self, jid, builders=2):
-        self.assertEqual(len(self.builders()), builders)
+    def released(self, jid):
+        self.assertEqual(len(self.builders()), 2)
         self.assertIn("3, done:2", self.builders()[-1].stdin)
         self.assertEqual(self.L.slots[jid]["state"], "running")
 
@@ -482,8 +485,8 @@ class HoldTest(AfterMergeCase):
         self.released(jid)
         self.assertEqual(self.L.slots[jid]["auto_resumes"], 1)
 
-    def exits_after_the_merge(self, state, rc=0):
-        jid = self.job(ticks=20, rc=rc)
+    def exits_after_the_merge(self, state):
+        jid = self.job(ticks=20, rc=0)
         if state == "building":
             self.w.jobs[jid].update(state="building", lease_expires_at=self.w.now + 900)
         self.merge()
@@ -705,3 +708,42 @@ class HoldTest(AfterMergeCase):
         self.run_for(300)
         self.assertEqual(self.queue(), [])
         self.assertEqual(len(self.flags(jid, "helpmee")), 1)
+
+    def test_880184bb_a_failed_pr_list_holds_a_review_builder_of_two_repos_too(self):
+        for failing in ((1,), (1, 2, 3)):
+            with self.subTest(failing=failing):
+                self.setUp()
+                jid = self.job(ticks=20, rc=0)
+                self.w.multi_repo = True
+                self.w.jobs[jid].update(related_repos=["me/lib"], pr_urls=[URL, URL2])
+                self.merge()
+                self.gh.views[URL2] = dict(self.gh.views[URL])
+                self.launcher.add(FakeHandle(ticks=10 ** 6, pid=901))
+                self.gh_fails("list", *failing)
+                self.run_for(600)
+                self.held(jid)
+                self.pass_ran(jid)
+                self.run_for(90)
+                self.released(jid)
+
+    def test_880184bb_the_retry_ends_with_the_hold_also_without_build_room(self):
+        jid = self.exits_building()
+        calls = self.gh_fails("view", *range(1, 10 ** 4))
+        self.L._build_room = lambda j=None: False
+        self.run_for(MERGE_HOLD_MAX + 60)
+        n = len(calls)
+        self.run_for(3600)
+        self.assertEqual((len(calls), self.L.slots[jid]["state"]), (n, "resume"))
+
+    def test_880184bb_a_park_ends_the_hold(self):
+        jid = self.exits_building()
+        self.gh_fails("view", *range(1, 10 ** 4))
+        self.run_for(300)
+        self.assertTrue(self.L._merge_held(jid, self.hub.job(jid), self.w.now))
+        os.makedirs(os.path.join(self.sd, "requests"), exist_ok=True)
+        with open(os.path.join(self.sd, "requests", "%s.json" % jid), "w") as f:
+            json.dump({"kind": "park", "until_job": "j9", "note": "waits for j9"}, f)
+        self.L._take_park(jid, self.L.slots[jid], "building", self.w.now)
+        self.assertEqual(self.L.slots[jid]["state"], "parked")
+        self.assertFalse(self.L._merge_held(jid, self.hub.job(jid), self.w.now))
+        self.assertNotIn("merge_held", self.L.slots[jid])

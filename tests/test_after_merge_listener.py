@@ -747,3 +747,11 @@ class HoldTest(AfterMergeCase):
         self.assertEqual(self.L.slots[jid]["state"], "parked")
         self.assertFalse(self.L._merge_held(jid, self.hub.job(jid), self.w.now))
         self.assertNotIn("merge_held", self.L.slots[jid])
+
+    def test_880184bb_a_review_builder_waits_while_gh_stays_down(self):
+        jid = self.job(ticks=20, rc=0)
+        self.merge()
+        self.gh_fails("view", *range(1, 10 ** 4))
+        self.run_for(MERGE_HOLD_MAX - 120)
+        self.assertEqual((len(self.builders()), self.L.slots[jid]["state"]), (1, "resume"))
+        self.assertIsNone(verdict(self.hub.job(jid), self.L.slots[jid], {}, self.w.now, lambda path: self.w.now))

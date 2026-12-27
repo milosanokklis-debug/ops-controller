@@ -8,7 +8,7 @@ import unittest
 from tests.fakes import tmpdir
 from tests.memhub3 import World
 
-from opsctl import projectcli
+from opsctl import projectcli, state
 try:
     from opsctl import searchcap
 except ImportError:
@@ -56,6 +56,11 @@ class HookTest(SearchCapCase):
             p.stderr.close()
         self.assertEqual(sorted(codes), [0] * 10 + [2] * 10)
 
+    def test_a_lock_held_by_a_stuck_process_refuses_the_search(self):
+        with state.locked(os.path.join(self.state, "searches", "j1.json.lock")):
+            self.assertEqual(self.search()[0], 2)
+        self.assertEqual(self.search()[0], 0)
+
     def test_any_failure_refuses_the_search(self):
         os.makedirs(os.path.join(self.state, "searches"))
         with open(os.path.join(self.state, "searches", "broken.json"), "w") as f:
@@ -96,6 +101,15 @@ class LimitTest(SearchCapCase):
     def test_a_limit_set_before_the_first_search_counts(self):
         self.assertEqual(self.limit(self.section, 11)[0], 0)
         self.assertEqual([self.search(self.section)[0] for _ in range(12)], [0] * 11 + [2])
+
+    def test_an_unreadable_count_is_refused_by_name(self):
+        os.makedirs(os.path.join(self.state, "searches"))
+        p = os.path.join(self.state, "searches", self.section + ".json")
+        with open(p, "w") as f:
+            f.write("{")
+        rc, out = self.limit(self.section, 12)
+        self.assertEqual(rc, 2)
+        self.assertIn(p, out)
 
     def test_other_roles_other_projects_and_lower_limits_are_refused_and_write_nothing(self):
         for args in ((self.section, 12, "builder", self.section), (self.section, 12, "qualifier", self.section),

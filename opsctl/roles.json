@@ -5,7 +5,7 @@
     "model": null,
     "tools": null,
     "allow": null,
-    "deny": ["PushNotification", "RemoteTrigger", "SavePlugin", "Workflow", "Agent(devops)", "Agent(kit-core:devops)"]
+    "deny": ["PushNotification", "RemoteTrigger", "SavePlugin", "Workflow", "devops-agent"]
   },
   "devops": {
     "modes": [],

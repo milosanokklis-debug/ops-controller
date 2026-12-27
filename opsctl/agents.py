@@ -133,7 +133,8 @@ PUSH_DENY = ["Bash(%s%s%s)" % (p, ref + b, end) for p in _PUSH for b in ("main",
     "Bash(%s%s)" % (p, flag) for p in _PUSH for flag in (" --force*", " -f*", " -uf*", " +*")]
 GRAFANA_READS = "(claude_ai_Grafana_Cloud|grafana)__(list|get|query|search)_"
 GOOGLE_FILES = "claude_ai_Google_(Drive|Docs|Slides)__"
-DENY_GROUPS = {"devops": DEVOPS_DENY, "qa": QA_DENY, "taskmaster": TASKMASTER_DENY}
+DENY_GROUPS = {"devops": DEVOPS_DENY, "qa": QA_DENY, "taskmaster": TASKMASTER_DENY,
+               "devops-agent": ["Agent(devops)", "Agent(kit-core:devops)"]}
 TABLE = roles.load(DENY_GROUPS)
 TRUSTED = ("person:", "mcp:", "device:")  # answered_by prefixes whose answers are instructions (not "hub", "github")
 # The owner's site's Access client id (not a secret); ops-hub's OWNER_SITE_CLIENT_IDS lists the same id (contract v3.70).

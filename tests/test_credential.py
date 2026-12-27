@@ -180,9 +180,17 @@ class PlannerTest(ChildCase):
                       json.dumps([ID, SECRET])):
             hub = FakeHub([sealed(value)])
             self.assertEqual(self.go(hub)[0], 1)
-            self.assertFalse(hub.results[0][1])
+            self.assertIn("not a client id and a client secret", hub.results[0][2])
         self.assertEqual(self.site.paths, [])
         self.assertIsNone(self.stored())
+
+    def test_a_crash_tells_only_its_type(self):
+        def crash(*auth):
+            raise ValueError("bad value %r" % (auth,))
+        with mock.patch.object(attachments, "store_creds", crash):
+            hub = FakeHub([sealed(pair())])
+            self.assertEqual(self.go(hub)[0], 1)
+        self.assertIn("ValueError", hub.results[0][2])
 
     def test_text_sealed_for_another_request_does_not_open(self):
         for other in ({"command": "c2"}, {"device": "d2"}, {"name": "hub-fake"}):

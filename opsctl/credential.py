@@ -70,7 +70,7 @@ def _sealed(hub, command_id, clock):
 
 
 def _value(hub, command_id, device, name, cli, env, clock):
-    from opsctl.hub import HubError
+    """The value the owner sent. HubError when the public key was not taken: the request is over."""
     try:
         p = subprocess.Popen([cli, "sealed-receive"], env={k: env[k] for k in ("PATH", "HOME") if k in env}, text=True,
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -82,12 +82,7 @@ def _value(hub, command_id, device, name, cli, env, clock):
             key = p.stdout.readline().strip() if ready else ""
             if not key:
                 raise Refused("not available yet: the ops-hub client on this device is too old; it updates itself")
-            try:
-                hub.credential_key(command_id, key)
-            except HubError as e:
-                if e.status in (404, 409):
-                    raise Over()
-                raise
+            hub.credential_key(command_id, key)
             facts = {"sealed": _sealed(hub, command_id, clock), "command": command_id, "device": device, "name": name}
             said = p.communicate(json.dumps(facts), timeout=OPEN_WAIT)[0]
             if p.returncode != 0:

@@ -1,10 +1,9 @@
 # Changelog
 
 ## Unreleased
-- `opsctl console close-unmet <id> --items 3,done:2 --reason "..." [--follow-up <id>]`: the lane console, in an owner turn,
-  ends a merged job whose after-merge items will not be met. The job is done and shows those items as not met, never as
-  proven. It stayed in review for good before. The listener also tells the hub about a merge no webhook reported, and a
-  flag left on a done job starts no Devops. Needs hub v3.106 (job 438a609b).
+- A kit MCP server that a session leaves out (`OPS_MCP_SERVERS`) now serves no tools instead of exiting. Claude Code
+  cached the exit as a failed connection, so for 15 minutes other sessions of the same user skipped Semgrep, context7 or
+  the browser tools they needed. Kit 0.24.4.
 - The Builder of an AI-managed project runs as plain Claude Code: no agent file and no forced skills, a task of at most
   150 words and its own permissions, both from one role table, `opsctl/roles.json`. Pushes to main, force pushes, the
   secrets files and the account's connectors are refused in code for every role in the table. When the project's mode
@@ -14,6 +13,10 @@
   job with its subagents, then the next one is refused until the project manager raises the limit (`opsctl project
   search-limit`); findings are saved and reused per project (`opsctl research save|find|list`). All other jobs launch as
   before (job 713c8d5e).
+- `opsctl console close-unmet <id> --items 3,done:2 --reason "..." [--follow-up <id>]`: the lane console, in an owner turn,
+  ends a merged job whose after-merge items will not be met. The job is done and shows those items as not met, never as
+  proven. It stayed in review for good before. The listener also tells the hub about a merge no webhook reported, and a
+  flag left on a done job starts no Devops. Needs hub v3.106 (job 438a609b).
 - `opsctl web read|shot`: a page's text through agent-browser on the light Lightpanda engine, with Chrome as the fallback
   and for screenshots. `opsctl setup` installs both tools at pinned versions under `~/.local`; a failed install only warns.
 - The owner signs this device in to Claude from the site's Connections page: the listener starts `opsctl claude-login`,

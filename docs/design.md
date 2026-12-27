@@ -555,8 +555,10 @@ chrome-devtools, shadcn: about 525 MB together). `--strict-mcp-config`, `--mcp-c
 `deniedMcpServers` or `disabledMcpServers` in `--settings` do not stop plugin servers (measured on Claude Code
 2.1.328), so the kit gates them by env: each one starts through its plugin's `scripts/mcp-gate.sh`
 (`plugins/`, docs/kit.md), which reads `OPS_MCP_SERVERS`. The contract: unset = every server starts (the owner's interactive
-sessions); a comma-separated list of server names = only those start; empty = none. A server left out exits at
-once and shows as failed in `/mcp` and the stream-json init; nothing here reads that.
+sessions); a comma-separated list of server names = only those start; empty = none. A server left out runs
+`scripts/mcp-empty.py`, an MCP server with no tools (about 10 MB): it shows as connected in `/mcp` and the stream-json
+init. It must not just exit: Claude Code caches that as a failed connection for 15 minutes, in a file all sessions of the
+user share (`~/.claude/mcp-needs-auth-cache.json`), and a session that does allow the server skips it (kit 0.24.4).
 
 `agents.env()` sets it to the sorted servers that `agents.mcp_servers(<the job's agent>)` finds: every
 `mcp__plugin_<plugin>_<server>__*` in the definition's `tools:` line, plus those of every subagent its `Agent(...)`

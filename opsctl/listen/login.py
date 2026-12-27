@@ -36,7 +36,7 @@ class LoginMixin:
             last = self.login_released
             repeats = last["repeats"] + 1 if last and now - last["at"] < REPEAT_WITHIN else 0
             wait = min(REPEAT_WAIT_MAX, REPEAT_WAIT * 2 ** (repeats - 1)) if repeats else 0
-            self.login_hold = {"at": now, "jobs": [], "refused": [], "asked": False, "repeats": repeats,
+            self.login_hold = {"jobs": [], "refused": [], "asked": False, "repeats": repeats,
                                "probe_at": now + wait}
             self.log("the Claude login on %s expired: nothing starts until it works again" % self.device)
         jid, jobs = str(jid), self.login_hold["jobs"]

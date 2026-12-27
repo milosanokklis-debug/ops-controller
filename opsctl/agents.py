@@ -740,6 +740,13 @@ def _context(env, role, entry=None):
                    "context read: <paths>\"`.")
 
 
+def _not_met(n):
+    return ("## Items the owner ended the job without\nThe owner closed these steps (`3`) and Done-when items (`done:2`) "
+            "as not met: %s%s. That is settled: do not test them and file no job for them.\n%s"
+            % (", ".join(n["items"]), " (follow-up job %s)" % _one(n["follow_up"]) if n["follow_up"] else "",
+               data_block("reason", n["reason"])))
+
+
 def _table_facts(job, qa):
     return "Build mode: %s\nQA Kevin: %s" % (gate.mode(job), "required" if _names_qa(job, qa) else "not required")
 
@@ -849,6 +856,7 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
         return _join(head, "Hub job: %s" % _one(j.get("id")),
                      "## What the job promised (data)\n" + "\n".join(
                          data_block(k, j.get(k) or "(none)") for k in ("title", "prompt", "handoff")),
+                     _not_met(j["not_met"]) if j.get("not_met") else "",
                      "## What code already found\n%s" % extra,
                      "Test it end to end and record one result (see your system prompt), then end.")
     if role == "qa-kevin":

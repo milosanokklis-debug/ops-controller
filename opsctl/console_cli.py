@@ -25,6 +25,7 @@ from opsctl.jobcli import Refused, _Parser
 from opsctl.settings import LANES
 
 TOKEN_ENV = "OPS_CONSOLE_TOKEN"
+HUB_SINCE = {"after-merge": "v3.101", "close-unmet": "v3.106"}
 
 
 def parser():
@@ -79,6 +80,12 @@ def parser():
     am.add_argument("id")
     am.add_argument("--items", required=True, help='proof steps, e.g. 3,done:2; they replace the list, "" clears it')
     am.add_argument("--reason", required=True, help="why, in the owner's words")
+    cu = sub.add_parser("close-unmet", help="end a merged job with after-merge items that will not be met (owner turns "
+                        "only; hub v3.106)")
+    cu.add_argument("id")
+    cu.add_argument("--items", required=True, help="every open after-merge item, e.g. 3,done:2")
+    cu.add_argument("--reason", required=True, help="why they are not met, in the owner's words")
+    cu.add_argument("--follow-up", help="the job that takes the items over")
     f = sub.add_parser("flag", help="set a flag")
     f.add_argument("id")
     f.add_argument("kind", choices=FLAGS)
@@ -116,6 +123,10 @@ def _q(s):
     if s in ("", ".", ".."):
         raise Refused("bad id: %r" % s)
     return quote(s, safe="")
+
+
+def _items(text):
+    return [x.strip() for x in text.split(",") if x.strip()]
 
 
 def route(a, stdin, lane, project=None):
@@ -214,8 +225,12 @@ def route(a, stdin, lane, project=None):
     if a.cmd == "drive":
         return "POST", base + "/drive", {"drive": a.drive}
     if a.cmd == "after-merge":
-        return "POST", base + "/after-merge", {"items": [x.strip() for x in a.items.split(",") if x.strip()],
-                                               "reason": a.reason}
+        return "POST", base + "/after-merge", {"items": _items(a.items), "reason": a.reason}
+    if a.cmd == "close-unmet":
+        body = {"items": _items(a.items), "reason": a.reason}
+        if a.follow_up:
+            body["follow_up"] = a.follow_up
+        return "POST", base + "/close-unmet", body
     if a.cmd == "flag":
         return "POST", base + "/flags", {"kind": a.kind, "reason": a.reason}
     if a.cmd == "clear":
@@ -269,8 +284,9 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
     if not 200 <= status < 300:
         d = data if isinstance(data, dict) else {"detail": data}
         out.write("opsctl console: %s %s: %d %s: %s\n" % (method, path, status, d.get("error"), d.get("detail")))
-        if a.cmd == "after-merge" and status == 404:
-            out.write("opsctl console: no such job in this lane, or the hub is older than v3.101: update the hub\n")
+        if a.cmd in HUB_SINCE and status == 404:
+            out.write("opsctl console: no such job in this lane, or the hub is older than %s: update the hub\n"
+                      % HUB_SINCE[a.cmd])
         return 1
     if a.cmd == "create" and project:
         d = data if isinstance(data, dict) else {}

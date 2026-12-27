@@ -136,6 +136,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.after_merge = {}  # job id -> (its state when its proofs were read, the open after-merge items) (memory only)
         self.unended = {}  # id of a job no device holds -> since when its PRs are unreadable, or merged and all proven (memory only)
         self.after_merge_wait = {}  # job id -> (when its proofs may be read again, the wait before that) (memory only)
+        self.settle_wait = {}  # job id -> (when its merged PRs may be settled again, the wait before that) (memory only)
         self.merge_tried = {}  # job id -> when its merge pass was started (memory only)
         self.closed_noted = []  # PR urls closed without a merge that got their one note (saved)
         os.makedirs(state_dir, mode=0o700, exist_ok=True)
@@ -152,7 +153,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self._saved, self._saved_at = None, 0
         self.aux = {}          # "job:role" -> {job_id, role, pid, key, started_at} for Steven and Devops (saved)
         self.aux_handles = {}  # "job:role" -> handle
-        self.tries = {}        # "steven:<question id>", "qsteven:<question id>" or "devops:<flag id>" -> launches so far; "merged:<job id>" -> its PRs (saved)
+        self.tries = {}        # "steven:<question id>", "qsteven:<question id>" or "devops:<flag id>" -> launches so far; "merged:<job id>" and "settled:<job id>" -> its PRs (saved)
         self.refused = set()   # (job id, reason): a Builder refused for its agent or tier, said once per listener run
         self.qsteven = {}      # job id -> {questions: [owner question ids], at}: this device's Qualifier asked (saved)
         self.chat_tails = {}   # job id -> a PLAN Qualifier's log tail into the job's chat (memory only)
@@ -505,6 +506,11 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
             if update_notice(j):
                 continue
             jid = str(j.get("id"))
+            helpmee = _active(j, "helpmee")
+            if helpmee and ((jid not in self.slots and j.get("lease_expires_at")) or self._stale_helpmee(jid, j, helpmee)):
+                helpmee = None
+            if j.get("state") == "done":
+                continue
             if _active(j, "question") and jid in self.slots:  # Steven runs where the Builder's slot is
                 self._steven(jid, j, now)
             if jid in self.qsteven:  # Steven answers the Qualifier's questions on the device whose Qualifier asked
@@ -512,9 +518,8 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                     self._qualifier_steven(jid, j, now)
                 else:
                     del self.qsteven[jid]
-            f = _active(j, "helpmee")
-            if f and (jid in self.slots or not j.get("lease_expires_at")) and not self._stale_helpmee(jid, j, f):
-                self._manager_first(jid, j, "helpmee", f.get("id"), f.get("reason"), now)
+            if helpmee:
+                self._manager_first(jid, j, "helpmee", helpmee.get("id"), helpmee.get("reason"), now)
             for kind in ("stalled", "devops"):
                 f = _active(j, kind)
                 # an approved job is in no slot; a lease left from a lost claim must not hide its flag from every device

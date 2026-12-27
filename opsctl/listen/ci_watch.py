@@ -313,6 +313,7 @@ class CiWatchMixin:
             merged += [(pr, at) for pr, at, _ in extra]
         if merged and jid in self.slots and self._after_merge_open(jid, j, now) != []:
             self._queue_merge(jid, j, now, max(at or "" for _, at in merged) or None)
+            self._settle_merged(jid, [pr for pr, _ in merged], now)
             self._after_merge_resume(jid, j, now)
             return False
         note = "merged: %s (seen by the listener)" % ", ".join(pr for pr, _ in merged) if merged \
@@ -332,6 +333,26 @@ class CiWatchMixin:
             j = dict(j, pr_url=merged[0][0])
         self._merged(jid, j, now, merged_at=max(at or "" for _, at in merged) or None, note=note)
         return True
+
+    def _settle_merged(self, jid, prs, now):
+        """Tell the hub, once per PR, that they are merged: without a webhook they read as open there, and the owner's
+        close-unmet is refused. Only a PR whose settle failed is sent again; the wait doubles from CI_EVERY to
+        MERGE_REFUSED, so a hub that keeps failing costs at most 29 calls a day per PR (a listener restart
+        starts the wait again)."""
+        key = "settled:%s" % jid
+        told = self.tries.get(key) or []
+        due, wait = self.settle_wait.get(jid, (0, CI_EVERY / 2))
+        left = [pr for pr in prs if pr not in told]
+        if not left or due > now:
+            return
+        sent = [pr for pr in left if self._settle(jid, pr, "merged")]
+        if sent:
+            self.tries[key] = told + sent
+        if sent == left:
+            self.settle_wait.pop(jid, None)
+        else:
+            wait = min(wait * 2, MERGE_REFUSED)
+            self.settle_wait[jid] = (now + wait, wait)
 
     def _after_merge_open(self, jid, job, now):
         """The keys of the job's after-merge items without a passing proof; None while they are not known. The proofs (at

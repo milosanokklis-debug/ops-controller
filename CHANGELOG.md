@@ -13,6 +13,10 @@
   job with its subagents, then the next one is refused until the project manager raises the limit (`opsctl project
   search-limit`); findings are saved and reused per project (`opsctl research save|find|list`). All other jobs launch as
   before (job 713c8d5e).
+- `opsctl console close-unmet <id> --items 3,done:2 --reason "..." [--follow-up <id>]`: the lane console, in an owner turn,
+  ends a merged job whose after-merge items will not be met. The job is done and shows those items as not met, never as
+  proven. It stayed in review for good before. The listener also tells the hub about a merge no webhook reported, and a
+  flag left on a done job starts no Devops. Needs hub v3.106 (job 438a609b).
 - `opsctl web read|shot`: a page's text through agent-browser on the light Lightpanda engine, with Chrome as the fallback
   and for screenshots. `opsctl setup` installs both tools at pinned versions under `~/.local`; a failed install only warns.
 - The owner signs this device in to Claude from the site's Connections page: the listener starts `opsctl claude-login`,

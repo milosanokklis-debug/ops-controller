@@ -107,22 +107,24 @@ class ResumeTest(ClassicCase):
         self.assertIn("--session-id", self.argv(1))
         self.assert_table(1)
 
-    def test_a_session_found_from_the_progress_log_goes_on_the_way_it_started(self):
-        for before, after, check in (((), ("classic",), self.assert_file), (("classic",), (), self.assert_table)):
-            with self.subTest(before=before):
-                self.launcher.launched.clear()
-                self.switch(*before)
-                jid = self.approved()
-                self.running()
-                self.L.start_stage(jid, "builder", self.w.view(self.w.jobs[jid]), self.w.now)
-                sid = self.flag_of(self.argv(), "--session-id")
-                self.switch(*after)
-                for i in (1, 2):  # the resumed session is found the same way again
-                    self.L.slots.clear()
-                    self.running()
-                    self.L.start_stage(jid, "builder", self.w.view(self.w.jobs[jid]), self.w.now)
-                    self.assertEqual(self.flag_of(self.argv(i), "--resume"), sid)
-                    check(i)
+    def from_the_progress_log(self, before, after, check):
+        self.switch(*before)
+        jid = self.approved()
+        self.running()
+        self.run_for(5)
+        self.switch(*after)
+        for i in (1, 2):  # the resumed session is found the same way again
+            self.L.slots.clear()
+            self.running()
+            self.L.start_stage(jid, "builder", self.w.view(self.w.jobs[jid]), self.w.now)
+            self.assertEqual(self.flag_of(self.argv(i), "--resume"), SIDS[0])
+            check(i)
+
+    def test_an_agent_file_session_found_from_the_progress_log_keeps_its_agent_file(self):
+        self.from_the_progress_log((), ("classic",), self.assert_file)
+
+    def test_a_table_session_found_from_the_progress_log_keeps_the_table(self):
+        self.from_the_progress_log(("classic",), (), self.assert_table)
 
 
 del Case, ClassicCase  # base classes: not run on their own

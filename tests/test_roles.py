@@ -72,5 +72,15 @@ class TableTest(RolesCase):
 
 del RolesCase
 
+class DocTest(RolesCase):
+    def test_the_plan_explains_the_table_and_every_field_of_an_entry(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "docs", "plans", "minimal-instructions.md"), encoding="utf-8") as f:
+            section = f.read().partition("\n## Base Claude and the role table\n")[2].partition("\n## ")[0]
+        self.assertIn("`opsctl/roles.json`", section)
+        for field in roles.FIELDS:
+            self.assertIn("`%s`" % field, section)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -176,6 +176,11 @@ class PutLimitsTest(unittest.TestCase):
                     self.assertNotIn(word.lower(), out.lower())
         self.assertEqual(self.hub.writes(), [])
 
+    def test_a_numbered_line_is_a_copy_without_its_number_too(self):
+        self.write(os.path.join(self.context, "limits.md"), "1. No deploys on Friday\n  2) - [x] Ask Ann\n\n3.\n")
+        for note in ("No deploys on Friday", "1. No deploys on Friday", "ask ann"):
+            self.assertEqual(self.put({"notes": [note]})[0], 2, note)
+
     def test_a_run_of_six_words_over_a_line_break_is_a_copy_and_five_are_not(self):
         self.write(os.path.join(self.context, "limits.md"), "one two three\nfour five six seven")
         self.assertEqual(self.put({"notes": ["one two three four five six"]})[0], 2)

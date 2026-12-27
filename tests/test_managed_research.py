@@ -142,15 +142,15 @@ class ClassicTest(ManagedCase):
                 self.run_for(5)
                 self.assert_classic(jid)
 
-    def test_a_failed_project_read_is_logged_and_launches_as_classic(self):
-        jid = self.section("managed")
+    def test_a_failed_project_read_is_logged_and_launches_a_classic_role_without_them(self):
+        jid = self.qualifying(project_id=self.project("managed"), project_role="section", section_key="a")
 
         def broken(pid):
             raise HubError("503 down")
         self.hub.get_project = broken
         self.start()
         self.run_for(5)
-        self.assert_classic(jid)
+        self.assert_classic(jid, "qualifier")
         self.assertTrue(any(jid in line and "503 down" in line for line in self.logs), self.logs)
 
 

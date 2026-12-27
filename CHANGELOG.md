@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Classic jobs built by `ops-builder` start as plain Claude Code with a short task and their own permissions
+  (`opsctl/roles.json`), and read the Builder's procedures with the new `opsctl docs builder`. 224 words at launch
+  instead of 5,188; what was refused before is still refused. Every other agent starts as before. To undo it, set that
+  entry's `modes` to `[]`. `scripts/replay_job.py` builds a past job again away from the real hub and GitHub (job
+  c04322e9).
 - The project manager of an AI-managed project works within limits the owner approves. The planner drafts them from the
   lane's context files, in its own words (`opsctl project put-limits`), shows them in the chat, and Start project approves
   them. By default money, deleting data, secrets, publishing, a new goal and other repos need the owner; the rest is

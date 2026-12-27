@@ -1,0 +1,521 @@
+"""`opsctl pm`: what the project manager (PM) of an AI-managed project or a standing board may do. Every action names its
+reason, is held to the board's limits first and is logged on the board."""
+import io
+import json
+import os
+import unittest
+from unittest import mock
+
+from opsctl import cli, limits, projectcli
+from opsctl.hub import CliHub
+from tests.fakes import FakeHubCli, tmpdir
+from tests.memhub3 import World
+from tests.test_pm_limits import DOC, SECTIONS, Recorder
+
+try:
+    from opsctl import pmcli
+except ImportError:
+    pmcli = None
+
+FIX = "Fix the failing date test in the parser"
+STANDING = "general-work"
+WHY = "the doc says so"
+PR = "https://github.com/o/main/pull/7"
+READS = ("job", "get_project", "board")
+
+
+class PmCase(unittest.TestCase):
+    """A managed project and a standing board of the same lane, each with an event job."""
+
+    def setUp(self):
+        self.assertIsNotNone(pmcli, "opsctl.pmcli is missing")
+        self.tmp = tmpdir()
+        self.addCleanup(self.tmp.cleanup)
+        self.state = os.path.join(self.tmp.name, "state")
+        self.w = World()
+        self.pid = self.w.create_project("work", "Big", ["o/main", "o/side"], doc=DOC, doc_version=1, state="active",
+                                         sections=SECTIONS)
+        self.p = self.w.projects[self.pid]
+        self.p.update(mode="managed", drive="auto", limits=None, limits_draft=None)
+        self.hub = Recorder(self.w.device("d1", "work"))
+        self.plan = self.in_project(role="plan", state="approved")
+        self.event = self.on_board()
+        self.gh_calls = []
+
+    def in_project(self, role="change", **kw):
+        return self.w.create_job("work", "o/main", role, "p", **{"project_id": self.pid, "project_role": role,
+                                                                 "drive": "auto", "state": "building", **kw})
+
+    def on_board(self, board=STANDING, **kw):
+        return self.w.create_job("work", kw.pop("repo", "o/main"), kw.pop("title", "Fix"), kw.pop("prompt", "p"),
+                                 **{"board_id": board, "drive": "auto", "state": "building", **kw})
+
+    def gh(self, argv):
+        self.gh_calls.append(argv)
+        return 0, json.dumps({"state": "OPEN", "mergedAt": None, "headRefOid": "abc", "statusCheckRollup": [
+            {"__typename": "CheckRun", "name": "verify", "status": "COMPLETED", "conclusion": "FAILURE",
+             "detailsUrl": "https://ci.test/1"}]})
+
+    def run_(self, *argv, board=None, job=None, role="pm", main=None):
+        board = board or self.pid
+        env = {"OPSCTL_ROLE": role, "OPSCTL_JOB_ID": job or (self.plan if board == self.pid else self.event),
+               "OPSCTL_STATE_DIR": self.state, "OPSCTL_BOARD_ID": board}
+        out = io.StringIO()
+        rc = (main or pmcli.main)(list(argv), env=env, hub=self.hub, out=out, gh=self.gh)
+        return rc, out.getvalue()
+
+    def done(self, *argv, **kw):
+        rc, out = self.run_(*argv, **kw)
+        self.assertEqual(rc, 0, out)
+        return out
+
+    def refused(self, *argv, **kw):
+        """Exit 2 and no write reached the hub."""
+        before = len(self.writes())
+        rc, out = self.run_(*argv, **kw)
+        self.assertEqual(rc, 2, out)
+        self.assertEqual(self.writes()[before:], [])
+        return out
+
+    def writes(self):
+        return [c[0] for c in self.hub.sent if c[0] not in READS]
+
+    def log(self, board=None):
+        return self.w.board_log(board) if board and board != self.pid else \
+            [c["text"] for c in self.p["changes"] if c["text"].startswith("manager:")]
+
+    def question(self, jid, text="which port?", audience="steven"):
+        qid = "q%d" % (len(self.w.questions) + 1)
+        self.w.questions.append({"id": qid, "job_id": jid, "text": text, "answer": None, "answered_at": None,
+                                 "audience": audience, "answered_by": None})
+        return qid
+
+    def file(self, text):
+        path = os.path.join(self.tmp.name, "in-%d" % len(os.listdir(self.tmp.name)))
+        with open(path, "w") as f:
+            f.write(text)
+        return path
+
+    def new_job(self, prompt=FIX, *more, title="Fix the parser", fault="failed:x"):
+        return ("new-job", "--fault", fault, "--title", title, "--prompt-file", self.file(prompt), "--why", WHY, *more)
+
+    def helpmees(self):
+        return [(f["job_id"], f["reason"]) for f in self.w.flags if f["kind"] == "helpmee" and f["cleared_at"] is None]
+
+    def boards(self):
+        """(board, a job on it) for the project and the standing board."""
+        return (self.pid, self.in_project()), (STANDING, self.on_board())
+
+
+class PowersTest(PmCase):
+    """One test per command: what reaches the hub, and the log entry with the reason, on both kinds of board."""
+
+    def test_answer(self):
+        for board, jid in self.boards():
+            with self.subTest(board=board):
+                qid = self.question(jid)
+                self.done("answer", "--job", jid, "--question", qid, "--text", "8080", "--why", WHY, board=board)
+                q = next(q for q in self.w.questions if q["id"] == qid)
+                self.assertEqual((q["answer"], q["answered_by"]), ("8080", "device:d1"))
+                self.assertEqual(self.log(board), ["manager: answer: %s (question %s on job %s: 8080)" % (WHY, qid, jid)])
+
+    def test_approve(self):
+        for board, jid in self.boards():
+            with self.subTest(board=board):
+                self.w.jobs[jid]["state"] = "awaiting_approval"
+                self.done("approve", "--job", jid, "--why", WHY, board=board)
+                self.assertEqual(self.w.jobs[jid]["state"], "approved")
+                self.assertEqual(self.log(board), ["manager: approve: %s (job %s)" % (WHY, jid)])
+
+    def test_priority(self):
+        for board, jid in self.boards():
+            with self.subTest(board=board):
+                self.done("priority", "--job", jid, "--to", "0", "--why", WHY, board=board)
+                self.assertEqual(self.w.jobs[jid]["priority"], 0)
+                self.assertEqual(self.log(board), ["manager: priority: %s (job %s to 0)" % (WHY, jid)])
+
+    def test_retry_of_a_failed_or_dead_job(self):
+        for board, jid in self.boards():
+            for n, state in enumerate(("failed", "dead")):
+                with self.subTest(board=board, state=state):
+                    self.w.jobs[jid]["state"] = state
+                    self.done("retry", "--job", jid, "--why", WHY, board=board)
+                    self.assertEqual(self.w.jobs[jid]["state"], "qualifying")
+                    self.assertEqual(self.log(board)[n], "manager: retry: %s (job %s)" % (WHY, jid))
+
+    def test_only_a_failed_or_dead_job_is_retried(self):
+        for state in ("building", "cancelled", "done"):
+            jid = self.on_board(state=state)
+            self.assertIn(state, self.refused("retry", "--job", jid, "--why", WHY, board=STANDING))
+
+    def test_restart_writes_the_listeners_request_file(self):
+        for board, jid in self.boards():
+            with self.subTest(board=board):
+                self.done("restart", "--job", jid, "--why", WHY, board=board)
+                with open(os.path.join(self.state, "requests", jid + ".json")) as f:
+                    rq = json.load(f)
+                self.assertEqual((rq["job_id"], rq["note"], rq["by"]), (jid, WHY, "pm"))
+                self.assertEqual(self.log(board), ["manager: restart: %s (job %s)" % (WHY, jid)])
+
+    def test_a_restart_that_would_do_nothing_is_not_logged_as_done(self):
+        jid = self.on_board(state="approved")
+        self.assertIn("approved", self.refused("restart", "--job", jid, "--why", WHY, board=STANDING))
+        self.assertFalse(os.path.exists(os.path.join(self.state, "requests", jid + ".json")))
+
+    def test_devops_sets_a_flag_that_names_the_pm(self):
+        for board, jid in self.boards():
+            with self.subTest(board=board):
+                self.done("devops", "--job", jid, "--why", "the runner is offline", board=board)
+                self.assertEqual(self.w.active_flag(jid, "devops")["reason"], "PM: the runner is offline")
+                self.assertEqual(self.log(board), ["manager: devops: the runner is offline (job %s)" % jid])
+
+    def test_devops_leaves_a_flag_that_is_already_set_and_gives_it_the_finding(self):
+        jid = self.on_board(holder="d1", lease_expires_at=self.w.now + 600)
+        self.w._set_flag(jid, "devops", "gh says 401", "device:d1")
+        self.done("devops", "--job", jid, "--why", "the runner is offline", board=STANDING)
+        self.assertEqual(self.w.active_flag(jid, "devops")["reason"], "gh says 401")
+        self.assertIn("PM: the runner is offline", [p["text"] for p in self.w.progress if p["job_id"] == jid])
+        self.assertEqual(len(self.log(STANDING)), 1)
+
+    def test_new_job_in_the_project(self):
+        jid = self.done(*self.new_job()).split()[-1]
+        job = self.w.jobs[jid]
+        self.assertEqual((job["project_id"], job["idempotency_key"], job["prompt"]), (self.pid, "pm:failed:x", FIX))
+        self.assertEqual(self.log(), ["manager: new-job: %s (job %s for failed:x: Fix the parser)" % (WHY, jid)])
+
+    def test_new_job_on_a_standing_board_starts_and_lands_on_that_board(self):
+        jid = self.done(*self.new_job(), board=STANDING).split()[-1]
+        job = self.w.jobs[jid]
+        self.assertEqual((job["board_id"], job["state"], job["repo"], job["idempotency_key"]),
+                         (STANDING, "qualifying", "o/main", "pm:%s:failed:x" % STANDING))
+        self.assertEqual(self.log(STANDING), ["manager: new-job: %s (job %s for failed:x: Fix the parser)" % (WHY, jid)])
+
+    def test_new_job_for_an_event_job_without_a_repo_leaves_the_repo_to_the_qualifier(self):
+        self.w.jobs[self.event]["repo"] = ""
+        jid = self.done(*self.new_job(), board=STANDING).split()[-1]
+        self.assertIsNone(self.w.jobs[jid]["repo"])
+
+    def test_a_hub_boards_new_job_gets_the_priority_that_puts_it_there(self):
+        hub = Recorder(self.w.device("d2", "hub"))
+        for board in ("hub-fixes", "agent-improvement", "general-hub"):
+            with self.subTest(board=board):
+                self.hub = hub
+                event = self.w.create_job("hub", "o/main", "Fix", "p", board_id=board, state="building")
+                jid = self.done(*self.new_job(), board=board, job=event).split()[-1]
+                self.assertEqual(self.w.jobs[jid]["board_id"], board)
+
+    def test_the_same_fault_starts_one_job(self):
+        for board in (self.pid, STANDING):
+            with self.subTest(board=board):
+                self.assertEqual(self.done(*self.new_job(), board=board), self.done(*self.new_job(), board=board))
+
+    def test_the_hubs_cap_on_new_jobs_says_escalate(self):
+        for board in (self.pid, STANDING):
+            with self.subTest(board=board):
+                for n in range(3):
+                    self.done(*self.new_job(fault="f%d" % n), board=board)
+                rc, out = self.run_(*self.new_job(fault="f3"), board=board)
+                self.assertEqual(rc, 2)
+                self.assertIn("escalate", out)
+                self.assertEqual(len(self.log(board)), 3)
+
+    def test_clear_flag(self):
+        for board, jid in self.boards():
+            for kind in ("devops", "stalled"):
+                with self.subTest(board=board, kind=kind):
+                    self.w._set_flag(jid, kind, "x", "device:d1")
+                    self.done("clear-flag", "--job", jid, "--kind", kind, "--why", WHY, board=board)
+                    self.assertIsNone(self.w.active_flag(jid, kind))
+                    self.assertIn("manager: clear-flag: %s (%s on job %s)" % (WHY, kind, jid), self.log(board))
+
+    def test_a_helpmee_is_not_the_pms_to_clear(self):
+        self.w._set_flag(self.event, "helpmee", "x", "device:d1")
+        self.refused("clear-flag", "--job", self.event, "--kind", "helpmee", "--why", WHY, board=STANDING)
+        self.assertEqual(len(self.helpmees()), 1)
+
+    def test_note(self):
+        for board, jid in self.boards():
+            self.done("note", "--why", "gone on its own", board=board)
+            self.assertEqual(self.log(board), ["manager: note: gone on its own"])
+            self.assertEqual(self.writes()[-1:], ["add_project_change" if board == self.pid else "log_board"])
+
+    def test_escalate_sets_one_helpmee_on_the_event_job(self):
+        for board, jid in ((self.pid, self.plan), (STANDING, self.event)):
+            with self.subTest(board=board):
+                self.done("escalate", "--text", "Press login", "--why", "tried twice", board=board)
+                self.assertIn((jid, "Press login"), self.helpmees())
+                self.assertEqual(self.log(board), ["manager: escalate: tried twice (Press login)"])
+
+    def test_a_second_escalation_says_that_the_first_still_stands(self):
+        self.done("escalate", "--text", "Press login", "--why", "x")
+        out = self.done("escalate", "--text", "Pay the bill", "--why", "x")
+        self.assertIn("Press login", out)
+        self.assertEqual((len(self.helpmees()), len(self.log())), (1, 2))
+
+
+class ShowTest(PmCase):
+    def test_the_open_jobs_with_what_the_pm_needs(self):
+        for board, jid in self.boards():
+            with self.subTest(board=board):
+                self.w.jobs[jid].update(title="Parser", state="review", state_since=self.w.now - 7200, pr_url=PR, pr_urls=[PR])
+                self.w._set_flag(jid, "devops", "x", "device:d1")
+                self.question(jid)
+                os.makedirs(self.state, exist_ok=True)
+                entries = [{"seq": 1, "at": 1, "text": "old"}, {"seq": 2, "at": 2, "text": "opened the PR"}]
+                with open(os.path.join(self.state, "state.json"), "w") as f:
+                    json.dump({"listener": {"progress": {jid: {"cursor": 2, "entries": entries}}}}, f)
+                self.hub.sent.clear()
+                shown = json.loads(self.done("show", board=board))
+                job = next(j for j in shown["jobs"] if j["id"] == jid)
+                self.assertEqual((job["title"], job["state"], job["flags"], job["open_questions"]),
+                                 ("Parser", "review", ["devops"], 1))
+                self.assertEqual((job["state_since"], job["last_progress"]), (self.w.now - 7200, {"at": 2, "text": "opened the PR"}))
+                self.assertEqual(job["prs"], [{"pr": PR, "merged": False, "ci": "red", "failing": ["verify"]}])
+                self.assertEqual([c[0] for c in self.hub.sent], ["board"], "one board read, nothing more")
+
+    def test_waiting_time_in_minutes(self):
+        jid = self.on_board(state="awaiting_approval", state_since=0)
+        job = next(j for j in json.loads(self.done("show", board=STANDING))["jobs"] if j["id"] == jid)
+        self.assertGreater(job["waiting_min"], 60 * 24 * 365)
+
+    def test_closed_jobs_are_listed_and_their_ci_is_not_read(self):
+        jid = self.on_board(state="failed", pr_url=PR, pr_urls=[PR])
+        shown = json.loads(self.done("show", board=STANDING))
+        self.assertIn(jid, [j["id"] for j in shown["jobs"]])
+        self.assertEqual(self.gh_calls, [])
+
+    def test_a_pr_that_cannot_be_read_says_so(self):
+        self.on_board(state="review", pr_url=PR, pr_urls=[PR])
+        self.gh = lambda argv: (1, "HTTP 502")
+        shown = json.loads(self.done("show", board=STANDING))
+        self.assertIn("502", next(j for j in shown["jobs"] if j["prs"])["prs"][0]["error"])
+
+    def test_the_log_is_shown(self):
+        self.done("note", "--why", "seen", board=STANDING)
+        self.assertEqual([e["text"] for e in json.loads(self.done("show", board=STANDING))["log"]], ["manager: note: seen"])
+
+    def test_one_job_in_full(self):
+        shown = json.loads(self.done("show", "--job", self.event, board=STANDING))
+        self.assertEqual((shown["id"], shown["prompt"]), (self.event, "p"))
+        self.refused("show", "--job", self.plan, board=STANDING)
+
+
+class LimitsTest(PmCase):
+    """What the limits keep for the owner: exactly one HELPMEE, one log entry and no action."""
+
+    def assert_stopped(self, board, key, *argv, flag_job, main=None):
+        before = json.dumps([self.w.jobs, self.w.questions, self.p["sections"], self.p["doc"]], default=str)
+        for _ in range(2):
+            rc, out = self.run_(*argv, board=board, main=main)
+            self.assertEqual(rc, 2, out)
+            self.assertIn("needs the owner: %s (" % key, out)
+        self.assertEqual(json.dumps([self.w.jobs, self.w.questions, self.p["sections"], self.p["doc"]], default=str), before)
+        self.assertEqual([j for j, _ in self.helpmees()], [flag_job])
+        self.assertTrue(self.helpmees()[0][1].startswith(limits.PREFIX))
+        self.assertEqual(len(self.log(board)), 1, self.log(board))
+        self.assertTrue(self.log(board)[0].startswith("manager: " + limits.PREFIX))
+
+    def asks(self, key):
+        self.p["limits"] = {"version": 4, "rules": {key: "ask"}, "notes": []}
+
+    def test_an_action_the_owner_kept(self):
+        jid = self.in_project()
+        failed = self.in_project(state="failed")
+        waiting = self.in_project(state="awaiting_approval")
+        self.w._set_flag(jid, "devops", "x", "device:d1")
+        qid = self.question(jid)
+        why = ("--why", WHY)
+        for key, argv, flag_job in (
+                ("answer", ("answer", "--job", jid, "--question", qid, "--text", "8080", *why), jid),
+                ("approve", ("approve", "--job", waiting, *why), self.plan),
+                ("priority", ("priority", "--job", jid, "--to", "1", *why), self.plan),
+                ("retry", ("retry", "--job", failed, *why), self.plan),
+                ("restart", ("restart", "--job", jid, *why), self.plan),
+                ("new_job", self.new_job(), self.plan),
+                ("clear_flag", ("clear-flag", "--job", jid, "--kind", "devops", *why), self.plan)):
+            with self.subTest(key=key):
+                self.asks(key)
+                self.assert_stopped(self.pid, key, *argv, flag_job=flag_job)
+                self.assertFalse(os.path.exists(os.path.join(self.state, "requests")))
+                self.w.person_clear_flag(flag_job, "helpmee")
+                self.p["changes"].clear()
+
+    def test_the_projects_document_and_sections(self):
+        section = json.dumps([SECTIONS[0], dict(SECTIONS[1], summary="Show the time")])
+        limit = "250"
+        for key, argv in (
+                ("doc", ("put-doc", "--file", self.file(DOC + "more\n"), "--base-version", "1")),
+                ("goal", ("put-doc", "--file", self.file(DOC.replace("Dates are", "Times are")), "--base-version", "1")),
+                ("sections", ("put-sections", "--file", self.file(section), "--estimate", "L", "--estimate-reason", "x")),
+                ("search_limit", ("search-limit", "--job", self.in_project(), "--limit", limit))):
+            with self.subTest(key=key):
+                self.asks(key)
+                self.assert_stopped(self.pid, key, *argv, flag_job=self.plan, main=projectcli.main)
+                self.w.person_clear_flag(self.plan, "helpmee")
+                self.p["changes"].clear()
+
+    def test_the_defaults_on_both_boards(self):
+        """A standing board has no stored list: the defaults hold there."""
+        for board, flag_job in ((self.pid, self.plan), (STANDING, self.event)):
+            for key, argv in (
+                    ("money", self.new_job("Pay for the pro plan and use it")),
+                    ("delete_data", self.new_job("Drop the old orders table")),
+                    ("secrets", self.new_job("Use the API key of the other app")),
+                    ("publish", self.new_job(title="Publish the release notes")),
+                    ("goal", self.new_job("Change the goal of the project")),
+                    ("other_lane", self.new_job(FIX, "--repo", "someone/else")),
+                    ("other_lane", self.new_job(FIX, "--related-repo", "someone/else"))):
+                with self.subTest(board=board, key=key):
+                    self.assert_stopped(board, key, *argv, flag_job=flag_job)
+                    self.w.person_clear_flag(flag_job, "helpmee")
+                    self.p["changes"].clear()
+                    self.w.board_entries.clear()
+
+    def test_only_the_event_jobs_repos_are_a_standing_boards_own(self):
+        self.on_board(repo="o/elsewhere")
+        self.w.jobs[self.event]["related_repos"] = ["o/side"]
+        self.done(*self.new_job(FIX, "--repo", "o/side"), board=STANDING)
+        self.w.board_entries.clear()
+        self.assert_stopped(STANDING, "other_lane", *self.new_job(FIX, "--repo", "o/elsewhere", fault="b"), flag_job=self.event)
+
+    def test_an_approval_of_work_the_owner_keeps(self):
+        jid = self.on_board(state="awaiting_approval", prompt="Pay for the pro plan")
+        self.assert_stopped(STANDING, "money", "approve", "--job", jid, "--why", WHY, flag_job=self.event)
+
+    def test_an_answer_or_a_restart_note_the_owner_keeps(self):
+        jid = self.on_board()
+        qid = self.question(jid)
+        self.assert_stopped(STANDING, "secrets", "answer", "--job", jid, "--question", qid, "--text", "Use the API key of the app",
+                            "--why", WHY, flag_job=jid)
+        self.w.person_clear_flag(jid, "helpmee")
+        self.w.board_entries.clear()
+        self.assert_stopped(STANDING, "money", "restart", "--job", jid, "--why", "buy the pro plan first", flag_job=self.event)
+
+
+class RefusalTest(PmCase):
+    def every_action(self, jid):
+        qid = self.question(jid)
+        return [("answer", "--job", jid, "--question", qid, "--text", "x"), ("approve", "--job", jid),
+                ("priority", "--job", jid, "--to", "1"), ("retry", "--job", jid), ("restart", "--job", jid),
+                ("devops", "--job", jid), ("clear-flag", "--job", jid, "--kind", "devops"), ("note", "--job", jid)]
+
+    def test_a_job_of_another_board(self):
+        elsewhere = self.on_board("hub-fixes")
+        for board, jid in ((self.pid, self.event), (STANDING, self.plan), (STANDING, elsewhere), (self.pid, "nope")):
+            for argv in self.every_action(jid):
+                with self.subTest(board=board, action=argv[0]):
+                    self.assertIn("not a job of this board", self.refused(*argv, "--why", WHY, board=board))
+        self.assertEqual(self.helpmees(), [])
+
+    def test_an_action_without_a_reason(self):
+        new_job = self.new_job()[:-2]
+        for argv in self.every_action(self.event) + [new_job, ("escalate", "--text", "x")]:
+            for why in ((), ("--why", "  ")):
+                with self.subTest(action=argv[0], why=why):
+                    self.assertIn("why", self.refused(*argv, *why, board=STANDING))
+
+    def test_another_role(self):
+        for role in ("builder", "qualifier", "manager", "steven", "devops", "scribe", ""):
+            for argv in (("show",), ("note", "--why", "x")):
+                self.refused(*argv, role=role)
+
+    def test_no_board(self):
+        out = io.StringIO()
+        rc = pmcli.main(["show"], env={"OPSCTL_ROLE": "pm", "OPSCTL_JOB_ID": self.event}, hub=self.hub, out=out)
+        self.assertEqual((rc, self.hub.sent), (2, []))
+
+    def test_a_classic_project_or_one_whose_mode_is_unknown(self):
+        jid = self.in_project()
+        for mode in ("classic", None):
+            self.p["mode"] = mode
+            self.refused("priority", "--job", jid, "--to", "0", "--why", WHY)
+            self.refused("put-doc", "--file", self.file("x"), "--base-version", "1", main=projectcli.main)
+
+    def test_questions_that_are_not_the_pms(self):
+        jid = self.on_board()
+        plan_job = self.on_board(drive="plan", state="needs_answers")
+        for job, text, audience, says in ((jid, "NOT ACHIEVED: the API is gone", "steven", "BigBossSteven"),
+                                          (jid, "NEW REPO o/tool", "steven", "owner"),
+                                          (plan_job, "Which one do you like?", "owner", "owner")):
+            with self.subTest(text=text):
+                qid = self.question(job, text, audience)
+                self.assertIn(says, self.refused("answer", "--job", job, "--question", qid, "--text", "x", "--why", WHY,
+                                                 board=STANDING))
+
+    def test_a_question_that_is_answered_or_on_another_job(self):
+        jid = self.on_board()
+        qid = self.question(jid)
+        self.refused("answer", "--job", self.event, "--question", qid, "--text", "x", "--why", WHY, board=STANDING)
+        self.w._answer(qid, "y", "person:owner")
+        self.refused("answer", "--job", jid, "--question", qid, "--text", "x", "--why", WHY, board=STANDING)
+
+    def test_a_plan_job_is_the_owners_to_approve(self):
+        jid = self.on_board(drive="plan", state="awaiting_approval")
+        self.assertIn("owner", self.refused("approve", "--job", jid, "--why", WHY, board=STANDING))
+
+    def test_a_lane_that_does_not_approve_itself(self):
+        self.w.self_approve = False
+        jid = self.on_board(state="awaiting_approval")
+        rc, _ = self.run_("approve", "--job", jid, "--why", WHY, board=STANDING)
+        self.assertEqual((rc, self.w.jobs[jid]["state"], self.log(STANDING)), (1, "awaiting_approval", []))
+
+
+class ProjectCommandsTest(PmCase):
+    """In an AI-managed project the PM also has the manager's document, section, verify and finish commands."""
+
+    def project(self, *argv, **kw):
+        return self.run_(*argv, main=projectcli.main, **kw)
+
+    def test_the_document_and_the_sections(self):
+        for argv in (("show",), ("doc",), ("put-doc", "--file", self.file(DOC + "x\n"), "--base-version", "1"),
+                     ("put-sections", "--file", self.file(json.dumps(SECTIONS)), "--estimate", "L", "--estimate-reason", "x")):
+            rc, out = self.project(*argv)
+            self.assertEqual(rc, 0, out)
+
+    def test_a_done_section_is_locked(self):
+        self.p["sections"][0]["job_id"] = self.in_project(role="section", state="done")
+        rc, out = self.project("put-sections", "--file", self.file(json.dumps(SECTIONS[1:])), "--estimate", "L",
+                               "--estimate-reason", "x")
+        self.assertEqual(rc, 2, out)
+
+    def test_verify_and_finish_in_an_auto_project(self):
+        self.gh = lambda argv: (0, "main") if argv[0] == "repo" else (0, "[]")
+        self.assertEqual(self.project("verify")[0], 0)
+        self.p["drive"] = "plan"
+        for argv in (("verify",), ("finish", "--proof-file", self.file("ok"))):
+            self.assertEqual(self.project(*argv)[0], 2)
+
+    def test_what_opsctl_pm_does_is_not_there_twice(self):
+        for argv in (("answer", "--question", "q1", "--text", "x"), ("retry", "--key", "a", "--text", "x"),
+                     ("escalate", "--text", "x"), ("change", "--kind", "note", "--text", "x")):
+            self.assertEqual(self.project(*argv)[0], 2)
+
+
+class HubCallsTest(unittest.TestCase):
+    """The requests of the new hub calls (hub contract v3.109)."""
+
+    def test_paths_and_bodies(self):
+        with tmpdir() as tmp:
+            fake = FakeHubCli(tmp)
+            hub = CliHub(cli="ops-hub", env=fake.env)
+            hub.approve_job("j1")
+            hub.submit_job("j1")
+            hub.set_priority("j1", 0)
+            hub.retry_job("j1", "why")
+            hub.board("general-work")
+            hub.log_board("general-work", "manager: x", "j1")
+            hub.log_board("general-work", "manager: x")
+            hub.board_messages()
+            hub.read_board_message(7)
+            self.assertEqual([(c[1], c[2], json.loads(c[3]) if len(c) > 3 else None) for c in fake.calls()], [
+                ("POST", "/jobs/j1/approve", {}), ("POST", "/jobs/j1/submit", {}),
+                ("POST", "/jobs/j1/priority", {"priority": 0}), ("POST", "/jobs/j1/retry", {"note": "why"}),
+                ("GET", "/boards/general-work", None),
+                ("POST", "/boards/general-work/log", {"text": "manager: x", "job_id": "j1"}),
+                ("POST", "/boards/general-work/log", {"text": "manager: x"}),
+                ("GET", "/boards/messages", None), ("POST", "/boards/messages/7/read", {})])
+
+    def test_opsctl_pm_is_a_command(self):
+        with mock.patch("sys.stdout", io.StringIO()) as out, mock.patch.dict(os.environ, {"OPSCTL_ROLE": "builder"}):
+            self.assertEqual(cli.main(["pm", "show"]), 2)
+        self.assertIn("opsctl pm: refused", out.getvalue())

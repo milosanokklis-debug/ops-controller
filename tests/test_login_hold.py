@@ -486,6 +486,17 @@ class ResumeTest(LoginCase):
         self.run_for(120)
         self.assertIn("devops could not clear devops", self.w.active_flag(jid, "helpmee")["reason"])
 
+    def test_S3d_an_ask_on_a_job_read_before_the_sign_in_helpmee_was_set_does_not_count_as_sent(self):
+        jid = self.approved()
+        read_before = self.hub.job(jid)
+        self.launcher.add(expired(1))
+        self.run_for(120)
+        self.assertEqual(len(self.helpmees()), 1)
+        self.assertFalse(self.L._ask_owner(jid, read_before, "merged without its gate"))
+        self.w.person_clear_flag(jid, "helpmee")
+        self.assertTrue(self.L._ask_owner(jid, self.hub.job(jid), "merged without its gate"))
+        self.assertEqual(self.w.active_flag(jid, "helpmee")["reason"], "merged without its gate")
+
     def test_S3d_the_leftover_helpmee_is_cleared_once_the_job_moved_on(self):
         self.w.stale_helpmee = True
         jid = self.released()

@@ -1,4 +1,5 @@
-"""An MCP server with no tools: mcp-gate.sh serves it for a server this session leaves out."""
+"""An MCP server with no tools: mcp-gate.sh serves it for a server this session leaves out.
+Bad lines, notifications and responses get no answer."""
 import json
 import sys
 
@@ -17,5 +18,5 @@ for line in sys.stdin.buffer:
         else:
             reply["error"] = {"code": -32601, "message": "Method not found"}
     except (ValueError, KeyError, TypeError):
-        continue  # a bad line, a notification or a response: nothing to answer
+        continue
     print(json.dumps(reply), flush=True)

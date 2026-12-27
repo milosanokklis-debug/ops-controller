@@ -1,11 +1,14 @@
-"""`opsctl claude-login --command ID`: one Claude sign-in the owner started on the site (hub v3.105, docs/hub API).
+"""`opsctl claude-login --command ID [--server NAME]`: one sign-in the owner started on the site (hub docs, API).
 
 The listener starts it for a claimed `claude_login` command. It runs `claude auth login` on a terminal of its own, posts
 the sign-in link to the hub, waits for the one-time code the owner pastes on the site, types it in, and checks the login
 with `claude auth status`. Claude Code keeps the tokens itself: this module never reads, prints or sends one, and the
 code is never logged. The owner's cancel or the hub's time limit (409) ends the login.
+With --server (hub v3.107) the same for an MCP server attached to this lane (opsctl/lane_mcp.py): `claude mcp login`, the
+code is the address the browser ended on, and `claude mcp list` checks it.
 """
 import argparse
+import functools
 import json
 import os
 import pty
@@ -17,6 +20,7 @@ import subprocess
 import sys
 import time
 
+from opsctl import connections, lane_mcp
 from opsctl.connections import AUTH_TIMEOUT, scrub
 
 LOGIN = ["claude", "auth", "login", "--claudeai"]
@@ -26,6 +30,7 @@ FINISH_WAIT = 60   # claude exchanges the code
 POLL = 3
 # The end of the link must have arrived too, so a link cut between two reads is never sent.
 _LINK = re.compile(r"(https://[^\s\x07\x1b]+/oauth/authorize\?[^\s\x07\x1b]+)[\s\x07\x1b]")
+_SERVER_LINK = re.compile(r"(https://[^\s\x07\x1b]+\?[^\s\x07\x1b]*redirect_uri=[^\s\x07\x1b]+)[\s\x07\x1b]")
 _ANSI = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 
@@ -36,13 +41,13 @@ class Over(Exception):
 class Terminal:
     """argv on its own pseudo-terminal, in its own session."""
 
-    def __init__(self, argv, env):
+    def __init__(self, argv, env, cwd=None):
         import fcntl
         import termios
         self.fd, child = pty.openpty()
         fcntl.ioctl(child, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 4000, 0, 0))  # wide: the link is never wrapped
         try:
-            self.p = subprocess.Popen(argv, env=env, stdin=child, stdout=child, stderr=child, start_new_session=True)
+            self.p = subprocess.Popen(argv, env=env, cwd=cwd, stdin=child, stdout=child, stderr=child, start_new_session=True)
         except OSError:
             os.close(self.fd)
             raise
@@ -105,18 +110,24 @@ def _take(hub, command_id):
         return None
 
 
-def sign_in(hub, command_id, env, run=subprocess.run, clock=time.monotonic, terminal=Terminal):
-    """(ok, note). Raises Over when the hub ended the sign-in, HubError when the link could not be sent."""
+def sign_in(hub, command_id, env, run=subprocess.run, clock=time.monotonic, terminal=Terminal, server=None):
+    """(ok, note). Raises Over when the hub ended the sign-in, HubError when the link could not be sent. server: sign in
+    to that MCP server of this lane instead of Claude."""
     from opsctl.hub import HubError
+    argv, pattern, cwd = LOGIN, _LINK, None
+    if server is not None:
+        if lane_mcp.servers(env).get(server, {"auth": "key"})["auth"] == "key":
+            return False, "%s is not a server attached to this lane that takes a login" % (server or "(no name)")
+        argv, pattern, cwd = ["claude", "mcp", "login", "--no-browser", server], _SERVER_LINK, lane_mcp.folder(env)
     try:
-        t = terminal(LOGIN, env)
+        t = terminal(argv, env, cwd)
     except OSError as e:
         return False, "claude did not start: %s" % e
     try:
         end, link = clock() + LINK_WAIT, None
         while link is None:
             t.read(1)
-            link = _LINK.search(t.text)
+            link = pattern.search(t.text)
             if link is None and (t.p.poll() is not None or clock() > end):
                 return False, "claude printed no sign-in link: %s" % _last_line(t.text, "\0")
         try:
@@ -144,6 +155,11 @@ def sign_in(hub, command_id, env, run=subprocess.run, clock=time.monotonic, term
         said = _last_line(t.text, code)
     finally:
         t.close()
+    if server is not None:  # what claude said can repeat parts of the pasted address, so it goes nowhere
+        rows = connections.mcp_servers(run, env, time.time(), cwd=cwd)[0] if rc == 0 else []
+        if any(i["name"] == server and i["state"] == "connected" for i in rows):
+            return True, "signed in to %s" % server
+        return False, "%s did not accept the sign-in: start it again" % server
     email = who(run, env) if rc == 0 else None
     if email is None:
         return False, "Claude did not accept the sign-in: %s" % said
@@ -153,7 +169,8 @@ def sign_in(hub, command_id, env, run=subprocess.run, clock=time.monotonic, term
 def main(argv, env=None, hub=None, run=subprocess.run, err=None, terminal=Terminal, report=None):
     from opsctl.hub import HubError
     p = argparse.ArgumentParser(prog="opsctl claude-login", description=__doc__.split("\n")[0])
-    p.add_argument("--command", required=True, help="the hub claude_login command this run answers")
+    p.add_argument("--command", required=True, help="the hub claude_login or mcp_login command this run answers")
+    p.add_argument("--server", help="sign in to this MCP server of the lane instead of Claude")
     a = p.parse_args(argv)
     env, err = dict(os.environ if env is None else env), err or sys.stderr
     # A token in the env would win over the new login in claude's own status check; no browser opens on the PC.
@@ -164,7 +181,7 @@ def main(argv, env=None, hub=None, run=subprocess.run, err=None, terminal=Termin
         from opsctl.hub import CliHub
         hub = CliHub(cli=config.hub_cli(env), env=env)
     try:
-        ok, note = sign_in(hub, a.command, login_env, run=run, terminal=terminal)
+        ok, note = sign_in(hub, a.command, login_env, run=run, terminal=terminal, server=a.server)
         hub.claude_login_result(a.command, ok, note)
     except Over:
         err.write("opsctl claude-login: ended on the hub\n")
@@ -175,6 +192,6 @@ def main(argv, env=None, hub=None, run=subprocess.run, err=None, terminal=Termin
     err.write("opsctl claude-login: %s\n" % note)
     if ok:  # the site shows the new state now, not at the next hourly report
         if report is None:
-            from opsctl.connections import main as report
+            report = functools.partial(connections.main, run=run, hub=hub)
         report(["--report"], env=env)
     return 0 if ok else 1

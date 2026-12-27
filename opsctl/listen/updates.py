@@ -133,6 +133,9 @@ class UpdatesMixin:
         if c.get("kind") == "claude_login":
             self._claude_login(str(c["id"]))
             return
+        if c.get("kind") == "mcp_login":
+            self._claude_login(str(c["id"]), "--server", str(c.get("connection")))
+            return
         if c.get("kind") != "update":
             self.log("update: command %s of unknown kind %r ignored" % (c.get("id"), c.get("kind")))
             return
@@ -215,10 +218,10 @@ class UpdatesMixin:
             return "%s: %s" % (type(e).__name__, " ".join(str(e).split())[:200])
         return slug, head, remote
 
-    def _claude_login(self, command_id):
-        """Starts `opsctl claude-login` as a detached child: it waits minutes for the owner's code. The hub allows one
-        active command per device, so one runs at a time."""
-        argv = [sys.executable, "-m", "opsctl", "claude-login", "--command", command_id]
+    def _claude_login(self, command_id, *more):
+        """Starts `opsctl claude-login` (more: its other arguments) as a detached child: it waits minutes for the owner's code. The
+        hub allows one active command per device, so one runs at a time."""
+        argv = [sys.executable, "-m", "opsctl", "claude-login", "--command", command_id, *more]
         try:
             self.login_handle = self.launcher.launch(Command(argv=argv, cwd=config.HERE, stdin=""), dict(self.env))
             self.log("claude login: command %s started" % command_id)

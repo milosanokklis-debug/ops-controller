@@ -7,6 +7,14 @@
     "allow": null,
     "deny": ["PushNotification", "RemoteTrigger", "SavePlugin", "Workflow", "devops-agent"]
   },
+  "ops-builder": {
+    "modes": [],
+    "task": "Build the approved handoff below, all of it. Hand back the pull request with green CI and a proof for each Done-when item.",
+    "model": null,
+    "tools": null,
+    "allow": null,
+    "deny": []
+  },
   "devops": {
     "modes": [],
     "task": "You are given a hub job with an open flag, the reason it was set and what the listener knows about the job's session. Hand back a fixed cause, each action logged with `opsctl job progress`, and the flag cleared.",

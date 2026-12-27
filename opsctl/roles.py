@@ -1,6 +1,7 @@
 """The role table, roles.json: per role the short task it gets and the permission profile it runs with.
 
-modes: where the role is launched from the table (["managed"]; [] = not yet). task: its instructions. model: null = the
+A key is a role ("builder": jobs of AI-managed projects) or an agent name ("ops-builder": classic jobs); one name can be
+both. modes: which of these jobs start from the entry ([] = none). task: its instructions. model: null = the
 job's tier. tools: the built-in tools it has (null = all). allow: the only tools and commands it may use (null = every
 one). deny: names of deny groups (agents.DENY_GROUPS) and raw permission rules. What every role is denied, whatever its
 entry says, is added by agents.command.
@@ -10,7 +11,7 @@ import os
 import re
 
 PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "roles.json")
-MODES = ("managed",)
+MODES = ("managed", "classic")
 MODELS = ("opus", "sonnet")
 RAW_RULE = re.compile(r"(?:[A-Z]|mcp__).*", re.S)
 

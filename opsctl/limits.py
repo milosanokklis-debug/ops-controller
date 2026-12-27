@@ -2,7 +2,7 @@
 planner drafts the list from the lane's context files, whose text never leaves this machine; the owner approves it."""
 import re
 
-from opsctl import config
+from opsctl import config, rules
 from opsctl.agents import _context_sections
 
 ASK, ALLOW = "ask", "allow"
@@ -24,6 +24,11 @@ KEYS = {  # key: (default, plain words); the hub's src/limits.ts holds the same 
     "search_limit": (ALLOW, "raising a job's web search limit"),
     "clear_flag": (ALLOW, "clearing a devops or stalled flag"),
 }
+ACTION_KEYS = {"answer": "answer", "retry": "retry", "new-job": "new_job", "put-sections": "sections", "put-doc": "doc",
+           "search-limit": "search_limit", "clear-flag": "clear_flag"}
+RULE_KEYS = {"spending money": "money", "publishing or messaging anyone": "publish", "secrets or accounts": "secrets",
+             "deleting data": "delete_data", "changing what the job is for": "goal"}
+PREFIX = "PM limit:"
 MAX_NOTES, MAX_NOTE = 10, 200
 COPIED_WORDS = 6
 
@@ -44,6 +49,50 @@ def parsed(v):
         if not isinstance(note, str) or len(note) > MAX_NOTE or not _words(note):
             raise ValueError("note %d must be a text of 1 to %d characters with words in it" % (i, MAX_NOTE))
     return {"rules": rules, "notes": [n.strip() for n in notes]}
+
+
+def _stored(p):
+    """(rules, version) the owner approved for project p. A list that cannot be read asks for everything."""
+    v = p.get("limits")
+    if v is None:
+        return {}, "defaults"
+    try:
+        v = dict(v)
+        version = v.pop("version")
+        if not isinstance(version, int):
+            raise ValueError("version")
+        return parsed(v)["rules"], version
+    except (KeyError, TypeError, ValueError):
+        return dict.fromkeys(KEYS, ASK), "unreadable"
+
+
+def above(p, action, texts=(), repos=(), goal=False):
+    """Why this command of project p's manager needs the owner first, or None: the first of its keys that says ask.
+    texts: what it starts or answers; repos: where it works; goal: it changes the doc's goal. None in a classic project."""
+    if p.get("mode") in (None, "classic"):
+        return None
+    ours = {r.lower() for r in p.get("repos") or []}
+    keys = [ACTION_KEYS[action]] + [RULE_KEYS[why] for t in texts for why in rules.matching(t) if why in RULE_KEYS]
+    keys += ["goal"] * goal + ["other_lane"] * any(r.lower() not in ours for r in repos if r)
+    listed, version = _stored(p)
+    key = next((k for k in keys if listed.get(k, KEYS[k][0]) == ASK), None)
+    return key and "%s %s needs the owner: %s (%s), limits version %s" % (PREFIX, action, key, KEYS[key][1], version)
+
+
+def goal_of(doc):
+    """The lines of a project doc's `## Goal` sections, code fences left alone."""
+    out, inside, fence = [], False, None
+    for line in doc.splitlines():
+        mark = re.match(r" {0,3}(`{3,}|~{3,})", line)
+        if mark and fence is None:
+            fence = mark[1]
+        elif mark and mark[1].startswith(fence) and not line.strip(" `~"):
+            fence = None
+        elif fence is None and re.match(r" {0,3}#{1,2}\s", line):
+            inside = re.fullmatch(r"##\s+goal[\s:#]*", line.strip(), re.I) is not None
+        if inside:
+            out.append(line.rstrip())
+    return "\n".join(out).strip()
 
 
 def _words(text):

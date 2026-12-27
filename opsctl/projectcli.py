@@ -160,10 +160,11 @@ def _run(argv, env, hub, out, gh):
     say = (lambda t: "manager: " + t) if role == "manager" else (lambda t: t)
     if args.action in ("change", "escalate", "answer"):
         say = _with_proof(say, args)
-    if args.action in AUTO_ONLY:
+    limited = role == "manager" and args.action in limits.ACTION_KEYS
+    if args.action in AUTO_ONLY or limited:
         p = hub.get_project(pid)
-        if p.get("drive") != "auto":
-            raise Refused("`%s` is for AUTO projects; in PLAN drive the owner decides" % args.action)
+    if args.action in AUTO_ONLY and p.get("drive") != "auto":
+        raise Refused("`%s` is for AUTO projects; in PLAN drive the owner decides" % args.action)
     if args.action == "show":
         p = hub.get_project(pid)
         p.pop("doc", None)
@@ -171,7 +172,10 @@ def _run(argv, env, hub, out, gh):
     elif args.action == "doc":
         out.write(hub.get_project(pid)["doc"])
     elif args.action == "put-doc":
-        p = hub.put_project_doc(pid, _read(args.file), args.base_version, note=args.note)
+        doc = _read(args.file)
+        if limited:
+            _hold_to_limits(hub, p, args.action, "the doc", jid, goal=limits.goal_of(doc) != limits.goal_of(p.get("doc") or ""))
+        p = hub.put_project_doc(pid, doc, args.base_version, note=args.note)
         out.write("doc_version %s\n" % p["doc_version"])
     elif args.action == "put-sections":
         try:
@@ -181,8 +185,12 @@ def _run(argv, env, hub, out, gh):
         if not isinstance(sections, list):
             raise Refused("%s must hold a JSON array of sections" % args.file)
         estimate = _estimate(args)
-        if role == "manager":
-            _manager_sections_ok(hub.get_project(pid), sections)
+        if limited:
+            _manager_sections_ok(p, sections)
+            new = _changed_sections(p, sections)
+            _hold_to_limits(hub, p, args.action, "sections " + " ".join(str(s.get("key")) for s in new), jid,
+                            texts=[str(s.get(f) or "") for s in new for f in ("title", "summary")],
+                            repos=[str(r) for s in new for r in [s.get("repo") or ""] + list(s.get("related_repos") or [])])
         try:
             p = hub.put_project_sections(pid, sections, estimate=estimate)
         except HubError as e:
@@ -211,8 +219,11 @@ def _run(argv, env, hub, out, gh):
             raise
         out.write("marked to start together: %s\n" % " ".join(args.key))
     elif args.action == "new-job":
+        prompt = _read(args.prompt_file)
+        _hold_to_limits(hub, p, args.action, args.title, jid, texts=[args.title, prompt],
+                        repos=[args.repo] + args.related_repo)
         try:
-            j = hub.create_project_job(pid, args.title, _read(args.prompt_file), "pm:" + args.fault,
+            j = hub.create_project_job(pid, args.title, prompt, "pm:" + args.fault,
                                        repo=args.repo, related_repos=args.related_repo)
         except HubError as e:
             if e.status == 429 and isinstance(e.body, dict) and e.body.get("error") == "manager_limit":
@@ -221,7 +232,6 @@ def _run(argv, env, hub, out, gh):
         hub.add_project_change(pid, "job", say("job %s for %s: %s" % (j["id"], args.fault, args.title)), job_id=j["id"])
         out.write("job %s\n" % j["id"])
     elif args.action == "retry":
-        p = hub.get_project(pid)
         s = next((s for s in p["sections"] if s["key"] == args.key), None)
         if s is None or s.get("state") != "failed":
             raise Refused("section %s is %s; only a failed section is retried" % (args.key, s and s.get("state")))
@@ -231,6 +241,7 @@ def _run(argv, env, hub, out, gh):
         if tries >= MAX_TRIES:
             raise Refused("section %s has had %d tries; escalate instead" % (args.key, tries))
         old = (s.get("job") or {}).get("id")
+        _hold_to_limits(hub, p, args.action, "section " + args.key, jid)
         hub.retry_project_section(pid, args.key)
         hub.add_project_change(pid, "note", say("retried section %s (job %s failed, try %d of %d): %s"
                                                 % (args.key, old, tries + 1, MAX_TRIES, args.text)), section_key=args.key)
@@ -242,7 +253,8 @@ def _run(argv, env, hub, out, gh):
     elif args.action == "search-limit":
         if args.limit < searchcap.LIMIT:
             raise Refused("--limit must be at least %d" % searchcap.LIMIT)
-        _own_job(hub.get_project(pid), args.job)
+        _own_job(p, args.job)
+        _hold_to_limits(hub, p, args.action, "job " + args.job, jid)
         try:
             searchcap.set_limit(config.state_dir(env), args.job, args.limit)
         except (OSError, ValueError) as e:
@@ -254,6 +266,7 @@ def _run(argv, env, hub, out, gh):
         q = _question(hub, p, args.question)
         if str(q.get("text")).startswith(NOT_ACHIEVED):
             raise Refused("only BigBossSteven approves question %s (it ends a job as not achieved): leave it open" % q["id"])
+        _hold_to_limits(hub, p, args.action, "question " + q["id"], q["job_id"], texts=[q.get("text"), args.text])
         why = "art direction" if direction.reserved(q.get("text")) else rules.needs_owner(q.get("text"))
         if why:
             raise Refused("question %s is the owner's (%s): leave it open" % (q["id"], why))
@@ -263,6 +276,7 @@ def _run(argv, env, hub, out, gh):
         out.write("answered\n")
     elif args.action == "clear-flag":
         _own_job(p, args.job)
+        _hold_to_limits(hub, p, args.action, "%s on job %s" % (args.kind, args.job), jid)
         hub.clear_flag(args.job, args.kind)
         hub.add_project_change(pid, "note", say("cleared %s on job %s%s" % (args.kind, args.job,
                                                                              ": " + args.text if args.text else "")),
@@ -294,9 +308,33 @@ def _own_job(p, jid):
         raise Refused("job %s is not a job of this project" % jid)
 
 
+def _hold_to_limits(hub, p, action, what, flag_job, **does):
+    """Refused, with one HELPMEE on flag_job and one change, when the manager needs the owner for this (limits.above)."""
+    why = limits.above(p, action, **does)
+    if not why:
+        return
+    open_ = [f.get("reason") for f in hub.job(flag_job).get("flags") or []
+             if f.get("kind") == "helpmee" and not f.get("cleared_at")]
+    if why not in open_:
+        if not open_:
+            hub.set_flag(flag_job, "helpmee", why)
+        hub.add_project_change(p["id"], "note", "manager: %s. Not done: %s" % (why, what), job_id=flag_job)
+    raise Refused(why + ". The owner has been told; go on with other work")
+
+
 def _flags(p, section):
     jid = (section.get("job") or {}).get("id")
     return next((j.get("flags") or [] for j in p.get("jobs") or [] if j.get("id") == jid), [])
+
+
+def _section_fields(s):
+    return tuple(s.get(f) or ([] if f in ("related_repos", "depends_on") else None) for f in SECTION_FIELDS)
+
+
+def _changed_sections(p, sections):
+    """The sections that are new or differ from project p's."""
+    old = {s["key"]: _section_fields(s) for s in p["sections"]}
+    return [s for s in sections if isinstance(s, dict) and old.get(s.get("key")) != _section_fields(s)]
 
 
 def _manager_sections_ok(p, sections):
@@ -304,13 +342,12 @@ def _manager_sections_ok(p, sections):
     if p.get("drive") != "auto":
         raise Refused("the project is in PLAN drive: scope changes are the owner's; escalate instead")
     new = {s.get("key"): s for s in sections if isinstance(s, dict)}
-    norm = lambda s: tuple(s.get(f) or ([] if f in ("related_repos", "depends_on") else None) for f in SECTION_FIELDS)
     for s in p["sections"]:
         if s.get("state") not in LOCKED_STATES:
             continue
         if s["key"] not in new:
             raise Refused("section %s is %s and may not be removed" % (s["key"], s["state"]))
-        if norm(new[s["key"]]) != norm(s):
+        if _section_fields(new[s["key"]]) != _section_fields(s):
             raise Refused("section %s is %s and may not be changed" % (s["key"], s["state"]))
 
 

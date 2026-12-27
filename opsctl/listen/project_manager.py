@@ -16,7 +16,7 @@ plan job gets one HELPMEE per project per day, while a first try (_manager_first
 import hashlib
 import time
 
-from opsctl import agents
+from opsctl import agents, limits
 from opsctl.hub import HubError, seconds
 from opsctl.listen.common import ENDED
 from opsctl.listen.project_scribe import JOB_KEYS, PROJECT_EVERY
@@ -109,7 +109,10 @@ class ManagerMixin:
     def _manager_first(self, jid, job, kind, ref, text, now):
         """True while the project-manager has the first try at a question, flag or QA FAIL (`kind`, `ref`) of a job in
         an AUTO project: queued once as manager:<kind>:<ref> and held while that run lasts; once it ran (the key is in
-        tries) or while manager runs are blocked (usage cap, d1_quota back-off), False, and the usual path runs."""
+        tries) or while manager runs are blocked (usage cap, d1_quota back-off), False, and the usual path runs. The
+        manager is not started on a HELPMEE of its own limits."""
+        if kind == "helpmee" and str(text).startswith(limits.PREFIX):
+            return False
         pid = job.get("project_id")
         if job.get("drive") != "auto" or not pid or job.get("project_role") == "plan":
             return False

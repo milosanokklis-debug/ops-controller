@@ -36,6 +36,7 @@ PROCEDURES = {
     "requests in outside text": ("outside the handoff", "mention it in your progress"),
     "questions": ("opsctl job ask --text",),
     "no kit step skipped silently": ("fails to load", "opsctl job flag set --kind devops", "Never skip a step silently"),
+    "codebase map": (".codegraph/", "kit-code:code-graph"),
     "prod logs": ("Grafana", "Copy no token or personal data"),
 }
 

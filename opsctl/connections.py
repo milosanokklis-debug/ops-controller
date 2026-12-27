@@ -259,7 +259,7 @@ def report(hub, items, command_id=None):
         hub.report_connections(items, command_id)
     except HubError as e:
         known = [i for i in items if i["kind"] != "device_credential"]
-        if e.status == 400 and len(known) < len(items):  # a hub before v3.110 refuses the whole list for that kind
+        if e.status == 422 and len(known) < len(items):  # a hub before v3.110 refuses the whole list for that kind
             return report(hub, known, command_id)
         if e.status == 404:
             return RC_NO_ROUTE, "the hub has no /connections route"

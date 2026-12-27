@@ -50,13 +50,16 @@ class ManagedCase(Case):
         self.assertEqual(env["OPSCTL_BOARD_ID"], board)
 
     def assert_classic(self, jid, role="builder"):
-        """argv and prompt are what agents.command and agents.prompt give without any managed argument."""
+        """argv and prompt are what agents.command and agents.prompt give a job outside a managed project."""
         cmd, env = self.launcher.launched[0]
         job = self.w.view(self.w.jobs[jid])
         want = agents.command(role, job, cwd=cmd.cwd, session_id=SIDS[0], env=self.L.env, state_dir=self.sd,
-                              text=cmd.stdin, model=self.flag_of(cmd.argv, "--model"))
+                              text=cmd.stdin, model=self.flag_of(cmd.argv, "--model"), table=bool(agents.opens(agents.agent_name(role, job), "classic")))
         self.assertEqual(cmd.argv, want.argv)
-        self.assertNotIn("hooks", self.settings(cmd.argv))
+        hooks = self.settings(cmd.argv).get("hooks", {})
+        self.assertLessEqual(set(hooks), {"PreToolUse"})
+        for hook in hooks.get("PreToolUse", []):
+            self.assertTrue(hook["matcher"].startswith("^mcp__"), hook)
         self.assertNotIn(MARK, cmd.stdin)
         self.assertNotIn("opsctl research", cmd.stdin)
         self.assertNotIn("OPSCTL_BOARD_ID", env)

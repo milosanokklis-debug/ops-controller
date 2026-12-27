@@ -12,6 +12,7 @@ from opsctl.updater import _read_json
 RETRY_RESUME = 300  # a resume after the usage limit that failed to launch is tried again this much later
 FRESH = ("This is a fresh session: your earlier session is not resumed; the answers, progress log and any stored "
          "handoff below are what you have.")
+FROM_TABLE = ", role table"
 
 
 def _answered(job):
@@ -33,22 +34,23 @@ class StagesMixin:
     def _relaunch(self, jid, s, job, now, answered=(), note=None, fail_job=True):
         """Resume the slot's session when it exists here, else start a fresh one from the progress log and branch.
         The Qualifier always starts fresh. A Builder started from the role table goes on from it, whatever the project's
-        mode is now. fail_job: a failed launch completes the job failed (see launch)."""
-        role, sid, is_managed = s["role"], s.get("session_id"), bool(s.get("managed"))
+        mode or the table says now. fail_job: a failed launch completes the job failed (see launch)."""
+        role, sid = s["role"], s.get("session_id")
+        source = {k: True for k in ("managed", "table") if s.get(k)}
         extra = ("## Why you are running again (from the listener)\n%s" % note) if note else None
         seen = list(s.get("seen_q") or []) + [q.get("id") for q in answered]
         if role == "qualifier":
             h = self._fresh_qualifier(jid, job, now, note=note, model=s.get("model"), fail_job=fail_job)
         elif sid and self.session_exists(s.get("cwd"), sid):
             text = agents.resume_prompt(role, job, answered=answered, extra=extra, qa=self._qa_on(job), env=self.env,
-                                        managed=is_managed)
-            h = self.launch(jid, role, job, now, resume=sid, text=text, fail_job=fail_job, is_managed=is_managed)
+                                        **source)
+            h = self.launch(jid, role, job, now, resume=sid, text=text, fail_job=fail_job, source=source)
         else:
             more = agents.resume_prompt(role, job, answered=_answered(job), extra=extra,
-                                        qa=self._qa_on(job), env=self.env, managed=is_managed)
+                                        qa=self._qa_on(job), env=self.env, **source)
             h = self.launch(jid, role, job, now, text=agents.prompt(role, job, extra=more, env=self.env,
-                                                                    qa=self._qa_on(job), managed=is_managed),
-                            fail_job=fail_job, is_managed=is_managed)
+                                                                    qa=self._qa_on(job), **source),
+                            fail_job=fail_job, source=source)
         if h is not None:
             self.slots[jid]["seen_q"] = sorted(set(seen) | set(self.slots[jid].get("seen_q") or []))
 
@@ -425,12 +427,14 @@ class StagesMixin:
                 self.log("job %s: could not post the refusal: %s" % (jid, e))
         return landed[0]
 
-    def launch(self, jid, role, job, now, resume=None, text=None, model=None, fail_job=True, is_managed=False):
+    def launch(self, jid, role, job, now, resume=None, text=None, model=None, fail_job=True, source=None):
         """model: the one the resumed session started with; None = agents.model_for (the Qualifier's pre-check).
         fail_job False: a failure only logs (a usage pause tries again later) instead of completing the job failed.
-        is_managed: the role runs from the role table (agents.command). Nothing starts during a login hold."""
+        source: {"managed": True} or {"table": True} for a session that runs from the role table (agents.table_entry),
+        kept in its slot. Nothing starts during a login hold."""
         if self.login_hold:
             return None
+        source = source or {}
         try:
             cwd, overlay = self.prepare(job, role)
         except workspace.CloneMismatch as e:
@@ -444,17 +448,17 @@ class StagesMixin:
             return None
         sid = resume or self.new_sid()
         if text is None:
-            text = agents.prompt(role, job, env=self.env, qa=self._qa_on(job), managed=is_managed)
+            text = agents.prompt(role, job, env=self.env, qa=self._qa_on(job), **source)
         plan_q = role == "qualifier" and agents.is_plan(job)
         unread = self._chat_unread(jid, job) if plan_q else []
         if unread:
             text = "%s\n%s\n" % (text.rstrip("\n"), owner_section(unread))
-        model = "opus" if plan_q else model or agents.model_for(role, job, is_managed)
-        rule, hooks, board = managed.additions(self, role, job, now, is_managed, resumed=bool(resume))
+        model = "opus" if plan_q else model or agents.model_for(role, job, **source)
+        rule, hooks, board = managed.additions(self, role, job, now, source.get("managed", False), resumed=bool(resume))
         try:
             cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text + rule,
                                  env=self.env, add_dirs=_add_dirs(cwd, overlay), model=model,
-                                 state_dir=self.state_dir, qa=self._qa_on(job), hooks=hooks, managed=is_managed)
+                                 state_dir=self.state_dir, qa=self._qa_on(job), hooks=hooks, **source)
         except ValueError as e:  # a bad session id or tier from the hub
             self.log("job %s: cannot build the %s command: %s" % (jid, role, e))
             if fail_job:
@@ -479,14 +483,14 @@ class StagesMixin:
                            "log": getattr(h, "out_path", None), "seen_q": [q.get("id") for q in _answered(job)]}
         if chat:
             self.slots[jid]["chat"] = True
-        if is_managed:
-            self.slots[jid]["managed"] = True
+        self.slots[jid].update(source)
         self._run_row(role, jid, self.slots[jid]["log"], now, agent=self.slots[jid]["agent"])
         try:
             repo = (overlay or {}).get("OPSCTL_REPO")
-            self.hub.progress(jid, "%s %s on %s (session %s%s)%s" % (role, "resumed" if resume else "started",
+            self.hub.progress(jid, "%s %s on %s (session %s%s%s)%s" % (role, "resumed" if resume else "started",
                                                                      self.device, sid,
                                                                      ", model %s" % model if role == "qualifier" else "",
+                                                                     FROM_TABLE if source.get("table") else "",
                                                                      ", repo %s" % repo if repo else ""),
                               session_ref=sid, branch=(overlay or {}).get("OPSCTL_BRANCH"))
         except HubError as e:
@@ -509,7 +513,7 @@ class StagesMixin:
             self._refuse_builder(jid, job, gap)
             return None
         try:
-            is_managed = bool(agents.table_entry(role)) and managed.mode(self, job, now) == "managed"
+            in_managed = bool(agents.opens(role, "managed")) and managed.mode(self, job, now) == "managed"
         except HubError as e:
             self.log("job %s: project %s not read, so its mode is unknown and the %s is not started: %s"
                      % (jid, job["project_id"], role, e))
@@ -521,20 +525,25 @@ class StagesMixin:
         if line and role == "qualifier":
             m = re.search(r", model (%s)\)" % "|".join(agents.TIERS), line)
             return self._fresh_qualifier(jid, job, now, model=m and m.group(1))
+        from_table = FROM_TABLE + ")" in line if line else agents.opens(agents.agent_name(role, job), "classic")
+        if from_table and (line or not in_managed):
+            source = {"table": True}
+        else:
+            source = {"managed": True} if in_managed else {}
         if line:
             text = agents.resume_prompt(role, job, answered=_answered(job),
                                         extra=agents.prompt(role, job, env=self.env, qa=self._qa_on(job),
-                                                            managed=is_managed),
-                                        qa=self._qa_on(job), env=self.env, managed=is_managed)
-            return self.launch(jid, role, job, now, resume=sid, text=text, is_managed=is_managed)
-        return self.launch(jid, role, job, now, is_managed=is_managed)
+                                                            **source),
+                                        qa=self._qa_on(job), env=self.env, **source)
+            return self.launch(jid, role, job, now, resume=sid, text=text, source=source)
+        return self.launch(jid, role, job, now, source=source)
 
     def _resumable(self, job, role, sid):
         """The progress line that says this device's <role> made the session (falsy when none)."""
         for p in reversed(job.get("progress") or []):
             t = p.get("text") or ""
             if sid in t:
-                # launch() writes "<role> started|resumed on <device> (session <sid>)"; match the device exactly,
+                # launch() writes "<role> started|resumed on <device> (session <sid>...)"; match the device exactly,
                 # so bob@pc1 never takes alice@pc1's (or "lice@pc1"'s) session
                 return (t.startswith(role + " ") and (" on %s (" % self.device) in t
                         and self.session_exists(None, sid) and t)

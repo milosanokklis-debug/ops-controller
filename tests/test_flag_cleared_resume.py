@@ -6,13 +6,13 @@ import unittest
 
 from opsctl import qa
 from opsctl.listen.common import AUX_MAX
-from tests.fakes import FakeHandle
+from tests.fakes import FakeHandle, agent_of
 from tests.test_ci_watch import GREEN, HEAD, PENDING, RED, URL, WatchCase
 
 
 class ClearedCase(WatchCase):
     def builders(self):
-        return [c for c, _ in self.launcher.launched if c.argv[c.argv.index("--agent") + 1] == "ops-builder"]
+        return [c for c, _ in self.launcher.launched if agent_of(c) == "ops-builder"]
 
     def progress_texts(self, jid):
         return [p["text"] for p in self.w.progress if p["job_id"] == jid]
@@ -242,7 +242,7 @@ KILLED = "## The earlier Devops run was killed"
 
 class KilledDevopsTest(ClearedCase):
     def devops_prompts(self):
-        return [c.stdin for c, _ in self.launcher.launched if c.argv[c.argv.index("--agent") + 1] == "devops"]
+        return [c.stdin for c, _ in self.launcher.launched if agent_of(c) == "devops"]
 
     def killed_once(self):
         jid = self.exited()

@@ -7,6 +7,14 @@
     "allow": null,
     "deny": ["PushNotification", "RemoteTrigger", "SavePlugin", "Workflow", "devops-agent"]
   },
+  "ops-builder": {
+    "modes": ["classic"],
+    "task": "Build the approved handoff below, all of it and nothing more. You start in the job's own worktree and nobody watches the session.\n\nRead `opsctl docs builder` first and follow it, it is part of your instructions: the issue, draft PR, progress, proofs, critical gate, QA, red CI and finishing.\n\nHand back one pull request per repo you change, with green CI and a proof for each Done-when item. `opsctl job done` finishes the job or says what is missing.\n\nRules no code checks:\n- Questions go to BigBossSteven, never to the owner: `opsctl job ask`, then end your turn.\n- Change only the repos of this job.\n- Do not skip hooks or checks, print a token or personal data, spend money, publish or message anyone.\n- A security finding goes only to `opsctl job followup --kind security`.\n- Finish background work before you end your turn.",
+    "model": null,
+    "tools": ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "Monitor", "Skill", "ToolSearch", "WebFetch", "WebSearch", "SendMessage", "Agent"],
+    "allow": null,
+    "deny": ["PushNotification", "RemoteTrigger", "SavePlugin", "Workflow", "not-builder-agents"]
+  },
   "devops": {
     "modes": [],
     "task": "You are given a hub job with an open flag, the reason it was set and what the listener knows about the job's session. Hand back a fixed cause, each action logged with `opsctl job progress`, and the flag cleared.",

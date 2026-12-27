@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from opsctl import settings
 from opsctl.hub import HubError
@@ -52,14 +53,18 @@ class RepairCase(unittest.TestCase):
         self.assertIsNotNone(branch_repair, "opsctl.branch_repair is missing")
         self.dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dir)
-        self.bin, self.remote, self.work = (os.path.join(self.dir, d) for d in ("bin", "remote.git", "work"))
+        self.bin, self.remote, self.work, self.tmp = (os.path.join(self.dir, d) for d in ("bin", "remote.git", "work", "tmp"))
         os.makedirs(self.bin)
+        os.makedirs(self.tmp)
+        p = mock.patch.object(tempfile, "tempdir", self.tmp)
+        p.start()
+        self.addCleanup(p.stop)
         with open(os.path.join(self.bin, "gh"), "w") as f:
             f.write(FAKE_GH)
         os.chmod(os.path.join(self.bin, "gh"), stat.S_IRWXU)
         self.env = {"PATH": self.bin + ":" + os.environ["PATH"], "HOME": self.dir, "GIT_CONFIG_NOSYSTEM": "1",
                     "OPSCTL_STATE_DIR": os.path.join(self.dir, "state"), "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org",
-                    "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.org", "TMPDIR": self.dir}
+                    "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.org"}
         os.makedirs(self.env["OPSCTL_STATE_DIR"])
         settings.save(self.env, lane="hub")
         self.git("init", "-q", "--bare", "-b", "main", self.remote, cwd=self.dir)
@@ -93,7 +98,7 @@ class RepairCase(unittest.TestCase):
         hub, err = hub or FakeHub(), io.StringIO()
         rc = branch_repair.main(["--command", "c1"], env=self.env, hub=hub, err=err, stdin=io.StringIO(json.dumps(self.facts(**over))),
                                 url=lambda repo: self.remote)
-        self.assertEqual(sorted(os.listdir(self.dir)), ["bin", "remote.git", "state", "work"], "a clone was left behind")
+        self.assertEqual(os.listdir(self.tmp), [], "a clone was left behind")
         (rid, state, note), = hub.results
         self.assertEqual((rid, rc), ("r1", 0 if state == "done" else 1))
         return state, note

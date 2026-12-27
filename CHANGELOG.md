@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Jobs of an AI-managed project (hub project mode `managed`) get a research rule, in code: at most 10 web searches per
+  job with its subagents, then the next one is refused until the project manager raises the limit (`opsctl project
+  search-limit`); findings are saved and reused per project (`opsctl research save|find|list`). All other jobs launch as
+  before (job 713c8d5e).
+- `opsctl web read|shot`: a page's text through agent-browser on the light Lightpanda engine, with Chrome as the fallback
+  and for screenshots. `opsctl setup` installs both tools at pinned versions under `~/.local`; a failed install only warns.
 - The owner signs this device in to Claude from the site's Connections page: the listener starts `opsctl claude-login`,
   which sends the sign-in link to the hub and types in the code the owner pastes there. The tokens stay in Claude Code on
   the device. An expired login needed a shell on the PC before, and stopped every agent until then. Needs hub v3.105.

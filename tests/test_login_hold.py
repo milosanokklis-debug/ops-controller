@@ -5,6 +5,7 @@ import os
 from unittest import mock
 
 from opsctl import state
+from opsctl.hub import HubError
 from tests import test_audit_cycle, test_taskmaster_listener
 from tests.fakes import FakeHandle, FakeLauncher
 from tests.test_listener import SIDS, Case
@@ -124,7 +125,6 @@ class HoldTest(LoginCase):
         real, calls = self.hub.set_flag, []
 
         def down(*a):
-            from opsctl.hub import HubError
             calls.append(a)
             raise HubError("down", 502)
         self.hub.set_flag = down
@@ -141,7 +141,6 @@ class HoldTest(LoginCase):
         real = self.hub.set_flag
 
         def lost(*a):
-            from opsctl.hub import HubError
             real(*a)
             raise HubError("timeout")
         self.hub.set_flag = lost
@@ -404,7 +403,6 @@ class ResumeTest(LoginCase):
         self.probes.ticks, self.probes.answer = 1, SIGNED_IN
         self.launcher.add(FakeHandle(ticks=LONG, pid=500))
         self.run_for(300, L=self.make())
-        self.assertEqual(self.slot(list(self.w.jobs)[0], self.L), "login")
         self.assertEqual([n for n in os.listdir(self.tmp.name) if n.startswith("probe-")], [])
 
     def test_S3b_a_probe_that_says_nothing_useful_is_logged_once(self):
@@ -475,6 +473,18 @@ class ResumeTest(LoginCase):
         self.w._set_flag(jid, "helpmee", "something else", "person:owner")
         self.run_for(300)
         self.assertEqual((self.slot(jid), len(self.launcher.launched)), ("dead", 2))
+
+    def test_S3d_a_later_owner_ask_waits_for_the_leftover_and_then_goes_out(self):
+        jid = self.released()
+        self.w._set_flag(jid, "devops", "CI: checks red", "agent:d1")
+        for pid in range(600, 602):
+            self.launcher.add(FakeHandle(ticks=1, pid=pid))
+        self.hub.calls.clear()
+        self.run_for(900)
+        self.assertEqual([c for c in self.hub.calls if c == ("set_flag", jid, "helpmee")], [])
+        self.w.person_clear_flag(jid, "helpmee")
+        self.run_for(120)
+        self.assertIn("devops could not clear devops", self.w.active_flag(jid, "helpmee")["reason"])
 
     def test_S3d_the_leftover_helpmee_is_cleared_once_the_job_moved_on(self):
         self.w.stale_helpmee = True

@@ -7,7 +7,7 @@ import json
 import os
 import sys
 
-from opsctl import ci, config, direction, proof, qa, rules, searchcap
+from opsctl import ci, config, direction, limits, proof, qa, rules, searchcap
 from opsctl.hub import HubError
 from opsctl.jobcli import (NOT_ACHIEVED, PROOF_HELP, _ID, Refused, _Parser, _claim_items, _estimate, _gh,
                            _old_hub_field, _qa_required, estimate_args)
@@ -15,7 +15,7 @@ from opsctl.jobcli import (NOT_ACHIEVED, PROOF_HELP, _ID, Refused, _Parser, _cla
 READ = {"show", "doc"}
 CLAIM_PROOF_HELP = "required when the text claims (works, fixed, passes...); stored with the change: " + PROOF_HELP
 PROJECT_CMDS = {
-    ("qualifier", "plan"): READ | {"put-doc", "put-sections", "start-sections"},
+    ("qualifier", "plan"): READ | {"put-doc", "put-sections", "start-sections", "put-limits"},
     ("qualifier", "section"): READ,
     ("qualifier", "change"): READ,
     ("scribe", "plan"): READ | {"put-doc", "change"},
@@ -50,6 +50,9 @@ def parser():
     t = sub.add_parser("start-sections", help="mark ready sections to start together when the project runs "
                        "(build limits queue the extra jobs)")
     t.add_argument("--key", required=True, action="append", help="a section key; repeat for each section")
+    m = sub.add_parser("put-limits", help="planner: draft what the project manager may do without asking (AI-managed "
+                       'project; the owner approves it): JSON {"rules": {key: "allow"|"ask"}, "notes": [text]}')
+    m.add_argument("--file", required=True)
     c = sub.add_parser("change", help="append a change to the project's log, for this job")
     c.add_argument("--kind", required=True, choices=CHANGE_KINDS)
     c.add_argument("--text", required=True)
@@ -109,6 +112,21 @@ def _read(path):
             return f.read()
     except OSError as e:
         raise Refused("cannot read %s: %s" % (path, e))
+
+
+def _limits_list(path, env):
+    """The limits list in the file, refused when malformed or when a note repeats a context file."""
+    try:
+        listed = limits.parsed(json.loads(_read(path)))
+    except ValueError as e:
+        raise Refused("%s is not a limits list: %s" % (path, e))
+    try:
+        copied = limits.copied_note(listed["notes"], env)
+    except OSError as e:
+        raise Refused("the notes cannot be checked against the context files: %s" % e)
+    if copied:
+        raise Refused("note %d repeats a context file: say it in your own words" % copied)
+    return listed
 
 
 def _with_proof(say, args):
@@ -174,6 +192,15 @@ def _run(argv, env, hub, out, gh):
                       "(put the bucket in the project doc)\n")
             p = hub.put_project_sections(pid, sections)
         out.write("sections %s\n" % " ".join(s["key"] for s in p["sections"]))
+    elif args.action == "put-limits":
+        listed = _limits_list(args.file, env)
+        p = hub.get_project(pid)
+        if p.get("mode") != "managed":
+            raise Refused("limits are for AI-managed projects only")
+        if "limits_draft" not in p:
+            raise Refused("hub too old for put-limits (needs contract v3.108); the default limits apply")
+        hub.put_project_limits(pid, listed)
+        out.write("limits drafted; the owner approves them with Start project\n")
     elif args.action == "start-sections":
         try:
             hub.start_project_sections(pid, args.key)

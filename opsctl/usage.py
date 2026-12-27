@@ -185,6 +185,39 @@ def limit_hit(path, now):
     return False, None
 
 
+LOGIN_CODE = re.compile(r"\b(authentication_failed|login_expired)\b")
+
+
+def login_hit(path):
+    """True when the claude stream-json log at path ends on Claude Code's own error that its login failed or expired.
+    Tool output and the agent's text never count, nor does an error the run went on after. The closing result line
+    repeats the text of the error line before it, without its code."""
+    try:
+        lines = _tail_lines(path)
+    except OSError:
+        return False
+    closing = None
+    for line in reversed(lines):
+        line = line.strip()
+        if not line.startswith("{") or ('"assistant"' not in line and '"result"' not in line):
+            continue
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(d, dict) or d.get("type") not in ("assistant", "result"):
+            continue
+        text = _error_text(d)
+        if text is None or (closing and text != closing):
+            return False
+        if LOGIN_CODE.search(str(d.get("error"))) or "failed to authenticate" in text.lower():
+            return True
+        if d["type"] == "assistant" or d.get("error"):
+            return False
+        closing = text
+    return False
+
+
 class Usage:
     def __init__(self, state_dir, logs_dir=None):
         self.path = os.path.join(state_dir, FILE)

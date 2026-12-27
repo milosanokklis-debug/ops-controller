@@ -125,7 +125,7 @@ class RecoverMixin:
         key = "unheld:%s" % jid
         n = self.tries.get(key, 0)
         if n >= PARTIAL_RESUMES:
-            if self._ask_owner(jid, "no device holds the job, and Devops ended its tries with %s: %s"
+            if self._ask_owner(jid, j, "no device holds the job, and Devops ended its tries with %s: %s"
                                % ("%s %s" % (what, problem), left)):
                 self.tries.pop(key)
             return
@@ -150,7 +150,7 @@ class RecoverMixin:
             return
         self.recover_next[jid] = now + CI_EVERY
         if n > PARTIAL_RESUMES:
-            self._ask_owner(jid, "the Builder is gone, and Devops ended its tries with a PR still not merged or dropped: %s"
+            self._ask_owner(jid, j, "the Builder is gone, and Devops ended its tries with a PR still not merged or dropped: %s"
                             % left)
             return
         reason = "a PR is still not merged and the Builder is gone (Devops try %d/%d): %s. Merge each one, or drop it with " \
@@ -158,14 +158,17 @@ class RecoverMixin:
         self.refused.discard((jid, reason))
         self._flag_devops(jid, j, reason)
 
-    def _ask_owner(self, jid, reason):
-        """Set a HELPMEE. True when the hub took it."""
+    def _ask_owner(self, jid, job, reason):
+        """Set a HELPMEE. True when the hub took it. False while the listener's own sign-in HELPMEE is up on the job: the
+        hub keeps one per job and drops this reason. Its reply tells when that one was set after job was read."""
+        if self._login_own(_active(job, "helpmee")):
+            return False
         try:
-            self.hub.set_flag(jid, "helpmee", reason)
+            job = self.hub.set_flag(jid, "helpmee", reason)
         except HubError as e:
             self.log("job %s: helpmee not set: %s" % (jid, e))
             return False
-        return True
+        return not self._login_own(_active(job or {}, "helpmee"))
 
     def _reopen(self, jid, prs, reason, now):
         """Ask the hub to put the job back in the build queue. True when it did."""

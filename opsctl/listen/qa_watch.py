@@ -2,7 +2,6 @@
 import os
 
 from opsctl import agents, config, qa
-from opsctl.hub import HubError
 from opsctl.listen.common import AUX_TRIES
 
 RESULTS_MISSING = "(the results file %s is missing on this device)"
@@ -24,12 +23,9 @@ class QaWatchMixin:
         key = "qa:%s:%s:%d" % (pr, sha, qa.request_count(j, pr))
         if self.tries.get(key, 0) >= AUX_TRIES:
             if not self.tries.get(key + ":helpmee"):
-                try:
-                    self.hub.set_flag(jid, "helpmee", "QA Kevin recorded no verdict on %s at %s in %d tries"
-                                      % (pr, sha[:12], AUX_TRIES))
+                if self._ask_owner(jid, j, "QA Kevin recorded no verdict on %s at %s in %d tries"
+                                   % (pr, sha[:12], AUX_TRIES)):
                     self.tries[key + ":helpmee"] = 1
-                except HubError as e:
-                    self.log("job %s: helpmee not set: %s" % (jid, e))
             return False
         st = self._read_pr(jid, pr, now)
         if st is None or st["head"] != sha:

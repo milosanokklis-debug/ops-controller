@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import tempfile
 import unittest
 from unittest import mock
 
@@ -247,6 +248,60 @@ class LimitHitTest(unittest.TestCase):
 
     def test_S3_1_a_context_limit_is_no_usage_limit(self):
         self.assertEqual(self.hit("context_limit.json"), (False, None))
+
+
+class LoginHitTest(unittest.TestCase):
+    """Job 54e8e0a2 step 1: a run that ended because the Claude login expired, by Claude Code's own error lines only."""
+    FIX = LimitHitTest.FIX
+    EXPIRED = "Failed to authenticate: this login reached its time limit and cannot be renewed."
+
+    def log(self, *lines):
+        f = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
+        self.addCleanup(os.remove, f.name)
+        with f:
+            f.write("".join(json.dumps(x) + "\n" for x in lines))
+        return f.name
+
+    def said(self, text, **kw):
+        model = "<synthetic>" if kw.get("error") else "claude-opus-5-5"
+        return dict({"type": "assistant", "message": {"model": model, "content": [{"type": "text", "text": text}]}}, **kw)
+
+    def ended(self, text, is_error=True, **kw):
+        return dict({"type": "result", "is_error": is_error, "result": text}, **kw)
+
+    def setUp(self):
+        self.assertTrue(hasattr(usage, "login_hit"), "usage.login_hit is missing")
+
+    def test_S1_an_expired_login_is_a_hit(self):
+        self.assertTrue(usage.login_hit(os.path.join(self.FIX, "login_expired.json")))
+
+    def test_S1_either_error_code_or_the_text_alone_is_enough(self):
+        for lines in ([self.said("Sign in again.", error="login_expired")],
+                      [self.said("Sign in again.", error="authentication_failed"), self.ended("")],
+                      [self.ended("Sign in again.", error="login_expired")],
+                      [self.ended(self.EXPIRED)]):
+            self.assertTrue(usage.login_hit(self.log(*lines)), lines)
+
+    def test_S1_the_result_that_repeats_the_failed_login_in_other_words_is_a_hit(self):
+        for code in ("authentication_failed", "login_expired"):
+            text = "Login expired \u00b7 Please run /login"
+            self.assertTrue(usage.login_hit(self.log(self.said(text, error=code), self.ended(text))), code)
+            self.assertFalse(usage.login_hit(self.log(self.said("x"), self.ended(text))))
+
+    def test_S1_other_ends_are_no_hit(self):
+        for name in ("normal_end.json", "api_error.json", "epoch_message.json", "rejected_event.json",
+                     "login_tool_text.json", "missing.json"):
+            self.assertFalse(usage.login_hit(os.path.join(self.FIX, name)), name)
+
+    def test_S1_the_agents_own_text_is_no_hit(self):
+        self.assertFalse(usage.login_hit(self.log(self.said("gh says authentication_failed. " + self.EXPIRED))))
+        self.assertFalse(usage.login_hit(self.log(self.ended(self.EXPIRED, is_error=False))))
+
+    def test_S1_only_the_error_the_run_ended_on_counts(self):
+        failed = self.said(self.EXPIRED, error="authentication_failed")
+        for rest in ([self.ended("Done.", is_error=False)], [self.said("Signed in again, going on.")],
+                     [self.ended("API Error: 500")], [self.said("", error="rate_limit")]):
+            self.assertFalse(usage.login_hit(self.log(failed, *rest)), rest)
 
 
 if __name__ == "__main__":

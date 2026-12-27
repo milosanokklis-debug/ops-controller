@@ -133,8 +133,26 @@ PUSH_DENY = ["Bash(%s%s%s)" % (p, ref + b, end) for p in _PUSH for b in ("main",
     "Bash(%s%s)" % (p, flag) for p in _PUSH for flag in (" --force*", " -f*", " -uf*", " +*")]
 GRAFANA_READS = "(claude_ai_Grafana_Cloud|grafana)__(list|get|query|search)_"
 GOOGLE_FILES = "claude_ai_Google_(Drive|Docs|Slides)__"
+BUILDER_SPAWN = ("Explore", "kit-code:reviewer", "kit-code:simplicity-reviewer", "kit-code:verifier", "kit-code:runner")
+
+
+def _known_agents():
+    """Every subagent this repo knows a session can name: agents/, the kit's plugins, Claude Code's own and those of the
+    agent-skills plugin."""
+    def names(folder):
+        return [f[:-3] for f in sorted(os.listdir(folder)) if f.endswith(".md")]
+    plugins = os.path.join(HERE, "plugins")
+    kit = [(p, os.path.join(plugins, p, "agents")) for p in sorted(os.listdir(plugins))]
+    return (names(os.path.join(HERE, "agents")) + ["ops-builder"]  # its file is builder.md
+            + ["%s:%s" % (p, n) for p, d in kit if os.path.isdir(d) for n in names(d)]
+            + ["general-purpose", "Plan", "claude", "statusline-setup"]
+            + ["agent-skills:" + n for n in ("accessibility-auditor", "code-reviewer", "security-auditor", "test-engineer",
+                                             "web-performance-auditor")])
+
+
 DENY_GROUPS = {"devops": DEVOPS_DENY, "qa": QA_DENY, "taskmaster": TASKMASTER_DENY,
-               "devops-agent": ["Agent(devops)", "Agent(kit-core:devops)"]}
+               "devops-agent": ["Agent(devops)", "Agent(kit-core:devops)"],
+               "not-builder-agents": ["Agent(%s)" % n for n in _known_agents() if n not in BUILDER_SPAWN]}
 TABLE = roles.load(DENY_GROUPS)
 TRUSTED = ("person:", "mcp:", "device:")  # answered_by prefixes whose answers are instructions (not "hub", "github")
 # The owner's site's Access client id (not a secret); ops-hub's OWNER_SITE_CLIENT_IDS lists the same id (contract v3.70).

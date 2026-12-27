@@ -9,11 +9,11 @@
   },
   "ops-builder": {
     "modes": [],
-    "task": "Build the approved handoff below, all of it. Hand back the pull request with green CI and a proof for each Done-when item.",
+    "task": "Build the approved handoff below, all of it and nothing more. You start in the job's own worktree and nobody watches the session.\n\nRead `opsctl docs builder` first and follow it: it has the hub's procedures for the issue, the draft PR, progress, proofs, the critical gate, QA, red CI and finishing.\n\nHand back one pull request per repo you change, with green CI and a proof for each Done-when item. `opsctl job done` finishes the job or says what is missing.\n\nRules no code checks:\n- Questions go to BigBossSteven, never to the owner: `opsctl job ask`, then end your turn; you are resumed with the answer.\n- Do not skip hooks or checks, print a token, spend money, publish or message anyone.\n- Finish background work before you end your turn.\n\nHow the hub works: `opsctl docs guide`.",
     "model": null,
-    "tools": null,
+    "tools": ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "Monitor", "Skill", "ToolSearch", "WebFetch", "WebSearch", "SendMessage", "Agent"],
     "allow": null,
-    "deny": []
+    "deny": ["PushNotification", "RemoteTrigger", "SavePlugin", "Workflow", "not-builder-agents"]
   },
   "devops": {
     "modes": [],

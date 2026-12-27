@@ -9,6 +9,7 @@ the project in a data block and `project note` logs a note in it. There (OPS_CON
 `opsctl console attach` stores images on the website and posts one console message that shows them.
 `answer` is refused in an event turn (OPS_CONSOLE_TURN=event), for every question and drive: the hub stores it as
 `console:<lane>`, which readers take for the owner's words.
+`opsctl console connections attach|remove` changes this PC's lane profile, not the hub, and only in an owner turn.
 `opsctl console connections` prints one line per connection instead: lane/device name: state, error and fix.
 Exit 0 done, 1 hub refusal or hub unreachable, 2 refused here (bad usage or no token; nothing was sent).
 """
@@ -18,7 +19,7 @@ import os
 import sys
 from urllib.parse import quote, urlencode
 
-from opsctl import attachments
+from opsctl import attachments, lane_mcp, settings
 from opsctl.agents import AUDITORS, data_block
 from opsctl.hub import FLAGS, HubError
 from opsctl.jobcli import Refused, _Parser
@@ -109,6 +110,7 @@ def parser():
     hm = cn.add_parser("helpmee", help="send the owner one notification with the fix step")
     hm.add_argument("device")
     hm.add_argument("name")
+    lane_mcp.add_ops(cn)
     at = sub.add_parser("attach", help="show the owner images (PNG, JPEG, WebP) in this console")
     at.add_argument("images", nargs="+")
     at.add_argument("--caption", help="one line shown with the images")
@@ -261,7 +263,11 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
         if a.cmd == "answer" and env.get("OPS_CONSOLE_TURN") == "event":
             raise Refused("an event turn never answers a question (no owner is in it): leave the question open for "
                           "the owner")
-        if a.cmd != "attach":
+        attaches = a.cmd == "connections" and a.action in ("attach", "remove")
+        if attaches:
+            if env.get("OPS_CONSOLE_TURN") != "owner" or project or lane not in LANES or settings.load(env)["lane"] != lane:
+                raise Refused("only an owner turn of this lane's console attaches or removes a connection")
+        elif a.cmd != "attach":
             method, path, body = route(a, stdin, lane, project)
         elif lane not in LANES:
             raise Refused("no OPS_CONSOLE_LANE: attach works only inside a lane console turn")
@@ -272,6 +278,13 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
     if not token:
         out.write("opsctl console: no %s: these commands work only inside a lane console turn\n" % TOKEN_ENV)
         return 2
+    if attaches:
+        a.op = a.action
+        try:
+            return lane_mcp.command(a, env, out)
+        except lane_mcp.Refused as e:
+            out.write("opsctl console: refused: %s\n" % e)
+            return 2
     if a.cmd == "attach":
         def post(text):
             hub(env).turn(token).append([{"kind": "text", "body": {"text": text}}])

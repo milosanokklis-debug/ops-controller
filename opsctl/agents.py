@@ -14,7 +14,7 @@ import os
 import re
 import sys
 
-from opsctl import config, gate, proof, roles, sweep
+from opsctl import config, gate, lane_mcp, proof, roles, sweep
 from opsctl.claude import Command, RepoError, parse_repo
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -315,8 +315,8 @@ def agent_name(role, job):
 
 def secret_deny(env=None):
     """SECRET_DENY, plus the same rules for $XDG_CONFIG_HOME/ops when the user's config dir is not ~/.config, plus
-    browser_deny."""
-    out = SECRET_DENY + browser_deny(env)
+    browser_deny and mcp_deny."""
+    out = SECRET_DENY + browser_deny(env) + mcp_deny(env)
     xdg = (env or {}).get("XDG_CONFIG_HOME")
     if not xdg:
         return out
@@ -328,6 +328,11 @@ def browser_deny(env):
     """Every lane's browser.json and Chrome data dir this OS user has set (opsctl/browser.py)."""
     from opsctl import browser
     return [r for p in (browser.deny_paths(env) if env else ()) for r in _deny_path(p)]
+
+
+def mcp_deny(env):
+    """Every lane's MCP profile this OS user has (opsctl/lane_mcp.py): it can hold a key."""
+    return [r for p in (lane_mcp.deny_paths(env) if env else ()) for r in _deny_path(p)]
 
 
 def _deny_path(p):
@@ -401,7 +406,7 @@ def _classic_deny(role, name, env, state_dir):
     """The deny rules of a role run from its agent file. Devops may use the secrets file, so it gets the push and
     env-file rules instead (repo fixes go through `opsctl job fix-pr`)."""
     if role == "devops":
-        return DEVOPS_DENY + browser_deny(env)
+        return DEVOPS_DENY + browser_deny(env) + mcp_deny(env)
     own = {"builder": REPO_DENY, "qa-kevin": QA_DENY, "auditor": AUDIT_DENY, "steven": STEVEN_DENY,
            "manager": MANAGER_DENY, "scribe": MANAGER_DENY, "taskmaster": TASKMASTER_DENY}.get(role, [])
     if role == "qualifier":  # belt and braces: the deny alone does not remove the advisor, env() turns it off

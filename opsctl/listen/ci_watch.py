@@ -1,6 +1,7 @@
 """CI of a review job's PRs (update the branch, the devops flag, HELPMEE) and merged PRs (complete done, the merge update pass)."""
 import json
 import os
+import re
 
 from opsctl import agents
 from opsctl.hub import HubError, LeaseLost, seconds
@@ -602,6 +603,14 @@ class CiWatchMixin:
         self._ci_note(jid, "CI: %s %s; Devops is asked to fix it on %s or hand it back to the Builder "
                            "(%s)" % (pr, what, branch, n))
         return True
+
+    def _ci_flag(self, jid, reason):
+        """(PR, whether its ci_attempts tries are used up) of a devops flag this CI watch set, else (None, False)."""
+        m = re.match(r"CI: (\S+) ", reason)
+        rec = self.ci.get(m.group(1)) if m else None
+        if not rec or rec.get("job_id") != jid:
+            return None, False
+        return m.group(1), rec["attempts"] > self.ci_attempts
 
     def _ci_facts(self, jid):
         """The CI task the listener gave Devops for this job, or "" (listener text; check names are data)."""

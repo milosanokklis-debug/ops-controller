@@ -18,6 +18,7 @@ class LeaseMixin:
                 "login_flag": self.login_flag, "login_released": self.login_released,
                 "scribe_q": self.scribe_q,
                 "project_seen": self.project_seen, "manager_q": self.manager_q, "manager_runs": self.manager_runs,
+                "pm_q": self.pm_q, "pm_watch": self.pm_watch, "pm_jobs": self.pm_jobs,
                 "progress": self.progress, "audit": self.audit,
                 "selftest_tried": self.selftest_tried,
                 "build_full": full, "build_blocked": self._build_blocked(full),
@@ -40,6 +41,7 @@ class LeaseMixin:
         self.project_seen = {k: v for k, v in (d.get("project_seen") or {}).items() if isinstance(v, str)}
         self.manager_q = {k: v for k, v in (d.get("manager_q") or {}).items() if isinstance(v, dict) and isinstance(v.get("job"), dict)}
         self.manager_runs = {k: v for k, v in (d.get("manager_runs") or {}).items() if isinstance(v, list) and len(v) == 2}
+        self.pm_q, self.pm_watch, self.pm_jobs = (dict(d.get(k) or {}) for k in ("pm_q", "pm_watch", "pm_jobs"))
         self.selftest_tried = {k: v for k, v in (d.get("selftest_tried") or {}).items() if isinstance(v, str)}
         self.ci = {k: v for k, v in (d.get("ci") or {}).items() if isinstance(v, dict)}
         self.progress = {k: v for k, v in (d.get("progress") or {}).items()

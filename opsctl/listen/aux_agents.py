@@ -194,7 +194,8 @@ class AuxMixin:
             if self._resume_held(jid, now):
                 continue  # kept until the Claude login works, usage is ok again and a build slot is open
             qa_ref = "%s:%s" % (jid, agents._one(rq.get("sha"), 64))
-            if rq.get("kind") == "qa-handback" and self._manager_held("manager:qa-fail:" + qa_ref, now):
+            if rq.get("kind") == "qa-handback" and (self._manager_held("manager:qa-fail:" + qa_ref, now)
+                                                    or self._pm_held("pm:qa-fail:" + qa_ref, now)):
                 continue  # held for the project-manager: no hub read per poll
             job = self._fresh(jid)
             if not job or _open_questions(job):
@@ -226,5 +227,5 @@ class AuxMixin:
                 self._relaunch(jid, s, job, now, note=QA_PASS % (", ".join(prs), " ".join("--pr " + u for u in prs)))
                 continue
             note = " ".join(str(rq.get("note") or "").split())[:500]
-            self._relaunch(jid, s, job, now, note="Devops restarted you. Its note:\n%s"
-                           % agents.data_block("devops-note", note))
+            by, kind = ("The project manager", "pm-note") if rq.get("by") == "pm" else ("Devops", "devops-note")
+            self._relaunch(jid, s, job, now, note="%s restarted you. Its note:\n%s" % (by, agents.data_block(kind, note)))

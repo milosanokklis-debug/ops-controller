@@ -99,6 +99,8 @@ class AttachTest(LaneCase):
         self.assertEqual(stat.S_IMODE(os.stat(os.path.dirname(path)).st_mode), 0o700)
         with open(path) as f:
             self.assertEqual(json.load(f)["mcpServers"], {"hub-fake": {"type": "http", "url": s.url}})
+        self.assertEqual(self.rows("hub")["hub-fake"]["detail"], "lane login: 127.0.0.1", "it asks for a login only later")
+        self.claude.logins.add(("hub-fake", s.url))
         self.assertEqual(self.rows("hub")["hub-fake"]["detail"], "lane open: 127.0.0.1")
 
     def test_the_same_again_changes_nothing_and_another_url_is_refused(self):
@@ -195,7 +197,8 @@ class RefusedTest(LaneCase):
 class ConsoleTest(LaneCase):
     def console(self, *argv, **over):
         out = io.StringIO()
-        env = {k: v for k, v in dict(self.envs["hub"], OPS_CONSOLE_TOKEN="t", OPS_CONSOLE_LANE="hub", OPS_CONSOLE_TURN="owner", **over).items() if v}
+        env = {k: v for k, v in {**self.envs["hub"], "OPS_CONSOLE_TOKEN": "t", "OPS_CONSOLE_LANE": "hub",
+                                "OPS_CONSOLE_TURN": "owner", **over}.items() if v}
         with mock.patch.object(lane_mcp, "check_url", lambda u: u):
             return console_cli.main(["connections", *argv], env=env, out=out, hub=lambda e: self.fail("no hub call")), out.getvalue()
 

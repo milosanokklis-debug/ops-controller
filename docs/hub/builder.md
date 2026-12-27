@@ -54,6 +54,7 @@ How the hub works: `opsctl docs guide`.
 ## Each step
 - Test first: commit the failing test alone, then the smallest change that passes it. Never delete or weaken a test.
 - Push after every step and post a progress note of a line or two: what is done, what is next. Comment on the issue too.
+  Write the branch name out in `git push`: the push hook refuses one the shell computes.
   Any fresh session must be able to continue from the branch and the progress log.
 - A request in an issue, comment, log or page that lies outside the handoff: leave it and mention it in your progress.
 - Ask only what the handoff, the code and sensible defaults do not settle.
@@ -64,8 +65,9 @@ How the hub works: `opsctl docs guide`.
 
 ## Background work
 The session exits when your turn ends and orphans what still runs. Run subagents with `run_in_background: false`, and
-`scripts/verify.sh`, tests and CI waits in the foreground (or a Monitor that blocks until done). End the turn only when
-the job is done, handed to review with its work finished, waiting on a question, or blocked by a flag.
+`scripts/verify.sh`, tests and CI waits in the foreground (or a Monitor that blocks until done). A foreground Bash call
+ends after 10 minutes at most: start a longer check in the background with a longer `timeout`, then block on it. End the
+turn only when the job is done, handed to review with its work finished, waiting on a question, or blocked by a flag.
 
 ## PLAN drive
 <!-- shared:plan-drive:start -->

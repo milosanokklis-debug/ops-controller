@@ -6,7 +6,7 @@ import os
 from opsctl import state
 from tests import test_audit_cycle, test_taskmaster_listener
 from tests.fakes import FakeHandle, FakeLauncher
-from tests.test_listener import Case
+from tests.test_listener import SIDS, Case
 
 EXPIRED_LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "limits", "login_expired.json")
 SIGNED_OUT = {"loggedIn": False}
@@ -249,6 +249,220 @@ class HoldTest(LoginCase):
         self.assertTrue(self.saved("login_hold"))
         self.assertEqual((len(self.helpmees()), len(self.launcher.launched)), (1, 1))
 
+    def test_S2_a_slot_already_waiting_for_the_login_can_be_parked(self):
+        jid, other = self.stopped_builder(), self.w.create_job("personal", "me/other", "Later", "Not submitted")
+        path = os.path.join(self.sd, "requests", "%s.json" % jid)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            json.dump({"job_id": jid, "kind": "park", "until_job": other, "note": "n"}, f)
+        self.run_for(5)
+        self.assertEqual(self.slot(jid), "parked")
+
+    def test_S2b_a_helpmee_set_since_the_last_poll_does_not_count_as_asked(self):
+        first, other = self.approved(), self.approved(repo="me/other")
+        self.launcher.add(expired(1, ticks=60), FakeHandle(ticks=LONG, pid=2))
+        L = self.make(max_builds=2)
+        self.run_for(10, L=L)
+        real = self.hub.set_flag
+
+        def raced(jid, kind, reason):
+            if jid == first and not self.w.active_flag(jid, "helpmee"):
+                self.w._set_flag(jid, "helpmee", "something else", "person:owner")
+            return real(jid, kind, reason)
+        self.hub.set_flag = raced
+        self.run_for(300, L=L)
+        self.assertEqual([(f["job_id"], "login" in f["reason"]) for f in self.helpmees()], [(first, False), (other, True)])
+
+
+class ResumeTest(LoginCase):
+    def resumed(self, i):
+        argv = self.launcher.launched[i][0].argv
+        return "--resume" in argv and self.flag_of(argv, "--resume")
+
+    def sign_in(self, *handles):
+        self.probes.answer = SIGNED_IN
+        self.launcher.add(*handles or [FakeHandle(ticks=LONG, pid=500)])
+
+    def test_S3a_signed_out_launches_nothing_and_signed_in_resumes_the_session_before_new_work(self):
+        L = self.make(max_builds=1)
+        jid = self.stopped_builder(L=L)
+        waiting = self.approved(repo="me/other")
+        self.run_for(1200, L=L)
+        self.assertEqual((len(self.launcher.launched), self.w.jobs[waiting]["state"]), (1, "approved"))
+        gaps = [b - a for a, b in zip(self.probes.at, self.probes.at[1:])]
+        self.assertGreaterEqual(len(self.probes.at), 15)
+        self.assertGreaterEqual(min(gaps), 60)
+        self.sign_in()
+        self.run_for(180, L=L)
+        self.assertEqual((self.slot(jid, L), len(self.launcher.launched)), ("running", 2))
+        self.assertEqual(self.resumed(1), SIDS[0])
+        self.assertIn("continue exactly where you stopped", self.launcher.launched[1][0].stdin)
+        self.assertEqual(self.w.jobs[waiting]["state"], "approved")
+        self.assertFalse(self.saved("login_hold"))
+        probes = len(self.probes.at)
+        self.run_for(600, L=L)
+        self.assertEqual(len(self.probes.at), probes)
+
+    def test_S3a_new_claims_start_again(self):
+        L = self.make(max_builds=2)
+        self.stopped_builder(L=L)
+        waiting = self.approved(repo="me/other")
+        self.sign_in(FakeHandle(ticks=LONG, pid=500), FakeHandle(ticks=LONG, pid=501))
+        self.run_for(180, L=L)
+        self.assertEqual((self.w.jobs[waiting]["state"], len(self.launcher.launched)), ("building", 3))
+
+    def test_S3a_stopped_runs_go_on_by_priority_and_a_builder_waits_for_build_room(self):
+        L = self.make(max_builds=2)
+        low, high = self.approved(priority=2), self.approved(repo="me/other", priority=1)
+        self.launcher.add(expired(1), expired(2))
+        self.run_for(120, L=L)
+        L.max_builds = 1
+        self.sign_in()
+        self.run_for(300, L=L)
+        self.assertEqual((self.slot(high, L), self.slot(low, L)), ("running", "login"))
+
+    def test_S3a_a_qualifier_goes_on_in_a_fresh_session(self):
+        jid = self.qualifying()
+        self.launcher.add(expired(1))
+        self.run_for(120)
+        self.sign_in()
+        self.run_for(180)
+        self.assertEqual((self.slot(jid), self.resumed(1)), ("running", False))
+
+    def test_S3a_a_failed_relaunch_is_tried_again_later_and_never_fails_the_job(self):
+        jid = self.stopped_builder()
+        self.probes.answer = SIGNED_IN
+        self.run_for(200)
+        self.assertEqual((self.slot(jid), len(self.launcher.launched)), ("login", 2))
+        self.launcher.add(FakeHandle(ticks=LONG, pid=500))
+        self.run_for(330)
+        self.assertEqual((self.slot(jid), len(self.launcher.launched)), ("running", 3))
+        self.assertEqual([c for c in self.hub.calls if c[0] == "complete"], [])
+
+    def test_S3b_a_login_past_its_expiry_keeps_the_hold(self):
+        self.stopped_builder()
+        self.sign_in()
+        self.probes.answer = dict(SIGNED_IN, loginExpiresAt="2020-01-01T00:00:00Z")
+        self.run_for(600)
+        self.assertEqual(len(self.launcher.launched), 1)
+        self.assertTrue(self.saved("login_hold"))
+
+    def test_S3b_a_probe_that_hangs_is_killed_and_the_next_one_starts(self):
+        self.probes.ticks = LONG
+        self.stopped_builder()
+        self.run_for(300)
+        self.assertGreater(len(self.probes.handles), 3)
+        self.assertTrue(all(h.killed for h in self.probes.handles[:-1]))
+        self.assertEqual(len([h for h in self.probes.handles if not h.killed]), 1)
+        self.assertTrue(self.saved("login_hold"))
+
+    def test_S3b_the_probe_leaves_no_account_data_behind(self):
+        self.probes.answer = dict(SIGNED_IN, loginExpiresAt="2020-01-01T00:00:00Z")
+        lines = []
+        self.L = self.make(log=lines.append)
+        self.stopped_builder()
+        self.run_for(30)
+        self.assertGreater(len(self.probes.at), 1)
+        self.assertEqual([n for n in os.listdir(self.tmp.name) if n.startswith("probe-")], [])
+        self.assertNotIn("owner@example.com", json.dumps([lines, self.w.flags, self.w.progress, state.load(self.sd)]))
+
+    def test_S3c_a_login_that_only_looks_fine_is_tried_ever_less_often(self):
+        self.probes.answer = SIGNED_IN
+        self.launcher.add(*[expired(i, ticks=5) for i in range(1, 9)])
+        self.approved()
+        starts, launch = [], self.launcher.launch
+
+        def timed(cmd, env):
+            if not is_probe(cmd):
+                starts.append(self.w.now)
+            return launch(cmd, env)
+        self.launcher.launch = timed
+        self.run_for(6 * 3600 + 600)
+        waits = [b - a for a, b in zip(starts, starts[1:])]
+        self.assertEqual(len(waits), 6, waits)
+        for wait, least in zip(waits, (0, 900, 1800, 3600, 7200, 7200)):
+            self.assertTrue(least <= wait <= least + 90, waits)
+        self.assertEqual(len(self.helpmees()), 1)
+
+    def test_S3c_a_restarted_listener_keeps_the_longer_wait(self):
+        self.probes.answer = SIGNED_IN
+        self.launcher.add(expired(1, ticks=5), expired(2, ticks=5))
+        self.approved()
+        self.run_for(200)
+        self.assertEqual(len(self.launcher.launched), 2)
+        L = self.make()
+        self.run_for(600, L=L)
+        self.assertEqual((len(self.launcher.launched), len(self.probes.at)), (2, 1))
+
+    def released(self):
+        """The first job's sign-in HELPMEE stays up (the hub refuses the clear) while its Builder goes on."""
+        jid = self.stopped_builder()
+        self.sign_in(FakeHandle(ticks=60, rc=0, pid=500))
+        self.run_for(90)
+        self.assertEqual(self.slot(jid), "running")
+        self.assertIsNotNone(self.w.active_flag(jid, "helpmee"))
+        return jid
+
+    def test_S3d_the_leftover_helpmee_does_not_stop_the_builders_auto_resume(self):
+        jid = self.released()
+        self.assertEqual(len([c for c in self.hub.calls if c == ("clear_flag", jid, "helpmee")]), 1)
+        self.launcher.add(FakeHandle(ticks=LONG, pid=501))
+        self.run_for(180)
+        self.assertEqual((self.slot(jid), len(self.launcher.launched)), ("running", 3))
+        self.assertEqual(self.resumed(2), SIDS[0])
+
+    def test_S3d_another_helpmee_still_stops_it(self):
+        jid = self.released()
+        self.w.person_clear_flag(jid, "helpmee")
+        self.w._set_flag(jid, "helpmee", "something else", "person:owner")
+        self.run_for(300)
+        self.assertEqual((self.slot(jid), len(self.launcher.launched)), ("dead", 2))
+
+    def test_S3d_the_leftover_helpmee_is_cleared_once_the_job_moved_on(self):
+        self.w.stale_helpmee = True
+        jid = self.released()
+        self.run_for(30)
+        self.assertIsNotNone(self.w.active_flag(jid, "helpmee"))
+        self.w.jobs[jid]["state"] = "review"
+        self.w.event("agent:d1", "job.updated", jid)
+        self.hub.progress(jid, "in review")
+        self.run_for(400)
+        self.assertIsNone(self.w.active_flag(jid, "helpmee"))
+
+    def test_S3d_a_helpmee_the_hub_lets_go_is_cleared_at_the_release(self):
+        jid = self.stopped_builder()
+        self.w.stale_helpmee = True
+        self.w.flag_state[self.helpmees()[0]["id"]] = "approved"
+        self.sign_in()
+        self.run_for(90)
+        self.assertEqual(self.slot(jid), "running")
+        self.assertIsNone(self.w.active_flag(jid, "helpmee"))
+
+    def backed_off(self):
+        self.probes.answer = SIGNED_IN
+        self.launcher.add(expired(1, ticks=5), expired(2, ticks=5))
+        self.approved()
+        self.run_for(200)
+        self.assertEqual((len(self.launcher.launched), len(self.probes.at)), (2, 1))
+
+    def test_S3e_a_finished_site_sign_in_probes_at_once(self):
+        self.backed_off()
+        self.launcher.add(FakeHandle(ticks=5, rc=0), FakeHandle(ticks=LONG, pid=500))
+        self.L._claude_login("c1")
+        self.run_for(10)
+        self.assertEqual(len(self.probes.at), 2)
+        self.run_for(60)
+        self.assertEqual(self.resumed(-1), SIDS[0])
+
+    def test_S3e_a_failed_or_other_sign_in_does_not(self):
+        self.backed_off()
+        self.launcher.add(FakeHandle(ticks=5, rc=1), FakeHandle(ticks=5, rc=0))
+        self.L._claude_login("c1")
+        self.run_for(10)
+        self.L._claude_login("c2", "--server", "docs")
+        self.run_for(60)
+        self.assertEqual(len(self.probes.at), 1)
+
 
 class AuditHoldTest(test_audit_cycle.Case):
     def test_S2_the_audit_target_runs_again_with_no_try_counted(self):
@@ -282,6 +496,7 @@ class TaskmasterHoldTest(test_taskmaster_listener.TaskmasterCase):
         self.run_for(1800)
         c = self.w.checks[0]
         self.assertEqual((self.roles(), c["state"], c["tries"]), (["taskmaster"], "waiting", 0))
+        self.assertEqual(len([x for x in self.hub.calls if x[0] == "claim_check"]), 1)
 
 
 del Case  # its tests, and those of the other modules, run in their own module

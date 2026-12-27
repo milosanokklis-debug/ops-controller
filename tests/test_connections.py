@@ -143,6 +143,16 @@ class ProbeTest(Case):
         self.assertTrue(any("looks like a token" in w for w in warnings), warnings)
         self.assertNotIn("A" * 40, json.dumps(warnings))
 
+class LoginItemTest(unittest.TestCase):
+    def test_S3_the_printed_status_alone_gives_the_state(self):
+        self.assertTrue(hasattr(connections, "login_item"), "connections.login_item is missing")
+        soon = datetime.fromtimestamp(NOW + 3600, timezone.utc).isoformat()
+        for text, want in (('{"loggedIn": true}', "connected"), ('{"loggedIn": false}', "expired"),
+                           (json.dumps({"loggedIn": True, "loginExpiresAt": soon}), "expiring"),
+                           (fixture("auth_status_expired.json"), "expired"), ("", "unknown"), ("[]", "unknown")):
+            self.assertEqual(connections.login_item(text, NOW)["state"], want, text)
+
+
 class AccountTest(Case):
     MCP = ("claude.ai Figma: https://mcp.figma.com/mcp - \u2714 Connected\n"
            "plugin:kit-x:events: https://events.example.com/sse (SSE) - \u2714 Connected\n")

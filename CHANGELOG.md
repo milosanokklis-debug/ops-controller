@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- A kit MCP server that a session leaves out (`OPS_MCP_SERVERS`) now serves no tools instead of exiting. Claude Code
+  cached the exit as a failed connection, so for 15 minutes other sessions of the same user skipped Semgrep, context7 or
+  the browser tools they needed. Kit 0.24.4.
 - The Builder of an AI-managed project runs as plain Claude Code: no agent file and no forced skills, a task of at most
   150 words and its own permissions, both from one role table, `opsctl/roles.json`. Pushes to main, force pushes, the
   secrets files and the account's connectors are refused in code for every role in the table. When the project's mode

@@ -95,37 +95,29 @@ class Facts(NamedTuple):
 
 
 class Capability(NamedTuple):
-    may: str
-    may_not: str
-    commands: tuple = ()  # one of these lets a role do it
+    text: str
+    commands: tuple = ()  # one of these lets a role do it; none named: its tools and rules decide
     denied_by: tuple = ()  # one of these deny rules forbids it
     tool: Optional[str] = None  # the tool it needs
     only_by_command: bool = False  # nothing but these commands does it, so a role without them may not
-    open_unless_denied: bool = False
 
 
 CAPABILITIES = [
-    Capability("Change code", "Change code", tool="Edit", denied_by=("Edit", "Bash(git push*)"),
-               open_unless_denied=True),
-    Capability("Open a pull request", "Open a pull request", ("review", "fix-pr"), ("Bash(*gh pr create*)",)),
-    Capability("Merge a pull request once its checks pass", "Merge a pull request", ("done", "fix-pr"),
-               ("Bash(*gh pr merge*)",)),
-    Capability("Write and store a plan", "Write and store a plan", ("qualify",), only_by_command=True),
-    Capability("Approve a plan", "Approve a plan", only_by_command=True),
-    Capability("Answer other agents' questions", "Answer other agents' questions", ("answer",), only_by_command=True),
-    Capability("Pass or fail a pull request in the final review", "Pass or fail a pull request in the final review",
-               ("qa",), only_by_command=True),
-    Capability("Record the result of the final test", "Record the result of the final test", ("check-result",),
-               only_by_command=True),
-    Capability("Restart a stopped job", "Restart a stopped job", ("restart",), only_by_command=True),
-    Capability("Create a new repository", "Create a new repository", ("repo-create", "new-repo create"),
-               ("Bash(*gh repo create*)",)),
-    Capability("Ask you to do a step only you can do", "Ask you to do a step only you can do",
-               ("helpmee", "owner-step", "flag set helpmee"), only_by_command=True),
-    Capability("Read the hub's secrets file", "Read the hub's secrets file", denied_by=("Read(~/.config/ops/**)",),
-               open_unless_denied=True),
+    Capability("Read the code and run its checks", tool="Bash"),
+    Capability("Change code", tool="Edit", denied_by=("Edit", "Bash(git push*)")),
+    Capability("Open a pull request", ("review", "fix-pr"), ("Bash(*gh pr create*)",)),
+    Capability("Merge a pull request", ("done", "fix-pr"), ("Bash(*gh pr merge*)",)),
+    Capability("Write and store a plan", ("qualify",), only_by_command=True),
+    Capability("Approve a plan", only_by_command=True),
+    Capability("Answer other agents' questions", ("answer",), only_by_command=True),
+    Capability("Pass or fail a pull request in the final review", ("qa",), only_by_command=True),
+    Capability("Record the result of the final test", ("check-result",), only_by_command=True),
+    Capability("Restart a stopped job", ("restart",), only_by_command=True),
+    Capability("Create a new repository", ("repo-create", "new-repo create"), ("Bash(*gh repo create*)",)),
+    Capability("Ask you for a decision or a step only you can do",
+               ("ask owner", "helpmee", "owner-step", "flag set helpmee"), only_by_command=True),
+    Capability("Read the hub's secrets file", denied_by=("Read(~/.config/ops/**)",)),
 ]
-SECRETS = CAPABILITIES[-1][:2]
 
 
 def permissions(facts):
@@ -134,10 +126,11 @@ def permissions(facts):
     for c in CAPABILITIES:
         no_tool = c.tool and facts.tools is not None and c.tool not in facts.tools
         denied = no_tool or any(rule in facts.deny for rule in c.denied_by)
-        if (facts.commands and facts.commands & set(c.commands)) or (c.open_unless_denied and not denied):
-            may.append(c.may)
+        by_command = c.commands or c.only_by_command
+        if (facts.commands or set()) & set(c.commands) or not (by_command or denied):
+            may.append(c.text)
         elif denied or (c.only_by_command and facts.commands is not None):
-            may_not.append(c.may_not)
+            may_not.append(c.text)
     return may, may_not
 
 
@@ -158,22 +151,20 @@ def _tools(root, path):
 
 
 def _agent_file(role):
-    return os.path.join("agents", os.path.basename(_definition(role)))
-
-
-def _definition(role):
     name = agents.ROLES[role][0]
-    return "%s.md" % {"ops-builder": "builder"}.get(name, name)
+    return os.path.join("agents", "%s.md" % {"ops-builder": "builder"}.get(name, name))
 
 
-def _denied(argv):
-    return argv[argv.index("--disallowedTools") + 1:]
+def _commands(role):
+    """The role's `opsctl job` commands, None without any; "ask owner" when its questions go to the owner."""
+    commands = jobcli.ROLE_CMDS.get(role)
+    return commands and commands | ({"ask owner"} if jobcli.ASK_AUDIENCE.get(role) == "owner" else set())
 
 
 def classic_facts(root, role):
     """What today's launch of the role enforces: its commands, its agent file's tools line and its deny rules."""
     argv = agents.command(role, {}, HERE, session_id="00000000-0000-0000-0000-000000000000").argv
-    return Facts(jobcli.ROLE_CMDS[role], _tools(root, _agent_file(role)), _denied(argv))
+    return Facts(_commands(role), _tools(root, _agent_file(role)), argv[argv.index("--disallowedTools") + 1:])
 
 
 def _guide_task(root, name):

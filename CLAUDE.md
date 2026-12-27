@@ -22,6 +22,8 @@ Python 3 standard library only. Overview: `README.md`. Design and rules: `docs/d
 - `agents/ui-tokens.md`, `ui-components`, `ui-layout`, `ui-state` and `ui-qa` are generated: edit
   `agents-src/ui-stage.md.tmpl`, then run `python3 scripts/gen_ui_stages.py`.
 - `docs/hub/opsctl.md` is generated: run `python3 scripts/gen_hub_docs.py`.
+- `docs/workflow.json` (the website's Workflow page) is generated: run `python3 scripts/gen_workflow.py` after a
+  change to a role's model, commands, permissions, agent file or guide line. The flow itself is in that script.
 - Shared Builder sections are edited in `agents/shared/hub-builder.md`, then copied with
   `python3 scripts/sync-agent-sections.py`.
 - Agent files have word caps in `scripts/verify.sh`: lower a cap when a file shrinks, raise one only with a reason

@@ -266,8 +266,10 @@
      "name": "Qualifier",
      "task": "Reads the repos, asks the owner, stores the handoff, brief, Builder, tier and mode.",
      "may": [
+      "Read the code and run its checks",
       "Write and store a plan",
-      "Create a new repository"
+      "Create a new repository",
+      "Ask you for a decision or a step only you can do"
      ],
      "may_not": [
       "Change code",
@@ -276,7 +278,6 @@
       "Pass or fail a pull request in the final review",
       "Record the result of the final test",
       "Restart a stopped job",
-      "Ask you to do a step only you can do",
       "Read the hub's secrets file"
      ],
      "model": "Opus or Sonnet, by the job",
@@ -294,11 +295,12 @@
      "name": "Builder",
      "task": "Builds the approved handoff test first and opens the PR. A local-builder works on the PC with no PR.",
      "may": [
+      "Read the code and run its checks",
       "Change code",
       "Open a pull request",
-      "Merge a pull request once its checks pass",
+      "Merge a pull request",
       "Create a new repository",
-      "Ask you to do a step only you can do"
+      "Ask you for a decision or a step only you can do"
      ],
      "may_not": [
       "Write and store a plan",
@@ -330,7 +332,9 @@
      "id": "verifier",
      "name": "Verifier",
      "task": "In critical mode, an independent check of the branch at the PR head.",
-     "may": [],
+     "may": [
+      "Read the code and run its checks"
+     ],
      "may_not": [
       "Change code",
       "Create a new repository",
@@ -348,6 +352,7 @@
      "name": "QA Kevin",
      "task": "The final reviewer of a PR, when the job requires him.",
      "may": [
+      "Read the code and run its checks",
       "Pass or fail a pull request in the final review"
      ],
      "may_not": [
@@ -358,7 +363,7 @@
       "Answer other agents' questions",
       "Record the result of the final test",
       "Restart a stopped job",
-      "Ask you to do a step only you can do",
+      "Ask you for a decision or a step only you can do",
       "Read the hub's secrets file"
      ],
      "model": "Opus",
@@ -374,8 +379,9 @@
      "name": "Taskmaster",
      "task": "Tests a finished job on the version that runs; problems become fix jobs, owner steps become to-dos.",
      "may": [
+      "Read the code and run its checks",
       "Record the result of the final test",
-      "Ask you to do a step only you can do"
+      "Ask you for a decision or a step only you can do"
      ],
      "may_not": [
       "Change code",
@@ -401,8 +407,9 @@
      "name": "BigBossSteven",
      "task": "Answers Builder questions and, for auto-drive jobs, the Qualifier's first.",
      "may": [
+      "Read the code and run its checks",
       "Answer other agents' questions",
-      "Ask you to do a step only you can do"
+      "Ask you for a decision or a step only you can do"
      ],
      "may_not": [
       "Change code",
@@ -429,12 +436,13 @@
      "name": "Devops",
      "task": "Fixes stalled sessions, tooling, auth and red CI.",
      "may": [
+      "Read the code and run its checks",
       "Change code",
       "Open a pull request",
-      "Merge a pull request once its checks pass",
+      "Merge a pull request",
       "Restart a stopped job",
       "Create a new repository",
-      "Ask you to do a step only you can do",
+      "Ask you for a decision or a step only you can do",
       "Read the hub's secrets file"
      ],
      "may_not": [

@@ -47,6 +47,10 @@ if [ -f scripts/gen_hub_docs.py ]; then
   python3 scripts/gen_hub_docs.py --check
 fi
 
+if [ -f scripts/gen_workflow.py ]; then
+  python3 scripts/gen_workflow.py --check
+fi
+
 if [ -f scripts/instruction_size.py ]; then
   caps=(
     agents/Explore.md=181

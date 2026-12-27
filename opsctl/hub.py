@@ -414,6 +414,10 @@ class CliHub:
             body["note"] = _cap(note)
         return self._ok("PUT", "/projects/%s/doc" % _jid(project_id), body)[1]
 
+    def put_project_limits(self, project_id, limits):
+        """v3.108: the PM limits of a managed project; a device writes the draft the owner approves with Start project."""
+        return self._ok("PATCH", "/projects/%s" % _jid(project_id), {"limits": limits})[1]
+
     def put_project_sections(self, project_id, sections, estimate=None):
         body = {"sections": list(sections)}
         if estimate is not None:  # a hub before v3.32 answers 422 to the unknown field

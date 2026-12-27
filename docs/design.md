@@ -475,7 +475,7 @@ agent by `project_role` (`agents.PROJECT_QUALIFIERS`); both keep the `qualifier`
 - anything else: `qualifier`, unchanged.
 
 `opsctl project` (opsctl/projectcli.py) resolves the project from the caller's own job (`OPSCTL_JOB_ID`), never from
-an argument, and allows per role and `project_role` only: qualifier on plan show, doc, put-doc, put-sections, start-sections;
+an argument, and allows per role and `project_role` only: qualifier on plan show, doc, put-doc, put-sections, start-sections, put-limits;
 qualifier on section or change show, doc; scribe show, doc, put-doc, change; manager on plan show, doc, put-doc,
 put-sections, change, new-job, retry, escalate.
 
@@ -516,6 +516,13 @@ retry sections, edit sections) and its own triggers and limits.
   changing or removing a done or active section (the CLI refuses). Escalate (`opsctl project escalate`: HELPMEE on the
   plan job) for money, logins or secrets, physical steps, a section at 3 tries, the `manager_limit`, and every
   PLAN-drive decision.
+- PM limits (AI-managed projects, hub contract v3.108, opsctl/limits.py): `limits` on the project says `allow` or `ask`
+  per key; a missing key has its default (`limits.KEYS`). The planner drafts the list from `config.context_files` and
+  stores it with `opsctl project put-limits`; Start project approves it. A note that repeats a line or 6 words in a row
+  of a context file is refused, so the files' text stays on the PC. Before a manager command writes, `limits.above`
+  checks its own key, then the owner rules (opsctl/rules.py), the doc's `## Goal` and the repos. Above a limit nothing
+  is done: one HELPMEE `PM limit: ...` and one change. They come on top of every refusal above, and a stored list that
+  cannot be read asks for everything.
 - Visibility: every action posts one project change starting `manager: ` (what it did and why); `new-job`, `retry`,
   `escalate` and the manager's `change` add the prefix themselves. The project page shows the change log.
 
@@ -660,6 +667,28 @@ reset time: one hour. Ordinary errors are not hits.
   <UTC>.", keeps its claim, token and session, and 2 min after the reset resumes the session ("The Claude usage
   limit reset; continue the owner's last request."). Nothing else is claimed meanwhile; a stop still ends it.
 - An older hub without the usage flag kind (400/422) or `hit`: logged; the pause still works locally.
+
+## Claude login
+A run that ends on Claude Code's own error for a failed or expired login (`usage.login_hit`: the error code
+`authentication_failed` or `login_expired`, or "Failed to authenticate"; never tool output or the agent's text) starts a
+hold (`listener.login_hold` in state.json, kept over a restart; `opsctl/listen/login.py`).
+- Nothing starts in the lane: no claim, held job, resume, restart, aux run, Taskmaster check or audit target. Running runs
+  go on, restart requests stay queued. Lane console turns are not covered.
+- A stopped Builder or Qualifier: its slot goes to state `login`, with the lease, branch and build-room rules of a `usage`
+  slot. An aux run gets its try back; an audit target runs again without a counted try.
+- The owner gets one HELPMEE per hold with the sign-in step, on the first stopped job (else on another job here); the
+  other stopped jobs get a progress note. If the hub does not take it, the listener sends it again at the next poll.
+- `claude auth status --json` runs as a detached child every 60 s during the hold (at most 1,440 a day), and at once when
+  a sign-in from the site finished. Only the login state is read; its output, which names the account, is deleted. A
+  probe over 60 s is killed. `connected` or `expiring` (`opsctl/connections.py`) ends the hold.
+- Then the `login` slots go on by priority, oldest first, ahead of new work, in the same session (the Qualifier fresh). A
+  Builder needs build room; a failed launch is tried again after 5 min.
+- A login that fails again within 30 min only looks fine to the probe (say a refused `CLAUDE_CODE_OAUTH_TOKEN`): the next
+  hold's first probe waits 15 min, twice as long for each repeat, at most 2 h, and an earlier HELPMEE still up is enough.
+- The hub lets a device clear a HELPMEE only after the job changed state, so that flag may stay up after the sign-in. It
+  holds nobody back (`listener.login_flag`); the listener clears it once the job moved on, and its other HELPMEEs on
+  that job wait until then.
+- Watchdog: flags nothing while a listener that is alive holds the lane.
 
 ## Run and usage reports (hub contract v3.18)
 

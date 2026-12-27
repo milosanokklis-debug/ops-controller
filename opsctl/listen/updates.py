@@ -223,7 +223,9 @@ class UpdatesMixin:
         hub allows one active command per device, so one runs at a time."""
         argv = [sys.executable, "-m", "opsctl", "claude-login", "--command", command_id, *more]
         try:
-            self.login_handle = self.launcher.launch(Command(argv=argv, cwd=config.HERE, stdin=""), dict(self.env))
+            h = self.launcher.launch(Command(argv=argv, cwd=config.HERE, stdin=""), dict(self.env))
+            if not more:
+                self.login_handle = h
             self.log("claude login: command %s started" % command_id)
         except Exception as e:  # noqa: BLE001 the hub times the command out
             self.log("claude login: not started: %s" % e)

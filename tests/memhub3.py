@@ -844,6 +844,15 @@ class DeviceHub:
         p["changes"].append({"kind": "doc", "text": note or "doc updated", "job_id": None, "section_key": None})
         return self.w.project_view(p)
 
+    def put_project_limits(self, pid, limits):
+        """v3.108: a device writes the draft of a planning project; the owner's start approves it."""
+        self._log("put_project_limits", pid)
+        p = self._project(pid)
+        if p["state"] != "planning":
+            _err(403, "forbidden", "only the owner changes limits")
+        p["limits_draft"] = copy.deepcopy(limits)
+        return self.w.project_view(p)
+
     def put_project_sections(self, pid, sections, estimate=None):
         self._log("put_project_sections", pid)
         if estimate is not None and not self.w.estimates:

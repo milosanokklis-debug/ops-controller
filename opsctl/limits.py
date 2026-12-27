@@ -25,7 +25,7 @@ KEYS = {  # key: (default, plain words); the hub's src/limits.ts holds the same 
     "clear_flag": (ALLOW, "clearing a devops or stalled flag"),
 }
 ACTION_KEYS = {"answer": "answer", "retry": "retry", "new-job": "new_job", "put-sections": "sections", "put-doc": "doc",
-           "search-limit": "search_limit", "clear-flag": "clear_flag"}
+               "search-limit": "search_limit", "clear-flag": "clear_flag"}
 RULE_KEYS = {"spending money": "money", "publishing or messaging anyone": "publish", "secrets or accounts": "secrets",
              "deleting data": "delete_data", "changing what the job is for": "goal"}
 PREFIX = "PM limit:"
@@ -37,18 +37,18 @@ def parsed(v):
     """{"rules", "notes"} as the hub stores a list. ValueError on anything else; its text repeats nothing from v."""
     if not isinstance(v, dict) or not v or set(v) - {"rules", "notes"}:
         raise ValueError('the list must be {"rules": {...}, "notes": [...]} with at least one of the two')
-    rules, notes = v.get("rules", {}), v.get("notes", [])
-    if not isinstance(rules, dict) or set(rules) - set(KEYS):
+    by_key, notes = v.get("rules", {}), v.get("notes", [])
+    if not isinstance(by_key, dict) or set(by_key) - set(KEYS):
         raise ValueError("rules may only name these keys: %s" % ", ".join(KEYS))
-    for key, value in rules.items():
+    for key, value in by_key.items():
         if value not in (ASK, ALLOW):
             raise ValueError("rule %s must be %s or %s" % (key, ALLOW, ASK))
     if not isinstance(notes, list) or len(notes) > MAX_NOTES:
         raise ValueError("notes must be a list of at most %d texts" % MAX_NOTES)
     for i, note in enumerate(notes, 1):
-        if not isinstance(note, str) or len(note) > MAX_NOTE or not _words(note):
-            raise ValueError("note %d must be a text of 1 to %d characters with words in it" % (i, MAX_NOTE))
-    return {"rules": rules, "notes": [n.strip() for n in notes]}
+        if not isinstance(note, str) or len(note) > MAX_NOTE or not note.strip():
+            raise ValueError("note %d must be a text of 1 to %d characters, not blank" % (i, MAX_NOTE))
+    return {"rules": by_key, "notes": [n.strip() for n in notes]}
 
 
 def _stored(p):
@@ -109,7 +109,7 @@ def copied_note(notes, env):
     lines, runs = set(), set()
     for path in config.context_files(env):
         text = _text(path)
-        lines |= {tuple(_words(line)) for line in text.splitlines()}
+        lines |= {tuple(_words(line)) for line in text.splitlines() if _words(line)}
         runs |= _runs(_words(text))
     return next((i for i, n in enumerate(notes, 1) if tuple(_words(n)) in lines or _runs(_words(n)) & runs), None)
 

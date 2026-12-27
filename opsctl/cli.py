@@ -83,6 +83,9 @@ def main(argv):
     if argv and argv[0] == "project":  # a project agent's doc and sections calls (opsctl/projectcli.py)
         from opsctl import projectcli
         return projectcli.main(argv[1:])
+    if argv and argv[0] == "pm":  # the project manager's commands (opsctl/pmcli.py)
+        from opsctl import pmcli
+        return pmcli.main(argv[1:])
     if argv and argv[0] == "research":  # a managed project's saved findings (opsctl/research.py)
         from opsctl import research
         return research.main(argv[1:])

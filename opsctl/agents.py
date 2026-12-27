@@ -166,7 +166,8 @@ DRIVES = ("plan", "auto")
 
 # ---- plugin MCP servers per agent: the kit plugins start each stdio server through a gate that reads
 # OPS_MCP_SERVERS (unset = all, comma list = only those, "" = none; this checkout's plugins/*/scripts/mcp-gate.sh).
-# A session's servers are shared with its subagents, so an agent's set is the union over its own tools: line and
+# A server left out runs an empty MCP server (no tools) and shows as connected: one that just exits is cached as
+# failed for 15 minutes for every session of the user. A session's servers are shared with its subagents, so an agent's set is the union over its own tools: line and
 # every subagent its Agent(...) names.
 # Definitions without a tools: line. None = no gate: Devops fixes MCP servers and runs `claude mcp list`.
 MCP_FIXED = {"devops": None, "lane-console": set(), "lane-console-events": set(), "project-console": set(),

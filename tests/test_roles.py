@@ -4,19 +4,13 @@ import os
 import tempfile
 import unittest
 
-from opsctl import agents
-
-try:
-    from opsctl import roles
-except ImportError:  # red: the table does not exist yet
-    roles = None
+from opsctl import agents, roles
 
 GOOD = {"modes": [], "task": "Do it.", "model": None, "tools": None, "allow": None, "deny": []}
 
 
 class RolesCase(unittest.TestCase):
     def setUp(self):
-        self.assertIsNotNone(roles, "opsctl.roles is missing")
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 

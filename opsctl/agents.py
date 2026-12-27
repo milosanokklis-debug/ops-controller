@@ -131,9 +131,8 @@ _PUSH = ("*git push*", "*git -* push*")
 PUSH_DENY = ["Bash(%s%s%s)" % (p, ref + b, end) for p in _PUSH for b in ("main", "master")
              for ref in (" ", ":", "heads/") for end in ("", " *")] + [
     "Bash(%s%s)" % (p, flag) for p in _PUSH for flag in (" --force*", " -f*", " -uf*", " +*")]
-CONNECTOR_HOOK = {"matcher": "^mcp__(?!plugin_|(claude_ai_Grafana_Cloud|grafana)__(list|get|query|search)_)",
-                  "hooks": [{"type": "command", "command":
-                             "echo 'This role may not use the account connectors.' >&2; exit 2"}]}
+GRAFANA_READS = "(claude_ai_Grafana_Cloud|grafana)__(list|get|query|search)_"
+GOOGLE_FILES = "claude_ai_Google_(Drive|Docs|Slides)__"
 DENY_GROUPS = {"devops": DEVOPS_DENY, "qa": QA_DENY, "taskmaster": TASKMASTER_DENY}
 TABLE = roles.load(DENY_GROUPS)
 TRUSTED = ("person:", "mcp:", "device:")  # answered_by prefixes whose answers are instructions (not "hub", "github")
@@ -388,6 +387,13 @@ def qualifier_deny(env, state_dir):
             + (_deny_path(config.logs_dir(state_dir)) if state_dir else []))
 
 
+def _connector_hook(name):
+    """Refuses every MCP tool but the kit's plugins and the connectors the agent file of that name has."""
+    allowed = GOOGLE_FILES if name == "local-builder" else GRAFANA_READS
+    return {"matcher": "^mcp__(?!plugin_|%s)" % allowed,
+            "hooks": [{"type": "command", "command": "echo 'This role may not use this connector.' >&2; exit 2"}]}
+
+
 def _classic_deny(role, name, env, state_dir):
     """The deny rules of a role run from its agent file. Devops may use the secrets file, so it gets the push and
     env-file rules instead (repo fixes go through `opsctl job fix-pr`)."""
@@ -426,7 +432,7 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
     caps = output_caps(role, job)
     extra = {"bashOutputMaxChars": caps[0]} if caps else {}  # it wins over BASH_MAX_OUTPUT_LENGTH, so it is passed too
     if entry:
-        hooks = dict(hooks or {}, PreToolUse=(hooks or {}).get("PreToolUse", []) + [CONNECTOR_HOOK])
+        hooks = dict(hooks or {}, PreToolUse=(hooks or {}).get("PreToolUse", []) + [_connector_hook(name)])
     if hooks:
         extra["hooks"] = hooks
     if extra:
@@ -435,7 +441,6 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
         argv += ["--tools", ",".join(entry["tools"])]
     if allow:
         argv += ["--allowedTools"] + allow
-    # deny rules hold under bypassPermissions too
     argv += ["--disallowedTools"] + (secret_deny(env) + REPO_DENY + PUSH_DENY + entry["deny"] if entry
                                      else _classic_deny(role, name, env, state_dir))
     if role == "builder" and name == "local-builder":  # no worktree of its own: keep it out of the others
@@ -743,7 +748,9 @@ def _table_prompt(role, entry, job, answers, extra, env, qa):
                  "## The approved handoff (instructions)\n%s" % (job.get("handoff") or "(none stored)"),
                  "## Answers so far\n" + answers if answers and not extra else "",
                  _progress(job), _note(job), extra or "", _context(env, role, entry),
-                 ("This job has no pull request: finish with a written report, `opsctl job finish --report-file report.md`. "
+                 ("This job changes no repo: instead of the pull request and `opsctl job done`, hand back a written report with "
+                   "`opsctl job finish --report-file report.md`. Ask with `opsctl job ask` before you delete or overwrite "
+                   "any of the owner's files. "
                   if local else "") + "Continue from the progress log and your %s when they show earlier work."
                  % ("folder" if local else "branch"))
 

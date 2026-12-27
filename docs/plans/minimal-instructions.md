@@ -114,7 +114,7 @@ So in AI-managed projects (`mode: managed`) a role is plain Claude Code: no agen
 |---|---|
 | `modes` | Where the listener starts the role from the table: `["managed"]`, or `[]` for not yet |
 | `task` | What the role is given and what it must hand back |
-| `model` | `null` for the job's tier, or `haiku`, `sonnet`, `opus` |
+| `model` | `null` for the job's tier, or `sonnet`, `opus` |
 | `tools` | `null` for all built-in tools, or the list of built-in tools it gets |
 | `allow` | `null` for every command, or the only rules that pass (the session then runs in `dontAsk`, because `bypassPermissions` ignores an allow list) |
 | `deny` | Names of deny groups (`DENY_GROUPS` in `opsctl/agents.py`) and raw permission rules |
@@ -128,7 +128,7 @@ To add a role:
 Write what a role must not do as a `deny`, not in its `task`. These hold for every role in the table, in code, and an entry cannot switch them off:
 - the secrets files (`secret_deny`) and deleting, archiving, renaming, creating or editing a GitHub repo (`REPO_DENY`);
 - pushes to main or master and force pushes (`PUSH_DENY`), and a merge by hand when the job is critical, has proofs or needs QA Kevin;
-- the account's connectors (mail, Drive, Figma and so on), refused by a hook, except reading Grafana. A session without `--agent` gets every connector of the account, and a deny rule can only name those known today. A role that needs one changes `CONNECTOR_HOOK` in its own section.
+- the account's connectors (mail, Drive, Figma and so on), refused by a hook, except those the role's agent file has: reading Grafana for the Builder, Google Drive, Docs and Slides for a `local-builder`. A session without `--agent` gets every connector of the account, and a deny rule can only name those known today. A role that needs one changes `_connector_hook` in its own section.
 
 A deny rule matches the text of a command, so it stops mistakes and not a determined workaround. The limits behind it are the guard hook (`plugins/kit-core/scripts/orchestrator-guard.py`), the gates in `opsctl` and GitHub's branch protection.
 

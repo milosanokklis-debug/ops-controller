@@ -81,11 +81,12 @@ class StartTest(ManagedListenerCase):
         self.assertEqual(self.w.jobs[jid]["attempts"], 0)
 
     def test_a_local_builder_whose_project_cannot_be_read_is_offered_again(self):
-        self.section(self.project("managed"), agent="local-builder")
+        jid = self.section(self.project("managed"), agent="local-builder")
         mend = self.break_reads()
         self.running()
         self.run_for(5)
         self.assertEqual(self.launcher.launched, [])
+        self.assertNotIn(jid, self.L.slots, "a held local-builder would take a PR job's build slot")
         mend()
         self.run_for(700)
         self.assert_base()

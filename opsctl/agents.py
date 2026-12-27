@@ -127,18 +127,14 @@ MANAGER_DENY = (QA_DENY + NET_DENY + ["Bash(*git *%s*)" % c for c in _MANAGER_GI
 TASKMASTER_DENY = MANAGER_DENY + ["Bash(*%s*)" % c for c in (
     "opsctl update", "opsctl setup", "wrangler", "run deploy", "scripts/deploy", "docker ", "systemctl *start",
     "systemctl *stop", "systemctl *enable", "systemctl *disable", "systemctl *mask", "systemctl *kill")]
-# What no role of the table may push, whatever its entry says. Narrower than DEVOPS_DENY: a branch whose name only holds
-# "main" may be pushed. The guard hook and the repos' branch protection are what actually hold the line.
 _PUSH = ("*git push*", "*git -* push*")
 PUSH_DENY = ["Bash(%s%s%s)" % (p, ref + b, end) for p in _PUSH for b in ("main", "master")
              for ref in (" ", ":", "heads/") for end in ("", " *")] + [
     "Bash(%s%s)" % (p, flag) for p in _PUSH for flag in (" --force*", " -f*", " -uf*", " +*")]
-# A session without --agent has every MCP server of the account (Drive, Docs, Fleets, ...), and a deny rule can only name
-# those known today. So a hook refuses every MCP tool but the kit's plugins and the Grafana reads the classic Builder has.
 CONNECTOR_HOOK = {"matcher": "^mcp__(?!plugin_|(claude_ai_Grafana_Cloud|grafana)__(list|get|query|search)_)",
                   "hooks": [{"type": "command", "command":
                              "echo 'This role may not use the account connectors.' >&2; exit 2"}]}
-DENY_GROUPS = {"devops": DEVOPS_DENY, "qa": QA_DENY, "taskmaster": TASKMASTER_DENY}  # named by `deny` in roles.json
+DENY_GROUPS = {"devops": DEVOPS_DENY, "qa": QA_DENY, "taskmaster": TASKMASTER_DENY}
 TABLE = roles.load(DENY_GROUPS)
 TRUSTED = ("person:", "mcp:", "device:")  # answered_by prefixes whose answers are instructions (not "hub", "github")
 # The owner's site's Access client id (not a secret); ops-hub's OWNER_SITE_CLIENT_IDS lists the same id (contract v3.70).
@@ -420,7 +416,7 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
         raise ValueError("unknown auditor: %r" % _one((job or {}).get("auditor"), 60))
     name = builder_agent(job) if role == "builder" else agent_name(role, job)
     entry = table_entry(role, managed)
-    allow = entry and entry["allow"]  # bypassPermissions ignores an allow list; dontAsk refuses what is not on it
+    allow = entry and entry["allow"]
     argv = ["claude", "-p"] + ([] if entry else ["--agent", name]) + [
         "--model", model or model_for(role, job, managed), "--permission-mode", "dontAsk" if allow else "bypassPermissions",
         "--output-format", "stream-json", "--verbose"]

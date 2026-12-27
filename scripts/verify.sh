@@ -80,9 +80,13 @@ if [ -f scripts/instruction_size.py ]; then
     agents/ui-qa.md=1300
     agents/ui-state.md=1297
     agents/ui-tokens.md=1243
+    role:builder=150
+    role:devops=40
+    role:qa-kevin=39
+    role:taskmaster=30
   )
   python3 scripts/instruction_size.py "${caps[@]/#/--max-words=}" >/dev/null || {
-    echo "verify: shorten the file, or edit its cap line in scripts/verify.sh (deleted file: remove the line)" >&2
+    echo "verify: shorten the file (role:<name>: its task in opsctl/roles.json), or edit its cap line in scripts/verify.sh (deleted: remove the line)" >&2
     exit 1
   }
 fi

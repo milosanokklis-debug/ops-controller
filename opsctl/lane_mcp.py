@@ -34,6 +34,8 @@ ANSWER_MAX = 1 << 20
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,30}\Z")
 # Claude Code expands ${VAR} in a config file, so no `$` or brace may get in: https://code.claude.com/docs/en/mcp
 _URL = re.compile(r"https://(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~%@:+/-]*)?\Z")
+# IPv6 ranges Python calls global that can still lead to a private address: site-local, NAT64, IPv4-compatible, 6to4.
+_INSIDE = [ipaddress.ip_network(n) for n in ("fec0::/10", "64:ff9b::/96", "::/96", "2002::/16")]
 _KEY = re.compile(r"[!-~]{1,4096}\Z")
 
 
@@ -97,15 +99,15 @@ def check_url(url):
     if not _URL.match(url):
         raise Refused("the address must be https://<host>[:port][/path], with no user, password, query or fragment; "
                       "a command (stdio server) is never attached")
-    u = urlsplit(url)
     try:
+        u = urlsplit(url)
         found = {a[4][0] for a in socket.getaddrinfo(u.hostname, u.port or 443, type=socket.SOCK_STREAM)}
     except (OSError, ValueError) as e:
-        raise Refused("%s does not resolve: %s" % (u.hostname, e))
+        raise Refused("the address does not resolve: %s" % e)
     for a in found:
         ip = ipaddress.ip_address(a.split("%")[0])
         ip = getattr(ip, "ipv4_mapped", None) or ip
-        if not ip.is_global or ip.is_multicast:
+        if not ip.is_global or ip.is_multicast or any(ip in n for n in _INSIDE):
             raise Refused("%s is not a public address" % u.hostname)
     return url
 

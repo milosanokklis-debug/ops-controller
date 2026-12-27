@@ -154,8 +154,8 @@ def mcp_servers(run, env, now, remembered=(), **kw):
 
 
 def lane_items(env, lane, listed, now):
-    """The items of the servers attached to this lane. listed: their rows of `claude mcp list`, by name. A key
-    server is asked here: Claude Code does not know it."""
+    """The items of the servers attached to this lane. listed: the rows of `claude mcp list` in the lane's folder,
+    by name. A key server is asked here: Claude Code does not know it."""
     out = []
     for name, s in lane.items():
         auth, i = s["auth"], listed.get(name)
@@ -195,9 +195,11 @@ def probe(github, env, now, run=subprocess.run, claude_env=None, remembered=(), 
     lane (lane_mcp.servers); they belong to no Claude account."""
     cenv = env if claude_env is None else claude_env
     lane = lane or {}
-    known = [r for r in remembered if r["name"] not in lane] + [{"name": n, "kind": "mcp_server"} for n in lane]
-    servers, warnings = mcp_servers(run, cenv, now, known, **({"cwd": lane_mcp.folder(env)} if lane else {}))
-    listed = {i["name"]: i for i in servers if i["name"] in lane}
+    servers, warnings = mcp_servers(run, cenv, now, remembered)
+    servers, listed = [i for i in servers if i["name"] not in lane], {}
+    if any(s["auth"] != "key" for s in lane.values()):
+        rows, more = mcp_servers(run, cenv, now, [{"name": n, "kind": "mcp_server"} for n in lane], cwd=lane_mcp.folder(env))
+        listed, warnings = {i["name"]: i for i in rows}, warnings + more
     servers = [i for i in servers if i["name"] not in lane]
     login = claude_login(run, cenv, now)
     if login.get("account"):

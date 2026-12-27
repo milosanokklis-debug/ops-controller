@@ -49,9 +49,8 @@ class PmLaunchTest(unittest.TestCase):
         for cmd in ("opsctl pm show", "gh pr view 7", "gh run view 5 --log-failed", "git log main"):
             self.assertFalse(any(fnmatch.fnmatchcase(cmd, r) for r in rules), cmd)
 
-    def test_without_the_table_it_does_not_start(self):
-        with self.assertRaisesRegex(ValueError, "pm"):
-            agents.command("pm", job(), cwd="/w", session_id=SID, env=ENV)
+    def test_it_always_comes_from_the_table(self):
+        self.assertEqual(agents.command("pm", job(), cwd="/w", session_id=SID, env=ENV).argv, self.argv())
 
     def test_the_hub_knows_its_runs_as_the_scribes(self):
         body = runs.run_report("pm", "j1", "/logs/r1.log", T0, agent=agents.agent_name("pm", job()))

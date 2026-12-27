@@ -46,9 +46,9 @@ class LoadTest(RolesCase):
 
 
 class TableTest(RolesCase):
-    def test_only_the_builder_is_launched_from_the_table(self):
+    def test_only_the_builder_and_the_pm_are_launched_from_the_table(self):
         self.assertEqual({r: e["modes"] for r, e in agents.TABLE.items()},
-                         {"builder": ["managed"], "devops": [], "qa-kevin": [], "taskmaster": []})
+                         {"builder": ["managed"], "devops": [], "qa-kevin": [], "taskmaster": [], "pm": ["managed"]})
 
     def test_the_other_roles_keep_the_model_and_denies_of_their_classic_role(self):
         for role, rules in (("devops", agents.DEVOPS_DENY), ("qa-kevin", agents.QA_DENY),

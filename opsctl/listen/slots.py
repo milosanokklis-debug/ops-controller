@@ -107,9 +107,10 @@ class SlotsMixin:
 
     def _repo_load(self, skip=None):
         """({repo: running or waiting Builders}, {(repo, branch)} of running, waiting, dead, usage, login, resume or
-        parked Builder slots). A dead slot (say a finished Builder whose job is in review), one stopped on the usage limit or the Claude login,
-        waiting to be auto-resumed or parked until another job ends takes no room on its repo but keeps its branch:
-        its worktree is checked out on it and a restart resumes there. A local-builder slot takes neither."""
+        parked Builder slots). A dead slot (say a finished Builder whose job is in review), one stopped on the usage
+        limit or the Claude login, waiting to be auto-resumed or parked until another job ends takes no room on its repo
+        but keeps its branch: its worktree is checked out on it and a restart resumes there. A local-builder slot takes
+        neither."""
         count, branches = {}, set()
         for jid, s in self.slots.items():
             st = s.get("state")

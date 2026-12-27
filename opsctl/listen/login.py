@@ -3,7 +3,10 @@
 A run that ended on Claude Code's own login error (usage.login_hit) starts it. While `login_hold` is set nothing starts
 here, stopped slots wait in state `login`, and the owner has one HELPMEE with the sign-in step. `claude auth status`,
 one local child every PROBE_EVERY seconds (at most 1440 a day, only during a hold), says when the login works; then the
-hold ends and the stopped runs go on. Its output names the account: only the state is taken, then its files go."""
+hold ends and the stopped runs go on. Its output names the account: only the state is taken, then its files go. A probe
+running longer than PROBE_MAX is killed. A login that fails again within REPEAT_WITHIN of a hold's end only looks fine
+to the probe, so the next hold's first probe waits REPEAT_WAIT, twice as long for each repeat, at most
+REPEAT_WAIT_MAX."""
 import os
 
 from opsctl import config, connections, usage
@@ -16,9 +19,9 @@ ASK = ("The Claude login on %s expired. Sign in from the site's Connections page
 ASK_TOKEN = (" This listener signs in with CLAUDE_CODE_OAUTH_TOKEN: renew that token with `claude setup-token` on that "
              "PC and restart the listener.")
 PROBE_EVERY = 60
-PROBE_MAX = 60  # a probe running longer is killed
-REPEAT_WITHIN = 1800  # a login that fails again this soon after a hold ended only looks fine to the probe,
-REPEAT_WAIT, REPEAT_WAIT_MAX = 900, 7200  # so the next hold's first probe waits, twice as long for each repeat
+PROBE_MAX = 60
+REPEAT_WITHIN = 1800
+REPEAT_WAIT, REPEAT_WAIT_MAX = 900, 7200
 
 
 class LoginMixin:
@@ -51,8 +54,9 @@ class LoginMixin:
             self.log("job %s: login note not posted: %s" % (jid, e))
 
     def _login_ask(self):
-        """One HELPMEE per hold, none while that of an earlier hold is still up, on the first stopped job; on the next job here when that one takes no flag (a done job)
-        or has another HELPMEE up. One with this text is ours, its reply was lost. Tried again each poll until the hub took it."""
+        """One HELPMEE per hold, none while that of an earlier hold is still up, on the first stopped job; on the next job
+        here when that one takes no flag (a done job) or has another HELPMEE up. One with this text is ours, its reply was
+        lost. Tried again each poll until the hub took it."""
         hold = self.login_hold
         if not hold or hold["asked"]:
             return

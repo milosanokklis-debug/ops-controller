@@ -235,7 +235,7 @@ Words an ops-builder session loads (2026-12-27):
 | Forced skills (dev-loop 1,990, code-principles 962, ponytail 375) | 3,327 | 0 |
 | Listener prompt without the job's text | 151 | 224 (task 140) |
 | **Own words at launch** | **5,188** | **224** |
-| Page read on demand (`opsctl docs builder`) | 0 | 1,501 |
+| Page read on demand (`opsctl docs builder`) | 0 | 1,499 |
 | Repo CLAUDE.md | 254 | 254 |
 | Input tokens, first turn (Sonnet, same handoff, same day) | 29,126 | 33,475 |
 | Input tokens, second turn (skills or page loaded) | 36,877 | 34,780 |

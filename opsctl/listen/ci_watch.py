@@ -193,14 +193,15 @@ class CiWatchMixin:
     def _merge_held(self, jid, job, now):
         """The merge of a job with after-merge items still waits for the update pass that deploys it, so its Builder is not
         resumed yet: at most MERGE_HOLD_MAX after it was queued, or HOLD_MAX while the update unit runs. The PRs it was
-        queued for were all merged then; a job that has other PRs since is not held, one with none recorded is.
+        queued for were all merged then; a job that has other PRs since, not dropped, is not held.
         Until gh has shown the PRs of a Builder that ended, the merge may be there: held for MERGE_HOLD_MAX at most."""
         from opsctl.updater import merge_queue
         if self.systemctl is None or not job.get("after_merge"):
             return False
         if self._merge_unread(jid, now) is not None:
             return True
-        if sorted(self._job_prs(job, now)) not in ([], self.tries.get("merged:%s" % jid)):
+        queued_for = [*(self.tries.get("merged:%s" % jid) or []), *agents.dropped_prs(job)]
+        if any(pr not in queued_for for pr in agents.job_prs(job, self._repos(job))):
             return False
         entry = next((e for e in merge_queue(self.state_dir) if str(e["job_id"]) == jid), None)
         if entry is None:

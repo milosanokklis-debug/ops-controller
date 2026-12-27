@@ -487,6 +487,41 @@ class CloseUnmetTest(AfterMergeCase):
         self.run_for(900)
         self.assertEqual(len(calls), 1)
 
+    def test_438a609b_a_failing_settle_costs_at_most_29_calls_a_day_per_pr(self):
+        for status in (None, 401, 500):
+            with self.subTest(status):
+                self.setUp()
+                jid = self.job(ticks=10 ** 6)
+                calls = []
+
+                def fail(*a, **kw):
+                    calls.append(self.w.now)
+                    raise HubError("boom", status)
+                self.hub.settle_pr = fail
+                self.merge()
+                for t in range(int(self.w.now), int(self.w.now) + 24 * 3600, 60):
+                    self.w.tick(t)
+                    self.L.tick(t)
+                self.assertIn(len(calls), range(20, 30))
+                self.stays(jid)
+
+    def test_438a609b_only_the_pr_that_failed_is_settled_again(self):
+        jid = self.job(ticks=10 ** 6)
+        self.w.multi_repo = True
+        self.w.jobs[jid].update(related_repos=["me/lib"], pr_urls=[URL, URL2])
+        self.gh.views[URL2] = dict(self.gh.views[URL])
+        calls, fails = [], [HubError("boom", 500)]
+
+        def settle(_, pr, state, reason=None):
+            calls.append(pr)
+            if pr == URL2:
+                self.fail_once(fails)
+        self.hub.settle_pr = settle
+        self.merge()
+        self.merge(URL2)
+        self.run_for(900)
+        self.assertEqual(sorted(calls), sorted([URL, URL2, URL2]))
+
     def fail_once(self, fails):
         if fails:
             raise fails.pop()

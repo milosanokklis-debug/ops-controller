@@ -282,6 +282,12 @@ class LoginHitTest(unittest.TestCase):
                       [self.ended(self.EXPIRED)]):
             self.assertTrue(usage.login_hit(self.log(*lines)), lines)
 
+    def test_S1_the_result_that_repeats_the_failed_login_in_other_words_is_a_hit(self):
+        for code in ("authentication_failed", "login_expired"):
+            text = "Login expired \u00b7 Please run /login"
+            self.assertTrue(usage.login_hit(self.log(self.said(text, error=code), self.ended(text))), code)
+            self.assertFalse(usage.login_hit(self.log(self.said("x"), self.ended(text))))
+
     def test_S1_other_ends_are_no_hit(self):
         for name in ("normal_end.json", "api_error.json", "epoch_message.json", "rejected_event.json",
                      "login_tool_text.json", "missing.json"):

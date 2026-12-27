@@ -2,6 +2,7 @@
 runs go on by themselves once the login works."""
 import json
 import os
+from unittest import mock
 
 from opsctl import state
 from tests import test_audit_cycle, test_taskmaster_listener
@@ -35,7 +36,7 @@ class Probes:
         for ext, text in ((".json", json.dumps(self.answer)), (".err", "")):
             with open(base + ext, "w") as f:
                 f.write(text)
-        h = FakeHandle(ticks=self.ticks, rc=0 if self.answer.get("loggedIn") else 1, pid=90000 + len(self.at))
+        h = FakeHandle(ticks=self.ticks, rc=0 if self.answer == SIGNED_IN else 1, pid=90000 + len(self.at))
         h.out_path = base + ".json"
         self.at.append(self.w.now)
         self.handles.append(h)
@@ -134,6 +135,21 @@ class HoldTest(LoginCase):
         self.run_for(200)
         self.assertEqual([f["job_id"] for f in self.helpmees()], [jid])
 
+    def test_S2b_a_helpmee_whose_reply_was_lost_is_known_as_the_listeners_own(self):
+        jid, other = self.approved(), self.approved(repo="me/other")
+        self.launcher.add(expired(1), FakeHandle(ticks=LONG, pid=2))
+        real = self.hub.set_flag
+
+        def lost(*a):
+            from opsctl.hub import HubError
+            real(*a)
+            raise HubError("timeout")
+        self.hub.set_flag = lost
+        L = self.make(max_builds=2)
+        self.run_for(300, L=L)
+        self.assertEqual([f["job_id"] for f in self.helpmees()], [jid])
+        self.assertEqual(self.saved("login_flag")["id"], self.helpmees()[0]["id"])
+
     def test_S2b_a_job_that_takes_no_flag_or_has_another_helpmee_leaves_it_to_the_next_job(self):
         jid = self.approved()
         other = self.approved(repo="me/other", tier="opus")
@@ -203,6 +219,20 @@ class HoldTest(LoginCase):
         self.run_for(900, L=L)
         self.assertFalse(h.killed)
         self.assertEqual((self.slot(running, L), len(self.launcher.launched)), ("resume", 2))
+
+    def test_S2c_the_merge_of_an_ended_builder_is_still_looked_for_during_the_hold(self):
+        L = self.make(max_builds=2)
+        ended = self.approved(repo="me/other")
+        self.launcher.add(FakeHandle(ticks=200, pid=1))
+        self.run_for(5, L=L)
+        self.stopped_builder(L=L)
+        self.run_for(200, L=L)
+        self.assertEqual(self.slot(ended, L), "resume")
+        L.slots[ended]["merge_unread"] = [self.w.now, self.w.now]
+        with mock.patch.object(L, "_queue_ended_merge") as look:
+            self.run_for(200, L=L)
+        self.assertTrue(look.called)
+        self.assertEqual((self.slot(ended, L), len(self.launcher.launched)), ("resume", 2))
 
     def test_S2_a_park_request_still_wins(self):
         jid, other = self.approved(), self.w.create_job("personal", "me/other", "Later", "Not submitted")
@@ -366,6 +396,24 @@ class ResumeTest(LoginCase):
         self.assertGreater(len(self.probes.at), 1)
         self.assertEqual([n for n in os.listdir(self.tmp.name) if n.startswith("probe-")], [])
         self.assertNotIn("owner@example.com", json.dumps([lines, self.w.flags, self.w.progress, state.load(self.sd)]))
+
+    def test_S3b_a_probe_cut_off_by_a_listener_restart_leaves_no_files_either(self):
+        self.probes.ticks = LONG
+        self.stopped_builder()
+        self.assertTrue([n for n in os.listdir(self.tmp.name) if n.startswith("probe-")])
+        self.probes.ticks, self.probes.answer = 1, SIGNED_IN
+        self.launcher.add(FakeHandle(ticks=LONG, pid=500))
+        self.run_for(300, L=self.make())
+        self.assertEqual(self.slot(list(self.w.jobs)[0], self.L), "login")
+        self.assertEqual([n for n in os.listdir(self.tmp.name) if n.startswith("probe-")], [])
+
+    def test_S3b_a_probe_that_says_nothing_useful_is_logged_once(self):
+        self.probes.answer = []
+        lines = []
+        self.L = self.make(log=lines.append)
+        self.stopped_builder()
+        self.run_for(300)
+        self.assertEqual(len([x for x in lines if "claude auth status" in x and "unknown" in x]), 1, lines)
 
     def test_S3c_a_login_that_only_looks_fine_is_tried_ever_less_often(self):
         self.probes.answer = SIGNED_IN

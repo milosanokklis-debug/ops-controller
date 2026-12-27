@@ -448,6 +448,11 @@ def _classic_deny(role, name, env, state_dir):
     return secret_deny(env) + own
 
 
+def table_deny(entry, env=None):
+    """The deny rules of a role run from the role table: what every role is denied, then its entry's own."""
+    return secret_deny(env) + REPO_DENY + PUSH_DENY + entry["deny"]
+
+
 def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add_dirs=(), model=None,
             state_dir=None, qa=False, hooks=None, managed=False):
     """add_dirs: the job's other worktrees (related repos); claude may read and edit them besides cwd. model: the one
@@ -490,7 +495,7 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
         argv += ["--tools", ",".join(entry["tools"])]
     if allow:
         argv += ["--allowedTools"] + allow
-    argv += ["--disallowedTools"] + (secret_deny(env) + REPO_DENY + PUSH_DENY + entry["deny"] if entry
+    argv += ["--disallowedTools"] + (table_deny(entry, env) if entry
                                      else _classic_deny(role, name, env, state_dir))
     if role == "builder" and name == "local-builder":  # no worktree of its own: keep it out of the others
         argv += local_deny(job, cwd, env)

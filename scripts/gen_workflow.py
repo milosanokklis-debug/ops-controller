@@ -2,12 +2,14 @@
 """Write docs/workflow.json, the data of the website's Workflow page (personal-planner).
 
 The flow (step names, arrow labels) is written here. Each role's task, model and permissions are read from the code
-and files that enforce them: ROLES, ROLE_CMDS, the deny rules, the agent files and docs/hub/guide.md.
+and files that enforce them: ROLES, ROLE_CMDS, the deny rules, the agent files, docs/hub/guide.md and, for AI-managed
+projects, the role table opsctl/roles.json.
 
 Usage: gen_workflow.py [--check] [--root DIR]
 --check writes nothing and exits 1 when the committed file differs from its sources.
 """
 import argparse
+import ast
 import json
 import os
 import re
@@ -84,6 +86,48 @@ TODAY_ARROWS = [
     ("fix", "owner-help", "A login, money or access only you can give"),
     ("owner-help", "build", "You did your step"),
     ("test", "owner-help", "Something only you can test or set up"),
+]
+
+MANAGED_ROLES = {"pm": "PM", "project-planner": "Project planner", "job-planner": "Job planner", "builder": "Builder",
+                 "devops": "DevOps", "qa-kevin": "QA Kevin", "taskmaster": "Taskmaster"}
+# (id, name, lane, actor, the code that does it as path::name, or None: planned)
+MANAGED_STEPS = [
+    ("request", "You ask for something and give its goal", "main", "owner", None),
+    ("pm", "Take on the project", "main", "pm", None),
+    ("plan", "Plan the project", "main", "project-planner", None),
+    ("approve", "You approve the plan", "main", "owner", None),
+    ("job-plan", "Plan each job", "main", "job-planner", None),
+    ("build", "Build it and open a pull request", "main", "builder", "opsctl/agents.py::_table_prompt"),
+    ("ci", "Automatic checks", "main", "system", "opsctl/listen/ci_watch.py::_ci_pr"),
+    ("qa", "Final review of a risky pull request", "main", "qa-kevin", None),
+    ("merge", "Merge", "main", "builder", "opsctl/jobcli.py::_merge_prs"),
+    ("test", "Final test", "main", "taskmaster", None),
+    ("done", "Done", "main", "system", None),
+    ("question", "Answer a question", "side", "pm", None),
+    ("owner-question", "You decide what only you can decide", "side", "owner", None),
+    ("fix", "Fix what blocks the job", "side", "devops", None),
+]
+MANAGED_ARROWS = [
+    ("request", "pm", "A new request with a goal"),
+    ("pm", "plan", "The project needs a plan"),
+    ("plan", "approve", "The plan is ready"),
+    ("approve", "plan", "You ask for changes"),
+    ("approve", "job-plan", "You approve the plan"),
+    ("job-plan", "build", "The job's plan is ready"),
+    ("build", "ci", "A pull request is open"),
+    ("ci", "qa", "The checks pass on a risky pull request"),
+    ("ci", "merge", "The checks pass"),
+    ("qa", "merge", "The final review passes"),
+    ("qa", "build", "The final review fails"),
+    ("merge", "test", "The work is merged"),
+    ("test", "done", "The test passes"),
+    ("build", "question", "A question while building"),
+    ("question", "build", "The question is answered"),
+    ("question", "owner-question", "Only you can decide"),
+    ("owner-question", "question", "You decide"),
+    ("build", "fix", "An error the Builder cannot fix"),
+    ("ci", "fix", "The checks fail"),
+    ("fix", "build", "The cause is fixed"),
 ]
 
 
@@ -177,6 +221,10 @@ def _guide_task(root, name):
     return text[0].upper() + text[1:]
 
 
+def _model(model):
+    return model.capitalize() if model else BY_JOB
+
+
 def _role(role, name, facts, task, model, status, source):
     may, may_not = permissions(facts) if facts else ([], [])
     return {"id": role, "name": name, "task": task, "may": may, "may_not": may_not, "model": model, "status": status,
@@ -192,9 +240,47 @@ def today_roles(root):
             model = _field(root, source, "model")
         else:
             source, facts, model = _agent_file(role), classic_facts(root, role), agents.ROLES[role][1]
-        out.append(_role(role, name, facts, _guide_task(root, name), model.capitalize() if model else BY_JOB, "built",
-                         source))
+        out.append(_role(role, name, facts, _guide_task(root, name), _model(model), "built", source))
     return out
+
+
+def _plain_task(text):
+    """The sentences of a role table task's first paragraph that name no command."""
+    return " ".join(x for x in re.split(r"(?<=[.!?])\s+", text.split("\n\n", 1)[0]) if "`" not in x)
+
+
+def managed_roles():
+    """The roles of an AI-managed project. The only reader of the role table (opsctl/roles.json): a role without an
+    entry there is planned and has no details yet; one with an entry is built once its modes launch it."""
+    unknown = set(agents.TABLE) - set(MANAGED_ROLES)
+    if unknown:
+        raise ValueError("opsctl/roles.json has roles the managed flow does not show: %s. Add them to MANAGED_ROLES "
+                         "and give each a step" % ", ".join(sorted(unknown)))
+    out = []
+    for role, name in MANAGED_ROLES.items():
+        entry = agents.TABLE.get(role)
+        facts = task = model = None
+        if entry:
+            tools = [rule.split("(")[0] for rule in entry["allow"]] if entry["allow"] else entry["tools"]
+            facts = Facts(_commands(role), tools, agents.table_deny(entry))
+            task, model = _plain_task(entry["task"]), _model(entry["model"])
+        out.append(_role(role, name, facts, task, model, "built" if agents.table_entry(role) else "planned",
+                         "opsctl/roles.json"))
+    return out
+
+
+def _status(root, step, code):
+    """built when `code` (path::name) exists, planned when None; ValueError for a name that is not there."""
+    if code is None:
+        return "planned"
+    path, name = code.split("::")
+    try:
+        tree = ast.parse(_read(root, path))
+    except FileNotFoundError:
+        raise ValueError("managed step %s: no file %s" % (step, path))
+    if not any(isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name == name for n in ast.walk(tree)):
+        raise ValueError("managed step %s: %s is not in %s" % (step, name, path))
+    return "built"
 
 
 def _view(name, steps, arrows, roles):
@@ -217,7 +303,9 @@ def _view(name, steps, arrows, roles):
 
 def build(root):
     return {"version": VERSION, "views": [
-        _view("today", [s + ("built",) for s in TODAY_STEPS], TODAY_ARROWS, today_roles(root))]}
+        _view("today", [s + ("built",) for s in TODAY_STEPS], TODAY_ARROWS, today_roles(root)),
+        _view("managed", [s[:4] + (_status(root, s[0], s[4]),) for s in MANAGED_STEPS], MANAGED_ARROWS,
+              managed_roles())]}
 
 
 def main(argv=None):

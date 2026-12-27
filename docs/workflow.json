@@ -461,6 +461,372 @@
      ]
     }
    ]
+  },
+  {
+   "id": "managed",
+   "steps": [
+    {
+     "id": "request",
+     "name": "You ask for something and give its goal",
+     "lane": "main",
+     "actor": "owner",
+     "status": "planned"
+    },
+    {
+     "id": "pm",
+     "name": "Take on the project",
+     "lane": "main",
+     "actor": "pm",
+     "status": "planned"
+    },
+    {
+     "id": "plan",
+     "name": "Plan the project",
+     "lane": "main",
+     "actor": "project-planner",
+     "status": "planned"
+    },
+    {
+     "id": "approve",
+     "name": "You approve the plan",
+     "lane": "main",
+     "actor": "owner",
+     "status": "planned"
+    },
+    {
+     "id": "job-plan",
+     "name": "Plan each job",
+     "lane": "main",
+     "actor": "job-planner",
+     "status": "planned"
+    },
+    {
+     "id": "build",
+     "name": "Build it and open a pull request",
+     "lane": "main",
+     "actor": "builder",
+     "status": "built"
+    },
+    {
+     "id": "ci",
+     "name": "Automatic checks",
+     "lane": "main",
+     "actor": "system",
+     "status": "built"
+    },
+    {
+     "id": "qa",
+     "name": "Final review of a risky pull request",
+     "lane": "main",
+     "actor": "qa-kevin",
+     "status": "planned"
+    },
+    {
+     "id": "merge",
+     "name": "Merge",
+     "lane": "main",
+     "actor": "builder",
+     "status": "built"
+    },
+    {
+     "id": "test",
+     "name": "Final test",
+     "lane": "main",
+     "actor": "taskmaster",
+     "status": "planned"
+    },
+    {
+     "id": "done",
+     "name": "Done",
+     "lane": "main",
+     "actor": "system",
+     "status": "planned"
+    },
+    {
+     "id": "question",
+     "name": "Answer a question",
+     "lane": "side",
+     "actor": "pm",
+     "status": "planned"
+    },
+    {
+     "id": "owner-question",
+     "name": "You decide what only you can decide",
+     "lane": "side",
+     "actor": "owner",
+     "status": "planned"
+    },
+    {
+     "id": "fix",
+     "name": "Fix what blocks the job",
+     "lane": "side",
+     "actor": "devops",
+     "status": "planned"
+    }
+   ],
+   "arrows": [
+    {
+     "from": "request",
+     "to": "pm",
+     "label": "A new request with a goal"
+    },
+    {
+     "from": "pm",
+     "to": "plan",
+     "label": "The project needs a plan"
+    },
+    {
+     "from": "plan",
+     "to": "approve",
+     "label": "The plan is ready"
+    },
+    {
+     "from": "approve",
+     "to": "plan",
+     "label": "You ask for changes"
+    },
+    {
+     "from": "approve",
+     "to": "job-plan",
+     "label": "You approve the plan"
+    },
+    {
+     "from": "job-plan",
+     "to": "build",
+     "label": "The job's plan is ready"
+    },
+    {
+     "from": "build",
+     "to": "ci",
+     "label": "A pull request is open"
+    },
+    {
+     "from": "ci",
+     "to": "qa",
+     "label": "The checks pass on a risky pull request"
+    },
+    {
+     "from": "ci",
+     "to": "merge",
+     "label": "The checks pass"
+    },
+    {
+     "from": "qa",
+     "to": "merge",
+     "label": "The final review passes"
+    },
+    {
+     "from": "qa",
+     "to": "build",
+     "label": "The final review fails"
+    },
+    {
+     "from": "merge",
+     "to": "test",
+     "label": "The work is merged"
+    },
+    {
+     "from": "test",
+     "to": "done",
+     "label": "The test passes"
+    },
+    {
+     "from": "build",
+     "to": "question",
+     "label": "A question while building"
+    },
+    {
+     "from": "question",
+     "to": "build",
+     "label": "The question is answered"
+    },
+    {
+     "from": "question",
+     "to": "owner-question",
+     "label": "Only you can decide"
+    },
+    {
+     "from": "owner-question",
+     "to": "question",
+     "label": "You decide"
+    },
+    {
+     "from": "build",
+     "to": "fix",
+     "label": "An error the Builder cannot fix"
+    },
+    {
+     "from": "ci",
+     "to": "fix",
+     "label": "The checks fail"
+    },
+    {
+     "from": "fix",
+     "to": "build",
+     "label": "The cause is fixed"
+    }
+   ],
+   "roles": [
+    {
+     "id": "pm",
+     "name": "PM",
+     "task": null,
+     "may": [],
+     "may_not": [],
+     "model": null,
+     "status": "planned",
+     "source": "opsctl/roles.json",
+     "started_by": [
+      "A new request with a goal",
+      "A question while building",
+      "You decide"
+     ]
+    },
+    {
+     "id": "project-planner",
+     "name": "Project planner",
+     "task": null,
+     "may": [],
+     "may_not": [],
+     "model": null,
+     "status": "planned",
+     "source": "opsctl/roles.json",
+     "started_by": [
+      "The project needs a plan",
+      "You ask for changes"
+     ]
+    },
+    {
+     "id": "job-planner",
+     "name": "Job planner",
+     "task": null,
+     "may": [],
+     "may_not": [],
+     "model": null,
+     "status": "planned",
+     "source": "opsctl/roles.json",
+     "started_by": [
+      "You approve the plan"
+     ]
+    },
+    {
+     "id": "builder",
+     "name": "Builder",
+     "task": "Build the approved handoff below, all of it. You start in the job's own worktree or folder and nobody watches the session.",
+     "may": [
+      "Read the code and run its checks",
+      "Change code",
+      "Open a pull request",
+      "Merge a pull request",
+      "Create a new repository",
+      "Ask you for a decision or a step only you can do"
+     ],
+     "may_not": [
+      "Write and store a plan",
+      "Approve a plan",
+      "Answer other agents' questions",
+      "Pass or fail a pull request in the final review",
+      "Record the result of the final test",
+      "Restart a stopped job",
+      "Read the hub's secrets file"
+     ],
+     "model": "Opus or Sonnet, by the job",
+     "status": "built",
+     "source": "opsctl/roles.json",
+     "started_by": [
+      "The job's plan is ready",
+      "The checks pass",
+      "The final review passes",
+      "The final review fails",
+      "The question is answered",
+      "The cause is fixed"
+     ]
+    },
+    {
+     "id": "devops",
+     "name": "DevOps",
+     "task": "You are given a hub job with an open flag, the reason it was set and what the listener knows about the job's session.",
+     "may": [
+      "Read the code and run its checks",
+      "Change code",
+      "Open a pull request",
+      "Merge a pull request",
+      "Restart a stopped job",
+      "Create a new repository",
+      "Ask you for a decision or a step only you can do"
+     ],
+     "may_not": [
+      "Write and store a plan",
+      "Approve a plan",
+      "Answer other agents' questions",
+      "Pass or fail a pull request in the final review",
+      "Record the result of the final test",
+      "Read the hub's secrets file"
+     ],
+     "model": "Sonnet",
+     "status": "planned",
+     "source": "opsctl/roles.json",
+     "started_by": [
+      "An error the Builder cannot fix",
+      "The checks fail"
+     ]
+    },
+    {
+     "id": "qa-kevin",
+     "name": "QA Kevin",
+     "task": "You are given one pull request at its head sha, the approved handoff it must meet and the Builder's test results.",
+     "may": [
+      "Read the code and run its checks",
+      "Pass or fail a pull request in the final review"
+     ],
+     "may_not": [
+      "Change code",
+      "Merge a pull request",
+      "Write and store a plan",
+      "Approve a plan",
+      "Answer other agents' questions",
+      "Record the result of the final test",
+      "Restart a stopped job",
+      "Create a new repository",
+      "Ask you for a decision or a step only you can do",
+      "Read the hub's secrets file"
+     ],
+     "model": "Opus",
+     "status": "planned",
+     "source": "opsctl/roles.json",
+     "started_by": [
+      "The checks pass on a risky pull request"
+     ]
+    },
+    {
+     "id": "taskmaster",
+     "name": "Taskmaster",
+     "task": "You are given a finished job: what it promised and what code already found. Hand back one recorded result of testing it end to end on the version that runs.",
+     "may": [
+      "Read the code and run its checks",
+      "Record the result of the final test",
+      "Ask you for a decision or a step only you can do"
+     ],
+     "may_not": [
+      "Change code",
+      "Open a pull request",
+      "Merge a pull request",
+      "Write and store a plan",
+      "Approve a plan",
+      "Answer other agents' questions",
+      "Pass or fail a pull request in the final review",
+      "Restart a stopped job",
+      "Create a new repository",
+      "Read the hub's secrets file"
+     ],
+     "model": "Sonnet",
+     "status": "planned",
+     "source": "opsctl/roles.json",
+     "started_by": [
+      "The work is merged"
+     ]
+    }
+   ]
   }
  ]
 }

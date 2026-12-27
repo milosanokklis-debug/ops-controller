@@ -755,3 +755,15 @@ class HoldTest(AfterMergeCase):
         self.run_for(MERGE_HOLD_MAX - 120)
         self.assertEqual((len(self.builders()), self.L.slots[jid]["state"]), (1, "resume"))
         self.assertIsNone(verdict(self.hub.job(jid), self.L.slots[jid], {}, self.w.now, lambda path: self.w.now))
+
+    def test_880184bb_a_dropped_pr_that_gh_cannot_show_does_not_end_the_hold(self):
+        jid = self.exits_building()
+        self.w.multi_repo = True
+        self.w.jobs[jid].update(related_repos=["me/lib"], pr_urls=[URL, URL2])
+        self.gh.views[URL2] = dict(self.gh.views[URL], state="CLOSED", mergedAt=None)
+        self.hub.progress(jid, "PR dropped: %s (not needed)" % URL2)
+        self.run_for(300)
+        self.held(jid)
+        del self.gh.views[URL2]
+        self.run_for(300)
+        self.held(jid)

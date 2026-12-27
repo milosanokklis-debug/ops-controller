@@ -236,7 +236,7 @@ Words an ops-builder session loads (2026-12-27):
 | Listener prompt without the job's text | 151 | 232 (task 148) |
 | **Own words at launch** | **5,188** | **232** |
 | Page read on demand (`opsctl docs builder`) | 0 | 1,499 |
-| Repo CLAUDE.md | 254 | 254 |
+| Repo CLAUDE.md (this change added 20 words about the table) | 254 | 274 |
 | Input tokens, first turn (Sonnet, same handoff, same day) | 29,126 | 33,475 |
 | Input tokens, second turn (skills or page loaded) | 36,877 | 34,780 |
 

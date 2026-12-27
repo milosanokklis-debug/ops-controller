@@ -806,7 +806,8 @@ class DeviceHub:
     def set_flag(self, jid, kind, reason):
         self._log("set_flag", jid, kind)
         j = self._job(jid)
-        if self.w.multi_pr and j["state"] == "done" and not (j.get("project_role") == "plan" and kind == "helpmee"):
+        if self.w.multi_pr and j["state"] == "done" and not (kind == "helpmee" and (
+                j.get("project_role") == "plan" or not j.get("project_id") and reason.startswith(("PM: ", "PM limit: ")))):
             _err(409, "job_done", "nobody acts on a flag of a done job; reopen the job first")
         self.w._set_flag(jid, kind, reason, self.actor)
         return self.w.view(self.w.jobs[jid])

@@ -465,6 +465,17 @@ class Events:
         self.run_for(120)
         self.assertEqual(self.roles(), ["builder", "steven"])
 
+    def test_a_failure_whose_run_cannot_start_is_tried_again(self):
+        jid = self.waiting()
+        self.run_for(40)
+        prepare, self.L.prepare = self.L.prepare, lambda job, role: (_ for _ in ()).throw(OSError("disk full"))
+        self.closed(jid)
+        self.run_for(120)
+        self.assertEqual(self.pms(), [])
+        self.L.prepare = prepare
+        self.run_for(3700)
+        self.assertEqual(self.kinds_of_pms(), ["failed"])
+
     def test_the_builder_hears_that_the_pm_restarted_it(self):
         jid = self.building()
         os.makedirs(os.path.join(self.sd, "requests"), exist_ok=True)
@@ -489,6 +500,16 @@ class StandingEvents(Events, PmCase):
         self.w.owner_message(self.board, "Start the docs job")
         self.run_for(60)
         self.assertEqual(self.pms()[0][1]["OPSCTL_JOB_ID"], jid)
+
+    def test_the_owner_hears_of_the_cap_on_a_board_whose_jobs_are_all_done(self):
+        jid = self.waiting()
+        self.run_for(40)
+        self.w.jobs[jid]["state"] = "done"
+        self.run_for(60)
+        self.use_up()
+        self.w.owner_message(self.board, "Start the docs job")
+        self.run_for(60)
+        self.assertEqual([f["job_id"] for f in self.helpmees()], [jid])
 
     def test_a_message_to_a_board_without_jobs_waits_for_one_and_is_logged_once(self):
         self.w.owner_message(self.board, "Start the docs job")

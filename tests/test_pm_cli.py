@@ -243,8 +243,13 @@ class PowersTest(PmCase):
         for board, jid in ((self.pid, self.plan), (STANDING, self.event)):
             with self.subTest(board=board):
                 self.done("escalate", "--text", "Press login", "--why", "tried twice", board=board)
-                self.assertIn((jid, "Press login"), self.helpmees())
+                self.assertIn((jid, "PM: Press login"), self.helpmees())
                 self.assertEqual(self.log(board), ["manager: escalate: tried twice (Press login)"])
+
+    def test_the_owner_is_reached_from_a_board_whose_jobs_are_all_done(self):
+        self.w.jobs[self.event]["state"] = "done"
+        self.done("escalate", "--text", "Press login", "--why", "tried twice", board=STANDING)
+        self.assertEqual(self.helpmees(), [(self.event, "PM: Press login")])
 
     def test_a_second_escalation_says_that_the_first_still_stands(self):
         self.done("escalate", "--text", "Press login", "--why", "x")

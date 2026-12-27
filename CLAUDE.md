@@ -25,7 +25,7 @@ Python 3 standard library only. Overview: `README.md`. Design and rules: `docs/d
 - Shared Builder sections are edited in `agents/shared/hub-builder.md`, then copied with
   `python3 scripts/sync-agent-sections.py`.
 - Agent files have word caps in `scripts/verify.sh`: lower a cap when a file shrinks, raise one only with a reason
-  in the PR; a new agent file adds a line.
+  in the PR; a new agent file adds a line. The task of a role in `opsctl/roles.json` has one too (`role:<name>`).
 - A user-visible change gets an entry in `CHANGELOG.md`.
 
 ## Hub docs

@@ -121,6 +121,33 @@ class DenyReachesClaudeCode(GuardCase):
         self.assertDenied(self.guard(bash("git push --force origin x")), "a force-push")
 
 
+class SessionWithoutAnAgent(GuardCase):
+    """A role started from opsctl/roles.json has no --agent, so its events carry an empty agent_type."""
+
+    def setUp(self):
+        super().setUp()
+        main = os.path.join(self.home, "app")
+        self.work = os.path.join(self.home, ".wt", "j1")
+        for cmd in (["init", "-q", "-b", "main", main],
+                    ["-C", main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x"],
+                    ["-C", main, "worktree", "add", "-q", "-b", "ops/j1", self.work]):
+            subprocess.run(["git"] + cmd, check=True, capture_output=True)
+
+    def event(self, tool, mode, **tool_input):
+        return {"tool_name": tool, "agent_type": "", "permission_mode": mode, "session_id": "s1", "tool_input": tool_input}
+
+    def test_it_may_edit_but_not_push_to_main_or_read_secrets(self):
+        keys = os.path.join(self.home, ".config", "ops", "secrets" + ".env")
+        for mode in ("bypassPermissions", "dontAsk"):
+            with self.subTest(mode):
+                self.assertDenied(self.guard(self.event("Bash", mode, command="git push origin main"), self.work))
+                self.assertDenied(self.guard(self.event("Bash", mode, command="cat " + keys), self.work))
+                self.assertDenied(self.guard(self.event("Read", mode, file_path=keys), self.work))
+                self.assertDenied(self.guard(self.event("Read", mode, file_path=os.path.join(self.work, "server.pem")), self.work))
+                self.assertAllowed(self.guard(self.event("Edit", mode, file_path=os.path.join(self.work, "a.py"),
+                                                         old_string="a", new_string="b"), self.work))
+
+
 class OrchestratorBashWrites(GuardCase):
     DENIED = [
         "echo hi >&out.txt",

@@ -3,7 +3,12 @@
 ## Unreleased
 - A kit MCP server that a session leaves out (`OPS_MCP_SERVERS`) now serves no tools instead of exiting. Claude Code
   cached the exit as a failed connection, so for 15 minutes other sessions of the same user skipped Semgrep, context7 or
-  the browser tools they needed. Kit 0.24.3.
+  the browser tools they needed. Kit 0.24.4.
+- The Builder of an AI-managed project runs as plain Claude Code: no agent file and no forced skills, a task of at most
+  150 words and its own permissions, both from one role table, `opsctl/roles.json`. Pushes to main, force pushes, the
+  secrets files and the account's connectors are refused in code for every role in the table. When the project's mode
+  cannot be read, its Builder waits for the next poll. Classic projects launch as before (job 31fbf312).
+- The kit's guard applies its no-go rules in `dontAsk` sessions too, not only in `bypassPermissions` (job 31fbf312).
 - Jobs of an AI-managed project (hub project mode `managed`) get a research rule, in code: at most 10 web searches per
   job with its subagents, then the next one is refused until the project manager raises the limit (`opsctl project
   search-limit`); findings are saved and reused per project (`opsctl research save|find|list`). All other jobs launch as

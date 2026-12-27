@@ -78,6 +78,15 @@ and vercel-react-skills), because a headless `claude -p` in a job's worktree see
 skills (`skills/<name>/`, e.g. `ui-stages`) are copied to `~/.claude/skills/<name>/` by the skills step, so a new
 skill needs no setup change; `opsctl update` runs both steps (`opsctl setup --no-pull`).
 
+### Managed projects: the role table
+A job of an AI-managed project (hub project mode `managed`) starts its Builder without `--agent`: plain Claude Code with
+the role's task and permissions from `opsctl/roles.json`, checked by `opsctl/roles.py` when opsctl starts. How to add a
+role, and what no entry can switch off: `docs/plans/minimal-instructions.md`, "Base Claude and the role table".
+`start_stage()` reads the project's mode once per poll and project. When that read fails nothing starts: the job is held
+and the next poll tries again, and a `local-builder`, which is never held, lets its lease lapse so that the hub offers it
+again. A session resumes the way it started (the slot's `managed` mark), also when the project's mode changes meanwhile.
+Classic projects, and every role whose entry has no `modes`, start their agent file as before.
+
 ### Build modes (builder v2)
 Every Builder runs the kit's dev-loop. Its `## Hub adapter` section maps the loop's REPORT events to `opsctl job`
 calls (progress, ask, review, done or finish, flag set devops). The prompt's rule names dev-loop and code-principles
@@ -540,7 +549,7 @@ chrome-devtools, shadcn: about 525 MB together). `--strict-mcp-config`, `--mcp-c
 sessions); a comma-separated list of server names = only those start; empty = none. A server left out runs
 `scripts/mcp-empty.py`, an MCP server with no tools (about 10 MB): it shows as connected in `/mcp` and the stream-json
 init. It must not just exit: Claude Code caches that as a failed connection for 15 minutes, in a file all sessions of the
-user share (`~/.claude/mcp-needs-auth-cache.json`), and a session that does allow the server skips it (kit 0.24.3).
+user share (`~/.claude/mcp-needs-auth-cache.json`), and a session that does allow the server skips it (kit 0.24.4).
 
 `agents.env()` sets it to the sorted servers that `agents.mcp_servers(<the job's agent>)` finds: every
 `mcp__plugin_<plugin>_<server>__*` in the definition's `tools:` line, plus those of every subagent its `Agent(...)`

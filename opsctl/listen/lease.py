@@ -118,9 +118,10 @@ class LeaseMixin:
                 self.after_renew(jid, job if isinstance(job, dict) else self.jobs.get(jid), now)
 
     def after_renew(self, jid, job, now):
-        """A waiting agent is resumed once every open question of its job is answered; a Builder in `resume` (it
-        exited rc 0 with its work unfinished, see stages._auto_resume, its flag was cleared, see stages._flag_cleared, or
-        the job it was parked on ended, see stages._unpark) once a build slot is free."""
+        """A waiting agent is resumed once every open question of its job is answered; a Builder in `resume` once a build
+        slot is free: it exited rc 0 with its work unfinished or its merge waited for the update pass (see
+        stages._auto_resume), its flag was cleared (stages._flag_cleared), or the job it was parked on ended
+        (stages._unpark)."""
         s = self.slots.get(jid)
         if s and s.get("state") == "waiting" and isinstance(job, dict):
             self._helpmee_recheck(jid, s, job, now)
@@ -136,8 +137,13 @@ class LeaseMixin:
                 s.update(state="dead", dead_at=now, flagged=True)
                 return
             todo = self._unfinished(jid, job, now)
-            if todo is not None and not (todo and self._resume_unfinished(jid, s, job, now, s["auto_resumes"],
-                                                                          answered=answered)):
+            if todo is None:
+                return
+            if s.pop("merge_held", None):
+                resumed = self._auto_resume(jid, s, job, 0, now)
+            else:
+                resumed = todo and self._resume_unfinished(jid, s, job, now, s["auto_resumes"], answered=answered)
+            if not resumed:
                 s.update(state="dead", dead_at=now)
             return
         self._relaunch(jid, s, job, now, answered=answered)

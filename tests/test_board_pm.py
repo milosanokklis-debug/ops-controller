@@ -353,6 +353,45 @@ class Events:
         self.assertEqual(len(self.helpmees()), 2)
         self.assertIn("no activity for 3 hours", self.helpmees()[1]["reason"])
 
+    def test_a_run_the_usage_limit_stopped_while_the_listener_was_down_is_given_back(self):
+        jid = self.building()
+        i = len(self.launcher.launched)
+        self.handles[i].out_path = limit_log(os.path.join(self.tmp.name, "logs", "pm.json"), self.w.now + 3600)
+        self.w._set_flag(jid, "stalled", "no activity for 3 hours", "device:d1")
+        self.run_for(60)
+        self.end("pm")
+        self.restart_listener()
+        self.run_for(60)
+        self.assertEqual((self.L.pm_runs[self.board][1], self.kinds_of_pms()), (0, ["stalled"]))
+        self.run_for(3800)
+        self.assertEqual(self.kinds_of_pms(), ["stalled", "stalled"])
+
+    def unreadable(self):
+        """The hub answers neither the messages nor a project; returns what makes it answer again."""
+        was = self.hub.board_messages, self.hub.get_project
+        self.hub.board_messages = self.hub.get_project = lambda *a: (_ for _ in ()).throw(HubError("down", 500))
+        return lambda: (setattr(self.hub, "board_messages", was[0]), setattr(self.hub, "get_project", was[1]))
+
+    def test_devops_waits_for_an_adopted_run_while_the_hub_reads_fail(self):
+        jid = self.building()
+        self.w._set_flag(jid, "devops", "npm install fails", "device:d1")
+        self.run_for(60)
+        self.unreadable()
+        self.restart_listener()
+        self.run_for(300)
+        self.assertEqual(self.roles(), ["builder", "pm"])
+
+    def test_a_job_that_fails_while_the_hub_reads_fail_after_a_restart_is_not_lost(self):
+        jid = self.waiting()
+        self.run_for(40)
+        readable = self.unreadable()
+        self.restart_listener()
+        self.closed(jid)
+        self.run_for(300)
+        readable()
+        self.run_for(PROJECT_EVERY * 2)
+        self.assertEqual(self.kinds_of_pms(), ["failed"])
+
     def test_a_run_stopped_by_the_usage_limit_is_given_back(self):
         jid = self.building()
         i = len(self.launcher.launched)
@@ -525,6 +564,20 @@ class ManagedEvents(ManagedProject, Events, PmCase):
         self.section("cancelled")
         self.run_for(PROJECT_EVERY * 2)
         self.assertEqual(self.pms(), [])
+
+    def test_a_section_that_went_quiet(self):
+        jid = self.section("building")
+        self.w.jobs[jid]["last_activity_at"] = self.w.now - 3 * 3600
+        self.run_for(PROJECT_EVERY * 2)
+        self.one_pm("stalled:%s" % jid, jid)
+
+    def test_a_third_return_goes_to_devops_also_while_an_older_helpmee_is_open(self):
+        jid = self.building()
+        self.flagged(jid, "devops", "npm install fails", 2)
+        self.w._set_flag(self.plan, "helpmee", "log in to npm", "device:d1")
+        self.w._set_flag(jid, "devops", "npm install fails", "device:d1")
+        self.run_for(300)
+        self.assertEqual(self.roles(), ["builder", "pm", "pm", "devops"])
 
     def test_stuck_review_and_verify_faults(self):
         self.section("done")

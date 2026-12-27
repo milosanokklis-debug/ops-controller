@@ -452,6 +452,18 @@ class CloseUnmetTest(AfterMergeCase):
         self.run_for(300)
         self.assertEqual((fails, self.w.open_prs(self.w.jobs[jid])), ([], []))
 
+    def test_438a609b_a_refused_settle_is_not_asked_again(self):
+        self.job(ticks=10 ** 6)
+        calls = []
+
+        def refuse(*a, **kw):
+            calls.append(a)
+            raise HubError("not_found", 404)
+        self.hub.settle_pr = refuse
+        self.merge()
+        self.run_for(900)
+        self.assertEqual(len(calls), 1)
+
     def fail_once(self, fails):
         if fails:
             raise fails.pop()

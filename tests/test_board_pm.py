@@ -569,7 +569,7 @@ class ManagedEvents(ManagedProject, Events, PmCase):
         jid = self.section("building")
         self.w.jobs[jid]["last_activity_at"] = self.w.now - 3 * 3600
         self.run_for(PROJECT_EVERY * 2)
-        self.one_pm("stalled:%s" % jid, jid)
+        self.one_pm("stalled:%s:%s" % (jid, self.w.jobs[jid]["last_activity_at"]), jid)
 
     def test_a_third_return_goes_to_devops_also_while_an_older_helpmee_is_open(self):
         jid = self.building()

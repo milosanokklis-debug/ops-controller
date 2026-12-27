@@ -92,6 +92,8 @@ def access_state(base, auth):
         if 300 <= e.code < 400 or e.code in (401, 403):
             return "expired", "the website refused the token"
         return ("connected", None) if e.code < 500 else ("failing", "the website answered %d" % e.code)
+    except ValueError:  # its text holds the token
+        return "expired", "the stored token holds a character no token has"
     except (OSError, http.client.HTTPException) as e:
         return "failing", "the website did not answer: %s" % getattr(e, "reason", e)
 

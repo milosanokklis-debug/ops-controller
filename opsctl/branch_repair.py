@@ -40,7 +40,8 @@ class Clone:
 
     def _run(self, argv, timeout):
         try:
-            p = subprocess.run(argv, env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+            p = subprocess.run(argv, env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                               errors="replace", timeout=timeout)
         except (OSError, subprocess.SubprocessError) as e:
             return 127, "", scrub(e)
         return p.returncode, (p.stdout or "").strip(), scrub(p.stderr or "")
@@ -102,8 +103,8 @@ def plan(c, branch, target, shown_tip=None):
     if c.is_ancestor(full, "HEAD") and full not in c.out("merge-base", "--all", "HEAD", tip).split():
         raise Refused("%s is older than the commit where this branch left the default branch" % full[:12])
     commits = []
-    for line in c.out("log", "--format=%H %s", "%s..%s" % (full, tip)).splitlines():
-        sha, _, subject = line.partition(" ")
+    for row in c.out("log", "-z", "--format=%H %s", "%s..%s" % (full, tip)).split("\0")[:-1]:
+        sha, _, subject = row.partition(" ")
         commits.append({"sha": sha, "subject": "".join(x for x in subject if x.isprintable())[:MAX_SUBJECT]})
     if len(commits) > MAX_COMMITS:
         raise Refused("%d commits would go, more than the %d an owner can check" % (len(commits), MAX_COMMITS))

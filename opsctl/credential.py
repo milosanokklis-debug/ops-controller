@@ -38,7 +38,11 @@ def _store_planner(env, base, value):
     state, why = attachments.access_state(base, auth)
     if state != "connected":
         return "%s; nothing stored" % why
-    return attachments.store_creds(*auth)
+    old = attachments.creds(env)
+    why = attachments.store_creds(*auth)
+    if why and old:
+        attachments.store_creds(*old)
+    return why
 
 
 def _store_for(env, name):
@@ -122,14 +126,16 @@ def main(argv, env=None, hub=None, run=subprocess.run, err=None, report=None):
             raise
         except Exception as e:  # noqa: BLE001 its text could hold the value, so only its type is told
             ok, note = False, "the device could not take the value (%s)" % type(e).__name__
-        hub.credential_result(a.command, ok, note)
+        err.write("opsctl credential-receive: %s\n" % note)
+        try:
+            hub.credential_result(a.command, ok, note)
+        finally:
+            if ok:  # the site shows the new state now, not at the next hourly report
+                (report or functools.partial(connections.main, run=run, hub=hub))(["--report"], env=env)
     except Over:
         err.write("opsctl credential-receive: ended on the hub\n")
         return 1
     except HubError as e:
         err.write("opsctl credential-receive: %s\n" % scrub(e))
         return 1
-    err.write("opsctl credential-receive: %s\n" % note)
-    if ok:  # the site shows the new state now, not at the next hourly report
-        (report or functools.partial(connections.main, run=run, hub=hub))(["--report"], env=env)
     return 0 if ok else 1

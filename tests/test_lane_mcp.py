@@ -86,8 +86,9 @@ class AttachTest(LaneCase):
 
     def test_shared_and_lane_servers_come_in_one_list(self):
         self.claude.shared["wide"] = "https://wide.example/open"
+        self.claude.local[None] = {"mine": "https://mine.example/open"}  # added in the folder the report runs in
         self.job("hub", "attach", "fake", self.server("login").url)
-        self.assertLessEqual({"wide", "hub-fake"}, set(self.rows("hub")))
+        self.assertLessEqual({"wide", "mine", "hub-fake"}, set(self.rows("hub")))
         self.assertNotIn("detail", self.rows("hub")["wide"])
 
     def test_the_profile_is_a_private_file_in_the_mcp_config_format(self):
@@ -152,7 +153,8 @@ class RefusedTest(LaneCase):
     def test_addresses_that_are_not_a_public_https_server(self):
         for url in ("http://mcp.vendor.example/mcp", "https://localhost/mcp", "https://127.0.0.1/mcp", "https://10.1.2.3/mcp",
                     "https://192.168.1.4/mcp", "https://169.254.169.254/latest", "https://[::1]/mcp", "https://[fe80::1]/mcp",
-                    "https://[::ffff:10.0.0.1]/mcp", "https://me:pw@93.184.216.34/mcp", "https://me@93.184.216.34/mcp",
+                    "https://[::ffff:10.0.0.1]/mcp", "https://[fec0::1]/x", "https://[64:ff9b::7f00:1]/x", "https://[::7f00:1]/x",
+                    "https://[abc]/x", "https://me:pw@93.184.216.34/mcp", "https://me@93.184.216.34/mcp",
                     "https://93.184.216.34/mcp?key=1", "https://93.184.216.34/mcp#x", "https://93.184.216.34/${HOME}",
                     "https://93.184.216.34/a b", "https://93.184.216.34/a\nb", "npx some-server", "stdio", "https:///mcp", "https://93.184.216.34:x/",
                     "file:///etc/passwd", ""):

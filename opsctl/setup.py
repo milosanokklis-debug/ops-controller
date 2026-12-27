@@ -12,18 +12,22 @@ The prune step drops plugin registry entries that point into /tmp scratch dirs.
 The plugins step registers the kit's marketplace (agent-kit, this checkout's plugins/) and enables the kit's Claude
 plugins the hub Builders use (kit-code, with kit-core and agent-skills, and the design plugins) at user
 scope; the guard step checks that nothing the hub uses still points into the kit's former repo; the tools step
-installs the kit's CLI tools (semgrep, graphify) as uv tools; the skills step copies this repo's skills/<name>/ to
+installs the kit's CLI tools (semgrep, graphify) as uv tools; the web-tools step installs agent-browser and Lightpanda
+(`opsctl web`) under ~/.local; the skills step copies this repo's skills/<name>/ to
 ~/.claude/skills/<name>/; the agents and skills steps also remove the RETIRED copies. Nothing else needs to be
 installed or cloned: opsctl clones each job's repo itself when the job starts. A home set up by an earlier version is
 migrated (the `migrate` step): the listener is stopped, the old state is moved, and the units step starts it again; the old setup's folder is left as it is.
 """
 import argparse
+import hashlib
 import json
 import os
+import platform
 import re
 import shutil
 import stat
 import subprocess
+import tempfile
 
 from opsctl import claude, config, device, imagegen, instance, revision, settings, state
 
@@ -215,7 +219,7 @@ class Setup:
             self.check_lane()
             self.check_checkout()
             for step in (self.prereqs, self.checkout, self.client, self.agents, self.skills, self.claude, self.claude_settings, self.claude_token,
-                         self.github, self.prune, self.plugins, self.guard, self.tools, self.imagegen, self.config, self.secrets, self.migrate, self.units, self.linger, self.device):
+                         self.github, self.prune, self.plugins, self.guard, self.tools, self.web_tools, self.imagegen, self.config, self.secrets, self.migrate, self.units, self.linger, self.device):
                 step()
         except Stop as e:
             self.out.write("setup: %s\n" % e)
@@ -547,6 +551,49 @@ class Setup:
             return
         for pkg, want, flags in stale:
             self.run("tools", ["uv", "tool", "install", *flags, "%s==%s" % (pkg, want)])
+
+    def web_tools(self):
+        """agent-browser and Lightpanda for `opsctl web`, at their pins under ~/.local. A failure only warns: agents
+        fall back to Chrome or WebFetch."""
+        from opsctl import web  # web -> jobcli -> footprint -> setup
+        step, local = "web-tools", os.path.join(self.home, ".local")
+        have_ab = web.AGENT_BROWSER in self.probe(["agent-browser", "--version"])[1].split()
+        have_lp = web.LIGHTPANDA in self.probe(["env", "LIGHTPANDA_DISABLE_TELEMETRY=true", "lightpanda", "version"])[1].split()
+        if have_ab and have_lp:
+            self.say(step, "ok: agent-browser %s, lightpanda %s" % (web.AGENT_BROWSER, web.LIGHTPANDA))
+        if not have_ab:
+            self.run_optional(step, ["npm", "install", "--global", "--prefix", local, "agent-browser@" + web.AGENT_BROWSER])
+        if not have_lp:
+            self.lightpanda(step, os.path.join(local, "bin"), web.LIGHTPANDA, web.LIGHTPANDA_ASSETS)
+
+    def lightpanda(self, step, bin_dir, version, assets):
+        if platform.machine() not in assets:
+            self.say(step, "warn: no pinned Lightpanda for %s; pages are read with Chrome" % platform.machine())
+            return
+        asset, sha = assets[platform.machine()]
+        fetch = ["gh", "release", "download", version, "-R", "lightpanda-io/browser", "-p", asset, "-D"]
+        if self.dry:
+            self.run_optional(step, fetch + [bin_dir])
+            return
+        os.makedirs(bin_dir, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=bin_dir, prefix=".lightpanda-") as d:
+            if not self.run_optional(step, fetch + [d]):
+                return
+            got = os.path.join(d, asset)
+            with open(got, "rb") as f:
+                if hashlib.file_digest(f, "sha256").hexdigest() != sha:
+                    self.say(step, "warn: %s does not have the recorded SHA-256; not installed" % asset)
+                    return
+            os.chmod(got, 0o755)
+            os.replace(got, os.path.join(bin_dir, "lightpanda"))
+
+    def run_optional(self, step, argv):
+        """run(), but a failure warns and does not fail setup."""
+        ok = self.run(step, argv)
+        if not ok:
+            self.failed.remove(step)
+            self.say(step, "warn: not installed; `opsctl web` falls back until a later setup installs it")
+        return ok
 
     def imagegen(self):
         """The hosted image generator (opsctl/imagegen.py), for a job that needs Figma image generation: optional."""

@@ -1,4 +1,4 @@
-"""Command line: opsctl setup | listen | watchdog | clean | sweep | audit | taskmaster | update | job | project | research | console | concierge |
+"""Command line: opsctl setup | listen | watchdog | clean | sweep | audit | taskmaster | update | job | project | research | web | console | concierge |
 connections | browser | ui-lib | status | doctor | init | usage | docs."""
 import argparse
 import json
@@ -16,7 +16,7 @@ GONE = ("opsctl run (the old controller loop) is gone: coding jobs run through `
 def parser():
     p = argparse.ArgumentParser(prog="opsctl", description="the PC side of the event-driven coding setup")
     sub = p.add_subparsers(dest="cmd",
-                           metavar="{setup,listen,watchdog,clean,sweep,audit,taskmaster,update,project,research,console,connections,browser,ui-lib,status,doctor,init,usage,docs,job,planner-token}")
+                           metavar="{setup,listen,watchdog,clean,sweep,audit,taskmaster,update,project,research,web,console,connections,browser,ui-lib,status,doctor,init,usage,docs,job,planner-token}")
     sub.add_parser("setup", help="set up this OS user: lane, logins, units, device (opsctl setup --help)")
     li = sub.add_parser("listen", help="the event-driven listener: start per-event agents for this lane's jobs")
     li.add_argument("--dry-run", action="store_true", help="print what it would start for each job, then exit")
@@ -86,6 +86,9 @@ def main(argv):
     if argv and argv[0] == "research":  # a managed project's saved findings (opsctl/research.py)
         from opsctl import research
         return research.main(argv[1:])
+    if argv and argv[0] == "web":  # a page's text or screenshot (opsctl/web.py)
+        from opsctl import web
+        return web.main(argv[1:])
     if argv and argv[0] == "connections":  # this device's logins and OAuth connections (opsctl/connections.py)
         from opsctl import connections
         return connections.main(argv[1:], token=token)

@@ -95,6 +95,7 @@ read-only: print the hub guide, the command reference or ops-hub's API doc
 - `opsctl setup`: set up this OS user; see `opsctl setup --help`
 - `opsctl project`: a project agent's doc and sections calls; see `opsctl project --help`
 - `opsctl research`: a managed project's saved findings; see `opsctl research --help`
+- `opsctl web`: a web page's text or screenshot; see `opsctl web --help`
 - `opsctl console`: the lane console's job board; see `opsctl console --help`
 - `opsctl concierge`: the Concierge's jobs and relays in every lane; see `opsctl concierge --help`
 - `opsctl connections`: this device's logins and connections; see `opsctl connections --help`

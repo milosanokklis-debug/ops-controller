@@ -9,7 +9,9 @@ limit (a usage slot or an active usage flag: the listener resumes it after the r
 left alone while a fresh listener state says it waits on purpose: build slots full, its repo (or a related repo) at
 max_builds_per_repo (state.json listener.busy_repos), or an update hold (listener.update_hold). A dead slot is left
 alone too while its queued resume waits for a build slot (listener.resume_blocked).
-While a run of the lane is stopped on the limit (state.json listener.usage_until) the pass flags nothing.
+While a run of the lane is stopped on the limit (state.json listener.usage_until), or waits for a Claude
+sign-in (a fresh listener.login_hold), the pass flags nothing. A slot in state `login` is never stalled, and the
+listener's own sign-in HELPMEE (listener.login_flag) hides no stalled job.
 A review job whose QA Kevin request is pending QA_LOST_SECS with no Kevin run and no live Builder gets a devops flag
 instead (the request is read from the listener's saved progress log, listener.progress).
 
@@ -56,7 +58,7 @@ def verdict(job, slot, aux, now, mtime, gone=None, waiting_on_purpose=False, ci_
     on purpose until the checks are green). resume_queued: its Builder's resume waits for a build slot."""
     st = job.get("state")
     if st in OWNER_WAIT or _open(job, "owner") or _active(job, "stalled") or _active(job, "devops") \
-            or _active(job, "helpmee") or _active(job, "usage") or (slot or {}).get("state") == "usage":
+            or _active(job, "helpmee") or _active(job, "usage") or (slot or {}).get("state") in ("usage", "login"):
         return None
     q = _active(job, "question")
     if q and not any(a.get("job_id") == job.get("id") and a.get("role") == "steven" for a in aux.values()):
@@ -177,6 +179,9 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, e
     if paused > now:  # a run stopped on the usage limit: nothing can run until it resets, so nothing is stalled
         out.write("watchdog: the lane is paused for the Claude usage limit until %s\n" % utc(paused))
         return 0
+    if li.get("login_hold") and not stale:
+        out.write("watchdog: the lane waits for a Claude sign-in\n")
+        return 0
     try:
         from opsctl import settings
         owner = settings.load()["github"]["default"]
@@ -198,6 +203,8 @@ def run(hub, state_dir, now, out=None, mtime=os.path.getmtime, pid_alive=None, e
         entries = ((li.get("progress") or {}).get(jid) or {}).get("entries")
         if isinstance(entries, list):  # the listener's full progress log; the listed job holds only the new entries
             j = dict(j, progress=entries)
+        if li.get("login_flag"):
+            j = dict(j, flags=[f for f in j.get("flags") or [] if f.get("id") != li["login_flag"]["id"]])
         why = verdict(j, slots.get(jid), aux, now, mtime, gone,
                       bool((li.get("near") and not stale) or li.get("paused") or held),
                       ci_fixing=j.get("state") == "review" and jid in fixing, resume_queued=jid in queued)

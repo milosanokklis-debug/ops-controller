@@ -11,7 +11,8 @@ had a devops or helpmee flag is resumed once that flag is cleared and nobody els
 is never relaunched by the listener on its own: the watchdog marks the job stalled and Devops asks for a restart. A
 dead slot held longer than `hold_dead` is completed failed, so the hub retries the job. An agent that stopped on the
 Claude usage limit is not dead: its slot waits in state `usage` and resumes its session after the reset
-(docs/design.md "Usage limit").
+(docs/design.md "Usage limit"); one that stopped on an expired Claude login waits in state `login` until the login
+works (docs/design.md "Claude login").
 
 State: state.json key "listener" holds the slots (job id -> role, pid, session id, cwd, state ...). A restarted
 listener adopts them: a live agent is kept, a gone one is dead. Stopping the listener leaves agents running.

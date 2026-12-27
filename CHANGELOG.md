@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- When a PC's Claude login expires, the owner gets one HELPMEE with the sign-in step. The listener starts nothing and uses
+  up no retries until the login works, then continues the stopped runs in their sessions by itself. Each run failed on its
+  own before, its job was retried until it was dead, and Devops was started on the same broken login (job 54e8e0a2).
 - A Builder that lacks an MCP server asks for it, and Devops attaches it to that lane only: `opsctl job connection
   attach|remove|list`, or `opsctl console connections attach|remove` in an owner turn. The owner signs in on the site's
   Connections page (or types a key with `opsctl connections key`), and the job goes on with the server's tools. A new

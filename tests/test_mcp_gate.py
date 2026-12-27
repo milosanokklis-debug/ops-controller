@@ -29,7 +29,9 @@ def scripts(plugin):
 
 class McpGateTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = tmpdir(self)
+        folder = tmpdir()
+        self.addCleanup(folder.cleanup)
+        self.tmp = folder.name
         self.marker = os.path.join(self.tmp, "ran")
         self.stub = os.path.join(self.tmp, "stub")
         with open(self.stub, "w") as fh:

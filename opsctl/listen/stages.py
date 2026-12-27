@@ -2,7 +2,7 @@
 import os
 import re
 
-from opsctl import agents, qa, runs, usage, workspace
+from opsctl import agents, managed, qa, runs, usage, workspace
 from opsctl.hub import HubError
 from opsctl.listen.common import (AFTER_MERGE_NOTE, AUTO_NOTE, AUTO_RESUMES, AUX_MAX, CI_EVERY, CI_HOLD, CLEARED_FLAGS,
                                   CLEARED_NOTE, ENDED, PARK_EVERY, PARKABLE, UNPARKED_NOTE, _active, _add_dirs,
@@ -414,10 +414,11 @@ class StagesMixin:
         if unread:
             text = "%s\n%s\n" % (text.rstrip("\n"), owner_section(unread))
         model = "opus" if plan_q else model or agents.model_for(role, job)
+        rule, hooks, board = managed.additions(self, role, job, now)
         try:
-            cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text,
+            cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text + rule,
                                  env=self.env, add_dirs=_add_dirs(cwd, overlay), model=model,
-                                 state_dir=self.state_dir, qa=self._qa_on(job))
+                                 state_dir=self.state_dir, qa=self._qa_on(job), hooks=hooks)
         except ValueError as e:  # a bad session id or tier from the hub
             self.log("job %s: cannot build the %s command: %s" % (jid, role, e))
             if fail_job:
@@ -425,7 +426,7 @@ class StagesMixin:
             return None
         try:
             env = agents.env(self.env, role, jid, self.state_dir, gh_token=(overlay or {}).get("GH_TOKEN"), job=job)
-            env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"})
+            env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"}, **board)
             h = self.launcher.launch(cmd, env)
         except Exception as e:  # claude missing, bad cwd: say so on the job; the hub retries it
             self.log("job %s: launch of the %s failed: %s" % (jid, role, e))

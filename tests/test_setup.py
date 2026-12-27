@@ -1,7 +1,10 @@
 """user-setup step 2: `opsctl setup` / install.sh sets up one OS user (full or --user-only), idempotently, all under
 that user's home except linger. Fake tools (tests/fake_tools.py) and temp HOMEs; nothing real is touched."""
+import hashlib
+import io
 import json
 import os
+import platform
 import re
 import shutil
 import socket
@@ -9,6 +12,7 @@ import stat
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 from opsctl.setup import AUTOCOMPACT_MODELS, AUTOCOMPACT_WINDOW
 from tests import fake_tools
@@ -874,6 +878,73 @@ class ToolsTest(Case):
         out = self.ok(b.run("--lane", "personal", "--dry-run"))
         self.assertIn("[tools] would run: uv tool install semgrep==1.183.0", out)
         self.assertEqual(self.uv_calls(), [])
+
+
+class WebToolsTest(Case):
+    """agent-browser and Lightpanda for `opsctl web`, at their pins under the user's ~/.local; a failure only warns."""
+
+    def bare(self):
+        """A signed-in box without the two tools."""
+        b = self.box()
+        b.sign_in("alice@example.com")
+        for t in ("agent-browser", "lightpanda"):
+            os.remove(os.path.join(b.bin, t))
+        return b
+
+    def installs(self):
+        return [c for c in self.calls() if c[0] == "npm" and "--global" in c or "lightpanda-io/browser" in c]
+
+    def test_tools_at_their_pins_are_left_alone(self):
+        b = self.box()
+        b.sign_in("alice@example.com")
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertIn("[web-tools] ok: agent-browser 0.45.1, lightpanda 1.0.11", out)
+        self.assertEqual(self.installs(), [])
+
+    def test_missing_tools_are_asked_for_at_their_pins_and_a_bad_download_only_warns(self):
+        b = self.bare()
+        out = self.ok(b.run("--lane", "personal"))
+        npm, gh = self.installs()
+        self.assertEqual(npm[2:], ["install", "--global", "--prefix", os.path.join(b.home, ".local"), "agent-browser@0.45.1"])
+        self.assertEqual(gh[2:8], ["release", "download", "1.0.11", "-R", "lightpanda-io/browser", "-p"])
+        self.assertIn("SHA-256", out)
+        self.assertNotIn("failed:", out)
+        self.assertEqual(os.listdir(os.path.join(b.home, ".local", "bin")), [])
+
+    def test_a_failed_install_warns_and_setup_passes(self):
+        b = self.bare()
+        b.fake("lightpanda_release", "gone")
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertIn("[web-tools] warn:", out)
+        self.assertNotIn("; failed: ", out)
+
+    def test_a_bin_folder_that_cannot_be_made_only_warns(self):
+        b = self.bare()
+        os.makedirs(os.path.join(b.home, ".local"))
+        with open(os.path.join(b.home, ".local", "bin"), "w"):
+            pass
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertIn("[web-tools] warn:", out)
+        self.assertIn("[device]", out)
+
+    def test_a_download_with_the_recorded_sha_is_installed(self):
+        from opsctl import setup, web
+        b, out = self.bare(), io.StringIO()
+        good = {platform.machine(): ("lightpanda-test", hashlib.sha256(fake_tools.LIGHTPANDA).hexdigest())}
+        with mock.patch.object(web, "LIGHTPANDA_ASSETS", good):
+            self.assertEqual(setup.main(["--lane", "personal"], env=dict(b.env), out=out), 0, out.getvalue())
+        p = os.path.join(b.home, ".local", "bin", "lightpanda")
+        self.assertTrue(os.access(p, os.X_OK))
+        with open(p, "rb") as f:
+            self.assertEqual(f.read(), fake_tools.LIGHTPANDA)
+
+    def test_dry_run_only_plans(self):
+        b = self.bare()
+        out = self.ok(b.run("--lane", "personal", "--dry-run"))
+        self.assertIn("[web-tools] would run: npm install --global", out)
+        self.assertIn("[web-tools] would run: gh release download 1.0.11", out)
+        self.assertEqual(self.installs(), [])
+        self.assertFalse(os.path.exists(os.path.join(b.home, ".local", "bin")))
 
 
 class ClaudeSettingsTest(Case):

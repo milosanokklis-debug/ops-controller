@@ -136,6 +136,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.after_merge = {}  # job id -> (its state when its proofs were read, the open after-merge items) (memory only)
         self.unended = {}  # id of a job no device holds -> since when its PRs are unreadable, or merged and all proven (memory only)
         self.after_merge_wait = {}  # job id -> (when its proofs may be read again, the wait before that) (memory only)
+        self.settle_wait = {}  # job id -> (when its merged PRs may be settled again, the wait before that) (memory only)
         self.merge_tried = {}  # job id -> when its merge pass was started (memory only)
         self.closed_noted = []  # PR urls closed without a merge that got their one note (saved)
         os.makedirs(state_dir, mode=0o700, exist_ok=True)

@@ -23,7 +23,13 @@ with open(os.path.join(here, "cwd"), "w") as f:
 assert sys.argv[1:] == ["mcp", "login", "--no-browser", "hub-fake"] and sys.stdin.isatty(), sys.argv
 assert "CLAUDE_CODE_OAUTH_TOKEN" not in os.environ
 print('Starting authentication for "hub-fake"\\u2026\\nVisit this URL to authorize:\\n  \\x1b]8;;%s\\x07%s\\x1b]8;;\\x07\\n')
-got = input("Or paste the redirect URL here: ").strip()
+by_itself = os.path.join(here, "by-itself")
+if os.path.exists(by_itself):  # a browser on this PC reached claude's own callback
+    with open(by_itself) as f:
+        got = f.read()
+    print()
+else:
+    got = input("Or paste the redirect URL here: ").strip()
 if got != "%s":
     sys.exit("Couldn't complete authentication for hub-fake: invalid_grant " + got.partition("code=")[2])
 open(os.path.join(here, "signed-in"), "w").close()
@@ -103,6 +109,24 @@ class McpLoginTest(LaneCase):
         with mock.patch.object(self, "run_claude", self.claude):
             self.assertEqual(self.go(hub), 1)
         self.assertFalse(hub.results[0][1])
+
+    def test_a_browser_on_the_pc_itself_ends_the_login_without_a_paste(self):
+        for address, ok in ((BAD, False), (GOOD, True)):
+            with open(os.path.join(self.bin, "by-itself"), "w") as f:
+                f.write(address)
+            hub = LoginHub()
+            self.assertEqual(self.go(hub), 0 if ok else 1)
+            self.assertEqual([r[1] for r in hub.results], [ok])
+            self.assertIn("hub-fake", hub.results[0][2])
+            self.assertEqual(len(hub.reports), 1 if ok else 0)
+
+    def test_a_link_the_hub_refuses_is_a_failure_the_owner_sees(self):
+        hub = LoginHub([GOOD])
+        hub.claude_login_url = mock.Mock(side_effect=HubError("url must be https without a port", 422))
+        self.assertEqual(self.go(hub), 1)
+        (_, ok, note), = hub.results
+        self.assertFalse(ok)
+        self.assertIn("link", note)
 
     def test_only_a_login_server_of_this_lane(self):
         self.job("hub", "attach", "keyed", self.server("key").url)

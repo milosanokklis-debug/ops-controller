@@ -25,6 +25,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE_ENV = ("HOME", "PATH", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "TZ")
 SESSION_LIMIT = 2 * 3600
 VERIFY_LIMIT = 3600
+ROOT_MAX = 35  # a Unix socket path holds 107 bytes: https://man7.org/linux/man-pages/man7/unix.7.html
 
 
 # ---- the stand-ins: `replay_job.py --fake gh|ops-hub <args>`, state in <root>/state.json
@@ -232,8 +233,9 @@ def prepare(args, root):
     jid = str(uuid.uuid4())
     branch, origin, tree = "ops/" + jid, os.path.join(root, "origin.git"), os.path.join(root, "tree")
     fakes = os.path.join(root, "fakes")
-    for d in (fakes, os.path.join(root, "gh-config")):
-        os.makedirs(d)
+    runtime = os.path.join(root, "runtime")
+    for d in (fakes, runtime, os.path.join(root, "gh-config")):
+        os.makedirs(d, mode=0o700)
     _git(root, "init", "-q", "--bare", "-b", "main", origin)
     _git(args.source, "push", "-q", "--no-verify", origin, args.commit + ":refs/heads/main")
     _git(root, "clone", "-q", origin, tree)
@@ -261,7 +263,7 @@ def prepare(args, root):
     env.update(PATH=fakes + os.pathsep + env["PATH"], OPS_HUB_CLI=os.path.join(fakes, "ops-hub"),
                OPS_HUB_URL="http://127.0.0.1:9", OPSCTL_SETTINGS=settings, OPSCTL_REPO=args.repo, OPSCTL_BRANCH=branch,
                GH_CONFIG_DIR=os.path.join(root, "gh-config"), GIT_CONFIG_GLOBAL=gitconfig, GIT_ALLOW_PROTOCOL="file",
-               GIT_TERMINAL_PROMPT="0")
+               GIT_TERMINAL_PROMPT="0", XDG_RUNTIME_DIR=runtime)
     return job, tree, env
 
 
@@ -296,6 +298,9 @@ def _call(given):
 def replay(args):
     from opsctl import agents
     root = os.path.abspath(args.root or tempfile.mkdtemp(prefix="replay-"))
+    if len(root) > ROOT_MAX:
+        sys.stderr.write("replay_job: --root is longer than %d characters: tests that start Chromium will fail, its "
+                         "socket path gets too long\n" % ROOT_MAX)
     os.makedirs(root, exist_ok=True)
     job, tree, env = prepare(args, root)
     text = agents.prompt("builder", job, env=env, qa=True, table=True)

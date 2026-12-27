@@ -503,9 +503,14 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         for j in jobs:
             if not isinstance(j, dict) or j.get("lane") not in (None, self.lane) or j.get("flow") != "v3":
                 continue
-            if update_notice(j) or j.get("state") == "done":
+            if update_notice(j):
                 continue
             jid = str(j.get("id"))
+            helpmee = _active(j, "helpmee")
+            if helpmee and ((jid not in self.slots and j.get("lease_expires_at")) or self._stale_helpmee(jid, j, helpmee)):
+                helpmee = None
+            if j.get("state") == "done":
+                continue
             if _active(j, "question") and jid in self.slots:  # Steven runs where the Builder's slot is
                 self._steven(jid, j, now)
             if jid in self.qsteven:  # Steven answers the Qualifier's questions on the device whose Qualifier asked
@@ -513,9 +518,8 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                     self._qualifier_steven(jid, j, now)
                 else:
                     del self.qsteven[jid]
-            f = _active(j, "helpmee")
-            if f and (jid in self.slots or not j.get("lease_expires_at")) and not self._stale_helpmee(jid, j, f):
-                self._manager_first(jid, j, "helpmee", f.get("id"), f.get("reason"), now)
+            if helpmee:
+                self._manager_first(jid, j, "helpmee", helpmee.get("id"), helpmee.get("reason"), now)
             for kind in ("stalled", "devops"):
                 f = _active(j, kind)
                 # an approved job is in no slot; a lease left from a lost claim must not hide its flag from every device

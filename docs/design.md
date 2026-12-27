@@ -200,7 +200,8 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   call per PR (`tries["settled:<id>"]`, saved). Only a PR whose settle failed (hub unreachable, 5xx, 401, 408, 429) is
   sent again, and the wait doubles from 1 minute to 1 hour: at most 29 calls a day per PR while the hub keeps failing
   (a listener restart starts the wait again).
-  The ended job's slot goes as for any done job, and a flag left on a done job starts no Devops, Steven or manager.
+  The ended job's slot goes as for any done job, and a flag left on a done job starts no Devops, Steven or manager;
+  a HELPMEE the job moved past is still cleared.
   The Taskmaster's prompt names the items, so it does not test them or file a job for them.
 - Builder kits (`agents/builder.md`, `local-builder.md` and the other Builders) run the verifier, runner,
   reviewers, `verify.sh` and CI waits in the foreground and never end the turn with a background task pending.

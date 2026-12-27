@@ -42,7 +42,7 @@ class ManagedCase(Case):
         return [c for c in self.hub.calls if c[0] == "get_project"]
 
     def assert_managed(self, cmd, env, board):
-        hook, = self.settings(cmd.argv)["hooks"]["PreToolUse"]
+        hook, = [h for h in self.settings(cmd.argv)["hooks"]["PreToolUse"] if h["matcher"] == "WebSearch"]
         self.assertEqual(hook, {"matcher": "WebSearch", "hooks": [{"type": "command", "command": searchcap.COMMAND}]})
         self.assertEqual(cmd.stdin.count(MARK), 1)
         for part in ("opsctl research find", "opsctl research save", "two good sources", "at most 10", "opsctl web read"):

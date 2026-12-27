@@ -237,6 +237,7 @@ class KeyTest(LaneCase):
         rc, said = self.job("hub", "attach", "fake", s.url)
         self.assertEqual(rc, 0, said)
         self.assertIn("OPSCTL_INSTANCE=hub opsctl connections key hub-fake", said)
+        self.assertNotRegex(said, r"[`$\"]")  # Devops pastes it into --reason "...", where a shell would run it
         row = self.rows("hub")["hub-fake"]
         self.assertEqual((row["state"], row["detail"]), ("expired", "lane key: 127.0.0.1"))
         rc, more = self.key("hub-fake", "wrong-key-77aa")

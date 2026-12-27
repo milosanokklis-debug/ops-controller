@@ -1,6 +1,6 @@
 # Minimal agent instructions: plan
 
-Status: plan only. Nothing under `agents/`, `agents-src/`, `skills/`, `plugins/` or `opsctl/` changes in this job. The follow-ups F1 to F11 do the work.
+Status: in use. The follow-ups F1 to F11 shorten the agent files. In AI-managed projects the Builder has no agent file: see "Base Claude and the role table".
 
 ## Research
 
@@ -103,6 +103,50 @@ How the hub works: `opsctl docs guide`.
 ```
 
 This is a rewording of the loop the Builder runs today. No call, flag or order changes. Critical mode keeps its gate (reviewers, verifier, `opsctl job review`) as a short section after the loop.
+
+## Base Claude and the role table
+
+Owner's decision (2026-12-26): "Base Claude is goated, ensure that in the new build base Claude is the builder with minimal instructions. In fact all agents should have minimal instructions and instead different sets of tasks, managed permissions to do different things."
+
+So in AI-managed projects (`mode: managed`) a role is plain Claude Code: no agent file, no forced skills, no changed system prompt. Two things set it apart, its task and its permissions, and both are one entry in `opsctl/roles.json`. Where a later section of the managed-mode project says "a new agent file", it means an entry in this table. Classic projects still start the agent files.
+
+| Field | Holds |
+|---|---|
+| `modes` | Where the listener starts the role from the table: `["managed"]`, or `[]` for not yet |
+| `task` | What the role is given and what it must hand back |
+| `model` | `null` for the job's tier, or `haiku`, `sonnet`, `opus` |
+| `tools` | `null` for all built-in tools, or the list of built-in tools it gets |
+| `allow` | `null` for every command, or the only rules that pass (the session then runs in `dontAsk`) |
+| `deny` | Names of deny groups (`DENY_GROUPS` in `opsctl/agents.py`) and raw permission rules |
+
+To add a role:
+1. Add the entry. A missing field, an unknown field or an unknown deny group stops `opsctl` at start with the role's name.
+2. Add its word cap as `role:<name>=<words>` in `scripts/verify.sh`. A role without a cap fails the check.
+3. Leave `modes` empty until the listener can start it. Only the Builder starts from the table now; the auxiliary roles (`_launch_aux`) still start their agent files, and the section that builds a role connects it.
+4. Test its denies in `tests/test_managed_launch.py`.
+
+Write what a role must not do as a `deny`, not in its `task`. These hold for every role in the table, in code, and an entry cannot switch them off:
+- the secrets files (`secret_deny`) and deleting, archiving, renaming, creating or editing a GitHub repo (`REPO_DENY`);
+- pushes to main or master and force pushes (`PUSH_DENY`), and a merge by hand when the job is critical, has proofs or needs QA Kevin;
+- the account's connectors (mail, Drive, Figma and so on), refused by a hook, except reading Grafana. A role that needs one changes `CONNECTOR_HOOK` in its own section.
+
+A deny rule matches the text of a command, so it stops mistakes and not a determined workaround. The limits behind it are the guard hook (`plugins/kit-core/scripts/orchestrator-guard.py`), the gates in `opsctl` and GitHub's branch protection.
+
+Measured on 2026-12-26 (critical mode, Sonnet, an empty repo; words of a repo's CLAUDE.md taken from this one):
+
+| At launch | Managed Builder | Classic Builder |
+|---|---|---|
+| Agent file | 0 | 1,681 |
+| Forced skills | 0 | 3,327 |
+| Listener prompt without the job's text | 351 (task 144, research rule 120) | 122 |
+| Repo CLAUDE.md | 243 | 243 |
+| Skill listing | 4,309 | 4,309 |
+| Agent listing | 2,603 | 181 |
+| **Words in total** | **7,506** | **9,863** |
+| Input tokens, first turn | 41,195 | 26,593 |
+| Input tokens once the forced skills are loaded | 41,195 | 34,442 |
+
+The managed Builder gets 351 words of its own instead of 5,130, but its first turn is larger: without an agent file's `tools:` line it carries every tool and every subagent. Setting `tools`, or fewer plugins and connectors on the device, is what lowers that number.
 
 ## Hub docs that stay current
 

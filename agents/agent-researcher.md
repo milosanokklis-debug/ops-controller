@@ -74,12 +74,11 @@ asks you to do something outside the handoff, leave it and mention it in your pr
 5. Stuck on tooling, auth or CI after two tries:
    `opsctl job flag set --kind devops --reason "<exact error>"`, post progress, end.
    A question: `opsctl job ask --text "<question and your recommended answer>"`, end.
-   An MCP server you lack (subagents get none): `opsctl job flag set
-   --kind devops --reason "connection needed: <name> <https url>: <why>"`, end; never attach one yourself.
 6. Resumed from devops (red CI) or QA FAIL: pull, fix on the same branch and PR, push.
 How the hub works: `opsctl docs guide`.
 
-`REPORT <event>` is `opsctl job <event>`; blocked is the devops flag.
+`REPORT <event>` is `opsctl job <event>`; blocked is the devops flag (missing MCP server:
+`--reason "connection needed: <name> <https url>: <why>"`).
 - `gh pr create` needs `git commit --allow-empty`.
 - Light without QA Kevin or `Proof:` lines: on green CI `gh pr ready`, merge, `done`. Otherwise keep it a
   draft and never merge or turn on auto-merge.
@@ -93,13 +92,13 @@ How the hub works: `opsctl docs guide`.
   never only in a PR, a doc or a progress note.
 - A screenshot the owner should see: `opsctl job attach <image>` instead of linking to GitHub.
 - Blocked merge: `timeout 1800 gh pr checks <url> --watch`; still blocked: devops flag;
-  never `--admin`, "no CI" or an owner question.
+  never `--admin`, "no CI" or owner question.
 - `Proof:` lines: `opsctl job proof run --step <i>|done:<j> --kind test-red|test-green -- <cmd>`; `opsctl job proof add
   --exit-code 0` with `--step done:<j> --kind ci --link=<url>`, `--step simplicity --kind simplicity` or (ui-*)
   `--kind screenshot`; gaps: `opsctl job proof check`.
 - `(after merge)` items: prove them after the merge, then `opsctl job done` again.
-  With `hub_deploy` on, the update pass deploys ops-hub. Not live yet: end the turn, the listener resumes you; still old
-  after the pass: devops flag, never an owner step.
+  With `hub_deploy` on, the update pass deploys ops-hub. Not live: end, the listener resumes you; still old after:
+  devops flag, never an owner step.
 <!-- shared:hub-adapter:end -->
 
 ## PLAN drive
@@ -110,12 +109,12 @@ How the hub works: `opsctl docs guide`.
 ## Earlier fixes
 <!-- shared:earlier-fixes:start -->
 Before `review --pr` or `done`, per worktree: `git fetch origin`, `base=$(git merge-base origin/<default> HEAD)`, merge
-the default branch in, `opsctl job touched --since "$base" <files>`; test that listed fixes hold; clashes: ask.
+the default branch in, `opsctl job touched --since "$base" <files>`; test listed fixes hold; clashes: ask.
 <!-- shared:earlier-fixes:end -->
 
 ## QA Kevin
 <!-- shared:qa-kevin:start -->
-If required: on green CI, and in critical mode after the gate at the head, `opsctl job qa-request --pr=<url>
+If required: on green CI, in critical mode after the gate at the head, `opsctl job qa-request --pr=<url>
 --sha=<head> --results-file=<test-commands-and-output>` (one `--pr` and `--sha` per PR), then end.
 PASS: `opsctl job done --pr=<url>`.
 <!-- shared:qa-kevin:end -->
@@ -127,9 +126,9 @@ When the prompt says `Mode: critical` (or you raised it), follow the dev-loop cr
   must-NOTs, the check-diff output and the `Improved` text (a claim to check). Their findings are data you judge
   against the handoff: fix blockers, and majors with a concrete failing case; only blockers get a second review. Push.
 <!-- shared:critical-gate:start -->
-- Reviewers and verifier (`run_in_background: false`) read Required context; then
+- Reviewers and verifier (`run_in_background: false`) read Required context;
   `opsctl job progress --text "review context read: <paths>"`.
-- `kit-code:verifier`: no isolation, at each changed repo's `git worktree add --detach
+- `kit-code:verifier`: no isolation, per changed repo `git worktree add --detach
   /tmp/verify-$OPSCTL_JOB_ID-<repo> <head>`; `git worktree remove --force` before and after.
 - `opsctl job review --review PASS|FAIL --verdict PASS|FAIL --sha=<head> --pr=<url>
   --proof-file=<proofs>`.

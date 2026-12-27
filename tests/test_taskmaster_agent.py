@@ -91,6 +91,15 @@ class RoleTest(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         agents.env(ambient, role, "j7", self.sd, check=CHECK)
 
+    def test_438a609b_items_the_owner_ended_the_job_without_are_not_tested(self):
+        not_met = {"items": ["3", "done:2"], "reason": EVIL, "follow_up": "j-2", "by": "owner", "at": "x"}
+        p = agents.prompt("taskmaster", job(state="done", not_met=not_met), extra="facts here")
+        self.assertIn("not met: 3, done:2 (follow-up job j-2)", p)
+        self.assertIn("do not test them and file no job for them", p)
+        self.assertIn(agents.data_block("reason", EVIL), p)
+        self.assertIn("not met: 3.", agents.prompt("taskmaster", job(not_met=dict(not_met, items=["3"], follow_up=None))))
+        self.assertNotIn("not met", agents.prompt("taskmaster", job(state="done")))
+
     def test_the_token_is_not_in_the_prompt_and_job_text_is_inside_data_blocks(self):
         p = agents.prompt("taskmaster", job(state="done", title=EVIL, prompt=EVIL, handoff=EVIL), extra="facts here")
         self.assertIn("facts here", p)

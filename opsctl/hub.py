@@ -549,7 +549,8 @@ class CliHub:
             body["source"] = source
         return self._ok("POST", "/connections", body)[1]
 
-    # ---- contract v3.105: a Claude sign-in started on the site (opsctl/claude_login.py). 409: it is over.
+    # ---- contract v3.105: a sign-in started on the site, to Claude or (v3.107) an MCP server of the lane
+    # (opsctl/claude_login.py). 409: it is over.
     def claude_login_url(self, command_id, url):
         return self._ok("POST", "/claude-logins/%s/url" % _jid(command_id), {"url": url})[1]
 

@@ -55,16 +55,16 @@ if [ -f scripts/instruction_size.py ]; then
     agents/agent-improver.md=1026
     agents/agent-maker.md=999
     agents/agent-research-reader.md=194
-    agents/agent-researcher.md=1631
+    agents/agent-researcher.md=1660
     agents/bigbosssteven.md=999
-    agents/builder.md=1681
+    agents/builder.md=1710
     agents/concierge-console.md=1125
     agents/devops.md=1000
     agents/hub-audit.md=567
     agents/hub-improver.md=892
     agents/lane-console-events.md=490
-    agents/lane-console.md=1000
-    agents/local-builder.md=1384
+    agents/lane-console.md=999
+    agents/local-builder.md=1404
     agents/project-console.md=804
     agents/project-manager.md=1000
     agents/project-planner.md=1250
@@ -72,7 +72,7 @@ if [ -f scripts/instruction_size.py ]; then
     agents/project-scribe.md=420
     agents/qa-kevin.md=992
     agents/qualifier.md=1550
-    agents/shared/hub-builder.md=533
+    agents/shared/hub-builder.md=562
     agents/taskmaster.md=1004
     agents/ui-components.md=1266
     agents/ui-layout.md=1248
@@ -80,9 +80,13 @@ if [ -f scripts/instruction_size.py ]; then
     agents/ui-qa.md=1300
     agents/ui-state.md=1297
     agents/ui-tokens.md=1243
+    role:builder=150
+    role:devops=40
+    role:qa-kevin=39
+    role:taskmaster=30
   )
   python3 scripts/instruction_size.py "${caps[@]/#/--max-words=}" >/dev/null || {
-    echo "verify: shorten the file, or edit its cap line in scripts/verify.sh (deleted file: remove the line)" >&2
+    echo "verify: shorten the file (role:<name>: its task in opsctl/roles.json), or edit its cap line in scripts/verify.sh (deleted: remove the line)" >&2
     exit 1
   }
 fi

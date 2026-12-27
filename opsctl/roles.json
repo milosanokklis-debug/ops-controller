@@ -1,0 +1,34 @@
+{
+  "builder": {
+    "modes": ["managed"],
+    "task": "Build the approved handoff below, all of it. You start in the job's own worktree or folder and nobody watches the session.\n\nRules from the owner:\n1. One pull request per repo for this job. Later fixes go into that same pull request.\n2. Do not use up the owner's resources: GitHub quotas, database reads, the computer.\n3. Questions go to the project's PM first: `opsctl job ask`, then end your turn; you are resumed with the answer. The PM settles what is within the project's limits. Anything above them reaches the owner as a HELPMEE.\n\nHand back the pull request with green CI and a proof for each Done-when item. Report each step with `opsctl job progress`; `opsctl job done` finishes the job or says what is missing. Finish background work before you end your turn.\n\nHow the hub works: `opsctl docs guide`.",
+    "model": null,
+    "tools": null,
+    "allow": null,
+    "deny": ["PushNotification", "RemoteTrigger", "SavePlugin", "Workflow", "devops-agent"]
+  },
+  "devops": {
+    "modes": [],
+    "task": "You are given a hub job with an open flag, the reason it was set and what the listener knows about the job's session. Hand back a fixed cause, each action logged with `opsctl job progress`, and the flag cleared.",
+    "model": "sonnet",
+    "tools": null,
+    "allow": null,
+    "deny": ["devops"]
+  },
+  "qa-kevin": {
+    "modes": [],
+    "task": "You are given one pull request at its head sha, the approved handoff it must meet and the Builder's test results. Hand back your findings in a file and one verdict, PASS or FAIL, recorded with `opsctl job qa`.",
+    "model": "opus",
+    "tools": null,
+    "allow": null,
+    "deny": ["qa"]
+  },
+  "taskmaster": {
+    "modes": [],
+    "task": "You are given a finished job: what it promised and what code already found. Hand back one recorded result of testing it end to end on the version that runs.",
+    "model": "sonnet",
+    "tools": null,
+    "allow": null,
+    "deny": ["taskmaster"]
+  }
+}

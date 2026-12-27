@@ -81,6 +81,7 @@ class ScribeMixin:
                 self.log("project %s not read: %s" % (summary.get("id"), e))
                 continue
             self.project_rows[summary["id"]] = (sig, now)
+            self.project_modes[p["id"]] = (now, p.get("mode"))
             self._scribe_failed(p, now)
             self._scribe_edited(p, now)
             self._manager_check(p, now)

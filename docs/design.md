@@ -78,6 +78,15 @@ and vercel-react-skills), because a headless `claude -p` in a job's worktree see
 skills (`skills/<name>/`, e.g. `ui-stages`) are copied to `~/.claude/skills/<name>/` by the skills step, so a new
 skill needs no setup change; `opsctl update` runs both steps (`opsctl setup --no-pull`).
 
+### Managed projects: the role table
+A job of an AI-managed project (hub project mode `managed`) starts its Builder without `--agent`: plain Claude Code with
+the role's task and permissions from `opsctl/roles.json`, checked by `opsctl/roles.py` when opsctl starts. How to add a
+role, and what no entry can switch off: `docs/plans/minimal-instructions.md`, "Base Claude and the role table".
+`start_stage()` reads the project's mode once per poll and project. When that read fails nothing starts: the job is held
+and the next poll tries again, and a `local-builder`, which is never held, lets its lease lapse so that the hub offers it
+again. A session resumes the way it started (the slot's `managed` mark), also when the project's mode changes meanwhile.
+Classic projects, and every role whose entry has no `modes`, start their agent file as before.
+
 ### Build modes (builder v2)
 Every Builder runs the kit's dev-loop. Its `## Hub adapter` section maps the loop's REPORT events to `opsctl job`
 calls (progress, ask, review, done or finish, flag set devops). The prompt's rule names dev-loop and code-principles
@@ -172,14 +181,28 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   for Qualifiers, aux agents, killed runs, rc != 0 exits, or a run that ended while the listener was down.
 - After-merge items (`job.after_merge`, hub v3.101): with every PR merged and an item not proven, the listener does
   not complete the job. It queues the merge's update pass once (`tries["merged:<id>"]`, saved, since that pass
-  restarts the listener) and resumes the waiting Builder, whatever its exit code, with a note naming the open items;
-  the same `AUTO_RESUMES` cap and `stalled` flag apply. Once a `stalled` flag set this way is cleared, the owner gets
+  restarts the listener) and resumes the waiting Builder, whatever its exit code, with a note naming the open items.
+  It does so only once that pass has removed the queue entry (job 880184bb), since the proofs may need the deploy the
+  pass does. Until then the slot waits in `resume`: no auto-resume is counted, no flag is set, and a restarted listener
+  still waits, as the hold is read from the queue file. The hold ends `MERGE_HOLD_MAX` (20 min) after the merge was
+  queued, or after `HOLD_MAX` (3 h) while the update unit runs. Without `systemctl` nothing is held. When
+  `gh` cannot show the PRs as the Builder exits, they are read again once a minute, and the Builder
+  waits for that at most `MERGE_HOLD_MAX` too. For the resume the same `AUTO_RESUMES` cap and `stalled` flag apply. Once a `stalled` flag set this way is cleared, the owner gets
   one HELPMEE; clearing it starts the Builder again. The proofs are read only when the job changed or
   the last read failed, and the wait after a read doubles from 1 to 10 minutes: at most 148 reads a day (300 rows
   each) for a job that changes all day. A Builder exit starts at 1 minute again. While the open
   items are not known, the job is neither completed nor resumed, and nobody is asked. Once every item is
   proven, the job is completed as below. For a job no device holds, done is tried again each minute; Devops is flagged
   when that fails, or `gh` cannot read a PR, for `CI_SETTLE` (15 min).
+- Items that will not be met (job 438a609b, hub v3.106): `opsctl console close-unmet <id> --items ... --reason ...
+  [--follow-up <id>]`, owner turns only, ends the merged job. The hub keeps the items in `not_met`; they get no proof.
+  The hub refuses while a PR reads as open there, so the listener settles the merged PRs of a job it holds, one
+  call per PR (`tries["settled:<id>"]`, saved). Only a PR whose settle failed (hub unreachable, 5xx, 401, 408, 429) is
+  sent again, and the wait doubles from 1 minute to 1 hour: at most 29 calls a day per PR while the hub keeps failing
+  (a listener restart starts the wait again).
+  The ended job's slot goes as for any done job, and a flag left on a done job starts no Devops, Steven or manager;
+  a HELPMEE the job moved past is still cleared.
+  The Taskmaster's prompt names the items, so it does not test them or file a job for them.
 - Builder kits (`agents/builder.md`, `local-builder.md` and the other Builders) run the verifier, runner,
   reviewers, `verify.sh` and CI waits in the foreground and never end the turn with a background task pending.
 - Cleared flag (job 983da91b): a dead Builder slot (any exit code) whose job has a devops or helpmee flag is marked
@@ -532,8 +555,10 @@ chrome-devtools, shadcn: about 525 MB together). `--strict-mcp-config`, `--mcp-c
 `deniedMcpServers` or `disabledMcpServers` in `--settings` do not stop plugin servers (measured on Claude Code
 2.1.328), so the kit gates them by env: each one starts through its plugin's `scripts/mcp-gate.sh`
 (`plugins/`, docs/kit.md), which reads `OPS_MCP_SERVERS`. The contract: unset = every server starts (the owner's interactive
-sessions); a comma-separated list of server names = only those start; empty = none. A server left out exits at
-once and shows as failed in `/mcp` and the stream-json init; nothing here reads that.
+sessions); a comma-separated list of server names = only those start; empty = none. A server left out runs
+`scripts/mcp-empty.py`, an MCP server with no tools (about 10 MB): it shows as connected in `/mcp` and the stream-json
+init. It must not just exit: Claude Code caches that as a failed connection for 15 minutes, in a file all sessions of the
+user share (`~/.claude/mcp-needs-auth-cache.json`), and a session that does allow the server skips it (kit 0.24.4).
 
 `agents.env()` sets it to the sorted servers that `agents.mcp_servers(<the job's agent>)` finds: every
 `mcp__plugin_<plugin>_<server>__*` in the definition's `tools:` line, plus those of every subagent its `Agent(...)`
@@ -544,6 +569,25 @@ runs `claude mcp list`, and its Bash children inherit the env), and the lane con
 none. `tests/test_mcp_roles.py` fails when a role's env leaves out a server its definition names. The gate takes
 effect once the kit with it (0.20.1) is installed (`opsctl update` or `./install.sh`, then a listener restart); with an
 older kit the variable is ignored and every server starts.
+
+## MCP servers attached to one lane (hub contract v3.107)
+Builders get the MCP servers attached to their lane, and nobody else does (`opsctl/lane_mcp.py`).
+- Path: a Builder flags `connection needed: <name> <https url>: <why>`; Devops checks the vendor's documentation and runs
+  `opsctl job connection attach`; the owner signs in on the site's Connections page, or types a key on the PC with `opsctl
+  connections key`; the hub clears the `connection <full name>: ...` helpmee when a report shows it connected, and the
+  listener resumes the Builder. There is no yes per server. The lane console can attach too, in an owner turn.
+- Profile: the folder `mcp` next to the instance's `settings.json`, so two lanes on one OS user never see each other's.
+  Its `mcp.json` (0600) is the Builders' `--mcp-config` and holds a key when there is one. The name is always
+  `<lane>-<name>`, with the lane from the settings. Every role and console has deny rules for the folder once it is used.
+- Attach takes only a public `https` address without user, query or fragment, and asks the server once how it lets us in
+  (login, key or open). A login or open server is registered in Claude Code for that folder, because `claude mcp list`
+  and `claude mcp login` need it; the login itself belongs to the server's name and address, so a Builder has it too.
+- Launch: an agent file's `tools:` line would hide the new tools, so `--agents` carries the installed definition again
+  with `mcp__<server>__*` added. A definition with nested frontmatter fails the launch instead of losing a field.
+- Sign-in: `opsctl claude-login --server` types the pasted address into `claude mcp login`. The terminal repeats that
+  address, so nothing it prints after the paste is kept. The answer comes from `claude mcp list`.
+- Honest limits: a name is resolved at attach only, so a vendor that later points it at a private address is not caught;
+  a session that already runs when the first server is attached has no deny rule for the folder.
 
 ## Taskmaster (hub contract v3.97)
 The Taskmaster (`agents/taskmaster.md`, Sonnet) tests a finished job on the version that runs, the way the owner would

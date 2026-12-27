@@ -32,17 +32,24 @@ def save(state_dir, data):
         raise
 
 
-def update(state_dir, **fields):
-    os.makedirs(state_dir, mode=0o700, exist_ok=True)
-    fd = os.open(os.path.join(state_dir, "state.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+@contextlib.contextmanager
+def locked(path):
+    """Hold an exclusive lock on this lock file (made with its folder when missing), across processes."""
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def update(state_dir, **fields):
+    with locked(os.path.join(state_dir, "state.lock")):
         d = load(state_dir)
         d.update(fields)
         save(state_dir, d)
         return d
-    finally:
-        os.close(fd)
 
 
 def aux_running(state_dir, jid, role):

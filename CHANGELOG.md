@@ -1,11 +1,39 @@
 # Changelog
 
 ## Unreleased
+- A Builder that lacks an MCP server asks for it, and Devops attaches it to that lane only: `opsctl job connection
+  attach|remove|list`, or `opsctl console connections attach|remove` in an owner turn. The owner signs in on the site's
+  Connections page (or types a key with `opsctl connections key`), and the job goes on with the server's tools. A new
+  server needed a shell on the PC before, and every lane and role of the user got it. Without an attached server nothing
+  changes. The sign-in needs hub v3.107 (job ccfd353f).
+- A kit MCP server that a session leaves out (`OPS_MCP_SERVERS`) now serves no tools instead of exiting. Claude Code
+  cached the exit as a failed connection, so for 15 minutes other sessions of the same user skipped Semgrep, context7 or
+  the browser tools they needed. Kit 0.24.4.
+- The Builder of an AI-managed project runs as plain Claude Code: no agent file and no forced skills, a task of at most
+  150 words and its own permissions, both from one role table, `opsctl/roles.json`. Pushes to main, force pushes, the
+  secrets files and the account's connectors are refused in code for every role in the table. When the project's mode
+  cannot be read, its Builder waits for the next poll. Classic projects launch as before (job 31fbf312).
+- The kit's guard applies its no-go rules in `dontAsk` sessions too, not only in `bypassPermissions` (job 31fbf312).
+- Jobs of an AI-managed project (hub project mode `managed`) get a research rule, in code: at most 10 web searches per
+  job with its subagents, then the next one is refused until the project manager raises the limit (`opsctl project
+  search-limit`); findings are saved and reused per project (`opsctl research save|find|list`). All other jobs launch as
+  before (job 713c8d5e).
+- `opsctl console close-unmet <id> --items 3,done:2 --reason "..." [--follow-up <id>]`: the lane console, in an owner turn,
+  ends a merged job whose after-merge items will not be met. The job is done and shows those items as not met, never as
+  proven. It stayed in review for good before. The listener also tells the hub about a merge no webhook reported, and a
+  flag left on a done job starts no Devops. Needs hub v3.106 (job 438a609b).
+- `opsctl web read|shot`: a page's text through agent-browser on the light Lightpanda engine, with Chrome as the fallback
+  and for screenshots. `opsctl setup` installs both tools at pinned versions under `~/.local`; a failed install only warns.
 - The owner signs this device in to Claude from the site's Connections page: the listener starts `opsctl claude-login`,
   which sends the sign-in link to the hub and types in the code the owner pastes there. The tokens stay in Claude Code on
   the device. An expired login needed a shell on the PC before, and stopped every agent until then. Needs hub v3.105.
 - `opsctl connections` reports a signed-out Claude login as `expired`. It said `unknown`, because `claude auth status`
   exits 1 when it is signed out.
+- The hub Builders know that the update pass deploys ops-hub where `hub_deploy` is on: they wait for it, and flag Devops
+  when the hub is still old after it, instead of asking the owner for a deploy (job 880184bb).
+- After a merge, the listener brings a Builder back for its after-merge proofs only once the update pass that deploys the
+  merge has run, or after 20 minutes without a pass (3 hours while one runs). It came back at once before, tested the
+  old hub, and asked the owner for a deploy that ran by itself minutes later (job 880184bb).
 - The Builder reads prod logs (Loki) and traces (Tempo) itself, with named Grafana Cloud MCP read tools, to diagnose its
   job's failure. It could only set a devops flag and wait before (job 92fd8b04).
 - Waiting jobs start by the hub's priority (0 first), then the oldest. It was oldest first. A priority changed on the hub

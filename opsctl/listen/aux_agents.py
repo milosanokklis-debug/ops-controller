@@ -3,7 +3,7 @@ included)."""
 import os
 import re
 
-from opsctl import agents, browser_gate, direction, rules
+from opsctl import agents, browser_gate, direction, managed, rules
 from opsctl.hub import HubError
 from opsctl.jobcli import NOT_ACHIEVED, QA_TEXT_MAX
 from opsctl.listen.common import (AUX_MAX, AUX_TRIES, CI_HANDBACK, ESCALATED, QA_HANDBACK, QA_PASS, _add_dirs,
@@ -38,10 +38,12 @@ class AuxMixin:
             self.log("job %s: cannot prepare for %s: %s" % (jid, role, e))
             return None
         sid = self.new_sid()
-        cmd = agents.command(role, job, cwd=cwd, session_id=sid, text=text, env=self.env, add_dirs=_add_dirs(cwd, overlay))
+        rule, hooks, board = managed.additions(self, role, job, now)
+        cmd = agents.command(role, job, cwd=cwd, session_id=sid, text=text + rule, env=self.env,
+                             add_dirs=_add_dirs(cwd, overlay), hooks=hooks)
         try:
             env = agents.env(self.env, role, jid, self.state_dir, gh_token=(overlay or {}).get("GH_TOKEN"), check=check)
-            env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"})
+            env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"}, **board)
             h = self.launcher.launch(cmd, env)
         except Exception as e:
             self.log("job %s: launch of %s failed: %s" % (jid, role, e))

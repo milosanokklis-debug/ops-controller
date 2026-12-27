@@ -94,6 +94,8 @@ read-only: print the hub guide, the command reference or ops-hub's API doc
 
 - `opsctl setup`: set up this OS user; see `opsctl setup --help`
 - `opsctl project`: a project agent's doc and sections calls; see `opsctl project --help`
+- `opsctl research`: a managed project's saved findings; see `opsctl research --help`
+- `opsctl web`: a web page's text or screenshot; see `opsctl web --help`
 - `opsctl console`: the lane console's job board; see `opsctl console --help`
 - `opsctl concierge`: the Concierge's jobs and relays in every lane; see `opsctl concierge --help`
 - `opsctl connections`: this device's logins and connections; see `opsctl connections --help`
@@ -491,6 +493,29 @@ record a step only the owner can do as a to-do of this job; a repeat adds none
 - `--title TITLE` (required): what the owner has to do, in a few words
 - `--steps-file STEPS_FILE` (required): plain numbered steps with links; never a secret
 - `--blocks BLOCKS` (required): what does not work until it is done
+
+### `opsctl job connection`
+
+devops: the MCP servers attached to this lane, for its Builders only
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+
+### `opsctl job connection attach`
+
+attach a public https MCP server as <lane>-<name>; prints the owner's step when it needs a login or a key
+
+- `name` (required): a-z, 0-9 and -, without the lane
+- `url` (required): the vendor's official https address, with no query
+
+### `opsctl job connection remove`
+
+log out and detach it
+
+- `name` (required): as it was attached, without the lane
+
+### `opsctl job connection list`
+
+this lane's servers with their state
 
 ### `opsctl job browser`
 

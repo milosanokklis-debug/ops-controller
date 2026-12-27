@@ -17,6 +17,7 @@ SCRIPT = os.path.join(ROOT, "scripts", "gen_workflow.py")
 DOC = os.path.join("docs", "workflow.json")
 GUIDE = os.path.join("docs", "hub", "guide.md")
 SECRETS_RULE = "Read(~/.config/ops/**)"
+SECRETS = "Read the hub's secrets file"
 
 
 class WorkflowCase(unittest.TestCase):
@@ -131,9 +132,9 @@ class RoleTest(WorkflowCase):
                 continue
             deny = self.gen.classic_facts(ROOT, role).deny
             r = self.role(role)
-            self.assertEqual(self.gen.SECRETS[0] in r["may"], SECRETS_RULE not in deny, role)
-            self.assertEqual(self.gen.SECRETS[1] in r["may_not"], SECRETS_RULE in deny, role)
-        self.assertIn(self.gen.SECRETS[1], self.role("builder")["may_not"])
+            self.assertEqual(SECRETS in r["may"], SECRETS_RULE not in deny, role)
+            self.assertEqual(SECRETS in r["may_not"], SECRETS_RULE in deny, role)
+        self.assertIn(SECRETS, self.role("builder")["may_not"])
 
     def test_capabilities_follow_commands_tools_and_deny_rules(self):
         facts = self.gen.Facts
@@ -144,16 +145,28 @@ class RoleTest(WorkflowCase):
         self.assertNotIn("Merge a pull request", may_not)  # nothing forbids it, so the page does not say so
         may, may_not = self.gen.permissions(facts({"review", "done"}, None, agents.MERGE_DENY))
         self.assertIn("Change code", may)
-        self.assertIn("Merge a pull request once its checks pass", may)
+        self.assertIn("Merge a pull request", may)
         self.assertNotIn("Merge a pull request", may_not)
         self.assertIn("Merge a pull request", self.gen.permissions(facts(set(), None, agents.MERGE_DENY))[1])
         self.assertIn("Change code", self.gen.permissions(facts(set(), None, ["Edit"]))[1])
         self.assertIn("Change code", self.gen.permissions(facts(set(), None, ["Bash(git push*)"]))[1])
 
-    def test_every_command_a_capability_names_is_a_real_one(self):
-        known = set().union(*jobcli.ROLE_CMDS.values())
+    def test_every_command_and_rule_a_capability_names_is_a_real_one(self):
+        known = set().union(*jobcli.ROLE_CMDS.values()) | {"ask owner"}
+        rules = agents.AUDIT_DENY + agents.MANAGER_DENY + agents.SECRET_DENY + agents.REPO_DENY
         for cap in self.gen.CAPABILITIES:
-            self.assertLessEqual(set(cap.commands), known, cap.may)
+            self.assertLessEqual(set(cap.commands), known, cap.text)
+            self.assertLessEqual(set(cap.denied_by), set(rules), cap.text)
+
+    def test_who_reaches_the_owner_directly(self):
+        ask = "Ask you for a decision or a step only you can do"
+        for role in ("qualifier", "steven", "devops", "builder", "taskmaster"):
+            self.assertIn(ask, self.role(role)["may"], role)
+        self.assertIn(ask, self.role("qa-kevin")["may_not"])
+
+    def test_every_role_of_today_may_do_something(self):
+        for r in self.view()["roles"]:
+            self.assertIn("Read the code and run its checks", r["may"], r["id"])
 
     def test_only_the_owner_approves(self):
         for r in self.view()["roles"]:

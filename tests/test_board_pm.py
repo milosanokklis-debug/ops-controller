@@ -725,6 +725,16 @@ class TodaysPath(PmCase):
         self.assertEqual(self.hub.calls.count(("board_messages",)), 1)
         self.assertEqual(len([m for m in self.logs if "/boards" in m]), 1)
 
+    def test_a_hub_that_got_the_routes_is_asked_again_after_a_restart(self):
+        self.w.board_routes = False
+        self.steven_answers()
+        self.end("steven")
+        self.w.board_routes = True
+        self.restart_listener()
+        self.w._set_flag(self.waiting(), "devops", "npm install fails", "device:d1")
+        self.run_for(300)
+        self.assertIn("pm", self.roles())
+
     def test_a_classic_project_never_starts_the_pm_and_its_hub_calls_are_as_before(self):
         calls = []
         for standing in (False, True):

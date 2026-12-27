@@ -112,6 +112,7 @@ class RepairTest(RepairCase):
         state, note = self.go()
         self.assertEqual(state, "done", note)
         self.assertIn(self.one[:12], note)
+        self.assertNotIn("[redacted]", note)
         self.assertEqual(self.refs(), dict(before, **{"refs/heads/" + BRANCH: self.one}))
         self.assertEqual(self.go()[0], "done", "a second run after a lost answer finds the branch there")
 
@@ -151,7 +152,7 @@ class RepairTest(RepairCase):
               "isCrossRepository": False, "mergedAt": "2026-12-01T00:00:00Z"}
         with open(os.path.join(self.bin, "prs.json"), "w") as f:
             json.dump([pr], f)
-        self.refused("failed", "/pull/7")
+        self.refused("failed", "PR #7")
         with open(os.path.join(self.bin, "prs.json"), "w") as f:
             json.dump([dict(pr, state="OPEN")], f)
         open(os.path.join(self.bin, "gh-down"), "w").close()

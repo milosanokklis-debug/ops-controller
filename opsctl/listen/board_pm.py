@@ -5,16 +5,23 @@ Events of the job loop (`_pm_first`: a question, a stalled or devops flag, used-
 QA Kevin's findings) hold today's path while the run waits or lasts; what the PM leaves goes on that path. Events of a
 board (`_pm_event`: a job that failed or died, an owner message, in a project every fault of project_manager.faults)
 wait in pm_q (saved) until their run ended. A run counts in tries as `pm:<event>`.
+Limits: PM_RUNS a board and UTC day (pm_runs, saved); at the cap the owner gets one HELPMEE that day, a project's events
+and owner messages wait for the next day, the rest of a standing board takes today's path. RETURNS runs on one problem (a
+job and kind; pm_tries, saved): the next return is one HELPMEE and no run, and the flag takes today's path.
 Hub reads: the unread messages once per full job list, a board job that left the open list once. A classic project, a
 hub before v3.109 and standing_board_pm false keep today's path.
 """
 from opsctl import agents, limits, managed, rules
 from opsctl.hub import HubError
-from opsctl.listen.common import ENDED, MERGE_REFUSED, update_notice
+from opsctl.listen.common import ENDED, MERGE_REFUSED, _active, update_notice
+from opsctl.listen.project_manager import _day
 from opsctl.listen.project_scribe import JOB_KEYS
 from opsctl.pmcli import DEVOPS_PREFIX, RETRYABLE
 
 PM_JOB_KEYS = JOB_KEYS + ("board_id",)
+PM_RUNS = 20
+RETURNS = 2
+NEVER_A_RETURN = ("message", "review", "verify")  # each one is new work, not a problem that came back
 TEXT_MAX = 4000
 PROJECT_ONLY = ("helpmee", "qa-fail")
 FLAGGED = ("question", "stalled", "devops", "ci", "helpmee")  # gone from the queue once the job no longer shows them
@@ -33,8 +40,8 @@ def _about(job, text):
 
 
 class BoardPmMixin:
-    """Methods of Listener (opsctl/listener.py); its state: pm_q, pm_watch, pm_jobs (saved), pm_unread, pm_seen,
-    pm_routes (memory)."""
+    """Methods of Listener (opsctl/listener.py); its state: pm_q, pm_watch, pm_jobs, pm_runs, pm_tries (saved),
+    pm_unread, pm_waits, pm_seen, pm_routes (memory)."""
 
     def _has_pm(self, job):
         """Whether the job's board has a PM, from what is known here: no hub read."""
@@ -68,19 +75,21 @@ class BoardPmMixin:
         self.pm_seen.add(key)
         if self._pm_held(key, now):
             return True
-        if self.tries.get(key) or (pid and self._manager_blocked(now)):
+        if self.tries.get(key) or (pid and self._manager_blocked(now)) or (not pid and self._pm_capped(job, [event], now)):
             return False
-        self._pm_event(key, event, job, "Job %s (%s): %s." % (jid, agents._one(job.get("state"), 20), WHAT[kind]),
+        self._pm_event(key, event, job, jid, "Job %s (%s): %s." % (jid, agents._one(job.get("state"), 20), WHAT[kind]),
                        _about(job, text))
         return True
 
-    def _pm_event(self, key, event, job, line, text):
-        """Queue the event once, on the project's plan job or the standing board's own job."""
+    def _pm_event(self, key, event, job, about, line, text):
+        """Queue the event once, with the problem of the job (or project) `about` it, on the project's plan job or the standing board's own job."""
         if self.tries.get(key) or key in self.pm_q:
             return
         plan = (self.project_plans.get(job.get("project_id")) or (None,))[0]
+        kind = event.split(":")[0]
+        problem = event if kind in ("question", "ci") else "%s:%s" % ("failed" if kind == "dead" else kind, about)
         self.pm_q[key] = {"job": {k: (plan or job).get(k) for k in PM_JOB_KEYS},
-                          "event": {"key": event, "kind": event.split(":")[0], "line": line, "text": text}}
+                          "event": {"key": event, "kind": kind, "line": line, "text": text}, "problem": problem}
         self.log("board %s: %s goes to the project manager" % (agents.board_id(job), event))
 
     def _pm_held(self, key, now):
@@ -100,10 +109,59 @@ class BoardPmMixin:
                 continue
             if now < self.recover_next.get(key, 0) or (job.get("project_id") and self._manager_blocked(now)):
                 continue
-            self._launch_aux(str(job["id"]), "pm", job, now, key, agents.prompt("pm", job, event=e["event"], env=self.env))
-            if kind == "message" and self.tries.get(key) and not any(a.get("key") == key for a in self.aux.values()):
-                del self.tries[key]  # nobody else takes the owner's message: tried again, still unread
+            if kind not in NEVER_A_RETURN and self.pm_tries.get(e["problem"], 0) >= RETURNS:
+                if kind == "helpmee" or self._pm_helpmee(job, now, key, "came back after %d runs of the project manager: %s %s"
+                                                         % (RETURNS, e["event"]["line"], " ".join(e["event"]["text"].split())[:500])):
+                    self.tries[key] = 1
+                    del self.pm_q[key]
+                continue
+            if self._pm_capped(job, self._pm_waiting(job), now):
+                if not job.get("project_id") and kind != "message":
+                    del self.pm_q[key]
+                continue
+            k = "%s:pm" % job["id"]
+            if self._launch_aux(str(job["id"]), "pm", job, now, key, agents.prompt("pm", job, event=e["event"], env=self.env)):
+                self.aux[k]["problem"] = e["problem"]
+                self._pm_count(self.aux[k], 1)
+            elif kind == "message" and self.tries.pop(key, None):  # nobody else takes the owner's message: still unread
                 self.recover_next[key] = now + MERGE_REFUSED
+
+    def _pm_count(self, a, n):
+        """Count the PM run `a` (its aux record) on its board's day and its problem; n -1: it was stopped, not run."""
+        day, board = _day(a["started_at"]), a["board"]
+        ran = self.pm_runs.get(board)
+        self.pm_runs[board] = [day, max(0, (ran[1] if ran and ran[0] == day else 0) + n)]
+        self.pm_tries[a["problem"]] = self.pm_tries.get(a["problem"], 0) + n
+
+    def _pm_waiting(self, job):
+        board = agents.board_id(job)
+        return [e["event"]["key"] for k, e in self.pm_q.items() if agents.board_id(e["job"]) == board and not self.tries.get(k)]
+
+    def _pm_capped(self, job, waiting, now):
+        """True once the board had its PM_RUNS today; the owner hears it once a day."""
+        board, day = agents.board_id(job), _day(now)
+        ran = self.pm_runs.get(board)
+        if not ran or ran[0] != day or ran[1] < PM_RUNS:
+            return False
+        once = "pm-cap:%s:%s" % (board, day)
+        if not self.tries.get(once) and now >= self.recover_next.get(once, 0) and self._pm_helpmee(
+                job, now, once, "had its %d runs of today. Board %s waits with: %s" % (PM_RUNS, board, ", ".join(waiting)[:500])):
+            self.tries[once] = 1
+        return True
+
+    def _pm_helpmee(self, job, now, key, text):
+        """True when the owner has this HELPMEE. The hub keeps an older one that is still open instead, and refuses one on
+        a job that is done: tried again after MERGE_REFUSED."""
+        reason = "%s project manager: %s" % (limits.PREFIX, text)
+        try:
+            shown = _active(self.hub.set_flag(str(job["id"]), "helpmee", reason) or {}, "helpmee")
+        except HubError as e:
+            self.log("job %s: HELPMEE not set: %s" % (job["id"], e))
+            shown = None
+        if shown and shown.get("reason") == reason:
+            return True
+        self.recover_next[key] = now + MERGE_REFUSED
+        return False
 
     def _pm_faults(self, p, plan, found):
         """The faults() of an AI-managed project; its classic manager has nothing to do any more."""
@@ -113,7 +171,7 @@ class BoardPmMixin:
             if fault in cancelled:
                 continue
             event = ":".join(fault.split(":")[:2]) if fault.startswith("dead:") else fault
-            self._pm_event("pm:%s" % event, event, plan, line, "")
+            self._pm_event("pm:%s" % event, event, plan, fault.split(":")[1], line, "")
 
     def _pm_jobs(self, jobs, now):
         """A board job that left the open list and failed or died is an event; one that is open again may be one again."""
@@ -134,7 +192,7 @@ class BoardPmMixin:
             del self.pm_watch[jid]
             if job and job.get("state") in RETRYABLE and self._has_pm(job):
                 event = "%s:%s" % (job["state"], jid)
-                self._pm_event("pm:%s" % event, event, job, "Job %s of this board is %s." % (jid, job["state"]),
+                self._pm_event("pm:%s" % event, event, job, jid, "Job %s of this board is %s." % (jid, job["state"]),
                                _about(job, job.get("note")))
 
     def _pm_read_messages(self):
@@ -165,7 +223,7 @@ class BoardPmMixin:
                 continue
             job = (self.project_plans.get(board) or (self.pm_jobs.get(board),))[0]
             if job and self._has_pm(job):
-                self._pm_event(key, event, job, "The owner wrote to board %s." % board, m["text"])
+                self._pm_event(key, event, job, board, "The owner wrote to board %s." % board, m["text"])
             elif event not in self.pm_waits:
                 self.pm_waits.add(event)
                 self.log("message %d waits: board %s has no project manager or no job here yet" % (m["seq"], board))

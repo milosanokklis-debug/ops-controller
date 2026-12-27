@@ -255,7 +255,7 @@ def qualifier_tier(job):
 
 def board_id(job):
     """The project or standing board the job is on, "" when the hub does not say (before v3.103)."""
-    return str(job.get("project_id") or job.get("board_id") or "")
+    return str(job.get("board_id") or job.get("project_id") or "")
 
 
 def is_plan(job):

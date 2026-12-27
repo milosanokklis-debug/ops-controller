@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- Every AI-managed project and every standing board (jobs without a project) has its own project manager. It starts on an
+  event: a Builder's question, a failed or dead job, red CI the Builder could not fix, a stalled or devops flag, the
+  owner's message, in a project also a HELPMEE, QA Kevin's findings and the project checks. It settles the event with
+  `opsctl pm` within the limits, writes what it did and why in the board's log, and asks the owner for the rest with one
+  HELPMEE. BigBossSteven and Devops get only what it leaves. At most 20 runs per board a day, and two per problem. Classic
+  projects work as before. `standing_board_pm: false` in the PC's settings gives standing boards the old path; with a hub
+  before v3.109 they keep it by themselves (job a7b8b8fb).
 - The project manager of an AI-managed project works within limits the owner approves. The planner drafts them from the
   lane's context files, in its own words (`opsctl project put-limits`), shows them in the chat, and Start project approves
   them. By default money, deleting data, secrets, publishing, a new goal and other repos need the owner; the rest is

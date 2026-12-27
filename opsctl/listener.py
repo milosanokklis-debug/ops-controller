@@ -174,6 +174,8 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.pm_q = {}         # "pm:<event>" -> {job, event}: a PM run waiting to start or not ended (saved)
         self.pm_watch = {}     # id of an open job on a board with a PM -> its board (saved)
         self.pm_jobs = {}      # standing board -> an open job of it, or its last one: a message's run needs one (saved)
+        self.pm_runs = {}      # board -> [UTC day, PM runs that day] (saved)
+        self.pm_tries = {}     # problem -> PM runs on it (saved)
         self.pm_unread, self.pm_waits = [], set()  # owner messages not read; those logged as waiting (memory only)
         self.pm_seen = set()   # the flag and question events this poll still shows (memory only)
         self.pm_routes = None  # True or False once the hub answered or refused (before v3.109) /boards/messages (memory only)

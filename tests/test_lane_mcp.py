@@ -147,6 +147,8 @@ class AttachTest(LaneCase):
         self.job("hub", "attach", "fake", self.server("login").url)
         self.claude.fail = "list"
         self.assertEqual(self.rows("hub")["hub-fake"]["state"], "unknown")
+        self.job("hub", "attach", "fake", self.claude.local[lane_mcp.folder(self.envs["hub"])]["hub-fake"])
+        self.assertEqual([i["name"] for i in self.hub.reports[-1]].count("hub-fake"), 1)
 
 
 class RefusedTest(LaneCase):

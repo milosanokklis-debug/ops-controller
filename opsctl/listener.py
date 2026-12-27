@@ -72,6 +72,7 @@ from opsctl.listen.audit import AuditMixin
 from opsctl.listen.aux_agents import AuxMixin
 from opsctl.listen.ci_watch import CiWatchMixin
 from opsctl.listen.lease import LeaseMixin
+from opsctl.listen.login import LoginMixin
 from opsctl.listen.slots import LOCAL, SlotsMixin
 from opsctl.listen.stages import StagesMixin
 from opsctl.listen.qualifier_chat import ChatMixin
@@ -87,7 +88,7 @@ CAP_KEYS = {"personal": "project_usage_cap_pct", "work": "project_usage_cap_pct_
 
 
 class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWatchMixin, ChatMixin,
-               QaWatchMixin, ScribeMixin, AuditMixin, RecoverMixin, TaskmasterMixin):
+               QaWatchMixin, ScribeMixin, AuditMixin, RecoverMixin, TaskmasterMixin, LoginMixin):
     def __init__(self, hub, launcher, state_dir, lane, env, prepare, usage=None, threshold=90, poll=30, beat=60,
                  max_builds=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
                  session_exists=session_exists, device="this device", systemctl=None, owner=None, gh=None, poll_git=None,
@@ -146,6 +147,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.near = False
         self.near_sent = None  # the usage state last PUT to the hub
         self.usage_until = 0   # a run stopped on the usage limit: no aux run starts before this (saved)
+        self.login_hold = None  # a run stopped on the expired Claude login: nothing starts, opsctl/listen/login.py (saved)
         self.win_sent = None   # (windows body, when) last PUT to /usage/windows (memory only)
         self.paused = None     # why claims stopped (lane mismatch)
         self.started = False
@@ -377,16 +379,21 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         for j in jobs or []:
             if isinstance(j, dict) and str(j.get("id")) in self.slots:
                 self.jobs[str(j["id"])] = j
+        self._login_ask()
         self.on_poll(jobs or [], now)
         self._merge_update(now)
         if self.paused:
             return
-        self._resume_paused(now)
-        self._resume_waiting(now)
-        claimed = self._start_queued(now)
+        claimed = None
+        if not self.login_hold:
+            self._resume_paused(now)
+            self._resume_waiting(now)
+            claimed = self._start_queued(now)
         if self.paused:
             return
         self._audit_poll(jobs or [], now)
+        if self.login_hold:
+            return
         acts = dict(plan(jobs, self.lane))
         if claimed:
             acts.pop(claimed["id"], None)
@@ -513,7 +520,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 continue
             if _active(j, "question") and jid in self.slots:  # Steven runs where the Builder's slot is
                 self._steven(jid, j, now)
-            if jid in self.qsteven:  # Steven answers the Qualifier's questions on the device whose Qualifier asked
+            if jid in self.qsteven and not self.login_hold:  # Steven answers the Qualifier's questions on the device whose Qualifier asked
                 if j.get("state") == "needs_answers" and not agents.is_plan(j):
                     self._qualifier_steven(jid, j, now)
                 else:

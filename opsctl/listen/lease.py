@@ -14,7 +14,8 @@ class LeaseMixin:
         full = not self._build_room() or self._claim_full()
         snap = {"slots": self.slots, "aux": self.aux, "check": self.check, "tries": self.tries, "lane": self.lane, "near": self.near,
                 "paused": self.paused, "ci": self.ci, "closed_noted": self.closed_noted,
-                "qsteven": self.qsteven, "usage_until": self.usage_until, "scribe_q": self.scribe_q,
+                "qsteven": self.qsteven, "usage_until": self.usage_until, "login_hold": self.login_hold,
+                "scribe_q": self.scribe_q,
                 "project_seen": self.project_seen, "manager_q": self.manager_q, "manager_runs": self.manager_runs,
                 "progress": self.progress, "audit": self.audit,
                 "selftest_tried": self.selftest_tried,
@@ -31,6 +32,7 @@ class LeaseMixin:
         d = state.load(self.state_dir).get("listener") or {}
         self.tries = dict(d.get("tries") or {})
         self.usage_until = d.get("usage_until") if isinstance(d.get("usage_until"), (int, float)) else 0
+        self.login_hold = d.get("login_hold")
         self.qsteven = {k: v for k, v in (d.get("qsteven") or {}).items() if isinstance(v, dict)}
         self.scribe_q = {k: v for k, v in (d.get("scribe_q") or {}).items() if isinstance(v, dict) and isinstance(v.get("job"), dict)}
         self.project_seen = {k: v for k, v in (d.get("project_seen") or {}).items() if isinstance(v, str)}
@@ -47,6 +49,8 @@ class LeaseMixin:
                 self.aux_handles[k] = PidHandle(a["pid"], a.get("session_id"), self.pid_alive, a.get("log"))
             elif isinstance(a, dict):  # ended while the listener was down: its final row (v3.18)
                 self._run_row(a.get("role"), a.get("job_id"), a.get("log"), a.get("started_at"), now, agent=a.get("agent"))
+                if self._login_hit(a.get("job_id"), a.get("role"), a.get("log"), now):
+                    self._try_back(a)
         self.check = d.get("check")
         self._audit_adopt(d.get("audit"))
         saved = d.get("slots") or {}
@@ -128,7 +132,7 @@ class LeaseMixin:
             s = self.slots.get(jid)
         if not s or s.get("state") not in ("waiting", "resume") or not isinstance(job, dict) or _open_questions(job):
             return
-        if s["role"] == "builder" and self._resume_held(jid, now):
+        if self._resume_held(jid, now):
             return
         seen = set(s.get("seen_q") or [])
         answered = [q for q in job.get("questions") or [] if q.get("answer") is not None and q.get("id") not in seen]

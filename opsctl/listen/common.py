@@ -52,7 +52,7 @@ CLEARED_FLAGS = ("devops", "helpmee")  # a dead Builder whose job had one is res
 CLEARED_NOTE = ("The devops or helpmee flag on your job was cleared after your session had exited. See what was fixed "
                 "(progress log, answers), then continue from the progress log and the branch. " + RUN_RULES)
 PARK_EVERY = 600  # a parked slot's other job is read at most this often once the poll list does not show it
-PARKABLE = ("dead", "resume", "usage", "parked")  # slots a park request parks at once: no agent runs in them
+PARKABLE = ("dead", "resume", "usage", "login", "parked")  # slots a park request parks at once: no agent runs in them
 UNPARKED_NOTE = ("The listener started you again: you were parked until job %s ended, and it is %s now. Continue "
                  "from the progress log and the branch. " + RUN_RULES)
 CI_HANDBACK = ("Devops handed CI back to you: a check on your PR fails because of the job's own code. Fix it on the "

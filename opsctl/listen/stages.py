@@ -80,8 +80,9 @@ class StagesMixin:
                 a = self.aux.pop(k, {})
                 self._run_row(a.get("role"), a.get("job_id"), a.get("log"), a.get("started_at"), now, killed, a.get("agent"))
                 self.log("job %s: %s ended" % (a.get("job_id"), a.get("role")))
-                if not killed and self._limit_hit(a.get("log"), now) and a.get("key") in self.tries:
-                    self.tries[a["key"]] -= 1  # the limit stopped it: the try comes back, the trigger runs it again
+                if not killed and (self._limit_hit(a.get("log"), now)
+                                   or self._login_hit(a.get("job_id"), a.get("role"), a.get("log"), now)):
+                    self._try_back(a)
         for jid, h in list(self.handles.items()):
             rc = h.poll()
             if rc is None:
@@ -92,6 +93,11 @@ class StagesMixin:
                 continue
             self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), now, rc < 0, s.get("agent"))
             self._ended(jid, s, rc, now)
+
+    def _try_back(self, a):
+        """The usage limit or the Claude login stopped the aux run: its try comes back, the trigger runs it again."""
+        if a.get("key") in self.tries:
+            self.tries[a["key"]] -= 1
 
     def _fresh(self, jid):
         """The job (GET /jobs/:id), None when the hub does not know it, False when unknown (a hub error or a reply
@@ -119,6 +125,7 @@ class StagesMixin:
 
     def _ended(self, jid, s, rc, now):
         self.after_merge_wait.pop(jid, None)
+        login = self._login_hit(jid, s["role"], s.get("log"), now)
         job = self._fresh(jid)
         known = job is not False
         if job is False:
@@ -144,6 +151,10 @@ class StagesMixin:
             return
         if resume_at:
             self._pause(jid, s, resume_at, now)
+            return
+        if login:
+            s.update(state="login", login_at=now, why="stopped on the expired Claude login")
+            self.log("job %s: %s waits for a Claude sign-in" % (jid, s["role"]))
             return
         if known and self._auto_resume(jid, s, job, rc, now):
             return
@@ -234,7 +245,7 @@ class StagesMixin:
         if n >= AUTO_RESUMES:
             self._stalled(jid, job, n + 1, self._after_merge_due(jid, job, now))
             return False
-        if self._near_now(now) or not self._build_room(jid):
+        if self._resume_held(jid, now):
             s.update(state="resume", auto_resumes=n + 1, why="exited rc 0 with the job still %s" % job.get("state"))
             self.log("job %s: Builder %s; resumed once a build slot is free" % (jid, s["why"]))
             return True
@@ -414,7 +425,9 @@ class StagesMixin:
     def launch(self, jid, role, job, now, resume=None, text=None, model=None, fail_job=True, is_managed=False):
         """model: the one the resumed session started with; None = agents.model_for (the Qualifier's pre-check).
         fail_job False: a failure only logs (a usage pause tries again later) instead of completing the job failed.
-        is_managed: the role runs from the role table (agents.command)."""
+        is_managed: the role runs from the role table (agents.command). Nothing starts during a login hold."""
+        if self.login_hold:
+            return None
         try:
             cwd, overlay = self.prepare(job, role)
         except workspace.CloneMismatch as e:

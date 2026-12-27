@@ -29,8 +29,8 @@ class AuxMixin:
         return "%s:%s" % (jid, role) in self.aux
 
     def _launch_aux(self, jid, role, job, now, key, text, check=None):
-        if now < self.usage_until:
-            return None  # a run stopped on the usage limit: nothing starts before it resets
+        if self.login_hold or now < self.usage_until:
+            return None  # a run stopped on the Claude login or the usage limit: nothing starts before that is over
         self.tries[key] = self.tries.get(key, 0) + 1  # a failed prepare or launch counts too, so it ends
         try:
             cwd, overlay = self.prepare(job, role)
@@ -191,8 +191,8 @@ class AuxMixin:
                 continue
             if rq.get("kind") == "park":
                 continue  # stages._take_parks reads it once no agent runs in the slot
-            if s["role"] == "builder" and self._resume_held(jid, now):
-                continue  # kept until usage is ok again and a build slot is open
+            if self._resume_held(jid, now):
+                continue  # kept until the Claude login works, usage is ok again and a build slot is open
             qa_ref = "%s:%s" % (jid, agents._one(rq.get("sha"), 64))
             if rq.get("kind") == "qa-handback" and self._manager_held("manager:qa-fail:" + qa_ref, now):
                 continue  # held for the project-manager: no hub read per poll

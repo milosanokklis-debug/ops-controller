@@ -19,7 +19,7 @@ class TaskmasterMixin:
         if self.check:
             self._check_end()
         if (not self.taskmaster or self.check or now < self.check_next or self.paused or self.near
-                or now < self.usage_until):
+                or self.login_hold or now < self.usage_until):
             return
         self.check_next = now + CHECK_EVERY
         busy = plan(jobs, self.lane) or any(s.get("state") in ("running", "queued") for s in self.slots.values())
@@ -77,10 +77,11 @@ class TaskmasterMixin:
         except checksite.SiteError as e:
             self.log("job %s: website copy not removed, the sweep retries: %s" % (jid, e))
         shutil.rmtree(os.path.join(self.state_dir, "taskmaster", jid), ignore_errors=True)
-        limited = self.tries.get(self._check_key()) == 0  # _reap gave the try back: the usage limit stopped the run
+        limited = self.tries.get(self._check_key()) == 0  # _reap gave the try back: the limit or the login stopped the run
+        stop = "the Claude login expired" if self.login_hold else "the run stopped on the Claude usage limit"
         try:
-            self.hub.release_check(self.check["id"], self.check["token"], "the run stopped on the Claude usage limit"
-                                   if limited else "the run ended without a result", failed=not limited)
+            self.hub.release_check(self.check["id"], self.check["token"],
+                                   stop if limited else "the run ended without a result", failed=not limited)
         except HubError as e:
             if e.status not in (403, 404, 409):
                 self.log("job %s: its check is not given back yet: %s" % (jid, e))

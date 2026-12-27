@@ -1,0 +1,164 @@
+"""docs/workflow.json, the data of the website's Workflow page, is generated and must match its sources."""
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import re
+import shutil
+import tempfile
+import unittest
+from unittest import mock
+
+from opsctl import agents, jobcli
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPT = os.path.join(ROOT, "scripts", "gen_workflow.py")
+DOC = os.path.join("docs", "workflow.json")
+GUIDE = os.path.join("docs", "hub", "guide.md")
+SECRETS_RULE = "Read(~/.config/ops/**)"
+
+
+class WorkflowCase(unittest.TestCase):
+    def setUp(self):
+        self.assertTrue(os.path.isfile(SCRIPT), "scripts/gen_workflow.py is missing")
+        spec = importlib.util.spec_from_file_location("gen_workflow", SCRIPT)
+        self.gen = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.gen)
+
+    def check(self, root=ROOT):
+        """(exit code, stderr) of `gen_workflow.py --check`."""
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = self.gen.main(["--check", "--root", root])
+        return code, err.getvalue()
+
+    def view(self, name="today"):
+        return next(v for v in self.gen.build(ROOT)["views"] if v["id"] == name)
+
+    def role(self, role, view="today"):
+        return next(r for r in self.view(view)["roles"] if r["id"] == role)
+
+
+class CheckTest(WorkflowCase):
+    def test_the_committed_file_is_current(self):
+        self.assertEqual(self.check(), (0, ""))
+
+    def test_a_changed_model_is_stale(self):
+        with mock.patch.dict(agents.ROLES, {"devops": ("devops", "opus")}):
+            code, err = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("python3 scripts/gen_workflow.py", err)
+
+    def test_a_removed_command_is_stale(self):
+        with mock.patch.dict(jobcli.ROLE_CMDS, {"steven": jobcli.ROLE_CMDS["steven"] - {"answer"}}):
+            self.assertEqual(self.check()[0], 1)
+
+    def test_a_changed_guide_line_is_stale_and_the_script_repairs_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for d in ("agents", "docs", "opsctl", os.path.join("plugins", "kit-code", "agents")):
+                shutil.copytree(os.path.join(ROOT, d), os.path.join(tmp, d))
+            self.assertEqual(self.check(tmp)[0], 0)
+            path = os.path.join(tmp, GUIDE)
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text.replace("- Devops: fixes", "- Devops: quickly fixes"))
+            self.assertEqual(self.check(tmp)[0], 1)
+            self.assertEqual(self.gen.main(["--root", tmp]), 0)
+            self.assertEqual(self.check(tmp)[0], 0)
+            with open(os.path.join(tmp, DOC), encoding="utf-8") as f:
+                self.assertIn("Quickly fixes", f.read())
+
+
+class ViewsTest(WorkflowCase):
+    def test_steps_arrows_and_actors_point_at_what_exists(self):
+        for view in self.gen.build(ROOT)["views"]:
+            steps = [s["id"] for s in view["steps"]]
+            roles = [r["id"] for r in view["roles"]]
+            self.assertEqual(len(steps), len(set(steps)))
+            for s in view["steps"]:
+                self.assertIn(s["actor"], roles + ["owner", "system"], s["id"])
+                self.assertIn(s["lane"], ("main", "side"))
+                self.assertIn(s["status"], ("built", "planned"))
+            for a in view["arrows"]:
+                self.assertIn(a["from"], steps)
+                self.assertIn(a["to"], steps)
+                self.assertTrue(a["label"].strip())
+            self.assertEqual({s["actor"] for s in view["steps"]} - {"owner", "system"}, set(roles))
+
+    def test_every_listener_role_is_shown_or_left_out_with_a_reason(self):
+        shown = {r["id"] for r in self.view()["roles"]}
+        left_out = self.gen.NOT_SHOWN
+        self.assertEqual(set(agents.ROLES), (shown & set(agents.ROLES)) | set(left_out))
+        self.assertFalse(shown & set(left_out))
+        self.assertTrue(all(reason.strip() for reason in left_out.values()))
+
+    def test_an_arrow_to_a_missing_step_is_refused(self):
+        with mock.patch.object(self.gen, "TODAY_ARROWS", self.gen.TODAY_ARROWS + [("build", "nowhere", "x")]):
+            with self.assertRaisesRegex(ValueError, "nowhere"):
+                self.gen.build(ROOT)
+
+    def test_the_owner_is_reached_by_approval_question_and_help(self):
+        owner = {s["id"] for s in self.view()["steps"] if s["actor"] == "owner"}
+        self.assertLessEqual({"request", "approve", "owner-question", "owner-help"}, owner)
+
+    def test_started_by_is_the_labels_of_the_arrows_into_the_role(self):
+        view = self.view()
+        for role in view["roles"]:
+            mine = {s["id"] for s in view["steps"] if s["actor"] == role["id"]}
+            want = [a["label"] for a in view["arrows"] if a["to"] in mine and a["from"] not in mine]
+            self.assertEqual(role["started_by"], list(dict.fromkeys(want)))
+            self.assertTrue(want, role["id"])
+
+
+class RoleTest(WorkflowCase):
+    def test_model(self):
+        self.assertEqual(self.role("devops")["model"], "Sonnet")
+        self.assertEqual(self.role("qa-kevin")["model"], "Opus")
+        self.assertEqual(self.role("builder")["model"], "Opus or Sonnet, by the job")
+        self.assertEqual(self.role("verifier")["model"], "Opus")
+
+    def test_role_texts_are_plain_words(self):
+        for view in self.gen.build(ROOT)["views"]:
+            for r in view["roles"]:
+                text = " ".join([r["task"] or ""] + r["may"] + r["may_not"] + r["started_by"])
+                self.assertIsNone(re.search(r"`|opsctl|--\w|\w/\w", text), text)
+
+    def test_no_role_may_read_secrets_when_its_rules_forbid_it(self):
+        for role in agents.ROLES:
+            if role in self.gen.NOT_SHOWN:
+                continue
+            deny = self.gen.classic_facts(ROOT, role).deny
+            r = self.role(role)
+            self.assertEqual(self.gen.SECRETS[0] in r["may"], SECRETS_RULE not in deny, role)
+            self.assertEqual(self.gen.SECRETS[1] in r["may_not"], SECRETS_RULE in deny, role)
+        self.assertIn(self.gen.SECRETS[1], self.role("builder")["may_not"])
+
+    def test_capabilities_follow_commands_tools_and_deny_rules(self):
+        facts = self.gen.Facts
+        may, may_not = self.gen.permissions(facts({"answer"}, ["Read", "Bash"], []))
+        self.assertIn("Answer other agents' questions", may)
+        self.assertIn("Change code", may_not)
+        self.assertIn("Restart a stopped job", may_not)
+        self.assertNotIn("Merge a pull request", may_not)  # nothing forbids it, so the page does not say so
+        may, may_not = self.gen.permissions(facts({"review", "done"}, None, agents.MERGE_DENY))
+        self.assertIn("Change code", may)
+        self.assertIn("Merge a pull request once its checks pass", may)
+        self.assertNotIn("Merge a pull request", may_not)
+        self.assertIn("Merge a pull request", self.gen.permissions(facts(set(), None, agents.MERGE_DENY))[1])
+        self.assertIn("Change code", self.gen.permissions(facts(set(), None, ["Edit"]))[1])
+        self.assertIn("Change code", self.gen.permissions(facts(set(), None, ["Bash(git push*)"]))[1])
+
+    def test_every_command_a_capability_names_is_a_real_one(self):
+        known = set().union(*jobcli.ROLE_CMDS.values())
+        for cap in self.gen.CAPABILITIES:
+            self.assertLessEqual(set(cap.commands), known, cap.may)
+
+    def test_only_the_owner_approves(self):
+        for r in self.view()["roles"]:
+            self.assertNotIn("Approve a plan", r["may"])
+
+
+if __name__ == "__main__":
+    unittest.main()

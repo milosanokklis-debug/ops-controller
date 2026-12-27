@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Two steps that sent the owner to a terminal now end on the website: moving a job's own branch back to a commit, and
+  giving a device a missing credential. Builders and Devops ask with `opsctl job owner-action branch-repair|credential`.
+  The device checks the branch again before one push with a lease; a credential is encrypted in the owner's browser, tried
+  on the device and stored only when it works. `opsctl connections` shows the website's token as `planner-access`. An owner
+  step or helpmee that names the old commands or a git force-push is refused and names the action. Agents still cannot
+  force-push. Needs hub v3.110 (job 3f69c741).
 - The project manager of an AI-managed project works within limits the owner approves. The planner drafts them from the
   lane's context files, in its own words (`opsctl project put-limits`), shows them in the chat, and Start project approves
   them. By default money, deleting data, secrets, publishing, a new goal and other repos need the owner; the rest is

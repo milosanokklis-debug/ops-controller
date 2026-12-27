@@ -45,7 +45,7 @@ def _store_planner(env, base, value):
     return why
 
 
-def _store_for(env, name):
+def store_for(env, name):
     """What tries a value for this name and stores it when it works; it returns why not, or None."""
     if name == attachments.ROW:
         base = attachments.access_site(env, settings.load(env))
@@ -101,7 +101,7 @@ def _value(hub, command_id, device, name, cli, env, clock):
 def receive(hub, command_id, device, name, cli, env, clock=time.monotonic):
     """(ok, note). Raises Over when the hub ended the request, HubError when the key could not be sent."""
     try:
-        store = _store_for(env, name)
+        store = store_for(env, name)
         why = store(_value(hub, command_id, device, name, cli, env, clock))
     except Refused as e:
         why = str(e)

@@ -582,8 +582,8 @@ older kit the variable is ignored and every server starts.
 ## MCP servers attached to one lane (hub contract v3.107)
 Builders get the MCP servers attached to their lane, and nobody else does (`opsctl/lane_mcp.py`).
 - Path: a Builder flags `connection needed: <name> <https url>: <why>`; Devops checks the vendor's documentation and runs
-  `opsctl job connection attach`; the owner signs in on the site's Connections page, or types a key on the PC with `opsctl
-  connections key`; the hub clears the `connection <full name>: ...` helpmee when a report shows it connected, and the
+  `opsctl job connection attach`; the owner signs in on the site's Connections page, or adds the server's key there
+  (Owner actions on the site); the hub clears the `connection <full name>: ...` helpmee when a report shows it connected, and the
   listener resumes the Builder. There is no yes per server. The lane console can attach too, in an owner turn.
 - Profile: the folder `mcp` next to the instance's `settings.json`, so two lanes on one OS user never see each other's.
   Its `mcp.json` (0600) is the Builders' `--mcp-config` and holds a key when there is one. The name is always
@@ -631,7 +631,8 @@ to-do. At most 3 fix jobs per check and 2 fix rounds per job, then one owner to-
 (`opsctl/checksite.py`). The live website is never used for tests that write. `sweep` removes a copy that was left over.
 
 **Owner steps.** Builders, Devops and the Taskmaster record a step only the owner can do with `opsctl job owner-step`; the
-same title for the same job is one to-do. Text that looks like it holds a secret is refused.
+same title for the same job is one to-do. Text that looks like it holds a secret is refused, and so is text that sends the
+owner to a terminal for one of the two steps below.
 
 **The token guards against mistakes, not against a hostile process.** Only the holder of a check can record its result, and
 only the Taskmaster's env gets the token. Another process of the same OS user can read state.json or claim a check itself.
@@ -639,6 +640,38 @@ only the Taskmaster's env gets the token. Another process of the same OS user ca
 **Limits and off.** One Taskmaster per lane at a time and 24 runs per lane and UTC day. The hub setting `taskmaster_daily`
 changes that; 0 turns it off, and waiting checks stay waiting. `opsctl taskmaster list` shows the lane's checks and
 `opsctl taskmaster dry-run --job <id>` what would run; both only read.
+
+## Owner actions on the site (hub contract v3.110)
+Two blocked steps end on the website, without a terminal: a job's own branch goes back to a commit (one button), and a
+device gets a credential it lacks (one form). A Builder or Devops asks with `opsctl job owner-action`, the job holds a
+helpmee meanwhile, and the listener resumes it when the hub clears that. Agents still cannot force-push: the guard is
+unchanged and has no override. An older hub, client or listener makes the step say "not available yet".
+
+**Branch repair.** `owner-action branch-repair --repo --to --why` reads the tip and the commits that would go from GitHub
+(`opsctl/branch_repair.py`), so the owner sees facts and not the agent's words. He approves exactly that tip and target on
+the site; no `opsctl` or console command can. The hub then gives this device a `branch_repair` command, and the listener
+starts a child without a model. In a temporary bare clone it reads everything again and stops when the tip moved, the
+target is not a commit of the branch or is older than its start, the commits are not the ones shown, or a PR of the branch
+was merged. It pushes once, one ref with a lease on the shown tip, and reads the branch back. The branch is always
+`ops/<job id>`, built from the id, in one of the job's own repos. The commits that left stay readable on GitHub by their
+sha, so a leaked secret must still be replaced.
+
+**Credential.** For the website's access token (`planner-access`) and the key of an MCP server attached to this lane.
+1. The owner presses the button on a connection row; the hub creates a `credential` command for that device.
+2. The child (`opsctl credential-receive`) starts `ops-hub sealed-receive`, which makes a one-time ECDH P-256 key pair and
+   keeps the private key in its memory. The child posts the public key; the hub takes it once per command.
+3. The owner's browser encrypts the value to it (a new P-256 key, HKDF-SHA256, AES-256-GCM, bound to the command, the
+   device and the connection name). Only the sealed text leaves the browser.
+4. The hub holds the sealed text until the device takes it, once, and deletes it then, and on cancel, end and timeout (15
+   minutes).
+5. The child opens it through pipes, never an argument, an env, a file or a log, tries the value on its real target and
+   stores it only when it works. It reports ok or a fixed reason without any part of the value.
+
+Who can read the value: the owner's browser and that OS user's child process. It then rests in the user's keyring
+(`planner-access`) or in the lane's `mcp.json`, 0600 (a server's key). `opsctl planner-token set` and `opsctl connections
+key` still work on the PC.
+Honest limits: agents run as the same OS user, so the deny rules, not the encryption, keep them from the keyring. A
+website, hub or device identity in the wrong hands could swap the public key or the page's code.
 
 ## Usage limit
 A local usage reading (stream-json rate-limit events, statusline, `opsctl usage near`) or the hub's lane flag near

@@ -29,6 +29,9 @@ class Outdated(Exception):
     """The branch is no longer as the owner was shown."""
 
 
+ERRORS = (Refused, AccountError, claude.RepoError, workspace.WorkspaceError, settings.SettingsError, OSError)
+
+
 class Clone:
     """A bare clone of repo: `git` in it, and `gh`, as that repo's GitHub account."""
 
@@ -135,7 +138,7 @@ def repair(facts, env, url=workspace.repo_url):
             raise Outdated("the branch is at %s now" % (now[:12] if now else "no commit"))
     except Outdated as e:
         return "outdated", str(e)
-    except (Refused, AccountError, claude.RepoError, workspace.WorkspaceError, settings.SettingsError, OSError) as e:
+    except ERRORS as e:
         return "failed", scrub(e)
 
 

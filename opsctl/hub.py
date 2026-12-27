@@ -577,6 +577,10 @@ class CliHub:
         return self._ok("POST", "/credentials/%s/result" % _jid(command_id), {"ok": ok, "note": note})[1]
 
     # ---- contract v3.110: a job's branch moved back to a commit once the owner approved it (opsctl/branch_repair.py).
+    def ask_branch_repair(self, job_id, body):
+        """{repo, tip, target, commits, why}: the owner is asked to move the job's branch back to target."""
+        return self._ok("POST", "/jobs/%s/branch-repairs" % _jid(job_id), body)[1]
+
     def branch_repair_result(self, repair_id, state, note):
         """state: done, failed or outdated."""
         return self._ok("POST", "/branch-repairs/%s/result" % _jid(repair_id), {"state": state, "note": note})[1]

@@ -343,7 +343,8 @@ def site(env, conf, run=subprocess.run):
         return None, None, "no planner_url (settings) or OPS_PLANNER_URL"
     auth = creds(env, run)
     if not auth:
-        return None, None, "no planner access token in the keyring (opsctl planner-token set)"
+        return None, None, ("no planner access token in the keyring (an agent asks for it: "
+                            "opsctl job owner-action credential --name %s --why ...)" % ROW)
     return base, auth, None
 
 

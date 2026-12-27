@@ -9,7 +9,6 @@ from unittest import mock
 
 from opsctl import claude_login, lane_mcp
 from opsctl.hub import HubError
-from tests.fake_mcp import FakeClaude
 from tests.test_lane_mcp import FakeHub, LaneCase
 
 LINK = "https://auth.vendor.example/authorize?response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A5001%2Fcallback&state=st4te"
@@ -19,10 +18,10 @@ BAD = "http://localhost:5001/callback?code=wr0ng-c0de&state=st4te"
 FAKE = """#!%s
 import os, sys
 here = os.path.dirname(os.path.abspath(__file__))
-assert sys.argv[1:] == ["mcp", "login", "--no-browser", "hub-fake"] and sys.stdin.isatty(), sys.argv
-assert "CLAUDE_CODE_OAUTH_TOKEN" not in os.environ
 with open(os.path.join(here, "cwd"), "w") as f:
     f.write(os.getcwd())
+assert sys.argv[1:] == ["mcp", "login", "--no-browser", "hub-fake"] and sys.stdin.isatty(), sys.argv
+assert "CLAUDE_CODE_OAUTH_TOKEN" not in os.environ
 print('Starting authentication for "hub-fake"\\u2026\\nVisit this URL to authorize:\\n  \\x1b]8;;%s\\x07%s\\x1b]8;;\\x07\\n')
 got = input("Or paste the redirect URL here: ").strip()
 if got != "%s":
@@ -101,7 +100,7 @@ class McpLoginTest(LaneCase):
 
     def test_a_login_the_list_does_not_confirm_is_a_failure(self):
         hub = LoginHub([GOOD])
-        with mock.patch.object(self, "run_claude", FakeClaude()):
+        with mock.patch.object(self, "run_claude", self.claude):
             self.assertEqual(self.go(hub), 1)
         self.assertFalse(hub.results[0][1])
 

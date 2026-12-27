@@ -92,11 +92,13 @@ class TableLaunchTest(unittest.TestCase):
     ENV = {"PATH": "/usr/bin", "HOME": "/home/u"}
 
     def command(self, role="builder", j=None, entry=None, **kw):
-        """agents.command for a managed launch; entry: fields changed in the role's table entry."""
+        """agents.command for a launch from the table (an entry named after an agent: of a classic job); entry: fields
+        changed in the table entry."""
         table = dict(agents.TABLE, **{role: dict(agents.TABLE[role], modes=["managed"], **entry or {})})
+        managed = role in agents.ROLES
         with mock.patch.object(agents, "TABLE", table):
-            return agents.command(role, j or job(), cwd="/w", session_id=SID, env=self.ENV, managed=True,
-                                  **kw).argv
+            return agents.command(role if managed else "builder", j or job(), cwd="/w", session_id=SID, env=self.ENV,
+                                  managed=managed, table=not managed, **kw).argv
 
     def after(self, argv, flag):
         """The values of a flag, up to the next one."""

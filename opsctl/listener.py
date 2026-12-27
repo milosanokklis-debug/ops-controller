@@ -152,7 +152,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self._saved, self._saved_at = None, 0
         self.aux = {}          # "job:role" -> {job_id, role, pid, key, started_at} for Steven and Devops (saved)
         self.aux_handles = {}  # "job:role" -> handle
-        self.tries = {}        # "steven:<question id>", "qsteven:<question id>" or "devops:<flag id>" -> launches so far; "merged:<job id>" -> its PRs (saved)
+        self.tries = {}        # "steven:<question id>", "qsteven:<question id>" or "devops:<flag id>" -> launches so far; "merged:<job id>" and "settled:<job id>" -> its PRs (saved)
         self.refused = set()   # (job id, reason): a Builder refused for its agent or tier, said once per listener run
         self.qsteven = {}      # job id -> {questions: [owner question ids], at}: this device's Qualifier asked (saved)
         self.chat_tails = {}   # job id -> a PLAN Qualifier's log tail into the job's chat (memory only)
@@ -501,7 +501,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         for j in jobs:
             if not isinstance(j, dict) or j.get("lane") not in (None, self.lane) or j.get("flow") != "v3":
                 continue
-            if update_notice(j):
+            if update_notice(j) or j.get("state") == "done":
                 continue
             jid = str(j.get("id"))
             if _active(j, "question") and jid in self.slots:  # Steven runs where the Builder's slot is

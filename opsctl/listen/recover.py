@@ -216,9 +216,11 @@ class RecoverMixin:
                 return
 
     def _settle(self, jid, pr, state, reason=None):
+        """False when the hub could not be reached or failed, so another try can help."""
         try:
             self.hub.settle_pr(jid, pr, state, reason)
         except HubError as e:
             self.log("job %s: %s not settled as %s: %s" % (jid, pr, state, e))
-            return
+            return not (e.status in (None, 429) or e.status >= 500)
         self.log("job %s: %s settled as %s%s" % (jid, pr, state, ": %s" % reason if reason else ""))
+        return True

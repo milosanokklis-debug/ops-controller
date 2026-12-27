@@ -266,6 +266,7 @@ class CiWatchMixin:
             merged += [(pr, at) for pr, at, _ in extra]
         if merged and jid in self.slots and self._after_merge_open(jid, j, now) != []:
             self._queue_merge(jid, j, now, max(at or "" for _, at in merged) or None)
+            self._settle_merged(jid, sorted(pr for pr, _ in merged))
             self._after_merge_resume(jid, j, now)
             return False
         note = "merged: %s (seen by the listener)" % ", ".join(pr for pr, _ in merged) if merged \
@@ -285,6 +286,13 @@ class CiWatchMixin:
             j = dict(j, pr_url=merged[0][0])
         self._merged(jid, j, now, merged_at=max(at or "" for _, at in merged) or None, note=note)
         return True
+
+    def _settle_merged(self, jid, prs):
+        """Tell the hub, once per set of PRs, that they are merged: without a webhook they read as open there, and the
+        owner's close-unmet is refused."""
+        key = "settled:%s" % jid
+        if self.tries.get(key) != prs and all([self._settle(jid, pr, "merged") for pr in prs]):
+            self.tries[key] = prs
 
     def _after_merge_open(self, jid, job, now):
         """The keys of the job's after-merge items without a passing proof; None while they are not known. The proofs (at

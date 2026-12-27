@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- `opsctl console close-unmet <id> --items 3,done:2 --reason "..." [--follow-up <id>]`: the lane console, in an owner turn,
+  ends a merged job whose after-merge items will not be met. The job is done and shows those items as not met, never as
+  proven. It stayed in review for good before. The listener also tells the hub about a merge no webhook reported, and a
+  flag left on a done job starts no Devops. Needs hub v3.106 (job 438a609b).
 - The owner signs this device in to Claude from the site's Connections page: the listener starts `opsctl claude-login`,
   which sends the sign-in link to the hub and types in the code the owner pastes there. The tokens stay in Claude Code on
   the device. An expired login needed a shell on the PC before, and stopped every agent until then. Needs hub v3.105.

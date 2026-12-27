@@ -66,7 +66,8 @@ and every Devops fix and auditor finding.
 A step or Done-when item that only the merged code can prove starts with `(after merge)` in the handoff. The gate before
 the merge skips it, and the job stays in `review` until it has a passing proof, recorded after every PR is merged. The
 owner or the lane console (in an owner turn) can change the list: `opsctl console after-merge <id> --items 3,done:2
---reason "<why>"`.
+--reason "<why>"`. When items will not be met, `opsctl console close-unmet <id> --items 3,done:2 --reason "<why>"
+[--follow-up <job id>]` ends the merged job: it is `done` and shows them as not met, never as proven.
 
 ## Pull request and merge
 

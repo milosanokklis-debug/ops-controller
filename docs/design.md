@@ -180,6 +180,11 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   items are not known, the job is neither completed nor resumed, and nobody is asked. Once every item is
   proven, the job is completed as below. For a job no device holds, done is tried again each minute; Devops is flagged
   when that fails, or `gh` cannot read a PR, for `CI_SETTLE` (15 min).
+- Items that will not be met (job 438a609b, hub v3.106): `opsctl console close-unmet <id> --items ... --reason ...
+  [--follow-up <id>]`, owner turns only, ends the merged job. The hub keeps the items in `not_met`; they get no proof.
+  The hub refuses while a PR reads as open there, so the listener settles the merged PRs of a job it holds, once
+  (`tries["settled:<id>"]`, saved; only an unreachable or failing hub is asked again). The ended job's slot goes as for
+  any done job, and a flag left on a done job starts no Devops, Steven or manager.
 - Builder kits (`agents/builder.md`, `local-builder.md` and the other Builders) run the verifier, runner,
   reviewers, `verify.sh` and CI waits in the foreground and never end the turn with a background task pending.
 - Cleared flag (job 983da91b): a dead Builder slot (any exit code) whose job has a devops or helpmee flag is marked

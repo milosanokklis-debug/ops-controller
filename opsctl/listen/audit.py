@@ -40,7 +40,8 @@ class AuditMixin:
         if self.audit is None:
             due = {j.get("auditor") for j in jobs if isinstance(j, dict) and j.get("auditor")
                    and j.get("state") == "approved"}
-            if due and not self._audit_hold(now) and not self._hold_builders(now) and not self._selftest_first(due):
+            if (due and not self.login_hold and not self._audit_hold(now) and not self._hold_builders(now)
+                    and not self._selftest_first(due)):
                 self._audit_claim(now)
             return
         self._audit_step(now)
@@ -131,6 +132,8 @@ class AuditMixin:
         if self._hold_builders(now):  # the update waits for building jobs: stop here, the next cycle starts over
             self._audit_finish("audit cycle stopped: an update is pending")
             return
+        if self.login_hold:
+            return
         if self._audit_hold(now):
             if not a["paused"]:
                 a["paused"] = True
@@ -207,14 +210,15 @@ class AuditMixin:
         self.log("job %s: auditor on %s (session %s)" % (jid, target, sid))
 
     def _audit_ended(self, rc, now):
-        """Record the target's outcome and move on; a session stopped on the usage limit runs again after it."""
+        """Record the target's outcome and move on; a session stopped on the usage limit or the Claude
+        login runs again after it."""
         a = self.audit
         self.audit_handle = None
         a["state"] = "ready"
         if rc is not None:
             self._run_row("auditor", a["job"]["id"], a.get("log"), a.get("started_at"), now, rc < 0, a.get("agent"))
-            if self._limit_hit(a.get("log"), now):
-                return  # usage_until is set: the hold pauses the cycle and the target runs fresh after it
+            if self._limit_hit(a.get("log"), now) or self._login_hit(a["job"]["id"], "auditor", a.get("log"), now):
+                return  # usage_until or login_hold is set: it pauses the cycle and the target runs fresh after it
         target = a["targets"][a["index"]]
         got = audit.read_outcome(os.path.join(a["dir"], "outcome"))
         a["tries"] += 1

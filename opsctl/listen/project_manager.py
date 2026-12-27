@@ -18,7 +18,7 @@ import time
 
 from opsctl import agents, limits
 from opsctl.hub import HubError, seconds
-from opsctl.listen.common import ENDED
+from opsctl.listen.common import ENDED, MERGE_REFUSED, _active
 from opsctl.listen.project_scribe import JOB_KEYS, PROJECT_EVERY
 
 STALL_AFTER = 6 * 3600
@@ -170,18 +170,25 @@ class ManagerMixin:
                     self.log("project %s: %s not run, %d manager runs today" % (pid, key, n + r))
                     continue
                 if r >= RECOVERY_RUNS_PER_DAY:
-                    self._manager_capped(pid, jid, day)
+                    self._manager_capped(pid, jid, day, now)
                     continue
                 n = r
             if self._launch_aux(jid, "manager", e["job"], now, key, agents.prompt("manager", e["job"], extra=e["trigger"])):
                 self.manager_runs[count] = [day, n + 1]
 
-    def _manager_capped(self, pid, jid, day):
+    def _manager_capped(self, pid, jid, day, now):
         """Both daily allowances are used: the project's recovery faults wait in manager_q for the next UTC day, and
-        the owner hears it once per project per day (a HELPMEE on the plan job `jid`)."""
+        the owner hears it once per project per day (a HELPMEE on the plan job `jid`). While the listener's own sign-in
+        HELPMEE is up there the hub would drop it: looked at again after MERGE_REFUSED, with one read, since a done plan
+        job is not in the open list."""
         once = "manager-cap:%s:%s" % (pid, day)
-        if self.tries.get(once):
+        if self.tries.get(once) or now < self.recover_next.get(once, 0):
             return
+        if self.login_flag and self.login_flag["job"] == jid:
+            job = self._fresh(jid)
+            if job is False or self._login_own(_active(job or {}, "helpmee")):
+                self.recover_next[once] = now + MERGE_REFUSED
+                return
         self.tries[once] = 1
         waiting = [k for k, e in self.manager_q.items() if str(e["job"]["project_id"]) == pid
                    and not k.startswith(NOT_RECOVERY) and not e.get("first") and not self.tries.get(k)]

@@ -11,7 +11,8 @@ had a devops or helpmee flag is resumed once that flag is cleared and nobody els
 is never relaunched by the listener on its own: the watchdog marks the job stalled and Devops asks for a restart. A
 dead slot held longer than `hold_dead` is completed failed, so the hub retries the job. An agent that stopped on the
 Claude usage limit is not dead: its slot waits in state `usage` and resumes its session after the reset
-(docs/design.md "Usage limit").
+(docs/design.md "Usage limit"); one that stopped on an expired Claude login waits in state `login` until the login
+works (docs/design.md "Claude login").
 
 State: state.json key "listener" holds the slots (job id -> role, pid, session id, cwd, state ...). A restarted
 listener adopts them: a live agent is kept, a gone one is dead. Stopping the listener leaves agents running.
@@ -72,6 +73,7 @@ from opsctl.listen.audit import AuditMixin
 from opsctl.listen.aux_agents import AuxMixin
 from opsctl.listen.ci_watch import CiWatchMixin
 from opsctl.listen.lease import LeaseMixin
+from opsctl.listen.login import LoginMixin
 from opsctl.listen.slots import LOCAL, SlotsMixin
 from opsctl.listen.stages import StagesMixin
 from opsctl.listen.qualifier_chat import ChatMixin
@@ -87,7 +89,7 @@ CAP_KEYS = {"personal": "project_usage_cap_pct", "work": "project_usage_cap_pct_
 
 
 class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWatchMixin, ChatMixin,
-               QaWatchMixin, ScribeMixin, AuditMixin, RecoverMixin, TaskmasterMixin):
+               QaWatchMixin, ScribeMixin, AuditMixin, RecoverMixin, TaskmasterMixin, LoginMixin):
     def __init__(self, hub, launcher, state_dir, lane, env, prepare, usage=None, threshold=90, poll=30, beat=60,
                  max_builds=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
                  session_exists=session_exists, device="this device", systemctl=None, owner=None, gh=None, poll_git=None,
@@ -115,7 +117,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.main_next, self.main_err = 0, {}  # the main poll: its next time, path -> its last error (memory only)
         self.conn_on = connections  # hub v3.66 connections reports; False: none (tests that do not need them)
         self.conn_handle, self.conn_cmd, self.conn_next, self.conn_hold, self.conn_off = None, None, 0, 0, False  # (memory only)
-        self.login_handle = None  # the last Claude sign-in child (memory only)
+        self.login_handle = None  # the Claude sign-in child whose end _login_tick has not seen yet (memory only)
         self.update_hold = False
         self.queue_since = None  # when the hold came to rest on queue entries alone (memory only)
         self.hold_since, self.hold_why = None, None  # when the current Builder hold began and why (memory only)
@@ -126,7 +128,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.ci_next = {}      # PR url -> next time its checks may be read (memory only)
         self.pr_seen = {}      # PR url -> (read at, ci.read() or None): one gh read per CI_EVERY (memory only)
         self.merge_next = {}   # job id -> next time its PRs are checked for a merge (memory only)
-        self.recover_next = {}  # job id -> next recovery try (memory only)
+        self.recover_next = {}  # job id or manager-cap key -> next try (memory only)
         self.reopen_off = False  # the hub has no POST /jobs/:id/reopen (before v3.98): asked and logged once (memory only)
         self.net_next, self.net_off = 0, False  # the safety net's next pass; a hub without its route (memory only)
         self.resume_next = {}  # job id -> next time a cleared flag is checked against the hub (memory only)
@@ -146,6 +148,10 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.near = False
         self.near_sent = None  # the usage state last PUT to the hub
         self.usage_until = 0   # a run stopped on the usage limit: no aux run starts before this (saved)
+        self.login_hold = None  # a run stopped on the expired Claude login: nothing starts, opsctl/listen/login.py (saved)
+        self.login_flag = None  # {id, job, state} of the last sign-in HELPMEE that may still be up (saved)
+        self.login_released = None  # {at, repeats} of the last hold's end (saved)
+        self.login_probe, self.login_probe_at = None, 0  # the running `claude auth status` child and its start (memory only)
         self.win_sent = None   # (windows body, when) last PUT to /usage/windows (memory only)
         self.paused = None     # why claims stopped (lane mismatch)
         self.started = False
@@ -195,6 +201,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
             self.next_poll = self.next_beat = now
         self.hub.flush()
         self._reap(now)
+        self._login_tick(now)
         self._take_parks(now)
         self._chat_tick(now)
         if now >= self.next_beat:
@@ -377,16 +384,21 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         for j in jobs or []:
             if isinstance(j, dict) and str(j.get("id")) in self.slots:
                 self.jobs[str(j["id"])] = j
+        self._login_ask()
         self.on_poll(jobs or [], now)
         self._merge_update(now)
         if self.paused:
             return
-        self._resume_paused(now)
+        if not self.login_hold:
+            self._resume_paused(now)
+            self._resume_signed_in(now)
         self._resume_waiting(now)
-        claimed = self._start_queued(now)
+        claimed = None if self.login_hold else self._start_queued(now)
         if self.paused:
             return
         self._audit_poll(jobs or [], now)
+        if self.login_hold:
+            return
         acts = dict(plan(jobs, self.lane))
         if claimed:
             acts.pop(claimed["id"], None)
@@ -507,13 +519,17 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 continue
             jid = str(j.get("id"))
             helpmee = _active(j, "helpmee")
+            if self._login_own(helpmee):
+                self._login_leftover(jid, j, helpmee)
+                helpmee = None
             if helpmee and ((jid not in self.slots and j.get("lease_expires_at")) or self._stale_helpmee(jid, j, helpmee)):
                 helpmee = None
             if j.get("state") == "done":
                 continue
             if _active(j, "question") and jid in self.slots:  # Steven runs where the Builder's slot is
                 self._steven(jid, j, now)
-            if jid in self.qsteven:  # Steven answers the Qualifier's questions on the device whose Qualifier asked
+            # Steven answers the Qualifier's questions on the device whose Qualifier asked
+            if jid in self.qsteven and not self.login_hold:
                 if j.get("state") == "needs_answers" and not agents.is_plan(j):
                     self._qualifier_steven(jid, j, now)
                 else:

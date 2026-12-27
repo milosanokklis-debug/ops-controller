@@ -101,7 +101,7 @@ setting is on. The Builder asks with `opsctl job qa-request`. On FAIL it is resu
 |---|---|---|
 | `stalled` | a run died or went quiet (watchdog, listener) | Devops fixes the cause, restarts the Builder, clears it |
 | `question` | a Builder asked | BigBossSteven answers; cleared with the last answer |
-| `helpmee` | only the owner can move it | the owner answers or acts; the listener asks the hub to clear a stale one |
+| `helpmee` | only the owner can move it | the owner answers or acts; the listener asks the hub to clear a stale one. An expired Claude login gives one with the sign-in step: that PC starts nothing until it works, then goes on by itself |
 | `devops` | tooling, auth or CI fails | Devops fixes it or hands it back, then clears it |
 | `usage` | the Claude usage limit was hit | the run resumes after the reset and the flag is cleared |
 

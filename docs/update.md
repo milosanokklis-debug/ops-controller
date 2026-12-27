@@ -36,7 +36,7 @@ first command (its README).
 
 1. **Gate.** The pass drains this device only and reads no hub. It waits while a slot of any instance on this
    device (`$STATE/state.json` of each instance) is mid-spawn: `running` (or not yet stated) with no agent pid
-   yet. A held (`queued`), dead, `waiting` (on an answer) or paused (`usage`, `resume`) slot runs nothing, and a slot
+   yet. A held (`queued`), dead, `waiting` (on an answer) or paused (`usage`, `login`, `resume`) slot runs nothing, and a slot
    whose agent pid has ended is not starting (only its own listener clears it, which may be stopped). Running agents
    never block: a listener restart keeps them (`KillMode=process`, see
    "Instances"), and jobs building on other devices are not this device's business. It re-checks every 30 s for up to

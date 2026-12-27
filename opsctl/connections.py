@@ -96,6 +96,12 @@ def claude_login(run, env, now):
     out, why = _run(run, ["claude", "auth", "status", "--json"], AUTH_TIMEOUT, env, json_on_error=True)
     if why:
         return _item("claude-login", "claude_login", "unknown", at, error=why)
+    return login_item(out, now)
+
+
+def login_item(out, now):
+    """The claude-login item of what `claude auth status --json` printed."""
+    at = _utc(now)
     try:
         d = json.loads(out)
     except ValueError:

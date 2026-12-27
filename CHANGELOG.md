@@ -1,6 +1,14 @@
 # Changelog
 
 ## Unreleased
+- The project manager of an AI-managed project works within limits the owner approves. The planner drafts them from the
+  lane's context files, in its own words (`opsctl project put-limits`), shows them in the chat, and Start project approves
+  them. By default money, deleting data, secrets, publishing, a new goal and other repos need the owner; the rest is
+  allowed. Above a limit opsctl does nothing but raise one HELPMEE that names the action and the limit. A classic
+  project's manager works as before. Drafting needs hub v3.108; without it the defaults apply (job 3cfa49cc).
+- When a PC's Claude login expires, the owner gets one HELPMEE with the sign-in step. The listener starts nothing and uses
+  up no retries until the login works, then continues the stopped runs in their sessions by itself. Each run failed on its
+  own before, its job was retried until it was dead, and Devops was started on the same broken login (job 54e8e0a2).
 - Agents get a map of the code in ops-hub, ops-controller and personal-planner: who calls a function, what a change
   reaches, how two parts connect. Setup installs CodeGraph 1.6.7 (free, local, no telemetry) in place of graphify. The map
   is built when a Builder's worktree is prepared and refreshed after the update pass moves a hub checkout; a failure

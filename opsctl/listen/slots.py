@@ -32,15 +32,18 @@ class SlotsMixin:
         return s is None or self._repo_room(jid, self._slot_repos(jid, s), self._slot_branch(jid, s))
 
     def _resume_held(self, jid, now):
-        """A Builder's restart or resume waits: usage near the limit, or no build slot for it."""
-        return self._near_now(now) or not self._build_room(jid)
+        """A slot's restart or resume waits: the Claude login does not work or, for a Builder, usage is near the limit or
+        there is no build slot for it."""
+        if self.login_hold:
+            return True
+        return self.slots[jid].get("role") == "builder" and (self._near_now(now) or not self._build_room(jid))
 
     def _resume_blocked(self, now):
-        """Ids of the Builder slots whose queued request file _restarts keeps for now (_resume_held): the watchdog
+        """Ids of the slots whose queued request file _restarts keeps for now (_resume_held): the watchdog
         does not flag their dead slot."""
         d = os.path.join(self.state_dir, "requests")
-        return sorted(j for j, s in self.slots.items() if s.get("role") == "builder"
-                      and os.path.exists(os.path.join(d, "%s.json" % j)) and self._resume_held(j, now))
+        return sorted(j for j in self.slots
+                      if os.path.exists(os.path.join(d, "%s.json" % j)) and self._resume_held(j, now))
 
     def _unslotted(self):
         """(id, job) of the listed approved Builder jobs that have no slot here."""
@@ -103,15 +106,16 @@ class SlotsMixin:
         return self._branch(jid, self.jobs[jid] if jid in self.jobs else {"branch": s.get("branch")})
 
     def _repo_load(self, skip=None):
-        """({repo: running or waiting Builders}, {(repo, branch)} of running, waiting, dead, usage, resume or parked
-        Builder slots). A dead slot (say a finished Builder whose job is in review), one paused for the usage limit,
-        waiting to be auto-resumed or parked until another job ends takes no room on its repo but keeps its branch:
-        its worktree is checked out on it and a restart resumes there. A local-builder slot takes neither."""
+        """({repo: running or waiting Builders}, {(repo, branch)} of running, waiting, dead, usage, login, resume or
+        parked Builder slots). A dead slot (say a finished Builder whose job is in review), one stopped on the usage
+        limit or the Claude login, waiting to be auto-resumed or parked until another job ends takes no room on its repo
+        but keeps its branch: its worktree is checked out on it and a restart resumes there. A local-builder slot takes
+        neither."""
         count, branches = {}, set()
         for jid, s in self.slots.items():
             st = s.get("state")
             if (jid == skip or s.get("role") != "builder" or s.get("agent") == LOCAL
-                    or st not in ("running", "waiting", "dead", "usage", "resume", "parked")):
+                    or st not in ("running", "waiting", "dead", "usage", "login", "resume", "parked")):
                 continue
             branch = self._slot_branch(jid, s)
             for r in self._slot_repos(jid, s):
@@ -185,7 +189,7 @@ class SlotsMixin:
             unread = self._merge_unread(jid, now)
             if unread is not None and now - unread >= CI_EVERY:
                 self._queue_ended_merge(jid, known, now)
-            if self._near_now(now) or not self._build_room(jid) or _open_questions(known) \
+            if self._resume_held(jid, now) or _open_questions(known) \
                     or self._merge_held(jid, known, now):
                 continue
             job = self._fresh(jid)

@@ -111,6 +111,45 @@ class OwnerWaitTest(WCase):
             self.assertEqual(why is not None, stuck, st)
 
 
+class LoginHoldTest(WCase):
+    """Job 54e8e0a2 step 4: the lane waits for a Claude sign-in."""
+
+    def idle_builder(self, **listener):
+        jid = self.approved()
+        self.w.jobs[jid].update(state="building", holder="d1", lease_expires_at=self.w.now + 10 ** 6)
+        slot = dict({"job_id": jid, "role": "builder", "state": "running", "pid": 1, "session_id": SIDS[9],
+                     "log": "/log"}, **listener.pop("slot", {}))
+        self.mtimes["/log"] = self.w.now - 4000
+        state.update(self.sd, listener=dict({"slots": {jid: slot}, "saved_at": self.w.now}, **listener))
+        return jid
+
+    def test_S4_a_fresh_hold_flags_nothing_and_says_so(self):
+        self.idle_builder(login_hold={"at": self.w.now})
+        n, out = self.wd()
+        self.assertEqual(n, 0)
+        self.assertIn("waits for a Claude sign-in", out)
+
+    def test_S4_a_hold_of_a_stopped_listener_flags_as_before(self):
+        jid = self.idle_builder(login_hold={"at": self.w.now}, saved_at=self.w.now - 600)
+        self.assertEqual(self.wd()[0], 1)
+        self.assertIsNotNone(self.stalled(jid))
+
+    def test_S4_a_login_slot_is_never_stalled(self):
+        jid = self.idle_builder(slot={"state": "login"})
+        self.w._set_flag(jid, "question", "q", "agent:d1")
+        self.w.now += 4000
+        self.assertEqual(self.wd()[0], 0)
+
+    def test_S4_the_leftover_sign_in_helpmee_hides_no_stalled_job(self):
+        jid = self.idle_builder()
+        self.w._set_flag(jid, "helpmee", "sign in", "agent:d1")
+        self.assertEqual(self.wd()[0], 0)
+        li = state.load(self.sd)["listener"]
+        fid = self.w.active_flag(jid, "helpmee")["id"]
+        state.update(self.sd, listener=dict(li, login_flag={"id": fid, "job": jid, "state": "building"}))
+        self.assertEqual(self.wd()[0], 1)
+
+
 class ImagegenHelpmeeTest(WCase):
     def test_AC_2_6_signin_helpmee_waits_and_resumes_on_the_answer(self):
         from opsctl import imagegen

@@ -122,8 +122,8 @@ class CiWatchMixin:
                 s["recheck_done"] = since
                 self._flag_devops(jid, job, "builder waited %d h on an owner question; PR %s CI %s: devops"
                                   % ((now - since) // 3600, bad[0][0], bad[0][1]))
-        elif sts and all(v for _, v in views) and all(st == "green" for _, st in sts) and not self._near_now(now) \
-                and self._build_room(jid):
+        elif sts and all(v for _, v in views) and all(st == "green" for _, st in sts) \
+                and not self._resume_held(jid, now):
             urls = " ".join(pr for pr, _ in sts)
             self._relaunch(jid, s, job, now, note="listener: PR %s checks are green; merge it normally (no --admin) "
                                                   "and finish; the owner question stays open" % urls)
@@ -224,11 +224,8 @@ class CiWatchMixin:
             missing = " and ".join(n for n, on in (("a passing critical gate", critical), ("QA Kevin's PASS", qa_on))
                                    if on)
             reason = "job merged without %s, not marked done: %s" % (missing, "; ".join(why))
-            try:
-                self.hub.set_flag(jid, "helpmee", reason[:2000])
+            if self._ask_owner(jid, job, reason[:2000]):
                 self.tries[key] = 1
-            except HubError as e:
-                self.log("job %s: helpmee not set: %s" % (jid, e))
             self.log("job %s: %s" % (jid, reason))
         return True
 
@@ -393,9 +390,9 @@ class CiWatchMixin:
             return
         if (s.get("auto_resumes") or 0) > AUTO_RESUMES:
             open_ = self._after_merge_open(jid, j, now)
-            if open_ and not any(_active(j, kind) for kind in ("stalled", "helpmee", "usage")) \
+            if open_ and not self._flag_up(j, ("stalled", "helpmee", "usage")) \
                     and not self._merge_held(jid, j, now):
-                self._ask_owner(jid, "merged, but its Builder ended %d times without proving the after-merge items %s. Clear "
+                self._ask_owner(jid, j, "merged, but its Builder ended %d times without proving the after-merge items %s. Clear "
                                      "this flag to start it again" % (s["auto_resumes"], ", ".join(open_)))
             return
         if not self._auto_resume(jid, s, j, 0, now) and _active(self._fresh(jid) or {}, "stalled"):
@@ -428,7 +425,7 @@ class CiWatchMixin:
         asked = max((seconds(f.get("set_at")) or 0 for f in job.get("flags") or []
                      if str(f.get("reason")).startswith(DROPS_REFUSED)), default=0)
         if asked + MERGE_REFUSED <= now:
-            self._ask_owner(jid, DROPS_REFUSED + "%s. Drop each one again with `opsctl job pr-drop --pr <url> --reason "
+            self._ask_owner(jid, job, DROPS_REFUSED + "%s. Drop each one again with `opsctl job pr-drop --pr <url> --reason "
                                  "<why>` and clear this flag, or fail the job on the website" % ", ".join(dropped))
 
     def _unreported(self, jid, job, prs, now):
@@ -516,7 +513,7 @@ class CiWatchMixin:
 
     def _someone_on_it(self, jid, j):
         """An aux run of the job is live, a CI_HOLD flag is up, or a resume is queued."""
-        return (any(a.get("job_id") == jid for a in self.aux.values()) or any(_active(j, k) for k in CI_HOLD)
+        return (any(a.get("job_id") == jid for a in self.aux.values()) or self._flag_up(j, CI_HOLD)
                 or os.path.exists(os.path.join(self.state_dir, "requests", "%s.json" % jid)))
 
     def _ci_owns(self, jid, job, now):

@@ -6,6 +6,7 @@ from opsctl.listen.project_scribe import JOB_KEYS, PROJECT_EVERY
 from opsctl.usage import utc
 from tests.fakes import FakeHandle
 from tests.test_listener import Case
+from tests.test_login_hold import SIGNED_IN, LoginLauncher, Probes, expired
 
 try:
     from opsctl.listen import project_manager as pm
@@ -177,6 +178,32 @@ class ManagerListener(Case):
         self.w.projects[self.pid]["drive"] = "auto"
         self.run_for(1)
         self.L.manager_runs[self.pid] = [utc(self.w.now)[:10], pm.AUTO_RUNS_PER_DAY]
+
+    def test_S3d_the_cap_ask_waits_for_a_leftover_claude_sign_in_helpmee(self):
+        probes = Probes(self.tmp.name, self.w)
+        self.launcher = LoginLauncher(probes)
+        self.launcher.add(expired(1), *[FakeHandle(ticks=5, pid=100 + i) for i in range(5)])
+        self.L = self.make()
+        self.capped()
+        self.L.manager_runs = {}
+        self.queue("manager:stalled:j8:2026-12-15T00:00:00Z")
+        self.run_for(120)
+        self.assertIn("Claude login", self.w.active_flag(self.plan, "helpmee")["reason"])
+        probes.answer = SIGNED_IN
+        self.run_for(120)
+        self.assertIsNone(self.L.login_hold)
+        day = utc(self.w.now)[:10]
+        self.L.manager_runs = {self.pid: [day, pm.AUTO_RUNS_PER_DAY],
+                               "recovery:%s" % self.pid: [day, pm.RECOVERY_RUNS_PER_DAY]}
+        self.queue("manager:stalled:j9:2026-12-15T00:00:00Z")
+        self.hub.calls.clear()
+        self.run_for(600)
+        self.assertEqual([c for c in self.hub.calls if c == ("set_flag", self.plan, "helpmee")], [])
+        self.assertLessEqual(len([c for c in self.hub.calls if c[:2] == ("job", self.plan)]), 1)
+        self.w.person_clear_flag(self.plan, "helpmee")
+        self.run_for(3600)
+        self.assertEqual(utc(self.w.now)[:10], day)
+        self.assertIn("daily cap hit", (self.w.active_flag(self.plan, "helpmee") or {"reason": "none"})["reason"])
 
     def test_a_stalled_fault_at_the_daily_cap_runs_on_the_recovery_allowance(self):
         self.capped()

@@ -17,6 +17,6 @@ for line in sys.stdin.buffer:
             reply["result"] = {"tools": []}
         else:
             reply["error"] = {"code": -32601, "message": "Method not found"}
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, RecursionError):
         continue
     print(json.dumps(reply), flush=True)

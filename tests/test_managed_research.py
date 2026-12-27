@@ -42,7 +42,7 @@ class ManagedCase(Case):
         return [c for c in self.hub.calls if c[0] == "get_project"]
 
     def assert_managed(self, cmd, env, board):
-        hook, = self.settings(cmd.argv)["hooks"]["PreToolUse"]
+        hook, = [h for h in self.settings(cmd.argv)["hooks"]["PreToolUse"] if h["matcher"] == "WebSearch"]
         self.assertEqual(hook, {"matcher": "WebSearch", "hooks": [{"type": "command", "command": searchcap.COMMAND}]})
         self.assertEqual(cmd.stdin.count(MARK), 1)
         for part in ("opsctl research find", "opsctl research save", "two good sources", "at most 10", "opsctl web read"):
@@ -142,15 +142,15 @@ class ClassicTest(ManagedCase):
                 self.run_for(5)
                 self.assert_classic(jid)
 
-    def test_a_failed_project_read_is_logged_and_launches_as_classic(self):
-        jid = self.section("managed")
+    def test_a_failed_project_read_is_logged_and_launches_a_classic_role_without_them(self):
+        jid = self.qualifying(project_id=self.project("managed"), project_role="section", section_key="a")
 
         def broken(pid):
             raise HubError("503 down")
         self.hub.get_project = broken
         self.start()
         self.run_for(5)
-        self.assert_classic(jid)
+        self.assert_classic(jid, "qualifier")
         self.assertTrue(any(jid in line and "503 down" in line for line in self.logs), self.logs)
 
 

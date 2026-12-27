@@ -78,6 +78,15 @@ and vercel-react-skills), because a headless `claude -p` in a job's worktree see
 skills (`skills/<name>/`, e.g. `ui-stages`) are copied to `~/.claude/skills/<name>/` by the skills step, so a new
 skill needs no setup change; `opsctl update` runs both steps (`opsctl setup --no-pull`).
 
+### Managed projects: the role table
+A job of an AI-managed project (hub project mode `managed`) starts its Builder without `--agent`: plain Claude Code with
+the role's task and permissions from `opsctl/roles.json`, checked by `opsctl/roles.py` when opsctl starts. How to add a
+role, and what no entry can switch off: `docs/plans/minimal-instructions.md`, "Base Claude and the role table".
+`start_stage()` reads the project's mode once per poll and project. When that read fails nothing starts: the job is held
+and the next poll tries again, and a `local-builder`, which is never held, lets its lease lapse so that the hub offers it
+again. A session resumes the way it started (the slot's `managed` mark), also when the project's mode changes meanwhile.
+Classic projects, and every role whose entry has no `modes`, start their agent file as before.
+
 ### Build modes (builder v2)
 Every Builder runs the kit's dev-loop. Its `## Hub adapter` section maps the loop's REPORT events to `opsctl job`
 calls (progress, ask, review, done or finish, flag set devops). The prompt's rule names dev-loop and code-principles

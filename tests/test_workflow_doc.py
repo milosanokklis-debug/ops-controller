@@ -22,7 +22,6 @@ SECRETS = "Read the hub's secrets file"
 
 class WorkflowCase(unittest.TestCase):
     def setUp(self):
-        self.assertTrue(os.path.isfile(SCRIPT), "scripts/gen_workflow.py is missing")
         spec = importlib.util.spec_from_file_location("gen_workflow", SCRIPT)
         self.gen = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.gen)
@@ -140,7 +139,7 @@ class RoleTest(WorkflowCase):
         facts = self.gen.Facts
         may, may_not = self.gen.permissions(facts({"answer"}, ["Read", "Bash"], []))
         self.assertIn("Answer other agents' questions", may)
-        self.assertIn("Change code", may_not)
+        self.assertNotIn("Change code", may + may_not)  # no edit tool, but a shell that may push: nothing settles it
         self.assertIn("Restart a stopped job", may_not)
         self.assertNotIn("Merge a pull request", may_not)  # nothing forbids it, so the page does not say so
         may, may_not = self.gen.permissions(facts({"review", "done"}, None, agents.MERGE_DENY))
@@ -148,8 +147,20 @@ class RoleTest(WorkflowCase):
         self.assertIn("Merge a pull request", may)
         self.assertNotIn("Merge a pull request", may_not)
         self.assertIn("Merge a pull request", self.gen.permissions(facts(set(), None, agents.MERGE_DENY))[1])
-        self.assertIn("Change code", self.gen.permissions(facts(set(), None, ["Edit"]))[1])
+        self.assertIn("Change code", self.gen.permissions(facts(set(), ["Read"], []))[1])
         self.assertIn("Change code", self.gen.permissions(facts(set(), None, ["Bash(git push*)"]))[1])
+
+        self.assertNotIn("Change code", sum(self.gen.permissions(facts(set(), None, ["Edit"])), []))
+
+    def test_a_role_without_commands_of_its_own_is_not_said_to_lack_one(self):
+        may, may_not = self.gen.permissions(self.gen.Facts(None, None, agents.REPO_DENY))
+        self.assertNotIn("Create a new repository", may + may_not)
+        self.assertNotIn("Create a new repository", self.role("verifier")["may_not"])  # it runs as the Builder
+
+    def test_a_failed_final_test_starts_a_new_plan(self):
+        found = "The test finds a problem, which becomes a fix job"
+        self.assertIn(found, self.role("qualifier")["started_by"])
+        self.assertNotIn(found, self.role("builder")["started_by"])
 
     def test_every_command_and_rule_a_capability_names_is_a_real_one(self):
         known = set().union(*jobcli.ROLE_CMDS.values()) | {"ask owner"}
@@ -176,11 +187,7 @@ class RoleTest(WorkflowCase):
 class ManagedTest(WorkflowCase):
     ROLES = {"pm", "project-planner", "job-planner", "builder", "devops", "qa-kevin", "taskmaster"}
     ENTRY = {"modes": ["managed"], "task": "Run the project to its goal. Log it with `opsctl job progress`.",
-             "model": "opus", "tools": None, "allow": None, "deny": ["Edit"]}
-
-    def setUp(self):
-        super().setUp()
-        self.assertTrue(hasattr(self.gen, "managed_roles"), "no managed_roles()")
+             "model": "opus", "tools": None, "allow": None, "deny": ["Bash(git push*)"]}
 
     def with_pm(self, **change):
         with mock.patch.dict(agents.TABLE, {"pm": dict(self.ENTRY, **change)}):
@@ -209,7 +216,7 @@ class ManagedTest(WorkflowCase):
 
     def test_an_allow_list_leaves_out_every_other_tool(self):
         self.assertIn("Change code", self.with_pm(deny=[])["may"])
-        self.assertIn("Change code", self.with_pm(deny=[], allow=["Read", "Bash(git log*)"])["may_not"])
+        self.assertIn("Change code", self.with_pm(deny=[], allow=["Read"])["may_not"])
 
     def test_a_table_role_the_flow_does_not_know_is_refused(self):
         with mock.patch.dict(agents.TABLE, {"scout": self.ENTRY}):

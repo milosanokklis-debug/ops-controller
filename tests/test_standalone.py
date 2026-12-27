@@ -80,7 +80,7 @@ KIT_NAMES = ["new" + "_ai_setup", "agent" + "-kit", "kit" + "-core", "kit" + "-c
 # The kit's plugins are enabled by `opsctl setup` and named by the agent definitions; the runtime (listener, jobs,
 # workspaces) still runs with no kit checkout.
 KIT_OK = ("agents/", "agents-src/", "plugins/", ".claude-plugin/", "docs/", "tests/", "README.md", "CHANGELOG.md", "install.sh", "opsctl/setup.py",
-          "opsctl/agents.py", "skills/make-agent/templates/")
+          "opsctl/agents.py", "scripts/gen_workflow.py", "skills/make-agent/templates/")
 
 
 class DocsGrepTest(unittest.TestCase):

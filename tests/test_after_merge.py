@@ -290,11 +290,21 @@ class RulesTest(unittest.TestCase):
             self.assertIn("Opening the PR, merging and routine deploys are never steps", read(path), path)
             self.assertIn("provable only after the merge starts with `(after merge)` and comes last", read(path), path)
 
+    def carriers(self):
+        """The agent files with the shared Builder rules."""
+        found = [p for p in ("agents/" + f for f in os.listdir(os.path.join(ROOT, "agents")) if f.endswith(".md")) if "shared:hub-adapter:start" in read(p)]
+        self.assertGreater(len(found), 5)
+        return found
+
     def test_f25e64b8_every_builder_proves_the_marked_items_after_the_merge(self):
-        carriers = [p for p in ("agents/" + f for f in os.listdir(os.path.join(ROOT, "agents")) if f.endswith(".md")) if "shared:hub-adapter:start" in read(p)]
-        self.assertGreater(len(carriers), 5)
-        for path in carriers:
+        for path in self.carriers():
             self.assertRegex(read(path), r"`\(after merge\)` items: prove them after the merge, then `opsctl job done` again")
+
+    def test_880184bb_every_builder_knows_that_the_update_pass_deploys_ops_hub(self):
+        for path in self.carriers():
+            rule = " ".join(read(path).split("- `(after merge)` items:")[1].split("<!-- shared:hub-adapter:end")[0].split())
+            for words in ("With `hub_deploy` on, the update pass deploys ops-hub", "the listener resumes you", "devops flag, never an owner step"):
+                self.assertIn(words, rule, path)
 
     def test_f25e64b8_qa_kevin_and_the_lane_console_know_the_marker(self):
         qa = read("agents/qa-kevin.md")

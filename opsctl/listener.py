@@ -171,7 +171,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.manager_q = {}    # "manager:<fault>" -> {job, trigger}: a project-manager run waiting to start (saved)
         self.manager_runs = {}  # project id -> [UTC day, project-manager runs that day] (saved)
         self.standing_board_pm = standing_board_pm  # settings standing_board_pm; False: only AI-managed projects have a PM
-        self.pm_q = {}         # "pm:<event>" -> {job, event}: a PM run waiting to start or not ended (saved)
+        self.pm_q = {}         # "pm:<event>" -> {job, event, problem, flagged, returned}: a PM run waiting to start or not ended (saved)
         self.pm_watch = {}     # id of an open job on a board with a PM -> its project, None on a standing board (saved)
         self.pm_jobs = {}      # standing board -> an open job of it, or its last one: a message's run needs one (saved)
         self.pm_runs = {}      # board -> [UTC day, PM runs that day] (saved)

@@ -16,7 +16,7 @@ from opsctl.hub import HubError
 from opsctl.listen.common import ENDED, MERGE_REFUSED, _active, update_notice
 from opsctl.listen.project_manager import _day
 from opsctl.listen.project_scribe import JOB_KEYS
-from opsctl.pmcli import DEVOPS_PREFIX, RETRYABLE
+from opsctl.pmcli import PREFIX, RETRYABLE
 
 PM_JOB_KEYS = JOB_KEYS + ("board_id",)
 PM_RUNS = 20
@@ -63,7 +63,7 @@ class BoardPmMixin:
             return None
         text = str(text or "")
         if job.get("project_role") == "plan" or (kind == "helpmee" and _owners(text)) \
-                or (kind == "devops" and text.startswith(DEVOPS_PREFIX)):
+                or (kind == "devops" and text.startswith(PREFIX)):
             return False
         key, event = "pm:%s:%s" % (kind, ref), "%s:%s" % (kind, ref)
         if kind == "devops":
@@ -125,7 +125,7 @@ class BoardPmMixin:
             if self._launch_aux(str(job["id"]), "pm", job, now, key, agents.prompt("pm", job, event=e["event"], env=self.env)):
                 self.aux[k]["problem"] = e["problem"]
                 self._pm_count(self.aux[k], 1)
-            elif kind == "message" and self.tries.pop(key, None):  # nobody else takes the owner's message: still unread
+            elif not e["flagged"] and kind != "qa-fail" and self.tries.pop(key, None):  # nobody else takes a board's own event
                 self.recover_next[key] = now + MERGE_REFUSED
 
     def _pm_count(self, a, n):

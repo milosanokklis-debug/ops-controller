@@ -21,7 +21,7 @@ from opsctl.projectcli import (CLAIM_PROOF_HELP, CLEARABLE, hold_to_limits, log_
 BOARD_PRIORITY = {"hub-fixes": 1, "agent-improvement": 3}  # where the hub puts a new job by its priority (v3.103)
 RETRYABLE = ("failed", "dead")
 RUNNING = ("qualifying", "building", "review")
-DEVOPS_PREFIX = "PM: "
+PREFIX = "PM: "  # starts its devops flags and HELPMEEs; hub v3.109 takes such a HELPMEE on a done job of a standing board
 LAST_PROGRESS = 500
 
 
@@ -188,7 +188,7 @@ def _restart(a):
 
 
 def _devops(a):
-    reason = DEVOPS_PREFIX + a.args.why
+    reason = PREFIX + a.args.why
     if any(f.get("kind") == "devops" and not f.get("cleared_at") for f in a.job.get("flags") or []):
         a.hub.progress(a.job["id"], reason)
         a.out.write("the devops flag was already set: your finding is in the job's progress for Devops\n")
@@ -236,7 +236,7 @@ def _escalate(a):
     say = with_proof(a.entry, a.args)
     open_ = open_helpmees(a.job)
     if not open_:
-        a.hub.set_flag(a.event_id, "helpmee", a.args.text)
+        a.hub.set_flag(a.event_id, "helpmee", PREFIX + a.args.text)
     a.log(say(a.args.text))
     a.out.write("a HELPMEE is still open on job %s, yours is only in the log: %s\n" % (a.event_id, open_[0]) if open_
                 else "escalated\n")

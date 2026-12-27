@@ -5,8 +5,7 @@ import re
 from opsctl import agents, managed, qa, runs, usage, workspace
 from opsctl.hub import HubError
 from opsctl.listen.common import (AFTER_MERGE_NOTE, AUTO_NOTE, AUTO_RESUMES, AUX_MAX, CI_EVERY, CI_HOLD, CLEARED_FLAGS,
-                                  CLEARED_NOTE, ENDED, PARK_EVERY, PARKABLE, UNPARKED_NOTE, _active, _add_dirs,
-                                  _open_questions)
+                                  CLEARED_NOTE, ENDED, PARK_EVERY, PARKABLE, UNPARKED_NOTE, _add_dirs, _open_questions)
 from opsctl.listen.qualifier_chat import owner_section
 from opsctl.updater import _read_json
 

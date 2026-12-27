@@ -124,14 +124,11 @@ def sign_in(hub, command_id, env, run=subprocess.run, clock=time.monotonic, term
     except OSError as e:
         return False, "claude did not start: %s" % e
     try:
-        end, link = clock() + LINK_WAIT, None
-        while link is None:
-            t.read(1)
-            link = pattern.search(t.text)
-            if link is None and (t.p.poll() is not None or clock() > end):
-                return False, "claude printed no sign-in link: %s" % _last_line(t.text, "\0")
+        link = _wait_for_link(t, pattern, clock)
+        if link is None:
+            return False, "claude printed no sign-in link: %s" % _last_line(t.text, "\0")
         try:
-            hub.claude_login_url(command_id, link.group(1))
+            hub.claude_login_url(command_id, link)
         except HubError as e:
             if e.status in (404, 409):
                 raise Over()
@@ -161,14 +158,31 @@ def sign_in(hub, command_id, env, run=subprocess.run, clock=time.monotonic, term
     finally:
         t.close()
     if server is not None:  # what claude said can repeat parts of the pasted address, so it goes nowhere
-        rows = connections.mcp_servers(run, env, time.time(), cwd=cwd)[0] if rc == 0 else []
-        if any(i["name"] == server and i["state"] == "connected" for i in rows):
-            return True, "signed in to %s" % server
-        return False, "%s did not accept the sign-in: start it again" % server
+        return _server_result(server, rc, run, env, cwd)
     email = who(run, env) if rc == 0 else None
     if email is None:
         return False, "Claude did not accept the sign-in: %s" % said
     return True, "signed in as %s" % email if email else "signed in"
+
+
+def _wait_for_link(t, pattern, clock):
+    """The sign-in link claude prints, or None when it ended or took too long."""
+    end = clock() + LINK_WAIT
+    while True:
+        t.read(1)
+        link = pattern.search(t.text)
+        if link:
+            return link.group(1)
+        if t.p.poll() is not None or clock() > end:
+            return None
+
+
+def _server_result(server, rc, run, env, cwd):
+    """(ok, note) of a finished `claude mcp login`, as `claude mcp list` shows the server."""
+    rows = connections.mcp_servers(run, env, time.time(), cwd=cwd)[0] if rc == 0 else []
+    if any(i["name"] == server and i["state"] == "connected" for i in rows):
+        return True, "signed in to %s" % server
+    return False, "%s did not accept the sign-in: start it again" % server
 
 
 def main(argv, env=None, hub=None, run=subprocess.run, err=None, terminal=Terminal, report=None):

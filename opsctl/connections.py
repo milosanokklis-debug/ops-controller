@@ -200,7 +200,6 @@ def probe(github, env, now, run=subprocess.run, claude_env=None, remembered=(), 
     if any(s["auth"] != "key" for s in lane.values()):
         rows, more = mcp_servers(run, cenv, now, [{"name": n, "kind": "mcp_server"} for n in lane], cwd=lane_mcp.folder(env))
         listed, warnings = {i["name"]: i for i in rows}, warnings + more
-    servers = [i for i in servers if i["name"] not in lane]
     login = claude_login(run, cenv, now)
     if login.get("account"):
         for s in servers:

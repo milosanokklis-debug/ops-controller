@@ -52,7 +52,7 @@ class LoginMixin:
 
     def _login_ask(self):
         """One HELPMEE per hold, none while that of an earlier hold is still up, on the first stopped job; on the next job here when that one takes no flag (a done job)
-        or has another HELPMEE up. Tried again each poll until the hub took it."""
+        or has another HELPMEE up. One with this text is ours, its reply was lost. Tried again each poll until the hub took it."""
         hold = self.login_hold
         if not hold or hold["asked"]:
             return
@@ -67,10 +67,11 @@ class LoginMixin:
         reason = ASK % self.device + (ASK_TOKEN if self.env.get("CLAUDE_CODE_OAUTH_TOKEN") else "")
         listed = {str(j.get("id")): j for j in self.listed if isinstance(j, dict) and j.get("lane") in (None, self.lane)}
         for jid in dict.fromkeys(hold["jobs"] + list(self.slots) + list(listed)):
-            if jid in hold["refused"] or _active(listed.get(jid) or self.jobs.get(jid) or {}, "helpmee"):
+            if jid in hold["refused"]:
                 continue
+            job = listed.get(jid) or self.jobs.get(jid) or {}
             try:
-                job = self.hub.set_flag(jid, "helpmee", reason)
+                job = job if _active(job, "helpmee") else self.hub.set_flag(jid, "helpmee", reason)
             except HubError as e:
                 self.log("job %s: HELPMEE for the Claude login not set: %s" % (jid, e))
                 if e.status is None or e.status == 429 or e.status >= 500:
@@ -118,10 +119,12 @@ class LoginMixin:
                 return
         if not signed_in and now < hold["probe_at"]:
             return
+        self._login_probe_clean()
         self.login_probe_at, hold["probe_at"] = now, now + PROBE_EVERY
         try:
             self.login_probe = self.launcher.launch(Command(argv=["claude", "auth", "status", "--json"], cwd=config.HERE,
                                                             stdin=""), dict(self.env))
+            hold["probe_log"] = self.login_probe.out_path
         except Exception as e:  # noqa: BLE001 the next probe tries again
             self.log("claude login: probe not started: %s" % e)
 
@@ -134,13 +137,22 @@ class LoginMixin:
         else:
             try:
                 with open(h.out_path) as f:
-                    state = connections.login_item(f.read(), now)["state"]
+                    item = connections.login_item(f.read(), now)
+                state, why = item["state"], item.get("last_error")
             except OSError as e:
-                self.log("claude login: probe output not read: %s" % e)
-        for p in (h.out_path, os.path.splitext(h.out_path)[0] + ".err"):
+                why = str(e)
+            if state in (None, "unknown") and self.login_hold.get("probe_error") != why:
+                self.login_hold["probe_error"] = why
+                self.log("claude login: state unknown: %s" % why)
+        self._login_probe_clean()
+        return state
+
+    def _login_probe_clean(self):
+        """Remove the last probe's output, also one of a listener that stopped during it (login_hold is saved)."""
+        path = self.login_hold.pop("probe_log", None)
+        for p in (path, os.path.splitext(path)[0] + ".err") if path else ():
             if os.path.exists(p):
                 os.remove(p)
-        return state
 
     def _login_release(self, now):
         """The login works: the hold ends, and the HELPMEE is cleared where the hub allows it (it refuses while the job's

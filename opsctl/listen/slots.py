@@ -188,7 +188,7 @@ class SlotsMixin:
             unread = self._merge_unread(jid, now)
             if unread is not None and now - unread >= CI_EVERY:
                 self._queue_ended_merge(jid, known, now)
-            if self._near_now(now) or not self._build_room(jid) or _open_questions(known) \
+            if self._resume_held(jid, now) or _open_questions(known) \
                     or self._merge_held(jid, known, now):
                 continue
             job = self._fresh(jid)

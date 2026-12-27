@@ -388,12 +388,11 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self._merge_update(now)
         if self.paused:
             return
-        claimed = None
         if not self.login_hold:
             self._resume_paused(now)
             self._resume_signed_in(now)
-            self._resume_waiting(now)
-            claimed = self._start_queued(now)
+        self._resume_waiting(now)
+        claimed = None if self.login_hold else self._start_queued(now)
         if self.paused:
             return
         self._audit_poll(jobs or [], now)

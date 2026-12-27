@@ -217,7 +217,7 @@ class PlannerAccessTest(Case):
             def report_connections(self, items, command_id):
                 sent.append([i["kind"] for i in items])
                 if "device_credential" in sent[-1] or command_id == "bad":
-                    raise HubError("400 bad_body: kind", 400)
+                    raise HubError("422 bad_body: kind", 422)
 
         rows = [{"kind": "claude_login"}, {"kind": "device_credential"}]
         self.assertEqual(connections.report(Hub(), rows), (0, None))

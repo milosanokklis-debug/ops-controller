@@ -95,9 +95,11 @@ RULES = (
 _COMPILED = tuple((why, re.compile(rx, re.I)) for why, rx in RULES)
 
 
+def matching(text):
+    """Every rule a text falls under, in the order of RULES."""
+    return [why for why, rx in _COMPILED if rx.search(text or "")]
+
+
 def needs_owner(text):
-    """The rule a question falls under, or None."""
-    for why, rx in _COMPILED:
-        if rx.search(text or ""):
-            return why
-    return None
+    """The first rule a question falls under, or None."""
+    return next(iter(matching(text)), None)

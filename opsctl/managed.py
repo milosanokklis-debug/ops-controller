@@ -1,6 +1,7 @@
 """Whether a job belongs to an AI-managed project (the hub project's `mode`), and what the listener adds when it starts
-an agent on such a job: the web search limit, the research rule and the board its saved research belongs to."""
-from opsctl import searchcap
+an agent on such a job: the web search limit, the research rule, the board its saved research belongs to and, for the
+planner, the PM limits to draft."""
+from opsctl import limits, searchcap
 from opsctl.hub import HubError
 
 PROJECT_WIDE_ROLES = ("manager", "scribe")
@@ -31,9 +32,9 @@ def mode(listener, job, now):
     return known
 
 
-def additions(listener, role, job, now, is_managed=False):
-    """(text after the prompt, hooks for agents.command, extra env). is_managed: known already, so nothing is read. A
-    project whose mode cannot be read gets nothing."""
+def additions(listener, role, job, now, is_managed=False, resumed=False):
+    """(text after the prompt, hooks for agents.command, extra env). is_managed: known already, so nothing is read.
+    resumed: the session goes on. A project whose mode cannot be read gets nothing."""
     if role in PROJECT_WIDE_ROLES:
         return CLASSIC
     try:
@@ -43,4 +44,6 @@ def additions(listener, role, job, now, is_managed=False):
         listener.log("job %s: project %s not read, the %s starts without the research rule: %s"
                      % (job.get("id"), job["project_id"], role, e))
         return CLASSIC
-    return RULE, HOOKS, {"OPSCTL_BOARD_ID": str(job.get("board_id") or job["project_id"])}
+    drafts = role == "qualifier" and job.get("project_role") == "plan"
+    rule = RULE + limits.planner_section(listener.env, resumed) if drafts else RULE
+    return rule, HOOKS, {"OPSCTL_BOARD_ID": str(job.get("board_id") or job["project_id"])}

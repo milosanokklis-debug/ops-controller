@@ -450,7 +450,7 @@ class StagesMixin:
         if unread:
             text = "%s\n%s\n" % (text.rstrip("\n"), owner_section(unread))
         model = "opus" if plan_q else model or agents.model_for(role, job, is_managed)
-        rule, hooks, board = managed.additions(self, role, job, now, is_managed)
+        rule, hooks, board = managed.additions(self, role, job, now, is_managed, resumed=bool(resume))
         try:
             cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text + rule,
                                  env=self.env, add_dirs=_add_dirs(cwd, overlay), model=model,

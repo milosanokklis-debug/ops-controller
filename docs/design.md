@@ -475,7 +475,7 @@ agent by `project_role` (`agents.PROJECT_QUALIFIERS`); both keep the `qualifier`
 - anything else: `qualifier`, unchanged.
 
 `opsctl project` (opsctl/projectcli.py) resolves the project from the caller's own job (`OPSCTL_JOB_ID`), never from
-an argument, and allows per role and `project_role` only: qualifier on plan show, doc, put-doc, put-sections, start-sections;
+an argument, and allows per role and `project_role` only: qualifier on plan show, doc, put-doc, put-sections, start-sections, put-limits;
 qualifier on section or change show, doc; scribe show, doc, put-doc, change; manager on plan show, doc, put-doc,
 put-sections, change, new-job, retry, escalate.
 
@@ -516,6 +516,13 @@ retry sections, edit sections) and its own triggers and limits.
   changing or removing a done or active section (the CLI refuses). Escalate (`opsctl project escalate`: HELPMEE on the
   plan job) for money, logins or secrets, physical steps, a section at 3 tries, the `manager_limit`, and every
   PLAN-drive decision.
+- PM limits (AI-managed projects, hub contract v3.108, opsctl/limits.py): `limits` on the project says `allow` or `ask`
+  per key; a missing key has its default (`limits.KEYS`). The planner drafts the list from `config.context_files` and
+  stores it with `opsctl project put-limits`; Start project approves it. A note that repeats a line or 6 words in a row
+  of a context file is refused, so the files' text stays on the PC. Before a manager command writes, `limits.above`
+  checks its own key, then the owner rules (opsctl/rules.py), the doc's `## Goal` and the repos. Above a limit nothing
+  is done: one HELPMEE `PM limit: ...` and one change. They come on top of every refusal above, and a stored list that
+  cannot be read asks for everything.
 - Visibility: every action posts one project change starting `manager: ` (what it did and why); `new-job`, `retry`,
   `escalate` and the manager's `change` add the prefix themselves. The project page shows the change log.
 

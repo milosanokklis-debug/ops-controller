@@ -95,6 +95,9 @@ def main(mode):
                 assert hub.result == (True, "signed in to hub-fake"), hub.result
                 assert hub.address.split("?")[1] not in json.dumps(hub.reports)
         tools = {lane: init_tools(lane, env, home) for lane, env in envs.items()}
+        with mock.patch("opsctl.hub.CliHub", lambda **kw: hub):
+            assert jobcli.main(["connection", "remove", "fake"], env=env, hub=hub, out=out) == 0, out.getvalue()
+            assert "hub-fake removed" in out.getvalue() and not lane_mcp.servers(envs["hub"]), out.getvalue()
     finally:
         server.close()
         shutil.rmtree(home, ignore_errors=True)

@@ -391,7 +391,8 @@ with an unsettled one is refused with `prs_open`. A job with one PR ends as desc
   only when it was done in the last 14 days (an older one is settled as dropped, and logged). The hub's guarded update
   lets one device win, refuses a job whose PR another open job has, and sends a job reopened 2 times before to Devops.
 - With a hub before v3.98 the listener logs once that a route is missing and goes on without it. A flag on a done job
-  is refused (`job_done`), since the listener reads open jobs only; HELPMEE on a started project's plan job still works.
+  is refused (`job_done`), since the listener reads open jobs only; HELPMEE on a started project's plan job still works, and so does the
+  PM's (`PM: ...`, `PM limit: ...`) on a done job of a standing board (v3.109).
 
 ## Questions
 - Builder `opsctl job ask` → steven question + question flag → the listener first checks `opsctl/rules.py`

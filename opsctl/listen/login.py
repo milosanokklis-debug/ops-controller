@@ -1,8 +1,13 @@
 """The hold while this device's Claude login does not work (docs/design.md "Claude login").
 
 A run that ended on Claude Code's own login error (usage.login_hit) starts it. While `login_hold` is set nothing starts
-here, stopped slots wait in state `login`, and the owner has one HELPMEE with the sign-in step."""
-from opsctl import usage
+here, stopped slots wait in state `login`, and the owner has one HELPMEE with the sign-in step. `claude auth status`,
+one local child every PROBE_EVERY seconds (at most 1440 a day, only during a hold), says when the login works; then the
+hold ends and the stopped runs go on. Its output names the account: only the state is taken, then its files go."""
+import os
+
+from opsctl import config, connections, usage
+from opsctl.claude import Command
 from opsctl.hub import HubError
 from opsctl.listen.common import _active
 
@@ -10,17 +15,26 @@ ASK = ("The Claude login on %s expired. Sign in from the site's Connections page
        "as this listener's user. Work continues by itself after that.")
 ASK_TOKEN = (" This listener signs in with CLAUDE_CODE_OAUTH_TOKEN: renew that token with `claude setup-token` on that "
              "PC and restart the listener.")
+PROBE_EVERY = 60
+PROBE_MAX = 60  # a probe running longer is killed
+REPEAT_WITHIN = 1800  # a login that fails again this soon after a hold ended only looks fine to the probe,
+REPEAT_WAIT, REPEAT_WAIT_MAX = 900, 7200  # so the next hold's first probe waits, twice as long for each repeat
 
 
 class LoginMixin:
-    """Methods of Listener (opsctl/listener.py); its state: login_hold (saved)."""
+    """Methods of Listener (opsctl/listener.py); its state: login_hold, login_flag, login_released (saved), login_handle,
+    login_probe and login_probe_at."""
 
     def _login_hit(self, jid, role, log, now):
         """True when the ended run whose log is at log stopped on the Claude login: the hold starts, or goes on."""
         if not log or not usage.login_hit(log):
             return False
         if not self.login_hold:
-            self.login_hold = {"at": now, "jobs": [], "refused": [], "asked": False}
+            last = self.login_released
+            repeats = last["repeats"] + 1 if last and now - last["at"] < REPEAT_WITHIN else 0
+            wait = min(REPEAT_WAIT_MAX, REPEAT_WAIT * 2 ** (repeats - 1)) if repeats else 0
+            self.login_hold = {"at": now, "jobs": [], "refused": [], "asked": False, "repeats": repeats,
+                               "probe_at": now + wait}
             self.log("the Claude login on %s expired: nothing starts until it works again" % self.device)
         jid, jobs = str(jid), self.login_hold["jobs"]
         if jid not in jobs:
@@ -37,11 +51,19 @@ class LoginMixin:
             self.log("job %s: login note not posted: %s" % (jid, e))
 
     def _login_ask(self):
-        """One HELPMEE per hold, on the first stopped job; on the next job here when that one takes no flag (a done job)
+        """One HELPMEE per hold, none while that of an earlier hold is still up, on the first stopped job; on the next job here when that one takes no flag (a done job)
         or has another HELPMEE up. Tried again each poll until the hub took it."""
         hold = self.login_hold
         if not hold or hold["asked"]:
             return
+        if self.login_flag:
+            job = self._fresh(self.login_flag["job"])
+            if job is False:
+                return
+            if self._login_own(_active(job or {}, "helpmee")):
+                hold["asked"] = True
+                return
+            self.login_flag = None
         reason = ASK % self.device + (ASK_TOKEN if self.env.get("CLAUDE_CODE_OAUTH_TOKEN") else "")
         listed = {str(j.get("id")): j for j in self.listed if isinstance(j, dict) and j.get("lane") in (None, self.lane)}
         for jid in dict.fromkeys(hold["jobs"] + list(self.slots) + list(listed)):
@@ -59,5 +81,88 @@ class LoginMixin:
             if up and up.get("reason") != reason:
                 continue
             hold["asked"] = True
+            self.login_flag = up and {"id": up.get("id"), "job": jid, "state": job.get("state")}
             self.log("job %s: HELPMEE set: the Claude login on %s expired" % (jid, self.device))
             return
+
+    def _login_own(self, flag):
+        """The flag is the last sign-in HELPMEE."""
+        return bool(flag and self.login_flag and flag.get("id") == self.login_flag["id"])
+
+    def _flag_up(self, job, kinds):
+        """One of these flags is up on the job, the listener's own sign-in HELPMEE left out: it says nothing about it."""
+        return any(f and not self._login_own(f) for f in (_active(job, k) for k in kinds))
+
+    def _login_leftover(self, jid, job, flag):
+        """The sign-in HELPMEE outlived its hold: _stale_helpmee, which tries once, clears it after the job changed state."""
+        if not self.login_hold and job.get("state") != self.login_flag["state"]:
+            self._stale_helpmee(jid, job, flag)
+
+    def _login_tick(self, now):
+        """Never waits: starts, reads or kills the probe. A finished site sign-in probes at once."""
+        signed_in = False
+        if self.login_handle is not None:
+            rc = self.login_handle.poll()
+            if rc is not None:
+                self.login_handle, signed_in = None, rc == 0
+        hold = self.login_hold
+        if not hold:
+            return
+        if self.login_probe is not None:
+            running = self.login_probe.poll() is None
+            if running and not signed_in and now - self.login_probe_at < PROBE_MAX:
+                return
+            state = self._login_probe_end(running, now)
+            if state in ("connected", "expiring"):
+                self._login_release(now)
+                return
+        if not signed_in and now < hold["probe_at"]:
+            return
+        self.login_probe_at, hold["probe_at"] = now, now + PROBE_EVERY
+        try:
+            self.login_probe = self.launcher.launch(Command(argv=["claude", "auth", "status", "--json"], cwd=config.HERE,
+                                                            stdin=""), dict(self.env))
+        except Exception as e:  # noqa: BLE001 the next probe tries again
+            self.log("claude login: probe not started: %s" % e)
+
+    def _login_probe_end(self, running, now):
+        """The login state the probe printed, None for one that is killed; its output files are removed."""
+        h, self.login_probe = self.login_probe, None
+        state = None
+        if running:
+            h.kill()
+        else:
+            try:
+                with open(h.out_path) as f:
+                    state = connections.login_item(f.read(), now)["state"]
+            except OSError as e:
+                self.log("claude login: probe output not read: %s" % e)
+        for p in (h.out_path, os.path.splitext(h.out_path)[0] + ".err"):
+            if os.path.exists(p):
+                os.remove(p)
+        return state
+
+    def _login_release(self, now):
+        """The login works: the hold ends, and the HELPMEE is cleared where the hub allows it (it refuses while the job's
+        state is the one it was set in: _login_leftover)."""
+        self.login_released = {"at": now, "repeats": self.login_hold["repeats"]}
+        self.login_hold = None
+        self.log("the Claude login on %s works again: stopped runs go on" % self.device)
+        jid = (self.login_flag or {}).get("job")
+        job = self._fresh(jid) if jid else None
+        if not job or not self._login_own(_active(job, "helpmee")):
+            return
+        try:
+            self.hub.clear_flag(jid, "helpmee")
+        except HubError as e:
+            self.log("job %s: HELPMEE for the Claude login not cleared: %s" % (jid, e))
+
+    def _resume_signed_in(self, now):
+        """Slots stopped on the Claude login continue their session, by priority, then oldest first, ahead of queued and
+        new work. A Builder waits for build room, as after a restart request."""
+        due = [j for j, s in self.slots.items() if s.get("state") == "login" and now >= s["resume_at"]]
+        for jid in self._by_priority(due, "login_at"):
+            s = self.slots[jid]
+            if not self._resume_held(jid, now) and self._go_on(
+                    jid, s, now, "the Claude sign-in", "The Claude login works again; continue exactly where you stopped."):
+                self._login_note(jid, "%s resumed after the Claude sign-in" % s["role"])

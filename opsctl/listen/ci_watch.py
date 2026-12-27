@@ -393,7 +393,7 @@ class CiWatchMixin:
             return
         if (s.get("auto_resumes") or 0) > AUTO_RESUMES:
             open_ = self._after_merge_open(jid, j, now)
-            if open_ and not any(_active(j, kind) for kind in ("stalled", "helpmee", "usage")) \
+            if open_ and not self._flag_up(j, ("stalled", "helpmee", "usage")) \
                     and not self._merge_held(jid, j, now):
                 self._ask_owner(jid, "merged, but its Builder ended %d times without proving the after-merge items %s. Clear "
                                      "this flag to start it again" % (s["auto_resumes"], ", ".join(open_)))
@@ -516,7 +516,7 @@ class CiWatchMixin:
 
     def _someone_on_it(self, jid, j):
         """An aux run of the job is live, a CI_HOLD flag is up, or a resume is queued."""
-        return (any(a.get("job_id") == jid for a in self.aux.values()) or any(_active(j, k) for k in CI_HOLD)
+        return (any(a.get("job_id") == jid for a in self.aux.values()) or self._flag_up(j, CI_HOLD)
                 or os.path.exists(os.path.join(self.state_dir, "requests", "%s.json" % jid)))
 
     def _ci_owns(self, jid, job, now):

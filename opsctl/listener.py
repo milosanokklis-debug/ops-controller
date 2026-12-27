@@ -116,7 +116,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.main_next, self.main_err = 0, {}  # the main poll: its next time, path -> its last error (memory only)
         self.conn_on = connections  # hub v3.66 connections reports; False: none (tests that do not need them)
         self.conn_handle, self.conn_cmd, self.conn_next, self.conn_hold, self.conn_off = None, None, 0, 0, False  # (memory only)
-        self.login_handle = None  # the last Claude sign-in child (memory only)
+        self.login_handle = None  # the Claude sign-in child whose end _login_tick has not seen yet (memory only)
         self.update_hold = False
         self.queue_since = None  # when the hold came to rest on queue entries alone (memory only)
         self.hold_since, self.hold_why = None, None  # when the current Builder hold began and why (memory only)
@@ -148,6 +148,9 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.near_sent = None  # the usage state last PUT to the hub
         self.usage_until = 0   # a run stopped on the usage limit: no aux run starts before this (saved)
         self.login_hold = None  # a run stopped on the expired Claude login: nothing starts, opsctl/listen/login.py (saved)
+        self.login_flag = None  # {id, job, state} of the last sign-in HELPMEE that may still be up (saved)
+        self.login_released = None  # {at, repeats} of the last hold's end (saved)
+        self.login_probe, self.login_probe_at = None, 0  # the running `claude auth status` child and its start (memory only)
         self.win_sent = None   # (windows body, when) last PUT to /usage/windows (memory only)
         self.paused = None     # why claims stopped (lane mismatch)
         self.started = False
@@ -197,6 +200,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
             self.next_poll = self.next_beat = now
         self.hub.flush()
         self._reap(now)
+        self._login_tick(now)
         self._take_parks(now)
         self._chat_tick(now)
         if now >= self.next_beat:
@@ -387,6 +391,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         claimed = None
         if not self.login_hold:
             self._resume_paused(now)
+            self._resume_signed_in(now)
             self._resume_waiting(now)
             claimed = self._start_queued(now)
         if self.paused:
@@ -514,6 +519,9 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                 continue
             jid = str(j.get("id"))
             helpmee = _active(j, "helpmee")
+            if self._login_own(helpmee):
+                self._login_leftover(jid, j, helpmee)
+                helpmee = None
             if helpmee and ((jid not in self.slots and j.get("lease_expires_at")) or self._stale_helpmee(jid, j, helpmee)):
                 helpmee = None
             if j.get("state") == "done":

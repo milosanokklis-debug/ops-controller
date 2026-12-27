@@ -15,6 +15,7 @@ class LeaseMixin:
         snap = {"slots": self.slots, "aux": self.aux, "check": self.check, "tries": self.tries, "lane": self.lane, "near": self.near,
                 "paused": self.paused, "ci": self.ci, "closed_noted": self.closed_noted,
                 "qsteven": self.qsteven, "usage_until": self.usage_until, "login_hold": self.login_hold,
+                "login_flag": self.login_flag, "login_released": self.login_released,
                 "scribe_q": self.scribe_q,
                 "project_seen": self.project_seen, "manager_q": self.manager_q, "manager_runs": self.manager_runs,
                 "progress": self.progress, "audit": self.audit,
@@ -32,7 +33,8 @@ class LeaseMixin:
         d = state.load(self.state_dir).get("listener") or {}
         self.tries = dict(d.get("tries") or {})
         self.usage_until = d.get("usage_until") if isinstance(d.get("usage_until"), (int, float)) else 0
-        self.login_hold = d.get("login_hold")
+        self.login_hold, self.login_flag, self.login_released = (d.get(k) for k in ("login_hold", "login_flag",
+                                                                                    "login_released"))
         self.qsteven = {k: v for k, v in (d.get("qsteven") or {}).items() if isinstance(v, dict)}
         self.scribe_q = {k: v for k, v in (d.get("scribe_q") or {}).items() if isinstance(v, dict) and isinstance(v.get("job"), dict)}
         self.project_seen = {k: v for k, v in (d.get("project_seen") or {}).items() if isinstance(v, str)}

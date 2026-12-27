@@ -153,7 +153,7 @@ class StagesMixin:
             self._pause(jid, s, resume_at, now)
             return
         if login:
-            s.update(state="login", login_at=now, why="stopped on the expired Claude login")
+            s.update(state="login", login_at=now, resume_at=0, why="stopped on the expired Claude login")
             self.log("job %s: %s waits for a Claude sign-in" % (jid, s["role"]))
             return
         if known and self._auto_resume(jid, s, job, rc, now):
@@ -268,7 +268,7 @@ class StagesMixin:
         PR neither merged nor dropped (gh read it), no QA Kevin request pending and no auto-merge armed (the listener
         sees that merge itself), or with every PR merged and an after-merge item not proven. None: not known yet, or the
         merge still waits for its update pass."""
-        if any(_active(job, k) for k in CI_HOLD + ("usage",)):
+        if self._flag_up(job, CI_HOLD + ("usage",)):
             return False
         if job.get("state") == "building":
             return None if self._merge_held(jid, job, now) else True
@@ -284,10 +284,9 @@ class StagesMixin:
             return False
         return not any((self._read_pr(jid, pr, now) or {}).get("auto_merge") for pr in self._job_prs(job, now))
 
-    @staticmethod
-    def _mark_flagged(s, job):
+    def _mark_flagged(self, s, job):
         """Mark a dead Builder slot whose job has a devops or helpmee flag up; True while it has one."""
-        if not any(_active(job, k) for k in CLEARED_FLAGS):
+        if not self._flag_up(job, CLEARED_FLAGS):
             return False
         s["flagged"] = True
         return True
@@ -380,17 +379,7 @@ class StagesMixin:
             s = self.slots[jid]
             if s.get("role") == "builder" and not self._build_room(jid):
                 continue
-            job = self._fresh(jid)
-            if job is None:
-                self._drop(jid, "paused job is gone", now)
-                continue
-            if job is False:
-                continue  # the hub did not answer: next poll
-            self._relaunch(jid, s, job, now, note="The Claude usage limit reset; continue exactly where you stopped.",
-                           fail_job=False)
-            if (self.slots.get(jid) or {}).get("state") != "running":
-                s["resume_at"] = now + RETRY_RESUME
-                self.log("job %s: resume after the usage limit failed; next try %s" % (jid, usage.utc(s["resume_at"])))
+            if not self._go_on(jid, s, now, "the usage limit", "The Claude usage limit reset; continue exactly where you stopped."):
                 continue
             for call in (lambda: self.hub.clear_flag(jid, "usage"),
                          lambda: self.hub.progress(jid, "%s resumed after the usage limit" % s["role"])):
@@ -398,6 +387,21 @@ class StagesMixin:
                     call()
                 except HubError as e:
                     self.log("job %s: usage resume not posted: %s" % (jid, e))
+
+    def _go_on(self, jid, s, now, after, note):
+        """Relaunch a slot that stopped on the usage limit or the Claude login (after). False when it does not run: the
+        hub did not answer (next poll), or the launch failed (tried again RETRY_RESUME later)."""
+        job = self._fresh(jid)
+        if job is None:
+            self._drop(jid, "paused job is gone", now)
+        if not job:
+            return False
+        self._relaunch(jid, s, job, now, note=note, fail_job=False)
+        if (self.slots.get(jid) or {}).get("state") == "running":
+            return True
+        s["resume_at"] = now + RETRY_RESUME
+        self.log("job %s: resume after %s failed; next try %s" % (jid, after, usage.utc(s["resume_at"])))
+        return False
 
     def _refuse_builder(self, jid, job, gap):
         """A job at the builder stage without a valid agent and tier, or a main repo, is not started: Devops gets it."""

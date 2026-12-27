@@ -70,8 +70,6 @@ class TableTest(RolesCase):
             self.assertIn(part, task)
 
 
-del RolesCase
-
 class DocTest(RolesCase):
     def test_the_plan_explains_the_table_and_every_field_of_an_entry(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -81,6 +79,8 @@ class DocTest(RolesCase):
         for field in roles.FIELDS:
             self.assertIn("`%s`" % field, section)
 
+
+del RolesCase
 
 if __name__ == "__main__":
     unittest.main()

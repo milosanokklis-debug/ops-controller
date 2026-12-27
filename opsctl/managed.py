@@ -1,5 +1,5 @@
-"""What the listener adds when it starts an agent on a job of an AI-managed project (the hub project's `mode`): the
-web search limit, the research rule and the board its saved research belongs to. Every other job gets nothing."""
+"""Whether a job belongs to an AI-managed project (the hub project's `mode`), and what the listener adds when it starts
+an agent on such a job: the web search limit, the research rule and the board its saved research belongs to."""
 from opsctl import searchcap
 from opsctl.hub import HubError
 
@@ -19,20 +19,28 @@ RULE = """
 """ % searchcap.LIMIT
 
 
-def additions(listener, role, job, now):
-    """(text after the prompt, hooks for agents.command, extra env). A project whose mode cannot be read is classic."""
+def mode(listener, job, now):
+    """The mode of the job's project, None without one; one hub read per project and poll. HubError when not readable."""
     pid = job.get("project_id")
-    if not pid or role in PROJECT_WIDE_ROLES:
-        return CLASSIC
-    at, mode = listener.project_modes.get(pid, (None, None))
+    if not pid:
+        return None
+    at, known = listener.project_modes.get(pid, (None, None))
     if at != now:
-        try:
-            mode = listener.hub.get_project(pid).get("mode")
-        except HubError as e:
-            listener.log("job %s: project %s not read, the %s starts without the research rule: %s"
-                         % (job.get("id"), pid, role, e))
-            return CLASSIC
-        listener.project_modes[pid] = (now, mode)
-    if mode != "managed":
+        known = listener.hub.get_project(pid).get("mode")
+        listener.project_modes[pid] = (now, known)
+    return known
+
+
+def additions(listener, role, job, now, is_managed=False):
+    """(text after the prompt, hooks for agents.command, extra env). is_managed: known already, so nothing is read. A
+    project whose mode cannot be read gets nothing."""
+    if role in PROJECT_WIDE_ROLES:
         return CLASSIC
-    return RULE, HOOKS, {"OPSCTL_BOARD_ID": str(job.get("board_id") or pid)}
+    try:
+        if not is_managed and mode(listener, job, now) != "managed":
+            return CLASSIC
+    except HubError as e:
+        listener.log("job %s: project %s not read, the %s starts without the research rule: %s"
+                     % (job.get("id"), job["project_id"], role, e))
+        return CLASSIC
+    return RULE, HOOKS, {"OPSCTL_BOARD_ID": str(job.get("board_id") or job["project_id"])}

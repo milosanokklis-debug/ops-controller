@@ -29,21 +29,24 @@ class StagesMixin:
 
     def _relaunch(self, jid, s, job, now, answered=(), note=None, fail_job=True):
         """Resume the slot's session when it exists here, else start a fresh one from the progress log and branch.
-        The Qualifier always starts fresh. fail_job: a failed launch completes the job failed (see launch)."""
-        role, sid = s["role"], s.get("session_id")
+        The Qualifier always starts fresh. A Builder started from the role table goes on from it, whatever the project's
+        mode is now. fail_job: a failed launch completes the job failed (see launch)."""
+        role, sid, is_managed = s["role"], s.get("session_id"), bool(s.get("managed"))
         extra = ("## Why you are running again (from the listener)\n%s" % note) if note else None
         seen = list(s.get("seen_q") or []) + [q.get("id") for q in answered]
         if role == "qualifier":
             h = self._fresh_qualifier(jid, job, now, note=note, model=s.get("model"), fail_job=fail_job)
         elif sid and self.session_exists(s.get("cwd"), sid):
-            text = agents.resume_prompt(role, job, answered=answered, extra=extra, qa=self._qa_on(job), env=self.env)
-            h = self.launch(jid, role, job, now, resume=sid, text=text, fail_job=fail_job)
+            text = agents.resume_prompt(role, job, answered=answered, extra=extra, qa=self._qa_on(job), env=self.env,
+                                        managed=is_managed)
+            h = self.launch(jid, role, job, now, resume=sid, text=text, fail_job=fail_job, is_managed=is_managed)
         else:
             more = agents.resume_prompt(role, job, answered=[q for q in job.get("questions") or []
                                                              if q.get("answer") is not None], extra=extra,
-                                        qa=self._qa_on(job), env=self.env)
+                                        qa=self._qa_on(job), env=self.env, managed=is_managed)
             h = self.launch(jid, role, job, now, text=agents.prompt(role, job, extra=more, env=self.env,
-                                                                    qa=self._qa_on(job)), fail_job=fail_job)
+                                                                    qa=self._qa_on(job), managed=is_managed),
+                            fail_job=fail_job, is_managed=is_managed)
         if h is not None:
             self.slots[jid]["seen_q"] = sorted(set(seen) | set(self.slots[jid].get("seen_q") or []))
 
@@ -392,9 +395,10 @@ class StagesMixin:
                 self.log("job %s: could not post the refusal: %s" % (jid, e))
         return landed[0]
 
-    def launch(self, jid, role, job, now, resume=None, text=None, model=None, fail_job=True):
+    def launch(self, jid, role, job, now, resume=None, text=None, model=None, fail_job=True, is_managed=False):
         """model: the one the resumed session started with; None = agents.model_for (the Qualifier's pre-check).
-        fail_job False: a failure only logs (a usage pause tries again later) instead of completing the job failed."""
+        fail_job False: a failure only logs (a usage pause tries again later) instead of completing the job failed.
+        is_managed: the role runs from the role table (agents.command)."""
         try:
             cwd, overlay = self.prepare(job, role)
         except workspace.CloneMismatch as e:
@@ -408,17 +412,17 @@ class StagesMixin:
             return None
         sid = resume or self.new_sid()
         if text is None:
-            text = agents.prompt(role, job, env=self.env, qa=self._qa_on(job))
+            text = agents.prompt(role, job, env=self.env, qa=self._qa_on(job), managed=is_managed)
         plan_q = role == "qualifier" and agents.is_plan(job)
         unread = self._chat_unread(jid, job) if plan_q else []
         if unread:
             text = "%s\n%s\n" % (text.rstrip("\n"), owner_section(unread))
-        model = "opus" if plan_q else model or agents.model_for(role, job)
-        rule, hooks, board = managed.additions(self, role, job, now)
+        model = "opus" if plan_q else model or agents.model_for(role, job, is_managed)
+        rule, hooks, board = managed.additions(self, role, job, now, is_managed)
         try:
             cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text + rule,
                                  env=self.env, add_dirs=_add_dirs(cwd, overlay), model=model,
-                                 state_dir=self.state_dir, qa=self._qa_on(job), hooks=hooks)
+                                 state_dir=self.state_dir, qa=self._qa_on(job), hooks=hooks, managed=is_managed)
         except ValueError as e:  # a bad session id or tier from the hub
             self.log("job %s: cannot build the %s command: %s" % (jid, role, e))
             if fail_job:
@@ -444,6 +448,8 @@ class StagesMixin:
                                                                          if q.get("answer") is not None]}
         if chat:
             self.slots[jid]["chat"] = True
+        if is_managed:
+            self.slots[jid]["managed"] = True
         self._run_row(role, jid, self.slots[jid]["log"], now, agent=self.slots[jid]["agent"])
         try:
             repo = (overlay or {}).get("OPSCTL_REPO")
@@ -464,9 +470,20 @@ class StagesMixin:
             pass
 
     def start_stage(self, jid, role, job, now):
+        """Start the job's stage agent. A role of the role table needs the project's mode: while that cannot be read
+        nothing starts and the job is held for the next poll (never held: a local-builder, whose lease lapses, so the
+        hub offers it again)."""
         gap = agents.builder_gap(job) if role == "builder" else None
         if gap:  # only at the stage start: a job already building may be relaunched whatever it was qualified with
             self._refuse_builder(jid, job, gap)
+            return None
+        try:
+            is_managed = bool(agents.table_entry(role)) and managed.mode(self, job, now) == "managed"
+        except HubError as e:
+            self.log("job %s: project %s not read, so its mode is unknown and the %s is not started: %s"
+                     % (jid, job["project_id"], role, e))
+            if agents.agent_name(role, job) != "local-builder":
+                self._queue(jid, job, now)
             return None
         sid = job.get("session_ref")
         line = sid and self.slots.get(jid) is None and self._resumable(job, role, sid)
@@ -476,10 +493,11 @@ class StagesMixin:
         if line:
             text = agents.resume_prompt(role, job, answered=[q for q in job.get("questions") or []
                                                              if q.get("answer") is not None],
-                                        extra=agents.prompt(role, job, env=self.env, qa=self._qa_on(job)),
-                                        qa=self._qa_on(job), env=self.env)
-            return self.launch(jid, role, job, now, resume=sid, text=text)
-        return self.launch(jid, role, job, now)
+                                        extra=agents.prompt(role, job, env=self.env, qa=self._qa_on(job),
+                                                            managed=is_managed),
+                                        qa=self._qa_on(job), env=self.env, managed=is_managed)
+            return self.launch(jid, role, job, now, resume=sid, text=text, is_managed=is_managed)
+        return self.launch(jid, role, job, now, is_managed=is_managed)
 
     def _resumable(self, job, role, sid):
         """The progress line that says this device's <role> made the session (falsy when none)."""

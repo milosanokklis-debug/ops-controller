@@ -14,13 +14,13 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
+import uuid
 from unittest import mock
 
 from opsctl import agents, claude_login, instance, jobcli, lane_mcp, settings, state
 from tests.fake_mcp import FakeMcp
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SID = "0b2f6f0e-1111-4222-8333-444455556666"
 TOOL = "mcp__hub-fake__hello"
 
 
@@ -54,7 +54,7 @@ class Hub:
 def init_tools(lane, env, home):
     """The tools of the init event of this lane's Builder."""
     job = {"id": "j1", "agent": "ops-builder", "tier": "sonnet"}
-    cmd = agents.command("builder", job, home, session_id=SID, text="Say hi.", env=env)
+    cmd = agents.command("builder", job, home, session_id=str(uuid.uuid4()), text="Say hi.", env=env)
     p = subprocess.Popen(cmd.argv, cwd=home, env=dict(env, MCP_CONNECTION_NONBLOCKING="false"), stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     try:

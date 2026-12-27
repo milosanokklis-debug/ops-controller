@@ -320,6 +320,7 @@ class ResumeTest(LoginCase):
         self.sign_in()
         self.run_for(300, L=L)
         self.assertEqual((self.slot(high, L), self.slot(low, L)), ("running", "login"))
+        self.assertEqual(len(self.launcher.launched), 3)
 
     def test_S3a_a_qualifier_goes_on_in_a_fresh_session(self):
         jid = self.qualifying()
@@ -383,6 +384,15 @@ class ResumeTest(LoginCase):
         for wait, least in zip(waits, (0, 900, 1800, 3600, 7200, 7200)):
             self.assertTrue(least <= wait <= least + 90, waits)
         self.assertEqual(len(self.helpmees()), 1)
+
+    def test_S3c_a_new_hold_that_starts_on_another_job_sends_no_second_helpmee(self):
+        L = self.make(max_builds=2)
+        jid = self.stopped_builder(L=L)
+        self.sign_in(FakeHandle(ticks=LONG, pid=500), expired(501))
+        other = self.approved(repo="me/other")
+        self.run_for(400, L=L)
+        self.assertEqual((self.slot(jid, L), self.slot(other, L)), ("running", "login"))
+        self.assertEqual([f["job_id"] for f in self.helpmees()], [jid])
 
     def test_S3c_a_restarted_listener_keeps_the_longer_wait(self):
         self.probes.answer = SIGNED_IN

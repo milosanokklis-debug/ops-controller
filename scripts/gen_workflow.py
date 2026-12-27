@@ -19,7 +19,7 @@ from typing import NamedTuple, Optional
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 
-from opsctl import agents, jobcli  # noqa: E402 (needs the path above)
+from opsctl import agents, audit, jobcli  # noqa: E402 (needs the path above)
 
 DOC = os.path.join("docs", "workflow.json")
 GUIDE = os.path.join("docs", "hub", "guide.md")
@@ -69,7 +69,7 @@ TODAY_ARROWS = [
     ("qa", "merge", "The final review passes"),
     ("qa", "build", "The final review fails"),
     ("merge", "test", "The work is merged"),
-    ("test", "build", "The test finds a problem, which becomes a fix job"),
+    ("test", "plan", "The test finds a problem, which becomes a fix job"),
     ("test", "done", "The test passes"),
     ("plan", "owner-question", "A question about the plan"),
     ("owner-question", "plan", "You answer a question about the plan"),
@@ -143,12 +143,13 @@ class Capability(NamedTuple):
     commands: tuple = ()  # one of these lets a role do it; none named: its tools and rules decide
     denied_by: tuple = ()  # one of these deny rules forbids it
     tool: Optional[str] = None  # the tool it needs
+    or_tool: Optional[str] = None  # another tool that gets it done: a role with only this one is in neither list
     only_by_command: bool = False  # nothing but these commands does it, so a role without them may not
 
 
 CAPABILITIES = [
     Capability("Read the code and run its checks", tool="Bash"),
-    Capability("Change code", tool="Edit", denied_by=("Edit", "Bash(git push*)")),
+    Capability("Change code", tool="Edit", or_tool="Bash", denied_by=("Bash(git push*)",)),
     Capability("Open a pull request", ("review", "fix-pr"), ("Bash(*gh pr create*)",)),
     Capability("Merge a pull request", ("done", "fix-pr"), ("Bash(*gh pr merge*)",)),
     Capability("Write and store a plan", ("qualify",), only_by_command=True),
@@ -164,16 +165,22 @@ CAPABILITIES = [
 ]
 
 
+def _lacks(facts, tool):
+    return tool is not None and (tool in facts.deny or (facts.tools is not None and tool not in facts.tools))
+
+
 def permissions(facts):
     """(may, may_not) texts. What no command, tool or rule settles is in neither list."""
     may, may_not = [], []
     for c in CAPABILITIES:
-        no_tool = c.tool and facts.tools is not None and c.tool not in facts.tools
-        denied = no_tool or any(rule in facts.deny for rule in c.denied_by)
+        no_tool = _lacks(facts, c.tool)
+        denied = (no_tool and _lacks(facts, c.or_tool or c.tool)) or any(rule in facts.deny for rule in c.denied_by)
         by_command = c.commands or c.only_by_command
-        if (facts.commands or set()) & set(c.commands) or not (by_command or denied):
+        if (facts.commands or set()) & set(c.commands) or not (by_command or denied or no_tool):
             may.append(c.text)
-        elif denied or (c.only_by_command and facts.commands is not None):
+        elif by_command and facts.commands is None:
+            continue
+        elif denied or c.only_by_command:
             may_not.append(c.text)
     return may, may_not
 
@@ -185,8 +192,7 @@ def _read(root, path):
 
 def _field(root, path, key):
     """A field of an agent file's frontmatter, or None."""
-    m = re.search(r"^%s:(.*)$" % key, _read(root, path).split("\n---\n", 1)[0], re.M)
-    return m and m.group(1).strip()
+    return audit._head(root, path).get(key, "").strip() or None
 
 
 def _tools(root, path):

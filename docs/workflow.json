@@ -176,7 +176,7 @@
     },
     {
      "from": "test",
-     "to": "build",
+     "to": "plan",
      "label": "The test finds a problem, which becomes a fix job"
     },
     {
@@ -272,7 +272,6 @@
       "Ask you for a decision or a step only you can do"
      ],
      "may_not": [
-      "Change code",
       "Approve a plan",
       "Answer other agents' questions",
       "Pass or fail a pull request in the final review",
@@ -286,6 +285,7 @@
      "started_by": [
       "A new request",
       "You ask for changes",
+      "The test finds a problem, which becomes a fix job",
       "You answer a question about the plan",
       "The question about the plan is answered"
      ]
@@ -321,7 +321,6 @@
       "The review finds a problem",
       "The final review passes",
       "The final review fails",
-      "The test finds a problem, which becomes a fix job",
       "The question is answered",
       "You answer a question",
       "The cause is fixed",
@@ -336,8 +335,6 @@
       "Read the code and run its checks"
      ],
      "may_not": [
-      "Change code",
-      "Create a new repository",
       "Read the hub's secrets file"
      ],
      "model": "Opus",

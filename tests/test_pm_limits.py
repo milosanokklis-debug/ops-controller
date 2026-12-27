@@ -189,7 +189,7 @@ class PutLimitsTest(unittest.TestCase):
 
     def test_a_bad_list_is_refused_without_repeating_it(self):
         bad = ("no json heron", [], {}, {"heron": 1}, {"rules": []}, {"rules": {"heron": "ask"}}, {"rules": {"money": "heron"}},
-               {"rules": {"money": ["heron"]}}, {"notes": "heron"}, {"notes": [7]}, {"notes": ["  "]}, {"notes": ["!?"]},
+               {"rules": {"money": ["heron"]}}, {"notes": "heron"}, {"notes": [7]}, {"notes": ["  "]},
                {"notes": ["heron " * 40]}, {"notes": ["heron"] * 11})
         for body in bad:
             with self.subTest(body=body):
@@ -446,6 +446,14 @@ class CheckTest(ManagerCase):
                 self.assert_stopped(self.new_job(), "new-job", "new_job", "unreadable")
                 self.w.flags.clear()
                 self.p["changes"].clear()
+
+    def test_a_note_without_words_the_owner_stored_stops_nothing(self):
+        self.p["limits"] = {"version": 2, "rules": {}, "notes": ["!?"]}
+        self.assert_done(self.new_job(), "create_project_job")
+
+    def test_a_heading_in_a_code_fence_does_not_end_the_goal(self):
+        self.p["doc"] = "## Goal\n```\n## x\n```\nDates are right.\n## Notes\nnone\n"
+        self.assert_stopped(self.doc(self.p["doc"].replace("Dates", "Times")), "put-doc", "goal")
 
     def test_a_hub_without_limits_uses_the_defaults(self):
         del self.p["limits"], self.p["limits_draft"]

@@ -86,9 +86,9 @@ Claude usage as opsctl sees it; near/ok force it by hand; record reads a statusL
 
 ### `opsctl docs`
 
-read-only: print the hub guide, the command reference or ops-hub's API doc
+read-only: print the hub guide, the command reference, the PM's page or ops-hub's API doc
 
-- `{guide,opsctl,api}`: default guide
+- `{guide,opsctl,pm,api}`: default guide
 
 ## Commands with their own parser
 

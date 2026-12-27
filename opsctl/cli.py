@@ -64,8 +64,8 @@ def parser():
                                      "statusLine JSON on stdin")
     u.add_argument("action", nargs="?", choices=["show", "near", "ok", "record"], default="show")
     u.add_argument("--minutes", type=int, default=60, help="how long `usage near` lasts (default 60)")
-    d = sub.add_parser("docs", help="read-only: print the hub guide, the command reference or ops-hub's API doc")
-    d.add_argument("page", nargs="?", choices=["guide", "opsctl", "api"], default="guide", help="default guide")
+    d = sub.add_parser("docs", help="read-only: print the hub guide, the command reference, the PM's page or ops-hub's API doc")
+    d.add_argument("page", nargs="?", choices=["guide", "opsctl", "pm", "api"], default="guide", help="default guide")
     return p
 
 

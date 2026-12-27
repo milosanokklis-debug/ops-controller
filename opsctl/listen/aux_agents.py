@@ -31,6 +31,9 @@ class AuxMixin:
     def _launch_aux(self, jid, role, job, now, key, text, check=None):
         if self.login_hold or now < self.usage_until:
             return None  # a run stopped on the Claude login or the usage limit: nothing starts before that is over
+        board = agents.board_id(job) if role == "pm" else None
+        if board and any(a.get("board") == board for a in self.aux.values()):
+            return None
         self.tries[key] = self.tries.get(key, 0) + 1  # a failed prepare or launch counts too, so it ends
         try:
             cwd, overlay = self.prepare(job, role)
@@ -38,12 +41,12 @@ class AuxMixin:
             self.log("job %s: cannot prepare for %s: %s" % (jid, role, e))
             return None
         sid = self.new_sid()
-        rule, hooks, board = managed.additions(self, role, job, now)
+        rule, hooks, board_env = managed.additions(self, role, job, now)
         cmd = agents.command(role, job, cwd=cwd, session_id=sid, text=text + rule, env=self.env,
                              add_dirs=_add_dirs(cwd, overlay), hooks=hooks)
         try:
             env = agents.env(self.env, role, jid, self.state_dir, gh_token=(overlay or {}).get("GH_TOKEN"), check=check)
-            env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"}, **board)
+            env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"}, **board_env)
             h = self.launcher.launch(cmd, env)
         except Exception as e:
             self.log("job %s: launch of %s failed: %s" % (jid, role, e))
@@ -51,7 +54,7 @@ class AuxMixin:
         k = "%s:%s" % (jid, role)
         self.aux[k] = {"job_id": jid, "role": role, "pid": getattr(h, "pid", None), "session_id": sid, "key": key,
                        "started_at": now, "cwd": cwd, "log": getattr(h, "out_path", None),
-                       "agent": agents.agent_name(role, job)}
+                       "agent": agents.agent_name(role, job), **({"board": board} if board else {})}
         self.aux_handles[k] = h
         self._run_row(role, jid, self.aux[k]["log"], now, agent=self.aux[k]["agent"])
         self.log("job %s: %s started (%s, try %d)" % (jid, role, key, self.tries[key]))

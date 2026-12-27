@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import shutil
 import stat
 import tempfile
 import unittest
@@ -14,6 +15,8 @@ try:
 except ImportError:  # red: the module does not exist yet
     lane_mcp = None
 from tests.fake_mcp import KEY, FakeClaude, FakeMcp
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 class FakeHub:
@@ -258,6 +261,9 @@ class KeyTest(LaneCase):
 class DenyTest(LaneCase):
     def test_no_role_of_any_lane_reads_a_profile(self):
         self.job("hub", "attach", "fake", self.server("open").url)
+        home = os.path.join(self.envs["hub"]["HOME"], ".claude", "agents")
+        os.makedirs(home)
+        shutil.copy(os.path.join(ROOT, "agents", "builder.md"), os.path.join(home, "ops-builder.md"))
         rule = "Read(/%s/**)" % lane_mcp.folder(self.envs["hub"])
         sid = "0b2f6f0e-1111-4222-8333-444455556666"
         for lane in ("hub", "personal"):

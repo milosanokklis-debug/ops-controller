@@ -93,7 +93,7 @@ class TextTest(unittest.TestCase):
 
     def test_devops_checks_the_vendor_and_asks_the_owner_once(self):
         t = text("devops.md")
-        for part in ("connection needed:", "vendor's own documentation", "opsctl job connection attach", '"connection <full name>: <step>"'):
+        for part in ("connection needed:", "vendor's own documentation", "only with `opsctl job connection attach <name> <url>`", "helpmee it prints"):
             self.assertIn(part, t)
 
     def test_the_console_attaches_only_in_an_owner_turn(self):

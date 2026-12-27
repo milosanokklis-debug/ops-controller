@@ -223,7 +223,7 @@ How to move one:
 5. Only when all three pass, set `"modes": ["classic"]`, record the changed launches in `tests/fixtures/classic_launch.json`, and check that only that agent's rows changed.
 6. Ask one real session with the new launch to do what it must not do, and quote the refusal in the PR.
 
-How to undo one: set that entry's `modes` back to `[]` and merge. Its agent file is still there, so the next job starts from it. A session that started from the table ends on it. No other agent changes.
+How to undo one: set that entry's `modes` back to `[]` and merge. Its agent file is still there, so the next job starts from it. The same pull request updates the tests that record the shipped table (`tests/test_roles.py`, `tests/test_classic_table.py`, `tests/fixtures/classic_launch.json`) and puts the agent on the list below. A session that started from the table ends on it. No other agent changes.
 
 ### Measured: ops-builder
 

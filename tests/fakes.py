@@ -9,6 +9,11 @@ def git(cwd, *args):
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
 
 
+def agent_of(cmd):
+    """The agent a launch is for. ops-builder is the one agent that classic jobs start without its agent file."""
+    return cmd.argv[cmd.argv.index("--agent") + 1] if "--agent" in cmd.argv else "ops-builder"
+
+
 class FakeHandle:
     """A claude process: runs for `ticks` polls, then exits with rc, printing text and session id."""
 

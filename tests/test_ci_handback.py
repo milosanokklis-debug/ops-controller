@@ -8,7 +8,7 @@ import re
 import subprocess
 import unittest
 
-from tests.fakes import FakeHandle, git
+from tests.fakes import FakeHandle, agent_of, git
 from tests.test_ci_watch import RED, URL, WatchCase
 from tests.test_devops_fix import BASH_SOURCE_VERIFY, Case as FixCase, commit, out
 
@@ -339,7 +339,7 @@ class HandbackTest(WatchCase):
         self.launcher.add(FakeHandle(ticks=10 ** 6, pid=951))
         self.run_for(60)
         cmd, env = self.launcher.launched[-1]
-        self.assertEqual(cmd.argv[cmd.argv.index("--agent") + 1], "ops-builder")
+        self.assertEqual(agent_of(cmd), "ops-builder")
         self.assertEqual(cmd.argv[cmd.argv.index("--resume") + 1], self.L.slots[jid]["session_id"])
         self.assertEqual(env["OPSCTL_ROLE"], "builder")
         self.assertEqual(self.L.slots[jid]["state"], "running")
@@ -358,7 +358,7 @@ class HandbackTest(WatchCase):
         self.assertEqual(rc, 0, text)
         self.launcher.add(FakeHandle(ticks=10 ** 6, pid=952))
         self.run_for(60)
-        builder = [c for c, e in self.launcher.launched if c.argv[c.argv.index("--agent") + 1] == "ops-builder"]
+        builder = [c for c, e in self.launcher.launched if agent_of(c) == "ops-builder"]
         self.assertIn("x" * 3000 + "END", builder[-1].stdin)
 
     def test_AC_3_3_no_ci_action_while_the_handback_is_pending(self):
@@ -387,7 +387,7 @@ class HandbackTest(WatchCase):
         self.handback(jid, note="red \x1b[31mFAIL\x1b[0m\x07 here\nnext line")
         self.launcher.add(FakeHandle(ticks=10 ** 6, pid=953))
         self.run_for(60)
-        builder = [c for c, e in self.launcher.launched if c.argv[c.argv.index("--agent") + 1] == "ops-builder"]
+        builder = [c for c, e in self.launcher.launched if agent_of(c) == "ops-builder"]
         self.assertNotIn("\x1b", builder[-1].stdin)
         self.assertNotIn("\x07", builder[-1].stdin)
         self.assertIn("FAIL", builder[-1].stdin)

@@ -1,8 +1,9 @@
 """The per-event agents the listener starts: their claude command, their prompt and their env.
 
 Every agent runs headless: `claude -p --agent <name> --model <tier> --permission-mode bypassPermissions` with
-stream-json output (the usage scan and the watchdog read it). The prompt goes on stdin, never in argv. In an AI-managed
-project a role that opsctl/roles.json opens there runs without --agent: its task and permissions come from that table.
+stream-json output (the usage scan and the watchdog read it). The prompt goes on stdin, never in argv. A role or
+agent that opsctl/roles.json opens for the job's kind of project runs without --agent: its task and permissions come from
+that table.
 
 Prompt hygiene: the hub job's task, the approved handoff and answers from the owner or BigBossSteven are
 instructions. Anything else that reaches a prompt (questions, flag reasons, progress entries, job notes) is put in

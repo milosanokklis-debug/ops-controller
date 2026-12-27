@@ -100,6 +100,10 @@ def _words(text):
     return re.findall(r"[^\W_]+", text.casefold())
 
 
+def _with_and_without_mark(line):
+    return line, LIST_MARK.sub("", line, count=1)
+
+
 def _runs(words):
     return {tuple(words[i:i + COPIED_WORDS]) for i in range(len(words) - COPIED_WORDS + 1)}
 
@@ -110,10 +114,11 @@ def copied_note(notes, env):
     lines, runs = set(), set()
     for path in config.context_files(env):
         text = _text(path)
-        lines |= {tuple(_words(part)) for line in text.splitlines() for part in (line, LIST_MARK.sub("", line, count=1))}
+        lines |= {tuple(_words(part)) for line in text.splitlines() for part in _with_and_without_mark(line)}
         runs |= _runs(_words(text))
     lines.discard(())
-    return next((i for i, n in enumerate(notes, 1) if tuple(_words(n)) in lines or _runs(_words(n)) & runs), None)
+    copied = lambda n: _runs(_words(n)) & runs or any(tuple(_words(part)) in lines for part in _with_and_without_mark(n))
+    return next((i for i, n in enumerate(notes, 1) if copied(n)), None)
 
 
 def _text(path):

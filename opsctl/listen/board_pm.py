@@ -24,7 +24,7 @@ RETURNS = 2
 NEVER_A_RETURN = ("message", "review", "verify")  # each one is new work, not a problem that came back
 TEXT_MAX = 4000
 PROJECT_ONLY = ("helpmee", "qa-fail")
-FLAGGED = ("question", "stalled", "devops", "ci", "helpmee")  # gone from the queue once the job no longer shows them
+FLAGGED = ("question", "stalled", "devops", "ci", "helpmee")  # from _pm_first: gone from the queue once the job no longer shows them
 WHAT = {"question": "an open question", "stalled": "a stalled flag", "devops": "a devops flag, before Devops",
         "ci": "red CI after the Builder's own tries", "helpmee": "a HELPMEE flag to the owner",
         "qa-fail": "QA Kevin failed its PR (the Builder is resumed with his findings after your run)"}
@@ -40,8 +40,8 @@ def _about(job, text):
 
 
 class BoardPmMixin:
-    """Methods of Listener (opsctl/listener.py); its state: pm_q, pm_watch, pm_jobs, pm_runs, pm_tries (saved),
-    pm_unread, pm_waits, pm_seen, pm_routes (memory)."""
+    """Methods of Listener (opsctl/listener.py); its state: pm_q, pm_watch, pm_jobs, pm_runs, pm_tries,
+    pm_routes (saved), pm_unread, pm_waits, pm_seen (memory)."""
 
     def _has_pm(self, job):
         """Whether the job's board has a PM, from what is known here: no hub read."""
@@ -82,14 +82,16 @@ class BoardPmMixin:
         return True
 
     def _pm_event(self, key, event, job, about, line, text):
-        """Queue the event once, with the problem of the job (or project) `about` it, on the project's plan job or the standing board's own job."""
+        """Queue the event once, with the problem of the job (or project) `about` it, on the project's plan job or the
+        standing board's own job."""
         if self.tries.get(key) or key in self.pm_q:
             return
         plan = (self.project_plans.get(job.get("project_id")) or (None,))[0]
         kind = event.split(":")[0]
         problem = event if kind in ("question", "ci") else "%s:%s" % ("failed" if kind == "dead" else kind, about)
         self.pm_q[key] = {"job": {k: (plan or job).get(k) for k in PM_JOB_KEYS},
-                          "event": {"key": event, "kind": kind, "line": line, "text": text}, "problem": problem}
+                          "event": {"key": event, "kind": kind, "line": line, "text": text}, "problem": problem,
+                          "flagged": kind in FLAGGED and key in self.pm_seen}
         self.log("board %s: %s goes to the project manager" % (agents.board_id(job), event))
 
     def _pm_held(self, key, now):
@@ -104,15 +106,15 @@ class BoardPmMixin:
             if any(a.get("key") == key for a in self.aux.values()):
                 continue
             kind, job = e["event"]["kind"], e["job"]
-            if self.tries.get(key) or (kind in FLAGGED and key not in self.pm_seen):  # it ran, or the event is gone
+            if not e.get("returned") and (self.tries.get(key) or (e["flagged"] and key not in self.pm_seen)):  # it ran, or is gone
                 del self.pm_q[key]
                 continue
             if now < self.recover_next.get(key, 0) or (job.get("project_id") and self._manager_blocked(now)):
                 continue
-            if kind not in NEVER_A_RETURN and self.pm_tries.get(e["problem"], 0) >= RETURNS:
+            if e.get("returned") or (kind not in NEVER_A_RETURN and self.pm_tries.get(e["problem"], 0) >= RETURNS):
+                e["returned"] = self.tries[key] = 1  # today's path goes on; the entry stays until the owner has the HELPMEE
                 if kind == "helpmee" or self._pm_helpmee(job, now, key, "came back after %d runs of the project manager: %s %s"
                                                          % (RETURNS, e["event"]["line"], " ".join(e["event"]["text"].split())[:500])):
-                    self.tries[key] = 1
                     del self.pm_q[key]
                 continue
             if self._pm_capped(job, self._pm_waiting(job), now):
@@ -182,10 +184,10 @@ class BoardPmMixin:
                 self.tries.pop("pm:%s:%s" % (state, jid), None)
                 self.pm_q.pop("pm:%s:%s" % (state, jid), None)
             if self._has_pm(j) and j.get("project_role") != "section":  # faults() has the sections
-                self.pm_watch[jid] = agents.board_id(j)
+                self.pm_watch[jid] = j.get("project_id")
                 if not j.get("project_id") and (self.pm_jobs.get(j["board_id"]) or {}).get("id") not in opened:
                     self.pm_jobs[j["board_id"]] = {k: j.get(k) for k in PM_JOB_KEYS}
-        for jid in [k for k in self.pm_watch if k not in opened]:
+        for jid in [k for k, pid in self.pm_watch.items() if k not in opened and (not pid or pid in self.project_modes)]:
             job = listed.get(jid) or self._fresh(jid)
             if job is False:
                 continue

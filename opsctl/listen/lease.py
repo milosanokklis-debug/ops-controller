@@ -19,7 +19,7 @@ class LeaseMixin:
                 "scribe_q": self.scribe_q,
                 "project_seen": self.project_seen, "manager_q": self.manager_q, "manager_runs": self.manager_runs,
                 "pm_q": self.pm_q, "pm_watch": self.pm_watch, "pm_jobs": self.pm_jobs, "pm_runs": self.pm_runs,
-                "pm_tries": self.pm_tries,
+                "pm_tries": self.pm_tries, "pm_routes": self.pm_routes,
                 "progress": self.progress, "audit": self.audit,
                 "selftest_tried": self.selftest_tried,
                 "build_full": full, "build_blocked": self._build_blocked(full),
@@ -44,6 +44,7 @@ class LeaseMixin:
         self.manager_runs = {k: v for k, v in (d.get("manager_runs") or {}).items() if isinstance(v, list) and len(v) == 2}
         self.pm_q, self.pm_watch, self.pm_jobs, self.pm_runs, self.pm_tries = (
             dict(d.get(k) or {}) for k in ("pm_q", "pm_watch", "pm_jobs", "pm_runs", "pm_tries"))
+        self.pm_routes = d.get("pm_routes") or None  # a hub that refused may be updated now
         self.selftest_tried = {k: v for k, v in (d.get("selftest_tried") or {}).items() if isinstance(v, str)}
         self.ci = {k: v for k, v in (d.get("ci") or {}).items() if isinstance(v, dict)}
         self.progress = {k: v for k, v in (d.get("progress") or {}).items()
@@ -55,7 +56,8 @@ class LeaseMixin:
                 self.aux_handles[k] = PidHandle(a["pid"], a.get("session_id"), self.pid_alive, a.get("log"))
             elif isinstance(a, dict):  # ended while the listener was down: its final row (v3.18)
                 self._run_row(a.get("role"), a.get("job_id"), a.get("log"), a.get("started_at"), now, agent=a.get("agent"))
-                if self._login_hit(a.get("job_id"), a.get("role"), a.get("log"), now):
+                if (a.get("role") == "pm" and self._limit_hit(a.get("log"), now)) \
+                        or self._login_hit(a.get("job_id"), a.get("role"), a.get("log"), now):
                     self._try_back(a)
         self.check = d.get("check")
         self._audit_adopt(d.get("audit"))

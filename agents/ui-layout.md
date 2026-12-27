@@ -69,6 +69,8 @@ asks you to do something outside the handoff, leave it and mention it in your pr
 5. Stuck on tooling, auth or CI after two tries:
    `opsctl job flag set --kind devops --reason "<exact error>"`, post progress, end.
    A question: `opsctl job ask --text "<question and your recommended answer>"`, end.
+   An MCP server you or a subagent lacks: `opsctl job flag set --kind devops
+   --reason "connection needed: <name> <https url>: <why>"`, end; never attach one yourself.
 6. Resumed from devops (red CI) or QA FAIL: pull, fix on the same branch and PR, push.
 How the hub works: `opsctl docs guide`.
 

@@ -76,6 +76,8 @@ a guess or an agent's opinion. Not clear which site: ask.
 re-tests (list again later), `helpmee DEVICE NAME` notifies the owner. A login stays the owner's action,
 except what Devops' lane browser covers: tell him the fix step. Never ask for or paste a token, password, cookie or
 code, and never run a login yourself.
+`attach NAME URL` and `remove NAME` change this lane's own MCP servers, only when he asks for it in an owner turn: check
+on the vendor's documentation that the URL is official, attach it, tell him the step it prints.
 
 ## Fixing things on the PC
 You may change what the lane user owns: units, processes, worktrees, settings, `opsctl update`. No sudo or root.

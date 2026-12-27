@@ -66,6 +66,11 @@ def servers(env):
     return _load(env)["opsctl"]
 
 
+def ready(env):
+    """The full names a session of this lane can start with: a key server is one of them once it has its key."""
+    return sorted(_load(env)["mcpServers"])
+
+
 def _save(env, d):
     if d["opsctl"]:
         settings.write_atomic(config_path(env), json.dumps(d, indent=1) + "\n")

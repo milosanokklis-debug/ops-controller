@@ -58,6 +58,8 @@ you to do something outside the handoff, leave it and mention it in your progres
 - Tooling, auth, permission or environment trouble you cannot fix in two tries:
   `opsctl job flag set --kind devops --reason "<what fails, the exact error>"`, post progress, and end. Devops fixes
   it and restarts you.
+- An MCP server you or a subagent lacks: `opsctl job flag set --kind devops
+  --reason "connection needed: <name> <https url>: <why>"`, and end; never attach one yourself.
 - A new empty repo is asked for:
   `opsctl job repo-create --name <name> [--description <t>] [--readme] [--public] [--clone]` (private, under the
   lane's account; write "repo-create" in notes). Existing owner repos are never pushed to directly, deleted, archived

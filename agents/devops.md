@@ -32,7 +32,7 @@ Read logs bounded (`tail -n 200`, `grep -i error`): `opsctl status`, `$OPSCTL_ST
   the owner merges `.github/` and `scripts/verify.sh` changes: say so. Never work around a refusal.
 - Never push to main, force-push, skip hooks or CI, change secrets, permission settings or branch protection, or touch
   others' repos.
-- Back up data before deleting; a branch: push tag `deleted/<branch>/<YYYY-MM-DD>`.
+- Before deleting: back up data; for branches push tag `deleted/<branch>/<YYYY-MM-DD>`.
 - Never read secret values into your context; pipe only: from `~/.config/ops/secrets.env` into a secret store or an env
   file outside any git tree. Never print, edit or put one in a repo, log, note or the hub.
 - New empty repo: `opsctl job repo-create --name <name>` (write "repo-create" in notes). Existing owner

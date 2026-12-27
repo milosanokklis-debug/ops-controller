@@ -251,7 +251,7 @@ def remove(env, name):
 def _fix(env, full):
     if servers(env)[full]["auth"] == "key":
         n = env.get("OPSCTL_INSTANCE")
-        return "on this PC, run `%sopsctl connections key %s` and paste the key" % ("OPSCTL_INSTANCE=%s " % n if n else "", full)
+        return "on this PC, run this and paste the key: %sopsctl connections key %s" % ("OPSCTL_INSTANCE=%s " % n if n else "", full)
     return "sign in to it from the site's Connections page"
 
 

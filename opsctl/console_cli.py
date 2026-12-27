@@ -25,7 +25,7 @@ from opsctl.jobcli import Refused, _Parser
 from opsctl.settings import LANES
 
 TOKEN_ENV = "OPS_CONSOLE_TOKEN"
-SINCE = {"after-merge": "v3.101", "close-unmet": "v3.106"}  # the hub version each command needs
+HUB_SINCE = {"after-merge": "v3.101", "close-unmet": "v3.106"}
 
 
 def parser():
@@ -284,9 +284,9 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
     if not 200 <= status < 300:
         d = data if isinstance(data, dict) else {"detail": data}
         out.write("opsctl console: %s %s: %d %s: %s\n" % (method, path, status, d.get("error"), d.get("detail")))
-        if a.cmd in SINCE and status == 404:
+        if a.cmd in HUB_SINCE and status == 404:
             out.write("opsctl console: no such job in this lane, or the hub is older than %s: update the hub\n"
-                      % SINCE[a.cmd])
+                      % HUB_SINCE[a.cmd])
         return 1
     if a.cmd == "create" and project:
         d = data if isinstance(data, dict) else {}

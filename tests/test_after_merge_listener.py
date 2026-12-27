@@ -433,7 +433,7 @@ class CloseUnmetTest(AfterMergeCase):
     """Job 438a609b: the owner ends the merged job with its items not met (hub v3.106)."""
 
     def close_unmet(self, jid):
-        self.assertEqual(self.w.open_prs(self.w.jobs[jid]), [])  # the hub refuses while a PR reads as open
+        self.assertEqual(self.w.open_prs(self.w.jobs[jid]), [], "the hub refuses while a PR reads as open")
         self.w.jobs[jid].update(state="done", holder=None, lease_expires_at=None, not_met={"items": ["3", "done:2"]})
 
     def test_438a609b_a_merge_without_a_webhook_is_settled_once_on_the_hub(self):

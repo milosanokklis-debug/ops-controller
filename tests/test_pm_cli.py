@@ -251,6 +251,7 @@ class PowersTest(PmCase):
         out = self.done("escalate", "--text", "Pay the bill", "--why", "x")
         self.assertIn("Press login", out)
         self.assertEqual((len(self.helpmees()), len(self.log())), (1, 2))
+        self.assertEqual(self.writes().count("set_flag"), 1)
 
 
 class ShowTest(PmCase):
@@ -381,6 +382,14 @@ class LimitsTest(PmCase):
     def test_an_approval_of_work_the_owner_keeps(self):
         jid = self.on_board(state="awaiting_approval", prompt="Pay for the pro plan")
         self.assert_stopped(STANDING, "money", "approve", "--job", jid, "--why", WHY, flag_job=self.event)
+
+    def test_an_approval_of_a_handoff_the_owner_keeps(self):
+        jid = self.on_board(state="awaiting_approval", handoff="1. Drop the old orders table")
+        self.assert_stopped(STANDING, "delete_data", "approve", "--job", jid, "--why", WHY, flag_job=self.event)
+
+    def test_an_approval_of_work_in_another_repo(self):
+        jid = self.on_board(state="awaiting_approval", repo="o/elsewhere")
+        self.assert_stopped(STANDING, "other_lane", "approve", "--job", jid, "--why", WHY, flag_job=self.event)
 
     def test_an_answer_or_a_restart_note_the_owner_keeps(self):
         jid = self.on_board()

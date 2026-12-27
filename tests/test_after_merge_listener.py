@@ -573,6 +573,14 @@ class CloseUnmetTest(AfterMergeCase):
         self.close_unmet(jid)
         self.ended_quietly(jid, 1)
 
+    def test_438a609b_a_helpmee_the_ended_job_moved_past_is_cleared(self):
+        self.w.stale_helpmee = True
+        jid = self.parked()
+        self.hub.progress(jid, "the owner answered in the console")
+        self.close_unmet(jid)
+        self.ended_quietly(jid, 1)
+        self.assertIsNotNone(self.flags(jid, "helpmee")[0]["cleared_at"])
+
 
 class HoldTest(AfterMergeCase):
     """Job 880184bb: no after-merge resume while the merge waits for the update pass that deploys it."""

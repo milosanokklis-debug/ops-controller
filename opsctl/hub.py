@@ -576,6 +576,11 @@ class CliHub:
     def credential_result(self, command_id, ok, note):
         return self._ok("POST", "/credentials/%s/result" % _jid(command_id), {"ok": ok, "note": note})[1]
 
+    # ---- contract v3.110: a job's branch moved back to a commit once the owner approved it (opsctl/branch_repair.py).
+    def branch_repair_result(self, repair_id, state, note):
+        """state: done, failed or outdated."""
+        return self._ok("POST", "/branch-repairs/%s/result" % _jid(repair_id), {"state": state, "note": note})[1]
+
     def post_update(self, result):
         """An UpdateResult of a timer or manual run, through the outbox."""
         return self._deliver("POST", UPDATE_PATHS["updates"], result)

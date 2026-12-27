@@ -98,6 +98,9 @@ def main(argv):
     if argv and argv[0] == "credential-receive":  # a credential the owner sends from the site (opsctl/credential.py)
         from opsctl import credential
         return credential.main(argv[1:])
+    if argv and argv[0] == "branch-repair":  # a branch move the owner approved on the site (opsctl/branch_repair.py)
+        from opsctl import branch_repair
+        return branch_repair.main(argv[1:])
     if argv and argv[0] == "ui-lib":  # the UI reference library (opsctl/uilib)
         from opsctl.uilib import cli as uilib
         return uilib.main(argv[1:])

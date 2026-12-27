@@ -173,5 +173,63 @@ class RoleTest(WorkflowCase):
             self.assertNotIn("Approve a plan", r["may"])
 
 
+class ManagedTest(WorkflowCase):
+    ROLES = {"pm", "project-planner", "job-planner", "builder", "devops", "qa-kevin", "taskmaster"}
+    ENTRY = {"modes": ["managed"], "task": "Run the project to its goal. Log it with `opsctl job progress`.",
+             "model": "opus", "tools": None, "allow": None, "deny": ["Edit"]}
+
+    def setUp(self):
+        super().setUp()
+        self.assertTrue(hasattr(self.gen, "managed_roles"), "no managed_roles()")
+
+    def with_pm(self, **change):
+        with mock.patch.dict(agents.TABLE, {"pm": dict(self.ENTRY, **change)}):
+            return self.role("pm", "managed")
+
+    def test_all_seven_roles_and_both_views(self):
+        self.assertEqual([v["id"] for v in self.gen.build(ROOT)["views"]], ["today", "managed"])
+        self.assertEqual({r["id"] for r in self.view("managed")["roles"]}, self.ROLES)
+
+    def test_a_role_missing_from_the_table_is_planned_and_empty(self):
+        with mock.patch.dict(agents.TABLE, clear=True):
+            for r in self.view("managed")["roles"]:
+                self.assertEqual((r["status"], r["task"], r["model"], r["may"], r["may_not"]),
+                                 ("planned", None, None, [], []), r["id"])
+
+    def test_an_entry_gives_task_model_and_permissions(self):
+        r = self.with_pm()
+        self.assertEqual((r["task"], r["model"], r["status"]), ("Run the project to its goal.", "Opus", "built"))
+        self.assertIn("Change code", r["may_not"])
+        self.assertIn(SECRETS, r["may_not"])
+        self.assertEqual(self.with_pm(model=None)["model"], "Opus or Sonnet, by the job")
+
+    def test_an_entry_that_is_not_launched_yet_is_planned(self):
+        r = self.with_pm(modes=[])
+        self.assertEqual((r["status"], r["model"]), ("planned", "Opus"))
+
+    def test_an_allow_list_leaves_out_every_other_tool(self):
+        self.assertIn("Change code", self.with_pm(deny=[])["may"])
+        self.assertIn("Change code", self.with_pm(deny=[], allow=["Read", "Bash(git log*)"])["may_not"])
+
+    def test_a_table_role_the_flow_does_not_know_is_refused(self):
+        with mock.patch.dict(agents.TABLE, {"scout": self.ENTRY}):
+            with self.assertRaisesRegex(ValueError, "scout"):
+                self.gen.build(ROOT)
+
+    def test_a_step_is_built_only_with_code_that_exists(self):
+        status = {s["id"]: s["status"] for s in self.view("managed")["steps"]}
+        self.assertEqual({s for s in status if status[s] == "built"}, {"build", "ci", "merge"})
+        for bad in ("opsctl/agents.py::no_such_name", "opsctl/no_such_file.py::main"):
+            steps = [("build", "x", "main", "builder", bad)]
+            with mock.patch.multiple(self.gen, MANAGED_STEPS=steps, MANAGED_ARROWS=[]):
+                with self.assertRaisesRegex(ValueError, "no_such"):
+                    self.gen.build(ROOT)
+
+    def test_the_deny_rules_are_the_ones_a_launch_gets(self):
+        argv = agents.command("builder", {}, ROOT, session_id="00000000-0000-0000-0000-000000000000",
+                              managed=True).argv
+        self.assertEqual(argv[argv.index("--disallowedTools") + 1:], agents.table_deny(agents.TABLE["builder"]))
+
+
 if __name__ == "__main__":
     unittest.main()

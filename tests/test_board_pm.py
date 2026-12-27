@@ -2,13 +2,14 @@
 BigBossSteven and Devops. Classic projects, a hub without the routes and `standing_board_pm: false` keep today's path."""
 import json
 import os
+import time
 
 from opsctl import limits, settings
 from opsctl.hub import HubError
 from opsctl.listen.project_scribe import PROJECT_EVERY
 from tests.agentsim import ScriptLauncher
 from tests.fakes import FakeHandle
-from tests.test_listener import Case
+from tests.test_listener import Case, limit_log
 
 BOARD = "general"
 PR = "https://github.com/me/app/pull/80"
@@ -43,6 +44,7 @@ class PmCase(Case):
         """The newest run of `role` ends by itself."""
         i = max(i for i, r in enumerate(self.roles()) if r == role)
         self.handles[i].ticks = 0
+        self.alive[self.handles[i].pid] = False
 
     def building(self, **kw):
         jid = self.approved(**{**self.on_board, **kw})
@@ -57,6 +59,21 @@ class PmCase(Case):
 
     def closed(self, jid, state="failed"):
         self.w.jobs[jid].update(state=state, note="npm: connection reset")
+
+    def kinds_of_pms(self):
+        return [c.stdin.split("\nEvent ")[1].split(":")[0] for c, _ in self.pms()]
+
+    def flagged(self, jid, kind, reason, runs):
+        """A new flag that the PM settles, `runs` times."""
+        for _ in range(runs):
+            self.w._set_flag(jid, kind, reason, "device:d1")
+            self.run_for(60)
+            self.w._clear_flag(jid, kind, "device:d1")
+            self.end("pm")
+            self.run_for(60)
+
+    def helpmees(self):
+        return [f for f in self.w.flags if f["kind"] == "helpmee"]
 
     def said(self, i=-1):
         return self.pms()[i][0].stdin
@@ -156,7 +173,7 @@ class Events:
             self.run_for(40)
             self.closed(jid, state)
         self.run_for(PROJECT_EVERY * 2)
-        self.assertFalse([e for e, _ in self.pms() if "failed:" in e.stdin or "dead:" in e.stdin])
+        self.assertLessEqual(set(self.kinds_of_pms()), {"review"})
 
     def test_a_stalled_flag(self):
         jid = self.building()
@@ -239,8 +256,159 @@ class Events:
         self.end("pm")
         self.restart_listener()
         self.run_for(600)
-        events = [c.stdin.split("\nEvent ")[1].split(":")[0] for c, _ in self.pms()]
-        self.assertEqual(sorted(events), ["failed", "message", "question"])
+        self.assertEqual(sorted(self.kinds_of_pms()), ["failed", "message", "question"])
+
+    def test_a_job_that_failed_while_the_listener_was_down_or_a_run_lasted_is_not_lost(self):
+        a, b, c = self.building(), self.waiting(), self.waiting()
+        self.run_for(40)
+        self.hub.ask(a, "which port?")
+        self.run_for(60)
+        self.closed(b)
+        self.run_for(60)
+        self.restart_listener()
+        self.closed(c)
+        for _ in range(3):
+            self.run_for(120)
+            self.end("pm")
+        self.assertEqual(self.kinds_of_pms(), ["question", "failed", "failed"])
+
+    def test_an_event_settled_while_it_waits_starts_no_run(self):
+        a, b, c = self.building(), self.waiting(), self.waiting()
+        self.run_for(40)
+        self.hub.ask(a, "which port?")
+        self.run_for(60)
+        self.w._set_flag(b, "devops", "npm install fails", "device:d1")
+        self.closed(c, "dead")
+        self.run_for(60)
+        self.w._clear_flag(b, "devops", "device:d1")
+        self.w.jobs[c]["state"] = "awaiting_approval"
+        self.run_for(60)
+        self.end("pm")
+        self.run_for(300)
+        self.assertEqual(self.kinds_of_pms(), ["question"])
+
+    def test_the_third_return_of_a_problem_is_one_helpmee_and_no_run(self):
+        jid = self.building()
+        self.flagged(jid, "stalled", "no activity for 3 hours", 2)
+        self.restart_listener()
+        self.w._set_flag(jid, "stalled", "no activity for 3 hours", "device:d1")
+        self.run_for(300)
+        self.assertEqual(self.kinds_of_pms(), ["stalled", "stalled"])
+        (f,) = self.helpmees()
+        self.assertEqual(f["job_id"], self.carrier(jid))
+        self.assertIn(jid, f["reason"])
+        self.assertIn("no activity for 3 hours", f["reason"])
+        self.assertIn("devops", self.roles(), "the flag takes today's path")
+
+    def test_another_problem_of_the_same_job_still_starts_the_pm(self):
+        jid = self.building()
+        self.flagged(jid, "stalled", "no activity for 3 hours", 2)
+        self.flagged(jid, "devops", "npm install fails", 1)
+        self.assertEqual(self.kinds_of_pms(), ["stalled", "stalled", "devops"])
+        self.assertEqual(self.helpmees(), [])
+
+    def dies(self, jid, times):
+        for _ in range(times):
+            self.w.jobs[jid]["state"] = "awaiting_approval"
+            self.run_for(60)
+            self.closed(jid, "dead")
+            self.run_for(60)
+            self.end("pm")
+            self.run_for(60)
+
+    def test_a_job_that_dies_after_the_pms_and_the_hubs_retry_ends_at_the_owner_in_either_order(self):
+        """The hub retries a dead AUTO job after 15 minutes, three times; the PM's retry sets its count back to 0."""
+        for counts in ((0, 1, 0), (0, 0, 1)):
+            with self.subTest(counts=counts):
+                self.tearDown()
+                self.setUp()
+                jid = self.waiting()
+                for n in counts:
+                    self.w.jobs[jid]["auto_retries"] = n
+                    self.dies(jid, 1)
+                self.assertEqual(self.kinds_of_pms(), ["dead", "dead"])
+                self.assertEqual(len(self.helpmees()), 1)
+
+    def test_a_job_that_fails_and_then_dies_is_one_problem(self):
+        jid = self.waiting()
+        for state in ("failed", "dead", "failed"):
+            self.w.jobs[jid]["state"] = "awaiting_approval"
+            self.run_for(60)
+            self.closed(jid, state)
+            self.run_for(60)
+            self.end("pm")
+            self.run_for(60)
+        self.assertEqual(self.kinds_of_pms(), ["failed", "dead"])
+        self.assertEqual(len(self.helpmees()), 1)
+
+    def test_the_owner_hears_of_a_third_return_after_an_older_helpmee_is_cleared(self):
+        jid = self.building()
+        self.flagged(jid, "stalled", "no activity for 3 hours", 2)
+        self.w._set_flag(self.carrier(jid), "helpmee", "log in to npm", "device:d1")
+        self.w._set_flag(jid, "stalled", "no activity for 3 hours", "device:d1")
+        self.run_for(300)
+        self.assertEqual(len(self.helpmees()), 1)
+        self.w._clear_flag(self.carrier(jid), "helpmee", "person:owner")
+        self.run_for(3700)
+        self.assertEqual(len(self.helpmees()), 2)
+        self.assertIn("no activity for 3 hours", self.helpmees()[1]["reason"])
+
+    def test_a_run_stopped_by_the_usage_limit_is_given_back(self):
+        jid = self.building()
+        i = len(self.launcher.launched)
+        reset = self.w.now + 3600
+        self.handles[i].out_path = limit_log(os.path.join(self.tmp.name, "logs", "pm.json"), reset)
+        self.w._set_flag(jid, "stalled", "no activity for 3 hours", "device:d1")
+        self.run_for(60)
+        self.end("pm")
+        self.run_for(60)
+        self.assertEqual((self.L.pm_runs[self.board][1], sum(self.L.pm_tries.values())), (0, 0))
+        self.run_for(3800)
+        self.assertEqual(self.kinds_of_pms(), ["stalled", "stalled"], "the same event runs again after the reset")
+        self.assertEqual((self.L.pm_runs[self.board][1], sum(self.L.pm_tries.values())), (1, 1))
+
+    def test_a_run_of_yesterday_that_is_given_back_adds_no_run_to_today(self):
+        self.building()
+        started = self.w.now
+        self.L.pm_runs[self.board] = [time.strftime("%Y-%m-%d", time.gmtime(started - 86400)), 20]
+        self.L._pm_count({"started_at": started, "board": self.board, "problem": "question:q1"}, -1)
+        self.assertEqual(self.L.pm_runs[self.board][1], 0)
+
+    def use_up(self, runs=20):
+        self.L.pm_runs[self.board] = [time.strftime("%Y-%m-%d", time.gmtime(self.w.now)), runs]
+
+    def test_run_20_starts_and_run_21_does_not_and_the_day_has_one_helpmee_also_after_a_restart(self):
+        a, b, c = self.building(), self.waiting(), self.waiting()
+        self.run_for(40)
+        self.use_up(19)
+        self.hub.ask(a, "which port?")
+        self.run_for(60)
+        self.assertEqual(self.kinds_of_pms(), ["question"])
+        self.end("pm")
+        self.run_for(40)
+        for jid in (b, c):
+            self.w._set_flag(jid, "devops", "npm install fails", "device:d1")
+            self.run_for(60)
+            self.restart_listener()
+            self.run_for(200)
+        self.assertEqual(self.kinds_of_pms(), ["question"])
+        (f,) = self.helpmees()
+        self.assertEqual(f["job_id"], self.carrier(b))
+        self.assertIn(self.board, f["reason"])
+        self.assertIn("devops:%s" % self.w.active_flag(b, "devops")["id"], f["reason"])
+
+    def test_an_owner_message_waits_for_the_next_day_at_the_cap(self):
+        self.waiting()
+        self.run_for(40)
+        self.use_up()
+        self.w.owner_message(self.board, "Move the docs job up")
+        self.run_for(120)
+        self.assertEqual((self.kinds_of_pms(), self.w.board_entries[0]["read_at"]), ([], None))
+        self.assertEqual(len(self.helpmees()), 1)
+        self.assertEqual(len([m for m in self.logs if "message:1 goes to the project manager" in m]), 1)
+        self.w.now += 86400
+        self.run_for(120)
+        self.assertEqual(self.kinds_of_pms(), ["message"])
 
     def test_owner_only_and_not_achieved_questions_never_reach_the_pm(self):
         for repo, text in (("me/app", "please pay for the API plan with the credit card"),
@@ -278,6 +446,7 @@ class StandingEvents(Events, PmCase):
         self.run_for(40)
         self.closed(jid, "cancelled")
         self.run_for(60)
+        self.restart_listener()
         self.w.owner_message(self.board, "Start the docs job")
         self.run_for(60)
         self.assertEqual(self.pms()[0][1]["OPSCTL_JOB_ID"], jid)
@@ -298,6 +467,27 @@ class StandingEvents(Events, PmCase):
         before = len([c for c in self.hub.calls if c[:2] == ("job", jid)])
         self.run_for(1200)
         self.assertEqual(len([c for c in self.hub.calls if c[:2] == ("job", jid)]) - before, 1)
+
+    def test_a_helpmee_on_a_standing_board_stays_the_owners(self):
+        self.w._set_flag(self.building(), "helpmee", "cannot reach the staging db", "device:d1")
+        self.run_for(120)
+        self.assertEqual(self.pms(), [])
+
+    def test_at_the_cap_the_event_takes_todays_path(self):
+        jid = self.building()
+        self.use_up()
+        self.hub.ask(jid, "which port?")
+        self.run_for(120)
+        self.assertEqual(self.roles(), ["builder", "steven"])
+        self.assertEqual(len(self.helpmees()), 1)
+
+    def test_two_boards_have_their_own_count(self):
+        a, b = self.building(), self.building(board_id="hub-fixes", repo="me/other")
+        self.use_up()
+        self.hub.ask(a, "which port?")
+        self.hub.ask(b, "which host?")
+        self.run_for(60)
+        self.assertEqual([env["OPSCTL_BOARD_ID"] for _, env in self.pms()], ["hub-fixes"])
 
     def test_two_boards_have_their_own_pm(self):
         a, b = self.building(), self.building(board_id="hub-fixes", repo="me/other")
@@ -342,9 +532,66 @@ class ManagedEvents(ManagedProject, Events, PmCase):
         self.run_for(PROJECT_EVERY * 2)
         self.end("pm")
         self.run_for(PROJECT_EVERY)
-        kinds = [c.stdin.split("\nEvent ")[1].split(":")[0] for c, _ in self.pms()]
-        self.assertEqual(sorted(kinds), ["review", "verify"])
+        self.assertEqual(sorted(self.kinds_of_pms()), ["review", "verify"])
         self.assertNotIn("manager", self.roles())
+
+    def test_the_daily_review_is_never_a_problem_that_came_back(self):
+        self.section("done")
+        for _ in range(4):
+            self.run_for(PROJECT_EVERY * 2)
+            self.end("pm")
+            self.w.now += 86400
+        self.assertEqual(self.kinds_of_pms(), ["review"] * 4)
+        self.assertEqual(self.helpmees(), [])
+
+    def test_the_plan_job_keeps_todays_path(self):
+        self.w.jobs[self.plan]["state"] = "awaiting_approval"
+        self.w._set_flag(self.plan, "devops", "npm install fails", "device:d1")
+        self.run_for(120)
+        self.assertEqual(self.roles(), ["devops"])
+
+    def test_a_project_that_becomes_managed_leaves_its_classic_managers_queue(self):
+        self.w.projects[self.board]["mode"] = "classic"
+        self.run_for(5)
+        self.L.usage_until = self.w.now + PROJECT_EVERY * 3
+        self.section("done")
+        self.run_for(PROJECT_EVERY + 30)
+        self.assertTrue(self.L.manager_q)
+        self.L.usage_until = self.w.now + PROJECT_EVERY * 3
+        self.w.projects[self.board]["mode"] = "managed"
+        self.run_for(PROJECT_EVERY * 4)
+        self.assertNotIn("manager", self.roles())
+        self.assertIn("pm", self.roles())
+
+    def test_at_the_cap_the_events_wait_for_the_next_day(self):
+        jid = self.building()
+        self.use_up()
+        self.hub.ask(jid, "which port?")
+        self.run_for(300)
+        self.assertEqual(self.roles(), ["builder"])
+        self.assertEqual([f["job_id"] for f in self.helpmees()], [self.plan])
+        self.w.now += 86400
+        self.run_for(60)
+        self.assertEqual(self.roles().count("pm"), 1)
+
+    def test_a_failure_at_the_cap_waits_for_the_next_day(self):
+        jid = self.waiting()
+        self.run_for(40)
+        self.use_up()
+        self.closed(jid)
+        self.run_for(300)
+        self.assertEqual(self.pms(), [])
+        self.w.now += 86400
+        self.run_for(60)
+        self.assertEqual(self.kinds_of_pms(), ["failed"])
+
+    def test_a_third_helpmee_of_a_job_is_the_owners_and_adds_none(self):
+        jid = self.building()
+        self.flagged(jid, "helpmee", "cannot reach the staging db", 2)
+        self.w._set_flag(jid, "helpmee", "cannot reach the staging db", "device:d1")
+        self.run_for(300)
+        self.assertEqual(self.kinds_of_pms(), ["helpmee", "helpmee"])
+        self.assertEqual({f["job_id"] for f in self.helpmees()}, {jid})
 
     def test_a_helpmee_is_settled_but_never_the_pms_own(self):
         jid = self.building()

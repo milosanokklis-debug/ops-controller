@@ -135,24 +135,29 @@ def sign_in(hub, command_id, env, run=subprocess.run, clock=time.monotonic, term
         except HubError as e:
             if e.status in (404, 409):
                 raise Over()
+            if e.status == 422:
+                return False, "the hub refused the sign-in link claude printed"
             raise
         end, code, ask = clock() + CODE_WAIT, None, 0
         while code is None:
             t.read(1)
             if t.p.poll() is not None:
+                if server is not None:  # a browser on this PC reaches claude's own callback, so nothing is pasted
+                    break
                 return False, "claude ended before a code came: %s" % _last_line(t.text, "\0")
             if clock() > end:
                 return False, "nobody finished the sign-in in %d minutes" % (CODE_WAIT // 60)
             if clock() >= ask:
                 code, ask = _take(hub, command_id), clock() + POLL
         t.text = ""
-        t.type(code)
+        if code is not None:
+            t.type(code)
         end = clock() + FINISH_WAIT
         while t.p.poll() is None and clock() < end:
             t.read(1)
         t.read(0.2)
         rc = t.p.poll()
-        said = _last_line(t.text, code)
+        said = _last_line(t.text, code or "\0")
     finally:
         t.close()
     if server is not None:  # what claude said can repeat parts of the pasted address, so it goes nowhere

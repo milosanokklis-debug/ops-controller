@@ -13,7 +13,7 @@ import os
 import re
 import sys
 
-from opsctl import config, gate, proof, sweep
+from opsctl import config, gate, proof, roles, sweep
 from opsctl.claude import Command, RepoError, parse_repo
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -126,6 +126,8 @@ MANAGER_DENY = (QA_DENY + NET_DENY + ["Bash(*git *%s*)" % c for c in _MANAGER_GI
 TASKMASTER_DENY = MANAGER_DENY + ["Bash(*%s*)" % c for c in (
     "opsctl update", "opsctl setup", "wrangler", "run deploy", "scripts/deploy", "docker ", "systemctl *start",
     "systemctl *stop", "systemctl *enable", "systemctl *disable", "systemctl *mask", "systemctl *kill")]
+DENY_GROUPS = {"devops": DEVOPS_DENY, "qa": QA_DENY, "taskmaster": TASKMASTER_DENY}  # named by `deny` in roles.json
+TABLE = roles.load(DENY_GROUPS)
 TRUSTED = ("person:", "mcp:", "device:")  # answered_by prefixes whose answers are instructions (not "hub", "github")
 # The owner's site's Access client id (not a secret); ops-hub's OWNER_SITE_CLIENT_IDS lists the same id (contract v3.70).
 OWNER_SITE_CLIENTS = ("45b0373162fb2babb8ee6c21711538cb.access",)

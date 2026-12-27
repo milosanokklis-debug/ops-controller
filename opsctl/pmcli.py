@@ -157,7 +157,7 @@ def _answer(a):
 def _approve(a):
     if is_plan(a.job):
         raise Refused("job %s is a PLAN job: only the owner approves it" % a.job["id"])
-    a.held(texts=[a.job.get("title"), a.job.get("prompt")], repos=_repos(a.job))
+    a.held(texts=[a.job.get(k) for k in ("title", "prompt", "handoff")], repos=_repos(a.job))
     a.hub.approve_job(a.job["id"])
     a.log(a.entry("job " + a.job["id"]))
     a.out.write("approved\n")

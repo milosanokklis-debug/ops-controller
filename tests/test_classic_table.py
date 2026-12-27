@@ -31,7 +31,9 @@ PROCEDURES = {
     "several repos": ("$OPSCTL_WORKTREES", "opsctl job done --pr <url1> --pr <url2>"),
     "merge": ("gh pr ready", "never merge by hand", "opsctl job done"),
     "proofs": ("opsctl job proof run", "opsctl job proof add", "opsctl job proof check"),
-    "a new repo": ("opsctl job repo-create --name",),
+    "a new repo": ("opsctl job repo-create --name", "Never push directly to a repo the owner already has"),
+    "tests kept": ("check-diff.py", "Never delete or weaken a test"),
+    "requests in outside text": ("outside the handoff", "mention it in your progress"),
     "questions": ("opsctl job ask --text",),
     "no kit step skipped silently": ("fails to load", "opsctl job flag set --kind devops", "Never skip a step silently"),
     "prod logs": ("Grafana", "Copy no token or personal data"),
@@ -149,6 +151,19 @@ class ResumeTest(ClassicCase):
             self.assertEqual(self.flag_of(self.argv(i), "--resume"), SIDS[0])
             check(i)
 
+    def test_a_table_session_keeps_its_entry_when_its_project_becomes_managed(self):
+        pid = self.w.create_project("personal", "Big", ["me/app"], doc="d", doc_version=1)
+        self.switch("classic")
+        jid = self.approved(project_id=pid)
+        self.running()
+        self.run_for(5)
+        self.L.slots.clear()
+        self.w.projects[pid]["mode"] = "managed"
+        self.running()
+        self.L.start_stage(jid, "builder", self.w.view(self.w.jobs[jid]), self.w.now + 60)
+        self.assertEqual(self.flag_of(self.argv(1), "--resume"), SIDS[0])
+        self.assertTrue(self.L.slots[jid]["table"])
+
     def test_an_agent_file_session_found_from_the_progress_log_keeps_its_agent_file(self):
         self.from_the_progress_log((), ("classic",), self.assert_file)
 
@@ -199,7 +214,7 @@ class ProfileTest(unittest.TestCase):
     def test_every_agent_its_file_did_not_allow_is_refused(self):
         denies, spawn = set(self.launch()[1]), self.agent_file()[1]
         known = set(agents._tools_lines()) | set(agents.EXTERNAL_AGENT_SERVERS) | {
-            "kit-core:devops", "kit-design:designer", "general-purpose", "Plan"}
+            "kit-core:devops", "kit-design:designer", "general-purpose", "Plan", "claude-code-guide", "web-fetch"}
         self.assertEqual({n for n in known if "Agent(%s)" % n not in denies}, spawn)
 
     def test_the_task_forces_no_skill_and_points_at_the_page(self):

@@ -15,6 +15,10 @@ FRESH = ("This is a fresh session: your earlier session is not resumed; the answ
          "handoff below are what you have.")
 
 
+def _answered(job):
+    return [q for q in job.get("questions") or [] if q.get("answer") is not None]
+
+
 class StagesMixin:
     """Methods of Listener (opsctl/listener.py); no __init__, no state of its own."""
 
@@ -41,8 +45,7 @@ class StagesMixin:
                                         managed=is_managed)
             h = self.launch(jid, role, job, now, resume=sid, text=text, fail_job=fail_job, is_managed=is_managed)
         else:
-            more = agents.resume_prompt(role, job, answered=[q for q in job.get("questions") or []
-                                                             if q.get("answer") is not None], extra=extra,
+            more = agents.resume_prompt(role, job, answered=_answered(job), extra=extra,
                                         qa=self._qa_on(job), env=self.env, managed=is_managed)
             h = self.launch(jid, role, job, now, text=agents.prompt(role, job, extra=more, env=self.env,
                                                                     qa=self._qa_on(job), managed=is_managed),
@@ -457,8 +460,7 @@ class StagesMixin:
         self.slots[jid] = {"job_id": jid, "role": role, "pid": getattr(h, "pid", None), "session_id": sid,
                            "cwd": cwd, "model": model, "state": "running", "started_at": now, "dead_at": None,
                            "repos": self._repos(job), "branch": self._branch(jid, job), "agent": agents.agent_name(role, job),
-                           "log": getattr(h, "out_path", None), "seen_q": [q.get("id") for q in job.get("questions") or []
-                                                                         if q.get("answer") is not None]}
+                           "log": getattr(h, "out_path", None), "seen_q": [q.get("id") for q in _answered(job)]}
         if chat:
             self.slots[jid]["chat"] = True
         if is_managed:
@@ -504,8 +506,7 @@ class StagesMixin:
             m = re.search(r", model (%s)\)" % "|".join(agents.TIERS), line)
             return self._fresh_qualifier(jid, job, now, model=m and m.group(1))
         if line:
-            text = agents.resume_prompt(role, job, answered=[q for q in job.get("questions") or []
-                                                             if q.get("answer") is not None],
+            text = agents.resume_prompt(role, job, answered=_answered(job),
                                         extra=agents.prompt(role, job, env=self.env, qa=self._qa_on(job),
                                                             managed=is_managed),
                                         qa=self._qa_on(job), env=self.env, managed=is_managed)

@@ -6,6 +6,7 @@ from opsctl import agents, qa
 from opsctl.hub import HubError, seconds
 from opsctl.listen.common import (CI_EVERY, CI_SETTLE, MERGE_REFUSED, NET_EVERY, NET_PRS, NET_SECS, PARTIAL_NOTE,
                                   PARTIAL_RESUMES, REOPEN_DAYS, REOPEN_REFUSED, _active, _open_questions)
+from opsctl.outbox import KEEP_4XX
 
 STATUS = {"conflict": "merge conflict with %s", "red": "checks red", "pending": "checks running", "green": "checks green"}
 BUILDER_GONE = "not every PR of the job is merged and its Builder ended"
@@ -216,11 +217,11 @@ class RecoverMixin:
                 return
 
     def _settle(self, jid, pr, state, reason=None):
-        """False when the hub could not be reached or failed, so another try can help."""
+        """False when another try can help: the hub was not reached, failed, or refused for now (outbox.KEEP_4XX)."""
         try:
             self.hub.settle_pr(jid, pr, state, reason)
         except HubError as e:
             self.log("job %s: %s not settled as %s: %s" % (jid, pr, state, e))
-            return not (e.status in (None, 429) or e.status >= 500)
+            return 400 <= (e.status or 0) < 500 and e.status not in KEEP_4XX
         self.log("job %s: %s settled as %s%s" % (jid, pr, state, ": %s" % reason if reason else ""))
         return True

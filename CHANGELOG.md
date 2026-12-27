@@ -17,6 +17,11 @@
   the device. An expired login needed a shell on the PC before, and stopped every agent until then. Needs hub v3.105.
 - `opsctl connections` reports a signed-out Claude login as `expired`. It said `unknown`, because `claude auth status`
   exits 1 when it is signed out.
+- The hub Builders know that the update pass deploys ops-hub where `hub_deploy` is on: they wait for it, and flag Devops
+  when the hub is still old after it, instead of asking the owner for a deploy (job 880184bb).
+- After a merge, the listener brings a Builder back for its after-merge proofs only once the update pass that deploys the
+  merge has run, or after 20 minutes without a pass (3 hours while one runs). It came back at once before, tested the
+  old hub, and asked the owner for a deploy that ran by itself minutes later (job 880184bb).
 - The Builder reads prod logs (Loki) and traces (Tempo) itself, with named Grafana Cloud MCP read tools, to diagnose its
   job's failure. It could only set a devops flag and wait before (job 92fd8b04).
 - Waiting jobs start by the hub's priority (0 first), then the oldest. It was oldest first. A priority changed on the hub

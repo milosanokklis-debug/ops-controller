@@ -565,6 +565,17 @@ class CliHub:
     def claude_login_result(self, command_id, ok, note):
         return self._ok("POST", "/claude-logins/%s/result" % _jid(command_id), {"ok": ok, "note": note})[1]
 
+    # ---- contract v3.110: a credential the owner sends from the site, sealed to a one-time key (opsctl/credential.py).
+    def credential_key(self, command_id, public_key):
+        return self._ok("POST", "/credentials/%s/key" % _jid(command_id), {"public_key": public_key})[1]
+
+    def credential_take(self, command_id):
+        """The sealed text, given once, or None while there is none."""
+        return self._ok("POST", "/credentials/%s/take" % _jid(command_id), {})[1]["sealed"]
+
+    def credential_result(self, command_id, ok, note):
+        return self._ok("POST", "/credentials/%s/result" % _jid(command_id), {"ok": ok, "note": note})[1]
+
     def post_update(self, result):
         """An UpdateResult of a timer or manual run, through the outbox."""
         return self._deliver("POST", UPDATE_PATHS["updates"], result)

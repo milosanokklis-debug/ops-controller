@@ -5,6 +5,7 @@ Probes, each with a timeout (a timed-out probe is unknown):
 - claude.ai connectors and remote (HTTP/SSE) MCP servers: `claude mcp list`. Local stdio servers (the plugins'
   mcp-gate.sh) are not OAuth and are left out; URLs and command lines are never kept.
 - the MCP servers attached to this lane (opsctl/lane_mcp.py), each with `lane <login|key|open>: <host>` as its detail.
+- planner-access: the website's access token this device keeps in the keyring (opsctl/attachments.py), asked by one GET.
 - github: each login of the settings github map, checked as a job's account is (opsctl/accounts.py); the token
   stays inside that check.
 Every error is scrubbed of token-like text and URLs and cut to 300 characters. Nothing here ever runs a login: each
@@ -194,11 +195,18 @@ def github_items(github, env, now, run):
     return out
 
 
-def probe(github, env, now, run=subprocess.run, claude_env=None, remembered=(), lane=None):
+def planner_item(base, env, now, run):
+    from opsctl import attachments
+    state, why = attachments.access_state(base, attachments.creds(env, run))
+    return _item(attachments.ROW, "device_credential", state, _utc(now), urlsplit(base).hostname, why)
+
+
+def probe(github, env, now, run=subprocess.run, claude_env=None, remembered=(), lane=None, site=""):
     """(items, warnings) for this device: the hub's POST /connections items. claude_env (default env) is the env of
     the claude probes only: the agents' Claude credentials, never given to gh or the hub CLI. remembered: the last
     known connector/MCP items, re-emitted as unknown when `claude mcp list` fails. lane: the servers attached to this
-    lane (lane_mcp.servers); they belong to no Claude account."""
+    lane (lane_mcp.servers); they belong to no Claude account. site: the website's address when this device keeps an
+    access token for it (attachments.access_site)."""
     cenv = env if claude_env is None else claude_env
     lane = lane or {}
     servers, warnings = mcp_servers(run, cenv, now, remembered)
@@ -211,6 +219,8 @@ def probe(github, env, now, run=subprocess.run, claude_env=None, remembered=(), 
         for s in servers:
             s["account"] = login["account"]
     items = [login] + servers + lane_items(env, lane, listed, now) + github_items(github, env, now, run)
+    if site:
+        items.append(planner_item(site, env, now, run))
     kept = [i for i in items if scrub(i["name"]) == i["name"]]
     if len(kept) < len(items):
         warnings.append("%d item(s) left out: the name looks like a token" % (len(items) - len(kept)))
@@ -265,7 +275,7 @@ def parser():
 
 def main(argv, github=None, env=None, now=None, run=subprocess.run, out=None, err=None, hub=None, token=None):
     """token: the CLAUDE_CODE_OAUTH_TOKEN opsctl took from its env (opsctl/cli.py), for the claude probes only."""
-    from opsctl import claude
+    from opsctl import attachments, claude
     from opsctl.checks import connections_file
     from opsctl.settings import write_atomic
     out, err = out or sys.stdout, err or sys.stderr
@@ -274,10 +284,12 @@ def main(argv, github=None, env=None, now=None, run=subprocess.run, out=None, er
         return lane_mcp.set_key(argv[1:], env, out, err, run, hub)
     a = parser().parse_args(argv)
     token = env.pop("CLAUDE_CODE_OAUTH_TOKEN", None) or token
+    conf = None
     if github is None:
         from opsctl import settings
         try:
-            github = settings.load(env)["github"]
+            conf = settings.load(env)
+            github = conf["github"]
         except settings.SettingsError as e:
             err.write("opsctl connections: %s\n" % e)
             return 1
@@ -285,7 +297,8 @@ def main(argv, github=None, env=None, now=None, run=subprocess.run, out=None, er
     cache = os.path.join(state_dir, "connections-mcp.json") if a.report and state_dir else None
     items, warnings = probe(github, env, time.time() if now is None else now, run=run,
                             claude_env=claude.with_oauth_token(env, token=token),
-                            remembered=load_remembered(cache) if cache else (), lane=lane_mcp.servers(env))
+                            remembered=load_remembered(cache) if cache else (), lane=lane_mcp.servers(env),
+                            site=attachments.access_site(env, conf))
     if cache:
         save_remembered(cache, items)
         write_atomic(connections_file(state_dir), json.dumps(items) + "\n")

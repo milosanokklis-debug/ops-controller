@@ -136,6 +136,9 @@ class UpdatesMixin:
         if c.get("kind") == "mcp_login":
             self._claude_login(str(c["id"]), "--server", str(c.get("connection")))
             return
+        if c.get("kind") == "credential":
+            self._start_child("credential-receive", str(c["id"]), "--device", str(c.get("device_id")), "--name", str(c.get("connection")))
+            return
         if c.get("kind") != "update":
             self.log("update: command %s of unknown kind %r ignored" % (c.get("id"), c.get("kind")))
             return
@@ -219,16 +222,21 @@ class UpdatesMixin:
         return slug, head, remote
 
     def _claude_login(self, command_id, *more):
-        """Starts `opsctl claude-login` (more: its other arguments) as a detached child: it waits minutes for the owner's code. The
-        hub allows one active command per device, so one runs at a time."""
-        argv = [sys.executable, "-m", "opsctl", "claude-login", "--command", command_id, *more]
+        h = self._start_child("claude-login", command_id, *more)
+        if h and not more:
+            self.login_handle = h
+
+    def _start_child(self, name, command_id, *more):
+        """Starts `opsctl <name>` for a claimed command (more: its other arguments) as a detached child, as it can wait
+        minutes for the owner: its handle, or None. The hub allows one active command per device, so one runs at a time."""
+        argv = [sys.executable, "-m", "opsctl", name, "--command", command_id, *more]
         try:
             h = self.launcher.launch(Command(argv=argv, cwd=config.HERE, stdin=""), dict(self.env))
-            if not more:
-                self.login_handle = h
-            self.log("claude login: command %s started" % command_id)
+            self.log("%s: command %s started" % (name, command_id))
+            return h
         except Exception as e:  # noqa: BLE001 the hub times the command out
-            self.log("claude login: not started: %s" % e)
+            self.log("%s: not started: %s" % (name, e))
+            return None
 
     def _connections(self, now):
         """Starts `opsctl connections --report` as a detached child: hourly, or for a claimed connections command,

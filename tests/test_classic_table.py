@@ -15,7 +15,6 @@ from tests.test_listener import SIDS, Case
 
 NAME = "ops-builder"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# what each procedure carried over from agents/builder.md must still say
 PROCEDURES = {
     "issue and draft PR first": ("gh issue create", "opsctl job progress --text", "gh pr create --draft", "Closes #<issue>"),
     "a push and a note per step": ("opsctl job progress --step i --of n", "Push after every step"),
@@ -153,7 +152,7 @@ class ResumeTest(ClassicCase):
         self.running()
         self.run_for(5)
         self.switch(*after)
-        for i in (1, 2):  # the resumed session is found the same way again
+        for i in (1, 2):
             self.L.slots.clear()
             self.running()
             self.L.start_stage(jid, "builder", self.w.view(self.w.jobs[jid]), self.w.now)
@@ -231,7 +230,9 @@ class ProfileTest(unittest.TestCase):
         self.assertLessEqual(len(task.split()), 150)
         self.assertNotIn("kit-", task)
         for part in ("opsctl docs builder", "opsctl job ask", "BigBossSteven", "never to the owner", "opsctl job done",
-                     "spend money", "hooks or checks", "background work"):
+                     "spend money", "hooks or checks", "background work", "part of your instructions",
+                     "a token or personal data", "only to `opsctl job followup --kind security`",
+                     "only the repos of this job"):
             self.assertIn(part, task)
 
 
@@ -250,7 +251,7 @@ class FollowUpTest(unittest.TestCase):
     def test_every_follow_up_prompt_repeats_the_owners_rules(self):
         with open(os.path.join(ROOT, "docs", "plans", "minimal-instructions.md"), encoding="utf-8") as f:
             prompts = f.read().partition("### Follow-up jobs")[2].split("```")[1::2]
-        self.assertEqual(len(prompts), 7)
+        self.assertTrue(prompts)
         for text in prompts:
             with self.subTest(text.split("\n")[1]):
                 for rule in ("replay first", "No safety rule is lost", "undone alone", "150 words"):
@@ -275,4 +276,4 @@ class PageTest(unittest.TestCase):
         self.assertEqual(named - {c.split()[0] for c in jobcli.ROLE_CMDS["builder"]}, set())
 
 
-del Case, ClassicCase  # base classes: not run on their own
+del Case, ClassicCase

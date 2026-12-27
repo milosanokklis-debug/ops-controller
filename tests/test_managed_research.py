@@ -56,8 +56,10 @@ class ManagedCase(Case):
         want = agents.command(role, job, cwd=cmd.cwd, session_id=SIDS[0], env=self.L.env, state_dir=self.sd,
                               text=cmd.stdin, model=self.flag_of(cmd.argv, "--model"), table=bool(agents.opens(agents.agent_name(role, job), "classic")))
         self.assertEqual(cmd.argv, want.argv)
-        hooks = self.settings(cmd.argv).get("hooks", {}).get("PreToolUse", [])
-        self.assertNotIn("WebSearch", [h["matcher"] for h in hooks])
+        hooks = self.settings(cmd.argv).get("hooks", {})
+        self.assertLessEqual(set(hooks), {"PreToolUse"})
+        for hook in hooks.get("PreToolUse", []):
+            self.assertTrue(hook["matcher"].startswith("^mcp__"), hook)
         self.assertNotIn(MARK, cmd.stdin)
         self.assertNotIn("opsctl research", cmd.stdin)
         self.assertNotIn("OPSCTL_BOARD_ID", env)

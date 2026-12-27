@@ -1,6 +1,7 @@
 """`opsctl console ...`: the lane console's job-board commands, through the v3.16 token routes."""
 import io
 import json
+import os
 import unittest
 from unittest import mock
 
@@ -10,6 +11,7 @@ except ImportError:  # red
     console_cli = None
 
 TOKEN = "fake-turn-token"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 class FakeTurn:
@@ -288,6 +290,39 @@ class TestDrive(Case):
         rc, _ = self.run_cli("allow-merge", "J1")
         self.assertEqual(rc, 2)
         self.assertEqual(self.hub.calls, [])
+
+
+class TestCloseUnmet(Case):
+    """Job 438a609b, hub v3.106: the owner ends a merged job with after-merge items not met."""
+
+    def test_438a609b_the_items_the_reason_and_the_follow_up_are_posted(self):
+        rc, out = self.run_cli("close-unmet", "j-1", "--items", "3, done:2", "--reason", "r", "--follow-up", "j-2")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.hub.calls, [(TOKEN, "POST", "/console/jobs/j-1/close-unmet",
+                                           {"items": ["3", "done:2"], "reason": "r", "follow_up": "j-2"})])
+
+    def test_438a609b_without_the_flag_no_follow_up_is_sent(self):
+        rc, out = self.run_cli("close-unmet", "j-1", "--items", "3", "--reason", "r")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.hub.calls[-1][3], {"items": ["3"], "reason": "r"})
+
+    def test_438a609b_items_and_reason_are_required(self):
+        for argv in (("--items", "3"), ("--reason", "r")):
+            rc, _ = self.run_cli("close-unmet", "j-1", *argv)
+            self.assertEqual(rc, 2)
+        self.assertEqual(self.hub.calls, [])
+
+    def test_438a609b_a_404_says_the_hub_may_be_too_old(self):
+        self.hub.replies.append((404, {"error": "not_found", "detail": None}))
+        rc, out = self.run_cli("close-unmet", "j-1", "--items", "3", "--reason", "r")
+        self.assertEqual(rc, 1)
+        self.assertIn("older than v3.106", out)
+
+    def test_438a609b_the_lane_console_ends_a_job_so_only_on_the_owners_word(self):
+        with open(os.path.join(ROOT, "agents/lane-console.md"), encoding="utf-8") as f:
+            text = " ".join(f.read().split())
+        self.assertRegex(text, r"`close-unmet <id> --items [^`]*--reason [^`]*\[--follow-up <id>\]`, owner turns only, "
+                               r"after he said which items are not met")
 
 
 class TestProjects(Case):

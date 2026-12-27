@@ -427,3 +427,71 @@ class ResumeTest(AfterMergeCase):
         self.run_for(300)
         self.assertEqual(len(self.builders()), 2)
         self.assertIn("3, done:2", self.builders()[1].stdin)
+
+
+class CloseUnmetTest(AfterMergeCase):
+    """Job 438a609b: the owner ends the merged job with its items not met (hub v3.106)."""
+
+    def close_unmet(self, jid):
+        self.assertEqual(self.w.open_prs(self.w.jobs[jid]), [])  # the hub refuses while a PR reads as open
+        self.w.jobs[jid].update(state="done", holder=None, lease_expires_at=None, not_met={"items": ["3", "done:2"]})
+
+    def test_438a609b_a_merge_without_a_webhook_is_settled_once_on_the_hub(self):
+        jid = self.job(ticks=10 ** 6)
+        self.merge()
+        self.run_for(900)
+        self.assertEqual(self.w.open_prs(self.w.jobs[jid]), [])
+        self.assertEqual(self.count("settle_pr"), 1)
+        self.stays(jid)
+
+    def test_438a609b_a_failed_settle_is_tried_again(self):
+        jid = self.job(ticks=10 ** 6)
+        real, fails = self.hub.settle_pr, [HubError("boom", 500)]
+        self.hub.settle_pr = lambda *a, **kw: self.fail_once(fails) or real(*a, **kw)
+        self.merge()
+        self.run_for(300)
+        self.assertEqual((fails, self.w.open_prs(self.w.jobs[jid])), ([], []))
+
+    def fail_once(self, fails):
+        if fails:
+            raise fails.pop()
+
+    def ended_quietly(self, jid, builders):
+        launched, flags = len(self.launcher.launched), len(self.w.flags)
+        self.run_for(1800)
+        self.assertNotIn(jid, self.L.slots)
+        self.assertEqual((self.state(jid), len(self.builders())), ("done", builders))
+        self.assertEqual((len(self.launcher.launched), len(self.w.flags)), (launched, flags))
+
+    def test_438a609b_the_slot_of_a_parked_builder_goes_without_a_resume_or_flag(self):
+        jid = self.job(rc=1)
+        self.w.jobs[jid]["after_merge"] = []
+        self.run_for(60)
+        self.hub.set_flag(jid, "helpmee", "which prod host?")
+        self.w.jobs[jid]["after_merge"] = ["3", "done:2"]
+        self.merge()
+        self.run_for(120)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        self.close_unmet(jid)
+        self.ended_quietly(jid, 1)
+
+    def test_438a609b_a_running_builder_ends_without_a_resume_or_flag(self):
+        for rc in (0, 1):
+            with self.subTest(rc=rc):
+                self.setUp()
+                jid = self.job(ticks=10 ** 6, rc=rc)
+                self.merge()
+                self.run_for(120)
+                self.close_unmet(jid)
+                self.run_for(60)
+                self.L.handles[jid].ticks = 0
+                self.ended_quietly(jid, 1)
+
+    def test_438a609b_a_stalled_flag_left_on_the_ended_job_starts_no_devops(self):
+        jid = self.job(ticks=10 ** 6)
+        self.merge()
+        self.run_for(120)
+        self.close_unmet(jid)
+        self.hub.set_flag(jid, "stalled", "no progress")
+        self.L.handles[jid].ticks = 0
+        self.ended_quietly(jid, 1)

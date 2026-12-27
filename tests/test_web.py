@@ -109,6 +109,12 @@ class WebTest(unittest.TestCase):
             self.assert_closed()
         self.assertEqual(self.failures(), ["docs.test"])
 
+    def test_a_failure_list_that_cannot_be_written_does_not_stop_the_fallback(self):
+        os.makedirs(os.path.join(self.state, "lightpanda-failures"))
+        rc, out, err = self.run_("read", URL, fail={"lightpanda open": "x"})
+        self.assertEqual((rc, out), (0, "page text by chrome\n"))
+        self.assertIn("lightpanda-failures", err)
+
     def test_a_timeout_falls_back_and_closes_the_session(self):
         with mock.patch.object(web, "TIMEOUT", {"lightpanda": 1, "chrome": 20}):
             rc, out, err = self.run_("read", URL, fail={"lightpanda open": "hang"})

@@ -918,6 +918,15 @@ class WebToolsTest(Case):
         self.assertIn("[web-tools] warn:", out)
         self.assertNotIn("; failed: ", out)
 
+    def test_a_bin_folder_that_cannot_be_made_only_warns(self):
+        b = self.bare()
+        os.makedirs(os.path.join(b.home, ".local"))
+        with open(os.path.join(b.home, ".local", "bin"), "w"):
+            pass
+        out = self.ok(b.run("--lane", "personal"))
+        self.assertIn("[web-tools] warn:", out)
+        self.assertIn("[device]", out)
+
     def test_a_download_with_the_recorded_sha_is_installed(self):
         from opsctl import setup, web
         b, out = self.bare(), io.StringIO()

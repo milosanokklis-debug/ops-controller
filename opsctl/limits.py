@@ -31,6 +31,7 @@ RULE_KEYS = {"spending money": "money", "publishing or messaging anyone": "publi
 PREFIX = "PM limit:"
 MAX_NOTES, MAX_NOTE = 10, 200
 COPIED_WORDS = 6
+LIST_MARK = re.compile(r"[-*+>\s]*(?:\d+[.)]\s*)?[-*+\s]*(?:\[[ xX]\]\s*)?")
 
 
 def parsed(v):
@@ -104,13 +105,14 @@ def _runs(words):
 
 
 def copied_note(notes, env):
-    """The number of the first note that repeats a line of a context file or COPIED_WORDS words in a row, else None.
-    OSError when a context file cannot be read."""
+    """The number of the first note that repeats a line of a context file (with or without its list mark) or COPIED_WORDS
+    words in a row, else None. OSError when a context file cannot be read."""
     lines, runs = set(), set()
     for path in config.context_files(env):
         text = _text(path)
-        lines |= {tuple(_words(line)) for line in text.splitlines() if _words(line)}
+        lines |= {tuple(_words(part)) for line in text.splitlines() for part in (line, LIST_MARK.sub("", line, count=1))}
         runs |= _runs(_words(text))
+    lines.discard(())
     return next((i for i, n in enumerate(notes, 1) if tuple(_words(n)) in lines or _runs(_words(n)) & runs), None)
 
 

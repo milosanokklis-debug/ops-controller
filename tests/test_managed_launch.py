@@ -62,30 +62,42 @@ def classic():
             return json.loads(re.sub(r"(<<<data:[^>]*?:|<<<end:)[0-9a-f]{12}>>>", r"\1nonce>>>", text))
 
         for name, (role, j, asked, flags) in cases.items():
-            text = "Audit." if asked is None else agents.prompt(role, j, env=base, **asked)
+            table = bool(agents.opens(agents.agent_name(role, j), "classic"))
+            text = "Audit." if asked is None else agents.prompt(role, j, env=base, table=table, **asked)
             start = {"session_id": SID}
             for kind in ("start", "resume") if role == "builder" else ("start",):
                 if kind == "resume":
                     start = {"resume": SID}
-                    text = agents.resume_prompt(role, j, answered=j["questions"], extra="again", env=base, **flags)
-                cmd = agents.command(role, j, cwd=cwd, text=text, env=base, add_dirs=["/w2"], state_dir=state, **start,
-                                     **flags)
+                    text = agents.resume_prompt(role, j, answered=j["questions"], extra="again", env=base,
+                                                table=table, **flags)
+                cmd = agents.command(role, j, cwd=cwd, text=text, env=base, add_dirs=["/w2"], state_dir=state, table=table,
+                                     **start, **flags)
                 out["%s %s" % (name, kind)] = normal({"argv": cmd.argv, "stdin": cmd.stdin.split("\n"),
                                                       "env": agents.env(base, role, "j1", state, gh_token="t", job=j)})
     return out
+
+
+def recorded_launches(name):
+    with open(os.path.join(HERE, "fixtures", name), encoding="utf-8") as f:
+        return json.load(f)
 
 
 class ClassicLaunchTest(unittest.TestCase):
     maxDiff = 4000
 
     def test_every_classic_launch_is_the_recorded_one(self):
-        with open(os.path.join(HERE, "fixtures", "classic_launch.json"), encoding="utf-8") as f:
-            recorded = json.load(f)
-        now = classic()
+        recorded, now = recorded_launches("classic_launch.json"), classic()
         self.assertEqual(sorted(now), sorted(recorded))
         for name in recorded:
             with self.subTest(name):
                 self.assertEqual(now[name], recorded[name])
+
+    def test_closing_the_ops_builder_entry_brings_its_old_launch_back_and_touches_no_other(self):
+        closed = dict(agents.TABLE, **{"ops-builder": dict(agents.TABLE["ops-builder"], modes=[])})
+        opened, old = classic(), recorded_launches("ops_builder_file_launch.json")
+        with mock.patch.object(agents, "TABLE", closed):
+            now = classic()
+        self.assertEqual({k: v for k, v in now.items() if v != opened[k]}, old)
 
 
 class TableLaunchTest(unittest.TestCase):

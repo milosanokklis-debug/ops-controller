@@ -1,6 +1,7 @@
 """A classic job whose agent the role table opens ("classic" in its modes) runs from the table; the others, and every
 session that already runs, go on from their agent file."""
 import fnmatch
+import glob
 import json
 import os
 import re
@@ -73,6 +74,13 @@ class ClassicCase(Case):
 
 
 class StartTest(ClassicCase):
+    def test_the_shipped_table_starts_ops_builder_without_an_agent_file(self):
+        jid = self.approved()
+        self.running()
+        self.run_for(5)
+        self.assert_table()
+        self.assertTrue(self.L.slots[jid]["table"])
+
     def test_an_open_agent_starts_from_the_table_without_a_project_read(self):
         self.switch("classic")
         jid = self.approved()
@@ -225,6 +233,28 @@ class ProfileTest(unittest.TestCase):
         for part in ("opsctl docs builder", "opsctl job ask", "BigBossSteven", "never to the owner", "opsctl job done",
                      "spend money", "hooks or checks", "background work"):
             self.assertIn(part, task)
+
+
+class FollowUpTest(unittest.TestCase):
+    def test_every_agent_file_is_open_or_in_one_follow_up_job(self):
+        with open(os.path.join(ROOT, "docs", "plans", "minimal-instructions.md"), encoding="utf-8") as f:
+            jobs = f.read().partition("### Follow-up jobs")[2]
+        named = [n for line in re.findall(r"(?m)^Agents: (.*)$", jobs) for n in re.findall(r"`([^`]+)`", line)]
+        files = []
+        for path in glob.glob(os.path.join(ROOT, "agents", "*.md")):
+            with open(path, encoding="utf-8") as f:
+                files.append(re.search(r"(?m)^name: (.+)$", f.read()).group(1))
+        waiting = [n for n in files if not agents.opens(n, "classic")]
+        self.assertEqual(sorted(named), sorted(waiting))
+
+    def test_every_follow_up_prompt_repeats_the_owners_rules(self):
+        with open(os.path.join(ROOT, "docs", "plans", "minimal-instructions.md"), encoding="utf-8") as f:
+            prompts = f.read().partition("### Follow-up jobs")[2].split("```")[1::2]
+        self.assertEqual(len(prompts), 7)
+        for text in prompts:
+            with self.subTest(text.split("\n")[1]):
+                for rule in ("replay first", "No safety rule is lost", "undone alone", "150 words"):
+                    self.assertIn(rule, text)
 
 
 class PageTest(unittest.TestCase):

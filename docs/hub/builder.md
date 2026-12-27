@@ -60,7 +60,7 @@ How the hub works: `opsctl docs guide`.
 - After the last step, improve the code files you changed where they have a real problem, behaviour unchanged, in a
   commit of its own. Problems elsewhere are follow-ups.
 - `kit-code:dev-loop` and `kit-code:code-principles` hold the longer version of this loop and the code rules. Load them
-  with the Skill tool when you want them. In a repo with `graphify-out/`, `kit-code:code-graph` answers where code is.
+  with the Skill tool when you want them. In a repo with `.codegraph/`, query `kit-code:code-graph` for callers, impact, paths.
 
 ## Background work
 The session exits when your turn ends and orphans what still runs. Run subagents with `run_in_background: false`, and

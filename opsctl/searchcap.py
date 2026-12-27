@@ -7,6 +7,7 @@ shell line (COMMAND) turns a crash or a missing python into 2 as well: https://c
 import json
 import os
 import shlex
+import signal
 import sys
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -17,6 +18,7 @@ from opsctl import settings, state  # noqa: E402 (needs the path above)
 from opsctl.jobcli import _ID  # noqa: E402 (needs the path above)
 
 LIMIT = 10
+LOCK_WAIT = 5  # seconds; Claude Code runs the search when a hook times out, so a stuck lock must end it first
 COMMAND = "python3 -I %s || exit 2" % shlex.quote(os.path.join(HERE, "opsctl", "searchcap.py"))
 
 
@@ -31,6 +33,8 @@ def _update(state_dir, jid, change):
                 rec = json.load(f)
         except FileNotFoundError:
             rec = {"count": 0, "limit": LIMIT}
+        except ValueError as e:
+            raise ValueError("%s is not valid JSON (%s)" % (path, e))
         new = change(rec)
         if new is not None:
             settings.write_atomic(path, json.dumps(new))
@@ -47,6 +51,7 @@ def set_limit(state_dir, jid, limit):
 
 
 def main(env, stdin, err):
+    signal.alarm(LOCK_WAIT)
     try:
         if json.load(stdin)["tool_name"] != "WebSearch":
             return 0

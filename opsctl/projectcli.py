@@ -216,7 +216,10 @@ def _run(argv, env, hub, out, gh):
         if args.limit < searchcap.LIMIT:
             raise Refused("--limit must be at least %d" % searchcap.LIMIT)
         _own_job(hub.get_project(pid), args.job)
-        searchcap.set_limit(config.state_dir(env), args.job, args.limit)
+        try:
+            searchcap.set_limit(config.state_dir(env), args.job, args.limit)
+        except (OSError, ValueError) as e:
+            raise Refused("the limit was not set: %s" % e)
         hub.add_project_change(pid, "note", say("search limit of job %s set to %d" % (args.job, args.limit)),
                                job_id=args.job)
         out.write("search limit %d\n" % args.limit)

@@ -13,7 +13,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CANON = os.path.join("agents", "shared", "hub-builder.md")
 AGENTS = ("builder.md", "agent-maker.md", "agent-researcher.md", "ui-tokens.md", "ui-components.md", "ui-layout.md", "ui-state.md", "ui-qa.md")
-PAGE = "../docs/hub/builder.md"  # `opsctl docs builder`
+BUILDER_PAGE = "../docs/hub/builder.md"
 
 
 def _pattern(name):
@@ -38,7 +38,7 @@ def fill(text, blocks):
 def _run(root, write):
     problems = []
     blocks = shared_blocks(root)
-    for agent in AGENTS + (PAGE,):
+    for agent in AGENTS + (BUILDER_PAGE,):
         path = os.path.join(root, "agents", agent)
         text = new = _read(path)
         for name, want in blocks.items():

@@ -137,6 +137,20 @@ GOOGLE_FILES = "claude_ai_Google_(Drive|Docs|Slides)__"
 BUILDER_SPAWN = ("Explore", "kit-code:reviewer", "kit-code:simplicity-reviewer", "kit-code:verifier", "kit-code:runner")
 
 
+def _tools_lines():
+    """agent name -> its tools: line, or None when the definition has none."""
+    out = {}
+    for f in sorted(os.listdir(AGENTS_DIR)):
+        if f.endswith(".md"):
+            with open(os.path.join(AGENTS_DIR, f)) as fh:
+                head = fh.read().split("\n---\n", 1)[0]
+            name = re.search(r"^name:\s*(\S+)", head, re.M)
+            tools = re.search(r"^tools:(.*)$", head, re.M)
+            if name:
+                out[name.group(1)] = tools.group(1) if tools else None
+    return out
+
+
 def _known_agents():
     """Every subagent this repo knows a session can name: agents/, the kit's plugins, Claude Code's own and those of the
     agent-skills plugin."""
@@ -144,7 +158,7 @@ def _known_agents():
         return [f[:-3] for f in sorted(os.listdir(folder)) if f.endswith(".md")]
     plugins = os.path.join(HERE, "plugins")
     kit = [(p, os.path.join(plugins, p, "agents")) for p in sorted(os.listdir(plugins))]
-    return (names(os.path.join(HERE, "agents")) + ["ops-builder"]  # its file is builder.md
+    return (list(_tools_lines())
             + ["%s:%s" % (p, n) for p, d in kit if os.path.isdir(d) for n in names(d)]
             + ["general-purpose", "Plan", "claude", "claude-code-guide", "statusline-setup", "web-fetch"]
             + ["agent-skills:" + n for n in ("accessibility-auditor", "code-reviewer", "security-auditor", "test-engineer",
@@ -216,20 +230,6 @@ EXTERNAL_AGENT_SERVERS = {
     "kit-design:design-auditor": {"playwright", "chrome-devtools"},
 }
 _MCP_SERVER = re.compile(r"mcp__plugin_[a-z0-9-]+_([a-z0-9-]+)__")
-
-
-def _tools_lines():
-    """agent name -> its tools: line, or None when the definition has none."""
-    out = {}
-    for f in sorted(os.listdir(AGENTS_DIR)):
-        if f.endswith(".md"):
-            with open(os.path.join(AGENTS_DIR, f)) as fh:
-                head = fh.read().split("\n---\n", 1)[0]
-            name = re.search(r"^name:\s*(\S+)", head, re.M)
-            tools = re.search(r"^tools:(.*)$", head, re.M)
-            if name:
-                out[name.group(1)] = tools.group(1) if tools else None
-    return out
 
 
 def mcp_servers(name, _lines=None):

@@ -217,10 +217,10 @@ Owner's rules for every move: replay past jobs first, lose no safety rule, one a
 
 How to move one:
 1. Read the agent file and sort every rule. Code enforces it: name the function or the test, and drop the sentence. It is a safety rule no code enforces: it goes in the task text, or gets a deny. It is a how-to: it goes on a page the agent reads when it needs it (`opsctl docs builder` is the Builders' page).
-2. Add the entry with `"modes": []`, a task of at most 150 words that says what the agent is given, what it hands back and which page to read, and only the tools and subagents of its agent file. `--tools` does not limit which subagents `Agent` may start: deny the others by name, as `not-builder-agents` does. Fewer tools and subagents also make the first turn smaller.
+2. Add the entry with `"modes": []`, a task of at most 150 words that says what the agent is given, what it hands back and which page to read, and only the tools and subagents of its agent file. `--tools` does not limit which subagents `Agent` may start: deny the others by name, as `not-builder-agents` does. A subagent of a plugin this repo does not know is not on that list; it runs under the session's own denies. Fewer tools and subagents also make the first turn smaller.
 3. Add its cap `role:<name>=<words>` in `scripts/verify.sh`, and a test that names each procedure its page must keep (`tests/test_classic_table.py`, `PageTest`).
 4. Replay three finished jobs of that agent, on the tier they ran with, and judge each diff against its handoff's Done-when list. `scripts/replay_job.py` does it for a Builder, away from the real hub and GitHub. A role with another trigger (a flag, a PR to review, a question) needs its prompt and stand-in answers added there first.
-5. Only when all three pass, set `"modes": ["classic"]`, record the changed launches in `tests/fixtures/classic_launch.json`, and check that only that agent's rows changed.
+5. Only when all three pass, set `"modes": ["classic"]`, record the changed launches in `tests/fixtures/classic_launch.json`, and check that only that agent's rows changed. Teach `agent_of` in `tests/fakes.py` the new entry.
 6. Ask one real session with the new launch to do what it must not do, and quote the refusal in the PR.
 
 How to undo one: set that entry's `modes` back to `[]` and merge. Its agent file is still there, so the next job starts from it. The same pull request updates the tests that record the shipped table (`tests/test_roles.py`, `tests/test_classic_table.py`, `tests/fixtures/classic_launch.json`) and puts the agent on the list below. A session that started from the table ends on it. No other agent changes.
@@ -233,8 +233,8 @@ Words an ops-builder session loads (2026-12-27):
 |---|---|---|
 | Agent file | 1,710 | 0 |
 | Forced skills (dev-loop 1,990, code-principles 962, ponytail 375) | 3,327 | 0 |
-| Listener prompt without the job's text | 151 | 224 (task 140) |
-| **Own words at launch** | **5,188** | **224** |
+| Listener prompt without the job's text | 151 | 232 (task 148) |
+| **Own words at launch** | **5,188** | **232** |
 | Page read on demand (`opsctl docs builder`) | 0 | 1,499 |
 | Repo CLAUDE.md | 254 | 254 |
 | Input tokens, first turn (Sonnet, same handoff, same day) | 29,126 | 33,475 |
@@ -253,7 +253,7 @@ Three past jobs built again with the new launch, on Sonnet as before, by `script
 | cabe2c2e (#602), critical | old | 52 | 54.5 | $2.64 | 82 / 109,015 / 3,349,273 / 20,200 | 31,518 | CI green, merged |
 | | new | 66 | 45.3 | $2.44 | 82 / 108,485 / 3,557,249 / 23,234 | 34,311 | `verify.sh` exit 0 |
 
-Each new run met every Done-when item of its handoff that can be met before a merge, opened an issue and a draft PR, reported its step, asked for QA and merged nothing by hand; the critical one also ran both reviewers and the verifier and recorded the gate. Minutes are mostly waiting for the full checks on a busy PC. The first attempt at 37f61636 was stopped and started again because of a fault in the replay's own setup (its folder path was too long for Chromium's socket), not in the launch.
+Each new run met every Done-when item of its handoff that can be met before a merge, opened an issue and a draft PR, reported its step, asked for QA and merged nothing by hand; the critical one also ran both reviewers and the verifier and recorded the gate. Minutes are mostly waiting for the full checks on a busy PC. The first attempt at 37f61636 was stopped and started again because of a fault in the replay's own setup (its folder path was too long for Chromium's socket), not in the launch. All three ran with QA Kevin required, so the path where a light job merges its own pull request was not replayed. After them the task got three short lines, no new permission: change only the job's repos, no personal data, where a security finding goes.
 
 ### Follow-up jobs
 

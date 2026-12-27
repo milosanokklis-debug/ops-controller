@@ -87,8 +87,8 @@ and the next poll tries again, and a `local-builder`, which is never held, lets 
 again. A session resumes the way it started (the slot's `managed` mark), also when the project's mode changes meanwhile.
 An entry whose key is an agent's name and whose `modes` has `classic` does the same for that agent's jobs everywhere
 else (slot mark `table`): `ops-builder` now, which reads its procedures with `opsctl docs builder`. Setting `modes` back
-to `[]` starts its agent file again. Every other agent starts its agent file as before; how to move one, and the jobs
-that do: the same plan, "Moving a classic agent to the role table".
+to `[]` starts its agent file again. Every other agent starts its agent file as before; how to move one, and the
+follow-up jobs for the rest: the same plan, "Moving a classic agent to the role table".
 
 ### Build modes (builder v2)
 Every Builder runs the kit's dev-loop. Its `## Hub adapter` section maps the loop's REPORT events to `opsctl job`

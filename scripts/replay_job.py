@@ -28,7 +28,6 @@ VERIFY_LIMIT = 3600
 ROOT_MAX = 35  # a Unix socket path holds 107 bytes: https://man7.org/linux/man-pages/man7/unix.7.html
 
 
-# ---- the stand-ins: `replay_job.py --fake gh|ops-hub <args>`, state in <root>/state.json
 def _now():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
@@ -214,7 +213,6 @@ def fake(root, name, args):
     return 0 if code == 200 else 1
 
 
-# ---- the replay
 def _git(cwd, *args, env=None):
     return subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True, text=True).stdout.strip()
 

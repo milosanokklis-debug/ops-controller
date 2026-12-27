@@ -12,7 +12,7 @@ from opsctl.updater import _read_json
 RETRY_RESUME = 300  # a resume after the usage limit that failed to launch is tried again this much later
 FRESH = ("This is a fresh session: your earlier session is not resumed; the answers, progress log and any stored "
          "handoff below are what you have.")
-FROM_TABLE = ", role table"  # in the progress line of a classic session that runs from the role table
+FROM_TABLE = ", role table"
 
 
 def _answered(job):

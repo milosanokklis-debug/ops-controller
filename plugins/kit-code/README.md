@@ -14,7 +14,7 @@ file), so only that agent pays for them:
 - `ponytail` (vendored ruleset, smallest complete change; points at code-principles for the rules): coder.
 - `caveman-report` (adapted from caveman, short reports in complete sentences, labels unchanged): runner, reviewer,
   simplicity-reviewer, verifier, kit-design's design-auditor.
-- `code-graph` (kit-owned, drives the pinned graphify CLI offline): coder builds and queries; reviewer queries.
+- `code-graph` (kit-owned): asks the CodeGraph map that `opsctl` builds; coder refreshes and queries, reviewer queries.
 The reviewer also gets the Semgrep MCP server (`semgrep mcp`, from the semgrep binary that `setup` installs).
 
 Scripts the loop runs from this plugin (`python3 ${CLAUDE_PLUGIN_ROOT}/scripts/<name>.py`, no agent-kit.sh needed):

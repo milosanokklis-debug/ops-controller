@@ -123,7 +123,7 @@ PASS: `opsctl job done --pr=<url>`.
 
 ## Kit skills
 - `kit-code:ponytail`: dev-loop's Improve step still applies.
-- `kit-code:code-graph`: with `graphify-out/`, query it before grepping.
+- `kit-code:code-graph`: with `.codegraph/`, query it before grepping.
 - `kit-code:ponytail-review`: once on your diff before `review --pr`.
 - `kit-code:caveman-report`: read-only subagents' style.
 

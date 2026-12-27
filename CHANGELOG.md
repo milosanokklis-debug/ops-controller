@@ -4,6 +4,12 @@
 - When a PC's Claude login expires, the owner gets one HELPMEE with the sign-in step. The listener starts nothing and uses
   up no retries until the login works, then continues the stopped runs in their sessions by itself. Each run failed on its
   own before, its job was retried until it was dead, and Devops was started on the same broken login (job 54e8e0a2).
+- Agents get a map of the code in ops-hub, ops-controller and personal-planner: who calls a function, what a change
+  reaches, how two parts connect. Setup installs CodeGraph 1.6.7 (free, local, no telemetry) in place of graphify. The map
+  is built when a Builder's worktree is prepared and refreshed after the update pass moves a hub checkout; a failure
+  never fails the job or the pass. `scripts/codemap_bench.py` reruns the comparison behind the choice, reported in
+  `docs/codemap-comparison.md`: no map, graphify and CodeGraph each answered every question, and CodeGraph used 4% fewer
+  tokens than no map, which can be chance. A graphify installed before stays until you run `uv tool uninstall graphifyy`. Kit 0.25.0 (job cfa01c7d).
 - A Builder that lacks an MCP server asks for it, and Devops attaches it to that lane only: `opsctl job connection
   attach|remove|list`, or `opsctl console connections attach|remove` in an owner turn. The owner signs in on the site's
   Connections page (or types a key with `opsctl connections key`), and the job goes on with the server's tools. A new

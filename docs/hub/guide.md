@@ -67,6 +67,8 @@ A step or Done-when item that only the merged code can prove starts with `(after
 the merge skips it, and the job stays in `review` until it has a passing proof, recorded after every PR is merged. The
 owner or the lane console (in an owner turn) can change the list: `opsctl console after-merge <id> --items 3,done:2
 --reason "<why>"`.
+With `hub_deploy` on, the update pass deploys ops-hub after a merge. Not live yet: the Builder ends its turn and the
+listener resumes it. Still old after the pass: a devops flag, never an owner step.
 
 ## Pull request and merge
 

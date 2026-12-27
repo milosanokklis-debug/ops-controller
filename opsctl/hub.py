@@ -549,6 +549,17 @@ class CliHub:
             body["source"] = source
         return self._ok("POST", "/connections", body)[1]
 
+    # ---- contract v3.105: a Claude sign-in started on the site (opsctl/claude_login.py). 409: it is over.
+    def claude_login_url(self, command_id, url):
+        return self._ok("POST", "/claude-logins/%s/url" % _jid(command_id), {"url": url})[1]
+
+    def claude_login_code(self, command_id):
+        """The owner's one-time code, given once, or None while there is none."""
+        return self._ok("POST", "/claude-logins/%s/take-code" % _jid(command_id), {})[1]["code"]
+
+    def claude_login_result(self, command_id, ok, note):
+        return self._ok("POST", "/claude-logins/%s/result" % _jid(command_id), {"ok": ok, "note": note})[1]
+
     def post_update(self, result):
         """An UpdateResult of a timer or manual run, through the outbox."""
         return self._deliver("POST", UPDATE_PATHS["updates"], result)

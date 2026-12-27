@@ -7,6 +7,11 @@
   never fails the job or the pass. `scripts/codemap_bench.py` reruns the comparison behind the choice, reported in
   `docs/codemap-comparison.md`: no map, graphify and CodeGraph each answered every question, and CodeGraph used 4% fewer
   tokens than no map, which can be chance. A graphify installed before stays until you run `uv tool uninstall graphifyy`. Kit 0.25.0 (job cfa01c7d).
+- The owner signs this device in to Claude from the site's Connections page: the listener starts `opsctl claude-login`,
+  which sends the sign-in link to the hub and types in the code the owner pastes there. The tokens stay in Claude Code on
+  the device. An expired login needed a shell on the PC before, and stopped every agent until then. Needs hub v3.105.
+- `opsctl connections` reports a signed-out Claude login as `expired`. It said `unknown`, because `claude auth status`
+  exits 1 when it is signed out.
 - The Builder reads prod logs (Loki) and traces (Tempo) itself, with named Grafana Cloud MCP read tools, to diagnose its
   job's failure. It could only set a devops flag and wait before (job 92fd8b04).
 - Waiting jobs start by the hub's priority (0 first), then the oldest. It was oldest first. A priority changed on the hub

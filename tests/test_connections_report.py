@@ -61,6 +61,14 @@ class ListenerTest(Case):
         self.assertEqual(len(self.reports()), 2)
         self.assertEqual(self.reports()[1][-2:], ["--command", c2["id"]])
 
+    def test_a_claude_login_command_starts_its_child_once_and_the_reports_go_on(self):
+        c = self.w.create_commands(["d1"], kind="claude_login")[0]
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=501), FakeHandle(rc=0))
+        self.run_for(180)
+        argvs = [x.argv for x, _ in self.launcher.launched if "claude-login" in x.argv]
+        self.assertEqual([a[a.index("claude-login"):] for a in argvs], [["claude-login", "--command", c["id"]]])
+        self.assertEqual(len(self.reports()), 1)
+
     def test_hourly_without_a_command(self):
         self.launcher.add(FakeHandle(rc=0), FakeHandle(rc=0))
         self.run_for(30 * 60)

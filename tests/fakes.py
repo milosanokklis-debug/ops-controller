@@ -4,9 +4,21 @@ import os
 import subprocess
 import tempfile
 
+from opsctl import agents
+
 
 def git(cwd, *args):
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+
+def agent_of(cmd):
+    """The agent a launch is for: its --agent, else ops-builder when the tools and denies are those of its table entry."""
+    if "--agent" in cmd.argv:
+        return cmd.argv[cmd.argv.index("--agent") + 1]
+    entry = agents.TABLE["ops-builder"]
+    if cmd.argv[cmd.argv.index("--tools") + 1] != ",".join(entry["tools"]) or not set(entry["deny"]) <= set(cmd.argv):
+        raise AssertionError("no agent and not the ops-builder entry: %r" % (cmd.argv,))
+    return "ops-builder"
 
 
 class FakeHandle:

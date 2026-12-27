@@ -5,7 +5,7 @@ import os
 import unittest
 
 from opsctl import settings, state
-from tests.fakes import FakeHandle, tmpdir
+from tests.fakes import FakeHandle, agent_of, tmpdir
 from tests.test_listener import SIDS, Case
 
 LONG = 10 ** 6
@@ -52,7 +52,7 @@ class CapTest(SlotCase):
         b = self.approved(repo="me/site")
         self.launcher.add(*[FakeHandle(ticks=LONG, pid=100 + i) for i in range(3)])
         self.run_for(95)
-        agents = sorted(self.flag_of(c.argv, "--agent") for c, _ in self.launcher.launched)
+        agents = sorted(agent_of(c) for c, _ in self.launcher.launched)
         self.assertEqual(agents, ["ops-builder", "qualifier", "qualifier"])
         self.assertEqual(builders(self.L), [b])
         self.assertEqual({q1, q2} & set(self.L.slots), {q1, q2})

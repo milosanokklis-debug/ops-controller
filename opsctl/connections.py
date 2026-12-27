@@ -4,6 +4,7 @@ Probes, each with a timeout (a timed-out probe is unknown):
 - claude_login: `claude auth status --json` (loggedIn, loginExpiresAt; no token in it).
 - claude.ai connectors and remote (HTTP/SSE) MCP servers: `claude mcp list`. Local stdio servers (the plugins'
   mcp-gate.sh) are not OAuth and are left out; URLs and command lines are never kept.
+- the MCP servers attached to this lane (opsctl/lane_mcp.py), each with `lane <login|key|open>: <host>` as its detail.
 - github: each login of the settings github map, checked as a job's account is (opsctl/accounts.py); the token
   stays inside that check.
 Every error is scrubbed of token-like text and URLs and cut to 300 characters. Nothing here ever runs a login: each
@@ -21,6 +22,9 @@ import subprocess
 import sys
 import time
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
+
+from opsctl import lane_mcp
 
 AUTH_TIMEOUT = 30
 MCP_TIMEOUT = 90  # `claude mcp list` starts every MCP server
@@ -73,11 +77,11 @@ def _is_object(s):
         return False
 
 
-def _run(run, argv, timeout, env, json_on_error=False):
+def _run(run, argv, timeout, env, json_on_error=False, **kw):
     """(stdout, None) or (None, why). json_on_error: a JSON object on stdout is an answer whatever the exit code
     (`claude auth status` exits 1 when it is signed out)."""
     try:
-        p = run(argv, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+        p = run(argv, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout, **kw)
     except subprocess.TimeoutExpired:
         return None, "%s timed out after %d s" % (" ".join(argv[:3]), timeout)
     except OSError as e:
@@ -113,11 +117,11 @@ def claude_login(run, env, now):
     return _item("claude-login", "claude_login", "connected", at, who, account=who)
 
 
-def mcp_servers(run, env, now, remembered=()):
+def mcp_servers(run, env, now, remembered=(), **kw):
     """(items, warnings): the claude.ai connectors and remote MCP servers of `claude mcp list`. When it fails, the
     remembered items (name, kind, account) come back as unknown, so the hub's full replace keeps their rows."""
     at = _utc(now)
-    out, why = _run(run, ["claude", "mcp", "list"], MCP_TIMEOUT, env)
+    out, why = _run(run, ["claude", "mcp", "list"], MCP_TIMEOUT, env, **kw)
     if why:
         return [_item(r["name"], r["kind"], "unknown", at, error="claude mcp list: %s" % why, account=r.get("account"))
                 for r in remembered], ["claude mcp list: %s" % scrub(why)]
@@ -149,6 +153,24 @@ def mcp_servers(run, env, now, remembered=()):
     return items, warnings
 
 
+def lane_items(env, lane, listed, now):
+    """The items of the servers attached to this lane. listed: the rows of `claude mcp list` in the lane's folder,
+    by name. A key server is asked here: Claude Code does not know it."""
+    out = []
+    for name, s in lane.items():
+        auth, i = s["auth"], listed.get(name)
+        if auth == "key":
+            state, why = lane_mcp.key_state(env, name)
+            i = _item(name, "mcp_server", state, _utc(now), error=why)
+        elif i is None:
+            i = _item(name, "mcp_server", "failing", _utc(now),
+                      error="Claude Code does not know it: remove it and attach it again")
+        elif i["state"] == "expired":
+            auth = "login"
+        out.append(dict(i, detail="lane %s: %s" % (auth, urlsplit(s["url"]).hostname)))
+    return out
+
+
 def github_logins(github):
     if not isinstance(github, dict):
         return []
@@ -166,17 +188,23 @@ def github_items(github, env, now, run):
     return out
 
 
-def probe(github, env, now, run=subprocess.run, claude_env=None, remembered=()):
+def probe(github, env, now, run=subprocess.run, claude_env=None, remembered=(), lane=None):
     """(items, warnings) for this device: the hub's POST /connections items. claude_env (default env) is the env of
     the claude probes only: the agents' Claude credentials, never given to gh or the hub CLI. remembered: the last
-    known connector/MCP items, re-emitted as unknown when `claude mcp list` fails."""
+    known connector/MCP items, re-emitted as unknown when `claude mcp list` fails. lane: the servers attached to this
+    lane (lane_mcp.servers); they belong to no Claude account."""
     cenv = env if claude_env is None else claude_env
+    lane = lane or {}
     servers, warnings = mcp_servers(run, cenv, now, remembered)
+    servers, listed = [i for i in servers if i["name"] not in lane], {}
+    if any(s["auth"] != "key" for s in lane.values()):
+        rows, more = mcp_servers(run, cenv, now, [{"name": n, "kind": "mcp_server"} for n in lane], cwd=lane_mcp.folder(env))
+        listed, warnings = {i["name"]: i for i in rows}, warnings + more
     login = claude_login(run, cenv, now)
     if login.get("account"):
         for s in servers:
             s["account"] = login["account"]
-    items = [login] + servers + github_items(github, env, now, run)
+    items = [login] + servers + lane_items(env, lane, listed, now) + github_items(github, env, now, run)
     kept = [i for i in items if scrub(i["name"]) == i["name"]]
     if len(kept) < len(items):
         warnings.append("%d item(s) left out: the name looks like a token" % (len(items) - len(kept)))
@@ -221,7 +249,8 @@ def report(hub, items, command_id=None):
 
 
 def parser():
-    p = argparse.ArgumentParser(prog="opsctl connections", description=__doc__.split("\n")[0])
+    p = argparse.ArgumentParser(prog="opsctl connections", description=__doc__.split("\n")[0],
+                                epilog="`opsctl connections key NAME` takes the key of an MCP server attached to this lane.")
     p.add_argument("--json", action="store_true", help="print the list as JSON")
     p.add_argument("--report", action="store_true", help="post the list to the hub (the listener runs this hourly)")
     p.add_argument("--command", help="with --report: the hub connections command this run answers")
@@ -233,9 +262,11 @@ def main(argv, github=None, env=None, now=None, run=subprocess.run, out=None, er
     from opsctl import claude
     from opsctl.checks import connections_file
     from opsctl.settings import write_atomic
-    a = parser().parse_args(argv)
     out, err = out or sys.stdout, err or sys.stderr
     env = dict(os.environ if env is None else env)
+    if argv[:1] == ["key"]:
+        return lane_mcp.set_key(argv[1:], env, out, err, run, hub)
+    a = parser().parse_args(argv)
     token = env.pop("CLAUDE_CODE_OAUTH_TOKEN", None) or token
     if github is None:
         from opsctl import settings
@@ -248,7 +279,7 @@ def main(argv, github=None, env=None, now=None, run=subprocess.run, out=None, er
     cache = os.path.join(state_dir, "connections-mcp.json") if a.report and state_dir else None
     items, warnings = probe(github, env, time.time() if now is None else now, run=run,
                             claude_env=claude.with_oauth_token(env, token=token),
-                            remembered=load_remembered(cache) if cache else ())
+                            remembered=load_remembered(cache) if cache else (), lane=lane_mcp.servers(env))
     if cache:
         save_remembered(cache, items)
         write_atomic(connections_file(state_dir), json.dumps(items) + "\n")

@@ -105,8 +105,8 @@ setting is on. The Builder asks with `opsctl job qa-request`. On FAIL it is resu
 | `devops` | tooling, auth or CI fails | Devops fixes it or hands it back, then clears it |
 | `usage` | the Claude usage limit was hit | the run resumes after the reset and the flag is cleared |
 
-A Builder that cannot fix its own tooling in two tries sets `opsctl job flag set --kind devops` with the exact error
-and ends.
+A Builder whose tooling stays broken after two tries sets `opsctl job flag set --kind devops` with the exact error and ends;
+for a missing MCP server: `connection needed: <name> <https url>: <why>`. Devops attaches it to this lane, a sign-in is the owner's.
 
 ## When a job cannot go on
 

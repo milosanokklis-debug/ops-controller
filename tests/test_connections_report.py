@@ -69,6 +69,15 @@ class ListenerTest(Case):
         self.assertEqual([a[a.index("claude-login"):] for a in argvs], [["claude-login", "--command", c["id"]]])
         self.assertEqual(len(self.reports()), 1)
 
+    def test_an_mcp_login_command_starts_the_same_child_for_its_server(self):
+        c = self.w.create_commands(["d1"], kind="mcp_login")[0]
+        self.w.commands[0]["connection"] = "personal-fake"
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=501), FakeHandle(rc=0))
+        self.run_for(180)
+        argvs = [x.argv for x, _ in self.launcher.launched if "claude-login" in x.argv]
+        self.assertEqual([a[a.index("claude-login"):] for a in argvs],
+                         [["claude-login", "--command", c["id"], "--server", "personal-fake"]])
+
     def test_hourly_without_a_command(self):
         self.launcher.add(FakeHandle(rc=0), FakeHandle(rc=0))
         self.run_for(30 * 60)

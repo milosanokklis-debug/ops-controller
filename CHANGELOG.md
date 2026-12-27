@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- A Builder that lacks an MCP server asks for it, and Devops attaches it to that lane only: `opsctl job connection
+  attach|remove|list`, or `opsctl console connections attach|remove` in an owner turn. The owner signs in on the site's
+  Connections page (or types a key with `opsctl connections key`), and the job goes on with the server's tools. A new
+  server needed a shell on the PC before, and every lane and role of the user got it. Without an attached server nothing
+  changes. The sign-in needs hub v3.107 (job ccfd353f).
 - A kit MCP server that a session leaves out (`OPS_MCP_SERVERS`) now serves no tools instead of exiting. Claude Code
   cached the exit as a failed connection, so for 15 minutes other sessions of the same user skipped Semgrep, context7 or
   the browser tools they needed. Kit 0.24.4.

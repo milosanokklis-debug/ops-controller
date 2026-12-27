@@ -20,7 +20,7 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-from opsctl import checksite, direction, followup, gate, handoff as handoff_check, infra, newrepo, proof, qa, state
+from opsctl import checksite, direction, followup, gate, handoff as handoff_check, infra, lane_mcp, newrepo, proof, qa, state
 from opsctl.agents import BUILDERS, TIERS, data_block, is_plan
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import MAX_TEXT, HubError
@@ -36,7 +36,7 @@ ROLE_CMDS = {
     "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "attach", "kit-fault",
-               "repo-create", "pr-drop", "browser", "owner-step", "park"},
+               "repo-create", "pr-drop", "browser", "owner-step", "park", "connection attach", "connection remove", "connection list"},
     "qa-kevin": {"show", "progress", "qa", "proof run", "proof list", "proof check", "followup"},
     "taskmaster": {"show", "check-result", "check-fix", "check-site", "owner-step"},
     "auditor": {"show", "progress", "finding", "spawn-fix", "target-note", "propose-project", "followup"},
@@ -260,6 +260,11 @@ def parser():
     o.add_argument("--title", required=True, help="what the owner has to do, in a few words")
     o.add_argument("--steps-file", required=True, help="plain numbered steps with links; never a secret")
     o.add_argument("--blocks", required=True, help="what does not work until it is done")
+    n = sub.add_parser("connection", help="devops: the MCP servers attached to this lane, for its Builders only")
+    n = n.add_subparsers(dest="op", parser_class=_Parser)
+    n.required = True
+    lane_mcp.add_ops(n)
+    n.add_parser("list", help="this lane's servers with their state")
     b = sub.add_parser("browser", help="devops: drive the owner's signed-in Chrome profile of this lane, on the sites "
                        "he allowed, for a web step with no CLI or API; exit 3: the owner was asked, end your turn")
     ops = b.add_subparsers(dest="op", parser_class=_Parser)
@@ -323,11 +328,20 @@ def parser():
     return p
 
 
-def _browser(hub, jid, role, args, env, out):
-    from opsctl import browser_session
+def _devops_runs(jid, env):
     if not state.aux_running(env["OPSCTL_STATE_DIR"], jid, "devops"):
         raise Refused("no Devops run of job %s is in the listener's state" % jid)
+
+
+def _browser(hub, jid, role, args, env, out):
+    from opsctl import browser_session
+    _devops_runs(jid, env)
     return browser_session.command(args, env, out)
+
+
+def _connection(hub, jid, role, args, env, out):
+    _devops_runs(jid, env)
+    return lane_mcp.command(args, env, out)
 
 
 def _find(hub, jid):
@@ -373,6 +387,7 @@ def _run(argv, env, hub, out, gh):
         raise Refused("this session works on job %s only" % jid)
     key = args.action + {"flag": " %s %s" % (getattr(args, "op", ""), getattr(args, "kind", "")),
                          "proof": " %s" % getattr(args, "op", ""),
+                         "connection": " %s" % getattr(args, "op", ""),
                          "new-repo": " %s" % getattr(args, "op", "")}.get(args.action, "")
     if key not in ROLE_CMDS[role]:
         raise Refused("%s may not run `%s`" % (role, key))
@@ -2806,4 +2821,4 @@ ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "
            "handback": _handback, "finding": _finding, "followup": _followup, "spawn-fix": _spawn_fix, "target-note": _target_note,
            "propose-project": _propose_project,
            "check-result": _check_result, "check-fix": _check_fix, "check-site": _check_site, "owner-step": _owner_step,
-           "kit-fault": _kit_fault, "touched": _touched, "proof": _proof, "browser": _browser}
+           "kit-fault": _kit_fault, "touched": _touched, "proof": _proof, "browser": _browser, "connection": _connection}

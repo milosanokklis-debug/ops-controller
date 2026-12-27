@@ -14,7 +14,7 @@ import os
 import re
 import sys
 
-from opsctl import config, gate, proof, roles, sweep
+from opsctl import config, gate, lane_mcp, proof, roles, sweep
 from opsctl.claude import Command, RepoError, parse_repo
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -315,8 +315,8 @@ def agent_name(role, job):
 
 def secret_deny(env=None):
     """SECRET_DENY, plus the same rules for $XDG_CONFIG_HOME/ops when the user's config dir is not ~/.config, plus
-    browser_deny."""
-    out = SECRET_DENY + browser_deny(env)
+    browser_deny and mcp_deny."""
+    out = SECRET_DENY + browser_deny(env) + mcp_deny(env)
     xdg = (env or {}).get("XDG_CONFIG_HOME")
     if not xdg:
         return out
@@ -328,6 +328,11 @@ def browser_deny(env):
     """Every lane's browser.json and Chrome data dir this OS user has set (opsctl/browser.py)."""
     from opsctl import browser
     return [r for p in (browser.deny_paths(env) if env else ()) for r in _deny_path(p)]
+
+
+def mcp_deny(env):
+    """Every lane's MCP profile this OS user has (opsctl/lane_mcp.py): it can hold a key."""
+    return [r for p in (lane_mcp.deny_paths(env) if env else ()) for r in _deny_path(p)]
 
 
 def _deny_path(p):
@@ -390,9 +395,43 @@ def qualifier_deny(env, state_dir):
             + (_deny_path(config.logs_dir(state_dir)) if state_dir else []))
 
 
-def _connector_hook(name):
-    """Refuses every MCP tool but the kit's plugins and the connectors the agent file of that name has."""
-    allowed = GOOGLE_FILES if name == "local-builder" else GRAFANA_READS
+def _items(value):
+    """The parts of a comma list, where Agent(a, b) is one."""
+    return [x.strip() for x in re.findall(r"(?:[^,(]|\([^)]*\))+", value) if x.strip()]
+
+
+def _scalar(value):
+    if value in ("true", "false") or re.fullmatch(r"[0-9]+", value):
+        return json.loads(value)
+    return value[1:-1] if value[:1] in "\"'" and value[-1:] == value[:1] and len(value) > 1 else value
+
+
+def _with_tools(name, tools, env):
+    """The --agents value that takes the place of the installed file of that name (https://code.claude.com/docs/en/sub-agents):
+    the same definition with these tools added; None for a file without a tools: line, which has them all.
+    ValueError for a file this cannot carry over whole."""
+    path = os.path.join((env or {}).get("HOME") or os.path.expanduser("~"), ".claude", "agents", name + ".md")
+    try:
+        with open(path, encoding="utf-8") as f:
+            head, end, body = f.read().removeprefix("---\n").partition("\n---\n")
+    except OSError as e:
+        raise ValueError("cannot give %s this lane's MCP servers: %s" % (name, e))
+    fields = {}
+    for line in head.splitlines():
+        k, colon, v = line.partition(":")
+        if not end or not colon or not v.strip() or not re.fullmatch(r"[A-Za-z]+", k) or v.strip() in ("|", ">"):
+            raise ValueError("cannot give %s this lane's MCP servers: %s has the line %r" % (name, path, line[:80]))
+        fields[k] = _items(v) if k in ("tools", "disallowedTools", "skills") else _scalar(v.strip())
+    if "tools" not in fields:
+        return None
+    del fields["name"]
+    return json.dumps({name: dict(fields, prompt=body.strip(), tools=fields["tools"] + tools)})
+
+
+def _connector_hook(name, servers=()):
+    """Refuses every MCP tool but the kit's plugins, the connectors the agent file of that name has and this lane's
+    own servers."""
+    allowed = "|".join([GOOGLE_FILES if name == "local-builder" else GRAFANA_READS] + [s + "__" for s in servers])
     return {"matcher": "^mcp__(?!plugin_|%s)" % allowed,
             "hooks": [{"type": "command", "command": "echo 'This role may not use this connector.' >&2; exit 2"}]}
 
@@ -401,7 +440,7 @@ def _classic_deny(role, name, env, state_dir):
     """The deny rules of a role run from its agent file. Devops may use the secrets file, so it gets the push and
     env-file rules instead (repo fixes go through `opsctl job fix-pr`)."""
     if role == "devops":
-        return DEVOPS_DENY + browser_deny(env)
+        return DEVOPS_DENY + browser_deny(env) + mcp_deny(env)
     own = {"builder": REPO_DENY, "qa-kevin": QA_DENY, "auditor": AUDIT_DENY, "steven": STEVEN_DENY,
            "manager": MANAGER_DENY, "scribe": MANAGER_DENY, "taskmaster": TASKMASTER_DENY}.get(role, [])
     if role == "qualifier":  # belt and braces: the deny alone does not remove the advisor, env() turns it off
@@ -415,7 +454,7 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
     the session started with (a resume keeps it); None = model_for. state_dir: the listener's (its run logs). qa: the
     job's PRs need QA Kevin's PASS (qa.required): the Builder never merges by hand. hooks: Claude Code hooks for this
     session (managed.HOOKS). managed: the job is in an AI-managed project, so a role the table opens there runs as base
-    Claude (no --agent) with its entry's permissions."""
+    Claude (no --agent) with its entry's permissions. A Builder also gets the MCP servers attached to this lane."""
     if role not in ROLES:
         raise ValueError("unknown role: %r" % (role,))
     sid = resume or session_id
@@ -425,17 +464,24 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
         raise ValueError("unknown auditor: %r" % _one((job or {}).get("auditor"), 60))
     name = builder_agent(job) if role == "builder" else agent_name(role, job)
     entry = table_entry(role, managed)
-    allow = entry and entry["allow"]
+    servers = lane_mcp.ready(env) if role == "builder" and env else []
+    tools = ["mcp__%s__*" % s for s in servers]
+    allow = entry and entry["allow"] and entry["allow"] + tools
     argv = ["claude", "-p"] + ([] if entry else ["--agent", name]) + [
         "--model", model or model_for(role, job, managed), "--permission-mode", "dontAsk" if allow else "bypassPermissions",
         "--output-format", "stream-json", "--verbose"]
     argv += ["--resume", sid] if resume else ["--session-id", sid]
     for d in add_dirs or ():
         argv += ["--add-dir", d]
+    if servers:
+        argv += ["--mcp-config", lane_mcp.config_path(env)]
+        own = None if entry else _with_tools(name, tools, env)
+        if own:
+            argv += ["--agents", own]
     caps = output_caps(role, job)
     extra = {"bashOutputMaxChars": caps[0]} if caps else {}  # it wins over BASH_MAX_OUTPUT_LENGTH, so it is passed too
     if entry:
-        hooks = dict(hooks or {}, PreToolUse=(hooks or {}).get("PreToolUse", []) + [_connector_hook(name)])
+        hooks = dict(hooks or {}, PreToolUse=(hooks or {}).get("PreToolUse", []) + [_connector_hook(name, servers)])
     if hooks:
         extra["hooks"] = hooks
     if extra:

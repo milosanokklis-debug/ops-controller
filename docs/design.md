@@ -570,6 +570,25 @@ none. `tests/test_mcp_roles.py` fails when a role's env leaves out a server its 
 effect once the kit with it (0.20.1) is installed (`opsctl update` or `./install.sh`, then a listener restart); with an
 older kit the variable is ignored and every server starts.
 
+## MCP servers attached to one lane (hub contract v3.107)
+Builders get the MCP servers attached to their lane, and nobody else does (`opsctl/lane_mcp.py`).
+- Path: a Builder flags `connection needed: <name> <https url>: <why>`; Devops checks the vendor's documentation and runs
+  `opsctl job connection attach`; the owner signs in on the site's Connections page, or types a key on the PC with `opsctl
+  connections key`; the hub clears the `connection <full name>: ...` helpmee when a report shows it connected, and the
+  listener resumes the Builder. There is no yes per server. The lane console can attach too, in an owner turn.
+- Profile: the folder `mcp` next to the instance's `settings.json`, so two lanes on one OS user never see each other's.
+  Its `mcp.json` (0600) is the Builders' `--mcp-config` and holds a key when there is one. The name is always
+  `<lane>-<name>`, with the lane from the settings. Every role and console has deny rules for the folder once it is used.
+- Attach takes only a public `https` address without user, query or fragment, and asks the server once how it lets us in
+  (login, key or open). A login or open server is registered in Claude Code for that folder, because `claude mcp list`
+  and `claude mcp login` need it; the login itself belongs to the server's name and address, so a Builder has it too.
+- Launch: an agent file's `tools:` line would hide the new tools, so `--agents` carries the installed definition again
+  with `mcp__<server>__*` added. A definition with nested frontmatter fails the launch instead of losing a field.
+- Sign-in: `opsctl claude-login --server` types the pasted address into `claude mcp login`. The terminal repeats that
+  address, so nothing it prints after the paste is kept. The answer comes from `claude mcp list`.
+- Honest limits: a name is resolved at attach only, so a vendor that later points it at a private address is not caught;
+  a session that already runs when the first server is attached has no deny rule for the folder.
+
 ## Taskmaster (hub contract v3.97)
 The Taskmaster (`agents/taskmaster.md`, Sonnet) tests a finished job on the version that runs, the way the owner would
 use it. The job stays `done`; "checked" is a record beside it on the hub, which also holds the queue and its limits.

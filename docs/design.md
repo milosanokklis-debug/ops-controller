@@ -78,14 +78,17 @@ and vercel-react-skills), because a headless `claude -p` in a job's worktree see
 skills (`skills/<name>/`, e.g. `ui-stages`) are copied to `~/.claude/skills/<name>/` by the skills step, so a new
 skill needs no setup change; `opsctl update` runs both steps (`opsctl setup --no-pull`).
 
-### Managed projects: the role table
+### The role table: managed projects and moved classic agents
 A job of an AI-managed project (hub project mode `managed`) starts its Builder without `--agent`: plain Claude Code with
 the role's task and permissions from `opsctl/roles.json`, checked by `opsctl/roles.py` when opsctl starts. How to add a
 role, and what no entry can switch off: `docs/plans/minimal-instructions.md`, "Base Claude and the role table".
 `start_stage()` reads the project's mode once per poll and project. When that read fails nothing starts: the job is held
 and the next poll tries again, and a `local-builder`, which is never held, lets its lease lapse so that the hub offers it
 again. A session resumes the way it started (the slot's `managed` mark), also when the project's mode changes meanwhile.
-Classic projects, and every role whose entry has no `modes`, start their agent file as before.
+An entry whose key is an agent's name and whose `modes` has `classic` does the same for that agent's jobs everywhere
+else (slot mark `table`): `ops-builder` now, which reads its procedures with `opsctl docs builder`. Setting `modes` back
+to `[]` starts its agent file again. Every other agent starts its agent file as before; how to move one, and the
+follow-up jobs for the rest: the same plan, "Moving a classic agent to the role table".
 
 ### The project manager of a board
 Role `pm` in the role table, for an AI-managed project (`mode: managed`) and for a standing board (jobs without a project;

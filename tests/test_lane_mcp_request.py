@@ -1,6 +1,7 @@
 """A Builder asks for a missing connection with a devops flag; Devops attaches it, the owner signs in, the same Builder
 goes on with it. In-memory hub, fake launcher, fake `claude` and MCP server."""
 import io
+import json
 import os
 import re
 import shutil
@@ -10,6 +11,7 @@ from unittest import mock
 from opsctl import instance, jobcli, lane_mcp, settings
 from tests.fake_mcp import FakeClaude, FakeMcp
 from tests.fakes import FakeHandle
+from tests.test_classic_table import opened
 from tests.test_flag_cleared_resume import ClearedCase
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -20,6 +22,7 @@ def text(name):
         return " ".join(f.read().split())
 
 
+@opened("classic")
 class RequestTest(ClearedCase):
     def setUp(self):
         super().setUp()
@@ -63,7 +66,9 @@ class RequestTest(ClearedCase):
         self.assert_resumed_once(jid)
         argv = self.builders()[1].argv
         self.assertEqual(argv[argv.index("--mcp-config") + 1], lane_mcp.config_path(self.env))
-        self.assertIn("mcp__hub-fake__*", argv[argv.index("--agents") + 1])
+        hook, = json.loads(argv[argv.index("--settings") + 1])["hooks"]["PreToolUse"]
+        self.assertIsNone(re.search(hook["matcher"], "mcp__hub-fake__ping"))
+        self.assertIsNotNone(re.search(hook["matcher"], "mcp__hub-other__ping"))
         self.assertNotIn("--mcp-config", self.builders()[0].argv)
 
     def test_a_login_server_holds_the_builder_until_the_owner_signed_in(self):

@@ -1,4 +1,5 @@
-"""`opsctl docs [guide|opsctl|pm|api]`: the hub guide, command reference and PM's page of this checkout, and ops-hub's API doc."""
+"""`opsctl docs [guide|opsctl|pm|api|builder]`: the hub guide, command reference, PM's page and Builder procedures of this
+checkout, and ops-hub's API doc."""
 import os
 import subprocess
 

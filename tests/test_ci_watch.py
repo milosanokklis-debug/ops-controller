@@ -6,7 +6,7 @@ import os
 import re
 import unittest
 
-from tests.fakes import FakeHandle
+from tests.fakes import FakeHandle, agent_of
 from tests.test_listener import Case
 
 URL = "https://github.com/me/app/pull/80"
@@ -93,7 +93,7 @@ class WatchCase(Case):
         return [p["text"] for p in self.w.progress if p["job_id"] == jid and p["text"].startswith("CI")]
 
     def devops_launches(self):
-        return [c for c, e in self.launcher.launched if c.argv[c.argv.index("--agent") + 1] == "devops"]
+        return [c for c, e in self.launcher.launched if agent_of(c) == "devops"]
 
     def devops_done(self, jid):
         """Devops ended its run and cleared its flag (it fixed nothing the PR shows)."""
@@ -422,7 +422,7 @@ class AutoResumeReviewTest(WatchCase):
     """A Builder that exits rc 0 with its job in review and the next move its own is resumed in its session."""
 
     def builders(self):
-        return [c for c, e in self.launcher.launched if c.argv[c.argv.index("--agent") + 1] == "ops-builder"]
+        return [c for c, e in self.launcher.launched if agent_of(c) == "ops-builder"]
 
     def test_review_with_an_open_pr_resumes_the_builder(self):
         jid = self.review_job(GREEN, rc=0)

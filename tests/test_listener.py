@@ -7,7 +7,7 @@ import os
 import unittest
 
 from opsctl import state, usage
-from tests.fakes import FakeHandle, FakeLauncher, tmpdir
+from tests.fakes import FakeHandle, FakeLauncher, agent_of, tmpdir
 from tests.memhub3 import World
 
 try:
@@ -130,7 +130,7 @@ class LaunchTest(Case):
         self.run_for(5)
         self.assertIn(("claim", "approved"), self.hub.calls)
         cmd = self.launcher.launched[0][0]
-        self.assertEqual((self.flag_of(cmd.argv, "--agent"), self.flag_of(cmd.argv, "--model")), ("ops-builder", "opus"))
+        self.assertEqual((agent_of(cmd), self.flag_of(cmd.argv, "--model")), ("ops-builder", "opus"))
         self.assertEqual(cmd.cwd, os.path.join(self.tmp.name, "work", jid))
         self.assertEqual(self.prepared, [(jid, "builder")])
         self.assertEqual(self.w.jobs[jid]["state"], "building")
@@ -578,7 +578,7 @@ class DeadTest(Case):
         self.launcher.add(*[FakeHandle(ticks=30, rc=0, pid=107 + 1000 * i) for i in range(3)])
         self.run_for(600)
         self.assertEqual(self.L.slots[jid]["state"], "dead")
-        self.assertEqual([self.flag_of(c.argv, "--agent") for c, _ in self.launcher.launched].count("ops-builder"), 3)
+        self.assertEqual([agent_of(c) for c, _ in self.launcher.launched].count("ops-builder"), 3)
         self.assertEqual(self.w.jobs[jid]["state"], "building")
 
     def test_AC_5_4_killed_is_dead(self):
@@ -653,13 +653,13 @@ class AutoResumeTest(Case):
         self.run_for(10)
         self.hub.set_flag(jid, "devops", "gh auth fails")
         self.run_for(100)
-        self.assertEqual([self.flag_of(c.argv, "--agent") for c, _ in self.launcher.launched].count("ops-builder"), 1)
+        self.assertEqual([agent_of(c) for c, _ in self.launcher.launched].count("ops-builder"), 1)
         self.assertEqual(self.L.slots[jid]["state"], "dead")
 
 
 class AutoResumeCapTest(Case):
     def builders(self):
-        return [self.flag_of(c.argv, "--agent") for c, _ in self.launcher.launched].count("ops-builder")
+        return [agent_of(c) for c, _ in self.launcher.launched].count("ops-builder")
 
     def stalled(self, jid):
         return [f["reason"] for f in self.w.flags if f["job_id"] == jid and f["kind"] == "stalled"]
@@ -1457,7 +1457,7 @@ class WaitingBuilderRecheckTest(Case):
         from tests.test_ci_watch import RED
         jid = self.waiting(RED)
         self.run_for(61 * 60)
-        builders = [c for c, _ in self.launcher.launched if self.flag_of(c.argv, "--agent") == "ops-builder"]
+        builders = [c for c, _ in self.launcher.launched if agent_of(c) == "ops-builder"]
         self.assertEqual(len(builders), 1)
         flags = self.devops(jid)
         self.assertEqual(len(flags), 1, flags)
@@ -1484,7 +1484,7 @@ class WaitingBuilderRecheckTest(Case):
         jid = self.waiting(checks)
         self.gh.views[self.URL]["state"] = "CLOSED"
         self.run_for(61 * 60)
-        builders = [c for c, _ in self.launcher.launched if self.flag_of(c.argv, "--agent") == "ops-builder"]
+        builders = [c for c, _ in self.launcher.launched if agent_of(c) == "ops-builder"]
         self.assertEqual((len(builders), self.devops(jid)), (1, []))
 
     def test_2cc83fc1_waiting_builder_closed_green_pr_does_nothing(self):
@@ -1533,7 +1533,7 @@ class WaitingBuilderRecheckTest(Case):
         self.gh.views[self.URL]["statusCheckRollup"] = GREEN
 
     def builders(self):
-        return [c for c, _ in self.launcher.launched if self.flag_of(c.argv, "--agent") == "ops-builder"]
+        return [c for c, _ in self.launcher.launched if agent_of(c) == "ops-builder"]
 
     def test_f0fc176b_red_then_green_resumes_builder_once(self):
         jid, devops = self.red_with_devops()
@@ -1735,7 +1735,7 @@ class BrowserQuestionTest(Case):
         return jid
 
     def runs(self):
-        return [self.flag_of(c.argv, "--agent") for c, _ in self.launcher.launched].count("devops")
+        return [agent_of(c) for c, _ in self.launcher.launched].count("devops")
 
     def ask(self, jid, text="HELPMEE (browser confirm): Click 'Create'?"):
         self.hub.ask(jid, text, audience="owner")

@@ -1,8 +1,9 @@
 """The per-event agents the listener starts: their claude command, their prompt and their env.
 
 Every agent runs headless: `claude -p --agent <name> --model <tier> --permission-mode bypassPermissions` with
-stream-json output (the usage scan and the watchdog read it). The prompt goes on stdin, never in argv. In an AI-managed
-project a role that opsctl/roles.json opens there runs without --agent: its task and permissions come from that table.
+stream-json output (the usage scan and the watchdog read it). The prompt goes on stdin, never in argv. A role or
+agent that opsctl/roles.json opens for the job's kind of project runs without --agent: its task and permissions come from
+that table.
 
 Prompt hygiene: the hub job's task, the approved handoff and answers from the owner or BigBossSteven are
 instructions. Anything else that reaches a prompt (questions, flag reasons, progress entries, job notes) is put in
@@ -135,8 +136,40 @@ PUSH_DENY = ["Bash(%s%s%s)" % (p, ref + b, end) for p in _PUSH for b in ("main",
     "Bash(%s%s)" % (p, flag) for p in _PUSH for flag in (" --force*", " -f*", " -uf*", " +*")]
 GRAFANA_READS = "(claude_ai_Grafana_Cloud|grafana)__(list|get|query|search)_"
 GOOGLE_FILES = "claude_ai_Google_(Drive|Docs|Slides)__"
+BUILDER_SPAWN = ("Explore", "kit-code:reviewer", "kit-code:simplicity-reviewer", "kit-code:verifier", "kit-code:runner")
+
+
+def _tools_lines():
+    """agent name -> its tools: line, or None when the definition has none."""
+    out = {}
+    for f in sorted(os.listdir(AGENTS_DIR)):
+        if f.endswith(".md"):
+            with open(os.path.join(AGENTS_DIR, f)) as fh:
+                head = fh.read().split("\n---\n", 1)[0]
+            name = re.search(r"^name:\s*(\S+)", head, re.M)
+            tools = re.search(r"^tools:(.*)$", head, re.M)
+            if name:
+                out[name.group(1)] = tools.group(1) if tools else None
+    return out
+
+
+def _known_agents():
+    """Every subagent this repo knows a session can name: agents/, the kit's plugins, Claude Code's own and those of the
+    agent-skills plugin."""
+    def names(folder):
+        return [f[:-3] for f in sorted(os.listdir(folder)) if f.endswith(".md")]
+    plugins = os.path.join(HERE, "plugins")
+    kit = [(p, os.path.join(plugins, p, "agents")) for p in sorted(os.listdir(plugins))]
+    return (list(_tools_lines())
+            + ["%s:%s" % (p, n) for p, d in kit if os.path.isdir(d) for n in names(d)]
+            + ["general-purpose", "Plan", "claude", "claude-code-guide", "statusline-setup", "web-fetch"]
+            + ["agent-skills:" + n for n in ("accessibility-auditor", "code-reviewer", "security-auditor", "test-engineer",
+                                             "web-performance-auditor")])
+
+
 DENY_GROUPS = {"devops": DEVOPS_DENY, "qa": QA_DENY, "taskmaster": TASKMASTER_DENY,
-               "manager": MANAGER_DENY, "devops-agent": ["Agent(devops)", "Agent(kit-core:devops)"]}
+               "manager": MANAGER_DENY, "devops-agent": ["Agent(devops)", "Agent(kit-core:devops)"],
+               "not-builder-agents": ["Agent(%s)" % n for n in _known_agents() if n not in BUILDER_SPAWN]}
 TABLE = roles.load(DENY_GROUPS)
 TRUSTED = ("person:", "mcp:", "device:")  # answered_by prefixes whose answers are instructions (not "hub", "github")
 # The owner's site's Access client id (not a secret); ops-hub's OWNER_SITE_CLIENT_IDS lists the same id (contract v3.70).
@@ -204,20 +237,6 @@ EXTERNAL_AGENT_SERVERS = {
 _MCP_SERVER = re.compile(r"mcp__plugin_[a-z0-9-]+_([a-z0-9-]+)__")
 
 
-def _tools_lines():
-    """agent name -> its tools: line, or None when the definition has none."""
-    out = {}
-    for f in sorted(os.listdir(AGENTS_DIR)):
-        if f.endswith(".md"):
-            with open(os.path.join(AGENTS_DIR, f)) as fh:
-                head = fh.read().split("\n---\n", 1)[0]
-            name = re.search(r"^name:\s*(\S+)", head, re.M)
-            tools = re.search(r"^tools:(.*)$", head, re.M)
-            if name:
-                out[name.group(1)] = tools.group(1) if tools else None
-    return out
-
-
 def mcp_servers(name, _lines=None):
     """The plugin MCP server names the agent and its subagents use, or None for no gate (all servers start).
     ValueError for an agent this repo cannot resolve."""
@@ -263,14 +282,22 @@ def is_plan(job):
     return (job or {}).get("drive") == "plan"
 
 
-def table_entry(role, managed=True):
-    """The role's entry when it is launched from the role table (opsctl/roles.json), else None: it stays classic."""
-    entry = TABLE.get(role)
-    return entry if role in TABLE_ONLY or managed and entry and "managed" in entry["modes"] else None
+def opens(key, mode):
+    """The table entry (opsctl/roles.json) of a role or agent name, when jobs of this mode start from it; else None."""
+    entry = TABLE.get(key)
+    return entry if entry and mode in entry["modes"] else None
 
 
-def model_for(role, job, managed=False):
-    entry = table_entry(role, managed)
+def table_entry(role, job, managed=False, table=False):
+    """The entry a session runs from, None for its agent file. managed: the job is in an AI-managed project. table: a
+    classic session that started from the table; it keeps its entry when the table is closed for new ones."""
+    if managed or role in TABLE_ONLY:
+        return opens(role, "managed")
+    return TABLE.get(agent_name(role, job)) if table else None
+
+
+def model_for(role, job, managed=False, table=False):
+    entry = table_entry(role, job, managed, table)
     model = entry["model"] if entry else ROLES[role][1]
     if model:
         return model
@@ -459,12 +486,12 @@ def _classic_deny(role, name, env, state_dir):
 
 
 def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add_dirs=(), model=None,
-            state_dir=None, qa=False, hooks=None, managed=False):
+            state_dir=None, qa=False, hooks=None, managed=False, table=False):
     """add_dirs: the job's other worktrees (related repos); claude may read and edit them besides cwd. model: the one
     the session started with (a resume keeps it); None = model_for. state_dir: the listener's (its run logs). qa: the
     job's PRs need QA Kevin's PASS (qa.required): the Builder never merges by hand. hooks: Claude Code hooks for this
-    session (managed.HOOKS). managed: the job is in an AI-managed project, so a role the table opens there runs as base
-    Claude (no --agent) with its entry's permissions. A Builder also gets the MCP servers attached to this lane."""
+    session (managed.HOOKS). managed, table: see table_entry; a session with an entry runs as base Claude (no --agent)
+    with that entry's permissions. A Builder also gets the MCP servers attached to this lane."""
     if role not in ROLES:
         raise ValueError("unknown role: %r" % (role,))
     sid = resume or session_id
@@ -473,12 +500,12 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
     if role == "auditor" and (job or {}).get("auditor") not in AUDITORS:
         raise ValueError("unknown auditor: %r" % _one((job or {}).get("auditor"), 60))
     name = builder_agent(job) if role == "builder" else agent_name(role, job)
-    entry = table_entry(role, managed)
+    entry = table_entry(role, job, managed, table)
     servers = lane_mcp.ready(env) if role == "builder" and env else []
     tools = ["mcp__%s__*" % s for s in servers]
     allow = entry and entry["allow"] and entry["allow"] + tools
     argv = ["claude", "-p"] + ([] if entry else ["--agent", name]) + [
-        "--model", model or model_for(role, job, managed), "--permission-mode", "dontAsk" if allow else "bypassPermissions",
+        "--model", model or model_for(role, job, managed, table), "--permission-mode", "dontAsk" if allow else "bypassPermissions",
         "--output-format", "stream-json", "--verbose"]
     argv += ["--resume", sid] if resume else ["--session-id", sid]
     for d in add_dirs or ():
@@ -834,14 +861,15 @@ def _pm_prompt(entry, job, event, env):
 
 
 def prompt(role, job, question=None, flag=None, extra=None, questions=None, skipped=None, env=None, review=None,
-           qa=False, managed=False, event=None):
+           qa=False, managed=False, table=False, event=None):
     """extra is listener-written text (trusted), never hub or repo text. Steven on a needs_answers job (the
     Qualifier's questions): questions = the open owner questions to judge, skipped = [(question, rules category)]
     left for the owner. review: QA Kevin's PR {pr, sha, base, results, context_dir, context: [(path, text)],
-    findings_file}. qa: the builder's PRs need QA Kevin (qa.required). managed: see command. event: why the pm starts (_pm_prompt)."""
+    findings_file}. qa: the builder's PRs need QA Kevin (qa.required). managed, table: see table_entry. event: why the pm
+    starts (_pm_prompt)."""
     j = job or {}
     answers = _answers(j.get("questions"), j.get("lane"), env)
-    entry = table_entry(role, managed)
+    entry = table_entry(role, j, managed, table)
     if role == "pm":
         return _pm_prompt(entry, j, event, env)
     if entry:
@@ -939,10 +967,10 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
     raise ValueError("unknown role: %r" % (role,))
 
 
-def resume_prompt(role, job, answered=(), extra=None, qa=False, env=None, managed=False):
+def resume_prompt(role, job, answered=(), extra=None, qa=False, env=None, managed=False, table=False):
     """The turn a waiting agent is resumed with: the answers to its questions."""
     mode = (job or {}).get("mode")
-    entry = table_entry(role, managed)
+    entry = table_entry(role, job, managed, table)
     return _join("Hub job %s: your questions were answered. %s" % ((job or {}).get("id"), TABLE_RULE if entry else RULE),
                  _table_facts(job, qa) if entry else
                  "Mode: %s (follow its gate, see your system prompt)%s" % (

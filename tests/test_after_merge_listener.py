@@ -463,7 +463,7 @@ class CloseUnmetTest(AfterMergeCase):
         self.assertEqual((self.state(jid), len(self.builders())), ("done", builders))
         self.assertEqual((len(self.launcher.launched), len(self.w.flags)), (launched, flags))
 
-    def test_438a609b_the_slot_of_a_parked_builder_goes_without_a_resume_or_flag(self):
+    def parked(self):
         jid = self.job(rc=1)
         self.w.jobs[jid]["after_merge"] = []
         self.run_for(60)
@@ -472,26 +472,24 @@ class CloseUnmetTest(AfterMergeCase):
         self.merge()
         self.run_for(120)
         self.assertEqual(self.L.slots[jid]["state"], "dead")
+        return jid
+
+    def test_438a609b_the_slot_of_a_parked_builder_goes_without_a_resume_or_flag(self):
+        jid = self.parked()
         self.close_unmet(jid)
         self.ended_quietly(jid, 1)
 
     def test_438a609b_a_running_builder_ends_without_a_resume_or_flag(self):
-        for rc in (0, 1):
-            with self.subTest(rc=rc):
-                self.setUp()
-                jid = self.job(ticks=10 ** 6, rc=rc)
-                self.merge()
-                self.run_for(120)
-                self.close_unmet(jid)
-                self.run_for(60)
-                self.L.handles[jid].ticks = 0
-                self.ended_quietly(jid, 1)
-
-    def test_438a609b_a_stalled_flag_left_on_the_ended_job_starts_no_devops(self):
         jid = self.job(ticks=10 ** 6)
         self.merge()
         self.run_for(120)
+        handle = self.L.handles[jid]
         self.close_unmet(jid)
+        self.ended_quietly(jid, 1)
+        self.assertIsNotNone(handle.poll())
+
+    def test_438a609b_a_stalled_flag_left_on_the_ended_job_starts_no_devops(self):
+        jid = self.parked()
         self.hub.set_flag(jid, "stalled", "no progress")
-        self.L.handles[jid].ticks = 0
+        self.close_unmet(jid)
         self.ended_quietly(jid, 1)

@@ -7,7 +7,7 @@ import json
 import os
 import sys
 
-from opsctl import ci, direction, proof, qa, rules
+from opsctl import ci, config, direction, proof, qa, rules, searchcap
 from opsctl.hub import HubError
 from opsctl.jobcli import (NOT_ACHIEVED, PROOF_HELP, _ID, Refused, _Parser, _claim_items, _estimate, _gh,
                            _old_hub_field, _qa_required, estimate_args)
@@ -22,7 +22,7 @@ PROJECT_CMDS = {
     ("scribe", "section"): READ | {"put-doc", "change"},
     ("scribe", "change"): READ | {"put-doc", "change"},
     ("manager", "plan"): READ | {"put-doc", "put-sections", "change", "new-job", "retry", "escalate", "answer",
-                                 "clear-flag", "verify", "finish", "proofs"},
+                                 "clear-flag", "verify", "finish", "proofs", "search-limit"},
     ("builder", "change"): READ | {"change"},  # a local-builder logs its results in a workspace (hub v3.76)
 }
 CHANGE_KINDS = ("note", "scope", "job")
@@ -67,6 +67,10 @@ def parser():
     r.add_argument("--text", required=True, help="why a retry should work this time")
     f = sub.add_parser("proofs", help="manager: one JSON line per proof a job of this project recorded")
     f.add_argument("--job", required=True)
+    w = sub.add_parser("search-limit", help="manager: raise the web search limit (%d) of one job of this project"
+                       % searchcap.LIMIT)
+    w.add_argument("--job", required=True)
+    w.add_argument("--limit", required=True, type=int)
     e = sub.add_parser("escalate", help="manager: HELPMEE to the owner on the plan job, with a change")
     e.add_argument("--text", required=True)
     e.add_argument("--proof-file", help=CLAIM_PROOF_HELP)
@@ -127,7 +131,6 @@ def _run(argv, env, hub, out, gh):
     if not args.action:
         raise Refused("no command")
     if hub is None:
-        from opsctl import config
         from opsctl.hub import CliHub
         hub = CliHub(cli=config.hub_cli(), env=dict(env))
     job = hub.job(jid)
@@ -206,10 +209,20 @@ def _run(argv, env, hub, out, gh):
                                                 % (args.key, old, tries + 1, MAX_TRIES, args.text)), section_key=args.key)
         out.write("section %s retried\n" % args.key)
     elif args.action == "proofs":
-        if args.job not in {j.get("id") for j in hub.get_project(pid).get("jobs") or []}:
-            raise Refused("job %s is not in this project" % args.job)
+        _own_job(hub.get_project(pid), args.job)
         for x in hub.proofs(args.job):
             out.write(json.dumps(x, sort_keys=True) + "\n")
+    elif args.action == "search-limit":
+        if args.limit < searchcap.LIMIT:
+            raise Refused("--limit must be at least %d" % searchcap.LIMIT)
+        _own_job(hub.get_project(pid), args.job)
+        try:
+            searchcap.set_limit(config.state_dir(env), args.job, args.limit)
+        except (OSError, ValueError) as e:
+            raise Refused("the limit was not set: %s" % e)
+        hub.add_project_change(pid, "note", say("search limit of job %s set to %d" % (args.job, args.limit)),
+                               job_id=args.job)
+        out.write("search limit %d\n" % args.limit)
     elif args.action == "answer":
         q = _question(hub, p, args.question)
         if str(q.get("text")).startswith(NOT_ACHIEVED):
@@ -222,8 +235,7 @@ def _run(argv, env, hub, out, gh):
                                job_id=q["job_id"])
         out.write("answered\n")
     elif args.action == "clear-flag":
-        if args.job not in {j.get("id") for j in p.get("jobs") or []}:
-            raise Refused("job %s is not a job of this project" % args.job)
+        _own_job(p, args.job)
         hub.clear_flag(args.job, args.kind)
         hub.add_project_change(pid, "note", say("cleared %s on job %s%s" % (args.kind, args.job,
                                                                              ": " + args.text if args.text else "")),
@@ -248,6 +260,11 @@ def _run(argv, env, hub, out, gh):
         hub.add_project_change(pid, args.kind, say(args.text), job_id=jid, section_key=args.section_key)
         out.write("change posted\n")
     return 0
+
+
+def _own_job(p, jid):
+    if jid not in {j.get("id") for j in p.get("jobs") or []}:
+        raise Refused("job %s is not a job of this project" % jid)
 
 
 def _flags(p, section):

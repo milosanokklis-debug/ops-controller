@@ -369,10 +369,11 @@ def qualifier_deny(env, state_dir):
 
 
 def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add_dirs=(), model=None,
-            state_dir=None, qa=False):
+            state_dir=None, qa=False, hooks=None):
     """add_dirs: the job's other worktrees (related repos); claude may read and edit them besides cwd. model: the one
     the session started with (a resume keeps it); None = model_for. state_dir: the listener's (its run logs). qa: the
-    job's PRs need QA Kevin's PASS (qa.required): the Builder never merges by hand."""
+    job's PRs need QA Kevin's PASS (qa.required): the Builder never merges by hand. hooks: Claude Code hooks for this
+    session (managed.HOOKS)."""
     if role not in ROLES:
         raise ValueError("unknown role: %r" % (role,))
     sid = resume or session_id
@@ -387,8 +388,11 @@ def command(role, job, cwd, session_id=None, resume=None, text="", env=None, add
     for d in add_dirs or ():
         argv += ["--add-dir", d]
     caps = output_caps(role, job)
-    if caps:  # the setting wins over BASH_MAX_OUTPUT_LENGTH, so it is passed too
-        argv += ["--settings", json.dumps({"bashOutputMaxChars": caps[0]})]
+    extra = {"bashOutputMaxChars": caps[0]} if caps else {}  # it wins over BASH_MAX_OUTPUT_LENGTH, so it is passed too
+    if hooks:
+        extra["hooks"] = hooks
+    if extra:
+        argv += ["--settings", json.dumps(extra)]
     # deny rules hold under bypassPermissions too; a deny rule is the only line here. Devops may use the secrets
     # file, so it gets the push and env-file rules instead (repo fixes go through `opsctl job fix-pr`).
     argv += ["--disallowedTools"] + (DEVOPS_DENY + browser_deny(env) if role == "devops" else secret_deny(env))

@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import tempfile
 import unittest
 from unittest import mock
 
@@ -267,6 +268,9 @@ class LoginHitTest(unittest.TestCase):
 
     def ended(self, text, is_error=True, **kw):
         return dict({"type": "result", "is_error": is_error, "result": text}, **kw)
+
+    def setUp(self):
+        self.assertTrue(hasattr(usage, "login_hit"), "usage.login_hit is missing")
 
     def test_S1_an_expired_login_is_a_hit(self):
         self.assertTrue(usage.login_hit(os.path.join(self.FIX, "login_expired.json")))

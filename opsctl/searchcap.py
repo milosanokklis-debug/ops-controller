@@ -4,6 +4,7 @@ One count per job id, <state dir>/searches/<job>.json, so every session, resume 
 2 refuses the search. Claude Code runs the search on any other failure exit, so every error here ends in 2, and the
 shell line (COMMAND) turns a crash or a missing python into 2 as well: https://code.claude.com/docs/en/hooks
 """
+import contextlib
 import json
 import os
 import shlex
@@ -22,8 +23,9 @@ LOCK_WAIT = 5  # seconds; Claude Code runs the search when a hook times out, so 
 COMMAND = "python3 -I %s || exit 2" % shlex.quote(os.path.join(HERE, "opsctl", "searchcap.py"))
 
 
-def _update(state_dir, jid, change):
-    """Run change on the job's {count, limit} under its lock and store what it returns; None stores nothing."""
+@contextlib.contextmanager
+def _record(state_dir, jid):
+    """The job's {count, limit} to change in place, held under its lock and stored afterwards."""
     if not _ID.match(jid):
         raise ValueError("bad job id %r" % jid)
     path = os.path.join(state_dir, "searches", jid + ".json")
@@ -35,19 +37,21 @@ def _update(state_dir, jid, change):
             rec = {"count": 0, "limit": LIMIT}
         except ValueError as e:
             raise ValueError("%s is not valid JSON (%s)" % (path, e))
-        new = change(rec)
-        if new is not None:
-            settings.write_atomic(path, json.dumps(new))
-        return new or rec, new is not None
+        yield rec
+        settings.write_atomic(path, json.dumps(rec))
 
 
 def take(state_dir, jid):
-    """(the job's record, True when this search may run; it is counted then)."""
-    return _update(state_dir, jid, lambda r: dict(r, count=r["count"] + 1) if r["count"] < r["limit"] else None)
+    """(True when this search may run, the job's limit); a search that may run is counted."""
+    with _record(state_dir, jid) as rec:
+        ok = rec["count"] < rec["limit"]
+        rec["count"] += ok
+        return ok, rec["limit"]
 
 
 def set_limit(state_dir, jid, limit):
-    _update(state_dir, jid, lambda r: dict(r, limit=limit))
+    with _record(state_dir, jid) as rec:
+        rec["limit"] = limit
 
 
 def main(env, stdin, err):
@@ -55,14 +59,14 @@ def main(env, stdin, err):
     try:
         if json.load(stdin)["tool_name"] != "WebSearch":
             return 0
-        rec, ok = take(env["OPSCTL_STATE_DIR"], env["OPSCTL_JOB_ID"])
+        ok, limit = take(env["OPSCTL_STATE_DIR"], env["OPSCTL_JOB_ID"])
     except Exception as e:  # noqa: BLE001 (any other exit code would let the search run)
         err.write("Web search refused: it could not be counted (%s: %s).\n" % (type(e).__name__, e))
         return 2
     if ok:
         return 0
     err.write("Web search refused: this job has used its %d searches. Use the saved research (`opsctl research list`) "
-              "and what you have; only the project manager can raise the limit.\n" % rec["limit"])
+              "and what you have; only the project manager can raise the limit.\n" % limit)
     return 2
 
 

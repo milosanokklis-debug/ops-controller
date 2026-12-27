@@ -564,7 +564,10 @@ class Setup:
         if not have_ab:
             self.run_optional(step, ["npm", "install", "--global", "--prefix", local, "agent-browser@" + web.AGENT_BROWSER])
         if not have_lp:
-            self.lightpanda(step, os.path.join(local, "bin"), web.LIGHTPANDA, web.LIGHTPANDA_ASSETS)
+            try:
+                self.lightpanda(step, os.path.join(local, "bin"), web.LIGHTPANDA, web.LIGHTPANDA_ASSETS)
+            except OSError as e:
+                self.say(step, "warn: Lightpanda not installed: %s" % e)
 
     def lightpanda(self, step, bin_dir, version, assets):
         if platform.machine() not in assets:

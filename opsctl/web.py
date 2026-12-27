@@ -75,7 +75,10 @@ def _read(url, chrome, env, err):
             return _text("lightpanda", url, env, err)
         except Failed as e:
             err.write("opsctl web: Lightpanda failed (%s); reading with Chrome\n" % e)
-            _note_failure(config.state_dir(env), urlsplit(url).hostname)
+            try:
+                _note_failure(config.state_dir(env), urlsplit(url).hostname)
+            except OSError as why:
+                err.write("opsctl web: the host was not noted: %s\n" % why)
     return _text("chrome", url, env, err)
 
 

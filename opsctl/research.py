@@ -10,7 +10,7 @@ import os
 import sys
 from urllib.parse import urlsplit
 
-from opsctl import config, settings, state
+from opsctl import agents, config, settings, state
 from opsctl.jobcli import _ID, Refused, _Parser
 
 FRESH_DAYS = 90
@@ -79,8 +79,8 @@ def _run(argv, env, out, today):
     known = [n for n in notes if _key(n["topic"]) == _key(args.topic)]
     fresh = [n for n in known if _fresh(n, today)]
     for n in fresh or known:
-        out.write("%s%s (%s)\n%s\n\n" % ("" if fresh else "out of date: ", n["topic"], n["date"],
-                                        "\n".join([n["finding"]] + ["source: " + u for u in n["sources"]])))
+        text = "\n".join(["%s (%s)" % (n["topic"], n["date"])] + ["source: " + u for u in n["sources"]] + [n["finding"]])
+        out.write(agents.data_block("research" if fresh else "out of date", text) + "\n")
     if not known:
         out.write("no saved note on: %s\n" % args.topic)
     return 0 if fresh else SEARCH

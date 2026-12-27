@@ -3,7 +3,7 @@ web search limit, the research rule and the board its saved research belongs to.
 from opsctl import searchcap
 from opsctl.hub import HubError
 
-SHARED_ROLES = ("manager", "scribe")  # they work for the whole project, not for one job
+PROJECT_WIDE_ROLES = ("manager", "scribe")
 CLASSIC = ("", None, {})
 HOOKS = {"PreToolUse": [{"matcher": "WebSearch", "hooks": [{"type": "command", "command": searchcap.COMMAND}]}]}
 RULE = """
@@ -22,7 +22,7 @@ RULE = """
 def additions(listener, role, job, now):
     """(text after the prompt, hooks for agents.command, extra env). A project whose mode cannot be read is classic."""
     pid = job.get("project_id")
-    if not pid or role in SHARED_ROLES:
+    if not pid or role in PROJECT_WIDE_ROLES:
         return CLASSIC
     at, mode = listener.project_modes.get(pid, (None, None))
     if at != now:

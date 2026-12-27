@@ -19,6 +19,7 @@ import time
 
 TOOLS = ("git", "gh", "claude", "npm", "secret-tool", "systemctl", "loginctl", "ops-hub", "uv")
 SHA = "1" * 40
+LIGHTPANDA = b"#!/bin/sh\necho 1.0.11\n"  # what the fake release holds: not the recorded SHA-256
 CHANGING = (("git", "clone"), ("gh", "repo"), ("gh", "release"), ("npm",), ("claude", "plugin", "install"),
             ("claude", "plugin", "marketplace", "add"), ("claude", "plugin", "marketplace", "update"),
             ("claude", "plugin", "marketplace", "remove"),
@@ -35,6 +36,8 @@ def make_bin(d):
             f.write("#!%s\nimport sys\nsys.path.insert(0, %r)\nimport fake_tools\nfake_tools.main(%r)\n"
                     % (sys.executable, os.path.dirname(os.path.abspath(__file__)), t))
         os.chmod(p, 0o755)
+    make_cli(d, "agent-browser", "agent-browser 0.45.1")
+    make_cli(d, "lightpanda", "1.0.11")
     return d
 
 
@@ -114,6 +117,11 @@ def _gh(a):
         if not _read("gh_user"):
             return 1
         print("gho_FAKE")
+    elif a[:2] == ["release", "download"] and "lightpanda-io/browser" in a:
+        if _read("lightpanda_release") == "gone":
+            return 1
+        with open(os.path.join(a[a.index("-D") + 1], a[a.index("-p") + 1]), "wb") as f:
+            f.write(LIGHTPANDA)
 
 
 MARKETPLACES = {"addyosmani/agent-skills": "addy-agent-skills", "Nutlope/hallmark": "hallmark",

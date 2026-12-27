@@ -1684,7 +1684,7 @@ def main():
     what = secrets_problem(event, agent)
     if what:
         deny(what)
-    if agent in NOGO_AGENTS or event.get("permission_mode") == "bypassPermissions" or role:
+    if agent in NOGO_AGENTS or event.get("permission_mode") in ("bypassPermissions", "dontAsk") or role:
         what = nogo_problem(event)
         if what:
             deny(f"Hard no-go for agents that run on their own (blocked: {what}). If the work truly needs it, "

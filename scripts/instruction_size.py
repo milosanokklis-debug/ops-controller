@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Count words and lines of the instruction files: agents, skills, CLAUDE.md/AGENTS.md, handoff template, hub docs.
+"""Count words and lines of the instructions: agents, role tasks, skills, CLAUDE.md/AGENTS.md, handoff template, hub docs.
 
 Usage: instruction_size.py [--root DIR] [--json] [--max-words PATH=N ...]
---max-words exits 1 and names each file over its cap (PATH is relative to the root).
+--max-words exits 1 and names each file over its cap (PATH is relative to the root). The task of a role in
+opsctl/roles.json counts as role:<name>.
 """
 import argparse
 import glob
@@ -20,10 +21,21 @@ GROUPS = {
 }
 
 
-def count(path):
-    with open(path, encoding="utf-8") as f:
-        text = f.read()
+def count(text):
     return {"words": len(text.split()), "lines": len(text.splitlines())}
+
+
+def count_file(path):
+    with open(path, encoding="utf-8") as f:
+        return count(f.read())
+
+
+def role_tasks(root):
+    path = os.path.join(root, "opsctl", "roles.json")
+    if not os.path.isfile(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return {"role:" + name: count(entry["task"]) for name, entry in sorted(json.load(f).items())}
 
 
 def claude_files(root):
@@ -40,13 +52,14 @@ def measure(root):
         paths = {p for pat in patterns for p in glob.glob(os.path.join(root, pat))}
         groups[name] = sorted(paths)
     groups["claude-md"] = sorted(claude_files(root))
+    counted = {name: {os.path.relpath(p, root): count_file(p) for p in paths} for name, paths in groups.items()}
+    counted["roles"] = role_tasks(root)
     files, summary = {}, {}
-    for name, paths in groups.items():
-        stats = [count(p) for p in paths]
-        for p, s in zip(paths, stats):
-            files[os.path.relpath(p, root)] = s
+    for name, by_path in counted.items():
+        files.update(by_path)
+        stats = by_path.values()
         summary[name] = {
-            "files": len(paths),
+            "files": len(stats),
             "words": sum(s["words"] for s in stats),
             "lines": sum(s["lines"] for s in stats),
         }

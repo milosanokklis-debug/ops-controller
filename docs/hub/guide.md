@@ -66,7 +66,9 @@ and every Devops fix and auditor finding.
 A step or Done-when item that only the merged code can prove starts with `(after merge)` in the handoff. The gate before
 the merge skips it, and the job stays in `review` until it has a passing proof, recorded after every PR is merged. The
 owner or the lane console (in an owner turn) can change the list: `opsctl console after-merge <id> --items 3,done:2
---reason "<why>"`.
+--reason "<why>"`. `opsctl console close-unmet` (same flags, `--follow-up <id>`) ends the merged job as `done` with them
+shown as not met, never proven. With `hub_deploy` on, the update pass deploys ops-hub after a merge. Not live yet: the
+Builder ends its turn and the listener resumes it. Still old after the pass: a devops flag, never an owner step.
 
 ## Pull request and merge
 
@@ -103,8 +105,8 @@ setting is on. The Builder asks with `opsctl job qa-request`. On FAIL it is resu
 | `devops` | tooling, auth or CI fails | Devops fixes it or hands it back, then clears it |
 | `usage` | the Claude usage limit was hit | the run resumes after the reset and the flag is cleared |
 
-A Builder that cannot fix its own tooling in two tries sets `opsctl job flag set --kind devops` with the exact error
-and ends.
+A Builder whose tooling stays broken after two tries sets `opsctl job flag set --kind devops` with the exact error and ends;
+for a missing MCP server: `connection needed: <name> <https url>: <why>`. Devops attaches it to this lane, a sign-in is the owner's.
 
 ## When a job cannot go on
 

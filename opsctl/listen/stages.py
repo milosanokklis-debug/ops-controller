@@ -2,7 +2,7 @@
 import os
 import re
 
-from opsctl import agents, qa, runs, usage, workspace
+from opsctl import agents, managed, qa, runs, usage, workspace
 from opsctl.hub import HubError
 from opsctl.listen.common import (AFTER_MERGE_NOTE, AUTO_NOTE, AUTO_RESUMES, AUX_MAX, CI_EVERY, CI_HOLD, CLEARED_FLAGS,
                                   CLEARED_NOTE, ENDED, PARK_EVERY, PARKABLE, UNPARKED_NOTE, _active, _add_dirs,
@@ -13,6 +13,10 @@ from opsctl.updater import _read_json
 RETRY_RESUME = 300  # a resume after the usage limit that failed to launch is tried again this much later
 FRESH = ("This is a fresh session: your earlier session is not resumed; the answers, progress log and any stored "
          "handoff below are what you have.")
+
+
+def _answered(job):
+    return [q for q in job.get("questions") or [] if q.get("answer") is not None]
 
 
 class StagesMixin:
@@ -29,21 +33,23 @@ class StagesMixin:
 
     def _relaunch(self, jid, s, job, now, answered=(), note=None, fail_job=True):
         """Resume the slot's session when it exists here, else start a fresh one from the progress log and branch.
-        The Qualifier always starts fresh. fail_job: a failed launch completes the job failed (see launch)."""
-        role, sid = s["role"], s.get("session_id")
+        The Qualifier always starts fresh. A Builder started from the role table goes on from it, whatever the project's
+        mode is now. fail_job: a failed launch completes the job failed (see launch)."""
+        role, sid, is_managed = s["role"], s.get("session_id"), bool(s.get("managed"))
         extra = ("## Why you are running again (from the listener)\n%s" % note) if note else None
         seen = list(s.get("seen_q") or []) + [q.get("id") for q in answered]
         if role == "qualifier":
             h = self._fresh_qualifier(jid, job, now, note=note, model=s.get("model"), fail_job=fail_job)
         elif sid and self.session_exists(s.get("cwd"), sid):
-            text = agents.resume_prompt(role, job, answered=answered, extra=extra, qa=self._qa_on(job), env=self.env)
-            h = self.launch(jid, role, job, now, resume=sid, text=text, fail_job=fail_job)
+            text = agents.resume_prompt(role, job, answered=answered, extra=extra, qa=self._qa_on(job), env=self.env,
+                                        managed=is_managed)
+            h = self.launch(jid, role, job, now, resume=sid, text=text, fail_job=fail_job, is_managed=is_managed)
         else:
-            more = agents.resume_prompt(role, job, answered=[q for q in job.get("questions") or []
-                                                             if q.get("answer") is not None], extra=extra,
-                                        qa=self._qa_on(job), env=self.env)
+            more = agents.resume_prompt(role, job, answered=_answered(job), extra=extra,
+                                        qa=self._qa_on(job), env=self.env, managed=is_managed)
             h = self.launch(jid, role, job, now, text=agents.prompt(role, job, extra=more, env=self.env,
-                                                                    qa=self._qa_on(job)), fail_job=fail_job)
+                                                                    qa=self._qa_on(job), managed=is_managed),
+                            fail_job=fail_job, is_managed=is_managed)
         if h is not None:
             self.slots[jid]["seen_q"] = sorted(set(seen) | set(self.slots[jid].get("seen_q") or []))
 
@@ -129,6 +135,8 @@ class StagesMixin:
             s.update(state="waiting", waiting_since=now)
             self.log("job %s: %s waits for an answer" % (jid, s["role"]))
             return
+        if s.get("role") == "builder":
+            self._queue_ended_merge(jid, job, now)
         if s.get("role") == "builder" and rc == 0 and st == "building" and self._builder_exit_done(jid, job, now):
             return
         resume_at = self._limit_hit(s.get("log"), now)
@@ -165,7 +173,7 @@ class StagesMixin:
             return False
         if s.get("state") == "usage":
             self._clear_usage(jid, s)
-        for k in ("flagged", "flag_cleared", "unparked"):
+        for k in ("flagged", "flag_cleared", "unparked", "merge_held", "merge_unread"):
             s.pop(k, None)
         s.update(state="parked", parked_on=str(rq.get("until_job")), dead_at=None,
                  why="parked until job %s ends: %s" % (rq.get("until_job"), rq.get("note")))
@@ -211,8 +219,16 @@ class StagesMixin:
 
     def _auto_resume(self, jid, s, job, rc, now):
         """A Builder that exited rc 0 with its work unfinished is resumed in its session, at most AUTO_RESUMES times
-        in a row; without build room its slot waits in `resume` (lease.after_renew resumes it). True for either."""
-        if s.get("role") != "builder" or rc != 0 or not self._unfinished(jid, job, now):
+        in a row; without build room, or while its merge waits for the update pass (not counted), its slot waits in
+        `resume` (lease.after_renew resumes it). True for each."""
+        if s.get("role") != "builder" or rc != 0:
+            return False
+        todo = self._unfinished(jid, job, now)
+        if todo is None and self._merge_held(jid, job, now):
+            s.update(state="resume", merge_held=True, why="its merge waits for the update pass")
+            self.log("job %s: Builder not resumed yet: %s" % (jid, s["why"]))
+            return True
+        if not todo:
             return False
         n = s.get("auto_resumes") or 0
         if n >= AUTO_RESUMES:
@@ -239,18 +255,21 @@ class StagesMixin:
     def _unfinished(self, jid, job, now):
         """The job's next move is its Builder's, and no flag says someone else is on it: building, or review with a
         PR neither merged nor dropped (gh read it), no QA Kevin request pending and no auto-merge armed (the listener
-        sees that merge itself), or with every PR merged and an after-merge item not proven (None: not known yet)."""
+        sees that merge itself), or with every PR merged and an after-merge item not proven. None: not known yet, or the
+        merge still waits for its update pass."""
         if any(_active(job, k) for k in CI_HOLD + ("usage",)):
             return False
         if job.get("state") == "building":
-            return True
+            return None if self._merge_held(jid, job, now) else True
         if job.get("state") != "review" or (self._qa_on(job) and qa.pending(job)):
             return False
         seen = self._branch_prs(jid, job, now)
         if seen and all(m for _, m, _, _ in seen):
             open_ = self._after_merge_open(jid, job, now)
-            return None if open_ is None else bool(open_)
-        if seen is None or (not seen and self._all_dropped(job, now)):
+            return None if open_ is None or (open_ and self._merge_held(jid, job, now)) else bool(open_)
+        if seen is None:
+            return None if self._merge_held(jid, job, now) else False
+        if not seen and self._all_dropped(job, now):
             return False
         return not any((self._read_pr(jid, pr, now) or {}).get("auto_merge") for pr in self._job_prs(job, now))
 
@@ -281,8 +300,8 @@ class StagesMixin:
 
     def _cleared_held(self, jid, job, now):
         """A cleared-flag resume must wait: a question, someone else on the job, no work left for the Builder, or in
-        review a PR that is the CI watch's."""
-        return bool(_open_questions(job) or self._someone_on_it(jid, job) or not self._unfinished(jid, job, now)
+        review a PR that is the CI watch's. Work not known yet waits in `resume` (lease.after_renew)."""
+        return bool(_open_questions(job) or self._someone_on_it(jid, job) or self._unfinished(jid, job, now) is False
                     or (job.get("state") == "review" and self._ci_owns(jid, job, now)))
 
     def _resume_unfinished(self, jid, s, job, now, n, answered=()):
@@ -392,9 +411,10 @@ class StagesMixin:
                 self.log("job %s: could not post the refusal: %s" % (jid, e))
         return landed[0]
 
-    def launch(self, jid, role, job, now, resume=None, text=None, model=None, fail_job=True):
+    def launch(self, jid, role, job, now, resume=None, text=None, model=None, fail_job=True, is_managed=False):
         """model: the one the resumed session started with; None = agents.model_for (the Qualifier's pre-check).
-        fail_job False: a failure only logs (a usage pause tries again later) instead of completing the job failed."""
+        fail_job False: a failure only logs (a usage pause tries again later) instead of completing the job failed.
+        is_managed: the role runs from the role table (agents.command)."""
         try:
             cwd, overlay = self.prepare(job, role)
         except workspace.CloneMismatch as e:
@@ -408,16 +428,17 @@ class StagesMixin:
             return None
         sid = resume or self.new_sid()
         if text is None:
-            text = agents.prompt(role, job, env=self.env, qa=self._qa_on(job))
+            text = agents.prompt(role, job, env=self.env, qa=self._qa_on(job), managed=is_managed)
         plan_q = role == "qualifier" and agents.is_plan(job)
         unread = self._chat_unread(jid, job) if plan_q else []
         if unread:
             text = "%s\n%s\n" % (text.rstrip("\n"), owner_section(unread))
-        model = "opus" if plan_q else model or agents.model_for(role, job)
+        model = "opus" if plan_q else model or agents.model_for(role, job, is_managed)
+        rule, hooks, board = managed.additions(self, role, job, now, is_managed)
         try:
-            cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text,
+            cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text + rule,
                                  env=self.env, add_dirs=_add_dirs(cwd, overlay), model=model,
-                                 state_dir=self.state_dir, qa=self._qa_on(job))
+                                 state_dir=self.state_dir, qa=self._qa_on(job), hooks=hooks, managed=is_managed)
         except ValueError as e:  # a bad session id or tier from the hub
             self.log("job %s: cannot build the %s command: %s" % (jid, role, e))
             if fail_job:
@@ -425,7 +446,7 @@ class StagesMixin:
             return None
         try:
             env = agents.env(self.env, role, jid, self.state_dir, gh_token=(overlay or {}).get("GH_TOKEN"), job=job)
-            env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"})
+            env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"}, **board)
             h = self.launcher.launch(cmd, env)
         except Exception as e:  # claude missing, bad cwd: say so on the job; the hub retries it
             self.log("job %s: launch of the %s failed: %s" % (jid, role, e))
@@ -439,10 +460,11 @@ class StagesMixin:
         self.slots[jid] = {"job_id": jid, "role": role, "pid": getattr(h, "pid", None), "session_id": sid,
                            "cwd": cwd, "model": model, "state": "running", "started_at": now, "dead_at": None,
                            "repos": self._repos(job), "branch": self._branch(jid, job), "agent": agents.agent_name(role, job),
-                           "log": getattr(h, "out_path", None), "seen_q": [q.get("id") for q in job.get("questions") or []
-                                                                         if q.get("answer") is not None]}
+                           "log": getattr(h, "out_path", None), "seen_q": [q.get("id") for q in _answered(job)]}
         if chat:
             self.slots[jid]["chat"] = True
+        if is_managed:
+            self.slots[jid]["managed"] = True
         self._run_row(role, jid, self.slots[jid]["log"], now, agent=self.slots[jid]["agent"])
         try:
             repo = (overlay or {}).get("OPSCTL_REPO")
@@ -463,9 +485,20 @@ class StagesMixin:
             pass
 
     def start_stage(self, jid, role, job, now):
+        """Start the job's stage agent. A role of the role table needs the project's mode: while that cannot be read
+        nothing starts and the job is held for the next poll (never held: a local-builder, whose lease lapses, so the
+        hub offers it again)."""
         gap = agents.builder_gap(job) if role == "builder" else None
         if gap:  # only at the stage start: a job already building may be relaunched whatever it was qualified with
             self._refuse_builder(jid, job, gap)
+            return None
+        try:
+            is_managed = bool(agents.table_entry(role)) and managed.mode(self, job, now) == "managed"
+        except HubError as e:
+            self.log("job %s: project %s not read, so its mode is unknown and the %s is not started: %s"
+                     % (jid, job["project_id"], role, e))
+            if agents.agent_name(role, job) != "local-builder":
+                self._queue(jid, job, now)
             return None
         sid = job.get("session_ref")
         line = sid and self.slots.get(jid) is None and self._resumable(job, role, sid)
@@ -473,12 +506,12 @@ class StagesMixin:
             m = re.search(r", model (%s)\)" % "|".join(agents.TIERS), line)
             return self._fresh_qualifier(jid, job, now, model=m and m.group(1))
         if line:
-            text = agents.resume_prompt(role, job, answered=[q for q in job.get("questions") or []
-                                                             if q.get("answer") is not None],
-                                        extra=agents.prompt(role, job, env=self.env, qa=self._qa_on(job)),
-                                        qa=self._qa_on(job), env=self.env)
-            return self.launch(jid, role, job, now, resume=sid, text=text)
-        return self.launch(jid, role, job, now)
+            text = agents.resume_prompt(role, job, answered=_answered(job),
+                                        extra=agents.prompt(role, job, env=self.env, qa=self._qa_on(job),
+                                                            managed=is_managed),
+                                        qa=self._qa_on(job), env=self.env, managed=is_managed)
+            return self.launch(jid, role, job, now, resume=sid, text=text, is_managed=is_managed)
+        return self.launch(jid, role, job, now, is_managed=is_managed)
 
     def _resumable(self, job, role, sid):
         """The progress line that says this device's <role> made the session (falsy when none)."""

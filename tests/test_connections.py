@@ -206,6 +206,24 @@ class PlannerAccessTest(Case):
         row = self.row(OSError("no route"))
         self.assertEqual((row["kind"], row["state"], row["detail"]), ("device_credential", "failing", "planner.example"))
 
+    def test_a_stored_token_no_header_can_carry_needs_a_new_one(self):
+        self.assertEqual(self.row(UnicodeEncodeError("latin-1", "abc\u200b", 3, 4, "x"))["state"], "expired")
+
+    def test_a_hub_that_does_not_know_the_row_gets_the_others(self):
+        from opsctl.hub import HubError
+        sent = []
+
+        class Hub:
+            def report_connections(self, items, command_id):
+                sent.append([i["kind"] for i in items])
+                if "device_credential" in sent[-1] or command_id == "bad":
+                    raise HubError("400 bad_body: kind", 400)
+
+        rows = [{"kind": "claude_login"}, {"kind": "device_credential"}]
+        self.assertEqual(connections.report(Hub(), rows), (0, None))
+        self.assertEqual(sent, [["claude_login", "device_credential"], ["claude_login"]])
+        self.assertEqual(connections.report(Hub(), rows, "bad")[0], 1)
+
     def test_a_device_without_the_website_or_a_keyring_has_no_such_row(self):
         self.assertIsNone(self.row(env={}))
         self.assertIsNone(self.row(env=dict(self.ENV, OPSCTL_KEYCHAIN="off")))

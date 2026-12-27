@@ -43,6 +43,9 @@ FAKE_KEYRING = """#!%s
 import os, sys
 path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "keyring-" + sys.argv[-1])
 if sys.argv[1] == "store":
+    if os.path.exists(path + "-locked"):
+        os.remove(path + "-locked")
+        sys.exit(1)
     open(path, "w").write(sys.stdin.read())
 elif os.path.exists(path):
     sys.stdout.write(open(path).read())
@@ -191,6 +194,20 @@ class PlannerTest(ChildCase):
             hub = FakeHub([sealed(pair())])
             self.assertEqual(self.go(hub)[0], 1)
         self.assertIn("ValueError", hub.results[0][2])
+
+    def test_a_half_stored_token_is_taken_back(self):
+        self.assertIsNone(attachments.store_creds("old-id", "old-made-up"))
+        open(os.path.join(self.dir, "keyring-" + attachments.SECRET_ACCOUNT + "-locked"), "w").close()
+        hub = FakeHub([sealed(pair())])
+        self.assertEqual(self.go(hub)[0], 1)
+        self.assertFalse(hub.results[0][1])
+        self.assertEqual(self.stored(), ("old-id", "old-made-up"))
+
+    def test_a_result_the_hub_did_not_take_still_reports_the_new_state(self):
+        hub = FakeHub([sealed(pair())])
+        hub.credential_result = mock.Mock(side_effect=HubError("no route", 0))
+        rc, reports = self.go(hub)
+        self.assertEqual((rc, self.stored(), reports), (1, (ID, SECRET), [["--report"]]))
 
     def test_text_sealed_for_another_request_does_not_open(self):
         for other in ({"command": "c2"}, {"device": "d2"}, {"name": "hub-fake"}):

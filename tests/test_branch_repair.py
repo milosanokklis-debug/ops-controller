@@ -126,6 +126,18 @@ class RepairTest(RepairCase):
         self.assertEqual(self.go(target=self.m2, commits=shown)[0], "done")
         self.assertEqual(self.refs()["refs/heads/" + BRANCH], self.m2)
 
+    def test_an_odd_subject_adds_no_row_and_no_crash(self):
+        self.git("checkout", "-q", BRANCH)
+        tree, parent = self.git("rev-parse", "HEAD^{tree}"), self.three
+        raw = "tree %s\nparent %s\nauthor t <t@example.org> 0 +0000\ncommitter t <t@example.org> 0 +0000\n\n" % (tree, parent)
+        tip = subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--stdin"], cwd=self.work, env=self.env, check=True, capture_output=True,
+                             input=raw.encode() + "a\u2028b\rc ".encode() + b"\xff\n").stdout.decode().strip()
+        self.git("push", "-q", "origin", "%s:refs/heads/%s" % (tip, BRANCH))
+        with branch_repair.clone(REPO, self.env, lambda repo: self.remote) as c:
+            commits = branch_repair.plan(c, BRANCH, self.three)[2]
+        self.assertEqual([x["sha"] for x in commits], [tip])
+        self.assertTrue(commits[0]["subject"].startswith("abc "), commits)
+
     def test_a_moved_tip_changes_nothing(self):
         self.git("checkout", "-q", BRANCH)
         new = self.commit("four")

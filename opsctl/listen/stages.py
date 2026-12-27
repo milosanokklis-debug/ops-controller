@@ -510,7 +510,10 @@ class StagesMixin:
             m = re.search(r", model (%s)\)" % "|".join(agents.TIERS), line)
             return self._fresh_qualifier(jid, job, now, model=m and m.group(1))
         from_table = FROM_TABLE + ")" in line if line else agents.opens(agents.agent_name(role, job), "classic")
-        source = {"managed": True} if in_managed else {"table": True} if from_table else {}
+        if from_table and (line or not in_managed):
+            source = {"table": True}
+        else:
+            source = {"managed": True} if in_managed else {}
         if line:
             text = agents.resume_prompt(role, job, answered=_answered(job),
                                         extra=agents.prompt(role, job, env=self.env, qa=self._qa_on(job),

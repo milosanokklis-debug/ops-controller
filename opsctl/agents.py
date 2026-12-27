@@ -145,7 +145,7 @@ def _known_agents():
     kit = [(p, os.path.join(plugins, p, "agents")) for p in sorted(os.listdir(plugins))]
     return (names(os.path.join(HERE, "agents")) + ["ops-builder"]  # its file is builder.md
             + ["%s:%s" % (p, n) for p, d in kit if os.path.isdir(d) for n in names(d)]
-            + ["general-purpose", "Plan", "claude", "statusline-setup"]
+            + ["general-purpose", "Plan", "claude", "claude-code-guide", "statusline-setup", "web-fetch"]
             + ["agent-skills:" + n for n in ("accessibility-auditor", "code-reviewer", "security-auditor", "test-engineer",
                                              "web-performance-auditor")])
 

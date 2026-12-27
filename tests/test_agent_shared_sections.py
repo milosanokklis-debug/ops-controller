@@ -50,7 +50,8 @@ class SharedSectionsTest(unittest.TestCase):
     def test_checker_names_the_agent_and_block_that_drifted(self):
         sync = load_sync()
         with tempfile.TemporaryDirectory() as tmp:
-            shutil.copytree(os.path.join(ROOT, "agents"), os.path.join(tmp, "agents"))
+            for folder in ("agents", os.path.join("docs", "hub")):
+                shutil.copytree(os.path.join(ROOT, folder), os.path.join(tmp, folder))
             path = os.path.join(tmp, "agents", "ui-layout.md")
             text = read(path)
             body = block(text, "qa-kevin")
@@ -63,7 +64,8 @@ class SharedSectionsTest(unittest.TestCase):
     def test_checker_names_a_missing_block(self):
         sync = load_sync()
         with tempfile.TemporaryDirectory() as tmp:
-            shutil.copytree(os.path.join(ROOT, "agents"), os.path.join(tmp, "agents"))
+            for folder in ("agents", os.path.join("docs", "hub")):
+                shutil.copytree(os.path.join(ROOT, folder), os.path.join(tmp, folder))
             path = os.path.join(tmp, "agents", "ui-qa.md")
             text = read(path)
             with open(path, "w") as f:

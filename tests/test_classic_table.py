@@ -1,12 +1,41 @@
 """A classic job whose agent the role table opens ("classic" in its modes) runs from the table; the others, and every
 session that already runs, go on from their agent file."""
+import fnmatch
+import json
+import os
+import re
+import unittest
 from unittest import mock
 
-from opsctl import agents
+from opsctl import agents, jobcli
 from tests.fakes import FakeHandle
+from tests.test_hub_guide import unknown
 from tests.test_listener import SIDS, Case
 
 NAME = "ops-builder"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# what each procedure carried over from agents/builder.md must still say
+PROCEDURES = {
+    "issue and draft PR first": ("gh issue create", "opsctl job progress --text", "gh pr create --draft", "Closes #<issue>"),
+    "a push and a note per step": ("opsctl job progress --step i --of n", "Push after every step"),
+    "resume": ("opsctl job show", "git log"),
+    "background work": ("run_in_background: false", "scripts/verify.sh", "orphans"),
+    "attachments": ("opsctl job attachments", "Never commit them"),
+    "owner step": ("opsctl job owner-step --title",),
+    "follow-ups": ("opsctl job followup --kind", "`--kind security`, nothing in a PR, commit or comment"),
+    "critical gate": ("kit-code:reviewer", "kit-code:simplicity-reviewer", "kit-code:verifier", "opsctl job review --review",
+                      "only blockers get a second review"),
+    "QA Kevin": ("opsctl job qa-request --pr",),
+    "hand-back from Devops": ("git merge origin/<branch>", "record the gate again"),
+    "earlier fixes": ("opsctl job touched --since",),
+    "several repos": ("$OPSCTL_WORKTREES", "opsctl job done --pr <url1> --pr <url2>"),
+    "merge": ("gh pr ready", "never merge by hand", "opsctl job done"),
+    "proofs": ("opsctl job proof run", "opsctl job proof add", "opsctl job proof check"),
+    "a new repo": ("opsctl job repo-create --name",),
+    "questions": ("opsctl job ask --text",),
+    "no kit step skipped silently": ("fails to load", "opsctl job flag set --kind devops", "Never skip a step silently"),
+    "prod logs": ("Grafana", "Copy no token or personal data"),
+}
 
 
 def opened(*modes):
@@ -125,6 +154,79 @@ class ResumeTest(ClassicCase):
 
     def test_a_table_session_found_from_the_progress_log_keeps_the_table(self):
         self.from_the_progress_log(("classic",), (), self.assert_table)
+
+
+class ProfileTest(unittest.TestCase):
+    def launch(self, **job):
+        argv = agents.command("builder", dict({"id": "j1", "agent": NAME, "tier": "opus", "mode": "light"}, **job), cwd="/w",
+                              session_id=SIDS[0], env={"PATH": "/bin", "HOME": "/home/u"}, table=True).argv
+        return argv, argv[argv.index("--disallowedTools") + 1:]
+
+    def refused(self, denies, cmd):
+        return any(fnmatch.fnmatchcase(cmd, r[5:-1]) for r in denies if r.startswith("Bash("))
+
+    def agent_file(self):
+        """The built-in tools and the subagents that agents/builder.md allows."""
+        with open(os.path.join(ROOT, "agents", "builder.md"), encoding="utf-8") as f:
+            tools = re.search(r"^tools: (.*)$", f.read(), re.M).group(1)
+        spawn = re.search(r"Agent\(([^)]*)\)", tools).group(1).split(", ")
+        return {t for t in re.sub(r"\([^)]*\)", "", tools).split(", ") if not t.startswith("mcp__")}, set(spawn)
+
+    def test_it_has_the_built_in_tools_of_its_agent_file(self):
+        argv, _ = self.launch()
+        self.assertEqual(set(argv[argv.index("--tools") + 1].split(",")), self.agent_file()[0])
+
+    def test_grafana_reads_and_the_kits_servers_pass_and_other_connectors_do_not(self):
+        argv, denies = self.launch()
+        hook, = json.loads(argv[argv.index("--settings") + 1])["hooks"]["PreToolUse"]
+        for tool, stopped in (("mcp__grafana__query_loki_logs", False), ("mcp__plugin_kit-code_semgrep__semgrep_scan", False),
+                              ("mcp__claude_ai_Gmail__send_message", True), ("mcp__grafana__update_dashboard", True)):
+            self.assertEqual(bool(re.search(hook["matcher"], tool)), stopped, tool)
+        self.assertEqual([d for d in denies if d.startswith("mcp__")], [])
+
+    def test_actions_are_refused_that_the_task_does_not_mention(self):
+        light, critical = self.launch()[1], self.launch(mode="critical")[1]
+        for cmd in ("git push origin main", "git push origin HEAD:main", "git push --force origin ops/j1", "git push -f",
+                    "gh repo delete me/app --yes", "gh api -X DELETE repos/me/app"):
+            self.assertTrue(self.refused(light, cmd), cmd)
+        self.assertLessEqual(set(agents.SECRET_DENY), set(light))
+        self.assertFalse(self.refused(light, "gh pr merge 1 --squash"))
+        for cmd in ("gh pr merge 1 --squash", "gh api -X PUT repos/me/app/pulls/1/merge"):
+            self.assertTrue(self.refused(critical, cmd), cmd)
+        self.assertFalse(self.refused(critical, "git push origin ops/j1"))
+        self.assertNotRegex(agents.TABLE[NAME]["task"], r"(?i)push|force|main\b|secret|\.env|delete|gh pr|merge")
+
+    def test_every_agent_its_file_did_not_allow_is_refused(self):
+        denies, spawn = set(self.launch()[1]), self.agent_file()[1]
+        known = set(agents._tools_lines()) | set(agents.EXTERNAL_AGENT_SERVERS) | {
+            "kit-core:devops", "kit-design:designer", "general-purpose", "Plan"}
+        self.assertEqual({n for n in known if "Agent(%s)" % n not in denies}, spawn)
+
+    def test_the_task_forces_no_skill_and_points_at_the_page(self):
+        task = agents.TABLE[NAME]["task"]
+        self.assertLessEqual(len(task.split()), 150)
+        self.assertNotIn("kit-", task)
+        for part in ("opsctl docs builder", "opsctl job ask", "BigBossSteven", "never to the owner", "opsctl job done",
+                     "spend money", "hooks or checks", "background work"):
+            self.assertIn(part, task)
+
+
+class PageTest(unittest.TestCase):
+    def setUp(self):
+        with open(os.path.join(ROOT, "docs", "hub", "builder.md"), encoding="utf-8") as f:
+            self.text = f.read()
+
+    def test_c04322e9_builder_page_keeps_each_procedure(self):
+        flat = " ".join(self.text.split())
+        for name, parts in PROCEDURES.items():
+            for part in parts:
+                with self.subTest(name, part=part):
+                    self.assertIn(part, flat)
+
+    def test_it_names_only_commands_that_exist_and_the_builder_may_run(self):
+        self.assertEqual(unknown(self.text), [])
+        named = set(re.findall(r"opsctl job ([a-z][a-z-]*)", self.text))
+        self.assertEqual(named - {c.split()[0] for c in jobcli.ROLE_CMDS["builder"]}, set())
 
 
 del Case, ClassicCase  # base classes: not run on their own

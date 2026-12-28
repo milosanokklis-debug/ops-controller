@@ -28,11 +28,15 @@ class AuxMixin:
     def _aux_running(self, jid, role):
         return "%s:%s" % (jid, role) in self.aux
 
+    def _aux_held(self, board, now):
+        """A run stopped on the Claude login or the usage limit: nothing starts before that is over. board (the PM's): it
+        has one run at a time."""
+        return bool(self.login_hold or now < self.usage_until
+                    or board and any(a.get("board") == board for a in self.aux.values()))
+
     def _launch_aux(self, jid, role, job, now, key, text, check=None):
-        if self.login_hold or now < self.usage_until:
-            return None  # a run stopped on the Claude login or the usage limit: nothing starts before that is over
         board = agents.board_id(job) if role == "pm" else None
-        if board and any(a.get("board") == board for a in self.aux.values()):
+        if self._aux_held(board, now):
             return None
         self.tries[key] = self.tries.get(key, 0) + 1  # a failed prepare or launch counts too, so it ends
         try:

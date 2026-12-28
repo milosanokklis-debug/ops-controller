@@ -920,6 +920,13 @@ class TodaysPath(PmCase):
         self.steven_answers()
         self.assertNotIn(("board_messages",), self.hub.calls)
 
+    def test_the_setting_off_promises_no_pm_on_an_empty_standing_board(self):
+        self.L = self.pm_listener(standing_board_pm=False)
+        self.L.project_modes["p9"] = (self.w.now, "managed")
+        self.w.owner_message(BOARD, "Start the docs job")
+        self.run_for(120)
+        self.assertEqual((self.pms(), self.w.replies(BOARD)), ([], []))
+
     def test_a_hub_without_the_routes_is_asked_and_logged_once(self):
         self.w.board_routes = False
         jid = self.waiting()

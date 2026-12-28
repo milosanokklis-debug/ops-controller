@@ -8,11 +8,14 @@ wait in pm_q (saved) until their run ended. A run counts in tries as `pm:<event>
 Limits: PM_RUNS a board and UTC day (pm_runs, saved); at the cap the owner gets one HELPMEE that day, a project's events
 and owner messages wait for the next day, the rest of a standing board takes today's path. RETURNS runs on one problem (a
 job and kind; pm_tries, saved): the next return is one HELPMEE and no run, and the flag takes today's path.
-Hub reads: the unread messages once per full job list, a board job that left the open list once. A classic project, a
+Every run gets what the board's PM remembers, one that an owner message started also the chat and the results of earlier
+runs (hub v3.113); such a run starts before the board's other events. An owner message on a board with no job known here
+reads that board once; with no job at all it gets NO_JOB_REPLY, once, and waits.
+Hub reads: the unread messages once per full job list, a board job that left the open list once, the chat once per run. A classic project, a
 hub before v3.109 and standing_board_pm false keep today's path.
 """
 from opsctl import agents, limits, managed, rules
-from opsctl.hub import HubError
+from opsctl.hub import HubError, seconds
 from opsctl.listen.common import ENDED, MERGE_REFUSED, _active, update_notice
 from opsctl.listen.project_manager import _day
 from opsctl.listen.project_scribe import JOB_KEYS
@@ -23,6 +26,8 @@ PM_RUNS = 20
 RETURNS = 2
 NEVER_A_RETURN = ("message", "review", "verify")  # each one is new work, not a problem that came back
 TEXT_MAX = 4000
+NO_JOB_REPLY = ("Your message is kept. The project manager starts once this board has a job, and reads it then. "
+                "(Automatic reply)")
 PROJECT_ONLY = ("helpmee", "qa-fail")
 FLAGGED = ("question", "stalled", "devops", "ci", "helpmee")  # from _pm_first: gone from the queue once the job no longer shows them
 WHAT = {"question": "an open question", "stalled": "a stalled flag", "devops": "a devops flag, before Devops",
@@ -102,7 +107,7 @@ class BoardPmMixin:
         return bool(e) and not self.tries.get(key) and not (e["job"].get("project_id") and self._manager_blocked(now))
 
     def _pm_start(self, now):
-        for key, e in list(self.pm_q.items()):
+        for key, e in sorted(self.pm_q.items(), key=lambda i: i[1]["event"]["kind"] != "message"):  # the owner goes first
             if any(a.get("key") == key for a in self.aux.values()):
                 continue
             kind, job = e["event"]["kind"], e["job"]
@@ -121,12 +126,23 @@ class BoardPmMixin:
                 if not job.get("project_id") and kind != "message":
                     del self.pm_q[key]
                 continue
-            k = "%s:pm" % job["id"]
-            if self._launch_aux(str(job["id"]), "pm", job, now, key, agents.prompt("pm", job, event=e["event"], env=self.env)):
+            board = agents.board_id(job)
+            if self._aux_held(board, now):
+                continue
+            k, event = "%s:pm" % job["id"], dict(e["event"], chat=self._pm_chat(board))
+            if self._launch_aux(str(job["id"]), "pm", job, now, key, agents.prompt("pm", job, event=event, env=self.env)):
                 self.aux[k]["problem"] = e["problem"]
                 self._pm_count(self.aux[k], 1)
             elif not e["flagged"] and kind != "qa-fail" and self.tries.pop(key, None):  # nobody else takes a board's own event
                 self.recover_next[key] = now + MERGE_REFUSED
+
+    def _pm_chat(self, board):
+        """The board's chat and memory, None when they cannot be read: the run starts without them."""
+        try:
+            return self.hub.board_chat(board)
+        except HubError as e:
+            self.log("board %s: chat not read, its project manager starts without memory: %s" % (board, e))
+            return None
 
     def _pm_count(self, a, n):
         """Count the PM run `a` (its aux record) on its board's day and its problem; n -1: it was stopped, not run."""
@@ -211,7 +227,34 @@ class BoardPmMixin:
             self.log("GET /boards/messages: %s%s" % (e, "; standing boards run without a project manager"
                                                      if e.status == 404 else ""))
 
-    def _pm_messages(self):
+    def _pm_find_job(self, board, now):
+        """The job a message to a board with no job known here runs on: a project's plan job, whatever its state, or a
+        standing board's newest job. None without one."""
+        view = self.hub.board(board)
+        if view["board"].get("kind") == "project":
+            p = self.hub.get_project(board)
+            self.project_modes[board] = (now, p.get("mode"))
+            return self._plan_job(p)
+        jobs = [j for js in view["jobs"].values() for j in js]
+        if not jobs:
+            return None
+        newest = max(jobs, key=lambda j: seconds(j.get("state_since")) or 0)
+        self.pm_jobs[board] = {k: dict(newest, board_id=board).get(k) for k in PM_JOB_KEYS}
+        return self.pm_jobs[board]
+
+    def _pm_no_job(self, m):
+        """The one fixed reply to a message of a board that has no job."""
+        once = "pm-nojob:%d" % m["seq"]
+        if self.tries.get(once):
+            return
+        try:
+            self.hub.reply_board(m["board_id"], m["seq"], NO_JOB_REPLY)
+        except HubError as e:
+            if e.status != 404:  # a hub without the chat takes no reply
+                raise
+        self.tries[once] = 1
+
+    def _pm_messages(self, now):
         """Each unread message is an event of its board, and read once its run started."""
         for m in list(self.pm_unread):
             board, event = m["board_id"], "message:%d" % m["seq"]
@@ -220,10 +263,21 @@ class BoardPmMixin:
                 try:
                     self.hub.read_board_message(m["seq"])
                     self.pm_unread.remove(m)
+                    self.tries.pop("pm-nojob:%d" % m["seq"], None)
                 except HubError as e:
                     self.log("message %d not marked read: %s" % (m["seq"], e))
                 continue
             job = (self.project_plans.get(board) or (self.pm_jobs.get(board),))[0]
+            if not job and event not in self.pm_waits and now >= self.recover_next.get(key, 0):
+                try:
+                    job = self._pm_find_job(board, now)
+                    if not job and (self.standing_board_pm or board in self.project_modes):  # else it has no PM at all
+                        self._pm_no_job(m)
+                except HubError as e:
+                    self.log("message %d: board %s not read or answered: %s" % (m["seq"], board, e))
+                    self.recover_next[key] = now + MERGE_REFUSED
+            if now < self.recover_next.get(key, 0):
+                continue
             if job and self._has_pm(job):
                 self._pm_event(key, event, job, board, "The owner wrote to board %s." % board, m["text"])
             elif event not in self.pm_waits:

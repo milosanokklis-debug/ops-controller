@@ -180,7 +180,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.pm_seen = set()   # the flag and question events this poll still shows (memory only)
         self.pm_routes = None  # True or False once the hub answered or refused (before v3.109) /boards/messages (saved)
         self.stuck_since = {}  # project id -> when it was first seen with nothing running (memory only)
-        self.project_plans = {}  # project id -> (its plan job, drive), from the project poll (memory only)
+        self.project_plans = {}  # project id -> (its plan job, drive), from the project poll or an owner message (memory only)
         self.project_next = 0  # next project poll (memory only)
         self.project_rows = {}  # project id -> (row_signature, time of its last full fetch) (memory only)
         self.project_modes = {}  # project id -> (time of its last read, its mode), for managed.additions (memory only)
@@ -520,7 +520,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self._check_poll(jobs, now)
         self.pm_seen = set()
         self._pm_jobs(jobs, now)
-        self._pm_messages()
+        self._pm_messages(now)
         for j in jobs:  # a held job the webhook (or a queued complete) marked done
             jid = str(j.get("id")) if isinstance(j, dict) else None
             if jid in self.slots and j.get("state") == "done" and self.slots[jid].get("role") == "builder":

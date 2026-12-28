@@ -396,7 +396,8 @@ A hub job's PR with red CI never waits on the owner.
 
 ### When CI runs
 CI runs once a PR is ready, and again only after a new push. The base branch's `greenlight.yml` decides: when it lists
-`ready_for_review` its jobs do not run on drafts (`ci.Reads.waits_for_ready`, read at most once per repo in 10 min). Every
+`ready_for_review` its jobs do not run on drafts (`ci.Reads.waits_for_ready`). That file and the base branch's required
+checks are each read from GitHub at most once per repo in 10 min, 144 a day, and only while a PR of it is watched. Every
 other repo tests drafts, and the draft rules above hold there.
 - Green (`ci.read`) needs a success of every check the base branch requires, from the newest run at the head. A missing,
   skipped or neutral one is pending. Required checks that cannot be read: not green. A base branch that requires none:
@@ -707,7 +708,8 @@ use it. The job stays `done`; "checked" is a record beside it on the hub, which 
    check's token in its env. It is killed after 60 minutes. The check is saved in state.json, so a restarted listener
    keeps the run. When it ends, its clones and its website copy are removed.
 4. **Result.** `opsctl job check-result`, once. A run that ends without one is tried once more, then the hub settles the
-   check as `cannot_verify`. A stop on the usage limit counts no try.
+   check as `cannot_verify`. A stop on the usage limit counts no try, and neither does a hub that could not be read:
+   the check is asked again in an hour.
 
 | Outcome | Meaning | Needs |
 |---|---|---|
@@ -733,8 +735,11 @@ owner to a terminal for a branch repair or a credential (below).
 **The token guards against mistakes, not against a hostile process.** Only the holder of a check can record its result, and
 only the Taskmaster's env gets the token. Another process of the same OS user can read state.json or claim a check itself.
 
-**Project reads.** Only a check in a managed project reads the project in full (352 rows measured, about 8 a day). The mode
-of an active project is known from the project poll; for any other one it is a board read, about 20 a day.
+**Project reads.** Only a check in a managed project reads the project in full (352 rows measured, about 8 a day), and at
+its end each other finished job once (20 rows, about 40 a day: 5 jobs per claim). A project that is not live yet is
+claimed once an hour, so one with 10 finished jobs reads at most 24 projects and 216 jobs in its 24 hours. The mode of an
+active project is known from the project poll; when that is over 10 minutes old it is a board read, about 20 a day.
+GitHub: a claim reads each PR of its scope once with `gh pr view`, about 50 a day for the checks at a project's end.
 
 **Limits and off.** One Taskmaster per lane at a time and 24 runs per lane and UTC day. The hub setting `taskmaster_daily`
 changes that; 0 turns it off, and waiting checks stay waiting. `opsctl taskmaster list` shows the lane's checks and

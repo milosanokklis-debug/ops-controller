@@ -18,7 +18,7 @@ WATCH_KEYS = tuple(dict.fromkeys(PM_JOB_KEYS + ("title", "agent", "estimate")))
 SIGNAL_DAYS = 30
 PROPOSALS_EVERY = 1800
 FAILURE_MAX = 500
-EVIDENCE_JOBS, EVIDENCE_MAX = 5, 700  # of a proposal its PM is shown: the newest jobs, characters of each
+EVIDENCE_JOBS, EVIDENCE_MAX = 3, 3300  # of a proposal its PM is shown: the newest jobs, characters in all
 
 
 def saved(d):
@@ -132,7 +132,8 @@ class EfficiencyMixin:
             if not job or not self._has_pm(job):
                 self.log("%s waits: board %s has no project manager or no job here yet" % (event, p["board_id"]))
                 continue
-            evidence = "\n\n".join("Job %s:\n%s" % (e["job_id"], e["text"][:EVIDENCE_MAX]) for e in p["evidence"][-EVIDENCE_JOBS:])
+            shown = p["evidence"][-EVIDENCE_JOBS:]
+            evidence = "\n\n".join("Job %s:\n%s" % (e["job_id"], e["text"][:EVIDENCE_MAX // len(shown)]) for e in shown)
             self._pm_event("pm:%s" % event, event, job, p["id"], "Proposal %s, from %d jobs; expected saving %g min and %g USD." % (
                 p["id"], len(p["evidence"]), p["saving"]["minutes"], p["saving"]["usd"]),
                 _about(p, "Cause: %s\n\n%s" % (p["cause"], evidence)))

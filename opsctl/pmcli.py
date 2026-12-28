@@ -23,7 +23,7 @@ RETRYABLE = ("failed", "dead")
 RUNNING = ("qualifying", "building", "review")
 PREFIX = "PM: "  # starts its devops flags and HELPMEEs; hub v3.109 takes such a HELPMEE on a done job of a standing board
 LAST_PROGRESS = 500
-TITLE_MAX, WHY_MAX, EVIDENCE_MAX = 200, 2000, 4000  # of an efficiency proposal (hub v3.114)
+TITLE_MAX, WHY_MAX = 200, 2000  # of an efficiency proposal; the hub takes 4000 characters of evidence (v3.114)
 
 
 def parser():
@@ -251,10 +251,10 @@ def _propose(a):
     running = next((r.get("key") for r in (listener.get("aux") or {}).values() if r.get("board") == a.env["OPSCTL_BOARD_ID"]), None)
     s = found.get(running) or max(found.values(), key=lambda s: s["at"])
     board = a.args.board or ("hub-fixes" if s["cause"].startswith("repeat:") else "agent-improvement")
-    why = "Cause found by the project manager: %s\n" % a.args.why.strip()[:WHY_MAX]
+    why = "\nCause found by the project manager: " + a.args.why.strip()[:WHY_MAX]
     p = a.hub.propose_efficiency({
         "cause": s["cause"], "board_id": board, "title": a.args.title[:TITLE_MAX], "job_id": jid,
-        "evidence": (why + s["evidence"])[:EVIDENCE_MAX], "excess_minutes": s["minutes"], "excess_usd": s["usd"]})
+        "evidence": s["evidence"] + why, "excess_minutes": s["minutes"], "excess_usd": s["usd"]})
     did = "filed" if p["created"] else "evidence added" if p["added"] else "already has this job"
     a.log(a.entry("proposal %s on %s, %s" % (p["id"], p["board_id"], did)))
     a.out.write("proposal %s on %s (%s): %s\n" % (p["id"], p["board_id"], p["state"], did))

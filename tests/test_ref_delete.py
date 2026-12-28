@@ -283,6 +283,37 @@ class RetryTest(DeleteCase):
         self.git("--git-dir", self.remote, "update-ref", "-d", HEAD)
         self.assertEqual(self.go()[0], "done")
 
+    def unclear(self):
+        """A run whose push had no clear answer: GitHub still has the ref and may yet delete it."""
+        self.hook("before-push", "exit 128")
+        self.assertEqual(self.main(DeleteHub(self.facts())), 1)
+        self.unhook("before-push")
+
+    def test_a_retry_never_removes_the_backup_of_an_earlier_unclear_push(self):
+        self.unclear()
+        self.refused("failed", "in ref-backups on this device", state="failed")
+        self.assertEqual(len(self.backups()), 1, "the approval is over")
+        self.unclear()
+        self.git("--git-dir", self.remote, "config", "receive.denyDeletes", "true")
+        self.refused("failed", "in ref-backups on this device")
+        self.assertEqual(len(self.backups()), 1, "GitHub rejected the second push")
+
+    def test_a_retry_that_fails_before_its_push_leaves_the_unclear_one_open(self):
+        self.unclear()
+        self.hook("after-bundle", "rc=1")
+        hub = DeleteHub(self.facts())
+        self.assertEqual((self.main(hub), hub.results, len(self.runs()), len(self.backups())), (1, [], 1, 1))
+
+    def test_a_ref_name_is_not_taken_for_a_rejection(self):
+        self.hook("before-push", r"printf '!\t:refs/heads/x-rejected]\t[remote failure]\n'; exit 1")
+        self.assertEqual(self.main(DeleteHub(self.facts())), 1)
+        self.assertEqual((len(self.runs()), len(self.backups())), (1, 1))
+
+    def test_a_killed_bundle_leaves_no_lock_file(self):
+        self.hook("after-bundle", "for a in \"$@\"; do case $a in *.part) touch $a.lock;; esac; done; rc=1")
+        self.refused("failed", "bundle")
+        self.assertEqual(self.backups(), [])
+
     def test_a_ref_made_again_before_the_retry_leaves_the_backup_named(self):
         self.lost()
         self.git("--git-dir", self.remote, "update-ref", HEAD, self.two)

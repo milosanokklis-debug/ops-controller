@@ -11,6 +11,7 @@ import json
 
 from opsctl import agents
 from opsctl.hub import HubError, quota_line
+from opsctl.listen import fast_fix
 
 PROJECT_EVERY = 120  # seconds between project polls
 FULL_EVERY = 1800  # seconds: an unchanged project is still fetched this often (a trigger whose start failed)
@@ -84,6 +85,7 @@ class ScribeMixin:
             self.project_modes[p["id"]] = (now, p.get("mode"))
             self._scribe_failed(p, now)
             self._scribe_edited(p, now)
+            p["fast_fix_faults"] = [x for e in self._fast_fixes_of(p) for x in fast_fix.faults(e, now)]
             self._manager_check(p, now)
 
     def _scribe_failed(self, p, now):

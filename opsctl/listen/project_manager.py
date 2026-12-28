@@ -6,7 +6,8 @@ a dead section job, on the first poll that sees it; `stalled:<job>:<activity>` a
 (AUTO: AUTO_STALL_AFTER) and not waiting on the owner; `stuck:<project>:<day>` ready or blocked sections but none
 active or failed, on two fetches STUCK_AFTER (AUTO: PROJECT_EVERY) apart; `review:<project>:<day>` the daily drift check
 once something merged; `verify:<project>:<day>:<sig>` (AUTO) the hub holds the project at the done gate (v3.77) and nothing
-is open, once a day and again when the done jobs (sig) change after fix jobs finish.
+is open, once a day and again when the done jobs (sig) change after fix jobs finish; `fast-fix:<id>:<what>:<day>`
+(AI-managed) a fast fix that is stuck (fast_fix.py).
 Limits: a fault runs once (saved tries), one run per project at a time (its plan job), RUNS_PER_DAY (AUTO:
 AUTO_RUNS_PER_DAY) per project per UTC day (saved), none while the lane's project usage cap blocks projects. A trigger
 waits in manager_q (saved). Past that cap a recovery run (any key but review: and verify:) has RECOVERY_RUNS_PER_DAY
@@ -14,11 +15,10 @@ more (manager_runs["recovery:<project>"]); with both used up a fault waits in ma
 plan job gets one HELPMEE per project per day, while a first try (_manager_first) goes the usual way.
 """
 import hashlib
-import time
 
 from opsctl import agents, limits
 from opsctl.hub import HubError, seconds
-from opsctl.listen.common import ENDED, MERGE_REFUSED, _active
+from opsctl.listen.common import ENDED, MERGE_REFUSED, _active, _day
 from opsctl.listen.project_scribe import JOB_KEYS, PROJECT_EVERY
 
 STALL_AFTER = 6 * 3600
@@ -32,10 +32,6 @@ OWNER_FLAGS = {"question", "helpmee"}
 FIRST = {"question": "an open question, for you to answer before BigBossSteven or the owner",
          "helpmee": "a HELPMEE flag to the owner", "devops": "a devops flag, before Devops", "stalled": "a stalled flag",
          "qa-fail": "QA Kevin failed its PR; his findings follow (the Builder is resumed with them after your run)"}
-
-
-def _day(now):
-    return time.strftime("%Y-%m-%d", time.gmtime(now))
 
 
 def faults(p, now, stuck_since):
@@ -84,7 +80,7 @@ def faults(p, now, stuck_since):
         sig = hashlib.sha1(",".join(sorted(str(j.get("id")) for j in rest if j.get("state") == "done")).encode()).hexdigest()[:12]
         out.append(("verify:%s:%s:%s" % (pid, _day(now), sig), "Every section is finished and the hub holds the project at the done "
                     "gate: run the final verification."))
-    return out
+    return out + (p.get("fast_fix_faults") or [])
 
 
 class ManagerMixin:

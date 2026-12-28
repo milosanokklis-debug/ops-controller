@@ -1,6 +1,7 @@
 """The listener's part of a fast fix: it merges the fast, undo and permanent PRs of an AI-managed project once CI is really
 green, keeps the hub's record in step with GitHub, and tells DevOps and then the PM when the permanent PR is missing."""
 import json
+from unittest import mock
 
 from opsctl.hub import HubError
 from opsctl.listen import fast_fix
@@ -138,6 +139,17 @@ class MergeTest(FastFixCase):
         self.run_for(300)
         self.assertEqual((self.merges(), self.record["state"]), ([], "closed"))
 
+    def test_the_permanent_pr_is_still_read_after_github_refused_the_undo(self):
+        self.merged(permanent_pr=PERMANENT, permanent_sha=B)
+        self.undoing()
+        self.views.update({PERMANENT: view(B), UNDO: view(C)})
+        gh = self.gh
+        self.L.gh = lambda repo, argv: (1, "review required") if argv[:2] == ["pr", "merge"] else gh(repo, argv)
+        self.run_for(300)
+        self.views[PERMANENT].update(state="MERGED")
+        self.run_for(700)
+        self.assertEqual(self.record["state"], "closed")
+
     def test_the_read_budget(self):
         self.opened([check(None, "IN_PROGRESS")])
         self.run_for(HOUR)
@@ -174,9 +186,9 @@ class MergeTest(FastFixCase):
         self.opened([check(None, "IN_PROGRESS")])
         self.run_for(300)
         self.restart_listener()
-        self.assertIn(self.fid, self.L.fast_fixes)
         self.views[FAST] = view(A)
-        self.run_for(300)
+        with mock.patch.object(self.L.hub, "list_projects", side_effect=HubError("down", 503)):  # only the saved state has it
+            self.run_for(300)
         self.assertEqual(self.record["state"], "merged")
         self.restart_listener()
         self.run_for(300)
@@ -219,14 +231,18 @@ class FollowUpTest(FastFixCase):
         self.assertEqual(len(self.pm_events()), 1)
         self.assertTrue(self.pm_events()[0].startswith("fast-fix:%s:no-permanent:" % self.fid))
         self.end("pm")
-        self.run_for(HOUR)
+        self.run_for(1500)
         self.assertEqual(len(self.pm_events()), 1)
+        self.run_for(HOUR)  # past midnight UTC
+        self.assertEqual(len(set(self.pm_events())), 2)
         self.assertEqual(self.record["state"], "merged")
 
     def test_a_refused_flag_reaches_the_pm_at_once(self):
         self.w.jobs[self.job]["state"] = "done"
         self.merged()
-        self.run_for(400)
+        self.run_for(300)
+        self.end("pm")  # it had the event of the job that is done
+        self.run_for(100)
         self.assertEqual(len(self.pm_events()), 1)
 
     def pm_hears(self, what, secs=400):

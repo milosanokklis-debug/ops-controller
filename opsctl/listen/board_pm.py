@@ -13,8 +13,8 @@ hub before v3.109 and standing_board_pm false keep today's path.
 """
 from opsctl import agents, limits, managed, rules
 from opsctl.hub import HubError
-from opsctl.listen.common import ENDED, MERGE_REFUSED, _active, update_notice
-from opsctl.listen.project_manager import _day
+from opsctl.listen.common import ENDED, MERGE_REFUSED, _active, _day, update_notice
+from opsctl.listen.fast_fix import FLAG
 from opsctl.listen.project_scribe import JOB_KEYS
 from opsctl.pmcli import PREFIX, RETRYABLE
 
@@ -63,7 +63,7 @@ class BoardPmMixin:
             return None
         text = str(text or "")
         if job.get("project_role") == "plan" or (kind == "helpmee" and _owners(text)) \
-                or (kind == "devops" and text.startswith(PREFIX)):
+                or (kind == "devops" and text.startswith((PREFIX, FLAG))):
             return False
         key, event = "pm:%s:%s" % (kind, ref), "%s:%s" % (kind, ref)
         if kind == "devops":
@@ -173,7 +173,8 @@ class BoardPmMixin:
             if fault in cancelled:
                 continue
             event = ":".join(fault.split(":")[:2]) if fault.startswith("dead:") else fault
-            self._pm_event("pm:%s" % event, event, plan, fault.split(":")[1], line, "")
+            about = fault.split(":")[1:3 if fault.startswith("fast-fix:") else 2]  # each trouble of a fast fix is its own problem
+            self._pm_event("pm:%s" % event, event, plan, ":".join(about), line, "")
 
     def _pm_jobs(self, jobs, now):
         """A board job that left the open list and failed or died is an event; one that is open again may be one again."""

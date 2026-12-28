@@ -37,7 +37,7 @@ def parser():
         return c
 
     s = sub.add_parser("show", help="JSON: the board's jobs with state, waiting time, last progress, flags and CI of open PRs, "
-                       "and its log")
+                       "its log and its fast fixes")
     s.add_argument("--job", help="one job in full instead: task, handoff, progress, questions, flags")
     a = action("answer", "answer an open question on a job")
     a.add_argument("--question", required=True)
@@ -270,7 +270,8 @@ def _board(hub, board, env, gh):
     listener = state.load(config.state_dir(env)).get("listener") or {}
     seen = listener.get("progress") or {}
     jobs = [_shown(j, (seen.get(j["id"]) or {}).get("entries") or [], gh) for js in view["jobs"].values() for j in js]
-    return {"board": view["board"], "jobs": jobs, "log": view.get("log") or []}
+    return {"board": view["board"], "jobs": jobs, "log": view.get("log") or [],
+            "fast_fixes": view.get("fast_fixes") or []}
 
 
 def _job_prs(j):

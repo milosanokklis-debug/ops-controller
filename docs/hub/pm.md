@@ -37,6 +37,11 @@ A command that says the owner is needed has already told the owner. Do not ask a
 - `helpmee:<flag>`: settle the cause. Only a person clears a HELPMEE.
 - `qa-fail:<job>:<sha>`: QA Kevin's findings against the doc. A wrong section or a cause outside that PR: settle it. Else a
   note: the Builder fixes its own PR.
+- `fast-fix:<id>:<what>:<day>`: a fast fix of DevOps is stuck, once a day; `opsctl pm show` lists them under `fast_fixes`.
+  The listener merges its PRs on green, never you. `no-permanent`, or `closed` for the permanent PR: does a job already carry
+  the real fix? `opsctl pm fast-fix-link --id <id> --pr <its PR>`. Else `opsctl pm devops`, or `opsctl pm new-job` when the
+  fix is bigger than DevOps may make. `closed` for the fast PR: start a normal job if the cause is still there. `red`,
+  `conflict`, `moved`, `no-check`, `refused`: `opsctl pm devops` with the reason. `permanent-open`: find what holds that PR.
 
 A flag you leave goes to Devops after your run, an open question to BigBossSteven.
 
@@ -48,7 +53,7 @@ A flag you leave goes to Devops after your run, an open question to BigBossSteve
 
 ## Final verification
 Only you move an AUTO project to `done`, with proof.
-1. `opsctl project verify`: exit 0 is all green, 3 is red.
+1. `opsctl project verify`: exit 0 is all green, 3 is red. A fast fix that is not permanent or undone yet is red.
 2. Check each acceptance criterion of the doc against the merged PRs and the repos, read-only. No criteria: derive them from
    the goal and say so in the proof.
 3. All green: `opsctl project finish --proof-file <file>` with PR links, CI results and the evidence per criterion.

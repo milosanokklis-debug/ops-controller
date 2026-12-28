@@ -11,6 +11,13 @@
 - The Taskmaster checks an AI-managed project once, when all its sections are finished: the project's goal, across the PRs
   of all its finished jobs. Other jobs are still checked one by one. Needs hub v3.116; with an older hub each job of the
   project is checked as before (job 175f4879).
+- In an AI-managed project Devops can unblock work with a fast fix: `opsctl job fast-fix open` opens a small PR (at most 5
+  files and 50 changed lines, no migration, secret, sign-in or CI file) that the listener merges as soon as CI is green. A
+  second PR then makes it permanent (`fast-fix permanent`, or a job's PR with `opsctl pm fast-fix-link`), or a revert PR
+  undoes it (`fast-fix undo`). The hub keeps the record; the PM hears of a fast fix that stays stuck, and a project cannot
+  finish with an open one. A fix that is not allowed becomes a normal job. Devops of these projects starts as plain Claude
+  Code and reads `opsctl docs devops`. Classic projects and standing boards work as before. Needs hub v3.115 (job
+  d761d7cf).
 - The owner can talk to the project manager of any AI-managed project or standing board. It answers each message with a
   reply (`opsctl pm reply`), and can change a priority, start up to 5 jobs per message or stop a job because the owner
   asked. Decisions, preferences and open points are kept (`opsctl pm remember`, `forget`) and are in the prompt of every

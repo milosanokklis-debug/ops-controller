@@ -868,6 +868,46 @@ class HubCallsTest(unittest.TestCase):
         self.assertIn("opsctl pm: refused", out.getvalue())
 
 
+class FastFixLinkTest(PmCase):
+    """`fast-fix-link`: the PR of a normal job becomes the permanent PR of a fast fix (hub v3.115)."""
+
+    def setUp(self):
+        super().setUp()
+        job = self.in_project()
+        self.w.fast_fixes["f1"] = {"id": "f1", "project_id": self.pid, "job_id": job, "repo": "o/main", "state": "merged",
+                                   "fast_pr": "https://github.com/o/main/pull/3", "permanent_pr": None, "permanent_sha": None,
+                                   "undo_pr": None}
+        self.w.jobs[self.in_project()]["pr_url"] = PR
+
+    def link(self, pr=PR, fid="f1"):
+        return ("fast-fix-link", "--id", fid, "--pr", pr, "--why", WHY)
+
+    def test_the_pr_of_a_normal_job_is_linked_and_logged(self):
+        self.done(*self.link())
+        f = self.w.fast_fixes["f1"]
+        self.assertEqual((f["permanent_pr"], f["permanent_sha"], f["state"]), (PR, None, "merged"))
+        self.assertIn(WHY, self.log()[-1])
+        self.assertIn(PR, self.log()[-1])
+
+    def test_show_lists_the_records(self):
+        self.assertEqual([f["id"] for f in json.loads(self.done("show"))["fast_fixes"]], ["f1"])
+        self.w.fast_fix_routes = False
+        self.assertEqual(json.loads(self.done("show"))["fast_fixes"], [])
+
+    def test_a_pr_of_another_repo_or_of_no_job_is_refused(self):
+        other = "https://github.com/o/side/pull/7"
+        self.w.jobs[self.in_project()]["pr_url"] = other
+        self.assertIn("o/main", self.refused(*self.link(other)))
+        self.refused(*self.link("https://github.com/o/main/pull/8"))
+        self.refused(*self.link("https://github.com/o/main/pull/3"))
+
+    def test_an_unknown_fix_an_undone_one_and_a_standing_board_are_refused(self):
+        self.refused(*self.link(fid="f2"))
+        self.refused(*self.link(), board=STANDING)
+        self.w.fast_fixes["f1"]["undo_pr"] = "https://github.com/o/main/pull/9"
+        self.refused(*self.link())
+
+
 class EfficiencyTest(PmCase):
     """`propose` files what the listener saved about a job; only the PM of a proposal's hub-lane board decides it."""
 

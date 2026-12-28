@@ -34,7 +34,8 @@ class AuxMixin:
         return bool(self.login_hold or now < self.usage_until
                     or board and any(a.get("board") == board for a in self.aux.values()))
 
-    def _launch_aux(self, jid, role, job, now, key, text, check=None):
+    def _launch_aux(self, jid, role, job, now, key, text, check=None, in_managed=False):
+        """in_managed: the job is in an AI-managed project, where a role of the role table starts from its entry."""
         board = agents.board_id(job) if role == "pm" else None
         if self._aux_held(board, now):
             return None
@@ -47,7 +48,7 @@ class AuxMixin:
         sid = self.new_sid()
         rule, hooks, board_env = managed.additions(self, role, job, now, key=key)
         cmd = agents.command(role, job, cwd=cwd, session_id=sid, text=text + rule, env=self.env,
-                             add_dirs=_add_dirs(cwd, overlay), hooks=hooks)
+                             add_dirs=_add_dirs(cwd, overlay), hooks=hooks, managed=in_managed)
         try:
             env = agents.env(self.env, role, jid, self.state_dir, gh_token=(overlay or {}).get("GH_TOKEN"), check=check)
             env.update({k: v for k, v in (overlay or {}).items() if k != "GH_TOKEN"}, **board_env)
@@ -134,8 +135,7 @@ class AuxMixin:
         browser_key = "devops-browser:%s" % asked["id"] if asked else None
         if (asked and asked["ended"] >= (browser_gate.seconds(f.get("set_at")) or 0)
                 and not self.tries.get(browser_key)):
-            if self._launch_aux(jid, "devops", job, now, browser_key,
-                                self._devops_prompt(jid, job, f, killed, self._browser_answer(asked))):
+            if self._start_devops(jid, job, f, now, browser_key, killed, self._browser_answer(asked)):
                 self.aux["%s:devops" % jid]["flag_key"] = key  # its kill is noted for the flag, not the question
             return
         if self._manager_first(jid, job, f.get("kind"), ref, f.get("reason"), now):
@@ -147,11 +147,19 @@ class AuxMixin:
                                    % (f.get("kind"), tries, " ".join(str(f.get("reason") or "").split())[:300])):
                     self.tries[key + ":helpmee"] = 1
             return
-        self._launch_aux(jid, "devops", job, now, key, self._devops_prompt(jid, job, f, killed))
+        self._start_devops(jid, job, f, now, key, killed)
 
-    def _devops_prompt(self, jid, job, f, *sections):
+    def _start_devops(self, jid, job, f, now, key, *sections):
+        try:
+            in_managed = managed.mode(self, job, now) == "managed"
+        except HubError as e:
+            self.log("job %s: project %s not read, so its mode is unknown and Devops is not started: %s" % (jid, job["project_id"], e))
+            return None
         extra = "\n\n".join(x for x in (self._slot_facts(jid), self._ci_facts(jid), *sections) if x)
-        return agents.prompt("devops", job, flag=f, extra=extra)
+        if in_managed:  # that run has no agent file
+            extra = extra.replace("see your system prompt", "see `opsctl docs devops`")
+        return self._launch_aux(jid, "devops", job, now, key, in_managed=in_managed,
+                                text=agents.prompt("devops", job, flag=f, extra=extra, env=self.env if in_managed else None, managed=in_managed))
 
     def _browser_answer(self, asked):
         said = (agents._answers([asked["question"]], self.lane, self.env) if asked["question"] else

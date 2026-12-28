@@ -15,7 +15,7 @@ API: `opsctl docs api` (ops-hub's `docs/api.md`; it says so when that is not ava
 - Verifier: in critical mode, an independent check of the branch at the PR head.
 - QA Kevin: the final reviewer of a PR, when the job requires him.
 - Taskmaster: tests a finished job (a managed project once, at its end) on the version that runs; problems become fix jobs, owner steps become to-dos.
-- Devops: fixes stalled sessions, tooling, auth and red CI.
+- Devops: fixes stalled sessions, tooling, auth and red CI; in an AI-managed project with fast fixes (`opsctl docs devops`).
 - Auditors: check agents and hub code, file findings and start fix jobs.
 - Project manager (PM, `opsctl docs pm`): one per AI-managed project and standing board (jobs without a project); gets
   questions, failures, flags and the owner's messages. Projects also have a Planner, Qualifier and scribe, classic ones a manager.

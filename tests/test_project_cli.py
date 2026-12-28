@@ -439,6 +439,17 @@ class ProjectCli(unittest.TestCase):
                 got, out = self.run_gh(gh, "verify")
                 self.assertEqual(got, rc, out)
 
+    def test_verify_is_red_while_a_fast_fix_is_open(self):
+        self.w.projects[self.pid].update(drive="auto", state="active")
+        self.done_section("https://github.com/o/main/pull/1")
+        f = {"id": "f1", "project_id": self.pid, "state": "merged", "fast_pr": "https://github.com/o/main/pull/3"}
+        self.w.fast_fixes["f1"] = f
+        rc, out = self.run_gh(self.fake_gh(), "verify")
+        self.assertEqual(rc, 3, out)
+        self.assertIn("pull/3", out)
+        f["state"] = "closed"
+        self.assertEqual(self.run_gh(self.fake_gh(), "verify")[0], 0)
+
     def test_finish_with_everything_green_posts_the_proof(self):
         self.w.projects[self.pid].update(drive="auto", state="active")
         for j in (self.section, self.change):

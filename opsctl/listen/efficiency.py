@@ -12,7 +12,7 @@ from opsctl import efficiency
 from opsctl.hub import HubError, seconds
 from opsctl.listen.common import ENDED, MERGE_REFUSED, update_notice
 from opsctl.listen.board_pm import PM_JOB_KEYS, _about
-from opsctl.listen.project_manager import _day
+from opsctl.listen.common import _day
 
 WATCH_KEYS = tuple(dict.fromkeys(PM_JOB_KEYS + ("title", "agent", "estimate")))
 SIGNAL_DAYS = 30

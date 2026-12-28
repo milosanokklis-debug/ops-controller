@@ -74,6 +74,10 @@ QA_PASS = ("QA Kevin passed every PR at its head: %s. Run `opsctl job done %s` n
            "it at that head.")
 
 
+def _day(now):
+    return time.strftime("%Y-%m-%d", time.gmtime(now))
+
+
 def _utc(t):
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 

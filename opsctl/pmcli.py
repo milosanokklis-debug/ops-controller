@@ -15,8 +15,8 @@ import sys
 import time
 from typing import NamedTuple
 
-from opsctl import ci, config, state
-from opsctl.agents import board_id, is_plan
+from opsctl import ci, config, fastfix, state
+from opsctl.agents import board_id, is_plan, job_prs
 from opsctl.claude import RepoError, parse_repo
 from opsctl.hub import HubError, seconds
 from opsctl.jobcli import _ID, ENDED, Refused, _gh, _Parser, request_restart
@@ -56,7 +56,7 @@ def parser():
         return c
 
     s = sub.add_parser("show", help="JSON: the board's jobs with state, waiting time, last progress, flags and CI of open PRs, "
-                       "its log, the chat with the owner, your memory and the results of earlier runs")
+                       "its log, its fast fixes, the chat with the owner, your memory and the results of earlier runs")
     s.add_argument("--job", help="one job in full instead: task, handoff, progress, questions, flags")
     a = action("answer", "answer an open question on a job")
     a.add_argument("--question", required=True)
@@ -93,6 +93,9 @@ def parser():
     o = action("note", "log what you saw or decided", job=False)
     o.add_argument("--job", help="the job of this board it is about")
     o.add_argument("--proof-file", help=CLAIM_PROOF_HELP)
+    f = action("fast-fix-link", "name the PR of a normal job as the permanent PR of a merged fast fix", job=False)
+    f.add_argument("--id", required=True, help="the fast fix, from `show`")
+    f.add_argument("--pr", required=True, help="a PR of a job of this project, on the repo of the fast fix")
     r = action("reply", "answer the owner's message you were started for", job=False)
     r.add_argument("--text-file", required=True)
     r.add_argument("--goal-file", help="a new project goal you propose; the owner saves it")
@@ -382,6 +385,19 @@ def _note(a):
     a.out.write("logged\n")
 
 
+def _fast_fix_link(a):
+    if a.p.get("standing") or "fast_fixes" not in a.p:
+        raise Refused("this board has no fast fixes (they need an AI-managed project and hub %s)" % fastfix.HUB)
+    f, pr = fastfix.record(a.p, a.args.id), a.args.pr
+    if f["undo_pr"]:
+        raise Refused("fast fix %s is being undone: %s" % (f["id"], f["undo_pr"]))
+    if not any(pr in job_prs(j, [f["repo"].lower()]) for js in a.hub.board(a.p["id"])["jobs"].values() for j in js):
+        raise Refused("%s is not a PR of a job on this board in %s, the repo of the fast fix" % (pr, f["repo"]))
+    a.hub.set_fast_fix(f["id"], {"permanent_pr": pr})
+    a.log(a.entry("fast fix %s: %s" % (f["id"], pr)))
+    a.out.write("linked\n")
+
+
 def _text(text, most):
     if not text.strip() or len(text) > most:
         raise Refused("the text must have 1 to %d characters, it has %d" % (most, len(text)))
@@ -441,7 +457,8 @@ def _escalate(a):
 
 ACTIONS = {"answer": _answer, "approve": _approve, "priority": _priority, "move": _move, "cancel": _cancel,
            "retry": _retry, "restart": _restart, "devops": _devops, "new-job": _new_job, "clear-flag": _clear_flag,
-           "propose": _propose, "decide": _decide, "note": _note, "escalate": _escalate, "reply": _reply,
+           "propose": _propose, "decide": _decide, "note": _note,
+           "fast-fix-link": _fast_fix_link, "escalate": _escalate, "reply": _reply,
            "remember": _remember, "forget": _forget}
 
 
@@ -454,7 +471,8 @@ def _board(hub, board, env, gh):
     except HubError:  # a hub without the chat, or one that failed: the rest is still worth showing
         chat = {}
     return {"board": view["board"], "jobs": jobs, "log": view.get("log") or [], "chat": chat.get("messages"),
-            "memory": chat.get("memory"), "results": chat.get("results")}
+            "memory": chat.get("memory"), "results": chat.get("results"),
+            "fast_fixes": view.get("fast_fixes") or []}
 
 
 def _shown(j, progress, gh):

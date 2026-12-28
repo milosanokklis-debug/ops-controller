@@ -469,7 +469,8 @@ def _repo_item(gh, repo):
 
 def verify(hub, p, env, gh):
     """{ok, prs, repos}: every PR of the project's done section and change jobs merged, CI green and QA Kevin's PASS
-    at its merged head where qa.why says so; each project repo's latest default-branch CI run a success."""
+    at its merged head where qa.why says so; each project repo's latest default-branch CI run a success. A fast fix
+    that is not permanent or undone yet is red, listed as fast_fixes."""
     prs, repos = [], list(p.get("repos") or [])
     for s in p.get("sections") or []:
         for r in [s.get("repo")] + list(s.get("related_repos") or []):
@@ -484,4 +485,6 @@ def verify(hub, p, env, gh):
         need_qa = _qa_why(job, env, p.get("mode") == "managed", gh, {pr: st and st["head"] for pr, (st, _) in states.items()})
         prs += [_pr_item(job, pr, st, err, need_qa) for pr, (st, err) in states.items()]
     items = prs + [_repo_item(gh, r) for r in repos]
-    return {"ok": all(i["ok"] for i in items), "prs": prs, "repos": items[len(prs):]}
+    fast = [{k: f.get(k) for k in ("id", "state", "fast_pr", "permanent_pr", "undo_pr")} for f in p.get("fast_fixes") or []
+            if f["state"] in ("open", "merged")]
+    return {"ok": not fast and all(i["ok"] for i in items), "prs": prs, "repos": items[len(prs):], **({"fast_fixes": fast} if fast else {})}

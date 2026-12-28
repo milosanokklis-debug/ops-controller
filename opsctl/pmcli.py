@@ -7,6 +7,7 @@ OPSCTL_PM_EVENT names the event of the run. An owner run is one whose event is a
 contract v3.113): only it may reply and cancel, and its message is the owner's yes to a priority or a new job.
 Exit 0 done, 1 hub error, 2 refused.
 """
+import argparse
 import json
 import os
 import re
@@ -16,6 +17,7 @@ from typing import NamedTuple
 
 from opsctl import config, state
 from opsctl.agents import board_id, is_plan
+from opsctl.claude import RepoError, parse_repo
 from opsctl.hub import HubError, seconds
 from opsctl.jobcli import _ID, ENDED, Refused, _gh, _Parser, request_restart
 from opsctl.projectcli import (CLAIM_PROOF_HELP, CLEARABLE, _limits_list, _read, hold_to_limits, log_change,
@@ -30,6 +32,14 @@ OWNER_ONLY = ("reply", "cancel")
 ASKS_THE_CHAT = OWNER_ONLY + ("priority", "new-job", "remember", "forget")  # these differ in an owner run
 JOBS_PER_MESSAGE = 5
 MAX_REPLY, MAX_MEMORY = 4000, 300  # the hub's limits
+
+
+def _repo(text):
+    try:
+        parse_repo(text)
+    except RepoError as e:
+        raise argparse.ArgumentTypeError(e)
+    return text
 
 
 def parser():
@@ -62,7 +72,7 @@ def parser():
     n.add_argument("--fault", help="the event key you were started for, e.g. failed:<job id>; not needed for an owner message")
     n.add_argument("--title", required=True)
     n.add_argument("--prompt-file", required=True)
-    n.add_argument("--repo")
+    n.add_argument("--repo", type=_repo)
     n.add_argument("--related-repo", action="append", default=[])
     action("clear-flag", "clear a settled devops or stalled flag").add_argument("--kind", required=True, choices=CLEARABLE)
     o = action("note", "log what you saw or decided", job=False)
@@ -270,8 +280,9 @@ def _new_job(a):
 
 
 def _same_work(p, job, args):
+    """Without --repo it is the board's first repo; a board without one takes the repo the hub gave the job."""
     repo = args.repo or next(iter(p.get("repos") or []), "")
-    return job["title"] == args.title and repo.lower() == (job.get("repo") or "").lower()
+    return job["title"] == args.title and (not repo or parse_repo(repo) == (job.get("repo") or "").lower())
 
 
 def _start_ordered(a, prompt, create):

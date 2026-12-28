@@ -301,7 +301,8 @@ def _start_on_standing_board(hub, p, args, prompt, key):
     repo = args.repo or next(iter(p["repos"]), None)
     body.update({k: v for k, v in (("repo", repo), ("related_repos", args.related_repo)) if v})
     j = hub.create_job(body)
-    return hub.submit_job(j["id"]) if j.get("state") == "draft" and _same_work(p, j, args) else j
+    ours = key.startswith("pm:") or _same_work(p, j, args)
+    return hub.submit_job(j["id"]) if j.get("state") == "draft" and ours else j
 
 
 def _clear_flag(a):

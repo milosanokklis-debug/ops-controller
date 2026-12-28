@@ -134,6 +134,10 @@ _PUSH = ("*git push*", "*git -* push*")
 PUSH_DENY = ["Bash(%s%s%s)" % (p, ref + b, end) for p in _PUSH for b in ("main", "master")
              for ref in (" ", ":", "heads/") for end in ("", " *")] + [
     "Bash(%s%s)" % (p, flag) for p in _PUSH for flag in (" --force*", " -f*", " -uf*", " +*")]
+# A managed Builder opens a PR only with `opsctl job pr-open` (opsctl/prlimit.py), which allows one per repo. The verb
+# after a flag needs an option or the end behind it, so `--json createdAt` and a comment's words are not hit.
+PR_CREATE_DENY = ["Bash(%s)" % c for v in ("create", "new") for c in (
+    "*gh pr %s*" % v, "*gh -* pr %s*" % v, "*gh pr -* %s -*" % v, "*gh pr -* %s" % v)]
 GRAFANA_READS = "(claude_ai_Grafana_Cloud|grafana)__(list|get|query|search)_"
 GOOGLE_FILES = "claude_ai_Google_(Drive|Docs|Slides)__"
 BUILDER_SPAWN = ("Explore", "kit-code:reviewer", "kit-code:simplicity-reviewer", "kit-code:verifier", "kit-code:runner")
@@ -169,6 +173,7 @@ def _known_agents():
 
 DENY_GROUPS = {"devops": DEVOPS_DENY, "qa": QA_DENY, "taskmaster": TASKMASTER_DENY,
                "manager": MANAGER_DENY, "devops-agent": ["Agent(devops)", "Agent(kit-core:devops)"],
+               "gh-pr-create": PR_CREATE_DENY,
                "not-builder-agents": ["Agent(%s)" % n for n in _known_agents() if n not in BUILDER_SPAWN]}
 TABLE = roles.load(DENY_GROUPS)
 TRUSTED = ("person:", "mcp:", "device:")  # answered_by prefixes whose answers are instructions (not "hub", "github")

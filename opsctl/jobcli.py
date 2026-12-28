@@ -20,7 +20,7 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-from opsctl import branch_repair, checksite, credential, direction, followup, gate, handoff as handoff_check, infra, lane_mcp, newrepo, proof, qa, ref_delete, state
+from opsctl import branch_repair, checksite, credential, direction, followup, gate, handoff as handoff_check, infra, lane_mcp, newrepo, prlimit, proof, qa, ref_delete, state
 from opsctl.agents import BUILDERS, TIERS, data_block, is_plan
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import MAX_TEXT, HubError
@@ -31,7 +31,7 @@ ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments", "attach", "repo-create",
                 "imagegen", "direction", "qa-request", "touched", "owner-step", "owner-action branch-repair", "owner-action ref-delete",
                 "owner-action credential", "proof run", "proof add", "proof list",
-                "proof check", "pr-drop", "followup", "park"},
+                "proof check", "pr-open", "pr-drop", "followup", "park"},
     "qualifier": {"show", "progress", "ask", "direction", "qualify", "attachments", "attach", "chat", "history", "board", "touched",
                   "new-repo ask", "new-repo create"},
     "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
@@ -174,6 +174,12 @@ def parser():
                    "no records FAIL (infra) and asks BigBossSteven")
     sub.add_parser("done", help="builder: every PR is merged or dropped; the job is done").add_argument(
         "--pr", required=True, action="append", help="a PR of the job; its other recorded PRs are checked too")
+    a = sub.add_parser("pr-open", help="builder of an AI-managed project: open the job's one PR on this repo, from the job's "
+                       "pushed branch; refused when the repo already has one for this job")
+    a.add_argument("--repo", required=True, help="owner/name, one of the job's repos")
+    a.add_argument("--title", required=True)
+    a.add_argument("--body-file", required=True)
+    a.add_argument("--draft", action="store_true")
     a = sub.add_parser("pr-drop", help="builder, devops: a PR of a multi-PR job was closed without a merge on purpose; it "
                        "no longer holds the job's done")
     a.add_argument("--pr", required=True)
@@ -1499,6 +1505,16 @@ def _after_merge_held(hub, jid, job):
     """A reason for each open after-merge item of the job; its proofs are read only when it has such items."""
     open_ = proof.after_merge_open(job, _job_proofs(hub, jid)) if job.get("after_merge") else []
     return ["%s: no passing proof" % handoff_check.label(key) for key in open_]
+
+
+def _pr_open(hub, jid, role, args, env, out):
+    from opsctl import agents
+    j = _find(hub, jid) or {}
+    repos = _job_repos(j, env)
+    pr = prlimit.open_pr(dict(j, id=jid), repos, args, env)
+    out.write("PR opened: %s\n" % pr)
+    _all_prs(hub, jid, agents.job_prs(j, repos) + [pr], "PR opened", out)
+    return 0
 
 
 def _pr_drop(hub, jid, role, args, env, out):
@@ -2927,7 +2943,7 @@ def _target_note(hub, jid, role, args, env, out):
 ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "progress": _progress, "ask": _ask, "new-repo": _new_repo, "helpmee": _helpmee, "infra-approve-from-task": _infra_approve_from_task,
            "infra-helpmee": _infra_helpmee, "imagegen": _imagegen,
            "direction": _direction, "answer": _answer,
-           "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done, "pr-drop": _pr_drop,
+           "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done, "pr-open": _pr_open, "pr-drop": _pr_drop,
            "finish": _finish, "mode": _mode, "flag": _flag,
            "restart": _restart, "park": _park, "attachments": _attachments, "attach": _attach, "fix-pr": _fix_pr, "repo-create": _repo_create, "ci-push": _ci_push,
            "handback": _handback, "finding": _finding, "followup": _followup, "spawn-fix": _spawn_fix, "target-note": _target_note,

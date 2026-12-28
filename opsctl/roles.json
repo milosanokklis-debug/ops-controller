@@ -5,7 +5,7 @@
     "model": null,
     "tools": null,
     "allow": null,
-    "deny": ["PushNotification", "RemoteTrigger", "SavePlugin", "Workflow", "devops-agent"]
+    "deny": ["PushNotification", "RemoteTrigger", "SavePlugin", "Workflow", "devops-agent", "gh-pr-create"]
   },
   "ops-builder": {
     "modes": ["classic"],

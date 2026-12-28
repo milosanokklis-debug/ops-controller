@@ -17,9 +17,9 @@ MIGRATION_DIRS = {"migrations", "migrate", "alembic", "prisma"}
 SECRET_WORDS = {"credential", "credentials", "token", "tokens"}
 SIGN_IN_WORDS = {"auth", "authn", "authz", "login", "logout", "signin", "signup", "session", "sessions", "oauth", "oidc",
                  "sso", "passkey", "password", "jwt", "permission", "permissions"}
-CI_DIRS = {".github", ".circleci", ".githooks", ".husky"}
+CI_DIRS = {".github", ".circleci", ".husky"}
 CI_FILES = {"scripts/verify.sh", ".gitlab-ci.yml"}
-GIT_HOOK = re.compile(r"(^|/)hooks/(.*/)?(pre|post|commit|prepare|applypatch|reference|sendemail|fsmonitor)-[^/]*$")
+GIT_HOOK = re.compile(r"(^|/)(\.?git[-_]?hooks?/|hooks/(.*/)?(pre|post|commit|prepare|applypatch|reference|sendemail|fsmonitor)-[^/]*$)")
 _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 
 

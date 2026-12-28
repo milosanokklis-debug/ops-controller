@@ -27,6 +27,7 @@ record until it is permanent or undone.
 Refused: more than 5 files or 50 changed lines, a binary file or symlink, and any migration, secret, sign-in or CI file. Then
 nothing is pushed and the command made a normal job (exit 2): log it and go on. Never split a fix to get under the limits.
 A fault in a repo outside the project: `opsctl job fix-pr`.
+While the project is paused or finished its repos get no fix: log the cause and clear the flag.
 
 ## Red CI on the job's PR
 In the PR's worktree: `git fetch origin`, `git merge origin/<branch>`.

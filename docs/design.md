@@ -397,7 +397,8 @@ A hub job's PR with red CI never waits on the owner.
 ### When CI runs
 CI runs once a PR is ready, and again only after a new push. The base branch's `greenlight.yml` decides: when it lists
 `ready_for_review` its jobs do not run on drafts (`ci.Reads.waits_for_ready`). That file and the base branch's required
-checks are each read from GitHub at most once per repo in 10 min, 144 a day, and only while a PR of it is watched. Every
+checks are each read from GitHub at most once per repo and base branch in 10 min, and only while a PR there is watched: 144
+a day, or 148 while the reads fail (the wait then grows from 1 to 10 minutes). Every
 other repo tests drafts, and the draft rules above hold there.
 - Green (`ci.read`) needs a success of every check the base branch requires, from the newest run at the head. A missing,
   skipped or neutral one is pending. Required checks that cannot be read: not green. A base branch that requires none:
@@ -709,7 +710,7 @@ use it. The job stays `done`; "checked" is a record beside it on the hub, which 
    keeps the run. When it ends, its clones and its website copy are removed.
 4. **Result.** `opsctl job check-result`, once. A run that ends without one is tried once more, then the hub settles the
    check as `cannot_verify`. A stop on the usage limit counts no try, and neither does a hub that could not be read:
-   the check is asked again in an hour.
+   the check is asked again in an hour, for at most 24 hours.
 
 | Outcome | Meaning | Needs |
 |---|---|---|

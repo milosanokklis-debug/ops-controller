@@ -118,8 +118,9 @@ def files_argv(pr):
 
 class Reads:
     """gh (argv -> (rc, output)) with PR reads that know the base branch's required checks. rules: {(repo, base):
-    (expires, names), (repo, base, WORKFLOW): (expires, waits for ready), pr: (head, its changed files or None, when they may
-    be read again, the wait)}, shared by a caller that lives longer than one read. now: that caller's clock."""
+    (read again at, names, wait), (repo, base, WORKFLOW): (read again at, waits for ready, wait), pr: (head, its changed
+    files or None, when they may be read again, the wait)}, shared by a caller that lives longer than one read. now: that
+    caller's clock."""
 
     def __init__(self, gh, rules=None, now=None):
         self.gh, self.rules, self.now = gh, {} if rules is None else rules, now
@@ -130,36 +131,42 @@ class Reads:
     def __call__(self, argv):
         return self.gh(argv)
 
+    def _cached(self, key, read):
+        """read(), at most once in RULES_TTL. After a failed one (None) the wait doubles from 1 minute to RULES_TTL: at most
+        148 reads a day per key while gh keeps failing."""
+        due, said, wait = self.rules.get(key) or (0, None, 0)
+        if self._time() < due:
+            return said
+        said = read()
+        wait = 0 if said is not None else min(wait * 2 or 60, RULES_TTL)
+        self.rules[key] = (self._time() + (wait or RULES_TTL), said, wait)
+        return said
+
     def required(self, repo, base):
         """The check names the rulesets of repo require on base, () for none, None when they cannot be read."""
-        hit = self.rules.get((repo, base))
-        if hit and hit[0] > self._time():
-            return hit[1]
+        return self._cached((repo, base), lambda: self._read_required(repo, base))
+
+    def _read_required(self, repo, base):
         rc, out = self.gh(rules_argv(repo, base))
         try:
             rules = json.loads(out) if rc == 0 else None
             if not isinstance(rules, list):
                 return None
-            names = tuple(sorted({c["context"] for r in rules if r["type"] == "required_status_checks"
-                                  for c in r["parameters"]["required_status_checks"]}))
+            return tuple(sorted({c["context"] for r in rules if r["type"] == "required_status_checks"
+                                 for c in r["parameters"]["required_status_checks"]}))
         except (ValueError, TypeError, KeyError):
             return None
-        self.rules[(repo, base)] = (self._time() + RULES_TTL, names)
-        return names
 
     def waits_for_ready(self, repo, base):
         """Whether CI of repo runs only once a PR is ready: greenlight.yml on base names `ready_for_review` outside a
         comment. None when it cannot be read."""
-        key = (repo, base, WORKFLOW)
-        hit = self.rules.get(key)
-        if hit and hit[0] > self._time():
-            return hit[1]
+        return self._cached((repo, base, WORKFLOW), lambda: self._read_waits_for_ready(repo, base))
+
+    def _read_waits_for_ready(self, repo, base):
         rc, out = self.gh(workflow_argv(repo, base))
         if rc != 0 and "HTTP 404" not in str(out):
             return None
-        waits = rc == 0 and bool(re.search(r"\bready_for_review\b", re.sub(r"#.*", "", out)))
-        self.rules[key] = (self._time() + RULES_TTL, waits)
-        return waits
+        return rc == 0 and bool(re.search(r"\bready_for_review\b", re.sub(r"#.*", "", out)))
 
     def files(self, pr, head):
         """Every path the PR changes, the old name of a moved file too, or None when the full list cannot be read. Read

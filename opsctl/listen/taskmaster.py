@@ -5,7 +5,7 @@ import shutil
 
 from opsctl import agents, checks, checksite
 from opsctl.ci import without_tokens
-from opsctl.hub import HubError
+from opsctl.hub import HubError, seconds
 from opsctl.listen.common import MODE_WAIT_MAX, plan
 
 CHECK_EVERY = 600  # 144 claims a day per device
@@ -37,7 +37,8 @@ class TaskmasterMixin:
                     return
             except Exception as e:  # noqa: BLE001  # one job's check must not stop the queue
                 self.log("job %s: its check did not start: %r" % (check["job_id"], e))
-                self.check["hub_down"] = isinstance(e, HubError) and (e.status in (None, 429) or e.status >= 500)
+                self.check["hub_down"] = (isinstance(e, HubError) and (e.status in (None, 429) or e.status >= 500)
+                                          and now - (seconds(check["queued_at"]) or 0) < checks.WAIT_MAX)
                 self._check_end()
                 return
             self.check = None

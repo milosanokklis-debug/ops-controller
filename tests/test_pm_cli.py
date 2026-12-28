@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 from opsctl import cli, limits, projectcli, state
-from opsctl.hub import CliHub
+from opsctl.hub import CliHub, HubError
 from tests.fakes import FakeHubCli, tmpdir
 from tests.memhub3 import World
 from tests.test_pm_limits import DOC, SECTIONS, Recorder
@@ -21,7 +21,7 @@ FIX = "Fix the failing date test in the parser"
 STANDING = "general-work"
 WHY = "the doc says so"
 PR = "https://github.com/o/main/pull/7"
-READS = ("job", "get_project", "board")
+READS = ("job", "get_project", "board", "board_chat")
 
 
 class PmCase(unittest.TestCase):
@@ -56,10 +56,10 @@ class PmCase(unittest.TestCase):
             {"__typename": "CheckRun", "name": "verify", "status": "COMPLETED", "conclusion": "FAILURE",
              "detailsUrl": "https://ci.test/1"}]})
 
-    def run_(self, *argv, board=None, job=None, role="pm", main=None):
+    def run_(self, *argv, board=None, job=None, role="pm", main=None, event="failed:x"):
         board = board or self.pid
         env = {"OPSCTL_ROLE": role, "OPSCTL_JOB_ID": job or (self.plan if board == self.pid else self.event),
-               "OPSCTL_STATE_DIR": self.state, "OPSCTL_BOARD_ID": board}
+               "OPSCTL_STATE_DIR": self.state, "OPSCTL_BOARD_ID": board, "OPSCTL_PM_EVENT": event}
         out = io.StringIO()
         rc = (main or pmcli.main)(list(argv), env=env, hub=self.hub, out=out, gh=self.gh)
         return rc, out.getvalue()
@@ -98,6 +98,13 @@ class PmCase(unittest.TestCase):
 
     def new_job(self, prompt=FIX, *more, title="Fix the parser", fault="failed:x"):
         return ("new-job", "--fault", fault, "--title", title, "--prompt-file", self.file(prompt), "--why", WHY, *more)
+
+    def said(self, board, text="Do it"):
+        """The event of the run an owner message on this board starts."""
+        return "message:%d" % self.w.owner_message(board, text)
+
+    def order(self, prompt=FIX, *more, title="Fix the parser"):
+        return ("new-job", "--title", title, "--prompt-file", self.file(prompt), "--why", WHY, *more)
 
     def helpmees(self):
         return [(f["job_id"], f["reason"]) for f in self.w.flags if f["kind"] == "helpmee" and f["cleared_at"] is None]
@@ -252,6 +259,14 @@ class PowersTest(PmCase):
                 jid = self.done(*self.new_job(), board=board, job=event).split()[-1]
                 self.assertEqual(self.w.jobs[jid]["board_id"], board)
 
+    def test_a_draft_of_the_same_fault_is_submitted_whatever_its_new_title(self):
+        submit = self.hub.submit_job
+        self.hub.submit_job = lambda jid: (_ for _ in ()).throw(HubError("down", 503))
+        self.assertEqual(self.run_(*self.new_job(), board=STANDING)[0], 1)
+        self.hub.submit_job = submit
+        jid = self.done(*self.new_job(title="Repair the parser"), board=STANDING).split()[-1]
+        self.assertNotEqual(self.w.jobs[jid]["state"], "draft")
+
     def test_the_same_fault_starts_one_job(self):
         for board in (self.pid, STANDING):
             with self.subTest(board=board):
@@ -325,7 +340,7 @@ class ShowTest(PmCase):
                                  ("Parser", "review", ["devops"], 1))
                 self.assertEqual((job["state_since"], job["last_progress"]), (self.w.now - 7200, {"at": 2, "text": "opened the PR"}))
                 self.assertEqual(job["prs"], [{"pr": PR, "merged": False, "ci": "red", "failing": ["verify"]}])
-                self.assertEqual([c[0] for c in self.hub.sent], ["board"], "one board read, nothing more")
+                self.assertEqual([c[0] for c in self.hub.sent], ["board", "board_chat"], "one read of each, nothing more")
 
     def test_waiting_time_in_minutes(self):
         jid = self.on_board(state="awaiting_approval", state_since=0)
@@ -357,10 +372,10 @@ class ShowTest(PmCase):
 class LimitsTest(PmCase):
     """What the limits keep for the owner: exactly one HELPMEE, one log entry and no action."""
 
-    def assert_stopped(self, board, key, *argv, flag_job, main=None):
+    def assert_stopped(self, board, key, *argv, flag_job, main=None, event="failed:x"):
         before = json.dumps([self.w.jobs, self.w.questions, self.p["sections"], self.p["doc"]], default=str)
         for _ in range(2):
-            rc, out = self.run_(*argv, board=board, main=main)
+            rc, out = self.run_(*argv, board=board, main=main, event=event)
             self.assertEqual(rc, 2, out)
             self.assertIn("needs the owner: %s (" % key, out)
         self.assertEqual(json.dumps([self.w.jobs, self.w.questions, self.p["sections"], self.p["doc"]], default=str), before)
@@ -396,6 +411,11 @@ class LimitsTest(PmCase):
                 self.assertFalse(os.path.exists(os.path.join(self.state, "requests")))
                 self.w.person_clear_flag(flag_job, "helpmee")
                 self.p["changes"].clear()
+
+    def test_an_owner_message_does_not_lift_the_limit_on_cancel(self):
+        self.asks("sections")
+        self.assert_stopped(self.pid, "sections", "cancel", "--job", self.in_project(), "--why", WHY, flag_job=self.plan,
+                            event=self.said(self.pid, "How far are we?"))
 
     def test_the_projects_document_and_sections(self):
         section = json.dumps([SECTIONS[0], dict(SECTIONS[1], summary="Show the time")])
@@ -455,6 +475,262 @@ class LimitsTest(PmCase):
         self.w.person_clear_flag(jid, "helpmee")
         self.w.board_entries.clear()
         self.assert_stopped(STANDING, "money", "restart", "--job", jid, "--why", "buy the pro plan first", flag_job=self.event)
+
+    def test_the_owners_own_request_is_their_yes_to_a_priority_and_a_new_job(self):
+        self.p["limits"] = {"version": 4, "rules": {"priority": "ask", "new_job": "ask"}, "notes": []}
+        jid, asked = self.in_project(), self.said(self.pid)
+        self.done("priority", "--job", jid, "--to", "0", "--why", WHY, event=asked)
+        self.done(*self.order(), event=asked)
+        self.assertEqual((self.w.jobs[jid]["priority"], self.helpmees()), (0, []))
+        self.p["changes"].clear()
+        self.assert_stopped(self.pid, "priority", "priority", "--job", jid, "--to", "1", "--why", WHY, flag_job=self.plan)
+
+    def test_what_else_the_owner_kept_still_stops_a_run_they_started(self):
+        for board, flag_job in ((self.pid, self.plan), (STANDING, self.event)):
+            for key, argv in (("money", self.order("Pay for the pro plan and use it")),
+                              ("other_lane", self.order(FIX, "--repo", "someone/else"))):
+                with self.subTest(board=board, key=key):
+                    self.assert_stopped(board, key, *argv, flag_job=flag_job, event=self.said(board))
+                    self.w.person_clear_flag(flag_job, "helpmee")
+                    self.p["changes"].clear()
+                    self.w.board_entries.clear()
+        failed = self.in_project(state="failed")
+        self.asks("retry")
+        self.assert_stopped(self.pid, "retry", "retry", "--job", failed, "--why", WHY, flag_job=self.plan,
+                            event=self.said(self.pid))
+
+
+class OwnerRunTest(PmCase):
+    """What only a run that an owner message started may do, on both kinds of board."""
+
+    def test_reply(self):
+        for board, _ in self.boards():
+            with self.subTest(board=board):
+                event = self.said(board, "How far are we?")
+                self.done("reply", "--text-file", self.file("Two of three are done."), "--why", WHY, board=board, event=event)
+                self.assertEqual(self.w.replies(board), [(int(event[8:]), "Two of three are done.")])
+                self.assertEqual(self.log(board), ["manager: reply: %s (%s)" % (WHY, event)])
+
+    def test_a_reply_can_propose_a_goal_and_limits_and_changes_neither(self):
+        before, event = (self.p["doc"], self.p.get("goal"), self.p["limits"]), self.said(self.pid, "Also do times")
+        self.done("reply", "--text-file", self.file("Save this to change it."), "--goal-file", self.file("Dates and times"),
+                  "--limits-file", self.file('{"rules": {"priority": "ask"}}'), "--why", WHY, event=event)
+        self.assertEqual(self.w.board_entries[-1]["proposal"],
+                         {"goal": "Dates and times", "limits": {"rules": {"priority": "ask"}, "notes": []}})
+        self.assertEqual((self.p["doc"], self.p.get("goal"), self.p["limits"]), before)
+
+    def test_a_reply_that_the_hub_would_not_take_is_refused_first(self):
+        text, why = ("--text-file", self.file("Yes")), ("--why", WHY)
+        self.refused("reply", *text, "--limits-file", self.file('{"rules": {"x": "ask"}}'), *why, event=self.said(self.pid))
+        self.refused("reply", *text, "--goal-file", self.file("x"), *why, board=STANDING, event=self.said(STANDING))
+        for bad in ("  ", "x" * 4001):
+            self.refused("reply", "--text-file", self.file(bad), *why, event=self.said(self.pid))
+
+    def test_cancel(self):
+        for board, jid in self.boards():
+            with self.subTest(board=board):
+                event = self.said(board, "Stop it")
+                self.done("cancel", "--job", jid, "--why", WHY, board=board, event=event)
+                self.assertEqual((self.w.jobs[jid]["state"], self.w.jobs[jid]["note"]), ("cancelled", "cancelled: PM: " + WHY))
+                self.assertEqual(self.log(board), ["manager: cancel: %s (job %s)" % (WHY, jid)])
+                for state in ("cancelled", "done", "failed", "dead"):
+                    self.w.jobs[jid]["state"] = state
+                    self.assertIn(state, self.refused("cancel", "--job", jid, "--why", WHY, board=board, event=event))
+
+    def test_the_owner_stops_a_job_whoever_started_it_and_an_event_run_none_the_owner_asked_for(self):
+        for board, _ in self.boards():
+            with self.subTest(board=board):
+                event = self.said(board, "Fix the parser")
+                jid = self.done(*self.order(), board=board, event=event).split()[-1]
+                self.assertIn("only the owner cancels it", self.refused("cancel", "--job", jid, "--why", WHY, board=board))
+                self.done("cancel", "--job", jid, "--why", WHY, board=board, event=self.said(board, "Stop it"))
+                self.assertEqual((self.w.jobs[jid]["state"], self.helpmees()), ("cancelled", []))
+
+    def test_the_projects_plan_job_is_never_cancelled(self):
+        self.assertIn("plan", self.refused("cancel", "--job", self.plan, "--why", WHY, event=self.said(self.pid)))
+
+    def test_new_jobs_are_one_per_piece_of_work_and_not_counted_as_the_pms(self):
+        for board, _ in self.boards():
+            with self.subTest(board=board):
+                for n in range(3):
+                    self.done(*self.new_job(fault="f%d" % n), board=board)
+                event = self.said(board, "Fix the parser and the docs")
+                first = self.done(*self.order(), board=board, event=event)
+                other = self.done(*self.order("Write the docs", title="Write the docs"), board=board, event=event)
+                self.assertNotEqual(first, other)
+                self.assertEqual(self.done(*self.order(), board=board, event=event), first)
+                self.assertEqual(self.done(*self.order("Write the docs", title="Write the docs"), board=board, event=event), other)
+                self.assertEqual([self.w.jobs[o.split()[-1]]["idempotency_key"] for o in (first, other)],
+                                 ["chat:%s:%s:%d" % (board, event[8:], n) for n in (1, 2)])
+                self.assertNotIn(self.w.jobs[other.split()[-1]]["state"], ("draft",))
+
+    def test_a_draft_left_by_other_work_of_the_same_message_stays_a_draft(self):
+        submit, event = self.hub.submit_job, self.said(STANDING, "Fix the parser and the docs")
+        self.hub.submit_job = lambda jid: (_ for _ in ()).throw(HubError("down", 503))
+        self.assertEqual(self.run_(*self.order(), "--why", WHY, board=STANDING, event=event)[0], 1)
+        self.hub.submit_job = submit
+        docs = self.done(*self.order("Write the docs", title="Write the docs"), board=STANDING, event=event).split()[-1]
+        left = next(j for j in self.w.jobs.values() if (j.get("idempotency_key") or "").endswith(event[7:] + ":1"))
+        self.assertEqual((left["state"], self.w.jobs[docs]["idempotency_key"][-2:]), ("draft", ":2"))
+
+    def test_the_same_title_in_another_repo_is_another_job(self):
+        self.w.jobs[self.event]["related_repos"] = ["o/side"]
+        for board, _ in self.boards():
+            with self.subTest(board=board):
+                event = self.said(board, "Fix the parser in both repos")
+                main, side, again = (self.done(*self.order(FIX, "--repo", repo), board=board, event=event)
+                                     for repo in ("o/main", "o/side", "O/Side"))
+                self.assertNotEqual(main, side)
+                self.assertEqual(side, again)
+                event = self.said(board, "Fix the parser in both repos, the side one first")
+                side = self.done(*self.order(FIX, "--repo", "o/side"), board=board, event=event)
+                default = self.done(*self.order(FIX), board=board, event=event)
+                self.assertNotEqual(side, default)
+                self.assertEqual(self.w.jobs[default.split()[-1]]["repo"], "o/main")
+                self.assertEqual(self.done(*self.order(FIX, "--repo", "o/main"), board=board, event=event), default)
+
+    def test_a_repo_given_as_its_url_is_that_repo(self):
+        spelled = ("https://github.com/o/main", "https://github.com/O/Main.git", "git@github.com:o/main.git", "O/Main", "o/main")
+        self.w.jobs[self.event]["related_repos"] = ["o/side"]
+        for board, _ in self.boards():
+            with self.subTest(board=board):
+                event, before = self.said(board, "Fix the parser"), len(self.w.jobs)
+                jobs = {self.done(*self.order(FIX, "--repo", repo, "--related-repo", repo.lower().replace("main", "side")),
+                                  board=board, event=event)
+                        for repo in spelled}
+                self.assertEqual((len(jobs), len(self.w.jobs) - before), (1, 1))
+                self.assertEqual(self.w.jobs[jobs.pop().split()[-1]]["repo"], "o/main")
+                self.assertEqual(self.helpmees(), [])
+
+    def test_an_unreadable_repo_is_refused_before_a_job_is_made(self):
+        event, before = self.said(self.pid, "Fix the parser"), len(self.w.jobs)
+        for flag in ("--repo", "--related-repo"):
+            rc, out = self.run_(*self.order(FIX, flag, "https://GitHub.com/o/main"), event=event)
+            self.assertEqual((rc, len(self.w.jobs)), (2, before), out)
+            self.assertIn("not a GitHub repo", out)
+        self.assertEqual(self.helpmees(), [])
+
+    def test_asked_again_after_the_hub_chose_the_repo_of_a_job_without_one(self):
+        self.w.jobs[self.event].update(repo="", related_repos=[])
+        event = self.said(STANDING, "Fix the parser")
+        first = self.done(*self.order(), board=STANDING, event=event)
+        self.w.jobs[first.split()[-1]]["repo"] = "o/side"
+        self.assertEqual(self.done(*self.order(), board=STANDING, event=event), first)
+
+    def test_at_most_five_new_jobs_per_message(self):
+        for board, _ in self.boards():
+            with self.subTest(board=board):
+                event = self.said(board)
+                for n in range(5):
+                    self.done(*self.order(title="Job %d" % n), board=board, event=event)
+                before = len(self.w.jobs)
+                rc, out = self.run_(*self.order(title="Job 5"), board=board, event=event)
+                self.assertEqual((rc, len(self.w.jobs)), (2, before), out)
+                self.assertIn("5 new jobs", out)
+                self.done(*self.order(title="Job 5"), board=board, event=self.said(board))
+
+    def orders(self, jid):
+        return [("reply", "--text-file", self.file("Yes")), ("cancel", "--job", jid)]
+
+    def test_an_event_run_may_neither_reply_nor_cancel_a_persons_job(self):
+        for board, jid in self.boards():
+            self.said(board)
+            for event in ("failed:x", "", "message:", "message:1 "):
+                for argv in self.orders(jid):
+                    with self.subTest(board=board, event=event, action=argv[0]):
+                        self.assertIn({"reply": "owner's message", "cancel": "only the owner cancels it"}[argv[0]],
+                                      self.refused(*argv, "--why", WHY, board=board, event=event))
+            self.assertIn("--fault", self.refused(*self.order(), board=board))
+
+    def test_a_message_of_another_board_or_none_starts_no_owner_run(self):
+        pm_note = "message:%d" % self.w.board_entry(STANDING, "log", "x", "device:d1")["seq"]
+        for board, jid in self.boards():
+            for event in (self.said("hub-fixes"), "message:0", "message:99", pm_note):
+                for argv in self.orders(jid) + [("priority", "--job", jid, "--to", "0"), self.order()[:-2],
+                                                ("remember", "--kind", "open", "--text", "x")]:
+                    with self.subTest(board=board, event=event, action=argv[0]):
+                        self.assertIn(event, self.refused(*argv, "--why", WHY, board=board, event=event))
+
+    def test_a_hub_without_the_chat_leaves_todays_commands(self):
+        self.w.board_chat = False
+        for board, jid in self.boards():
+            event = self.said(board)
+            self.done("priority", "--job", jid, "--to", "0", "--why", WHY, board=board, event=event)
+            self.done(*self.new_job(), board=board, event=event)
+            for argv in self.orders(jid):
+                self.refused(*argv, "--why", WHY, board=board, event=event)
+            shown = json.loads(self.done("show", board=board, event=event))
+            self.assertEqual((shown["chat"], shown["memory"], shown["results"]), (None, None, None))
+
+
+class MemoryTest(PmCase):
+    def remember(self, text="Docs before search", kind="decision", *more, **kw):
+        return self.done("remember", "--kind", kind, "--text", text, "--why", WHY, *more, **kw)
+
+    def items(self, board=None):
+        return [(m["kind"], m["text"], m["message_seq"]) for m in self.w.board_memory if m["board_id"] == (board or self.pid)]
+
+    def test_only_an_owner_run_marks_an_item_as_the_owners(self):
+        for board, _ in self.boards():
+            with self.subTest(board=board):
+                event = self.said(board)
+                self.remember(board=board, event=event)
+                self.remember("The CI is slow", "open", board=board)
+                self.assertEqual(self.items(board), [("decision", "Docs before search", int(event[8:])), ("open", "The CI is slow", None)])
+                self.assertEqual(len(self.log(board)), 2)
+                self.assertIn("manager: remember: %s (decision" % WHY, self.log(board)[0])
+
+    def test_an_item_is_replaced_and_forgotten(self):
+        self.remember()
+        item = str(self.w.board_memory[0]["id"])
+        self.remember("Search before docs", "decision", "--replaces", item)
+        self.assertEqual(self.items(), [("decision", "Search before docs", None)])
+        self.done("forget", "--id", item, "--why", "it is done")
+        self.assertEqual((self.items(), self.log()[-1]), ([], "manager: forget: it is done (item %s: Search before docs)" % item))
+
+    def test_an_event_run_can_neither_drop_nor_replace_what_the_owner_said(self):
+        for board, _ in self.boards():
+            with self.subTest(board=board):
+                event = self.said(board)
+                self.remember(board=board, event=event)
+                item, kept = str(self.w.board_memory[-1]["id"]), self.items(board)
+                for argv in (("forget", "--id", item), ("remember", "--kind", "open", "--text", "x", "--replaces", item)):
+                    self.assertIn("the owner's", self.refused(*argv, "--why", WHY, board=board))
+                self.assertEqual(self.items(board), kept)
+                self.done("forget", "--id", item, "--why", WHY, board=board, event=self.said(board, "Forget that"))
+                self.assertEqual(self.items(board), [])
+
+    def test_another_boards_item_stays(self):
+        self.remember(board=STANDING)
+        item = str(self.w.board_memory[0]["id"])
+        for argv in (("forget", "--id", item), ("remember", "--kind", "open", "--text", "x", "--replaces", item)):
+            rc, out = self.run_(*argv, "--why", WHY)
+            self.assertEqual(rc, 1, out)
+        self.assertEqual(len(self.items(STANDING)), 1)
+        self.assertEqual(self.log(), [])
+
+    def test_a_text_that_is_empty_or_too_long_is_refused(self):
+        for text in (" ", "x" * 301):
+            self.refused("remember", "--kind", "open", "--text", text, "--why", WHY)
+
+    def test_a_full_memory_says_what_to_do(self):
+        for n in range(30):
+            self.w.device("d1", "work").remember_on_board(self.pid, "open", "item %d" % n)
+        rc, out = self.run_("remember", "--kind", "open", "--text", "x", "--why", WHY)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("forget", out)
+
+    def test_show_has_the_chat_the_memory_and_the_results_of_this_board_only(self):
+        for board, _ in self.boards():
+            event = self.said(board, "To " + board)
+            self.remember("About " + board, board=board, event=event)
+            self.done("reply", "--text-file", self.file("From " + board), "--why", WHY, board=board, event=event)
+        for board in (self.pid, STANDING):
+            with self.subTest(board=board):
+                shown = json.loads(self.done("show", board=board))
+                self.assertEqual([m["text"] for m in shown["chat"]], ["To " + board, "From " + board])
+                self.assertEqual([m["text"] for m in shown["memory"]], ["About " + board])
+                self.assertEqual([r["text"].split(":")[1] for r in shown["results"]], [" reply", " remember"])
 
 
 class RefusalTest(PmCase):

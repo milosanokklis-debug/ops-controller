@@ -91,15 +91,22 @@ class ManagerMixin:
     """Methods of Listener (opsctl/listener.py); its state: manager_q, manager_runs (saved), stuck_since and
     project_plans (memory)."""
 
-    def _manager_check(self, p, now):
+    def _plan_job(self, p):
+        """The project's plan job, kept in project_plans; None when it has none."""
         plan = [j for j in p.get("jobs") or [] if j.get("project_role") == "plan"]
         if not plan:
-            return
+            return None
         job = {"id": plan[-1]["id"], "lane": p.get("lane"), "repo": (p.get("repos") or [None])[0],
                "related_repos": (p.get("repos") or [])[1:], "project_id": p["id"], "project_role": "plan",
                "state": plan[-1].get("state")}
-        auto = p.get("drive") == "auto"
         self.project_plans[p["id"]] = (job, p.get("drive"))
+        return job
+
+    def _manager_check(self, p, now):
+        job = self._plan_job(p)
+        if not job:
+            return
+        auto = p.get("drive") == "auto"
         found = faults(p, now, self.stuck_since)
         if p.get("mode") == "managed":
             self._pm_faults(p, job, found)

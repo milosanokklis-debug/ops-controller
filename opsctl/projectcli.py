@@ -359,10 +359,11 @@ def refuse_owners_question(hub, p, q, text):
         raise Refused("question %s is the owner's (%s): leave it open" % (q["id"], why))
 
 
-def start_fix_job(hub, p, args, flag_job, create):
+def start_fix_job(hub, p, args, flag_job, create, ordered=False):
     """The job create(prompt) makes, within the limits; refused when the hub's cap on manager jobs is reached."""
     prompt = _read(args.prompt_file)
-    hold_to_limits(hub, p, "new-job", args.title, flag_job, texts=[args.title, prompt], repos=[args.repo] + args.related_repo)
+    hold_to_limits(hub, p, "new-job", args.title, flag_job, texts=[args.title, prompt], repos=[args.repo] + args.related_repo,
+                   ordered=ordered)
     try:
         return create(prompt)
     except HubError as e:

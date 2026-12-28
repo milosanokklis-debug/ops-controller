@@ -452,6 +452,27 @@ class CliHub:
     def read_board_message(self, seq):
         return self._ok("POST", "/boards/messages/%d/read" % seq, {})[1]
 
+    # ---- contract v3.113 a board's chat and its PM's memory (404 on a hub before it)
+    def board_chat(self, board_id):
+        """{messages: the newest, oldest first (kind message: the owner's; reply_to: a reply), memory, results: newest first}."""
+        return self._ok("GET", "/boards/%s/chat" % _jid(board_id))[1]
+
+    def reply_board(self, board_id, reply_to, text, proposal=None):
+        """proposal: {goal?, limits?} the owner may save; nothing changes before."""
+        body = {"reply_to": reply_to, "text": text}
+        if proposal:
+            body["proposal"] = proposal
+        return self._ok("POST", "/boards/%s/replies" % _jid(board_id), body)[1]
+
+    def remember_on_board(self, board_id, kind, text, message_seq=None, replaces=None):
+        """message_seq: the owner message it comes from. 409 memory_full at 30 items."""
+        body = {"kind": kind, "text": text}
+        body.update({k: v for k, v in (("message_seq", message_seq), ("replaces", replaces)) if v is not None})
+        return self._ok("POST", "/boards/%s/memory" % _jid(board_id), body)[1]
+
+    def forget_on_board(self, board_id, item):
+        return self._ok("POST", "/boards/%s/memory/%d/remove" % (_jid(board_id), item), {})[1]
+
     # ---- contract v3.27 projects (docs/contract.md "v3.27 Projects"). A stale doc base_version is HubError 409
     # with body {"error": "version_conflict"}.
     def get_project(self, project_id):

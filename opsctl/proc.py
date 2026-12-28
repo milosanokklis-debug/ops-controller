@@ -46,8 +46,9 @@ def is_ours(pid, needle):
 
 
 class ProcHandle:
-    def __init__(self, popen, out_path):
-        self.popen, self.out_path, self.pid = popen, out_path, popen.pid
+    def __init__(self, popen, out_path, memory_max=None):
+        """memory_max: the MemoryMax in bytes the process runs under, None without one."""
+        self.popen, self.out_path, self.pid, self.memory_max = popen, out_path, popen.pid, memory_max
         self.reaper = None
 
     def poll(self):
@@ -70,6 +71,14 @@ class ProcHandle:
     def rate_limit(self):
         """The last rate_limit_info claude printed, or None."""
         return usage.read_stream(self.out_path)[0]
+
+    def memory_note(self):
+        """What to say when the ended process was likely killed for its memory use: a SIGKILL (137 from a shell) that
+        kill() did not send, under a memory limit. Else None. Nothing proves that the limit was the cause."""
+        if not self.memory_max or self.reaper is not None or self.poll() not in (-signal.SIGKILL, 128 + signal.SIGKILL):
+            return None
+        return ("killed (SIGKILL): likely over its memory limit of %.1f GB (setting agent_memory_max_pct)"
+                % (self.memory_max / 2 ** 30))
 
     def kill(self, grace=10):
         """SIGTERM the process group now; SIGKILL it after grace seconds if it is still there. Never blocks, and
@@ -151,4 +160,4 @@ class ProcLauncher:
                 p.stdin.close()
             except BrokenPipeError:
                 pass
-        return ProcHandle(p, base + ".json")
+        return ProcHandle(p, base + ".json", self.limits["memory_max_bytes"] if self.scoped else None)

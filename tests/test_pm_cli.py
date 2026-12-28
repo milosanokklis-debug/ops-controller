@@ -513,6 +513,9 @@ class OwnerRunTest(PmCase):
         jobs = {self.done(*self.order(FIX, "--repo", repo), event=event)
                 for repo in ("https://github.com/o/else", "https://github.com/O/Else.git", "o/else")}
         self.assertEqual((len(jobs), len(self.w.jobs) - before), (1, 1))
+        rc, out = self.run_(*self.order(FIX, "--repo", "https://GitHub.com/o/else"), event=event)
+        self.assertEqual((rc, len(self.w.jobs) - before), (2, 1), out)
+        self.assertIn("not a GitHub repo", out)
 
     def test_asked_again_after_the_hub_chose_the_repo_of_a_job_without_one(self):
         self.w.jobs[self.event].update(repo="", related_repos=[])

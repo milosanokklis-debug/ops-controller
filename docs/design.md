@@ -159,7 +159,7 @@ in the work lane), needs QA Kevin's PASS at each PR's head before it merges or i
 `required`). In an AI-managed project he reviews only risky PRs, in every lane: `qa.why` is the one rule of `opsctl job`
 and the listener, and `opsctl/risk.py` says what is risky: a critical job, a handoff line `Risky: yes (<why>)`, or a
 changed path for sign-in, secrets, data changes, migrations, money or CI. All changed files are read once per PR head;
-a list that cannot be read, or one cut off at GitHub's 3000 files, is risky. A project whose mode cannot be read
+a list that cannot be read, or one cut off at GitHub's 3000 files, is risky, and holds a merged PR for an hour before the owner is told. A project whose mode cannot be read
 follows the lane. `opsctl job done` decides and names the reason, and is the only way to merge there, since a later push
 can make a harmless PR risky. Local-builder jobs and the Qualifier are not touched. Kevin (`agents/qa-kevin.md`, role `qa-kevin`,
 Opus) comes after the build mode's own gate, in light and critical mode alike:
@@ -366,12 +366,14 @@ CI runs once a PR is ready, and again only after a new push. The base branch's `
 `ready_for_review` its jobs do not run on drafts (`ci.Reads.waits_for_ready`, read at most once per repo in 10 min). Every
 other repo tests drafts, and the draft rules above hold there.
 - Green (`ci.read`) needs a success of every check the base branch requires, from the newest run at the head. A missing,
-  skipped or neutral one is pending. Required checks that cannot be read: not green.
+  skipped or neutral one is pending. Required checks that cannot be read: not green. A base branch that requires none:
+  a PR on which nothing ran is green only where CI runs on drafts.
 - The Builder runs `opsctl job pr-ready --pr <url>` after its last step, once the full checks pass locally and are pushed.
   Where CI runs on drafts the command leaves the draft.
 - Such a PR may be ready before its gate, because the Builder cannot merge and nothing else does. `pr-ready`, `review`
   and `qa-request` refuse a critical or QA Kevin PR with auto-merge armed and name `gh pr merge --disable-auto <url>`. A
-  workflow that cannot be read counts as one that tests drafts; `pr-ready` and `done` stop.
+  workflow that cannot be read counts as one that tests drafts; `pr-ready` and `done` stop. A repo with its own workflow
+  that arms auto-merge on ready PRs (homeward) must keep testing drafts: there a ready PR could merge before the gate.
 - `opsctl job done` marks a draft ready and holds: "CI started; run done again when it is green". It never merges in the
   same call, and never puts a PR that was ready back to draft.
 - The listener marks a parked job's draft ready when no run is at its head, once per head: its Builder ended early.

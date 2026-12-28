@@ -4,6 +4,8 @@ import os
 import re
 import unittest
 
+from tests.test_agent_shared_sections import AGENTS
+
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -52,9 +54,7 @@ class DocsTest(unittest.TestCase):
         self.assertNotIn("before a HELPMEE", text("README.md"))
 
 
-SYNCED = [("docs", "hub", "builder.md")] + [("agents", n) for n in (
-    "builder.md", "agent-maker.md", "agent-researcher.md", "ui-tokens.md", "ui-components.md", "ui-layout.md",
-    "ui-state.md", "ui-qa.md")]
+SYNCED = [("docs", "hub", "builder.md")] + [("agents", n) for n in AGENTS]
 STAYS_DRAFT = re.compile(r"(?i)\b(stays?|keep it|kept|remains?) a draft\b")
 
 

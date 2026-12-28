@@ -5,7 +5,7 @@ import re
 
 from opsctl import agents
 from opsctl.hub import HubError, LeaseLost, seconds
-from opsctl.listen.common import AFTER_MERGE_EVERY, AUTO_RESUMES, CI_BACKOFF_MAX, CI_EVERY, CI_HOLD, CI_SETTLE, CMD_BACKOFF, HELPMEE_RECHECK_EVERY, HELPMEE_RECHECK_SECS, HOLD_MAX, INFRA_EVERY, MERGE_HOLD_MAX, MERGE_REFUSED, MERGE_SETTLE, _active, _open_questions, _utc
+from opsctl.listen.common import AFTER_MERGE_EVERY, AUTO_RESUMES, CI_BACKOFF_MAX, CI_EVERY, CI_HOLD, CI_SETTLE, CMD_BACKOFF, HELPMEE_RECHECK_EVERY, HELPMEE_RECHECK_SECS, HOLD_MAX, INFRA_EVERY, MERGE_HOLD_MAX, MERGE_REFUSED, MERGE_SETTLE, UNREAD_MAX, _active, _open_questions, _utc
 
 DROPS_REFUSED = "every PR of the job was dropped, but the hub refuses to end it: "
 
@@ -212,8 +212,9 @@ class CiWatchMixin:
 
     def _gate_holds(self, jid, job, now, heads):
         """A critical job whose merged PRs [(url, head)] lack review and verdict PASS at their head, or a QA Kevin job
-        (qa.why) whose merged PRs lack his PASS there, is not completed; the owner gets one HELPMEE, not while the only
-        reason is a file list gh failed to read (read again at the next check). True when the gate holds."""
+        (qa.why) whose merged PRs lack his PASS there, is not completed; the owner gets one HELPMEE. When the
+        only reason is a file list gh failed to read (read again at the next check), only after UNREAD_MAX. True when the
+        gate holds."""
         from opsctl import gate, qa, risk
         critical, qa_on = gate.mode(job) == "critical", self._qa_why(job, now, dict(heads))
         why = [w for pr, head in heads for w in (gate.check(job, pr, head, None) if critical else None,
@@ -222,7 +223,7 @@ class CiWatchMixin:
             return False
         key = "gate:%s" % jid
         if not self.tries.get(key):
-            if qa_on == risk.UNREAD:
+            if qa_on == risk.UNREAD and now - self.tries.setdefault("unread:%s" % jid, now) < UNREAD_MAX:
                 self.log("job %s: merged, waits: %s" % (jid, qa_on))
                 return True
             missing = " and ".join(n for n, on in (("a passing critical gate", critical), ("QA Kevin's PASS", qa_on))

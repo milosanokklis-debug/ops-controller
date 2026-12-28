@@ -12,17 +12,18 @@ _DESIGN = {"design", "theme", "themes", "style", "styles"}
 # A kind of change and the words of a path that name it (a word: split at case, digits and punctuation).
 _KINDS = (
     ("sign-in", "auth authentication authorization oauth sso login logout signin signout signup session sessions password "
-                "passwords passkey passkeys permission permissions access"),
+                "passwords passkey passkeys permission permissions access authn authz jwt cookie cookies csrf cors rbac "
+                "middleware"),
     ("secrets", "secret secrets credential credentials token tokens crypto encryption vault env pem keystore gitleaks "
                 "apikey apikeys"),
-    ("data change", "migration migrations migrate backfill schema prisma db database sql delete deletion purge erase wipe "
+    ("data change", "migration migrations migrate backfill schema prisma db database sql delete deletion destroy purge erase wipe "
                     "retention backup backups restore"),
     ("money", "money billing payment payments payout checkout stripe invoice invoices refund refunds price prices pricing "
               "subscription subscriptions wallet"),
 )
 _WORDS = {w: kind for kind, words in _KINDS for w in words.split()}
 _PAIRS = {"sign in": "signin", "sign out": "signout", "sign up": "signup", "log in": "login", "api key": "apikey",
-          "api keys": "apikeys", "o auth": "oauth"}
+          "api keys": "apikeys"}
 
 
 def _of_path(path):

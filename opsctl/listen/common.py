@@ -29,6 +29,7 @@ CI_BACKOFF_MAX = 4  # the wait after a try doubles every ci_attempts tries, up t
 CI_QUIET = CI_SETTLE * 2 ** CI_BACKOFF_MAX + 3600  # watchdog: a CI fix this recent keeps a dead review slot unstalled
 HOLD_MAX = 3 * 3600  # a merge marker or queue entry holds Builder claims this long at most (a running unit: longer)
 MERGE_HOLD_MAX = 20 * 60  # queued merges alone (no marker, no running unit) hold Builder claims this long at most
+UNREAD_MAX = 3600  # a merged PR whose changed files cannot be read waits this long before its owner is told
 MARKER_STALE = 300  # a merge marker with no running update unit lapses after this long; the queued merge is retried
 UPDATE_POLL = 300  # the main poll: each hub repo checkout's remote default branch is read this often
 LS_TIMEOUT = 20  # one git call of the main poll

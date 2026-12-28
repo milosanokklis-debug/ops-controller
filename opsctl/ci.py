@@ -60,7 +60,7 @@ def read(view, required=()):
         raise ValueError("not a PR view with statusCheckRollup")
     checks = _checks(view)
     if required != ():
-        checks = [c for c in _newest(checks) if c["verdict"] != "CANCELLED" or c["name"] in (required or [c["name"]])]
+        checks = [c for c in _newest(checks) if c["verdict"] != "CANCELLED" or required is None or c["name"] in required]
     failing = [c for c in checks if c["done"] and c["verdict"] in FAILED]
     passed = {c["name"] for c in checks} - {c["name"] for c in checks if not c["done"] or c["verdict"] != "SUCCESS"}
     waits = ["the required checks, which cannot be read"] if required is None else [n for n in required if n not in passed]
@@ -177,13 +177,18 @@ class Reads:
         return paths
 
     def pr(self, pr):
-        """read() of the PR; ValueError says why it cannot be read."""
+        """read() of the PR; ValueError says why it cannot be read. Without required checks a PR on which nothing ran is
+        green only in a repo that tests drafts."""
         from opsctl import agents
         rc, out = self.gh(view_argv(pr))
         if rc != 0:
             raise ValueError("gh rc %s: %s" % (rc, out))
-        view = json.loads(out)
-        return read(view, self.required(agents.pr_repo(pr), read(view)["base"]))
+        view, repo = json.loads(out), agents.pr_repo(pr)
+        base = read(view)["base"]
+        st = read(view, self.required(repo, base))
+        if st["status"] == "green" and not st["ran"] and self.waits_for_ready(repo, base) is not False:
+            st.update(status="pending", waits=["a CI run"])
+        return st
 
 
 def view_argv(pr):

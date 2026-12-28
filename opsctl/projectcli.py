@@ -10,7 +10,7 @@ import sys
 from opsctl import ci, config, direction, limits, proof, qa, rescap, rules, searchcap
 from opsctl.hub import HubError
 from opsctl.jobcli import (NOT_ACHIEVED, PROOF_HELP, _ID, Refused, _Parser, _claim_items, _estimate, _gh,
-                           _heads, _old_hub_field, _qa_why, estimate_args)
+                           _old_hub_field, _qa_why, estimate_args)
 
 READ = {"show", "doc"}
 CLAIM_PROOF_HELP = "required when the text claims (works, fixed, passes...); stored with the change: " + PROOF_HELP
@@ -423,9 +423,9 @@ def pr_state(gh, pr):
         return None, "%s: %s" % (pr, e)
 
 
-def _pr_item(gh, job, pr, need_qa):
+def _pr_item(job, pr, st, err, need_qa):
+    """st, err: of pr_state."""
     item = {"job": job["id"], "pr": pr, "ok": False}
-    st, err = pr_state(gh, pr)
     if err:
         item["why"] = err
         return item
@@ -472,8 +472,8 @@ def verify(hub, p, env, gh):
             continue
         job = hub.job(j["id"])
         urls = job.get("pr_urls") or ([job["pr_url"]] if job.get("pr_url") else [])
-        managed = p.get("mode") == "managed"
-        need_qa = _qa_why(job, env, managed, gh, _heads(gh, urls) if managed else {})
-        prs += [_pr_item(gh, job, pr, need_qa) for pr in urls]
+        states = {pr: pr_state(gh, pr) for pr in urls}
+        need_qa = _qa_why(job, env, p.get("mode") == "managed", gh, {pr: st and st["head"] for pr, (st, _) in states.items()})
+        prs += [_pr_item(job, pr, st, err, need_qa) for pr, (st, err) in states.items()]
     items = prs + [_repo_item(gh, r) for r in repos]
     return {"ok": all(i["ok"] for i in items), "prs": prs, "repos": items[len(prs):]}

@@ -2,10 +2,10 @@
 """The full trial of fast fixes: the real commands and the listener's real merge code, on real GitHub, against a hub that
 runs here (wrangler dev, local D1, one seeded AI-managed project). It never talks to the live hub.
 
-Usage: trial_fast_fix.py --repo <owner>/fast-fix-trial --hub <ops-hub checkout, npm ci done> [--hub-only]
-Run A: a fast fix is merged and made permanent. Run B: one is merged and undone. A red PR stays open, and GitHub refuses a
-direct push to main. The repo needs a `verify` check on pull requests, red when a .txt file holds the word "broken", and a
-ruleset on main that requires it. About 6 minutes. --hub-only: start and seed the hub, read the project, stop.
+Usage: trial_fast_fix.py --repo <owner>/fast-fix-trial-2 --hub <ops-hub checkout, npm ci done> [--hub-only]
+Run A: a fast fix is merged and made permanent. Run B: one is merged and undone. A red PR stays open. The
+rules GitHub applies to main are read; a direct push is not tried. The repo needs a `verify` check on pull requests, red when
+a .txt file holds the word "broken", and a ruleset on main that requires a PR and that check. About 6 minutes. --hub-only: start and seed the hub, read the project, stop.
 """
 import argparse
 import json
@@ -149,7 +149,24 @@ class Trial:
     def view(self, pr):
         return json.loads(run(["gh", "pr", "view", pr, "--json", "state,statusCheckRollup"]).stdout)
 
+    def api(self, path):
+        return json.loads(run(["gh", "api", "repos/%s/%s" % (self.repo, path)]).stdout)
+
+    def main_rules(self):
+        """Whether one active ruleset without bypass makes main need a PR and the verify check, and what was read."""
+        by_set = {}
+        for r in self.api("rules/branches/main"):
+            by_set.setdefault(r["ruleset_id"], {})[r["type"]] = r.get("parameters") or {}
+        for rid, rules in by_set.items():
+            s = self.api("rulesets/%s" % rid)
+            checks = [c["context"] for c in rules.get("required_status_checks", {}).get("required_status_checks", [])]
+            # GitHub leaves bypass_actors out for a reader who may not see them: that is no proof
+            if s["enforcement"] == "active" and s.get("bypass_actors") == [] and "pull_request" in rules and "verify" in checks:
+                return True, "ruleset %s: active, %s, checks %s, no bypass; no push was tried" % (rid, ", ".join(sorted(rules)), checks)
+        return False, "rules on main: %s" % by_set
+
     def go(self):
+        check("main requires a PR and verify", *self.main_rules())
         old = self.on_main("greeting.txt")
         opened = {"trial-a": {"a.txt": "fast %s\n" % self.stamp}, "trial-b": {"greeting.txt": "wrong %s\n" % self.stamp},
                   "trial-red": {"red.txt": "broken %s\n" % self.stamp}}
@@ -177,9 +194,6 @@ class Trial:
         self.passes()
         self.passes()
         check("the red PR is not merged", (self.view(red)["state"], self.records()["trial-red"]["state"]) == ("OPEN", "open"), red)
-        p = run(["git", "push", "origin", "HEAD:main"], cwd=self.clone("direct", {"direct.txt": "direct %s\n" % self.stamp}), ok=False)
-        check("GitHub refuses a direct push to main", p.returncode != 0 and "rule violations" in p.stderr,
-              " ".join(x.replace("remote:", "").strip() for x in p.stderr.splitlines() if "error" in x or "Required" in x))
         run(["gh", "pr", "close", red, "--comment", "The trial is over."])
 
 

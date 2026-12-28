@@ -611,16 +611,17 @@ class CliHub:
 
     # ---- contract v3.110: a job's branch moved back to a commit once the owner approved it (opsctl/branch_repair.py).
     def ask_branch_repair(self, job_id, body):
-        """{repo, tip, target, commits, why}: the owner is asked to move the job's branch back to target."""
+        """{repo, tip, target, commits, why}: the owner is asked to move the job's branch back to target. With kind delete
+        (v3.111, the body of ref_delete.ask and why): to delete one ref."""
         return self._ok("POST", "/jobs/%s/branch-repairs" % _jid(job_id), body)[1]
 
     def branch_repair(self, repair_id):
         """The request as the hub holds it, with the command the owner's approve made. Only the device that asked."""
         return self._ok("GET", "/branch-repairs/%s" % _jid(repair_id))[1]
 
-    def branch_repair_result(self, repair_id, state, note):
-        """state: done, failed or outdated."""
-        return self._ok("POST", "/branch-repairs/%s/result" % _jid(repair_id), {"state": state, "note": note})[1]
+    def branch_repair_result(self, repair_id, state, note, **backup):
+        """state: done, failed or outdated; backup, for a deletion that is done: backup_path and backup_sha256."""
+        return self._ok("POST", "/branch-repairs/%s/result" % _jid(repair_id), dict(backup, state=state, note=note))[1]
 
     def post_update(self, result):
         """An UpdateResult of a timer or manual run, through the outbox."""

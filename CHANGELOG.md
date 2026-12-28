@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- The owner can approve the deletion of one branch or `deleted/` backup tag on the website, for a commit that must not
+  stay public. Builders and Devops ask with `opsctl job owner-action ref-delete`; no command approves it. The device makes
+  and checks a private backup (`ref-backups/` in its state folder), deletes exactly that ref with a lease, and the cleaner
+  and the sweep never push the removed commits again. Agents still cannot delete such a ref. Needs hub v3.111 (job
+  fc922a74).
 - Two steps that sent the owner to a terminal now end on the website: moving a job's own branch back to a commit, and
   giving a device a missing credential. Builders and Devops ask with `opsctl job owner-action branch-repair|credential`.
   The device checks the branch again before one push with a lease; a credential is encrypted in the owner's browser, tried

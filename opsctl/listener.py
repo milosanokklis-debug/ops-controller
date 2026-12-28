@@ -208,6 +208,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
             self.started = True
             self._adopt(now)
             self._leftover_update()
+            self._leftover_deletions(now)
             self.next_poll = self.next_beat = now
         self.hub.flush()
         self._reap(now)

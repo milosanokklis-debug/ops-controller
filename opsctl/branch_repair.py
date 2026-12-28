@@ -4,7 +4,7 @@ owner approved it on the site (hub docs, API).
 The listener starts it for a claimed `branch_repair` command; no agent has a part in it. It takes the facts from the hub,
 and only while the hub holds them as approved for that command. It reads everything again from GitHub in a temporary bare clone and pushes only when the branch, the target
 and the commits that would go are the ones the owner was shown. `opsctl job owner-action branch-repair` files the
-request with the same plan().
+request with the same plan(). A request of kind delete goes to opsctl/ref_delete.py.
 """
 import argparse
 import contextlib
@@ -34,13 +34,15 @@ ERRORS = (Refused, AccountError, claude.RepoError, workspace.WorkspaceError, set
 class Clone:
     """A bare clone of repo: `git` in it, and `gh`, as that repo's GitHub account."""
 
-    def __init__(self, folder, repo, env, url):
+    def __init__(self, folder, repo, env, url, full=False):
         self.folder, self.repo, self.env = folder, repo, env
-        rc, _, err = self._run(["git", "clone", "-q", "--bare", "--filter=blob:none", url, folder], GIT_TIMEOUT)
+        part = [] if full else ["--filter=blob:none"]
+        rc, _, err = self.run(["git", "clone", "-q", "--bare", *part, url, folder])
         if rc != 0:
             raise Refused("cannot clone %s: %s" % (repo, err))
 
-    def _run(self, argv, timeout):
+    def run(self, argv, timeout=GIT_TIMEOUT):
+        """(exit code, stdout, stderr)"""
         try:
             p = subprocess.run(argv, env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                                errors="replace", timeout=timeout)
@@ -49,8 +51,7 @@ class Clone:
         return p.returncode, (p.stdout or "").strip(), scrub(p.stderr or "")
 
     def git(self, *args):
-        """(exit code, stdout, stderr)"""
-        return self._run(["git", "--git-dir", self.folder, *args], GIT_TIMEOUT)
+        return self.run(["git", "--git-dir", self.folder, *args])
 
     def out(self, *args):
         rc, out, err = self.git(*args)
@@ -68,13 +69,14 @@ class Clone:
         """The branch's commit on GitHub now, or None when it has none."""
         return (self.out("ls-remote", "origin", "refs/heads/" + branch).split() or [None])[0]
 
-    def merged_pr(self, branch):
-        rc, out, err = self._run(["gh", *ci.list_argv(self.repo, branch)], GH_TIMEOUT)
+    def pr(self, branch, state):
+        """The url of a PR from the branch in that state (OPEN, MERGED), or None."""
+        rc, out, err = self.run(["gh", *ci.list_argv(self.repo, branch)], GH_TIMEOUT)
         try:
             prs = ci.read_list(out if rc == 0 else "", branch, [self.repo])
         except ValueError:
             raise Refused("cannot list the PRs of %s: %s" % (self.repo, err or "gh gave no list"))
-        return next((url for url, (state, _, _) in prs.items() if state == "MERGED"), None)
+        return next((url for url, (s, _, _) in prs.items() if s == state), None)
 
 
 def branch_of(job_id):
@@ -82,11 +84,11 @@ def branch_of(job_id):
 
 
 @contextlib.contextmanager
-def clone(repo, env, url=workspace.repo_url):
+def clone(repo, env, url=workspace.repo_url, full=False):
     repo = claude.parse_repo(repo)
     account = GitHub(settings.load(env)["github"], env).child_env(repo, ci.without_tokens(env))
     with tempfile.TemporaryDirectory(prefix="opsctl-repair-") as d:
-        yield Clone(os.path.join(d, "repo.git"), repo, dict(account, GIT_TERMINAL_PROMPT="0"), url(repo))
+        yield Clone(os.path.join(d, "repo.git"), repo, dict(account, GIT_TERMINAL_PROMPT="0"), url(repo), full)
 
 
 def plan(c, branch, target, shown_tip=None):
@@ -110,16 +112,17 @@ def plan(c, branch, target, shown_tip=None):
         commits.append({"sha": sha, "subject": "".join(x for x in subject if x.isprintable())[:MAX_SUBJECT]})
     if len(commits) > MAX_COMMITS:
         raise Refused("%d commits would go, more than the %d an owner can check" % (len(commits), MAX_COMMITS))
-    pr = c.merged_pr(branch)
+    pr = c.pr(branch, "MERGED")
     if pr:
         raise Refused("PR #%s was merged from this branch" % pr.rsplit("/", 1)[1])
     return tip, full, commits
 
 
-def approved(hub, repair_id, command_id):
-    """The facts of a request the owner approved for this command, from the hub. Refused for any other answer."""
-    r = hub.branch_repair(repair_id)
-    if not isinstance(r, dict) or (r.get("id"), r.get("state"), r.get("command_id")) != (repair_id, "running", command_id):
+def approved(r, repair_id, command_id, any_state=False):
+    """r, the hub's answer, when it is a request the owner approved for this command and that still runs (any_state:
+    or that ended since). Refused for any other answer."""
+    if (not isinstance(r, dict) or (r.get("id"), r.get("command_id")) != (repair_id, command_id)
+            or not (any_state or r.get("state") == "running")):
         raise Refused("the hub holds no approved branch repair %s for command %s" % (repair_id, command_id))
     return r
 
@@ -159,7 +162,11 @@ def main(argv, env=None, hub=None, err=None, url=workspace.repo_url):
     env, err = dict(os.environ if env is None else env), err or sys.stderr
     hub = hub or CliHub(cli=config.hub_cli(env), env=env)
     try:
-        facts = approved(hub, a.repair, a.command)
+        facts = hub.branch_repair(a.repair)
+        if isinstance(facts, dict) and facts.get("kind") == "delete":
+            from opsctl import ref_delete
+            return ref_delete.run(a.repair, a.command, env, hub, err, url)
+        approved(facts, a.repair, a.command)
     except (Refused, HubError) as e:
         err.write("opsctl branch-repair: nothing pushed: %s\n" % scrub(e))
         return 1

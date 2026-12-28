@@ -93,15 +93,19 @@ class PushTest(PushCase):
         self.assertEqual(self.remote_tip(self.branch), tip)
 
     def test_AC_3_1_no_force_or_hook_skipping_in_any_push(self):
-        """Every git push in opsctl is plain: no --force, -f, a +refspec or --no-verify. The one exception is the branch
-        repair the owner approves on the site: a lease on the tip he was shown, with both refs named."""
+        """Every git push in opsctl is plain: no --force, -f, a +refspec or --no-verify. The two exceptions
+        are what the owner approves on the site, each a lease on the tip he was shown with the ref named: the branch
+        repair and the deletion of one ref."""
         repair = 'c.git("push", "-q", "--force-with-lease=%s:%s" % (ref, tip), "origin", "%s:%s" % (target, ref))'
-        with open(os.path.join(HERE, "opsctl", "branch_repair.py")) as f:
-            self.assertEqual(f.read().count(repair), 1)
+        deletion = 'c.git("push", "-q", "--porcelain", "--force-with-lease=%s:%s" % (ref, tip), "origin", ":" + ref)'
+        approved = {"branch_repair.py": repair, "ref_delete.py": deletion}
+        for name, push in approved.items():
+            with open(os.path.join(HERE, "opsctl", name)) as f:
+                self.assertEqual(f.read().count(push), 1, name)
         for path in glob.glob(os.path.join(HERE, "opsctl", "*.py")):
             with open(path) as f:
                 for n, line in enumerate(f, 1):
-                    if '"push"' in line and not (path.endswith("branch_repair.py") and repair in line):
+                    if '"push"' in line and approved.get(os.path.basename(path), "\n\n") not in line:
                         self.assertNotRegex(line, r'--force|"-f"|--no-verify|"\+', "%s:%d" % (path, n))
             with open(path) as f:
                 self.assertNotIn('"--no-verify"', f.read(), path)

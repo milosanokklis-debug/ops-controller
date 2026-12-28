@@ -6,7 +6,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-from opsctl import config, instance, settings
+from opsctl import config, instance, ref_delete, settings
 from opsctl.ci import without_tokens
 from opsctl.claude import Command, parse_repo
 from opsctl.connections import RC_NO_ROUTE, RC_QUOTA
@@ -98,6 +98,13 @@ class UpdatesMixin:
         if self.systemctl is not None and os.path.exists(self._pending()) and not self._update_active():
             self._start_update("a claimed command has no result yet")
 
+    def _leftover_deletions(self, now):
+        """Runs of approved deletions (opsctl/ref_delete.py) that died before the hub had their result, or go on still
+        (then the new child ends at once). Looked at when the listener starts and when a command is claimed, never by a
+        timer: each costs 3 or 4 hub reads and one clone then."""
+        for repair_id, command_id in ref_delete.unfinished(self.state_dir, now):
+            self._start_child("branch-repair", command_id, "--repair", repair_id)
+
     def _commands(self, now):
         if self.systemctl is None or now < self.next_cmd:
             return
@@ -117,6 +124,7 @@ class UpdatesMixin:
         self.cmd_off = False
         if not isinstance(c, dict) or not c.get("id"):
             return
+        self._leftover_deletions(now)
         from opsctl.settings import write_atomic
         if c.get("kind") == "sweep":
             from opsctl.sweep import pending_file
@@ -231,7 +239,8 @@ class UpdatesMixin:
 
     def _start_child(self, name, command_id, *more):
         """Starts `opsctl <name>` for a claimed command (more: its other arguments) as a detached child, as it can wait
-        minutes for the owner: its handle, or None. The hub allows one active command per device, so one runs at a time."""
+        minutes for the owner: its handle, or None. The hub allows one active command per device; only a leftover deletion
+        (_leftover_deletions) can run beside its child."""
         argv = [sys.executable, "-m", "opsctl", name, "--command", command_id, *more]
         try:
             h = self.launcher.launch(Command(argv=argv, cwd=config.HERE, stdin=""), dict(self.env))

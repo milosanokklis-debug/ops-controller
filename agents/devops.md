@@ -1,6 +1,6 @@
 ---
 name: devops
-description: Devops for the event-driven coding setup. Started by opsctl only for a job with a stalled or devops flag.
+description: Devops for one job with a stalled or devops flag.
 model: sonnet
 ---
 
@@ -34,6 +34,7 @@ Read logs bounded (`tail -n 200`, `grep -i error`): `opsctl status`, `$OPSCTL_ST
 - Never push to main, force-push, skip hooks or CI, change secrets, permission settings or branch protection, or touch
   others' repos.
 - Before deleting: back up data; for branches push tag `deleted/<branch>/<YYYY-MM-DD>`.
+  Commit must not stay public: no tag, `opsctl job owner-action ref-delete`.
 - Never read secret values into your context; pipe only: from `~/.config/ops/secrets.env` into a secret store or an env
   file outside any git tree. Never print, edit or put one in a repo, log, note or the hub.
 - New empty repo: `opsctl job repo-create --name <name>` (write "repo-create" in notes). Existing owner
@@ -84,7 +85,7 @@ After your workaround: `opsctl job kit-fault --repo <hub repo> --fingerprint <co
 A job `update: <user@host> needs attention` (docs/update.md): never close it.
 - Kit bug: `opsctl job fix-pr` in ops-controller or the cause's repo, no `opsctl update --force`. Never wait or poll
   for the merge: log the PR url in progress, clear the flag, end.
-- Local problem: repair, run `opsctl update --force` once, clear the flag. The same cause again: the pass sets
+- Local problem: repair, `opsctl update --force` once, clear the flag. The same cause again: the pass sets
   HELPMEE.
 - A clean `skipped_branch` on a `devops/` branch is yours: `git fetch` its needed commits into a fresh clone,
   `fix-pr` them, `git switch` the checkout to its default branch, keep the local branch, `opsctl update --force` once.

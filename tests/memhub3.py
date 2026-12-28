@@ -52,6 +52,8 @@ class World:
         self.history = []          # GET /jobs/history rows (v3.32), newest first
         self.chat_routes = True    # False: a hub before v3.25, the chat routes answer 404
         self.projects = {}         # v3.27 projects (sections and changes inside)
+        self.fast_fixes = {}       # v3.115 fast fix records, by id
+        self.fast_fix_routes = True  # False: a hub before v3.115, no `fast_fixes` on a project and 404 on the routes
         self.section_start = True  # False: a hub before v3.39, POST /projects/:id/sections/start answers 404
         self.finish_route = True   # False: a hub before v3.77, POST /projects/:id/finish answers 404
         self.settings = {}         # GET /settings
@@ -210,6 +212,8 @@ class World:
                         "last_activity_at": j.get("last_activity_at"), "open_questions": len(self.open_questions(j["id"])),
                         "flags": [f["kind"] for f in self.flags if f["job_id"] == j["id"] and f["cleared_at"] is None]}
                        for j in self.jobs.values() if j.get("project_id") == p["id"]]
+        if self.fast_fix_routes:
+            out["fast_fixes"] = [copy.deepcopy(f) for f in self.fast_fixes.values() if f["project_id"] == p["id"]]
         return out
 
     # ---- person routes
@@ -1001,6 +1005,51 @@ class DeviceHub:
                                 idempotency_key=key, project_id=pid, project_role="change", related_repos=list(related_repos or []))
         p["changes"].append({"kind": "job", "text": "job %s started: %s" % (jid, title), "job_id": jid, "section_key": None})
         return self.w.view(self.w.jobs[jid])
+
+    # ---- v3.115 fast fixes
+    def _fast_fix_project(self, pid):
+        if not self.w.fast_fix_routes:
+            _err(404, "not_found", "no such route")
+        p = self._project(pid)
+        if p.get("mode") != "managed" or p["state"] != "active":
+            _err(409, "bad_state")
+
+    def open_fast_fix(self, body):
+        self._log("open_fast_fix", body["fast_pr"])
+        j = self._job(body["job_id"])
+        self._fast_fix_project(j.get("project_id"))
+        old = next((f for f in self.w.fast_fixes.values() if f["fast_pr"] == body["fast_pr"]), None)
+        if old:
+            return copy.deepcopy(old)
+        fid = "%08d-fast" % next(self.w.seq)
+        self.w.fast_fixes[fid] = dict(
+            {k: None for k in ("permanent_pr", "permanent_sha", "undo_pr", "undo_sha", "undo_reason", "merged_at",
+                               "permanent_at", "undo_at", "ended_at")},
+            **body, id=fid, project_id=j["project_id"], lane=self.lane, state="open", started_by=self.actor,
+            created_at=self.w.now, updated_at=self.w.now)
+        return copy.deepcopy(self.w.fast_fixes[fid])
+
+    def set_fast_fix(self, fid, body):
+        self._log("set_fast_fix", fid, sorted(body))
+        f = self.w.fast_fixes.get(fid)
+        if f is None or not self.w.fast_fix_routes:
+            _err(404, "not_found")
+        self._fast_fix_project(f["project_id"])
+        st = body.get("state")
+        if st == f["state"]:
+            return copy.deepcopy(f)
+        came = {"merged": "open", "dropped": "open"}.get(st, "merged") if st else "open" if "fast_sha" in body else "merged"
+        need = {"closed": "permanent_pr", "undone": "undo_pr"}.get(st)
+        if f["state"] != came or (need and not f[need]):
+            _err(409, "bad_state")
+        f.update(body, updated_at=self.w.now)
+        if "permanent_pr" in body:
+            f.update(permanent_sha=body.get("permanent_sha"), permanent_at=self.w.now)
+        if "undo_pr" in body:
+            f["undo_at"] = self.w.now
+        if st:
+            f["merged_at" if st == "merged" else "ended_at"] = self.w.now
+        return copy.deepcopy(f)
 
     def retry_project_section(self, pid, key):
         self._log("retry_project_section", pid, key)

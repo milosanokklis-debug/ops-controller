@@ -39,3 +39,18 @@ def open_pr(job, repos, args, env):
     if rc != 0 or not agents.PR_URL.fullmatch(url):
         raise Refused("the PR was not opened (is %s pushed?): %s" % (branch, agents._one(said)))
     return url
+
+
+def check_one_per_repo(job, prs, repos, state):
+    """Refused when prs (named on the command line) and the job's recorded PRs hold two for one repo. A dropped PR does
+    not count while GitHub shows it closed. state: pr -> OPEN, MERGED, CLOSED or None."""
+    dropped, by_repo = agents.dropped_prs(job), {}
+    for pr in dict.fromkeys(agents.job_prs(job, repos) + prs):
+        by_repo.setdefault(agents.pr_repo(pr), []).append(pr)
+    for repo, found in by_repo.items():
+        if len(found) > 1:
+            found = [pr for pr in found if pr not in dropped or state(pr) != "CLOSED"]
+        if len(found) > 1:
+            raise Refused("one pull request per repo, and %s has %s for this job. Keep one with the whole change, close "
+                          "each other one (`gh pr close`), run `opsctl job pr-drop --pr <url> --reason <why>` for it and try "
+                          "again. If two are merged already, ask the PM with `opsctl job ask`" % (repo, " and ".join(found)))

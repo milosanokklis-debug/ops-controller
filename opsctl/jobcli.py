@@ -1276,6 +1276,7 @@ def _review(hub, jid, role, args, env, out):
     if not prs:
         raise Refused("--pr is required")
     j = _find(hub, jid) or {}
+    _one_pr_per_repo(j, prs, args, env)
     if gate.mode(j) == "critical" or _qa_required(j, env):
         _check_drafts(prs, args.gh)
     shas = args.sha or []
@@ -1337,6 +1338,7 @@ def _qa_request(hub, jid, role, args, env, out):
     if j.get("state") != "review":
         raise Refused("job %s is not in review: open the PR and run `opsctl job review --pr <url>` first" % jid)
     prs = _prs(hub, jid, args, env)
+    _one_pr_per_repo(j, prs, args, env)
     if len(args.sha) != len(prs):
         raise Refused("one --sha per --pr, in the same order")
     results = _read_text(args.results_file, "results")[:QA_TEXT_MAX]
@@ -1507,6 +1509,11 @@ def _after_merge_held(hub, jid, job):
     return ["%s: no passing proof" % handoff_check.label(key) for key in open_]
 
 
+def _one_pr_per_repo(job, prs, args, env):
+    if prlimit.managed(env):
+        prlimit.check_one_per_repo(job, prs, _job_repos(job, env), lambda pr: _pr_state(args.gh, pr))
+
+
 def _pr_open(hub, jid, role, args, env, out):
     from opsctl import agents
     j = _find(hub, jid) or {}
@@ -1530,9 +1537,12 @@ def _pr_drop(hub, jid, role, args, env, out):
     try:
         hub.settle_pr(jid, pr, "dropped", reason)
     except HubError as e:
-        if e.status != 404 or pr not in agents.job_prs(j, _job_repos(j, env)):
+        repos = _job_repos(j, env)
+        extra = prlimit.managed(env) and _pr_repo(pr) in repos  # a second PR that review refused was never recorded
+        if e.status != 404 or not (extra or pr in agents.job_prs(j, repos)):
             raise Refused("the hub does not drop %s: %s" % (pr, e))
-        out.write("opsctl job: this hub does not record drops yet (before v3.98); noted in the progress log\n")
+        out.write("opsctl job: %s; noted in the progress log\n" % (
+            "the hub does not know this PR" if extra else "this hub does not record drops yet (before v3.98)"))
     hub.progress(jid, agents.dropped_entry(pr, reason))
     out.write("PR dropped: %s; it no longer holds the job's done\n" % pr)
     return 0
@@ -1570,6 +1580,7 @@ def _done(hub, jid, role, args, env, out):
     if j.get("state") == "done":  # the listener saw the merge first
         out.write("job done (already done: the listener saw the merge)\n")
         return 0
+    _one_pr_per_repo(j, prs, args, env)
     repos = _job_repos(j, env) if j.get("repo") else []
     recorded = agents.job_prs(j, repos)
     found = list(dict.fromkeys(prs + _known_prs(j, jid, repos, args.gh)))

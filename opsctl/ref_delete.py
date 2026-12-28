@@ -51,8 +51,12 @@ def removed(sd, env):
 
 def unfinished(sd, now):
     """[(repair id, command id)] of the runs the hub has no result of."""
-    return [tuple(os.path.basename(p)[:-len(".run")].split("@")) for p in glob.glob(os.path.join(backup_dir(sd), "*@*.run"))
-            if now - os.path.getmtime(p) < RUN_MAX_AGE]
+    out = []
+    for p in glob.glob(os.path.join(backup_dir(sd), "*@*.run")):
+        with contextlib.suppress(FileNotFoundError):  # it ended just now
+            if now - os.path.getmtime(p) < RUN_MAX_AGE:
+                out.append(tuple(os.path.basename(p)[:-len(".run")].split("@")))
+    return out
 
 
 def remote_ref(c, ref):
@@ -150,6 +154,10 @@ def delete(facts, env, url, may_push):
     path = os.path.join(backup_dir(sd), workspace.job_id(facts["id"]) + ".bundle")
     unsure = os.path.exists(path)  # an earlier run came as far as the push
 
+    def moved(now):
+        kept = "; the backup of it stays in ref-backups on this device" if os.path.exists(path) else ""
+        return Outdated("it is at %s now, not at %s%s" % (now[:12], tip[:12], kept))
+
     def done(sha):
         return "done", "deleted at %s after a checked backup" % tip[:12], {"backup_path": path, "backup_sha256": sha}
     try:
@@ -161,27 +169,31 @@ def delete(facts, env, url, may_push):
                 return done(check_backup(c, path, ref, tip, commit))
             unsure = False
             if now != tip:
-                raise Outdated("it is at %s now, not at %s" % (now[:12], tip[:12]))
+                raise moved(now)
             if c.out("rev-parse", "--verify", ref + "^{commit}") != commit:
                 raise Refused("it does not lead to the approved commit %s" % commit[:12])
             sha = save_backup(c, path, ref, tip, commit)
+            stays = True  # GitHub surely keeps the ref: no need for a backup that may hold the private text
             try:
                 if not may_push():
                     raise Refused("the approval is over; nothing was deleted")
                 if not c.is_ancestor(commit, "HEAD"):  # what stays on the default branch is not removed
                     remember(sd, [commit] + c.out("rev-list", commit, "--not", "--exclude=" + ref, "--all").split())
-                unsure = True
-                _, _, err = c.git("push", "-q", "--force-with-lease=%s:%s" % (ref, tip), "origin", ":" + ref)
+                unsure, stays = True, False
+                _, out, err = c.git("push", "-q", "--porcelain", "--force-with-lease=%s:%s" % (ref, tip), "origin", ":" + ref)
                 now = remote_ref(c, ref)
+                stays = now == tip and "rejected]" in out
+                if now == tip and not stays:  # a broken connection: GitHub may still carry it out
+                    raise Refused("the push ended without a clear answer: %s" % err)
                 unsure = False
             finally:
-                if now == tip and not unsure:  # GitHub still has it all, and the backup may hold the private text
+                if stays:
                     os.remove(path)
             if now is None:
                 return done(sha)
-            if now == tip:
+            if stays:
                 raise Refused("GitHub refused the deletion: %s" % err)
-            raise Outdated("it is at %s now; a backup of %s stays at %s" % (now[:12], tip[:12], path))
+            raise moved(now)
     except Outdated as e:
         return "outdated", str(e), {}
     except ERRORS as e:

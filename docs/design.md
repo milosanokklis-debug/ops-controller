@@ -691,7 +691,8 @@ carry it out (`opsctl/ref_delete.py`):
    empty repo must get the approved commit from it and pass `git fsck`.
 3. It asks the hub once more whether the approval still runs, pushes the deletion of that one ref with a lease on the
    approved object, reads the ref back and reports the backup's path and sha256. Any failure before the push deletes
-   nothing. The backup goes again when GitHub still has the ref at the approved object.
+   nothing. The backup goes again only when no push went out or GitHub rejected it; after a push without a clear
+   answer it stays and a later run looks again.
 
 A run whose result the hub does not have leaves a `.run` file there. The listener starts it again when it starts itself
 and with the next command it claims, for 7 days and never by a timer (each time 3 or 4 hub reads and one clone): a ref

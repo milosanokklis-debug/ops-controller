@@ -215,10 +215,11 @@ class PathTest(FastCase):
                 ("src/signIn.ts", "sign-in"), ("src/sign-up.ts", "sign-in"), ("lib/user_permissions.py", "sign-in"),
                 ("LOGIN.md", "sign-in"), ("src/PasskeyForm.tsx", "sign-in"),
                 (".github/dependabot.yml", "CI"), ("scripts/verify.sh", "CI"), (".gitlab-ci.yml", "CI"),
-                (".circleci/config.yml", "CI"), (".githooks/pre-push", "CI"), (".husky/pre-commit", "CI")):
+                (".circleci/config.yml", "CI"), (".githooks/pre-push", "CI"), (".husky/pre-commit", "CI"),
+                ("opsctl/hooks/pre-push", "CI"), ("hooks/commit-msg.sh", "CI")):
             self.assertEqual(fastfix.forbidden(path), kind, path)
         for path in ("src/author.ts", "src/authority.py", "docs/migrations.md", "src/assessions.ts", "src/tokenizer.py",
-                     "src/blog/index.ts", "src/github.ts", "scripts/verify_links.sh"):
+                     "src/blog/index.ts", "src/github.ts", "scripts/verify_links.sh", "src/hooks/useFocus.ts", "docs/pre-push/a.md"):
             self.assertIsNone(fastfix.forbidden(path), path)
 
 
@@ -277,6 +278,17 @@ class FixPrTest(FastCase):
         rc, text = self.fix_pr()
         self.nothing_pushed(rc, text)
         self.assertIn("fast-fix open", text)
+
+    def test_a_managed_project_that_is_not_active_is_no_way_around_the_limits(self):
+        self.on_branch("devops/fix-ci")
+        for state in ("planning", "paused", "done"):
+            self.w.projects[self.pid]["state"] = state
+            for run in (self.fix_pr, self.open):
+                rc, text = run()
+                self.nothing_pushed(rc, text)
+                self.assertIn("is %s" % state, text)
+                self.assertNotIn("use `opsctl job", text)
+        self.assertEqual(self.normal_jobs(), [])
 
     def test_fix_pr_stays_for_another_repo_a_classic_project_and_an_older_hub(self):
         def elsewhere():

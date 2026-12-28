@@ -175,10 +175,27 @@ class ReadsTest(unittest.TestCase):
     def test_175f4879_a_failed_or_odd_rules_answer_is_not_green_and_is_read_again(self):
         for bad in ((1, "HTTP 502"), (0, "nope"), (0, "{}"), (0, '[{"type": "required_status_checks"}]')):
             self.rules, self.calls = bad, []
-            reads = ci.Reads(self.gh)
-            self.assertEqual(reads.pr(PR)["status"], "pending", bad)
+            cache = {}
+            self.assertEqual(ci.Reads(self.gh, cache, 1000).pr(PR)["status"], "pending", bad)
             self.rules = (0, json.dumps(RULES))
-            self.assertEqual(reads.pr(PR)["status"], "green", bad)
+            self.assertEqual(ci.Reads(self.gh, cache, 1060).pr(PR)["status"], "green", bad)
+
+    def test_175f4879_while_the_rules_or_the_workflow_cannot_be_read_the_wait_grows_to_ten_minutes(self):
+        for name in ("required", "waits_for_ready"):
+            with self.subTest(name=name):
+                cache, calls, said = {}, [], [(1, "HTTP 502")]
+
+                def ask(now):
+                    return getattr(ci.Reads(lambda argv: calls.append(argv) or said[0], cache, now), name)("me/app", "main")
+                self.assertEqual({ask(now) for now in range(0, 86400, 60)}, {None})
+                self.assertGreater(len(calls), 100)
+                self.assertLessEqual(len(calls), 148)
+                said[0] = (0, "[]")
+                self.assertIsNotNone(ask(86400 + 600))
+                said[0] = (1, "HTTP 502")
+                self.assertIsNone(ask(86400 + 1200), "an old answer is not used")
+                said[0] = (0, "[]")
+                self.assertIsNotNone(ask(86400 + 1260), "the wait starts again at a minute")
 
     def test_175f4879_a_repo_without_rules_reads_as_before(self):
         self.rules, self.view["statusCheckRollup"] = (0, "[]"), []

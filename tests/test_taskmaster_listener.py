@@ -176,6 +176,14 @@ class Start(TaskmasterCase):
             self.run_for(60)
         self.assertEqual((self.w.checks[0]["state"], self.w.checks[0]["tries"]), ("waiting", 0))
 
+    def test_a_project_that_stays_unreadable_for_a_day_uses_up_the_tries(self):
+        self.project()
+        with mock.patch.object(self.hub, "get_project", side_effect=HubError("down", 503)):
+            self.run_for(23 * H)
+            self.assertEqual((self.w.checks[0]["state"], self.w.checks[0]["tries"]), ("waiting", 0))
+            self.run_for(4 * H)
+        self.assertEqual((self.w.checks[0]["state"], self.w.checks[0]["outcome"]), ("settled", "cannot_verify"))
+
     def test_a_job_the_hub_does_not_know_uses_up_a_try(self):
         self.project()
         with mock.patch.object(self.hub, "get_project", side_effect=HubError("no such project", 404)):

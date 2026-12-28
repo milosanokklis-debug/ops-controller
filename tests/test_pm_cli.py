@@ -556,6 +556,11 @@ class FastFixLinkTest(PmCase):
         self.assertIn(WHY, self.log()[-1])
         self.assertIn(PR, self.log()[-1])
 
+    def test_show_lists_the_records(self):
+        self.assertEqual([f["id"] for f in json.loads(self.done("show"))["fast_fixes"]], ["f1"])
+        self.w.fast_fix_routes = False
+        self.assertEqual(json.loads(self.done("show"))["fast_fixes"], [])
+
     def test_a_pr_of_another_repo_or_of_no_job_is_refused(self):
         other = "https://github.com/o/side/pull/7"
         self.w.jobs[self.in_project()]["pr_url"] = other

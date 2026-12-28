@@ -897,6 +897,8 @@ class DeviceHub:
                 "flags": [f["kind"] for f in v["flags"] if f["cleared_at"] is None]})
         out = {"board": {"id": bid, "lane": self.lane, "kind": "project" if p else "standing", "name": p["title"] if p else bid,
                          "mode": p.get("mode") if p else None, "goal": None, "state": p["state"] if p else None}, "jobs": jobs}
+        if self.w.fast_fix_routes:
+            out["fast_fixes"] = [copy.deepcopy(f) for f in self.w.fast_fixes.values() if f["project_id"] == bid]
         if self.w.board_routes:
             out["log"] = [copy.deepcopy(e) for e in reversed(self.w.board_entries) if e["board_id"] == bid][:20]
         return out

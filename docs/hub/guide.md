@@ -72,17 +72,12 @@ Builder ends its turn and the listener resumes it. Still old after the pass: a d
 
 ## Pull request and merge
 
-1. The Builder opens a draft PR before its first step and pushes to it after each one.
-2. When the work is finished and its checks pass locally, `opsctl job pr-ready` marks the PR ready and CI starts; after
-   that it runs again only on a new push. This holds in a repo whose `greenlight.yml` lists `ready_for_review`. Where CI
-   runs on drafts, a PR with a gate stays a draft until `opsctl job done`. With a gate, auto-merge
-   is never on before it.
-3. CI must be green on the last commit: every check the repo requires has succeeded there. Red CI sets the `devops`
-   flag; Devops fixes it or hands it back to the Builder.
-4. Light, no QA Kevin, no proofs: the Builder marks the PR ready and merges, then `opsctl job done` checks it.
-5. Otherwise `opsctl job done` merges, pinned to the head, only when every gate the job has passes there: review and
-   verdict PASS (critical), QA Kevin's PASS, the step proofs, and a work-lane job's infra limits. A later push needs
-   them again.
+1. The Builder pushes each step to a draft PR. Once its full checks pass, `opsctl job pr-ready` starts CI, which then runs
+   only on a new push (`greenlight.yml` lists `ready_for_review`). Where CI runs on drafts, a gated PR stays a draft.
+2. Every required check must pass on the last commit. Red CI sets `devops`; Devops fixes it or hands it back.
+3. Light, no QA Kevin, no proofs: the Builder marks the PR ready and merges, then `opsctl job done` checks it.
+4. Otherwise auto-merge stays off and `opsctl job done` merges once every gate passes at the head: review and verdict PASS
+   (critical), QA Kevin's PASS, the step proofs, a work-lane job's infra limits. A later push needs them again.
 
 QA Kevin is required for every PR job on the work and hub lanes, and on the personal lane when the `qa_kevin`
 setting is on. The Builder asks with `opsctl job qa-request`. On FAIL it is resumed to fix; on PASS, to run `done`.

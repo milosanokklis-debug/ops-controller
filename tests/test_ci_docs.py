@@ -69,7 +69,7 @@ class ReadyPrTest(unittest.TestCase):
                 order = [loop.index(w) for w in ("full checks once", "push, `opsctl job pr-ready --pr <url>`",
                                                  "wait for CI", "`opsctl job qa-request`")]
                 self.assertEqual(order, sorted(order))
-                self.assertIn("all review fixes in one push", loop.lower())
+                self.assertIn("Review fixes: one push", loop)
 
     def test_175f4879_no_text_keeps_a_gated_pr_a_draft_without_the_exception(self):
         for parts in SYNCED + [("agents", "shared", "hub-builder.md"), ("docs", "hub", "guide.md"),

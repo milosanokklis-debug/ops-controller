@@ -269,6 +269,21 @@ class RetryTest(DeleteCase):
         self.assertEqual(self.main(DeleteHub(self.facts(), HubError("over", 409))), 1)
         self.assertEqual(self.runs(), [])
 
+    def test_a_request_that_ends_while_the_backup_is_made_is_not_pushed(self):
+        hub = DeleteHub(None)
+        hub.branch_repair = mock.Mock(side_effect=[self.facts(), self.facts(), self.facts(state="failed")])
+        before = self.refs()
+        self.assertEqual(self.main(hub), 1)
+        self.assertEqual((self.refs(), self.pushes(), hub.results[0][1]), (before, [], "failed"))
+
+    def test_a_backup_that_cannot_be_checked_now_is_checked_later(self):
+        self.lost()
+        hub, tmp = DeleteHub(self.facts()), ref_delete.tempfile.TemporaryDirectory
+        full = [tmp(prefix="opsctl-repair-"), OSError(28, "No space left on device")]
+        with mock.patch.object(ref_delete.tempfile, "TemporaryDirectory", side_effect=full):
+            self.assertEqual((self.main(hub), hub.results, len(self.runs())), (1, [], 1))
+        self.assertEqual(self.go()[0], "done")
+
     def test_two_runs_never_overlap(self):
         os.makedirs(os.path.join(self.sd, "ref-backups"))
         with open(os.path.join(self.sd, "ref-backups", "%s@%s.run" % (RID, CMD)), "w") as f:
@@ -285,8 +300,11 @@ class RetryTest(DeleteCase):
 
 
 class RemovedTest(DeleteCase):
-    def test_the_list_holds_what_the_default_branch_lacks(self):
+    def test_the_list_holds_the_commit_and_what_no_other_ref_has(self):
         self.go()
+        self.assertEqual(ref_delete.removed(self.sd, self.env), {self.three}, "`other` still has one and two")
+        self.git("push", "-q", "origin", ":other")
+        self.go(ref=TAG)
         self.assertEqual(ref_delete.removed(self.sd, self.env), {self.one, self.two, self.three})
 
     def test_a_commit_that_stays_on_the_default_branch_is_not_listed(self):
@@ -338,6 +356,17 @@ class CleanerTest(test_cleaner.Case):
         listed(self.sd, tip)
         self.clean()
         self.assertEqual(self.tags(), "")
+
+    def test_a_local_tag_at_a_removed_commit_is_not_pushed_for_another_tip(self):
+        wt, tip = self.stale()
+        git(self.clone, "tag", "deleted/ops/j9/" + time.strftime("%Y-%m-%d", time.gmtime(self.now)), tip)
+        listed(self.sd, tip)
+        git(wt, "reset", "-q", "--hard", "origin/main")
+        self.commit(wt, "clean", 30)
+        git(wt, "push", "-q", "--force", "origin", "ops/j9")
+        clean = test_cleaner.out(wt, "rev-parse", "HEAD")
+        self.clean()
+        self.assertEqual([x.split()[0] for x in self.tags().splitlines()], [clean])
 
     def test_other_branches_are_tagged_as_before(self):
         self.stale()

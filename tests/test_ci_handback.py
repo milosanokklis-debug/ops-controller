@@ -97,7 +97,7 @@ class PushTest(PushCase):
         are what the owner approves on the site, each a lease on the tip he was shown with the ref named: the branch
         repair and the deletion of one ref."""
         repair = 'c.git("push", "-q", "--force-with-lease=%s:%s" % (ref, tip), "origin", "%s:%s" % (target, ref))'
-        deletion = 'c.git("push", "-q", "--force-with-lease=%s:%s" % (ref, tip), "origin", ":" + ref)'
+        deletion = 'c.git("push", "-q", "--porcelain", "--force-with-lease=%s:%s" % (ref, tip), "origin", ":" + ref)'
         approved = {"branch_repair.py": repair, "ref_delete.py": deletion}
         for name, push in approved.items():
             with open(os.path.join(HERE, "opsctl", name)) as f:

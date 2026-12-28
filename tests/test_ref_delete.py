@@ -176,8 +176,8 @@ class DeleteTest(DeleteCase):
         self.hook("before-push", "git --git-dir '%s' update-ref '%s' %s" % (self.remote, HEAD, self.two))
         state, note, _ = self.go()
         self.assertEqual((state, self.refs()[HEAD]), ("outdated", self.two), note)
-        backup, = self.backups()
-        self.assertIn(backup, note, "the commit may be gone from GitHub, so its backup stays and is named")
+        self.assertEqual(len(self.backups()), 1, "the commit may be gone from GitHub, so its backup stays")
+        self.assertIn("in ref-backups on this device", note)  # the hub cuts a full path out of a note
 
     def test_a_backup_that_does_not_check_out_stops_the_deletion(self):
         parts = os.path.join(self.sd, "ref-backups", "*")
@@ -271,6 +271,29 @@ class RetryTest(DeleteCase):
         self.unhook("before-clone")
         self.unhook("after-ls-remote")
         self.assertEqual(self.go()[0], "done")
+
+    def test_a_push_that_ends_without_a_clear_answer_keeps_the_backup(self):
+        """GitHub may carry out a deletion after the connection broke."""
+        for rc in (1, 127, 128):
+            with self.subTest(rc=rc):
+                self.hook("before-push", "exit %d" % rc)
+                hub = DeleteHub(self.facts())
+                self.assertEqual((self.main(hub), hub.results, len(self.runs()), len(self.backups())), (1, [], 1, 1))
+                self.assertIn(HEAD, self.refs())
+        self.git("--git-dir", self.remote, "update-ref", "-d", HEAD)
+        self.assertEqual(self.go()[0], "done")
+
+    def test_a_ref_made_again_before_the_retry_leaves_the_backup_named(self):
+        self.lost()
+        self.git("--git-dir", self.remote, "update-ref", HEAD, self.two)
+        state, note, _ = self.go()
+        self.assertEqual((state, len(self.backups())), ("outdated", 1))
+        self.assertIn("in ref-backups on this device", note)
+
+    def test_a_run_that_ends_while_the_leftovers_are_listed_is_skipped(self):
+        self.lost()
+        with mock.patch.object(ref_delete.os.path, "getmtime", side_effect=FileNotFoundError):
+            self.assertEqual(ref_delete.unfinished(self.sd, time.time()), [])
 
     def test_a_result_the_hub_refuses_is_not_sent_again(self):
         self.assertEqual(self.main(DeleteHub(self.facts(), HubError("over", 409))), 1)
@@ -464,7 +487,6 @@ class ListenerTest(ListenerCase):
         return [a[a.index("branch-repair"):] for a in argvs]
 
     def test_a_run_without_a_result_starts_again_at_start_and_with_a_claimed_command_only(self):
-        """No timer: a leftover costs one run (3 or 4 hub reads, one clone) per listener start and per claimed command."""
         self.leftover("%s@%s.run" % (RID, CMD))
         self.launcher.add(*[FakeHandle(rc=0) for _ in range(60)])
         again = ["branch-repair", "--command", CMD, "--repair", RID]

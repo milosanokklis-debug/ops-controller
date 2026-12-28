@@ -31,7 +31,7 @@ import tempfile
 
 from opsctl import claude, codemap, config, device, imagegen, instance, revision, settings, state
 
-CLIENT_VERSION = "0.4.1"  # 0.4.1: the CLI no longer cuts piped output at 64 KiB
+CLIENT_VERSION = "0.61.0"  # has sealed-receive (credential.py); tests/client_usage.txt holds its commands
 CLIENT_TAG, CLIENT_TGZ = "client-v" + CLIENT_VERSION, "ops-hub-client-%s.tgz" % CLIENT_VERSION
 REQUIRED = ("python3", "git", "gh", "claude", "npm", "secret-tool", "systemctl", "loginctl")
 OTHER = ("docker", "cloudflared")  # the other PC pieces (ops-qol-agents: Kokoro, the tunnel)
@@ -91,6 +91,18 @@ def parser():
 def under(path, home):
     path, home = os.path.realpath(path), os.path.realpath(home)
     return path == home or path.startswith(home + os.sep)
+
+
+def local_client_version(cli, env, here):
+    """The version of the checkout's own node_modules client when cli is it, else None (not ours to upgrade)."""
+    mods = os.path.join(here, "node_modules")
+    if not os.path.realpath(shutil.which(cli, path=env.get("PATH")) or cli).startswith(os.path.realpath(mods) + os.sep):
+        return None
+    try:
+        with open(os.path.join(mods, "@ops-hub", "client", "package.json")) as f:
+            return json.load(f).get("version")
+    except (OSError, ValueError):
+        return None
 
 
 class Setup:
@@ -305,21 +317,10 @@ class Setup:
             return
         self._update("checkout", self.here)
 
-    def _local_client_version(self, cli):
-        """The version of this checkout's own node_modules client when cli is it, else None (not ours to upgrade)."""
-        mods = os.path.join(self.here, "node_modules")
-        if not os.path.realpath(shutil.which(cli, path=self.env.get("PATH")) or cli).startswith(os.path.realpath(mods) + os.sep):
-            return None
-        try:
-            with open(os.path.join(mods, "@ops-hub", "client", "package.json")) as f:
-                return json.load(f).get("version")
-        except (OSError, ValueError):
-            return None
-
     def client(self):
         cli = config.hub_cli(self.env)
         if os.path.isabs(cli) and os.access(cli, os.X_OK) or shutil.which(cli, path=self.env.get("PATH")):
-            have = self._local_client_version(cli)
+            have = local_client_version(cli, self.env, self.here)
             if have in (None, CLIENT_VERSION):
                 self.say("client", "ok: ops-hub client %s" % cli)
                 return

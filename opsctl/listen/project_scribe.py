@@ -72,6 +72,7 @@ class ScribeMixin:
             else:
                 self.log("projects not read: %s" % e)
             return
+        self._fast_fixes_stopped({s["id"] for s in active})
         for summary in active:
             sig, last = row_signature(summary), self.project_rows.get(summary["id"])
             if sig is not None and last and last[0] == sig and now - last[1] < FULL_EVERY:

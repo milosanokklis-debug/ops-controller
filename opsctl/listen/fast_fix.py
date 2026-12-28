@@ -16,6 +16,7 @@ PERMANENT_EVERY = 600  # seconds between reads of a permanent PR, and before a r
 MOVED_AFTER = 300      # a head DevOps just pushed is on the record by then
 UNCHECKED_AFTER = 1800
 MISSING_AFTER = 2 * 3600
+STUCK_AFTER = 2 * 3600  # a fast or undo PR still open: a check that never ends, or gh cannot read it
 DAY = 24 * 3600
 MERGE_REFUSALS = 2     # GitHub may refuse once while it recomputes the PR
 KEYS = ("state", "fast_sha", "permanent_pr", "permanent_sha", "undo_pr", "undo_sha")
@@ -30,19 +31,23 @@ def ready(view, sha):
 
 
 def faults(e, now):
-    """[(fault key, one line)] of one record, for project_manager.faults. e: its entry in Listener.fast_fixes."""
+    """[(fault key, one line, what GitHub said or "")] of one record, for project_manager.faults. e: its entry in
+    Listener.fast_fixes. What GitHub said is data: a check name is text from the repo."""
     f, day = e["f"], _day(now)
-    out = [(what, "%s: %s" % (pr, line)) for pr, (what, line) in e["fault"].items() if pr in _prs(f)]
+    out = [(what, "%s: %s" % (pr, line), said) for pr, (what, line, said) in e["fault"].items() if pr in _prs(f)]
+    waits = f["fast_pr"] if f["state"] == "open" else f["undo_pr"] if f["state"] == "merged" else None
+    if waits and not out and now - (seconds(f["updated_at"]) or now) >= STUCK_AFTER:
+        out.append(("stuck", "%s is still open after two hours: a check does not end, or gh cannot read the PR" % waits, ""))
     if f["state"] == "dropped" and now - (seconds(f["ended_at"]) or 0) < DAY:
         day = _day(seconds(f["ended_at"]))
-        out = [("closed", "its fast PR %s was closed unmerged" % f["fast_pr"])]
+        out = [("closed", "its fast PR %s was closed unmerged" % f["fast_pr"], "")]
     if f["state"] == "merged" and not f["undo_pr"]:
         if not f["permanent_pr"] and (e.get("flag") == "refused" or now - (seconds(f["merged_at"]) or now) >= MISSING_AFTER):
-            out.append(("no-permanent", "%s is merged and no permanent PR follows it" % f["fast_pr"]))
+            out.append(("no-permanent", "%s is merged and no permanent PR follows it" % f["fast_pr"], ""))
         if f["permanent_pr"] and now - (seconds(f["permanent_at"]) or now) >= DAY:
-            out.append(("permanent-open", "its permanent PR %s is open for more than a day" % f["permanent_pr"]))
-    return [("fast-fix:%s:%s:%s" % (f["id"], what, day), "Fast fix %s (job %s): %s." % (f["id"], f["job_id"], line))
-            for what, line in out]
+            out.append(("permanent-open", "its permanent PR %s is open for more than a day" % f["permanent_pr"], ""))
+    return [("fast-fix:%s:%s:%s" % (f["id"], what, day), "Fast fix %s (job %s): %s." % (f["id"], f["job_id"], line), said)
+            for what, line, said in out]
 
 
 def _prs(f):
@@ -51,9 +56,9 @@ def _prs(f):
 
 
 def _entry(f, old=None):
-    """f: the hub's record. next: PR -> when it may be read again; fault: PR -> [what, line]; told: the faults seen.
-    Set when needed: moved, refusals, merge_next, flag, flag_next."""
-    return dict(old or {"next": {}, "fault": {}, "told": []}, f=f)
+    """f: the hub's record. next: PR -> when it may be read again; fault: PR -> [what, line, said]; told: the faults
+    seen; moved, refusals, merge_next: PR -> since when, how often, not before. Set when needed: flag, flag_next, stopped."""
+    return dict(old or {"next": {}, "fault": {}, "told": [], "moved": {}, "refusals": {}, "merge_next": {}}, f=f)
 
 
 class FastFixMixin:
@@ -68,6 +73,11 @@ class FastFixMixin:
         self.fast_fixes.update({e["f"]["id"]: e for e in entries if e["f"]["state"] in ("open", "merged")})
         return entries
 
+    def _fast_fixes_stopped(self, active):
+        """The record of a project that is not active any more is only kept in step with GitHub, at the slow pace."""
+        for e in self.fast_fixes.values():
+            e["stopped"] = e["f"]["project_id"] not in active
+
     def _fast_fix_pass(self, now):
         for fid, e in list(self.fast_fixes.items()):
             try:
@@ -76,7 +86,7 @@ class FastFixMixin:
                 self.log("fast fix %s: %s" % (fid, err))
             if e["f"]["state"] not in ("open", "merged"):
                 del self.fast_fixes[fid]
-            found = [key for key, _ in faults(e, now)]
+            found = [key for key, *_ in faults(e, now)]
             if set(found) - set(e["told"]):
                 self.project_rows.pop(e["f"]["project_id"], None)  # the next project poll reads it, and the PM hears it
             e["told"] = found
@@ -90,7 +100,7 @@ class FastFixMixin:
             self._fast_pr(e, f["permanent_pr"], None if f["undo_pr"] else f["permanent_sha"], "closed", now, PERMANENT_EVERY)
         if e["f"]["state"] == "merged" and f["undo_pr"]:
             self._fast_pr(e, f["undo_pr"], f["undo_sha"], "undone", now)
-        elif not f["permanent_pr"]:
+        elif not f["permanent_pr"] and not e.get("stopped"):
             self._fast_flag(e, now)
 
     def _fast_pr(self, e, pr, sha, then, now, every=CI_EVERY):
@@ -113,7 +123,7 @@ class FastFixMixin:
     def _fast_view(self, e, pr, now, every):
         if now < e["next"].get(pr, 0):
             return None
-        e["next"][pr] = now + every
+        e["next"][pr] = now + (PERMANENT_EVERY if e.get("stopped") else every)
         rc, text = self.gh(agents.pr_repo(pr), ci.view_argv(pr))
         if rc != 0:
             self.log("fast fix %s: cannot read %s (gh rc %s: %s)" % (e["f"]["id"], pr, rc, text))
@@ -121,33 +131,35 @@ class FastFixMixin:
         return json.loads(text)
 
     def _fast_fault(self, e, pr, sha, view, st, now):
-        """(what, line) of what keeps an open PR from merging, None when nothing does or it was just merged."""
+        """(what, line, what GitHub said) of what keeps an open PR from merging, None when nothing does or it was just merged."""
         if not st["open"]:
-            return "closed", "it was closed unmerged"
+            return "closed", "it was closed unmerged", ""
         if sha is None:
             return None
         if st["head"] != sha:
-            if now - e.setdefault("moved", now) < MOVED_AFTER:
+            if now - e["moved"].setdefault(pr, now) < MOVED_AFTER:
                 return None
-            return "moved", "its head is %s, not the recorded %s" % (st["head"][:7], sha[:7])
-        e.pop("moved", None)
-        if st["status"] in ("red", "conflict"):
-            return st["status"], "red CI: %s" % ", ".join(c["name"] for c in st["failing"]) if st["failing"] else "it conflicts"
+            return "moved", "its head is %s, not the recorded %s" % (st["head"][:7], sha[:7]), ""
+        e["moved"].pop(pr, None)
+        if st["status"] == "conflict":
+            return "conflict", "it conflicts", ""
+        if st["status"] == "red":
+            return "red", "red CI", agents._one("failing: " + ", ".join(str(c["name"]) for c in st["failing"]))
         if ready(view, sha):
             return self._fast_merge(e, pr, sha, now)
         if (st["draft"] or st["status"] == "green") and now - (seconds(e["f"]["updated_at"]) or now) >= UNCHECKED_AFTER:
-            return "no-check", "it is a draft" if st["draft"] else "no check succeeded on it"
+            return "no-check", "it is a draft" if st["draft"] else "no check succeeded on it", ""
         return None
 
     def _fast_merge(self, e, pr, sha, now):
         """Merge pr at sha when the hub's record still says so. The next read of the PR moves the record."""
-        if now < e.get("merge_next", 0):
+        if now < e["merge_next"].get(pr, 0):
             return e["fault"].get(pr)
         f = e["f"]
         p = self.hub.get_project(f["project_id"])
         fresh = next((x for x in p.get("fast_fixes") or [] if x["id"] == f["id"]), None)
         if p.get("mode") != "managed" or p.get("state") != "active" or fresh is None:
-            e["merge_next"] = now + PERMANENT_EVERY
+            e["merge_next"][pr] = now + PERMANENT_EVERY
             return None
         if any(fresh[k] != f[k] for k in KEYS):
             e["f"] = fresh
@@ -160,11 +172,11 @@ class FastFixMixin:
                 return None
         rc, said = self.gh(agents.pr_repo(pr), ["pr", "merge", pr, "--squash", "--match-head-commit", sha])
         self.log("fast fix %s: merge of %s at %s: %s" % (f["id"], pr, sha[:7], "done" if rc == 0 else said))
-        e["refusals"] = 0 if rc == 0 else e.get("refusals", 0) + 1
-        if e["refusals"] < MERGE_REFUSALS:
+        e["refusals"][pr] = 0 if rc == 0 else e["refusals"].get(pr, 0) + 1
+        if e["refusals"][pr] < MERGE_REFUSALS:
             return None
-        e["merge_next"] = now + PERMANENT_EVERY
-        return "refused", "GitHub refuses the merge: %s" % " ".join(str(said).split())[:300]
+        e["merge_next"][pr] = now + PERMANENT_EVERY
+        return "refused", "GitHub refuses the merge", agents._one(said)
 
     def _fast_move(self, e, state):
         e["f"] = self.hub.set_fast_fix(e["f"]["id"], {"state": state})

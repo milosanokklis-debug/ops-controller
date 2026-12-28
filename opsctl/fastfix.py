@@ -277,7 +277,9 @@ def _reverted(top, base, commit, branch):
 def _undo(hub, jid, job, project, args, env, out):
     f = record(project, args.id)
     commit = _merged(hub, args.gh, f)
-    if f["permanent_pr"] and _merge_commit(args.gh, f["permanent_pr"]):
+    def permanent():
+        return f["permanent_pr"] and _merge_commit(args.gh, f["permanent_pr"])
+    if permanent():
         raise Refused("the permanent PR %s is merged: make it a normal job" % f["permanent_pr"])
     # A fresh clone has no hooks of the repo switched on: it goes back to content main had, and CI judges it on the PR.
     top, branch = tempfile.mkdtemp(prefix="opsctl-undo-"), "devops/undo-" + f["id"][:8]
@@ -293,7 +295,13 @@ def _undo(hub, jid, job, project, args, env, out):
         shutil.rmtree(top, ignore_errors=True)
     if not pr:
         return 1
-    hub.set_fast_fix(f["id"], {"undo_pr": pr, "undo_sha": sha, "undo_reason": args.reason})
+    try:
+        hub.set_fast_fix(f["id"], {"undo_pr": pr, "undo_sha": sha, "undo_reason": args.reason})
+    except HubError:
+        if not permanent():
+            raise
+    if permanent():
+        raise Refused("the permanent PR %s was merged meanwhile: close %s and make it a normal job" % (f["permanent_pr"], pr))
     _log(hub, jid, "devops: fast fix %s is being undone by %s; the listener merges it when CI is green" % (f["id"], pr), out)
     return 0
 

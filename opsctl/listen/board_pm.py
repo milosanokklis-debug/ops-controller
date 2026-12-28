@@ -169,12 +169,12 @@ class BoardPmMixin:
         """The faults() of an AI-managed project; its classic manager has nothing to do any more."""
         self.manager_q = {k: e for k, e in self.manager_q.items() if e["job"].get("project_id") != p["id"]}
         cancelled = {"failed:%s" % j.get("id") for j in p.get("jobs") or [] if j.get("state") == "cancelled"}
-        for fault, line in found:
+        for fault, line, *said in found:  # said: outside text, data for the PM
             if fault in cancelled:
                 continue
             event = ":".join(fault.split(":")[:2]) if fault.startswith("dead:") else fault
             about = fault.split(":")[1:3 if fault.startswith("fast-fix:") else 2]  # each trouble of a fast fix is its own problem
-            self._pm_event("pm:%s" % event, event, plan, ":".join(about), line, "")
+            self._pm_event("pm:%s" % event, event, plan, ":".join(about), line, "".join(said))
 
     def _pm_jobs(self, jobs, now):
         """A board job that left the open list and failed or died is an event; one that is open again may be one again."""

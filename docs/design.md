@@ -188,10 +188,11 @@ changed path for sign-in, secrets, data changes, migrations, money or CI.
 Reads: the listener reads all changed files once per PR head (at most 30 GitHub pages), also when GitHub cuts the list
 off at 3000 files; after a failed read the wait doubles from 1 to 10 minutes, at most 148 reads a day per PR. A list that
 cannot be read or was cut off is risky, and holds a merged PR for an hour before the owner is told. The project's mode
-comes with the project poll's `GET /projects` rows, which list the active projects, and the hub changes it only while a
-project is planned, so a known mode is not read again. A project that is not active costs one `GET /projects/:id` per
-listener start while a review job of it is held: 352 rows on the hub's budget data, counted there as 8 a day; at most 148
-tries a day while the read fails.
+comes with the project poll's `GET /projects` rows, which list the active projects. The mode of any other project can
+change, since the owner may plan it again: while a review job of it is held, it is read again once it is 10 minutes old,
+at most 144 `GET /boards/:id` a day per project, or 148 tries while the read fails. `opsctl job
+pr-ready`, `review`, `qa-request` and `done` read it once or twice per call, about 50 a day in all. Each of these reads is
+at most 45 rows, and the hub's budget counts them.
 A project whose mode cannot be read follows the lane. `opsctl job done` decides and names the reason, and is the only way to merge there, since a later push
 can make a harmless PR risky. Local-builder jobs and the Qualifier are not touched. Kevin (`agents/qa-kevin.md`, role `qa-kevin`,
 Opus) comes after the build mode's own gate, in light and critical mode alike:

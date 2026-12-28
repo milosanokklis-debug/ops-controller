@@ -981,6 +981,9 @@ class DeviceHub:
             out["log"] = [copy.deepcopy(e) for e in reversed(self.w.board_entries) if e["board_id"] == bid and not e["reply_to"]][:20]
         return out
 
+    def project_mode(self, pid):
+        return self.board(pid)["board"]["mode"]
+
     def log_board(self, bid, text, job_id=None):
         self._log("log_board", bid)
         self._board_routes()

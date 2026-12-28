@@ -62,7 +62,7 @@ import sys
 import time
 import uuid
 
-from opsctl import agents, claude, managed, progress, projectcap, rules, settings, state
+from opsctl import agents, claude, progress, projectcap, rules, settings, state
 from opsctl.usage import WINDOWS, _num, utc
 from opsctl.hub import HubError, LeaseLost, quota_line
 from opsctl.listen.common import (  # re-exported: the old module surface
@@ -237,27 +237,29 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         return qa.required(job, {"lane": self.lane, "qa_kevin": self.qa_kevin})
 
     def _is_managed(self, job, now):
-        """The job belongs to an AI-managed project. The hub changes a mode only while a project is planned, and the
-        project poll brings the mode of every active one, so a known mode is not read again: at most one GET /projects/:id
-        per project and listener start. One that cannot be read counts as classic; the wait after a failed read doubles
-        from CI_EVERY to MODE_WAIT_MAX: at most 148 a day."""
+        """The job belongs to an AI-managed project. The project poll brings the mode of every active one. Any other is
+        read again once its mode is MODE_WAIT_MAX old, since the owner may plan a project again and change it: at most 144
+        small reads a day per project while a job of it is held. One that cannot be read counts as classic; the wait after
+        a failed read doubles from CI_EVERY to MODE_WAIT_MAX: at most 148 a day."""
         pid = job.get("project_id")
         if not pid:
             return False
-        if pid in self.project_modes:
-            return self.project_modes[pid][1] == "managed"
+        at, known = self.project_modes.get(pid, (None, None))
+        if at is not None and now - at < MODE_WAIT_MAX:
+            return known == "managed"
         due, wait = self.mode_unread.get(pid, (0, CI_EVERY / 2))
         if due > now:
             return False
         try:
-            known = managed.mode(self, job, now)
-            self.mode_unread.pop(pid, None)
-            return known == "managed"
+            known = self.hub.project_mode(pid)
         except HubError as e:
             wait = min(wait * 2, MODE_WAIT_MAX)
             self.mode_unread[pid] = (now + wait, wait)
             self.log("job %s: project %s not read, QA Kevin follows the job's lane: %s" % (job.get("id"), pid, e))
             return False
+        self.mode_unread.pop(pid, None)
+        self.project_modes[pid] = (now, known)
+        return known == "managed"
 
     def _qa_why(self, job, now, heads=None):
         """Why the job's PRs need QA Kevin's PASS, or None (qa.why). heads: {pr: head sha}; without it the job's PRs are

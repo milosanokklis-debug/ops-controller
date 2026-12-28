@@ -1268,7 +1268,7 @@ def _qa_required(job, env):
 def _managed(hub, job):
     """The job belongs to an AI-managed project. One that cannot be read counts as classic."""
     try:
-        return bool(job.get("project_id")) and hub.get_project(job["project_id"]).get("mode") == "managed"
+        return bool(job.get("project_id")) and hub.project_mode(job["project_id"]) == "managed"
     except HubError:
         return False
 

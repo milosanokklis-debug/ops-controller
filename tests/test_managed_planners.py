@@ -234,7 +234,7 @@ class PageTest(Case):
     def test_the_job_planners_page_names_only_commands_of_its_role(self):
         text = page("job-planner")
         self.assertEqual(unknown(text), [])
-        for cmd in re.findall(r"opsctl job ([a-z][a-z-]*(?: (?:ask|create)(?= --name))?)", text):
+        for cmd in re.findall(r"opsctl job (new-repo [a-z]+|[a-z][a-z-]*)", text):
             self.assertIn(cmd, jobcli.ROLE_CMDS["qualifier"])
         flags = {o for a in jobcli.parser()._subparsers._group_actions[0].choices["qualify"]._actions for o in a.option_strings}
         for flag in ("--handoff-file", "--brief", "--agent", "--tier", "--mode", "--reasoning", "--estimate", "--estimate-reason",

@@ -115,7 +115,7 @@ class PmRunsTest(Case):
         self.start("j1", "general-personal", "pm:question:q1")
         cmd, env = self.launcher.launched[0]
         self.assertNotIn("--agent", cmd.argv)
-        self.assertEqual((env["OPSCTL_ROLE"], env["OPSCTL_JOB_ID"]), ("pm", "j1"))
+        self.assertEqual((env["OPSCTL_ROLE"], env["OPSCTL_JOB_ID"], env["OPSCTL_PM_EVENT"]), ("pm", "j1", "question:q1"))
         self.assertNotIn("Research in this AI-managed project", cmd.stdin)
 
 

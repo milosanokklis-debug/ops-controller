@@ -83,6 +83,8 @@ class World:
         self.check_routes = True   # False: a hub before v3.97, the check and to-do routes answer 404
         self.board_routes = True   # False: a hub before v3.109, the board log and message routes answer 404
         self.board_entries = []    # v3.109 a board's log and the owner's messages
+        self.board_chat = True     # False: a hub before v3.113, the chat, reply and memory routes answer 404
+        self.board_memory = []     # v3.113 what the PMs remember
         self.self_approve = True   # the lane's self-approve setting: a device approves AUTO jobs outside managed projects
 
     # ---- helpers
@@ -144,9 +146,9 @@ class World:
             j.update(state="qualifying", holder=None, lease_expires_at=None, decision_note=text)
         return copy.deepcopy(m)
 
-    def board_entry(self, bid, kind, text, actor, job_id=None):
+    def board_entry(self, bid, kind, text, actor, job_id=None, reply_to=None, proposal=None):
         e = {"seq": len(self.board_entries) + 1, "board_id": bid, "kind": kind, "job_id": job_id, "text": text,
-             "actor": actor, "created_at": self.now, "read_at": None}
+             "actor": actor, "created_at": self.now, "read_at": None, "reply_to": reply_to, "proposal": proposal}
         self.board_entries.append(e)
         return copy.deepcopy(e)
 
@@ -155,7 +157,11 @@ class World:
         return self.board_entry(bid, "message", text, "person:owner")["seq"]
 
     def board_log(self, bid):
-        return [e["text"] for e in self.board_entries if e["board_id"] == bid and e["kind"] == "log"]
+        return [e["text"] for e in self.board_entries if e["board_id"] == bid and e["kind"] == "log" and not e["reply_to"]]
+
+    def replies(self, bid):
+        """[(the message, the PM's reply)] on the board."""
+        return [(e["reply_to"], e["text"]) for e in self.board_entries if e["board_id"] == bid and e["reply_to"]]
 
     def active_flag(self, jid, kind):
         for f in self.flags:
@@ -866,6 +872,12 @@ class DeviceHub:
         self._job(jid)["priority"] = priority
         return self.w.view(self.w.jobs[jid])
 
+    def cancel_job(self, jid, note=None):
+        self._log("cancel_job", jid, note)
+        self._job(jid).update(state="cancelled", note="cancelled: %s" % note if note else "cancelled", holder=None,
+                              lease_expires_at=None)
+        return self.w.view(self.w.jobs[jid])
+
     def retry_job(self, jid, note):
         self._log("retry_job", jid, note)
         j = self._job(jid)
@@ -894,7 +906,7 @@ class DeviceHub:
         out = {"board": {"id": bid, "lane": self.lane, "kind": "project" if p else "standing", "name": p["title"] if p else bid,
                          "mode": p.get("mode") if p else None, "goal": None, "state": p["state"] if p else None}, "jobs": jobs}
         if self.w.board_routes:
-            out["log"] = [copy.deepcopy(e) for e in reversed(self.w.board_entries) if e["board_id"] == bid][:20]
+            out["log"] = [copy.deepcopy(e) for e in reversed(self.w.board_entries) if e["board_id"] == bid and not e["reply_to"]][:20]
         return out
 
     def log_board(self, bid, text, job_id=None):
@@ -917,6 +929,67 @@ class DeviceHub:
         e = next(e for e in self.w.board_entries if e["seq"] == seq and e["kind"] == "message")
         e["read_at"] = e["read_at"] or self.w.now
         return copy.deepcopy(e)
+
+    # ---- v3.113 the board's chat and what its PM remembers
+    def _chat_board(self, bid, write=True):
+        if not self.w.board_chat:
+            _err(404, "not_found", "no such route")
+        p = self.w.projects.get(bid)
+        if p and p["lane"] != self.lane:
+            _err(403, "wrong_lane")
+        if write and p and (p.get("mode") != "managed" or p["state"] == "archived"):
+            _err(409, "bad_state")
+        return p
+
+    def _owner_message(self, bid, seq):
+        if not any(e["seq"] == seq and e["board_id"] == bid and e["kind"] == "message" for e in self.w.board_entries):
+            _err(422, "bad_body")
+
+    def board_chat(self, bid):
+        self._log("board_chat", bid)
+        p = self._chat_board(bid, write=False)
+        entries = [e for e in self.w.board_entries if e["board_id"] == bid]
+        changes = [{"seq": n, "job_id": c["job_id"], "text": c["text"], "actor": self.actor, "created_at": self.w.now}
+                   for n, c in enumerate(p["changes"], 1)] if p else \
+            [{k: e[k] for k in ("seq", "job_id", "text", "actor", "created_at")}
+             for e in entries if e["kind"] == "log" and not e["reply_to"]]
+        return copy.deepcopy({"board": {"id": bid}, "messages": [e for e in entries if e["kind"] == "message" or e["reply_to"]][-30:],
+                              "memory": [{k: v for k, v in m.items() if k != "board_id"} for m in self.w.board_memory
+                                         if m["board_id"] == bid],
+                              "results": [c for c in reversed(changes) if c["text"].startswith("manager:")][:20]})
+
+    def reply_board(self, bid, reply_to, text, proposal=None):
+        self._log("reply_board", bid, reply_to)
+        if not self._chat_board(bid) and proposal:
+            _err(422, "bad_body")
+        self._owner_message(bid, reply_to)
+        return self.w.board_entry(bid, "log", text, self.actor, reply_to=reply_to, proposal=proposal)
+
+    def remember_on_board(self, bid, kind, text, message_seq=None, replaces=None):
+        self._log("remember_on_board", bid)
+        self._chat_board(bid)
+        if kind not in ("decision", "preference", "open") or len(text) > 300:
+            _err(422, "bad_body")
+        if message_seq is not None:
+            self._owner_message(bid, message_seq)
+        mine = [m for m in self.w.board_memory if m["board_id"] == bid]
+        new = {"kind": kind, "text": text, "message_seq": message_seq, "actor": self.actor, "created_at": self.w.now}
+        if replaces is not None:
+            m = next((m for m in mine if m["id"] == replaces), None) or _err(404, "not_found")
+            m.update(new)
+        elif len(mine) >= 30:
+            _err(409, "memory_full")
+        else:
+            m = dict(new, id=int(self.w._id("")), board_id=bid)
+            self.w.board_memory.append(m)
+        return copy.deepcopy(m)
+
+    def forget_on_board(self, bid, item):
+        self._log("forget_on_board", bid, item)
+        self._chat_board(bid)
+        m = next((m for m in self.w.board_memory if m["board_id"] == bid and m["id"] == item), None) or _err(404, "not_found")
+        self.w.board_memory.remove(m)
+        return copy.deepcopy(m)
 
     # ---- v3.27 projects
     def _project(self, pid):

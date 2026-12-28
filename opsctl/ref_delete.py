@@ -1,10 +1,10 @@
 """A deletion the owner approved on the site: one branch or deleted/ tag of one repo, at one commit (hub docs, API).
 
 `opsctl job owner-action ref-delete` files the request with ask(). `opsctl branch-repair` runs it once the owner approved
-it; no agent has a part in that. Before the one push it writes a
-git bundle of the ref to <state dir>/ref-backups/ and checks that an empty repo gets the commit back from it. That
-backup is on this device only and may hold private text: nothing copies it. The commits that go are listed in
-<state dir>/removed-commits, and the cleaner and the sweep never put a listed one back on GitHub under a deleted/ tag.
+it; no agent has a part in that. Before the one push it writes a git bundle of the ref to <state dir>/ref-backups/ and
+checks that an empty repo gets the commit back from it. That backup is on this device only and may hold private text:
+nothing copies it. The commits that go are listed in <state dir>/removed-commits, and the cleaner and the sweep never
+put a listed one back on GitHub under a deleted/ tag.
 A <repair>@<command>.run file next to the backups stands for a run whose result the hub does not have yet; the
 listener starts it again (opsctl/listen/updates.py).
 """
@@ -20,12 +20,12 @@ from opsctl.connections import scrub
 from opsctl.hub import HubError
 from opsctl.proof import Refused
 
-class BadBackup(Refused):
-    pass
-
-
 MAX_OTHERS = 50      # the hub's limit
 RUN_MAX_AGE = 86400  # a run that found no answer for a day is not started again
+
+
+class BadBackup(Refused):
+    pass
 
 
 def backup_dir(sd):

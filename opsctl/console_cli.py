@@ -6,6 +6,9 @@ device's own lane; another lane's job is 403 wrong_lane. Prints the hub's JSON r
 In a project console's turn (hub v3.76) they act on that project only (403 wrong_project); `project show` prints
 the project in a data block and `project note` logs a note in it. There (OPS_CONSOLE_PROJECT set) `create` exits 1
 "project link missing" unless the hub's answer is a change job of that project.
+In a lane terminal, `create --project <id>` makes the job in that project (the same check), `move` puts a job on another
+board and `project show <id>` prints a short view of one project of the lane (hub v3.117). The hub takes create and move
+only in an owner turn, and no AUTO job the owner has not approved in a project that approves its jobs itself.
 `opsctl console attach` stores images on the website and posts one console message that shows them.
 `answer` is refused in an event turn (OPS_CONSOLE_TURN=event), for every question and drive: the hub stores it as
 `console:<lane>`, which readers take for the owner's words.
@@ -26,7 +29,8 @@ from opsctl.jobcli import Refused, _Parser
 from opsctl.settings import LANES
 
 TOKEN_ENV = "OPS_CONSOLE_TOKEN"
-HUB_SINCE = {"after-merge": "v3.101", "close-unmet": "v3.106"}
+HUB_SINCE = {"after-merge": ("job", "v3.101"), "close-unmet": ("job", "v3.106"), "move": ("job or board", "v3.104")}
+PROJECT_SINCE = ("project", "v3.117")
 
 
 def parser():
@@ -45,9 +49,15 @@ def parser():
     c.add_argument("--json", help="the whole JobInput as JSON; - reads stdin")
     c.add_argument("--drive", choices=("plan", "auto"), help="plan: the owner shapes the plan with the Qualifier and "
                    "allows the merge; auto (the hub's default): the agents run it end to end")
-    pr = sub.add_parser("project", help="start a hub project in this lane (PLAN drive); in a project console: "
-                        "show it, log a note, schedule its jobs").add_subparsers(dest="action", parser_class=_Parser)
-    pr.add_parser("show", help="the project console's project: doc, sections, jobs, log, schedules")
+    c.add_argument("--project", help="make it in this project of the lane (owner turns only; hub v3.117)")
+    mv = sub.add_parser("move", help="put a job on another board of the lane (owner turns only; hub v3.104)")
+    mv.add_argument("id")
+    mv.add_argument("board", help="a project id, or a standing board such as general-work")
+    pr = sub.add_parser("project", help="start a hub project in this lane (PLAN drive) or show one; in a project "
+                        "console: show it, log a note, schedule its jobs").add_subparsers(dest="action", parser_class=_Parser)
+    sh = pr.add_parser("show", help="a project of the lane: sections, jobs, last changes (hub v3.117); without an id, the "
+                       "project console's project: doc, sections, jobs, log, schedules")
+    sh.add_argument("id", nargs="?")
     pr.add_parser("note", help="log a note (a result, a link) in the project console's project").add_argument("text")
     sc = pr.add_parser("schedule", help="a repeating job in a project")
     sc.add_argument("id", help="the project id")
@@ -131,6 +141,36 @@ def _items(text):
     return [x.strip() for x in text.split(",") if x.strip()]
 
 
+def _project_job(a, lane, project):
+    """The project's own job route, which takes neither lane, path nor flow."""
+    if project:
+        raise Refused("this project console's create already adds to its project: leave out --project")
+    if a.json:
+        raise Refused("--project does not go with --json: use --title and --prompt")
+    if a.path != ".":
+        raise Refused("--project does not take --path")
+    if not (a.title and a.prompt):
+        raise Refused("create needs --title and --prompt")
+    if a.related and not a.repo:
+        raise Refused("--related needs --repo (without both, the job uses the project's main repo)")
+    path = "/console/projects/%s/jobs" % _q(a.project)
+    body = {"title": a.title, "prompt": a.prompt}
+    if a.repo:
+        body["repo"] = a.repo
+    if a.related:
+        body["related_repos"] = list(a.related)
+    if a.drive:
+        body["drive"] = a.drive
+    body["idempotency_key"] = _job_key(body, lane, a.project)
+    return "POST", path, body
+
+
+def _job_key(body, lane, project):
+    """The same job asked twice (a retry after a timeout) is one draft on the hub."""
+    digest = hashlib.sha256(((project or "") + json.dumps(body, sort_keys=True)).encode("utf-8")).hexdigest()[:24]
+    return "console-%s-%s" % ("%s-p%s" % (lane, project[:8]) if project else lane, digest)
+
+
 def route(a, stdin, lane, project=None):
     """(method, path, body) of the parsed command; project: a project console turn's project id."""
     if a.cmd == "jobs":
@@ -151,6 +191,8 @@ def route(a, stdin, lane, project=None):
     if a.cmd == "create":
         if lane not in LANES:
             raise Refused("no OPS_CONSOLE_LANE: create works only inside a lane console turn")
+        if a.project is not None:
+            return _project_job(a, lane, project)
         if a.json:
             try:
                 body = json.loads(stdin.read() if a.json == "-" else a.json)
@@ -178,10 +220,7 @@ def route(a, stdin, lane, project=None):
         body.setdefault("lane", lane)
         if not body.get("path"):
             body["path"] = "."  # the hub needs a non-empty path
-        # the same job asked twice (a retry after a timeout) is one draft on the hub
-        digest = hashlib.sha256(((project or "") + json.dumps(body, sort_keys=True)).encode("utf-8")).hexdigest()[:24]
-        scope = "%s-p%s" % (lane, project[:8]) if project else lane
-        body.setdefault("idempotency_key", "console-%s-%s" % (scope, digest))
+        body.setdefault("idempotency_key", _job_key(body, lane, project))
         return "POST", "/console/jobs", body
     if a.cmd == "audit-run":
         if lane not in LANES:
@@ -191,7 +230,7 @@ def route(a, stdin, lane, project=None):
     if a.cmd == "projects":
         return "GET", "/console/projects" + ("?" + urlencode({"state": a.state}) if a.state else ""), None
     if a.cmd == "project" and a.action == "show":
-        return "GET", "/console/project", None
+        return "GET", "/console/project" if a.id is None else "/console/projects/%s" % _q(a.id), None
     if a.cmd == "project" and a.action == "note":
         if not a.text.strip():
             raise Refused("the note is empty")
@@ -218,6 +257,10 @@ def route(a, stdin, lane, project=None):
         body["idempotency_key"] = "console-project-%s-%s" % (lane, digest)
         return "POST", "/console/projects", body
     base = "/console/jobs/%s" % _q(a.id)
+    if a.cmd == "move":
+        if not a.board.strip():
+            raise Refused("move needs a board: a project id or a standing board")
+        return "POST", base + "/board", {"board_id": a.board}
     if a.cmd == "submit":
         return "POST", base + "/submit", {}
     if a.cmd in ("approve", "reject", "cancel", "retry"):
@@ -289,6 +332,7 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
         def post(text):
             hub(env).turn(token).append([{"kind": "text", "body": {"text": text}}])
         return attachments.attach(a.images, a.caption, "/api/ops/console-attachments", {"lane": lane}, post, env, out)
+    by_project = a.cmd == "create" and a.project or a.cmd == "project" and a.action == "show" and a.id
     try:
         status, data = hub(env).turn(token).call(method, path, body)
     except HubError as e:
@@ -297,11 +341,12 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
     if not 200 <= status < 300:
         d = data if isinstance(data, dict) else {"detail": data}
         out.write("opsctl console: %s %s: %d %s: %s\n" % (method, path, status, d.get("error"), d.get("detail")))
-        if a.cmd in HUB_SINCE and status == 404:
-            out.write("opsctl console: no such job in this lane, or the hub is older than %s: update the hub\n"
-                      % HUB_SINCE[a.cmd])
+        since = PROJECT_SINCE if by_project else HUB_SINCE.get(a.cmd)
+        if since and status == 404:
+            out.write("opsctl console: no such %s in this lane, or the hub is older than %s: update the hub\n" % since)
         return 1
-    if a.cmd == "create" and project:
+    project = a.project or project if a.cmd == "create" else None
+    if project:
         d = data if isinstance(data, dict) else {}
         if d.get("project_id") != project or d.get("project_role") != "change":
             out.write("opsctl console: project link missing: job %s was created in the lane, not in project %s; "
@@ -312,6 +357,8 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
             if isinstance(x, dict):
                 x.setdefault("terminal", 1)  # a hub before v3.59 has terminal 1 only
     if a.cmd == "project" and a.action == "show":
+        if a.id is not None and isinstance(data, dict):
+            data = _project_view(data)
         out.write(data_block("project", json.dumps(data, indent=2, ensure_ascii=False)) + "\n")
         return 0
     if a.cmd == "connections" and not a.action and isinstance(data, list):
@@ -319,6 +366,18 @@ def main(argv, env=None, out=None, hub=None, stdin=None):
         return 0
     out.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
     return 0
+
+
+def _project_view(p):
+    """What picks a project and reports its status; the doc and the proposal stay out of the context."""
+    def pick(d, *keys):
+        return {k: d.get(k) for k in keys}
+    return dict(
+        pick(p, "id", "title", "state", "drive", "mode", "goal", "repos"),
+        sections=[dict(pick(s, "key", "title", "state"), job=pick(s["job"], "id", "state") if s.get("job") else None)
+                  for s in p.get("sections") or []],
+        jobs=[pick(j, "id", "title", "state", "project_role") for j in p.get("jobs") or []],
+        changes=(p.get("changes") or [])[-5:])
 
 
 def _connection_line(c):

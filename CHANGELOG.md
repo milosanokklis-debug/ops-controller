@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- A lane console can add a job to a project when you ask: `opsctl console create --project <id>` makes a new one there,
+  `opsctl console move <job id> <board id>` moves a job to a project or a standing board, and
+  `opsctl console project show <id>` shows one project's sections and jobs. A project that approves its jobs itself takes
+  no AUTO job you have not approved: make it a PLAN job, or approve it first and then move it. Create and show need hub
+  v3.117 (job 7ad76d45).
 - An AI-managed project is planned for one approval: its planner stores the goal, the plan with its first jobs, the PM limits
   and the expected cost, shows all four together, and Start project approves them. Each job of the project then goes to a
   Job-planner, which checks that it helps the goal before it writes the handoff. A job that does not fit, or a goal that

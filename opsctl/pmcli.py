@@ -269,8 +269,9 @@ def _new_job(a):
     a.out.write("job %s\n" % j["id"])
 
 
-def _same_work(job, args):
-    return job["title"] == args.title and (not args.repo or args.repo.lower() == (job.get("repo") or "").lower())
+def _same_work(p, job, args):
+    repo = args.repo or next(iter(p.get("repos") or []), "")
+    return job["title"] == args.title and repo.lower() == (job.get("repo") or "").lower()
 
 
 def _start_ordered(a, prompt, create):
@@ -278,7 +279,7 @@ def _start_ordered(a, prompt, create):
     the same work, asked for again; any other is another job, on the next key."""
     for n in range(1, JOBS_PER_MESSAGE + 1):
         j = create(prompt, "chat:%s:%d:%d" % (a.p["id"], a.seq, n))
-        if _same_work(j, a.args):
+        if _same_work(a.p, j, a.args):
             return j
     raise Refused("message %d already started %d new jobs, the most one message can" % (a.seq, JOBS_PER_MESSAGE))
 
@@ -289,7 +290,7 @@ def _start_on_standing_board(hub, p, args, prompt, key):
     repo = args.repo or next(iter(p["repos"]), None)
     body.update({k: v for k, v in (("repo", repo), ("related_repos", args.related_repo)) if v})
     j = hub.create_job(body)
-    return hub.submit_job(j["id"]) if j.get("state") == "draft" and _same_work(j, args) else j
+    return hub.submit_job(j["id"]) if j.get("state") == "draft" and _same_work(p, j, args) else j
 
 
 def _clear_flag(a):

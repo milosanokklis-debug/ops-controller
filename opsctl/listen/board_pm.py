@@ -266,7 +266,9 @@ class BoardPmMixin:
         self.tries[once] = 1
 
     def _pm_messages(self, now):
-        """Each unread message is an event of its board, and read once its run started."""
+        """Each unread message is an event of its board, and read once its run started. One that has to wait holds back the
+        later ones of its board."""
+        late = set()
         for m in list(self.pm_unread):
             board, event = m["board_id"], "message:%d" % m["seq"]
             key = "pm:%s" % event
@@ -288,9 +290,13 @@ class BoardPmMixin:
                     self.log("message %d: board %s not read or answered: %s" % (m["seq"], board, e))
                     self.recover_next[key] = now + MERGE_REFUSED
             if now < self.recover_next.get(key, 0):
+                late.add(board)
                 continue
             if job and self._has_pm(job):
-                self._pm_event(key, event, job, board, "The owner wrote to board %s." % board, m["text"])
-            elif event not in self.pm_waits:
+                if board not in late:
+                    self._pm_event(key, event, job, board, "The owner wrote to board %s." % board, m["text"])
+                continue
+            late.add(board)
+            if event not in self.pm_waits:
                 self.pm_waits.add(event)
                 self.log("message %d waits: board %s has no project manager or no job here yet" % (m["seq"], board))

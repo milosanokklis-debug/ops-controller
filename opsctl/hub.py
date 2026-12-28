@@ -410,6 +410,10 @@ class CliHub:
     def set_priority(self, job_id, priority):
         return self._ok("POST", "/jobs/%s/priority" % _jid(job_id), {"priority": priority})[1]
 
+    def move_job(self, job_id, board_id):
+        """v3.103: to another board of the lane; 409 for a project's plan or section job, 403 where the owner must approve."""
+        return self._ok("POST", "/jobs/%s/board" % _jid(job_id), {"board_id": board_id})[1]
+
     def retry_job(self, job_id, note):
         return self._ok("POST", "/jobs/%s/retry" % _jid(job_id), {"note": _cap(note, MAX_NOTE)})[1]
 
@@ -450,6 +454,10 @@ class CliHub:
     def put_project_limits(self, project_id, limits):
         """v3.108: the PM limits of a managed project; a device writes the draft the owner approves with Start project."""
         return self._ok("PATCH", "/projects/%s" % _jid(project_id), {"limits": limits})[1]
+
+    def put_project_goal(self, project_id, goal):
+        """v3.103: a device sets it only while the project is planning."""
+        return self._ok("PATCH", "/projects/%s" % _jid(project_id), {"goal": goal})[1]
 
     def put_project_sections(self, project_id, sections, estimate=None):
         body = {"sections": list(sections)}

@@ -866,6 +866,24 @@ class DeviceHub:
         self._job(jid)["priority"] = priority
         return self.w.view(self.w.jobs[jid])
 
+    def move_job(self, jid, board_id):
+        self._log("move_job", jid, board_id)
+        j = self._job(jid)
+        if j.get("project_role") in ("plan", "section"):
+            _err(409, "bad_state", "a project's %s job stays on its project" % j["project_role"])
+        if board_id in self.w.projects:
+            j.update(project_id=board_id, project_role="change", board_id=None)
+        else:
+            j.update(project_id=None, project_role=None, board_id=board_id)
+        return self.w.view(j)
+
+    def cancel_job(self, jid, note=None):
+        self._log("cancel_job", jid, note)
+        j = self._job(jid)
+        if j["state"] not in ("done", "failed", "dead", "cancelled"):
+            j.update(state="cancelled", holder=None, lease_expires_at=None)
+        return self.w.view(j)
+
     def retry_job(self, jid, note):
         self._log("retry_job", jid, note)
         j = self._job(jid)
@@ -952,6 +970,14 @@ class DeviceHub:
         if p["state"] != "planning":
             _err(403, "forbidden", "only the owner changes limits")
         p["limits_draft"] = copy.deepcopy(limits)
+        return self.w.project_view(p)
+
+    def put_project_goal(self, pid, goal):
+        self._log("put_project_goal", pid)
+        p = self._project(pid)
+        if p["state"] != "planning":
+            _err(403, "forbidden", "a device sets the goal and the limits draft only while the project is planning")
+        p["goal"] = goal.strip()
         return self.w.project_view(p)
 
     def put_project_sections(self, pid, sections, estimate=None):

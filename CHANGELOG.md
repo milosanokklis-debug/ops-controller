@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- An AI-managed project is planned for one approval: its planner stores the goal, the plan with its first jobs, the PM limits
+  and the expected cost, shows all four together, and Start project approves them. Each job of the project then goes to a
+  Job-planner, which checks that it helps the goal before it writes the handoff. A job that does not fit, or a goal that
+  needs more jobs, becomes a question to the PM, which can now move a job to another board or cancel one that the plan or a
+  PM started (`opsctl pm move|cancel`); a job a person wrote stays the owner's to cancel. Classic projects and standing
+  boards keep their Qualifier and planner (job 1884218d).
 - The Builder of an AI-managed project works within limits that code holds. It opens its PR with the new
   `opsctl job pr-open`, one per repo and job; a second one is refused there and at review, qa-request and done. A job may
   run 300 `gh` commands, 5 CI starts and 10 remote D1 commands; the next is refused with a message, and the project's

@@ -31,6 +31,11 @@ class PlannerCase(Case):
     def running(self, n=1):
         self.launcher.add(*[FakeHandle(ticks=LONG, pid=100 + i) for i in range(n)])
 
+    def start(self, jid):
+        """The claimed job's stage; a loop over jobs needs it, since the listener runs one Qualifier at a time."""
+        self.running()
+        return self.L.start_stage(jid, "qualifier", self.view(jid), self.w.now)
+
     def view(self, jid):
         return self.w.view(self.w.jobs[jid])
 
@@ -58,17 +63,14 @@ class StartTest(PlannerCase):
         for role, name in (("plan", "project-planner"), ("section", "project-qualifier"), ("change", "project-qualifier")):
             with self.subTest(role):
                 jid = self.planning(role)
-                self.running()
-                self.run_for(5)
+                self.start(jid)
                 self.assert_managed(jid, role)
                 self.assertEqual(self.L.slots[jid]["agent"], name)
 
     def test_a_planner_gets_the_limits_and_a_job_planner_does_not(self):
         for role in ROLE_OF:
             with self.subTest(role):
-                self.planning(role)
-                self.running()
-                self.run_for(5)
+                self.start(self.planning(role))
                 text = self.launcher.launched[-1][0].stdin
                 self.assertEqual("## PM limits" in text, role == "plan")
                 self.assertIn("## Research in this AI-managed project", text)
@@ -77,8 +79,7 @@ class StartTest(PlannerCase):
         board = self.qualifying(board_id="general")
         for jid in [self.planning(r, "classic") for r in ROLE_OF] + [self.planning(r, None) for r in ROLE_OF] + [board, self.qualifying()]:
             with self.subTest(self.w.jobs[jid].get("project_role"), board=self.w.jobs[jid].get("board_id")):
-                self.running()
-                self.L.start_stage(jid, "qualifier", self.view(jid), self.w.now)
+                self.start(jid)
                 self.assert_classic(jid)
 
     def test_an_unreadable_project_starts_nothing_and_the_job_is_offered_again(self):
@@ -102,11 +103,11 @@ class AgainTest(PlannerCase):
 
     def slot(self, role, mode="managed", **kw):
         jid = self.planning(role, mode, **kw)
-        self.running(2)
-        self.run_for(5)
+        self.start(jid)
         return jid
 
     def again(self, jid):
+        self.running()
         self.L._relaunch(jid, self.L.slots[jid], self.view(jid), self.w.now, note="Go on.")
 
     def test_a_relaunch_keeps_the_role_and_a_classic_one_stays_classic(self):
@@ -130,7 +131,9 @@ class AgainTest(PlannerCase):
     def test_after_an_answered_question(self):
         jid = self.planning(drive="plan")  # no Steven on it
         self.launcher.add(FakeHandle(ticks=3, rc=0, pid=1))
-        self.hub_ask(jid)
+        self.run_for(2)
+        self.hub.ask(jid, "Which one?", audience="owner")
+        self.run_for(30)
         self.running()
         for q in self.w.questions:
             self.w.person_answer(q["id"], "The blue one.")
@@ -139,25 +142,22 @@ class AgainTest(PlannerCase):
         self.assert_managed(jid, "section")
         self.assertIn("The blue one.", self.launcher.launched[1][0].stdin)
 
-    def hub_ask(self, jid):
-        self.run_for(2)
-        self.hub.ask(jid, "Which one?", audience="owner")
-        self.run_for(30)
-
     def test_after_the_owners_reject_note(self):
         jid = self.slot("section")
         self.L.slots.clear()
         self.w.jobs[jid].update(decision_note="Make it smaller.", handoff="# Earlier")
-        self.L.start_stage(jid, "qualifier", self.view(jid), self.w.now)
+        self.start(jid)
         self.assert_managed(jid, "section")
         text = self.launcher.launched[-1][0].stdin
         self.assertIn("## The owner's reject note (instructions)\nMake it smaller.", text)
         self.assertRegex(text, r"<<<data:handoff:[0-9a-f]+>>>\n# Earlier")
 
     def test_after_a_lost_slot_it_is_found_from_the_progress_log(self):
-        jid = self.slot("plan")
+        jid = self.planning("plan")
+        self.running()
+        self.run_for(5)
         self.L.slots.clear()
-        self.L.start_stage(jid, "qualifier", self.view(jid), self.w.now)
+        self.start(jid)
         self.assert_managed(jid, "plan")
         self.assertIn("This is a fresh session", self.launcher.launched[-1][0].stdin)
 

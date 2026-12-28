@@ -1,5 +1,5 @@
-"""The listener starts and resumes the Builder of an AI-managed project's job from the role table (no --agent); every
-other launch stays classic, and a project that cannot be read starts no Builder."""
+"""The listener starts and resumes the Builder of an AI-managed project's job from the role table (no --agent); a classic
+project's launches stay classic, and a project that cannot be read starts no Builder."""
 from opsctl import agents
 from opsctl.hub import HubError
 from tests.fakes import FakeHandle
@@ -71,8 +71,8 @@ class StartTest(ManagedListenerCase):
                 self.assertIn(agents.TABLE["ops-builder"]["task"], self.launcher.launched[0][0].stdin)
                 self.assertEqual(bool(self.reads()), reads)
 
-    def test_a_qualifier_of_a_managed_project_stays_classic(self):
-        self.qualifying(project_id=self.project("managed"), project_role="section", section_key="a")
+    def test_a_qualifier_of_a_classic_project_stays_classic(self):
+        self.qualifying(project_id=self.project("classic"), project_role="section", section_key="a")
         self.running()
         self.run_for(5)
         self.assertEqual(self.flag_of(self.argv(), "--agent"), "project-qualifier")

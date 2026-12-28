@@ -22,25 +22,26 @@ def _answered(job):
 class StagesMixin:
     """Methods of Listener (opsctl/listener.py); no __init__, no state of its own."""
 
-    def _fresh_qualifier(self, jid, job, now, note=None, model=None, fail_job=True):
+    def _fresh_qualifier(self, jid, job, now, note=None, model=None, fail_job=True, source=None):
         """A later Qualifier stage: a new session seeded from the job (its prompt holds the answers, progress and
         stored handoff); resuming would replay the whole earlier history."""
         extra = "## Why you are running again (from the listener)\n%s" % "\n".join(x for x in (note, FRESH) if x)
         if agents.is_plan(job):
             extra = "\n\n".join(x for x in (extra, self._chat_seed(jid, job)) if x)
-        return self.launch(jid, "qualifier", job, now, text=agents.prompt("qualifier", job, extra=extra, env=self.env), model=model,
-                           fail_job=fail_job)
+        text = agents.prompt("qualifier", job, extra=extra, env=self.env, **source or {})
+        return self.launch(jid, "qualifier", job, now, text=text, model=model, fail_job=fail_job, source=source)
 
     def _relaunch(self, jid, s, job, now, answered=(), note=None, fail_job=True):
         """Resume the slot's session when it exists here, else start a fresh one from the progress log and branch.
-        The Qualifier always starts fresh. A Builder started from the role table goes on from it, whatever the project's
+        The Qualifier always starts fresh. A session started from the role table goes on from it, whatever the project's
         mode or the table says now. fail_job: a failed launch completes the job failed (see launch)."""
         role, sid = s["role"], s.get("session_id")
         source = {k: True for k in ("managed", "table") if s.get(k)}
         extra = ("## Why you are running again (from the listener)\n%s" % note) if note else None
         seen = list(s.get("seen_q") or []) + [q.get("id") for q in answered]
         if role == "qualifier":
-            h = self._fresh_qualifier(jid, job, now, note=note, model=s.get("model"), fail_job=fail_job)
+            h = self._fresh_qualifier(jid, job, now, note=note, model=s.get("model"), fail_job=fail_job,
+                                      source=source)
         elif sid and self.session_exists(s.get("cwd"), sid):
             text = agents.resume_prompt(role, job, answered=answered, extra=extra, qa=self._qa_on(job), env=self.env,
                                         **source)
@@ -508,25 +509,26 @@ class StagesMixin:
 
     def start_stage(self, jid, role, job, now):
         """Start the job's stage agent. A role of the role table needs the project's mode: while that cannot be read
-        nothing starts and the job is held for the next poll (never held: a local-builder, whose lease lapses, so the
-        hub offers it again)."""
+        nothing starts and the job is held for the next poll (never held: a Qualifier or a local-builder, whose lease
+        lapses, so the hub offers it again)."""
         gap = agents.builder_gap(job) if role == "builder" else None
         if gap:  # only at the stage start: a job already building may be relaunched whatever it was qualified with
             self._refuse_builder(jid, job, gap)
             return None
         try:
-            in_managed = bool(agents.opens(role, "managed")) and managed.mode(self, job, now) == "managed"
+            in_managed = bool(agents.table_entry(role, job, managed=True)) and managed.mode(self, job, now) == "managed"
         except HubError as e:
             self.log("job %s: project %s not read, so its mode is unknown and the %s is not started: %s"
                      % (jid, job["project_id"], role, e))
-            if agents.agent_name(role, job) != "local-builder":
+            if role == "builder" and agents.agent_name(role, job) != "local-builder":
                 self._queue(jid, job, now)
             return None
         sid = job.get("session_ref")
         line = sid and self.slots.get(jid) is None and self._resumable(job, role, sid)
         if line and role == "qualifier":
             m = re.search(r", model (%s)\)" % "|".join(agents.TIERS), line)
-            return self._fresh_qualifier(jid, job, now, model=m and m.group(1))
+            return self._fresh_qualifier(jid, job, now, model=m and m.group(1),
+                                         source={"managed": True} if in_managed else None)
         from_table = FROM_TABLE + ")" in line if line else agents.opens(agents.agent_name(role, job), "classic")
         if from_table and (line or not in_managed):
             source = {"table": True}

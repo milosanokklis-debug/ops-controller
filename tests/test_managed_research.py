@@ -146,7 +146,7 @@ class ClassicTest(ManagedCase):
                 self.assert_classic(jid)
 
     def test_a_failed_project_read_is_logged_and_launches_a_classic_role_without_them(self):
-        jid = self.qualifying(project_id=self.project("managed"), project_role="section", section_key="a")
+        jid = self.qualifying(project_id=self.project("managed"))  # no role of the table, so its start reads no mode
 
         def broken(pid):
             raise HubError("503 down")

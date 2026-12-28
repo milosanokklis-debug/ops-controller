@@ -107,6 +107,9 @@ class TableLaunchTest(unittest.TestCase):
         """agents.command for a launch from the table (an entry named after an agent: of a classic job); entry: fields
         changed in the table entry."""
         table = dict(agents.TABLE, **{role: dict(agents.TABLE[role], modes=["managed"], **entry or {})})
+        plans = [k for k, name in agents.MANAGED_QUALIFIERS.items() if name == role]
+        if plans:
+            role, j = "qualifier", job(project_role=plans[0])
         managed = role in agents.ROLES
         with mock.patch.object(agents, "TABLE", table):
             return agents.command(role if managed else "builder", j or job(), cwd="/w", session_id=SID, env=self.ENV,

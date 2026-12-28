@@ -877,8 +877,8 @@ def _pm_chat(chat, now_read):
 
 
 def _pm_prompt(entry, job, event, env):
-    """event: {key, kind, line, text, chat}. chat: GET /boards/:id/chat, None when it could not be read. line is the listener's own; text comes from the hub: an instruction only when the
-    owner wrote it (kind message)."""
+    """event: {key, kind, line, text, chat}. chat: GET /boards/:id/chat, None when it could not be read. line is the
+    listener's own; text comes from the hub: an instruction only when the owner wrote it (kind message)."""
     text = event["text"]
     said = ("## The owner's message (instructions)\n%s" % text if event["kind"] == "message" else
             data_block(event["kind"], text) if text else "")

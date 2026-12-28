@@ -35,11 +35,11 @@ MAX_REPLY, MAX_MEMORY = 4000, 300  # the hub's limits
 
 
 def _repo(text):
+    """owner/name, as the limits and the hub's jobs have it."""
     try:
-        parse_repo(text)
+        return parse_repo(text)
     except RepoError as e:
         raise argparse.ArgumentTypeError(e)
-    return text
 
 
 def parser():
@@ -73,7 +73,7 @@ def parser():
     n.add_argument("--title", required=True)
     n.add_argument("--prompt-file", required=True)
     n.add_argument("--repo", type=_repo)
-    n.add_argument("--related-repo", action="append", default=[])
+    n.add_argument("--related-repo", type=_repo, action="append", default=[])
     action("clear-flag", "clear a settled devops or stalled flag").add_argument("--kind", required=True, choices=CLEARABLE)
     o = action("note", "log what you saw or decided", job=False)
     o.add_argument("--job", help="the job of this board it is about")
@@ -282,7 +282,7 @@ def _new_job(a):
 def _same_work(p, job, args):
     """Without --repo it is the board's first repo; a board without one takes the repo the hub gave the job."""
     repo = args.repo or next(iter(p.get("repos") or []), "")
-    return job["title"] == args.title and (not repo or parse_repo(repo) == (job.get("repo") or "").lower())
+    return job["title"] == args.title and (not repo or repo.lower() == (job.get("repo") or "").lower())
 
 
 def _start_ordered(a, prompt, create):

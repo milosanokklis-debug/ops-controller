@@ -365,6 +365,17 @@ class CliHub:
         or [the one job], in any state."""
         return self._ok("GET", "/jobs/history?" + ("detail=1" if job_id is None else "job=%s" % _jid(job_id)))[1] or []
 
+    def propose_efficiency(self, body):
+        """hub v3.114: evidence on the one live proposal of its cause: {id, cause, board_id, state, created, added}."""
+        return self._ok("POST", "/efficiency-proposals", body)[1]
+
+    def efficiency_proposals(self):
+        """hub v3.114, hub lane only: the open proposals with their evidence and saving {minutes, usd}, oldest first."""
+        return self._ok("GET", "/efficiency-proposals?state=open")[1] or []
+
+    def decide_efficiency(self, proposal_id, body):
+        return self._ok("POST", "/efficiency-proposals/%s/decide" % _jid(proposal_id), body)[1]
+
     def job(self, job_id, progress_since=None):
         """One job by id (any state), or None when the hub does not know it. progress_since: as in jobs()."""
         q = "" if progress_since is None else "?progress_since=%d" % progress_since

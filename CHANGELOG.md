@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- The project manager hears when a job runs far beyond similar jobs (build time, CI runs, retries) or fails twice the same
+  way. It settles a cause inside the project, and files one proposal per cause for the rest with `opsctl pm propose`: the
+  numbers and the expected saving come from the listener. The manager of `agent-improvement` or `hub-fixes` decides it with
+  `opsctl pm decide`; a proposal starts no job by itself. Classic projects get no such signal. Needs hub v3.114; with an
+  older hub it stays off (job 53337a1c).
 - The credential form works again. Devices stayed on ops-hub client 0.4.1, which has no `sealed-receive`; the normal
   update pass now installs 0.61.0. The note says the client updates itself only when opsctl will replace it (job
   ea9ed263).

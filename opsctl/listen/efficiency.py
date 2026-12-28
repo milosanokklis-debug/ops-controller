@@ -2,24 +2,28 @@
 once per job and cause. The rules are in opsctl/efficiency.py; the signal is saved for `opsctl pm propose`.
 
 Hub reads (v3.114): the lane's done jobs once per UTC day, and one job's numbers when its own slot already ran far too
-long, when it ended, or when it failed twice the same way. A hub without them (404, 422) turns this off until the
+long, when it ended, or when it failed twice the same way. In the hub lane also the open proposals every PROPOSALS_EVERY:
+each is one event, `proposal:<id>`, for the PM of its standing board. A hub without them (404, 422) turns this off until the
 listener starts again.
 """
 from opsctl import efficiency
 from opsctl.hub import HubError, seconds
 from opsctl.listen.common import ENDED, MERGE_REFUSED, update_notice
-from opsctl.listen.board_pm import PM_JOB_KEYS
+from opsctl.listen.board_pm import PM_JOB_KEYS, _about
 from opsctl.listen.project_manager import _day
 
 WATCH_KEYS = tuple(dict.fromkeys(PM_JOB_KEYS + ("title", "agent", "estimate")))
 SIGNAL_DAYS = 30
+PROPOSALS_EVERY = 1800
 FAILURE_MAX = 500
 
 
 def saved(d):
-    """The listener's saved state, or a new one: base {day, rows}, watch {job id: ...}, signals {event key: ...}."""
+    """The listener's saved state, or a new one: base {day, rows}, watch {job id: ...}, signals {event key: ...},
+    proposals {id: board} open at proposals_at."""
     d = d if isinstance(d, dict) else {}
-    return {"base": d.get("base"), "watch": dict(d.get("watch") or {}), "signals": dict(d.get("signals") or {})}
+    return {"base": d.get("base"), "proposals_at": d.get("proposals_at") or 0,
+            **{k: dict(d.get(k) or {}) for k in ("watch", "signals", "proposals")}}
 
 
 class EfficiencyMixin:
@@ -34,6 +38,8 @@ class EfficiencyMixin:
         try:
             for jid, w in list(self.efficiency["watch"].items()):
                 self._check_watched(jid, w, now)
+            if self.lane == "hub" and self.standing_board_pm and now - self.efficiency["proposals_at"] >= PROPOSALS_EVERY:
+                self._open_proposals(now)
         except HubError as e:
             self.efficiency_off = e.status in (404, 422)
             self.efficiency_next = now + MERGE_REFUSED
@@ -116,4 +122,17 @@ class EfficiencyMixin:
         if key in self.efficiency["signals"] or not self._has_pm(job):
             return
         self.efficiency["signals"][key] = dict(found, job_id=jid, at=now)
-        self._pm_event(key, "%s:%s" % (kind, jid), job, jid, line, "%s\n\n%s" % (job.get("title") or "", found["evidence"]))
+        self._pm_event(key, "%s:%s" % (kind, jid), job, jid, line, _about(job, found["evidence"]))
+
+    def _open_proposals(self, now):
+        found = self.hub.efficiency_proposals()
+        self.efficiency.update(proposals_at=now, proposals={p["id"]: p["board_id"] for p in found})
+        for p in found:
+            job, event = self.pm_jobs.get(p["board_id"]), "proposal:%s" % p["id"]
+            if not job or not self._has_pm(job):
+                self.log("%s waits: board %s has no project manager or no job here yet" % (event, p["board_id"]))
+                continue
+            evidence = "\n\n".join("Job %s:\n%s" % (e["job_id"], e["text"]) for e in p["evidence"])
+            self._pm_event("pm:%s" % event, event, job, p["id"], "Proposal %s, from %d jobs; expected saving %g min and %g USD." % (
+                p["id"], len(p["evidence"]), p["saving"]["minutes"], p["saving"]["usd"]),
+                _about(p, "Cause: %s\n\n%s" % (p["cause"], evidence)))

@@ -225,6 +225,7 @@ class Proposals(PmCase):
         jid, before = self.building(estimate=SIZE), len(self.pms())
         self.w.numbers[jid] = row(jid, **kw)
         self.w.jobs[jid]["state"] = "done"
+        self.end("builder")
         self.run_for(60)
         return jid, self.pms()[before:]
 

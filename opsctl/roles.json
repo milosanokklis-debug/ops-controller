@@ -32,8 +32,8 @@
     "deny": []
   },
   "devops": {
-    "modes": [],
-    "task": "You are given a hub job with an open flag, the reason it was set and what the listener knows about the job's session. Hand back a fixed cause, each action logged with `opsctl job progress`, and the flag cleared.",
+    "modes": ["managed"],
+    "task": "You are given a hub job with an open flag, the reason it was set and what the listener knows about the job's session. Read `opsctl docs devops` first and follow it. Hand back a fixed cause, each action logged with `opsctl job progress`, and the flag cleared.",
     "model": "sonnet",
     "tools": null,
     "allow": null,

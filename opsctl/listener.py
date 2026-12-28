@@ -74,6 +74,7 @@ from opsctl.listen.aux_agents import AuxMixin
 from opsctl.listen.board_pm import BoardPmMixin
 from opsctl.listen.ci_watch import CiWatchMixin
 from opsctl.listen import efficiency
+from opsctl.listen.fast_fix import FastFixMixin
 from opsctl.listen.lease import LeaseMixin
 from opsctl.listen.login import LoginMixin
 from opsctl.listen.slots import LOCAL, SlotsMixin
@@ -92,7 +93,7 @@ CAP_KEYS = {"personal": "project_usage_cap_pct", "work": "project_usage_cap_pct_
 
 class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWatchMixin, ChatMixin,
                QaWatchMixin, ScribeMixin, AuditMixin, RecoverMixin, TaskmasterMixin, LoginMixin, BoardPmMixin,
-               efficiency.EfficiencyMixin):
+               efficiency.EfficiencyMixin, FastFixMixin):
     def __init__(self, hub, launcher, state_dir, lane, env, prepare, usage=None, threshold=90, poll=30, beat=60,
                  max_builds=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
                  session_exists=session_exists, device="this device", systemctl=None, owner=None, gh=None, poll_git=None,
@@ -178,6 +179,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.pm_jobs = {}      # standing board -> an open job of it, or its last one: a message's run needs one (saved)
         self.pm_runs = {}      # board -> [UTC day, PM runs that day] (saved)
         self.pm_tries = {}     # problem -> PM runs on it (saved)
+        self.fast_fixes = {}   # id -> its entry (fast_fix._entry) of a managed project's fast fix that has not ended (saved)
         self.pm_unread, self.pm_waits = [], set()  # owner messages not read; those logged as waiting (memory only)
         self.pm_seen = set()   # the flag and question events this poll still shows (memory only)
         self.pm_routes = None  # True or False once the hub answered or refused (before v3.109) /boards/messages (saved)
@@ -567,6 +569,10 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                     break
         self._pm_start(now)
         if self.gh is not None:
+            try:
+                self._fast_fix_pass(now)
+            except Exception as e:
+                self.log("fast fixes: the pass failed: %r" % e)
             for j in jobs:
                 try:
                     self._plan_legacy_merge(j, now)

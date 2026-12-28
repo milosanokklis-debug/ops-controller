@@ -79,13 +79,15 @@ skills (`skills/<name>/`, e.g. `ui-stages`) are copied to `~/.claude/skills/<nam
 skill needs no setup change; `opsctl update` runs both steps (`opsctl setup --no-pull`).
 
 ### The role table: managed projects and moved classic agents
-A job of an AI-managed project (hub project mode `managed`) starts its Builder and its planning role without `--agent`:
-plain Claude Code with the role's task and permissions from `opsctl/roles.json`, checked by `opsctl/roles.py` when opsctl starts. How to add a
-role, and what no entry can switch off: `docs/plans/minimal-instructions.md`, "Base Claude and the role table".
+A job of an AI-managed project (hub project mode `managed`) starts its Builder, its planning role and Devops without
+`--agent`: plain Claude Code with the role's task and permissions from `opsctl/roles.json`, checked by `opsctl/roles.py` when
+opsctl starts. How to add a role, and what no entry can switch off: `docs/plans/minimal-instructions.md`, "Base Claude and the
+role table".
 `start_stage()` reads the project's mode once per poll and project. When that read fails nothing starts: the job is held
 and the next poll tries again, and a `local-builder` or a Qualifier, which is never held, lets its lease lapse so that the
-hub offers it again. A session resumes the way it started (the slot's `managed` mark), also when the project's mode changes
-meanwhile; only a Qualifier's job that moved to another board starts as that board's (the slot's `project`).
+hub offers it again (Devops: its flag waits for the next poll). Devops reads its procedures with `opsctl docs devops`;
+unlike the classic one it cannot read the lane's secret store. A session resumes the way it started (the slot's `managed`
+mark), also when the project's mode changes meanwhile; only a Qualifier's job that moved to another board starts as that board's (the slot's `project`).
 The Qualifier slot runs `managed-planner` on the plan job (page `opsctl docs planner`: goal, plan, limits and cost stored
 first, one approval with Start project) and `job-planner` on a section or change job (`opsctl docs job-planner`: does it help
 the goal, then the handoff). Hub role, `OPSCTL_ROLE`, agent name and denies stay those of the classic ones. Standing boards
@@ -103,6 +105,27 @@ What code holds for a managed `builder` only:
   `opsctl project resource-limit`.
 - A SIGKILL that opsctl did not send, under the memory limit, puts a "likely over its memory limit" note on the job and in
   the listener's log (`ProcHandle.memory_note`).
+
+### Fast fixes
+In an AI-managed project Devops unblocks work with a small PR: `opsctl job fast-fix open|permanent|undo` (`opsctl/fastfix.py`).
+Classic projects and standing boards keep `fix-pr`. The hub (v3.115) keeps the record: `open` -> `merged` -> `closed`
+(permanent PR merged) or `undone` (revert merged); a fast PR closed unmerged is `dropped`.
+- Limits in code: 5 files, 50 changed lines, no binary file or symlink, no migration, secret, sign-in or CI file
+  (`fastfix.forbidden`). Every commit a push would send is checked. Refused: nothing is pushed, one normal job is created.
+  `fix-pr` is refused on the repos of a managed project, also while it is paused or finished: then no fix is pushed at all.
+- The listener (`opsctl/listen/fast_fix.py`) merges with `--squash --match-head-commit`, only at the recorded head, with no
+  check failing or pending and one that really succeeded, after asking the hub once more. A linked PR of a normal job
+  (`opsctl pm fast-fix-link`) is only watched. With an undo PR open the permanent PR is no longer merged here.
+- No poll of its own on the hub: the records come with the project reads. GitHub: one read a minute for an open fast or undo
+  PR, one in 10 minutes for a permanent PR. In a project that is not active any more the record is only kept in step with
+  GitHub, at the slow pace: no merge and no flag.
+- After the merge a devops flag (`fast_fix.FLAG`) goes to Devops, past the PM. What stays wrong is a PM event of its project,
+  once a day: `fast-fix:<id>:<what>:<day>`. `opsctl project verify` is red while a fast fix has not ended.
+- Full trial: `python3 scripts/trial_fast_fix.py --repo <owner>/fast-fix-trial-2 --hub <ops-hub checkout>` (about 6 minutes) runs
+  the real commands and the listener's merge code on that private repo, with ops-hub's worker running locally on its own D1
+  file. It never talks to the live hub. The repo has a `verify` check and a ruleset on `main` that requires a PR and that check, no
+  bypass; the trial reads those rules and does not try a direct push.
+  It has never been run on GitHub: the owner closed the job without it (2026-12-28).
 
 ### The project manager of a board
 Role `pm` in the role table, for an AI-managed project (`mode: managed`) and for a standing board (jobs without a project;
@@ -340,7 +363,7 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
 - A job with `related_repos` gets a worktree per repo on its branch; cwd is the primary's, `OPSCTL_WORKTREES` maps
   repo to path and each other worktree is an `--add-dir`. All its repos must map to one GitHub account. The Builder
   reports one PR per changed repo (`opsctl job review --pr A --pr B`); `done` with several PRs checks each is merged.
-- Devops changes a repo only through `opsctl job fix-pr`: a `devops/<topic>` branch, `scripts/verify.sh` green, a
+- Devops changes a repo only through `opsctl job fix-pr` (a repo of an AI-managed project: "Fast fixes" above): a `devops/<topic>` branch, `scripts/verify.sh` green, a
   plain push, a PR with auto-merge (squash); never main, force, env/key/secret/permission files or foreign repos.
 - Kit faults: after Devops (any lane) unblocks a job whose cause was a kit fault, in the kit itself (opsctl, the
   listener, agent definitions, skills, plugins, the hub, setup settings, update tooling), it runs `opsctl job kit-fault`

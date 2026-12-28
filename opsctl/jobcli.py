@@ -36,7 +36,7 @@ ROLE_CMDS = {
                   "new-repo ask", "new-repo create"},
     "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
-               "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "attach", "kit-fault",
+               "flag clear devops", "fix-pr", "fast-fix open", "fast-fix permanent", "fast-fix undo", "ci-push", "handback", "attachments", "attach", "kit-fault",
                "repo-create", "pr-drop", "browser", "owner-step", "owner-action branch-repair", "owner-action ref-delete", "owner-action credential", "park", "connection attach", "connection remove", "connection list"},
     "qa-kevin": {"show", "progress", "qa", "proof run", "proof list", "proof check", "followup"},
     "taskmaster": {"show", "check-result", "check-fix", "check-site", "owner-step"},
@@ -227,6 +227,23 @@ def parser():
     x.add_argument("--title", required=True)
     x.add_argument("--body", default="")
     x.add_argument("--proof-file", help="required: the proof the fix works; " + PROOF_HELP)
+    x = sub.add_parser("fast-fix", help="devops, in an AI-managed project: a small fix that is merged when CI is green")
+    x = x.add_subparsers(dest="op", parser_class=_Parser)
+    x.required = True
+    o = x.add_parser("open", help="push devops/<topic> as a ready PR and record it on the hub; run it again after a repair "
+                     "commit. At most 5 files and 50 changed lines, no migration, secret, sign-in or CI file: else "
+                     "nothing is pushed, a normal job is created and the exit code is 2")
+    o.add_argument("--dir", required=True, help="the checkout, on branch devops/<topic> with the fix committed")
+    o.add_argument("--title", required=True)
+    o.add_argument("--reason", required=True, help="what it unblocks, at most %d characters" % REASON_MAX)
+    o = x.add_parser("permanent", help="open the second PR, which makes a merged fast fix permanent: any size, the same "
+                     "forbidden files")
+    o.add_argument("--id", required=True, help="the fast fix, as `open` printed it")
+    o.add_argument("--dir", required=True, help="the checkout, on a new branch devops/<topic> with the work committed")
+    o.add_argument("--title", required=True)
+    o = x.add_parser("undo", help="open a PR that reverts a merged fast fix; possible until its permanent PR is merged")
+    o.add_argument("--id", required=True, help="the fast fix, as `open` printed it")
+    o.add_argument("--reason", required=True, help="why it must go, at most %d characters" % REASON_MAX)
     r = sub.add_parser("repo-create", help="devops, builder: create a new empty GitHub repo under the lane's account "
                        "(private unless --public); refuses an existing one")
     r.add_argument("--name", required=True)
@@ -413,6 +430,7 @@ def _run(argv, env, hub, out, gh):
                          "proof": " %s" % getattr(args, "op", ""),
                          "connection": " %s" % getattr(args, "op", ""),
                          "owner-action": " %s" % getattr(args, "op", ""),
+                         "fast-fix": " %s" % getattr(args, "op", ""),
                          "new-repo": " %s" % getattr(args, "op", "")}.get(args.action, "")
     if key not in ROLE_CMDS[role]:
         raise Refused("%s may not run `%s`" % (role, key))
@@ -2100,7 +2118,8 @@ def _protected(path):
 
 
 def _git(cwd, *args, timeout=300):
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    # no replace refs or grafts: what is read is what a push sends
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1", GIT_GRAFT_FILE=os.devnull)
     try:
         p = subprocess.run(["git", "-C", cwd, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True,
                            env=env, timeout=timeout)
@@ -2170,8 +2189,8 @@ def _fix_base(top):
     raise Refused("cannot find origin's default branch")
 
 
-def _fix_scan(top, branch, base, sha):
-    """Check every commit that would be pushed; returns the CI files it changes."""
+def _fix_raw(top, branch, base, sha):
+    """The `--raw` diff lines of every commit that would be pushed; no commits or a merge commit is refused."""
     span = "origin/%s..%s" % (base, sha)
     rc, n, err = _git(top, "rev-list", "--count", span)
     if rc != 0:
@@ -2182,16 +2201,22 @@ def _fix_scan(top, branch, base, sha):
         raise Refused("%s has merge commits: rebase the fix onto origin/%s first" % (branch, base))
     # every commit that would be pushed, renames split into delete + add, so a protected file cannot hide in the
     # history (added then removed), behind a rename, or as a symlink
-    rc, raw, err = _git(top, "-c", "core.quotepath=false", "log", "--no-renames", "--raw", "--format=", span)
+    rc, raw, err = _git(top, "-c", "core.quotepath=false", "log", "--no-renames", "--ignore-submodules=none", "--raw",
+                        "--no-abbrev", "--format=", span)
     if rc != 0:
         raise Refused("cannot read the commits: %s" % err)
-    return _check_raw(raw)
+    return raw
+
+
+def _fix_scan(top, branch, base, sha):
+    """Check every commit that would be pushed; returns the CI files it changes."""
+    return _check_raw(_fix_raw(top, branch, base, sha))
 
 
 def _check_raw(raw):
     """Refuse protected files and symlinks in `--raw` diff lines; returns the CI files they change."""
     bad, links, ci = [], [], []
-    for line in raw.splitlines():
+    for line in raw.split("\n"):  # not splitlines(): a name may hold a unicode line break
         meta, _, path = line.partition("\t")
         if not path:
             continue
@@ -2245,7 +2270,7 @@ def _fix_checks(top, base, out):
         raise Refused("scripts/verify.sh (from origin/%s) failed, nothing pushed: %s" % (base, tail))
 
 
-def _not_installed(top, env):
+def _not_installed(top, env, cmd="fix-pr"):
     """Refuses the checkout a listener runs from: a devops/ branch left there stops its kit updates."""
     from opsctl import updater
     home = env.get("HOME") or os.path.expanduser("~")
@@ -2253,14 +2278,15 @@ def _not_installed(top, env):
         live = updater.live_controller(home, env, (unit,))
         if live and os.path.realpath(live) == os.path.realpath(top):
             raise Refused("nothing pushed: %s is the installed ops-controller checkout. Clone the repo under your "
-                          "cwd, `git fetch %s <branch>:<branch>` into the clone, run fix-pr there, then "
-                          "`git -C %s switch <default branch>` to put this checkout back" % (top, top, top))
+                          "cwd, `git fetch %s <branch>:<branch>` into the clone, run %s there, then "
+                          "`git -C %s switch <default branch>` to put this checkout back" % (top, top, cmd, top))
 
 
 def _fix_pr(hub, jid, role, args, env, out):
     """Devops' only way to change one of the owner's repos: from devops/<topic>, checks green, a plain push (never
     force, never main), a PR and auto-merge (squash) so it lands once CI and the required checks pass. A fix that
     changes CI or the checks gets its PR without auto-merge: the owner merges it."""
+    from opsctl import fastfix
     items = _claim_items(args.proof_file, what="a fix")
     top, branch = _checkout(args.dir)
     _not_installed(top, env)
@@ -2268,6 +2294,7 @@ def _fix_pr(hub, jid, role, args, env, out):
         raise Refused("the checkout is on %r: a fix is pushed only from a branch devops/<short-topic>, never main"
                       % (branch or "a detached HEAD"))
     repo = _fix_remote(top, env, hub, jid)
+    fastfix.refuse_fix_pr(hub, jid, repo, env)
     base, sha = _fetched(top, branch)
     ci = _fix_scan(top, branch, base, sha)
     try:
@@ -2280,6 +2307,11 @@ def _fix_pr(hub, jid, role, args, env, out):
     if not _checked_push(top, base, sha, branch, out, "-u"):
         return 1
     return _fix_open(hub, jid, args, repo, base, branch, ci, out, on_pr)
+
+
+def _fast_fix(hub, jid, role, args, env, out):
+    from opsctl import fastfix
+    return fastfix.command(hub, jid, args, env, out)
 
 
 REPO_NAME = re.compile(r"(?!\.)[A-Za-z0-9_.-]{1,100}")
@@ -2427,7 +2459,7 @@ def _ci_scan(top, branch, base, sha):
                         *own)
     if rc != 0:
         raise Refused("cannot read the commits: %s" % err)
-    lines = raw.splitlines()
+    lines = raw.split("\n")
     for m in _git(top, "rev-list", "--merges", *own)[1].split():
         parents = _git(top, "rev-list", "--parents", "-n", "1", m)[1].split()[1:]
         for p in parents[1:]:
@@ -2440,7 +2472,7 @@ def _ci_scan(top, branch, base, sha):
         rc, hand, err = _git(top, "-c", "core.quotepath=false", "diff", "--no-renames", "--raw", auto, m)
         if rc != 0:
             raise Refused("cannot read merge %s: %s" % (m[:7], err))
-        lines += hand.splitlines()
+        lines += hand.split("\n")
     ci = _check_raw("\n".join(lines))
     if ci:
         raise Refused("a CI fix on the PR branch never changes CI or the checks (%s): use fix-pr, the owner merges "
@@ -2956,7 +2988,7 @@ ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "
            "direction": _direction, "answer": _answer,
            "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done, "pr-open": _pr_open, "pr-drop": _pr_drop,
            "finish": _finish, "mode": _mode, "flag": _flag,
-           "restart": _restart, "park": _park, "attachments": _attachments, "attach": _attach, "fix-pr": _fix_pr, "repo-create": _repo_create, "ci-push": _ci_push,
+           "restart": _restart, "park": _park, "attachments": _attachments, "attach": _attach, "fix-pr": _fix_pr, "fast-fix": _fast_fix, "repo-create": _repo_create, "ci-push": _ci_push,
            "handback": _handback, "finding": _finding, "followup": _followup, "spawn-fix": _spawn_fix, "target-note": _target_note,
            "propose-project": _propose_project,
            "check-result": _check_result, "check-fix": _check_fix, "check-site": _check_site, "owner-step": _owner_step,

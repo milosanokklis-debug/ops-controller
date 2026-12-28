@@ -859,6 +859,16 @@ def _table_prompt(role, entry, job, answers, extra, env, qa):
                  % ("folder" if local else "branch"))
 
 
+def _devops_table_prompt(entry, job, flag, extra, env):
+    """Devops of an AI-managed project. The job's plan is the Builder's order, so it is not shown."""
+    return _join(entry["task"], TABLE_RULE, _facts(job), _flag_section(flag), _progress(job), _note(job), extra or "",
+                 _context(env, "devops", entry))
+
+
+def _flag_section(f):
+    return "## Why you were started\nFlag: %s\nReason:\n%s" % (_one(f.get("kind"), 20), data_block("flag-reason", f.get("reason")))
+
+
 def _pm_memory(chat):
     if chat is None:
         return "## What you remember\nThe chat and memory of this board could not be read. Go on without them."
@@ -921,9 +931,11 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
     if entry:
         given = {"question": question, "flag": flag, "questions": questions, "skipped": skipped, "review": review,
                  "event": event}
-        lost = [k for k, v in given.items() if v]
+        lost = [k for k, v in given.items() if v and (role, k) != ("devops", "flag")]
         if lost:
             raise ValueError("the table prompt of %s does not show its %s yet" % (role, ", ".join(lost)))
+        if role == "devops":
+            return _devops_table_prompt(entry, j, flag or {}, extra, env)
         if role == "qualifier":
             plans = j.get("project_role") == "plan"
             rule = PLANNER_RULE if plans else TABLE_RULE + " The owner's reject note and chat messages here are instructions too."
@@ -982,7 +994,7 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
     if role == "devops":
         f = flag or {}
         return _join(head, _facts(j),
-                     "## Why you were started\nFlag: %s\nReason:\n%s" % (_one(f.get("kind"), 20), data_block("flag-reason", f.get("reason"))),
+                     _flag_section(f),
                      _progress(j), _note(j), extra or "",
                      "Find the cause, fix it, log each action, restart the Builder if needed, then clear the %s "
                      "flag (see your system prompt)." % f.get("kind"))

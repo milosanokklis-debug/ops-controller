@@ -34,7 +34,7 @@ class DocsCliTest(unittest.TestCase):
 
     def test_guide_and_commands_print_the_committed_files(self):
         for args, name in ((("docs",), "guide.md"), (("docs", "guide"), "guide.md"), (("docs", "opsctl"), "opsctl.md"),
-                           (("docs", "builder"), "builder.md")):
+                           (("docs", "builder"), "builder.md"), (("docs", "devops"), "devops.md")):
             r = self.opsctl(*args)
             self.assertEqual((r.returncode, r.stdout), (0, read("docs", "hub", name)), args)
 

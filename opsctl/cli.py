@@ -65,8 +65,8 @@ def parser():
     u.add_argument("action", nargs="?", choices=["show", "near", "ok", "record"], default="show")
     u.add_argument("--minutes", type=int, default=60, help="how long `usage near` lasts (default 60)")
     d = sub.add_parser("docs", help="read-only: print the hub guide, the command reference, ops-hub's API doc or the procedures "
-                                    "of the PM, the Builder, the project planner or the Job-planner")
-    d.add_argument("page", nargs="?", choices=["guide", "opsctl", "pm", "api", "builder", "planner", "job-planner"], default="guide", help="default guide")
+                                    "of the PM, DevOps, the Builder, the project planner or the Job-planner")
+    d.add_argument("page", nargs="?", choices=["guide", "opsctl", "pm", "devops", "api", "builder", "planner", "job-planner"], default="guide", help="default guide")
     return p
 
 

@@ -361,6 +361,9 @@ other repo tests drafts, and the draft rules above hold there.
 - `opsctl job done` marks a draft ready and holds: "CI started; run done again when it is green". It never merges in the
   same call, and never puts a PR that was ready back to draft.
 - The listener marks a parked job's draft ready when no run is at its head, once per head: its Builder ended early.
+- The run on main after a merge stays. The hub's `ci_status` is written only from runs on the default branch, and a squash
+  commit is new to the secret scan: 3 of the 17 failed runs on main read on 2026-12-28 were such findings, none came
+  from two merges together (job 175f4879).
 
 ## A merged PR makes the job done
 Work repos have no webhook, so the listener does not wait for one. In any lane, it reads every review job's PRs with

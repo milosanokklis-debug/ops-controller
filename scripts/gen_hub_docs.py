@@ -16,6 +16,7 @@ from opsctl import cli, jobcli  # noqa: E402 (needs the path above)
 DOC = os.path.join("docs", "hub", "opsctl.md")
 OWN_PARSER = (("setup", "set up this OS user; see `opsctl setup --help`"),
               ("project", "a project agent's doc and sections calls; see `opsctl project --help`"),
+              ("pm", "the project manager's commands on its own board; see `opsctl pm --help`"),
               ("research", "a managed project's saved findings; see `opsctl research --help`"),
               ("web", "a web page's text or screenshot; see `opsctl web --help`"),
               ("console", "the lane console's job board; see `opsctl console --help`"),

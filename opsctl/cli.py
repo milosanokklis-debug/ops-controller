@@ -64,9 +64,9 @@ def parser():
                                      "statusLine JSON on stdin")
     u.add_argument("action", nargs="?", choices=["show", "near", "ok", "record"], default="show")
     u.add_argument("--minutes", type=int, default=60, help="how long `usage near` lasts (default 60)")
-    d = sub.add_parser("docs", help="read-only: print the hub guide, the command reference, ops-hub's API doc or the "
-                                    "Builder's procedures")
-    d.add_argument("page", nargs="?", choices=["guide", "opsctl", "api", "builder"], default="guide", help="default guide")
+    d = sub.add_parser("docs", help="read-only: print the hub guide, the command reference, the PM's page, ops-hub's API doc or "
+                                    "the Builder's procedures")
+    d.add_argument("page", nargs="?", choices=["guide", "opsctl", "pm", "api", "builder"], default="guide", help="default guide")
     return p
 
 
@@ -84,6 +84,9 @@ def main(argv):
     if argv and argv[0] == "project":  # a project agent's doc and sections calls (opsctl/projectcli.py)
         from opsctl import projectcli
         return projectcli.main(argv[1:])
+    if argv and argv[0] == "pm":  # the project manager's commands (opsctl/pmcli.py)
+        from opsctl import pmcli
+        return pmcli.main(argv[1:])
     if argv and argv[0] == "research":  # a managed project's saved findings (opsctl/research.py)
         from opsctl import research
         return research.main(argv[1:])

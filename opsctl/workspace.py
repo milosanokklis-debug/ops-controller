@@ -212,7 +212,7 @@ class Preparer:
         scratch = role == "qualifier" or (role == "steven" and job.get("state") == "needs_answers")
         if not job.get("repo"):  # hub v3.51: the Qualifier picks it, with the lane's default account
             local = job.get("agent") == "local-builder" and job.get("project_id")  # a workspace job (hub v3.76)
-            if not (scratch or local or role == "taskmaster"):
+            if not (scratch or local or role in ("taskmaster", "pm")):
                 raise WorkspaceError("the job has no main repo")
             jid, primary, related = self._jid(job), "", []
         else:
@@ -220,7 +220,7 @@ class Preparer:
             primary = "%s/%s" % (owner, name)
             related = self._related(job, primary)
             if self.lane == "work" and self.github is not None and self.github.default_login:
-                owner, name = self._work_repo(job, owner, name, may_miss=scratch)
+                owner, name = self._work_repo(job, owner, name, may_miss=scratch or role == "pm")
                 primary = "%s/%s" % (owner, name)
                 related = [r for r in related if r != primary]
         overlay = {}
@@ -245,7 +245,7 @@ class Preparer:
             d = os.path.join(self.state_dir, "qualify", jid, *(["steven"] if role == "steven" else []))
             os.makedirs(d, mode=0o700, exist_ok=True)
             return d, overlay
-        if role in ("scribe", "manager"):  # project agents change no repo: a scratch dir, no worktree
+        if role in ("scribe", "manager", "pm"):  # they change no repo: a scratch dir, no worktree
             d = os.path.join(self.state_dir, role, jid)
             os.makedirs(d, mode=0o700, exist_ok=True)
             return d, overlay

@@ -23,8 +23,10 @@ PROJECT_CMDS = {
     ("scribe", "change"): READ | {"put-doc", "change"},
     ("manager", "plan"): READ | {"put-doc", "put-sections", "change", "new-job", "retry", "escalate", "answer",
                                  "clear-flag", "verify", "finish", "proofs", "search-limit"},
+    ("pm", "plan"): READ | {"put-doc", "put-sections", "verify", "finish", "proofs", "search-limit"},  # the rest: opsctl/pmcli.py
     ("builder", "change"): READ | {"change"},  # a local-builder logs its results in a workspace (hub v3.76)
 }
+MANAGERS = ("manager", "pm")
 CHANGE_KINDS = ("note", "scope", "job")
 MAX_TRIES = 3
 LOCKED_STATES = ("done", "active")
@@ -129,7 +131,7 @@ def _limits_list(path, env):
     return listed
 
 
-def _with_proof(say, args):
+def with_proof(say, args):
     """say, plus the text's claim proof (refused when the text claims and has none) appended as a Proof: line."""
     word = proof.claims(args.text)
     if not (word or args.proof_file):
@@ -157,12 +159,14 @@ def _run(argv, env, hub, out, gh):
     if args.action not in PROJECT_CMDS.get((role, job.get("project_role")), ()):
         raise Refused("%s on a %s job may not run `%s`" % (role, job.get("project_role"), args.action))
     pid = job["project_id"]
-    say = (lambda t: "manager: " + t) if role == "manager" else (lambda t: t)
+    say = (lambda t: "manager: " + t) if role in MANAGERS else (lambda t: t)
     if args.action in ("change", "escalate", "answer"):
-        say = _with_proof(say, args)
-    limited = role == "manager" and args.action in limits.ACTION_KEYS
+        say = with_proof(say, args)
+    limited = role in MANAGERS and args.action in limits.ACTION_KEYS
     if args.action in AUTO_ONLY or limited:
         p = hub.get_project(pid)
+        if role == "pm" and p.get("mode") != "managed":
+            raise Refused("the project is not AI-managed")
     if args.action in AUTO_ONLY and p.get("drive") != "auto":
         raise Refused("`%s` is for AUTO projects; in PLAN drive the owner decides" % args.action)
     if args.action == "show":
@@ -174,7 +178,7 @@ def _run(argv, env, hub, out, gh):
     elif args.action == "put-doc":
         doc = _read(args.file)
         if limited:
-            _hold_to_limits(hub, p, args.action, "the doc", jid, goal=limits.goal_of(doc) != limits.goal_of(p.get("doc") or ""))
+            hold_to_limits(hub, p, args.action, "the doc", jid, goal=limits.goal_of(doc) != limits.goal_of(p.get("doc") or ""))
         p = hub.put_project_doc(pid, doc, args.base_version, note=args.note)
         out.write("doc_version %s\n" % p["doc_version"])
     elif args.action == "put-sections":
@@ -188,7 +192,7 @@ def _run(argv, env, hub, out, gh):
         if limited:
             _manager_sections_ok(p, sections)
             new = _changed_sections(p, sections)
-            _hold_to_limits(hub, p, args.action, "sections " + " ".join(str(s.get("key")) for s in new), jid,
+            hold_to_limits(hub, p, args.action, "sections " + " ".join(str(s.get("key")) for s in new), jid,
                             texts=[str(s.get(f) or "") for s in new for f in ("title", "summary")],
                             repos=[str(r) for s in new for r in [s.get("repo") or ""] + list(s.get("related_repos") or [])])
         try:
@@ -219,16 +223,8 @@ def _run(argv, env, hub, out, gh):
             raise
         out.write("marked to start together: %s\n" % " ".join(args.key))
     elif args.action == "new-job":
-        prompt = _read(args.prompt_file)
-        _hold_to_limits(hub, p, args.action, args.title, jid, texts=[args.title, prompt],
-                        repos=[args.repo] + args.related_repo)
-        try:
-            j = hub.create_project_job(pid, args.title, prompt, "pm:" + args.fault,
-                                       repo=args.repo, related_repos=args.related_repo)
-        except HubError as e:
-            if e.status == 429 and isinstance(e.body, dict) and e.body.get("error") == "manager_limit":
-                raise Refused("hub manager_limit: 3 manager jobs in 24 h on this project; escalate instead")
-            raise
+        j = start_fix_job(hub, p, args, jid, lambda prompt: hub.create_project_job(
+            pid, args.title, prompt, "pm:" + args.fault, repo=args.repo, related_repos=args.related_repo))
         hub.add_project_change(pid, "job", say("job %s for %s: %s" % (j["id"], args.fault, args.title)), job_id=j["id"])
         out.write("job %s\n" % j["id"])
     elif args.action == "retry":
@@ -241,7 +237,7 @@ def _run(argv, env, hub, out, gh):
         if tries >= MAX_TRIES:
             raise Refused("section %s has had %d tries; escalate instead" % (args.key, tries))
         old = (s.get("job") or {}).get("id")
-        _hold_to_limits(hub, p, args.action, "section " + args.key, jid)
+        hold_to_limits(hub, p, args.action, "section " + args.key, jid)
         hub.retry_project_section(pid, args.key)
         hub.add_project_change(pid, "note", say("retried section %s (job %s failed, try %d of %d): %s"
                                                 % (args.key, old, tries + 1, MAX_TRIES, args.text)), section_key=args.key)
@@ -254,7 +250,7 @@ def _run(argv, env, hub, out, gh):
         if args.limit < searchcap.LIMIT:
             raise Refused("--limit must be at least %d" % searchcap.LIMIT)
         _own_job(p, args.job)
-        _hold_to_limits(hub, p, args.action, "job " + args.job, jid)
+        hold_to_limits(hub, p, args.action, "job " + args.job, jid)
         try:
             searchcap.set_limit(config.state_dir(env), args.job, args.limit)
         except (OSError, ValueError) as e:
@@ -264,19 +260,14 @@ def _run(argv, env, hub, out, gh):
         out.write("search limit %d\n" % args.limit)
     elif args.action == "answer":
         q = _question(hub, p, args.question)
-        if str(q.get("text")).startswith(NOT_ACHIEVED):
-            raise Refused("only BigBossSteven approves question %s (it ends a job as not achieved): leave it open" % q["id"])
-        _hold_to_limits(hub, p, args.action, "question " + q["id"], q["job_id"], texts=[q.get("text"), args.text])
-        why = "art direction" if direction.reserved(q.get("text")) else rules.needs_owner(q.get("text"))
-        if why:
-            raise Refused("question %s is the owner's (%s): leave it open" % (q["id"], why))
+        refuse_owners_question(hub, p, q, args.text)
         hub.answer(q["id"], args.text)
         hub.add_project_change(pid, "note", say("answered question %s on job %s: %s" % (q["id"], q["job_id"], args.text)),
                                job_id=q["job_id"])
         out.write("answered\n")
     elif args.action == "clear-flag":
         _own_job(p, args.job)
-        _hold_to_limits(hub, p, args.action, "%s on job %s" % (args.kind, args.job), jid)
+        hold_to_limits(hub, p, args.action, "%s on job %s" % (args.kind, args.job), jid)
         hub.clear_flag(args.job, args.kind)
         hub.add_project_change(pid, "note", say("cleared %s on job %s%s" % (args.kind, args.job,
                                                                              ": " + args.text if args.text else "")),
@@ -308,18 +299,53 @@ def _own_job(p, jid):
         raise Refused("job %s is not a job of this project" % jid)
 
 
-def _hold_to_limits(hub, p, action, what, flag_job, **does):
+def log_change(hub, p, text, job_id=None, kind="note"):
+    """One entry in the project's changes, or in the log of a standing board (p["standing"], opsctl/pmcli.py)."""
+    if p.get("standing"):
+        hub.log_board(p["id"], text, job_id)
+    else:
+        hub.add_project_change(p["id"], kind, text, job_id=job_id)
+
+
+def hold_to_limits(hub, p, action, what, flag_job, **does):
     """Refused, with one HELPMEE on flag_job and one change, when the manager needs the owner for this (limits.above)."""
     why = limits.above(p, action, **does)
     if not why:
         return
-    open_ = [f.get("reason") for f in hub.job(flag_job).get("flags") or []
-             if f.get("kind") == "helpmee" and not f.get("cleared_at")]
+    open_ = open_helpmees(hub.job(flag_job))
     if why not in open_:
         if not open_:
             hub.set_flag(flag_job, "helpmee", why)
-        hub.add_project_change(p["id"], "note", "manager: %s. Not done: %s" % (why, what), job_id=flag_job)
+        log_change(hub, p, "manager: %s. Not done: %s" % (why, what), flag_job)
     raise Refused(why + ". The owner has been told; go on with other work")
+
+
+def open_helpmees(job):
+    """The reasons of the job's open HELPMEEs."""
+    return [f.get("reason") for f in job.get("flags") or [] if f.get("kind") == "helpmee" and not f.get("cleared_at")]
+
+
+def refuse_owners_question(hub, p, q, text):
+    """Refused when `text` is not the manager's to give as the answer to question q."""
+    if str(q.get("text")).startswith(NOT_ACHIEVED):
+        raise Refused("only BigBossSteven approves question %s (it ends a job as not achieved): leave it open" % q["id"])
+    hold_to_limits(hub, p, "answer", "question " + q["id"], q["job_id"], texts=[q.get("text"), text])
+    why = "art direction" if direction.reserved(q.get("text")) else rules.needs_owner(q.get("text"))
+    if why:
+        raise Refused("question %s is the owner's (%s): leave it open" % (q["id"], why))
+
+
+def start_fix_job(hub, p, args, flag_job, create):
+    """The job create(prompt) makes, within the limits; refused when the hub's cap on manager jobs is reached."""
+    prompt = _read(args.prompt_file)
+    hold_to_limits(hub, p, "new-job", args.title, flag_job, texts=[args.title, prompt], repos=[args.repo] + args.related_repo)
+    try:
+        return create(prompt)
+    except HubError as e:
+        if e.status == 429 and isinstance(e.body, dict) and e.body.get("error") == "manager_limit":
+            raise Refused("hub manager_limit: 3 manager jobs in 24 h on this %s; escalate instead"
+                          % ("board" if p.get("standing") else "project"))
+        raise
 
 
 def _flags(p, section):
@@ -372,13 +398,20 @@ def _gh_json(gh, argv):
         return None, "gh %s gave no JSON" % " ".join(argv[:2])
 
 
+def pr_state(gh, pr):
+    """(ci.read of the PR, None), or (None, why it cannot be read)."""
+    view, err = _gh_json(gh, ci.view_argv(pr))
+    if err:
+        return None, err
+    try:
+        return ci.read(view), None
+    except ValueError as e:
+        return None, "%s: %s" % (pr, e)
+
+
 def _pr_item(gh, job, pr, env):
     item = {"job": job["id"], "pr": pr, "ok": False}
-    view, err = _gh_json(gh, ci.view_argv(pr))
-    try:
-        st = ci.read(view) if err is None else None
-    except ValueError as e:
-        err = "%s: %s" % (pr, e)
+    st, err = pr_state(gh, pr)
     if err:
         item["why"] = err
         return item

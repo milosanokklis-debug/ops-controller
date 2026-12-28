@@ -99,6 +99,8 @@ class StagesMixin:
         """The usage limit or the Claude login stopped the aux run: its try comes back, the trigger runs it again."""
         if a.get("key") in self.tries:
             self.tries[a["key"]] -= 1
+        if a.get("role") == "pm":
+            self._pm_count(a, -1)
 
     def _fresh(self, jid):
         """The job (GET /jobs/:id), None when the hub does not know it, False when unknown (a hub error or a reply

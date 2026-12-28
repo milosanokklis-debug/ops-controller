@@ -71,6 +71,7 @@ from opsctl.listen.common import (  # re-exported: the old module surface
     _sid, _unheld_qualifying, _utc, dry_run, plan, priority, session_exists, update_job_device, update_notice)
 from opsctl.listen.audit import AuditMixin
 from opsctl.listen.aux_agents import AuxMixin
+from opsctl.listen.board_pm import BoardPmMixin
 from opsctl.listen.ci_watch import CiWatchMixin
 from opsctl.listen.lease import LeaseMixin
 from opsctl.listen.login import LoginMixin
@@ -89,12 +90,12 @@ CAP_KEYS = {"personal": "project_usage_cap_pct", "work": "project_usage_cap_pct_
 
 
 class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWatchMixin, ChatMixin,
-               QaWatchMixin, ScribeMixin, AuditMixin, RecoverMixin, TaskmasterMixin, LoginMixin):
+               QaWatchMixin, ScribeMixin, AuditMixin, RecoverMixin, TaskmasterMixin, LoginMixin, BoardPmMixin):
     def __init__(self, hub, launcher, state_dir, lane, env, prepare, usage=None, threshold=90, poll=30, beat=60,
                  max_builds=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
                  session_exists=session_exists, device="this device", systemctl=None, owner=None, gh=None, poll_git=None,
                  ci_attempts=3, max_builds_per_repo=3, qa_kevin=False, siblings=(), connections=False,
-                 taskmaster=False):
+                 taskmaster=False, standing_board_pm=False):
         if lane not in settings.LANES:
             raise ValueError("the listener needs the device's lane (personal, work or hub) in the settings")
         self.hub, self.launcher, self.state_dir, self.lane = hub, launcher, state_dir, lane
@@ -169,6 +170,15 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.project_seen = {}  # project id -> hash of its sections when last seen active (saved)
         self.manager_q = {}    # "manager:<fault>" -> {job, trigger}: a project-manager run waiting to start (saved)
         self.manager_runs = {}  # project id -> [UTC day, project-manager runs that day] (saved)
+        self.standing_board_pm = standing_board_pm  # settings standing_board_pm; False: only AI-managed projects have a PM
+        self.pm_q = {}         # "pm:<event>" -> {job, event, problem, flagged, returned}: a PM run waiting to start or not ended (saved)
+        self.pm_watch = {}     # id of an open job on a board with a PM -> its project, None on a standing board (saved)
+        self.pm_jobs = {}      # standing board -> an open job of it, or its last one: a message's run needs one (saved)
+        self.pm_runs = {}      # board -> [UTC day, PM runs that day] (saved)
+        self.pm_tries = {}     # problem -> PM runs on it (saved)
+        self.pm_unread, self.pm_waits = [], set()  # owner messages not read; those logged as waiting (memory only)
+        self.pm_seen = set()   # the flag and question events this poll still shows (memory only)
+        self.pm_routes = None  # True or False once the hub answered or refused (before v3.109) /boards/messages (saved)
         self.stuck_since = {}  # project id -> when it was first seen with nothing running (memory only)
         self.project_plans = {}  # project id -> (its plan job, drive), from the project poll (memory only)
         self.project_next = 0  # next project poll (memory only)
@@ -381,6 +391,8 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
             self.log("cannot list jobs: %s (next poll in %ds)" % (e, self.next_poll - now))
             return
         self.fails = 0
+        if self.listed_at == now:
+            self._pm_read_messages()
         for j in jobs or []:
             if isinstance(j, dict) and str(j.get("id")) in self.slots:
                 self.jobs[str(j["id"])] = j
@@ -505,6 +517,9 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self._scribe_start(now)
         self._manager_start(now)
         self._check_poll(jobs, now)
+        self.pm_seen = set()
+        self._pm_jobs(jobs, now)
+        self._pm_messages()
         for j in jobs:  # a held job the webhook (or a queued complete) marked done
             jid = str(j.get("id")) if isinstance(j, dict) else None
             if jid in self.slots and j.get("state") == "done" and self.slots[jid].get("role") == "builder":
@@ -544,6 +559,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
                         break  # another device's update failure: only that device can repair it
                     self._devops(jid, j, f, now)
                     break
+        self._pm_start(now)
         if self.gh is not None:
             for j in jobs:
                 try:
@@ -615,7 +631,7 @@ def main(env=None, out=None, dry=False):
                  max_builds_per_repo=conf["max_builds_per_repo"],
                  owner=conf["github"]["default"], ci_attempts=conf["ci_fix_attempts"], qa_kevin=conf["qa_kevin"],
                  gh=gh, poll_git=poll_git(gh.env_for, env), siblings=instance.sibling_state_dirs(env), connections=True,
-                 taskmaster=True)
+                 taskmaster=True, standing_board_pm=conf["standing_board_pm"])
     import threading
     from opsctl import console
     say = lambda m: (out.write("opsctl listen: console: %s\n" % m), out.flush())  # noqa: E731

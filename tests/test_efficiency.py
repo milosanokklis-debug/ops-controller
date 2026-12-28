@@ -285,6 +285,16 @@ class Proposals(PmCase):
         self.run_for(1900)
         self.assertEqual([env["OPSCTL_BOARD_ID"] for _, env in self.pms()], ["hub-fixes"])
 
+    def test_the_pm_sees_the_newest_jobs_of_a_proposal_with_much_evidence(self):
+        self.w.proposals.append({"id": "e1", "cause": "repeat:abc", "board_id": "hub-fixes", "title": "T", "state": "open",
+                                 "created_at": 1, "evidence": [{"job_id": "job-%d" % i, "at": i, "text": "x" * 4000, "excess_minutes": 1,
+                                                                "excess_usd": 0} for i in range(9)]})
+        self.hub_lane()
+        self.w.create_job("hub", "me/kit", "Fix", "p", board_id="hub-fixes", state="awaiting_approval", flow="v3")
+        self.run_for(60)
+        self.assertIn("from 9 jobs", self.said())
+        self.assertIn("Job job-8:", self.said())
+
     def test_an_old_hub_lane_hub_logs_once(self):
         self.w.efficiency = 404
         self.hub_lane()

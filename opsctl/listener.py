@@ -182,7 +182,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.pm_seen = set()   # the flag and question events this poll still shows (memory only)
         self.pm_routes = None  # True or False once the hub answered or refused (before v3.109) /boards/messages (saved)
         self.efficiency = efficiency.saved(None)  # slow and repeating jobs, opsctl/listen/efficiency.py (saved)
-        self.efficiency_off, self.efficiency_next = False, 0  # a hub before v3.114; the next try after an error (memory only)
+        self.efficiency_next = 0  # its next hub read after an error; never with a hub before v3.114 (memory only)
         self.stuck_since = {}  # project id -> when it was first seen with nothing running (memory only)
         self.project_plans = {}  # project id -> (its plan job, drive), from the project poll (memory only)
         self.project_next = 0  # next project poll (memory only)

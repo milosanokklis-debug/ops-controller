@@ -28,13 +28,17 @@ def _similar(job, rows, field):
     return [r[field] for r in group] if len(group) >= MIN_SIMILAR else []
 
 
+def _upper(values):
+    return statistics.quantiles(values, n=4, method="inclusive")[2]
+
+
 def _over(job, rows, measure, value):
     """How far value is over what is still normal, as a ratio above 0; 0 when it is normal or cannot be compared."""
     field, margin, _ = MEASURES[measure]
     values = _similar(job, rows, field)
     if value is None or not values:
         return 0
-    high = TIMES * statistics.quantiles(values, n=4, method="inclusive")[2]
+    high = TIMES * _upper(values)
     least = statistics.median(values) + margin
     return value / max(high, least) if value > high and value >= least else 0
 
@@ -47,34 +51,34 @@ def builds_too_long(job, minutes, rows):
     return _over(job, rows, "build", minutes) > 0
 
 
-def excess(job, numbers, rows):
-    """{minutes, usd} of the job over the median of its similar jobs, never below 0."""
+def signal(cause, job, numbers, rows, failure=""):
+    """{cause, evidence, minutes, usd}: the last two over the median of the similar jobs, never below 0."""
     def over(field):
         values = _similar(job, rows, field)
         return round(max(0, numbers[field] - statistics.median(values)), 2) if values and numbers.get(field) is not None else 0
-    return {"minutes": over("builder_minutes"), "usd": over("cost_usd")}
+    return {"cause": cause, "evidence": failure + _compared(job, numbers, rows),
+            "minutes": over("builder_minutes"), "usd": over("cost_usd")}
 
 
-def compared(job, numbers, rows):
+def _compared(job, numbers, rows):
     """One line per number, against the similar jobs."""
     lines = []
     for field, unit in [(field, unit) for field, _, unit in MEASURES.values()] + [("cost_usd", " USD")]:
         values = _similar(job, rows, field)
         if numbers.get(field) is not None:
             lines.append("%g%s; %s" % (numbers[field], unit, "%d similar jobs: median %g, upper quartile %g" % (
-                len(values), statistics.median(values), statistics.quantiles(values, n=4, method="inclusive")[2])
+                len(values), statistics.median(values), _upper(values))
                 if values else "too few similar jobs"))
     return "\n".join(lines)
 
 
 def slow(job, numbers, rows):
-    """{cause, evidence, minutes, usd} when the job is far beyond similar jobs in one measure, else None."""
+    """The signal when the job is far beyond similar jobs in one measure, else None."""
     over = {m: _over(job, rows, m, numbers.get(field)) for m, (field, _, _) in MEASURES.items()}
     worst = max(over, key=over.get)
     if not over[worst]:
         return None
-    return {"cause": "slow:%s:%s:%s" % (job.get("repo"), job.get("agent"), worst),
-            "evidence": compared(job, numbers, rows), **excess(job, numbers, rows)}
+    return signal("slow:%s:%s:%s" % (job.get("repo"), job.get("agent"), worst), job, numbers, rows)
 
 
 def repeat_cause(text):

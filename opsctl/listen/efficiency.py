@@ -6,6 +6,8 @@ long, when it ended, or when it failed twice the same way. In the hub lane also 
 each is one event, `proposal:<id>`, for the PM of its standing board. A hub without them (404, 422) turns this off until the
 listener starts again.
 """
+import math
+
 from opsctl import efficiency
 from opsctl.hub import HubError, seconds
 from opsctl.listen.common import ENDED, MERGE_REFUSED, update_notice
@@ -16,6 +18,7 @@ WATCH_KEYS = tuple(dict.fromkeys(PM_JOB_KEYS + ("title", "agent", "estimate")))
 SIGNAL_DAYS = 30
 PROPOSALS_EVERY = 1800
 FAILURE_MAX = 500
+EVIDENCE_JOBS, EVIDENCE_MAX = 5, 700  # of a proposal its PM is shown: the newest jobs, characters of each
 
 
 def saved(d):
@@ -27,11 +30,9 @@ def saved(d):
 
 
 class EfficiencyMixin:
-    """Methods of Listener (opsctl/listener.py); its state: efficiency (saved), efficiency_off, efficiency_next (memory)."""
+    """Methods of Listener (opsctl/listener.py); its state: efficiency (saved), efficiency_next (memory)."""
 
     def _efficiency(self, jobs, now):
-        if self.efficiency_off:
-            return
         self._watch_jobs(jobs, now)
         if now < self.efficiency_next:
             return
@@ -41,9 +42,9 @@ class EfficiencyMixin:
             if self.lane == "hub" and self.standing_board_pm and now - self.efficiency["proposals_at"] >= PROPOSALS_EVERY:
                 self._open_proposals(now)
         except HubError as e:
-            self.efficiency_off = e.status in (404, 422)
-            self.efficiency_next = now + MERGE_REFUSED
-            self.log("slow and repeating jobs: %s%s" % (e, "; off, the hub is older than v3.114" if self.efficiency_off else ""))
+            old = e.status in (404, 422)
+            self.efficiency_next = math.inf if old else now + MERGE_REFUSED
+            self.log("slow and repeating jobs: %s%s" % (e, "; off, the hub is older than v3.114" if old else ""))
 
     def _watch_jobs(self, jobs, now):
         """Keep each open job of a board with a PM, its failures, and that it ended."""
@@ -87,9 +88,8 @@ class EfficiencyMixin:
         if w.get("repeat"):
             cause, text = w["repeat"]
             rows, numbers = self._similar_jobs(now), self._numbers(jid, minutes)
-            self._signal("repeat", jid, job, {
-                "cause": cause, "evidence": "Failed twice with: %s\n%s" % (text, efficiency.compared(job, numbers, rows)),
-                **efficiency.excess(job, numbers, rows)}, "Job %s failed twice the same way." % jid, now)
+            found = efficiency.signal(cause, job, numbers, rows, "Failed twice with: %s\n" % text)
+            self._signal("repeat", jid, job, found, "Job %s failed twice the same way." % jid, now)
             del w["repeat"]
         if not w.get("slow") and (w["ended"] or minutes):
             rows = self._similar_jobs(now)
@@ -132,7 +132,7 @@ class EfficiencyMixin:
             if not job or not self._has_pm(job):
                 self.log("%s waits: board %s has no project manager or no job here yet" % (event, p["board_id"]))
                 continue
-            evidence = "\n\n".join("Job %s:\n%s" % (e["job_id"], e["text"]) for e in p["evidence"])
+            evidence = "\n\n".join("Job %s:\n%s" % (e["job_id"], e["text"][:EVIDENCE_MAX]) for e in p["evidence"][-EVIDENCE_JOBS:])
             self._pm_event("pm:%s" % event, event, job, p["id"], "Proposal %s, from %d jobs; expected saving %g min and %g USD." % (
                 p["id"], len(p["evidence"]), p["saving"]["minutes"], p["saving"]["usd"]),
                 _about(p, "Cause: %s\n\n%s" % (p["cause"], evidence)))

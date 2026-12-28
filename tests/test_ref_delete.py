@@ -304,6 +304,14 @@ class RetryTest(DeleteCase):
         hub = DeleteHub(self.facts())
         self.assertEqual((self.main(hub), hub.results, len(self.runs()), len(self.backups())), (1, [], 1, 1))
 
+    def test_files_of_a_killed_run_do_not_stop_the_next_one(self):
+        folder = os.path.join(self.sd, "ref-backups")
+        os.makedirs(folder)
+        for end in (".part", ".part.lock"):
+            open(os.path.join(folder, RID + ".bundle" + end), "w").close()
+        self.assertEqual(self.go()[0], "done")
+        self.assertEqual(len(self.backups()), 1)
+
     def test_a_new_backup_that_is_not_good_leaves_the_unclear_push_open(self):
         self.unclear()
         self.hook("after-fsck", "rc=1")

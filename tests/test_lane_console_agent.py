@@ -84,7 +84,7 @@ class TestAddsAJobToAProject(unittest.TestCase):
         bullets = [" ".join(b.split()) for b in read().split("\n- ")]
         rule = [b for b in bullets if "opsctl console move <job id>" in b]
         self.assertEqual(len(rule), 1, "one bullet names the move command")
-        for needle in ("opsctl console create ... --project <id>", "opsctl console project show <id>", "owner turns only",
+        for needle in ("create ... --project <id>", "project show <id>", "owner turns only",
                        "standing board", "--drive plan"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, rule[0])

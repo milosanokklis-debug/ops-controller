@@ -14,12 +14,15 @@ from opsctl.jobcli import Refused, _git, _short
 MAX_FILES, MAX_LINES = 5, 50
 HUB = "v3.115"
 MIGRATION_DIRS = {"migration", "migrations", "migrate", "alembic", "prisma"}
-SECRET_WORDS = {"credential", "credentials", "token", "tokens", "secret", "secrets", "apikey", "apikeys"}
-SIGN_IN_WORDS = {"auth", "authn", "authz", "login", "logout", "signin", "signup", "session", "sessions", "oauth", "oidc",
-                 "sso", "passkey", "passkeys", "password", "passwords", "jwt", "permission", "permissions", "mfa",
-                 "authentication", "authenticate", "authorization", "authorize"}
-CI_DIRS = {".github", ".circleci", ".husky", ".buildkite"}
-CI_NAMES = re.compile(r"(^|/)(jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|(azure|bitbucket)-pipelines\.ya?ml|\.?lefthook\.[a-z]+|"
+SECRET_WORDS = {"credential", "credentials", "token", "tokens", "secret", "secrets", "apikey", "apikeys", "privatekey",
+                "privatekeys", "serviceaccount"}
+SECRET_NAMES = re.compile(r"(^|/)(\.gitleaks[^/]*|\.(npm|net|pypi)rc|\.yarnrc[^/]*|\.dev\.vars[^/]*|[^/]*\.env(\.[^/]*)?|"
+                          r"[^/]*\.tfvars(\.json)?)$")
+SIGN_IN_WORDS = {"auth", "authn", "authz", "login", "logins", "logout", "signin", "signup", "session", "sessions", "oauth",
+                 "oidc", "sso", "passkey", "passkeys", "password", "passwords", "jwt", "jwts", "permission", "permissions", "mfa"}
+SIGN_IN_PARTS = re.compile("authenticat|authori[sz]|webauthn|nextauth")
+CI_DIRS = {".github", ".circleci", ".husky", ".buildkite", ".lefthook"}
+CI_NAMES = re.compile(r"(^|/)(jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|(azure|bitbucket)-pipelines\.ya?ml|\.?lefthook(-local)?\.[a-z]+|"
                       r"\.pre-commit-config\.ya?ml)$")
 GIT_HOOK = re.compile(r"(^|/)(\.?git[-_]?hooks?/|hooks/(.*/)?(pre|post|commit|prepare|applypatch|reference|sendemail|fsmonitor)-[^/]*$)")
 _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
@@ -38,9 +41,9 @@ def forbidden(path):
     if low.endswith((".sql", ".prisma")) or MIGRATION_DIRS & _words(path.rpartition("/")[0]):
         return "migration"
     words = _words(path)
-    if jobcli._protected(path) or low.endswith((".gitleaks.toml", ".npmrc")) or SECRET_WORDS & words:
+    if jobcli._protected(path) or SECRET_NAMES.search(low) or SECRET_WORDS & words:
         return "secret"
-    if SIGN_IN_WORDS & words:
+    if SIGN_IN_WORDS & words or SIGN_IN_PARTS.search(low):
         return "sign-in"
     if CI_DIRS & set(dirs) or low == "scripts/verify.sh" or CI_NAMES.search(low) or GIT_HOOK.search(low):
         return "CI"

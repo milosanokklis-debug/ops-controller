@@ -1,5 +1,6 @@
 """Which PRs of an AI-managed project are risky (opsctl/risk.py), and the one read of a PR's changed files per head."""
 import json
+import time
 import unittest
 
 from opsctl import ci, risk
@@ -54,6 +55,11 @@ class ReasonTest(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertIsNone(risk.reason({"handoff": line}, []))
 
+    def test_a_long_handoff_of_blank_lines_is_scanned_fast(self):
+        t = time.perf_counter()
+        self.assertIsNone(risk.reason({"handoff": "\n" * 50000}, []))
+        self.assertLess(time.perf_counter() - t, 1)
+
     def test_an_unreadable_file_list_is_risky(self):
         self.assertEqual(risk.reason({}, None), risk.UNREAD)
 
@@ -82,11 +88,28 @@ class FilesTest(unittest.TestCase):
         reads = ci.Reads(lambda argv: (0, json.dumps(["src/x.ts", "src/auth/x.ts"]) + "\n"))
         self.assertEqual(reads.files(PR, "a" * 40), ["src/x.ts", "src/auth/x.ts"])
 
-    def test_a_failed_read_is_none_and_read_again(self):
+    def reads_in(self, secs, head="a" * 40):
+        """How often the list was fetched when it is asked for once a minute for secs, as the listener does."""
+        cache, was = {}, len(self.repo.reads)
+        for now in range(0, secs, 60):
+            self.assertIsNone(ci.Reads(self.repo, cache, now).files(PR, head))
+        return cache, len(self.repo.reads) - was
+
+    def test_a_failed_read_is_none_and_read_again_after_a_wait_that_grows_to_ten_minutes(self):
         self.repo.files = False
-        self.assertIsNone(self.files())
+        cache, n = self.reads_in(86400)
+        self.assertGreater(n, 100)
+        self.assertLessEqual(n, 148)
         self.repo.files = ["a.py"]
-        self.assertEqual(self.files(), ["a.py"])
+        self.assertEqual(ci.Reads(self.repo, cache, 86400).files(PR, "b" * 40), ["a.py"], "a new head is read at once")
+        self.assertEqual(ci.Reads(self.repo, cache, 86400 + 600).files(PR, "a" * 40), ["a.py"])
+
+    def test_a_list_cut_off_by_github_is_read_once_per_head(self):
+        self.repo.files = ["f%d.py" % i for i in range(3000)]
+        cache, n = self.reads_in(86400)
+        self.assertEqual(n, 1)
+        self.repo.files = ["a.py"]
+        self.assertEqual(ci.Reads(self.repo, cache, 86400).files(PR, "b" * 40), ["a.py"])
 
     def test_nonsense_and_a_list_cut_off_by_github_are_not_a_list(self):
         for said in ("<html>", "{}", '"x"', json.dumps(["a.py", None]) + "\n" + "[1]"):

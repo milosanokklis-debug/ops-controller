@@ -1011,7 +1011,7 @@ class DeviceHub:
 
     def list_projects(self, lane=None, state=None):
         self._log("list_projects", state)
-        return [{k: p[k] for k in ("id", "lane", "title", "state", "drive", "doc_version")}
+        return [{k: p[k] for k in ("id", "lane", "title", "state", "drive", "doc_version", "mode") if k in p}
                 for p in self.w.projects.values() if p["lane"] == self.lane and (state is None or p["state"] == state)]
 
     def put_project_doc(self, pid, doc, base_version, note=None):

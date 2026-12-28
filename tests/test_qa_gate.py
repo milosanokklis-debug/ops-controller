@@ -287,11 +287,21 @@ class ManagedListenerTest(MergeCase):
         self.assertEqual(len(flags), 1, flags)
         self.assertIn(risk.UNREAD, flags[0]["reason"])
 
+    def test_a_held_job_does_not_read_its_file_list_every_minute(self):
+        for files, most in ((["f%d.py" % i for i in range(3000)], 1), (False, 16)):
+            with self.subTest(most=most):
+                self.tearDown()
+                self.setUp()
+                jid = self.merged(files)
+                self.run_for(2 * 3600)
+                self.assertEqual(len(self.flags(jid, "helpmee")), 1)
+                self.assertLessEqual(len([r for r in self.gh.repo.reads if "/files" in r]), most)
+
     def test_unreadable_files_hold_the_job_until_they_are_read_and_tell_nobody(self):
         jid = self.merged(False)
         self.assertEqual((self.state(jid), self.flags(jid, "helpmee")), ("review", []))
         self.gh.repo.files = ["src/Day.tsx"]
-        self.run_for(300)
+        self.run_for(600)
         self.assertEqual(self.state(jid), "done")
 
     def test_a_classic_project_follows_the_lane(self):

@@ -19,7 +19,9 @@ A command that says the owner is needed has already told the owner. Do not ask a
 ## Events
 - `question:<id>`: `opsctl pm answer`, from the doc, the handoff, the log and the job's history. Money, deleting data,
   publishing, secrets, accounts, logins, a new repo, a changed goal and a product decision nothing settles are the owner's:
-  leave the question and escalate. Two questions of a Job-planner ask for more than an answer:
+  leave the question and escalate. A Builder that hit a counted limit and has a good reason to go on:
+  `opsctl project resource-limit <job> gh|ci-runs|d1-remote --limit <N>`, then answer.
+  Two questions of a Job-planner ask for more than an answer:
   - `Does not fit:`: read the job and the project's goal, then do one of these.
     - It fits after all, or it fits once it is changed: answer why, or what the job must do instead.
     - A change job that belongs on another board: `opsctl pm move --job <id> --to <board>`. It keeps its state and its open

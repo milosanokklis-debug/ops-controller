@@ -7,6 +7,11 @@
   needs more jobs, becomes a question to the PM, which can now move a job to another board or cancel one that the plan or a
   PM started (`opsctl pm move|cancel`); a job a person wrote stays the owner's to cancel. Classic projects and standing
   boards keep their Qualifier and planner (job 1884218d).
+- The Builder of an AI-managed project works within limits that code holds. It opens its PR with the new
+  `opsctl job pr-open`, one per repo and job; a second one is refused there and at review, qa-request and done. A job may
+  run 300 `gh` commands, 5 CI starts and 10 remote D1 commands; the next is refused with a message, and the project's
+  manager can raise a limit with `opsctl project resource-limit`. When the system kills such a Builder, the job says that
+  it was likely over its memory limit. Classic projects work as before (job 095e8d93).
 - The credential form works again. Devices stayed on ops-hub client 0.4.1, which has no `sealed-receive`; the normal
   update pass now installs 0.61.0. The note says the client updates itself only when opsctl will replace it (job
   ea9ed263).

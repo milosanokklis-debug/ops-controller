@@ -323,6 +323,16 @@ builder: every PR is merged or dropped; the job is done
 - `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
 - `--pr PR` (required): a PR of the job; its other recorded PRs are checked too
 
+### `opsctl job pr-open`
+
+builder of an AI-managed project: open the job's one PR on this repo, from the job's pushed branch; refused when the repo already has one for this job
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+- `--repo REPO` (required): owner/name, one of the job's repos
+- `--title TITLE` (required)
+- `--body-file BODY_FILE` (required)
+- `--draft`
+
 ### `opsctl job pr-drop`
 
 builder, devops: a PR of a multi-PR job was closed without a merge on purpose; it no longer holds the job's done

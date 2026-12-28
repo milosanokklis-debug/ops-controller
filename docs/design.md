@@ -95,6 +95,15 @@ else (slot mark `table`): `ops-builder` now, which reads its procedures with `op
 to `[]` starts its agent file again. Every other agent starts its agent file as before; how to move one, and the
 follow-up jobs for the rest: the same plan, "Moving a classic agent to the role table".
 
+What code holds for a managed `builder` only:
+- One PR per repo and job: `gh pr create` is denied, `opsctl job pr-open` opens the PR, and it, review, qa-request and done
+  refuse a second one (`opsctl/prlimit.py`).
+- `opsctl/rescap.py`, a PreToolUse hook, counts `gh` commands, CI starts and remote D1 commands per job (`LIMITS`). It
+  reads the command's text, so scripts, loops and `gh api` can use more than it counts. The PM raises a limit with
+  `opsctl project resource-limit`.
+- A SIGKILL that opsctl did not send, under the memory limit, puts a "likely over its memory limit" note on the job and in
+  the listener's log (`ProcHandle.memory_note`).
+
 ### The project manager of a board
 Role `pm` in the role table, for an AI-managed project (`mode: managed`) and for a standing board (jobs without a project;
 `standing_board_pm`, default true). Classic projects keep the manager of "Projects" below. The code is

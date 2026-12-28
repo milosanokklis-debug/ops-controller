@@ -100,6 +100,10 @@ class PidHandle:
     def poll(self):
         return None if self.alive(self.pid, self.sid) else -1
 
+    def memory_note(self):
+        """None: how the process ended is not known (see ProcHandle.memory_note)."""
+        return None
+
     def kill(self):
         import signal
         try:

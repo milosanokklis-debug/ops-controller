@@ -112,6 +112,7 @@ Classic projects and standing boards keep `fix-pr`. The hub (v3.115) keeps the r
 (permanent PR merged) or `undone` (revert merged); a fast PR closed unmerged is `dropped`.
 - Limits in code: 5 files, 50 changed lines, no binary file or symlink, no migration, secret, sign-in or CI file
   (`fastfix.forbidden`). Every commit a push would send is checked. Refused: nothing is pushed, one normal job is created.
+  `fix-pr` is refused on the repos of a managed project, also while it is paused or finished: then no fix is pushed at all.
 - The listener (`opsctl/listen/fast_fix.py`) merges with `--squash --match-head-commit`, only at the recorded head, with no
   check failing or pending and one that really succeeded, after asking the hub once more. A linked PR of a normal job
   (`opsctl pm fast-fix-link`) is only watched. With an undo PR open the permanent PR is no longer merged here.

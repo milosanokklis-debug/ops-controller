@@ -19,6 +19,7 @@ SIGN_IN_WORDS = {"auth", "authn", "authz", "login", "logout", "signin", "signup"
                  "sso", "passkey", "password", "jwt", "permission", "permissions"}
 CI_DIRS = {".github", ".circleci", ".githooks", ".husky"}
 CI_FILES = {"scripts/verify.sh", ".gitlab-ci.yml"}
+GIT_HOOK = re.compile(r"(^|/)hooks/(.*/)?(pre|post|commit|prepare|applypatch|reference|sendemail|fsmonitor)-[^/]*$")
 _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 
 
@@ -39,7 +40,7 @@ def forbidden(path):
         return "secret"
     if SIGN_IN_WORDS & words:
         return "sign-in"
-    if CI_DIRS & set(dirs) or low in CI_FILES:
+    if CI_DIRS & set(dirs) or low in CI_FILES or GIT_HOOK.search(low):
         return "CI"
     return None
 
@@ -91,9 +92,15 @@ def _not_fast(top, base, sha, raw, sized=True):
 
 
 def project_of(hub, job):
-    """The job's project when fast fixes exist there (active and AI-managed), else None."""
+    """The job's project when it is AI-managed, else None."""
     p = hub.get_project(job["project_id"]) if job.get("project_id") else {}
-    return p if p.get("mode") == "managed" and p.get("state") == "active" else None
+    return p if p.get("mode") == "managed" else None
+
+
+def _must_be_active(project):
+    if project.get("state") != "active":
+        raise Refused("this AI-managed project is %s, nothing pushed: its repos get a fix only while it is active"
+                      % project.get("state"))
 
 
 def owns(project, job, repo, env):
@@ -112,10 +119,12 @@ def owns(project, job, repo, env):
 
 
 def refuse_fix_pr(hub, jid, repo, env):
-    """fix-pr on a repo of a managed project is a fast fix. A hub without fast fixes keeps fix-pr."""
+    """fix-pr on a repo of a managed project is a fast fix, and nothing at all while the project is not active. A hub
+    without fast fixes keeps fix-pr."""
     job = jobcli._find(hub, jid) or {}
     p = project_of(hub, job)
     if p and "fast_fixes" in p and owns(p, job, repo, env):
+        _must_be_active(p)
         raise Refused("%s belongs to this AI-managed project, nothing pushed: use `opsctl job fast-fix open --dir <checkout> "
                       "--title <t> --reason <why>`" % repo)
 
@@ -317,7 +326,8 @@ def command(hub, jid, args, env, out):
     job = jobcli._find(hub, jid) or {}
     project = project_of(hub, job)
     if project is None:
-        raise Refused("fast fixes exist only in an active AI-managed project; use `opsctl job fix-pr`")
+        raise Refused("fast fixes exist only in an AI-managed project; use `opsctl job fix-pr`")
+    _must_be_active(project)
     if "fast_fixes" not in project:
         out.write("opsctl job: hub too old for fast-fix (needs hub %s); nothing pushed\n" % HUB)
         return 1

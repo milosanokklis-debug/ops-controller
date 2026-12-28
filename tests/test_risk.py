@@ -8,10 +8,11 @@ from tests.fakes import RepoReads
 PR = "https://github.com/me/app/pull/7"
 RISKY = {
     "sign-in": ["src/lib/auth/session.ts", "src/app/login/page.tsx", "opsctl/claude_login.py", "src/signIn.ts",
-                "src/app/sign-in/page.tsx", "lib/OAuthCallback.kt", "src/lib/permissions.ts"],
+                "src/app/sign-in/page.tsx", "lib/OAuthCallback.kt", "src/lib/permissions.ts", "src/middleware.ts", "src/lib/jwt.ts",
+                "src/authz.ts", "src/lib/cookies.ts", "src/csrf.ts"],
     "secrets": [".env.production", "src/lib/crypto/seal.ts", "opsctl/credential.py", "deploy/server.pem", ".gitleaks.toml",
                 "src/lib/tokens.ts", "src/app/api/picker-token/route.ts", "src/apiKeys.ts"],
-    "data": ["migrations/0044_x.ts", "db/seed.SQL", "src/lib/db/schema.ts", "src/deleteAccount.ts", "opsctl/ref_delete.py",
+    "data": ["migrations/0044_x.ts", "db/seed.SQL", "src/lib/db/schema.ts", "src/deleteAccount.ts", "src/routes/destroy-account.ts", "opsctl/ref_delete.py",
              "deploy/systemd/hub-backup.service", "prisma/schema.prisma"],
     "money": ["src/billing/plan.ts", "src/app/api/stripe/route.ts", "src/lib/invoices.ts", "app/checkout.tsx"],
     "CI": [".github/workflows/greenlight.yml", ".github/CODEOWNERS", "scripts/verify.sh"],

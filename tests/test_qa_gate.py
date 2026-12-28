@@ -1,6 +1,6 @@
 """No merge and no done without QA Kevin's PASS at the head: `opsctl job done` and the listener both hold."""
 import os
-from opsctl import qa
+from opsctl import qa, risk
 from opsctl.hub import HubError
 from tests.fakes import FakeHandle
 from tests.test_ci_watch import GREEN, HEAD as LHEAD, URL
@@ -270,6 +270,14 @@ class ManagedListenerTest(MergeCase):
         self.assertEqual(len(flags), 1, flags)
         self.assertIn("migrations/0044_x.sql", flags[0]["reason"])
         self.assertEqual(len([r for r in self.gh.repo.reads if "/files" in r]), 1)
+
+    def test_files_unreadable_for_an_hour_are_told_to_the_owner_once(self):
+        jid = self.merged(False)
+        self.run_for(2 * 3600)
+        self.assertEqual(self.state(jid), "review")
+        flags = self.flags(jid, "helpmee")
+        self.assertEqual(len(flags), 1, flags)
+        self.assertIn(risk.UNREAD, flags[0]["reason"])
 
     def test_unreadable_files_hold_the_job_until_they_are_read_and_tell_nobody(self):
         jid = self.merged(False)

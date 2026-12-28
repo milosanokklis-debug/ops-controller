@@ -184,6 +184,16 @@ class ReadsTest(unittest.TestCase):
         self.rules, self.view["statusCheckRollup"] = (0, "[]"), []
         self.assertEqual(ci.Reads(self.gh).pr(PR)["status"], "green")
 
+    def test_175f4879_without_required_checks_a_skipped_draft_run_is_green_only_where_drafts_are_tested(self):
+        for checks in ([run("matrix.check", conclusion="SKIPPED")], []):
+            self.view["statusCheckRollup"] = checks
+            for workflow, status in (((0, "types: [ready_for_review]"), "pending"), ((1, "HTTP 502"), "pending"),
+                                     ((0, "on: pull_request"), "green"), ((1, "HTTP 404"), "green")):
+                with self.subTest(checks=len(checks), workflow=workflow):
+                    st = ci.Reads(lambda argv: json.loads('[0, "[]"]') if "/rules/" in argv[1] else
+                                  workflow if argv[0] == "api" else (0, json.dumps(self.view))).pr(PR)
+                    self.assertEqual(st["status"], status)
+
     def test_175f4879_an_unreadable_pr_raises_with_the_reason(self):
         with self.assertRaisesRegex(ValueError, "rc 1: HTTP 404"):
             ci.Reads(lambda argv: (1, "HTTP 404")).pr(PR)

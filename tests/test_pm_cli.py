@@ -491,6 +491,16 @@ class OwnerRunTest(PmCase):
                                  ["chat:%s:%s:%d" % (board, event[8:], n) for n in (1, 2)])
                 self.assertNotIn(self.w.jobs[other.split()[-1]]["state"], ("draft",))
 
+    def test_the_same_title_in_another_repo_is_another_job(self):
+        self.w.jobs[self.event]["related_repos"] = ["o/side"]
+        for board, _ in self.boards():
+            with self.subTest(board=board):
+                event = self.said(board, "Fix the parser in both repos")
+                main, side, again = (self.done(*self.order(FIX, "--repo", repo), board=board, event=event)
+                                     for repo in ("o/main", "o/side", "O/Side"))
+                self.assertNotEqual(main, side)
+                self.assertEqual(side, again)
+
     def test_at_most_five_new_jobs_per_message(self):
         for board, _ in self.boards():
             with self.subTest(board=board):
@@ -560,6 +570,18 @@ class MemoryTest(PmCase):
         self.assertEqual(self.items(), [("decision", "Search before docs", None)])
         self.done("forget", "--id", item, "--why", "it is done")
         self.assertEqual((self.items(), self.log()[-1]), ([], "manager: forget: it is done (item %s: Search before docs)" % item))
+
+    def test_an_event_run_can_neither_drop_nor_replace_what_the_owner_said(self):
+        for board, _ in self.boards():
+            with self.subTest(board=board):
+                event = self.said(board)
+                self.remember(board=board, event=event)
+                item, kept = str(self.w.board_memory[-1]["id"]), self.items(board)
+                for argv in (("forget", "--id", item), ("remember", "--kind", "open", "--text", "x", "--replaces", item)):
+                    self.assertIn("the owner's", self.refused(*argv, "--why", WHY, board=board))
+                self.assertEqual(self.items(board), kept)
+                self.done("forget", "--id", item, "--why", WHY, board=board, event=self.said(board, "Forget that"))
+                self.assertEqual(self.items(board), [])
 
     def test_another_boards_item_stays(self):
         self.remember(board=STANDING)

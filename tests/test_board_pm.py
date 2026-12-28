@@ -331,6 +331,24 @@ class Events:
         self.run_for(60)
         self.assertEqual(self.kinds_of_pms(), ["failed", "message"])
 
+    def test_owner_messages_run_in_the_order_they_were_written(self):
+        """Also after a restart, whose saved queue is sorted by name, and while the first one cannot start."""
+        self.waiting()
+        self.run_for(40)
+        for _ in range(8):
+            self.w.board_entry("other", "log", "x", "device:d1")
+        prepare, self.L.prepare = self.L.prepare, lambda job, role: (_ for _ in ()).throw(OSError("disk full"))
+        self.assertEqual([self.w.owner_message(self.board, t) for t in ("A before B", "No, B before A")], [9, 10])
+        self.run_for(120)
+        self.L.prepare = prepare
+        self.run_for(60)
+        self.assertEqual(self.pms(), [], "message 10 does not overtake message 9")
+        self.restart_listener()
+        self.run_for(3700)
+        self.end("pm")
+        self.run_for(60)
+        self.assertEqual([re.search(r"Event (message:\d+)", c.stdin)[1] for c, _ in self.pms()], ["message:9", "message:10"])
+
     def test_a_run_starts_without_memory_when_the_chat_cannot_be_read(self):
         def down(board):
             raise HubError("down", 503)

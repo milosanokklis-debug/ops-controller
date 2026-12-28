@@ -10,6 +10,8 @@ from unittest import mock
 
 from opsctl.claude import Command
 from opsctl.proc import ProcLauncher, is_ours
+from tests.fakes import FakeHandle
+from tests.test_listener import Case
 
 LIMITS = {"memory_max_bytes": 6871947673, "cpu_quota_pct": 400, "slice_memory_max_bytes": 12884901888,
           "slice_cpu_quota_pct": 600, "check_jobs": 2}
@@ -31,7 +33,7 @@ sleep 5
 """
 
 
-class ScopeTest(unittest.TestCase):
+class FakeRuns(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -58,6 +60,11 @@ class ScopeTest(unittest.TestCase):
             hs.append(h)
         return hs
 
+    def write_claude(self, body):
+        p = os.path.join(self.bin, "claude")
+        with open(p, "w") as f:
+            f.write(body)
+
     def calls(self):
         with open(self.log) as f:
             return f.read().splitlines()
@@ -70,6 +77,8 @@ class ScopeTest(unittest.TestCase):
         with open(self.envfile) as f:
             return dict(line.split("=", 1) for line in f.read().splitlines() if "=" in line)
 
+
+class ScopeTest(FakeRuns):
     def test_argv_runs_in_a_scope_with_the_caps(self):
         h, = self.launch()
         argv = h.popen.args
@@ -125,12 +134,7 @@ class ScopeTest(unittest.TestCase):
         self.assertNotIn("OPSCTL_CHECK_JOBS", self.child_env())
 
 
-class KillTest(ScopeTest):
-    def write_claude(self, body):
-        p = os.path.join(self.bin, "claude")
-        with open(p, "w") as f:
-            f.write(body)
-
+class KillTest(FakeRuns):
     def test_kill_escalates_to_sigkill_without_blocking(self):
         ready = os.path.join(self.tmp.name, "ready")
         self.write_claude("#!/bin/sh\ntrap '' TERM\ntouch '%s'\nsleep 30\n" % ready)
@@ -158,3 +162,77 @@ class KillTest(ScopeTest):
         self.assertEqual(h.popen.wait(timeout=5), -15)
         time.sleep(0.5)
         self.assertEqual(len(made), 1)
+
+
+class MemoryNoteTest(FakeRuns):
+    """ProcHandle.memory_note(): only for a SIGKILL that opsctl did not send, to an agent that ran under a memory cap."""
+
+    def ended(self, body, **kw):
+        self.write_claude("#!/bin/sh\n%s\n" % body)
+        h, = self.launch(**kw)
+        h.popen.wait(timeout=30)
+        return h
+
+    def test_a_sigkill_under_the_cap_names_the_size_and_the_setting(self):
+        for body in ("kill -9 $$", "exit 137"):
+            with self.subTest(body):
+                note = self.ended(body).memory_note()
+                for part in ("likely", "6.4 GB", "agent_memory_max_pct"):
+                    self.assertIn(part, note)
+
+    def test_other_ends_and_no_cap_have_no_note(self):
+        for body in ("exit 0", "exit 1", "kill -15 $$"):
+            with self.subTest(body):
+                self.assertIsNone(self.ended(body).memory_note())
+        self.assertIsNone(self.ended("kill -9 $$", scope=False).memory_note())
+
+    def test_a_kill_by_opsctl_has_no_note(self):
+        ready = os.path.join(self.tmp.name, "ready")
+        self.write_claude("#!/bin/sh\ntrap '' TERM\ntouch '%s'\nwhile :; do sleep 0.1; done\n" % ready)
+        h, = self.launch()
+        end = time.monotonic() + 30
+        while not os.path.exists(ready):
+            self.assertLess(time.monotonic(), end, "the fake claude did not start")
+            time.sleep(0.05)
+        h.kill(grace=0.2)
+        self.assertEqual(h.popen.wait(timeout=30), -9)
+        self.assertIsNone(h.memory_note())
+
+
+class KilledHandle(FakeHandle):
+    def memory_note(self):
+        return "likely over its memory limit" if self.rc == -9 else None
+
+
+class MemoryNoteOnTheJobTest(Case):
+    def run_builder(self, mode, rc):
+        """(the job's progress texts, the listener's log, the slot) after a Builder ended with rc."""
+        self.tearDown()
+        self.setUp()
+        lines = []
+        pid = self.w.create_project("personal", "Big", ["me/app"], doc="d", doc_version=1)
+        self.w.projects[pid]["mode"] = mode
+        self.launcher.add(KilledHandle(rc=rc, ticks=3))
+        jid = self.approved(project_id=pid, project_role="section", section_key="a")
+        self.L = self.make(log=lines.append)
+        self.run_for(20)
+        return [p["text"] for p in self.w.progress if p["job_id"] == jid], lines, self.L.slots[jid]
+
+    def test_the_note_is_on_the_job_and_in_the_log_and_the_slot_is_dead_as_before(self):
+        texts, lines, slot = self.run_builder("managed", -9)
+        self.assertEqual(len([t for t in texts if "memory limit" in t]), 1, texts)
+        self.assertTrue([ln for ln in lines if "memory limit" in ln], lines)
+        self.assertEqual(slot["state"], "dead")
+
+    def test_a_normal_failure_and_a_classic_job_have_no_note(self):
+        for mode, rc in (("managed", 1), ("classic", -9)):
+            with self.subTest(mode=mode, rc=rc):
+                texts, lines, slot = self.run_builder(mode, rc)
+                self.assertFalse([t for t in texts + lines if "memory limit" in t])
+                self.assertEqual(slot["state"], "dead")
+
+
+del Case
+
+if __name__ == "__main__":
+    unittest.main()

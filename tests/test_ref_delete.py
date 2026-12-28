@@ -275,6 +275,17 @@ class RetryTest(DeleteCase):
         before = self.refs()
         self.assertEqual(self.main(hub), 1)
         self.assertEqual((self.refs(), self.pushes(), hub.results[0][1]), (before, [], "failed"))
+        self.assertEqual(ref_delete.removed(self.sd, self.env), set(), "nothing went, so nothing is listed")
+
+    def test_a_run_that_another_one_finished_meanwhile_ends_quietly(self):
+        hub = DeleteHub(self.facts())
+        result = hub.branch_repair_result
+
+        def finished(*a, **kw):
+            result(*a, **kw)
+            os.remove(self.runs()[0])
+        with mock.patch.object(hub, "branch_repair_result", finished):
+            self.assertEqual(self.main(hub), 0)
 
     def test_a_backup_that_cannot_be_checked_now_is_checked_later(self):
         self.lost()
@@ -444,8 +455,14 @@ class ListenerTest(ListenerCase):
         self.run_for(600)
         self.assertEqual(len(self.children()), 2)
 
+    def test_a_device_that_was_off_for_days_still_finishes_it(self):
+        self.leftover("%s@%s.run" % (RID, CMD), age=5 * 86400)
+        self.launcher.add(*[FakeHandle(rc=0) for _ in range(9)])
+        self.run_for(120)
+        self.assertEqual(len(self.children()), 1)
+
     def test_an_old_one_and_the_backups_start_nothing(self):
-        self.leftover("%s@%s.run" % (RID, CMD), age=2 * 86400)
+        self.leftover("%s@%s.run" % (RID, CMD), age=8 * 86400)
         self.leftover(RID + ".bundle")
         self.launcher.add(*[FakeHandle(rc=0) for _ in range(9)])
         self.run_for(120)

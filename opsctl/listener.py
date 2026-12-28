@@ -114,6 +114,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.device = device
         self.systemctl = systemctl  # argv -> (rc, stdout); None: no update commands (tests that do not need them)
         self.next_cmd, self.cmd_off = 0, False
+        self.deletion_next = 0  # when the leftover deletions are looked at next (memory only)
         self.poll_git = poll_git  # updates.poll_git(): the main poll's git; None: no main poll
         self.main_next, self.main_err = 0, {}  # the main poll: its next time, path -> its last error (memory only)
         self.conn_on = connections  # hub v3.66 connections reports; False: none (tests that do not need them)
@@ -374,6 +375,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
 
     def _poll(self, now):
         self._check_usage(now)
+        self._leftover_deletions(now)
         self._commands(now)
         self._retry(now)
         self._main_poll(now)

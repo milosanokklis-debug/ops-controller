@@ -6,7 +6,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-from opsctl import config, instance, settings
+from opsctl import config, instance, ref_delete, settings
 from opsctl.ci import without_tokens
 from opsctl.claude import Command, parse_repo
 from opsctl.connections import RC_NO_ROUTE, RC_QUOTA
@@ -15,6 +15,7 @@ from opsctl.updater import POLL_PREFIX, _read_json, hub_checkouts, installed_fil
 from opsctl.listen.common import CMD_BACKOFF, HOLD_MAX, LS_TIMEOUT, MARKER_STALE, MERGE_HOLD_MAX, RUNNING, SWEEP_UNIT, SWEEP_UNIT_OF, UPDATE_POLL, UPDATE_UNIT, _utc
 
 
+DELETE_RETRY = 600  # an approved deletion whose result the hub does not have is looked at again after this long
 CONN_EVERY = 3600  # hub v3.66: the connections report at most hourly, plus one per re-test command
 UNIT_RUNNING = "%s is running" % UPDATE_UNIT
 CMD_CLAIMED = "a claimed update command"
@@ -97,6 +98,15 @@ class UpdatesMixin:
         """A command claimed before a restart whose pass never reported: run it again."""
         if self.systemctl is not None and os.path.exists(self._pending()) and not self._update_active():
             self._start_update("a claimed command has no result yet")
+
+    def _leftover_deletions(self, now):
+        """Runs of approved deletions (opsctl/ref_delete.py) that died before the hub had their result, or go on still
+        (then the new child ends at once)."""
+        if now < self.deletion_next:
+            return
+        self.deletion_next = now + DELETE_RETRY
+        for repair_id, command_id in ref_delete.unfinished(self.state_dir, now):
+            self._start_child("branch-repair", command_id, "--repair", repair_id)
 
     def _commands(self, now):
         if self.systemctl is None or now < self.next_cmd:

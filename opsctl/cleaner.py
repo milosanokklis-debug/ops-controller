@@ -6,7 +6,8 @@ the owner are never looked at; a clone's checked-out branch and working files ne
 branches and job branches. Each side (local, origin) is judged by its own tip: it goes when that tip is merged into
 origin's default branch, when its job is done or dead, or (ops/ only) when it has had no commit for 14 days. A tip
 that is not an ancestor of the default is first tagged deleted/<branch>/<YYYY-MM-DD> on origin and goes only once
-origin has that tag. A local branch's job worktree (.wt/<repo>/<job id>) and its Claude session folder go with it;
+origin has that tag. A tip with a commit an approved deletion removed (opsctl/ref_delete.py) is never tagged: it
+stays. A local branch's job worktree (.wt/<repo>/<job id>) and its Claude session folder go with it;
 git refuses a dirty worktree, so no uncommitted work is lost, with one exception: the worktree of a done or dead
 job whose only changes are untracked files and whose tip has landed is packed into <state dir>/wt-archive/<job
 id>.tgz (never overwritten: -1, -2 ... added) and then removed. A tip has landed when it is an ancestor of the
@@ -37,7 +38,7 @@ import sys
 import tarfile
 import time
 
-from opsctl import claude, settings, state
+from opsctl import claude, ref_delete, settings, state
 from opsctl.hub import HubError
 
 STALE_DAYS = 14
@@ -124,11 +125,32 @@ class Cleaner:
         return out
 
     def tag_tip(self, clone, branch, tip):
-        """True once origin has a deleted/<branch>/<date> tag at tip (an earlier day's tag counts)."""
+        """True once origin has a deleted/<branch>/<date> tag at tip (an earlier day's tag counts); else the branch is
+        kept, and this says why."""
         rc, text, _ = self.git(clone, "ls-remote", "origin", "refs/tags/deleted/%s/*" % branch)
         if rc == 0 and any(line.split()[:1] == [tip] for line in text.splitlines()):
             return True
         tag = "deleted/%s/%s" % (branch, self.today)
+        if self.holds_removed(clone, tip):  # only logged: a board job would have an agent push the tag by hand
+            self.say("%s: branch %s kept without a tag: it holds a commit that an approved deletion removed" % (clone, branch))
+            return False
+        if not self.push_tag(clone, tag, tip):
+            self.failed.append("%s: could not push tag %s; branch %s kept" % (clone, tag, branch))
+            return False
+        return True
+
+    def holds_removed(self, clone, tip):
+        """Whether tip has, besides what the default branch has, a commit the owner had deleted; also when unsure."""
+        try:
+            gone = ref_delete.removed(self.sd, self.base_env)
+        except OSError:
+            return True
+        if not gone:
+            return False
+        rc, text, _ = self.git(clone, "rev-list", tip, "--not", "refs/remotes/origin/%s" % self.default_branch(clone))
+        return rc != 0 or not gone.isdisjoint(text.split())
+
+    def push_tag(self, clone, tag, tip):
         if not self.ok(clone, "rev-parse", "--verify", "-q", "refs/tags/" + tag):
             if not self.ok(clone, "tag", tag, tip):
                 return False
@@ -216,7 +238,6 @@ class Cleaner:
 
     def remove_local(self, clone, b, sha, merged, wt, base, done):
         if not merged and not self.tag_tip(clone, b, sha):
-            self.failed.append("%s: could not push tag deleted/%s/%s; branch %s kept" % (clone, b, self.today, b))
             return
         if wt:
             if not self.own(wt):
@@ -241,7 +262,6 @@ class Cleaner:
 
     def remove_remote(self, clone, b, sha, merged):
         if not merged and not self.tag_tip(clone, b, sha):
-            self.failed.append("%s: could not push tag deleted/%s/%s; origin/%s kept" % (clone, b, self.today, b))
             return
         rc, tip_now, _ = self.git(clone, "ls-remote", "origin", "refs/heads/" + b)
         if rc != 0 or tip_now.split()[:1] != [sha]:

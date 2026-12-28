@@ -7,8 +7,7 @@ import unittest
 from unittest import mock
 
 from opsctl import cli, limits, projectcli
-from opsctl.hub import HubError
-from opsctl.hub import CliHub
+from opsctl.hub import CliHub, HubError
 from tests.fakes import FakeHubCli, tmpdir
 from tests.memhub3 import World
 from tests.test_pm_limits import DOC, SECTIONS, Recorder

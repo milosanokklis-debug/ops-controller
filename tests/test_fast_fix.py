@@ -217,10 +217,21 @@ class PathTest(FastCase):
                 (".github/dependabot.yml", "CI"), ("scripts/verify.sh", "CI"), (".gitlab-ci.yml", "CI"),
                 (".circleci/config.yml", "CI"), (".githooks/pre-push", "CI"), (".husky/pre-commit", "CI"),
                 ("opsctl/hooks/pre-push", "CI"), ("hooks/commit-msg.sh", "CI"),
-                ("githooks/pre-push", "CI"), ("tools/git-hooks/lib.sh", "CI"), (".git_hooks/run", "CI")):
-            self.assertEqual(fastfix.forbidden(path), kind, path)
+                ("githooks/pre-push", "CI"), ("tools/git-hooks/lib.sh", "CI"), (".git_hooks/run", "CI"),
+                ("db/migration/V2__Add.java", "migration"), ("schema.prisma", "migration"),
+                ("secrets/prod.yaml", "secret"), ("src/clientSecret.ts", "secret"), ("src/apikey.ts", "secret"),
+                ("lib/api_keys.py", "secret"), (".npmrc", "secret"),
+                ("src/authentication/middleware.py", "sign-in"), ("src/authorization.ts", "sign-in"),
+                ("src/authenticate.go", "sign-in"), ("authorize.ts", "sign-in"), ("src/passwords.py", "sign-in"),
+                ("src/passkeys.ts", "sign-in"), ("mfa.ts", "sign-in"),
+                ("Jenkinsfile", "CI"), ("ci/Jenkinsfile", "CI"), ("azure-pipelines.yml", "CI"),
+                ("bitbucket-pipelines.yml", "CI"), (".travis.yml", "CI"), (".buildkite/pipeline.yml", "CI"),
+                ("lefthook.yml", "CI"), (".lefthook.toml", "CI"), (".pre-commit-config.yaml", "CI")):
+            with self.subTest(path):
+                self.assertEqual(fastfix.forbidden(path), kind)
         for path in ("src/author.ts", "src/authority.py", "docs/migrations.md", "src/assessions.ts", "src/tokenizer.py",
-                     "src/blog/index.ts", "src/github.ts", "scripts/verify_links.sh", "src/hooks/useFocus.ts", "docs/pre-push/a.md"):
+                     "src/blog/index.ts", "src/github.ts", "scripts/verify_links.sh", "src/hooks/useFocus.ts", "docs/pre-push/a.md",
+                     "src/secretary.py", "src/apiKeyboard.ts"):
             self.assertIsNone(fastfix.forbidden(path), path)
 
 

@@ -73,6 +73,7 @@ from opsctl.listen.audit import AuditMixin
 from opsctl.listen.aux_agents import AuxMixin
 from opsctl.listen.board_pm import BoardPmMixin
 from opsctl.listen.ci_watch import CiWatchMixin
+from opsctl.listen import efficiency
 from opsctl.listen.lease import LeaseMixin
 from opsctl.listen.login import LoginMixin
 from opsctl.listen.slots import LOCAL, SlotsMixin
@@ -90,7 +91,8 @@ CAP_KEYS = {"personal": "project_usage_cap_pct", "work": "project_usage_cap_pct_
 
 
 class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, AuxMixin, CiWatchMixin, ChatMixin,
-               QaWatchMixin, ScribeMixin, AuditMixin, RecoverMixin, TaskmasterMixin, LoginMixin, BoardPmMixin):
+               QaWatchMixin, ScribeMixin, AuditMixin, RecoverMixin, TaskmasterMixin, LoginMixin, BoardPmMixin,
+               efficiency.EfficiencyMixin):
     def __init__(self, hub, launcher, state_dir, lane, env, prepare, usage=None, threshold=90, poll=30, beat=60,
                  max_builds=2, hold_dead=6 * 3600, log=None, new_sid=None, pid_alive=None, disk_free=None,
                  session_exists=session_exists, device="this device", systemctl=None, owner=None, gh=None, poll_git=None,
@@ -179,6 +181,8 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.pm_unread, self.pm_waits = [], set()  # owner messages not read; those logged as waiting (memory only)
         self.pm_seen = set()   # the flag and question events this poll still shows (memory only)
         self.pm_routes = None  # True or False once the hub answered or refused (before v3.109) /boards/messages (saved)
+        self.efficiency = efficiency.saved(None)  # slow and repeating jobs, opsctl/listen/efficiency.py (saved)
+        self.efficiency_next = 0  # its next hub read after an error; never with a hub before v3.114 (memory only)
         self.stuck_since = {}  # project id -> when it was first seen with nothing running (memory only)
         self.project_plans = {}  # project id -> (its plan job, drive), from the project poll (memory only)
         self.project_next = 0  # next project poll (memory only)
@@ -521,6 +525,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.pm_seen = set()
         self._pm_jobs(jobs, now)
         self._pm_messages()
+        self._efficiency(jobs, now)
         for j in jobs:  # a held job the webhook (or a queued complete) marked done
             jid = str(j.get("id")) if isinstance(j, dict) else None
             if jid in self.slots and j.get("state") == "done" and self.slots[jid].get("role") == "builder":

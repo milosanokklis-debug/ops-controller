@@ -10,8 +10,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from opsctl import settings
-from opsctl.hub import HubError
+from opsctl import agents, settings
+from opsctl.hub import CliHub, HubError
 from tests.fakes import FakeHandle
 from tests.test_connections_report import Case as ListenerCase
 
@@ -37,8 +37,15 @@ sys.exit(1 if os.path.exists(os.path.join(here, "gh-down")) else 0)
 
 
 class FakeHub:
-    def __init__(self, error=None):
-        self.results, self.error = [], error
+    """Holds one request, as the hub shows it to its device; error: what the result call answers."""
+
+    def __init__(self, request, error=None):
+        self.request, self.results, self.error = request, [], error
+
+    def branch_repair(self, rid):
+        if isinstance(self.request, Exception):
+            raise self.request
+        return self.request
 
     def branch_repair_result(self, rid, state, note):
         if self.error:
@@ -89,15 +96,18 @@ class RepairCase(unittest.TestCase):
         return dict(reversed(line.split()) for line in self.git("--git-dir", self.remote, "show-ref").splitlines())
 
     def facts(self, **over):
-        f = {"id": "r1", "job_id": JOB, "repo": REPO, "tip": self.three, "target": self.one,
+        f = {"id": "r1", "state": "running", "command_id": "c1", "job_id": JOB, "repo": REPO, "tip": self.three, "target": self.one,
              "commits": [{"sha": self.three, "subject": "three"}, {"sha": self.two, "subject": "two"}]}
         return dict(f, **over)
 
-    def go(self, hub=None, **over):
+    def main(self, hub, command="c1"):
+        self.err = io.StringIO()
+        return branch_repair.main(["--command", command, "--repair", "r1"], env=self.env, hub=hub, err=self.err, url=lambda repo: self.remote)
+
+    def go(self, **over):
         """(state, note) the hub got."""
-        hub, err = hub or FakeHub(), io.StringIO()
-        rc = branch_repair.main(["--command", "c1"], env=self.env, hub=hub, err=err, stdin=io.StringIO(json.dumps(self.facts(**over))),
-                                url=lambda repo: self.remote)
+        hub = FakeHub(self.facts(**over))
+        rc = self.main(hub)
         self.assertEqual(os.listdir(self.tmp), [], "a clone was left behind")
         (rid, state, note), = hub.results
         self.assertEqual((rid, rc), ("r1", 0 if state == "done" else 1))
@@ -190,22 +200,45 @@ class RepairTest(RepairCase):
         self.refused("failed", "protected branch")
 
     def test_a_hub_that_ended_the_request_is_no_crash(self):
-        err = io.StringIO()
-        rc = branch_repair.main(["--command", "c1"], env=self.env, hub=FakeHub(HubError("over", 409)), err=err,
-                                stdin=io.StringIO(json.dumps(self.facts())), url=lambda repo: self.remote)
-        self.assertEqual(rc, 1)
-        self.assertEqual(branch_repair.main(["--command", "c1"], env=self.env, hub=FakeHub(), err=err, stdin=io.StringIO("null")), 1)
+        self.assertEqual(self.main(FakeHub(self.facts(), HubError("over", 409))), 1)
+
+    def test_only_a_request_the_owner_approved_for_this_command_moves_the_branch(self):
+        before = self.refs()
+        asked = [self.facts(state=x) for x in ("open", "declined", "done", "failed", "outdated", None)]
+        asked += [self.facts(command_id=x) for x in ("c2", None)] + [self.facts(id="r2"), None, [], {}]
+        asked += [HubError("404 not_found", 404), HubError("403 forbidden", 403), HubError("no answer")]
+        for request in asked:
+            with self.subTest(request=str(request)[:60]):
+                hub = FakeHub(request)
+                self.assertEqual(self.main(hub), 1)
+                self.assertEqual((self.refs(), hub.results), (before, []))
+                self.assertIn("nothing pushed", self.err.getvalue())
+
+    def test_facts_on_stdin_count_for_nothing(self):
+        before = self.refs()
+        with mock.patch.object(sys, "stdin", io.StringIO(json.dumps(self.facts()))):
+            self.assertEqual(self.main(FakeHub(HubError("404 not_found", 404))), 1)
+        self.assertEqual(self.refs(), before)
+
+    def test_no_agent_may_run_the_child(self):
+        self.assertIn("Bash(*opsctl branch-repair*)", agents.secret_deny({}))
+
+    def test_the_request_is_read_from_the_hub(self):
+        hub = CliHub(cli="ops-hub", env={})
+        with mock.patch.object(hub, "_ok", return_value=(200, {"id": "r1"})) as ok:
+            self.assertEqual(hub.branch_repair("r1"), {"id": "r1"})
+        ok.assert_called_once_with("GET", "/branch-repairs/r1")
 
 
 class ListenerTest(ListenerCase):
-    def test_the_command_starts_its_child_with_the_facts_on_stdin(self):
+    def test_the_command_starts_its_child_with_the_id_of_the_request(self):
         c = self.w.create_commands(["d1"], kind="branch_repair")[0]
         self.w.commands[0]["branch_repair"] = {"id": "r1", "repo": REPO}
         self.launcher.add(FakeHandle(rc=0), FakeHandle(rc=0))
         self.run_for(180)
         (cmd,) = [x for x, _ in self.launcher.launched if "branch-repair" in x.argv]
-        self.assertEqual(cmd.argv[cmd.argv.index("branch-repair"):], ["branch-repair", "--command", c["id"]])
-        self.assertEqual(json.loads(cmd.stdin), {"id": "r1", "repo": REPO})
+        self.assertEqual(cmd.argv[cmd.argv.index("branch-repair"):], ["branch-repair", "--command", c["id"], "--repair", "r1"])
+        self.assertEqual(cmd.stdin, "")
         self.assertIsNone(self.L.login_handle)
 
 

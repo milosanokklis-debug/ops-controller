@@ -41,7 +41,7 @@ class AuxMixin:
             self.log("job %s: cannot prepare for %s: %s" % (jid, role, e))
             return None
         sid = self.new_sid()
-        rule, hooks, board_env = managed.additions(self, role, job, now)
+        rule, hooks, board_env = managed.additions(self, role, job, now, key=key)
         cmd = agents.command(role, job, cwd=cwd, session_id=sid, text=text + rule, env=self.env,
                              add_dirs=_add_dirs(cwd, overlay), hooks=hooks)
         try:

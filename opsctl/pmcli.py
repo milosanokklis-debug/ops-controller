@@ -3,10 +3,13 @@
 The listener names the board in OPSCTL_BOARD_ID; OPSCTL_JOB_ID is the project's plan job, or on a standing board the job
 of the event, and gets the HELPMEEs. Every action needs --why, is held to the board's limits first (opsctl/limits.py) and
 is logged as `manager: <action>: <why>` in the project's changes or the board's log (hub contract v3.109).
+OPSCTL_PM_EVENT names the event of the run. An owner run is one whose event is an owner message in this board's chat (hub
+contract v3.113): only it may reply and cancel, and its message is the owner's yes to a priority or a new job.
 Exit 0 done, 1 hub error, 2 refused.
 """
 import json
 import os
+import re
 import sys
 import time
 from typing import NamedTuple
@@ -15,7 +18,7 @@ from opsctl import config, state
 from opsctl.agents import board_id, is_plan
 from opsctl.hub import HubError, seconds
 from opsctl.jobcli import _ID, ENDED, Refused, _gh, _Parser, request_restart
-from opsctl.projectcli import (CLAIM_PROOF_HELP, CLEARABLE, hold_to_limits, log_change, open_helpmees, pr_state,
+from opsctl.projectcli import (CLAIM_PROOF_HELP, CLEARABLE, _limits_list, _read, hold_to_limits, log_change, open_helpmees, pr_state,
                                refuse_owners_question, start_fix_job, with_proof)
 
 BOARD_PRIORITY = {"hub-fixes": 1, "agent-improvement": 3}  # where the hub puts a new job by its priority (v3.103)
@@ -23,6 +26,10 @@ RETRYABLE = ("failed", "dead")
 RUNNING = ("qualifying", "building", "review")
 PREFIX = "PM: "  # starts its devops flags and HELPMEEs; hub v3.109 takes such a HELPMEE on a done job of a standing board
 LAST_PROGRESS = 500
+OWNER_ONLY = ("reply", "cancel")
+ASKS_THE_CHAT = OWNER_ONLY + ("priority", "new-job", "remember")  # these differ in an owner run
+JOBS_PER_MESSAGE = 5
+MAX_REPLY, MAX_MEMORY = 4000, 300  # the hub's limits
 
 
 def parser():
@@ -37,7 +44,7 @@ def parser():
         return c
 
     s = sub.add_parser("show", help="JSON: the board's jobs with state, waiting time, last progress, flags and CI of open PRs, "
-                       "and its log")
+                       "its log, the chat with the owner, your memory and the results of earlier runs")
     s.add_argument("--job", help="one job in full instead: task, handoff, progress, questions, flags")
     a = action("answer", "answer an open question on a job")
     a.add_argument("--question", required=True)
@@ -49,8 +56,10 @@ def parser():
     action("retry", "start a failed or dead job again")
     action("restart", "ask the listener to restart the job's agent; it reads --why")
     action("devops", "give the job to Devops with what you found")
-    n = action("new-job", "start a fix or change job on this board, once per fault; at most 3 a day", job=False)
-    n.add_argument("--fault", required=True, help="the event key you were started for, e.g. failed:<job id>")
+    action("cancel", "stop a job the owner's message asks you to stop")
+    n = action("new-job", "start a fix or change job on this board, once per fault; at most 3 a day, and %d per owner message"
+               % JOBS_PER_MESSAGE, job=False)
+    n.add_argument("--fault", help="the event key you were started for, e.g. failed:<job id>; not needed for an owner message")
     n.add_argument("--title", required=True)
     n.add_argument("--prompt-file", required=True)
     n.add_argument("--repo")
@@ -59,6 +68,15 @@ def parser():
     o = action("note", "log what you saw or decided", job=False)
     o.add_argument("--job", help="the job of this board it is about")
     o.add_argument("--proof-file", help=CLAIM_PROOF_HELP)
+    r = action("reply", "answer the owner's message you were started for", job=False)
+    r.add_argument("--text-file", required=True)
+    r.add_argument("--goal-file", help="a new project goal you propose; the owner saves it")
+    r.add_argument("--limits-file", help='new limits you propose, {"rules": {...}, "notes": [...]}; the owner saves them')
+    m = action("remember", "keep something for later runs; from an owner message it is marked as the owner's", job=False)
+    m.add_argument("--kind", required=True, choices=("decision", "preference", "open"))
+    m.add_argument("--text", required=True, help="at most %d characters" % MAX_MEMORY)
+    m.add_argument("--replaces", type=int, metavar="ID", help="the item this one takes the place of")
+    action("forget", "drop an item from memory", job=False).add_argument("--id", required=True, type=int)
     e = action("escalate", "one HELPMEE to the owner", job=False)
     e.add_argument("--text", required=True, help="what the owner must do, and your recommendation")
     e.add_argument("--proof-file", help=CLAIM_PROOF_HELP)
@@ -93,15 +111,19 @@ def _run(argv, env, hub, out, gh):
         shown = _own_job(hub, board, args.job) if args.job else _board(hub, board, env, gh)
         out.write(json.dumps(shown, indent=1, sort_keys=True) + "\n")
         return 0
+    seq = _owner_message(hub, board, env.get("OPSCTL_PM_EVENT") or "") if args.action in ASKS_THE_CHAT else None
+    if args.action in OWNER_ONLY and seq is None:
+        raise Refused("only in a run the owner's message started, on a hub that has the chat (v3.113)")
     job = _own_job(hub, board, getattr(args, "job", None) or event_id)
     p = _project(hub, job) if job.get("project_id") else _standing(job if job["id"] == event_id else hub.job(event_id) or {}, board)
     entry = lambda detail="": "manager: %s: %s%s" % (args.action, args.why.strip(), " (%s)" % detail if detail else "")
-    ACTIONS[args.action](Act(hub, p, job, event_id, args, env, out, entry))
+    ACTIONS[args.action](Act(hub, p, job, event_id, args, env, out, entry, seq))
     return 0
 
 
 class Act(NamedTuple):
-    """One action: p is the board as limits.above reads it, job the job it is about, event_id where a HELPMEE goes."""
+    """One action: p is the board as limits.above reads it, job the job it is about, event_id where a HELPMEE goes,
+    seq the owner message of an owner run (None: an event run, or an action that does not ask)."""
     hub: object
     p: dict
     job: dict
@@ -110,12 +132,31 @@ class Act(NamedTuple):
     env: dict
     out: object
     entry: object
+    seq: int
 
     def held(self, **does):
-        hold_to_limits(self.hub, self.p, self.args.action, "job " + self.job["id"], self.event_id, **does)
+        hold_to_limits(self.hub, self.p, self.args.action, "job " + self.job["id"], self.event_id,
+                       ordered=self.seq is not None, **does)
 
     def log(self, text, job_id=None, kind="note"):
         log_change(self.hub, self.p, text, job_id or self.job["id"], kind=kind)
+
+
+def _owner_message(hub, board, event):
+    """The seq of the owner message that started this run, None in an event run and on a hub without the chat."""
+    m = re.fullmatch(r"message:(\d+)", event)
+    if not m:
+        return None
+    try:
+        chat = hub.board_chat(board)
+    except HubError as e:
+        if e.status == 404:
+            return None
+        raise
+    seq = int(m[1])
+    if not any(e["seq"] == seq and e["kind"] == "message" for e in chat["messages"]):
+        raise Refused("%s is not an owner's message in the chat of this board" % event)
+    return seq
 
 
 def _own_job(hub, board, jid):
@@ -198,25 +239,53 @@ def _devops(a):
     a.log(a.entry("job " + a.job["id"]))
 
 
+def _cancel(a):
+    if a.job.get("project_role") == "plan":
+        raise Refused("job %s is the project's plan job: it is never cancelled" % a.job["id"])
+    if a.job.get("state") in ENDED:
+        raise Refused("job %s is already %s" % (a.job["id"], a.job["state"]))
+    a.hub.cancel_job(a.job["id"], PREFIX + a.args.why)
+    a.log(a.entry("job " + a.job["id"]))
+    a.out.write("cancelled\n")
+
+
 def _new_job(a):
     x = a.args
-    if a.p.get("standing"):
-        create = lambda prompt: _start_on_standing_board(a.hub, a.p, x, prompt)
+    if a.seq is None and not x.fault:
+        raise Refused("--fault is required: the event key you were started for")
+    fault = x.fault if a.seq is None else "message:%d" % a.seq
+    if a.seq is not None:
+        create = lambda prompt: _start_ordered(a, prompt)
+    elif a.p.get("standing"):
+        create = lambda prompt: _start_on_standing_board(a.hub, a.p, x, prompt, "pm:%s:%s" % (a.p["id"], x.fault))
     else:
         create = lambda prompt: a.hub.create_project_job(a.p["id"], x.title, prompt, "pm:" + x.fault, repo=x.repo,
                                                          related_repos=x.related_repo)
-    j = start_fix_job(a.hub, a.p, x, a.event_id, create)
-    a.log(a.entry("job %s for %s: %s" % (j["id"], x.fault, x.title)), j["id"], kind="job")
+    j = start_fix_job(a.hub, a.p, x, a.event_id, create, ordered=a.seq is not None)
+    a.log(a.entry("job %s for %s: %s" % (j["id"], fault, x.title)), j["id"], kind="job")
     a.out.write("job %s\n" % j["id"])
 
 
-def _start_on_standing_board(hub, p, args, prompt):
+def _start_ordered(a, prompt):
+    """A job the owner's message asks for. The hub gives back the job a key already has: one with this title is the same
+    work, asked for again; another title is another job, on the next key."""
+    x = a.args
+    for n in range(1, JOBS_PER_MESSAGE + 1):
+        key = "chat:%s:%d:%d" % (a.p["id"], a.seq, n)
+        j = _start_on_standing_board(a.hub, a.p, x, prompt, key) if a.p.get("standing") else \
+            a.hub.create_project_job(a.p["id"], x.title, prompt, key, repo=x.repo, related_repos=x.related_repo)
+        if j["title"] == x.title:
+            return j
+    raise Refused("message %d already started %d new jobs, the most one message can" % (a.seq, JOBS_PER_MESSAGE))
+
+
+def _start_on_standing_board(hub, p, args, prompt, key):
     body = {"flow": "v3", "lane": p["lane"], "path": ".", "title": args.title, "prompt": prompt,
-            "priority": BOARD_PRIORITY.get(p["id"], 2), "idempotency_key": "pm:%s:%s" % (p["id"], args.fault)}
+            "priority": BOARD_PRIORITY.get(p["id"], 2), "idempotency_key": key}
     repo = args.repo or next(iter(p["repos"]), None)
     body.update({k: v for k, v in (("repo", repo), ("related_repos", args.related_repo)) if v})
     j = hub.create_job(body)
-    return hub.submit_job(j["id"]) if j.get("state") == "draft" else j
+    return hub.submit_job(j["id"]) if j.get("state") == "draft" and j["title"] == args.title else j
 
 
 def _clear_flag(a):
@@ -232,6 +301,44 @@ def _note(a):
     a.out.write("logged\n")
 
 
+def _text(text, most):
+    if not text.strip() or len(text) > most:
+        raise Refused("the text must have 1 to %d characters, it has %d" % (most, len(text)))
+    return text.strip()
+
+
+def _reply(a):
+    x, proposal = a.args, {}
+    text = _text(_read(x.text_file), MAX_REPLY)
+    if x.goal_file:
+        proposal["goal"] = _read(x.goal_file).strip()
+    if x.limits_file:
+        proposal["limits"] = _limits_list(x.limits_file, a.env)
+    if proposal and a.p.get("standing"):
+        raise Refused("a standing board has no goal and no limits of its own")
+    a.hub.reply_board(a.p["id"], a.seq, text, proposal or None)
+    a.log(a.entry("message:%d" % a.seq))
+    a.out.write("replied\n")
+
+
+def _remember(a):
+    x = a.args
+    try:
+        m = a.hub.remember_on_board(a.p["id"], x.kind, _text(x.text, MAX_MEMORY), a.seq, x.replaces)
+    except HubError as e:
+        if isinstance(e.body, dict) and e.body.get("error") == "memory_full":
+            raise Refused("the memory is full: replace an item (--replaces) or forget one")
+        raise
+    a.log(a.entry("%s, item %s: %s" % (x.kind, m["id"], m["text"])))
+    a.out.write("item %s\n" % m["id"])
+
+
+def _forget(a):
+    m = a.hub.forget_on_board(a.p["id"], a.args.id)
+    a.log(a.entry("item %s: %s" % (m["id"], m["text"])))
+    a.out.write("forgotten\n")
+
+
 def _escalate(a):
     say = with_proof(a.entry, a.args)
     open_ = open_helpmees(a.job)
@@ -243,7 +350,8 @@ def _escalate(a):
 
 
 ACTIONS = {"answer": _answer, "approve": _approve, "priority": _priority, "retry": _retry, "restart": _restart,
-           "devops": _devops, "new-job": _new_job, "clear-flag": _clear_flag, "note": _note, "escalate": _escalate}
+           "devops": _devops, "new-job": _new_job, "clear-flag": _clear_flag, "note": _note, "escalate": _escalate,
+           "cancel": _cancel, "reply": _reply, "remember": _remember, "forget": _forget}
 
 
 def _board(hub, board, env, gh):
@@ -251,7 +359,12 @@ def _board(hub, board, env, gh):
     listener = state.load(config.state_dir(env)).get("listener") or {}
     seen = listener.get("progress") or {}
     jobs = [_shown(j, (seen.get(j["id"]) or {}).get("entries") or [], gh) for js in view["jobs"].values() for j in js]
-    return {"board": view["board"], "jobs": jobs, "log": view.get("log") or []}
+    try:
+        chat = hub.board_chat(board)
+    except HubError:  # a hub without the chat, or one that failed: the rest is still worth showing
+        chat = {}
+    return {"board": view["board"], "jobs": jobs, "log": view.get("log") or [], "chat": chat.get("messages"),
+            "memory": chat.get("memory"), "results": chat.get("results")}
 
 
 def _shown(j, progress, gh):

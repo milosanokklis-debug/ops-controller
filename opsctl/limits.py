@@ -29,6 +29,7 @@ ACTION_KEYS = {"answer": "answer", "approve": "approve", "priority": "priority",
                "clear-flag": "clear_flag"}
 RULE_KEYS = {"spending money": "money", "publishing or messaging anyone": "publish", "secrets or accounts": "secrets",
              "deleting data": "delete_data", "changing what the job is for": "goal"}
+ORDERED = ("priority", "new_job")  # the owner's message that asks for one is their yes to it
 PREFIX = "PM limit:"
 MAX_NOTES, MAX_NOTE = 10, 200
 COPIED_WORDS = 6
@@ -68,16 +69,17 @@ def _stored(p):
         return dict.fromkeys(KEYS, ASK), "unreadable"
 
 
-def above(p, action, texts=(), repos=(), goal=False):
+def above(p, action, texts=(), repos=(), goal=False, ordered=False):
     """Why this command of project p's manager needs the owner first, or None: the first of its keys that says ask.
-    texts: what it starts or answers; repos: where it works; goal: it changes the doc's goal. None in a classic project."""
+    texts: what it starts or answers; repos: where it works; goal: it changes the doc's goal; ordered: in a run the
+    owner's message started, where the keys in ORDERED count as asked. None in a classic project."""
     if p.get("mode") in (None, "classic"):
         return None
     ours = {r.lower() for r in p.get("repos") or []}
     keys = [ACTION_KEYS[action]] + [RULE_KEYS[why] for t in texts for why in rules.matching(t) if why in RULE_KEYS]
     keys += ["goal"] * goal + ["other_lane"] * any(r.lower() not in ours for r in repos if r)
     listed, version = _stored(p)
-    key = next((k for k in keys if listed.get(k, KEYS[k][0]) == ASK), None)
+    key = next((k for k in keys if not (ordered and k in ORDERED) and listed.get(k, KEYS[k][0]) == ASK), None)
     return key and "%s %s needs the owner: %s (%s), limits version %s" % (PREFIX, action, key, KEYS[key][1], version)
 
 

@@ -284,7 +284,7 @@ class ShowTest(PmCase):
                                  ("Parser", "review", ["devops"], 1))
                 self.assertEqual((job["state_since"], job["last_progress"]), (self.w.now - 7200, {"at": 2, "text": "opened the PR"}))
                 self.assertEqual(job["prs"], [{"pr": PR, "merged": False, "ci": "red", "failing": ["verify"]}])
-                self.assertEqual([c[0] for c in self.hub.sent], ["board"], "one board read, nothing more")
+                self.assertEqual([c[0] for c in self.hub.sent], ["board", "board_chat"], "one read of each, nothing more")
 
     def test_waiting_time_in_minutes(self):
         jid = self.on_board(state="awaiting_approval", state_since=0)

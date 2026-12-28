@@ -675,7 +675,8 @@ Who can read the value: the owner's browser and that OS user's child process. It
 (`planner-access`) or in the lane's `mcp.json`, 0600 (a server's key). `opsctl planner-token set` and `opsctl connections
 key` still work on the PC.
 Honest limits: agents run as the same OS user, so the deny rules, not the encryption, keep them from the keyring
-and from a push by a program of their own. A website, hub or device identity in the wrong hands could swap the public key or the page's code.
+and from a push by a program of their own. A website, hub or device identity in the wrong hands could swap the public key
+or the page's code.
 
 ## Usage limit
 A local usage reading (stream-json rate-limit events, statusline, `opsctl usage near`) or the hub's lane flag near

@@ -34,7 +34,8 @@ class StagesMixin:
     def _relaunch(self, jid, s, job, now, answered=(), note=None, fail_job=True):
         """Resume the slot's session when it exists here, else start a fresh one from the progress log and branch.
         The Qualifier always starts fresh. A session started from the role table goes on from it, whatever the project's
-        mode or the table says now; only a Qualifier's job that moved to another board starts as that board's. fail_job: a failed launch completes the job failed (see launch)."""
+        mode or the table says now; only a Qualifier's job that moved to another board starts as that board's.
+        fail_job: a failed launch completes the job failed (see launch)."""
         role, sid = s["role"], s.get("session_id")
         source = {k: True for k in ("managed", "table") if s.get(k)}
         if role == "qualifier" and s.get("project", job.get("project_id")) != job.get("project_id"):

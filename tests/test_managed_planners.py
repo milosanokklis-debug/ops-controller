@@ -182,6 +182,31 @@ class AgainTest(PlannerCase):
         self.assert_managed(jid, "section")
         self.assertIn("The blue one.", self.launcher.launched[1][0].stdin)
 
+    def test_after_the_owners_chat_message_the_planner_goes_on_as_the_planner(self):
+        jid = self.planning("plan")
+        self.launcher.add(FakeHandle(ticks=3, rc=0, pid=1))
+        self.run_for(2)
+        self.hub.ask(jid, "Which one?", audience="owner")
+        self.run_for(30)
+        self.running()
+        self.w.post_chat(jid, "Leave the shop out.")
+        self.run_for(60)
+        self.assertEqual(len(self.launcher.launched), 2)
+        self.assert_managed(jid, "plan")
+        text = self.launcher.launched[1][0].stdin
+        self.assertIn("Leave the shop out.", text)
+        self.assertIn("PM limits of this AI-managed project", text)
+
+    def test_after_a_usage_or_login_pause(self):
+        for role in ROLE_OF:
+            with self.subTest(role):
+                jid = self.slot(role)
+                self.running()
+                n = len(self.launcher.launched)
+                self.assertTrue(self.L._go_on(jid, self.L.slots[jid], self.w.now, "the usage limit", "The limit reset."))
+                self.assertEqual(len(self.launcher.launched), n + 1)
+                self.assert_managed(jid, role)
+
     def test_after_the_owners_reject_note(self):
         jid = self.slot("section")
         self.L.slots.clear()

@@ -77,6 +77,22 @@ class TestDefinition(unittest.TestCase):
         self.assertRegex(b, r"restart[^.\n]*opsctl-listen[^.\n]*last|last[^.\n]*restart[^.\n]*opsctl-listen")
 
 
+class TestAddsAJobToAProject(unittest.TestCase):
+    """Job 7ad76d45: the owner asks, the lane console adds a job to a project."""
+
+    def test_7ad76d45_names_the_commands_and_the_owner_turn_rule(self):
+        bullets = [" ".join(b.split()) for b in read().split("\n- ")]
+        rule = [b for b in bullets if "opsctl console move <job id>" in b]
+        self.assertEqual(len(rule), 1, "one bullet names the move command")
+        for needle in ("opsctl console create ... --project <id>", "opsctl console project show <id>", "owner turns only",
+                       "standing board", "--drive plan"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, rule[0])
+        self.assertRegex(rule[0], r"[Rr]ead it first")
+        self.assertRegex(rule[0], r"ask when unclear which")
+        self.assertRegex(rule[0], r"approves its jobs itself.*approve it outside.*then move")
+
+
 class TestEventAgent(unittest.TestCase):
     def setUp(self):
         with open(os.path.join(ROOT, "agents", "lane-console-events.md")) as f:

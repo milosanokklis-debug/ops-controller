@@ -150,7 +150,7 @@ class ClassicTest(ManagedCase):
 
         def broken(pid):
             raise HubError("503 down")
-        self.hub.get_project = broken
+        self.hub.get_project = self.hub.board = broken
         self.start()
         self.run_for(5)
         self.assert_classic(jid, "qualifier")

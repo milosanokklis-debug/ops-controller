@@ -5,6 +5,7 @@ import os
 from unittest import mock
 
 from opsctl import agents, checks, checksite, state
+from opsctl.hub import HubError
 from tests.fakes import FakeHandle
 from tests.test_listener import T0, Case
 
@@ -98,6 +99,50 @@ class Start(TaskmasterCase):
         with mock.patch.object(checks, "facts", return_value=facts()) as f:
             self.run_for(5)
         self.assertEqual(f.call_args.args[0], prs)
+
+    def project(self, **kw):
+        """A managed project at its end: (the check's job, the PRs of its two finished sections and one finished change)."""
+        jid, prs = self.finished(), ["https://github.com/me/app/pull/%d" % n for n in (1, 2, 3, 4)]
+        done, change, dropped = self.approved(), self.approved(), self.approved()
+        pid = self.w.create_project("personal", "P", ["me/app"], state="active", sections=[
+            {"key": "a", "job_id": done}, {"key": "b", "job_id": jid}])
+        self.w.projects[pid].update(dict({"mode": "managed", "goal": "GOAL: the owner can pay", "verify_requested_at": T0}, **kw))
+        for j, own, state in ((jid, prs[:1], "done"), (done, prs[1:2], "done"), (change, prs[2:3], "done"),
+                              (dropped, prs[3:], "failed")):
+            self.w.jobs[j].update(pr_urls=own, state=state, project_id=pid, project_role="change" if j == change else "section")
+        return jid, prs[:3]
+
+    def looked_at(self):
+        """(the PRs the facts are about, the run's prompt)."""
+        self.launcher.add(FakeHandle(ticks=LONG, pid=1))
+        with mock.patch.object(checks, "facts", return_value=facts()) as f:
+            self.run_for(5)
+        return f.call_args.args[0], self.launcher.launched[0][0].stdin
+
+    def test_the_check_at_a_managed_projects_end_covers_its_goal_and_the_prs_of_all_its_done_jobs(self):
+        for end in ({}, {"verify_requested_at": None, "state": "done"}):
+            with self.subTest(end=end):
+                self.setUp()
+                jid, prs = self.project(**end)
+                got, prompt = self.looked_at()
+                self.assertEqual(sorted(got), prs)
+                self.assertEqual(got[0], prs[0], "the checked job's own PR comes first")
+                self.assertIn(agents.data_block("goal", "GOAL: the owner can pay"), prompt)
+
+    def test_a_recheck_before_the_projects_end_and_a_classic_projects_check_cover_their_own_job(self):
+        for kw in ({"verify_requested_at": None}, {"mode": "classic"}):
+            with self.subTest(kw=kw):
+                self.setUp()
+                jid, prs = self.project(**kw)
+                got, prompt = self.looked_at()
+                self.assertEqual(got, prs[:1])
+                self.assertNotIn("GOAL", prompt)
+
+    def test_a_project_that_cannot_be_read_gives_the_check_back(self):
+        self.project()
+        with mock.patch.object(self.hub, "get_project", side_effect=HubError(503, "down")):
+            self.run_for(5)
+        self.assertEqual((self.launcher.launched, self.w.checks[0]["state"]), ([], "waiting"))
 
     def test_a_job_still_not_live_after_a_day_runs_with_the_reasons_for_check_result(self):
         why = "https://github.com/me/app/pull/1 is merged as abc but not live: def runs"

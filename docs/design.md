@@ -101,7 +101,8 @@ Classic projects and standing boards keep `fix-pr`. The hub (v3.115) keeps the r
   check failing or pending and one that really succeeded, after asking the hub once more. A linked PR of a normal job
   (`opsctl pm fast-fix-link`) is only watched. With an undo PR open the permanent PR is no longer merged here.
 - No poll of its own on the hub: the records come with the project reads. GitHub: one read a minute for an open fast or undo
-  PR, one in 10 minutes for a permanent PR.
+  PR, one in 10 minutes for a permanent PR. In a project that is not active any more the record is only kept in step with
+  GitHub, at the slow pace: no merge and no flag.
 - After the merge a devops flag (`fast_fix.FLAG`) goes to Devops, past the PM. What stays wrong is a PM event of its project,
   once a day: `fast-fix:<id>:<what>:<day>`. `opsctl project verify` is red while a fast fix has not ended.
 - Full trial: `python3 scripts/trial_fast_fix.py --repo <owner>/fast-fix-trial --hub <ops-hub checkout>` (about 6 minutes) runs

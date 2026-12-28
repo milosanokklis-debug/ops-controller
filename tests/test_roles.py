@@ -49,9 +49,9 @@ class TableTest(RolesCase):
     def test_a_role_can_be_open_for_classic_jobs(self):
         self.assertEqual(self.load(modes=["classic", "managed"])["modes"], ["classic", "managed"])
 
-    def test_only_the_builders_and_the_pm_are_launched_from_the_table(self):
+    def test_only_the_builders_devops_and_the_pm_are_launched_from_the_table(self):
         self.assertEqual({r: e["modes"] for r, e in agents.TABLE.items()},
-                         {"builder": ["managed"], "ops-builder": ["classic"], "devops": [], "qa-kevin": [], "taskmaster": [], "pm": ["managed"]})
+                         {"builder": ["managed"], "ops-builder": ["classic"], "devops": ["managed"], "qa-kevin": [], "taskmaster": [], "pm": ["managed"]})
 
     def test_the_other_roles_keep_the_model_and_denies_of_their_classic_role(self):
         for role, rules in (("devops", agents.DEVOPS_DENY), ("qa-kevin", agents.QA_DENY),
@@ -65,6 +65,9 @@ class TableTest(RolesCase):
         for part in ("One pull request per repo", "same pull request", "GitHub quotas", "database reads", "the computer",
                      "PM", "HELPMEE", "opsctl docs guide"):
             self.assertIn(part, task)
+
+    def test_devops_reads_its_page_first(self):
+        self.assertIn("Read `opsctl docs devops` first", agents.TABLE["devops"]["task"])
 
 
 class DocTest(RolesCase):

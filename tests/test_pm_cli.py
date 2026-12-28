@@ -412,6 +412,11 @@ class LimitsTest(PmCase):
                 self.w.person_clear_flag(flag_job, "helpmee")
                 self.p["changes"].clear()
 
+    def test_an_owner_message_does_not_lift_the_limit_on_cancel(self):
+        self.asks("sections")
+        self.assert_stopped(self.pid, "sections", "cancel", "--job", self.in_project(), "--why", WHY, flag_job=self.plan,
+                            event=self.said(self.pid, "How far are we?"))
+
     def test_the_projects_document_and_sections(self):
         section = json.dumps([SECTIONS[0], dict(SECTIONS[1], summary="Show the time")])
         limit = "250"
@@ -533,7 +538,6 @@ class OwnerRunTest(PmCase):
                     self.assertIn(state, self.refused("cancel", "--job", jid, "--why", WHY, board=board, event=event))
 
     def test_the_owner_stops_a_job_whoever_started_it_and_an_event_run_none_the_owner_asked_for(self):
-        self.p["limits"] = {"version": 4, "rules": {"sections": "ask"}, "notes": []}
         for board, _ in self.boards():
             with self.subTest(board=board):
                 event = self.said(board, "Fix the parser")

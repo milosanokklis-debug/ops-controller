@@ -147,7 +147,7 @@ class ManagedTest(KevinCase):
     def test_the_mode_of_an_active_project_comes_from_the_project_poll(self):
         full, small = self.held("active", 7200)
         self.assertLessEqual(full, 7200 // FULL_EVERY + 1)
-        self.assertEqual(small, 0)
+        self.assertLessEqual(small, 1, "only until the next poll lists it")
 
     def test_the_mode_of_a_project_the_poll_does_not_list_is_a_small_read_every_ten_minutes(self):
         full, small = self.held("done", 7200)

@@ -33,6 +33,7 @@ OWNER_ONLY = ("reply",)
 ASKS_THE_CHAT = OWNER_ONLY + ("cancel", "priority", "new-job", "remember", "forget")  # these differ in an owner run
 JOBS_PER_MESSAGE = 5
 MAX_REPLY, MAX_MEMORY = 4000, 300  # the hub's limits
+TITLE_MAX, WHY_MAX = 200, 2000  # of an efficiency proposal; the hub takes 4000 characters of evidence (v3.114)
 
 
 def _repo(text):
@@ -78,6 +79,17 @@ def parser():
     n.add_argument("--repo", type=_repo)
     n.add_argument("--related-repo", type=_repo, action="append", default=[])
     action("clear-flag", "clear a settled devops or stalled flag").add_argument("--kind", required=True, choices=CLEARABLE)
+    r = action("propose", "file one proposal for the cause that slows a job down or fails it again; cause and numbers come from "
+               "the listener")
+    r.add_argument("--title", required=True)
+    r.add_argument("--board", choices=sorted(BOARD_PRIORITY), help="who decides it (default: agent-improvement for a slow job, "
+                   "hub-fixes for a repeated failure)")
+    d = action("decide", "accept or dismiss an efficiency proposal of this standing board", job=False)
+    d.add_argument("--proposal", required=True)
+    how = d.add_mutually_exclusive_group(required=True)
+    how.add_argument("--accept", action="store_true", help="start its fix job first: new-job --fault proposal:<id>")
+    how.add_argument("--dismiss", action="store_true")
+    d.add_argument("--fix-job", help="with --accept: the job that fixes it")
     o = action("note", "log what you saw or decided", job=False)
     o.add_argument("--job", help="the job of this board it is about")
     o.add_argument("--proof-file", help=CLAIM_PROOF_HELP)
@@ -330,6 +342,40 @@ def _clear_flag(a):
     a.out.write("cleared\n")
 
 
+def _listener(env):
+    return state.load(config.state_dir(env)).get("listener") or {}
+
+
+def _propose(a):
+    """The signal of the event this run is for, else the job's newest one."""
+    listener, jid = _listener(a.env), a.job["id"]
+    found = {k: s for k, s in ((listener.get("efficiency") or {}).get("signals") or {}).items() if s["job_id"] == jid}
+    if not found:
+        raise Refused("no slow or repeat signal is saved for job %s: there are no numbers to propose from" % jid)
+    running = next((r.get("key") for r in (listener.get("aux") or {}).values() if r.get("board") == a.env["OPSCTL_BOARD_ID"]), None)
+    s = found.get(running) or max(found.values(), key=lambda s: s["at"])
+    board = a.args.board or ("hub-fixes" if s["cause"].startswith("repeat:") else "agent-improvement")
+    why = "\nCause found by the project manager: " + a.args.why.strip()[:WHY_MAX]
+    p = a.hub.propose_efficiency({
+        "cause": s["cause"], "board_id": board, "title": a.args.title[:TITLE_MAX], "job_id": jid,
+        "evidence": s["evidence"] + why, "excess_minutes": s["minutes"], "excess_usd": s["usd"]})
+    did = "filed" if p["created"] else "evidence added" if p["added"] else "already has this job"
+    a.log(a.entry("proposal %s on %s, %s" % (p["id"], p["board_id"], did)))
+    a.out.write("proposal %s on %s (%s): %s\n" % (p["id"], p["board_id"], p["state"], did))
+
+
+def _decide(a):
+    x, board = a.args, a.env["OPSCTL_BOARD_ID"]
+    if not a.p.get("standing") or ((_listener(a.env).get("efficiency") or {}).get("proposals") or {}).get(x.proposal) != board:
+        raise Refused("proposal %s is not an open proposal of this board: only the project manager of its board decides it" % x.proposal)
+    if x.accept != bool(x.fix_job):
+        raise Refused("--accept needs --fix-job, --dismiss takes none")
+    a.hub.decide_efficiency(x.proposal, {"decision": "accept", "fix_job_id": x.fix_job, "reason": x.why} if x.accept
+                            else {"decision": "dismiss", "reason": x.why})
+    a.log(a.entry("proposal %s %s" % (x.proposal, "accepted, fix job " + x.fix_job if x.accept else "dismissed")))
+    a.out.write("decided\n")
+
+
 def _note(a):
     a.args.text = a.args.why
     a.log(with_proof(lambda _: a.entry("job " + a.args.job if a.args.job else ""), a.args)(a.args.text))
@@ -395,13 +441,13 @@ def _escalate(a):
 
 ACTIONS = {"answer": _answer, "approve": _approve, "priority": _priority, "move": _move, "cancel": _cancel,
            "retry": _retry, "restart": _restart, "devops": _devops, "new-job": _new_job, "clear-flag": _clear_flag,
-           "note": _note, "escalate": _escalate, "reply": _reply, "remember": _remember, "forget": _forget}
+           "propose": _propose, "decide": _decide, "note": _note, "escalate": _escalate, "reply": _reply,
+           "remember": _remember, "forget": _forget}
 
 
 def _board(hub, board, env, gh):
     view = hub.board(board)
-    listener = state.load(config.state_dir(env)).get("listener") or {}
-    seen = listener.get("progress") or {}
+    seen = _listener(env).get("progress") or {}
     jobs = [_shown(j, (seen.get(j["id"]) or {}).get("entries") or [], gh) for js in view["jobs"].values() for j in js]
     try:
         chat = hub.board_chat(board)

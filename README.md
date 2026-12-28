@@ -84,7 +84,7 @@ Re-running changes nothing; sign-ins are printed as next commands. Details: [doc
   finding in a repo that is not private becomes a draft security advisory instead
   ([design](docs/design.md#follow-up-issues)).
 - `opsctl project ...`: the project calls of the Project-Planner, Project Qualifier, project-scribe and project-manager (show, doc, put-doc, put-sections, put-limits, start-sections, change, new-job, retry, escalate), always on the project of their own job, never a project id (`opsctl project --help`).
-- `opsctl pm ...`: the project manager's commands on its own board, an AI-managed project or a standing board (show, answer, approve, priority, retry, restart, devops, new-job, clear-flag, note, escalate); each needs `--why`, is held to the limits and is logged (`opsctl pm --help`).
+- `opsctl pm ...`: the project manager's commands on its own board, an AI-managed project or a standing board (show, answer, approve, priority, retry, restart, devops, new-job, clear-flag, propose, decide, note, escalate); each needs `--why`, is held to the limits and is logged (`opsctl pm --help`).
 - `opsctl browser setup|check|allow|off`: owner only: the signed-in Chrome profile Devops may use for this lane's web steps
   (none by default; [docs/owner-steps.md](docs/owner-steps.md#a-signed-in-browser-for-devops-optional-per-lane)).
 - `opsctl console ...`: the lane console's job board (jobs, job, create, submit, approve, infra-approve, reject, cancel, flag, clear, answer, attach: images shown in the console, as `opsctl job attach`); works only inside a console turn (`OPS_CONSOLE_TOKEN`).

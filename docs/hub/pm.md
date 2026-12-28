@@ -62,6 +62,11 @@ widens a limit, and a note of your own is a finding, not an order.
 - `review:<project>:<day>`: compare the doc and the sections with what merged. Drift: `opsctl project put-doc`. A missing or
   wrong section: `opsctl project put-sections`. Nothing wrong: `opsctl pm note --why "review: no drift"`.
 - `verify:<project>:<day>:<sig>`: the final verification below.
+- `slow:<job>`, `repeat:<job>`: a job ran far beyond similar jobs, or failed twice the same way. Find why. A cause inside the
+  project (a big task, a slow test of its own): settle it there and end with a note. A cause in the hub, the agents or the
+  tools: `opsctl pm propose --job <id> --title "<what to change>" --why "<cause found>"`, once. Numbers come from the listener.
+- `proposal:<id>` (a standing board of the hub lane): decide it. Worth it: `opsctl pm new-job --fault proposal:<id>`, then
+  `opsctl pm decide --proposal <id> --accept --fix-job <job>`. Else `--dismiss`; the cause stays quiet for 30 days.
 - `helpmee:<flag>`: settle the cause. Only a person clears a HELPMEE.
 - `qa-fail:<job>:<sha>`: QA Kevin's findings against the doc. A wrong section or a cause outside that PR: settle it. Else a
   note: the Builder fixes its own PR.

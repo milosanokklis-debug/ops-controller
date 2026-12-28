@@ -134,6 +134,14 @@ Role `pm` in the role table, for an AI-managed project (`mode: managed`) and for
 - Hub reads: the lane's unread messages once per full job list, one GET when a job leaves the open list, one board view
   and one chat per run. A hub before v3.109 answers 404: logged once, standing boards take today's path. One before
   v3.113 has no chat: runs start as before, without memory.
+- Slow and repeating jobs (`opsctl/listen/efficiency.py`, rules in `opsctl/efficiency.py`): a job is compared with done
+  jobs of the same repo, agent and size. Fewer than 5 of them: with the lane's jobs of that size. Fewer than 5 of those
+  too: not at all. Over twice
+  their upper quartile and at least 30 minutes (3 CI runs, 3 retries) over their median is the event `slow:<job>`; the same
+  failure text twice, without ids, numbers, times and paths, is `repeat:<job>`; once per job and cause. The PM files one
+  proposal per cause on a hub-lane standing board, whose PM decides it (`proposal:<id>`). Hub reads: the lane's done jobs
+  once per UTC day, one job when its own slot is far over, when it ends or when it repeats a failure, and in the hub lane
+  the open proposals every 30 minutes. A hub before v3.114 turns it off with one log line.
 
 ### Build modes (builder v2)
 Every Builder runs the kit's dev-loop. Its `## Hub adapter` section maps the loop's REPORT events to `opsctl job`

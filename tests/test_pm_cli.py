@@ -507,6 +507,23 @@ class OwnerRunTest(PmCase):
                 self.assertEqual(self.w.jobs[default.split()[-1]]["repo"], "o/main")
                 self.assertEqual(self.done(*self.order(FIX, "--repo", "o/main"), board=board, event=event), default)
 
+    def test_a_repo_given_as_its_url_is_that_repo(self):
+        self.w.jobs[self.event]["related_repos"] = ["o/side"]
+        for board, _ in self.boards():
+            with self.subTest(board=board):
+                event = self.said(board, "Fix the parser")
+                jobs = {self.done(*self.order(FIX, "--repo", repo), board=board, event=event) for repo in
+                        ("https://github.com/o/side", "https://github.com/O/Side.git", "o/side")}
+                self.assertEqual(len(jobs), 1)
+                self.assertEqual(self.w.jobs[jobs.pop().split()[-1]]["repo"], "o/side")
+
+    def test_asked_again_after_the_hub_chose_the_repo_of_a_job_without_one(self):
+        self.w.jobs[self.event].update(repo="", related_repos=[])
+        event = self.said(STANDING, "Fix the parser")
+        first = self.done(*self.order(), board=STANDING, event=event)
+        self.w.jobs[first.split()[-1]]["repo"] = "o/side"
+        self.assertEqual(self.done(*self.order(), board=STANDING, event=event), first)
+
     def test_at_most_five_new_jobs_per_message(self):
         for board, _ in self.boards():
             with self.subTest(board=board):

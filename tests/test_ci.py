@@ -78,6 +78,117 @@ class ReadTest(unittest.TestCase):
         self.assertEqual((r["open"], r["merged"]), (False, False))
 
 
+def at(entry, clock):
+    return dict(entry, workflowName="greenlight", startedAt="2026-12-28T%sZ" % clock)
+
+
+BOTH = ("gitleaks", "verify")
+
+
+class RequiredTest(unittest.TestCase):
+    """With required check names (the base branch's rules) green needs each one's newest run at the head to succeed."""
+
+    def status(self, *checks, required=BOTH):
+        return ci.read(view(list(checks)), required)["status"]
+
+    def test_175f4879_no_checks_at_all_is_pending(self):
+        self.assertEqual(self.status(), "pending")
+        self.assertEqual(ci.read(view([]), BOTH)["waits"], ["gitleaks", "verify"])
+
+    def test_175f4879_a_skipped_missing_or_neutral_required_check_is_pending(self):
+        for checks in ([run("verify", "SKIPPED")], [run("verify", "NEUTRAL")], [],
+                       [run("${{ matrix.check }}", "SKIPPED")]):
+            st = ci.read(view([run("gitleaks")] + checks), BOTH)
+            self.assertEqual((st["status"], st["waits"]), ("pending", ["verify"]))
+
+    def test_175f4879_an_older_success_does_not_hide_a_queued_run(self):
+        self.assertEqual(self.status(at(run("gitleaks"), "10:00:00"), at(run("verify"), "10:00:00"),
+                                     at(run("verify", None, "QUEUED"), "10:05:00")), "pending")
+        self.assertEqual(self.status(at(run("gitleaks"), "10:00:00"), at(run("verify"), "10:00:00"),
+                                     dict(run("verify", None, "QUEUED"), workflowName="greenlight",
+                                          startedAt="0001-01-01T00:00:00Z")), "pending")
+
+    def test_175f4879_only_the_newest_run_of_a_name_counts(self):
+        for old in ("CANCELLED", "FAILURE", "SKIPPED"):
+            checks = [at(run("gitleaks"), "10:05:00"), at(run("verify"), "10:05:00"), at(run("verify", old), "10:00:00")]
+            self.assertEqual(self.status(*checks), "green", old)
+            self.assertEqual(self.status(*reversed(checks)), "green", old)
+        self.assertEqual(self.status(at(run("gitleaks"), "10:00:00"), at(run("verify"), "10:00:00"),
+                                     at(run("verify", "FAILURE"), "10:05:00")), "red")
+
+    def test_175f4879_the_same_name_in_another_workflow_counts_too(self):
+        other = dict(at(run("verify", "FAILURE"), "09:00:00"), workflowName="other")
+        self.assertEqual(self.status(run("gitleaks"), at(run("verify"), "10:00:00"), other), "red")
+
+    def test_175f4879_a_cancelled_check_that_is_not_required_is_not_red(self):
+        self.assertEqual(self.status(run("gitleaks"), run("verify"), run("${{ matrix.check }}", "CANCELLED")), "green")
+        self.assertEqual(self.status(run("gitleaks"), run("verify", "CANCELLED")), "red")
+        self.assertEqual(self.status(run("gitleaks"), run("verify"), run("lint", "FAILURE")), "red")
+
+    def test_175f4879_unreadable_rules_are_never_green(self):
+        self.assertEqual(self.status(run("gitleaks"), run("verify"), required=None), "pending")
+        self.assertEqual(self.status(run("verify", "FAILURE"), required=None), "red")
+
+    def test_175f4879_without_required_checks_todays_rule_stays(self):
+        self.assertEqual(self.status(required=()), "green")
+        self.assertEqual(self.status(run("a"), run("b", "SKIPPED"), required=()), "green")
+        self.assertEqual(self.status(at(run("a", "CANCELLED"), "10:00:00"), at(run("a"), "10:05:00"), required=()), "red")
+
+
+RULES = [{"type": "deletion"},
+         {"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "verify"}]}},
+         {"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "gitleaks"}]}}]
+PR = "https://github.com/me/app/pull/80"
+
+
+class ReadsTest(unittest.TestCase):
+    """ci.Reads: one PR read with its base branch's required checks, the rules cached per repo and branch."""
+
+    def setUp(self):
+        self.calls, self.rules = [], (0, json.dumps(RULES))
+        self.view = view([run("gitleaks"), run("verify")], baseRefName="release/1")
+
+    def gh(self, argv):
+        self.calls.append(argv)
+        return self.rules if argv[0] == "api" else (0, json.dumps(self.view))
+
+    def rule_reads(self):
+        return [c[1] for c in self.calls if c[0] == "api"]
+
+    def test_175f4879_names_come_from_the_base_branchs_rules(self):
+        self.assertEqual(ci.Reads(self.gh).pr(PR)["status"], "green")
+        self.assertEqual(self.rule_reads(), ["repos/me/app/rules/branches/release%2F1?per_page=100"])
+        self.view["statusCheckRollup"].pop()
+        self.assertEqual(ci.Reads(self.gh).pr(PR)["status"], "pending")
+
+    def test_175f4879_the_rules_are_read_once_in_ten_minutes(self):
+        from unittest import mock
+        reads = ci.Reads(self.gh)
+        with mock.patch("opsctl.ci.time.time", side_effect=lambda: self.now):
+            for self.now in (1000, 1001, 1599):
+                reads.pr(PR)
+            self.assertEqual(len(self.rule_reads()), 1)
+            self.now = 1601
+            reads.pr(PR)
+        self.assertEqual(len(self.rule_reads()), 2)
+
+    def test_175f4879_a_failed_or_odd_rules_answer_is_not_green_and_is_read_again(self):
+        for bad in ((1, "HTTP 502"), (0, "nope"), (0, "{}"), (0, '[{"type": "required_status_checks"}]')):
+            self.rules, self.calls = bad, []
+            reads = ci.Reads(self.gh)
+            self.assertEqual(reads.pr(PR)["status"], "pending", bad)
+            self.rules = (0, json.dumps(RULES))
+            self.assertEqual(reads.pr(PR)["status"], "green", bad)
+
+    def test_175f4879_a_repo_without_rules_reads_as_before(self):
+        self.rules, self.view["statusCheckRollup"] = (0, "[]"), []
+        self.assertEqual(ci.Reads(self.gh).pr(PR)["status"], "green")
+
+    def test_175f4879_an_unreadable_pr_raises_with_the_reason(self):
+        with self.assertRaisesRegex(ValueError, "rc 1: HTTP 404"):
+            ci.Reads(lambda argv: (1, "HTTP 404")).pr(PR)
+
+
 class SettingTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tmpdir()

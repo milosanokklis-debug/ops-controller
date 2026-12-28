@@ -571,6 +571,7 @@ class ManagedEvents(ManagedProject, Events, PmCase):
         return self.plan
 
     def test_a_question_that_moved_with_its_job_goes_to_the_new_boards_pm_once(self):
+        self.L.standing_board_pm = True
         jid = self.building()
         self.hub.ask(jid, "Does not fit: this is no reading list work.")
         event = "question:%s" % self.w.open_questions(jid)[0]["id"]

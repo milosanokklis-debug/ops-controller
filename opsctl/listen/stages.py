@@ -538,15 +538,14 @@ class StagesMixin:
             return None
         sid = job.get("session_ref")
         line = sid and self.slots.get(jid) is None and self._resumable(job, role, sid)
-        if line and role == "qualifier":
-            m = re.search(r", model (%s)\)" % "|".join(agents.TIERS), line)
-            return self._fresh_qualifier(jid, job, now, model=m and m.group(1),
-                                         source={"managed": True} if in_managed else None)
         from_table = FROM_TABLE + ")" in line if line else agents.opens(agents.agent_name(role, job), "classic")
         if from_table and (line or not in_managed):
             source = {"table": True}
         else:
             source = {"managed": True} if in_managed else {}
+        if line and role == "qualifier":
+            m = re.search(r", model (%s)\)" % "|".join(agents.TIERS), line)
+            return self._fresh_qualifier(jid, job, now, model=m and m.group(1), source=source)
         if line:
             text = agents.resume_prompt(role, job, answered=_answered(job),
                                         extra=agents.prompt(role, job, env=self.env, qa=self._qa_on(job),

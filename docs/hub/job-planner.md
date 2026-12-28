@@ -59,7 +59,9 @@ fail. Opening the PR, merging and routine deploys are no steps. What only the me
   "<one line>"`, end your turn, and after the owner's yes `opsctl job new-repo create --name <same>`. On the hub lane never.
 - `--agent`: the `Requested agent` when there is one. Else `ops-builder`; `local-builder` when no repo changes (PC setup,
   files, documents, research; a workspace project; no PR steps, Constraints list the paths it may touch); `agent-maker` for a
-  hub agent; `ui-tokens`, `ui-components`, `ui-layout`, `ui-state` or `ui-qa` for one UI stage (read
+  hub agent (repo `milosanokklis-debug/ops-controller`, `--related-repo milosanokklis-debug/personal-planner`, for a new
+  Builder also `--related-repo milosanokklis-debug/ops-hub`); `agent-researcher` for a research note on agents;
+  `ui-tokens`, `ui-components`, `ui-layout`, `ui-state` or `ui-qa` for one UI stage (read
   `~/.claude/skills/ui-stages/SKILL.md` first).
 - `--tier`: `sonnet` for a small or well-specified job, `opus` for one across modules or with much design.
 - `--mode critical` is QA Kevin yes: security, permissions, secrets, money, data deletion, migrations, deploys, CI, hooks,

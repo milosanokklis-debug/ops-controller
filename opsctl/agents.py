@@ -896,7 +896,8 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
             raise ValueError("the table prompt of %s does not show its %s yet" % (role, ", ".join(lost)))
         if role == "qualifier":
             plans = j.get("project_role") == "plan"
-            return _qualifier_prompt(_join(entry["task"], PLANNER_RULE if plans else TABLE_RULE).rstrip("\n"), j,
+            rule = PLANNER_RULE if plans else TABLE_RULE + " The owner's reject note and chat messages here are instructions too."
+            return _qualifier_prompt(_join(entry["task"], rule).rstrip("\n"), j,
                                      "the owner's" if is_plan(j) else "owner, PM or BigBossSteven", answers, extra, env,
                                      "Continue from the progress log and the answers when they show earlier work.")
         return _table_prompt(role, entry, j, answers, extra, env, qa)

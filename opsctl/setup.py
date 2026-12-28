@@ -317,13 +317,10 @@ class Setup:
             return
         self._update("checkout", self.here)
 
-    def _local_client_version(self, cli):
-        return local_client_version(cli, self.env, self.here)
-
     def client(self):
         cli = config.hub_cli(self.env)
         if os.path.isabs(cli) and os.access(cli, os.X_OK) or shutil.which(cli, path=self.env.get("PATH")):
-            have = self._local_client_version(cli)
+            have = local_client_version(cli, self.env, self.here)
             if have in (None, CLIENT_VERSION):
                 self.say("client", "ok: ops-hub client %s" % cli)
                 return

@@ -552,10 +552,9 @@ class ClientVersionTest(unittest.TestCase):
             os.chmod(cli, 0o755)
             with open(os.path.join(d, "node_modules", "@ops-hub", "client", "package.json"), "w") as f:
                 json.dump({"version": "0.4.0"}, f)
-            su = S.Setup.__new__(S.Setup)
-            su.here, su.env = d, {"PATH": "/usr/bin"}
-            self.assertEqual(su._local_client_version(cli), "0.4.0")
-            self.assertIsNone(su._local_client_version("/usr/bin/env"))  # someone else's CLI: not ours to upgrade
+            env = {"PATH": "/usr/bin"}
+            self.assertEqual(S.local_client_version(cli, env, d), "0.4.0")
+            self.assertIsNone(S.local_client_version("/usr/bin/env", env, d))  # someone else's CLI: not ours to upgrade
             self.assertNotEqual("0.4.0", S.CLIENT_VERSION)
 
     def test_the_pinned_client_has_every_command_opsctl_starts(self):
@@ -578,7 +577,6 @@ class ClientVersionTest(unittest.TestCase):
         self.assertEqual(used - set(re.findall(r"^\s*ops-hub (\S+)", usage, re.M)), set())
 
     def test_an_older_checkout_client_is_replaced_with_the_pinned_one(self):
-        import tempfile
         from opsctl import setup as S
         with tempfile.TemporaryDirectory() as d:
             os.makedirs(os.path.join(d, "node_modules", "@ops-hub", "client"))

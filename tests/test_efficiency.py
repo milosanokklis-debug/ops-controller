@@ -80,7 +80,10 @@ class Signals:
     def runs(self, kind):
         return [c.stdin for c, _ in self.pms() if "\nEvent %s:" % kind in c.stdin]
 
-    def fails(self, jid, *notes, expire=False):
+    def data(self, said):
+        return said.split("## Why you were started")[1].split("<<<data:")[1]
+
+    def fails(self, jid, *notes):
         for note in notes:
             self.w.jobs[jid]["note"] = note
             self.w._retry(self.w.jobs[jid], "job.failed")
@@ -94,7 +97,7 @@ class Signals:
         self.run_for(3 * 60)
         self.assertEqual(len(self.runs("slow")), 1, self.logs)
         self.assertIn("Event slow:%s: " % jid, self.said())
-        self.assertIn("median 20", self.said().split("<<<data:")[1])
+        self.assertIn("median 20", self.data(self.said()))
         self.end("pm")
         self.run_for(60)
         self.restart_listener()
@@ -138,7 +141,7 @@ class Signals:
         self.fails(jid, "launch of the builder failed: no space left (12 MB)", "launch of the builder failed: no space left (9 MB)")
         self.run_for(60)
         self.assertEqual(len(self.runs("repeat")), 1, self.logs)
-        self.assertIn("no space left", self.runs("repeat")[0].split("<<<data:")[1])
+        self.assertIn("no space left", self.data(self.runs("repeat")[0]))
         sig, = self.L.efficiency["signals"].values()
         self.assertEqual((sig["cause"].split(":")[0], sig["minutes"], sig["usd"]), ("repeat", 13.0, 1.0))
         self.end("pm")

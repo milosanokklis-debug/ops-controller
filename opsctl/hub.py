@@ -360,6 +360,11 @@ class CliHub:
         q = "&".join("%s=%s" % (k, quote(str(v), safe="")) for k, v in (("repo", repo), ("limit", limit)) if v)
         return self._ok("GET", "/jobs/history" + ("?" + q if q else ""))[1] or []
 
+    def job_numbers(self, job_id=None):
+        """hub v3.114: job_history rows with waiting_minutes, ci_runs, cost_usd and tokens: the lane's 50 newest done jobs,
+        or [the one job], in any state."""
+        return self._ok("GET", "/jobs/history?" + ("detail=1" if job_id is None else "job=%s" % _jid(job_id)))[1] or []
+
     def job(self, job_id, progress_since=None):
         """One job by id (any state), or None when the hub does not know it. progress_since: as in jobs()."""
         q = "" if progress_since is None else "?progress_since=%d" % progress_since

@@ -1,6 +1,7 @@
 """No merge and no done without QA Kevin's PASS at the head: `opsctl job done` and the listener both hold."""
 import os
 from opsctl import qa
+from opsctl.hub import HubError
 from tests.fakes import FakeHandle
 from tests.test_ci_watch import GREEN, HEAD as LHEAD, URL
 from tests.test_gate import HEAD, OTHER, PR
@@ -137,6 +138,148 @@ class PersonalListenerTest(MergeCase):
         jid = self.review_job(GREEN)
         self.merge()
         self.run_for(300)
+        self.assertEqual(self.state(jid), "review")
+        self.assertEqual(len(self.flags(jid, "helpmee")), 1)
+
+
+class ManagedDoneTest(QaCase):
+    """An AI-managed project's light job: QA Kevin only when one of its PRs is risky, in every lane."""
+
+    def project(self, mode="managed", lane="personal"):
+        self.lane(lane)
+        pid = self.w.create_project(lane, "Big", ["me/app"], doc="d", doc_version=1)
+        self.w.projects[pid]["mode"] = mode
+        self.w.jobs[self.jid]["project_id"] = pid
+        self.in_review()
+
+    def done(self):
+        return self.run_("builder", "done", "--pr", PR)
+
+    def held(self, *words):
+        rc, out = self.done()
+        self.assertEqual(rc, 1, out)
+        for w in words:
+            self.assertIn(w, out)
+        self.assertEqual(self.merges, [])
+
+    def test_a_harmless_pr_is_merged_without_him_in_every_lane(self):
+        for lane in ("personal", "work", "hub"):
+            with self.subTest(lane=lane):
+                self.tearDown()
+                self.setUp()
+                self.project(lane=lane)
+                self.repo.files = ["docs/a.md", "design/tokens.css", "src/Day.tsx"]
+                rc, out = self.done()
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(len(self.merges), 1)
+                self.assertEqual(self.w.jobs[self.jid]["state"], "done")
+
+    def test_a_risky_pr_needs_him_in_every_lane_and_done_names_the_reason(self):
+        for lane in ("personal", "work", "hub"):
+            with self.subTest(lane=lane):
+                self.tearDown()
+                self.setUp()
+                self.project(lane=lane)
+                self.repo.files = ["src/Day.tsx", "migrations/0044_x.sql"]
+                self.held("QA Kevin", "migrations/0044_x.sql")
+                rc, out = self.request()
+                self.assertEqual(rc, 0, out)
+                self.hub.progress(self.jid, qa.verdict_entry("PASS", PR, HEAD))
+                self.w.claim_proof(self.jid, "qa", HEAD)
+                self.assertEqual(self.done()[0], 0)
+
+    def test_a_harmless_pr_that_gains_a_migration_needs_him(self):
+        self.project()
+        self.repo.files = ["src/Day.tsx"]
+        self.prs[PR]["checks"] = "PENDING"
+        self.held("CI of")
+        self.prs[PR].update(checks="SUCCESS", head=OTHER)
+        self.repo.files = ["src/Day.tsx", "migrations/0044_x.sql"]
+        self.held("QA Kevin", "migrations/0044_x.sql")
+
+    def test_unreadable_changed_files_need_him(self):
+        self.project()
+        self.repo.files = False
+        self.held("QA Kevin", "changed files")
+
+    def test_a_request_for_a_harmless_pr_is_refused(self):
+        self.project(lane="work")
+        self.repo.files = ["docs/a.md"]
+        rc, out = self.request()
+        self.assertEqual(rc, 2, out)
+        self.assertIn("risky", out)
+
+    def test_armed_auto_merge_is_refused_before_the_risk_is_known(self):
+        self.project()
+        self.repo.greenlight = "types: [ready_for_review]"
+        self.prs[PR]["auto"] = True
+        rc, out = self.run_("builder", "pr-ready", "--pr", PR)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("auto-merge is armed", out)
+
+    def test_a_classic_project_and_an_unreadable_one_follow_the_lane(self):
+        def broken(pid):
+            raise HubError("503 down")
+        for lane, needs in (("work", True), ("hub", True), ("personal", False)):
+            for readable in (True, False):
+                with self.subTest(lane=lane, readable=readable):
+                    self.tearDown()
+                    self.setUp()
+                    self.project("classic" if readable else "managed", lane)
+                    self.repo.files = ["docs/a.md"] if needs else ["migrations/0044_x.sql"]
+                    if not readable:
+                        self.hub.get_project = broken
+                    if needs:
+                        self.held("QA Kevin")
+                    else:
+                        self.prs[PR]["state"] = "MERGED"
+                        self.assertEqual(self.done()[0], 0)
+                    self.assertFalse([r for r in self.repo.reads if "/files" in r])
+
+
+class ManagedListenerTest(MergeCase):
+    """The listener settles a merged PR of a managed project by the same rule."""
+    qa_passed = ()
+
+    def setUp(self):
+        super().setUp()
+        self.logs = []
+        self.L = self.make(systemctl=self.sc, device="me@pc", log=self.logs.append)
+
+    def job(self, mode="managed"):
+        pid = self.w.create_project(self.lane, "Big", ["me/app"], doc="d", doc_version=1)
+        self.w.projects[pid]["mode"] = mode
+        jid = self.review_job(GREEN)
+        self.w.jobs[jid]["project_id"] = pid
+        return jid
+
+    def merged(self, files, mode="managed"):
+        self.gh.repo.files = files
+        jid = self.job(mode)
+        self.merge()
+        self.run_for(600)
+        return jid
+
+    def test_a_harmless_merged_pr_is_done(self):
+        self.assertEqual(self.state(self.merged(["src/Day.tsx"])), "done")
+
+    def test_a_risky_merged_pr_without_his_pass_is_held_and_the_owner_told_why(self):
+        jid = self.merged(["migrations/0044_x.sql"])
+        self.assertEqual(self.state(jid), "review")
+        flags = self.flags(jid, "helpmee")
+        self.assertEqual(len(flags), 1, flags)
+        self.assertIn("migrations/0044_x.sql", flags[0]["reason"])
+        self.assertEqual(len([r for r in self.gh.repo.reads if "/files" in r]), 1)
+
+    def test_unreadable_files_hold_the_job_until_they_are_read_and_tell_nobody(self):
+        jid = self.merged(False)
+        self.assertEqual((self.state(jid), self.flags(jid, "helpmee")), ("review", []))
+        self.gh.repo.files = ["src/Day.tsx"]
+        self.run_for(300)
+        self.assertEqual(self.state(jid), "done")
+
+    def test_a_classic_project_follows_the_lane(self):
+        jid = self.merged(["src/Day.tsx"], mode="classic")
         self.assertEqual(self.state(jid), "review")
         self.assertEqual(len(self.flags(jid, "helpmee")), 1)
 

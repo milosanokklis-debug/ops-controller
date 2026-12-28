@@ -27,7 +27,7 @@ class RepoReads:
         elif "/contents/.github/workflows/greenlight.yml" in path:
             said = self.greenlight
         elif "/files" in path:
-            said = self.files
+            said = self.files if self.files is False else "".join(json.dumps([f, None]) + "\n" for f in self.files)
         else:
             return None
         self.reads.append(path)

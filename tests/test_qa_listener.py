@@ -3,7 +3,7 @@ import io
 import os
 import re
 
-from opsctl import jobcli, qa, watchdog
+from opsctl import agents, jobcli, qa, watchdog
 from tests.fakes import FakeHandle, agent_of
 from tests.test_ci_watch import GREEN, HEAD, URL
 from tests.test_gate import proof_file
@@ -92,6 +92,62 @@ class LaunchTest(KevinCase):
         flags = self.flags(jid, "helpmee")
         self.assertEqual(len(flags), 1, flags)
         self.assertIn("QA Kevin", flags[0]["reason"])
+
+
+class ManagedTest(KevinCase):
+    """A job of an AI-managed project gets QA Kevin only when a PR is risky."""
+
+    def project(self, jid, mode="managed"):
+        pid = self.w.create_project(self.lane, "Big", ["me/app"], doc="d", doc_version=1)
+        self.w.projects[pid]["mode"] = mode
+        self.w.jobs[jid]["project_id"] = pid
+        return pid
+
+    def kevins(self, files, mode="managed"):
+        self.gh.repo.files = files
+        self.project(self.requested(), mode)
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=960))
+        self.run_for(300)
+        return len(self.launched("qa-kevin"))
+
+    def test_a_requested_risky_pr_gets_him(self):
+        self.assertEqual(self.kevins(["src/lib/auth/session.ts"]), 1)
+
+    def test_unreadable_files_get_him(self):
+        self.assertEqual(self.kevins(False), 1)
+
+    def test_a_harmless_pr_does_not(self):
+        self.assertEqual(self.kevins(["docs/a.md"]), 0)
+
+    def test_a_classic_project_gets_him_and_no_file_list_is_read(self):
+        self.assertEqual(self.kevins(["docs/a.md"], "classic"), 1)
+        self.assertFalse([r for r in self.gh.repo.reads if "/files" in r])
+
+    def test_the_project_mode_is_not_read_on_every_poll(self):
+        self.kevins(["src/lib/auth/session.ts"])
+        self.hub.calls.clear()
+        self.run_for(300)
+        self.assertLessEqual(len([c for c in self.hub.calls if c[0] == "get_project"]), 1)
+
+    def start(self, mode="managed", **kw):
+        pid = self.w.create_project(self.lane, "Big", ["me/app"], doc="d", doc_version=1)
+        self.w.projects[pid]["mode"] = mode
+        self.approved(project_id=pid, project_role="section", section_key="a", **kw)
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=970))
+        self.run_for(5)
+        return self.launcher.launched[0][0]
+
+    def test_before_a_pr_the_builder_is_told_that_it_depends_on_risk_and_never_merges_by_hand(self):
+        cmd = self.start()
+        self.assertIn("QA Kevin: depends on risk", cmd.stdin)
+        self.assertIn("opsctl job done", cmd.stdin)
+        self.assertTrue(set(agents.MERGE_DENY) <= set(cmd.argv))
+
+    def test_a_job_its_handoff_calls_risky_is_told_he_is_required(self):
+        self.assertIn("QA Kevin: required", self.start(handoff="Risky: yes (sends mail)").stdin)
+
+    def test_a_classic_project_job_is_told_as_before(self):
+        self.assertIn("QA Kevin: required", self.start("classic").stdin)
 
 
 class ResumeTest(KevinCase):

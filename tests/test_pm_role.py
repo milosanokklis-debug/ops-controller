@@ -2,12 +2,13 @@
 board at a time, with every text but the owner's own message as data."""
 import fnmatch
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 
-from opsctl import agents, runs, workspace
+from opsctl import agents, pmcli, runs, workspace
 from tests.fakes import FakeHandle
 from tests.test_listener import Case, T0
 
@@ -105,6 +106,30 @@ class PmPromptTest(unittest.TestCase):
         for part in ("`question", "`failed", "`stalled", "`devops", "`ci", "`message", "`review", "`verify",
                      "opsctl pm escalate"):
             self.assertIn(part, p.stdout)
+
+
+class PmPageTest(unittest.TestCase):
+    """docs/hub/pm.md against the commands opsctl has."""
+
+    def setUp(self):
+        with open(os.path.join(HERE, "docs", "hub", "pm.md")) as f:
+            self.page = " ".join(f.read().split())
+        sub = next(a for a in pmcli.parser()._actions if a.dest == "action")
+        self.commands = {name: set(p._option_string_actions) for name, p in sub.choices.items()}
+
+    def test_every_command_it_names_exists_with_its_options(self):
+        named = re.findall(r"`opsctl pm ([a-z][a-z-]*)([^`]*)`", self.page)
+        self.assertGreater(len(named), 10)
+        for name, rest in named:
+            with self.subTest(command=name + rest):
+                self.assertIn(name, self.commands)
+                self.assertLessEqual(set(re.findall(r"(?<!\S)\[?(--[a-z-]+)", rest)), self.commands[name])
+
+    def test_an_owner_message_is_answered_with_a_reply_and_its_decisions_are_kept(self):
+        message = self.page.split("- `message:<seq>`")[1].split("- `stuck:")[0]
+        for command in ("reply", "remember", "cancel", "priority", "new-job"):
+            self.assertIn("`opsctl pm %s" % command, message)
+        self.assertNotIn("end with a note that answers it", self.page)
 
 
 class PmRunsTest(Case):

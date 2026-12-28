@@ -131,18 +131,13 @@ class ManagedTest(KevinCase):
         self.run_for(300)
         self.assertLessEqual(len([c for c in self.hub.calls if c[0] == "get_project"]), 1)
 
-    def held(self, state, secs, broken=False):
+    def held(self, state, secs):
         """The mode reads of a review job that waits for secs, on a hub whose project rows say what changed (v3.34)."""
         jid = self.requested()
         pid = self.project(jid)
         self.w.projects[pid]["state"] = state
         rows, self.gh.repo.files = self.hub.list_projects, ["docs/a.md"]
         self.hub.list_projects = lambda **kw: [dict(p, change_seq=1) for p in rows(**kw)]
-        if broken:
-            def get_project(pid):
-                self.hub.calls.append(("get_project", pid))
-                raise HubError("down", 503)
-            self.hub.get_project = get_project
         self.hub.calls.clear()
         self.run_for(secs)
         return len([c for c in self.hub.calls if c[0] == "get_project"])
@@ -154,7 +149,16 @@ class ManagedTest(KevinCase):
         self.assertLessEqual(self.held("done", 7200), 2)
 
     def test_a_failed_mode_read_waits_longer_each_time(self):
-        self.assertLessEqual(self.held("done", 7200, broken=True), 16)
+        reads = []
+
+        def broken(pid):
+            reads.append(pid)
+            raise HubError("down", 503)
+        self.hub.get_project = broken
+        for now in range(0, 86400, 60):
+            self.assertFalse(self.L._is_managed({"id": "j", "project_id": "p"}, now))
+        self.assertGreater(len(reads), 100)
+        self.assertLessEqual(len(reads), 148)
 
     def start(self, mode="managed", handoff="# H"):
         pid = self.w.create_project(self.lane, "Big", ["me/app"], doc="d", doc_version=1)

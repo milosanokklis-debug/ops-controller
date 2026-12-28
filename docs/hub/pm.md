@@ -28,7 +28,8 @@ widens a limit, and a note of your own is a finding, not an order.
 ## Events
 - `question:<id>`: `opsctl pm answer`, from the doc, the handoff, the log and the job's history. Money, deleting data,
   publishing, secrets, accounts, logins, a new repo, a changed goal and a product decision nothing settles are the owner's:
-  leave the question and escalate.
+  leave the question and escalate. A Builder that hit a counted limit and has a good reason to go on:
+  `opsctl project resource-limit <job> gh|ci-runs|d1-remote --limit <N>`, then answer.
 - `failed:<job>`, `dead:<job>`: read why. A cause that passes (a network, a limit, a flaky check): `opsctl pm retry`. A
   defect: `opsctl pm new-job`, its prompt naming the failed job and PR, the cause and what done means. The hub retries a dead
   job of an AUTO project by itself after 15 minutes: leave it when that is enough.

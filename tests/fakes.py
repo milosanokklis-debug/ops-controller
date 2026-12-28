@@ -43,6 +43,9 @@ class FakeHandle:
     def result(self):
         return self.text, self.sid
 
+    def memory_note(self):
+        return None
+
     def kill(self):
         self.killed = True
 

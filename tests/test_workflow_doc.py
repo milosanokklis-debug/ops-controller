@@ -204,6 +204,10 @@ class RoleTest(WorkflowCase):
         self.assertEqual(r["source"], "agents/builder.md")
         self.assertIn("Builds the approved handoff", r["task"])
 
+    def test_the_labels_say_that_an_automatic_projects_manager_tries_first(self):
+        said = {(a["from"], a["to"]) for a in self.view()["arrows"] if "its manager tries first" in a["label"]}
+        self.assertEqual(said, {("plan", "question"), ("build", "question"), ("build", "fix"), ("ci", "fix")})
+
     def test_the_pm_goes_before_steven_and_devops(self):
         arrows = {(a["from"], a["to"]) for a in self.view()["arrows"]}
         self.assertLessEqual({("plan", "settle"), ("build", "settle"), ("ci", "settle"), ("settle", "question"),

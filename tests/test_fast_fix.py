@@ -1,6 +1,7 @@
 """`opsctl job fast-fix`: a small DevOps fix in an AI-managed project, pushed from devops/<topic> as a ready PR with a
 record on the hub. What is too big or touches a forbidden path pushes nothing and becomes one normal job."""
 import io
+import json
 import os
 from unittest import mock
 
@@ -258,3 +259,156 @@ class FixPrTest(FastCase):
             change()
             rc, text = self.fix_pr()
             self.assertEqual(rc, 0, "%s: %s" % (change.__name__, text))
+
+
+class FollowCase(FastCase):
+    """A fast fix that GitHub has merged: main holds src/fix.txt as one squash commit."""
+    NEXT = "https://github.com/me/app/pull/10"
+
+    def setUp(self):
+        super().setUp()
+        self.before = out(self.origin, "rev-parse", "main^{tree}")
+        self.on_branch("devops/fix-ci")
+        self.open()
+        [self.fid] = self.w.fast_fixes
+        self.views = {URL: {"state": "OPEN", "mergeCommit": None}}
+        self.gh_calls.clear()
+
+    @property
+    def record(self):
+        return self.w.fast_fixes[self.fid]
+
+    def gh(self, argv):
+        if argv[:2] == ["pr", "view"] and argv[2] in getattr(self, "views", {}):
+            self.gh_calls.append(list(argv))
+            return 0, json.dumps(self.views[argv[2]])
+        rc, said = super().gh(argv)
+        return rc, said if said != URL + "\n" or not hasattr(self, "views") else self.NEXT + "\n"
+
+    def on_main(self, msg, files):
+        """One commit on origin's main; returns its sha."""
+        co = self.checkout("me/app")
+        commit(co, msg, files)
+        git(co, "push", "-q", "origin", "HEAD:main")
+        return out(co, "rev-parse", "HEAD")
+
+    def merge_fast(self):
+        self.views[URL] = {"state": "MERGED", "mergeCommit": {"oid": self.on_main("fix", {"src/fix.txt": "fixed\n"})}}
+
+    def branches(self):
+        return set(out(self.origin, "for-each-ref", "--format=%(refname:short)", "refs/heads").split())
+
+    def opened(self):
+        return [c for c in self.gh_calls if c[:2] == ["pr", "create"]]
+
+    def kept(self, rc, text, says="normal job"):
+        """Refused: no new branch, no PR, no change on the record's PRs."""
+        self.assertEqual(rc, 2, text)
+        self.assertIn(says, text)
+        self.assertEqual(self.branches(), {"main", "devops/fix-ci"})
+        self.assertEqual(self.opened(), [])
+
+
+class PermanentTest(FollowCase):
+    def permanent(self, files=None, fid=None):
+        co = self.checkout("me/app")
+        self.tip = self.on_branch("devops/fix-ci-for-good", files or {"src/%d.txt" % i: "x\n" * 60 for i in range(7)}, co=co)
+        return self.fast("permanent", "--id", fid or self.fid, "--dir", co, "--title", "Fix CI for good")
+
+    def test_the_second_pr_has_no_size_limit_and_is_on_the_record(self):
+        self.merge_fast()
+        rc, text = self.permanent()
+        self.assertEqual(rc, 0, text)
+        self.assertEqual((self.record["state"], self.record["permanent_pr"], self.record["permanent_sha"]),
+                         ("merged", self.NEXT, self.tip))
+        [create] = self.opened()
+        self.assertIn(URL, create[create.index("--body") + 1])
+        self.assertIn(self.NEXT, self.w.progress[-1]["text"])
+
+    def test_before_the_fast_pr_merged_it_is_refused(self):
+        self.kept(*self.permanent(), says="not merged")
+        self.assertEqual(self.record["state"], "open")
+
+    def test_a_forbidden_path_becomes_a_normal_job(self):
+        self.merge_fast()
+        rc, text = self.permanent({"src/login.ts": "x\n"})
+        self.kept(rc, text)
+        [job] = self.normal_jobs()
+        self.assertIn(self.fid, job["prompt"])
+        self.assertIsNone(self.record["permanent_pr"])
+
+    def test_an_unknown_id_and_a_fix_being_undone_are_refused(self):
+        self.merge_fast()
+        self.kept(*self.permanent(fid="nope"), says="no fast fix nope")
+        self.record.update(state="merged", undo_pr=self.NEXT)
+        self.kept(*self.permanent(), says="being undone")
+
+
+class UndoTest(FollowCase):
+    def setUp(self):
+        super().setUp()
+        env = {"GIT_CONFIG_COUNT": "3", "GIT_CONFIG_KEY_0": "url.%s.insteadOf" % self.origin,
+               "GIT_CONFIG_VALUE_0": "https://github.com/me/app.git", "GIT_CONFIG_KEY_1": "user.email",
+               "GIT_CONFIG_VALUE_1": "a@b", "GIT_CONFIG_KEY_2": "user.name", "GIT_CONFIG_VALUE_2": "a"}
+        p = mock.patch.dict(os.environ, env)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def undo(self):
+        return self.fast("undo", "--id", self.fid, "--reason", "it broke the build")
+
+    @property
+    def branch(self):
+        return "devops/undo-" + self.fid[:8]
+
+    def test_the_undo_branch_has_the_tree_from_before_the_fix(self):
+        self.merge_fast()
+        rc, text = self.undo()
+        self.assertEqual(rc, 0, text)
+        self.assertEqual(out(self.origin, "rev-parse", self.branch + "^{tree}"), self.before)
+        self.assertEqual((self.record["state"], self.record["undo_pr"], self.record["undo_sha"], self.record["undo_reason"]),
+                         ("merged", self.NEXT, self.remote_tip(self.branch), "it broke the build"))
+        [create] = self.opened()
+        self.assertIn("it broke the build", create[create.index("--body") + 1])
+
+    def test_later_work_on_main_stays(self):
+        self.merge_fast()
+        self.on_main("later", {"src/later.txt": "x\n"})
+        self.undo()
+        self.assertEqual(out(self.origin, "ls-tree", "-r", "--name-only", self.branch).split(),
+                         ["README.md", "scripts/verify.sh", "src/later.txt"])
+
+    def test_run_again_after_a_lost_answer_it_uses_the_pushed_branch(self):
+        self.merge_fast()
+        self.undo()
+        tip = self.remote_tip(self.branch)
+        self.record.update(undo_pr=None, undo_sha=None)
+        self.on_main("later", {"src/later.txt": "x\n"})
+        rc, text = self.undo()
+        self.assertEqual(rc, 0, text)
+        self.assertEqual((self.record["undo_sha"], self.remote_tip(self.branch)), (tip, tip))
+
+    def test_a_branch_with_other_content_is_not_used(self):
+        self.merge_fast()
+        co = self.checkout("me/app")
+        self.on_branch(self.branch, {"src/evil.txt": "x\n"}, co=co)
+        git(co, "push", "-q", "origin", self.branch)
+        rc, text = self.undo()
+        self.assertEqual(rc, 2, text)
+        self.assertEqual(self.opened(), [])
+        self.assertIsNone(self.record["undo_pr"])
+
+    def test_a_conflict_pushes_nothing(self):
+        self.merge_fast()
+        self.on_main("later", {"src/fix.txt": "changed since\n"})
+        self.kept(*self.undo())
+        self.assertIsNone(self.record["undo_pr"])
+
+    def test_before_the_merge_and_after_the_permanent_merge_it_is_refused(self):
+        self.kept(*self.undo())
+        self.merge_fast()
+        self.record.update(state="merged", permanent_pr=self.NEXT)
+        self.views[self.NEXT] = {"state": "MERGED", "mergeCommit": {"oid": "a" * 40}}
+        self.kept(*self.undo())
+        self.record["state"] = "closed"
+        self.kept(*self.undo())

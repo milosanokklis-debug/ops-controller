@@ -244,6 +244,9 @@ class RetryTest(DeleteCase):
         self.assertEqual(self.go()[0], "failed")
         os.remove(path)
         self.assertEqual(self.go()[0], "failed")
+        self.git("branch", "-f", BRANCH, self.two)
+        self.git("bundle", "create", "-q", path, HEAD)
+        self.assertEqual(self.go()[0], "failed", "a backup of another commit")
 
     def test_an_ended_request_never_pushes(self):
         self.lost()

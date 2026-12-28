@@ -48,6 +48,11 @@
   instead of 5,188, though the first turn is about 4,300 tokens larger because it lists the account's connectors. Every
   other agent starts as before. To undo it, set that entry's `modes` to `[]`. `scripts/replay_job.py` builds a past job
   again away from the real hub and GitHub (job c04322e9).
+- The project manager hears when a job runs far beyond similar jobs (build time, CI runs, retries) or fails twice the same
+  way. It settles a cause inside the project, and files one proposal per cause for the rest with `opsctl pm propose`: the
+  numbers and the expected saving come from the listener. The manager of `agent-improvement` or `hub-fixes` decides it with
+  `opsctl pm decide`; a proposal starts no job by itself. Classic projects get no such signal. Needs hub v3.114; with an
+  older hub it stays off (job 53337a1c).
 - The project manager of an AI-managed project works within limits the owner approves. The planner drafts them from the
   lane's context files, in its own words (`opsctl project put-limits`), shows them in the chat, and Start project approves
   them. By default money, deleting data, secrets, publishing, a new goal and other repos need the owner; the rest is

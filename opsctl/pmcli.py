@@ -346,12 +346,12 @@ def _board(hub, board, env, gh):
 def _shown(j, progress, gh):
     """The board's row of a job; last_progress is what the listener has seen, so it costs no hub read."""
     since = seconds(j.get("state_since"))
+    prs = j.get("pr_urls") or ([j["pr_url"]] if j.get("pr_url") else [])
     return {**{k: j.get(k) for k in ("id", "title", "repo", "state", "priority", "project_role", "flags", "open_questions",
                                      "state_since")},
             "waiting_min": None if since is None else int((time.time() - since) // 60),
             "last_progress": {"at": progress[-1].get("at"), "text": str(progress[-1].get("text"))[:LAST_PROGRESS]} if progress else None,
-            "prs": [{"pr": pr} if j.get("state") in ENDED else _pr(gh, pr) for pr in
-                    j.get("pr_urls") or ([j["pr_url"]] if j.get("pr_url") else [])]}
+            "prs": [{"pr": pr} if j.get("state") in ENDED else _pr(gh, pr) for pr in prs]}
 
 
 def _pr(gh, pr):

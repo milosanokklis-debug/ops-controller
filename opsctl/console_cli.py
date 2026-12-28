@@ -107,7 +107,7 @@ def parser():
     an = sub.add_parser("answer", help="answer an open question of a job (- reads the answer from stdin)")
     an.add_argument("id")
     an.add_argument("question")
-    an.add_argument("text")
+    an.add_argument("text", help="the answer; - reads stdin; put -- before a text that starts with -")
     ar = sub.add_parser("audit-run", help="owner turns, any lane: a test run of an auditor on chosen targets or all")
     ar.add_argument("auditor", choices=AUDITORS)
     ag = ar.add_mutually_exclusive_group(required=True)

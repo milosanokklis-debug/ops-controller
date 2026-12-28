@@ -7,7 +7,7 @@ API: `opsctl docs api` (ops-hub's `docs/api.md`; it says so when that is not ava
 ## Roles
 
 - Owner: writes jobs, answers questions, approves handoffs.
-- Lane console: the owner's session for one lane; creates, approves and answers jobs on the owner's behalf. In an owner turn it also adds a job to a project (`create --project <id>`) or moves one there (`move <id> <board>`), but no unapproved AUTO job into a project that approves its jobs itself.
+- Lane console: the owner's session for one lane; creates, approves and answers jobs on the owner's behalf. In an owner turn it also adds a job to a project (`create --project <id>`) or moves one there (`move <id> <board>`). A project that approves its jobs itself takes no unapproved AUTO job this way.
 - Concierge: the owner's session above the lanes; creates, approves and answers jobs in every lane and passes messages to lane consoles.
 - BigBossSteven: answers Builder questions and, for `auto`-drive jobs, the Qualifier's first.
 - Qualifier (in an AI-managed project the Job-planner): reads the repos, asks the owner, stores the handoff, brief, Builder, tier and mode.

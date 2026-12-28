@@ -14,8 +14,9 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
-from opsctl import attachments, cli, lane_mcp, settings
+from opsctl import attachments, cli, config, lane_mcp, settings
 from opsctl.hub import HubError
+from opsctl.setup import CLIENT_VERSION
 from tests.fake_mcp import KEY, FakeMcp
 from tests.fakes import FakeHandle
 from tests.test_connections_report import Case as ListenerCase
@@ -228,6 +229,38 @@ class PlannerTest(ChildCase):
         self.assertEqual(self.go(hub)[0], 1)
         self.assertIn("not available yet", hub.results[0][2])
         self.assertEqual(hub.sent, [])
+
+    def no_key_note(self, version, ours=True):
+        """The hub's note when ops-hub gives no key; ours = it is this checkout's own node_modules client."""
+        here = os.path.join(self.dir, "checkout")
+        os.makedirs(os.path.join(here, "node_modules", "@ops-hub", "client"))
+        os.makedirs(os.path.join(here, "node_modules", ".bin"))
+        with open(os.path.join(here, "node_modules", "@ops-hub", "client", "package.json"), "w") as f:
+            json.dump({"version": version}, f)
+        cli = os.path.join(here, "node_modules", ".bin", "ops-hub") if ours else os.path.join(self.dir, "ops-hub")
+        with open(cli, "w") as f:
+            f.write("#!/bin/sh\necho usage >&2\nexit 2\n")
+        os.chmod(cli, stat.S_IRWXU)
+        self.env["OPS_HUB_CLI"] = cli
+        hub = FakeHub()
+        with mock.patch.object(config, "HERE", here):
+            self.assertEqual(self.go(hub)[0], 1)
+        self.assertEqual(hub.sent, [])
+        return hub.results[0][2]
+
+    def test_an_old_checkout_client_is_said_to_update_itself(self):
+        self.assertEqual(self.no_key_note("0.4.1"),
+                         "not available yet: the ops-hub client on this device is too old; it updates itself")
+
+    def test_a_client_outside_the_checkout_is_not_said_to_update_itself(self):
+        note = self.no_key_note("0.4.1", ours=False)
+        self.assertIn("opsctl does not update", note)
+        self.assertIn(CLIENT_VERSION + " or later", note)
+        self.assertNotIn("it updates itself", note)
+
+    def test_a_current_client_that_gives_no_key_is_not_called_old(self):
+        note = self.no_key_note(CLIENT_VERSION)
+        self.assertEqual(note, "ops-hub gave no key")
 
     def test_a_name_this_device_takes_no_value_for_is_refused_before_any_key(self):
         for name in ("claude-login", "hub-none"):

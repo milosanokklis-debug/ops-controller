@@ -161,6 +161,17 @@ class MergeTest(FastFixCase):
         self.run_for(300)
         self.assertEqual(self.record["state"], "undone")
 
+    def test_an_unreadable_permanent_pr_keeps_its_read_budget_while_an_undo_waits(self):
+        self.merged(permanent_pr=PERMANENT, permanent_sha=B)
+        self.undoing()
+        self.views[UNDO] = view(C)  # green, and gh cannot read the permanent PR
+        self.run_for(HOUR)
+        self.assertLessEqual(len(self.reads(PERMANENT)), 7)  # one a ten minutes, and one more right before the merge
+        self.assertEqual(self.merges(), [])
+        self.views[PERMANENT] = view(B)
+        self.run_for(700)
+        self.assertEqual(self.record["state"], "undone")
+
     def test_the_read_budget(self):
         self.opened([check(None, "IN_PROGRESS")])
         self.run_for(HOUR)

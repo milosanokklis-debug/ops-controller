@@ -134,7 +134,10 @@ class Cleaner:
         if self.holds_removed(clone, tip):  # only logged: a board job would have an agent push the tag by hand
             self.say("%s: branch %s kept without a tag: it holds a commit that an approved deletion removed" % (clone, branch))
             return False
-        if not self.push_tag(clone, tag, tip):
+        # tip by its sha: a local tag of that name may be at another commit
+        self.ok(clone, "push", "-q", "origin", "%s:refs/tags/%s" % (tip, tag))
+        rc, remote, _ = self.git(clone, "ls-remote", "origin", "refs/tags/%s" % tag)
+        if rc != 0 or remote.split()[:1] != [tip]:
             self.failed.append("%s: could not push tag %s; branch %s kept" % (clone, tag, branch))
             return False
         return True
@@ -149,15 +152,6 @@ class Cleaner:
             return False
         rc, text, _ = self.git(clone, "rev-list", tip, "--not", "refs/remotes/origin/%s" % self.default_branch(clone))
         return rc != 0 or not gone.isdisjoint(text.split())
-
-    def push_tag(self, clone, tag, tip):
-        if not self.ok(clone, "rev-parse", "--verify", "-q", "refs/tags/" + tag):
-            if not self.ok(clone, "tag", tag, tip):
-                return False
-        if not self.ok(clone, "push", "-q", "origin", "refs/tags/%s" % tag):
-            return False
-        rc, remote, _ = self.git(clone, "ls-remote", "origin", "refs/tags/%s" % tag)
-        return rc == 0 and remote.split()[:1] == [tip]
 
     def landed(self, clone, b, sha, base, done):
         """(landed?, merged?) for tip sha of branch b; the rule is in the module docstring."""

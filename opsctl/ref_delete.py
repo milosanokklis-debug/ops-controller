@@ -19,6 +19,10 @@ from opsctl.connections import scrub
 from opsctl.hub import HubError
 from opsctl.proof import Refused
 
+class BadBackup(Refused):
+    pass
+
+
 RUN_MAX_AGE = 86400  # a run that found no answer for a day is not started again
 
 
@@ -66,15 +70,18 @@ def remote_ref(c, ref):
 
 
 def check_backup(c, path, ref, tip, commit):
-    """The sha256 of the bundle at path, once an empty repo got ref at tip, commit and all they need from it."""
+    """The sha256 of the bundle at path, once an empty repo got ref at tip, commit and all they need from it. BadBackup
+    when it does not; OSError when that cannot be checked now."""
     with tempfile.TemporaryDirectory(prefix="opsctl-repair-") as d:
         for args in (["init", "-q", "--bare"], ["fetch", "-q", path, "%s:%s" % (ref, ref)], ["fsck", "--full"]):
             rc, _, err = c.run(["git", "--git-dir", d, *args])
+            if rc == 127:  # git did not run or took too long
+                raise OSError(err)
             if rc != 0:
-                raise Refused("the backup is not good: git %s: %s" % (args[0], err))
+                raise BadBackup("the backup is not good: git %s: %s" % (args[0], err))
         got = [c.run(["git", "--git-dir", d, "rev-parse", "--verify", ref + x])[1] for x in ("", "^{commit}")]
     if got != [tip, commit]:
-        raise Refused("the backup is not good: it does not hold the approved commit")
+        raise BadBackup("the backup is not good: it does not hold the approved commit")
     with open(path, "rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
@@ -108,8 +115,8 @@ def remember(sd, shas):
 
 
 def delete(facts, env, url, may_push):
-    """(state, note, backup) for the hub, as branch_repair.repair; state None: GitHub did not say whether the ref is
-    gone after a push, so a later run has to look again."""
+    """(state, note, backup) for the hub, as branch_repair.repair; state None: a push may have gone out and this run
+    could not see what came of it, so a later run has to look again. may_push() is asked right before the push."""
     ref, tip, commit = facts["ref"], facts["tip"], facts["commit"]
     sd = config.state_dir(env)
     path = os.path.join(backup_dir(sd), workspace.job_id(facts["id"]) + ".bundle")
@@ -123,17 +130,17 @@ def delete(facts, env, url, may_push):
             if now is None:
                 if not unsure:
                     raise Refused("it was gone already, and this device has no backup of it")
-                unsure = False
                 return done(check_backup(c, path, ref, tip, commit))
             unsure = False
             if now != tip:
                 raise Outdated("it is at %s now, not at %s" % (now[:12], tip[:12]))
-            if not may_push:
-                raise Refused("the approval is over; nothing was deleted")
             if c.out("rev-parse", "--verify", ref + "^{commit}") != commit:
                 raise Refused("it does not lead to the approved commit %s" % commit[:12])
             sha = save_backup(c, path, ref, tip, commit)
-            remember(sd, c.out("rev-list", commit, "--not", "HEAD").split())
+            if not c.is_ancestor(commit, "HEAD"):  # what stays on the default branch is not removed
+                remember(sd, [commit] + c.out("rev-list", commit, "--not", "--exclude=" + ref, "--all").split())
+            if not may_push():
+                raise Refused("the approval is over; nothing was deleted")
             unsure = True
             _, _, err = c.git("push", "-q", "--force-with-lease=%s:%s" % (ref, tip), "origin", ":" + ref)
             now = remote_ref(c, ref)
@@ -146,7 +153,7 @@ def delete(facts, env, url, may_push):
     except Outdated as e:
         return "outdated", str(e), {}
     except ERRORS as e:
-        return None if unsure else "failed", scrub(e), {}
+        return None if unsure and not isinstance(e, BadBackup) else "failed", scrub(e), {}
 
 
 def in_job(hub, facts):
@@ -161,13 +168,15 @@ def run(repair_id, command_id, env, hub, err, url):
     os.chmod(folder, 0o700)
     path = os.path.join(folder, "%s@%s.run" % (workspace.job_id(repair_id), workspace.job_id(command_id)))
     again = os.path.exists(path)
+
+    def read():
+        return branch_repair.approved(hub.branch_repair(repair_id), repair_id, command_id, any_state=again)
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        # read under the lock: another run may have ended it since. A run that is finished may be past its approval
-        facts = branch_repair.approved(hub.branch_repair(repair_id), repair_id, command_id, any_state=again)
+        facts = read()  # under the lock: another run may have ended it since
         if in_job(hub, facts):
-            state, note, backup = delete(facts, env, url, may_push=facts["state"] == "running")
+            state, note, backup = delete(facts, env, url, may_push=lambda: read()["state"] == "running")
         else:
             state, note, backup = "failed", "the repo is not one of the job's", {}
         err.write("opsctl branch-repair: deletion %s: %s\n" % (state or "not known yet", note))

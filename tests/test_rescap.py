@@ -74,10 +74,10 @@ class CountTest(unittest.TestCase):
         self.assertEqual(self.uses("echo don't; gh pr list"), (1, 0, 0))
 
     def test_a_long_command_is_counted_quickly(self):
-        start = time.monotonic()
+        start = time.process_time()  # not the clock: a busy PC is not a slow scan
         for text in ("a" * 200000, "'" * 100000, "$(" * 50000, '"$(' * 30000, "\\" * 100001, "<<E\n" * 20000, "gh " * 50000):
             rescap.uses(text)
-        self.assertLess(time.monotonic() - start, 4)
+        self.assertLess(time.process_time() - start, 4)
 
 
 class ResCase(SearchCapCase):

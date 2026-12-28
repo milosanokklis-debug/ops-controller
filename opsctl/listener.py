@@ -186,7 +186,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self.efficiency = efficiency.saved(None)  # slow and repeating jobs, opsctl/listen/efficiency.py (saved)
         self.efficiency_next = 0  # its next hub read after an error; never with a hub before v3.114 (memory only)
         self.stuck_since = {}  # project id -> when it was first seen with nothing running (memory only)
-        self.project_plans = {}  # project id -> (its plan job, drive), from the project poll (memory only)
+        self.project_plans = {}  # project id -> (its plan job, drive), from the project poll or an owner message (memory only)
         self.project_next = 0  # next project poll (memory only)
         self.project_rows = {}  # project id -> (row_signature, time of its last full fetch) (memory only)
         self.project_modes = {}  # project id -> (time of its last read, its mode), for managed.additions (memory only)
@@ -526,7 +526,7 @@ class Listener(LeaseMixin, ManagerMixin, StagesMixin, SlotsMixin, UpdatesMixin, 
         self._check_poll(jobs, now)
         self.pm_seen = set()
         self._pm_jobs(jobs, now)
-        self._pm_messages()
+        self._pm_messages(now)
         self._efficiency(jobs, now)
         for j in jobs:  # a held job the webhook (or a queued complete) marked done
             jid = str(j.get("id")) if isinstance(j, dict) else None

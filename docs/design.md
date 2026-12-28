@@ -135,15 +135,26 @@ Role `pm` in the role table, for an AI-managed project (`mode: managed`) and for
 - Today's path stays for `NOT_ACHIEVED`, a plan job, a question or HELPMEE only the owner decides, a flag the PM itself
   gave to Devops, and every event while the project's usage cap or a login hold is on. Mode unreadable: nothing starts.
 - A Job-planner's `Does not fit:` and `More jobs:` questions are events like any other question. `opsctl pm move` puts a job
-  on another board, `opsctl pm cancel` ends one that the plan or a PM started; both are held to the limit `sections`.
+  on another board, `opsctl pm cancel` ends one that the plan or a PM started; both are held to the limit `sections`. In a
+  run of an owner message `cancel` ends any job but the plan job, under the same limit.
 - `opsctl pm` checks `limits.above` before it acts and writes a `manager:` line with the reason. A standing board has no
   stored limits: the defaults hold and only the repos of the event's job are its own.
 - At most `PM_RUNS` (20) runs per board and UTC day, then one HELPMEE `PM limit: ...` that day. A project's events and
   every owner message wait for the next day, the rest of a standing board takes today's path. `RETURNS` (2) runs on one
   problem (a job and kind, a question or a PR): the next return is one HELPMEE. A run stopped by the usage limit or a login
   does not count. Both counts are in state.json.
+- The chat is a PM run started by the owner's message; there is no second agent. Every run's prompt has the board's memory
+  as data, each item marked `owner (message <seq>)` or `PM's own note`; an owner run also has the chat and the results
+  (`manager:` lines) of earlier runs. Owner messages start before the board's other events.
+- An owner run is one whose `OPSCTL_PM_EVENT` names an owner message in this board's chat; opsctl checks that at the hub.
+  Only it may `reply`, cancel a job of a person and change an owner's memory item, and its message is the yes to a
+  `priority` or `new_job` limit that says ask. Its jobs have the key `chat:<board>:<seq>:<n>`, at most 5, outside the
+  hub's 3 `pm:` jobs a day; an event run cannot cancel them.
+- A message to a board with no job known here reads the board once: a project's plan job, whatever the project's state, or
+  the standing board's newest job. Without a job it gets one fixed reply and stays unread until there is one.
 - Hub reads: the lane's unread messages once per full job list, one GET when a job leaves the open list, one board view
-  per run. A hub before v3.109 answers 404: logged once, standing boards take today's path.
+  and one chat per run. A hub before v3.109 answers 404: logged once, standing boards take today's path. One before
+  v3.113 has no chat: runs start as before, without memory.
 - Slow and repeating jobs (`opsctl/listen/efficiency.py`, rules in `opsctl/efficiency.py`): a job is compared with done
   jobs of the same repo, agent and size. Fewer than 5 of them: with the lane's jobs of that size. Fewer than 5 of those
   too: not at all. Over twice

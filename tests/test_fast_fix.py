@@ -240,7 +240,7 @@ class PathTest(FastCase):
         for path in ("src/author.ts", "src/authority.py", "docs/migrations.md", "src/assessions.ts", "src/tokenizer.py",
                      "src/blog/index.ts", "src/github.ts", "scripts/verify_links.sh", "src/hooks/useFocus.ts", "docs/pre-push/a.md",
                      "src/apiKeyboard.ts", "src/env.ts", "src/environment.py",
-                     "src/coauthors.ts", "src/keys.ts"):
+                     "src/coauthors.ts", "src/keys.ts", "src/NextAuthor.tsx", "app/service/account.py"):
             self.assertIsNone(fastfix.forbidden(path), path)
 
 

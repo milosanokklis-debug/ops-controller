@@ -15,12 +15,12 @@ MAX_FILES, MAX_LINES = 5, 50
 HUB = "v3.115"
 MIGRATION_DIRS = {"migration", "migrations", "migrate", "alembic", "prisma"}
 SECRET_WORDS = {"credential", "credentials", "token", "tokens", "secret", "secrets", "apikey", "apikeys", "privatekey",
-                "privatekeys", "serviceaccount"}
+                "privatekeys"}
 SECRET_NAMES = re.compile(r"(^|/)(\.gitleaks[^/]*|\.(npm|net|pypi)rc|\.yarnrc[^/]*|\.dev\.vars[^/]*|[^/]*\.env(\.[^/]*)?|"
-                          r"[^/]*\.tfvars(\.json)?)$")
+                          r"[^/]*\.tfvars(\.json)?|[^/]*service[-_]?account[^/]*)$")
 SIGN_IN_WORDS = {"auth", "authn", "authz", "login", "logins", "logout", "signin", "signup", "session", "sessions", "oauth",
                  "oidc", "sso", "passkey", "passkeys", "password", "passwords", "jwt", "jwts", "permission", "permissions", "mfa"}
-SIGN_IN_PARTS = re.compile("authenticat|authori[sz]|webauthn|nextauth")
+SIGN_IN_PARTS = re.compile("authenticat|authori[sz]|webauthn|nextauth(?!or)")
 CI_DIRS = {".github", ".circleci", ".husky", ".buildkite", ".lefthook"}
 CI_NAMES = re.compile(r"(^|/)(jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|(azure|bitbucket)-pipelines\.ya?ml|\.?lefthook(-local)?\.[a-z]+|"
                       r"\.pre-commit-config\.ya?ml)$")

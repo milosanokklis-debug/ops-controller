@@ -11,8 +11,8 @@ import sys
 import time
 from typing import NamedTuple
 
-from opsctl import config, state
-from opsctl.agents import board_id, is_plan
+from opsctl import config, fastfix, state
+from opsctl.agents import PR_URL, board_id, is_plan, pr_repo
 from opsctl.hub import HubError, seconds
 from opsctl.jobcli import _ID, ENDED, Refused, _gh, _Parser, request_restart
 from opsctl.projectcli import (CLAIM_PROOF_HELP, CLEARABLE, hold_to_limits, log_change, open_helpmees, pr_state,
@@ -59,6 +59,9 @@ def parser():
     o = action("note", "log what you saw or decided", job=False)
     o.add_argument("--job", help="the job of this board it is about")
     o.add_argument("--proof-file", help=CLAIM_PROOF_HELP)
+    f = action("fast-fix-link", "name the PR of a normal job as the permanent PR of a merged fast fix", job=False)
+    f.add_argument("--id", required=True, help="the fast fix, from `show`")
+    f.add_argument("--pr", required=True, help="a PR of a job of this project, on the repo of the fast fix")
     e = action("escalate", "one HELPMEE to the owner", job=False)
     e.add_argument("--text", required=True, help="what the owner must do, and your recommendation")
     e.add_argument("--proof-file", help=CLAIM_PROOF_HELP)
@@ -232,6 +235,21 @@ def _note(a):
     a.out.write("logged\n")
 
 
+def _fast_fix_link(a):
+    if a.p.get("standing") or "fast_fixes" not in a.p:
+        raise Refused("this board has no fast fixes (they need an AI-managed project and hub %s)" % fastfix.HUB)
+    f, pr = fastfix.record(a.p, a.args.id), a.args.pr
+    if f["undo_pr"]:
+        raise Refused("fast fix %s is being undone: %s" % (f["id"], f["undo_pr"]))
+    if not PR_URL.fullmatch(pr) or pr_repo(pr) != f["repo"].lower():
+        raise Refused("%s is not a PR of %s, the repo of the fast fix" % (pr, f["repo"]))
+    if not any(pr in _job_prs(j) for js in a.hub.board(a.p["id"])["jobs"].values() for j in js):
+        raise Refused("%s is not a PR of a job on this board" % pr)
+    a.hub.set_fast_fix(f["id"], {"permanent_pr": pr})
+    a.log(a.entry("fast fix %s: %s" % (f["id"], pr)))
+    a.out.write("linked\n")
+
+
 def _escalate(a):
     say = with_proof(a.entry, a.args)
     open_ = open_helpmees(a.job)
@@ -243,7 +261,8 @@ def _escalate(a):
 
 
 ACTIONS = {"answer": _answer, "approve": _approve, "priority": _priority, "retry": _retry, "restart": _restart,
-           "devops": _devops, "new-job": _new_job, "clear-flag": _clear_flag, "note": _note, "escalate": _escalate}
+           "devops": _devops, "new-job": _new_job, "clear-flag": _clear_flag, "note": _note,
+           "fast-fix-link": _fast_fix_link, "escalate": _escalate}
 
 
 def _board(hub, board, env, gh):
@@ -254,15 +273,18 @@ def _board(hub, board, env, gh):
     return {"board": view["board"], "jobs": jobs, "log": view.get("log") or []}
 
 
+def _job_prs(j):
+    return j.get("pr_urls") or ([j["pr_url"]] if j.get("pr_url") else [])
+
+
 def _shown(j, progress, gh):
     """The board's row of a job; last_progress is what the listener has seen, so it costs no hub read."""
     since = seconds(j.get("state_since"))
-    prs = j.get("pr_urls") or ([j["pr_url"]] if j.get("pr_url") else [])
     return {**{k: j.get(k) for k in ("id", "title", "repo", "state", "priority", "project_role", "flags", "open_questions",
                                      "state_since")},
             "waiting_min": None if since is None else int((time.time() - since) // 60),
             "last_progress": {"at": progress[-1].get("at"), "text": str(progress[-1].get("text"))[:LAST_PROGRESS]} if progress else None,
-            "prs": [{"pr": pr} if j.get("state") in ENDED else _pr(gh, pr) for pr in prs]}
+            "prs": [{"pr": pr} if j.get("state") in ENDED else _pr(gh, pr) for pr in _job_prs(j)]}
 
 
 def _pr(gh, pr):

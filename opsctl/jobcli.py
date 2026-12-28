@@ -36,7 +36,7 @@ ROLE_CMDS = {
                   "new-repo ask", "new-repo create"},
     "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
-               "flag clear devops", "fix-pr", "fast-fix open", "ci-push", "handback", "attachments", "attach", "kit-fault",
+               "flag clear devops", "fix-pr", "fast-fix open", "fast-fix permanent", "fast-fix undo", "ci-push", "handback", "attachments", "attach", "kit-fault",
                "repo-create", "pr-drop", "browser", "owner-step", "owner-action branch-repair", "owner-action ref-delete", "owner-action credential", "park", "connection attach", "connection remove", "connection list"},
     "qa-kevin": {"show", "progress", "qa", "proof run", "proof list", "proof check", "followup"},
     "taskmaster": {"show", "check-result", "check-fix", "check-site", "owner-step"},
@@ -230,6 +230,14 @@ def parser():
     o.add_argument("--dir", required=True, help="the checkout, on branch devops/<topic> with the fix committed")
     o.add_argument("--title", required=True)
     o.add_argument("--reason", required=True, help="what it unblocks, at most %d characters" % REASON_MAX)
+    o = x.add_parser("permanent", help="open the second PR, which makes a merged fast fix permanent: any size, the same "
+                     "forbidden files")
+    o.add_argument("--id", required=True, help="the fast fix, as `open` printed it")
+    o.add_argument("--dir", required=True, help="the checkout, on a new branch devops/<topic> with the work committed")
+    o.add_argument("--title", required=True)
+    o = x.add_parser("undo", help="open a PR that reverts a merged fast fix; possible until its permanent PR is merged")
+    o.add_argument("--id", required=True, help="the fast fix, as `open` printed it")
+    o.add_argument("--reason", required=True, help="why it must go, at most %d characters" % REASON_MAX)
     r = sub.add_parser("repo-create", help="devops, builder: create a new empty GitHub repo under the lane's account "
                        "(private unless --public); refuses an existing one")
     r.add_argument("--name", required=True)

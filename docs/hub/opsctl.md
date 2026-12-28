@@ -432,6 +432,21 @@ push devops/<topic> as a ready PR and record it on the hub; run it again after a
 - `--title TITLE` (required)
 - `--reason REASON` (required): what it unblocks, at most 1000 characters
 
+### `opsctl job fast-fix permanent`
+
+open the second PR, which makes a merged fast fix permanent: any size, the same forbidden files
+
+- `--id ID` (required): the fast fix, as `open` printed it
+- `--dir DIR` (required): the checkout, on a new branch devops/<topic> with the work committed
+- `--title TITLE` (required)
+
+### `opsctl job fast-fix undo`
+
+open a PR that reverts a merged fast fix; possible until its permanent PR is merged
+
+- `--id ID` (required): the fast fix, as `open` printed it
+- `--reason REASON` (required): why it must go, at most 1000 characters
+
 ### `opsctl job repo-create`
 
 devops, builder: create a new empty GitHub repo under the lane's account (private unless --public); refuses an existing one

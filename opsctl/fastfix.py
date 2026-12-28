@@ -1,7 +1,10 @@
 """Fast fixes (hub v3.115): in an AI-managed project DevOps unblocks work with a small PR that the listener merges once CI
 is green (listen/fast_fix.py), followed by a second PR that makes it permanent. What is too big or touches a forbidden
 path is never pushed: it becomes one normal job of the project."""
+import json
 import re
+import shutil
+import tempfile
 
 from opsctl import claude, jobcli
 from opsctl.hub import HubError
@@ -112,12 +115,12 @@ def _log(hub, jid, text, out):
         out.write("opsctl job: progress not posted (hub said: %s)\n" % e)
 
 
-def _normal_job(hub, jid, project, repo, topic, args, why, out):
+def _normal_job(hub, jid, project, repo, topic, title, reason, why, out):
     """The refused fix as one normal job of the project; run again, the hub answers with the same job."""
     prompt = ("DevOps wanted to push this as a fast fix for hub job %s, but it is not one, so it needs a normal job.\n\n"
-              "Why the fix is needed: %s\n\nWhy it is no fast fix:\n%s" % (jid, args.reason, "\n".join("- " + w for w in why)))
+              "Why the fix is needed: %s\n\nWhy it is no fast fix:\n%s" % (jid, reason, "\n".join("- " + w for w in why)))
     try:
-        j = hub.create_project_job(project["id"], args.title, prompt, "pm:fast-fix-%s-%s" % (jid[:8], topic), repo=repo)
+        j = hub.create_project_job(project["id"], title, prompt, "pm:fast-fix-%s-%s" % (jid[:8], topic), repo=repo)
         said = "normal job %s has it" % j["id"]
     except HubError as e:
         said = "and the hub refused a normal job for it: %s" % e
@@ -126,19 +129,19 @@ def _normal_job(hub, jid, project, repo, topic, args, why, out):
     return 2
 
 
-def _pushed_pr(args, jid, top, repo, base, sha, branch, body, out):
+def _pushed_pr(gh, jid, top, repo, base, sha, branch, title, body, out):
     """Pushes sha to branch (plain, hooks on) and returns the URL of its ready PR (an open one is reused), else None."""
     from opsctl.agents import PR_URL
     rc, _, err = _git(top, "push", "-q", "-u", "origin", "%s:refs/heads/%s" % (sha, branch))
     if rc != 0:
         out.write("opsctl job: push of %s failed (never forced): %s\n" % (branch, err))
         return None
-    rc, pr = args.gh(["pr", "list", "-R", repo, "--head", branch, "--base", base, "--state", "open", "--json", "url",
+    rc, pr = gh(["pr", "list", "-R", repo, "--head", branch, "--base", base, "--state", "open", "--json", "url",
                       "-q", ".[0].url"])
     pr = pr.strip()
     if rc == 0 and PR_URL.fullmatch(pr):
         return pr
-    rc, said = args.gh(["pr", "create", "-R", repo, "--base", base, "--head", branch, "--title", args.title, "--body",
+    rc, said = gh(["pr", "create", "-R", repo, "--base", base, "--head", branch, "--title", title, "--body",
                         "%s\n\nOpened by DevOps (opsctl) for hub job %s." % (body, jid)])
     pr = said.strip().splitlines()[-1] if said.strip() else ""
     if rc != 0 or not PR_URL.fullmatch(pr):
@@ -147,37 +150,32 @@ def _pushed_pr(args, jid, top, repo, base, sha, branch, body, out):
     return pr
 
 
-def _too_old(out):
-    out.write("opsctl job: hub too old for fast-fix (needs hub %s); nothing pushed\n" % HUB)
-    return 1
-
-
 def _started_by_pm(job):
     from opsctl.pmcli import PREFIX
     return any(f.get("kind") == "devops" and f.get("cleared_at") is None and str(f.get("reason") or "").startswith(PREFIX)
                for f in job.get("flags") or [])
 
 
-def _open(hub, jid, args, env, out):
+def _devops_checkout(args, env):
+    """(top, branch) of a checkout on devops/<topic> that no listener runs from."""
     top, branch = jobcli._checkout(args.dir)
     jobcli._not_installed(top, env, "fast-fix")
     if not jobcli.DEVOPS_BRANCH.match(branch):
         raise Refused("the checkout is on %r: a fast fix is pushed only from a branch devops/<short-topic>, never main"
                       % (branch or "a detached HEAD"))
-    job = jobcli._find(hub, jid) or {}
-    project = project_of(hub, job)
-    if project is None:
-        raise Refused("fast fixes exist only in an active AI-managed project; use `opsctl job fix-pr`")
-    if "fast_fixes" not in project:
-        return _too_old(out)
+    return top, branch
+
+
+def _open(hub, jid, job, project, args, env, out):
+    top, branch = _devops_checkout(args, env)
     repo = jobcli._fix_remote(top, env, hub, jid)
     if not owns(project, job, repo, env):
         raise Refused("%s is not a repo of this project; use `opsctl job fix-pr`" % repo)
     base, sha = jobcli._fetched(top, branch)
     why = _not_fast(top, base, sha, jobcli._fix_raw(top, branch, base, sha))
     if why:
-        return _normal_job(hub, jid, project, repo, branch.split("/", 1)[1], args, why, out)
-    pr = _pushed_pr(args, jid, top, repo, base, sha, branch, "Fast fix: %s" % args.reason, out)
+        return _normal_job(hub, jid, project, repo, branch.split("/", 1)[1], args.title, args.reason, why, out)
+    pr = _pushed_pr(args.gh, jid, top, repo, base, sha, branch, args.title, "Fast fix: %s" % args.reason, out)
     if not pr:
         return 1
     f = hub.open_fast_fix({"job_id": jid, "repo": repo, "reason": args.reason, "fast_pr": pr, "fast_sha": sha,
@@ -188,11 +186,118 @@ def _open(hub, jid, args, env, out):
     return 0
 
 
-OPS = {"open": _open}
+def record(project, fix_id):
+    """The project's fast fix whose fast PR may still get a permanent PR or an undo."""
+    f = next((f for f in project["fast_fixes"] if f["id"] == fix_id), None)
+    if f is None:
+        raise Refused("no fast fix %s in this project" % fix_id)
+    if f["state"] not in ("open", "merged"):
+        raise Refused("fast fix %s is %s: make it a normal job" % (fix_id, f["state"]))
+    return f
+
+
+def _merge_commit(gh, pr):
+    """The commit a merged PR made on its base, None while it is not merged."""
+    rc, text = gh(["pr", "view", pr, "--json", "state,mergeCommit"])
+    try:
+        view = json.loads(text) if rc == 0 else None
+        return view["mergeCommit"]["oid"] if view["state"] == "MERGED" else None
+    except (ValueError, TypeError, KeyError):
+        raise Refused("cannot read %s with gh: %s" % (pr, _short(text)))
+
+
+def _merged(hub, gh, f):
+    """The merge commit of the fast PR; the record follows when the listener has not seen the merge yet."""
+    commit = _merge_commit(gh, f["fast_pr"])
+    if commit is None:
+        raise Refused("the fast PR %s is not merged, so there is nothing to follow up or undo; if it must go another way, "
+                      "make it a normal job" % f["fast_pr"])
+    if f["state"] == "open":
+        hub.set_fast_fix(f["id"], {"state": "merged"})
+    return commit
+
+
+def _permanent(hub, jid, job, project, args, env, out):
+    top, branch = _devops_checkout(args, env)
+    f = record(project, args.id)
+    if f["undo_pr"]:
+        raise Refused("fast fix %s is being undone: %s" % (f["id"], f["undo_pr"]))
+    repo = jobcli._fix_remote(top, env, hub, jid)
+    if repo != f["repo"].lower():
+        raise Refused("the fast fix is on %s, this checkout is %s" % (f["repo"], repo))
+    _merged(hub, args.gh, f)
+    base, sha = jobcli._fetched(top, branch)
+    why = _not_fast(top, base, sha, jobcli._fix_raw(top, branch, base, sha), sized=False)
+    if why:
+        reason = "it makes fast fix %s permanent (%s: %s)" % (f["id"], f["fast_pr"], f["reason"])
+        return _normal_job(hub, jid, project, repo, branch.split("/", 1)[1], args.title, reason, why, out)
+    pr = _pushed_pr(args.gh, jid, top, repo, base, sha, branch, args.title,
+                    "Makes the fast fix %s permanent: %s" % (f["fast_pr"], f["reason"]), out)
+    if not pr:
+        return 1
+    hub.set_fast_fix(f["id"], {"permanent_pr": pr, "permanent_sha": sha})
+    _log(hub, jid, "devops: fast fix %s has its permanent PR %s; the listener merges it when CI is green" % (f["id"], pr), out)
+    return 0
+
+
+def _reverted(top, base, commit, branch):
+    """HEAD's sha on branch: the default branch with commit reverted. A branch that an earlier run pushed is used again
+    when it holds exactly that revert."""
+    def git(*args):
+        rc, text, err = _git(top, *args)
+        if rc != 0:
+            raise Refused("%s cannot be undone by a plain revert, nothing pushed (%s): make it a normal job"
+                          % (commit[:7], _short(err or text)))
+        return text
+    there = _git(top, "rev-parse", "--verify", "-q", "refs/remotes/origin/" + branch)[1]
+    start = git("merge-base", there, "origin/" + base) if there else "origin/" + base
+    git("switch", "-q", "--no-track", "-c", branch, start)
+    mainline = ["-m", "1"] if len(git("rev-list", "--parents", "-n", "1", commit).split()) > 2 else []
+    git("revert", "--no-edit", *mainline, commit)
+    if not there:
+        return git("rev-parse", "HEAD")
+    if git("rev-parse", "HEAD^{tree}") != git("rev-parse", there + "^{tree}"):
+        raise Refused("%s is on GitHub with other content, nothing pushed: make it a normal job" % branch)
+    return there
+
+
+def _undo(hub, jid, job, project, args, env, out):
+    f = record(project, args.id)
+    commit = _merged(hub, args.gh, f)
+    if f["permanent_pr"] and _merge_commit(args.gh, f["permanent_pr"]):
+        raise Refused("the permanent PR %s is merged: make it a normal job" % f["permanent_pr"])
+    # A fresh clone has no hooks of the repo switched on: it goes back to content main had, and CI judges it on the PR.
+    top, branch = tempfile.mkdtemp(prefix="opsctl-undo-"), "devops/undo-" + f["id"][:8]
+    try:
+        rc, _, err = _git(".", "clone", "-q", "https://github.com/%s.git" % f["repo"], top)
+        if rc != 0:
+            raise Refused("cannot clone %s, nothing pushed: %s" % (f["repo"], err))
+        base = jobcli._fix_base(top)
+        sha = _reverted(top, base, commit, branch)
+        pr = _pushed_pr(args.gh, jid, top, f["repo"], base, sha, branch, "Undo the fast fix %s" % f["fast_pr"].rsplit("/", 1)[1],
+                        "Undoes %s: %s" % (f["fast_pr"], args.reason), out)
+    finally:
+        shutil.rmtree(top, ignore_errors=True)
+    if not pr:
+        return 1
+    hub.set_fast_fix(f["id"], {"undo_pr": pr, "undo_sha": sha, "undo_reason": args.reason})
+    _log(hub, jid, "devops: fast fix %s is being undone by %s; the listener merges it when CI is green" % (f["id"], pr), out)
+    return 0
+
+
+OPS = {"open": _open, "permanent": _permanent, "undo": _undo}
 
 
 def command(hub, jid, role, args, env, out):
-    args.reason = jobcli._TOKEN.sub("[cut]", " ".join(args.reason.split()))
-    if not 0 < len(args.reason) <= jobcli.REASON_MAX:
-        raise Refused("--reason needs 1 to %d characters" % jobcli.REASON_MAX)
-    return OPS[args.op](hub, jid, args, env, out)
+    if args.op != "permanent":
+        args.reason = jobcli._TOKEN.sub("[cut]", " ".join(args.reason.split()))
+        if not 0 < len(args.reason) <= jobcli.REASON_MAX:
+            raise Refused("--reason needs 1 to %d characters" % jobcli.REASON_MAX)
+    job = jobcli._find(hub, jid) or {}
+    project = project_of(hub, job)
+    if project is None:
+        raise Refused("fast fixes exist only in an active AI-managed project; use `opsctl job fix-pr`")
+    if "fast_fixes" not in project:
+        out.write("opsctl job: hub too old for fast-fix (needs hub %s); nothing pushed\n" % HUB)
+        return 1
+    return OPS[args.op](hub, jid, job, project, args, env, out)

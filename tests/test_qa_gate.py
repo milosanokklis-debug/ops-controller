@@ -236,7 +236,7 @@ class ManagedDoneTest(QaCase):
                     self.project("classic" if readable else "managed", lane)
                     self.repo.files = ["docs/a.md"] if needs else ["migrations/0044_x.sql"]
                     if not readable:
-                        self.hub.get_project = broken
+                        self.hub.board = broken
                     if needs:
                         self.held("QA Kevin")
                     else:

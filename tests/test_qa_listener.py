@@ -5,6 +5,7 @@ import re
 
 from opsctl import agents, jobcli, qa, watchdog
 from opsctl.hub import HubError
+from opsctl.listen.common import MODE_WAIT_MAX
 from opsctl.listen.project_scribe import FULL_EVERY
 from tests.fakes import FakeHandle, agent_of
 from tests.test_ci_watch import GREEN, HEAD, URL
@@ -132,7 +133,8 @@ class ManagedTest(KevinCase):
         self.assertLessEqual(len([c for c in self.hub.calls if c[0] == "get_project"]), 1)
 
     def held(self, state, secs):
-        """The mode reads of a review job that waits for secs, on a hub whose project rows say what changed (v3.34)."""
+        """The project reads, full and small, of a review job that waits for secs, on a hub whose project rows say what
+        changed (v3.34)."""
         jid = self.requested()
         pid = self.project(jid)
         self.w.projects[pid]["state"] = state
@@ -140,13 +142,26 @@ class ManagedTest(KevinCase):
         self.hub.list_projects = lambda **kw: [dict(p, change_seq=1) for p in rows(**kw)]
         self.hub.calls.clear()
         self.run_for(secs)
-        return len([c for c in self.hub.calls if c[0] == "get_project"])
+        return [len([c for c in self.hub.calls if c[0] == kind]) for kind in ("get_project", "board")]
 
     def test_the_mode_of_an_active_project_comes_from_the_project_poll(self):
-        self.assertLessEqual(self.held("active", 7200), 7200 // FULL_EVERY + 1)
+        full, small = self.held("active", 7200)
+        self.assertLessEqual(full, 7200 // FULL_EVERY + 1)
+        self.assertEqual(small, 0)
 
-    def test_the_mode_of_a_project_the_poll_does_not_list_is_read_once(self):
-        self.assertLessEqual(self.held("done", 7200), 1)
+    def test_the_mode_of_a_project_the_poll_does_not_list_is_a_small_read_every_ten_minutes(self):
+        full, small = self.held("done", 7200)
+        self.assertEqual(full, 0)
+        self.assertIn(small, range(2, 7200 // MODE_WAIT_MAX + 2))
+
+    def test_a_project_planned_again_and_made_classic_gets_him(self):
+        self.held("planning", 300)
+        self.assertEqual(self.launched("qa-kevin"), [])
+        for p in self.w.projects.values():
+            p["mode"] = "classic"
+        self.launcher.add(FakeHandle(ticks=10 ** 6, pid=960))
+        self.run_for(MODE_WAIT_MAX + 60)
+        self.assertEqual(len(self.launched("qa-kevin")), 1)
 
     def test_a_failed_mode_read_waits_longer_each_time(self):
         reads = []
@@ -154,7 +169,7 @@ class ManagedTest(KevinCase):
         def broken(pid):
             reads.append(pid)
             raise HubError("down", 503)
-        self.hub.get_project = broken
+        self.hub.board = broken
         for now in range(0, 86400, 60):
             self.assertFalse(self.L._is_managed({"id": "j", "project_id": "p"}, now))
         self.assertGreater(len(reads), 100)

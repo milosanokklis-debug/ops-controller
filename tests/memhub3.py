@@ -7,7 +7,6 @@ they set and clear, helpmee cleared only by a person, last_activity_at on device
 """
 import copy
 import itertools
-import re
 import time
 
 from opsctl.hub import HubError, LeaseLost
@@ -1071,8 +1070,7 @@ class DeviceHub:
             return self.w.view(old)
         if key.startswith("pm:") and sum(1 for j in mine if (j.get("idempotency_key") or "").startswith("pm:")) >= 3:
             _err(429, "manager_limit")
-        repo = re.sub(r"^https://github\.com/|\.git$", "", repo or (p["repos"] or [""])[0])  # as the hub's repoName
-        jid = self.w.create_job(self.lane, repo, title, prompt, state="qualifying",
+        jid = self.w.create_job(self.lane, repo or (p["repos"] or [""])[0], title, prompt, state="qualifying",
                                 idempotency_key=key, project_id=pid, project_role="change", related_repos=list(related_repos or []))
         p["changes"].append({"kind": "job", "text": "job %s started: %s" % (jid, title), "job_id": jid, "section_key": None})
         return self.w.view(self.w.jobs[jid])

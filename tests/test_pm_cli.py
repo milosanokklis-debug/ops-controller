@@ -508,14 +508,23 @@ class OwnerRunTest(PmCase):
                 self.assertEqual(self.done(*self.order(FIX, "--repo", "o/main"), board=board, event=event), default)
 
     def test_a_repo_given_as_its_url_is_that_repo(self):
-        self.p["limits"] = {"version": 4, "rules": {"other_lane": "allow"}, "notes": []}
+        spelled = ("https://github.com/o/main", "https://github.com/O/Main.git", "git@github.com:o/main.git", "O/Main", "o/main")
+        for board, _ in self.boards():
+            with self.subTest(board=board):
+                event, before = self.said(board, "Fix the parser"), len(self.w.jobs)
+                jobs = {self.done(*self.order(FIX, "--repo", repo, "--related-repo", repo), board=board, event=event)
+                        for repo in spelled}
+                self.assertEqual((len(jobs), len(self.w.jobs) - before), (1, 1))
+                self.assertEqual(self.w.jobs[jobs.pop().split()[-1]]["repo"], "o/main")
+                self.assertEqual(self.helpmees(), [])
+
+    def test_an_unreadable_repo_is_refused_before_a_job_is_made(self):
         event, before = self.said(self.pid, "Fix the parser"), len(self.w.jobs)
-        jobs = {self.done(*self.order(FIX, "--repo", repo), event=event)
-                for repo in ("https://github.com/o/else", "https://github.com/O/Else.git", "o/else")}
-        self.assertEqual((len(jobs), len(self.w.jobs) - before), (1, 1))
-        rc, out = self.run_(*self.order(FIX, "--repo", "https://GitHub.com/o/else"), event=event)
-        self.assertEqual((rc, len(self.w.jobs) - before), (2, 1), out)
-        self.assertIn("not a GitHub repo", out)
+        for flag in ("--repo", "--related-repo"):
+            rc, out = self.run_(*self.order(FIX, flag, "https://GitHub.com/o/main"), event=event)
+            self.assertEqual((rc, len(self.w.jobs)), (2, before), out)
+            self.assertIn("not a GitHub repo", out)
+        self.assertEqual(self.helpmees(), [])
 
     def test_asked_again_after_the_hub_chose_the_repo_of_a_job_without_one(self):
         self.w.jobs[self.event].update(repo="", related_repos=[])

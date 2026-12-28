@@ -103,6 +103,9 @@ class DeleteCase(RepairCase):
         self.assertEqual(self.runs(), [])
         return state, note, backup
 
+    def backups(self):
+        return glob.glob(os.path.join(self.sd, "ref-backups", "*.bundle*"))
+
     def runs(self):
         return glob.glob(os.path.join(self.sd, "ref-backups", "*.run"))
 
@@ -173,6 +176,8 @@ class DeleteTest(DeleteCase):
         self.hook("before-push", "git --git-dir '%s' update-ref '%s' %s" % (self.remote, HEAD, self.two))
         state, note, _ = self.go()
         self.assertEqual((state, self.refs()[HEAD]), ("outdated", self.two), note)
+        backup, = self.backups()
+        self.assertIn(backup, note, "the commit may be gone from GitHub, so its backup stays and is named")
 
     def test_a_backup_that_does_not_check_out_stops_the_deletion(self):
         parts = os.path.join(self.sd, "ref-backups", "*")
@@ -208,6 +213,7 @@ class DeleteTest(DeleteCase):
             f.write("#!/bin/sh\necho protected branch >&2\nexit 1\n")
         os.chmod(path, stat.S_IRWXU)
         self.refused("failed", "protected branch")
+        self.assertEqual(self.backups(), [], "nothing was deleted, so no backup stays")
 
     def test_only_a_request_the_owner_approved_for_this_command_deletes(self):
         before = self.refs()
@@ -277,6 +283,15 @@ class RetryTest(DeleteCase):
         self.assertEqual(self.main(hub), 1)
         self.assertEqual((self.refs(), self.pushes(), hub.results[0][1]), (before, [], "failed"))
         self.assertEqual(ref_delete.removed(self.sd, self.env), set(), "nothing went, so nothing is listed")
+        self.assertEqual(self.backups(), [], "nothing was deleted, so no backup stays")
+
+    def test_a_retry_reads_the_hub_three_times(self):
+        self.lost()
+        hub = DeleteHub(self.facts())
+        with mock.patch.object(hub, "branch_repair", wraps=hub.branch_repair) as repair, \
+                mock.patch.object(hub, "job", wraps=hub.job) as job:
+            self.main(hub)
+        self.assertEqual((repair.call_count, job.call_count), (2, 1))
 
     def test_a_run_that_another_one_finished_meanwhile_ends_quietly(self):
         hub = DeleteHub(self.facts())
@@ -448,13 +463,25 @@ class ListenerTest(ListenerCase):
         argvs = [x.argv for x, _ in self.launcher.launched if "branch-repair" in x.argv]
         return [a[a.index("branch-repair"):] for a in argvs]
 
-    def test_a_run_without_a_result_is_started_again(self):
+    def test_a_run_without_a_result_starts_again_at_start_and_with_a_claimed_command_only(self):
+        """No timer: a leftover costs one run (3 hub reads, one clone) per listener start and per claimed command."""
+        self.leftover("%s@%s.run" % (RID, CMD))
+        self.launcher.add(*[FakeHandle(rc=0) for _ in range(60)])
+        again = ["branch-repair", "--command", CMD, "--repair", RID]
+        self.run_for(86400)
+        self.assertEqual(self.children(), [again])
+        self.w.create_commands(["d1"], kind="connections")
+        self.run_for(3600)
+        self.assertEqual(self.children(), [again, again])
+
+    def test_a_claimed_deletion_starts_one_run_of_its_own(self):
         self.leftover("%s@%s.run" % (RID, CMD))
         self.launcher.add(*[FakeHandle(rc=0) for _ in range(9)])
+        self.run_for(30)
+        self.w.create_commands(["d1"], kind="branch_repair")
+        self.w.commands[-1]["branch_repair"] = {"id": JOB}
         self.run_for(120)
-        self.assertEqual(self.children(), [["branch-repair", "--command", CMD, "--repair", RID]])
-        self.run_for(600)
-        self.assertEqual(len(self.children()), 2)
+        self.assertEqual([a[-1] for a in self.children()], [RID, RID, JOB])
 
     def test_a_device_that_was_off_for_days_still_finishes_it(self):
         self.leftover("%s@%s.run" % (RID, CMD), age=5 * 86400)

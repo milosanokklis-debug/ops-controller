@@ -134,7 +134,7 @@ class DeleteTest(DeleteCase):
         self.assertNotIn("[redacted]", note)
         before.pop(HEAD)
         self.assertEqual(self.refs(), before)
-        self.assertEqual(self.pushes(), ["push -q --force-with-lease=%s:%s origin :%s" % (HEAD, self.three, HEAD)])
+        self.assertEqual(self.pushes(), ["push -q --porcelain --force-with-lease=%s:%s origin :%s" % (HEAD, self.three, HEAD)])
         self.assertEqual(self.restored(backup, HEAD), self.three)
         with open(backup["backup_path"], "rb") as f:
             self.assertEqual(hashlib.sha256(f.read()).hexdigest(), backup["backup_sha256"])

@@ -18,8 +18,8 @@ from opsctl import config, state
 from opsctl.agents import board_id, is_plan
 from opsctl.hub import HubError, seconds
 from opsctl.jobcli import _ID, ENDED, Refused, _gh, _Parser, request_restart
-from opsctl.projectcli import (CLAIM_PROOF_HELP, CLEARABLE, _limits_list, _read, hold_to_limits, log_change, open_helpmees, pr_state,
-                               refuse_owners_question, start_fix_job, with_proof)
+from opsctl.projectcli import (CLAIM_PROOF_HELP, CLEARABLE, _limits_list, _read, hold_to_limits, log_change,
+                               open_helpmees, pr_state, refuse_owners_question, start_fix_job, with_proof)
 
 BOARD_PRIORITY = {"hub-fixes": 1, "agent-improvement": 3}  # where the hub puts a new job by its priority (v3.103)
 RETRYABLE = ("failed", "dead")

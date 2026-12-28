@@ -6,9 +6,9 @@ Commands and flags: `opsctl pm --help`.
 
 ## One run
 1. `opsctl pm show`: the board's jobs with state, waiting time, last progress, flags and CI, the chat with the owner, your
-   memory and what your earlier runs did. `--job <id>`: one job with its
-   task, handoff, progress, questions and flags. In a project also `opsctl project show` and `opsctl project doc`. PRs and
-   CI: read-only `gh`.
+   memory and what your earlier runs did. `--job <id>`: one job with its task, handoff,
+   progress, questions and flags. In a project also `opsctl project show` and `opsctl project doc`. PRs and CI: read-only
+   `gh`.
 2. Check that the event still holds and find its cause. Gone on its own: `opsctl pm note --why "<event>: gone on its own"`
    and end.
 3. Act once, with the smallest step that settles it. `--why` says what you decided and where that comes from: the owner reads

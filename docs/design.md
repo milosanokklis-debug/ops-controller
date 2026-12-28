@@ -147,7 +147,12 @@ note) and nothing starts. Prompts show `Agent: <name>` in the facts, so Steven a
 ### QA Kevin: the final reviewer of a PR job
 Every PR job of the work lane, and of the personal lane when the `qa_kevin` setting is true (it cannot turn him off
 in the work lane), needs QA Kevin's PASS at each PR's head before it merges or is done (`opsctl/qa.py`
-`required`). Local-builder jobs and the Qualifier are not touched. Kevin (`agents/qa-kevin.md`, role `qa-kevin`,
+`required`). In an AI-managed project he reviews only risky PRs, in every lane: `qa.why` is the one rule of `opsctl job`
+and the listener, and `opsctl/risk.py` says what is risky: a critical job, a handoff line `Risky: yes (<why>)`, or a
+changed path for sign-in, secrets, data changes, migrations, money or CI. All changed files are read once per PR head;
+a list that cannot be read, or one cut off at GitHub's 3000 files, is risky. A project whose mode cannot be read
+follows the lane. `opsctl job done` decides and names the reason, and is the only way to merge there, since a later push
+can make a harmless PR risky. Local-builder jobs and the Qualifier are not touched. Kevin (`agents/qa-kevin.md`, role `qa-kevin`,
 Opus) comes after the build mode's own gate, in light and critical mode alike:
 - The Builder opens a draft PR and never merges by hand (its launch denies the gh merge commands, as for a critical
   job). Once CI is green (critical: and the gate is recorded at the head) it runs `opsctl job qa-request --pr <url>

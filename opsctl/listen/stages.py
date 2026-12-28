@@ -42,14 +42,14 @@ class StagesMixin:
         if role == "qualifier":
             h = self._fresh_qualifier(jid, job, now, note=note, model=s.get("model"), fail_job=fail_job)
         elif sid and self.session_exists(s.get("cwd"), sid):
-            text = agents.resume_prompt(role, job, answered=answered, extra=extra, qa=self._qa_on(job), env=self.env,
+            text = agents.resume_prompt(role, job, answered=answered, extra=extra, qa=self._qa_said(job, now), env=self.env,
                                         **source)
             h = self.launch(jid, role, job, now, resume=sid, text=text, fail_job=fail_job, source=source)
         else:
             more = agents.resume_prompt(role, job, answered=_answered(job), extra=extra,
-                                        qa=self._qa_on(job), env=self.env, **source)
+                                        qa=self._qa_said(job, now), env=self.env, **source)
             h = self.launch(jid, role, job, now, text=agents.prompt(role, job, extra=more, env=self.env,
-                                                                    qa=self._qa_on(job), **source),
+                                                                    qa=self._qa_said(job, now), **source),
                             fail_job=fail_job, source=source)
         if h is not None:
             self.slots[jid]["seen_q"] = sorted(set(seen) | set(self.slots[jid].get("seen_q") or []))
@@ -161,7 +161,7 @@ class StagesMixin:
             return
         if known and self._auto_resume(jid, s, job, rc, now):
             return
-        todo = st == "review" and s.get("role") == "builder" and self._qa_on(job) and qa.pending(job)
+        todo = st == "review" and s.get("role") == "builder" and qa.pending(job)
         why = ("its QA Kevin request for %s@%s pending" % (todo[0][0], todo[0][1][:12])) if todo else "the job still %s" % st
         s.update(state="dead", dead_at=now, why="exited (rc %s) with %s" % (rc, why))
         if s.get("role") == "builder":
@@ -275,7 +275,7 @@ class StagesMixin:
             return False
         if job.get("state") == "building":
             return None if self._merge_held(jid, job, now) else True
-        if job.get("state") != "review" or (self._qa_on(job) and qa.pending(job)):
+        if job.get("state") != "review" or (qa.pending(job) and self._qa_why(job, now)):
             return False
         seen = self._branch_prs(jid, job, now)
         if seen and all(m for _, m, _, _ in seen):
@@ -450,7 +450,7 @@ class StagesMixin:
             return None
         sid = resume or self.new_sid()
         if text is None:
-            text = agents.prompt(role, job, env=self.env, qa=self._qa_on(job), **source)
+            text = agents.prompt(role, job, env=self.env, qa=self._qa_said(job, now), **source)
         plan_q = role == "qualifier" and agents.is_plan(job)
         unread = self._chat_unread(jid, job) if plan_q else []
         if unread:
@@ -460,7 +460,7 @@ class StagesMixin:
         try:
             cmd = agents.command(role, job, cwd=cwd, session_id=None if resume else sid, resume=resume, text=text + rule,
                                  env=self.env, add_dirs=_add_dirs(cwd, overlay), model=model,
-                                 state_dir=self.state_dir, qa=self._qa_on(job), hooks=hooks, **source)
+                                 state_dir=self.state_dir, qa=self._qa_said(job, now), hooks=hooks, **source)
         except ValueError as e:  # a bad session id or tier from the hub
             self.log("job %s: cannot build the %s command: %s" % (jid, role, e))
             if fail_job:
@@ -534,9 +534,9 @@ class StagesMixin:
             source = {"managed": True} if in_managed else {}
         if line:
             text = agents.resume_prompt(role, job, answered=_answered(job),
-                                        extra=agents.prompt(role, job, env=self.env, qa=self._qa_on(job),
+                                        extra=agents.prompt(role, job, env=self.env, qa=self._qa_said(job, now),
                                                             **source),
-                                        qa=self._qa_on(job), env=self.env, **source)
+                                        qa=self._qa_said(job, now), env=self.env, **source)
             return self.launch(jid, role, job, now, resume=sid, text=text, source=source)
         return self.launch(jid, role, job, now, source=source)
 

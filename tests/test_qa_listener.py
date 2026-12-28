@@ -129,10 +129,11 @@ class ManagedTest(KevinCase):
         self.run_for(300)
         self.assertLessEqual(len([c for c in self.hub.calls if c[0] == "get_project"]), 1)
 
-    def start(self, mode="managed", **kw):
+    def start(self, mode="managed", handoff="# H"):
         pid = self.w.create_project(self.lane, "Big", ["me/app"], doc="d", doc_version=1)
         self.w.projects[pid]["mode"] = mode
-        self.approved(project_id=pid, project_role="section", section_key="a", **kw)
+        jid = self.approved(project_id=pid, project_role="section", section_key="a")
+        self.w.jobs[jid]["handoff"] = handoff
         self.launcher.add(FakeHandle(ticks=10 ** 6, pid=970))
         self.run_for(5)
         return self.launcher.launched[0][0]

@@ -13,10 +13,8 @@ class QaWatchMixin:
     def _qa_job(self, j, now):
         """Start QA Kevin on the first PR whose latest request has no verdict yet, while the PR head is still that
         sha and the job is parked (its Builder ended, nobody else on it). True when it acted."""
-        if not self._parked(j) or not self._qa_on(j):
-            return False
-        todo = qa.pending(j)
-        if not todo:
+        todo = self._parked(j) and qa.pending(j)
+        if not todo or not self._qa_why(j, now):
             return False
         jid = str(j.get("id"))
         pr, sha = todo[0]

@@ -1228,7 +1228,7 @@ def _pr_ready(hub, jid, role, args, env, out):
     if j is None:
         raise Refused("job %s not found in this device's lane" % jid)
     _not_local(hub, jid)
-    gated = gate.mode(j) == "critical" or _qa_required(j, env)
+    gated = _gated(hub, j, env)
     for pr in _prs(hub, jid, args, env):
         st = _pr_view(args.gh, pr)
         why = _own_pr(j, jid, pr, st, env) or (None if st["open"] else "%s is not open" % pr)
@@ -1257,6 +1257,40 @@ def _qa_required(job, env):
         return qa.required(job, settings.load(env))
     except settings.SettingsError as e:
         raise Refused(str(e))
+
+
+def _managed(hub, job):
+    """The job belongs to an AI-managed project. One that cannot be read counts as classic."""
+    try:
+        return bool(job.get("project_id")) and hub.get_project(job["project_id"]).get("mode") == "managed"
+    except HubError:
+        return False
+
+
+def _gated(hub, job, env):
+    """The job's PRs may need a gate before they merge: a critical or QA Kevin job, and in an AI-managed project any
+    job, since a later push can make its PR risky."""
+    return gate.mode(job) == "critical" or _managed(hub, job) or _qa_required(job, env)
+
+
+def _qa_why(job, env, managed, gh, heads):
+    """qa.why with this device's settings."""
+    from opsctl import settings
+    try:
+        return qa.why(job, settings.load(env), managed, gh, heads)
+    except settings.SettingsError as e:
+        raise Refused(str(e))
+
+
+def _heads(gh, prs):
+    """{pr: head sha, None when gh cannot show it}."""
+    out = {}
+    for pr in prs:
+        try:
+            out[pr] = _pr_view(gh, pr)["head"]
+        except Refused:
+            out[pr] = None
+    return out
 
 
 def _claim_items(path, what="this"):
@@ -1322,7 +1356,7 @@ def _review(hub, jid, role, args, env, out):
     if not prs:
         raise Refused("--pr is required")
     j = _find(hub, jid) or {}
-    unstarted = _check_drafts(prs, args.gh) if gate.mode(j) == "critical" or _qa_required(j, env) else []
+    unstarted = _check_drafts(prs, args.gh) if _gated(hub, j, env) else []
     shas = args.sha or []
     if recording:
         _check_gate(hub, jid, prs, shas, args.gh, env)
@@ -1379,11 +1413,17 @@ def _qa_request(hub, jid, role, args, env, out):
     if j is None:
         raise Refused("job %s not found in this device's lane" % jid)
     _not_local(hub, jid)
-    if not _qa_required(j, env):
+    managed = _managed(hub, j)
+    if not managed and not _qa_required(j, env):
         raise Refused("QA Kevin is not required for job %s (personal lane, qa_kevin off): merge as your mode says" % jid)
     if j.get("state") != "review":
         raise Refused("job %s is not in review: open the PR and run `opsctl job review --pr <url>` first" % jid)
     prs = _prs(hub, jid, args, env)
+    if managed:
+        from opsctl import agents
+        every = dict.fromkeys(prs + agents.job_prs(j, _job_repos(j, env)))
+        if not _qa_why(j, env, managed, args.gh, _heads(args.gh, every)):
+            raise Refused("QA Kevin is not required for job %s: none of its PRs is risky; `opsctl job done` merges them" % jid)
     if len(args.sha) != len(prs):
         raise Refused("one --sha per --pr, in the same order")
     results = _read_text(args.results_file, "results")[:QA_TEXT_MAX]
@@ -1624,9 +1664,11 @@ def _done(hub, jid, role, args, env, out):
     if closed:
         return _not_done(hub, jid, "closed without a merge: %s. Reopen and merge it, or when its change is not needed: %s"
                          % (", ".join(closed), "; ".join("opsctl job pr-drop --pr %s --reason <why>" % p for p in closed)), out)
-    critical, qa_on = gate.mode(j) == "critical", _qa_required(j, env)
-    if critical or qa_on or proof.enforced(j):
-        held = _merge_prs(j, jid, prs, args.gh, env, hub, gated=critical, qa_gated=qa_on)
+    critical, managed = gate.mode(j) == "critical", _managed(hub, j)
+    qa_on = not managed and _qa_required(j, env)
+    if critical or managed or qa_on or proof.enforced(j):
+        held = _merge_prs(j, jid, prs, args.gh, env, hub, gated=critical,
+                          qa_why=lambda heads: _qa_why(j, env, managed, args.gh, heads))
         if held:
             what = "the critical gate" if critical else "QA Kevin's gate" if qa_on else "the merge gate"
             return _not_done(hub, jid, "%s holds: %s" % (what, "; ".join(held)), out)
@@ -1647,9 +1689,9 @@ def _done(hub, jid, role, args, env, out):
                           merged_prs=prs if many else None)
 
 
-def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
+def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_why=lambda heads: None):
     """The job's PRs: each needs green CI and, when gated (a critical job), review and verdict PASS at its head, and
-    when qa_gated (qa.required), QA Kevin's PASS there; then the open ones are marked ready and merged, each pinned
+    when qa_why({pr: head}) gives a reason (qa.why), QA Kevin's PASS there; then the open ones are marked ready and merged, each pinned
     to its checked head (`--match-head-commit`), stopping at the first failure (a retry re-checks each PR at its own
     head). Returns why it holds ([] = all merged). Used by `opsctl job done` (critical or QA Kevin) and the listener
     (a PLAN job left in review by the old merge gate). A work-lane job with an infra estimate also needs the infra
@@ -1660,16 +1702,17 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
     `proof: `, so the listener retries them at most hourly per held job, or when the job moves.
     Where CI waits for a ready PR, a draft is only marked ready, and held: the next call merges it once that run is
     green."""
-    held, to_start, to_merge, heads = [], [], [], {}
+    held, to_start, to_merge, views = [], [], [], {}
     for pr in prs:
         try:
-            st = _pr_view(gh, pr)
+            views[pr] = _pr_view(gh, pr)
         except Refused as e:
             held.append(str(e))
-            continue
-        heads[pr] = st["head"]
+    heads = {pr: st["head"] for pr, st in views.items()}
+    qa_gated = qa_why({pr: heads.get(pr) for pr in prs})
+    for pr, st in views.items():
         why = (_own_pr(job, jid, pr, st, env) or (gate.check(job, pr, st["head"], None) if gated else None)
-               or (qa.check(job, pr, st["head"], None) if qa_gated else None))
+               or _qa_missing(job, pr, st["head"], qa_gated))
         if why:
             held.append(why)
             continue
@@ -1718,6 +1761,12 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_gated=False):
         if why:
             return [why]
     return []
+
+
+def _qa_missing(job, pr, head, reason):
+    """qa.check when he is required, with the reason unless it is only the job's lane."""
+    why = qa.check(job, pr, head, None) if reason else None
+    return "%s; he is required: %s" % (why, reason) if why and reason != qa.BY_LANE else why
 
 
 def _infra_held(job, jid, hub, env, heads):

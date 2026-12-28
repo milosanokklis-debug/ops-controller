@@ -17,6 +17,7 @@ FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILU
 PASSED = {"SUCCESS", "SKIPPED", "NEUTRAL"}
 TIMEOUT = 20  # gh runs inside the listener's tick: a hung call must not hold the queue long
 TOKEN_TTL = 600
+FILES_MAX = 3000  # GitHub lists no more changed files of a PR
 RULES_TTL = 600  # one read of a base branch's rules, and one of its workflow, per repo in this time
 WORKFLOW = ".github/workflows/greenlight.yml"
 
@@ -108,9 +109,16 @@ def workflow_argv(repo, base):
             "-H", "Accept: application/vnd.github.raw"]
 
 
+def files_argv(pr):
+    from opsctl import agents
+    return ["api", "repos/%s/pulls/%s/files?per_page=100" % (agents.pr_repo(pr), pr.rsplit("/", 1)[1]),
+            "--paginate", "--jq", ".[] | [.filename, .previous_filename] | @json"]
+
+
 class Reads:
     """gh (argv -> (rc, output)) with PR reads that know the base branch's required checks. rules: {(repo, base):
-    (expires, names), (repo, base, WORKFLOW): (expires, waits for ready)}, shared by a caller that lives longer than one read."""
+    (expires, names), (repo, base, WORKFLOW): (expires, waits for ready), pr: (head, its changed files)}, shared by a caller that lives
+    longer than one read."""
 
     def __init__(self, gh, rules=None):
         self.gh, self.rules = gh, {} if rules is None else rules
@@ -148,6 +156,25 @@ class Reads:
         waits = rc == 0 and bool(re.search(r"\bready_for_review\b", re.sub(r"#.*", "", out)))
         self.rules[key] = (time.time() + RULES_TTL, waits)
         return waits
+
+    def files(self, pr, head):
+        """Every path the PR changes, the old name of a moved file too, read once per head. None when the full list cannot
+        be read."""
+        hit = self.rules.get(pr)
+        if hit and hit[0] == head:
+            return hit[1]
+        rc, out = self.gh(files_argv(pr))
+        try:
+            rows = [json.loads(line) for line in out.splitlines() if line.strip()] if rc == 0 else None
+            if rows is None or len(rows) >= FILES_MAX:
+                return None
+            paths = [name for new, old in rows for name in (new, old) if name]
+        except (ValueError, TypeError):
+            return None
+        if not all(isinstance(name, str) for name in paths):
+            return None
+        self.rules[pr] = (head, paths)
+        return paths
 
     def pr(self, pr):
         """read() of the PR; ValueError says why it cannot be read."""

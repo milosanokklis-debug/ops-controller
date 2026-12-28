@@ -10,7 +10,7 @@ import sys
 from opsctl import ci, config, direction, limits, proof, qa, rules, searchcap
 from opsctl.hub import HubError
 from opsctl.jobcli import (NOT_ACHIEVED, PROOF_HELP, _ID, Refused, _Parser, _claim_items, _estimate, _gh,
-                           _old_hub_field, _qa_required, estimate_args)
+                           _heads, _old_hub_field, _qa_why, estimate_args)
 
 READ = {"show", "doc"}
 CLAIM_PROOF_HELP = "required when the text claims (works, fixed, passes...); stored with the change: " + PROOF_HELP
@@ -406,7 +406,7 @@ def pr_state(gh, pr):
         return None, "%s: %s" % (pr, e)
 
 
-def _pr_item(gh, job, pr, env):
+def _pr_item(gh, job, pr, need_qa):
     item = {"job": job["id"], "pr": pr, "ok": False}
     st, err = pr_state(gh, pr)
     if err:
@@ -414,7 +414,7 @@ def _pr_item(gh, job, pr, env):
         return item
     item.update(merged=st["merged"], ci=st["status"], head=st["head"])
     why = [w for w in ("" if st["merged"] else "not merged", "" if st["status"] == "green" else "CI " + st["status"],
-                       qa.check(job, pr, st["head"], None) if _qa_required(job, env) else None) if w]
+                       qa.check(job, pr, st["head"], None) if need_qa else None) if w]
     item.update(ok=not why, why="; ".join(why))
     return item
 
@@ -444,7 +444,7 @@ def _repo_item(gh, repo):
 
 def verify(hub, p, env, gh):
     """{ok, prs, repos}: every PR of the project's done section and change jobs merged, CI green and QA Kevin's PASS
-    at its merged head where qa.required says so; each project repo's latest default-branch CI run a success."""
+    at its merged head where qa.why says so; each project repo's latest default-branch CI run a success."""
     prs, repos = [], list(p.get("repos") or [])
     for s in p.get("sections") or []:
         for r in [s.get("repo")] + list(s.get("related_repos") or []):
@@ -454,7 +454,9 @@ def verify(hub, p, env, gh):
         if j.get("project_role") not in ("section", "change") or j.get("state") != "done":
             continue
         job = hub.job(j["id"])
-        for pr in job.get("pr_urls") or ([job["pr_url"]] if job.get("pr_url") else []):
-            prs.append(_pr_item(gh, job, pr, env))
+        urls = job.get("pr_urls") or ([job["pr_url"]] if job.get("pr_url") else [])
+        managed = p.get("mode") == "managed"
+        need_qa = _qa_why(job, env, managed, gh, _heads(gh, urls) if managed else {})
+        prs += [_pr_item(gh, job, pr, need_qa) for pr in urls]
     items = prs + [_repo_item(gh, r) for r in repos]
     return {"ok": all(i["ok"] for i in items), "prs": prs, "repos": items[len(prs):]}

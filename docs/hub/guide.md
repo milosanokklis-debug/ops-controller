@@ -79,8 +79,8 @@ Builder ends its turn and the listener resumes it. Still old after the pass: a d
 4. Otherwise auto-merge stays off and `opsctl job done` merges once every gate passes at the head: review and verdict PASS
    (critical), QA Kevin's PASS, the step proofs, a work-lane job's infra limits. A later push needs them again.
 
-QA Kevin is required for every PR job on the work and hub lanes, and on the personal lane when the `qa_kevin`
-setting is on. The Builder asks with `opsctl job qa-request`. On FAIL it is resumed to fix; on PASS, to run `done`.
+QA Kevin is required for every PR job on the work and hub lanes, and on the personal lane when `qa_kevin` is on; in an
+AI-managed project only for a risky PR, on every lane (`done` says why). Ask with `qa-request`; FAIL: fix, PASS: `done`.
 
 ## Questions
 

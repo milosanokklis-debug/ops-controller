@@ -428,6 +428,17 @@ class ProjectCli(unittest.TestCase):
         self.assertEqual(rc, 3, out)
         self.assertIn("QA Kevin", out)
 
+    def test_verify_of_a_managed_project_needs_his_pass_only_for_a_risky_pr(self):
+        self.w.projects[self.pid].update(drive="auto", mode="managed")
+        jid = self.done_section("https://github.com/o/main/pull/1")
+        self.w.progress = [p for p in self.w.progress if p["job_id"] != jid]
+        for path, rc in (("docs/a.md", 0), ("migrations/0044_x.sql", 3)):
+            with self.subTest(path=path):
+                rest = self.fake_gh()
+                gh = lambda argv: (0, json.dumps([path, None])) if "/files" in argv[1] else rest(argv)
+                got, out = self.run_gh(gh, "verify")
+                self.assertEqual(got, rc, out)
+
     def test_finish_with_everything_green_posts_the_proof(self):
         self.w.projects[self.pid].update(drive="auto", state="active")
         for j in (self.section, self.change):

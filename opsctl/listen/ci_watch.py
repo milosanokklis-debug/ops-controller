@@ -138,7 +138,7 @@ class CiWatchMixin:
         seen = self._branch_prs(jid, job, now)
         if not seen or not all(m for _, m, _, _ in seen):
             return False
-        if self._gate_holds(jid, job, [(u, h) for u, _, _, h in seen]):
+        if self._gate_holds(jid, job, now, [(u, h) for u, _, _, h in seen]):
             return False
         if self._after_merge_open(jid, job, now) != []:
             return False
@@ -178,7 +178,7 @@ class CiWatchMixin:
             return
         s.pop("merge_unread", None)
         if seen and all(m for _, m, _, _ in seen) and self._after_merge_open(jid, job, now) != [] \
-                and not self._gate_holds(jid, job, [(u, h) for u, _, _, h in seen]):
+                and not self._gate_holds(jid, job, now, [(u, h) for u, _, _, h in seen]):
             if not self._job_prs(job, now):
                 urls = [u for u, _, _, _ in seen]
                 found = {"pr_urls": urls} if len(urls) > 1 else {"pr_url": urls[0]}
@@ -210,20 +210,24 @@ class CiWatchMixin:
         waited = now - (entry.get("queued_at") or 0)
         return waited < MERGE_HOLD_MAX or (waited < HOLD_MAX and self._update_active())
 
-    def _gate_holds(self, jid, job, heads):
+    def _gate_holds(self, jid, job, now, heads):
         """A critical job whose merged PRs [(url, head)] lack review and verdict PASS at their head, or a QA Kevin job
-        (qa.required) whose merged PRs lack his PASS there, is not completed; the owner gets one HELPMEE. True when
-        the gate holds."""
-        from opsctl import gate, qa
-        critical, qa_on = gate.mode(job) == "critical", self._qa_on(job)
+        (qa.why) whose merged PRs lack his PASS there, is not completed; the owner gets one HELPMEE, not while the only
+        reason is a file list gh failed to read (read again at the next check). True when the gate holds."""
+        from opsctl import gate, qa, risk
+        critical, qa_on = gate.mode(job) == "critical", self._qa_why(job, now, dict(heads))
         why = [w for pr, head in heads for w in (gate.check(job, pr, head, None) if critical else None,
                                                  qa.check(job, pr, head, None) if qa_on else None) if w]
         if not why:
             return False
         key = "gate:%s" % jid
         if not self.tries.get(key):
+            if qa_on == risk.UNREAD:
+                self.log("job %s: merged, waits: %s" % (jid, qa_on))
+                return True
             missing = " and ".join(n for n, on in (("a passing critical gate", critical), ("QA Kevin's PASS", qa_on))
                                    if on)
+            why += ["he is required: %s" % qa_on] if qa_on and qa_on != qa.BY_LANE else []
             reason = "job merged without %s, not marked done: %s" % (missing, "; ".join(why))
             if self._ask_owner(jid, job, reason[:2000]):
                 self.tries[key] = 1
@@ -249,7 +253,7 @@ class CiWatchMixin:
         if not prs or (j.get("after_merge") and all((self._read_pr(jid, pr, now) or {}).get("merged") for pr in prs)):
             return
         held = jobcli._merge_prs(j, jid, prs, self._reads(), self.env, self.hub, gated=gate.mode(j) == "critical",
-                                 qa_gated=self._qa_on(j))
+                                 qa_why=lambda heads: self._qa_why(j, now, heads))
         if held:
             if any(h.startswith(("infra: ", "proof: ")) for h in held):
                 self.plan_next[jid], self.infra_rev[jid] = now + INFRA_EVERY, rev
@@ -298,12 +302,13 @@ class CiWatchMixin:
                                        "it, %sor fail the job on the website)"
                                   % (pr, "drop it with `opsctl job pr-drop`, " if len(prs) > 1 else ""))
             return False
-        if self._gate_holds(jid, j, [(pr, st["head"]) for pr, st in seen]):
+        if self._gate_holds(jid, j, now, [(pr, st["head"]) for pr, st in seen]):
             return False
         merged = [(pr, st["merged_at"]) for pr, st in seen]
         if dropped or len(self._repos(j)) > 1:
             extra = self._unreported(jid, j, prs, now)
-            if extra is None or self._gate_holds(jid, j, [(pr, head) for pr, _, head in extra]):
+            if extra is None or self._gate_holds(jid, j, now, [(pr, st["head"]) for pr, st in seen]
+                                                     + [(pr, head) for pr, _, head in extra]):
                 return False
             merged += [(pr, at) for pr, at, _ in extra]
         if merged and jid in self.slots and self._after_merge_open(jid, j, now) != []:

@@ -304,6 +304,41 @@ class RetryTest(DeleteCase):
         hub = DeleteHub(self.facts())
         self.assertEqual((self.main(hub), hub.results, len(self.runs()), len(self.backups())), (1, [], 1, 1))
 
+    def test_a_new_backup_that_is_not_good_leaves_the_unclear_push_open(self):
+        self.unclear()
+        self.hook("after-fsck", "rc=1")
+        hub = DeleteHub(self.facts())
+        self.assertEqual((self.main(hub), hub.results, len(self.runs()), len(self.backups())), (1, [], 1, 1))
+
+    def test_every_failure_after_an_unclear_push_names_the_backup(self):
+        self.unclear()
+        hub = DeleteHub(self.facts(), repos=("me/other",))
+        self.assertEqual(self.main(hub), 1)
+        (_, state, note, _), = hub.results
+        self.assertEqual((state, len(self.backups())), ("failed", 1))
+        self.assertIn("in ref-backups on this device", note)
+
+    def test_a_check_cut_short_by_the_device_is_not_a_bad_backup(self):
+        self.lost()
+        for script in ("echo 'fatal: No space left on device' >&2; rc=128", "kill -9 $$"):
+            with self.subTest(script=script):
+                self.hook("after-fsck", script)
+                hub = DeleteHub(self.facts())
+                self.assertEqual((self.main(hub), hub.results, len(self.runs())), (1, [], 1))
+        self.unhook("after-fsck")
+        self.assertEqual(self.go()[0], "done")
+
+    def test_a_backup_saved_just_before_an_error_goes_again(self):
+        real = ref_delete._sync
+
+        def sync(path):
+            if os.path.isdir(path):
+                raise OSError("io")
+            real(path)
+        with mock.patch.object(ref_delete, "_sync", sync):
+            self.refused("failed", "io")
+        self.assertEqual((self.pushes(), self.backups()), ([], []))
+
     def test_a_ref_name_is_not_taken_for_a_rejection(self):
         self.hook("before-push", r"printf '!\t:refs/heads/x-rejected]\t[remote failure]\n'; exit 1")
         self.assertEqual(self.main(DeleteHub(self.facts())), 1)

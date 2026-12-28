@@ -104,6 +104,9 @@ Classic projects and standing boards keep `fix-pr`. The hub (v3.115) keeps the r
   PR, one in 10 minutes for a permanent PR.
 - After the merge a devops flag (`fast_fix.FLAG`) goes to Devops, past the PM. What stays wrong is a PM event of its project,
   once a day: `fast-fix:<id>:<what>:<day>`. `opsctl project verify` is red while a fast fix has not ended.
+- Full trial: `python3 scripts/trial_fast_fix.py --repo <owner>/fast-fix-trial --hub <ops-hub checkout>` (about 6 minutes) runs
+  the real commands and the listener's merge code on that private repo, with ops-hub's worker running locally on its own D1
+  file. It never talks to the live hub. The repo has a `verify` check and a ruleset that requires it on `main`, no bypass.
 
 ### The project manager of a board
 Role `pm` in the role table, for an AI-managed project (`mode: managed`) and for a standing board (jobs without a project;

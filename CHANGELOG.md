@@ -6,6 +6,14 @@
   `opsctl console project show <id>` shows one project's sections and jobs. A project that approves its jobs itself takes
   no AUTO job you have not approved: make it a PLAN job, or approve it first and then move it. Create and show need hub
   v3.117 (job 7ad76d45).
+- The owner can talk to the project manager of any AI-managed project or standing board. It answers each message with a
+  reply (`opsctl pm reply`), and can change a priority, start up to 5 jobs per message or stop a job because the owner
+  asked. Decisions, preferences and open points are kept (`opsctl pm remember`, `forget`) and are in the prompt of every
+  later run on that board; a chat run also sees what the earlier runs did. A new goal or limit is only proposed: the owner
+  saves it. A run started by anything else cannot reply and cancels only a job that the plan or a PM started, never one
+  the owner asked for; all other limits hold as before. A message to a project that is planning, paused or done now starts
+  a run too (#701), and a board without jobs gets one fixed reply. Needs hub v3.113; without it runs start as before,
+  without memory (job 7f22144a).
 - An AI-managed project is planned for one approval: its planner stores the goal, the plan with its first jobs, the PM limits
   and the expected cost, shows all four together, and Start project approves them. Each job of the project then goes to a
   Job-planner, which checks that it helps the goal before it writes the handoff. A job that does not fit, or a goal that

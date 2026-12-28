@@ -6,6 +6,7 @@ branch with the REST update-branch call (GitHub's "Update branch": a merge on th
 never a force). Design: docs/design.md, "CI of a job's PR".
 """
 import json
+import re
 import subprocess
 import time
 from urllib.parse import quote
@@ -16,7 +17,8 @@ FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILU
 PASSED = {"SUCCESS", "SKIPPED", "NEUTRAL"}
 TIMEOUT = 20  # gh runs inside the listener's tick: a hung call must not hold the queue long
 TOKEN_TTL = 600
-RULES_TTL = 600  # one read of a base branch's rules per repo in this time
+RULES_TTL = 600  # one read of a base branch's rules, and one of its workflow, per repo in this time
+WORKFLOW = ".github/workflows/greenlight.yml"
 
 
 def _checks(view):
@@ -48,10 +50,11 @@ def _newest(checks):
 
 def read(view, required=()):
     """{open, merged, merged_at, cross, draft, head, branch, base, status: green|pending|red|conflict, failing: [{name, url}],
-    waits, auto_merge}. Raises ValueError for anything that is not a PR view with a check list.
+    waits, ran, auto_merge}. Raises ValueError for anything that is not a PR view with a check list.
     required: the check names the base branch requires. Then only the newest run of a check counts, and green needs a
     SUCCESS of each: a missing, skipped or neutral one is in `waits` and reads pending. None: the names could not be
-    read, so nothing is green."""
+    read, so nothing is green. ran: a required check (any check when none is required) runs or ran at the head; a skipped
+    one did not."""
     if not isinstance(view, dict) or not isinstance(view.get("statusCheckRollup"), list):
         raise ValueError("not a PR view with statusCheckRollup")
     checks = _checks(view)
@@ -60,6 +63,8 @@ def read(view, required=()):
     failing = [c for c in checks if c["done"] and c["verdict"] in FAILED]
     passed = {c["name"] for c in checks} - {c["name"] for c in checks if not c["done"] or c["verdict"] != "SUCCESS"}
     waits = ["the required checks, which cannot be read"] if required is None else [n for n in required if n not in passed]
+    ran = any(not c["done"] or c["verdict"] not in ("SKIPPED", "NEUTRAL") for c in checks
+              if not required or c["name"] in required)
     if view.get("mergeable") == "CONFLICTING":
         status = "conflict"
     elif failing:
@@ -73,7 +78,7 @@ def read(view, required=()):
             "cross": bool(view.get("isCrossRepository")), "draft": bool(view.get("isDraft")),
             "head": str(view.get("headRefOid") or ""), "branch": str(view.get("headRefName") or ""),
             "base": str(view.get("baseRefName") or ""), "status": status,
-            "failing": [{"name": c["name"], "url": c["url"]} for c in failing], "waits": waits,
+            "failing": [{"name": c["name"], "url": c["url"]} for c in failing], "waits": waits, "ran": ran,
             "auto_merge": bool(view.get("autoMergeRequest"))}
 
 
@@ -98,9 +103,14 @@ def rules_argv(repo, base):
     return ["api", "repos/%s/rules/branches/%s?per_page=100" % (repo, quote(base, safe=""))]
 
 
+def workflow_argv(repo, base):
+    return ["api", "repos/%s/contents/%s?ref=%s" % (repo, WORKFLOW, quote(base, safe="")),
+            "-H", "Accept: application/vnd.github.raw"]
+
+
 class Reads:
     """gh (argv -> (rc, output)) with PR reads that know the base branch's required checks. rules: {(repo, base):
-    (expires, names)}, shared by a caller that lives longer than one read."""
+    (expires, names), (repo, base, WORKFLOW): (expires, waits for ready)}, shared by a caller that lives longer than one read."""
 
     def __init__(self, gh, rules=None):
         self.gh, self.rules = gh, {} if rules is None else rules
@@ -124,6 +134,20 @@ class Reads:
             return None
         self.rules[(repo, base)] = (time.time() + RULES_TTL, names)
         return names
+
+    def waits_for_ready(self, repo, base):
+        """Whether CI of repo runs only once a PR is ready: greenlight.yml on base names `ready_for_review` outside a
+        comment. None when it cannot be read."""
+        key = (repo, base, WORKFLOW)
+        hit = self.rules.get(key)
+        if hit and hit[0] > time.time():
+            return hit[1]
+        rc, out = self.gh(workflow_argv(repo, base))
+        if rc != 0 and "HTTP 404" not in str(out):
+            return None
+        waits = rc == 0 and bool(re.search(r"\bready_for_review\b", re.sub(r"#.*", "", out)))
+        self.rules[key] = (time.time() + RULES_TTL, waits)
+        return waits
 
     def pr(self, pr):
         """read() of the PR; ValueError says why it cannot be read."""

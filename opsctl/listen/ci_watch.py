@@ -557,6 +557,8 @@ class CiWatchMixin:
         if st["cross"] or st["branch"] != branch or not st["head"]:
             return False  # merged, closed, from a fork or not the job's branch: not ours to touch
         rec = self.ci.setdefault(pr, {"job_id": jid, "attempts": 0})
+        if self._start_ci(jid, pr, st, rec):
+            return True
         if st["status"] == "pending":
             return False
         names = ", ".join(agents._one(f["name"], 100) for f in st["failing"])[:300]  # one line each (hub notes)
@@ -599,6 +601,24 @@ class CiWatchMixin:
             return False
         self._ci_note(jid, "CI: %s %s; Devops is asked to fix it on %s or hand it back to the Builder "
                            "(%s)" % (pr, what, branch, n))
+        return True
+
+    def _start_ci(self, jid, pr, st, rec):
+        """A parked job's draft without a run at its head, in a repo whose CI waits for a ready PR, is marked ready, once
+        per head: nobody else would start its CI. Never with auto-merge armed. True when it was."""
+        if not st["draft"] or st["ran"] or st["auto_merge"] or st["status"] not in ("pending", "green") \
+                or rec.get("readied") == st["head"]:
+            return False
+        repo = agents.pr_repo(pr)
+        if not self._reads().waits_for_ready(repo, st["base"]):
+            return False
+        rc, said = self.gh(repo, ["pr", "ready", pr])
+        if rc != 0:
+            self.log("job %s: cannot mark %s ready (gh rc %s: %s)" % (jid, pr, rc, said))
+            return False
+        rec["readied"] = st["head"]
+        self.pr_seen.pop(pr, None)
+        self._ci_note(jid, "CI: %s was a draft without a run at its head: marked ready, CI starts" % pr)
         return True
 
     def _ci_flag(self, jid, reason):

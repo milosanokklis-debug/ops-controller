@@ -69,13 +69,14 @@ class Clone:
         """The branch's commit on GitHub now, or None when it has none."""
         return (self.out("ls-remote", "origin", "refs/heads/" + branch).split() or [None])[0]
 
-    def merged_pr(self, branch):
+    def pr(self, branch, state):
+        """The url of a PR from the branch in that state (OPEN, MERGED), or None."""
         rc, out, err = self.run(["gh", *ci.list_argv(self.repo, branch)], GH_TIMEOUT)
         try:
             prs = ci.read_list(out if rc == 0 else "", branch, [self.repo])
         except ValueError:
             raise Refused("cannot list the PRs of %s: %s" % (self.repo, err or "gh gave no list"))
-        return next((url for url, (state, _, _) in prs.items() if state == "MERGED"), None)
+        return next((url for url, (s, _, _) in prs.items() if s == state), None)
 
 
 def branch_of(job_id):
@@ -111,7 +112,7 @@ def plan(c, branch, target, shown_tip=None):
         commits.append({"sha": sha, "subject": "".join(x for x in subject if x.isprintable())[:MAX_SUBJECT]})
     if len(commits) > MAX_COMMITS:
         raise Refused("%d commits would go, more than the %d an owner can check" % (len(commits), MAX_COMMITS))
-    pr = c.merged_pr(branch)
+    pr = c.pr(branch, "MERGED")
     if pr:
         raise Refused("PR #%s was merged from this branch" % pr.rsplit("/", 1)[1])
     return tip, full, commits

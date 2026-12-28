@@ -509,6 +509,15 @@ move this job's own branch in one repo back to a commit (one button)
 - `--to TO` (required): the commit to go back to; the later commits leave the branch
 - `--why WHY` (required): why, for the owner
 
+### `opsctl job owner-action ref-delete`
+
+delete one branch or deleted/ tag whose commit must not stay public (one button); the device keeps a private backup
+
+- `--repo REPO` (required): owner/name, a repo of this job
+- `--ref REF` (required): refs/heads/<branch> or refs/tags/deleted/...; never the default branch
+- `--commit COMMIT` (required): the full sha of the commit the ref leads to
+- `--reason REASON` (required): why, for the owner; do not repeat the private text
+
 ### `opsctl job owner-action credential`
 
 give this device a missing credential (one form); you never see the value

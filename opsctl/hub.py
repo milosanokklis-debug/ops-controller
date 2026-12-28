@@ -611,7 +611,8 @@ class CliHub:
 
     # ---- contract v3.110: a job's branch moved back to a commit once the owner approved it (opsctl/branch_repair.py).
     def ask_branch_repair(self, job_id, body):
-        """{repo, tip, target, commits, why}: the owner is asked to move the job's branch back to target."""
+        """{repo, tip, target, commits, why}: the owner is asked to move the job's branch back to target. With kind delete
+        (v3.111, the body of ref_delete.ask and why): to delete one ref."""
         return self._ok("POST", "/jobs/%s/branch-repairs" % _jid(job_id), body)[1]
 
     def branch_repair(self, repair_id):

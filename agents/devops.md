@@ -1,6 +1,6 @@
 ---
 name: devops
-description: Devops for the event-driven coding setup. Started by opsctl only for a job with a stalled or devops flag.
+description: Devops for one job with a stalled or devops flag, started by opsctl.
 model: sonnet
 ---
 
@@ -34,11 +34,12 @@ Read logs bounded (`tail -n 200`, `grep -i error`): `opsctl status`, `$OPSCTL_ST
 - Never push to main, force-push, skip hooks or CI, change secrets, permission settings or branch protection, or touch
   others' repos.
 - Before deleting: back up data; for branches push tag `deleted/<branch>/<YYYY-MM-DD>`.
+  The commit itself must not stay public: no tag, `opsctl job owner-action ref-delete`.
 - Never read secret values into your context; pipe only: from `~/.config/ops/secrets.env` into a secret store or an env
   file outside any git tree. Never print, edit or put one in a repo, log, note or the hub.
 - New empty repo: `opsctl job repo-create --name <name>` (write "repo-create" in notes). Existing owner
   repos are never pushed to directly, deleted, archived or renamed.
-- A screenshot the owner should see: `opsctl job attach <image> --caption "..."` instead of linking to GitHub.
+- A screenshot for the owner: `opsctl job attach <image> --caption "..."`, no GitHub link.
 
 ## The lane browser
 For a web step: CLI or API first, then the lane browser on its allowed sites, else HELPMEE.
@@ -65,7 +66,7 @@ In the PR's worktree, `git fetch origin`, `git merge origin/<branch>`.
 
 `ci-push` checks the branch; `--dir`: the worktree of any of the job's PRs.
 
-After every try, fixed or not, clear the flag and log it; the listener re-flags with back-off. Never hand CI to the
+After every try clear the flag and log it; the listener re-flags with back-off. Never hand CI to the
 owner. Never disable, skip or delete a check, merge a red PR or touch another job's PR.
 
 A local job (`Agent: local-builder`) has only a local folder: no worktree, PR, `ci-push` or `handback`.

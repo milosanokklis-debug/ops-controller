@@ -307,6 +307,12 @@ When a job waits for one of these, its message links to the place. The job goes 
   working, so tick every device that has the row.
 - **A branch that must go back.** The job page shows the commits that would leave the branch, with one button. They stay
   readable on GitHub by their sha: replace a secret that was in one of them.
+- **A branch or backup tag that must go** (hub v3.111). The job page shows the repo, the ref, its commit, the other refs
+  that still hold it and the PR that would close, with one button. The PC makes a private backup first, in
+  `ref-backups/` of its opsctl state folder (`~/.local/state/opsctl/`, or `opsctl-<name>` for a named instance); the page
+  shows the path afterwards. The backup is on that PC only and stays until you delete it. To get the ref back into a
+  clone: `git fetch <path> <ref>:<ref>`. GitHub may still show the commit to anyone with its link: replace a secret that
+  was in it.
 
 ## Job attachments (screenshots from and to the website chat)
 After merging, in this order:

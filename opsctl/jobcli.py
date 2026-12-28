@@ -20,7 +20,7 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-from opsctl import branch_repair, checksite, credential, direction, followup, gate, handoff as handoff_check, infra, lane_mcp, newrepo, proof, qa, state
+from opsctl import branch_repair, checksite, credential, direction, followup, gate, handoff as handoff_check, infra, lane_mcp, newrepo, proof, qa, ref_delete, state
 from opsctl.agents import BUILDERS, TIERS, data_block, is_plan
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import MAX_TEXT, HubError
@@ -29,7 +29,7 @@ from opsctl.updater import _read_json
 
 ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments", "attach", "repo-create",
-                "imagegen", "direction", "qa-request", "touched", "owner-step", "owner-action branch-repair",
+                "imagegen", "direction", "qa-request", "touched", "owner-step", "owner-action branch-repair", "owner-action ref-delete",
                 "owner-action credential", "proof run", "proof add", "proof list",
                 "proof check", "pr-drop", "followup", "park"},
     "qualifier": {"show", "progress", "ask", "direction", "qualify", "attachments", "attach", "chat", "history", "board", "touched",
@@ -37,7 +37,7 @@ ROLE_CMDS = {
     "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "attach", "kit-fault",
-               "repo-create", "pr-drop", "browser", "owner-step", "owner-action branch-repair", "owner-action credential", "park", "connection attach", "connection remove", "connection list"},
+               "repo-create", "pr-drop", "browser", "owner-step", "owner-action branch-repair", "owner-action ref-delete", "owner-action credential", "park", "connection attach", "connection remove", "connection list"},
     "qa-kevin": {"show", "progress", "qa", "proof run", "proof list", "proof check", "followup"},
     "taskmaster": {"show", "check-result", "check-fix", "check-site", "owner-step"},
     "auditor": {"show", "progress", "finding", "spawn-fix", "target-note", "propose-project", "followup"},
@@ -269,6 +269,12 @@ def parser():
     r.add_argument("--repo", required=True, help="owner/name, a repo of this job")
     r.add_argument("--to", required=True, help="the commit to go back to; the later commits leave the branch")
     r.add_argument("--why", required=True, help="why, for the owner")
+    r = w.add_parser("ref-delete", help="delete one branch or deleted/ tag whose commit must not stay public (one button); "
+                                        "the device keeps a private backup")
+    r.add_argument("--repo", required=True, help="owner/name, a repo of this job")
+    r.add_argument("--ref", required=True, help="refs/heads/<branch> or refs/tags/deleted/...; never the default branch")
+    r.add_argument("--commit", required=True, help="the full sha of the commit the ref leads to")
+    r.add_argument("--reason", required=True, dest="why", metavar="REASON", help="why, for the owner; do not repeat the private text")
     r = w.add_parser("credential", help="give this device a missing credential (one form); you never see the value")
     r.add_argument("--name", required=True, help="the connection: planner-access, or a server of this lane that takes a key")
     r.add_argument("--why", required=True, help="why, for the owner")
@@ -2803,21 +2809,45 @@ def _no_secret(text, name):
 
 
 def _owner_action(hub, jid, role, args, env, out):
-    why = " ".join(args.why.split())
+    why, flag = " ".join(args.why.split()), "--reason" if args.op == "ref-delete" else "--why"
     if not why or len(why) > REASON_MAX:
-        raise Refused("--why tells the owner why, in 1 to %d characters" % REASON_MAX)
-    _no_secret(why, "words of --why")
-    return (_ask_branch_repair if args.op == "branch-repair" else _ask_credential)(hub, jid, args, why, env, out)
+        raise Refused("%s tells the owner why, in 1 to %d characters" % (flag, REASON_MAX))
+    _no_secret(why, "words of " + flag)
+    ask = {"branch-repair": _ask_branch_repair, "ref-delete": _ask_ref_delete, "credential": _ask_credential}[args.op]
+    return ask(hub, jid, args, why, env, out)
+
+
+def _job_repo(hub, jid, name):
+    j = _find(hub, jid) or {}
+    repos = [r for r in [j.get("repo")] + list(j.get("related_repos") or []) if r]
+    repo = next((r for r in repos if r.lower() == name.lower()), None)
+    if not repo:
+        raise Refused("%s is not a repo of this job (%s)" % (name, ", ".join(repos)))
+    return repo
+
+
+def _ask_ref_delete(hub, jid, args, why, env, out):
+    if not re.fullmatch(r"[0-9a-f]{40}", args.commit):
+        raise Refused("--commit %r is not a full commit sha" % args.commit)
+    repo = _job_repo(hub, jid, args.repo)
+    try:
+        with branch_repair.clone(repo, dict(env)) as c:
+            body = ref_delete.ask(c, args.ref, args.commit)
+    except branch_repair.ERRORS as e:
+        raise Refused(str(e))
+    try:
+        hub.ask_branch_repair(jid, dict(body, repo=repo, why=why))
+    except HubError as e:
+        return _too_old(out, e, "owner-action ref-delete", "v3.111", "nothing asked")
+    out.write("the owner is asked to delete %s at %s (%d other ref(s) still hold the commit): end your turn, the job goes on "
+              "once he answers\n" % (args.ref, args.commit[:12], body["others_total"]))
+    return 0
 
 
 def _ask_branch_repair(hub, jid, args, why, env, out):
     if not re.fullmatch(r"[0-9a-fA-F]{7,40}", args.to):
         raise Refused("--to %r is not a commit sha" % args.to)
-    j = _find(hub, jid) or {}
-    repos = [r for r in [j.get("repo")] + list(j.get("related_repos") or []) if r]
-    repo = next((r for r in repos if r.lower() == args.repo.lower()), None)
-    if not repo:
-        raise Refused("%s is not a repo of this job (%s)" % (args.repo, ", ".join(repos)))
+    repo = _job_repo(hub, jid, args.repo)
     try:
         with branch_repair.clone(repo, dict(env)) as c:
             tip, target, commits = branch_repair.plan(c, branch_repair.branch_of(jid), args.to)

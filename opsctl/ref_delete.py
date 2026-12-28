@@ -1,6 +1,7 @@
 """A deletion the owner approved on the site: one branch or deleted/ tag of one repo, at one commit (hub docs, API).
 
-`opsctl branch-repair` runs it for a request of kind delete; no agent has a part in it. Before the one push it writes a
+`opsctl job owner-action ref-delete` files the request with ask(). `opsctl branch-repair` runs it once the owner approved
+it; no agent has a part in that. Before the one push it writes a
 git bundle of the ref to <state dir>/ref-backups/ and checks that an empty repo gets the commit back from it. That
 backup is on this device only and may hold private text: nothing copies it. The commits that go are listed in
 <state dir>/removed-commits, and the cleaner and the sweep never put a listed one back on GitHub under a deleted/ tag.
@@ -23,6 +24,7 @@ class BadBackup(Refused):
     pass
 
 
+MAX_OTHERS = 50      # the hub's limit
 RUN_MAX_AGE = 86400  # a run that found no answer for a day is not started again
 
 
@@ -64,9 +66,30 @@ def remote_ref(c, ref):
     if not default:
         raise Refused("cannot read the default branch")
     if (not ref.startswith(("refs/heads/", "refs/tags/deleted/")) or c.git("check-ref-format", ref)[0] != 0
-            or ref in (default, "refs/heads/main", "refs/heads/master")):
+            or ref == default or ref.lower() in ("refs/heads/main", "refs/heads/master")):
         raise Refused("this ref is never deleted: only a branch other than the default one, or a deleted/ tag")
     return head
+
+
+def ask(c, ref, commit):
+    """What the hub needs to ask the owner for the deletion of ref, read from GitHub. Refused when ref does not lead to
+    commit. Names and numbers only: the commit's message and files may hold what has to go."""
+    tip = remote_ref(c, ref)
+    if tip is None:
+        raise Refused("%s has no %s" % (c.repo, ref))
+    if c.out("rev-parse", "--verify", ref) != tip:
+        raise Refused("%s moved just now; look again" % ref)
+    at = c.out("rev-parse", "--verify", ref + "^{commit}")
+    if at != commit:
+        raise Refused("%s is at %s, not at %s" % (ref, at[:12], commit[:12]))
+    c.out("fetch", "-q", "origin", "+refs/pull/*:refs/pull/*")
+    others = [r for r in c.out("for-each-ref", "--contains", commit, "--format=%(refname)").splitlines() if r != ref]
+    branch = ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else None
+    return {"kind": "delete", "repo": c.repo, "ref": ref, "tip": tip, "commit": commit,
+            "default_branch": c.out("symbolic-ref", "--short", "HEAD"), "others": others[:MAX_OTHERS],
+            "others_total": len(others), "pull": c.pr(branch, "OPEN") if branch else None,
+            "commit_count": int(c.out("rev-list", "--count", commit, "--not", "HEAD")),
+            "commit_date": c.out("log", "-1", "--format=%cI", commit)}
 
 
 def check_backup(c, path, ref, tip, commit):

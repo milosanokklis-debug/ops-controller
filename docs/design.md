@@ -654,7 +654,7 @@ to-do. At most 3 fix jobs per check and 2 fix rounds per job, then one owner to-
 
 **Owner steps.** Builders, Devops and the Taskmaster record a step only the owner can do with `opsctl job owner-step`; the
 same title for the same job is one to-do. Text that looks like it holds a secret is refused, and so is text that sends the
-owner to a terminal for one of the two steps below.
+owner to a terminal for a branch repair or a credential (below).
 
 **The token guards against mistakes, not against a hostile process.** Only the holder of a check can record its result, and
 only the Taskmaster's env gets the token. Another process of the same OS user can read state.json or claim a check itself.
@@ -664,8 +664,8 @@ changes that; 0 turns it off, and waiting checks stay waiting. `opsctl taskmaste
 `opsctl taskmaster dry-run --job <id>` what would run; both only read.
 
 ## Owner actions on the site (hub contract v3.110)
-Two blocked steps end on the website, without a terminal: a job's own branch goes back to a commit (one button), and a
-device gets a credential it lacks (one form). A Builder or Devops asks with `opsctl job owner-action`, the job holds a
+Blocked steps that end on the website, without a terminal: a job's own branch goes back to a commit (one button), one
+branch or backup tag is deleted (one button), and a device gets a credential it lacks (one form). A Builder or Devops asks with `opsctl job owner-action`, the job holds a
 helpmee meanwhile, and the listener resumes it when the hub clears that. Agents still cannot force-push: the guard is
 unchanged and has no override. An older hub, client or listener makes the step say "not available yet".
 
@@ -678,6 +678,28 @@ target is not a commit of the branch or is older than its start, the commits are
 was merged. It pushes once, one ref with a lease on the shown tip, and reads the branch back. The branch is always
 `ops/<job id>`, built from the id, in one of the job's own repos. The commits that left stay readable on GitHub by their
 sha, so a leaked secret must still be replaced.
+
+**Deleting one ref (hub contract v3.111).** For a commit that must not stay public: a `deleted/` tag keeps it on GitHub, and
+no agent may delete one. `owner-action ref-delete --repo --ref --commit --reason` asks for one `refs/heads/<branch>` or
+`refs/tags/deleted/...` in one of the job's repos, never the default branch, `main`, `master` or another tag. The request
+holds what GitHub says: the ref's object, its commit, how many commits the default branch lacks, the other refs that still
+hold the commit (GitHub keeps `refs/pull/*`) and the branch's open PR, which the deletion closes. It never holds the
+commit's message or files. The owner approves exactly that on the site, once; the same `branch_repair` command and child
+carry it out (`opsctl/ref_delete.py`):
+1. It reads the ref and the default branch from GitHub and stops when the ref is not at the approved object.
+2. It writes a git bundle of the ref from a full clone to `<state dir>/ref-backups/` (0700, files 0600) and checks it: an
+   empty repo must get the approved commit from it and pass `git fsck`.
+3. It asks the hub once more whether the approval still runs, pushes the deletion of that one ref with a lease on the
+   approved object, reads the ref back and reports the backup's path and sha256. Any failure before the push deletes
+   nothing.
+
+A run whose result the hub does not have leaves a `.run` file there. The listener starts it again at its start and every
+10 minutes, for a day: a ref that is gone with a good backup is a success, one without a backup a failure, and a request
+that has ended is never pushed. `<state dir>/removed-commits` lists the commits that went. The cleaner and the sweep of
+every instance of this OS user keep a branch that holds a listed commit and never tag it. Limits: that list and the
+backup are on this device only, so another device with an old clone could push the commit again; the backup holds the
+private text, so nothing copies it to the hub, a PR or an attachment, and nothing removes it; GitHub may still show the
+commit to anyone with its link, so a leaked secret must still be replaced.
 
 **Credential.** For the website's access token (`planner-access`) and the key of an MCP server attached to this lane.
 1. The owner presses the button on a connection row; the hub creates a `credential` command for that device.
@@ -987,7 +1009,8 @@ session store and systemd --user units. Nothing is shared between users and noth
 
 ## Cleaner
 Daily: ops/ and job branches merged, done or stale (14 days) go, each side judged by its own tip; a tip that is not
-merged is tagged `deleted/<branch>/<date>` on origin first. A building job, or one held by a slot or aux agent of
+merged is tagged `deleted/<branch>/<date>` on origin first, but never when it holds a commit an approved deletion
+removed: that branch stays. A building job, or one held by a slot or aux agent of
 this device, keeps its branch and worktree; the rest is cleaned in the same run (only an unreachable hub skips the
 run). A clone whose repo lock (`.wt/.locks/<repo>`) stays busy is skipped. Clones opsctl uses for jobs carry
 `opsctl.managed`; an unmarked `<work_root>/<repo>` holding worktrees under `<work_root>/.wt/<repo>` is marked and

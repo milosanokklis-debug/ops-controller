@@ -560,3 +560,131 @@ class TestProjectCreate7deb91f6(Case):
         key = body.pop("idempotency_key")
         digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()[:24]
         self.assertEqual(key, "console-personal-%s" % digest)
+
+
+class TestLaneProjectJobs(Case):
+    """Job 7ad76d45: a lane console adds a job to a project, moves one and reads one project (hub v3.117)."""
+    P = "proj-1234567890"
+    CREATE = ("create", "--project", P, "--title", "T", "--prompt", "Do")
+    LINKED = {"id": "j-1", "project_id": P, "project_role": "change"}
+    PROJECT = {"id": P, "title": "Trip", "state": "active", "drive": "plan", "mode": "managed", "goal": "G",
+               "repos": ["a/b"], "doc": "LONG DOC", "proposal": "LONG PROPOSAL", "usage": {},
+               "sections": [{"key": "s1", "title": "One", "state": "active", "summary": "LONG SUMMARY",
+                             "job": {"id": "j-1", "state": "building", "title": "x", "pr_urls": []}},
+                            {"key": "s2", "title": "Two", "state": "ready", "summary": "LONG SUMMARY", "job": None}],
+               "jobs": [{"id": "j-1", "title": "One", "state": "building", "project_role": "section", "flags": []}],
+               "changes": [{"seq": n, "kind": "note", "text": "change-%d" % n, "actor": "a", "created_at": "t"}
+                           for n in range(9)]}
+
+    def test_7ad76d45_create_posts_the_project_job_with_a_stable_key(self):
+        self.hub.replies += [(201, self.LINKED), (200, self.LINKED), (201, dict(self.LINKED, project_id="proj-1234567899"))]
+        rc, out = self.run_cli(*self.CREATE)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(json.loads(out), self.LINKED)
+        _, method, path, body = self.hub.calls[-1]
+        self.assertEqual((method, path), ("POST", "/console/projects/%s/jobs" % self.P))
+        key = body.pop("idempotency_key")
+        self.assertRegex(key, r"^console-personal-p%s-[0-9a-f]{24}$" % self.P[:8])
+        self.assertEqual(body, {"title": "T", "prompt": "Do"})
+        self.run_cli(*self.CREATE)
+        self.assertEqual(self.hub.calls[-1][3]["idempotency_key"], key)
+        self.run_cli("create", "--project", "proj-1234567899", "--title", "T", "--prompt", "Do")
+        self.assertNotEqual(self.hub.calls[-1][3]["idempotency_key"], key)
+
+    def test_7ad76d45_create_sends_the_repos_and_the_drive(self):
+        self.hub.replies.append((201, self.LINKED))
+        rc, out = self.run_cli(*self.CREATE, "--repo", "a/b", "--related", "c/d", "--drive", "plan")
+        self.assertEqual(rc, 0, out)
+        body = self.hub.calls[-1][3]
+        body.pop("idempotency_key")
+        self.assertEqual(body, {"title": "T", "prompt": "Do", "repo": "a/b", "related_repos": ["c/d"], "drive": "plan"})
+
+    def test_7ad76d45_create_bad_usage_sends_nothing(self):
+        project_console = {"PATH": "/bin", "OPS_CONSOLE_TOKEN": TOKEN, "OPS_CONSOLE_LANE": "personal",
+                           "OPS_CONSOLE_PROJECT": self.P}
+        for argv, env, why in (
+                (("create", "--project", self.P, "--json", "{}"), None, "--json"),
+                (self.CREATE + ("--path", "web"), None, "--path"),
+                (self.CREATE, project_console, "leave out --project"),
+                (("create", "--project", self.P, "--title", "T"), None, "--prompt"),
+                (self.CREATE + ("--related", "c/d"), None, "--repo"),
+                (("create", "--project", "", "--title", "T", "--prompt", "Do"), None, "bad id")):
+            with self.subTest(argv=argv):
+                rc, out = self.run_cli(*argv, env=env)
+                self.assertEqual(rc, 2, out)
+                self.assertIn(why, out)
+        self.assertEqual(self.hub.calls, [])
+
+    def test_7ad76d45_an_unlinked_answer_exits_1(self):
+        self.hub.replies.append((201, {"id": "j-1", "project_id": None}))
+        rc, out = self.run_cli(*self.CREATE)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("project link missing: job j-1", out)
+
+    def test_7ad76d45_move_posts_the_board(self):
+        for board in (self.P, "general-work"):
+            with self.subTest(board=board):
+                rc, out = self.run_cli("move", "j 1", board)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(self.hub.calls[-1][1:], ("POST", "/console/jobs/j%201/board", {"board_id": board}))
+
+    def test_7ad76d45_move_needs_a_job_and_a_board(self):
+        for argv in (("move", "j-1"), ("move",), ("move", "j-1", "")):
+            with self.subTest(argv=argv):
+                rc, out = self.run_cli(*argv)
+                self.assertEqual(rc, 2, out)
+        self.assertEqual(self.hub.calls, [])
+
+    def test_7ad76d45_project_show_id_prints_a_short_view_as_data(self):
+        self.hub.replies.append((200, self.PROJECT))
+        rc, out = self.run_cli("project", "show", self.P)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.hub.calls[-1][1:], ("GET", "/console/projects/%s" % self.P, None))
+        first, *lines, last = out.rstrip("\n").split("\n")
+        self.assertTrue(first.startswith("<<<data:project:"), first)
+        self.assertTrue(last.startswith("<<<end:"), last)
+        view = json.loads("\n".join(lines))
+        self.assertEqual(view, {
+            "id": self.P, "title": "Trip", "state": "active", "drive": "plan", "mode": "managed", "goal": "G", "repos": ["a/b"],
+            "sections": [{"key": "s1", "title": "One", "state": "active", "job": {"id": "j-1", "state": "building"}},
+                         {"key": "s2", "title": "Two", "state": "ready", "job": None}],
+            "jobs": [{"id": "j-1", "title": "One", "state": "building", "project_role": "section"}],
+            "changes": self.PROJECT["changes"][-5:]})
+
+    def test_7ad76d45_project_show_without_an_id_is_unchanged(self):
+        self.hub.replies.append((200, self.PROJECT))
+        rc, out = self.run_cli("project", "show")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.hub.calls[-1][1:], ("GET", "/console/project", None))
+        self.assertIn("LONG DOC", out)
+
+    def test_7ad76d45_a_refusal_exits_1_with_the_hubs_reason(self):
+        commands = (self.CREATE, ("move", "j-1", self.P), ("project", "show", self.P))
+        for status, error, detail in ((403, "forbidden", "create it with drive plan, or approve it outside the project"),
+                                      (403, "wrong_lane", "not your lane"), (409, "bad_state", "a done project takes no jobs"),
+                                      (404, "not_found", "no such project")):
+            for argv in commands:
+                with self.subTest(status=status, error=error, argv=argv):
+                    self.hub.replies.append((status, {"error": error, "detail": detail}))
+                    rc, out = self.run_cli(*argv)
+                    self.assertEqual(rc, 1, out)
+                    self.assertIn("%d %s: %s" % (status, error, detail), out)
+                    self.assertEqual("hub is older" in out, status == 404)
+
+    def test_7ad76d45_a_404_names_what_is_missing_and_the_hub_version(self):
+        for argv, what in ((self.CREATE, "no such project in this lane, or the hub is older than v3.117"),
+                           (("project", "show", self.P), "no such project in this lane, or the hub is older than v3.117"),
+                           (("move", "j-1", self.P), "no such job or board in this lane, or the hub is older than v3.104")):
+            with self.subTest(argv=argv):
+                self.hub.replies.append((404, {"error": "not_found", "detail": "no such route"}))
+                rc, out = self.run_cli(*argv)
+                self.assertEqual(rc, 1, out)
+                self.assertIn(what, out)
+
+    def test_7ad76d45_a_404_of_a_plain_create_or_show_blames_no_version(self):
+        for argv in (("create", "--title", "T", "--prompt", "Do"), ("project", "show")):
+            with self.subTest(argv=argv):
+                self.hub.replies.append((404, {"error": "not_found", "detail": "x"}))
+                rc, out = self.run_cli(*argv)
+                self.assertEqual(rc, 1, out)
+                self.assertNotIn("hub is older", out)

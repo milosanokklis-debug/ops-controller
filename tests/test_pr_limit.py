@@ -4,6 +4,7 @@ import io
 import json
 import os
 import unittest
+from unittest import mock
 
 from tests.test_managed_launch import SID, TableLaunchTest, job
 from tests.test_multirepo import A, B, JobCase
@@ -124,6 +125,82 @@ class ClassicOpenTest(ManagedCase):
 
     def test_a_classic_job_keeps_gh_pr_create(self):
         self.refused("me/app", "gh pr create")
+
+
+class SecondPrTest(ManagedCase):
+    """A second PR on me/app that pr-open did not open."""
+
+    def state(self):
+        return self.w.jobs[self.jid]["state"]
+
+    def held(self, *argv):
+        before = self.state()
+        rc, out = self.run_("builder", *argv)
+        self.assertEqual((rc, self.state()), (2, before), out)
+        for part in (A, A2, "opsctl job pr-drop", "opsctl job ask"):
+            self.assertIn(part, out)
+
+    def drop(self, pr):
+        self.states[pr] = "CLOSED"
+        rc, out = self.run_("builder", "pr-drop", "--pr", pr, "--reason", "opened twice")
+        self.assertEqual(rc, 0, out)
+
+    def test_review_refuses_two_named_prs_until_one_is_dropped(self):
+        self.held("review", "--pr", A, "--pr", A2)
+        self.drop(A2)
+        rc, out = self.run_("builder", "review", "--pr", A)
+        self.assertEqual((rc, self.state()), (0, "review"), out)
+
+    def test_review_counts_the_recorded_pr(self):
+        self.hub.progress(self.jid, "PR opened", pr_urls=[A])
+        self.held("review", "--pr", A2)
+        self.held("review", "--pr", A2, "--pr", B)
+        self.drop(A2)
+        rc, out = self.run_("builder", "review", "--pr", A, "--pr", B)
+        self.assertEqual(rc, 0, out)
+
+    def test_qa_request_and_done_refuse_it_until_one_is_dropped(self):
+        self.run_("builder", "review", "--pr", A)
+        self.hub.progress(self.jid, "one more", pr_urls=[A, A2])
+        with mock.patch.object(self.jobcli, "_qa_required", return_value=True):
+            self.held("qa-request", "--pr", A, "--sha", "a" * 40, "--results-file", self.body)
+        self.states = {A: "MERGED", A2: "OPEN"}
+        self.held("done", "--pr", A)
+        self.drop(A2)
+        rc, out = self.run_("builder", "done", "--pr", A)
+        self.assertEqual((rc, self.state()), (0, "done"), out)
+
+    def test_a_drop_note_does_not_excuse_an_open_pr(self):
+        self.hub.progress(self.jid, "PR dropped: %s (said so)" % A2)
+        self.states = {A2: "OPEN"}
+        self.held("review", "--pr", A, "--pr", A2)
+
+    def test_a_pr_of_another_repo_is_still_not_dropped(self):
+        other = "https://github.com/me/lib/pull/9"
+        self.states = {other: "CLOSED"}
+        self.assertEqual(self.run_("builder", "pr-drop", "--pr", other, "--reason", "r")[0], 2)
+
+    def test_a_job_with_a_fast_fix_pr_of_devops_still_finishes(self):
+        self.run_("builder", "review", "--pr", A)
+        self.hub.progress(self.jid, "devops: fix PR %s for me/app (auto-merge on)" % A2)
+        self.states = {A: "MERGED"}
+        rc, out = self.run_("builder", "done", "--pr", A)
+        self.assertEqual((rc, self.state()), (0, "done"), out)
+
+
+class ClassicSecondPrTest(ManagedCase):
+    managed = False
+
+    def test_a_classic_job_may_have_two_prs_on_one_repo(self):
+        rc, out = self.run_("builder", "review", "--pr", A, "--pr", A2)
+        self.assertEqual(rc, 0, out)
+        self.states = {A: "MERGED", A2: "MERGED"}
+        rc, out = self.run_("builder", "done", "--pr", A)
+        self.assertEqual((rc, self.w.jobs[self.jid]["state"]), (0, "done"), out)
+
+    def test_an_unrecorded_pr_is_still_not_dropped(self):
+        self.states = {A2: "CLOSED"}
+        self.assertEqual(self.run_("builder", "pr-drop", "--pr", A2, "--reason", "r")[0], 2)
 
 
 class DenyTest(unittest.TestCase):

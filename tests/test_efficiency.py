@@ -275,6 +275,22 @@ class Proposals(PmCase):
         self.assertEqual((rc, p["state"], p["decision_note"]), (0, "dismissed", "the second workflow is needed"), out)
         self.assertIn("the second workflow is needed", self.w.board_log("agent-improvement")[-1])
 
+    def test_a_long_reason_never_hides_the_numbers(self):
+        self.w.history = similar()
+        for _ in range(4):
+            jid, runs = self.slow_job(ci=30)
+            rc, out = self.pm(runs[0], "propose", "--job", jid, "--title", "T" * 300, "--why", "both workflows run " * 200)
+            self.assertEqual(rc, 0, out)
+            self.end("pm")
+        self.hub_lane()
+        self.w.create_job("hub", "me/kit", "Tune", "p", board_id="agent-improvement", state="awaiting_approval", flow="v3")
+        before = len(self.pms())
+        self.run_for(60)
+        said = self.pms()[before][0].stdin
+        self.assertIn("from 4 jobs", said)
+        self.assertEqual(said.count("30 CI runs; 5 similar jobs: median 2"), 3, "the newest three")
+        self.assertEqual(said.count("Cause found by the project manager: both workflows run"), 3)
+
     def test_a_proposal_waits_for_a_job_on_its_board(self):
         self.w.proposals.append({"id": "e1", "cause": "repeat:abc", "board_id": "hub-fixes", "title": "T", "state": "open",
                                  "created_at": 1, "evidence": []})

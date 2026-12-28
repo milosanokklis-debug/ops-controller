@@ -554,7 +554,7 @@ class EfficiencyTest(PmCase):
             body = [a for a in self.hub.sent if a[0] == "propose_efficiency"][-1][1][0]
             self.assertEqual((body["cause"], body["excess_minutes"], body["excess_usd"], body["board_id"]),
                              ("slow:o/main:ops-builder:ci", 12.5, 1.2, "agent-improvement"))
-            self.assertEqual(body["evidence"], "Cause found by the project manager: %s\n30 CI runs" % WHY)
+            self.assertEqual(body["evidence"], "30 CI runs\nCause found by the project manager: " + WHY)
             self.assertIn(WHY, self.log(board)[-1])
 
     def test_the_board_of_a_repeat_and_a_named_one(self):

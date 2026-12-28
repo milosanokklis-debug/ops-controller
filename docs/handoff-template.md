@@ -1,6 +1,6 @@
 # The handoff template
 
-- Edit the block here and in `agents-src/qualifier.md.tmpl`: they stay identical.
+- Edit the block here, in `agents-src/qualifier.md.tmpl` and in `docs/hub/job-planner.md`: they stay identical.
 - Check a file: `python3 tests/handoff_check.py <handoff.md>` (rules: `opsctl/handoff.py`).
 - An empty section says "None."
 - Good `Check:`: the step 1 example. Bad: "tests pass".

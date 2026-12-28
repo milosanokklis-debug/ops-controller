@@ -86,9 +86,9 @@ Claude usage as opsctl sees it; near/ok force it by hand; record reads a statusL
 
 ### `opsctl docs`
 
-read-only: print the hub guide, the command reference, the PM's or DevOps' page, ops-hub's API doc or the Builder's procedures
+read-only: print the hub guide, the command reference, ops-hub's API doc or the procedures of the PM, DevOps, the Builder, the project planner or the Job-planner
 
-- `{guide,opsctl,pm,devops,api,builder}`: default guide
+- `{guide,opsctl,pm,devops,api,builder,planner,job-planner}`: default guide
 
 ## Commands with their own parser
 
@@ -322,6 +322,16 @@ builder: every PR is merged or dropped; the job is done
 
 - `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
 - `--pr PR` (required): a PR of the job; its other recorded PRs are checked too
+
+### `opsctl job pr-open`
+
+builder of an AI-managed project: open the job's one PR on this repo, from the job's pushed branch; refused when the repo already has one for this job
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+- `--repo REPO` (required): owner/name, one of the job's repos
+- `--title TITLE` (required)
+- `--body-file BODY_FILE` (required)
+- `--draft`
 
 ### `opsctl job pr-drop`
 

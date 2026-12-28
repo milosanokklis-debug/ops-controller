@@ -6,7 +6,7 @@ import os
 import unittest
 from unittest import mock
 
-from opsctl import cli, limits, projectcli
+from opsctl import cli, limits, projectcli, state
 from opsctl.hub import CliHub
 from tests.fakes import FakeHubCli, tmpdir
 from tests.memhub3 import World
@@ -133,6 +133,54 @@ class PowersTest(PmCase):
                 self.done("priority", "--job", jid, "--to", "0", "--why", WHY, board=board)
                 self.assertEqual(self.w.jobs[jid]["priority"], 0)
                 self.assertEqual(self.log(board), ["manager: priority: %s (job %s to 0)" % (WHY, jid)])
+
+    def test_move_to_another_board(self):
+        for (board, jid), to in zip(self.boards(), (STANDING, self.pid)):
+            with self.subTest(board=board):
+                self.hub.sent.clear()
+                self.done("move", "--job", jid, "--to", to, "--why", WHY, board=board)
+                self.assertEqual([c for c in self.hub.sent if c[0] == "move_job"], [("move_job", (jid, to), {})])
+                self.assertEqual(len(self.writes()), 2)  # the move and its log entry
+                self.assertEqual(self.log(board), ["manager: move: %s (job %s to %s)" % (WHY, jid, to)])
+
+    def test_a_move_the_hub_refuses_shows_its_reason_and_is_not_logged(self):
+        jid = self.in_project(role="section")
+        rc, out = self.run_("move", "--job", jid, "--to", STANDING, "--why", WHY)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("a project's section job stays on its project", out)
+        self.assertEqual(self.log(), [])
+
+    def test_cancel_of_a_job_the_hub_or_the_pm_made(self):
+        for board, key in ((self.pid, "project:%s:section:a:1" % self.pid), (self.pid, "project:%s:job:pm:failed:x" % self.pid),
+                           (STANDING, "pm:%s:failed:x" % STANDING)):
+            with self.subTest(key=key):
+                jid = (self.in_project if board == self.pid else self.on_board)(idempotency_key=key)
+                before = len(self.log(board))
+                self.hub.sent.clear()
+                self.done("cancel", "--job", jid, "--why", WHY, board=board)
+                self.assertEqual(self.w.jobs[jid]["state"], "cancelled")
+                self.assertEqual(len(self.writes()), 2)
+                self.assertEqual([c for c in self.hub.sent if c[0] == "cancel_job"], [("cancel_job", (jid, "PM: " + WHY), {})])
+                self.assertEqual(self.log(board)[before:], ["manager: cancel: %s (job %s)" % (WHY, jid)])
+
+    def test_cancel_of_a_persons_job_or_the_plan_job_is_the_owners(self):
+        for board, key in ((self.pid, None), (self.pid, "project:%s:job:console-1" % self.pid), (self.pid, "project:%s:plan" % self.pid),
+                           (STANDING, None), (STANDING, "console-1")):
+            with self.subTest(board=board, key=key):
+                jid = (self.in_project if board == self.pid else self.on_board)(idempotency_key=key)
+                self.assertIn("escalate", self.refused("cancel", "--job", jid, "--why", WHY, board=board))
+                self.assertEqual(self.w.jobs[jid]["state"], "building")
+
+    def test_cancel_of_a_closed_job_is_refused(self):
+        for state in ("done", "failed", "dead", "cancelled"):
+            jid = self.on_board(state=state, idempotency_key="pm:x:" + state)
+            self.assertIn(state, self.refused("cancel", "--job", jid, "--why", WHY, board=STANDING))
+
+    def test_one_new_job_per_question(self):
+        argv = self.new_job(fault="question:q7")
+        first, second = (self.done(*argv).split()[-1] for _ in range(2))
+        self.assertEqual(first, second)
+        self.assertEqual(self.w.jobs[first]["idempotency_key"], "pm:question:q7")
 
     def test_retry_of_a_failed_or_dead_job(self):
         for board, jid in self.boards():
@@ -328,6 +376,7 @@ class LimitsTest(PmCase):
         jid = self.in_project()
         failed = self.in_project(state="failed")
         waiting = self.in_project(state="awaiting_approval")
+        section = self.in_project(role="section", idempotency_key="project:%s:section:a:1" % self.pid)
         self.w._set_flag(jid, "devops", "x", "device:d1")
         qid = self.question(jid)
         why = ("--why", WHY)
@@ -337,9 +386,11 @@ class LimitsTest(PmCase):
                 ("priority", ("priority", "--job", jid, "--to", "1", *why), self.plan),
                 ("retry", ("retry", "--job", failed, *why), self.plan),
                 ("restart", ("restart", "--job", jid, *why), self.plan),
+                ("sections", ("move", "--job", jid, "--to", STANDING, *why), self.plan),
+                ("sections", ("cancel", "--job", section, *why), self.plan),
                 ("new_job", self.new_job(), self.plan),
                 ("clear_flag", ("clear-flag", "--job", jid, "--kind", "devops", *why), self.plan)):
-            with self.subTest(key=key):
+            with self.subTest(argv[0], key=key):
                 self.asks(key)
                 self.assert_stopped(self.pid, key, *argv, flag_job=flag_job)
                 self.assertFalse(os.path.exists(os.path.join(self.state, "requests")))
@@ -515,6 +566,8 @@ class HubCallsTest(unittest.TestCase):
             hub.approve_job("j1")
             hub.submit_job("j1")
             hub.set_priority("j1", 0)
+            hub.move_job("j1", "general-work")
+            hub.put_project_goal("p1", "People find a date")
             hub.retry_job("j1", "why")
             hub.board("general-work")
             hub.log_board("general-work", "manager: x", "j1")
@@ -523,7 +576,9 @@ class HubCallsTest(unittest.TestCase):
             hub.read_board_message(7)
             self.assertEqual([(c[1], c[2], json.loads(c[3]) if len(c) > 3 else None) for c in fake.calls()], [
                 ("POST", "/jobs/j1/approve", {}), ("POST", "/jobs/j1/submit", {}),
-                ("POST", "/jobs/j1/priority", {"priority": 0}), ("POST", "/jobs/j1/retry", {"note": "why"}),
+                ("POST", "/jobs/j1/priority", {"priority": 0}),
+                ("POST", "/jobs/j1/board", {"board_id": "general-work"}),
+                ("PATCH", "/projects/p1", {"goal": "People find a date"}), ("POST", "/jobs/j1/retry", {"note": "why"}),
                 ("GET", "/boards/general-work", None),
                 ("POST", "/boards/general-work/log", {"text": "manager: x", "job_id": "j1"}),
                 ("POST", "/boards/general-work/log", {"text": "manager: x"}),
@@ -573,3 +628,85 @@ class FastFixLinkTest(PmCase):
         self.refused(*self.link(), board=STANDING)
         self.w.fast_fixes["f1"]["undo_pr"] = "https://github.com/o/main/pull/9"
         self.refused(*self.link())
+
+
+class EfficiencyTest(PmCase):
+    """`propose` files what the listener saved about a job; only the PM of a proposal's hub-lane board decides it."""
+
+    def listener(self, **kw):
+        state.update(self.state, listener=kw)
+
+    def signal(self, jid, cause="slow:o/main:ops-builder:ci", at=1):
+        return {"job_id": jid, "cause": cause, "evidence": "30 CI runs", "minutes": 12.5, "usd": 1.2, "at": at}
+
+    def propose(self, jid, *more):
+        return ("propose", "--job", jid, "--title", "Twice", "--why", WHY, *more)
+
+    def test_the_numbers_and_the_cause_come_from_the_saved_signal(self):
+        for board, jid in self.boards():
+            self.listener(efficiency={"signals": {"a": self.signal(jid)}})
+            self.assertIn("agent-improvement", self.done(*self.propose(jid), board=board))
+            body = [a for a in self.hub.sent if a[0] == "propose_efficiency"][-1][1][0]
+            self.assertEqual((body["cause"], body["excess_minutes"], body["excess_usd"], body["board_id"]),
+                             ("slow:o/main:ops-builder:ci", 12.5, 1.2, "agent-improvement"))
+            self.assertEqual(body["evidence"], "30 CI runs\nCause found by the project manager: " + WHY)
+            self.assertIn(WHY, self.log(board)[-1])
+
+    def test_the_board_of_a_repeat_and_a_named_one(self):
+        jid = self.in_project()
+        self.listener(efficiency={"signals": {"a": self.signal(jid, "repeat:0123456789ab")}})
+        self.done(*self.propose(jid))
+        self.assertEqual(self.w.proposals[0]["board_id"], "hub-fixes")
+        self.w.proposals.clear()
+        self.done(*self.propose(jid, "--board", "agent-improvement"))
+        self.assertEqual(self.w.proposals[0]["board_id"], "agent-improvement")
+
+    def test_the_signal_of_the_running_event_is_filed(self):
+        jid = self.in_project()
+        signals = {"pm:a": self.signal(jid, at=1), "pm:b": self.signal(jid, "repeat:0123456789ab", at=2)}
+        self.listener(efficiency={"signals": signals}, aux={"x:pm": {"role": "pm", "board": self.pid, "key": "pm:a"}})
+        self.done(*self.propose(jid))
+        self.listener(efficiency={"signals": signals})
+        self.done(*self.propose(jid))
+        self.assertEqual([p["cause"].split(":")[0] for p in self.w.proposals], ["slow", "repeat"])
+
+    def test_propose_is_refused_without_a_signal_or_on_another_boards_job(self):
+        jid, other = self.in_project(), self.on_board()
+        self.assertIn("no slow or repeat signal", self.refused(*self.propose(jid)))
+        self.listener(efficiency={"signals": {"a": self.signal(other)}})
+        self.refused(*self.propose(jid))
+        self.assertIn("not a job of this board", self.refused(*self.propose(other)))
+
+    def proposed(self, board="agent-improvement"):
+        """An open proposal the hub lane's listener has read, and the event job of that board."""
+        self.hub = Recorder(self.w.device("h1", "hub"))
+        self.w.proposals.append({"id": "e1", "cause": "slow:x", "board_id": board, "title": "T", "state": "open", "evidence": []})
+        self.listener(efficiency={"proposals": {"e1": board}})
+        return self.w.create_job("hub", "o/kit", "Tune", "p", board_id=board, state="building", drive="auto")
+
+    def decide(self, *how):
+        return ("decide", "--proposal", "e1", "--why", WHY, *how)
+
+    def test_accept_names_the_fix_job(self):
+        event = self.proposed()
+        self.done(*self.new_job(fault="proposal:e1"), board="agent-improvement", job=event)
+        fix = next(j["id"] for j in self.w.jobs.values() if j["title"] == "Fix the parser")
+        self.done(*self.decide("--accept", "--fix-job", fix), board="agent-improvement", job=event)
+        self.assertEqual((self.w.proposals[0]["state"], self.w.proposals[0]["fix_job_id"]), ("accepted", fix))
+        self.assertIn(WHY, self.w.board_log("agent-improvement")[-1])
+
+    def test_only_the_pm_of_the_proposals_board_decides(self):
+        event = self.proposed(board="hub-fixes")
+        fix = self.w.create_job("hub", "o/kit", "Tune", "p", board_id="agent-improvement", state="building")
+        self.assertIn("board", self.refused(*self.decide("--dismiss"), board="agent-improvement", job=fix))
+        self.hub = Recorder(self.w.device("d1", "work"))
+        for board, _ in self.boards():
+            self.refused(*self.decide("--dismiss"), board=board)
+        self.assertEqual(self.w.proposals[0]["state"], "open")
+        self.hub = Recorder(self.w.device("h1", "hub"))
+        self.done(*self.decide("--dismiss"), board="hub-fixes", job=event)
+
+    def test_accept_needs_the_fix_job_and_dismiss_takes_none(self):
+        event = self.proposed()
+        for how in (("--accept",), ("--dismiss", "--fix-job", event)):
+            self.assertIn("--fix-job", self.refused(*self.decide(*how), board="agent-improvement", job=event))

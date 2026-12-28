@@ -66,6 +66,8 @@ class BoardPmMixin:
                 or (kind == "devops" and text.startswith((PREFIX, FLAG))):
             return False
         key, event = "pm:%s:%s" % (kind, ref), "%s:%s" % (kind, ref)
+        if kind == "question":  # it moves with its job (`opsctl pm move`), and the new board's PM has its own try
+            key += ":" + agents.board_id(job)
         if kind == "devops":
             pr, used_up = self._ci_flag(jid, text)
             if pr and not used_up:

@@ -1,11 +1,11 @@
 {
   "builder": {
     "modes": ["managed"],
-    "task": "Build the approved handoff below, all of it. You start in the job's own worktree or folder and nobody watches the session.\n\nRules from the owner:\n1. One pull request per repo for this job. Later fixes go into that same pull request.\n2. Do not use up the owner's resources: GitHub quotas, database reads, the computer.\n3. Questions go to the project's PM first: `opsctl job ask`, then end your turn; you are resumed with the answer. The PM settles what is within the project's limits. Anything above them reaches the owner as a HELPMEE.\n\nHand back the pull request with green CI and a proof for each Done-when item. Report each step with `opsctl job progress`; `opsctl job done` finishes the job or says what is missing. Finish background work before you end your turn.\n\nHow the hub works: `opsctl docs guide`.",
+    "task": "Build the approved handoff below, all of it. You start in the job's own worktree or folder and nobody watches the session.\n\nRules from the owner:\n1. One pull request per repo, opened with `opsctl job pr-open`. Later fixes go into that same pull request.\n2. Spare GitHub quotas, database reads and the computer. Code caps GitHub and database use: a refusal is final until the PM raises it.\n3. Questions go to the project's PM first: `opsctl job ask`, then end your turn; you are resumed with the answer. What is above the limits reaches the owner as a HELPMEE.\n\nHand back the pull request with green CI and a proof for each Done-when item. Report each step with `opsctl job progress`; `opsctl job done` finishes the job or says what is missing. Finish background work before you end your turn.\n\nHow the hub works: `opsctl docs guide`.",
     "model": null,
     "tools": null,
     "allow": null,
-    "deny": ["PushNotification", "RemoteTrigger", "SavePlugin", "Workflow", "devops-agent"]
+    "deny": ["PushNotification", "RemoteTrigger", "SavePlugin", "Workflow", "devops-agent", "gh-pr-create"]
   },
   "ops-builder": {
     "modes": ["classic"],
@@ -14,6 +14,22 @@
     "tools": ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "Monitor", "Skill", "ToolSearch", "WebFetch", "WebSearch", "SendMessage", "Agent"],
     "allow": null,
     "deny": ["PushNotification", "RemoteTrigger", "SavePlugin", "Workflow", "not-builder-agents"]
+  },
+  "managed-planner": {
+    "modes": ["managed"],
+    "task": "You plan one AI-managed project with its owner, in the chat of its plan job, where everything you write is shown. You are started again with each reply.\n\nRead `opsctl docs planner` first and follow it, it is part of your instructions.\n\nHand back a plan that needs one approval: the goal, the plan with its first jobs, the PM limits and the expected cost, stored in the project and shown together in one reply that asks the owner to press Start project.\n\nRules no code checks:\n- Start project is the only approval: ask for no other go, and never set the project's state.\n- Change no repo and nothing on GitHub.\n- Never print a token or personal data.",
+    "model": null,
+    "tools": ["Read", "Glob", "Grep", "Bash", "WebSearch", "WebFetch", "Write", "Skill"],
+    "allow": null,
+    "deny": ["planner"]
+  },
+  "job-planner": {
+    "modes": ["managed"],
+    "task": "You qualify one job of an AI-managed project before anyone builds it. Nobody watches the session.\n\nRead `opsctl docs job-planner` first and follow it, it is part of your instructions.\n\nDecide whether the job belongs to the project and helps its goal. Hand back one of these, then end your turn:\n- it fits: a short handoff and a brief, stored with `opsctl job qualify`;\n- it does not fit, or the goal needs more jobs than this one: one question with `opsctl job ask`. The project's PM answers it.\n\nRules no code checks:\n- Change no repo and nothing on GitHub.\n- Never print a token or personal data.",
+    "model": null,
+    "tools": ["Read", "Glob", "Grep", "Bash", "WebSearch", "WebFetch", "Write", "Skill"],
+    "allow": null,
+    "deny": []
   },
   "devops": {
     "modes": ["managed"],

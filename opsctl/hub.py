@@ -360,6 +360,22 @@ class CliHub:
         q = "&".join("%s=%s" % (k, quote(str(v), safe="")) for k, v in (("repo", repo), ("limit", limit)) if v)
         return self._ok("GET", "/jobs/history" + ("?" + q if q else ""))[1] or []
 
+    def job_numbers(self, job_id=None):
+        """hub v3.114: job_history rows with waiting_minutes, ci_runs, cost_usd and tokens: the lane's 50 newest done jobs,
+        or [the one job], in any state."""
+        return self._ok("GET", "/jobs/history?" + ("detail=1" if job_id is None else "job=%s" % _jid(job_id)))[1] or []
+
+    def propose_efficiency(self, body):
+        """hub v3.114: evidence on the one live proposal of its cause: {id, cause, board_id, state, created, added}."""
+        return self._ok("POST", "/efficiency-proposals", body)[1]
+
+    def efficiency_proposals(self):
+        """hub v3.114, hub lane only: the open proposals with their evidence and saving {minutes, usd}, oldest first."""
+        return self._ok("GET", "/efficiency-proposals?state=open")[1] or []
+
+    def decide_efficiency(self, proposal_id, body):
+        return self._ok("POST", "/efficiency-proposals/%s/decide" % _jid(proposal_id), body)[1]
+
     def job(self, job_id, progress_since=None):
         """One job by id (any state), or None when the hub does not know it. progress_since: as in jobs()."""
         q = "" if progress_since is None else "?progress_since=%d" % progress_since
@@ -410,6 +426,10 @@ class CliHub:
     def set_priority(self, job_id, priority):
         return self._ok("POST", "/jobs/%s/priority" % _jid(job_id), {"priority": priority})[1]
 
+    def move_job(self, job_id, board_id):
+        """v3.103: to another board of the lane; 409 for a project's plan or section job, 403 where the owner must approve."""
+        return self._ok("POST", "/jobs/%s/board" % _jid(job_id), {"board_id": board_id})[1]
+
     def retry_job(self, job_id, note):
         return self._ok("POST", "/jobs/%s/retry" % _jid(job_id), {"note": _cap(note, MAX_NOTE)})[1]
 
@@ -450,6 +470,10 @@ class CliHub:
     def put_project_limits(self, project_id, limits):
         """v3.108: the PM limits of a managed project; a device writes the draft the owner approves with Start project."""
         return self._ok("PATCH", "/projects/%s" % _jid(project_id), {"limits": limits})[1]
+
+    def put_project_goal(self, project_id, goal):
+        """v3.103: a device sets it only while the project is planning."""
+        return self._ok("PATCH", "/projects/%s" % _jid(project_id), {"goal": goal})[1]
 
     def put_project_sections(self, project_id, sections, estimate=None):
         body = {"sections": list(sections)}

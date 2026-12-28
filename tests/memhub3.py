@@ -7,6 +7,7 @@ they set and clear, helpmee cleared only by a person, last_activity_at on device
 """
 import copy
 import itertools
+import re
 import time
 
 from opsctl.hub import HubError, LeaseLost
@@ -50,6 +51,9 @@ class World:
         self.chat = []             # v3.25: job chat messages (seq, job_id, role, kind, body, actor, client_id)
         self.estimates = True      # False: a hub before v3.32, qualify answers 422 to the estimate key
         self.history = []          # GET /jobs/history rows (v3.32), newest first
+        self.numbers = {}          # job id -> its GET /jobs/history?job=<id> row (v3.114)
+        self.proposals = []        # efficiency proposals (v3.114), with their evidence
+        self.efficiency = None     # 404 or 422: what a hub before v3.114 answers to its routes and parameters
         self.chat_routes = True    # False: a hub before v3.25, the chat routes answer 404
         self.projects = {}         # v3.27 projects (sections and changes inside)
         self.fast_fixes = {}       # v3.115 fast fix records, by id
@@ -629,6 +633,62 @@ class DeviceHub:
         self._log("job_history", repo, limit)
         return [r for r in self.w.history if repo in (None, r["repo"])][:limit or 50]
 
+    # ---- v3.114 numbers per job and efficiency proposals
+    def _efficiency_routes(self):
+        if self.w.efficiency:
+            _err(self.w.efficiency, "bad_body" if self.w.efficiency == 422 else "not_found")
+
+    def job_numbers(self, jid=None):
+        self._log("job_numbers", jid)
+        self._efficiency_routes()
+        rows = self.w.history if jid is None else [self.w.numbers[jid]] if jid in self.w.numbers else []
+        return copy.deepcopy(rows[:50])
+
+    def propose_efficiency(self, body):
+        self._log("propose_efficiency", body["cause"])
+        self._efficiency_routes()
+        if set(body) != {"cause", "board_id", "title", "job_id", "evidence", "excess_minutes", "excess_usd"} \
+                or re.search(r"\s", body["cause"]) or body["board_id"] not in ("hub-fixes", "agent-improvement") \
+                or len(body["title"]) > 200 or len(body["evidence"]) > 4000:
+            _err(422, "bad_body")
+        if self._job(body["job_id"])["lane"] != self.lane:
+            _err(403, "wrong_lane")
+        p = next((p for p in self.w.proposals if p["cause"] == body["cause"] and p["state"] == "open"), None)
+        created = p is None
+        if created:
+            p = {**{k: body[k] for k in ("cause", "board_id", "title")}, "id": "e%d" % (len(self.w.proposals) + 1),
+                 "state": "open", "created_at": self.w.now, "evidence": []}
+            self.w.proposals.append(p)
+        added = body["job_id"] not in [e["job_id"] for e in p["evidence"]]
+        if added:
+            p["evidence"].append({"job_id": body["job_id"], "at": self.w.now, "text": body["evidence"],
+                                  **{k: body[k] for k in ("excess_minutes", "excess_usd")}})
+        return {**{k: p[k] for k in ("id", "cause", "board_id", "state")}, "created": created, "added": added}
+
+    def _hub_lane(self):
+        self._efficiency_routes()
+        if self.lane != "hub":
+            _err(403, "forbidden")
+
+    def efficiency_proposals(self):
+        self._log("efficiency_proposals")
+        self._hub_lane()
+        return [dict(copy.deepcopy(p), saving={k: sum(e["excess_" + k] for e in p["evidence"]) for k in ("minutes", "usd")})
+                for p in self.w.proposals if p["state"] == "open"]
+
+    def decide_efficiency(self, proposal_id, body):
+        self._log("decide_efficiency", proposal_id, body["decision"])
+        self._hub_lane()
+        p = next((p for p in self.w.proposals if p["id"] == proposal_id), None) or _err(404, "not_found")
+        fix = body.get("fix_job_id")
+        if set(body) - {"decision", "fix_job_id", "reason"} or (body["decision"] == "accept") != bool(fix) \
+                or (fix and self._job(fix).get("board_id") != p["board_id"]):
+            _err(422, "bad_body")
+        if p["state"] != "open":
+            _err(409, "bad_state")
+        p.update(state="accepted" if fix else "dismissed", fix_job_id=fix, decision_note=body["reason"])
+        return copy.deepcopy(p)
+
     # ---- v3.25 job chat
     def _chat_job(self, jid):
         if not self.w.chat_routes:
@@ -870,6 +930,24 @@ class DeviceHub:
         self._job(jid)["priority"] = priority
         return self.w.view(self.w.jobs[jid])
 
+    def move_job(self, jid, board_id):
+        self._log("move_job", jid, board_id)
+        j = self._job(jid)
+        if j.get("project_role") in ("plan", "section"):
+            _err(409, "bad_state", "a project's %s job stays on its project" % j["project_role"])
+        if board_id in self.w.projects:
+            j.update(project_id=board_id, project_role="change", board_id=None)
+        else:
+            j.update(project_id=None, project_role=None, board_id=board_id)
+        return self.w.view(j)
+
+    def cancel_job(self, jid, note=None):
+        self._log("cancel_job", jid, note)
+        j = self._job(jid)
+        if j["state"] not in ("done", "failed", "dead", "cancelled"):
+            j.update(state="cancelled", holder=None, lease_expires_at=None)
+        return self.w.view(j)
+
     def retry_job(self, jid, note):
         self._log("retry_job", jid, note)
         j = self._job(jid)
@@ -958,6 +1036,14 @@ class DeviceHub:
         if p["state"] != "planning":
             _err(403, "forbidden", "only the owner changes limits")
         p["limits_draft"] = copy.deepcopy(limits)
+        return self.w.project_view(p)
+
+    def put_project_goal(self, pid, goal):
+        self._log("put_project_goal", pid)
+        p = self._project(pid)
+        if p["state"] != "planning":
+            _err(403, "forbidden", "a device sets the goal and the limits draft only while the project is planning")
+        p["goal"] = goal.strip()
         return self.w.project_view(p)
 
     def put_project_sections(self, pid, sections, estimate=None):

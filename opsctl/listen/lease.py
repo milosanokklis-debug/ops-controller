@@ -3,6 +3,7 @@ import time
 
 from opsctl import metrics, progress, state
 from opsctl.hub import HubError, LeaseLost
+from opsctl.listen import efficiency
 from opsctl.listen.common import GONE, MAIN, PidHandle, _open_questions, priority, _utc
 
 
@@ -19,7 +20,7 @@ class LeaseMixin:
                 "scribe_q": self.scribe_q,
                 "project_seen": self.project_seen, "manager_q": self.manager_q, "manager_runs": self.manager_runs,
                 "pm_q": self.pm_q, "pm_watch": self.pm_watch, "pm_jobs": self.pm_jobs, "pm_runs": self.pm_runs,
-                "pm_tries": self.pm_tries, "pm_routes": self.pm_routes, "fast_fixes": self.fast_fixes,
+                "pm_tries": self.pm_tries, "pm_routes": self.pm_routes, "efficiency": self.efficiency, "fast_fixes": self.fast_fixes,
                 "progress": self.progress, "audit": self.audit,
                 "selftest_tried": self.selftest_tried,
                 "build_full": full, "build_blocked": self._build_blocked(full),
@@ -46,6 +47,7 @@ class LeaseMixin:
             dict(d.get(k) or {}) for k in ("pm_q", "pm_watch", "pm_jobs", "pm_runs", "pm_tries"))
         self.fast_fixes = {k: v for k, v in (d.get("fast_fixes") or {}).items() if isinstance(v, dict) and isinstance(v.get("f"), dict)}
         self.pm_routes = d.get("pm_routes") or None  # a hub that refused may be updated now
+        self.efficiency = efficiency.saved(d.get("efficiency"))
         self.selftest_tried = {k: v for k, v in (d.get("selftest_tried") or {}).items() if isinstance(v, str)}
         self.ci = {k: v for k, v in (d.get("ci") or {}).items() if isinstance(v, dict)}
         self.progress = {k: v for k, v in (d.get("progress") or {}).items()

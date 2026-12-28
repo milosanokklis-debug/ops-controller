@@ -24,21 +24,26 @@ COMMAND = "python3 -I %s || exit 2" % shlex.quote(os.path.join(HERE, "opsctl", "
 
 
 @contextlib.contextmanager
-def _record(state_dir, jid):
-    """The job's {count, limit} to change in place, held under its lock and stored afterwards."""
+def record(state_dir, jid, folder, fresh):
+    """The job's {count, limit} in <state dir>/<folder> (fresh when it has none) to change in place, held under its lock
+    and stored afterwards."""
     if not _ID.match(jid):
         raise ValueError("bad job id %r" % jid)
-    path = os.path.join(state_dir, "searches", jid + ".json")
+    path = os.path.join(state_dir, folder, jid + ".json")
     with state.locked(path + ".lock"):
         try:
             with open(path) as f:
                 rec = json.load(f)
         except FileNotFoundError:
-            rec = {"count": 0, "limit": LIMIT}
+            rec = fresh
         except ValueError as e:
             raise ValueError("%s is not valid JSON (%s)" % (path, e))
         yield rec
         settings.write_atomic(path, json.dumps(rec))
+
+
+def _record(state_dir, jid):
+    return record(state_dir, jid, "searches", {"count": 0, "limit": LIMIT})
 
 
 def take(state_dir, jid):

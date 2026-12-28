@@ -28,10 +28,11 @@ _TOKEN = re.compile(r"""(?P<comment>(?<![^\s;&|()])\#[^\n]*)|(?P<redirect>&?[<>]
 _QUOTED = re.compile(r"""'([^']*)'|"((?:[^"\\]|\\[\s\S])*)"|\\([\s\S])""")
 _HEREDOC = re.compile(r"""<<-?\s*(['"]?)([\w.-]+)\1""")
 # words that stand before the command they run, and what may stand between the two
-_BEFORE = re.compile(r"\w+=.*|--|!|\{|if|then|elif|else|while|until|do|time", re.S)
+_BEFORE = re.compile(r"\w+=.*|--|!|\{|if|then|elif|else|while|until|do", re.S)
 _WRAPPER = {"env", "timeout", "nice", "nohup", "sudo", "stdbuf", "xargs", "command", "exec", "npx", "bunx", "pnpx", "npm",
-            "pnpm", "yarn", "dlx"}
+            "pnpm", "yarn", "dlx", "time"}
 _WRAPPER_ARG = re.compile(r"-(?![vV]$).*|\d\S*|\{\}|[A-Z]+")
+_SHELLS = {"sh", "bash", "dash", "zsh"}
 _WITH_VALUE = {"-R", "--repo", "-c", "--config", "-e", "--env", "--cwd"}
 _MAX_DEPTH = 5
 
@@ -70,10 +71,12 @@ def _scan(text, found, depth=0, quoted=False):
         token = m[0]
         if m["word"]:
             words.append(token)
-            for part in re.findall(_DOUBLE, token):
-                if "$(" in part or "`" in part:
-                    _scan(part[1:-1], found, depth + 1, quoted=True)
+            for part in _QUOTED.finditer(token):
+                if part[2] and ("$(" in part[2] or "`" in part[2]):
+                    _scan(part[2], found, depth + 1, quoted=True)
         elif m["op"]:
+            if token == "(" and quoted and not outer and not text.endswith("$", 0, m.start()):
+                continue  # plain text
             opens = token == "(" or token == "`" and not in_backticks
             if token == "`":
                 in_backticks = opens
@@ -99,7 +102,7 @@ def _count(words, found, depth):
     words = [_plain(w) for w in words]
     i, wrapped = 0, False
     while i < len(words) and (_BEFORE.fullmatch(words[i]) or words[i] in _WRAPPER
-                              or wrapped and _WRAPPER_ARG.fullmatch(words[i])):
+                              or wrapped and (_WRAPPER_ARG.fullmatch(words[i]) or _option_value(words, i))):
         wrapped = wrapped or words[i] in _WRAPPER
         i += 1
     if i == len(words):
@@ -107,18 +110,24 @@ def _count(words, found, depth):
     name, rest = os.path.basename(words[i]), words[i + 1:]
     if name == "gh":
         found["gh"] = found.get("gh", 0) + 1
-        if _verbs(rest) in (["run", "rerun"], ["workflow", "run"]):
+        if _verbs(rest) in (["run", "rerun"], ["workflow", "run"]) and not {"-h", "--help"} & set(rest):
             found["ci-runs"] = found.get("ci-runs", 0) + 1
     elif re.fullmatch(r"wrangler(@\S*)?", name):
         if _verbs(rest) in (["d1", "execute"], ["d1", "export"]) and {"--remote", "--remote=true"} & set(rest):
             found["d1-remote"] = found.get("d1-remote", 0) + 1
-    elif name in ("sh", "bash", "dash", "zsh"):
+    elif name in _SHELLS:
         script = next((k for k, w in enumerate(rest) if re.fullmatch(r"-\w*c", w)), len(rest))
         _scan(" ".join(rest[script + 1:script + 2]), found, depth + 1)
     elif name == "eval":
         _scan(" ".join(rest), found, depth + 1)
-    elif "--" in rest:  # opsctl job proof run ... -- <command>
+    elif name == "opsctl" and "--" in rest:  # opsctl job proof run ... -- <command>
         _count([shlex.quote(w) for w in rest[rest.index("--"):]], found, depth)
+
+
+def _option_value(words, i):
+    """words[i] is the value of a wrapper's short option (`env -u NAME gh`), not the command it runs."""
+    name = os.path.basename(words[i]).partition("@")[0]
+    return bool(re.fullmatch(r"-[A-Za-z]", words[i - 1])) and name not in _SHELLS | {"gh", "wrangler", "eval", "opsctl"}
 
 
 def _verbs(args):
@@ -158,7 +167,10 @@ def set_limit(state_dir, jid, kind, limit):
 def main(env, stdin, err):
     signal.alarm(LOCK_WAIT)
     try:
-        wanted = uses(json.load(stdin)["tool_input"]["command"])
+        given = json.load(stdin)["tool_input"]
+        if "ws" in given and "command" not in given:  # Monitor on a WebSocket runs no command
+            return 0
+        wanted = uses(given["command"])
         over = take(env["OPSCTL_STATE_DIR"], env["OPSCTL_JOB_ID"], wanted) if wanted else None
     except Exception as e:  # noqa: BLE001 (any other exit code would let the command run)
         err.write("Command refused: its use of GitHub and the database could not be counted (%s: %s).\n" % (type(e).__name__, e))

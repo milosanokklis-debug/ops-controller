@@ -41,6 +41,7 @@ class CountTest(unittest.TestCase):
                         "gh workflow run ci.yml --ref x"],
             (2, 2, 0): ["gh run rerun 5 && gh run rerun 6"],
             (0, 0, 1): [D1, "wrangler d1 execute hub --remote --file q.sql", "npx --yes wrangler@4 d1 export hub --remote",
+                        "npx -y wrangler@4 d1 execute hub --remote",
                         "npx wrangler --config w.toml d1 execute hub --command x --remote", "cd w && npx wrangler d1 execute h --remote"],
             (1, 0, 1): [D1 + "; gh pr list"],
             (0, 0, 0): ["git status", 'opsctl job ask --text "about gh"', "opsctl job ask --text 'gh pr list; gh run rerun 5'",

@@ -115,7 +115,7 @@ Role `pm` in the role table, for an AI-managed project (`mode: managed`) and for
   gave to Devops, and every event while the project's usage cap or a login hold is on. Mode unreadable: nothing starts.
 - A Job-planner's `Does not fit:` and `More jobs:` questions are events like any other question. `opsctl pm move` puts a job
   on another board, `opsctl pm cancel` ends one that the plan or a PM started; both are held to the limit `sections`. In a
-  run of an owner message `cancel` ends any job but the plan job, and that message is the yes to it.
+  run of an owner message `cancel` ends any job but the plan job, under the same limit.
 - `opsctl pm` checks `limits.above` before it acts and writes a `manager:` line with the reason. A standing board has no
   stored limits: the defaults hold and only the repos of the event's job are its own.
 - At most `PM_RUNS` (20) runs per board and UTC day, then one HELPMEE `PM limit: ...` that day. A project's events and

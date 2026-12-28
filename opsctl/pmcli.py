@@ -233,16 +233,17 @@ def _move(a):
 
 
 def _cancel(a):
-    """In a run the owner's message started, any job but the plan job; in an event run only one the plan or a PM started."""
+    """In a run the owner's message started, any job but the plan job; in an event run only one the plan or a PM started.
+    The limit holds in both."""
     jid = a.job["id"]
     if a.job.get("state") in ENDED:
         raise Refused("job %s is already %s" % (jid, a.job["state"]))
     if a.seq is None:
         if not NOT_A_PERSONS.match(a.job.get("idempotency_key") or ""):
             raise Refused("job %s was not started by the plan or a PM, so only the owner cancels it: escalate" % jid)
-        a.held()
     elif a.job.get("project_role") == "plan":
         raise Refused("job %s is the project's plan job: it is never cancelled" % jid)
+    a.held()
     a.hub.cancel_job(jid, PREFIX + a.args.why)
     a.log(a.entry("job " + jid))
     a.out.write("cancelled\n")

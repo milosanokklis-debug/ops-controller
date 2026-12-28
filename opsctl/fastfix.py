@@ -309,7 +309,7 @@ def _undo(hub, jid, job, project, args, env, out):
 OPS = {"open": _open, "permanent": _permanent, "undo": _undo}
 
 
-def command(hub, jid, role, args, env, out):
+def command(hub, jid, args, env, out):
     if args.op != "permanent":
         args.reason = jobcli._TOKEN.sub("[cut]", " ".join(args.reason.split()))
         if not 0 < len(args.reason) <= jobcli.REASON_MAX:

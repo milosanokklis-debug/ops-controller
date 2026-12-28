@@ -2311,7 +2311,7 @@ def _fix_pr(hub, jid, role, args, env, out):
 
 def _fast_fix(hub, jid, role, args, env, out):
     from opsctl import fastfix
-    return fastfix.command(hub, jid, role, args, env, out)
+    return fastfix.command(hub, jid, args, env, out)
 
 
 REPO_NAME = re.compile(r"(?!\.)[A-Za-z0-9_.-]{1,100}")

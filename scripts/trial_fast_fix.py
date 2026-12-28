@@ -124,7 +124,9 @@ class Trial:
             records = self.records()
             if done(records):
                 return records
-            check(name, time.time() < end, "not within %d s" % PATIENCE) if time.time() >= end else time.sleep(ROUND)
+            if time.time() >= end:
+                check(name, False, "not within %d s" % PATIENCE)
+            time.sleep(ROUND)
 
     def clone(self, topic, files):
         """A fresh clone on devops/<topic> with one commit that writes files."""

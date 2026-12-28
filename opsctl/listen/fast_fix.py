@@ -167,7 +167,10 @@ class FastFixMixin:
         if pr == f["undo_pr"] and f["permanent_pr"]:  # a person may have merged it since its last read
             e["next"].pop(f["permanent_pr"], None)
             view = self._fast_view(e, f["permanent_pr"], now, PERMANENT_EVERY)
-            if view is None or ci.read(view)["merged"]:
+            if view is None:  # tried again here in ten minutes, so the read of its own waits longer
+                e["merge_next"][pr], e["next"][f["permanent_pr"]] = now + PERMANENT_EVERY, now + 2 * PERMANENT_EVERY
+                return None
+            if ci.read(view)["merged"]:
                 e["next"][f["permanent_pr"]] = 0
                 return None
         rc, said = self.gh(agents.pr_repo(pr), ["pr", "merge", pr, "--squash", "--match-head-commit", sha])

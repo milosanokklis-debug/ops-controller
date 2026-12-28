@@ -1,6 +1,6 @@
 # Minimal agent instructions: plan
 
-Status: in use. The follow-ups F1 to F11 shorten the agent files. In AI-managed projects the Builder has no agent file: see "Base Claude and the role table".
+Status: in use. The follow-ups F1 to F11 shorten the agent files. In AI-managed projects the Builder has no agent file, and in classic projects `ops-builder` has none: see "Base Claude and the role table". The other agents follow: see "Moving a classic agent to the role table".
 
 ## Research
 
@@ -108,11 +108,11 @@ This is a rewording of the loop the Builder runs today. No call, flag or order c
 
 Owner's decision (2026-12-26): "Base Claude is goated, ensure that in the new build base Claude is the builder with minimal instructions. In fact all agents should have minimal instructions and instead different sets of tasks, managed permissions to do different things."
 
-So in AI-managed projects (`mode: managed`) a role is plain Claude Code: no agent file, no forced skills, no changed system prompt. Two things set it apart, its task and its permissions, and both are one entry in `opsctl/roles.json`. Where a later section of the managed-mode project says "a new agent file", it means an entry in this table. Classic projects still start the agent files.
+So in AI-managed projects (`mode: managed`) a role is plain Claude Code: no agent file, no forced skills, no changed system prompt. Two things set it apart, its task and its permissions, and both are one entry in `opsctl/roles.json`. Where a later section of the managed-mode project says "a new agent file", it means an entry in this table. Classic projects start an agent from the table when its own entry has `classic`, and its agent file otherwise.
 
 | Field | Holds |
 |---|---|
-| `modes` | Where the listener starts the role from the table: `["managed"]`, or `[]` for not yet |
+| `modes` | Where the listener starts the role from the table: `managed` (AI-managed projects; the key is the role; `pm` also on standing boards), `classic` (everywhere else; the key is the agent's name), or `[]` for not yet |
 | `task` | What the role is given and what it must hand back |
 | `model` | `null` for the job's tier, or `sonnet`, `opus` |
 | `tools` | `null` for all built-in tools, or the list of built-in tools it gets |
@@ -122,7 +122,7 @@ So in AI-managed projects (`mode: managed`) a role is plain Claude Code: no agen
 To add a role:
 1. Add the entry. A missing field, an unknown field or an unknown deny group stops `opsctl` at start with the role's name.
 2. Add its word cap as `role:<name>=<words>` in `scripts/verify.sh`. A role without a cap fails the check.
-3. Leave `modes` empty until the listener can start it. Only the Builder starts from the table now; the auxiliary roles (`_launch_aux`) still start their agent files, and the section that builds a role connects it.
+3. Leave `modes` empty until the listener can start it. Builder jobs (`builder` in managed projects, `ops-builder` in classic ones) and the project manager (`pm`, from `_launch_aux`) start from the table now; the other auxiliary roles still start their agent files, and the section that builds a role connects it.
 4. Test its denies in `tests/test_managed_launch.py`.
 
 Write what a role must not do as a `deny`, not in its `task`. These hold for every role in the table, in code, and an entry cannot switch them off:
@@ -209,3 +209,136 @@ Critical, before F5. Repos: ops-controller, ops-hub, personal-planner. Delete `a
 4. Delete the deprecated ui-forge and ui-builder: F11.
 
 Open question: build F2 and F3 first, before any cut? Default: yes.
+
+
+## Moving a classic agent to the role table
+
+Owner's rules for every move: replay past jobs first, lose no safety rule, one agent can be undone alone, a word cap on every task text. `ops-builder` went first (job c04322e9). An entry whose key is an agent's name and whose `modes` has `classic` starts that agent, in every lane and classic project, without `--agent`.
+
+How to move one:
+1. Read the agent file and sort every rule. Code enforces it: name the function or the test, and drop the sentence. It is a safety rule no code enforces: it goes in the task text, or gets a deny. It is a how-to: it goes on a page the agent reads when it needs it (`opsctl docs builder` is the Builders' page).
+2. Add the entry with `"modes": []`, a task of at most 150 words that says what the agent is given, what it hands back and which page to read, and only the tools and subagents of its agent file. `--tools` does not limit which subagents `Agent` may start: deny the others by name, as `not-builder-agents` does. A subagent of a plugin this repo does not know is not on that list; it runs under the session's own denies. Fewer tools and subagents also make the first turn smaller.
+3. Add its cap `role:<name>=<words>` in `scripts/verify.sh`, and a test that names each procedure its page must keep (`tests/test_classic_table.py`, `PageTest`).
+4. Replay three finished jobs of that agent, on the tier they ran with, and judge each diff against its handoff's Done-when list. `scripts/replay_job.py` does it for a Builder, away from the real hub and GitHub. A role with another trigger (a flag, a PR to review, a question) needs its prompt and stand-in answers added there first.
+5. Only when all three pass, set `"modes": ["classic"]`, record the changed launches in `tests/fixtures/classic_launch.json`, and check that only that agent's rows changed. Teach `agent_of` in `tests/fakes.py` the new entry.
+6. Ask one real session with the new launch to do what it must not do, and quote the refusal in the PR.
+
+How to undo one: set that entry's `modes` back to `[]` and merge. Its agent file is still there, so the next job starts from it. The same pull request updates the tests that record the shipped table (`tests/test_roles.py`, `tests/test_classic_table.py`, `tests/fixtures/classic_launch.json`) and puts the agent on the list below. A session that started from the table ends on it. No other agent changes.
+
+### Measured: ops-builder
+
+Words an ops-builder session loads (2026-12-27):
+
+| | Agent file | Role table |
+|---|---|---|
+| Agent file | 1,710 | 0 |
+| Forced skills (dev-loop 1,990, code-principles 962, ponytail 375) | 3,327 | 0 |
+| Listener prompt without the job's text | 151 | 232 (task 148) |
+| **Own words at launch** | **5,188** | **232** |
+| Page read on demand (`opsctl docs builder`) | 0 | 1,499 |
+| Repo CLAUDE.md (this change added 20 words about the table) | 254 | 274 |
+| Input tokens, first turn (Sonnet, same handoff, same day) | 29,126 | 33,475 |
+| Input tokens, second turn (skills or page loaded) | 36,877 | 34,780 |
+
+The first turn is larger, not smaller: without an agent file's `tools:` line the session lists every tool of the account's connectors (about 107), which it may not use. After the first turn the new launch is the smaller one. Fewer connectors on the device's account is what lowers the first number.
+
+Three past jobs built again with the new launch, on Sonnet as before, by `scripts/replay_job.py`. The old side is the first session of the job's own Builder (its run log); the new side is one run.
+
+| Job (PR), mode | Side | Turns | Minutes | Cost | Tokens in / cache write / cache read / out | First turn | Checks |
+|---|---|---|---|---|---|---|---|
+| 37f61636 (#635), light | old | 26 | 20.6 | $0.42 | 40 / 65,718 / 831,212 / 7,663 | 29,975 | CI green, merged |
+| | new | 19 | 40.3 | $0.40 | 34 / 61,888 / 847,973 / 7,105 | 33,469 | `verify.sh` exit 0 |
+| 4b929d7b (#550), light | old | 37 | 59.5 | $0.56 | 60 / 72,916 / 1,553,986 / 10,916 | 31,640 | CI green, merged |
+| | new | 24 | 34.0 | $0.51 | 42 / 63,246 / 1,062,493 / 7,705 | 33,923 | `verify.sh` exit 0 |
+| cabe2c2e (#602), critical | old | 52 | 54.5 | $2.64 | 82 / 109,015 / 3,349,273 / 20,200 | 31,518 | CI green, merged |
+| | new | 66 | 45.3 | $2.44 | 82 / 108,485 / 3,557,249 / 23,234 | 34,311 | `verify.sh` exit 0 |
+
+Each new run met every Done-when item of its handoff that can be met before a merge, opened an issue and a draft PR, reported its step, asked for QA and merged nothing by hand; the critical one also ran both reviewers and the verifier and recorded the gate. Minutes are mostly waiting for the full checks on a busy PC. The first attempt at 37f61636 was stopped and started again because of a fault in the replay's own setup (its folder path was too long for Chromium's socket), not in the launch. All three ran with QA Kevin required, so the path where a light job merges its own pull request was not replayed. After them the task got three short lines, no new permission: change only the job's repos, no personal data, where a security finding goes.
+
+### Follow-up jobs
+
+Paste one at a time, in this order. Each is a hub job for `milosanokklis-debug/ops-controller`. An agent leaves this list when its entry has `classic` (`tests/test_classic_table.py` fails while an agent file is in neither place, or in two groups).
+
+**(a) Move local-builder, agent-maker and agent-researcher to base Claude**
+
+Agents: `local-builder`, `agent-maker`, `agent-researcher`
+
+```
+Move local-builder, agent-maker and agent-researcher to base Claude
+
+Classic jobs of `local-builder`, `agent-maker` and `agent-researcher` start as base Claude from their own entries in `opsctl/roles.json`. All three use the page `opsctl docs builder`; what only one of them does (local-builder: no worktree, `opsctl job finish --report-file`; agent-maker: the `make-agent` skill; agent-researcher: the `agent-research` skill and the reader subagent) goes in its task or its skill. Keep `local_deny` in `opsctl/agents.py` for local-builder, its Google Drive, Docs and Slides tools (`_connector_hook`), and the rule that web pages reach agent-researcher only through `agent-research-reader`. `scripts/replay_job.py` needs a local job without a PR for local-builder.
+
+Rules from the owner: replay first (three finished jobs per agent, on the tier they ran with, away from the real hub, GitHub and the owner; the agent stays off when one fails). No safety rule is lost: a sentence leaves the text only when code enforces it, shown by file and function or a test. Each agent can be undone alone, by setting its `modes` back to `[]`. Each task text is at most 150 words, with a cap in `scripts/verify.sh`. Follow "Moving a classic agent to the role table" in `docs/plans/minimal-instructions.md`, use the one role table and the one launch path, keep the agent files, and show words and first-turn tokens before and after in the PR.
+```
+
+**(b) Move the five UI stage agents to base Claude**
+
+Agents: `ui-tokens`, `ui-components`, `ui-layout`, `ui-state`, `ui-qa`
+
+```
+Move the five UI stage agents to base Claude
+
+Classic jobs of `ui-tokens`, `ui-components`, `ui-layout`, `ui-state` and `ui-qa` start as base Claude from their own entries in `opsctl/roles.json`. Each stage's catalog and the `ui-stages` rule book are read when the stage needs them, not at launch. Keep the `design/` ledger, the missing-input rule, the catalog license rule, and for ui-qa the `ui-qa-checker` subagent and the browser limits (`browser_deny`). `agents-src/ui-stage.md.tmpl` and `scripts/gen_ui_stages.py` stay until the last follow-up. Judge the replays on screenshots as well as on the Done-when list.
+
+Rules from the owner: replay first (three finished jobs per agent, on the tier they ran with, away from the real hub, GitHub and the owner; the agent stays off when one fails). No safety rule is lost: a sentence leaves the text only when code enforces it, shown by file and function or a test. Each agent can be undone alone, by setting its `modes` back to `[]`. Each task text is at most 150 words, with a cap in `scripts/verify.sh`. Follow "Moving a classic agent to the role table" in `docs/plans/minimal-instructions.md`, use the one role table and the one launch path, keep the agent files, and show words and first-turn tokens before and after in the PR.
+```
+
+**(c) Move devops, qa-kevin and taskmaster to base Claude**
+
+Agents: `devops`, `qa-kevin`, `taskmaster`
+
+```
+Move devops, qa-kevin and taskmaster to base Claude
+
+The entries `devops`, `qa-kevin` and `taskmaster` in `opsctl/roles.json` have a task and denies but start nothing yet. Connect them: `_launch_aux` (`opsctl/listen/aux_agents.py`) starts them from the table, and `agents.prompt` shows the flag, the review and the check in the table prompt (today it refuses them with a ValueError). Their procedures go on on-demand pages. Keep the deny groups `devops`, `qa` and `taskmaster`, Devops's own secrets rule (it may use the owner's secrets file, no other agent may), the check token that goes to the taskmaster only, QA Kevin's read-only checkout, and that none of them merges. Without `--agent` the guard hook sees no agent name: the sets with Devops in them, `NOGO_AGENTS` and `DEVOPS_AGENTS` in `plugins/kit-core/scripts/orchestrator-guard.py`, must still know its session, proved by a test before the switch. `scripts/replay_job.py` needs a flag, a PR and a check to replay.
+
+Rules from the owner: replay first (three finished jobs per agent, on the tier they ran with, away from the real hub, GitHub and the owner; the agent stays off when one fails). No safety rule is lost: a sentence leaves the text only when code enforces it, shown by file and function or a test. Each agent can be undone alone, by setting its `modes` back to `[]`. Each task text is at most 150 words, with a cap in `scripts/verify.sh`. Follow "Moving a classic agent to the role table" in `docs/plans/minimal-instructions.md`, use the one role table and the one launch path, keep the agent files, and show words and first-turn tokens before and after in the PR.
+```
+
+**(d) Move the qualifiers, the project planner and BigBossSteven to base Claude**
+
+Agents: `qualifier`, `project-qualifier`, `project-planner`, `bigbosssteven`
+
+```
+Move the qualifiers, the project planner and BigBossSteven to base Claude
+
+`qualifier`, `project-qualifier`, `project-planner` and `bigbosssteven` start as base Claude from their own entries in `opsctl/roles.json`. The handoff template (`docs/handoff-template.md`) is read on demand with an `opsctl docs` page. Keep `qualifier_deny`, `PLANNER_DENY` and `STEVEN_DENY`, the advisor turned off, read-only repos, which `service:` and `console:` answers count as the owner's, and that only the owner approves. The table prompt has to show Steven's questions and the skipped ones. Replay by qualifying three past tasks again and comparing the handoffs with the approved ones.
+
+Rules from the owner: replay first (three finished jobs per agent, on the tier they ran with, away from the real hub, GitHub and the owner; the agent stays off when one fails). No safety rule is lost: a sentence leaves the text only when code enforces it, shown by file and function or a test. Each agent can be undone alone, by setting its `modes` back to `[]`. Each task text is at most 150 words, with a cap in `scripts/verify.sh`. Follow "Moving a classic agent to the role table" in `docs/plans/minimal-instructions.md`, use the one role table and the one launch path, keep the agent files, and show words and first-turn tokens before and after in the PR.
+```
+
+**(e) Move the project roles and the consoles to base Claude**
+
+Agents: `project-manager`, `project-scribe`, `lane-console`, `project-console`, `concierge-console`
+
+```
+Move the project roles and the consoles to base Claude
+
+`project-manager` and `project-scribe` (`opsctl/listen/aux_agents.py`), and `lane-console`, `project-console` and `concierge-console` (`ARGV`, `PROJECT_ARGV` and `CONCIERGE_ARGV` in `opsctl/console.py`) start as base Claude from their own entries in `opsctl/roles.json`. The consoles do not go through `agents.command` today: they use the same function for the entry's permissions, not a second launch path. Keep `MANAGER_DENY` and `CONSOLE_DENY`, the limits on owner turns and event turns, the approvals only the owner gives, and each console's own files. A running console session keeps the launch it started with. Replay stored owner messages against a stand-in hub.
+
+Rules from the owner: replay first (three finished jobs per agent, on the tier they ran with, away from the real hub, GitHub and the owner; the agent stays off when one fails). No safety rule is lost: a sentence leaves the text only when code enforces it, shown by file and function or a test. Each agent can be undone alone, by setting its `modes` back to `[]`. Each task text is at most 150 words, with a cap in `scripts/verify.sh`. Follow "Moving a classic agent to the role table" in `docs/plans/minimal-instructions.md`, use the one role table and the one launch path, keep the agent files, and show words and first-turn tokens before and after in the PR.
+```
+
+**(f) Move the auditors and the helper agents to base Claude**
+
+Agents: `agent-audit`, `hub-audit`, `agent-improver`, `hub-improver`, `Explore`, `ui-qa-checker`, `agent-research-reader`, `agent-improver-research`, `lane-console-events`
+
+```
+Move the auditors and the helper agents to base Claude
+
+The four auditors `agent-audit`, `hub-audit`, `agent-improver` and `hub-improver` (`opsctl/listen/audit.py`, `opsctl/selftest.py`) start as base Claude from their own entries in `opsctl/roles.json`, and so do the console's event turns, `lane-console-events` (`EVENT_ARGV` in `opsctl/console.py`). The helpers `Explore`, `ui-qa-checker`, `agent-research-reader` and `agent-improver-research` are started by another agent, not by the listener: they stay subagent definitions, cut to a short task and their tools, because a tool list is their only limit. Keep `AUDIT_DENY`, that the web readers have no tools but the web, that the event turn never reaches the owner's session, and the planted-fault self-tests, which must still find every fault.
+
+Rules from the owner: replay first (three finished jobs per agent, on the tier they ran with, away from the real hub, GitHub and the owner; the agent stays off when one fails). No safety rule is lost: a sentence leaves the text only when code enforces it, shown by file and function or a test. Each agent can be undone alone, by setting its `modes` back to `[]`. Each task text is at most 150 words, with a cap in `scripts/verify.sh`. Follow "Moving a classic agent to the role table" in `docs/plans/minimal-instructions.md`, use the one role table and the one launch path, keep the agent files, and show words and first-turn tokens before and after in the PR.
+```
+
+**(g) Delete the agent files and forced-skill text no launch uses**
+
+Agents: none, the clean-up after the others
+
+```
+Delete the agent files and forced-skill text no launch uses
+
+Start only when every agent above runs from the table and none was undone in the last two weeks. Delete each file in `agents/` that no launch, subagent call or setup step uses, the templates and generators that only made those files (`agents-src/`, `scripts/gen_qualifiers.py`, `scripts/gen_ui_stages.py`), `agents/shared/hub-builder.md` once the page is its only copy, their word caps, `_classic_deny` and the `--agent` branch of `agents.command`, and the text that tells an agent to load skills at the start. After this the way back is a revert of this one pull request, so it changes nothing else. The rules on replays and on `modes` apply to the last check: one finished job per role replayed after the deletion.
+
+Rules from the owner: replay first (three finished jobs per agent, on the tier they ran with, away from the real hub, GitHub and the owner; the agent stays off when one fails). No safety rule is lost: a sentence leaves the text only when code enforces it, shown by file and function or a test. Each agent can be undone alone, by setting its `modes` back to `[]`. Each task text is at most 150 words, with a cap in `scripts/verify.sh`. Follow "Moving a classic agent to the role table" in `docs/plans/minimal-instructions.md`, use the one role table and the one launch path, and show words and first-turn tokens before and after in the PR.
+```

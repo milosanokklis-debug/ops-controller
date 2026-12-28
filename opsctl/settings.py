@@ -15,6 +15,8 @@ One XDG_CONFIG_HOME is one device profile: the ops-hub CLI keeps its device id a
                                              when its checkout moved (D1 backup, migrations, deploy, /health)
      "qa_kevin": false,                      QA Kevin reviews this lane's PR jobs too (opsctl/qa.py); the work lane
                                              always needs him, so false there changes nothing
+     "standing_board_pm": true,              the project manager handles the events of standing boards (jobs without a
+                                             project); false: BigBossSteven and Devops do, an AI-managed project keeps its own
      "agent_limits": true,                   listener-started agents run in a systemd user scope (opsctl/proc.py)
      "agent_memory_max_pct": 40,             one agent's MemoryMax, % of the PC's RAM (5-90)
      "agent_cpu_quota_pct": 50,              one agent's CPUQuota, % of all cores (5-100)
@@ -45,7 +47,7 @@ import urllib.parse
 LANES = ("personal", "work", "hub")
 DEFAULTS = {"lane": None, "usage_threshold_pct": 90, "github": {"default": None, "accounts": {}}, "work_root": None, "max_builds": 2,
             "max_builds_per_repo": 3, "ci_fix_attempts": 3, "planner_url": None, "hub_deploy": False,
-            "qa_kevin": False, "agent_limits": True, "agent_memory_max_pct": 40, "agent_cpu_quota_pct": 50,
+            "qa_kevin": False, "standing_board_pm": True, "agent_limits": True, "agent_memory_max_pct": 40, "agent_cpu_quota_pct": 50,
             "agents_memory_max_pct": 75, "agents_cpu_quota_pct": 75,
             "context_sources": [], "owner_site_clients": [],
             "infra_caps": {"cost_usd_month": 25,
@@ -117,7 +119,7 @@ def _check(p, s):
         m = s[k]
         if isinstance(m, bool) or not isinstance(m, int) or not lo <= m <= hi:
             raise SettingsError("%s: %s must be an integer %d-%d, not %r" % (p, k, lo, hi, m))
-    for k in ("hub_deploy", "qa_kevin", "agent_limits"):
+    for k in ("hub_deploy", "qa_kevin", "standing_board_pm", "agent_limits"):
         if not isinstance(s[k], bool):
             raise SettingsError("%s: %s must be true or false, not %r" % (p, k, s[k]))
     u = s["planner_url"]
@@ -165,7 +167,7 @@ def load(env=os.environ):
     data = _read(p)
     s = copy.deepcopy(DEFAULTS)
     for k in ("lane", "usage_threshold_pct", "work_root", "max_builds", "max_builds_per_repo", "ci_fix_attempts",
-              "planner_url", "hub_deploy", "qa_kevin", "agent_limits", "context_sources", "owner_site_clients", "infra_caps", *_PCT):
+              "planner_url", "hub_deploy", "qa_kevin", "standing_board_pm", "agent_limits", "context_sources", "owner_site_clients", "infra_caps", *_PCT):
         if k in data:
             s[k] = data[k]
     if "github" in data:

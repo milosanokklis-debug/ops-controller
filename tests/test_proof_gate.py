@@ -60,6 +60,13 @@ class MissingTest(unittest.TestCase):
         self.assertEqual(proof.missing(job, proofs + [p("2", "command")], self.heads), [])
         self.assertEqual(proof.missing(job, proofs, self.heads), ["step 2: no passing proof"])
 
+    def test_a_none_expected_step_with_a_pathless_note_is_record_only(self):
+        for files in ("none expected; a fix goes in the files of steps 1 and 2", "none expected", "none; see above."):
+            self.assertEqual(handoff.record_only("## Steps\n1. **One**\n   Files: %s\n" % files), {1}, files)
+        for files in ("none expected; a fix goes in `a.py`", "none expected; else a.py", "none; then src/x",
+                      "none expected, then a", "none expected; README.md"):
+            self.assertEqual(handoff.record_only("## Steps\n1. **One**\n   Files: %s\n" % files), set(), files)
+
     def test_a_step_that_names_a_file_still_needs_red_and_green(self):
         for files in ("Files: `a.py`", "Files: none yet, then `a.py`", "Files: none\n   Files: `a.py`"):
             job = dict(self.job, handoff=HANDOFF.replace("2. **Two**\n", "2. **Two**\n   %s\n" % files))

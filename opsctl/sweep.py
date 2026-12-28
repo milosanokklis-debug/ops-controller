@@ -60,7 +60,7 @@ from calendar import timegm
 from types import SimpleNamespace
 from urllib.parse import quote
 
-from opsctl import checksite, metrics, state
+from opsctl import checksite, metrics, ref_delete, state
 from opsctl.accounts import AccountError
 from opsctl.cleaner import repo_lock, session_dir_name
 from opsctl.footprint import HUB_OWNER, HUB_REPOS
@@ -606,9 +606,25 @@ class Sweep:
                 self.failed.append("%s: %s" % (repo, e))
         return out
 
+    def holds_removed(self, it):
+        """Whether the branch has, besides what the default branch has, a commit the owner had deleted."""
+        try:
+            gone = ref_delete.removed(self.sd, self.env)
+            if not gone:
+                return False
+            commits, more = self.pages(it["repo"], "compare/HEAD...%s" % it["sha"], "commits")
+        except (OSError, ValueError) as e:
+            raise SweepError("cannot tell whether it holds a removed commit: %s" % e)
+        if more:
+            raise SweepError("too many commits to tell whether it holds a removed one")
+        return any(c["sha"] in gone for c in commits)
+
     def delete(self, it):
         try:
             if it.get("tag"):
+                if self.holds_removed(it):
+                    self.say("%s kept without a tag: it holds a commit that an approved deletion removed" % it["target"])
+                    return False
                 ref = "refs/tags/deleted/%s/%s" % (it["branch"], time.strftime("%Y-%m-%d", time.gmtime(self.now)))
                 try:
                     self.gh(it["repo"], "api", "-X", "POST", "repos/%s/git/refs" % it["repo"], "-f", "ref=" + ref,

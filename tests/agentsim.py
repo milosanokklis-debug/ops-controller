@@ -4,6 +4,7 @@ import io
 import json
 
 from opsctl import jobcli
+from tests.fakes import agent_of
 
 HEAD = "9" * 40  # the head of every scripted PR
 
@@ -62,7 +63,7 @@ class ScriptLauncher:
         if not self.scripts:
             raise AssertionError("unexpected launch: %r" % (cmd.argv,))
         agent, script, ticks = self.scripts.pop(0)
-        got = cmd.argv[cmd.argv.index("--agent") + 1]
+        got = agent_of(cmd)
         if got != agent:
             raise AssertionError("launched %s, expected %s" % (got, agent))
         return ScriptHandle(script, cmd, env, self.hub, ticks=ticks, pid=next(self.pids))

@@ -1,0 +1,272 @@
+"""`opsctl pm ...`: what the project manager (PM) of an AI-managed project or a standing board may do on its own board.
+
+The listener names the board in OPSCTL_BOARD_ID; OPSCTL_JOB_ID is the project's plan job, or on a standing board the job
+of the event, and gets the HELPMEEs. Every action needs --why, is held to the board's limits first (opsctl/limits.py) and
+is logged as `manager: <action>: <why>` in the project's changes or the board's log (hub contract v3.109).
+Exit 0 done, 1 hub error, 2 refused.
+"""
+import json
+import os
+import sys
+import time
+from typing import NamedTuple
+
+from opsctl import config, state
+from opsctl.agents import board_id, is_plan
+from opsctl.hub import HubError, seconds
+from opsctl.jobcli import _ID, ENDED, Refused, _gh, _Parser, request_restart
+from opsctl.projectcli import (CLAIM_PROOF_HELP, CLEARABLE, hold_to_limits, log_change, open_helpmees, pr_state,
+                               refuse_owners_question, start_fix_job, with_proof)
+
+BOARD_PRIORITY = {"hub-fixes": 1, "agent-improvement": 3}  # where the hub puts a new job by its priority (v3.103)
+RETRYABLE = ("failed", "dead")
+RUNNING = ("qualifying", "building", "review")
+PREFIX = "PM: "  # starts its devops flags and HELPMEEs; hub v3.109 takes such a HELPMEE on a done job of a standing board
+LAST_PROGRESS = 500
+
+
+def parser():
+    p = _Parser(prog="opsctl pm", description="the project manager's commands on its own board")
+    sub = p.add_subparsers(dest="action", parser_class=_Parser, required=True)
+
+    def action(name, text, job=True):
+        c = sub.add_parser(name, help=text)
+        if job:
+            c.add_argument("--job", required=True, help="a job of this board")
+        c.add_argument("--why", required=True, help="what you decided and where that comes from; the owner reads it in the log")
+        return c
+
+    s = sub.add_parser("show", help="JSON: the board's jobs with state, waiting time, last progress, flags and CI of open PRs, "
+                       "and its log")
+    s.add_argument("--job", help="one job in full instead: task, handoff, progress, questions, flags")
+    a = action("answer", "answer an open question on a job")
+    a.add_argument("--question", required=True)
+    a.add_argument("--text", required=True)
+    a.add_argument("--proof-file", help=CLAIM_PROOF_HELP)
+    action("approve", "approve an AUTO job that waits for approval")
+    action("priority", "change a job's priority").add_argument("--to", required=True, type=int, choices=range(4),
+                                                               help="0 is the most urgent")
+    action("retry", "start a failed or dead job again")
+    action("restart", "ask the listener to restart the job's agent; it reads --why")
+    action("devops", "give the job to Devops with what you found")
+    n = action("new-job", "start a fix or change job on this board, once per fault; at most 3 a day", job=False)
+    n.add_argument("--fault", required=True, help="the event key you were started for, e.g. failed:<job id>")
+    n.add_argument("--title", required=True)
+    n.add_argument("--prompt-file", required=True)
+    n.add_argument("--repo")
+    n.add_argument("--related-repo", action="append", default=[])
+    action("clear-flag", "clear a settled devops or stalled flag").add_argument("--kind", required=True, choices=CLEARABLE)
+    o = action("note", "log what you saw or decided", job=False)
+    o.add_argument("--job", help="the job of this board it is about")
+    o.add_argument("--proof-file", help=CLAIM_PROOF_HELP)
+    e = action("escalate", "one HELPMEE to the owner", job=False)
+    e.add_argument("--text", required=True, help="what the owner must do, and your recommendation")
+    e.add_argument("--proof-file", help=CLAIM_PROOF_HELP)
+    return p
+
+
+def main(argv, env=None, hub=None, out=None, gh=None):
+    """gh: argv -> (rc, stdout), for the PRs in `show` (default: the gh CLI)."""
+    env = os.environ if env is None else env
+    out = out or sys.stdout
+    try:
+        return _run(argv, env, hub, out, gh or _gh)
+    except Refused as e:
+        out.write("opsctl pm: refused: %s\n" % e)
+        return 2
+    except HubError as e:
+        out.write("opsctl pm: hub said: %s\n" % e)
+        return 1
+
+
+def _run(argv, env, hub, out, gh):
+    event_id, board = env.get("OPSCTL_JOB_ID") or "", env.get("OPSCTL_BOARD_ID") or ""
+    if env.get("OPSCTL_ROLE") != "pm" or not _ID.match(event_id) or not _ID.match(board):
+        raise Refused("only for a project manager the listener started (OPSCTL_ROLE, OPSCTL_JOB_ID, OPSCTL_BOARD_ID)")
+    args = parser().parse_args(list(argv))
+    if args.action != "show" and not args.why.strip():
+        raise Refused("--why may not be empty")
+    if hub is None:
+        from opsctl.hub import CliHub
+        hub = CliHub(cli=config.hub_cli(), env=dict(env))
+    if args.action == "show":
+        shown = _own_job(hub, board, args.job) if args.job else _board(hub, board, env, gh)
+        out.write(json.dumps(shown, indent=1, sort_keys=True) + "\n")
+        return 0
+    job = _own_job(hub, board, getattr(args, "job", None) or event_id)
+    p = _project(hub, job) if job.get("project_id") else _standing(job if job["id"] == event_id else hub.job(event_id) or {}, board)
+    entry = lambda detail="": "manager: %s: %s%s" % (args.action, args.why.strip(), " (%s)" % detail if detail else "")
+    ACTIONS[args.action](Act(hub, p, job, event_id, args, env, out, entry))
+    return 0
+
+
+class Act(NamedTuple):
+    """One action: p is the board as limits.above reads it, job the job it is about, event_id where a HELPMEE goes."""
+    hub: object
+    p: dict
+    job: dict
+    event_id: str
+    args: object
+    env: dict
+    out: object
+    entry: object
+
+    def held(self, **does):
+        hold_to_limits(self.hub, self.p, self.args.action, "job " + self.job["id"], self.event_id, **does)
+
+    def log(self, text, job_id=None, kind="note"):
+        log_change(self.hub, self.p, text, job_id or self.job["id"], kind=kind)
+
+
+def _own_job(hub, board, jid):
+    job = hub.job(jid)
+    if not job or board_id(job) != board:
+        raise Refused("job %s is not a job of this board" % jid)
+    return job
+
+
+def _project(hub, job):
+    p = hub.get_project(job["project_id"])
+    if p.get("mode") != "managed":
+        raise Refused("project %s is not AI-managed: it has no project manager" % job["project_id"])
+    return p
+
+
+def _standing(event, board):
+    """A standing board has no stored limits: the defaults hold, and only the repos of the event's job are its own."""
+    return {"id": board, "standing": True, "mode": "managed", "limits": None, "lane": event.get("lane"), "repos": _repos(event)}
+
+
+def _repos(job):
+    return [r for r in [job.get("repo")] + list(job.get("related_repos") or []) if r]
+
+
+def _answer(a):
+    q = next((q for q in a.job.get("questions") or [] if q.get("id") == a.args.question and q.get("answer") is None), None)
+    if q is None:
+        raise Refused("question %s is not an open question on job %s" % (a.args.question, a.job["id"]))
+    if is_plan(a.job) and q.get("audience") == "owner":
+        raise Refused("question %s is the owner's (a PLAN job): leave it open" % q["id"])
+    say = with_proof(lambda t: a.entry("question %s on job %s: %s" % (q["id"], a.job["id"], t)), a.args)
+    refuse_owners_question(a.hub, a.p, q, a.args.text)
+    a.hub.answer(q["id"], a.args.text)
+    a.log(say(a.args.text))
+    a.out.write("answered\n")
+
+
+def _approve(a):
+    if is_plan(a.job):
+        raise Refused("job %s is a PLAN job: only the owner approves it" % a.job["id"])
+    a.held(texts=[a.job.get(k) for k in ("title", "prompt", "handoff")], repos=_repos(a.job))
+    a.hub.approve_job(a.job["id"])
+    a.log(a.entry("job " + a.job["id"]))
+    a.out.write("approved\n")
+
+
+def _priority(a):
+    a.held()
+    a.hub.set_priority(a.job["id"], a.args.to)
+    a.log(a.entry("job %s to %d" % (a.job["id"], a.args.to)))
+    a.out.write("priority %d\n" % a.args.to)
+
+
+def _retry(a):
+    if a.job.get("state") not in RETRYABLE:
+        raise Refused("job %s is %s; only a failed or dead job is retried" % (a.job["id"], a.job.get("state")))
+    a.held()
+    a.hub.retry_job(a.job["id"], a.args.why)
+    a.log(a.entry("job " + a.job["id"]))
+    a.out.write("retried\n")
+
+
+def _restart(a):
+    if a.job.get("state") not in RUNNING:
+        raise Refused("job %s is %s: no agent of it runs, so there is nothing to restart" % (a.job["id"], a.job.get("state")))
+    a.held(texts=[a.args.why])
+    request_restart(a.hub, a.job["id"], "pm", a.args.why, a.env, a.out)
+    a.log(a.entry("job " + a.job["id"]))
+
+
+def _devops(a):
+    reason = PREFIX + a.args.why
+    if any(f.get("kind") == "devops" and not f.get("cleared_at") for f in a.job.get("flags") or []):
+        a.hub.progress(a.job["id"], reason)
+        a.out.write("the devops flag was already set: your finding is in the job's progress for Devops\n")
+    else:
+        a.hub.set_flag(a.job["id"], "devops", reason)
+        a.out.write("flag devops set\n")
+    a.log(a.entry("job " + a.job["id"]))
+
+
+def _new_job(a):
+    x = a.args
+    if a.p.get("standing"):
+        create = lambda prompt: _start_on_standing_board(a.hub, a.p, x, prompt)
+    else:
+        create = lambda prompt: a.hub.create_project_job(a.p["id"], x.title, prompt, "pm:" + x.fault, repo=x.repo,
+                                                         related_repos=x.related_repo)
+    j = start_fix_job(a.hub, a.p, x, a.event_id, create)
+    a.log(a.entry("job %s for %s: %s" % (j["id"], x.fault, x.title)), j["id"], kind="job")
+    a.out.write("job %s\n" % j["id"])
+
+
+def _start_on_standing_board(hub, p, args, prompt):
+    body = {"flow": "v3", "lane": p["lane"], "path": ".", "title": args.title, "prompt": prompt,
+            "priority": BOARD_PRIORITY.get(p["id"], 2), "idempotency_key": "pm:%s:%s" % (p["id"], args.fault)}
+    repo = args.repo or next(iter(p["repos"]), None)
+    body.update({k: v for k, v in (("repo", repo), ("related_repos", args.related_repo)) if v})
+    j = hub.create_job(body)
+    return hub.submit_job(j["id"]) if j.get("state") == "draft" else j
+
+
+def _clear_flag(a):
+    a.held()
+    a.hub.clear_flag(a.job["id"], a.args.kind)
+    a.log(a.entry("%s on job %s" % (a.args.kind, a.job["id"])))
+    a.out.write("cleared\n")
+
+
+def _note(a):
+    a.args.text = a.args.why
+    a.log(with_proof(lambda _: a.entry("job " + a.args.job if a.args.job else ""), a.args)(a.args.text))
+    a.out.write("logged\n")
+
+
+def _escalate(a):
+    say = with_proof(a.entry, a.args)
+    open_ = open_helpmees(a.job)
+    if not open_:
+        a.hub.set_flag(a.event_id, "helpmee", PREFIX + a.args.text)
+    a.log(say(a.args.text))
+    a.out.write("a HELPMEE is still open on job %s, yours is only in the log: %s\n" % (a.event_id, open_[0]) if open_
+                else "escalated\n")
+
+
+ACTIONS = {"answer": _answer, "approve": _approve, "priority": _priority, "retry": _retry, "restart": _restart,
+           "devops": _devops, "new-job": _new_job, "clear-flag": _clear_flag, "note": _note, "escalate": _escalate}
+
+
+def _board(hub, board, env, gh):
+    view = hub.board(board)
+    listener = state.load(config.state_dir(env)).get("listener") or {}
+    seen = listener.get("progress") or {}
+    jobs = [_shown(j, (seen.get(j["id"]) or {}).get("entries") or [], gh) for js in view["jobs"].values() for j in js]
+    return {"board": view["board"], "jobs": jobs, "log": view.get("log") or []}
+
+
+def _shown(j, progress, gh):
+    """The board's row of a job; last_progress is what the listener has seen, so it costs no hub read."""
+    since = seconds(j.get("state_since"))
+    prs = j.get("pr_urls") or ([j["pr_url"]] if j.get("pr_url") else [])
+    return {**{k: j.get(k) for k in ("id", "title", "repo", "state", "priority", "project_role", "flags", "open_questions",
+                                     "state_since")},
+            "waiting_min": None if since is None else int((time.time() - since) // 60),
+            "last_progress": {"at": progress[-1].get("at"), "text": str(progress[-1].get("text"))[:LAST_PROGRESS]} if progress else None,
+            "prs": [{"pr": pr} if j.get("state") in ENDED else _pr(gh, pr) for pr in prs]}
+
+
+def _pr(gh, pr):
+    st, err = pr_state(gh, pr)
+    if err:
+        return {"pr": pr, "error": err}
+    return {"pr": pr, "merged": st["merged"], "ci": st["status"], "failing": [c["name"] for c in st["failing"]]}

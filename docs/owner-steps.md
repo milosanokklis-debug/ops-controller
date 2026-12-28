@@ -299,12 +299,27 @@ Taskmaster). `opsctl taskmaster list` shows the results of this lane.
 - Steps only you can do are stored as to-dos on the hub. The list on the website is part 2
   (docs/plans/taskmaster-website.md).
 
+## Steps you finish on the website (hub v3.110)
+When a job waits for one of these, its message links to the place. The job goes on by itself.
+- **A missing credential.** Connections page, the row of the device, "Add credential". The value is encrypted in your
+  browser for that device, tried there and stored only when it works. For `planner-access`, the website's own token:
+  Cloudflare Zero Trust, Access, Service Auth, rotate `opsctl-planner`. The client id stays; the old secret stops
+  working, so tick every device that has the row.
+- **A branch that must go back.** The job page shows the commits that would leave the branch, with one button. They stay
+  readable on GitHub by their sha: replace a secret that was in one of them.
+- **A branch or backup tag that must go** (hub v3.111). The job page shows the repo, the ref, its commit, the other refs
+  that still hold it and the PR that would close, with one button. The PC makes a private backup first, in
+  `ref-backups/` of its opsctl state folder (`~/.local/state/opsctl/`, or `opsctl-<name>` for a named instance); the page
+  shows the path afterwards. The backup is on that PC only and stays until you delete it. To get the ref back into a
+  clone: `git fetch <path> <ref>:<ref>`. GitHub may still show the commit to anyone with its link: replace a secret that
+  was in it.
+
 ## Job attachments (screenshots from and to the website chat)
 After merging, in this order:
 1. Re-run setup's cloudflare step (`./setup.sh --only cloudflare`): it creates the `opsctl-planner` service token on
    the website's Access app and adds its client id to `ACCESS_SERVICE_CLIENT_IDS` in the website's `.env`.
-2. As each listener user run `opsctl planner-token set` (client id, then secret, two lines on stdin or hidden
-   prompts); it stores them in that user's keyring. Setup does it for the user it runs as; otherwise it prints a
+2. Give each listener user the token: the website's Connections page, `planner-access` (above), or on the PC `opsctl
+   planner-token set` (client id, then secret, two lines on stdin or hidden prompts). It is stored in that user's keyring. Setup does it for the user it runs as; otherwise it prints a
    `next:` line. The secret is never printed, and an agent of that user can read the token from the keyring (it only
    opens the two attachment routes: reading the owner's files, and storing an agent's images).
 3. Restart the concierge (`systemctl --user restart ops-pc-concierge`) BEFORE rebuilding the website: an old concierge

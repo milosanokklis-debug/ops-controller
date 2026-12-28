@@ -21,7 +21,7 @@ def definitions():
         name = re.search(r"^name:\s*(\S+)", head, re.M).group(1)
         tools = re.search(r"^tools:(.*)$", head, re.M)
         out[name] = tools.group(1) if tools else None
-    return out
+    return dict(out, **{role: ", ".join(agents.TABLE[role]["tools"]) for role in agents.TABLE_ONLY})
 
 
 def listener_agents():

@@ -78,14 +78,35 @@ and vercel-react-skills), because a headless `claude -p` in a job's worktree see
 skills (`skills/<name>/`, e.g. `ui-stages`) are copied to `~/.claude/skills/<name>/` by the skills step, so a new
 skill needs no setup change; `opsctl update` runs both steps (`opsctl setup --no-pull`).
 
-### Managed projects: the role table
+### The role table: managed projects and moved classic agents
 A job of an AI-managed project (hub project mode `managed`) starts its Builder without `--agent`: plain Claude Code with
 the role's task and permissions from `opsctl/roles.json`, checked by `opsctl/roles.py` when opsctl starts. How to add a
 role, and what no entry can switch off: `docs/plans/minimal-instructions.md`, "Base Claude and the role table".
 `start_stage()` reads the project's mode once per poll and project. When that read fails nothing starts: the job is held
 and the next poll tries again, and a `local-builder`, which is never held, lets its lease lapse so that the hub offers it
 again. A session resumes the way it started (the slot's `managed` mark), also when the project's mode changes meanwhile.
-Classic projects, and every role whose entry has no `modes`, start their agent file as before.
+An entry whose key is an agent's name and whose `modes` has `classic` does the same for that agent's jobs everywhere
+else (slot mark `table`): `ops-builder` now, which reads its procedures with `opsctl docs builder`. Setting `modes` back
+to `[]` starts its agent file again. Every other agent starts its agent file as before; how to move one, and the
+follow-up jobs for the rest: the same plan, "Moving a classic agent to the role table".
+
+### The project manager of a board
+Role `pm` in the role table, for an AI-managed project (`mode: managed`) and for a standing board (jobs without a project;
+`standing_board_pm`, default true). Classic projects keep the manager of "Projects" below. The code is
+`opsctl/listen/board_pm.py` (events) and `opsctl/pmcli.py` (`opsctl pm`); the PM's own page is `docs/hub/pm.md`.
+- Events, no timer: a question, a stalled or devops flag, red CI past the Builder's own tries, a failed or dead job, an
+  owner message; in a project also a HELPMEE, QA Kevin's findings and `faults()`. One run per event, one at a time per
+  board. While it waits or lasts, BigBossSteven and Devops do not start on that event; what it leaves goes to them.
+- Today's path stays for `NOT_ACHIEVED`, a plan job, a question or HELPMEE only the owner decides, a flag the PM itself
+  gave to Devops, and every event while the project's usage cap or a login hold is on. Mode unreadable: nothing starts.
+- `opsctl pm` checks `limits.above` before it acts and writes a `manager:` line with the reason. A standing board has no
+  stored limits: the defaults hold and only the repos of the event's job are its own.
+- At most `PM_RUNS` (20) runs per board and UTC day, then one HELPMEE `PM limit: ...` that day. A project's events and
+  every owner message wait for the next day, the rest of a standing board takes today's path. `RETURNS` (2) runs on one
+  problem (a job and kind, a question or a PR): the next return is one HELPMEE. A run stopped by the usage limit or a login
+  does not count. Both counts are in state.json.
+- Hub reads: the lane's unread messages once per full job list, one GET when a job leaves the open list, one board view
+  per run. A hub before v3.109 answers 404: logged once, standing boards take today's path.
 
 ### Build modes (builder v2)
 Every Builder runs the kit's dev-loop. Its `## Hub adapter` section maps the loop's REPORT events to `opsctl job`
@@ -370,7 +391,8 @@ with an unsettled one is refused with `prs_open`. A job with one PR ends as desc
   only when it was done in the last 14 days (an older one is settled as dropped, and logged). The hub's guarded update
   lets one device win, refuses a job whose PR another open job has, and sends a job reopened 2 times before to Devops.
 - With a hub before v3.98 the listener logs once that a route is missing and goes on without it. A flag on a done job
-  is refused (`job_done`), since the listener reads open jobs only; HELPMEE on a started project's plan job still works.
+  is refused (`job_done`), since the listener reads open jobs only; HELPMEE on a started project's plan job still works, and so does the
+  PM's (`PM: ...`, `PM limit: ...`) on a done job of a standing board (v3.109).
 
 ## Questions
 - Builder `opsctl job ask` → steven question + question flag → the listener first checks `opsctl/rules.py`
@@ -582,8 +604,8 @@ older kit the variable is ignored and every server starts.
 ## MCP servers attached to one lane (hub contract v3.107)
 Builders get the MCP servers attached to their lane, and nobody else does (`opsctl/lane_mcp.py`).
 - Path: a Builder flags `connection needed: <name> <https url>: <why>`; Devops checks the vendor's documentation and runs
-  `opsctl job connection attach`; the owner signs in on the site's Connections page, or types a key on the PC with `opsctl
-  connections key`; the hub clears the `connection <full name>: ...` helpmee when a report shows it connected, and the
+  `opsctl job connection attach`; the owner signs in on the site's Connections page, or adds the server's key there
+  (Owner actions on the site); the hub clears the `connection <full name>: ...` helpmee when a report shows it connected, and the
   listener resumes the Builder. There is no yes per server. The lane console can attach too, in an owner turn.
 - Profile: the folder `mcp` next to the instance's `settings.json`, so two lanes on one OS user never see each other's.
   Its `mcp.json` (0600) is the Builders' `--mcp-config` and holds a key when there is one. The name is always
@@ -631,7 +653,8 @@ to-do. At most 3 fix jobs per check and 2 fix rounds per job, then one owner to-
 (`opsctl/checksite.py`). The live website is never used for tests that write. `sweep` removes a copy that was left over.
 
 **Owner steps.** Builders, Devops and the Taskmaster record a step only the owner can do with `opsctl job owner-step`; the
-same title for the same job is one to-do. Text that looks like it holds a secret is refused.
+same title for the same job is one to-do. Text that looks like it holds a secret is refused, and so is text that sends the
+owner to a terminal for a branch repair or a credential (below).
 
 **The token guards against mistakes, not against a hostile process.** Only the holder of a check can record its result, and
 only the Taskmaster's env gets the token. Another process of the same OS user can read state.json or claim a check itself.
@@ -639,6 +662,64 @@ only the Taskmaster's env gets the token. Another process of the same OS user ca
 **Limits and off.** One Taskmaster per lane at a time and 24 runs per lane and UTC day. The hub setting `taskmaster_daily`
 changes that; 0 turns it off, and waiting checks stay waiting. `opsctl taskmaster list` shows the lane's checks and
 `opsctl taskmaster dry-run --job <id>` what would run; both only read.
+
+## Owner actions on the site (hub contract v3.110)
+Some blocked steps end on the website, without a terminal: a job's own branch goes back to a commit (one button), one
+branch or backup tag is deleted (one button), and a device gets a credential it lacks (one form). A Builder or Devops asks with `opsctl job owner-action`, the job holds a
+helpmee meanwhile, and the listener resumes it when the hub clears that. Agents still cannot force-push: the guard is
+unchanged and has no override. An older hub, client or listener makes the step say "not available yet".
+
+**Branch repair.** `owner-action branch-repair --repo --to --why` reads the tip and the commits that would go from GitHub
+(`opsctl/branch_repair.py`), so the owner sees facts and not the agent's words. He approves exactly that tip and target on
+the site; no `opsctl` or console command can. The hub then gives this device a `branch_repair` command, and the listener
+starts a child without a model. The child asks the hub for the request and pushes nothing unless it is approved and running
+for that very command, so starting it by hand moves nothing; a deny rule keeps agents from it too. In a temporary bare clone it reads everything again and stops when the tip moved, the
+target is not a commit of the branch or is older than its start, the commits are not the ones shown, or a PR of the branch
+was merged. It pushes once, one ref with a lease on the shown tip, and reads the branch back. The branch is always
+`ops/<job id>`, built from the id, in one of the job's own repos. The commits that left stay readable on GitHub by their
+sha, so a leaked secret must still be replaced.
+
+**Deleting one ref (hub contract v3.111).** For a commit that must not stay public: a `deleted/` tag keeps it on GitHub, and
+no agent may delete one. `owner-action ref-delete --repo --ref --commit --reason` asks for one `refs/heads/<branch>` or
+`refs/tags/deleted/...` in one of the job's repos, never the default branch, `main`, `master` or another tag. The request
+holds what GitHub says: the ref's object, its commit, how many commits the default branch lacks, the other refs that still
+hold the commit (GitHub keeps `refs/pull/*`) and the branch's open PR, which the deletion closes. It never holds the
+commit's message or files. The owner approves exactly that on the site, once; the same `branch_repair` command and child
+carry it out (`opsctl/ref_delete.py`):
+1. It reads the ref and the default branch from GitHub and stops when the ref is not at the approved object.
+2. It writes a git bundle of the ref from a full clone to `<state dir>/ref-backups/` (0700, files 0600) and checks it: an
+   empty repo must get the approved commit from it and pass `git fsck`.
+3. It asks the hub once more whether the approval still runs, pushes the deletion of that one ref with a lease on the
+   approved object, reads the ref back and reports the backup's path and sha256. Any failure before the push deletes
+   nothing. The backup goes again only when no push went out or GitHub rejected it. After a push without a clear
+   answer it stays, a later run looks again, and no later run removes it.
+
+A run whose result the hub does not have leaves a `.run` file there. The listener starts it again when it starts itself
+and with the next command it claims, for 7 days and never by a timer (each time 3 or 4 hub reads and one clone): a ref
+that is gone with a good backup is a success, one without a backup a failure, and a request that has ended is never
+pushed. `<state dir>/removed-commits` lists the commits of every deletion that came as far as its push. The cleaner and the sweep of every instance of this
+OS user keep a branch that holds a listed commit and never tag it. Limits: that list and the backup are on this device
+only, so another device with an old clone could push the commit again; the backup holds the private text, so nothing
+copies it to the hub, a PR or an attachment, and nothing removes it after a deletion; GitHub may still show the commit
+to anyone with its link, so a leaked secret must still be replaced.
+
+**Credential.** For the website's access token (`planner-access`) and the key of an MCP server attached to this lane.
+1. The owner presses the button on a connection row; the hub creates a `credential` command for that device.
+2. The child (`opsctl credential-receive`) starts `ops-hub sealed-receive`, which makes a one-time ECDH P-256 key pair and
+   keeps the private key in its memory. The child posts the public key; the hub takes it once per command.
+3. The owner's browser encrypts the value to it (a new P-256 key, HKDF-SHA256, AES-256-GCM, bound to the command, the
+   device and the connection name). Only the sealed text leaves the browser.
+4. The hub holds the sealed text until the device takes it, once, and deletes it then, and on cancel, end and timeout (15
+   minutes).
+5. The child opens it through pipes, never an argument, an env, a file or a log, tries the value on its real target and
+   stores it only when it works. It reports ok or a fixed reason without any part of the value.
+
+Who can read the value: the owner's browser and that OS user's child process. It then rests in the user's keyring
+(`planner-access`) or in the lane's `mcp.json`, 0600 (a server's key). `opsctl planner-token set` and `opsctl connections
+key` still work on the PC.
+Honest limits: agents run as the same OS user, so the deny rules, not the encryption, keep them from the keyring
+and from a push by a program of their own. A website, hub or device identity in the wrong hands could swap the public key
+or the page's code.
 
 ## Usage limit
 A local usage reading (stream-json rate-limit events, statusline, `opsctl usage near`) or the hub's lane flag near
@@ -930,7 +1011,8 @@ session store and systemd --user units. Nothing is shared between users and noth
 
 ## Cleaner
 Daily: ops/ and job branches merged, done or stale (14 days) go, each side judged by its own tip; a tip that is not
-merged is tagged `deleted/<branch>/<date>` on origin first. A building job, or one held by a slot or aux agent of
+merged is tagged `deleted/<branch>/<date>` on origin first, but never when it holds a commit an approved deletion
+removed: that branch stays. A building job, or one held by a slot or aux agent of
 this device, keeps its branch and worktree; the rest is cleaned in the same run (only an unreachable hub skips the
 run). A clone whose repo lock (`.wt/.locks/<repo>`) stays busy is skipped. Clones opsctl uses for jobs carry
 `opsctl.managed`; an unmarked `<work_root>/<repo>` holding worktrees under `<work_root>/.wt/<repo>` is marked and

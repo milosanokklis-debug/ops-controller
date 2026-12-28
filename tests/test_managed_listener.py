@@ -3,6 +3,7 @@ other launch stays classic, and a project that cannot be read starts no Builder.
 from opsctl import agents
 from opsctl.hub import HubError
 from tests.fakes import FakeHandle
+from tests.test_classic_table import opened
 from tests.test_listener import SIDS, Case
 
 
@@ -31,6 +32,12 @@ class ManagedListenerCase(Case):
         self.assertNotIn("--agent", cmd.argv)
         self.assertNotIn("kit-code:", cmd.stdin)
 
+    def assert_classic(self, jid, i=0):
+        """Launch i ran from the ops-builder entry."""
+        self.assert_base(i)
+        slot = self.L.slots[jid]
+        self.assertEqual((slot.get("table"), slot.get("managed")), (True, None))
+
     def break_reads(self):
         read = self.hub.get_project
 
@@ -50,15 +57,18 @@ class StartTest(ManagedListenerCase):
         self.assertIn(agents.TABLE["builder"]["task"], self.launcher.launched[0][0].stdin)
         self.assertEqual(self.L.slots[jid]["agent"], "ops-builder")
 
-    def test_a_classic_project_and_a_job_without_one_start_the_agent(self):
+    @opened("classic")
+    def test_a_classic_project_and_a_job_without_one_start_the_classic_entry(self):
         for pid, reads in ((self.project("classic"), True), (None, False)):
             with self.subTest(project=pid):
                 self.tearDown()
                 self.setUp()
-                self.approved(project_id=self.project("classic")) if pid else self.approved()
+                jid = self.approved(project_id=self.project("classic")) if pid else self.approved()
                 self.running()
                 self.run_for(5)
-                self.assertEqual(self.flag_of(self.argv(), "--agent"), "ops-builder")
+                self.assert_classic(jid)
+                self.assertNotIn("WebSearch", self.flag_of(self.argv(), "--settings"))
+                self.assertIn(agents.TABLE["ops-builder"]["task"], self.launcher.launched[0][0].stdin)
                 self.assertEqual(bool(self.reads()), reads)
 
     def test_a_qualifier_of_a_managed_project_stays_classic(self):
@@ -124,12 +134,13 @@ class ResumeTest(ManagedListenerCase):
         self.assert_base(1)
         self.assertIn("WebSearch", self.flag_of(self.argv(1), "--settings"))
 
+    @opened("classic")
     def test_it_resumes_the_way_it_started_when_the_mode_changed(self):
         def flip():
             for p in self.w.projects.values():
                 p["mode"] = "managed"
-        self.resume("classic", during=flip)
-        self.assertEqual(self.flag_of(self.argv(1), "--agent"), "ops-builder")
+        jid = self.resume("classic", during=flip)
+        self.assert_classic(jid, 1)
 
     def test_a_lost_session_starts_fresh_as_base_claude(self):
         self.L = self.make(log=self.logs.append, session_exists=lambda cwd, sid: False)

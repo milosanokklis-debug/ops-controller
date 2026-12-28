@@ -7,7 +7,7 @@ from opsctl.hub import HubError
 from opsctl.listen.common import AUTO_RESUMES, HOLD_MAX, MERGE_HOLD_MAX
 from opsctl.updater import merge_queue
 from opsctl.watchdog import verdict
-from tests.fakes import FakeHandle
+from tests.fakes import FakeHandle, agent_of
 from tests.test_ci_watch import GREEN, URL
 from tests.test_merge import URL2, MergeCase
 
@@ -26,7 +26,7 @@ class AfterMergeCase(MergeCase):
         return len([c for c in self.hub.calls if c[0] == name])
 
     def builders(self):
-        return [c for c, e in self.launcher.launched if c.argv[c.argv.index("--agent") + 1] == "ops-builder"]
+        return [c for c, e in self.launcher.launched if agent_of(c) == "ops-builder"]
 
     def stays(self, jid, queued=True):
         self.assertEqual(self.state(jid), "review")

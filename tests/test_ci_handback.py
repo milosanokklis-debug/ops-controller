@@ -8,7 +8,7 @@ import re
 import subprocess
 import unittest
 
-from tests.fakes import FakeHandle, git
+from tests.fakes import FakeHandle, agent_of, git
 from tests.test_ci_watch import RED, URL, WatchCase
 from tests.test_devops_fix import BASH_SOURCE_VERIFY, Case as FixCase, commit, out
 
@@ -93,11 +93,19 @@ class PushTest(PushCase):
         self.assertEqual(self.remote_tip(self.branch), tip)
 
     def test_AC_3_1_no_force_or_hook_skipping_in_any_push(self):
-        """Every git push in opsctl is plain: no --force, -f, a +refspec or --no-verify."""
+        """Every git push in opsctl is plain: no --force, -f, a +refspec or --no-verify. The two exceptions
+        are what the owner approves on the site, each a lease on the tip he was shown with the ref named: the branch
+        repair and the deletion of one ref."""
+        repair = 'c.git("push", "-q", "--force-with-lease=%s:%s" % (ref, tip), "origin", "%s:%s" % (target, ref))'
+        deletion = 'c.git("push", "-q", "--porcelain", "--force-with-lease=%s:%s" % (ref, tip), "origin", ":" + ref)'
+        approved = {"branch_repair.py": repair, "ref_delete.py": deletion}
+        for name, push in approved.items():
+            with open(os.path.join(HERE, "opsctl", name)) as f:
+                self.assertEqual(f.read().count(push), 1, name)
         for path in glob.glob(os.path.join(HERE, "opsctl", "*.py")):
             with open(path) as f:
                 for n, line in enumerate(f, 1):
-                    if '"push"' in line:
+                    if '"push"' in line and approved.get(os.path.basename(path), "\n\n") not in line:
                         self.assertNotRegex(line, r'--force|"-f"|--no-verify|"\+', "%s:%d" % (path, n))
             with open(path) as f:
                 self.assertNotIn('"--no-verify"', f.read(), path)
@@ -339,7 +347,7 @@ class HandbackTest(WatchCase):
         self.launcher.add(FakeHandle(ticks=10 ** 6, pid=951))
         self.run_for(60)
         cmd, env = self.launcher.launched[-1]
-        self.assertEqual(cmd.argv[cmd.argv.index("--agent") + 1], "ops-builder")
+        self.assertEqual(agent_of(cmd), "ops-builder")
         self.assertEqual(cmd.argv[cmd.argv.index("--resume") + 1], self.L.slots[jid]["session_id"])
         self.assertEqual(env["OPSCTL_ROLE"], "builder")
         self.assertEqual(self.L.slots[jid]["state"], "running")
@@ -358,7 +366,7 @@ class HandbackTest(WatchCase):
         self.assertEqual(rc, 0, text)
         self.launcher.add(FakeHandle(ticks=10 ** 6, pid=952))
         self.run_for(60)
-        builder = [c for c, e in self.launcher.launched if c.argv[c.argv.index("--agent") + 1] == "ops-builder"]
+        builder = [c for c, e in self.launcher.launched if agent_of(c) == "ops-builder"]
         self.assertIn("x" * 3000 + "END", builder[-1].stdin)
 
     def test_AC_3_3_no_ci_action_while_the_handback_is_pending(self):
@@ -387,7 +395,7 @@ class HandbackTest(WatchCase):
         self.handback(jid, note="red \x1b[31mFAIL\x1b[0m\x07 here\nnext line")
         self.launcher.add(FakeHandle(ticks=10 ** 6, pid=953))
         self.run_for(60)
-        builder = [c for c, e in self.launcher.launched if c.argv[c.argv.index("--agent") + 1] == "ops-builder"]
+        builder = [c for c, e in self.launcher.launched if agent_of(c) == "ops-builder"]
         self.assertNotIn("\x1b", builder[-1].stdin)
         self.assertNotIn("\x07", builder[-1].stdin)
         self.assertIn("FAIL", builder[-1].stdin)

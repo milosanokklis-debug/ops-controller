@@ -81,6 +81,9 @@ class World:
         self.owner_todos = []
         self.after_merge = True    # False: a hub before v3.101, after_merge on qualify is 422, its route 404
         self.check_routes = True   # False: a hub before v3.97, the check and to-do routes answer 404
+        self.board_routes = True   # False: a hub before v3.109, the board log and message routes answer 404
+        self.board_entries = []    # v3.109 a board's log and the owner's messages
+        self.self_approve = True   # the lane's self-approve setting: a device approves AUTO jobs outside managed projects
 
     # ---- helpers
     def claim_proof(self, jid, kind, sha):
@@ -140,6 +143,19 @@ class World:
         elif j["state"] == "awaiting_approval":
             j.update(state="qualifying", holder=None, lease_expires_at=None, decision_note=text)
         return copy.deepcopy(m)
+
+    def board_entry(self, bid, kind, text, actor, job_id=None):
+        e = {"seq": len(self.board_entries) + 1, "board_id": bid, "kind": kind, "job_id": job_id, "text": text,
+             "actor": actor, "created_at": self.now, "read_at": None}
+        self.board_entries.append(e)
+        return copy.deepcopy(e)
+
+    def owner_message(self, bid, text):
+        """POST /v1/boards/:id/messages."""
+        return self.board_entry(bid, "message", text, "person:owner")["seq"]
+
+    def board_log(self, bid):
+        return [e["text"] for e in self.board_entries if e["board_id"] == bid and e["kind"] == "log"]
 
     def active_flag(self, jid, kind):
         for f in self.flags:
@@ -790,7 +806,8 @@ class DeviceHub:
     def set_flag(self, jid, kind, reason):
         self._log("set_flag", jid, kind)
         j = self._job(jid)
-        if self.w.multi_pr and j["state"] == "done" and not (j.get("project_role") == "plan" and kind == "helpmee"):
+        if self.w.multi_pr and j["state"] == "done" and not (kind == "helpmee" and (
+                j.get("project_role") == "plan" or not j.get("project_id") and reason.startswith(("PM: ", "PM limit: ")))):
             _err(409, "job_done", "nobody acts on a flag of a done job; reopen the job first")
         self.w._set_flag(jid, kind, reason, self.actor)
         return self.w.view(self.w.jobs[jid])
@@ -813,9 +830,93 @@ class DeviceHub:
         for j in self.w.jobs.values():
             if body.get("idempotency_key") and j.get("idempotency_key") == body["idempotency_key"]:
                 return self.w.view(j)
+        priority = body.get("priority", 2)
+        board = "general-" + self.lane if self.lane != "hub" or priority == 2 else \
+            "agent-improvement" if priority == 3 else "hub-fixes"
+        if str(body.get("idempotency_key")).startswith("pm:") and sum(
+                1 for j in self.w.jobs.values() if j.get("board_id") == board and not j.get("project_id")
+                and str(j.get("idempotency_key")).startswith("pm:")) >= 3:
+            _err(429, "manager_limit")
         jid = self.w.create_job(self.lane, body.get("repo"), body["title"], body["prompt"], flow="v3",
-                                idempotency_key=body.get("idempotency_key"))
+                                idempotency_key=body.get("idempotency_key"), priority=priority, board_id=board,
+                                related_repos=list(body.get("related_repos") or []))
         return self.w.view(self.w.jobs[jid])
+
+    def submit_job(self, jid):
+        self._log("submit_job", jid)
+        self._job(jid)
+        self.w.submit(jid)
+        return self.w.view(self.w.jobs[jid])
+
+    def approve_job(self, jid):
+        self._log("approve_job", jid)
+        j = self._job(jid)
+        p = self.w.projects.get(j.get("project_id")) or {}
+        by_limits = p.get("mode") == "managed" and p.get("state") == "active" and \
+            ((p.get("limits") or {}).get("rules") or {}).get("approve") != "ask"
+        if j.get("drive") == "plan" or not (by_limits or self.w.self_approve):
+            _err(403, "forbidden")
+        if j["state"] != "awaiting_approval":
+            _err(409, "bad_state")
+        self.w.approve(jid)
+        return self.w.view(j)
+
+    def set_priority(self, jid, priority):
+        self._log("set_priority", jid, priority)
+        self._job(jid)["priority"] = priority
+        return self.w.view(self.w.jobs[jid])
+
+    def retry_job(self, jid, note):
+        self._log("retry_job", jid, note)
+        j = self._job(jid)
+        if j["state"] not in ("failed", "dead"):
+            _err(409, "bad_state")
+        j.update(state="approved" if j.get("handoff") else "qualifying", attempts=0, holder=None, lease_expires_at=None)
+        return self.w.view(j)
+
+    # ---- v3.103 boards, v3.109 their log and messages
+    def _board_routes(self):
+        if not self.w.board_routes:
+            _err(404, "not_found", "no such route")
+
+    def board(self, bid):
+        self._log("board", bid)
+        p = self.w.projects.get(bid)
+        jobs = {}
+        for j in self.w.jobs.values():
+            if (j.get("project_id") or j.get("board_id")) != bid:
+                continue
+            v = self.w.view(j)
+            jobs.setdefault(j["state"], []).append({
+                **{k: v.get(k) for k in ("id", "lane", "repo", "title", "state", "pr_url", "priority", "pr_urls", "project_role")},
+                "state_since": j.get("state_since", self.w.now), "open_questions": len(self.w.open_questions(j["id"])),
+                "flags": [f["kind"] for f in v["flags"] if f["cleared_at"] is None]})
+        out = {"board": {"id": bid, "lane": self.lane, "kind": "project" if p else "standing", "name": p["title"] if p else bid,
+                         "mode": p.get("mode") if p else None, "goal": None, "state": p["state"] if p else None}, "jobs": jobs}
+        if self.w.board_routes:
+            out["log"] = [copy.deepcopy(e) for e in reversed(self.w.board_entries) if e["board_id"] == bid][:20]
+        return out
+
+    def log_board(self, bid, text, job_id=None):
+        self._log("log_board", bid)
+        self._board_routes()
+        if bid in self.w.projects:
+            _err(409, "bad_state")
+        if job_id and self._job(job_id).get("board_id") != bid:
+            _err(422, "bad_body")
+        return self.w.board_entry(bid, "log", text, self.actor, job_id)
+
+    def board_messages(self):
+        self._log("board_messages")
+        self._board_routes()
+        return [copy.deepcopy(e) for e in self.w.board_entries if e["kind"] == "message" and e["read_at"] is None]
+
+    def read_board_message(self, seq):
+        self._log("read_board_message", seq)
+        self._board_routes()
+        e = next(e for e in self.w.board_entries if e["seq"] == seq and e["kind"] == "message")
+        e["read_at"] = e["read_at"] or self.w.now
+        return copy.deepcopy(e)
 
     # ---- v3.27 projects
     def _project(self, pid):

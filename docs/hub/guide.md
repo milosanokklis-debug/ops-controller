@@ -17,8 +17,8 @@ API: `opsctl docs api` (ops-hub's `docs/api.md`; it says so when that is not ava
 - Taskmaster: tests a finished job on the version that runs; problems become fix jobs, owner steps become to-dos.
 - Devops: fixes stalled sessions, tooling, auth and red CI.
 - Auditors: check agents and hub code, file findings and start fix jobs.
-
-Project jobs also have a Project-Planner, a project Qualifier, a scribe and a project manager.
+- Project manager (PM, `opsctl docs pm`): one per AI-managed project and standing board (jobs without a project); gets
+  questions, failures and flags first. Projects also have a Project-Planner, Qualifier and scribe, classic ones a manager.
 
 ## What counts as an instruction
 
@@ -84,7 +84,7 @@ setting is on. The Builder asks with `opsctl job qa-request`. On FAIL it is resu
 
 ## Questions
 
-- A Builder asks with `opsctl job ask` and ends its turn. BigBossSteven answers. A question that asks to spend money,
+- A Builder asks with `opsctl job ask` and ends its turn. The PM or BigBossSteven answers. A question that asks to spend money,
   publish or message, act on a secret or account, delete data or change the goal goes to the owner as a HELPMEE, a
   question only the owner answers.
 - A Qualifier's question goes to the owner (`needs_answers`). For AUTO jobs BigBossSteven tries first; for PLAN jobs
@@ -99,10 +99,10 @@ setting is on. The Builder asks with `opsctl job qa-request`. On FAIL it is resu
 
 | Kind | Set when | What happens after |
 |---|---|---|
-| `stalled` | a run died or went quiet (watchdog, listener) | Devops fixes the cause, restarts the Builder, clears it |
-| `question` | a Builder asked | BigBossSteven answers; cleared with the last answer |
+| `stalled` | a run died or went quiet (watchdog, listener) | the PM, then Devops, fixes the cause, restarts the Builder, clears it |
+| `question` | a Builder asked | the PM or BigBossSteven answers; cleared with the last answer |
 | `helpmee` | only the owner can move it | the owner answers or acts; the listener asks the hub to clear a stale one. An expired Claude login gives one with the sign-in step: that PC starts nothing until it works, then goes on by itself |
-| `devops` | tooling, auth or CI fails | Devops fixes it or hands it back, then clears it |
+| `devops` | tooling, auth or CI fails | the PM settles it, else Devops fixes it or hands it back, then clears it |
 | `usage` | the Claude usage limit was hit | the run resumes after the reset and the flag is cleared |
 
 A Builder whose tooling stays broken after two tries sets `opsctl job flag set --kind devops` with the exact error and ends;

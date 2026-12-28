@@ -8,7 +8,7 @@ import unittest
 
 from opsctl import agents, qa, watchdog
 from opsctl.hub import HubError
-from tests.fakes import FakeHandle
+from tests.fakes import FakeHandle, agent_of
 from tests.test_ci_watch import GREEN, HEAD, PENDING, RED
 from tests.test_merge import URL, URL2
 from tests.test_multi_pr_done import TwoPrCase
@@ -28,7 +28,7 @@ class PartialCase(TwoPrCase):
         return jid
 
     def builders(self):
-        return [c for c, _ in self.launcher.launched if c.argv[c.argv.index("--agent") + 1] == "ops-builder"]
+        return [c for c, _ in self.launcher.launched if agent_of(c) == "ops-builder"]
 
     def reopens(self):
         return [c for c in self.hub.calls if c[0] == "reopen_job"]
@@ -157,7 +157,7 @@ class HeldCase(PartialCase):
 
         def launch(cmd, env):
             self.launcher.launched.append((cmd, env))
-            if cmd.argv[cmd.argv.index("--agent") + 1] == "devops":
+            if agent_of(cmd) == "devops":
                 return ClearingDevops(self.hub, jid, self.devops_secs)
             return FakeHandle(ticks=20, rc=1, pid=901)
         self.launcher.launch = launch

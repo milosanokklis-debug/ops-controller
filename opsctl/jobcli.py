@@ -20,7 +20,7 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-from opsctl import checksite, direction, followup, gate, handoff as handoff_check, infra, lane_mcp, newrepo, proof, qa, state
+from opsctl import branch_repair, checksite, credential, direction, followup, gate, handoff as handoff_check, infra, lane_mcp, newrepo, proof, qa, ref_delete, state
 from opsctl.agents import BUILDERS, TIERS, data_block, is_plan
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import MAX_TEXT, HubError
@@ -29,14 +29,15 @@ from opsctl.updater import _read_json
 
 ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments", "attach", "repo-create",
-                "imagegen", "direction", "qa-request", "touched", "owner-step", "proof run", "proof add", "proof list",
+                "imagegen", "direction", "qa-request", "touched", "owner-step", "owner-action branch-repair", "owner-action ref-delete",
+                "owner-action credential", "proof run", "proof add", "proof list",
                 "proof check", "pr-drop", "followup", "park"},
     "qualifier": {"show", "progress", "ask", "direction", "qualify", "attachments", "attach", "chat", "history", "board", "touched",
                   "new-repo ask", "new-repo create"},
     "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
     "devops": {"show", "progress", "restart", "flag set helpmee", "flag set devops", "flag clear stalled",
                "flag clear devops", "fix-pr", "ci-push", "handback", "attachments", "attach", "kit-fault",
-               "repo-create", "pr-drop", "browser", "owner-step", "park", "connection attach", "connection remove", "connection list"},
+               "repo-create", "pr-drop", "browser", "owner-step", "owner-action branch-repair", "owner-action ref-delete", "owner-action credential", "park", "connection attach", "connection remove", "connection list"},
     "qa-kevin": {"show", "progress", "qa", "proof run", "proof list", "proof check", "followup"},
     "taskmaster": {"show", "check-result", "check-fix", "check-site", "owner-step"},
     "auditor": {"show", "progress", "finding", "spawn-fix", "target-note", "propose-project", "followup"},
@@ -260,6 +261,23 @@ def parser():
     o.add_argument("--title", required=True, help="what the owner has to do, in a few words")
     o.add_argument("--steps-file", required=True, help="plain numbered steps with links; never a secret")
     o.add_argument("--blocks", required=True, help="what does not work until it is done")
+    w = sub.add_parser("owner-action", help="builder, devops: ask for a step the owner finishes on the site; the job "
+                                            "goes on by itself, so end your turn after it")
+    w = w.add_subparsers(dest="op", parser_class=_Parser)
+    w.required = True
+    r = w.add_parser("branch-repair", help="move this job's own branch in one repo back to a commit (one button)")
+    r.add_argument("--repo", required=True, help="owner/name, a repo of this job")
+    r.add_argument("--to", required=True, help="the commit to go back to; the later commits leave the branch")
+    r.add_argument("--why", required=True, help="why, for the owner")
+    r = w.add_parser("ref-delete", help="delete one branch or deleted/ tag whose commit must not stay public (one button); "
+                                        "the device keeps a private backup")
+    r.add_argument("--repo", required=True, help="owner/name, a repo of this job")
+    r.add_argument("--ref", required=True, help="refs/heads/<branch> or refs/tags/deleted/...; never the default branch")
+    r.add_argument("--commit", required=True, help="the full sha of the commit the ref leads to")
+    r.add_argument("--reason", required=True, dest="why", metavar="REASON", help="why, for the owner; do not repeat the private text")
+    r = w.add_parser("credential", help="give this device a missing credential (one form); you never see the value")
+    r.add_argument("--name", required=True, help="the connection: planner-access, or a server of this lane that takes a key")
+    r.add_argument("--why", required=True, help="why, for the owner")
     n = sub.add_parser("connection", help="devops: the MCP servers attached to this lane, for its Builders only")
     n = n.add_subparsers(dest="op", parser_class=_Parser)
     n.required = True
@@ -388,6 +406,7 @@ def _run(argv, env, hub, out, gh):
     key = args.action + {"flag": " %s %s" % (getattr(args, "op", ""), getattr(args, "kind", "")),
                          "proof": " %s" % getattr(args, "op", ""),
                          "connection": " %s" % getattr(args, "op", ""),
+                         "owner-action": " %s" % getattr(args, "op", ""),
                          "new-repo": " %s" % getattr(args, "op", "")}.get(args.action, "")
     if key not in ROLE_CMDS[role]:
         raise Refused("%s may not run `%s`" % (role, key))
@@ -1926,6 +1945,8 @@ def _mode(hub, jid, role, args, env, out):
 
 def _flag(hub, jid, role, args, env, out):
     if args.op == "set":
+        if args.kind == "helpmee":
+            _no_terminal_step(args.reason)
         hub.set_flag(jid, args.kind, args.reason)
     else:
         hub.clear_flag(jid, args.kind)
@@ -2023,14 +2044,18 @@ def _restart(hub, jid, role, args, env, out):
     if approved:
         out.write("job %s is approved, not claimed yet: nothing to restart; it starts when a build slot is free\n" % jid)
         return 0
+    request_restart(hub, jid, role, args.note, env, out)
+    return 0
+
+
+def request_restart(hub, jid, role, note, env, out):
     _refuse_queued_handback(env, jid, "so no restart is needed")
-    _request(env, jid, role, args.note[:2000])
+    _request(env, jid, role, note[:2000])
     try:
-        hub.progress(jid, "devops: restart requested%s" % (": " + args.note if args.note else ""))
+        hub.progress(jid, "%s: restart requested%s" % (role, ": " + note if note else ""))
     except HubError as e:  # the request file is what the listener acts on
         out.write("opsctl job: restart logged locally only (hub said: %s)\n" % e)
     out.write("restart requested; the listener relaunches the Builder\n")
-    return 0
 
 
 DEVOPS_BRANCH = re.compile(r"^devops/[a-z0-9][a-z0-9._-]{0,59}$")
@@ -2761,12 +2786,99 @@ def _check_site(hub, jid, role, args, env, out):
     return 0
 
 
+SITE_ACTIONS = (
+    (re.compile(r"\bplanner-token\s+set\b"), "credential --name planner-access"),
+    (re.compile(r"\bopsctl\s+connections\s+key\b"), "credential --name <connection>"),
+    (re.compile(r"\bgit\b[^\n]*\spush\b[^\n]*\s(--force|-[a-z]*f\b|\+\S)|"
+                r"\bforce[- ]push\s+(the|this|your|it|branch|origin|ops/)", re.I), "branch-repair --repo <owner/name> --to <sha>"),
+)
+
+
+def _no_terminal_step(text):
+    """Refuses text that sends the owner to a terminal for what he does on the site."""
+    for command, action in SITE_ACTIONS:
+        if command.search(text.replace("\\\n", " ")):
+            raise Refused("the owner does this on the site, not in a terminal; nothing was sent. Use "
+                          '`opsctl job owner-action %s --why "<why>"`' % action)
+
+
+def _no_secret(text, name):
+    if _redact(text) != text:
+        raise Refused("the %s look like they hold a secret; nothing was sent. Say where the owner finds the value, "
+                      "never the value, and write no `key:` or `password=` in front of other text" % name)
+
+
+def _owner_action(hub, jid, role, args, env, out):
+    why, flag = " ".join(args.why.split()), "--reason" if args.op == "ref-delete" else "--why"
+    if not why or len(why) > REASON_MAX:
+        raise Refused("%s tells the owner why, in 1 to %d characters" % (flag, REASON_MAX))
+    _no_secret(why, "words of " + flag)
+    ask = {"branch-repair": _ask_branch_repair, "ref-delete": _ask_ref_delete, "credential": _ask_credential}[args.op]
+    return ask(hub, jid, args, why, env, out)
+
+
+def _job_repo(hub, jid, name):
+    j = _find(hub, jid) or {}
+    repos = [r for r in [j.get("repo")] + list(j.get("related_repos") or []) if r]
+    repo = next((r for r in repos if r.lower() == name.lower()), None)
+    if not repo:
+        raise Refused("%s is not a repo of this job (%s)" % (name, ", ".join(repos)))
+    return repo
+
+
+def _ask_ref_delete(hub, jid, args, why, env, out):
+    if not re.fullmatch(r"[0-9a-f]{40}", args.commit):
+        raise Refused("--commit %r is not a full commit sha" % args.commit)
+    repo = _job_repo(hub, jid, args.repo)
+    try:
+        with branch_repair.clone(repo, dict(env)) as c:
+            body = ref_delete.ask(c, args.ref, args.commit)
+    except branch_repair.ERRORS as e:
+        raise Refused(str(e))
+    try:
+        hub.ask_branch_repair(jid, dict(body, repo=repo, why=why))
+    except HubError as e:
+        return _too_old(out, e, "owner-action ref-delete", "v3.111", "nothing asked")
+    out.write("the owner is asked to delete %s at %s (%d other ref(s) still hold the commit): end your turn, the job goes on "
+              "once he answers\n" % (args.ref, args.commit[:12], body["others_total"]))
+    return 0
+
+
+def _ask_branch_repair(hub, jid, args, why, env, out):
+    if not re.fullmatch(r"[0-9a-fA-F]{7,40}", args.to):
+        raise Refused("--to %r is not a commit sha" % args.to)
+    repo = _job_repo(hub, jid, args.repo)
+    try:
+        with branch_repair.clone(repo, dict(env)) as c:
+            tip, target, commits = branch_repair.plan(c, branch_repair.branch_of(jid), args.to)
+    except branch_repair.ERRORS as e:
+        raise Refused(str(e))
+    try:
+        hub.ask_branch_repair(jid, {"repo": repo, "tip": tip, "target": target, "commits": commits, "why": why})
+    except HubError as e:
+        return _too_old(out, e, "owner-action branch-repair", "v3.110", "nothing asked")
+    out.write("the owner is asked to move the branch from %s back to %s (%d commit(s) go): end your turn, the job goes on "
+              "once he answers\n" % (tip[:12], target[:12], len(commits)))
+    return 0
+
+
+def _ask_credential(hub, jid, args, why, env, out):
+    credential.store_for(env, args.name)
+    head = "connection %s: " % args.name
+    j = hub.set_flag(jid, "helpmee", "%s%s. Add it on the site's Connections page." % (head, why.rstrip(".")))
+    if not any(f["kind"] == "helpmee" and not f.get("cleared_at") and f["reason"].startswith(head) for f in j.get("flags") or []):
+        out.write("opsctl job: this job already asks the owner something else, so nothing was asked; ask again once that "
+                  "is answered\n")
+        return 1
+    out.write("the owner is asked for %s: end your turn, the job goes on once it works\n" % args.name)
+    return 0
+
+
 def _owner_step(hub, jid, role, args, env, out):
     body = {"title": args.title, "steps": _read_text(args.steps_file, "steps"), "blocks": args.blocks}
     for name, text in body.items():
-        if _redact(text) != text:
-            raise Refused("the %s look like they hold a secret; nothing was sent. Say where the owner finds the value, "
-                          "never the value, and write no `key:` or `password=` in front of other text" % name)
+        _no_secret(text, name)
+        _no_terminal_step(text)
     slug = re.sub(r"[^a-z0-9]+", "-", args.title.lower()).strip("-")
     if not slug:
         raise Refused("--title needs letters or digits: %r" % args.title)
@@ -2821,4 +2933,5 @@ ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "
            "handback": _handback, "finding": _finding, "followup": _followup, "spawn-fix": _spawn_fix, "target-note": _target_note,
            "propose-project": _propose_project,
            "check-result": _check_result, "check-fix": _check_fix, "check-site": _check_site, "owner-step": _owner_step,
+           "owner-action": _owner_action,
            "kit-fault": _kit_fault, "touched": _touched, "proof": _proof, "browser": _browser, "connection": _connection}

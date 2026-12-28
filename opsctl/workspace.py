@@ -91,7 +91,7 @@ def same_repo(url, repo):
         return False
 
 
-def _url(repo):
+def repo_url(repo):
     return "https://github.com/%s.git" % repo
 
 
@@ -101,8 +101,16 @@ def check_branch(b):
     return b
 
 
+def job_id(value):
+    """value as text, when it can be part of a path and a branch name."""
+    jid = str(value or "")
+    if not _ID.match(jid) or ".." in jid:
+        raise WorkspaceError("bad job id: %r" % jid)
+    return jid
+
+
 class Preparer:
-    def __init__(self, work_root, state_dir, env, github=None, url_for=_url, run=subprocess.run, legacy_root=None,
+    def __init__(self, work_root, state_dir, env, github=None, url_for=repo_url, run=subprocess.run, legacy_root=None,
                  attach=None, lane=None):
         self.root, self.state_dir, self.env, self.legacy = work_root, state_dir, dict(env), legacy_root
         self.github, self.url_for, self.run, self.attach, self.lane = github, url_for, run, attach, lane
@@ -147,10 +155,7 @@ class Preparer:
 
     @staticmethod
     def _jid(job):
-        jid = str(job.get("id") or "")
-        if not _ID.match(jid) or ".." in jid:
-            raise WorkspaceError("bad job id: %r" % jid)
-        return jid
+        return job_id(job.get("id"))
 
     def _names(self, job):
         jid = self._jid(job)
@@ -212,7 +217,7 @@ class Preparer:
         scratch = role == "qualifier" or (role == "steven" and job.get("state") == "needs_answers")
         if not job.get("repo"):  # hub v3.51: the Qualifier picks it, with the lane's default account
             local = job.get("agent") == "local-builder" and job.get("project_id")  # a workspace job (hub v3.76)
-            if not (scratch or local or role == "taskmaster"):
+            if not (scratch or local or role in ("taskmaster", "pm")):
                 raise WorkspaceError("the job has no main repo")
             jid, primary, related = self._jid(job), "", []
         else:
@@ -220,7 +225,7 @@ class Preparer:
             primary = "%s/%s" % (owner, name)
             related = self._related(job, primary)
             if self.lane == "work" and self.github is not None and self.github.default_login:
-                owner, name = self._work_repo(job, owner, name, may_miss=scratch)
+                owner, name = self._work_repo(job, owner, name, may_miss=scratch or role == "pm")
                 primary = "%s/%s" % (owner, name)
                 related = [r for r in related if r != primary]
         overlay = {}
@@ -245,7 +250,7 @@ class Preparer:
             d = os.path.join(self.state_dir, "qualify", jid, *(["steven"] if role == "steven" else []))
             os.makedirs(d, mode=0o700, exist_ok=True)
             return d, overlay
-        if role in ("scribe", "manager"):  # project agents change no repo: a scratch dir, no worktree
+        if role in ("scribe", "manager", "pm"):  # they change no repo: a scratch dir, no worktree
             d = os.path.join(self.state_dir, role, jid)
             os.makedirs(d, mode=0o700, exist_ok=True)
             return d, overlay

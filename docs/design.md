@@ -192,7 +192,7 @@ comes with the project poll's `GET /projects` rows, which list the active projec
 change, since the owner may plan it again: while a review job of it is held, it is read again once it is 10 minutes old,
 at most 144 `GET /boards/:id` a day per project, or 148 tries while the read fails. `opsctl job
 pr-ready`, `review`, `qa-request` and `done` read it once or twice per call, about 50 a day in all. Each of these reads is
-at most 45 rows, and the hub's budget counts them.
+about 45 rows, more with many open jobs; the hub's budget counts them.
 A project whose mode cannot be read follows the lane. `opsctl job done` decides and names the reason, and is the only way to merge there, since a later push
 can make a harmless PR risky. Local-builder jobs and the Qualifier are not touched. Kevin (`agents/qa-kevin.md`, role `qa-kevin`,
 Opus) comes after the build mode's own gate, in light and critical mode alike:
@@ -732,6 +732,9 @@ owner to a terminal for a branch repair or a credential (below).
 
 **The token guards against mistakes, not against a hostile process.** Only the holder of a check can record its result, and
 only the Taskmaster's env gets the token. Another process of the same OS user can read state.json or claim a check itself.
+
+**Project reads.** Only a check in a managed project reads the project in full (352 rows measured, about 8 a day). The mode
+of an active project is known from the project poll; for any other one it is a board read, about 20 a day.
 
 **Limits and off.** One Taskmaster per lane at a time and 24 runs per lane and UTC day. The hub setting `taskmaster_daily`
 changes that; 0 turns it off, and waiting checks stay waiting. `opsctl taskmaster list` shows the lane's checks and

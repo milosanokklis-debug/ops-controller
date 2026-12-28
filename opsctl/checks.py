@@ -122,10 +122,12 @@ def facts(prs, gh, env, state_dir, lane=None, here=config.HERE, run=subprocess.r
             "problems": _problems(env, state_dir, lane, run)}
 
 
-def scope(hub, job, repos_of):
+def scope(hub, job, repos_of, mode=None):
     """(the PR urls this check is about, the project or None). The one check of a managed project, at its end, is about
-    every finished job of the project; `repos_of(job)` gives a job's repos."""
-    project = hub.get_project(job["project_id"]) if job.get("project_id") else {}
+    every finished job of the project; `repos_of(job)` gives a job's repos. mode: the project's, when known. Only a managed
+    project is read in full."""
+    pid = job.get("project_id")
+    project = hub.get_project(pid) if pid and (mode or hub.project_mode(pid)) == "managed" else {}
     ended = project.get("verify_requested_at") or project.get("state") == "done"
     if project.get("mode") != "managed" or not ended:
         return agents.job_prs(job, repos_of(job)), None

@@ -54,7 +54,7 @@ class TaskmasterMixin:
         """False when code alone released or settled the check; raises when the run cannot start."""
         jid = check["job_id"]
         job = self.hub.job(jid)
-        prs, project = checks.scope(self.hub, job, self._repos)
+        prs, project = checks.scope(self.hub, job, self._repos, self.project_modes.get(job.get("project_id"), (0, None))[1])
         f = checks.facts(prs, self.gh, without_tokens(self.env), self.state_dir, self.lane, repo=job.get("repo"))
         if not checks.gate(self.hub, check, f, now):
             return False

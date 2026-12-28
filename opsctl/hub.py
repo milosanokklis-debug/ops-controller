@@ -439,7 +439,7 @@ class CliHub:
         return self._ok("GET", "/boards/%s" % _jid(board_id))[1]
 
     def project_mode(self, project_id):
-        """The project's mode from its board: at most 45 rows, where get_project reads hundreds."""
+        """The project's mode from its board: about 45 rows, where get_project reads hundreds."""
         return self.board(project_id)["board"]["mode"]
 
     def log_board(self, board_id, text, job_id=None):

@@ -20,7 +20,7 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-from opsctl import branch_repair, checksite, credential, direction, followup, gate, handoff as handoff_check, infra, lane_mcp, newrepo, proof, qa, ref_delete, state
+from opsctl import branch_repair, checksite, credential, direction, followup, gate, handoff as handoff_check, infra, lane_mcp, newrepo, prlimit, proof, qa, ref_delete, state
 from opsctl.agents import BUILDERS, TIERS, data_block, is_plan
 from opsctl.claude import MAX_RELATED
 from opsctl.hub import MAX_TEXT, HubError
@@ -31,7 +31,7 @@ ROLE_CMDS = {
     "builder": {"show", "progress", "ask", "review", "done", "finish", "mode", "flag set devops", "attachments", "attach", "repo-create",
                 "imagegen", "direction", "qa-request", "touched", "owner-step", "owner-action branch-repair", "owner-action ref-delete",
                 "owner-action credential", "proof run", "proof add", "proof list",
-                "proof check", "pr-drop", "followup", "park"},
+                "proof check", "pr-open", "pr-drop", "followup", "park"},
     "qualifier": {"show", "progress", "ask", "direction", "qualify", "attachments", "attach", "chat", "history", "board", "touched",
                   "new-repo ask", "new-repo create"},
     "steven": {"show", "progress", "helpmee", "answer", "board", "infra-approve-from-task", "infra-helpmee"},
@@ -174,6 +174,12 @@ def parser():
                    "no records FAIL (infra) and asks BigBossSteven")
     sub.add_parser("done", help="builder: every PR is merged or dropped; the job is done").add_argument(
         "--pr", required=True, action="append", help="a PR of the job; its other recorded PRs are checked too")
+    a = sub.add_parser("pr-open", help="builder of an AI-managed project: open the job's one PR on this repo, from the job's "
+                       "pushed branch; refused when the repo already has one for this job")
+    a.add_argument("--repo", required=True, help="owner/name, one of the job's repos")
+    a.add_argument("--title", required=True)
+    a.add_argument("--body-file", required=True)
+    a.add_argument("--draft", action="store_true")
     a = sub.add_parser("pr-drop", help="builder, devops: a PR of a multi-PR job was closed without a merge on purpose; it "
                        "no longer holds the job's done")
     a.add_argument("--pr", required=True)
@@ -1270,6 +1276,7 @@ def _review(hub, jid, role, args, env, out):
     if not prs:
         raise Refused("--pr is required")
     j = _find(hub, jid) or {}
+    _one_pr_per_repo(j, prs, args, env)
     if gate.mode(j) == "critical" or _qa_required(j, env):
         _check_drafts(prs, args.gh)
     shas = args.sha or []
@@ -1331,6 +1338,7 @@ def _qa_request(hub, jid, role, args, env, out):
     if j.get("state") != "review":
         raise Refused("job %s is not in review: open the PR and run `opsctl job review --pr <url>` first" % jid)
     prs = _prs(hub, jid, args, env)
+    _one_pr_per_repo(j, prs, args, env)
     if len(args.sha) != len(prs):
         raise Refused("one --sha per --pr, in the same order")
     results = _read_text(args.results_file, "results")[:QA_TEXT_MAX]
@@ -1501,6 +1509,21 @@ def _after_merge_held(hub, jid, job):
     return ["%s: no passing proof" % handoff_check.label(key) for key in open_]
 
 
+def _one_pr_per_repo(job, prs, args, env):
+    if prlimit.managed(env):
+        prlimit.check_one_per_repo(job, prs, _job_repos(job, env), lambda pr: _pr_state(args.gh, pr))
+
+
+def _pr_open(hub, jid, role, args, env, out):
+    from opsctl import agents
+    j = _find(hub, jid) or {}
+    repos = _job_repos(j, env)
+    pr = prlimit.open_pr(dict(j, id=jid), repos, args, env)
+    out.write("PR opened: %s\n" % pr)
+    _all_prs(hub, jid, agents.job_prs(j, repos) + [pr], "PR opened", out)
+    return 0
+
+
 def _pr_drop(hub, jid, role, args, env, out):
     from opsctl import agents
     pr = _valid("pr_url", args.pr)
@@ -1514,9 +1537,12 @@ def _pr_drop(hub, jid, role, args, env, out):
     try:
         hub.settle_pr(jid, pr, "dropped", reason)
     except HubError as e:
-        if e.status != 404 or pr not in agents.job_prs(j, _job_repos(j, env)):
+        repos = _job_repos(j, env)
+        extra = prlimit.managed(env) and _pr_repo(pr) in repos  # a second PR that review refused was never recorded
+        if e.status != 404 or not (extra or pr in agents.job_prs(j, repos)):
             raise Refused("the hub does not drop %s: %s" % (pr, e))
-        out.write("opsctl job: this hub does not record drops yet (before v3.98); noted in the progress log\n")
+        out.write("opsctl job: %s; noted in the progress log\n" % (
+            "the hub does not know this PR" if extra else "this hub does not record drops yet (before v3.98)"))
     hub.progress(jid, agents.dropped_entry(pr, reason))
     out.write("PR dropped: %s; it no longer holds the job's done\n" % pr)
     return 0
@@ -1554,6 +1580,7 @@ def _done(hub, jid, role, args, env, out):
     if j.get("state") == "done":  # the listener saw the merge first
         out.write("job done (already done: the listener saw the merge)\n")
         return 0
+    _one_pr_per_repo(j, prs, args, env)
     repos = _job_repos(j, env) if j.get("repo") else []
     recorded = agents.job_prs(j, repos)
     found = list(dict.fromkeys(prs + _known_prs(j, jid, repos, args.gh)))
@@ -2927,7 +2954,7 @@ def _target_note(hub, jid, role, args, env, out):
 ACTIONS = {"board": _board, "show": _show, "chat": _chat, "history": _history, "progress": _progress, "ask": _ask, "new-repo": _new_repo, "helpmee": _helpmee, "infra-approve-from-task": _infra_approve_from_task,
            "infra-helpmee": _infra_helpmee, "imagegen": _imagegen,
            "direction": _direction, "answer": _answer,
-           "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done, "pr-drop": _pr_drop,
+           "qualify": _qualify, "review": _review, "qa-request": _qa_request, "qa": _qa, "done": _done, "pr-open": _pr_open, "pr-drop": _pr_drop,
            "finish": _finish, "mode": _mode, "flag": _flag,
            "restart": _restart, "park": _park, "attachments": _attachments, "attach": _attach, "fix-pr": _fix_pr, "repo-create": _repo_create, "ci-push": _ci_push,
            "handback": _handback, "finding": _finding, "followup": _followup, "spawn-fix": _spawn_fix, "target-note": _target_note,

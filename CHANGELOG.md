@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- The owner can talk to the project manager of any AI-managed project or standing board. It answers each message with a
+  reply (`opsctl pm reply`), and can change a priority, start up to 5 jobs per message or stop a job because the owner
+  asked. Decisions, preferences and open points are kept (`opsctl pm remember`, `forget`) and are in the prompt of every
+  later run on that board; a chat run also sees what the earlier runs did. A new goal or limit is only proposed: the owner
+  saves it. A run started by anything else can neither reply nor cancel, and all other limits hold as before. A message to
+  a project that is planning, paused or done now starts a run too (#701), and a board without jobs gets one fixed reply.
+  Needs hub v3.113; without it runs start as before, without memory (job 7f22144a).
 - The credential form works again. Devices stayed on ops-hub client 0.4.1, which has no `sealed-receive`; the normal
   update pass now installs 0.61.0. The note says the client updates itself only when opsctl will replace it (job
   ea9ed263).

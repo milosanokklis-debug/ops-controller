@@ -455,6 +455,10 @@ class CliHub:
         """v3.108: the PM limits of a managed project; a device writes the draft the owner approves with Start project."""
         return self._ok("PATCH", "/projects/%s" % _jid(project_id), {"limits": limits})[1]
 
+    def put_project_goal(self, project_id, goal):
+        """v3.103: a device sets it only while the project is planning."""
+        return self._ok("PATCH", "/projects/%s" % _jid(project_id), {"goal": goal})[1]
+
     def put_project_sections(self, project_id, sections, estimate=None):
         body = {"sections": list(sections)}
         if estimate is not None:  # a hub before v3.32 answers 422 to the unknown field

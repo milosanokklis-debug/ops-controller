@@ -156,7 +156,9 @@ The defaults:
 - `ask`: %s
 - `allow`: %s
 """
-NO_FILES = "- This lane has no context files: use the defaults, store no list and say so in your reply.\n"
+NO_FILES = """- This lane has no context files, so the defaults hold: store the draft `{"rules": {}}` with
+  `opsctl project put-limits --file <json>` and say so in your reply. Start project approves it.
+"""
 DRAFT = """- Draft this project's list from the lane's context files: only the keys that differ from the defaults, and notes for
   what no key covers. Loosen an `ask` key only when a file says so.
 - Write notes in your own words and never quote a file, anywhere: the files stay on this machine, and `put-limits`

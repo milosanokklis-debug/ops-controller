@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- An AI-managed project is planned for one approval: its planner stores the goal, the plan with its first jobs, the PM limits
+  and the expected cost, shows all four together, and Start project approves them. Each job of the project then goes to a
+  Job-planner, which checks that it helps the goal before it writes the handoff. A job that does not fit, or a goal that
+  needs more jobs, becomes a question to the PM, which can now move a job to another board or cancel one that the plan or a
+  PM started (`opsctl pm move|cancel`); a job a person wrote stays the owner's to cancel. Classic projects and standing
+  boards keep their Qualifier and planner (job 1884218d).
 - The credential form works again. Devices stayed on ops-hub client 0.4.1, which has no `sealed-receive`; the normal
   update pass now installs 0.61.0. The note says the client updates itself only when opsctl will replace it (job
   ea9ed263).

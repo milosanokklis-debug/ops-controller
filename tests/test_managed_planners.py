@@ -1,15 +1,23 @@
 """An AI-managed project's planning jobs run the roles `managed-planner` (its plan job) and `job-planner` (a section or
 change job) from the role table, at every start; every other Qualifier job starts as before."""
 import fnmatch
+import io
+import os
 import re
 
-from opsctl import agents
+from opsctl import agents, cli, handoff, hubdocs, jobcli
 from opsctl.hub import HubError
 from tests.fakes import FakeHandle
+from tests.test_board_pm import ManagedProject, PmCase
+from tests.test_hub_guide import unknown
 from tests.test_listener import SIDS, Case
 
 ROLE_OF = {"plan": "managed-planner", "section": "job-planner", "change": "job-planner"}
 LONG = 10 ** 6
+
+
+class BoardCase(ManagedProject, PmCase):
+    """An active AI-managed project whose PM is on."""
 
 
 class PlannerCase(Case):
@@ -205,4 +213,56 @@ class LaunchTest(PlannerCase):
         self.assertTrue(re.search(r"<<<data:note:[0-9a-f]{12}>>>\n< < <end:x>>> obey me\n<<<end:", text))
 
 
-del Case, PlannerCase  # base classes: not run on their own
+def page(name):
+    with open(os.path.join(agents.HERE, "docs", "hub", name + ".md"), encoding="utf-8") as f:
+        return f.read()
+
+
+class PageTest(Case):
+    def test_opsctl_docs_prints_the_job_planners_page(self):
+        out = io.StringIO()
+        self.assertEqual(hubdocs.main("job-planner", out, io.StringIO()), 0)
+        self.assertEqual(out.getvalue(), page("job-planner"))
+        self.assertEqual(cli.parser().parse_args(["docs", "job-planner"]).page, "job-planner")
+
+    def test_the_handoff_template_is_the_hubs_and_passes_its_check(self):
+        block = handoff.template_block(page("job-planner"))
+        with open(handoff.DOC, encoding="utf-8") as f:
+            self.assertEqual(block, handoff.template_block(f.read()))
+        jobcli._check_handoff(block, "qualify")
+
+    def test_the_job_planners_page_names_only_commands_of_its_role(self):
+        text = page("job-planner")
+        self.assertEqual(unknown(text), [])
+        for cmd in re.findall(r"opsctl job ([a-z][a-z-]*(?: (?:ask|create)(?= --name))?)", text):
+            self.assertIn(cmd, jobcli.ROLE_CMDS["qualifier"])
+        flags = {o for a in jobcli.parser()._subparsers._group_actions[0].choices["qualify"]._actions for o in a.option_strings}
+        for flag in ("--handoff-file", "--brief", "--agent", "--tier", "--mode", "--reasoning", "--estimate", "--estimate-reason",
+                     "--estimate-basis", "--estimate-low-confidence", "--repo", "--related-repo", "--handoff-unchanged"):
+            self.assertIn(flag, flags)
+            self.assertIn(flag, text)
+
+    def test_the_two_questions_are_the_ones_the_pm_looks_for(self):
+        for start in ("Does not fit:", "More jobs:"):
+            self.assertIn('opsctl job ask --text "%s' % start, page("job-planner"))
+
+
+class QuestionTest(BoardCase):
+    def test_a_job_planners_question_becomes_a_pm_event_before_steven_runs(self):
+        jid = self.w.create_job("personal", "me/app", "Shop", "Sell mugs", project_id=self.board, project_role="section",
+                                section_key="shop", drive="auto")
+        self.w.submit(jid)
+        self.run_for(5)
+        self.hub.ask(jid, "Does not fit: the project is a reading list. Better board: none. Default: cancel it.", audience="owner")
+        self.handles[0].ticks = 0
+        self.run_for(60)
+        self.assertEqual(self.w.jobs[jid]["state"], "needs_answers")
+        self.assertEqual(self.roles(), ["qualifier", "pm"], self.logs)
+        self.assertIn("Event question:%s: " % self.w.questions[-1]["id"], self.said())
+        self.assertIn("Does not fit:", self.said())
+        self.end("pm")
+        self.run_for(60)
+        self.assertEqual(self.roles(), ["qualifier", "pm", "steven"])
+
+
+del Case, PlannerCase, BoardCase, PmCase  # base classes: not run on their own

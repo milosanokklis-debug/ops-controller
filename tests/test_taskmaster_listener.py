@@ -138,6 +138,22 @@ class Start(TaskmasterCase):
                 self.assertEqual(got, prs[:1])
                 self.assertNotIn("GOAL", prompt)
 
+    def test_only_a_managed_project_is_read_in_full_and_a_classic_one_the_poll_knows_not_at_all(self):
+        for state, small in (("active", 0), ("done", 1)):
+            with self.subTest(state=state):
+                self.setUp()
+                self.project(mode="classic", state=state)
+                scope, reads = checks.scope, []
+
+                def counted(*a, **kw):
+                    was = len(self.hub.calls)
+                    out = scope(*a, **kw)
+                    reads.extend(c[0] for c in self.hub.calls[was:] if c[0] in ("get_project", "board"))
+                    return out
+                with mock.patch.object(checks, "scope", counted):
+                    self.looked_at()
+                self.assertEqual(reads, ["board"] * small)
+
     def test_a_project_that_cannot_be_read_gives_the_check_back(self):
         self.project()
         with mock.patch.object(self.hub, "get_project", side_effect=HubError(503, "down")):

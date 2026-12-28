@@ -130,7 +130,7 @@ class ManagedTest(KevinCase):
         self.kevins(["src/lib/auth/session.ts"])
         self.hub.calls.clear()
         self.run_for(300)
-        self.assertLessEqual(len([c for c in self.hub.calls if c[0] == "get_project"]), 1)
+        self.assertLessEqual(len([c for c in self.hub.calls if c[0] in ("get_project", "board")]), 1)
 
     def held(self, state, secs):
         """The project reads, full and small, of a review job that waits for secs, on a hub whose project rows say what

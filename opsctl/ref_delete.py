@@ -104,7 +104,7 @@ def check_backup(c, path, ref, tip, commit):
     with tempfile.TemporaryDirectory(prefix="opsctl-repair-") as d:
         for args in (["init", "-q", "--bare"], ["fetch", "-q", path, "%s:%s" % (ref, ref)], ["fsck", "--full"]):
             rc, _, err = c.run(["git", "--git-dir", d, *args])
-            if rc == 127:  # git did not run or took too long
+            if rc == 127 or rc < 0 or "No space left" in err:  # git did not run, took too long or was cut short
                 raise OSError(err)
             if rc != 0:
                 raise BadBackup("the backup is not good: git %s: %s" % (args[0], err))
@@ -118,6 +118,7 @@ def check_backup(c, path, ref, tip, commit):
 def save_backup(c, path, ref, tip, commit):
     """Writes and checks the bundle; it gets its name, and with it the right to push, only once it is good."""
     part = path + ".part"
+    _drop(part, part + ".lock")  # a killed run left them
     try:
         c.out("bundle", "create", "-q", part, ref)
         os.chmod(part, 0o600)
@@ -125,11 +126,15 @@ def save_backup(c, path, ref, tip, commit):
         _sync(part)
         os.replace(part, path)
     finally:
-        for p in (part, part + ".lock"):  # they may hold the private text; a killed git leaves its lock file
-            with contextlib.suppress(FileNotFoundError):
-                os.remove(p)
+        _drop(part, part + ".lock")  # they may hold the private text; a killed git leaves its lock file
     _sync(os.path.dirname(path))
     return sha
+
+
+def _drop(*paths):
+    for p in paths:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(p)
 
 
 def _sync(path):
@@ -159,11 +164,9 @@ def delete(facts, env, url, may_push):
     def moved(now):
         return Outdated("it is at %s now, not at %s" % (now[:12], tip[:12]))
 
-    def kept():
-        return "; a backup of the ref stays in ref-backups on this device" if os.path.exists(path) else ""
-
     def done(sha):
         return "done", "deleted at %s after a checked backup" % tip[:12], {"backup_path": path, "backup_sha256": sha}
+    now = tip
     try:
         with branch_repair.clone(facts["repo"], env, url, full=True) as c:
             now = remote_ref(c, ref)
@@ -175,9 +178,9 @@ def delete(facts, env, url, may_push):
                 raise moved(now)
             if c.out("rev-parse", "--verify", ref + "^{commit}") != commit:
                 raise Refused("it does not lead to the approved commit %s" % commit[:12])
-            sha = save_backup(c, path, ref, tip, commit)
             stays = True  # GitHub keeps the ref: no need for a backup that may hold the private text
             try:
+                sha = save_backup(c, path, ref, tip, commit)
                 if not may_push():
                     unsure = False
                     raise Refused("the approval is over; nothing was deleted by this run")
@@ -192,16 +195,17 @@ def delete(facts, env, url, may_push):
                 unsure = False
             finally:
                 if stays and not earlier:
-                    os.remove(path)
+                    _drop(path)
             if now is None:
                 return done(sha)
             if stays:
                 raise Refused("GitHub refused the deletion: %s" % err)
             raise moved(now)
     except Outdated as e:
-        return "outdated", str(e) + kept(), {}
+        return "outdated", str(e), {}
     except ERRORS as e:
-        return None if unsure and not isinstance(e, BadBackup) else "failed", scrub(e) + kept(), {}
+        gone_for_good = now is None and isinstance(e, BadBackup)
+        return None if unsure and not gone_for_good else "failed", scrub(e), {}
 
 
 def in_job(hub, facts):
@@ -227,6 +231,8 @@ def run(repair_id, command_id, env, hub, err, url):
             state, note, backup = delete(facts, env, url, may_push=lambda: read()["state"] == "running")
         else:
             state, note, backup = "failed", "the repo is not one of the job's", {}
+        if state != "done" and os.path.exists(os.path.join(folder, facts["id"] + ".bundle")):
+            note += "; a backup of the ref stays in ref-backups on this device"
         err.write("opsctl branch-repair: deletion %s: %s\n" % (state or "not known yet", note))
         if state is None:
             return 1
@@ -244,6 +250,5 @@ def run(repair_id, command_id, env, hub, err, url):
         state = None
     finally:
         os.close(fd)
-    with contextlib.suppress(FileNotFoundError):  # another run finished it since the lock went
-        os.remove(path)
+    _drop(path)
     return 0 if state == "done" else 1

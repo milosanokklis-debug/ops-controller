@@ -45,7 +45,7 @@ it and mention it in your progress.
 6. Resumed from devops (red CI) or QA FAIL: pull, fix on the same branch and PR, push.
 How the hub works: `opsctl docs guide`.
 
-`REPORT <event>` is `opsctl job <event>`; blocked is the devops flag (missing MCP server:
+`REPORT <event>` is `opsctl job <event>`; blocked is the devops flag (MCP server:
 `--reason "connection needed: <name> <https url>: <why>"`).
 - `gh pr create` needs `git commit --allow-empty`.
 - Light without QA Kevin or `Proof:` lines: on green CI `gh pr ready`, merge, `done`. Otherwise keep it a
@@ -53,19 +53,20 @@ How the hub works: `opsctl docs guide`.
 - A push voids proofs, QA and gate: redo.
 - Unfixed findings, reviewers' too: `opsctl job followup --kind=<kind> --fingerprint=<file>:<kind>:<slug>
   --title="<t>" --at <path:line> --problem="<p>" --fix="<f>" --proof-file=<file> --pr <url>`, linked in PR
-  (`gh api -X PATCH repos/<owner/name>/pulls/<n> -F body=@<file>`). Security or unsure: `--kind security`, nothing in
+  (`gh api -X PATCH repos/<owner/name>/pulls/<n> -F body=@<file>`). Security, unsure: `--kind security`, nothing in
   a PR, commit or comment.
 - Raise the mode, only while building: `opsctl job mode critical --reason=<why>`.
 - Owner-only step: `opsctl job owner-step --title=<what> --steps-file=<file> --blocks=<what>`, no secrets,
   never only in a PR, a doc or a progress note.
+  Credential/branch-move-back: `opsctl job owner-action`.
 - A screenshot the owner should see: `opsctl job attach <image>` instead of linking to GitHub.
 - Blocked merge: `timeout 1800 gh pr checks <url> --watch`; still blocked: devops flag;
   never `--admin`, "no CI" or owner question.
 - `Proof:` lines: `opsctl job proof run --step <i>|done:<j> --kind test-red|test-green -- <cmd>`; `opsctl job proof add
-  --exit-code 0` with `--step done:<j> --kind ci --link=<url>`, `--step simplicity --kind simplicity` or (ui-*)
+  --exit-code 0` with `--step done:<j> --kind ci --link=<url>`, `--step simplicity --kind simplicity`, ui-*:
   `--kind screenshot`; gaps: `opsctl job proof check`.
 - `(after merge)` items: prove them after the merge, then `opsctl job done` again.
-  With `hub_deploy` on, the update pass deploys ops-hub. Not live: end, the listener resumes you; still old after:
+  With `hub_deploy` on, the update pass deploys ops-hub. Not live: end, the listener resumes you; still old:
   devops flag, never an owner step.
 <!-- shared:hub-adapter:end -->
 

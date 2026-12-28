@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Copy the shared hub-builder blocks of agents/shared/hub-builder.md into the agents that carry them.
+"""Copy the shared hub-builder blocks of agents/shared/hub-builder.md into the agents and the hub doc that carry them.
 
 Usage: sync-agent-sections.py [--check]
 Each block sits between `<!-- shared:<name>:start -->` and `<!-- shared:<name>:end -->`. Without --check the text
-between the markers in each agent is rewritten from the canonical file. With --check nothing is written. Both print
-`<agent>: <block> drifted|missing` per problem and exit 1 when any remains.
+between the markers in each file is rewritten from the canonical file. With --check nothing is written. Both print
+`<file>: <block> drifted|missing` per problem and exit 1 when any remains.
 """
 import os
 import re
@@ -13,6 +13,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CANON = os.path.join("agents", "shared", "hub-builder.md")
 AGENTS = ("builder.md", "agent-maker.md", "agent-researcher.md", "ui-tokens.md", "ui-components.md", "ui-layout.md", "ui-state.md", "ui-qa.md")
+BUILDER_PAGE = "../docs/hub/builder.md"
 
 
 def _pattern(name):
@@ -37,7 +38,7 @@ def fill(text, blocks):
 def _run(root, write):
     problems = []
     blocks = shared_blocks(root)
-    for agent in AGENTS:
+    for agent in AGENTS + (BUILDER_PAGE,):
         path = os.path.join(root, "agents", agent)
         text = new = _read(path)
         for name, want in blocks.items():

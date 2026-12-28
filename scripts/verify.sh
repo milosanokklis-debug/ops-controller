@@ -82,7 +82,9 @@ if [ -f scripts/instruction_size.py ]; then
     agents/ui-tokens.md=1243
     role:builder=150
     role:devops=40
+    role:ops-builder=150
     role:qa-kevin=39
+    role:pm=131
     role:taskmaster=30
   )
   python3 scripts/instruction_size.py "${caps[@]/#/--max-words=}" >/dev/null || {

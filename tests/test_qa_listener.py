@@ -4,7 +4,7 @@ import os
 import re
 
 from opsctl import jobcli, qa, watchdog
-from tests.fakes import FakeHandle
+from tests.fakes import FakeHandle, agent_of
 from tests.test_ci_watch import GREEN, HEAD, URL
 from tests.test_gate import proof_file
 from tests.test_merge import MergeCase
@@ -34,7 +34,7 @@ class KevinCase(MergeCase):
         return jid
 
     def launched(self, agent):
-        return [c for c, e in self.launcher.launched if c.argv[c.argv.index("--agent") + 1] == agent]
+        return [c for c, e in self.launcher.launched if agent_of(c) == agent]
 
     def verdict(self, jid, v):
         """QA Kevin records his verdict through opsctl job qa, as he would."""

@@ -4,7 +4,9 @@ import json
 import os
 import subprocess
 import unittest
+import urllib.error
 from datetime import datetime, timezone
+from unittest import mock
 
 try:
     from opsctl import connections
@@ -181,6 +183,50 @@ class ScrubTest(Case):
         for bad in ("ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "sk-ant", "abc.def", "s3cret", "s4cret", "https://", "f0f0f0"):
             self.assertNotIn(bad, out)
         self.assertLessEqual(len(out), 300)
+
+
+class PlannerAccessTest(Case):
+    ENV = {"OPS_PLANNER_URL": "https://planner.example"}
+
+    def row(self, state=None, keyring=True, env=None):
+        """The planner-access row; state: what the website says to the token the keyring holds."""
+        from opsctl import attachments
+        with mock.patch.object(attachments, "creds", lambda env, run=None: ("id", TOKEN) if keyring else None), \
+                mock.patch.object(attachments, "_open", mock.Mock(side_effect=state)):
+            out = io.StringIO()
+            connections.main(["--json"], github={}, env=self.ENV if env is None else env, now=NOW, run=FakeRun(mcp=""), out=out, err=io.StringIO())
+        self.assertNotIn(TOKEN, out.getvalue())
+        return next((i for i in json.loads(out.getvalue()) if i["name"] == "planner-access"), None)
+
+    def test_the_websites_token_is_a_row_of_its_own(self):
+        http = lambda code: urllib.error.HTTPError("https://planner.example", code, "x", {}, io.BytesIO())
+        self.assertEqual(self.row(keyring=False)["state"], "expired")
+        for code, state in ((400, "connected"), (404, "connected"), (302, "expired"), (401, "expired"), (403, "expired"), (502, "failing")):
+            self.assertEqual(self.row(http(code))["state"], state, code)
+        row = self.row(OSError("no route"))
+        self.assertEqual((row["kind"], row["state"], row["detail"]), ("device_credential", "failing", "planner.example"))
+
+    def test_a_stored_token_no_header_can_carry_needs_a_new_one(self):
+        self.assertEqual(self.row(UnicodeEncodeError("latin-1", "abc\u200b", 3, 4, "x"))["state"], "expired")
+
+    def test_a_hub_that_does_not_know_the_row_gets_the_others(self):
+        from opsctl.hub import HubError
+        sent = []
+
+        class Hub:
+            def report_connections(self, items, command_id):
+                sent.append([i["kind"] for i in items])
+                if "device_credential" in sent[-1] or command_id == "bad":
+                    raise HubError("422 bad_body: kind", 422)
+
+        rows = [{"kind": "claude_login"}, {"kind": "device_credential"}]
+        self.assertEqual(connections.report(Hub(), rows), (0, None))
+        self.assertEqual(sent, [["claude_login", "device_credential"], ["claude_login"]])
+        self.assertEqual(connections.report(Hub(), rows, "bad")[0], 1)
+
+    def test_a_device_without_the_website_or_a_keyring_has_no_such_row(self):
+        self.assertIsNone(self.row(env={}))
+        self.assertIsNone(self.row(env=dict(self.ENV, OPSCTL_KEYCHAIN="off")))
 
 
 class CliTest(Case):

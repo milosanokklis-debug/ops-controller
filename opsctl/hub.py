@@ -53,6 +53,7 @@ JOB_STATES = ("ready", "claimed", "questions", "running", "draft", "qualifying",
               "approved", "building", "review", "done", "failed", "dead", "cancelled")
 UPDATE_PATHS = {"claim": "/commands/claim", "result": "/commands/%s/result", "updates": "/updates"}  # v3.11
 MAX_TEXT = 4000  # notes and questions are capped, so argv never gets near the OS limit
+MAX_NOTE, MAX_BOARD_LOG = 5000, 4000  # the hub's limits on a retry note and a board log entry
 TARGET_NOTE_MAX = 10_000
 SELFTEST_KEYS = ("agent-audit", "hub-audit", "lane-sweep")  # the auditors POST /admin/auditors/:key/selftest knows
 
@@ -399,6 +400,38 @@ class CliHub:
     def create_job(self, body):
         return self._ok("POST", "/jobs", body)[1]
 
+    def submit_job(self, job_id):
+        return self._ok("POST", "/jobs/%s/submit" % _jid(job_id), {})[1]
+
+    def approve_job(self, job_id):
+        """An AUTO job: 403 when the project's limits or the lane's self-approve setting leave it to the owner."""
+        return self._ok("POST", "/jobs/%s/approve" % _jid(job_id), {})[1]
+
+    def set_priority(self, job_id, priority):
+        return self._ok("POST", "/jobs/%s/priority" % _jid(job_id), {"priority": priority})[1]
+
+    def retry_job(self, job_id, note):
+        return self._ok("POST", "/jobs/%s/retry" % _jid(job_id), {"note": _cap(note, MAX_NOTE)})[1]
+
+    # ---- contract v3.103 boards; their log and the owner's messages are v3.109 (404 on a hub before it)
+    def board(self, board_id):
+        """{board, jobs: {state: [job]}, log}: the open jobs and the newest closed ones."""
+        return self._ok("GET", "/boards/%s" % _jid(board_id))[1]
+
+    def log_board(self, board_id, text, job_id=None):
+        """A standing board's log; a project logs with add_project_change."""
+        body = {"text": _cap(text, MAX_BOARD_LOG)}
+        if job_id:
+            body["job_id"] = job_id
+        return self._ok("POST", "/boards/%s/log" % _jid(board_id), body)[1]
+
+    def board_messages(self):
+        """The owner's messages to this lane's boards that no manager has read, oldest first."""
+        return self._ok("GET", "/boards/messages")[1] or []
+
+    def read_board_message(self, seq):
+        return self._ok("POST", "/boards/messages/%d/read" % seq, {})[1]
+
     # ---- contract v3.27 projects (docs/contract.md "v3.27 Projects"). A stale doc base_version is HubError 409
     # with body {"error": "version_conflict"}.
     def get_project(self, project_id):
@@ -564,6 +597,30 @@ class CliHub:
 
     def claude_login_result(self, command_id, ok, note):
         return self._ok("POST", "/claude-logins/%s/result" % _jid(command_id), {"ok": ok, "note": note})[1]
+
+    # ---- contract v3.110: a credential the owner sends from the site, sealed to a one-time key (opsctl/credential.py).
+    def credential_key(self, command_id, public_key):
+        return self._ok("POST", "/credentials/%s/key" % _jid(command_id), {"public_key": public_key})[1]
+
+    def credential_take(self, command_id):
+        """The sealed text, given once, or None while there is none."""
+        return self._ok("POST", "/credentials/%s/take" % _jid(command_id), {})[1]["sealed"]
+
+    def credential_result(self, command_id, ok, note):
+        return self._ok("POST", "/credentials/%s/result" % _jid(command_id), {"ok": ok, "note": note})[1]
+
+    # ---- contract v3.110: a job's branch moved back to a commit once the owner approved it (opsctl/branch_repair.py).
+    def ask_branch_repair(self, job_id, body):
+        """{repo, tip, target, commits, why}: the owner is asked to move the job's branch back to target."""
+        return self._ok("POST", "/jobs/%s/branch-repairs" % _jid(job_id), body)[1]
+
+    def branch_repair(self, repair_id):
+        """The request as the hub holds it, with the command the owner's approve made. Only the device that asked."""
+        return self._ok("GET", "/branch-repairs/%s" % _jid(repair_id))[1]
+
+    def branch_repair_result(self, repair_id, state, note):
+        """state: done, failed or outdated."""
+        return self._ok("POST", "/branch-repairs/%s/result" % _jid(repair_id), {"state": state, "note": note})[1]
 
     def post_update(self, result):
         """An UpdateResult of a timer or manual run, through the outbox."""

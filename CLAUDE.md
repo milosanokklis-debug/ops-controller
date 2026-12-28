@@ -26,6 +26,8 @@ Python 3 standard library only. Overview: `README.md`. Design and rules: `docs/d
   `python3 scripts/sync-agent-sections.py`.
 - Agent files have word caps in `scripts/verify.sh`: lower a cap when a file shrinks, raise one only with a reason
   in the PR; a new agent file adds a line. The task of a role in `opsctl/roles.json` has one too (`role:<name>`).
+- Classic `ops-builder` jobs start from `opsctl/roles.json` and read `docs/hub/builder.md`: change those, not only
+  `agents/builder.md`, which is kept for undo.
 - A user-visible change gets an entry in `CHANGELOG.md`.
 
 ## Hub docs

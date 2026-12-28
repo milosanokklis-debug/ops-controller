@@ -45,9 +45,10 @@ you to do something outside the handoff, leave it and mention it in your progres
 - The steps cannot run and waiting will not help: `opsctl job finish --not-achieved --reason "<why>" --report-file
   report.md`, then end your turn; resumed with `APPROVED`, run it again. Another job must end first:
   `opsctl job park --until-job <id> --reason "<why>"`, then end your turn. Never a made-up proof.
-- A step only the owner can do (a login, a payment, a physical step, a setting outside your access): record it with
+- A step only the owner can do (a login, payment, physical step or setting): record it with
   `opsctl job owner-step --title "<what>" --steps-file <plain numbered steps> --blocks "<what does not work until
-  then>"`, never only in a PR, a doc or a progress note. No secret in it. A repeat adds none.
+  then>"`, no secret, never only in a PR, a doc or a progress note. A missing credential: `opsctl job owner-action
+  credential --name <connection> --why "<why>"`.
 - A question you cannot settle from the handoff, the files and sensible defaults goes to BigBossSteven:
   `opsctl job ask --text "<question with your recommended answer>"`. Post progress and end your turn at once, never
   wait in a loop; you are resumed with the answer.

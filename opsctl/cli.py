@@ -64,8 +64,9 @@ def parser():
                                      "statusLine JSON on stdin")
     u.add_argument("action", nargs="?", choices=["show", "near", "ok", "record"], default="show")
     u.add_argument("--minutes", type=int, default=60, help="how long `usage near` lasts (default 60)")
-    d = sub.add_parser("docs", help="read-only: print the hub guide, the command reference or ops-hub's API doc")
-    d.add_argument("page", nargs="?", choices=["guide", "opsctl", "api"], default="guide", help="default guide")
+    d = sub.add_parser("docs", help="read-only: print the hub guide, the command reference, the PM's page, ops-hub's API doc or "
+                                    "the Builder's procedures")
+    d.add_argument("page", nargs="?", choices=["guide", "opsctl", "pm", "api", "builder"], default="guide", help="default guide")
     return p
 
 
@@ -83,6 +84,9 @@ def main(argv):
     if argv and argv[0] == "project":  # a project agent's doc and sections calls (opsctl/projectcli.py)
         from opsctl import projectcli
         return projectcli.main(argv[1:])
+    if argv and argv[0] == "pm":  # the project manager's commands (opsctl/pmcli.py)
+        from opsctl import pmcli
+        return pmcli.main(argv[1:])
     if argv and argv[0] == "research":  # a managed project's saved findings (opsctl/research.py)
         from opsctl import research
         return research.main(argv[1:])
@@ -95,6 +99,12 @@ def main(argv):
     if argv and argv[0] == "claude-login":  # a sign-in the owner started on the site (opsctl/claude_login.py)
         from opsctl import claude_login
         return claude_login.main(argv[1:])
+    if argv and argv[0] == "credential-receive":  # a credential the owner sends from the site (opsctl/credential.py)
+        from opsctl import credential
+        return credential.main(argv[1:])
+    if argv and argv[0] == "branch-repair":  # a branch move the owner approved on the site (opsctl/branch_repair.py)
+        from opsctl import branch_repair
+        return branch_repair.main(argv[1:])
     if argv and argv[0] == "ui-lib":  # the UI reference library (opsctl/uilib)
         from opsctl.uilib import cli as uilib
         return uilib.main(argv[1:])

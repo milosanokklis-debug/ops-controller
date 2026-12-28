@@ -100,7 +100,11 @@ class ManagerMixin:
                "state": plan[-1].get("state")}
         auto = p.get("drive") == "auto"
         self.project_plans[p["id"]] = (job, p.get("drive"))
-        for fault, line in faults(p, now, self.stuck_since):
+        found = faults(p, now, self.stuck_since)
+        if p.get("mode") == "managed":
+            self._pm_faults(p, job, found)
+            return
+        for fault, line in found:
             key = "manager:%s" % fault
             if key not in self.tries and key not in self.manager_q:
                 self.manager_q[key] = {"job": {k: job.get(k) for k in JOB_KEYS}, "trigger": "Fault %s: %s" % (fault, line),
@@ -110,7 +114,10 @@ class ManagerMixin:
         """True while the project-manager has the first try at a question, flag or QA FAIL (`kind`, `ref`) of a job in
         an AUTO project: queued once as manager:<kind>:<ref> and held while that run lasts; once it ran (the key is in
         tries) or while manager runs are blocked (usage cap, d1_quota back-off), False, and the usual path runs. The
-        manager is not started on a HELPMEE of its own limits."""
+        manager is not started on a HELPMEE of its own limits. A board with a PM asks him instead (board_pm.py)."""
+        held = self._pm_first(jid, job, kind, ref, text, now)
+        if held is not None:
+            return held
         if kind == "helpmee" and str(text).startswith(limits.PREFIX):
             return False
         pid = job.get("project_id")

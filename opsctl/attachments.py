@@ -24,6 +24,7 @@ from opsctl import settings
 from opsctl.hub import HubError
 
 SERVICE = "opsctl"
+ROW = "planner-access"  # the connection name of the website's access token
 ID_ACCOUNT, SECRET_ACCOUNT = "planner-access-client-id", "planner-access-client-secret"
 TIMEOUT = 5          # seconds for the whole fetch of one job
 MAX_FILES, MAX_BYTES = 20, 25 * 1024 * 1024
@@ -74,6 +75,29 @@ def store_creds(client_id, secret, run=subprocess.run):
     return None
 
 
+def access_site(env, conf):
+    """The website's address when this device keeps its access token in the keyring, else ""."""
+    return "" if env.get("OPSCTL_KEYCHAIN") == "off" else planner_url(env, conf)
+
+
+def access_state(base, auth):
+    """(state, why) of the website's access token, for the connections list. Any answer of the website's own is a pass."""
+    if not auth:
+        return "expired", "needs the website's access token"
+    try:
+        with _open(_request(base + "/api/ops/job-attachments", auth), timeout=TIMEOUT):
+            return "connected", None
+    except urllib.error.HTTPError as e:
+        e.close()
+        if 300 <= e.code < 400 or e.code in (401, 403):
+            return "expired", "the website refused the token"
+        return ("connected", None) if e.code < 500 else ("failing", "the website answered %d" % e.code)
+    except ValueError:  # its text holds the token
+        return "expired", "the stored token holds a character no token has"
+    except (OSError, http.client.HTTPException) as e:
+        return "failing", "the website did not answer: %s" % getattr(e, "reason", e)
+
+
 def clean_name(name):
     n = "".join(c for c in str(name or "") if ord(c) >= 32 and c != "\x7f")
     n = n.replace("/", "").replace("\\", "").replace("..", "").strip().lstrip(".").strip()
@@ -98,12 +122,15 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _open = urllib.request.build_opener(_NoRedirect).open
 
 
+def _request(url, auth):
+    return urllib.request.Request(url, headers={"CF-Access-Client-Id": auth[0], "CF-Access-Client-Secret": auth[1]})
+
+
 def _get(url, auth, deadline, limit):
-    req = urllib.request.Request(url, headers={"CF-Access-Client-Id": auth[0], "CF-Access-Client-Secret": auth[1]})
     left = deadline - time.monotonic()
     if left <= 0:
         raise OSError("timed out")
-    with _open(req, timeout=left) as r:
+    with _open(_request(url, auth), timeout=left) as r:
         if r.status != 200:
             raise OSError("HTTP %s" % r.status)
         data = r.read(limit + 1)
@@ -316,7 +343,8 @@ def site(env, conf, run=subprocess.run):
         return None, None, "no planner_url (settings) or OPS_PLANNER_URL"
     auth = creds(env, run)
     if not auth:
-        return None, None, "no planner access token in the keyring (opsctl planner-token set)"
+        return None, None, ("no planner access token in the keyring (an agent asks for it: "
+                            "opsctl job owner-action credential --name %s --why ...)" % ROW)
     return base, auth, None
 
 

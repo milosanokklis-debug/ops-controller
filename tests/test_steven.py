@@ -5,17 +5,13 @@ import os
 import unittest
 
 from tests.agentsim import ScriptLauncher
-from tests.fakes import FakeHandle, FakeLauncher
+from tests.fakes import FakeHandle, FakeLauncher, agent_of
 from tests.test_listener import SIDS, Case
 
 try:
     from opsctl import rules
 except ImportError:  # red: the module does not exist yet
     rules = None
-
-
-def agent_of(cmd):
-    return cmd.argv[cmd.argv.index("--agent") + 1]
 
 
 MENTION = ("May the live check move to after the merge? The route needs the Access service token, which I may not "

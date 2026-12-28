@@ -28,7 +28,7 @@ class GeneratedTest(unittest.TestCase):
     def copy(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        for top in ("agents", "agents-src", "scripts"):
+        for top in ("agents", "agents-src", "scripts", os.path.join("docs", "hub")):
             shutil.copytree(os.path.join(ROOT, top), os.path.join(tmp.name, top))
         return tmp.name
 

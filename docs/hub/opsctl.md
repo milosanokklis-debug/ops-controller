@@ -86,14 +86,15 @@ Claude usage as opsctl sees it; near/ok force it by hand; record reads a statusL
 
 ### `opsctl docs`
 
-read-only: print the hub guide, the command reference or ops-hub's API doc
+read-only: print the hub guide, the command reference, the PM's page, ops-hub's API doc or the Builder's procedures
 
-- `{guide,opsctl,api}`: default guide
+- `{guide,opsctl,pm,api,builder}`: default guide
 
 ## Commands with their own parser
 
 - `opsctl setup`: set up this OS user; see `opsctl setup --help`
 - `opsctl project`: a project agent's doc and sections calls; see `opsctl project --help`
+- `opsctl pm`: the project manager's commands on its own board; see `opsctl pm --help`
 - `opsctl research`: a managed project's saved findings; see `opsctl research --help`
 - `opsctl web`: a web page's text or screenshot; see `opsctl web --help`
 - `opsctl console`: the lane console's job board; see `opsctl console --help`
@@ -493,6 +494,27 @@ record a step only the owner can do as a to-do of this job; a repeat adds none
 - `--title TITLE` (required): what the owner has to do, in a few words
 - `--steps-file STEPS_FILE` (required): plain numbered steps with links; never a secret
 - `--blocks BLOCKS` (required): what does not work until it is done
+
+### `opsctl job owner-action`
+
+builder, devops: ask for a step the owner finishes on the site; the job goes on by itself, so end your turn after it
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+
+### `opsctl job owner-action branch-repair`
+
+move this job's own branch in one repo back to a commit (one button)
+
+- `--repo REPO` (required): owner/name, a repo of this job
+- `--to TO` (required): the commit to go back to; the later commits leave the branch
+- `--why WHY` (required): why, for the owner
+
+### `opsctl job owner-action credential`
+
+give this device a missing credential (one form); you never see the value
+
+- `--name NAME` (required): the connection: planner-access, or a server of this lane that takes a key
+- `--why WHY` (required): why, for the owner
 
 ### `opsctl job connection`
 

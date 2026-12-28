@@ -6,12 +6,14 @@ import os
 import unittest
 
 from tests.agentsim import ScriptLauncher
+from tests.fakes import agent_of
+from tests.test_classic_table import opened
 from tests.test_listener import SIDS, Case
 from tests.test_steven import MENTION
 
 
 def agents_of(launcher):
-    return [c.argv[c.argv.index("--agent") + 1] for c, _ in launcher.launched]
+    return [agent_of(c) for c, _ in launcher.launched]
 
 
 def ask(text):
@@ -252,10 +254,11 @@ class QualifierTierTest(Case):
         self.assertEqual(model_of(q2), "sonnet")
         self.assertIn("qualifier started on this device (session %s, model sonnet)" % SIDS[2], self.started(jid))
 
-    def test_builder_line_unchanged(self):
+    @opened("classic")
+    def test_builder_line_names_no_model(self):
         jid = self.w.create_job("personal", "me/app", "Dark mode", "Add a toggle", agent="ops-builder", tier="sonnet")
         self.w.jobs[jid].update(state="approved", handoff="# H")
         self.start([("ops-builder", None, 3)])
         self.run_for(20)
         lines = [p["text"] for p in self.w.progress if p["job_id"] == jid and p["text"].startswith("builder ")]
-        self.assertEqual(lines[0], "builder started on this device (session %s)" % SIDS[0])
+        self.assertEqual(lines[0], "builder started on this device (session %s, role table)" % SIDS[0])

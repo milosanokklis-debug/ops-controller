@@ -1,4 +1,4 @@
-"""`opsctl docs [guide|opsctl|api]`: read-only, from any cwd, with no job env."""
+"""`opsctl docs [guide|opsctl|api|builder]`: read-only, from any cwd, with no job env."""
 import io
 import os
 import stat
@@ -33,7 +33,8 @@ class DocsCliTest(unittest.TestCase):
                               capture_output=True, text=True, timeout=60)
 
     def test_guide_and_commands_print_the_committed_files(self):
-        for args, name in ((("docs",), "guide.md"), (("docs", "guide"), "guide.md"), (("docs", "opsctl"), "opsctl.md")):
+        for args, name in ((("docs",), "guide.md"), (("docs", "guide"), "guide.md"), (("docs", "opsctl"), "opsctl.md"),
+                           (("docs", "builder"), "builder.md")):
             r = self.opsctl(*args)
             self.assertEqual((r.returncode, r.stdout), (0, read("docs", "hub", name)), args)
 

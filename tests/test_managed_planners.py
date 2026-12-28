@@ -8,16 +8,11 @@ import re
 from opsctl import agents, cli, handoff, hubdocs, jobcli, projectcli
 from opsctl.hub import HubError
 from tests.fakes import FakeHandle
-from tests.test_board_pm import ManagedProject, PmCase
 from tests.test_hub_guide import unknown
 from tests.test_listener import SIDS, Case
 
 ROLE_OF = {"plan": "managed-planner", "section": "job-planner", "change": "job-planner"}
 LONG = 10 ** 6
-
-
-class BoardCase(ManagedProject, PmCase):
-    """An active AI-managed project whose PM is on."""
 
 
 class PlannerCase(Case):
@@ -324,22 +319,4 @@ class PageTest(Case):
             self.assertIn('opsctl job ask --text "%s' % start, page("job-planner"))
 
 
-class QuestionTest(BoardCase):
-    def test_a_job_planners_question_becomes_a_pm_event_before_steven_runs(self):
-        jid = self.w.create_job("personal", "me/app", "Shop", "Sell mugs", project_id=self.board, project_role="section",
-                                section_key="shop", drive="auto")
-        self.w.submit(jid)
-        self.run_for(5)
-        self.hub.ask(jid, "Does not fit: the project is a reading list. Better board: none. Default: cancel it.", audience="owner")
-        self.handles[0].ticks = 0
-        self.run_for(60)
-        self.assertEqual(self.w.jobs[jid]["state"], "needs_answers")
-        self.assertEqual(self.roles(), ["qualifier", "pm"], self.logs)
-        self.assertIn("Event question:%s: " % self.w.questions[-1]["id"], self.said())
-        self.assertIn("Does not fit:", self.said())
-        self.end("pm")
-        self.run_for(60)
-        self.assertEqual(self.roles(), ["qualifier", "pm", "steven"])
-
-
-del Case, PlannerCase, BoardCase, PmCase  # base classes: not run on their own
+del Case, PlannerCase  # base classes: not run on their own

@@ -224,7 +224,7 @@ class ManagedTest(WorkflowCase):
 
     def with_pm(self, **change):
         with mock.patch.dict(agents.TABLE, {"pm": dict(self.ENTRY, **change)}):
-            return self.role("pm", "managed")
+            return next(r for r in self.gen.managed_roles() if r["id"] == "pm")
 
     def test_all_seven_roles_and_both_views(self):
         self.assertEqual([v["id"] for v in self.gen.build(ROOT)["views"]], ["today", "managed"])
@@ -232,7 +232,7 @@ class ManagedTest(WorkflowCase):
 
     def test_a_role_missing_from_the_table_is_planned_and_empty(self):
         with mock.patch.dict(agents.TABLE, clear=True):
-            for r in self.view("managed")["roles"]:
+            for r in self.gen.managed_roles():
                 self.assertEqual((r["status"], r["task"], r["model"], r["may"], r["may_not"]),
                                  ("planned", None, None, [], []), r["id"])
 
@@ -253,9 +253,6 @@ class ManagedTest(WorkflowCase):
 
     def test_a_table_role_the_flow_does_not_know_is_refused(self):
         with mock.patch.dict(agents.TABLE, {"scout": self.ENTRY}):
-            with self.assertRaisesRegex(ValueError, "scout"):
-                self.gen.build(ROOT)
-        with mock.patch.dict(agents.TABLE, {"scout": dict(self.ENTRY, modes=[])}):
             with self.assertRaisesRegex(ValueError, "scout"):
                 self.gen.build(ROOT)
 

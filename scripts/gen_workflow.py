@@ -2,8 +2,8 @@
 """Write docs/workflow.json, the data of the website's Workflow page (personal-planner).
 
 The flow (step names, arrow labels) is written here. Each role's task, model and permissions are read from the code
-and files that enforce them: ROLES, ROLE_CMDS, the deny rules, the agent files, docs/hub/guide.md and, for AI-managed
-projects, the role table opsctl/roles.json.
+and files that enforce them: ROLES, ROLE_CMDS, the deny rules, the agent files, docs/hub/guide.md and, for a role that
+starts from it, the role table opsctl/roles.json.
 
 Usage: gen_workflow.py [--check] [--root DIR]
 --check writes nothing and exits 1 when the committed file differs from its sources.
@@ -19,21 +19,22 @@ from typing import NamedTuple, Optional
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HERE)
 
-from opsctl import agents, audit, jobcli  # noqa: E402 (needs the path above)
+from opsctl import agents, audit, jobcli, pmcli  # noqa: E402 (needs the path above)
 
 DOC = os.path.join("docs", "workflow.json")
 GUIDE = os.path.join("docs", "hub", "guide.md")
+TABLE = "opsctl/roles.json"
 VERSION = 1  # the website refuses any other: raise it only for a breaking change, after the website reads it
 BY_JOB = "Opus or Sonnet, by the job"
 OUTSIDERS = ("owner", "system")
 NOT_SHOWN = {
     "scribe": "keeps a project's document up to date; no job waits for it",
-    "manager": "watches a whole project, not one request on its way to done",
+    "manager": "looks after a whole classic project; the page shows the path of one request",
     "auditor": "checks the agents on its own schedule, outside a request",
 }
-# role id -> its name in the guide's Roles list
+# role id -> its name, for a role with an agent file as in the guide's Roles list
 TODAY_ROLES = {"qualifier": "Qualifier", "builder": "Builder", "verifier": "Verifier", "qa-kevin": "QA Kevin",
-               "taskmaster": "Taskmaster", "steven": "BigBossSteven", "devops": "Devops"}
+               "taskmaster": "Taskmaster", "pm": "PM", "steven": "BigBossSteven", "devops": "Devops"}
 VERIFIER = os.path.join("plugins", "kit-code", "agents", "verifier.md")
 
 # (id, name, lane, actor)
@@ -48,6 +49,7 @@ TODAY_STEPS = [
     ("merge", "Merge", "main", "builder"),
     ("test", "Final test on the running version", "main", "taskmaster"),
     ("done", "Done", "main", "system"),
+    ("settle", "Settle a question or a problem first", "side", "pm"),
     ("question", "Answer a question", "side", "steven"),
     ("owner-question", "You answer a question", "side", "owner"),
     ("fix", "Fix what blocks the job", "side", "devops"),
@@ -73,13 +75,21 @@ TODAY_ARROWS = [
     ("test", "done", "The test passes"),
     ("plan", "owner-question", "A question about the plan"),
     ("owner-question", "plan", "You answer a question about the plan"),
-    ("plan", "question", "A question about the plan of an automatic job"),
+    ("plan", "settle", "A question about the plan of an automatic job without a project"),
+    ("build", "settle", "A question, an error or a stopped session in a job without a project"),
+    ("ci", "settle", "The checks still fail after a few fixes, in a job without a project"),
+    ("settle", "plan", "The PM answers the question about the plan"),
+    ("settle", "build", "The PM settles it"),
+    ("settle", "question", "The PM leaves the question open"),
+    ("settle", "fix", "The PM leaves the problem"),
+    ("settle", "owner-help", "The PM needs you to settle it"),
+    ("plan", "question", "A question about the plan of an automatic job in a project"),
     ("question", "plan", "The question about the plan is answered"),
-    ("build", "question", "A question while building"),
+    ("build", "question", "A question while building in a project"),
     ("question", "build", "The question is answered"),
     ("question", "owner-question", "Only you can decide"),
     ("owner-question", "build", "You answer a question"),
-    ("build", "fix", "An error the Builder cannot fix, or a stopped session"),
+    ("build", "fix", "An error the Builder cannot fix, or a stopped session, in a project"),
     ("ci", "fix", "The checks fail"),
     ("fix", "build", "The cause is fixed"),
     ("build", "owner-help", "A step only you can do"),
@@ -90,7 +100,8 @@ TODAY_ARROWS = [
 
 MANAGED_ROLES = {"pm": "PM", "project-planner": "Project planner", "job-planner": "Job planner", "builder": "Builder",
                  "devops": "DevOps", "qa-kevin": "QA Kevin", "taskmaster": "Taskmaster"}
-# (id, name, lane, actor, the code that does it as path::name, or None: planned)
+# (id, name, lane, actor, the code that does it as path::name, or None: planned). Still planned: nothing starts the PM on
+# a new project, and DevOps, QA Kevin and the Taskmaster have a table entry that no mode opens yet.
 MANAGED_STEPS = [
     ("request", "You ask for something and give its goal", "main", "owner", None),
     ("pm", "Take on the project", "main", "pm", None),
@@ -103,8 +114,8 @@ MANAGED_STEPS = [
     ("merge", "Merge", "main", "builder", "opsctl/jobcli.py::_merge_prs"),
     ("test", "Final test", "main", "taskmaster", None),
     ("done", "Done", "main", "system", None),
-    ("question", "Answer a question", "side", "pm", None),
-    ("owner-question", "You decide what only you can decide", "side", "owner", None),
+    ("question", "Answer a question", "side", "pm", "opsctl/pmcli.py::_answer"),
+    ("owner-question", "You decide what only you can decide", "side", "owner", "opsctl/pmcli.py::_escalate"),
     ("fix", "Fix what blocks the job", "side", "devops", None),
 ]
 MANAGED_ARROWS = [
@@ -133,7 +144,7 @@ MANAGED_ARROWS = [
 
 class Facts(NamedTuple):
     """What the code enforces for a role."""
-    commands: Optional[set]  # its `opsctl job` commands; None: not a role of its own there
+    commands: Optional[set]  # its `opsctl job` commands, the PM's as "pm <action>"; None: not a role of its own there
     tools: Optional[list]  # None: every tool
     deny: list
 
@@ -153,14 +164,15 @@ CAPABILITIES = [
     Capability("Open a pull request", ("review", "fix-pr"), ("Bash(*gh pr create*)",)),
     Capability("Merge a pull request", ("done", "fix-pr"), ("Bash(*gh pr merge*)",)),
     Capability("Write and store a plan", ("qualify",), only_by_command=True),
-    Capability("Approve a plan", only_by_command=True),
-    Capability("Answer other agents' questions", ("answer",), only_by_command=True),
+    Capability("Approve a plan you follow yourself", only_by_command=True),
+    Capability("Approve the plan of an automatic job", ("pm approve",), only_by_command=True),
+    Capability("Answer other agents' questions", ("answer", "pm answer"), only_by_command=True),
     Capability("Pass or fail a pull request in the final review", ("qa",), only_by_command=True),
     Capability("Record the result of the final test", ("check-result",), only_by_command=True),
-    Capability("Restart a stopped job", ("restart",), only_by_command=True),
+    Capability("Restart a stopped job", ("restart", "pm restart"), only_by_command=True),
     Capability("Create a new repository", ("repo-create", "new-repo create"), ("Bash(*gh repo create*)",)),
     Capability("Ask you for a decision or a step only you can do",
-               ("ask owner", "helpmee", "owner-step", "flag set helpmee"), only_by_command=True),
+               ("ask owner", "helpmee", "owner-step", "flag set helpmee", "pm escalate"), only_by_command=True),
     Capability("Read the hub's secrets file", denied_by=("Read(~/.config/ops/**)",)),
 ]
 
@@ -206,13 +218,28 @@ def _agent_file(role):
 
 
 def _commands(role):
-    """The role's `opsctl job` commands, None without any; "ask owner" when its questions go to the owner."""
+    """The role's commands (Facts.commands), None without any; "ask owner" when its questions go to the owner."""
+    if role == "pm":
+        return {"pm " + action for action in pmcli.ACTIONS}
     commands = jobcli.ROLE_CMDS.get(role)
     return commands and commands | ({"ask owner"} if jobcli.ASK_AUDIENCE.get(role) == "owner" else set())
 
 
+def _classic_entry(role):
+    """The role table entry that starts the role for a new classic job, None for its agent file."""
+    return agents.table_entry(role, {}, table=bool(agents.opens(agents.agent_name(role, {}), "classic")))
+
+
+def _entry_facts(role, entry):
+    tools = [rule.split("(")[0] for rule in entry["allow"]] if entry["allow"] else entry["tools"]
+    return Facts(_commands(role), tools, agents.table_deny(entry))
+
+
 def classic_facts(root, role):
-    """What today's launch of the role enforces: its commands, its agent file's tools line and its deny rules."""
+    """What today's launch of the role enforces: its commands, tools and deny rules."""
+    entry = _classic_entry(role)
+    if entry:
+        return _entry_facts(role, entry)
     argv = agents.command(role, {}, HERE, session_id="00000000-0000-0000-0000-000000000000").argv
     return Facts(_commands(role), _tools(root, _agent_file(role)), argv[argv.index("--disallowedTools") + 1:])
 
@@ -237,9 +264,22 @@ def _role(role, name, facts, task, model, status, source):
             "source": source}
 
 
+def _plain_task(text):
+    """The sentences of a role table task's first paragraph that name no command."""
+    return " ".join(x for x in re.split(r"(?<=[.!?])\s+", text.split("\n\n", 1)[0]) if "`" not in x)
+
+
+def _table_role(role, name, entry, status):
+    return _role(role, name, _entry_facts(role, entry), _plain_task(entry["task"]), _model(entry["model"]), status, TABLE)
+
+
 def today_roles(root):
     out = []
     for role, name in TODAY_ROLES.items():
+        entry = role != "verifier" and _classic_entry(role)
+        if entry:
+            out.append(_table_role(role, name, entry, "built"))
+            continue
         if role == "verifier":  # a subagent in the Builder's session: the Builder's deny rules, no commands of its own
             source = VERIFIER
             facts = Facts(None, _tools(root, source), classic_facts(root, "builder").deny)
@@ -250,28 +290,20 @@ def today_roles(root):
     return out
 
 
-def _plain_task(text):
-    """The sentences of a role table task's first paragraph that name no command."""
-    return " ".join(x for x in re.split(r"(?<=[.!?])\s+", text.split("\n\n", 1)[0]) if "`" not in x)
-
-
 def managed_roles():
-    """The roles of an AI-managed project. The only reader of the role table (opsctl/roles.json): a role without an
-    entry there is planned and has no details yet; one with an entry is built once its modes launch it."""
-    unknown = set(agents.TABLE) - set(MANAGED_ROLES)
+    """The roles of an AI-managed project, from the role table (opsctl/roles.json): a role without an entry there is
+    planned and has no details yet; one with an entry is built once managed jobs start from it."""
+    unknown = {key for key in agents.TABLE if agents.opens(key, "managed")} - set(MANAGED_ROLES)
     if unknown:
         raise ValueError("opsctl/roles.json has roles the managed flow does not show: %s. Add them to MANAGED_ROLES "
                          "and give each a step" % ", ".join(sorted(unknown)))
     out = []
     for role, name in MANAGED_ROLES.items():
         entry = agents.TABLE.get(role)
-        facts = task = model = None
         if entry:
-            tools = [rule.split("(")[0] for rule in entry["allow"]] if entry["allow"] else entry["tools"]
-            facts = Facts(_commands(role), tools, agents.table_deny(entry))
-            task, model = _plain_task(entry["task"]), _model(entry["model"])
-        out.append(_role(role, name, facts, task, model, "built" if agents.table_entry(role) else "planned",
-                         "opsctl/roles.json"))
+            out.append(_table_role(role, name, entry, "built" if agents.opens(role, "managed") else "planned"))
+        else:
+            out.append(_role(role, name, None, None, None, "planned", TABLE))
     return out
 
 

@@ -75,6 +75,13 @@
      "status": "built"
     },
     {
+     "id": "settle",
+     "name": "Settle a question or a problem first",
+     "lane": "side",
+     "actor": "pm",
+     "status": "built"
+    },
+    {
      "id": "question",
      "name": "Answer a question",
      "lane": "side",
@@ -196,8 +203,48 @@
     },
     {
      "from": "plan",
+     "to": "settle",
+     "label": "A question about the plan of an automatic job without a project"
+    },
+    {
+     "from": "build",
+     "to": "settle",
+     "label": "A question, an error or a stopped session in a job without a project"
+    },
+    {
+     "from": "ci",
+     "to": "settle",
+     "label": "The checks still fail after a few fixes, in a job without a project"
+    },
+    {
+     "from": "settle",
+     "to": "plan",
+     "label": "The PM answers the question about the plan"
+    },
+    {
+     "from": "settle",
+     "to": "build",
+     "label": "The PM settles it"
+    },
+    {
+     "from": "settle",
      "to": "question",
-     "label": "A question about the plan of an automatic job"
+     "label": "The PM leaves the question open"
+    },
+    {
+     "from": "settle",
+     "to": "fix",
+     "label": "The PM leaves the problem"
+    },
+    {
+     "from": "settle",
+     "to": "owner-help",
+     "label": "The PM needs you to settle it"
+    },
+    {
+     "from": "plan",
+     "to": "question",
+     "label": "A question about the plan of an automatic job in a project"
     },
     {
      "from": "question",
@@ -207,7 +254,7 @@
     {
      "from": "build",
      "to": "question",
-     "label": "A question while building"
+     "label": "A question while building in a project"
     },
     {
      "from": "question",
@@ -227,7 +274,7 @@
     {
      "from": "build",
      "to": "fix",
-     "label": "An error the Builder cannot fix, or a stopped session"
+     "label": "An error the Builder cannot fix, or a stopped session, in a project"
     },
     {
      "from": "ci",
@@ -272,7 +319,8 @@
       "Ask you for a decision or a step only you can do"
      ],
      "may_not": [
-      "Approve a plan",
+      "Approve a plan you follow yourself",
+      "Approve the plan of an automatic job",
       "Answer other agents' questions",
       "Pass or fail a pull request in the final review",
       "Record the result of the final test",
@@ -287,13 +335,14 @@
       "You ask for changes",
       "The test finds a problem, which becomes a fix job",
       "You answer a question about the plan",
+      "The PM answers the question about the plan",
       "The question about the plan is answered"
      ]
     },
     {
      "id": "builder",
      "name": "Builder",
-     "task": "Builds the approved handoff test first and opens the PR. A local-builder works on the PC with no PR.",
+     "task": "Build the approved handoff below, all of it and nothing more. You start in the job's own worktree and nobody watches the session.",
      "may": [
       "Read the code and run its checks",
       "Change code",
@@ -304,7 +353,8 @@
      ],
      "may_not": [
       "Write and store a plan",
-      "Approve a plan",
+      "Approve a plan you follow yourself",
+      "Approve the plan of an automatic job",
       "Answer other agents' questions",
       "Pass or fail a pull request in the final review",
       "Record the result of the final test",
@@ -313,7 +363,7 @@
      ],
      "model": "Opus or Sonnet, by the job",
      "status": "built",
-     "source": "agents/builder.md",
+     "source": "opsctl/roles.json",
      "started_by": [
       "You approve the plan",
       "The checks pass and no review is needed",
@@ -321,6 +371,7 @@
       "The review finds a problem",
       "The final review passes",
       "The final review fails",
+      "The PM settles it",
       "The question is answered",
       "You answer a question",
       "The cause is fixed",
@@ -356,7 +407,8 @@
       "Change code",
       "Merge a pull request",
       "Write and store a plan",
-      "Approve a plan",
+      "Approve a plan you follow yourself",
+      "Approve the plan of an automatic job",
       "Answer other agents' questions",
       "Record the result of the final test",
       "Restart a stopped job",
@@ -385,7 +437,8 @@
       "Open a pull request",
       "Merge a pull request",
       "Write and store a plan",
-      "Approve a plan",
+      "Approve a plan you follow yourself",
+      "Approve the plan of an automatic job",
       "Answer other agents' questions",
       "Pass or fail a pull request in the final review",
       "Restart a stopped job",
@@ -397,6 +450,37 @@
      "source": "agents/taskmaster.md",
      "started_by": [
       "The work is merged"
+     ]
+    },
+    {
+     "id": "pm",
+     "name": "PM",
+     "task": "You manage one board of the hub: an AI-managed project or a standing board. You are started on one event and nobody watches the session.",
+     "may": [
+      "Read the code and run its checks",
+      "Approve the plan of an automatic job",
+      "Answer other agents' questions",
+      "Restart a stopped job",
+      "Ask you for a decision or a step only you can do"
+     ],
+     "may_not": [
+      "Change code",
+      "Open a pull request",
+      "Merge a pull request",
+      "Write and store a plan",
+      "Approve a plan you follow yourself",
+      "Pass or fail a pull request in the final review",
+      "Record the result of the final test",
+      "Create a new repository",
+      "Read the hub's secrets file"
+     ],
+     "model": "Opus",
+     "status": "built",
+     "source": "opsctl/roles.json",
+     "started_by": [
+      "A question about the plan of an automatic job without a project",
+      "A question, an error or a stopped session in a job without a project",
+      "The checks still fail after a few fixes, in a job without a project"
      ]
     },
     {
@@ -413,7 +497,8 @@
       "Open a pull request",
       "Merge a pull request",
       "Write and store a plan",
-      "Approve a plan",
+      "Approve a plan you follow yourself",
+      "Approve the plan of an automatic job",
       "Pass or fail a pull request in the final review",
       "Record the result of the final test",
       "Restart a stopped job",
@@ -424,8 +509,9 @@
      "status": "built",
      "source": "agents/bigbosssteven.md",
      "started_by": [
-      "A question about the plan of an automatic job",
-      "A question while building"
+      "The PM leaves the question open",
+      "A question about the plan of an automatic job in a project",
+      "A question while building in a project"
      ]
     },
     {
@@ -444,7 +530,8 @@
      ],
      "may_not": [
       "Write and store a plan",
-      "Approve a plan",
+      "Approve a plan you follow yourself",
+      "Approve the plan of an automatic job",
       "Answer other agents' questions",
       "Pass or fail a pull request in the final review",
       "Record the result of the final test"
@@ -453,7 +540,8 @@
      "status": "built",
      "source": "agents/devops.md",
      "started_by": [
-      "An error the Builder cannot fix, or a stopped session",
+      "The PM leaves the problem",
+      "An error the Builder cannot fix, or a stopped session, in a project",
       "The checks fail"
      ]
     }
@@ -544,14 +632,14 @@
      "name": "Answer a question",
      "lane": "side",
      "actor": "pm",
-     "status": "planned"
+     "status": "built"
     },
     {
      "id": "owner-question",
      "name": "You decide what only you can decide",
      "lane": "side",
      "actor": "owner",
-     "status": "planned"
+     "status": "built"
     },
     {
      "id": "fix",
@@ -667,11 +755,27 @@
     {
      "id": "pm",
      "name": "PM",
-     "task": null,
-     "may": [],
-     "may_not": [],
-     "model": null,
-     "status": "planned",
+     "task": "You manage one board of the hub: an AI-managed project or a standing board. You are started on one event and nobody watches the session.",
+     "may": [
+      "Read the code and run its checks",
+      "Approve the plan of an automatic job",
+      "Answer other agents' questions",
+      "Restart a stopped job",
+      "Ask you for a decision or a step only you can do"
+     ],
+     "may_not": [
+      "Change code",
+      "Open a pull request",
+      "Merge a pull request",
+      "Write and store a plan",
+      "Approve a plan you follow yourself",
+      "Pass or fail a pull request in the final review",
+      "Record the result of the final test",
+      "Create a new repository",
+      "Read the hub's secrets file"
+     ],
+     "model": "Opus",
+     "status": "built",
      "source": "opsctl/roles.json",
      "started_by": [
       "A new request with a goal",
@@ -720,7 +824,8 @@
      ],
      "may_not": [
       "Write and store a plan",
-      "Approve a plan",
+      "Approve a plan you follow yourself",
+      "Approve the plan of an automatic job",
       "Answer other agents' questions",
       "Pass or fail a pull request in the final review",
       "Record the result of the final test",
@@ -754,7 +859,8 @@
      ],
      "may_not": [
       "Write and store a plan",
-      "Approve a plan",
+      "Approve a plan you follow yourself",
+      "Approve the plan of an automatic job",
       "Answer other agents' questions",
       "Pass or fail a pull request in the final review",
       "Record the result of the final test",
@@ -780,7 +886,8 @@
       "Change code",
       "Merge a pull request",
       "Write and store a plan",
-      "Approve a plan",
+      "Approve a plan you follow yourself",
+      "Approve the plan of an automatic job",
       "Answer other agents' questions",
       "Record the result of the final test",
       "Restart a stopped job",
@@ -809,7 +916,8 @@
       "Open a pull request",
       "Merge a pull request",
       "Write and store a plan",
-      "Approve a plan",
+      "Approve a plan you follow yourself",
+      "Approve the plan of an automatic job",
       "Answer other agents' questions",
       "Pass or fail a pull request in the final review",
       "Restart a stopped job",

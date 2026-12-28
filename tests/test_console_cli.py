@@ -1,4 +1,5 @@
 """`opsctl console ...`: the lane console's job-board commands, through the v3.16 token routes."""
+import contextlib
 import io
 import json
 import os
@@ -560,6 +561,14 @@ class TestProjectCreate7deb91f6(Case):
         key = body.pop("idempotency_key")
         digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()[:24]
         self.assertEqual(key, "console-personal-%s" % digest)
+
+
+class TestAnswerHelp(unittest.TestCase):
+    def test_7ad76d45_help_says_how_to_pass_stdin_and_a_leading_dash(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            console_cli.parser().parse_args(["answer", "--help"])
+        self.assertRegex(" ".join(out.getvalue().split()), r"- reads stdin.*put -- before.*starts with -")
 
 
 class TestLaneProjectJobs(Case):

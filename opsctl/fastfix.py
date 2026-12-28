@@ -13,12 +13,14 @@ from opsctl.jobcli import Refused, _git, _short
 
 MAX_FILES, MAX_LINES = 5, 50
 HUB = "v3.115"
-MIGRATION_DIRS = {"migrations", "migrate", "alembic", "prisma"}
-SECRET_WORDS = {"credential", "credentials", "token", "tokens"}
+MIGRATION_DIRS = {"migration", "migrations", "migrate", "alembic", "prisma"}
+SECRET_WORDS = {"credential", "credentials", "token", "tokens", "secret", "secrets", "apikey", "apikeys"}
 SIGN_IN_WORDS = {"auth", "authn", "authz", "login", "logout", "signin", "signup", "session", "sessions", "oauth", "oidc",
-                 "sso", "passkey", "password", "jwt", "permission", "permissions"}
-CI_DIRS = {".github", ".circleci", ".husky"}
-CI_FILES = {"scripts/verify.sh", ".gitlab-ci.yml"}
+                 "sso", "passkey", "passkeys", "password", "passwords", "jwt", "permission", "permissions", "mfa",
+                 "authentication", "authenticate", "authorization", "authorize"}
+CI_DIRS = {".github", ".circleci", ".husky", ".buildkite"}
+CI_NAMES = re.compile(r"(^|/)(jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|(azure|bitbucket)-pipelines\.ya?ml|\.?lefthook\.[a-z]+|"
+                      r"\.pre-commit-config\.ya?ml)$")
 GIT_HOOK = re.compile(r"(^|/)(\.?git[-_]?hooks?/|hooks/(.*/)?(pre|post|commit|prepare|applypatch|reference|sendemail|fsmonitor)-[^/]*$)")
 _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 
@@ -33,14 +35,14 @@ def forbidden(path):
     """The kind of forbidden path this is (migration, secret, sign-in, CI), None when a fast fix may change it."""
     low = path.lower()
     dirs = low.split("/")[:-1]
-    if low.endswith(".sql") or MIGRATION_DIRS & _words(path.rpartition("/")[0]):
+    if low.endswith((".sql", ".prisma")) or MIGRATION_DIRS & _words(path.rpartition("/")[0]):
         return "migration"
     words = _words(path)
-    if jobcli._protected(path) or low.endswith(".gitleaks.toml") or SECRET_WORDS & words:
+    if jobcli._protected(path) or low.endswith((".gitleaks.toml", ".npmrc")) or SECRET_WORDS & words:
         return "secret"
     if SIGN_IN_WORDS & words:
         return "sign-in"
-    if CI_DIRS & set(dirs) or low in CI_FILES or GIT_HOOK.search(low):
+    if CI_DIRS & set(dirs) or low == "scripts/verify.sh" or CI_NAMES.search(low) or GIT_HOOK.search(low):
         return "CI"
     return None
 

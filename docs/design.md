@@ -125,6 +125,7 @@ Classic projects and standing boards keep `fix-pr`. The hub (v3.115) keeps the r
   the real commands and the listener's merge code on that private repo, with ops-hub's worker running locally on its own D1
   file. It never talks to the live hub. The repo has a `verify` check and a ruleset on `main` that requires a PR and that check, no
   bypass; the trial reads those rules and does not try a direct push.
+  It has never been run on GitHub: the owner closed the job without it (2026-12-28).
 
 ### The project manager of a board
 Role `pm` in the role table, for an AI-managed project (`mode: managed`) and for a standing board (jobs without a project;

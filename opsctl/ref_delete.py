@@ -113,11 +113,15 @@ def check_backup(c, path, ref, tip, commit):
 def save_backup(c, path, ref, tip, commit):
     """Writes and checks the bundle; it gets its name, and with it the right to push, only once it is good."""
     part = path + ".part"
-    c.out("bundle", "create", "-q", part, ref)
-    os.chmod(part, 0o600)
-    sha = check_backup(c, part, ref, tip, commit)
-    _sync(part)
-    os.replace(part, path)
+    try:
+        c.out("bundle", "create", "-q", part, ref)
+        os.chmod(part, 0o600)
+        sha = check_backup(c, part, ref, tip, commit)
+        _sync(part)
+        os.replace(part, path)
+    finally:
+        with contextlib.suppress(FileNotFoundError):  # it may hold the private text
+            os.remove(part)
     _sync(os.path.dirname(path))
     return sha
 

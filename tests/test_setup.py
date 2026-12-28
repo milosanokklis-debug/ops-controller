@@ -558,6 +558,47 @@ class ClientVersionTest(unittest.TestCase):
             self.assertIsNone(su._local_client_version("/usr/bin/env"))  # someone else's CLI: not ours to upgrade
             self.assertNotEqual("0.4.0", S.CLIENT_VERSION)
 
+    def test_the_pinned_client_has_every_command_opsctl_starts(self):
+        """tests/client_usage.txt: the pinned version on line 1, then its `ops-hub --help`, from the release."""
+        import ast
+        import glob
+        from opsctl import setup as S
+        with open(os.path.join(ROOT, "tests", "client_usage.txt")) as f:
+            version, usage = f.read().split("\n", 1)
+        self.assertEqual(version, S.CLIENT_VERSION, "make tests/client_usage.txt again from the pinned release")
+        used = set()
+        for path in glob.glob(os.path.join(ROOT, "opsctl", "*.py")):
+            with open(path) as f:
+                tree = ast.parse(f.read())
+            for n in ast.walk(tree):  # [cli, "command", ...] and [self.cli, "command", ...]
+                if (isinstance(n, ast.List) and len(n.elts) > 1 and ast.unparse(n.elts[0]) in ("cli", "self.cli")
+                        and isinstance(n.elts[1], ast.Constant)):
+                    used.add(n.elts[1].value)
+        self.assertLessEqual({"keygen", "call", "sealed-receive"}, used)
+        self.assertEqual(used - set(re.findall(r"^\s*ops-hub (\S+)", usage, re.M)), set())
+
+    def test_an_older_checkout_client_is_replaced_with_the_pinned_one(self):
+        import tempfile
+        from opsctl import setup as S
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "node_modules", "@ops-hub", "client"))
+            os.makedirs(os.path.join(d, "node_modules", ".bin"))
+            cli = os.path.join(d, "node_modules", ".bin", "ops-hub")
+            open(cli, "w").close()
+            os.chmod(cli, 0o755)
+            with open(os.path.join(d, "node_modules", "@ops-hub", "client", "package.json"), "w") as f:
+                json.dump({"version": "0.4.1"}, f)
+            su = S.Setup.__new__(S.Setup)
+            su.here, su.env, ran = d, {"PATH": "/usr/bin", "OPS_HUB_CLI": cli}, []
+            su.say = lambda step, text: None
+            su.run = lambda step, argv: ran.append(argv) or True
+            su.client()
+            self.assertEqual([a[:4] for a in ran],
+                             [["gh", "release", "download", "client-v" + S.CLIENT_VERSION],
+                              ["npm", "install", "--prefix", d]])
+            self.assertEqual(ran[1][-1], os.path.join(d, "ops-hub-client-%s.tgz" % S.CLIENT_VERSION))
+            self.assertNotEqual(S.CLIENT_VERSION, "0.4.1")
+
 
 USER_KIT = [{"id": p, "scope": "user", "enabled": True, "version": fake_tools._kit_version(fake_tools.ALL_SOURCES, p)}
             for p in fake_tools.KIT]

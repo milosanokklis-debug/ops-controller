@@ -39,10 +39,12 @@ class GateCase(Case):
         check = {"__typename": "CheckRun", "name": "verify", "status": "COMPLETED", "conclusion": p["checks"]}
         if p["checks"] == "PENDING":
             check = {"__typename": "CheckRun", "name": "verify", "status": "IN_PROGRESS", "conclusion": None}
+        checks = [] if p["checks"] is None else [check]  # None: no run at the head
         merged = p["state"] == "MERGED"
         return {"state": p["state"], "mergedAt": "2026-12-01T00:00:00Z" if merged else None,
                 "headRefName": p.get("branch", "ops/%s" % self.jid), "headRefOid": p["head"], "baseRefName": "main",
-                "isCrossRepository": p.get("cross", False), "isDraft": p.get("draft", False), "mergeable": "MERGEABLE", "statusCheckRollup": [check]}
+                "isCrossRepository": p.get("cross", False), "isDraft": p.get("draft", False), "mergeable": "MERGEABLE", "statusCheckRollup": checks,
+                "autoMergeRequest": {"mergeMethod": "SQUASH"} if p.get("auto") else None}
 
     def run_(self, role, *argv, job=None):
         env = {"OPSCTL_STATE_DIR": self.sd, "OPSCTL_ROLE": role, "OPSCTL_JOB_ID": job or self.jid}

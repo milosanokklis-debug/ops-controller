@@ -136,6 +136,38 @@ class AgainTest(PlannerCase):
         self.again(jid)
         self.assert_managed(jid, "section")
 
+    def test_a_job_the_pm_moved_starts_as_a_job_of_its_new_board(self):
+        for name, there, check in (
+                ("a standing board", lambda: dict(project_id=None, project_role=None, board_id="general-personal"), self.assert_classic),
+                ("a classic project", lambda: dict(project_id=self.project("classic")), self.assert_classic),
+                ("another managed project", lambda: dict(project_id=self.project()), lambda jid: self.assert_managed(jid, "change"))):
+            with self.subTest(name):
+                jid = self.slot("change")
+                self.w.jobs[jid].update(there())
+                self.again(jid)
+                check(jid)
+
+    def test_a_classic_job_moved_into_a_managed_project_gets_the_job_planner(self):
+        jid = self.slot("change", "classic")
+        self.w.jobs[jid]["project_id"] = self.project()
+        self.again(jid)
+        self.assert_managed(jid, "change")
+
+    def test_a_moved_job_waits_while_its_new_project_cannot_be_read(self):
+        jid = self.slot("change")
+        self.w.jobs[jid]["project_id"] = self.project("classic")
+        n = len(self.launcher.launched)
+
+        def broken(pid):
+            raise HubError("503 down")
+        works, self.hub.get_project = self.hub.get_project, broken
+        self.again(jid)
+        self.assertEqual(len(self.launcher.launched), n)
+        self.assertIn(jid, self.L.slots)
+        self.hub.get_project = works
+        self.again(jid)
+        self.assert_classic(jid)
+
     def test_after_an_answered_question(self):
         jid = self.planning(drive="plan")  # no Steven on it
         self.launcher.add(FakeHandle(ticks=3, rc=0, pid=1))

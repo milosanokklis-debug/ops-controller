@@ -9,16 +9,17 @@ PR = "https://github.com/me/app/pull/7"
 RISKY = {
     "sign-in": ["src/lib/auth/session.ts", "src/app/login/page.tsx", "opsctl/claude_login.py", "src/signIn.ts",
                 "src/app/sign-in/page.tsx", "lib/OAuthCallback.kt", "src/lib/permissions.ts", "src/middleware.ts", "src/lib/jwt.ts",
-                "src/authz.ts", "src/lib/cookies.ts", "src/csrf.ts"],
+                "src/authz.ts", "src/lib/cookies.ts", "src/csrf.ts", "src/authenticate.ts", "src/lib/authenticator.py",
+                "src/authorize.ts", "src/acl.ts", "src/roles.ts", "src/mfa.ts", "src/webauthn.ts"],
     "secrets": [".env.production", "src/lib/crypto/seal.ts", "opsctl/credential.py", "deploy/server.pem", ".gitleaks.toml",
-                "src/lib/tokens.ts", "src/app/api/picker-token/route.ts", "src/apiKeys.ts"],
+                "src/lib/tokens.ts", "src/app/api/picker-token/route.ts", "src/apiKeys.ts", "credentials.txt"],
     "data": ["migrations/0044_x.ts", "db/seed.SQL", "src/lib/db/schema.ts", "src/deleteAccount.ts", "src/routes/destroy-account.ts", "opsctl/ref_delete.py",
              "deploy/systemd/hub-backup.service", "prisma/schema.prisma"],
     "money": ["src/billing/plan.ts", "src/app/api/stripe/route.ts", "src/lib/invoices.ts", "app/checkout.tsx"],
     "CI": [".github/workflows/greenlight.yml", ".github/CODEOWNERS", "scripts/verify.sh"],
 }
 HARMLESS = ["README.md", "docs/auth.md", "docs/screenshots/login-desktop.png", "src/components/calendar/Day.tsx",
-            "design/tokens.css", "design/tokens.json", "src/styles/tokens.ts", "src/app/globals.css", "agents/ui-tokens.md",
+            "design/tokens.css", "requirements.txt", "design/tokens.json", "src/styles/tokens.ts", "src/app/globals.css", "agents/ui-tokens.md",
             "src/lib/author.ts", "src/components/Keyboard.tsx", "scripts/build.sh"]
 
 

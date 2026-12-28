@@ -175,6 +175,13 @@ class GateTest(ChecksCase):
                 self.assertEqual((f["waits"], f["versions"], f["docs_only"]), ([], versions, False))
         self.assertEqual(self.facts({pr(CONTROLLER, 1): view("CLOSED")})["versions"], {CONTROLLER: self.sha[CONTROLLER][0]})
 
+    def test_a_repo_without_a_stamp_is_tested_at_its_last_merged_pr_in_any_order(self):
+        views = {1: dict(view("MERGED", "a" * 40), mergedAt="2026-12-28T09:00:00Z"),
+                 2: dict(view("MERGED", "b" * 40), mergedAt="2026-12-28T10:00:00Z")}
+        for order in ((1, 2), (2, 1)):
+            with self.subTest(order=order):
+                self.assertEqual(self.facts({pr("me/app", n): views[n] for n in order})["versions"], {"me/app": "b" * 40})
+
     def test_the_jobs_own_repo_has_a_version_when_every_pr_was_closed(self):
         for state, repos in (("CLOSED", {CONTROLLER, PLANNER}), ("MERGED", {PLANNER})):
             with self.subTest(state=state):

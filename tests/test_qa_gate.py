@@ -217,6 +217,14 @@ class ManagedDoneTest(QaCase):
         self.assertEqual(rc, 2, out)
         self.assertIn("auto-merge is armed", out)
 
+    def test_done_leaves_a_harmless_draft_with_auto_merge_armed_alone(self):
+        self.project()
+        self.repo.greenlight = "types: [ready_for_review]"
+        self.repo.files = ["src/Day.tsx"]
+        self.prs[PR].update(auto=True, draft=True, checks=None)
+        self.held("auto-merge is armed")
+        self.assertTrue(self.prs[PR]["draft"])
+
     def test_a_classic_project_and_an_unreadable_one_follow_the_lane(self):
         def broken(pid):
             raise HubError("503 down")

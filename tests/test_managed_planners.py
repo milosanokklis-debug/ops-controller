@@ -297,6 +297,11 @@ class PageTest(Case):
             self.assertIn(flag, flags)
             self.assertIn(flag, text)
 
+    def test_the_job_planners_page_says_when_qa_kevin_reviews_a_light_job(self):
+        text = " ".join(page("job-planner").split())
+        self.assertNotIn("`--mode light`, QA Kevin no", text)
+        self.assertIn("`Risky: yes (<why>)`", text)
+
     def test_the_planners_page_names_only_commands_of_its_role(self):
         text = page("planner")
         self.assertEqual(unknown(text), [])

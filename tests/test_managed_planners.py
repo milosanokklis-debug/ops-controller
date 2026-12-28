@@ -5,7 +5,7 @@ import io
 import os
 import re
 
-from opsctl import agents, cli, handoff, hubdocs, jobcli
+from opsctl import agents, cli, handoff, hubdocs, jobcli, projectcli
 from opsctl.hub import HubError
 from tests.fakes import FakeHandle
 from tests.test_board_pm import ManagedProject, PmCase
@@ -251,11 +251,14 @@ def page(name):
 
 
 class PageTest(Case):
-    def test_opsctl_docs_prints_the_job_planners_page(self):
-        out = io.StringIO()
-        self.assertEqual(hubdocs.main("job-planner", out, io.StringIO()), 0)
-        self.assertEqual(out.getvalue(), page("job-planner"))
-        self.assertEqual(cli.parser().parse_args(["docs", "job-planner"]).page, "job-planner")
+    def test_opsctl_docs_prints_the_page_each_task_names(self):
+        for role, name in (("managed-planner", "planner"), ("job-planner", "job-planner")):
+            with self.subTest(role):
+                self.assertIn("Read `opsctl docs %s` first" % name, agents.TABLE[role]["task"])
+                out = io.StringIO()
+                self.assertEqual(hubdocs.main(name, out, io.StringIO()), 0)
+                self.assertEqual(out.getvalue(), page(name))
+                self.assertEqual(cli.parser().parse_args(["docs", name]).page, name)
 
     def test_the_handoff_template_is_the_hubs_and_passes_its_check(self):
         block = handoff.template_block(page("job-planner"))
@@ -273,6 +276,23 @@ class PageTest(Case):
                      "--estimate-basis", "--estimate-low-confidence", "--repo", "--related-repo", "--handoff-unchanged"):
             self.assertIn(flag, flags)
             self.assertIn(flag, text)
+
+    def test_the_planners_page_names_only_commands_of_its_role(self):
+        text = page("planner")
+        self.assertEqual(unknown(text), [])
+        for cmd in re.findall(r"opsctl job (new-repo [a-z]+|[a-z][a-z-]*)", text):
+            self.assertIn(cmd, jobcli.ROLE_CMDS["qualifier"])
+        named = set(re.findall(r"opsctl project ([a-z][a-z-]*)", text))
+        self.assertEqual(named, projectcli.PROJECT_CMDS[("qualifier", "plan")])
+
+    def test_the_planners_page_asks_once_with_all_four_parts_stored_first(self):
+        text = page("planner")
+        stored = [text.index("opsctl project " + c) for c in ("put-goal", "put-doc", "put-sections", "put-limits")]
+        self.assertEqual(stored, sorted(stored))
+        asks = re.findall(r'opsctl job ask --text "([^"]*)"', text)
+        self.assertEqual(len([a for a in asks if "Start project" in a]), 1, asks)
+        self.assertGreater(text.index("Press Start project"), stored[-1])
+        self.assertIn('`{"rules": {}}`', text)
 
     def test_the_two_questions_are_the_ones_the_pm_looks_for(self):
         for start in ("Does not fit:", "More jobs:"):

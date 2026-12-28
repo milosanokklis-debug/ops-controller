@@ -567,6 +567,7 @@ class HubCallsTest(unittest.TestCase):
             hub.submit_job("j1")
             hub.set_priority("j1", 0)
             hub.move_job("j1", "general-work")
+            hub.put_project_goal("p1", "People find a date")
             hub.retry_job("j1", "why")
             hub.board("general-work")
             hub.log_board("general-work", "manager: x", "j1")
@@ -576,7 +577,8 @@ class HubCallsTest(unittest.TestCase):
             self.assertEqual([(c[1], c[2], json.loads(c[3]) if len(c) > 3 else None) for c in fake.calls()], [
                 ("POST", "/jobs/j1/approve", {}), ("POST", "/jobs/j1/submit", {}),
                 ("POST", "/jobs/j1/priority", {"priority": 0}),
-                ("POST", "/jobs/j1/board", {"board_id": "general-work"}), ("POST", "/jobs/j1/retry", {"note": "why"}),
+                ("POST", "/jobs/j1/board", {"board_id": "general-work"}),
+                ("PATCH", "/projects/p1", {"goal": "People find a date"}), ("POST", "/jobs/j1/retry", {"note": "why"}),
                 ("GET", "/boards/general-work", None),
                 ("POST", "/boards/general-work/log", {"text": "manager: x", "job_id": "j1"}),
                 ("POST", "/boards/general-work/log", {"text": "manager: x"}),

@@ -972,6 +972,14 @@ class DeviceHub:
         p["limits_draft"] = copy.deepcopy(limits)
         return self.w.project_view(p)
 
+    def put_project_goal(self, pid, goal):
+        self._log("put_project_goal", pid)
+        p = self._project(pid)
+        if p["state"] != "planning":
+            _err(403, "forbidden", "a device sets the goal and the limits draft only while the project is planning")
+        p["goal"] = goal.strip()
+        return self.w.project_view(p)
+
     def put_project_sections(self, pid, sections, estimate=None):
         self._log("put_project_sections", pid)
         if estimate is not None and not self.w.estimates:

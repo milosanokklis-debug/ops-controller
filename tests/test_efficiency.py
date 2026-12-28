@@ -1,8 +1,9 @@
 """Job 53337a1c: a job far slower than similar ones, or failing twice the same way, starts its board's project manager
 once; the manager files one proposal per cause and the manager of a hub-lane board decides it."""
+import io
 import unittest
 
-from opsctl import efficiency
+from opsctl import efficiency, pmcli
 from opsctl.listen.project_scribe import PROJECT_EVERY
 from tests.test_board_pm import ManagedProject, PmCase
 
@@ -208,6 +209,91 @@ class ManagedSignals(Signals, ManagedProject, PmCase):
         self.w.jobs[jid]["state"] = "done"
         self.run_for(PROJECT_EVERY * 2)
         self.assertEqual(len(self.runs("slow")), 1, self.logs)
+
+
+class Proposals(PmCase):
+    """From made-up job data to the hub: file in the personal lane, decide in the hub lane."""
+
+    def pm(self, run, *argv):
+        """`opsctl pm <argv>` in the PM run `run` (its env)."""
+        out = io.StringIO()
+        rc = pmcli.main(list(argv), env=run[1], hub=self.L.hub, out=out, gh=lambda a: (0, "{}"))
+        return rc, out.getvalue()
+
+    def slow_job(self, **kw):
+        """A done job with these numbers; the PM runs its event started."""
+        jid, before = self.building(estimate=SIZE), len(self.pms())
+        self.w.numbers[jid] = row(jid, **kw)
+        self.w.jobs[jid]["state"] = "done"
+        self.run_for(60)
+        return jid, self.pms()[before:]
+
+    def propose(self, jid, run):
+        return self.pm(run, "propose", "--job", jid, "--title", "CI runs every test twice", "--why", "both workflows run on push")
+
+    def hub_lane(self):
+        self.lane, self.hub, self.sd = "hub", self.w.device("h1", "hub"), self.sd + "-hub"
+        self.L = self.pm_listener()
+
+    def test_from_job_data_to_one_decided_proposal(self):
+        self.w.history = similar()
+        first, runs = self.slow_job(ci=30, usd=4.0)
+        rc, out = self.propose(first, runs[0])
+        self.assertEqual(rc, 0, out)
+        self.end("pm")
+        self.assertEqual(self.slow_job()[1], [], "a normal job")
+        second, runs = self.slow_job(ci=40, minutes=25.0)
+        self.assertEqual(self.propose(second, runs[0])[0], 0)
+        self.assertEqual(self.propose(second, runs[0])[0], 0)
+        self.end("pm")
+        p, = self.w.proposals
+        self.assertEqual((p["cause"], p["board_id"]), ("slow:me/app:ops-builder:ci", "agent-improvement"))
+        self.assertEqual([(e["job_id"], e["excess_minutes"], e["excess_usd"]) for e in p["evidence"]],
+                         [(first, 0, 3.0), (second, 5.0, 0)])
+        self.assertIn("30 CI runs", p["evidence"][0]["text"])
+        self.assertIn("both workflows run on push", p["evidence"][0]["text"])
+
+        self.hub_lane()
+        self.w.create_job("hub", "me/kit", "Tune", "p", board_id="agent-improvement", state="awaiting_approval", flow="v3")
+        before = len(self.pms())
+        self.run_for(60)
+        run, = self.pms()[before:]
+        self.assertIn("Event proposal:%s: " % p["id"], run[0].stdin)
+        self.assertIn("both workflows run on push", run[0].stdin.split("## Why you were started")[1].split("<<<data:")[1])
+        self.assertIn("5 min and 3 USD", run[0].stdin)
+        p["evidence"].append(dict(p["evidence"][0], job_id="later"))
+        self.end("pm")
+        self.run_for(3700)
+        self.restart_listener()
+        self.run_for(1900)
+        self.assertEqual(len(self.pms()) - before, 1, "once, not again for added evidence")
+        reads = len([c for c in self.hub.calls if c[0] == "efficiency_proposals"])
+        self.assertLessEqual(reads, 4, "every 30 minutes")
+
+        rc, out = self.pm(run, "decide", "--proposal", p["id"], "--dismiss", "--why", "the second workflow is needed")
+        self.assertEqual((rc, p["state"], p["decision_note"]), (0, "dismissed", "the second workflow is needed"), out)
+        self.assertIn("the second workflow is needed", self.w.board_log("agent-improvement")[-1])
+
+    def test_a_proposal_waits_for_a_job_on_its_board(self):
+        self.w.proposals.append({"id": "e1", "cause": "repeat:abc", "board_id": "hub-fixes", "title": "T", "state": "open",
+                                 "created_at": 1, "evidence": []})
+        self.hub_lane()
+        self.run_for(60)
+        self.assertEqual(self.pms(), [])
+        self.w.create_job("hub", "me/kit", "Fix", "p", board_id="hub-fixes", state="awaiting_approval", flow="v3")
+        self.run_for(1900)
+        self.assertEqual([env["OPSCTL_BOARD_ID"] for _, env in self.pms()], ["hub-fixes"])
+
+    def test_an_old_hub_lane_hub_logs_once(self):
+        self.w.efficiency = 404
+        self.hub_lane()
+        self.run_for(3700)
+        self.assertEqual(len([m for m in self.logs if "v3.114" in m]), 1)
+
+    def test_another_lane_never_reads_the_proposals(self):
+        self.waiting()
+        self.run_for(1900)
+        self.assertNotIn("efficiency_proposals", self.kinds())
 
 
 class ClassicProject(ManagedProject, PmCase):

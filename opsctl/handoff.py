@@ -132,12 +132,13 @@ def steps(text):
 
 
 def record_only(text):
-    """The numbers of the steps that change no file: every 'Files:' line of the step says just `none`, with an optional
-    note in brackets."""
+    """The numbers of the steps that change no file: every 'Files:' line of the step says `none` or `none expected`,
+    with an optional note in brackets, then an optional note after `;` that names no path (no `/`, backtick or dot
+    inside it)."""
     out = set()
     for i, step in enumerate(STEP.split(_body(text, "Steps"))[1:], 1):
         files = re.findall(r"(?m)^\s*(?:\*\*)?Files:(?:\*\*)?(.*)$", step)
-        if files and all(re.fullmatch(r"\s*none\s*(\([^()]*\))?\s*", f) for f in files):
+        if files and all(re.fullmatch(r"\s*none(\s+expected)?\s*(\([^()]*\))?\s*(;[^/`.]*\.?)?\s*", f) for f in files):
             out.add(i)
     return out
 

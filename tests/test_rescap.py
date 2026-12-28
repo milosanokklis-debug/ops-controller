@@ -53,6 +53,21 @@ class CountTest(unittest.TestCase):
                 with self.subTest(c):
                     self.assertEqual(self.uses(c), want)
 
+    def test_text_that_only_names_a_counted_command_counts_nothing(self):
+        for c in ("opsctl job progress --text 'saw \"`gh run rerun 1`\" refused'", 'echo "$(date) (gh run rerun 1)"',
+                  'echo "done (gh run rerun 1)"', "git log -- gh", "git diff main -- gh", "grep -r -- 'gh' ."):
+            with self.subTest(c):
+                self.assertEqual(self.uses(c), (0, 0, 0))
+
+    def test_help_starts_no_ci(self):
+        for c in ("gh run rerun --help", "gh workflow run -h"):
+            self.assertEqual(self.uses(c), (1, 0, 0), c)
+
+    def test_a_wrappers_option_with_a_value_does_not_hide_the_command(self):
+        for c in ("env -u GH_TOKEN gh pr list", "ls | xargs -I % gh pr view %", "time -p gh pr list", "env -i gh pr list",
+                  "timeout -k 5 60 gh pr list"):
+            self.assertEqual(self.uses(c), (1, 0, 0), c)
+
     def test_a_command_after_a_heredoc_or_an_open_quote_still_counts(self):
         self.assertEqual(self.uses("cat > n.md <<EOF\nit's gh\nEOF\ngh pr list"), (1, 0, 0))
         self.assertEqual(self.uses("echo don't; gh pr list"), (1, 0, 0))
@@ -107,6 +122,9 @@ class HookTest(ResCase):
     def test_a_watch_started_with_monitor_counts_too(self):
         self.used("ci-runs", 5)
         self.assertEqual(self.bash(RERUN, tool="Monitor")[0], 2)
+
+    def test_a_monitor_on_a_websocket_has_no_command_and_runs(self):
+        self.assertEqual(self.bash("", raw='{"tool_name": "Monitor", "tool_input": {"ws": {"url": "wss://x"}}}'), (0, ""))
 
     def test_a_command_that_uses_nothing_needs_no_record(self):
         self.assertEqual(self.bash("git status")[0], 0)

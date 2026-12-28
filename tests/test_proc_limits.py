@@ -205,14 +205,14 @@ class KilledHandle(FakeHandle):
 
 
 class MemoryNoteOnTheJobTest(Case):
-    def run_builder(self, mode, rc):
+    def run_builder(self, mode, rc, ticks=3):
         """(the job's progress texts, the listener's log, the slot) after a Builder ended with rc."""
         self.tearDown()
         self.setUp()
         lines = []
         pid = self.w.create_project("personal", "Big", ["me/app"], doc="d", doc_version=1)
         self.w.projects[pid]["mode"] = mode
-        self.launcher.add(KilledHandle(rc=rc, ticks=3))
+        self.launcher.add(KilledHandle(rc=rc, ticks=ticks))
         jid = self.approved(project_id=pid, project_role="section", section_key="a")
         self.L = self.make(log=lines.append)
         self.run_for(20)
@@ -223,6 +223,19 @@ class MemoryNoteOnTheJobTest(Case):
         self.assertEqual(len([t for t in texts if "memory limit" in t]), 1, texts)
         self.assertTrue([ln for ln in lines if "memory limit" in ln], lines)
         self.assertEqual(slot["state"], "dead")
+
+    def test_a_builder_adopted_after_a_listener_restart_ends_as_before_without_a_note(self):
+        """The new listener knows its pid only, not how it ended."""
+        self.run_builder("managed", 0, ticks=10 ** 6)
+        (jid, slot), = self.L.slots.items()
+        self.alive[slot["pid"]] = True
+        self.L = self.make()
+        self.run_for(20)
+        self.assertEqual(self.L.slots[jid]["state"], "running")
+        self.alive[slot["pid"]] = False
+        self.run_for(20)
+        self.assertEqual(self.L.slots[jid]["state"], "dead")
+        self.assertFalse([p for p in self.w.progress if "memory limit" in p["text"]])
 
     def test_a_normal_failure_and_a_classic_job_have_no_note(self):
         for mode, rc in (("managed", 1), ("classic", -9)):

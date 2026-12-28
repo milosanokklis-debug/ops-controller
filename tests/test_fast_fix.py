@@ -433,6 +433,25 @@ class UndoTest(FollowCase):
         self.assertEqual(self.opened(), [])
         self.assertIsNone(self.record["undo_pr"])
 
+    def test_a_permanent_pr_that_merges_meanwhile_leaves_no_silent_undo_pr(self):
+        self.merge_fast()
+        permanent, gh = "https://github.com/me/app/pull/11", self.gh
+        self.record.update(state="merged", permanent_pr=permanent)
+        self.views[permanent] = {"state": "OPEN", "mergeCommit": None}
+
+        def merged_meanwhile(argv):
+            if argv[:2] == ["pr", "create"]:
+                self.views[permanent] = {"state": "MERGED", "mergeCommit": {"oid": "a" * 40}}
+                self.record["state"] = self.ends
+            return gh(argv)
+        for self.ends in ("merged", "closed"):  # the listener has recorded it or not
+            self.record.update(state="merged", undo_pr=None, undo_sha=None)
+            self.views[permanent] = {"state": "OPEN", "mergeCommit": None}
+            with mock.patch.object(self, "gh", merged_meanwhile):
+                rc, text = self.undo()
+            self.assertEqual(rc, 2, text)
+            self.assertIn("close %s" % self.NEXT, text)
+
     def test_a_conflict_pushes_nothing(self):
         self.merge_fast()
         self.on_main("later", {"src/fix.txt": "changed since\n"})

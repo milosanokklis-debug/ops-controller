@@ -40,6 +40,12 @@ def _owners(helpmee):
     return helpmee.startswith(limits.PREFIX) or rules.needs_owner(helpmee)
 
 
+def _owner_first(item):
+    """Sorts pm_q: the owner's messages in the order they were written, then the rest as queued."""
+    kind, _, ref = item[1]["event"]["key"].partition(":")
+    return (0, int(ref)) if kind == "message" else (1, 0)
+
+
 def _about(job, text):
     return "%s\n\n%s" % (job.get("title") or "", str(text or "")[:TEXT_MAX])
 
@@ -107,13 +113,18 @@ class BoardPmMixin:
         return bool(e) and not self.tries.get(key) and not (e["job"].get("project_id") and self._manager_blocked(now))
 
     def _pm_start(self, now):
-        for key, e in sorted(self.pm_q.items(), key=lambda i: i[1]["event"]["kind"] != "message"):  # the owner goes first
+        owed = set()  # boards with an owner message that has not run
+        for key, e in sorted(self.pm_q.items(), key=_owner_first):
             if any(a.get("key") == key for a in self.aux.values()):
                 continue
             kind, job = e["event"]["kind"], e["job"]
             if not e.get("returned") and (self.tries.get(key) or (e["flagged"] and key not in self.pm_seen)):  # it ran, or is gone
                 del self.pm_q[key]
                 continue
+            if kind == "message":
+                if agents.board_id(job) in owed:
+                    continue
+                owed.add(agents.board_id(job))
             if now < self.recover_next.get(key, 0) or (job.get("project_id") and self._manager_blocked(now)):
                 continue
             if e.get("returned") or (kind not in NEVER_A_RETURN and self.pm_tries.get(e["problem"], 0) >= RETURNS):

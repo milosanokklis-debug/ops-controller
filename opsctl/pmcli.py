@@ -27,7 +27,7 @@ RUNNING = ("qualifying", "building", "review")
 PREFIX = "PM: "  # starts its devops flags and HELPMEEs; hub v3.109 takes such a HELPMEE on a done job of a standing board
 LAST_PROGRESS = 500
 OWNER_ONLY = ("reply", "cancel")
-ASKS_THE_CHAT = OWNER_ONLY + ("priority", "new-job", "remember")  # these differ in an owner run
+ASKS_THE_CHAT = OWNER_ONLY + ("priority", "new-job", "remember", "forget")  # these differ in an owner run
 JOBS_PER_MESSAGE = 5
 MAX_REPLY, MAX_MEMORY = 4000, 300  # the hub's limits
 
@@ -254,27 +254,31 @@ def _new_job(a):
     if a.seq is None and not x.fault:
         raise Refused("--fault is required: the event key you were started for")
     fault = x.fault if a.seq is None else "message:%d" % a.seq
-    if a.seq is not None:
-        create = lambda prompt: _start_ordered(a, prompt)
-    elif a.p.get("standing"):
-        create = lambda prompt: _start_on_standing_board(a.hub, a.p, x, prompt, "pm:%s:%s" % (a.p["id"], x.fault))
+    if a.p.get("standing"):
+        create = lambda prompt, key: _start_on_standing_board(a.hub, a.p, x, prompt, key)
     else:
-        create = lambda prompt: a.hub.create_project_job(a.p["id"], x.title, prompt, "pm:" + x.fault, repo=x.repo,
-                                                         related_repos=x.related_repo)
-    j = start_fix_job(a.hub, a.p, x, a.event_id, create, ordered=a.seq is not None)
+        create = lambda prompt, key: a.hub.create_project_job(a.p["id"], x.title, prompt, key, repo=x.repo,
+                                                              related_repos=x.related_repo)
+    if a.seq is None:
+        key = "pm:%s:%s" % (a.p["id"], x.fault) if a.p.get("standing") else "pm:" + x.fault
+        start = lambda prompt: create(prompt, key)
+    else:
+        start = lambda prompt: _start_ordered(a, prompt, create)
+    j = start_fix_job(a.hub, a.p, x, a.event_id, start, ordered=a.seq is not None)
     a.log(a.entry("job %s for %s: %s" % (j["id"], fault, x.title)), j["id"], kind="job")
     a.out.write("job %s\n" % j["id"])
 
 
-def _start_ordered(a, prompt):
-    """A job the owner's message asks for. The hub gives back the job a key already has: one with this title is the same
-    work, asked for again; another title is another job, on the next key."""
-    x = a.args
+def _same_work(job, args):
+    return job["title"] == args.title and (not args.repo or args.repo.lower() == (job.get("repo") or "").lower())
+
+
+def _start_ordered(a, prompt, create):
+    """A job the owner's message asks for. The hub gives back the job a key already has: one with this title and repo is
+    the same work, asked for again; any other is another job, on the next key."""
     for n in range(1, JOBS_PER_MESSAGE + 1):
-        key = "chat:%s:%d:%d" % (a.p["id"], a.seq, n)
-        j = _start_on_standing_board(a.hub, a.p, x, prompt, key) if a.p.get("standing") else \
-            a.hub.create_project_job(a.p["id"], x.title, prompt, key, repo=x.repo, related_repos=x.related_repo)
-        if j["title"] == x.title:
+        j = create(prompt, "chat:%s:%d:%d" % (a.p["id"], a.seq, n))
+        if _same_work(j, a.args):
             return j
     raise Refused("message %d already started %d new jobs, the most one message can" % (a.seq, JOBS_PER_MESSAGE))
 
@@ -285,7 +289,7 @@ def _start_on_standing_board(hub, p, args, prompt, key):
     repo = args.repo or next(iter(p["repos"]), None)
     body.update({k: v for k, v in (("repo", repo), ("related_repos", args.related_repo)) if v})
     j = hub.create_job(body)
-    return hub.submit_job(j["id"]) if j.get("state") == "draft" and j["title"] == args.title else j
+    return hub.submit_job(j["id"]) if j.get("state") == "draft" and _same_work(j, args) else j
 
 
 def _clear_flag(a):
@@ -321,10 +325,18 @@ def _reply(a):
     a.out.write("replied\n")
 
 
+def _keep_the_owners(a, item):
+    """Only a run the owner started changes what the owner said."""
+    if a.seq is None and any(m["id"] == item and m["message_seq"] for m in a.hub.board_chat(a.p["id"])["memory"]):
+        raise Refused("item %d is the owner's: only a run the owner's message started may change it" % item)
+
+
 def _remember(a):
-    x = a.args
+    x, text = a.args, _text(a.args.text, MAX_MEMORY)
+    if x.replaces is not None:
+        _keep_the_owners(a, x.replaces)
     try:
-        m = a.hub.remember_on_board(a.p["id"], x.kind, _text(x.text, MAX_MEMORY), a.seq, x.replaces)
+        m = a.hub.remember_on_board(a.p["id"], x.kind, text, a.seq, x.replaces)
     except HubError as e:
         if isinstance(e.body, dict) and e.body.get("error") == "memory_full":
             raise Refused("the memory is full: replace an item (--replaces) or forget one")
@@ -334,6 +346,7 @@ def _remember(a):
 
 
 def _forget(a):
+    _keep_the_owners(a, a.args.id)
     m = a.hub.forget_on_board(a.p["id"], a.args.id)
     a.log(a.entry("item %s: %s" % (m["id"], m["text"])))
     a.out.write("forgotten\n")

@@ -109,7 +109,7 @@ Role `pm` in the role table, for an AI-managed project (`mode: managed`) and for
   as data, each item marked `owner (message <seq>)` or `PM's own note`; an owner run also has the chat and the results
   (`manager:` lines) of earlier runs. Owner messages start before the board's other events.
 - An owner run is one whose `OPSCTL_PM_EVENT` names an owner message in this board's chat; opsctl checks that at the hub.
-  Only it may `reply` and `cancel`, and its message is the yes to a `priority` or `new_job` limit that says ask. Its jobs
+  Only it may `reply`, `cancel` and change an owner's memory item, and its message is the yes to a `priority` or `new_job` limit that says ask. Its jobs
   have the key `chat:<board>:<seq>:<n>`, at most 5, outside the hub's 3 `pm:` jobs a day.
 - A message to a board with no job known here reads the board once: a project's plan job, whatever the project's state, or
   the standing board's newest job. Without a job it gets one fixed reply and stays unread until there is one.

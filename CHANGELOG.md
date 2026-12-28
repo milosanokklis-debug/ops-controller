@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- In an AI-managed project Devops can unblock work with a fast fix: `opsctl job fast-fix open` opens a small PR (at most 5
+  files and 50 changed lines, no migration, secret, sign-in or CI file) that the listener merges as soon as CI is green. A
+  second PR then makes it permanent (`fast-fix permanent`, or a job's PR with `opsctl pm fast-fix-link`), or a revert PR
+  undoes it (`fast-fix undo`). The hub keeps the record; the PM hears of a fast fix that stays stuck, and a project cannot
+  finish with an open one. A fix that is not allowed becomes a normal job. Devops of these projects starts as plain Claude
+  Code and reads `opsctl docs devops`. Classic projects and standing boards work as before. Needs hub v3.115 (job
+  d761d7cf).
 - The credential form works again. Devices stayed on ops-hub client 0.4.1, which has no `sealed-receive`; the normal
   update pass now installs 0.61.0. The note says the client updates itself only when opsctl will replace it (job
   ea9ed263).

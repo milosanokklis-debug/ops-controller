@@ -81,7 +81,7 @@ if [ -f scripts/instruction_size.py ]; then
     agents/ui-state.md=1297
     agents/ui-tokens.md=1243
     role:builder=150
-    role:devops=40
+    role:devops=48
     role:ops-builder=150
     role:qa-kevin=39
     role:pm=131

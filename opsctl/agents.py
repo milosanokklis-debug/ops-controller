@@ -848,6 +848,16 @@ def _table_prompt(role, entry, job, answers, extra, env, qa):
                  % ("folder" if local else "branch"))
 
 
+def _devops_table_prompt(entry, job, flag, extra, env):
+    """Devops of an AI-managed project. The job's plan is the Builder's order, so it is not shown."""
+    return _join(entry["task"], TABLE_RULE, _facts(job), _flag_section(flag), _progress(job), _note(job), extra or "",
+                 _context(env, "devops", entry))
+
+
+def _flag_section(f):
+    return "## Why you were started\nFlag: %s\nReason:\n%s" % (_one(f.get("kind"), 20), data_block("flag-reason", f.get("reason")))
+
+
 def _pm_prompt(entry, job, event, env):
     """event: {key, kind, line, text}. line is the listener's own; text comes from the hub: an instruction only when the
     owner wrote it (kind message)."""
@@ -875,9 +885,11 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
     if entry:
         given = {"question": question, "flag": flag, "questions": questions, "skipped": skipped, "review": review,
                  "event": event}
-        lost = [k for k, v in given.items() if v]
+        lost = [k for k, v in given.items() if v and (role, k) != ("devops", "flag")]
         if lost:
             raise ValueError("the table prompt of %s does not show its %s yet" % (role, ", ".join(lost)))
+        if role == "devops":
+            return _devops_table_prompt(entry, j, flag or {}, extra, env)
         return _table_prompt(role, entry, j, answers, extra, env, qa)
     head = "You are the %s for hub job %s. %s" % (agent_name(role, j) if role in ROLES else role, j.get("id"), RULE)
     if role == "qualifier":
@@ -937,7 +949,7 @@ def prompt(role, job, question=None, flag=None, extra=None, questions=None, skip
     if role == "devops":
         f = flag or {}
         return _join(head, _facts(j),
-                     "## Why you were started\nFlag: %s\nReason:\n%s" % (_one(f.get("kind"), 20), data_block("flag-reason", f.get("reason"))),
+                     _flag_section(f),
                      _progress(j), _note(j), extra or "",
                      "Find the cause, fix it, log each action, restart the Builder if needed, then clear the %s "
                      "flag (see your system prompt)." % f.get("kind"))

@@ -79,16 +79,31 @@ skills (`skills/<name>/`, e.g. `ui-stages`) are copied to `~/.claude/skills/<nam
 skill needs no setup change; `opsctl update` runs both steps (`opsctl setup --no-pull`).
 
 ### The role table: managed projects and moved classic agents
-A job of an AI-managed project (hub project mode `managed`) starts its Builder without `--agent`: plain Claude Code with
+A job of an AI-managed project (hub project mode `managed`) starts its Builder and Devops without `--agent`: plain Claude Code with
 the role's task and permissions from `opsctl/roles.json`, checked by `opsctl/roles.py` when opsctl starts. How to add a
 role, and what no entry can switch off: `docs/plans/minimal-instructions.md`, "Base Claude and the role table".
 `start_stage()` reads the project's mode once per poll and project. When that read fails nothing starts: the job is held
 and the next poll tries again, and a `local-builder`, which is never held, lets its lease lapse so that the hub offers it
-again. A session resumes the way it started (the slot's `managed` mark), also when the project's mode changes meanwhile.
+again (Devops: its flag waits for the next poll). Devops reads its procedures with `opsctl docs devops`; unlike the classic
+one it cannot read the lane's secret store. A session resumes the way it started (the slot's `managed` mark), also when the project's mode changes meanwhile.
 An entry whose key is an agent's name and whose `modes` has `classic` does the same for that agent's jobs everywhere
 else (slot mark `table`): `ops-builder` now, which reads its procedures with `opsctl docs builder`. Setting `modes` back
 to `[]` starts its agent file again. Every other agent starts its agent file as before; how to move one, and the
 follow-up jobs for the rest: the same plan, "Moving a classic agent to the role table".
+
+### Fast fixes
+In an AI-managed project Devops unblocks work with a small PR: `opsctl job fast-fix open|permanent|undo` (`opsctl/fastfix.py`).
+Classic projects and standing boards keep `fix-pr`. The hub (v3.115) keeps the record: `open` -> `merged` -> `closed`
+(permanent PR merged) or `undone` (revert merged); a fast PR closed unmerged is `dropped`.
+- Limits in code: 5 files, 50 changed lines, no binary file or symlink, no migration, secret, sign-in or CI file
+  (`fastfix.forbidden`). Every commit a push would send is checked. Refused: nothing is pushed, one normal job is created.
+- The listener (`opsctl/listen/fast_fix.py`) merges with `--squash --match-head-commit`, only at the recorded head, with no
+  check failing or pending and one that really succeeded, after asking the hub once more. A linked PR of a normal job
+  (`opsctl pm fast-fix-link`) is only watched. With an undo PR open the permanent PR is no longer merged here.
+- No poll of its own on the hub: the records come with the project reads. GitHub: one read a minute for an open fast or undo
+  PR, one in 10 minutes for a permanent PR.
+- After the merge a devops flag (`fast_fix.FLAG`) goes to Devops, past the PM. What stays wrong is a PM event of its project,
+  once a day: `fast-fix:<id>:<what>:<day>`. `opsctl project verify` is red while a fast fix has not ended.
 
 ### The project manager of a board
 Role `pm` in the role table, for an AI-managed project (`mode: managed`) and for a standing board (jobs without a project;
@@ -305,7 +320,7 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
 - A job with `related_repos` gets a worktree per repo on its branch; cwd is the primary's, `OPSCTL_WORKTREES` maps
   repo to path and each other worktree is an `--add-dir`. All its repos must map to one GitHub account. The Builder
   reports one PR per changed repo (`opsctl job review --pr A --pr B`); `done` with several PRs checks each is merged.
-- Devops changes a repo only through `opsctl job fix-pr`: a `devops/<topic>` branch, `scripts/verify.sh` green, a
+- Devops changes a repo only through `opsctl job fix-pr` (a repo of an AI-managed project: "Fast fixes" above): a `devops/<topic>` branch, `scripts/verify.sh` green, a
   plain push, a PR with auto-merge (squash); never main, force, env/key/secret/permission files or foreign repos.
 - Kit faults: after Devops (any lane) unblocks a job whose cause was a kit fault, in the kit itself (opsctl, the
   listener, agent definitions, skills, plugins, the hub, setup settings, update tooling), it runs `opsctl job kit-fault`

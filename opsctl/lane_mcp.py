@@ -36,7 +36,7 @@ _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,30}\Z")
 _URL = re.compile(r"https://(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~%@:+/-]*)?\Z")
 # IPv6 ranges Python calls global that can still lead to a private address: site-local, NAT64, IPv4-compatible, 6to4.
 _INSIDE = [ipaddress.ip_network(n) for n in ("fec0::/10", "64:ff9b::/96", "::/96", "2002::/16")]
-_KEY = re.compile(r"[!-~]{1,4096}\Z")
+KEY = re.compile(r"[!-~]{1,4096}\Z")
 
 
 def folder(env):
@@ -249,10 +249,7 @@ def remove(env, name):
 
 
 def _fix(env, full):
-    if servers(env)[full]["auth"] == "key":
-        n = env.get("OPSCTL_INSTANCE")
-        return "on this PC, run this and paste the key: %sopsctl connections key %s" % ("OPSCTL_INSTANCE=%s " % n if n else "", full)
-    return "sign in to it from the site's Connections page"
+    return "%s the site's Connections page" % ("add its key on" if servers(env)[full]["auth"] == "key" else "sign in to it from")
 
 
 def _rows(env, *args):
@@ -297,6 +294,30 @@ def command(a, env, out):
     return 0
 
 
+def _key_server(env, full):
+    s = servers(env).get(full)
+    if not s or s["auth"] != "key":
+        raise Refused("%s is not a server of this lane that takes a key" % full)
+    return s
+
+
+def save_key(env, full, key):
+    """Saves the key of an attached server once the server takes it. Returns why it does not (never with
+    the key) or None."""
+    have, key = _key_server(env, full), key.strip()
+    if not KEY.match(key) or "${" in key:
+        raise Refused("that is not a key: one word of printable characters")
+    if probe(have["url"], key) != "open":
+        return "%s refused the key; nothing saved" % urlsplit(have["url"]).hostname
+    with _locked(env):
+        d = _load(env)
+        if d["opsctl"].get(full) != have:
+            raise Refused("%s was changed meanwhile: try again" % full)
+        d["mcpServers"][full] = {"type": "http", "url": have["url"], "headers": {"Authorization": "Bearer " + key}}
+        _save(env, d)
+    return None
+
+
 def set_key(argv, env, out, err, run, hub):
     """`opsctl connections key <full name>`: the owner types the key into a hidden prompt; it is saved once the server
     takes it."""
@@ -305,23 +326,13 @@ def set_key(argv, env, out, err, run, hub):
     p.add_argument("name", help="the full name, as the Connections page shows it")
     full = p.parse_args(argv).name
     try:
-        have = servers(env).get(full)
-        if not have or have["auth"] != "key":
-            raise Refused("%s is not a server of this lane that takes a key" % full)
+        _key_server(env, full)
         if not sys.stdin.isatty():
             raise Refused("run it in a terminal: the key is typed, never piped or passed")
-        key = getpass.getpass("Key for %s (hidden): " % full).strip()
-        if not _KEY.match(key) or "${" in key:
-            raise Refused("that is not a key: one word of printable characters")
-        if probe(have["url"], key) != "open":
-            err.write("opsctl connections: %s refused the key; nothing saved\n" % urlsplit(have["url"]).hostname)
+        why = save_key(env, full, getpass.getpass("Key for %s (hidden): " % full))
+        if why:
+            err.write("opsctl connections: %s\n" % why)
             return 1
-        with _locked(env):
-            d = _load(env)
-            if d["opsctl"].get(full) != have:
-                raise Refused("%s was changed meanwhile: try again" % full)
-            d["mcpServers"][full] = {"type": "http", "url": have["url"], "headers": {"Authorization": "Bearer " + key}}
-            _save(env, d)
     except Refused as e:
         err.write("opsctl connections: refused: %s\n" % e)
         return 2

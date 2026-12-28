@@ -495,6 +495,27 @@ record a step only the owner can do as a to-do of this job; a repeat adds none
 - `--steps-file STEPS_FILE` (required): plain numbered steps with links; never a secret
 - `--blocks BLOCKS` (required): what does not work until it is done
 
+### `opsctl job owner-action`
+
+builder, devops: ask for a step the owner finishes on the site; the job goes on by itself, so end your turn after it
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+
+### `opsctl job owner-action branch-repair`
+
+move this job's own branch in one repo back to a commit (one button)
+
+- `--repo REPO` (required): owner/name, a repo of this job
+- `--to TO` (required): the commit to go back to; the later commits leave the branch
+- `--why WHY` (required): why, for the owner
+
+### `opsctl job owner-action credential`
+
+give this device a missing credential (one form); you never see the value
+
+- `--name NAME` (required): the connection: planner-access, or a server of this lane that takes a key
+- `--why WHY` (required): why, for the owner
+
 ### `opsctl job connection`
 
 devops: the MCP servers attached to this lane, for its Builders only

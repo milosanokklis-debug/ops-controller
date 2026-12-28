@@ -598,6 +598,30 @@ class CliHub:
     def claude_login_result(self, command_id, ok, note):
         return self._ok("POST", "/claude-logins/%s/result" % _jid(command_id), {"ok": ok, "note": note})[1]
 
+    # ---- contract v3.110: a credential the owner sends from the site, sealed to a one-time key (opsctl/credential.py).
+    def credential_key(self, command_id, public_key):
+        return self._ok("POST", "/credentials/%s/key" % _jid(command_id), {"public_key": public_key})[1]
+
+    def credential_take(self, command_id):
+        """The sealed text, given once, or None while there is none."""
+        return self._ok("POST", "/credentials/%s/take" % _jid(command_id), {})[1]["sealed"]
+
+    def credential_result(self, command_id, ok, note):
+        return self._ok("POST", "/credentials/%s/result" % _jid(command_id), {"ok": ok, "note": note})[1]
+
+    # ---- contract v3.110: a job's branch moved back to a commit once the owner approved it (opsctl/branch_repair.py).
+    def ask_branch_repair(self, job_id, body):
+        """{repo, tip, target, commits, why}: the owner is asked to move the job's branch back to target."""
+        return self._ok("POST", "/jobs/%s/branch-repairs" % _jid(job_id), body)[1]
+
+    def branch_repair(self, repair_id):
+        """The request as the hub holds it, with the command the owner's approve made. Only the device that asked."""
+        return self._ok("GET", "/branch-repairs/%s" % _jid(repair_id))[1]
+
+    def branch_repair_result(self, repair_id, state, note):
+        """state: done, failed or outdated."""
+        return self._ok("POST", "/branch-repairs/%s/result" % _jid(repair_id), {"state": state, "note": note})[1]
+
     def post_update(self, result):
         """An UpdateResult of a timer or manual run, through the outbox."""
         return self._deliver("POST", UPDATE_PATHS["updates"], result)

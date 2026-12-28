@@ -74,7 +74,7 @@ def _bash_folder(d):
 BROWSER_DENY = ["Bash(*opsctl browser %s*)" % c for c in ("setup", "allow", "off")] + [
     "Read(~/.config/**/browser.json)", "Edit(~/.config/**/browser.json)", "Bash(*opsctl/browser.json*)"]
 SECRET_DENY = ["Read(~/.config/ops/**)", "Edit(~/.config/ops/**)", "Bash(*secrets.env*)"] + _bash_folder(
-    ".config/ops") + BROWSER_DENY
+    ".config/ops") + BROWSER_DENY + ["Bash(*opsctl branch-repair*)"]
 # Devops and Builders create a repo only with `opsctl job repo-create` (which runs gh itself) and never delete,
 # archive, rename or edit one. A guard rail like DEVOPS_DENY.
 REPO_DENY = ["Bash(*gh repo %s*)" % v for v in ("delete", "archive", "rename", "create", "edit")] + [

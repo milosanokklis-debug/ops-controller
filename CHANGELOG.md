@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Two steps that sent the owner to a terminal now end on the website: moving a job's own branch back to a commit, and
+  giving a device a missing credential. Builders and Devops ask with `opsctl job owner-action branch-repair|credential`.
+  The device checks the branch again before one push with a lease; a credential is encrypted in the owner's browser, tried
+  on the device and stored only when it works. `opsctl connections` shows the website's token as `planner-access`. An owner
+  step or helpmee that names the old commands or a git force-push is refused and names the action. Agents still cannot
+  force-push. Needs hub v3.110 (job 3f69c741).
 - Every AI-managed project and every standing board (jobs without a project) has its own project manager. It starts on an
   event: a Builder's question, a failed or dead job, red CI the Builder could not fix, a stalled or devops flag, the
   owner's message, in a project also a HELPMEE, QA Kevin's findings and the project checks. It settles the event with

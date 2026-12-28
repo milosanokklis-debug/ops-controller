@@ -93,11 +93,15 @@ class PushTest(PushCase):
         self.assertEqual(self.remote_tip(self.branch), tip)
 
     def test_AC_3_1_no_force_or_hook_skipping_in_any_push(self):
-        """Every git push in opsctl is plain: no --force, -f, a +refspec or --no-verify."""
+        """Every git push in opsctl is plain: no --force, -f, a +refspec or --no-verify. The one exception is the branch
+        repair the owner approves on the site: a lease on the tip he was shown, with both refs named."""
+        repair = 'c.git("push", "-q", "--force-with-lease=%s:%s" % (ref, tip), "origin", "%s:%s" % (target, ref))'
+        with open(os.path.join(HERE, "opsctl", "branch_repair.py")) as f:
+            self.assertEqual(f.read().count(repair), 1)
         for path in glob.glob(os.path.join(HERE, "opsctl", "*.py")):
             with open(path) as f:
                 for n, line in enumerate(f, 1):
-                    if '"push"' in line:
+                    if '"push"' in line and not (path.endswith("branch_repair.py") and repair in line):
                         self.assertNotRegex(line, r'--force|"-f"|--no-verify|"\+', "%s:%d" % (path, n))
             with open(path) as f:
                 self.assertNotIn('"--no-verify"', f.read(), path)

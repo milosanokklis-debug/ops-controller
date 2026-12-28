@@ -91,7 +91,7 @@ def same_repo(url, repo):
         return False
 
 
-def _url(repo):
+def repo_url(repo):
     return "https://github.com/%s.git" % repo
 
 
@@ -101,8 +101,16 @@ def check_branch(b):
     return b
 
 
+def job_id(value):
+    """value as text, when it can be part of a path and a branch name."""
+    jid = str(value or "")
+    if not _ID.match(jid) or ".." in jid:
+        raise WorkspaceError("bad job id: %r" % jid)
+    return jid
+
+
 class Preparer:
-    def __init__(self, work_root, state_dir, env, github=None, url_for=_url, run=subprocess.run, legacy_root=None,
+    def __init__(self, work_root, state_dir, env, github=None, url_for=repo_url, run=subprocess.run, legacy_root=None,
                  attach=None, lane=None):
         self.root, self.state_dir, self.env, self.legacy = work_root, state_dir, dict(env), legacy_root
         self.github, self.url_for, self.run, self.attach, self.lane = github, url_for, run, attach, lane
@@ -147,10 +155,7 @@ class Preparer:
 
     @staticmethod
     def _jid(job):
-        jid = str(job.get("id") or "")
-        if not _ID.match(jid) or ".." in jid:
-            raise WorkspaceError("bad job id: %r" % jid)
-        return jid
+        return job_id(job.get("id"))
 
     def _names(self, job):
         jid = self._jid(job)

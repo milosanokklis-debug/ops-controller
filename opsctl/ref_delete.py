@@ -13,6 +13,7 @@ import fcntl
 import glob
 import hashlib
 import os
+import re
 import tempfile
 
 from opsctl import branch_repair, config, instance, workspace
@@ -124,8 +125,9 @@ def save_backup(c, path, ref, tip, commit):
         _sync(part)
         os.replace(part, path)
     finally:
-        with contextlib.suppress(FileNotFoundError):  # it may hold the private text
-            os.remove(part)
+        for p in (part, part + ".lock"):  # they may hold the private text; a killed git leaves its lock file
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(p)
     _sync(os.path.dirname(path))
     return sha
 
@@ -152,11 +154,13 @@ def delete(facts, env, url, may_push):
     ref, tip, commit = facts["ref"], facts["tip"], facts["commit"]
     sd = config.state_dir(env)
     path = os.path.join(backup_dir(sd), workspace.job_id(facts["id"]) + ".bundle")
-    unsure = os.path.exists(path)  # an earlier run came as far as the push
+    unsure = earlier = os.path.exists(path)  # an earlier run came as far as its push, which may still go through
 
     def moved(now):
-        kept = "; the backup of it stays in ref-backups on this device" if os.path.exists(path) else ""
-        return Outdated("it is at %s now, not at %s%s" % (now[:12], tip[:12], kept))
+        return Outdated("it is at %s now, not at %s" % (now[:12], tip[:12]))
+
+    def kept():
+        return "; a backup of the ref stays in ref-backups on this device" if os.path.exists(path) else ""
 
     def done(sha):
         return "done", "deleted at %s after a checked backup" % tip[:12], {"backup_path": path, "backup_sha256": sha}
@@ -167,27 +171,27 @@ def delete(facts, env, url, may_push):
                 if not unsure:
                     raise Refused("it was gone already, and this device has no backup of it")
                 return done(check_backup(c, path, ref, tip, commit))
-            unsure = False
             if now != tip:
                 raise moved(now)
             if c.out("rev-parse", "--verify", ref + "^{commit}") != commit:
                 raise Refused("it does not lead to the approved commit %s" % commit[:12])
             sha = save_backup(c, path, ref, tip, commit)
-            stays = True  # GitHub surely keeps the ref: no need for a backup that may hold the private text
+            stays = True  # GitHub keeps the ref: no need for a backup that may hold the private text
             try:
                 if not may_push():
-                    raise Refused("the approval is over; nothing was deleted")
+                    unsure = False
+                    raise Refused("the approval is over; nothing was deleted by this run")
                 if not c.is_ancestor(commit, "HEAD"):  # what stays on the default branch is not removed
                     remember(sd, [commit] + c.out("rev-list", commit, "--not", "--exclude=" + ref, "--all").split())
                 unsure, stays = True, False
                 _, out, err = c.git("push", "-q", "--porcelain", "--force-with-lease=%s:%s" % (ref, tip), "origin", ":" + ref)
                 now = remote_ref(c, ref)
-                stays = now == tip and "rejected]" in out
+                stays = now == tip and bool(re.search(r"^!\t[^\t]*\t\[(remote )?rejected\]", out, re.M))
                 if now == tip and not stays:  # a broken connection: GitHub may still carry it out
                     raise Refused("the push ended without a clear answer: %s" % err)
                 unsure = False
             finally:
-                if stays:
+                if stays and not earlier:
                     os.remove(path)
             if now is None:
                 return done(sha)
@@ -195,9 +199,9 @@ def delete(facts, env, url, may_push):
                 raise Refused("GitHub refused the deletion: %s" % err)
             raise moved(now)
     except Outdated as e:
-        return "outdated", str(e), {}
+        return "outdated", str(e) + kept(), {}
     except ERRORS as e:
-        return None if unsure and not isinstance(e, BadBackup) else "failed", scrub(e), {}
+        return None if unsure and not isinstance(e, BadBackup) else "failed", scrub(e) + kept(), {}
 
 
 def in_job(hub, facts):

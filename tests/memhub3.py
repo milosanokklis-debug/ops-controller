@@ -1034,13 +1034,14 @@ class DeviceHub:
         f = self.w.fast_fixes.get(fid)
         if f is None or not self.w.fast_fix_routes:
             _err(404, "not_found")
-        self._fast_fix_project(f["project_id"])
         st = body.get("state")
+        if not st:  # a state is recorded also after the project stopped
+            self._fast_fix_project(f["project_id"])
         if st == f["state"]:
             return copy.deepcopy(f)
         came = {"merged": "open", "dropped": "open"}.get(st, "merged") if st else "open" if "fast_sha" in body else "merged"
         need = {"closed": "permanent_pr", "undone": "undo_pr"}.get(st)
-        if f["state"] != came or (need and not f[need]):
+        if f["state"] != came or (need and not f[need]) or ("permanent_pr" in body and f["undo_pr"]):
             _err(409, "bad_state")
         f.update(body, updated_at=self.w.now)
         if "permanent_pr" in body:

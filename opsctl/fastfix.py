@@ -4,6 +4,7 @@ path is never pushed: it becomes one normal job of the project."""
 import json
 import re
 import shutil
+import subprocess
 import tempfile
 
 from opsctl import claude, jobcli
@@ -43,33 +44,45 @@ def forbidden(path):
     return None
 
 
-def _numstat(top, *args):
-    """[(added, deleted, path)] of a git log or diff; added is "-" for a binary file."""
-    rc, text, err = _git(top, "-c", "core.quotepath=false", *args, "--no-renames", "--no-ext-diff", "--no-textconv",
-                         "--numstat")
+def _binary(top, blob):
+    """Whether a blob holds a NUL byte. Read from the blob itself: .gitattributes can make a diff say otherwise."""
+    p = subprocess.run(["git", "-C", top, "cat-file", "blob", blob], stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    if p.returncode != 0:
+        raise Refused("cannot read the changes: no blob %s" % blob[:7])
+    return b"\0" in p.stdout
+
+
+def _numstat(top, span):
+    """[(added, deleted, path)] of a diff; "-" for a file whose lines git does not count."""
+    rc, text, err = _git(top, "-c", "core.quotepath=false", "diff", "--no-renames", "--ignore-submodules=none",
+                         "--no-ext-diff", "--no-textconv", "--numstat", span)
     if rc != 0:
         raise Refused("cannot read the changes: %s" % err)
-    return [line.split("\t", 2) for line in text.splitlines() if line.count("\t") >= 2]
+    return [line.split("\t", 2) for line in text.split("\n") if line]
 
 
 def _not_fast(top, base, sha, raw, sized=True):
     """Why these commits are no fast fix, one line per reason. Paths, binaries and links are judged in every commit that
     would be pushed, the size on what would be merged."""
+    if _git(top, "rev-parse", "--is-shallow-repository")[1] != "false":
+        raise Refused("the checkout is shallow, so not every commit can be checked: `git fetch --unshallow` first")
     why = set()
-    for line in raw.splitlines():
+    for line in raw.split("\n"):
         meta, _, path = line.partition("\t")
         if not path:
             continue
         kind = "unreadable name" if path.startswith('"') else forbidden(path)
         if kind:
             why.add("%s: %s" % (kind, path))
-        if meta.split()[1] in ("120000", "160000"):
+        mode, blob = meta.split()[1], meta.split()[3]
+        if mode in ("120000", "160000"):
             why.add("symlink or submodule: %s" % path)
-    why |= {"binary file: %s" % path for added, _, path in _numstat(top, "log", "--format=", "origin/%s..%s" % (base, sha))
-            if added == "-"}
+        elif mode != "000000" and _binary(top, blob):  # 000000: the file is deleted
+            why.add("binary file: %s" % path)
     if sized:
-        rows = _numstat(top, "diff", "origin/%s...%s" % (base, sha))
+        rows = _numstat(top, "origin/%s...%s" % (base, sha))
         lines = sum(int(n) for row in rows for n in row[:2] if n != "-")
+        why |= {"binary file: %s" % path for added, _, path in rows if added == "-"}
         if len(rows) > MAX_FILES:
             why.add("%d files, at most %d: %s" % (len(rows), MAX_FILES, ", ".join(r[2] for r in rows)))
         if lines > MAX_LINES:

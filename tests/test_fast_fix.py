@@ -158,6 +158,41 @@ class ForbiddenTest(FastCase):
         commit(self.co, "rename")
         self.assertIn("src/auth.ts", self.becomes_a_job("src/auth.ts"))
 
+    def test_a_replaced_commit_is_judged_as_it_would_be_pushed(self):
+        bad = self.on_branch("devops/fix-ci", {"src/auth.ts": "x\n"})
+        git(self.co, "checkout", "-q", "-b", "good", "origin/main")
+        commit(self.co, "good", {"src/ok.ts": "x\n"})
+        git(self.co, "replace", bad, "good")
+        git(self.co, "checkout", "-q", "-f", "devops/fix-ci")
+        rc, text = self.open()
+        self.assertEqual(rc, 2, text)
+        self.assertEqual(self.remote_tip("devops/fix-ci"), "")
+
+    def test_a_shallow_checkout_is_refused(self):
+        self.on_branch("devops/fix-ci")
+        with open(os.path.join(self.co, ".git", "shallow"), "w") as f:
+            f.write(out(self.co, "rev-parse", "HEAD") + "\n")
+        rc, text = self.open()
+        self.nothing_pushed(rc, text)
+        self.assertIn("shallow", text)
+
+    def test_attributes_do_not_hide_a_binary_or_its_lines(self):
+        self.on_branch("devops/fix-ci", {".gitattributes": "*.bin diff\n*.txt -diff\n", "src/a.bin": "\0" * 9000,
+                                         "src/a.txt": "x\n" * 51})
+        self.becomes_a_job("binary file: src/a.bin", "binary file: src/a.txt")
+
+    def test_a_name_with_a_unicode_line_break(self):
+        self.on_branch("devops/fix-ci", {"db/x\u2028.sql": "x\n"})
+        self.becomes_a_job("migration")
+
+    def test_a_submodule_told_to_be_ignored(self):
+        sha = out(self.co, "rev-parse", "HEAD")
+        self.on_branch("devops/fix-ci", {".gitmodules": '[submodule "v"]\n\tpath = v\n\turl = ./v\n\tignore = all\n'})
+        git(self.co, "update-index", "--add", "--cacheinfo", "160000,%s,v" % sha)
+        commit(self.co, "link")
+        os.makedirs(os.path.join(self.co, "v"), exist_ok=True)
+        self.assertIn("submodule: v", self.becomes_a_job("submodule: v"))
+
     def test_the_hubs_daily_cap_is_told_and_logged(self):
         def full(*a, **k):
             raise HubError("manager_limit", 429, {"error": "manager_limit"})

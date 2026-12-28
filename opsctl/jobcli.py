@@ -2091,7 +2091,8 @@ def _protected(path):
 
 
 def _git(cwd, *args, timeout=300):
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    # no replace refs or grafts: what is read is what a push sends
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1", GIT_GRAFT_FILE=os.devnull)
     try:
         p = subprocess.run(["git", "-C", cwd, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True,
                            env=env, timeout=timeout)
@@ -2173,7 +2174,8 @@ def _fix_raw(top, branch, base, sha):
         raise Refused("%s has merge commits: rebase the fix onto origin/%s first" % (branch, base))
     # every commit that would be pushed, renames split into delete + add, so a protected file cannot hide in the
     # history (added then removed), behind a rename, or as a symlink
-    rc, raw, err = _git(top, "-c", "core.quotepath=false", "log", "--no-renames", "--raw", "--format=", span)
+    rc, raw, err = _git(top, "-c", "core.quotepath=false", "log", "--no-renames", "--ignore-submodules=none", "--raw",
+                        "--no-abbrev", "--format=", span)
     if rc != 0:
         raise Refused("cannot read the commits: %s" % err)
     return raw
@@ -2187,7 +2189,7 @@ def _fix_scan(top, branch, base, sha):
 def _check_raw(raw):
     """Refuse protected files and symlinks in `--raw` diff lines; returns the CI files they change."""
     bad, links, ci = [], [], []
-    for line in raw.splitlines():
+    for line in raw.split("\n"):  # not splitlines(): a name may hold a unicode line break
         meta, _, path = line.partition("\t")
         if not path:
             continue
@@ -2430,7 +2432,7 @@ def _ci_scan(top, branch, base, sha):
                         *own)
     if rc != 0:
         raise Refused("cannot read the commits: %s" % err)
-    lines = raw.splitlines()
+    lines = raw.split("\n")
     for m in _git(top, "rev-list", "--merges", *own)[1].split():
         parents = _git(top, "rev-list", "--parents", "-n", "1", m)[1].split()[1:]
         for p in parents[1:]:
@@ -2443,7 +2445,7 @@ def _ci_scan(top, branch, base, sha):
         rc, hand, err = _git(top, "-c", "core.quotepath=false", "diff", "--no-renames", "--raw", auto, m)
         if rc != 0:
             raise Refused("cannot read merge %s: %s" % (m[:7], err))
-        lines += hand.splitlines()
+        lines += hand.split("\n")
     ci = _check_raw("\n".join(lines))
     if ci:
         raise Refused("a CI fix on the PR branch never changes CI or the checks (%s): use fix-pr, the owner merges "

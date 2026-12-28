@@ -90,6 +90,24 @@ else (slot mark `table`): `ops-builder` now, which reads its procedures with `op
 to `[]` starts its agent file again. Every other agent starts its agent file as before; how to move one, and the
 follow-up jobs for the rest: the same plan, "Moving a classic agent to the role table".
 
+### The project manager of a board
+Role `pm` in the role table, for an AI-managed project (`mode: managed`) and for a standing board (jobs without a project;
+`standing_board_pm`, default true). Classic projects keep the manager of "Projects" below. The code is
+`opsctl/listen/board_pm.py` (events) and `opsctl/pmcli.py` (`opsctl pm`); the PM's own page is `docs/hub/pm.md`.
+- Events, no timer: a question, a stalled or devops flag, red CI past the Builder's own tries, a failed or dead job, an
+  owner message; in a project also a HELPMEE, QA Kevin's findings and `faults()`. One run per event, one at a time per
+  board. While it waits or lasts, BigBossSteven and Devops do not start on that event; what it leaves goes to them.
+- Today's path stays for `NOT_ACHIEVED`, a plan job, a question or HELPMEE only the owner decides, a flag the PM itself
+  gave to Devops, and every event while the project's usage cap or a login hold is on. Mode unreadable: nothing starts.
+- `opsctl pm` checks `limits.above` before it acts and writes a `manager:` line with the reason. A standing board has no
+  stored limits: the defaults hold and only the repos of the event's job are its own.
+- At most `PM_RUNS` (20) runs per board and UTC day, then one HELPMEE `PM limit: ...` that day. A project's events and
+  every owner message wait for the next day, the rest of a standing board takes today's path. `RETURNS` (2) runs on one
+  problem (a job and kind, a question or a PR): the next return is one HELPMEE. A run stopped by the usage limit or a login
+  does not count. Both counts are in state.json.
+- Hub reads: the lane's unread messages once per full job list, one GET when a job leaves the open list, one board view
+  per run. A hub before v3.109 answers 404: logged once, standing boards take today's path.
+
 ### Build modes (builder v2)
 Every Builder runs the kit's dev-loop. Its `## Hub adapter` section maps the loop's REPORT events to `opsctl job`
 calls (progress, ask, review, done or finish, flag set devops). The prompt's rule names dev-loop and code-principles
@@ -373,7 +391,8 @@ with an unsettled one is refused with `prs_open`. A job with one PR ends as desc
   only when it was done in the last 14 days (an older one is settled as dropped, and logged). The hub's guarded update
   lets one device win, refuses a job whose PR another open job has, and sends a job reopened 2 times before to Devops.
 - With a hub before v3.98 the listener logs once that a route is missing and goes on without it. A flag on a done job
-  is refused (`job_done`), since the listener reads open jobs only; HELPMEE on a started project's plan job still works.
+  is refused (`job_done`), since the listener reads open jobs only; HELPMEE on a started project's plan job still works, and so does the
+  PM's (`PM: ...`, `PM limit: ...`) on a done job of a standing board (v3.109).
 
 ## Questions
 - Builder `opsctl job ask` → steven question + question flag → the listener first checks `opsctl/rules.py`

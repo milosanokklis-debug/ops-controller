@@ -24,8 +24,9 @@ KEYS = {  # key: (default, plain words); the hub's src/limits.ts holds the same 
     "search_limit": (ALLOW, "raising a job's web search limit"),
     "clear_flag": (ALLOW, "clearing a devops or stalled flag"),
 }
-ACTION_KEYS = {"answer": "answer", "retry": "retry", "new-job": "new_job", "put-sections": "sections", "put-doc": "doc",
-               "search-limit": "search_limit", "clear-flag": "clear_flag"}
+ACTION_KEYS = {"answer": "answer", "approve": "approve", "priority": "priority", "retry": "retry", "restart": "restart",
+               "new-job": "new_job", "put-sections": "sections", "put-doc": "doc", "search-limit": "search_limit",
+               "clear-flag": "clear_flag"}
 RULE_KEYS = {"spending money": "money", "publishing or messaging anyone": "publish", "secrets or accounts": "secrets",
              "deleting data": "delete_data", "changing what the job is for": "goal"}
 PREFIX = "PM limit:"

@@ -112,7 +112,7 @@ So in AI-managed projects (`mode: managed`) a role is plain Claude Code: no agen
 
 | Field | Holds |
 |---|---|
-| `modes` | Where the listener starts the role from the table: `managed` (AI-managed projects; the key is the role), `classic` (everywhere else; the key is the agent's name), or `[]` for not yet |
+| `modes` | Where the listener starts the role from the table: `managed` (AI-managed projects; the key is the role; `pm` also on standing boards), `classic` (everywhere else; the key is the agent's name), or `[]` for not yet |
 | `task` | What the role is given and what it must hand back |
 | `model` | `null` for the job's tier, or `sonnet`, `opus` |
 | `tools` | `null` for all built-in tools, or the list of built-in tools it gets |
@@ -122,7 +122,7 @@ So in AI-managed projects (`mode: managed`) a role is plain Claude Code: no agen
 To add a role:
 1. Add the entry. A missing field, an unknown field or an unknown deny group stops `opsctl` at start with the role's name.
 2. Add its word cap as `role:<name>=<words>` in `scripts/verify.sh`. A role without a cap fails the check.
-3. Leave `modes` empty until the listener can start it. Only Builder jobs start from the table now (`builder` in managed projects, `ops-builder` in classic ones); the auxiliary roles (`_launch_aux`) still start their agent files, and the section that builds a role connects it.
+3. Leave `modes` empty until the listener can start it. Builder jobs (`builder` in managed projects, `ops-builder` in classic ones) and the project manager (`pm`, from `_launch_aux`) start from the table now; the other auxiliary roles still start their agent files, and the section that builds a role connects it.
 4. Test its denies in `tests/test_managed_launch.py`.
 
 Write what a role must not do as a `deny`, not in its `task`. These hold for every role in the table, in code, and an entry cannot switch them off:

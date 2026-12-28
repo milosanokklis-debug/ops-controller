@@ -2038,14 +2038,18 @@ def _restart(hub, jid, role, args, env, out):
     if approved:
         out.write("job %s is approved, not claimed yet: nothing to restart; it starts when a build slot is free\n" % jid)
         return 0
+    request_restart(hub, jid, role, args.note, env, out)
+    return 0
+
+
+def request_restart(hub, jid, role, note, env, out):
     _refuse_queued_handback(env, jid, "so no restart is needed")
-    _request(env, jid, role, args.note[:2000])
+    _request(env, jid, role, note[:2000])
     try:
-        hub.progress(jid, "devops: restart requested%s" % (": " + args.note if args.note else ""))
+        hub.progress(jid, "%s: restart requested%s" % (role, ": " + note if note else ""))
     except HubError as e:  # the request file is what the listener acts on
         out.write("opsctl job: restart logged locally only (hub said: %s)\n" % e)
     out.write("restart requested; the listener relaunches the Builder\n")
-    return 0
 
 
 DEVOPS_BRANCH = re.compile(r"^devops/[a-z0-9][a-z0-9._-]{0,59}$")

@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from opsctl import agents, jobcli
+from opsctl import agents, jobcli, pmcli
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "scripts", "gen_workflow.py")
@@ -18,6 +18,7 @@ DOC = os.path.join("docs", "workflow.json")
 GUIDE = os.path.join("docs", "hub", "guide.md")
 SECRETS_RULE = "Read(~/.config/ops/**)"
 SECRETS = "Read the hub's secrets file"
+SESSION = "00000000-0000-0000-0000-000000000000"
 
 
 class WorkflowCase(unittest.TestCase):
@@ -130,6 +131,7 @@ class RoleTest(WorkflowCase):
             if role in self.gen.NOT_SHOWN:
                 continue
             deny = self.gen.classic_facts(ROOT, role).deny
+            self.assertTrue(deny, role)
             r = self.role(role)
             self.assertEqual(SECRETS in r["may"], SECRETS_RULE not in deny, role)
             self.assertEqual(SECRETS in r["may_not"], SECRETS_RULE in deny, role)
@@ -163,7 +165,7 @@ class RoleTest(WorkflowCase):
         self.assertNotIn(found, self.role("builder")["started_by"])
 
     def test_every_command_and_rule_a_capability_names_is_a_real_one(self):
-        known = set().union(*jobcli.ROLE_CMDS.values()) | {"ask owner"}
+        known = set().union(*jobcli.ROLE_CMDS.values()) | {"ask owner"} | {"pm " + a for a in pmcli.ACTIONS}
         rules = agents.AUDIT_DENY + agents.MANAGER_DENY + agents.SECRET_DENY + agents.REPO_DENY
         for cap in self.gen.CAPABILITIES:
             self.assertLessEqual(set(cap.commands), known, cap.text)
@@ -181,7 +183,38 @@ class RoleTest(WorkflowCase):
 
     def test_only_the_owner_approves(self):
         for r in self.view()["roles"]:
-            self.assertNotIn("Approve a plan", r["may"])
+            self.assertNotIn("Approve a plan you follow yourself", r["may"])
+            self.assertEqual("Approve the plan of an automatic job" in r["may"], r["id"] == "pm")
+
+    def test_the_builder_is_described_by_the_table_entry_that_starts_it(self):
+        entry = agents.opens("ops-builder", "classic")
+        argv = agents.command("builder", {}, ROOT, session_id=SESSION, table=True).argv
+        facts = self.gen.classic_facts(ROOT, "builder")
+        self.assertEqual(",".join(facts.tools), argv[argv.index("--tools") + 1])
+        self.assertEqual(facts.deny, argv[argv.index("--disallowedTools") + 1:])
+        r = self.role("builder")
+        self.assertEqual(r["source"], "opsctl/roles.json")
+        self.assertTrue(r["task"] and entry["task"].startswith(r["task"]))
+        with mock.patch.dict(entry, {"tools": ["Read"]}):
+            self.assertIn("Read the code and run its checks", self.role("builder")["may_not"])
+
+    def test_the_builder_is_described_by_its_agent_file_when_the_table_does_not_start_it(self):
+        with mock.patch.dict(agents.TABLE, {"ops-builder": dict(agents.TABLE["ops-builder"], modes=[])}):
+            r = self.role("builder")
+        self.assertEqual(r["source"], "agents/builder.md")
+        self.assertIn("Builds the approved handoff", r["task"])
+
+    def test_the_pm_goes_before_steven_and_devops(self):
+        arrows = {(a["from"], a["to"]) for a in self.view()["arrows"]}
+        self.assertLessEqual({("plan", "settle"), ("build", "settle"), ("ci", "settle"), ("settle", "question"),
+                              ("settle", "fix"), ("settle", "build"), ("settle", "owner-help")}, arrows)
+        r = self.role("pm")
+        self.assertEqual((r["status"], r["model"], r["source"]), ("built", "Opus", "opsctl/roles.json"))
+        for text in ("Answer other agents' questions", "Restart a stopped job",
+                     "Ask you for a decision or a step only you can do"):
+            self.assertIn(text, r["may"])
+        for text in ("Change code", "Merge a pull request", SECRETS):
+            self.assertIn(text, r["may_not"])
 
 
 class ManagedTest(WorkflowCase):
@@ -222,10 +255,17 @@ class ManagedTest(WorkflowCase):
         with mock.patch.dict(agents.TABLE, {"scout": self.ENTRY}):
             with self.assertRaisesRegex(ValueError, "scout"):
                 self.gen.build(ROOT)
+        with mock.patch.dict(agents.TABLE, {"scout": dict(self.ENTRY, modes=[])}):
+            with self.assertRaisesRegex(ValueError, "scout"):
+                self.gen.build(ROOT)
+
+    def test_a_table_role_only_for_classic_jobs_needs_no_managed_step(self):
+        with mock.patch.dict(agents.TABLE, {"scout": dict(self.ENTRY, modes=["classic"])}):
+            self.assertNotIn("scout", {r["id"] for r in self.view("managed")["roles"]})
 
     def test_a_step_is_built_only_with_code_that_exists(self):
         status = {s["id"]: s["status"] for s in self.view("managed")["steps"]}
-        self.assertEqual({s for s in status if status[s] == "built"}, {"build", "ci", "merge"})
+        self.assertEqual({s for s in status if status[s] == "built"}, {"build", "ci", "merge", "question", "owner-question"})
         for bad in ("opsctl/agents.py::no_such_name", "opsctl/no_such_file.py::main"):
             steps = [("build", "x", "main", "builder", bad)]
             with mock.patch.multiple(self.gen, MANAGED_STEPS=steps, MANAGED_ARROWS=[]):
@@ -233,8 +273,7 @@ class ManagedTest(WorkflowCase):
                     self.gen.build(ROOT)
 
     def test_the_deny_rules_are_the_ones_a_launch_gets(self):
-        argv = agents.command("builder", {}, ROOT, session_id="00000000-0000-0000-0000-000000000000",
-                              managed=True).argv
+        argv = agents.command("builder", {}, ROOT, session_id=SESSION, managed=True).argv
         self.assertEqual(argv[argv.index("--disallowedTools") + 1:], agents.table_deny(agents.TABLE["builder"]))
 
 

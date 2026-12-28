@@ -32,7 +32,8 @@ def open_pr(job, repos, args, env):
     for pr in dict.fromkeys(recorded + list(listed)):
         if pr not in dropped or listed.get(pr, "CLOSED") != "CLOSED":
             raise Refused("one pull request per repo: %s already has %s for this job. Push later fixes to its branch %s. "
-                          "If it is already merged or closed, ask the PM with `opsctl job ask`" % (repo, pr, branch))
+                          "Closed without a merge: `opsctl job pr-drop --pr <url> --reason <why>`, then try again. Merged: ask "
+                          "the PM with `opsctl job ask`" % (repo, pr, branch))
     rc, said = args.gh(["pr", "create", "-R", repo, "--head", branch, "--title", args.title, "--body-file", args.body_file]
                        + ["--draft"] * args.draft)
     url = (said.split() or [""])[-1]

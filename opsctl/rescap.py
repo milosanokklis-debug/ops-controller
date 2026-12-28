@@ -113,7 +113,7 @@ def _count(words, found, depth):
         if _verbs(rest) in (["run", "rerun"], ["workflow", "run"]) and not {"-h", "--help"} & set(rest):
             found["ci-runs"] = found.get("ci-runs", 0) + 1
     elif re.fullmatch(r"wrangler(@\S*)?", name):
-        if _verbs(rest) in (["d1", "execute"], ["d1", "export"]) and {"--remote", "--remote=true"} & set(rest):
+        if _verbs(rest) in (["d1", "execute"], ["d1", "export"], ["d1", "migrations"]) and {"--remote", "--remote=true"} & set(rest):
             found["d1-remote"] = found.get("d1-remote", 0) + 1
     elif name in _SHELLS:
         script = next((k for k, w in enumerate(rest) if re.fullmatch(r"-\w*c", w)), len(rest))
@@ -125,9 +125,9 @@ def _count(words, found, depth):
 
 
 def _option_value(words, i):
-    """words[i] is the value of a wrapper's short option (`env -u NAME gh`), not the command it runs."""
+    """words[i] is the value of a wrapper's option (`env -u NAME gh`), not the command it runs."""
     name = os.path.basename(words[i]).partition("@")[0]
-    return bool(re.fullmatch(r"-[A-Za-z]", words[i - 1])) and name not in _SHELLS | {"gh", "wrangler", "eval", "opsctl"}
+    return bool(re.fullmatch(r"-[A-Za-z]|--[\w-]+", words[i - 1])) and name not in _SHELLS | {"gh", "wrangler", "eval", "opsctl"}
 
 
 def _verbs(args):

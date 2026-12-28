@@ -7,15 +7,11 @@ import subprocess
 import time
 import unittest
 
-from opsctl import managed, projectcli, state
+from opsctl import managed, projectcli, rescap, state
 from tests.fakes import FakeHandle
 from tests.test_listener import Case
 from tests.test_searchcap import SearchCapCase
 from tests.memhub3 import World
-try:
-    from opsctl import rescap
-except ImportError:
-    rescap = None
 
 RERUN = "gh run rerun 5 --failed"
 D1 = "npx wrangler d1 execute hub --remote --command 'select 1'"
@@ -41,7 +37,8 @@ class CountTest(unittest.TestCase):
                         "gh workflow run ci.yml --ref x"],
             (2, 2, 0): ["gh run rerun 5 && gh run rerun 6"],
             (0, 0, 1): [D1, "wrangler d1 execute hub --remote --file q.sql", "npx --yes wrangler@4 d1 export hub --remote",
-                        "npx -y wrangler@4 d1 execute hub --remote",
+                        "npx -y wrangler@4 d1 execute hub --remote", "wrangler d1 migrations apply hub --remote",
+                        "pnpm --filter @x/api exec wrangler d1 execute hub --remote",
                         "npx wrangler --config w.toml d1 execute hub --command x --remote", "cd w && npx wrangler d1 execute h --remote"],
             (1, 0, 1): [D1 + "; gh pr list"],
             (0, 0, 0): ["git status", 'opsctl job ask --text "about gh"', "opsctl job ask --text 'gh pr list; gh run rerun 5'",
@@ -66,7 +63,7 @@ class CountTest(unittest.TestCase):
 
     def test_a_wrappers_option_with_a_value_does_not_hide_the_command(self):
         for c in ("env -u GH_TOKEN gh pr list", "ls | xargs -I % gh pr view %", "time -p gh pr list", "env -i gh pr list",
-                  "timeout -k 5 60 gh pr list"):
+                  "timeout -k 5 60 gh pr list", "sudo --user bob gh pr list"):
             self.assertEqual(self.uses(c), (1, 0, 0), c)
 
     def test_a_command_after_a_heredoc_or_an_open_quote_still_counts(self):
@@ -81,10 +78,6 @@ class CountTest(unittest.TestCase):
 
 
 class ResCase(SearchCapCase):
-    def setUp(self):
-        super().setUp()
-        self.assertIsNotNone(rescap, "opsctl.rescap is missing")
-
     def bash(self, command, job="j1", tool="Bash", raw=None, **env):
         """(exit code, stderr) of the hook command as Claude Code runs it."""
         event = json.dumps({"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {"command": command}})

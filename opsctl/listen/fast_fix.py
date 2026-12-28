@@ -22,10 +22,10 @@ MERGE_REFUSALS = 2     # GitHub may refuse once while it recomputes the PR
 KEYS = ("state", "fast_sha", "permanent_pr", "permanent_sha", "undo_pr", "undo_sha")
 
 
-def ready(view, sha):
+def ready(view, sha, required=()):
     """Whether a PR view (ci.VIEW_FIELDS) may be merged at sha: open, no draft, no check failing or pending and at least
-    one that succeeded; ci.read alone calls no checks or only skipped ones green."""
-    st = ci.read(view)
+    one that succeeded; without required checks ci.read calls no checks or only skipped ones green. required: as in ci.read."""
+    st = ci.read(view, required)
     passed = any("SUCCESS" in (c.get("conclusion"), c.get("state")) for c in view["statusCheckRollup"])
     return st["open"] and not st["draft"] and st["head"] == sha and st["status"] == "green" and passed
 
@@ -109,13 +109,14 @@ class FastFixMixin:
         view = self._fast_view(e, pr, now, every)
         if view is None:
             return
-        st = ci.read(view)
+        required = self._reads(now).required(agents.pr_repo(pr), view["baseRefName"])
+        st = ci.read(view, required)
         if st["merged"]:
             self._fast_move(e, then)
         elif not st["open"] and then == "merged":
             self._fast_move(e, "dropped")
         else:
-            fault = self._fast_fault(e, pr, sha, view, st, now)
+            fault = self._fast_fault(e, pr, sha, st, ready(view, sha, required), now)
             e["fault"].pop(pr, None)
             if fault:
                 e["fault"][pr] = list(fault)
@@ -130,7 +131,7 @@ class FastFixMixin:
             return None
         return json.loads(text)
 
-    def _fast_fault(self, e, pr, sha, view, st, now):
+    def _fast_fault(self, e, pr, sha, st, mergeable, now):
         """(what, line, what GitHub said) of what keeps an open PR from merging, None when nothing does or it was just merged."""
         if not st["open"]:
             return "closed", "it was closed unmerged", ""
@@ -145,7 +146,7 @@ class FastFixMixin:
             return "conflict", "it conflicts", ""
         if st["status"] == "red":
             return "red", "red CI", agents._one("failing: " + ", ".join(str(c["name"]) for c in st["failing"]))
-        if ready(view, sha):
+        if mergeable:
             return self._fast_merge(e, pr, sha, now)
         if (st["draft"] or st["status"] == "green") and now - (seconds(e["f"]["updated_at"]) or now) >= UNCHECKED_AFTER:
             return "no-check", "it is a draft" if st["draft"] else "no check succeeded on it", ""

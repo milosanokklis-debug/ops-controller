@@ -114,7 +114,8 @@ Classic projects and standing boards keep `fix-pr`. The hub (v3.115) keeps the r
   (`fastfix.forbidden`). Every commit a push would send is checked. Refused: nothing is pushed, one normal job is created.
   `fix-pr` is refused on the repos of a managed project, also while it is paused or finished: then no fix is pushed at all.
 - The listener (`opsctl/listen/fast_fix.py`) merges with `--squash --match-head-commit`, only at the recorded head, with no
-  check failing or pending and one that really succeeded, after asking the hub once more. A linked PR of a normal job
+  check failing or pending, one that really succeeded and a success of each check the base branch requires (unreadable: no
+  merge), after asking the hub once more. A linked PR of a normal job
   (`opsctl pm fast-fix-link`) is only watched. With an undo PR open the permanent PR is no longer merged here.
 - No poll of its own on the hub: the records come with the project reads. GitHub: one read a minute for an open fast or undo
   PR, one in 10 minutes for a permanent PR. In a project that is not active any more the record is only kept in step with
@@ -759,7 +760,7 @@ owner to a terminal for a branch repair or a credential (below).
 **The token guards against mistakes, not against a hostile process.** Only the holder of a check can record its result, and
 only the Taskmaster's env gets the token. Another process of the same OS user can read state.json or claim a check itself.
 
-**Project reads.** Only a check in a managed project reads the project in full (352 rows measured, about 8 a day), and at
+**Project reads.** Only a check in a managed project reads the project in full (374 rows measured, about 8 a day), and at
 its end each other finished job once (20 rows, about 40 a day: 5 jobs per claim). A project that is not live yet is
 claimed once an hour, so one with 10 finished jobs reads at most 24 projects and 216 jobs in its 24 hours. The mode of an
 active project is known from the project poll; when that is over 10 minutes old it is a board read, about 20 a day.

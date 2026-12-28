@@ -8,7 +8,8 @@ import time
 import unittest
 
 from opsctl import managed, projectcli, state
-from tests.test_managed_listener import ManagedListenerCase
+from tests.fakes import FakeHandle
+from tests.test_listener import Case
 from tests.test_searchcap import SearchCapCase
 from tests.memhub3 import World
 try:
@@ -167,9 +168,9 @@ class LimitTest(ResCase):
         self.assertEqual(self.w.projects[self.pid]["changes"], [])
 
 
-class LaunchTest(ManagedListenerCase):
+class LaunchTest(Case):
     def hooks(self, role="builder"):
-        text, hooks, _ = managed.additions(self.L, role, {"id": "j1", "project_id": "p"}, 0, is_managed=True)
+        text, hooks, _ = managed.additions(None, role, {"id": "j1", "project_id": "p"}, 0, is_managed=True)
         return json.dumps(hooks)
 
     def test_only_a_managed_builder_gets_the_hook(self):
@@ -183,13 +184,16 @@ class LaunchTest(ManagedListenerCase):
             with self.subTest(mode):
                 self.tearDown()
                 self.setUp()
-                self.section(self.project(mode))
-                self.running()
+                pid = self.w.create_project("personal", "Big", ["me/app"], doc="d", doc_version=1)
+                self.w.projects[pid]["mode"] = mode
+                self.launcher.add(FakeHandle(ticks=10 ** 6))
+                self.approved(project_id=pid, project_role="section", section_key="a")
+                self.L = self.make()
                 self.run_for(5)
                 self.assertEqual("rescap.py" in " ".join(self.argv()), there)
 
 
-del SearchCapCase, ManagedListenerCase
+del Case, SearchCapCase
 
 if __name__ == "__main__":
     unittest.main()

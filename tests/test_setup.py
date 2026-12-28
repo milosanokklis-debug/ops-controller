@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from opsctl.setup import AUTOCOMPACT_MODELS, AUTOCOMPACT_WINDOW
+from opsctl.setup import AUTOCOMPACT_MODELS, AUTOCOMPACT_WINDOW, CLIENT_TAG
 from tests import fake_tools
 from tests.test_kit import KIT_VERSION
 
@@ -130,7 +130,7 @@ class DryRunTest(Case):
             self.assertIn(step, out)
         self.assertIn("mode full", out)
         self.assertIn("lane personal", out)
-        self.assertIn("client-v0.4.1", out)
+        self.assertIn(CLIENT_TAG, out)
         for want in ("/login", "claude setup-token", "gh auth login", "ops-hub keygen", "loginctl enable-linger alice"):
             self.assertIn(want, out)
         self.assert_no_kit(out)

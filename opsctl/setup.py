@@ -31,7 +31,7 @@ import tempfile
 
 from opsctl import claude, codemap, config, device, imagegen, instance, revision, settings, state
 
-CLIENT_VERSION = "0.4.1"  # 0.4.1: the CLI no longer cuts piped output at 64 KiB
+CLIENT_VERSION = "0.61.0"  # has sealed-receive (credential.py); tests/client_usage.txt holds its commands
 CLIENT_TAG, CLIENT_TGZ = "client-v" + CLIENT_VERSION, "ops-hub-client-%s.tgz" % CLIENT_VERSION
 REQUIRED = ("python3", "git", "gh", "claude", "npm", "secret-tool", "systemctl", "loginctl")
 OTHER = ("docker", "cloudflared")  # the other PC pieces (ops-qol-agents: Kokoro, the tunnel)

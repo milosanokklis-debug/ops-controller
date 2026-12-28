@@ -1,6 +1,7 @@
-0.4.1
+0.61.0
 usage:
   ops-hub keygen [--force]
   ops-hub set-device <device-id> [--url <hub-url>]
   ops-hub call [--print] METHOD PATH [JSON-BODY]
   ops-hub health [--url <hub-url>]
+  ops-hub sealed-receive

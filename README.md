@@ -42,7 +42,7 @@ one worktree per job under `~/code/.wt/<repo>/<job id>`. The agent kit the roles
 kit-core, kit-code, kit-design) lives in this repo's `plugins/`; setup registers and updates it
 ([docs/kit.md](docs/kit.md)). Changes: [CHANGELOG.md](CHANGELOG.md).
 
-Python 3 standard library only; hub calls go through the `ops-hub` CLI (client 0.4.1, contract v3).
+Python 3 standard library only; hub calls go through the `ops-hub` CLI (client 0.61.0, contract v3).
 
 ## Install
 Easiest: one guided command per OS user, step by step for a non-expert: [docs/setup-user.md](docs/setup-user.md)

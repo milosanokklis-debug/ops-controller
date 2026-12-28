@@ -183,6 +183,7 @@ class DeleteTest(DeleteCase):
                 self.refused("failed", "")
                 self.assertEqual(self.pushes(), [])
                 self.unhook(name)
+        self.assertEqual(glob.glob(os.path.join(self.sd, "ref-backups", "*")), [], "a bad backup was left behind")
 
     def test_the_default_branch_and_other_refs_are_refused(self):
         self.git("push", "-q", "origin", "%s:refs/heads/trunk" % self.three, "%s:refs/heads/master" % self.three,

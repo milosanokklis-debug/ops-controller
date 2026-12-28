@@ -31,12 +31,13 @@ def _cmd(run, argv, env):
 
 
 def _pr(gh, url):
-    rc, out = gh(agents.pr_repo(url), ["pr", "view", url, "--json", "state,mergeCommit,files"])
+    rc, out = gh(agents.pr_repo(url), ["pr", "view", url, "--json", "state,mergeCommit,mergedAt,files"])
     if rc != 0:
         return {"url": url, "state": "unknown", "why": out, "sha": None, "docs_only": False}
     d = json.loads(out)
     paths = [f["path"] for f in d.get("files") or []]
     return {"url": url, "state": d["state"].lower(), "sha": (d.get("mergeCommit") or {}).get("oid"),
+            "merged_at": d.get("mergedAt") or "",
             "docs_only": 0 < len(paths) < GH_FILES and not classify(paths)["significant"]}
 
 
@@ -103,7 +104,7 @@ def facts(prs, gh, env, state_dir, lane=None, here=config.HERE, run=subprocess.r
         elif p["state"] == "merged" and not p["docs_only"]:
             why = _not_live(p, inst, env, run)
             waits += [why] if why else []
-    shas = {agents.pr_repo(p["url"]): p["sha"] for p in merged}
+    shas = {agents.pr_repo(p["url"]): p["sha"] for p in sorted(merged, key=lambda p: p["merged_at"])}
     own = [repo] if repo and not merged else []
     for r in dict.fromkeys([agents.pr_repo(u) for u in prs] + own):
         stamp = inst.get(r, (None, None))[1]

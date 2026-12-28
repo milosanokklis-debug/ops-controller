@@ -7,13 +7,13 @@ UNREAD = "the changed files cannot be read"
 _LINE = re.compile(r"(?im)^[\s>*_-]*risky[*_]*\s*:[\s*_]*yes\b[\s*_]*(.*)$")
 _CI = re.compile(r"\.github/|scripts/verify\.sh$")
 _MIGRATION = re.compile(r"(?i)(^|/)migrations?/|\.sql$")
-_PASSIVE = re.compile(r"(?i)\.(md|txt|css|scss|svg|png|jpe?g|gif|webp|ico|woff2?)$")  # nothing in it runs
+_PASSIVE = re.compile(r"(?i)\.(md|css|scss|svg|png|jpe?g|gif|webp|ico|woff2?)$")  # nothing in it runs
 _DESIGN = {"design", "theme", "themes", "style", "styles"}
 # A kind of change and the words of a path that name it (a word: split at case, digits and punctuation).
 _KINDS = (
     ("sign-in", "auth authentication authorization oauth sso login logout signin signout signup session sessions password "
-                "passwords passkey passkeys permission permissions access authn authz jwt cookie cookies csrf cors rbac "
-                "middleware"),
+                "passwords passkey passkeys permission permissions access authn authz authenticate authenticator authorize "
+                "authorizer acl role roles mfa totp webauthn jwt cookie cookies csrf cors rbac middleware"),
     ("secrets", "secret secrets credential credentials token tokens crypto encryption vault env pem keystore gitleaks "
                 "apikey apikeys"),
     ("data change", "migration migrations migrate backfill schema prisma db database sql delete deletion destroy purge erase wipe "

@@ -66,7 +66,8 @@ fail. Opening the PR, merging and routine deploys are no steps. What only the me
 - `--tier`: `sonnet` for a small or well-specified job, `opus` for one across modules or with much design.
 - `--mode critical` is QA Kevin yes: security, permissions, secrets, money, data deletion, migrations, deploys, CI, hooks,
   locks, queues, a new or changed loop or hub query, a contract between repos, more than about 400 changed lines or one module,
-  or when unsure. Else `--mode light`, QA Kevin no.
+  or when unsure. Else `--mode light`: QA Kevin reviews its PR only when a changed path names sign-in, secrets, data, money
+  or CI, or the handoff has a line `Risky: yes (<why>)`. Write that line for a risk the paths will not show.
 - `--estimate S|M|L|XL`: against 3 to 5 similar jobs in `opsctl job history`: S the bottom quarter of the minutes, XL the top.
   `--estimate-reason` one line, `--estimate-basis <job id,...>`; fewer than 5 rows: `--estimate-low-confidence`.
 - Work lane only: every `--infra-*` flag (`opsctl job qualify --help`), each number with its basis, "None expected: <why>"

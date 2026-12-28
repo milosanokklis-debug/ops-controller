@@ -1749,7 +1749,7 @@ def _merge_prs(job, jid, prs, gh, env, hub, gated=True, qa_why=lambda heads: Non
         if waits is None:
             held.append("cannot read %s of %s: whether CI of the draft %s waits for a ready PR is not known"
                         % (ci.WORKFLOW, _pr_repo(pr), pr))
-        elif waits and st["auto_merge"] and (gated or qa_gated):
+        elif waits and st["auto_merge"] and (gated or _gated(hub, job, env)):
             held.append(_armed(pr))
         elif waits and st["status"] in ("green", "pending"):
             to_start.append(pr)

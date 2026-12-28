@@ -418,6 +418,20 @@ devops: push a repo fix from its devops/<topic> branch as a PR with auto-merge
 - `--body BODY`
 - `--proof-file PROOF_FILE`: required: the proof the fix works; a JSON list of 1 to 10 proof items (cmd: command, exit, excerpt; ref: path:line, excerpt; metric: name, before, after; link: url), at most 4000 characters
 
+### `opsctl job fast-fix`
+
+devops, in an AI-managed project: a small fix that is merged when CI is green
+
+- `--job JOB`: the job id (must be $OPSCTL_JOB_ID)
+
+### `opsctl job fast-fix open`
+
+push devops/<topic> as a ready PR and record it on the hub; run it again after a repair commit. At most 5 files and 50 changed lines, no migration, secret, sign-in or CI file: else nothing is pushed, a normal job is created and the exit code is 2
+
+- `--dir DIR` (required): the checkout, on branch devops/<topic> with the fix committed
+- `--title TITLE` (required)
+- `--reason REASON` (required): what it unblocks, at most 1000 characters
+
 ### `opsctl job repo-create`
 
 devops, builder: create a new empty GitHub repo under the lane's account (private unless --public); refuses an existing one

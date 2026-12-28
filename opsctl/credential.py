@@ -16,7 +16,7 @@ import subprocess
 import sys
 import time
 
-from opsctl import attachments, connections, lane_mcp, settings
+from opsctl import attachments, config, connections, lane_mcp, settings, setup
 from opsctl.claude_login import Over
 from opsctl.connections import scrub
 from opsctl.proof import Refused
@@ -73,6 +73,17 @@ def _sealed(hub, command_id, clock):
     raise Refused("nobody sent a value in %d minutes" % (VALUE_WAIT // 60))
 
 
+def _no_key(cli, env):
+    """Why ops-hub gave no key; "it updates itself" only for a client that `opsctl setup` replaces."""
+    have = setup.local_client_version(cli, env, config.HERE)
+    if have == setup.CLIENT_VERSION:
+        return "ops-hub gave no key"
+    if have is None:
+        return ("not available yet: the ops-hub client on this device needs %s or later, and opsctl does not update it"
+                % setup.CLIENT_VERSION)
+    return "not available yet: the ops-hub client on this device is too old; it updates itself"
+
+
 def _value(hub, command_id, device, name, cli, env, clock):
     """The value the owner sent. HubError when the public key was not taken: the request is over."""
     try:
@@ -85,7 +96,7 @@ def _value(hub, command_id, device, name, cli, env, clock):
             ready = select.select([p.stdout], [], [], KEY_WAIT)[0]
             key = p.stdout.readline().strip() if ready else ""
             if not key:
-                raise Refused("not available yet: the ops-hub client on this device is too old; it updates itself")
+                raise Refused(_no_key(cli, env))
             hub.credential_key(command_id, key)
             facts = {"sealed": _sealed(hub, command_id, clock), "command": command_id, "device": device, "name": name}
             said = p.communicate(json.dumps(facts), timeout=OPEN_WAIT)[0]
@@ -109,7 +120,6 @@ def receive(hub, command_id, device, name, cli, env, clock=time.monotonic):
 
 
 def main(argv, env=None, hub=None, run=subprocess.run, err=None, report=None):
-    from opsctl import config
     from opsctl.hub import CliHub, HubError
     p = argparse.ArgumentParser(prog="opsctl credential-receive", description=__doc__.split("\n")[0])
     p.add_argument("--command", required=True, help="the hub credential command this run answers")

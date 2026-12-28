@@ -93,6 +93,18 @@ def under(path, home):
     return path == home or path.startswith(home + os.sep)
 
 
+def local_client_version(cli, env, here):
+    """The version of the checkout's own node_modules client when cli is it, else None (not ours to upgrade)."""
+    mods = os.path.join(here, "node_modules")
+    if not os.path.realpath(shutil.which(cli, path=env.get("PATH")) or cli).startswith(os.path.realpath(mods) + os.sep):
+        return None
+    try:
+        with open(os.path.join(mods, "@ops-hub", "client", "package.json")) as f:
+            return json.load(f).get("version")
+    except (OSError, ValueError):
+        return None
+
+
 class Setup:
     cap = None  # `opsctl status` only: a ceiling on each probe's timeout
 
@@ -306,15 +318,7 @@ class Setup:
         self._update("checkout", self.here)
 
     def _local_client_version(self, cli):
-        """The version of this checkout's own node_modules client when cli is it, else None (not ours to upgrade)."""
-        mods = os.path.join(self.here, "node_modules")
-        if not os.path.realpath(shutil.which(cli, path=self.env.get("PATH")) or cli).startswith(os.path.realpath(mods) + os.sep):
-            return None
-        try:
-            with open(os.path.join(mods, "@ops-hub", "client", "package.json")) as f:
-                return json.load(f).get("version")
-        except (OSError, ValueError):
-            return None
+        return local_client_version(cli, self.env, self.here)
 
     def client(self):
         cli = config.hub_cli(self.env)

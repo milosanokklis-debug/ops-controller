@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- The credential form works: each device gets ops-hub client 0.61.0, which has `sealed-receive`, through the normal
+  update pass (it stayed on 0.4.1). The note says the client updates itself only when opsctl will replace it (job
+  ea9ed263).
 - The owner can approve the deletion of one branch or `deleted/` backup tag on the website, for a commit that must not
   stay public. Builders and Devops ask with `opsctl job owner-action ref-delete`; no command approves it. The device makes
   and checks a private backup (`ref-backups/` in its state folder), deletes exactly that ref with a lease, and the cleaner

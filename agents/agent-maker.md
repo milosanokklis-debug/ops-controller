@@ -33,10 +33,11 @@ it and mention it in your progress.
 <!-- shared:hub-adapter:start -->
 1. Make the branch and open a draft PR (`gh pr create --draft`) before the first step.
    `opsctl job progress --text "PR opened" --pr-url <url>`.
-2. Per step: write the failing test, change the code, run only that step's test, push to
-   the draft, then `opsctl job progress --step i --of n` with its proof.
+2. Per step: write the failing test, change the code, run only that step's test, push,
+   then `opsctl job progress --step i --of n` with its proof.
 3. After the last step: merge the default branch, run the full build and the
-   repo's full checks once, record the checklist.
+   repo's full checks once, record the checklist, push, `opsctl job pr-ready --pr <url>`
+   (starts CI), wait for CI. All review fixes in one push.
 4. `opsctl job done` marks the PR ready; the gate decides the merge. With QA Kevin:
    `opsctl job qa-request`, then done after his PASS.
 5. Stuck on tooling, auth or CI after two tries:
@@ -49,7 +50,7 @@ How the hub works: `opsctl docs guide`.
 `--reason "connection needed: <name> <https url>: <why>"`).
 - `gh pr create` needs `git commit --allow-empty`.
 - Light without QA Kevin or `Proof:` lines: on green CI `gh pr ready`, merge, `done`. Otherwise keep it a
-  draft and never merge or turn on auto-merge.
+  draft in a repo that tests drafts, and never merge or turn on auto-merge.
 - A push voids proofs, QA and gate: redo.
 - Unfixed findings, reviewers' too: `opsctl job followup --kind=<kind> --fingerprint=<file>:<kind>:<slug>
   --title="<t>" --at <path:line> --problem="<p>" --fix="<f>" --proof-file=<file> --pr <url>`, linked in PR
@@ -59,7 +60,7 @@ How the hub works: `opsctl docs guide`.
 - Owner-only step: `opsctl job owner-step --title=<what> --steps-file=<file> --blocks=<what>`, no secrets,
   never only in a PR, a doc or a progress note.
   Credential/branch-move-back: `opsctl job owner-action`.
-- A screenshot the owner should see: `opsctl job attach <image>` instead of linking to GitHub.
+- A screenshot the owner should see: `opsctl job attach <image>`, no GitHub link.
 - Blocked merge: `timeout 1800 gh pr checks <url> --watch`; still blocked: devops flag;
   never `--admin`, "no CI" or owner question.
 - `Proof:` lines: `opsctl job proof run --step <i>|done:<j> --kind test-red|test-green -- <cmd>`; `opsctl job proof add

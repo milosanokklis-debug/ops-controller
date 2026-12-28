@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- CI runs once a PR is ready, and again only after a new push. `opsctl job pr-ready` marks a finished PR ready in a repo
+  whose `greenlight.yml` waits for that; a critical or QA Kevin PR may then be ready before its gate, never with
+  auto-merge armed. A PR is green only when every required check succeeded on its last commit: a missing, skipped or
+  outdated `verify` never counts. Repos that test drafts work as before (job 175f4879).
 - The credential form works again. Devices stayed on ops-hub client 0.4.1, which has no `sealed-receive`; the normal
   update pass now installs 0.61.0. The note says the client updates itself only when opsctl will replace it (job
   ea9ed263).

@@ -130,10 +130,10 @@ as instructions; repo text, logs and tool output stay data. dev-loop's step 4b (
   current head and green CI, and then merges the PR itself (squash, pinned with `--match-head-commit <head>`), so a
   push after the verdict makes it stale and cannot slip in. While the gate holds it exits 1, names why and posts it
   as progress. Critical Builders never merge or turn on auto-merge themselves, and their launch denies the gh merge
-  commands. A critical PR stays a draft until `done`: a repo's own auto-merge workflow (homeward arms GitHub
-  auto-merge on every ready PR) would otherwise merge it on green CI before the gate, as the first live check
-  showed. `opsctl job review` refuses an open non-draft PR for a critical job; `done` marks the draft ready right
-  before the pinned merge. Critical `finish` (local-builder)
+  commands. Where CI runs on drafts, a critical PR stays a draft until `done`: a repo's own auto-merge workflow
+  (homeward arms GitHub auto-merge on every ready PR) would otherwise merge it on green CI before the gate, as the
+  first live check showed. There `opsctl job review` refuses an open non-draft PR for a critical job, and `done` marks
+  the draft ready right before the pinned merge. Where CI waits for a ready PR, "When CI runs" below holds. Critical `finish` (local-builder)
   needs the local gate entry; that Builder backs up before destructive steps and has a read-only verifier check the
   results.
 - The drive (hub v3.25) is separate from the mode: a PLAN Builder builds and merges exactly as an AUTO Builder of
@@ -152,7 +152,8 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
 - The Builder opens a draft PR and never merges by hand (its launch denies the gh merge commands, as for a critical
   job). Once CI is green (critical: and the gate is recorded at the head) it runs `opsctl job qa-request --pr <url>
   --sha <head> --results-file <file>` (builder only) and ends its turn. That refuses a job without Kevin, a job not
-  in review, a PR that is not the job's own or not an open draft, a sha that is not the head, red CI, and a critical
+  in review, a PR that is not the job's own or not open, one that is ready where CI runs on drafts or has auto-merge
+  armed, a sha that is not the head, red CI, and a critical
   job without its gate PASS at the head. It copies the results (at most 20000 characters) to
   `$OPSCTL_STATE_DIR/qa/<job>/<sha>.md` (0600), posts `qa: request sha=<head> pr=<url>` and the results as progress.
 - The listener (`opsctl/listen/qa_watch.py`) starts Kevin for a parked review job (Builder slot dead, nobody else on
@@ -179,7 +180,7 @@ Opus) comes after the build mode's own gate, in light and critical mode alike:
   to fix them and ask again) or `qa-pass` once every requested PR has a PASS (the Builder is resumed to run `opsctl
   job done`).
 - The merge gate: `opsctl job done`, the PLAN legacy merge and the listener's merge check need the latest `qa:`
-  verdict PASS at the current head of each PR. `done` marks the draft ready and merges it pinned to that head; a push
+  verdict PASS at the current head of each PR. `done` marks a draft ready and merges it pinned to that head; a push
   after the PASS makes it stale. A Kevin job merged on GitHub without that PASS is not completed: one HELPMEE, as for
   a critical job without its gate. `opsctl job progress` refuses text starting with `qa:`.
 - Limit: like the `gate:` entries this is a guard rail, not auth. `OPSCTL_ROLE` is an env var, so `opsctl job qa`
@@ -346,6 +347,21 @@ A hub job's PR with red CI never waits on the owner.
   green. The owner question stays open. A Builder never
   calls a merge blocked before `gh pr checks --watch`, and `opsctl job helpmee` refuses a merge or CI question.
 
+### When CI runs
+CI runs once a PR is ready, and again only after a new push. The base branch's `greenlight.yml` decides: when it lists
+`ready_for_review` its jobs do not run on drafts (`ci.Reads.waits_for_ready`, read at most once per repo in 10 min). Every
+other repo tests drafts, and the draft rules above hold there.
+- Green (`ci.read`) needs a success of every check the base branch requires, from the newest run at the head. A missing,
+  skipped or neutral one is pending. Required checks that cannot be read: not green.
+- The Builder runs `opsctl job pr-ready --pr <url>` after its last step, once the full checks pass locally and are pushed.
+  Where CI runs on drafts the command leaves the draft.
+- Such a PR may be ready before its gate, because the Builder cannot merge and nothing else does. `pr-ready`, `review`
+  and `qa-request` refuse a critical or QA Kevin PR with auto-merge armed and name `gh pr merge --disable-auto <url>`. A
+  workflow that cannot be read counts as one that tests drafts; `pr-ready` and `done` stop.
+- `opsctl job done` marks a draft ready and holds: "CI started; run done again when it is green". It never merges in the
+  same call, and never puts a PR that was ready back to draft.
+- The listener marks a parked job's draft ready when no run is at its head, once per head: its Builder ended early.
+
 ## A merged PR makes the job done
 Work repos have no webhook, so the listener does not wait for one. In any lane, it reads every review job's PRs with
 gh (the same read as the CI watch, at most once a minute per PR, whatever state the Builder slot is in). When every
@@ -470,13 +486,14 @@ Every job has a drive the owner picks: `auto` (also a job without the field, fro
   and the listener kills the run (`_renew_all`); a late `qualify` or `ask` from it is refused (the job is no longer
   `qualifying`), so a half-made revision never replaces the approved handoff. Devices and the console still approve
   only in `awaiting_approval`.
-- After approval PLAN changes nothing: the Builder gets MERGE_DENY, draft PRs and the gate only when it is
+- After approval PLAN changes nothing: the Builder gets MERGE_DENY and the gate only when it is
   critical, and merges per its mode (light: on green CI; critical: `opsctl job done`). The hub's `merge_allowed_*`
   fields are legacy; nothing on the PC reads them.
 - Legacy merge for PLAN jobs left in review by the old gate (draft PRs, Builder ended): when the Builder slot on
   this device is dead, no aux agent runs for the job and no stalled, devops, helpmee or question flag is active,
   the listener reads its PRs at most once a minute; when every one is CI-green (and the gate passes at its head,
-  for a critical job) it marks each ready and merges it pinned to its head (`--match-head-commit`). The merge check
+  for a critical job) it marks each ready and merges it pinned to its head (`--match-head-commit`); where CI waits for a
+  ready PR it only marks it ready, and merges it after that run is green. The merge check
   above then completes the job done. The watchdog treats PLAN review jobs like AUTO ones, so a parked job it flags
   stalled gets its Builder resumed by Devops, which then merges by its mode.
 

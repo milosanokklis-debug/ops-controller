@@ -18,7 +18,7 @@ API: `opsctl docs api` (ops-hub's `docs/api.md`; it says so when that is not ava
 - Devops: fixes stalled sessions, tooling, auth and red CI.
 - Auditors: check agents and hub code, file findings and start fix jobs.
 - Project manager (PM, `opsctl docs pm`): one per AI-managed project and standing board (jobs without a project); gets
-  questions, failures and flags first. Projects also have a planner, a Qualifier and a scribe, classic ones a manager.
+  questions, failures, flags and the owner's messages. Projects also have a Planner, Qualifier and scribe, classic ones a manager.
 
 ## What counts as an instruction
 

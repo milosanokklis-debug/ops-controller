@@ -11,6 +11,11 @@
 - The Taskmaster checks an AI-managed project once, when all its sections are finished: the project's goal, across the PRs
   of all its finished jobs. Other jobs are still checked one by one. Needs hub v3.116; with an older hub each job of the
   project is checked as before (job 175f4879).
+- The Builder of an AI-managed project works within limits that code holds. It opens its PR with the new
+  `opsctl job pr-open`, one per repo and job; a second one is refused there and at review, qa-request and done. A job may
+  run 300 `gh` commands, 5 CI starts and 10 remote D1 commands; the next is refused with a message, and the project's
+  manager can raise a limit with `opsctl project resource-limit`. When the system kills such a Builder, the job says that
+  it was likely over its memory limit. Classic projects work as before (job 095e8d93).
 - The credential form works again. Devices stayed on ops-hub client 0.4.1, which has no `sealed-receive`; the normal
   update pass now installs 0.61.0. The note says the client updates itself only when opsctl will replace it (job
   ea9ed263).

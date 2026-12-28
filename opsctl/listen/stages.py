@@ -93,7 +93,18 @@ class StagesMixin:
             if s is None:
                 continue
             self._run_row(s.get("role"), jid, s.get("log"), s.get("started_at"), now, rc < 0, s.get("agent"))
+            if s.get("managed") and s.get("role") == "builder":
+                self._memory_note(jid, h.memory_note())
             self._ended(jid, s, rc, now)
+
+    def _memory_note(self, jid, note):
+        if not note:
+            return
+        self.log("job %s: Builder %s" % (jid, note))
+        try:
+            self.hub.progress(jid, "Builder " + note)
+        except HubError as e:
+            self.log("job %s: memory note not posted: %s" % (jid, e))
 
     def _try_back(self, a):
         """The usage limit or the Claude login stopped the aux run: its try comes back, the trigger runs it again."""

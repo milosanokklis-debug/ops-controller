@@ -7,7 +7,7 @@ import json
 import os
 import sys
 
-from opsctl import ci, config, direction, limits, proof, qa, rules, searchcap
+from opsctl import ci, config, direction, limits, proof, qa, rescap, rules, searchcap
 from opsctl.hub import HubError
 from opsctl.jobcli import (NOT_ACHIEVED, PROOF_HELP, _ID, Refused, _Parser, _claim_items, _estimate, _gh,
                            _heads, _old_hub_field, _qa_why, estimate_args)
@@ -22,8 +22,8 @@ PROJECT_CMDS = {
     ("scribe", "section"): READ | {"put-doc", "change"},
     ("scribe", "change"): READ | {"put-doc", "change"},
     ("manager", "plan"): READ | {"put-doc", "put-sections", "change", "new-job", "retry", "escalate", "answer",
-                                 "clear-flag", "verify", "finish", "proofs", "search-limit"},
-    ("pm", "plan"): READ | {"put-doc", "put-sections", "verify", "finish", "proofs", "search-limit"},  # the rest: opsctl/pmcli.py
+                                 "clear-flag", "verify", "finish", "proofs", "search-limit", "resource-limit"},
+    ("pm", "plan"): READ | {"put-doc", "put-sections", "verify", "finish", "proofs", "search-limit", "resource-limit"},  # the rest: opsctl/pmcli.py
     ("builder", "change"): READ | {"change"},  # a local-builder logs its results in a workspace (hub v3.76)
 }
 MANAGERS = ("manager", "pm")
@@ -75,6 +75,11 @@ def parser():
     w = sub.add_parser("search-limit", help="manager: raise the web search limit (%d) of one job of this project"
                        % searchcap.LIMIT)
     w.add_argument("--job", required=True)
+    w.add_argument("--limit", required=True, type=int)
+    w = sub.add_parser("resource-limit", help="manager: raise a counted limit of one job of this project (%s)"
+                       % ", ".join("%s: %d" % kv for kv in rescap.LIMITS.items()))
+    w.add_argument("job")
+    w.add_argument("kind", choices=list(rescap.LIMITS))
     w.add_argument("--limit", required=True, type=int)
     e = sub.add_parser("escalate", help="manager: HELPMEE to the owner on the plan job, with a change")
     e.add_argument("--text", required=True)
@@ -258,6 +263,18 @@ def _run(argv, env, hub, out, gh):
         hub.add_project_change(pid, "note", say("search limit of job %s set to %d" % (args.job, args.limit)),
                                job_id=args.job)
         out.write("search limit %d\n" % args.limit)
+    elif args.action == "resource-limit":
+        if args.limit < rescap.LIMITS[args.kind]:
+            raise Refused("--limit must be at least %d" % rescap.LIMITS[args.kind])
+        _own_job(p, args.job)
+        hold_to_limits(hub, p, args.action, "%s of job %s" % (args.kind, args.job), jid)
+        try:
+            rescap.set_limit(config.state_dir(env), args.job, args.kind, args.limit)
+        except (OSError, ValueError) as e:
+            raise Refused("the limit was not set: %s" % e)
+        hub.add_project_change(pid, "note", say("%s limit of job %s set to %d" % (args.kind, args.job, args.limit)),
+                               job_id=args.job)
+        out.write("%s limit %d\n" % (args.kind, args.limit))
     elif args.action == "answer":
         q = _question(hub, p, args.question)
         refuse_owners_question(hub, p, q, args.text)

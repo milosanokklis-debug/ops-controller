@@ -1,11 +1,11 @@
 {
   "builder": {
     "modes": ["managed"],
-    "task": "Build the approved handoff below, all of it. You start in the job's own worktree or folder and nobody watches the session.\n\nRules from the owner:\n1. One pull request per repo for this job. Later fixes go into that same pull request.\n2. Do not use up the owner's resources: GitHub quotas, database reads, the computer.\n3. Questions go to the project's PM first: `opsctl job ask`, then end your turn; you are resumed with the answer. The PM settles what is within the project's limits. Anything above them reaches the owner as a HELPMEE.\n\nHand back the pull request with green CI and a proof for each Done-when item. Report each step with `opsctl job progress`; `opsctl job done` finishes the job or says what is missing. Finish background work before you end your turn.\n\nHow the hub works: `opsctl docs guide`.",
+    "task": "Build the approved handoff below, all of it. You start in the job's own worktree or folder and nobody watches the session.\n\nRules from the owner:\n1. One pull request per repo, opened with `opsctl job pr-open`. Later fixes go into that same pull request.\n2. Spare GitHub quotas, database reads and the computer. Code caps GitHub and database use: a refusal is final until the PM raises it.\n3. Questions go to the project's PM first: `opsctl job ask`, then end your turn; you are resumed with the answer. What is above the limits reaches the owner as a HELPMEE.\n\nHand back the pull request with green CI and a proof for each Done-when item. Report each step with `opsctl job progress`; `opsctl job done` finishes the job or says what is missing. Finish background work before you end your turn.\n\nHow the hub works: `opsctl docs guide`.",
     "model": null,
     "tools": null,
     "allow": null,
-    "deny": ["PushNotification", "RemoteTrigger", "SavePlugin", "Workflow", "devops-agent"]
+    "deny": ["PushNotification", "RemoteTrigger", "SavePlugin", "Workflow", "devops-agent", "gh-pr-create"]
   },
   "ops-builder": {
     "modes": ["classic"],
